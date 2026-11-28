@@ -5,7 +5,7 @@
 
 import { Node } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 
 /**
  * Reads the text of a world file (docs/specs/worlds.md, "The world file" and
@@ -226,7 +226,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'at', 'rotate', 'steps', 'file', 'object']);
+		const fields = this.fields(node, path, ['name', 'color', 'at', 'rotate', 'steps', 'file', 'object', 'board']);
 		if (!fields) {
 			return undefined;
 		}
@@ -245,11 +245,19 @@ class WorldReader extends BaseHalfWorldFileReader {
 		const rotate = this.optionalVec3(fields, 'rotate', path);
 		const steps: BaseHalfWorldStep[] = [];
 		let source: IBaseHalfWorldSource | undefined;
+		let board: string | undefined;
 		const stepsNode = fields.get('steps');
 		const fileNode = fields.get('file');
 		const objectNode = fields.get('object');
-		if (stepsNode && fileNode) {
-			this.fail(`${path}.file`, fileNode, 'An object has "steps" of its own or is taken from a "file", not both.');
+		const boardNode = fields.get('board');
+		// A path of another file is taken from the folder of this one.
+		const isPathFromHere = (value: string) => !(value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value));
+		const lastOfPath = (value: string) => value.slice(value.lastIndexOf('/') + 1);
+		if ((stepsNode ? 1 : 0) + (fileNode ? 1 : 0) + (boardNode ? 1 : 0) > 1) {
+			const second = stepsNode && fileNode ? 'file' : 'board';
+			this.fail(`${path}.${second}`, fields.get(second)!, 'An object has "steps" of its own, or is taken from a "file", or is a "board": one of the three.');
+		} else if (objectNode && !fileNode) {
+			this.fail(`${path}.object`, objectNode, '"object" goes with "file".');
 		} else if (fileNode) {
 			let object: string | undefined;
 			if (objectNode) {
@@ -259,17 +267,23 @@ class WorldReader extends BaseHalfWorldFileReader {
 					object = objectNode.value;
 				}
 			}
-			if (fileNode.type !== 'string' || !isBaseHalfWorldFileName(fileNode.value.slice(fileNode.value.lastIndexOf('/') + 1))) {
+			if (fileNode.type !== 'string' || !isBaseHalfWorldFileName(lastOfPath(fileNode.value))) {
 				this.fail(`${path}.file`, fileNode, '"file" is the path of a world file, whose name ends in .world.json.');
-			} else if (fileNode.value.startsWith('/') || fileNode.value.includes('\\') || /^[A-Za-z]:/.test(fileNode.value)) {
+			} else if (!isPathFromHere(fileNode.value)) {
 				this.fail(`${path}.file`, fileNode, '"file" is a path from the folder of this file, with forward slashes, such as "parts/foot.world.json" or "../lid.world.json".');
 			} else {
 				source = { file: fileNode.value, object };
 			}
-		} else if (objectNode) {
-			this.fail(`${path}.object`, objectNode, '"object" goes with "file".');
+		} else if (boardNode) {
+			if (boardNode.type !== 'string' || !isBaseHalfWorldBoardFileName(lastOfPath(boardNode.value))) {
+				this.fail(`${path}.board`, boardNode, '"board" is the path of a board file, whose name ends in .board.json.');
+			} else if (!isPathFromHere(boardNode.value)) {
+				this.fail(`${path}.board`, boardNode, '"board" is a path from the folder of this file, with forward slashes, such as "main.board.json" or "../boards/main.board.json".');
+			} else {
+				board = boardNode.value;
+			}
 		} else if (!stepsNode) {
-			this.fail(`${path}.steps`, node, 'An object has "steps", or a "file" it is taken from.');
+			this.fail(`${path}.steps`, node, 'An object has "steps", or a "file" it is taken from, or a "board" it is.');
 		} else if (stepsNode.type !== 'array' || (stepsNode.children ?? []).length === 0) {
 			this.fail(`${path}.steps`, stepsNode, '"steps" is a list with at least one step.');
 		} else {
@@ -284,7 +298,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (this.errors.length > before || name === undefined || !at || !rotate) {
 			return undefined;
 		}
-		return { name, line: this.lineAt(node.offset), path, color, at, rotate, steps, source };
+		return { name, line: this.lineAt(node.offset), path, color, at, rotate, steps, source, board };
 	}
 
 	// --- steps

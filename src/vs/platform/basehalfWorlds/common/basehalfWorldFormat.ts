@@ -20,6 +20,21 @@ export function isBaseHalfWorldFileName(name: string): boolean {
 	return name.length > BASEHALF_WORLD_FILE_SUFFIX.length && name.toLowerCase().endsWith(BASEHALF_WORLD_FILE_SUFFIX);
 }
 
+/**
+ * The end of a board file's name, in lower case. An object of a world may be
+ * a board (docs/specs/worlds.md, "A board in a world"), so the reader of a
+ * world file knows the name; what a board file holds is docs/specs/boards.md.
+ */
+export const BASEHALF_WORLD_BOARD_FILE_SUFFIX = '.board.json';
+
+/** Whether a file of this name is a board file. */
+export function isBaseHalfWorldBoardFileName(name: string): boolean {
+	return name.length > BASEHALF_WORLD_BOARD_FILE_SUFFIX.length && name.toLowerCase().endsWith(BASEHALF_WORLD_BOARD_FILE_SUFFIX);
+}
+
+/** The colour of a board whose object gives none: the green of a board. */
+export const BASEHALF_WORLD_BOARD_COLOR = '#1f6f43';
+
 export type BaseHalfWorldVec2 = readonly [number, number];
 export type BaseHalfWorldVec3 = readonly [number, number, number];
 
@@ -128,10 +143,12 @@ export interface IBaseHalfWorldObject {
 	readonly at: BaseHalfWorldVec3;
 	/** Degrees about the fixed axes x, then y, then z, about the origin. */
 	readonly rotate: BaseHalfWorldVec3;
-	/** The steps that make the body; none for an object that is taken from another file. */
+	/** The steps that make the body; none for an object that is taken from another file or that is a board. */
 	readonly steps: readonly BaseHalfWorldStep[];
-	/** The object of another world file that this object is, or nothing for an object with steps of its own. */
+	/** The object of another world file that this object is, or nothing. */
 	readonly source: IBaseHalfWorldSource | undefined;
+	/** The board file that this object is, as its path from the folder of the file that names it, with forward slashes; or nothing. */
+	readonly board: string | undefined;
 }
 
 /** An object of another world file, as an object names it. */

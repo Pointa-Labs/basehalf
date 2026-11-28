@@ -38,6 +38,15 @@ interface IRoutedTrace {
 	readonly route: readonly IRoutePoint[];
 }
 
+/**
+ * The net the router is told a pad without a net is in: one of the pad's own,
+ * which no connection names and no net of a board can be called, as the name
+ * of a net has no space in it.
+ */
+function netOfUnusedPad(index: number): string {
+	return `no net ${index}`;
+}
+
 function routerInput(layout: IBaseHalfBoardLayout): RouterInput {
 	const { clearance, edge, via } = layout.rules;
 	const obstacles = layout.pads.map((pad, index) => {
@@ -50,7 +59,11 @@ function routerInput(layout: IBaseHalfBoardLayout): RouterInput {
 			center: { x: (box.min[0] + box.max[0]) / 2, y: (box.min[1] + box.max[1]) / 2 },
 			width: box.max[0] - box.min[0],
 			height: box.max[1] - box.min[1],
-			connectedTo: pad.net === undefined ? [] : [pad.net]
+			// The router was seen to keep its distance only from a pad that is in some net: past a row of pads
+			// that no net names it drew a trace 0.018 mm from them where 0.15 was asked, and it drew a trace
+			// across the unused pad of a part that lay in its way. So a pad without a net is given to it in a
+			// net of its own, and the router keeps away from it as from a pad of any net but the one it draws.
+			connectedTo: [pad.net ?? netOfUnusedPad(index)]
 		};
 	});
 	// The router was seen to keep the distance it keeps from a pad, not the one asked for holes, from a hole

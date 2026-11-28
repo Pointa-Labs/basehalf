@@ -120,3 +120,32 @@ export function turnedBoard(): string {
 }
 `;
 }
+
+/**
+ * A board whose two nets each join the far pads of a row of parts, so that
+ * the short way between them lies over pads that no net names, and for one
+ * net over a hole as well.
+ */
+export function boardWithUnusedPads(): string {
+	return `{
+	"board": 1,
+	"outline": { "rect": [16, 10] },
+	"holes": [
+		{ "name": "H1", "at": [0, -2], "diameter": 0.5 }
+	],
+	"parts": [
+		{ "name": "R1", "footprint": "0402", "at": [-4, 2] },
+		{ "name": "R2", "footprint": "0402", "at": [-2, 2] },
+		{ "name": "R3", "footprint": "0402", "at": [0, 2] },
+		{ "name": "R4", "footprint": "0402", "at": [2, 2] },
+		{ "name": "R5", "footprint": "0402", "at": [4, 2] },
+		{ "name": "R6", "footprint": "0402", "at": [-2, -2] },
+		{ "name": "R7", "footprint": "0402", "at": [2, -2] }
+	],
+	"nets": [
+		{ "name": "N", "pins": ["R1.1", "R5.2"] },
+		{ "name": "M", "pins": ["R6.1", "R7.2"] }
+	]
+}
+`;
+}

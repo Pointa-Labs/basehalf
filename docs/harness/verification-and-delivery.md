@@ -41,7 +41,10 @@ The second command builds the bundle that the Node tests load, and fails when
 the bundle holds anything that asks a network or when the packages the router
 carries are not the ones whose licenses are recorded. Build it again after a
 change to a file under `platform/basehalfBoards/common/` that the bundle
-imports.
+imports. The tests of worlds need the bundle too, for a world with a board
+([worlds](../specs/worlds.md#a-board-in-a-world)): run the same four
+commands for a change to the world engine
+(`src/vs/platform/basehalfWorlds/`).
 
 For BaseHalf UI, workbench, canvas, or routing changes:
 

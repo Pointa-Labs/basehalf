@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfWorldProfile, IBaseHalfWorldFileError } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_BOARD_FILE_SUFFIX, BaseHalfWorldProfile, IBaseHalfWorldFileError, isBaseHalfWorldBoardFileName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
 
 /**
  * A board as its file gives it, after reading: every number worked out, every
@@ -12,8 +12,8 @@ import { BaseHalfWorldProfile, IBaseHalfWorldFileError } from '../../basehalfWor
  * right and `y` away from the viewer, seen from the board's top.
  */
 
-/** The end of a board file's name, in lower case. */
-export const BASEHALF_BOARD_FILE_SUFFIX = '.board.json';
+/** The end of a board file's name, in lower case: the one a world file knows a board by. */
+export const BASEHALF_BOARD_FILE_SUFFIX = BASEHALF_WORLD_BOARD_FILE_SUFFIX;
 
 /** The version of the format this BaseHalf reads and writes. */
 export const BASEHALF_BOARD_FORMAT_VERSION = 1;
@@ -27,7 +27,7 @@ export const BASEHALF_BOARD_ROUTING_TIME = 60000;
 
 /** Whether a file of this name is a board file. */
 export function isBaseHalfBoardFileName(name: string): boolean {
-	return name.length > BASEHALF_BOARD_FILE_SUFFIX.length && name.toLowerCase().endsWith(BASEHALF_BOARD_FILE_SUFFIX);
+	return isBaseHalfWorldBoardFileName(name);
 }
 
 export type BaseHalfBoardVec2 = readonly [number, number];

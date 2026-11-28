@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
-import { baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
-import { BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
+import { BASEHALF_WORLD_BOARD_COLOR, BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
@@ -28,9 +28,11 @@ export interface IBaseHalfWorldBuiltObject {
 	readonly color: string | undefined;
 	/** The file and the object this object was taken from, for one that names a file. */
 	readonly from?: { readonly file: string; readonly object: string };
+	/** The board file this object is, for one that is a board (docs/specs/worlds.md, "A board in a world"). */
+	readonly board?: string;
 	/** Why the object could not be taken from its file, in words. */
 	readonly error?: string;
-	/** The steps that make the body: the object's own, or those of the object it was taken from. */
+	/** The steps that make the body: the object's own, those of the object it was taken from, or those that make a board's solid. */
 	readonly steps: readonly IBaseHalfWorldStepResult[];
 	/** The body of the steps that built, where the object stands, or nothing when the first step failed. */
 	readonly body: BaseHalfWorldBody | undefined;
@@ -100,6 +102,8 @@ interface IResolved {
 	readonly placements: readonly IPlacement[];
 	readonly color: string | undefined;
 	readonly from: { readonly file: string; readonly object: string } | undefined;
+	/** The board file whose solid the steps make, or nothing. */
+	readonly board: string | undefined;
 }
 
 /** Two bodies that share less than this, in cubic millimetres, only touch. */
@@ -153,8 +157,9 @@ export class BaseHalfWorldBuilder {
 	constructor(private readonly kernel: IBaseHalfWorldKernel) { }
 
 	/**
-	 * Builds a world. `used` holds the world files it uses, already read; an
-	 * object that names a file fails in words without them.
+	 * Builds a world. `used` holds the world files and the board files it
+	 * uses, already read; an object that names a file fails in words without
+	 * them.
 	 */
 	build(world: IBaseHalfWorld, used?: IBaseHalfWorldUsedFiles): IBaseHalfWorldBuild {
 		const path = used?.path ?? '';
@@ -406,8 +411,23 @@ export class BaseHalfWorldBuilder {
 	 */
 	private resolve(object: IBaseHalfWorldObject, path: string, used: IBaseHalfWorldUsedFiles | undefined, trail: readonly string[]): IResolved {
 		const placement: IPlacement = { rotate: object.rotate, at: object.at };
+		// What is wrong with a file, as a sentence that names it.
+		const problemOf = (written: string, problem: string) => `The file ${written} ${problem}${/[.!?]$/.test(problem) ? '' : '.'}`;
+		if (object.board !== undefined) {
+			// A board is the steps that the engine of boards made of it: its solid, in the board's own directions.
+			const file = baseHalfWorldUsedPath(path, object.board);
+			if (!used?.boards) {
+				throw new ObjectError(`The board ${object.board} was not read: a world with a board is built by the command for agents, and not yet for a card or a view.`);
+			}
+			const found = used.boards.get(file);
+			if (!found?.steps) {
+				throw new ObjectError(problemOf(object.board, found?.problem ?? BASEHALF_WORLD_FILE_NOT_THERE));
+			}
+			// The bodies are kept by the board file, so that every object that is this board shares them.
+			return { shape: `${file}\n board`, steps: found.steps, placements: [placement], color: object.color ?? BASEHALF_WORLD_BOARD_COLOR, from: undefined, board: file };
+		}
 		if (!object.source) {
-			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: [placement], color: object.color, from: undefined };
+			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: [placement], color: object.color, from: undefined, board: undefined };
 		}
 		const file = baseHalfWorldUsedPath(path, object.source.file);
 		const name = (which: string) => which.slice(which.lastIndexOf('/') + 1);
@@ -415,11 +435,8 @@ export class BaseHalfWorldBuilder {
 			throw new ObjectError(`${name(file)} would use itself: ${[...trail.slice(trail.indexOf(file)), file].map(name).join(', then ')}.`);
 		}
 		const found = used?.files.get(file);
-		if (!found) {
-			throw new ObjectError(`The file ${object.source.file} is not there or cannot be read.`);
-		}
-		if (!found.world) {
-			throw new ObjectError(`The file ${object.source.file} ${found.problem}${/[.!?]$/.test(found.problem) ? '' : '.'}`);
+		if (!found?.world) {
+			throw new ObjectError(problemOf(object.source.file, found?.problem ?? BASEHALF_WORLD_FILE_NOT_THERE));
 		}
 		const objects = found.world.objects;
 		const wanted = object.source.object;
@@ -435,7 +452,8 @@ export class BaseHalfWorldBuilder {
 			steps: inner.steps,
 			placements: [...inner.placements, placement],
 			color: object.color ?? inner.color,
-			from: inner.from ?? { file, object: taken.name }
+			from: inner.from ?? { file, object: taken.name },
+			board: inner.board
 		};
 	}
 
@@ -480,7 +498,7 @@ export class BaseHalfWorldBuilder {
 			}
 		}
 
-		const from = resolved.from ? { from: resolved.from } : {};
+		const from = { ...(resolved.from ? { from: resolved.from } : {}), ...(resolved.board !== undefined ? { board: resolved.board } : {}) };
 		const last = shape.stages[shape.stages.length - 1];
 		if (!last) {
 			this.release(name);
@@ -980,6 +998,7 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 			return {
 				name: object.name,
 				...(object.from ? { file: object.from.file, object: object.from.object } : {}),
+				...(object.board !== undefined ? { board: object.board } : {}),
 				...(object.error ? { error: object.error } : {}),
 				steps: object.steps.map(step => step.state === 'failed' ? { name: step.name, state: step.state, error: step.error } : { name: step.name, state: step.state }),
 				...(object.bounds && measure ? {

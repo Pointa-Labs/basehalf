@@ -15,7 +15,7 @@ import { layOutBaseHalfBoard } from '../../common/basehalfBoardLayout.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { IBaseHalfBoardReport, baseHalfBoardReport } from '../../common/basehalfBoardReport.js';
 import { BASEHALF_BOARD_ENGINE_MODULE, loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
-import { boardWithCopperThroughHole, boardWithPartsOnEachOther, boardWithTrappedNet, measuredBoard, turnedBoard } from '../common/basehalfBoardTestBoards.js';
+import { boardWithCopperThroughHole, boardWithPartsOnEachOther, boardWithTrappedNet, boardWithUnusedPads, measuredBoard, turnedBoard } from '../common/basehalfBoardTestBoards.js';
 import { readDrill, readGerber } from './basehalfBoardTestGerber.js';
 
 /**
@@ -191,6 +191,17 @@ suite('BaseHalf boards: the engine builds a board (D162)', function () {
 		assert.strictEqual(plated.tools.find(tool => tool.diameter === 0.3)?.holes.length, report.vias);
 		assert.strictEqual(plated.tools.reduce((sum, tool) => sum + tool.holes.length, 0), report.vias + built.layout.pads.filter(pad => pad.drill).length);
 		assert.deepStrictEqual(readDrill(files.get('drill_npth.drl')!).tools.map(tool => [tool.diameter, tool.holes.length]), [[0.7, 2]]);
+	});
+
+	test('the copper keeps away from pads that no net names, and from a hole, that lie between the pins of a net', () => {
+		const built = build(boardWithUnusedPads());
+		const report = baseHalfBoardReport(built);
+		// Ten of the fourteen pads are in no net, and each lies on the line between the two pins of its row's net.
+		assert.deepStrictEqual(built.layout.pads.filter(pad => pad.net === undefined).map(pad => pad.name), ['R1.2', 'R2.1', 'R2.2', 'R3.1', 'R3.2', 'R4.1', 'R4.2', 'R5.1', 'R6.2', 'R7.1']);
+		assert.deepStrictEqual(report.findings, []);
+		assert.deepStrictEqual([report.ok, report.connected], [true, [{ net: 'N', connected: true }, { net: 'M', connected: true }]]);
+		// Both nets are drawn on the side of their pads: the copper goes round what lies between, not under it.
+		assert.deepStrictEqual([report.vias, built.copper.nets.map(net => [...new Set(net.traces.map(trace => trace.side))])], [0, [['top'], ['top']]]);
 	});
 
 	test('a board that is not drawn in its time is reported with its nets not finished', () => {

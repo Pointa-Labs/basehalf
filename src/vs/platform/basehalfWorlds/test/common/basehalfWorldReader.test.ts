@@ -212,6 +212,45 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 		assert.deepStrictEqual(refused('{ "path": [[0, 0], [4, 0], [4, 4]], "center": [1, 1] }'), [['objects[0].steps[0].profile.center', 'A "path" is where its points are; it has no "center".']]);
 	});
 
+	test('an object has steps, or is taken from a file, or is a board: one of the three', () => {
+		const objects = (...written: string[]) => `{\n"world": 1,\n"objects": [\n${written.join(',\n')}\n]\n}`;
+		const read = world(objects(
+			`{ "name": "part", "steps": [ ${BOX} ] }`,
+			'{ "name": "lid", "file": "parts/lid.world.json", "object": "plate" }',
+			'{ "name": "pcb", "board": "../boards/Main.Board.JSON", "at": [0, 0, 4.6], "color": "#1F6F43" }'
+		)).objects;
+		assert.deepStrictEqual(read.map(object => [object.name, object.steps.length, object.source, object.board]), [
+			['part', 1, undefined, undefined],
+			['lid', 0, { file: 'parts/lid.world.json', object: 'plate' }, undefined],
+			['pcb', 0, undefined, '../boards/Main.Board.JSON']
+		]);
+		assert.deepStrictEqual([read[2].at, read[2].rotate, read[2].color], [[0, 0, 4.6], [0, 0, 0], '#1f6f43']);
+		const one = 'An object has "steps" of its own, or is taken from a "file", or is a "board": one of the three.';
+		assert.deepStrictEqual(errors(objects(
+			`{ "name": "a", "steps": [ ${BOX} ], "file": "lid.world.json" }`,
+			`{ "name": "b", "steps": [ ${BOX} ], "board": "main.board.json" }`,
+			'{ "name": "c", "file": "lid.world.json", "board": "main.board.json" }',
+			'{ "name": "d" }',
+			'{ "name": "e", "board": "main.board.json", "object": "pcb" }',
+			'{ "name": "f", "board": "main.world.json" }',
+			'{ "name": "g", "board": 3 }',
+			'{ "name": "h", "board": "/boards/main.board.json" }',
+			'{ "name": "i", "board": ".board.json" }',
+			'{ "name": "j", "file": "main.board.json" }'
+		)).map(error => [error.path, error.line, error.message]), [
+			['objects[0].file', 4, one],
+			['objects[1].board', 5, one],
+			['objects[2].board', 6, one],
+			['objects[3].steps', 7, 'An object has "steps", or a "file" it is taken from, or a "board" it is.'],
+			['objects[4].object', 8, '"object" goes with "file".'],
+			['objects[5].board', 9, '"board" is the path of a board file, whose name ends in .board.json.'],
+			['objects[6].board', 10, '"board" is the path of a board file, whose name ends in .board.json.'],
+			['objects[7].board', 11, '"board" is a path from the folder of this file, with forward slashes, such as "main.board.json" or "../boards/main.board.json".'],
+			['objects[8].board', 12, '"board" is the path of a board file, whose name ends in .board.json.'],
+			['objects[9].file', 13, '"file" is the path of a world file, whose name ends in .world.json.']
+		]);
+	});
+
 	test('sizes that make no solid are refused where they are written', () => {
 		const messages = errors(oneObject([
 			'{ "name": "flat", "do": "box", "from": [0, 0, 0], "to": [10, 0, 5] }',

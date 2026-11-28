@@ -85,6 +85,11 @@ history still finds its file.
   the two lists in `common/`, which import only each other and what a board
   file shares with a world file from `platform/basehalfWorlds/common/`, and
   the command with its loader of the libraries in `node/` (D162). The
+  engine of worlds imports nothing of boards: a board that is an object of
+  a world reaches it as the steps of a solid, which
+  `basehalfBoards/common/basehalfBoardSolid.ts` makes, among the files a
+  world uses. Only the command of worlds, in `node/`, imports the loader
+  of the libraries, and loads them when a world names a board. The
   libraries are reached through one module,
   `extensions/basehalf/board-engine-src/`, which is built into the bundle
   `extensions/basehalf/board-engine-out/boardEngine.js`; no file under `src/`
