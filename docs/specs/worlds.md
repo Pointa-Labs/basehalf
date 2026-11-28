@@ -518,8 +518,9 @@ against what is around it.
   one.
 - The body is then turned and moved by the object's `rotate` and `at`, and
   has the object's `color`, or else the green of a board, `#1f6f43`. The
-  parts on it are drawn dark in the command's pictures, so that they are
-  told from the board; a section draws the whole object in its one colour.
+  parts on it are drawn dark in the command's pictures, on the card, and
+  in the world view, so that they are told from the board; a section
+  draws the whole object in its one colour.
 - A part's block is the place its footprint takes on the board, pads and
   all, and not the part's own body, which is often smaller: a header's
   pads are wider than its plastic. What is checked against it errs to the

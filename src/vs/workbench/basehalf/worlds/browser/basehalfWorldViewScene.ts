@@ -18,6 +18,8 @@ import { IBaseHalfWorldViewVendor } from './basehalfWorldViewVendor.js';
 export interface IBaseHalfWorldSceneBody {
 	readonly mesh: IBaseHalfWorldMesh;
 	readonly color: BaseHalfWorldColor;
+	/** The colour of each face that has one of its own, by the face's place in the body's faces. */
+	readonly faceColors?: readonly (BaseHalfWorldColor | undefined)[];
 }
 
 /** What is drawn as selected: faces of a body tinted, and lines drawn stronger. */
@@ -92,19 +94,22 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 // faces, so a round face is lit smoothly and the line between two faces is sharp.
 const BODY_VERTEX_SHADER = `
 attribute float marked;
+attribute vec3 paint;
 varying vec3 vNormal;
+varying vec3 vPaint;
 varying float vMarked;
 void main() {
 	vNormal = normalMatrix * normal;
+	vPaint = paint;
 	vMarked = marked;
 	gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const BODY_FRAGMENT_SHADER = `
-uniform vec3 bodyColor;
 uniform vec4 tint;
 uniform vec3 light;
 uniform float ambient;
 varying vec3 vNormal;
+varying vec3 vPaint;
 varying float vMarked;
 void main() {
 	vec3 normal = normalize(vNormal);
@@ -113,7 +118,7 @@ void main() {
 		normal = -normal;
 	}
 	float lit = ambient + (1.0 - ambient) * max(0.0, dot(normal, light));
-	vec3 color = mix(bodyColor * lit, tint.rgb, tint.a * step(0.5, vMarked));
+	vec3 color = mix(vPaint * lit, tint.rgb, tint.a * step(0.5, vMarked));
 	gl_FragColor = vec4(color, 1.0);
 }`;
 
@@ -344,12 +349,27 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		geometry.setAttribute('normal', new three.BufferAttribute(source.normals, 3));
 		const marked = new Float32Array(source.positions.length / 3);
 		geometry.setAttribute('marked', new three.BufferAttribute(marked, 1));
+		// The colour of each corner: the body's, or that of its face where the face has one. A corner belongs to one face.
+		const paint = new Float32Array(source.positions.length);
+		for (let corner = 0; corner < paint.length; corner += 3) {
+			paint[corner] = body.color[0] / 255; paint[corner + 1] = body.color[1] / 255; paint[corner + 2] = body.color[2] / 255;
+		}
+		if (body.faceColors) {
+			for (let triangle = 0; triangle < source.triangleFaces.length; triangle++) {
+				const own = body.faceColors[source.triangleFaces[triangle]];
+				if (own) {
+					for (let i = 0; i < 3; i++) {
+						paint.set([own[0] / 255, own[1] / 255, own[2] / 255], source.triangles[triangle * 3 + i] * 3);
+					}
+				}
+			}
+		}
+		geometry.setAttribute('paint', new three.BufferAttribute(paint, 3));
 		geometry.setIndex(new three.BufferAttribute(source.triangles, 1));
 		const material = new three.ShaderMaterial({
 			vertexShader: BODY_VERTEX_SHADER,
 			fragmentShader: BODY_FRAGMENT_SHADER,
 			uniforms: {
-				bodyColor: { value: [body.color[0] / 255, body.color[1] / 255, body.color[2] / 255] },
 				tint: { value: [...this.colors.tint] },
 				light: { value: [...this.light] },
 				ambient: { value: BASEHALF_WORLD_LIGHT.ambient }

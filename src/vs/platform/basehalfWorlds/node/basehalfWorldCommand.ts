@@ -13,7 +13,7 @@ import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, BASEHALF_WORLD_PICTURE_SHARED, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
-import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, drawBaseHalfWorldPicture, IBaseHalfWorldMesh, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
+import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, baseHalfWorldMeshPart, baseHalfWorldPictureBodies, drawBaseHalfWorldPicture, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
@@ -213,19 +213,6 @@ function chosenNames(build: IBaseHalfWorldBuild, chosen: IChosen): ReadonlySet<s
 	return new Set(chosen.objects ?? all.filter(name => !chosen.hide?.includes(name)));
 }
 
-/** A mesh with only some of its triangles, and its edges or none. */
-function partOf(mesh: IBaseHalfWorldMesh, keep: (triangle: number) => boolean, edges: boolean): IBaseHalfWorldMesh {
-	const triangles: number[] = [];
-	const triangleFaces: number[] = [];
-	for (let triangle = 0; triangle < mesh.triangleFaces.length; triangle++) {
-		if (keep(triangle)) {
-			triangles.push(mesh.triangles[triangle * 3], mesh.triangles[triangle * 3 + 1], mesh.triangles[triangle * 3 + 2]);
-			triangleFaces.push(mesh.triangleFaces[triangle]);
-		}
-	}
-	return { positions: mesh.positions, normals: mesh.normals, triangles: Uint32Array.from(triangles), triangleFaces: Uint32Array.from(triangleFaces), edges: edges ? mesh.edges : new Float32Array(0) };
-}
-
 /**
  * Runs what follows `--world`. Paths are taken from `cwd`, the folder the
  * command runs in. It reads the world file and writes only the file `out`
@@ -360,26 +347,15 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				for (const object of objects) {
 					const color = baseHalfWorldColor(object.color);
 					if (!section) {
-						const mesh = builder.mesh(object)!;
-						const own = object.faceColors;
-						if (!own || own.every(each => each === undefined)) {
-							bodies.push({ mesh, color });
-							continue;
-						}
-						// The faces with a colour of their own are drawn in it, the others in the object's; the edges are drawn once.
-						const colours = [...new Set(own)];
-						colours.forEach((written, index) => bodies.push({
-							mesh: partOf(mesh, triangle => own[mesh.triangleFaces[triangle]] === written, index === 0),
-							color: written === undefined ? color : baseHalfWorldColor(written)
-						}));
+						bodies.push(...baseHalfWorldPictureBodies(builder.mesh(object)!, color, object.faceColors, baseHalfWorldColor));
 						continue;
 					}
 					const open = builder.sectionMesh(object, section.axis, section.at, side);
 					if (open) {
 						const cut = new Set(open.cut);
-						bodies.push({ mesh: partOf(open.mesh, triangle => !cut.has(triangle), true), color });
+						bodies.push({ mesh: baseHalfWorldMeshPart(open.mesh, triangle => !cut.has(triangle), true), color });
 						if (cut.size > 0) {
-							bodies.push({ mesh: partOf(open.mesh, triangle => cut.has(triangle), false), color: [color[0] * SECTION_TONE, color[1] * SECTION_TONE, color[2] * SECTION_TONE] });
+							bodies.push({ mesh: baseHalfWorldMeshPart(open.mesh, triangle => cut.has(triangle), false), color: [color[0] * SECTION_TONE, color[1] * SECTION_TONE, color[2] * SECTION_TONE] });
 						}
 					}
 				}

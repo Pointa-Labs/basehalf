@@ -17,7 +17,7 @@ import { BaseHalfWorldBuilder } from '../../../src/vs/platform/basehalfWorlds/co
 import { baseHalfWorldFaceNameText } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldFaceNames.js';
 import type { BaseHalfWorldUsedBoard, IBaseHalfWorldUsedFiles } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { type BaseHalfWorldKernelModule, instantiateBaseHalfWorldKernel } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldKernelModule.js';
-import { type BaseHalfWorldColor, drawBaseHalfWorldPicture, type IBaseHalfWorldMesh } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPicture.js';
+import { type BaseHalfWorldColor, baseHalfWorldPictureBodies, drawBaseHalfWorldPicture, type IBaseHalfWorldMesh } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { BASEHALF_WORLD_WORKER_BOARDS, BASEHALF_WORLD_WORKER_FAILED, BASEHALF_WORLD_WORKER_LOADED, BASEHALF_WORLD_WORKER_READY, type BaseHalfWorldBuildReply, type BaseHalfWorldWorkerRequest, type IBaseHalfWorldBuildRequest, type IBaseHalfWorldBuiltObjectData, type IBaseHalfWorldInterferenceData } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
 
 interface IWorkerScope {
@@ -129,7 +129,7 @@ function build(request: IBaseHalfWorldBuildRequest, used: IBaseHalfWorldUsedFile
 		if (mesh) {
 			transfer.push(mesh.positions.buffer, mesh.normals.buffer, mesh.triangles.buffer, mesh.triangleFaces.buffer, mesh.edges.buffer);
 		}
-		return { name: object.name, color: object.color, from: object.from, error: object.error, steps: object.steps, faces: object.faces.map(baseHalfWorldFaceNameText), bounds: object.bounds, mesh };
+		return { name: object.name, color: object.color, faceColors: object.faceColors, from: object.from, error: object.error, steps: object.steps, faces: object.faces.map(baseHalfWorldFaceNameText), bounds: object.bounds, mesh };
 	});
 	let picture: { width: number; height: number; pixels: Uint8ClampedArray } | undefined;
 	if (request.picture && meshes.size > 0) {
@@ -137,7 +137,7 @@ function build(request: IBaseHalfWorldBuildRequest, used: IBaseHalfWorldUsedFile
 		const drawn = drawBaseHalfWorldPicture(
 			built.objects.flatMap(object => {
 				const mesh = meshes.get(object.name);
-				return mesh ? [{ mesh, color: color(object.color, wanted.bodyColor) }] : [];
+				return mesh ? baseHalfWorldPictureBodies(mesh, color(object.color, wanted.bodyColor), object.faceColors, written => color(written, wanted.bodyColor)) : [];
 			}),
 			{ width: wanted.width, height: wanted.height, view: wanted.view, background: undefined, edgeColor: wanted.edgeColor });
 		picture = { width: drawn.width, height: drawn.height, pixels: drawn.pixels };

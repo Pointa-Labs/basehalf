@@ -35,6 +35,34 @@ export interface IBaseHalfWorldPictureBody {
 	readonly color: BaseHalfWorldColor;
 }
 
+/** The part of a mesh whose triangles are kept, with the edges of the whole or with none. */
+export function baseHalfWorldMeshPart(mesh: IBaseHalfWorldMesh, keep: (triangle: number) => boolean, edges: boolean): IBaseHalfWorldMesh {
+	const triangles: number[] = [];
+	const triangleFaces: number[] = [];
+	for (let triangle = 0; triangle < mesh.triangleFaces.length; triangle++) {
+		if (keep(triangle)) {
+			triangles.push(mesh.triangles[triangle * 3], mesh.triangles[triangle * 3 + 1], mesh.triangles[triangle * 3 + 2]);
+			triangleFaces.push(mesh.triangleFaces[triangle]);
+		}
+	}
+	return { positions: mesh.positions, normals: mesh.normals, triangles: Uint32Array.from(triangles), triangleFaces: Uint32Array.from(triangleFaces), edges: edges ? mesh.edges : new Float32Array(0) };
+}
+
+/**
+ * A body as the bodies a picture draws: one, or, where faces have a colour
+ * of their own (the parts of a board), one for each colour. The faces
+ * without one are drawn in the body's, and the edges are drawn once.
+ */
+export function baseHalfWorldPictureBodies(mesh: IBaseHalfWorldMesh, color: BaseHalfWorldColor, faceColors: readonly (string | undefined)[] | undefined, colorOf: (written: string) => BaseHalfWorldColor): IBaseHalfWorldPictureBody[] {
+	if (!faceColors || faceColors.every(each => each === undefined)) {
+		return [{ mesh, color }];
+	}
+	return [...new Set(faceColors)].map((written, index) => ({
+		mesh: baseHalfWorldMeshPart(mesh, triangle => faceColors[mesh.triangleFaces[triangle]] === written, index === 0),
+		color: written === undefined ? color : colorOf(written)
+	}));
+}
+
 export const BASEHALF_WORLD_VIEWS = ['iso', 'below', 'front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 export type BaseHalfWorldView = typeof BASEHALF_WORLD_VIEWS[number];
 

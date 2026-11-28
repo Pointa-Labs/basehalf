@@ -80,6 +80,8 @@ export type BaseHalfWorldWorkerRequest = IBaseHalfWorldWorkerStart | IBaseHalfWo
 export interface IBaseHalfWorldBuiltObjectData {
 	readonly name: string;
 	readonly color: string | undefined;
+	/** For a body whose faces have colours of their own, as the parts of a board have: the colour of each face, or nothing for a face in the object's colour. */
+	readonly faceColors?: readonly (string | undefined)[];
 	/** The file and the object this object was taken from, for one that names a file. */
 	readonly from: { readonly file: string; readonly object: string } | undefined;
 	/** Why the object could not be taken from its file, in words. */

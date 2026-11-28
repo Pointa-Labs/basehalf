@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BaseHalfWorldView, drawBaseHalfWorldPicture, IBaseHalfWorldPicture } from '../../common/basehalfWorldPicture.js';
+import { baseHalfWorldPictureBodies, BaseHalfWorldView, drawBaseHalfWorldPicture, IBaseHalfWorldPicture } from '../../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../../common/basehalfWorldPng.js';
 import { boxMesh } from './basehalfWorldTestMeshes.js';
 
@@ -54,6 +54,28 @@ suite('BaseHalf worlds: the picture of a world (D161)', () => {
 			}
 		}
 		assert.ok(darkest < 60, `the darkest point is ${darkest}`);
+	});
+
+	test('a body whose faces have colours of their own is drawn as one body for each colour, with its edges once', () => {
+		const mesh = boxMesh([-50, -35, 0], [50, 35, 30]);
+		const faces = Math.max(...mesh.triangleFaces) + 1;
+		const colorOf = (written: string): [number, number, number] => written === 'dark' ? [40, 40, 40] : [250, 0, 0];
+		// No face with a colour of its own: the body as it is.
+		assert.deepStrictEqual(baseHalfWorldPictureBodies(mesh, GREY, undefined, colorOf), [{ mesh, color: GREY }]);
+		assert.deepStrictEqual(baseHalfWorldPictureBodies(mesh, GREY, new Array(faces).fill(undefined), colorOf), [{ mesh, color: GREY }]);
+		// Two faces dark, one red, the others the body's.
+		const own = Array.from({ length: faces }, (_, face) => face < 2 ? 'dark' : face === 2 ? 'red' : undefined);
+		const bodies = baseHalfWorldPictureBodies(mesh, GREY, own, colorOf);
+		assert.deepStrictEqual(bodies.map(body => [body.color, body.mesh.triangleFaces.length, body.mesh.edges.length > 0]), [
+			[[40, 40, 40], 4, true],
+			[[250, 0, 0], 2, false],
+			[GREY, mesh.triangleFaces.length - 6, false]
+		]);
+		assert.ok(bodies.every(body => [...body.mesh.triangleFaces].every(face => colorOf(own[face] ?? '')[0] === body.color[0] || own[face] === undefined)));
+		// The picture of the parts is the picture of the whole where the colours are one.
+		const whole = drawBaseHalfWorldPicture([{ mesh, color: GREY }], { width: 120, height: 90, view: 'iso', background: undefined, edgeColor: BLACK });
+		const parts = drawBaseHalfWorldPicture(baseHalfWorldPictureBodies(mesh, GREY, own, () => [...GREY]), { width: 120, height: 90, view: 'iso', background: undefined, edgeColor: BLACK });
+		assert.deepStrictEqual([...parts.pixels], [...whole.pixels]);
 	});
 
 	test('with a background, every point of the picture is opaque', () => {

@@ -471,7 +471,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.parts = new Map(built.objects.flatMap(object => object.from && resource ? [[object.name, { resource: resource.with({ path: object.from.file }), object: object.from.object }] as const] : []));
 		this.interferences = built.interferences;
 		this.meshes = built.objects.map(object => object.mesh);
-		scene.setBodies(built.objects.map(object => object.mesh ? { mesh: object.mesh, color: baseHalfWorldColor(object.color) } : undefined));
+		scene.setBodies(built.objects.map(object => object.mesh ? { mesh: object.mesh, color: baseHalfWorldColor(object.color), faceColors: object.faceColors?.map(written => written === undefined ? undefined : baseHalfWorldColor(written)) } : undefined));
 		// The space each pair shares is drawn over the bodies, which keep their own colours and edges.
 		const shared = built.interferences.flatMap(pair => pair.mesh ? [pair.mesh] : []);
 		scene.setSharedSpaces(shared);
