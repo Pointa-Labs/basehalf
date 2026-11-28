@@ -12,11 +12,11 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { baseHalfWorldVersion } from './basehalfWorlds.js';
 
 /**
- * The world files a world uses, read for the window
- * (docs/specs/worlds.md, "Objects from other files"). The card's picture and
- * the world view both read them here, each from the folder of the file that
- * names it, and both follow what was read: a world is built again when one
- * of these files changes, appears, or goes.
+ * The world files and the board files a world uses, read for the window
+ * (docs/specs/worlds.md, "Objects from other files" and "A board in a
+ * world"). The card's picture and the world view both read them here, each
+ * from the folder of the file that names it, and both follow what was read:
+ * a world is built again when one of these files changes, appears, or goes.
  */
 
 /** A world file is text that a person or an agent writes: a larger file is not read. */
@@ -32,9 +32,19 @@ export interface IBaseHalfWorldUsedFileRead {
 export interface IBaseHalfWorldUsedRead {
 	/** What the engine is given with the world; nothing for a world that uses no file. */
 	readonly used: IBaseHalfWorldUsedFiles | undefined;
-	/** Every file the world uses, through however many files, in the order they were read. */
+	/** Every file the world uses, world files and board files, through however many files, in the order they were read. */
 	readonly files: readonly IBaseHalfWorldUsedFileRead[];
+	/**
+	 * The text of each board file that was read, by its path; nothing for a
+	 * world that names no board. The window has no library of footprints, so
+	 * it reads a board as text, and the engine's worker reads the text into
+	 * the board's solid.
+	 */
+	readonly boards: ReadonlyMap<string, string> | undefined;
 }
+
+/** What the window says of a board whose text it read, until the engine's worker has read the text: an engine that reads no board answers with it. */
+export const BASEHALF_WORLD_BOARD_NOT_READ_YET = 'was read as text, and the engine did not read it as a board';
 
 /** The text of a world file without the mark of the byte order, which is no part of it. */
 export function baseHalfWorldFileText(text: string): string {
@@ -46,13 +56,15 @@ export function baseHalfWorldFileText(text: string): string {
  * the world file with another path: the path a world file names is taken
  * from the folder of that file, and may lead out of the workspace folder.
  * A file that is not there or cannot be read fails the objects that name it,
- * in the engine's words, and is listed without a version.
+ * in the engine's words, and is listed without a version. A board file is
+ * read as its text, which the engine's worker reads into the board's solid.
  */
 export async function readBaseHalfWorldUsedFiles(fileService: Pick<IFileService, 'readFile'>, resource: URI, world: IBaseHalfWorld): Promise<IBaseHalfWorldUsedRead> {
-	if (!world.objects.some(object => object.source)) {
-		return { used: undefined, files: [] };
+	if (!world.objects.some(object => object.source || object.board !== undefined)) {
+		return { used: undefined, files: [], boards: undefined };
 	}
 	const files: IBaseHalfWorldUsedFileRead[] = [];
+	const boards = new Map<string, string>();
 	const used = await gatherBaseHalfWorldFiles(world, resource.path, async path => {
 		const file = resource.with({ path });
 		try {
@@ -63,8 +75,19 @@ export async function readBaseHalfWorldUsedFiles(fileService: Pick<IFileService,
 			files.push({ resource: file, version: undefined });
 			return undefined;
 		}
+	}, async path => {
+		const file = resource.with({ path });
+		try {
+			const content = await fileService.readFile(file, { limits: { size: BASEHALF_WORLD_FILE_MAX_BYTES } });
+			files.push({ resource: file, version: baseHalfWorldVersion(content) });
+			boards.set(path, baseHalfWorldFileText(content.value.toString()));
+			return { problem: BASEHALF_WORLD_BOARD_NOT_READ_YET };
+		} catch {
+			files.push({ resource: file, version: undefined });
+			return undefined;
+		}
 	});
-	return { used, files };
+	return { used, files, boards: boards.size > 0 ? boards : undefined };
 }
 
 /**

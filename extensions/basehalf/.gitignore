@@ -4,6 +4,7 @@ content-viewer-out/
 markdown-rich-out/
 world-engine-out/
 board-engine-out/
+board-worker-out/
 world-view-vendor-out/
 node_modules/
 *.tsbuildinfo

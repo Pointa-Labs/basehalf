@@ -95,8 +95,27 @@ export interface IBaseHalfAgentSelectionWorld {
 	readonly world: IBaseHalfAgentSelectionWorldPart;
 }
 
-/** What a view of Card Detail tells of its selection: text, an open comment, or a part of a world. */
-export type BaseHalfAgentSelectionDetail = IBaseHalfAgentSelectionText | IBaseHalfAgentSelectionDocumentText | IBaseHalfAgentSelectionComment | IBaseHalfAgentSelectionWorld;
+/** What is selected on a board: nothing of it for the board itself, a part, or a net, with the pin for a pad. */
+export interface IBaseHalfAgentSelectionBoardPart {
+	/** The selected part by its name in the file: `U1`. */
+	readonly part?: string;
+	/** The net of the selected pad, trace, or via, by its name in the file. */
+	readonly net?: string;
+	/** The pin of the selected pad, as a net of the file names it: `U1.VIN`. */
+	readonly pin?: string;
+	/** Where the click hit, in the board's millimetres, to a thousandth. */
+	readonly point?: readonly [number, number];
+}
+
+/** A board open in the board view of Card Detail, and what is selected on it (boards, "The board view"). */
+export interface IBaseHalfAgentSelectionBoard {
+	/** The board file, relative to the workspace folder. */
+	readonly path: string;
+	readonly board: IBaseHalfAgentSelectionBoardPart;
+}
+
+/** What a view of Card Detail tells of its selection: text, an open comment, a part of a world, or a part of a board. */
+export type BaseHalfAgentSelectionDetail = IBaseHalfAgentSelectionText | IBaseHalfAgentSelectionDocumentText | IBaseHalfAgentSelectionComment | IBaseHalfAgentSelectionWorld | IBaseHalfAgentSelectionBoard;
 
 /**
  * What the view of Card Detail that is shown told of its selection, as the
@@ -104,7 +123,7 @@ export type BaseHalfAgentSelectionDetail = IBaseHalfAgentSelectionText | IBaseHa
  * shows: what a view told of another file, as of the one it showed before,
  * counts for nothing.
  */
-export function baseHalfAgentSelectionOfDetail(told: BaseHalfAgentSelectionDetail | undefined, detailPath: string): Pick<IBaseHalfAgentSelectionInput, 'text' | 'comment' | 'world'> {
+export function baseHalfAgentSelectionOfDetail(told: BaseHalfAgentSelectionDetail | undefined, detailPath: string): Pick<IBaseHalfAgentSelectionInput, 'text' | 'comment' | 'world' | 'board'> {
 	if (!told || told.path !== detailPath) {
 		return {};
 	}
@@ -113,6 +132,9 @@ export function baseHalfAgentSelectionOfDetail(told: BaseHalfAgentSelectionDetai
 	}
 	if (hasKey(told, { world: true })) {
 		return { world: told };
+	}
+	if (hasKey(told, { board: true })) {
+		return { board: told };
 	}
 	return { text: told };
 }
@@ -137,6 +159,8 @@ export interface IBaseHalfAgentSelectionInput {
 	readonly comment?: IBaseHalfAgentSelectionComment;
 	/** The world that the world view of Card Detail shows, and what is selected in it. */
 	readonly world?: IBaseHalfAgentSelectionWorld;
+	/** The board that the board view of Card Detail shows, and what is selected on it. */
+	readonly board?: IBaseHalfAgentSelectionBoard;
 }
 
 /** What is recorded (the selection agents can see, "What is recorded"). */
@@ -161,12 +185,13 @@ export type BaseHalfAgentSelection =
 		readonly cut: boolean;
 	}
 	| { readonly selected: 'comment'; readonly path: string; readonly comment: string; readonly quote?: string; readonly text: string }
-	| ({ readonly selected: 'world'; readonly path: string; readonly caption?: IBaseHalfAgentSelectionCaption } & IBaseHalfAgentSelectionWorldPart);
+	| ({ readonly selected: 'world'; readonly path: string; readonly caption?: IBaseHalfAgentSelectionCaption } & IBaseHalfAgentSelectionWorldPart)
+	| ({ readonly selected: 'board'; readonly path: string; readonly caption?: IBaseHalfAgentSelectionCaption } & IBaseHalfAgentSelectionBoardPart);
 
 /**
- * The rule: selected text wins, then the world Card Detail shows in its world
- * view, then the card Card Detail shows, then the selected cards, then the
- * folder of the canvas.
+ * The rule: selected text wins, then the world or the board Card Detail
+ * shows in its own view, then the card Card Detail shows, then the selected
+ * cards, then the folder of the canvas.
  */
 export function baseHalfAgentSelectionFor(input: IBaseHalfAgentSelectionInput): BaseHalfAgentSelection {
 	// An open comment is what the user is on (comments, "Agents").
@@ -212,6 +237,20 @@ export function baseHalfAgentSelectionFor(input: IBaseHalfAgentSelectionInput): 
 			...(object !== undefined && file !== undefined ? { file } : {}),
 			// A face is recorded whole or not at all: its step, its name, and the point.
 			...(object !== undefined && step !== undefined && face !== undefined && point ? { step, face, point: [roundToThousandth(point[0]), roundToThousandth(point[1]), roundToThousandth(point[2])] as const } : {})
+		};
+	}
+	// A board in its view is recorded as a board, with the part or the net that is selected on it (boards, "The board view").
+	if (input.board) {
+		const { part, net, pin, point } = input.board.board;
+		const caption = input.detail?.path === input.board.path ? input.detail.caption : undefined;
+		const selected = part !== undefined || net !== undefined || pin !== undefined;
+		return {
+			selected: 'board',
+			path: input.board.path,
+			...(caption ? { caption } : {}),
+			// A part, or a net with the pin of a pad: never both.
+			...(part !== undefined ? { part } : { ...(net !== undefined ? { net } : {}), ...(pin !== undefined ? { pin } : {}) }),
+			...(selected && point ? { point: [roundToThousandth(point[0]), roundToThousandth(point[1])] as const } : {})
 		};
 	}
 	const card = (selected: IBaseHalfAgentSelectionCard): BaseHalfAgentSelection => ({
@@ -304,6 +343,22 @@ export function serializeBaseHalfAgentSelection(selection: BaseHalfAgentSelectio
 				lines.push(`step: ${quote(selection.step)}`, `face: ${quote(selection.face)}`, `point: [${selection.point.join(', ')}]`);
 			}
 			break;
+		case 'board':
+			lines.push(`path: ${quote(selection.path)}`);
+			if (selection.part !== undefined) {
+				lines.push(`part: ${quote(selection.part)}`);
+			}
+			if (selection.net !== undefined) {
+				lines.push(`net: ${quote(selection.net)}`);
+			}
+			if (selection.pin !== undefined) {
+				lines.push(`pin: ${quote(selection.pin)}`);
+			}
+			if (selection.point) {
+				// The point is two numbers in millimetres, written as a list on its line.
+				lines.push(`point: [${selection.point.join(', ')}]`);
+			}
+			break;
 	}
 	return `${lines.join('\n')}\n`;
 }
@@ -356,12 +411,35 @@ export function baseHalfAgentSelectionLabel(selection: BaseHalfAgentSelection): 
 			}
 			return { icon, text: baseHalfWorldPartLabel(selection.object, selection.face).slice(0, LABEL_TEXT_LIMIT) };
 		}
+		case 'board': {
+			// The board's own glyph, with the name of the part or of the net and the pin that are selected, or the board's name.
+			const name = selection.path.slice(selection.path.lastIndexOf('/') + 1);
+			const icon = selection.caption?.icon ?? baseHalfItemIcon(name, false);
+			const part = baseHalfBoardPartLabel(selection);
+			return { icon, text: part === undefined ? selection.caption?.name ?? baseHalfItemDisplayName(name, false) : part.slice(0, LABEL_TEXT_LIMIT) };
+		}
 	}
 }
 
 /** How a selected object and its face are named in one line, in the status bar and in the world view alike. */
 export function baseHalfWorldPartLabel(object: string, face: string | undefined): string {
 	return face === undefined ? object : `${object}: ${face}`;
+}
+
+/**
+ * How what is selected on a board is named in one line, in the status bar
+ * and for what reads the window aloud: a part by its name, a net by its
+ * name, and a pad as its net and its pin, `GND: U1.GND`. Nothing while the
+ * board itself is selected.
+ */
+export function baseHalfBoardPartLabel(selected: IBaseHalfAgentSelectionBoardPart): string | undefined {
+	if (selected.part !== undefined) {
+		return selected.part;
+	}
+	if (selected.net !== undefined) {
+		return selected.pin === undefined ? selected.net : `${selected.net}: ${selected.pin}`;
+	}
+	return selected.pin;
 }
 
 export const IBaseHalfAgentSelectionService = createDecorator<IBaseHalfAgentSelectionService>('baseHalfAgentSelectionService');

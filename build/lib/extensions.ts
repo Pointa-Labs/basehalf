@@ -587,6 +587,7 @@ const esbuildMediaScripts: { script: string; tsconfig: string }[] = [
 	{ script: 'basehalf/esbuild.contentViewer.mts', tsconfig: 'basehalf/content-viewer-src/tsconfig.json' },
 	{ script: 'basehalf/esbuild.markdownRich.mts', tsconfig: 'basehalf/markdown-rich-src/tsconfig.json' },
 	{ script: 'basehalf/esbuild.boardEngine.mts', tsconfig: 'basehalf/board-engine-src/tsconfig.json' },
+	{ script: 'basehalf/esbuild.boardWorker.mts', tsconfig: 'basehalf/board-worker-src/tsconfig.json' },
 	{ script: 'basehalf/esbuild.worldEngine.mts', tsconfig: 'basehalf/world-engine-src/tsconfig.json' },
 	{ script: 'basehalf/esbuild.worldViewVendor.mts', tsconfig: 'basehalf/world-view-vendor-src/tsconfig.json' },
 	{ script: 'ipynb/esbuild.notebook.mts', tsconfig: 'ipynb/notebook-src/tsconfig.json' },

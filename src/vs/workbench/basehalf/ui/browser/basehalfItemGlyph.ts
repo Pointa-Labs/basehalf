@@ -123,6 +123,13 @@ function renderGlyphPath(svg: SVGElement, type: BaseHalfItemGlyph): void {
 		appendPath('M3 5.15l5 2.85 5-2.85M8 8v5.7');
 		return;
 	}
+	if (type === 'board') {
+		// A board seen from the top: its outline, a part on it, and two traces that end in pads.
+		appendPath('M3 2.5h10a.5.5 0 0 1 .5.5v10a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5z');
+		appendPath('M6.5 6.5h3v3h-3z');
+		appendPath('M5 4.5v2.5h1.5M11 11.5V9H9.5');
+		return;
+	}
 	if (type === 'coverShown' || type === 'coverHidden') {
 		// An eye, crossed out while the cover is hidden.
 		appendPath('M1.8 8C3.3 5.4 5.4 4 8 4s4.7 1.4 6.2 4c-1.5 2.6-3.6 4-6.2 4S3.3 10.6 1.8 8z');

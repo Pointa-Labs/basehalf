@@ -269,6 +269,8 @@ After every change, build the board and look at it. These commands need no windo
 - `basehalf --board '{"footprint": "soic8", "out": "soic8.png"}'` reads no board. It prints what the footprint is: each pad with its `pin`, `at`, and `size`, `pin1`, the `pitch`, `padBox` (the box around the pads), `place` (the box the part takes), and `read` and `sizes`, what the library made of the name. With `out` it writes a picture of the footprint alone with the pin on each pad. `{"footprint": {"pads": [...]}}` does the same for pads you wrote.
 - `basehalf --board '{"footprints": true}'` lists the families of footprints, each with an example name and the `pieces` a name may change after `_`, with the value the example has: a length is written with `mm` (`_w7mm`), a count bare (`_rows2`), a yes as the name alone.
 
+When the user points at something on an open board, `.bh/cache/selection.yaml` has `selected: "board"` with the file's `path`, and for what is selected a `part` (the part's name), or a `net` and, for a pad, its `pin` (`U1.VIN`), with the `point` that was clicked in the board's millimetres. "This resistor" is that part, and "this trace" is that net.
+
 ### Running a board
 
 A board with a microcontroller can be run: BaseHalf runs the firmware a compiler wrote in a model of the chip, against the circuit the nets make, and reports what the board did. Run it as you run a test, after every change of the firmware or of the nets. For that, parts say what they do with `model`; a part without one (a connector, a capacitor, a test point) is not in the circuit.

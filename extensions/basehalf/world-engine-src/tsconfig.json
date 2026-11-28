@@ -8,6 +8,8 @@
 			"DOM",
 			"DOM.Iterable"
 		],
+		// The worker reads a board that a world names with the reader of src/, whose own check does not ask this of it.
+		"noUnusedParameters": false,
 		"skipLibCheck": true,
 		"noEmit": true
 	},

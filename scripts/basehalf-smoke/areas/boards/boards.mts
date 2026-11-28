@@ -1,0 +1,467 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+// Boards in the window (docs/specs/boards.md, "The card" and "The board view", criteria 7 to 10): a window that
+// shows no board loads no engine; the card of a board shows its picture, follows its file, and marks a board that
+// is not right; the board view records the part and the net a click meets, turns the board over, and lists what is
+// not right with a ring at its place; and a world that names a board has the board on its card.
+
+import fs from 'fs';
+import path from 'path';
+import { workspacePath } from '../../context.mts';
+import { installAgentSkill, readSelectionRecord, SELECTION_RECORD_HEADER, selectionStatusText } from '../../lib/agentSkill.mts';
+import { assertCanvasFolder, zoomCanvas } from '../../lib/canvas.mts';
+import { assertCardDetail } from '../../lib/cardDetail.mts';
+import { waitForReading, waitUntil } from '../../lib/steps.mts';
+
+const FOLDER = 'boards';
+const BOARD_PATH = `${FOLDER}/main.board.json`;
+const TRAPPED_PATH = `${FOLDER}/trapped.board.json`;
+const TRAY_PATH = `${FOLDER}/tray.world.json`;
+/** Criterion 7: how long a change of the file may take to show on its card, in milliseconds. */
+const FOLLOW_LIMIT_MS = 3000;
+/** The marks the window sets as its engines start (basehalfBoardEngineService.ts, basehalfWorldEngineService.ts). */
+const BOARD_WORKER_MARK = 'basehalf/boardEngine/willStartWorker';
+const BOARD_LIBRARIES_MARK = 'basehalf/boardEngine/didLoadLibraries';
+const WORLD_BOARDS_MARK = 'basehalf/worldEngine/didLoadBoardLibraries';
+
+/**
+ * The measured board of the specification: 13 parts and 10 nets on two layers, 46 by 30 mm. `at` moves parts, and
+ * `more` adds parts and nets, as the boards of the engine's own tests are made from it
+ * (platform/basehalfBoards/test/common/basehalfBoardTestBoards.ts).
+ */
+function measuredBoard(changes = {}) {
+	const at = (name, x, y) => JSON.stringify(changes.at?.[name] ?? [x, y]);
+	const more = lines => (lines ?? []).map(line => `,\n\t\t${line}`).join('');
+	return `{
+	"board": 1,
+	"outline": { "rect": [46, 30] },
+	"rules": { "clearance": 0.15, "width": 0.2, "via": [0.6, 0.3] },
+	"holes": [
+		{ "name": "H1", "at": [-20, -12.5], "diameter": 2.7 },
+		{ "name": "H2", "at": [20, -12.5], "diameter": 2.7 },
+		{ "name": "H3", "at": [-20, 12.5], "diameter": 2.7 },
+		{ "name": "H4", "at": [20, 12.5], "diameter": 2.7 }
+	],
+	"parts": [
+		{ "name": "J1", "footprint": "usbcmidmount", "at": ${at('J1', -18.5, 0)}, "rotate": 270, "value": "USB-C 16P", "height": 3.2,
+			"pins": { "SH1": 1, "SH2": 2, "SH3": 3, "SH4": 4, "GND_A": 5, "VBUS_A": 6, "SBU2": 7, "CC1": 8, "DN2": 9, "DP1": 10, "DN1": 11, "DP2": 12, "SBU1": 13, "CC2": 14, "VBUS_B": 15, "GND_B": 16 } },
+		{ "name": "R1", "footprint": "0603", "at": ${at('R1', -12.5, -6)}, "value": "5.1k", "height": 0.45 },
+		{ "name": "R2", "footprint": "0603", "at": ${at('R2', -12.5, 6)}, "value": "5.1k", "height": 0.45 },
+		{ "name": "C1", "footprint": "cap0805", "at": ${at('C1', -11, 0)}, "rotate": 90, "value": "10uF", "height": 1.25 },
+		{ "name": "U1", "footprint": "sot223", "at": ${at('U1', -4, 0)}, "value": "AMS1117-3.3", "height": 1.6,
+			"pins": { "GND": 1, "VOUT": 2, "VIN": 3, "TAB": 4 } },
+		{ "name": "C2", "footprint": "cap0805", "at": ${at('C2', 2.5, 0)}, "rotate": 90, "value": "10uF", "height": 1.25 },
+		{ "name": "U2", "footprint": "soic8", "at": ${at('U2', 9, 0)}, "value": "ATtiny85-20SU", "height": 1.75,
+			"pins": { "RESET": 1, "PB3": 2, "PB4": 3, "GND": 4, "PB0": 5, "PB1": 6, "PB2": 7, "VCC": 8 } },
+		{ "name": "C3", "footprint": "cap0603", "at": ${at('C3', 9, 5)}, "value": "100nF", "height": 0.8 },
+		{ "name": "R3", "footprint": "0603", "at": ${at('R3', 9, -5.5)}, "value": "10k", "height": 0.45 },
+		{ "name": "SW1", "footprint": "pushbutton", "at": ${at('SW1', 17, -3)}, "value": "6x6 tactile", "height": 4.3 },
+		{ "name": "R4", "footprint": "0603", "at": ${at('R4', 12, 8.5)}, "value": "1k", "height": 0.45 },
+		{ "name": "D1", "footprint": "led0603", "at": ${at('D1', 16, 8.5)}, "value": "green", "height": 0.6, "pins": { "A": 1, "K": 2 } },
+		{ "name": "J2", "footprint": "pinrow4", "at": ${at('J2', 0, -11)}, "value": "1x4 2.54mm", "height": 8.5,
+			"pins": { "V3": 1, "GND": 2, "SDA": 3, "SCL": 4 } }${more(changes.parts)}
+	],
+	"nets": [
+		{ "name": "VBUS", "pins": ["J1.VBUS_A", "J1.VBUS_B", "U1.VIN", "C1.1"] },
+		{ "name": "GND", "pins": ["J1.GND_A", "J1.GND_B", "J1.SH1", "J1.SH2", "J1.SH3", "J1.SH4", "R1.2", "R2.2", "U1.GND", "C1.2", "C2.2", "U2.GND", "C3.2", "SW1.3", "D1.K", "J2.GND"] },
+		{ "name": "V3", "pins": ["U1.VOUT", "U1.TAB", "C2.1", "U2.VCC", "C3.1", "R3.1", "J2.V3"] },
+		{ "name": "CC1", "pins": ["J1.CC1", "R1.1"] },
+		{ "name": "CC2", "pins": ["J1.CC2", "R2.1"] },
+		{ "name": "BTN", "pins": ["U2.PB3", "SW1.1", "R3.2"] },
+		{ "name": "LED", "pins": ["U2.PB4", "R4.1"] },
+		{ "name": "LED_A", "pins": ["R4.2", "D1.A"] },
+		{ "name": "SDA", "pins": ["U2.PB0", "J2.SDA"] },
+		{ "name": "SCL", "pins": ["U2.PB2", "J2.SCL"] }${more(changes.nets)}
+	]
+}
+`;
+}
+
+/** The measured board with a net whose pins cannot be joined: one of its two pads lies within four pads that close a ring around it. */
+const TRAPPED_BOARD = measuredBoard({
+	parts: [
+		'{ "name": "CAGE", "at": [-4, 9], "footprint": { "pads": [ { "pin": "G", "at": [0, 2], "size": [5, 1], "drill": 0.5 }, { "pin": "G", "at": [0, -2], "size": [5, 1], "drill": 0.5 }, { "pin": "G", "at": [-2, 0], "size": [1, 5], "drill": 0.5 }, { "pin": "G", "at": [2, 0], "size": [1, 5], "drill": 0.5 }, { "pin": "X", "at": [0, 0], "size": [1, 1] } ] } }',
+		'{ "name": "TP1", "at": [3, 9], "footprint": { "pads": [ { "pin": 1, "at": [0, 0], "size": [1, 1] } ] } }'
+	],
+	nets: ['{ "name": "TRAP", "pins": ["CAGE.X", "TP1.1"] }']
+});
+
+/** A tray with the measured board lying in it: a world that names a board. */
+const TRAY_WORLD = `{
+	"world": 1,
+	"objects": [
+		{ "name": "tray", "color": "#c9ced6", "steps": [
+			{ "name": "body", "do": "box", "from": [-26, -18, 0], "to": [26, 18, 8] },
+			{ "name": "hollow", "do": "box", "mode": "cut", "from": [-24, -16, 2], "to": [24, 16, 9] }
+		] },
+		{ "name": "pcb", "board": "main.board.json", "at": [0, 0, 3] }
+	]
+}
+`;
+
+function writeBoard(changes) {
+	fs.writeFileSync(path.join(workspacePath, BOARD_PATH), measuredBoard(changes), 'utf8');
+}
+
+const marks = page => page.evaluate(() => performance.getEntriesByType('mark').map(mark => mark.name).filter(name => name.startsWith('basehalf/')));
+const cardOf = (page, cardPath) => page.locator(`.basehalf-canvas-card[data-basehalf-card-path="${cardPath}"]`);
+
+/** What the card of a board or of a world shows: its picture's address once the picture is drawn, what is drawn in it, and its mark. */
+function readCard(page, cardPath, kind = 'board') {
+	return cardOf(page, cardPath).evaluate((element, kind) => {
+		const face = element.querySelector(`.basehalf-canvas-card-${kind}`);
+		const image = face?.querySelector(`img.basehalf-canvas-card-${kind}-picture`);
+		const mark = face?.querySelector(`.basehalf-canvas-card-${kind}-mark`);
+		const drawn = image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0;
+		let covered = null;
+		let corner = null;
+		if (drawn) {
+			// How many points of the picture something covers: the picture is clear around the board and where no body is.
+			const canvas = document.createElement('canvas');
+			canvas.width = image.naturalWidth;
+			canvas.height = image.naturalHeight;
+			const context = canvas.getContext('2d');
+			context.drawImage(image, 0, 0);
+			const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+			covered = 0;
+			for (let index = 3; index < pixels.length; index += 4) {
+				if (pixels[index] > 127) {
+					covered++;
+				}
+			}
+			corner = pixels[3];
+		}
+		return {
+			state: face?.getAttribute(`data-${kind}`) ?? null,
+			words: face?.querySelector(`.basehalf-canvas-card-${kind}-words`)?.textContent ?? null,
+			source: drawn ? image.currentSrc || image.src : null,
+			size: drawn ? [image.naturalWidth, image.naturalHeight] : null,
+			covered,
+			corner,
+			marked: mark instanceof HTMLElement && !mark.hidden,
+			hover: mark?.getAttribute('data-basehalf-hover') ?? null,
+			title: mark?.hasAttribute('title') ?? false
+		};
+	}, kind);
+}
+
+/** Waits until the card of a file shows another picture than `before`, and answers how long that took. */
+async function waitForNewPicture(page, cardPath, kind, before, started) {
+	await page.waitForFunction(([cardPath, kind, before]) => {
+		const image = document.querySelector(`.basehalf-canvas-card[data-basehalf-card-path="${cardPath}"] img.basehalf-canvas-card-${kind}-picture`);
+		return image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0 && (image.currentSrc || image.src) !== before;
+	}, [cardPath, kind, before], { timeout: 30_000, polling: 50 }).catch(async error => {
+		throw new Error(`The card of ${cardPath} must show a new picture when its file changes: ${JSON.stringify(await readCard(page, cardPath, kind))}`, { cause: error });
+	});
+	return Date.now() - started;
+}
+
+/**
+ * Criterion 10, and the first half of criterion 7: a window that shows no board card loads neither the worker
+ * nor the engine; the first card of a board starts both, and shows the board's picture on the card's own background.
+ */
+export async function assertBoardEngineStartsWithTheFirstBoardCard(page) {
+	// The folder of boards is a card of the root canvas, and no board is shown yet.
+	fs.mkdirSync(path.join(workspacePath, FOLDER), { recursive: true });
+	writeBoard();
+	fs.writeFileSync(path.join(workspacePath, TRAPPED_PATH), TRAPPED_BOARD, 'utf8');
+	await cardOf(page, FOLDER).waitFor({ state: 'visible', timeout: 20_000 });
+	// Long enough for a worker that started with the window, or with the folder's card, to say so.
+	await page.waitForTimeout(1500);
+	const before = { marks: await marks(page), boardCards: await page.locator('.basehalf-canvas-card-board').count(), workers: page.workers().length };
+	if (before.marks.length > 0 || before.boardCards > 0) {
+		throw new Error(`A window that shows no board card loads neither the worker nor the engine: ${JSON.stringify(before)}`);
+	}
+
+	const started = Date.now();
+	await cardOf(page, FOLDER).dblclick();
+	await assertCanvasFolder(page, FOLDER);
+	await zoomCanvas(page, 'fit');
+	const shown = await waitForReading(() => readCard(page, BOARD_PATH), read => read.state === 'picture' && read.source !== null, 'the card of the measured board to show its picture', 60_000);
+	console.log(`[basehalf-smoke] the first card of a board showed its picture ${Date.now() - started} ms after its folder was opened, with the engine started for it`);
+	// The picture is 4:3, the board covers a good part of it, and it is clear around the board: its first point is.
+	if (shown.marked || shown.size[0] !== 960 || shown.size[1] !== 720 || !(shown.covered > 960 * 720 / 4) || shown.corner !== 0) {
+		throw new Error(`The card of a board that is right shows its picture, 4:3, on the card's own background, without a mark: ${JSON.stringify(shown)}`);
+	}
+	const after = { marks: await marks(page), workers: page.workers().length };
+	if (!after.marks.includes(BOARD_WORKER_MARK) || !after.marks.includes(BOARD_LIBRARIES_MARK) || after.marks.includes(WORLD_BOARDS_MARK) || !(after.workers > before.workers)) {
+		throw new Error(`The first card of a board starts the worker and loads the engine, and nothing of worlds: ${JSON.stringify({ before, after })}`);
+	}
+}
+
+/** Criterion 7: the card shows the changed picture within three seconds after an agent moves a part in the file. */
+export async function assertBoardCardFollowsItsFile(page) {
+	// The card of the board whose net cannot be joined is drawn first, so that the engine is free for this card.
+	const trapped = await waitForReading(() => readCard(page, TRAPPED_PATH), read => read.state === 'picture' && read.marked, 'the card of the board with a net that cannot be joined to be marked', 120_000);
+	if (trapped.hover !== '1 net is not connected' || trapped.title) {
+		throw new Error(`The mark of a board says how many nets are not connected, in BaseHalf's own hover: ${JSON.stringify(trapped)}`);
+	}
+	const shown = await readCard(page, BOARD_PATH);
+	const started = Date.now();
+	writeBoard({ at: { R4: [12, 10.5], D1: [16, 10.5] } });
+	const took = await waitForNewPicture(page, BOARD_PATH, 'board', shown.source, started);
+	if (took > FOLLOW_LIMIT_MS) {
+		throw new Error(`The card must show the moved part within ${FOLLOW_LIMIT_MS} ms: it took ${took} ms`);
+	}
+	console.log(`[basehalf-smoke] the card of the board showed the moved parts after ${took} ms`);
+	const changed = await readCard(page, BOARD_PATH);
+	if (changed.state !== 'picture' || changed.marked) {
+		throw new Error(`The new picture is of the board with the moved parts, which is right: ${JSON.stringify(changed)}`);
+	}
+	// A file with an error shows its first error's words on the grey face, and the board put right its picture again.
+	fs.writeFileSync(path.join(workspacePath, BOARD_PATH), measuredBoard().replace('"sot223"', '"sot999x"'), 'utf8');
+	const wrong = await waitForReading(() => readCard(page, BOARD_PATH), read => read.state === 'face', 'the card of a board with an error of its file to say so', 30_000);
+	if (wrong.words !== 'The library of footprints reads no footprint named "sot999x".') {
+		throw new Error(`The grey face says the first error of the file: ${JSON.stringify(wrong)}`);
+	}
+	writeBoard();
+	await waitForReading(() => readCard(page, BOARD_PATH), read => read.state === 'picture' && !read.marked, 'the board put right to show its picture', 30_000);
+}
+
+/** A world that names a board has the board on its card, and follows the board file (worlds, "A board in a world"). */
+export async function assertWorldWithABoardShowsItOnItsCard(page) {
+	fs.writeFileSync(path.join(workspacePath, TRAY_PATH), TRAY_WORLD, 'utf8');
+	await cardOf(page, TRAY_PATH).waitFor({ state: 'visible', timeout: 20_000 });
+	const shown = await waitForReading(() => readCard(page, TRAY_PATH, 'world'), read => read.state === 'picture' && read.source !== null, 'the card of the world with a board to show its picture', 60_000);
+	if (shown.marked || !(shown.covered > 960 * 720 / 5)) {
+		throw new Error(`The card of a world with a board shows the tray and the board, without a mark: ${JSON.stringify(shown)}`);
+	}
+	if (!(await marks(page)).includes(WORLD_BOARDS_MARK)) {
+		throw new Error(`The worker of worlds loads the libraries of boards for a world that names a board: ${JSON.stringify(await marks(page))}`);
+	}
+	// The board gets a part that stands 20 mm high: the world file is as it was, and its picture is another.
+	const started = Date.now();
+	fs.writeFileSync(path.join(workspacePath, BOARD_PATH), measuredBoard().replace('"value": "6x6 tactile", "height": 4.3', '"value": "6x6 tactile", "height": 20'), 'utf8');
+	const took = await waitForNewPicture(page, TRAY_PATH, 'world', shown.source, started);
+	console.log(`[basehalf-smoke] the card of the world showed the changed board after ${took} ms`);
+	const changed = await readCard(page, TRAY_PATH, 'world');
+	if (changed.state !== 'picture' || changed.marked || changed.covered === shown.covered) {
+		throw new Error(`The new picture is of the world with the changed board: ${JSON.stringify({ shown, changed })}`);
+	}
+	// A board that is not there fails its object alone: the tray is drawn, and the card is marked.
+	fs.writeFileSync(path.join(workspacePath, TRAY_PATH), TRAY_WORLD.replace('main.board.json', 'gone.board.json'), 'utf8');
+	const marked = await waitForReading(() => readCard(page, TRAY_PATH, 'world'), read => read.marked, 'the card of a world whose board is not there to be marked', 30_000);
+	if (marked.state !== 'picture' || marked.hover !== '1 object could not be built') {
+		throw new Error(`A board that is not there is an object that could not be built: ${JSON.stringify(marked)}`);
+	}
+	fs.rmSync(path.join(workspacePath, TRAY_PATH));
+	writeBoard();
+	await cardOf(page, TRAY_PATH).waitFor({ state: 'detached', timeout: 20_000 });
+}
+
+const view = page => page.locator('.basehalf-card-detail-surface.active .basehalf-board-view');
+const stage = page => view(page).locator('.basehalf-board-view-stage');
+const readView = page => view(page).evaluate(element => ({
+	state: element.getAttribute('data-board-state'),
+	builds: Number(element.getAttribute('data-board-builds') ?? 0),
+	look: element.getAttribute('data-board-look'),
+	strongPads: Number(element.getAttribute('data-board-strong-pads') ?? 0),
+	ring: element.getAttribute('data-board-ring'),
+	problems: [...element.querySelectorAll('.basehalf-board-view-problems:not(.hidden) .basehalf-board-view-problem')].map(line => line.textContent),
+	pressed: [...element.querySelectorAll('.basehalf-board-view-problems:not(.hidden) button.basehalf-board-view-problem')].map(line => line.getAttribute('aria-pressed')),
+	selected: [...element.querySelectorAll('.basehalf-board-view-selected:not(.hidden) > span')].map(part => part.textContent),
+	zoom: element.querySelector('[data-testid="board-zoom-value"]')?.textContent ?? null,
+	sides: ['top', 'bottom'].map(side => element.querySelector(`[data-testid="board-side-${side}"]`)?.getAttribute('aria-pressed'))
+}));
+
+/** Where a place of the board is in the window, as the view looks at the board now. */
+async function placeInWindow(page, x, y) {
+	const box = await stage(page).boundingBox();
+	const [side, centerX, centerY, scale] = (await view(page).getAttribute('data-board-look')).split(' ');
+	const down = side === 'top' ? -1 : 1;
+	return [box.x + box.width / 2 + (x - Number(centerX)) * Number(scale), box.y + box.height / 2 + down * (y - Number(centerY)) * Number(scale)];
+}
+
+async function waitForBuildAfter(page, builds) {
+	await page.waitForFunction(builds => Number(document.querySelector('.basehalf-card-detail-surface.active .basehalf-board-view')?.getAttribute('data-board-builds')) > builds, builds, { timeout: 60_000 }).catch(async error => {
+		throw new Error(`The changed board must be built again in the open view: ${JSON.stringify(await readView(page))}`, { cause: error });
+	});
+	// The board is drawn at the next frame, and what the view says of itself is of what it drew.
+	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))));
+}
+
+/** How many points of the stage are white, the colour of the rim around what is selected, and the places of the red traces of the top. */
+function readStage(page) {
+	return view(page).evaluate(element => {
+		const canvas = element.querySelector('canvas.basehalf-board-view-canvas');
+		const context = canvas.getContext('2d');
+		const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+		const ratio = canvas.width / canvas.clientWidth;
+		const is = (x, y, color) => {
+			const at = (y * canvas.width + x) * 4;
+			return pixels[at + 3] === 255 && Math.abs(pixels[at] - color[0]) < 3 && Math.abs(pixels[at + 1] - color[1]) < 3 && Math.abs(pixels[at + 2] - color[2]) < 3;
+		};
+		let white = 0;
+		for (let at = 0; at < pixels.length; at += 4) {
+			if (pixels[at] > 250 && pixels[at + 1] > 250 && pixels[at + 2] > 250 && pixels[at + 3] === 255) {
+				white++;
+			}
+		}
+		// Places on the middle of a trace of the top, in pixels of the view, a few of them.
+		const traces = [];
+		const top = [206, 74, 58];
+		for (let y = 6; y < canvas.height - 6; y += 14) {
+			for (let x = 6; x < canvas.width - 6; x += 14) {
+				if (is(x, y, top) && is(x - 2, y, top) && is(x + 2, y, top) && is(x, y - 2, top) && is(x, y + 2, top)) {
+					traces.push([x / ratio, y / ratio]);
+				}
+			}
+		}
+		return { white, traces };
+	});
+}
+
+/**
+ * Criterion 8: in the board view a click on the regulator records `part: "U1"` for agents; a click on a trace of
+ * the net GND records `net: "GND"` and draws every pad of that net stronger; Bottom shows the other side with `x`
+ * to the right.
+ */
+export async function assertBoardViewRecordsThePartAndTheNet(page) {
+	const started = Date.now();
+	await cardOf(page, BOARD_PATH).locator('.basehalf-canvas-card-board').dblclick();
+	await assertCardDetail(page, 'main.board.json');
+	await view(page).waitFor({ state: 'visible', timeout: 20_000 });
+	await page.waitForFunction(() => document.querySelector('.basehalf-card-detail-surface.active .basehalf-board-view')?.getAttribute('data-board-state') === 'built', null, { timeout: 60_000 }).catch(async error => {
+		throw new Error(`The board was not built: ${JSON.stringify(await readView(page))}`, { cause: error });
+	});
+	console.log(`[basehalf-smoke] the board view was open and built after ${Date.now() - started} ms`);
+	const opened = await readView(page);
+	if (opened.builds !== 1 || opened.problems.length > 0 || opened.zoom !== '100%' || opened.selected.length > 0 || !opened.look.startsWith('top ') || opened.sides.join() !== 'true,false') {
+		throw new Error(`The board view must open on the board from the top, fitted, with nothing selected: ${JSON.stringify(opened)}`);
+	}
+	const projections = await page.locator('.basehalf-card-detail-projection').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent));
+	if (projections.length !== 2) {
+		throw new Error(`A board file has the board view and Source: ${JSON.stringify(projections)}`);
+	}
+	await page.waitForFunction(() => document.activeElement?.classList.contains('basehalf-board-view-stage'), null, { timeout: 10_000 }).catch(error => {
+		throw new Error('The board view must take the keyboard when Card Detail has opened', { cause: error });
+	});
+
+	await installAgentSkill(page);
+	const board = `${SELECTION_RECORD_HEADER}selected: "board"\npath: "${BOARD_PATH}"\n`;
+	await waitUntil(() => readSelectionRecord() === board, 'the open board to be recorded', 10_000).catch(error => {
+		throw new Error(`An open board view records the board: the record is ${JSON.stringify(readSelectionRecord())}`, { cause: error });
+	});
+	const plain = await readStage(page);
+
+	// The regulator stands at [-4, 0]: its place between its pads and its tab.
+	await page.mouse.click(...await placeInWindow(page, -4, 1.2));
+	const part = /^selected: "board"\npath: "boards\/main\.board\.json"\npart: "U1"\npoint: \[-4(\.\d+)?, 1\.2(\d+)?\]\n$/;
+	await waitUntil(() => part.test((readSelectionRecord() ?? '').slice(SELECTION_RECORD_HEADER.length)), 'the clicked part to be recorded', 10_000).catch(error => {
+		throw new Error(`A click on the regulator records the part: the record is ${JSON.stringify(readSelectionRecord())}`, { cause: error });
+	});
+	await page.waitForFunction(() => document.querySelector('.basehalf-agent-selection-text')?.textContent === 'U1', null, { timeout: 10_000 }).catch(async error => {
+		throw new Error(`The status bar names the part: it shows ${JSON.stringify(await selectionStatusText(page))}`, { cause: error });
+	});
+	const selectedPart = await readView(page);
+	if (selectedPart.selected.join(' | ') !== 'U1 | AMS1117-3.3 | sot223') {
+		throw new Error(`The view shows the part's name, its value, and its footprint: ${JSON.stringify(selectedPart)}`);
+	}
+
+	// A trace of GND: the traces of the top are tried one after another until one of GND is met.
+	let net;
+	for (const [x, y] of plain.traces) {
+		const box = await stage(page).boundingBox();
+		await page.mouse.click(box.x + x, box.y + y);
+		const read = await readView(page);
+		if (read.selected.join(' | ') === 'GND') {
+			net = read;
+			break;
+		}
+	}
+	if (!net) {
+		throw new Error(`No click on a trace of the top met the net GND: ${plain.traces.length} places were tried, and the view shows ${JSON.stringify(await readView(page))}`);
+	}
+	const recordedNet = /^selected: "board"\npath: "boards\/main\.board\.json"\nnet: "GND"\npoint: \[-?[\d.]+, -?[\d.]+\]\n$/;
+	await waitUntil(() => recordedNet.test((readSelectionRecord() ?? '').slice(SELECTION_RECORD_HEADER.length)), 'the clicked net to be recorded', 10_000).catch(error => {
+		throw new Error(`A click on a trace of GND records the net: the record is ${JSON.stringify(readSelectionRecord())}`, { cause: error });
+	});
+	// GND has sixteen pins: each of their pads is drawn with the rim of what is selected, which is white.
+	const strong = await waitForReading(async () => ({ ...await readView(page), white: (await readStage(page)).white }), read => read.strongPads === 16, 'every pad of GND to be drawn stronger', 10_000);
+	if (!(strong.white > plain.white + 500)) {
+		throw new Error(`The copper and the pads of the selected net have a rim: ${JSON.stringify({ before: plain.white, after: strong.white })}`);
+	}
+
+	// The pad J2.GND goes through the board, at [-1.27, -11]: from the top it is below the middle, and from the bottom above it, at the same x.
+	const fromTop = await placeInWindow(page, -1.27, -11);
+	await page.mouse.click(...fromTop);
+	await waitForReading(() => readView(page), read => read.selected.join(' | ') === 'GND | J2.GND', 'the pad J2.GND to be selected from the top', 10_000);
+	await view(page).locator('[data-testid="board-side-bottom"]').click();
+	const turned = await waitForReading(() => readView(page), read => read.look.startsWith('bottom ') && read.sides.join() === 'false,true', 'the view to show the bottom', 10_000);
+	if (turned.selected.join(' | ') !== 'GND | J2.GND' || turned.zoom !== opened.zoom || turned.look.split(' ').slice(1).join(' ') !== opened.look.split(' ').slice(1).join(' ')) {
+		throw new Error(`Bottom turns the board over where it is, and keeps what is selected: ${JSON.stringify({ opened, turned })}`);
+	}
+	const fromBottom = await placeInWindow(page, -1.27, -11);
+	const box = await stage(page).boundingBox();
+	const middle = box.y + box.height / 2;
+	if (Math.abs(fromBottom[0] - fromTop[0]) > 0.5 || !(fromTop[1] > middle) || !(fromBottom[1] < middle) || Math.abs((fromTop[1] - middle) + (fromBottom[1] - middle)) > 0.5) {
+		throw new Error(`The bottom is the board turned over, with x to the right: ${JSON.stringify({ fromTop, fromBottom, middle })}`);
+	}
+	// A click on nothing selects the board, and a click where the pad is from the bottom selects it again.
+	await page.mouse.click(...await placeInWindow(page, 21.5, 0));
+	await waitUntil(() => readSelectionRecord() === board, 'a click on nothing to select the board', 10_000);
+	await page.mouse.click(...fromBottom);
+	await waitForReading(() => readView(page), read => read.selected.join(' | ') === 'GND | J2.GND', 'the pad J2.GND to be selected from the bottom', 10_000).catch(async error => {
+		throw new Error(`From the bottom the pad is met where it is drawn: ${JSON.stringify(await readView(page))}`, { cause: error });
+	});
+	await view(page).locator('[data-testid="board-side-top"]').click();
+	await waitForReading(() => readView(page), read => read.look.startsWith('top '), 'the view to show the top again', 10_000);
+}
+
+/**
+ * Criterion 9: with the board view open, a board that is made not `ok` in its file lists the finding in the strip,
+ * and a click on the line rings its place. The view keeps its zoom through the change, and Escape closes it.
+ */
+export async function assertBoardViewListsWhatIsNotRight(page) {
+	await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Equal' : 'Control+Equal');
+	await page.waitForFunction(() => document.querySelector('.basehalf-card-detail-surface.active [data-testid="board-zoom-value"]')?.textContent === '125%', null, { timeout: 10_000 }).catch(error => {
+		throw new Error('The key that zooms the canvas in must zoom the board while its view has the keyboard', { cause: error });
+	});
+	// The board is drawn at the next frame, and what the view says of its look is of what it drew.
+	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))));
+	const before = await readView(page);
+	// An agent moves the resistor R2 onto R1.
+	writeBoard({ at: { R2: [-12.5, -6] } });
+	await waitForBuildAfter(page, before.builds);
+	const wrong = await waitForReading(() => readView(page), read => read.problems.length > 0, 'the strip to list what is not right', 10_000);
+	if (wrong.state !== 'built' || wrong.zoom !== '125%' || wrong.look !== before.look || !wrong.problems.some(line => line.includes('R1') && line.includes('R2')) || wrong.ring !== null) {
+		throw new Error(`The strip lists the findings of the changed board, which is seen from where it was: ${JSON.stringify({ before, wrong })}`);
+	}
+	// The selected pad is still there, and stays selected.
+	if (wrong.selected.join(' | ') !== 'GND | J2.GND') {
+		throw new Error(`A selected pad stays selected while the board has it: ${JSON.stringify(wrong)}`);
+	}
+	const line = view(page).locator('button.basehalf-board-view-problem').first();
+	await line.click();
+	const ringed = await waitForReading(() => readView(page), read => read.ring !== null, 'a click on a line of the strip to ring its place', 10_000);
+	const [x, y] = ringed.ring.split(' ').map(Number);
+	// The two resistors stand at [-12.5, -6]: the place of what they share is on them.
+	if (!(Math.abs(x + 12.5) < 2 && Math.abs(y + 6) < 2) || ringed.pressed[0] !== 'true') {
+		throw new Error(`The ring is around the place of the finding, and its line says so: ${JSON.stringify(ringed)}`);
+	}
+	if (!(await page.evaluate(() => document.activeElement?.classList.contains('basehalf-board-view-stage')))) {
+		throw new Error('A press on a line of the strip must leave the keyboard with the board');
+	}
+
+	// Put right, the board has no strip and no ring.
+	writeBoard();
+	await waitForBuildAfter(page, ringed.builds);
+	const right = await waitForReading(() => readView(page), read => read.problems.length === 0, 'the strip to go when the board is put right', 10_000);
+	if (right.ring !== null || right.zoom !== '125%') {
+		throw new Error(`A board that is right has no ring, and is seen as it was: ${JSON.stringify(right)}`);
+	}
+	// Escape clears the selection first, and closes Card Detail when nothing is selected.
+	await page.keyboard.press('Escape');
+	const board = `${SELECTION_RECORD_HEADER}selected: "board"\npath: "${BOARD_PATH}"\n`;
+	await waitUntil(() => readSelectionRecord() === board, 'Escape to clear the selection', 10_000).catch(error => {
+		throw new Error(`Escape clears the selection and leaves the board open: the record is ${JSON.stringify(readSelectionRecord())}`, { cause: error });
+	});
+	if (!(await page.locator('.basehalf-card-detail.visible').isVisible())) {
+		throw new Error('Escape with a selection must leave Card Detail open');
+	}
+	await page.keyboard.press('Escape');
+	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
+}

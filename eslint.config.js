@@ -2446,15 +2446,15 @@ export default defineConfig(
 					'order': {
 						'common': [
 							'workspace', 'ui', 'comments', 'playback', 'cardDetail', 'navigation', 'mediaEdit', 'markdown', 'agentArea', 'generation',
-							'references', 'documents', 'worlds', 'canvas', 'canvasContrib/*', 'changes', 'clipboard', 'sequence', 'shell', 'upkeep'
+							'references', 'documents', 'worlds', 'boards', 'canvas', 'canvasContrib/*', 'changes', 'clipboard', 'sequence', 'shell', 'upkeep'
 						],
 						'browser': [
 							'workspace', 'ui', 'comments', 'playback', 'navigation', 'clipboard', 'documents', 'markdown', 'mediaEdit', 'cardDetail',
-							'worlds', 'changes', 'references', 'upkeep', 'generation', 'canvas', 'canvasContrib/*', 'sequence', 'agentArea', 'shell'
+							'worlds', 'boards', 'changes', 'references', 'upkeep', 'generation', 'canvas', 'canvasContrib/*', 'sequence', 'agentArea', 'shell'
 						],
 						'electron-browser': [
 							'workspace', 'ui', 'comments', 'playback', 'navigation', 'clipboard', 'documents', 'markdown', 'mediaEdit', 'cardDetail',
-							'worlds', 'changes', 'references', 'upkeep', 'generation', 'canvas', 'canvasContrib/*', 'sequence', 'agentArea', 'shell'
+							'worlds', 'boards', 'changes', 'references', 'upkeep', 'generation', 'canvas', 'canvasContrib/*', 'sequence', 'agentArea', 'shell'
 						]
 					}
 				}

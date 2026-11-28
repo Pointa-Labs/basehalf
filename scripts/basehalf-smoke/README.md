@@ -60,6 +60,7 @@ waits by itself, since it hits nothing else until the end.
 | `cardDetail` | Card Detail and its projections: the rich Markdown editor, source, media, PDF, and books; the trim bar of a video; back and forward from it. |
 | `navigation` | Quick Text Search, the Explorer, back and forward between folders and cards, what happens to the files of the workspace, and the settings of the workbench that the surfaces of BaseHalf follow. |
 | `worlds` | Worlds: the world view of Card Detail, the face a click records for agents, a rewritten file built again where it is seen, and a world of two files, whose view and card follow the file of the part and show the objects that share space; and a world changed by hand, with the panel of numbers, the arrows that move an object, Delete, and undo. |
+| `boards` | Boards: a window without a board loads no engine; the card of a board shows its picture, follows its file, and marks a board that is not right; a world that names a board has it on its card; and the board view records the part and the net a click meets, turns the board over, and lists what is not right with a ring at its place. |
 | `video` | Generation cards of images, videos, and sounds: drafts, the panel, the voice menu, generations against the local test provider through the ByteDance, ElevenLabs, Mureka, and Alibaba modules, Providers, the starter template, and Sequence. |
 
 ## Files
@@ -74,7 +75,7 @@ waits by itself, since it hits nothing else until the end.
 | `fixture.mts` | The fixture workspace, its git history, and what it holds before BaseHalf first opens it. |
 | `app.mts` | Launching and closing BaseHalf: its console and errors, the size of its window, and what a failed run leaves. |
 | `lib/` | Helpers of more than one area: steps and waiting, Quick Open and commands, the canvas, Card Detail, the rich editor's frame, notifications, the workspace's files, the window's controls, the Agent Area's terminal, the Providers page, the frames Settings paints as it opens at one of BaseHalf's pages, and the system's appearance and scroll bars as BaseHalf sees them. |
-| `areas/<area>/` | The assertions of each area, a file per concern: `workbench/`, `canvas/`, `cardDetail/`, `navigation/`, `worlds/`, and `video/` (generation cards, with the local test provider; those of sounds in `audioCards.mts`). |
+| `areas/<area>/` | The assertions of each area, a file per concern: `workbench/`, `canvas/`, `cardDetail/`, `navigation/`, `worlds/`, `boards/`, and `video/` (generation cards, with the local test provider; those of sounds in `audioCards.mts`). |
 
 ## Adding a step
 

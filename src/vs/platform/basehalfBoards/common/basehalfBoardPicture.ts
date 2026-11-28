@@ -73,6 +73,12 @@ export interface IBaseHalfBoardPictureOptions {
 	readonly region?: readonly [number, number, number, number];
 	/** Whether each net's name is written on its copper. */
 	readonly nets?: boolean;
+	/**
+	 * `false` for a picture without the ground: clear around the board and
+	 * in the holes that go through it, and without the strip of the scale,
+	 * as a card shows a board on its own surface.
+	 */
+	readonly ground?: boolean;
 }
 
 /** A text that was drawn: the upper left corner of its first letter and the side of a dot, in points of the picture. */
@@ -160,9 +166,9 @@ class Canvas {
 	/** The part of the picture above the strip. */
 	readonly area: IPixelBox;
 
-	constructor(readonly width: number, readonly height: number, box: IBaseHalfBoardBox, fill: number, up: -1 | 1) {
-		this.raster = new BaseHalfBoardRaster(width, height, BASEHALF_BOARD_PICTURE_BACKGROUND);
-		const strip = Math.min(Math.max(14, Math.round(height / 30)), Math.floor(height / 3));
+	constructor(readonly width: number, readonly height: number, box: IBaseHalfBoardBox, fill: number, up: -1 | 1, private readonly ground = true) {
+		this.raster = new BaseHalfBoardRaster(width, height, ground ? BASEHALF_BOARD_PICTURE_BACKGROUND : undefined);
+		const strip = ground ? Math.min(Math.max(14, Math.round(height / 30)), Math.floor(height / 3)) : 0;
 		this.area = { x0: 0, y0: 0, x1: width, y1: height - strip };
 		const scale = Math.min(width * fill / Math.max(box.max[0] - box.min[0], 1e-9), (height - strip) * fill / Math.max(box.max[1] - box.min[1], 1e-9));
 		this.frame = { scale, center: [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2], middle: [width / 2, (height - strip) / 2], up, strip };
@@ -231,7 +237,7 @@ class Canvas {
 	/** The hole of a pad goes through the board, so what is behind the board is seen in it. */
 	drill(pad: IBaseHalfBoardPad): void {
 		if (pad.drill) {
-			this.raster.fillShape(this.shape(baseHalfBoardRoundedRect(pad.at, pad.drill, Math.min(pad.drill[0], pad.drill[1]) / 2, pad.rotate)), BASEHALF_BOARD_PICTURE_BACKGROUND);
+			this.raster.openShape(this.shape(baseHalfBoardRoundedRect(pad.at, pad.drill, Math.min(pad.drill[0], pad.drill[1]) / 2, pad.rotate)));
 		}
 	}
 
@@ -274,8 +280,10 @@ class Canvas {
 	/** Draws the scale into its strip and gives the picture. */
 	finish(): { readonly pixels: Uint8ClampedArray; readonly scale: IBaseHalfBoardPictureScale } {
 		const { strip, scale } = this.frame;
-		// Nothing of the board lies in the strip, whatever part of it is pictured.
-		this.raster.fillRect(0, this.height - strip, this.width, strip, BASEHALF_BOARD_PICTURE_BACKGROUND);
+		if (this.ground) {
+			// Nothing of the board lies in the strip, whatever part of it is pictured.
+			this.raster.fillRect(0, this.height - strip, this.width, strip, BASEHALF_BOARD_PICTURE_BACKGROUND);
+		}
 		// The longest round length that is not longer than a fifth of the picture's width.
 		let length = 1e-3;
 		for (let power = -3; power <= 4; power++) {
@@ -292,6 +300,10 @@ class Canvas {
 		const thick = Math.max(2, Math.round(strip / 8));
 		const end = Math.max(1, Math.round(thick / 2));
 		const left = Math.round(strip / 2), middle = this.height - strip / 2;
+		if (!this.ground) {
+			// A picture without the ground has no strip: the bar is worked out and not drawn.
+			return { pixels: this.raster.pixels(), scale: { length, text, at: [left, middle], points } };
+		}
 		this.raster.fillRect(left, Math.round(middle - thick / 2), points, thick, BASEHALF_BOARD_PICTURE_SCALE);
 		// The ends of the bar are marked, so that its length is read to the point.
 		this.raster.fillRect(left, Math.round(middle - thick * 1.5), end, thick * 3, BASEHALF_BOARD_PICTURE_SCALE);
@@ -318,8 +330,8 @@ export function drawBaseHalfBoardPicture(layout: IBaseHalfBoardLayout, copper: I
 	// The frame: the board fills the same share of the picture as the bodies of a world do, and a region all of it.
 	const region = options.region;
 	const canvas = region
-		? new Canvas(width, height, { min: [region[0], region[1]], max: [region[2], region[3]] }, 1, seen === 'top' ? -1 : 1)
-		: new Canvas(width, height, boxAround([...layout.outline, ...layout.parts.flatMap(part => part.body)]), BASEHALF_WORLD_PICTURE_FILL, seen === 'top' ? -1 : 1);
+		? new Canvas(width, height, { min: [region[0], region[1]], max: [region[2], region[3]] }, 1, seen === 'top' ? -1 : 1, options.ground !== false)
+		: new Canvas(width, height, boxAround([...layout.outline, ...layout.parts.flatMap(part => part.body)]), BASEHALF_WORLD_PICTURE_FILL, seen === 'top' ? -1 : 1, options.ground !== false);
 	const { raster, project } = canvas;
 	const scale = canvas.frame.scale;
 
@@ -367,7 +379,7 @@ export function drawBaseHalfBoardPicture(layout: IBaseHalfBoardLayout, copper: I
 	}
 	layout.pads.forEach(pad => canvas.drill(pad));
 	for (const hole of layout.holes) {
-		raster.fillShape(canvas.shape({ points: [hole.at], radius: hole.diameter / 2 }), BASEHALF_BOARD_PICTURE_BACKGROUND);
+		raster.openShape(canvas.shape({ points: [hole.at], radius: hole.diameter / 2 }));
 	}
 	for (const part of layout.parts) {
 		if (part.side !== seen) {

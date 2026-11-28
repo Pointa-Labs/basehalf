@@ -90,30 +90,74 @@ export class BaseHalfBoardRaster {
 	private readonly w: number;
 	private readonly h: number;
 	private readonly color: Float32Array;
-
-	constructor(readonly width: number, readonly height: number, background: BaseHalfBoardColor) {
+	/** How much of each point is painted, from 0 to 1. */
+	private readonly cover: Float32Array;
+	/** While a shape is opened, painting takes away. */
+	/** A picture on a ground of one colour, or, without one, a picture that is clear where nothing is painted. */
+	constructor(readonly width: number, readonly height: number, private readonly background: BaseHalfBoardColor | undefined) {
 		this.w = width * SAMPLES;
 		this.h = height * SAMPLES;
 		this.color = new Float32Array(this.w * this.h * 3);
-		for (let i = 0; i < this.w * this.h; i++) {
-			this.color[i * 3] = background[0];
-			this.color[i * 3 + 1] = background[1];
-			this.color[i * 3 + 2] = background[2];
+		this.cover = new Float32Array(this.w * this.h);
+		if (background) {
+			this.cover.fill(1);
+			for (let i = 0; i < this.w * this.h; i++) {
+				this.color[i * 3] = background[0];
+				this.color[i * 3 + 1] = background[1];
+				this.color[i * 3 + 2] = background[2];
+			}
 		}
 	}
 
 	private blend(index: number, color: BaseHalfBoardColor, opacity: number): void {
 		const at = index * 3;
-		this.color[at] += (color[0] - this.color[at]) * opacity;
-		this.color[at + 1] += (color[1] - this.color[at + 1]) * opacity;
-		this.color[at + 2] += (color[2] - this.color[at + 2]) * opacity;
+		const under = this.cover[index];
+		if (under >= 1) {
+			this.color[at] += (color[0] - this.color[at]) * opacity;
+			this.color[at + 1] += (color[1] - this.color[at + 1]) * opacity;
+			this.color[at + 2] += (color[2] - this.color[at + 2]) * opacity;
+			return;
+		}
+		// Over a point that is not painted wholly, what is under counts by its share.
+		const cover = under + (1 - under) * opacity;
+		if (cover > 0) {
+			const kept = under * (1 - opacity);
+			this.color[at] = (this.color[at] * kept + color[0] * opacity) / cover;
+			this.color[at + 1] = (this.color[at + 1] * kept + color[1] * opacity) / cover;
+			this.color[at + 2] = (this.color[at + 2] * kept + color[2] * opacity) / cover;
+		}
+		this.cover[index] = cover;
+	}
+
+	/** Opens a shape to what is behind the picture: the ground's colour, or clear in a picture without a ground. */
+	openShape(shape: IBaseHalfBoardShape): void {
+		if (this.background) {
+			this.fillShape(shape, this.background);
+			return;
+		}
+		this.opening = true;
+		try {
+			this.fillShape(shape, [0, 0, 0]);
+		} finally {
+			this.opening = false;
+		}
+	}
+
+	private opening = false;
+
+	private paint(index: number, color: BaseHalfBoardColor, opacity: number): void {
+		if (this.opening) {
+			this.cover[index] = 0;
+		} else {
+			this.blend(index, color, opacity);
+		}
 	}
 
 	/** Paints the points of one row, from `from` up to `to`. */
 	private span(y: number, from: number, to: number, color: BaseHalfBoardColor, opacity: number): void {
 		const x0 = Math.max(0, from), x1 = Math.min(this.w, to);
 		for (let x = x0; x < x1; x++) {
-			this.blend(y * this.w + x, color, opacity);
+			this.paint(y * this.w + x, color, opacity);
 		}
 	}
 
@@ -168,7 +212,7 @@ export class BaseHalfBoardRaster {
 					within = ox * ox + oy * oy <= radius * radius;
 				}
 				if (within) {
-					this.blend(y * this.w + x, color, opacity);
+					this.paint(y * this.w + x, color, opacity);
 				}
 			}
 		}
@@ -208,16 +252,21 @@ export class BaseHalfBoardRaster {
 		const total = SAMPLES * SAMPLES;
 		for (let y = 0; y < this.height; y++) {
 			for (let x = 0; x < this.width; x++) {
-				let r = 0, g = 0, b = 0;
+				let r = 0, g = 0, b = 0, cover = 0;
 				for (let sy = 0; sy < SAMPLES; sy++) {
 					for (let sx = 0; sx < SAMPLES; sx++) {
-						const index = ((y * SAMPLES + sy) * this.w + x * SAMPLES + sx) * 3;
-						r += this.color[index]; g += this.color[index + 1]; b += this.color[index + 2];
+						const sample = (y * SAMPLES + sy) * this.w + x * SAMPLES + sx;
+						const index = sample * 3, share = this.cover[sample];
+						r += this.color[index] * share; g += this.color[index + 1] * share; b += this.color[index + 2] * share;
+						cover += share;
 					}
 				}
+				// A point at a rim has the colour of what is painted of it, and its share as its opacity.
 				const out = (y * this.width + x) * 4;
-				pixels[out] = r / total; pixels[out + 1] = g / total; pixels[out + 2] = b / total;
-				pixels[out + 3] = 255;
+				if (cover > 0) {
+					pixels[out] = r / cover; pixels[out + 1] = g / cover; pixels[out + 2] = b / cover;
+				}
+				pixels[out + 3] = Math.round(cover / total * 255);
 			}
 		}
 		return pixels;

@@ -101,8 +101,9 @@ rule 26).
   as from a result of Search; a video
   has it on its player, a sound on its waveform or its player, and an image
   on its picture, none of them with a ring (D100); a PDF and a book have it
-  in their page; a world has it on its world view, without a ring
-  ([worlds](worlds.md#the-world-view)). It does not when it was opened to keep the keyboard where it
+  in their page; a world has it on its world view and a board on its board
+  view, without a ring ([worlds](worlds.md#the-world-view),
+  [boards](boards.md#the-board-view)). It does not when it was opened to keep the keyboard where it
   was, as a click in Files does, or when the keyboard went out of the canvas
   meanwhile.
 - The editor of a note keeps the keyboard when the page it is drawn in loses
@@ -122,7 +123,8 @@ rule 26).
   What uses Escape itself takes it first: a menu or a list of the editor
   (slash, files, emoji, a block's or a table's menu), the Find, the lists, and
   several cursors of Source and of a diff in the [Changes view](changes-of-a-file.md), a selected face or object of
-  the world view, which it clears first ([worlds](worlds.md#the-world-view)), a field of its own,
+  the world view, which it clears first ([worlds](worlds.md#the-world-view)), a selected part or net and the ring of
+  the board view, which it clears first ([boards](boards.md#the-board-view)), a field of its own,
   such as that of a link or the page number of a PDF, a menu or a dialog of
   the PDF viewer, the contents and the search of the book reader
   ([PDFs and books](documents-and-books.md#the-book-reader)), the

@@ -34,7 +34,11 @@ export const BASEHALF_KEYED_COMMANDS: readonly IBaseHalfKeyedCommand[] = [
 	{ id: 'basehalf.world.zoomOut', title: localize2('basehalf.keyed.worldZoomOut', "Zoom World Out") },
 	{ id: 'basehalf.world.fit', title: localize2('basehalf.keyed.worldFit', "Fit World to View") },
 	// Delete takes the selected object out of the world's file while the keyboard is on the world.
-	{ id: 'basehalf.world.removeObject', title: localize2('basehalf.keyed.worldRemoveObject', "Remove Selected Object from World") }
+	{ id: 'basehalf.world.removeObject', title: localize2('basehalf.keyed.worldRemoveObject', "Remove Selected Object from World") },
+	// The board view of Card Detail zooms and fits its board on the keys that zoom the canvas.
+	{ id: 'basehalf.board.zoomIn', title: localize2('basehalf.keyed.boardZoomIn', "Zoom Board In") },
+	{ id: 'basehalf.board.zoomOut', title: localize2('basehalf.keyed.boardZoomOut', "Zoom Board Out") },
+	{ id: 'basehalf.board.fit', title: localize2('basehalf.keyed.boardFit', "Fit Board to View") }
 ];
 
 /** What the window writes to its log, followed by the commands, when a command of BaseHalf's has a key and no name. */

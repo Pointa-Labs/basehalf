@@ -122,6 +122,7 @@ import {
 import { app, workspacePath } from './context.mts';
 import { assertCanvasShowsWhatFilesShows, assertCardComesToAChangeInView, assertCardEditorFollowsSettings, assertCardKeepsItsPlace, assertCardReadsItsFileInItsEncoding, assertCardStandsAtWhatWasRead, assertCodeCardFace, assertCodeCardWheel, assertEditingOnTheCard, assertExpandAndCommit, assertJsonHasItsLanguageService, assertLargeFileKeepsItsHead, assertSourceIsTheEditor, assertViewsOfANoteGoOn, prepareCodeCards } from './areas/workbench/codeCards.mts';
 import { commitFixtureChanges } from './fixture.mts';
+import { assertBoardCardFollowsItsFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
 import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter } from './areas/worlds/worldHand.mts';
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
 import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
@@ -143,6 +144,7 @@ export const SUITES = {
 	cardDetail: runCardDetailSuite,
 	navigation: runNavigationSuite,
 	worlds: runWorldsSuite,
+	boards: runBoardsSuite,
 	video: runVideoSuite
 };
 
@@ -452,6 +454,19 @@ async function runWorldsSuite(page) {
 	await step('world-arrow-key-changes-a-step', () => assertWorldArrowKeyChangesAStep(page));
 	await step('world-draws-where-objects-share-space', () => assertWorldDrawsWhereObjectsShareSpace(page));
 	await step('world-arrow-moves-an-object', () => assertWorldArrowMovesAnObject(page));
+}
+
+/**
+ * Boards: a window without a board loads no engine; the card of a board shows its picture, follows its file, and
+ * marks a board that is not right; a world that names a board has it on its card; and the board view records the
+ * part and the net a click meets, turns the board over, and lists what is not right with a ring at its place.
+ */
+async function runBoardsSuite(page) {
+	await step('board-engine-starts-with-the-first-board-card', () => assertBoardEngineStartsWithTheFirstBoardCard(page));
+	await step('board-card-follows-its-file', () => assertBoardCardFollowsItsFile(page));
+	await step('world-with-a-board-shows-it-on-its-card', () => assertWorldWithABoardShowsItOnItsCard(page));
+	await step('board-view-records-the-part-and-the-net', () => assertBoardViewRecordsThePartAndTheNet(page));
+	await step('board-view-lists-what-is-not-right', () => assertBoardViewListsWhatIsNotRight(page));
 }
 
 /** Generation cards of images, videos, and sounds: drafts, the panel, the voice menu, generations against the local test provider, Providers, the starter template, and Sequence. */

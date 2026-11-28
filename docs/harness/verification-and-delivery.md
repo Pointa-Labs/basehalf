@@ -46,6 +46,24 @@ imports. The tests of worlds need the bundle too, for a world with a board
 commands for a change to the world engine
 (`src/vs/platform/basehalfWorlds/`).
 
+The window builds boards and worlds in two workers, each a bundle of its
+own that takes in what it imports from `src/`. After a change to
+`platform/basehalfBoards/common/`, `platform/basehalfWorlds/common/`, or
+`workbench/basehalf/boards/common/`, build them again before a window, the
+smoke, or a hand check uses them, and check their types:
+
+```bash
+node extensions/basehalf/esbuild.boardWorker.mts
+node extensions/basehalf/esbuild.worldEngine.mts
+npx tsgo --project extensions/basehalf/board-worker-src/tsconfig.json --noEmit
+npx tsgo --project extensions/basehalf/world-engine-src/tsconfig.json --noEmit
+```
+
+The Electron unit tests of `workbench/basehalf/boards/` and
+`workbench/basehalf/worlds/` need neither bundle: they replace the engine.
+The smoke suites `boards` and `worlds` need both, and the bundle of the
+board engine's libraries.
+
 For BaseHalf UI, workbench, canvas, or routing changes:
 
 ```bash
@@ -72,7 +90,10 @@ The suites are `workbench` (the window at startup, the surfaces BaseHalf
 hides, the Agent Area, Source Control, and Settings), `canvas`, `cardDetail`
 (Card Detail and its projections, the rich editor among them), `navigation`
 (Quick Open, Quick Text Search, the Explorer, back and forward, and what
-happens to the files of the workspace), and `video` (generation cards of
+happens to the files of the workspace), `worlds` (the world view, the card
+of a world, and a world changed by hand), `boards` (the card of a board,
+the board view, a world with a board, and that a window without a board
+loads no engine), and `video` (generation cards of
 images and videos: drafts, the panel, a generation against the local test
 provider, Providers, the starter template, and Sequence). A new step goes
 into the suite of its area. A suite that needs something done first

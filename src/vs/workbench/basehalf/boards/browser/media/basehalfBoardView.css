@@ -1,0 +1,259 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The board view of Card Detail. What is behind the board is Card Detail's
+ * own background: the view and the element the board is drawn on have none. */
+.monaco-workbench .basehalf-board-view {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	font-family: var(--vscode-font-family);
+}
+
+.monaco-workbench .basehalf-board-view .hidden {
+	display: none;
+}
+
+/* The board itself. It holds the keyboard without a ring, as a picture in
+ * Card Detail does, and keeps every touch and drag to itself. */
+.monaco-workbench .basehalf-board-view-stage {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	touch-action: none;
+	user-select: none;
+}
+
+.monaco-workbench .basehalf-board-view .basehalf-board-view-stage:focus {
+	outline: none;
+}
+
+.monaco-workbench .basehalf-board-view-canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* The card's picture, which stands where the board will be drawn until its
+ * first build is ready. The view gives it the size at which its board is
+ * the size of the fitted board. */
+.monaco-workbench .basehalf-board-view-first-picture {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	max-width: none;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+	-webkit-user-drag: none;
+}
+
+/* A control shows a ring only when the keyboard moved the focus there. */
+.monaco-workbench .basehalf-board-view button:focus:not(:focus-visible) {
+	outline: none;
+}
+
+/* What is not right, in a strip at the top: one line each. */
+.monaco-workbench .basehalf-board-view-problems {
+	position: absolute;
+	top: 12px;
+	right: 16px;
+	left: 16px;
+	z-index: 1;
+	display: flex;
+	max-height: 30%;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	overflow-y: auto;
+	pointer-events: none;
+}
+
+.monaco-workbench .basehalf-board-view-problem {
+	flex: none;
+	max-width: 100%;
+	box-sizing: border-box;
+	margin: 0;
+	padding: 3px var(--vscode-spacing-size80);
+	overflow: hidden;
+	color: var(--vscode-editorWarning-foreground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+	font-family: inherit;
+	font-size: var(--vscode-bodyFontSize-small);
+	line-height: 1.4;
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	pointer-events: auto;
+}
+
+.monaco-workbench .basehalf-board-view button.basehalf-board-view-problem {
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-board-view button.basehalf-board-view-problem:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+/* The line whose place has the ring. */
+.monaco-workbench .basehalf-board-view button.basehalf-board-view-problem[aria-pressed="true"] {
+	border-color: var(--vscode-editorWarning-foreground);
+}
+
+/* One quiet line where the board would be. */
+.monaco-workbench .basehalf-board-view-notice {
+	position: absolute;
+	top: 50%;
+	right: 32px;
+	left: 32px;
+	color: var(--vscode-descriptionForeground);
+	font-size: var(--vscode-bodyFontSize-small);
+	text-align: center;
+	transform: translateY(-50%);
+	pointer-events: none;
+}
+
+/* The errors of the file, which take the place of the board. */
+.monaco-workbench .basehalf-board-view-file-errors {
+	position: absolute;
+	inset: 0;
+	box-sizing: border-box;
+	padding: 32px;
+	overflow: auto;
+	color: var(--vscode-foreground);
+	font-size: var(--vscode-bodyFontSize-small);
+	line-height: 1.5;
+	user-select: text;
+}
+
+.monaco-workbench .basehalf-board-view-file-errors-heading {
+	margin-bottom: 12px;
+	font-weight: 600;
+}
+
+.monaco-workbench .basehalf-board-view-file-errors-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.monaco-workbench .basehalf-board-view-file-errors-list > li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 12px;
+	padding: 4px 0;
+}
+
+.monaco-workbench .basehalf-board-view-file-error-place {
+	color: var(--vscode-descriptionForeground);
+	font-family: var(--monaco-monospace-font);
+}
+
+/* What is selected, at the bottom of the view: a part with its value and its
+ * footprint, or a net with the pin of a pad. It keeps clear of the controls
+ * at its left and of the sign of work at its right. */
+.monaco-workbench .basehalf-board-view-selected {
+	position: absolute;
+	bottom: 16px;
+	left: 50%;
+	z-index: 1;
+	display: flex;
+	max-width: calc(100% - 640px);
+	min-width: 0;
+	height: 28px;
+	box-sizing: border-box;
+	align-items: center;
+	gap: 8px;
+	padding: 0 var(--vscode-spacing-size100);
+	overflow: hidden;
+	color: var(--vscode-foreground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+	font-size: var(--vscode-bodyFontSize-small);
+	white-space: nowrap;
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+
+.monaco-workbench .basehalf-board-view-selected-name {
+	flex: none;
+	font-family: var(--monaco-monospace-font);
+}
+
+.monaco-workbench .basehalf-board-view-selected-more {
+	overflow: hidden;
+	color: var(--vscode-descriptionForeground);
+	text-overflow: ellipsis;
+}
+
+/* The sign of work, at the bottom right: it says that the copper is being drawn. */
+.monaco-workbench .basehalf-board-view-working {
+	position: absolute;
+	right: 16px;
+	bottom: 16px;
+	z-index: 1;
+	display: flex;
+	height: 28px;
+	box-sizing: border-box;
+	align-items: center;
+	padding: 0 var(--vscode-spacing-size100);
+	color: var(--vscode-descriptionForeground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+	font-size: var(--vscode-bodyFontSize-small);
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+/* The controls at the bottom left, where the canvas has its own. A board that is moved or zoomed lies under them,
+ * and its colours are the same under every theme: the controls stand on a ground of the theme's, as the words of
+ * what is selected do, so that they read over the board under a light theme and a dark one. */
+.monaco-workbench .basehalf-board-view-chrome {
+	position: absolute;
+	bottom: 14px;
+	left: 12px;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	padding: 2px;
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+}
+
+/* Each is also a chrome button, whose size it sets whatever order the stylesheets load in. */
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-zoom-out,
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-zoom-in {
+	width: 28px;
+}
+
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-fit,
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-side {
+	padding: 0 var(--vscode-spacing-size80);
+}
+
+/* The side that is looked at has its button pressed in. */
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-side[aria-pressed="true"] {
+	background-color: var(--vscode-toolbar-activeBackground);
+}
+
+.monaco-workbench .basehalf-board-view-controls-gap {
+	width: 8px;
+}
+
+.monaco-workbench .basehalf-board-view-controls .codicon {
+	font-size: var(--vscode-codiconFontSize);
+}
+
+.monaco-workbench .basehalf-board-view-zoom-value {
+	min-width: 44px;
+	color: var(--vscode-foreground);
+	font-size: var(--vscode-bodyFontSize-small);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}

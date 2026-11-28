@@ -1,0 +1,19 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"lib": [
+			"es2024",
+			"DOM",
+			"DOM.Iterable"
+		],
+		// The worker reads a board file with the reader of src/, whose own check does not ask this of it.
+		"noUnusedParameters": false,
+		"skipLibCheck": true,
+		"noEmit": true
+	},
+	"include": [
+		"./**/*.ts"
+	]
+}

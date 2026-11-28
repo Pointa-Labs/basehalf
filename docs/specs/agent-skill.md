@@ -267,6 +267,8 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     holds, what each kind of finding means, the options of a picture, and
     the files of an export. It holds whether or not the folder has `.bh/`.
     Its example is read by BaseHalf's own reader of board files in a test.
+    It says that the record of what the user selected names a part, or a
+    net and the pin of a pad, of an open board (`selected: "board"`).
     It also says how a board is run ([running a board](board-running.md)):
     `model` with what each model needs and does, the two microcontrollers
     with their pins by the chip's own names, that BaseHalf has no compiler

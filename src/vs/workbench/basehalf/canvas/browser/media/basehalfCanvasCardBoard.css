@@ -1,0 +1,108 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The card of a board (boards, "The card"): the picture of the board on the
+ * card's own background; the grey face of a file card until the first
+ * picture is there and for a board without a picture, with the words that say
+ * why; a mark at the corner of a board that is not right; and a quiet sign
+ * of work while a picture is waited for longer than a second. */
+
+.monaco-workbench .basehalf-canvas-card-preview.basehalf-canvas-card-board {
+	position: relative;
+	padding: 0;
+	color: var(--bh-card-text-tertiary);
+	font-family: inherit;
+	white-space: normal;
+	mask-image: none;
+	-webkit-mask-image: none;
+}
+
+/* The grey face is the one of a file card that shows no picture. */
+.monaco-workbench .basehalf-canvas-card-preview.basehalf-canvas-card-board[data-board="face"] {
+	background: color-mix(in srgb, var(--bh-card-surface) 82%, var(--vscode-basehalf-shade));
+}
+
+.monaco-workbench .basehalf-canvas-card-board:not([data-board="face"]) .basehalf-canvas-card-board-face {
+	display: none;
+}
+
+/* The words of a board without a picture: what is wrong, and under it where. */
+.monaco-workbench .basehalf-canvas-card-board-words,
+.monaco-workbench .basehalf-canvas-card-board-place {
+	display: -webkit-box;
+	max-width: 100%;
+	overflow: hidden;
+	text-align: center;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+}
+
+.monaco-workbench .basehalf-canvas-card-board-words {
+	-webkit-line-clamp: 4;
+}
+
+.monaco-workbench .basehalf-canvas-card-board-place {
+	color: var(--bh-card-text-ghost);
+	font-family: var(--monaco-monospace-font);
+	font-size: 10px;
+	line-height: 1.35;
+	-webkit-line-clamp: 3;
+}
+
+.monaco-workbench .basehalf-canvas-card-board-place[hidden] {
+	display: none;
+}
+
+.monaco-workbench .basehalf-canvas-card-board-frame {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.monaco-workbench .basehalf-canvas-card-board:not([data-board="picture"]) .basehalf-canvas-card-board-frame {
+	visibility: hidden;
+}
+
+/* The picture has the card's shape and is clear around the board and in its
+ * holes: the card's own background shows there. Its colours are the board's
+ * own under every theme, as a photograph's are. */
+.monaco-workbench .basehalf-canvas-card-board-picture {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	user-select: none;
+	-webkit-user-drag: none;
+}
+
+/* The mark of a board that is not right, at the lower left corner. Its hover says what is not. */
+.monaco-workbench .basehalf-canvas-card-board-mark {
+	position: absolute;
+	left: 10px;
+	bottom: 10px;
+	z-index: 1;
+	color: var(--bh-card-warning);
+}
+
+.monaco-workbench .basehalf-canvas-card-board-mark[hidden] {
+	display: none;
+}
+
+/* The sign of work, at the lower right corner, over the picture that is there. With motion reduced it stands still. */
+.monaco-workbench .basehalf-canvas-card-board-working {
+	position: absolute;
+	right: 10px;
+	bottom: 10px;
+	z-index: 1;
+	color: var(--bh-card-text-tertiary);
+}
+
+.monaco-workbench .basehalf-canvas-card-board-working[hidden] {
+	display: none;
+}
+
+.monaco-workbench.monaco-reduce-motion .basehalf-canvas-card-board-working.codicon-modifier-spin {
+	animation: none;
+}

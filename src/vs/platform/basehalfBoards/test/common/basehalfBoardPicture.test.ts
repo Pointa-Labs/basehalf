@@ -118,6 +118,49 @@ suite('BaseHalf boards: the picture of a board (D162)', () => {
 		assert.deepStrictEqual(at(picture, -8, 3), [...BASEHALF_BOARD_PICTURE_BOARD]);
 	});
 
+	test('without the ground: clear around the board and in the holes through it, no strip, and a rim that holds the board\'s colour with its share', () => {
+		const picture = drawBaseHalfBoardPicture(layout, copper, { width: 400, height: 300, side: 'top', ground: false });
+		// The board of 20 mm is fitted into the whole picture: no strip is kept for the scale, and no bar is drawn.
+		assert.deepStrictEqual(picture.frame, { scale: 16.8, center: [0, 0], middle: [200, 150], up: -1, strip: 0 });
+		assert.strictEqual(count(picture, BASEHALF_BOARD_PICTURE_SCALE), 0);
+		const point4 = (x: number, y: number) => {
+			const [px, py] = point(picture, x, y);
+			return [...picture.pixels.subarray((py * picture.width + px) * 4, (py * picture.width + px) * 4 + 4)];
+		};
+		assert.deepStrictEqual({
+			beside: point4(-11, 6)[3],
+			corner: picture.pixels[3],
+			board: point4(-9, -4.5),
+			trace: point4(0, 3),
+			pad: point4(-5.825, 0),
+			ringOfAPadWithAHole: point4(4.27 + 0.62, 0),
+			itsHole: point4(4.27 + 0.4, 0)[3],
+			holeOfTheBoard: point4(8, 0)[3]
+		}, {
+			beside: 0,
+			corner: 0,
+			board: [...BASEHALF_BOARD_PICTURE_BOARD, 255],
+			trace: [...BASEHALF_BOARD_PICTURE_TOP, 255],
+			pad: [...BASEHALF_BOARD_PICTURE_PAD, 255],
+			ringOfAPadWithAHole: [...BASEHALF_BOARD_PICTURE_PAD, 255],
+			itsHole: 0,
+			holeOfTheBoard: 0
+		});
+		// Every point is the picture with the ground at the same place of the board, or clear, or a point of a rim: partly clear, in the colour of what is painted there.
+		let rim = 0;
+		const colors = new Set<string>();
+		for (let i = 0; i < picture.pixels.length; i += 4) {
+			const opacity = picture.pixels[i + 3];
+			if (opacity > 0 && opacity < 255) {
+				rim++;
+				colors.add(String([...picture.pixels.subarray(i, i + 3)]));
+			}
+		}
+		// The rim of the board and of the hole of 2 mm are of the board's colour; that of a pad's hole is of the pad's or of the digit's on it.
+		assert.ok(rim > 0 && colors.has(String(BASEHALF_BOARD_PICTURE_BOARD)), `${rim}: ${[...colors].join(' | ')}`);
+		assert.ok([...colors].every(color => color !== String(BASEHALF_BOARD_PICTURE_BACKGROUND)), [...colors].join(' | '));
+	});
+
 	test('seen from the bottom: the board is turned over, and what is on the top is dimmer', () => {
 		const picture = draw('bottom');
 		assert.strictEqual(picture.frame.up, 1);

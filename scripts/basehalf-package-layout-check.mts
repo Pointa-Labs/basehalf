@@ -173,6 +173,7 @@ for (const required of [
 	'extensions/basehalf/board-engine-out/boardEngine.js',
 	'extensions/basehalf/board-engine-out/boardEngineNotices.txt',
 	'extensions/basehalf/board-engine-out/package.json',
+	'extensions/basehalf/board-worker-out/boardWorker.js',
 	'extensions/basehalf/world-view-vendor-out/worldViewVendor.js',
 	'extensions/basehalf/world-view-vendor-out/worldViewVendorNotices.txt',
 	'extensions/git/dist/main.js',

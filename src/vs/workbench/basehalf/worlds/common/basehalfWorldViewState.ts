@@ -21,8 +21,10 @@ export interface IBaseHalfWorldViewObject {
 	/** The name of each face of its body, by the face's place. */
 	readonly faces: readonly string[];
 	readonly steps: readonly IBaseHalfWorldStepResult[];
-	/** Whether its body is one closed solid; nothing while it has no body. */
+	/** Whether its body is closed, a solid in however many pieces; nothing while it has no body. */
 	readonly closed: boolean | undefined;
+	/** How many pieces a closed body is in, the spaces it fills that do not touch; nothing while it has no body. */
+	readonly pieces?: number;
 	/**
 	 * The file its steps are in, for an object taken from another world file:
 	 * a path from the workspace folder with forward slashes, as the path of
@@ -137,7 +139,8 @@ export interface IBaseHalfWorldProblem {
 /**
  * One line for each object that could not be taken from its file, as
  * `lid: <error>`, for each step that failed, as `shell: feet: <error>`, and
- * for each body that is not one closed solid; then one for each pair of
+ * for each body that is not closed, or that is closed and in several pieces,
+ * with how many; then one for each pair of
  * objects that share space, with the volume they share.
  */
 export function baseHalfWorldProblems(objects: readonly IBaseHalfWorldViewObject[], interferences: readonly IBaseHalfWorldInterference[] = []): IBaseHalfWorldProblem[] {
@@ -153,6 +156,9 @@ export function baseHalfWorldProblems(objects: readonly IBaseHalfWorldViewObject
 		}
 		if (object.closed === false) {
 			problems.push({ object: object.name, text: `${object.name}: ${localize('basehalf.world.notClosed', "The body is not one closed solid.")}` });
+		} else if (object.closed && object.pieces !== undefined && object.pieces > 1) {
+			// A body that is closed and yet not one solid: a step left a piece that touches nothing of the rest.
+			problems.push({ object: object.name, text: `${object.name}: ${localize('basehalf.world.inPieces', "The body is in {0} pieces that do not touch.", object.pieces)}` });
 		}
 	}
 	for (const pair of interferences) {

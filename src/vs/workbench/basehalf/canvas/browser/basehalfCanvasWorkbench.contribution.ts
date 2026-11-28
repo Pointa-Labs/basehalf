@@ -26,6 +26,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IBaseHalfDocumentCoverService } from '../../documents/browser/basehalfDocumentCovers.js';
+import { IBaseHalfBoardPictureService } from '../../boards/browser/basehalfBoardPictures.js';
 import { IBaseHalfWorldPictureService } from '../../worlds/browser/basehalfWorldPictures.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
@@ -383,6 +384,7 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 		@IAccessibilityService public readonly accessibilityService: IAccessibilityService,
 		@IBaseHalfDocumentCoverService public readonly documentCoverService: IBaseHalfDocumentCoverService,
 		@IBaseHalfWorldPictureService public readonly worldPictureService: IBaseHalfWorldPictureService,
+		@IBaseHalfBoardPictureService public readonly boardPictureService: IBaseHalfBoardPictureService,
 		@ILanguageService public readonly languageService: ILanguageService,
 		@IExtensionService public readonly extensionService: IExtensionService,
 		@IKeybindingService public readonly keybindingService: IKeybindingService,
@@ -620,7 +622,7 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 				this.onDidChangeVideoPointerPlaysEmitter.fire();
 			}
 			if (event.affectsConfiguration('files.encoding') || event.affectsConfiguration('files.autoGuessEncoding') || event.affectsConfiguration('files.candidateGuessEncodings')) {
-				this.renderedCardPreviewsByPath = new Map([...this.renderedCardPreviewsByPath].filter(([, entry]) => entry.preview.kind === 'media' || entry.preview.kind === 'world' || entry.preview.kind === 'folder'));
+				this.renderedCardPreviewsByPath = new Map([...this.renderedCardPreviewsByPath].filter(([, entry]) => entry.preview.kind === 'media' || entry.preview.kind === 'world' || entry.preview.kind === 'board' || entry.preview.kind === 'folder'));
 				this.renderer.scheduleBackgroundRender();
 			}
 		}));

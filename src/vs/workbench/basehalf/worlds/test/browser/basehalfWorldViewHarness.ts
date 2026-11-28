@@ -97,6 +97,16 @@ export class TestEngine implements IBaseHalfWorldEngineService {
 		const objects: IBaseHalfWorldBuiltObjectData[] = world.objects.map(object => {
 			let steps = object.steps;
 			let from: IBaseHalfWorldBuiltObjectData['from'];
+			if (object.board !== undefined) {
+				// A board is built from the text the window read of its file: a plate as wide as the rectangle of its outline.
+				const text = wanted.boards?.get(baseHalfWorldUsedPath(wanted.used?.path ?? '', object.board));
+				if (text === undefined) {
+					return { name: object.name, color: object.color, from: undefined, error: `The file ${object.board} ${wanted.used?.boards?.get(baseHalfWorldUsedPath(wanted.used?.path ?? '', object.board))?.problem ?? 'was not read'}.`, steps: [], faces: [], bounds: undefined, mesh: undefined };
+				}
+				const width = Number(/"rect": \[(\d+)/.exec(text)?.[1] ?? 10);
+				const corners: [BaseHalfWorldVec3, BaseHalfWorldVec3] = [[object.at[0], object.at[1], object.at[2]], [object.at[0] + width, object.at[1] + 30, object.at[2] + 1.6]];
+				return { name: object.name, color: object.color, from: undefined, error: undefined, steps: [{ name: 'board', state: 'built' as const }], faces: ['-x', '+x', '-y', '+y', '-z', '+z'].map(face => `board.${face}`), bounds: { min: corners[0], max: corners[1], closed: true, pieces: 1 }, mesh: boxMesh(corners[0], corners[1]) };
+			}
 			if (object.source) {
 				const file = baseHalfWorldUsedPath(wanted.used?.path ?? '', object.source.file);
 				const found = wanted.used?.files.get(file);

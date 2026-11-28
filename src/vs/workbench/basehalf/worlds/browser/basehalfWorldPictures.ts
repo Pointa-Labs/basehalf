@@ -59,8 +59,10 @@ export interface IBaseHalfWorldCardPicture {
 	readonly ok: boolean;
 	/** How many steps failed. */
 	readonly failedSteps: number;
-	/** How many bodies are not one closed solid. */
+	/** How many bodies are not closed solids. */
 	readonly openBodies: number;
+	/** How many bodies are closed and in several pieces that do not touch. */
+	readonly piecedBodies: number;
 	/** How many objects could not be taken from their file. */
 	readonly failedObjects: number;
 	/** How many pairs of objects share space. */
@@ -230,6 +232,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 			ok: entry.ok,
 			failedSteps: entry.failedSteps,
 			openBodies: entry.openBodies,
+			piecedBodies: entry.piecedBodies,
 			failedObjects: entry.failedObjects,
 			interferences: entry.interferences,
 			...(entry.problem ? { problem: entry.problem } : {})
@@ -343,7 +346,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 	 * is asked again with what the file holds then.
 	 */
 	private async make(resource: URI, key: string, version: string, asked: string): Promise<IBaseHalfWorldPictureMade | undefined> {
-		const nothing = { version, ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0 };
+		const nothing = { version, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 };
 		for (let replaced = 0; replaced <= REPLACED_BUILDS_LIMIT; replaced++) {
 			let text: string;
 			try {
@@ -379,7 +382,8 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 					},
 					// The card's mark counts the objects that share space.
 					checks: true,
-					...(read.used ? { used: read.used } : {})
+					...(read.used ? { used: read.used } : {}),
+					...(read.boards ? { boards: read.boards } : {})
 				});
 			} catch (error) {
 				this.logService.warn(`[BaseHalf] the engine did not build ${resource.toString()}: ${getErrorMessage(error)}`);
@@ -399,6 +403,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 	private async madeOf(world: IBaseHalfWorld, built: IBaseHalfWorldBuilt, version: string, used: readonly IBaseHalfWorldPictureUsedFile[]): Promise<IBaseHalfWorldPictureMade> {
 		let failedSteps = 0;
 		let openBodies = 0;
+		let piecedBodies = 0;
 		let failedObjects = 0;
 		let firstFailed: IBaseHalfWorldPictureProblem | undefined;
 		for (const object of built.objects) {
@@ -419,11 +424,13 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 					message: failed.error ?? localize('basehalf.worlds.picture.stepFailed', "The step {0} failed.", failed.name),
 					...(written ? { path: written.path, line: written.line } : {})
 				};
-			} else if (object.bounds && !(object.bounds.closed && object.bounds.pieces === 1)) {
+			} else if (object.bounds && !object.bounds.closed) {
 				openBodies++;
+			} else if (object.bounds && object.bounds.pieces > 1) {
+				piecedBodies++;
 			}
 		}
-		const state = { version, ...(used.length > 0 ? { used } : {}), ok: built.ok, failedSteps, openBodies, failedObjects, interferences: built.interferences.length };
+		const state = { version, ...(used.length > 0 ? { used } : {}), ok: built.ok, failedSteps, openBodies, piecedBodies, failedObjects, interferences: built.interferences.length };
 		if (!built.picture) {
 			// No object built a body: the card says why in words.
 			const problem: IBaseHalfWorldPictureProblem = built.objects.length === 0
@@ -441,7 +448,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 
 	/** The entry of a world that was not built for a reason that is not the file's. It is not kept: the next window builds again. */
 	private failed(version: string, message: string): IBaseHalfWorldPictureEntry {
-		return { version, ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'engine', message } };
+		return { version, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'engine', message } };
 	}
 
 	/** Writes what was made to the cache, the picture before the entry that names it, and answers the entry that holds. */

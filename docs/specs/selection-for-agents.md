@@ -5,7 +5,8 @@ PDF or a book, 2026-10-25 for D81; the entry while the skill is not
 installed, 2026-10-26 for D83; a toggle's child, 2026-11-02 for D110; the
 Changes view, 2026-11-04 for D119; the setting that shares the selection,
 2026-11-21 for D147; a part of a world, and the file of a part taken from
-another world file, 2026-11-29 for D161)
+another world file, 2026-11-29 for D161; a part or a net of a board,
+2026-11-29 for D162)
 Decisions: [D57](../decisions.md#d57--agents-can-read-what-the-user-selected-and-the-window-shows-it-new-2026-10-14),
 [D63](../decisions.md#d63--a-generated-file-is-its-card-new-2026-10-22),
 [D81](../decisions.md),
@@ -17,6 +18,7 @@ Related: [agent skill](agent-skill.md),
 [BaseHalf's Settings](settings-pages.md#agent-area),
 [PDFs and books](documents-and-books.md),
 [worlds](worlds.md#the-world-view),
+[boards](boards.md#the-board-view),
 [workspace state and legacy cleanup](workspace-state-and-legacy-cleanup.md),
 [canvas selection and arrangement](canvas-selection-and-arrangement.md),
 [canvas card name](canvas-card-name.md),
@@ -91,6 +93,9 @@ says what differs in this record.
 | Opened a world in its world view and selected nothing in it ([worlds](worlds.md#the-world-view)) | the world | the world's icon and name, as its caption shows them |
 | Selected a face in the world view | the world, the object, the step that made the face, the face, and the point that was clicked; for an object taken from another world file, that file too | the world's icon, and the names of the object and the face |
 | Selected an object in the world view, by a line of what is not right | the world and the object; for an object taken from another world file, that file too | the world's icon and the name of the object |
+| Opened a board in its board view and selected nothing on it ([boards](boards.md#the-board-view)) | the board | the board's icon and name, as its caption shows them |
+| Selected a part in the board view | the board, the part, and the point that was clicked | the board's icon and the name of the part |
+| Selected a pad, a trace, or a via in the board view | the board, the net, for a pad its pin, and the point that was clicked; for a pad that no net names, the pin alone | the board's icon, and the name of the net, with the pin after it for a pad |
 | Selected two or more cards | every selected card | "N cards selected" |
 
 - **Only selecting changes it.** Moving the pointer, scrolling, zooming, and
@@ -117,7 +122,11 @@ says what differs in this record.
   file, or a file it uses, changed, a face stays recorded while a face of
   its name is left on its object, and the world is recorded once none is;
   the record is written again when the selected object is then taken from
-  another file, or from none. Text in a
+  another file, or from none. A board is recorded as a board by its board
+  view alone, in the same way: moving, zooming, and turning the board over
+  change nothing, a click on nothing and Escape record the board again,
+  and after a build a part or a net stays recorded while the board has one
+  of its name, a pad with the net it is in then. Text in a
   PDF or a book is recorded once its selection has not changed for 30 ms
   ([PDFs and books](documents-and-books.md#what-agents-can-see)); when it
   ends, the document's card is recorded again.
@@ -177,7 +186,8 @@ last_line: 5
 text: "核心概念\nIR（原始需求）：用户想要什么（业务导向、模糊）"
 ```
 
-- `selected` is `folder`, `card`, `cards`, `text`, `comment`, or `world`.
+- `selected` is `folder`, `card`, `cards`, `text`, `comment`, `world`, or
+  `board`.
 - `comment` has `path`, the PDF, the book, or the note; `comment`, the
   comment's `id` in its `comments.yaml`; `quote`, its passage, missing for a
   comment on a place of a page; and `text`, its words, empty for a
@@ -221,7 +231,23 @@ text: "核心概念\nIR（原始需求）：用户想要什么（业务导向、
   face: "lip.side.2"
   point: [0, 47.8, 28.5]
   ```
-- `path` names the folder, the card, the world, or the note of the text,
+- `board` has `path`, the board file. While a part is selected it adds
+  `part`, the part's name in the file. While a pad, a trace, or a via is
+  selected it adds `net`, the net's name in the file, and for a pad `pin`,
+  the pin as a net of the file writes it, by the name the part gives it
+  where it gives one (`U1.VIN`, `R1.2`); a pad that no net names has `pin`
+  alone. With either it adds `point`, where the click hit: two numbers
+  `[x, y]` in the board's millimetres, each rounded to 0.001
+  ([boards](boards.md#the-board-view)).
+
+  ```yaml
+  selected: "board"
+  path: "main.board.json"
+  net: "GND"
+  pin: "U1.GND"
+  point: [-7.15, -2.3]
+  ```
+- `path` names the folder, the card, the world, the board, or the note of the text,
   relative to the workspace folder, with forward slashes, as the entries of an upstream list
   do. The workspace folder itself is `.`.
 - `cards` has `paths`, a list of the selected cards in the order of the
@@ -283,6 +309,9 @@ are there already. It shows the icon and the text of the table above.
   The world view shows the same two names at its bottom. The file of an
   object taken from another world file is not in the entry; the hover of
   the names in the world view adds it.
+- A part of a board shows the board's glyph and, after it, the name of the
+  part, or the name of the net, with a colon and the pin after it for a
+  pad: `U1`, `GND`, `GND: U1.GND`. A pad that no net names shows its pin.
 - Resting the pointer on the entry shows "Agents that use the BaseHalf skill
   can see this." A click on a selection does nothing.
 - While the skill is not installed and its [offer](agent-skill.md#offer) is
@@ -378,6 +407,11 @@ record: without the skill there is no record.
   took from another file, that file, which the engine names by its path
   and the view writes from the workspace folder. It tells it again when a
   build ends a selection or changes the file of the selected object.
+- *A part of a board.* The board view tells Card Detail the board's path
+  when it opens and, at each click, what is selected: the part, or the net
+  and the pin, and the place of the board under the pointer, worked out
+  in the window from the shapes the engine answered. It tells it again
+  when a build ends a selection or puts a selected pad into another net.
 - What a view of Card Detail told counts only while that view is the one
   shown and the file is the one Card Detail shows
   (`baseHalfAgentSelectionOfDetail`).
@@ -462,6 +496,11 @@ entry of the offer are each added anew when the one replaces the other.
      has `file` after `object`, with a face and alone, and a `file` without
      its object is not recorded; the label names the object and the face;
      what a view told counts only for the file Card Detail shows;
+   - a board in its view is a `board` with its `path`; a selected part adds
+     `part`, a selected trace `net`, a selected pad `net` and `pin`, and a
+     pad that no net names `pin` alone, each with `point` as two numbers
+     rounded to 0.001; the label names the part, the net, or the net and
+     the pin (`boards/test/common/basehalfBoardViewState.test.ts`);
    - the narrowing of lines: one item of a list, a selection from inside one
      item to inside the next, a selection from a heading into a list, text
      found on several lines, a link read as its text, and a selection that

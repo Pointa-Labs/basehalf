@@ -22,11 +22,14 @@ export const BASEHALF_WORLD_WORKER_LOADED = 'basehalf.world.loaded';
 export const BASEHALF_WORLD_WORKER_READY = 'basehalf.world.ready';
 /** The worker says this when it could not start, with `message`. */
 export const BASEHALF_WORLD_WORKER_FAILED = 'basehalf.world.failed';
+/** The worker says this once, when it loaded the libraries of boards: for the first world that names a board, and not before. */
+export const BASEHALF_WORLD_WORKER_BOARDS = 'basehalf.world.boards';
 
-/** The first message to the worker: where the engine's module is. */
+/** The first message to the worker: where the engine's module is, and where the libraries of boards are, which it loads when a world names a board. */
 export interface IBaseHalfWorldWorkerStart {
 	readonly type: 'basehalf.world.start';
 	readonly moduleUrl: string;
+	readonly boardEngineUrl: string;
 }
 
 export interface IBaseHalfWorldPictureRequest {
@@ -50,6 +53,14 @@ export interface IBaseHalfWorldBuildRequest {
 	readonly world: IBaseHalfWorld;
 	/** The world files the world uses, already read, or nothing for a world that uses none. */
 	readonly used: IBaseHalfWorldUsedFiles | undefined;
+	/**
+	 * The text of each board file the world uses, by its path, or nothing for
+	 * a world that names no board (docs/specs/worlds.md, "A board in a
+	 * world"). A board is read with the library of footprints, which the
+	 * worker has and the window has not: the worker reads each text into the
+	 * steps of its solid, in place of what `used` holds for that path.
+	 */
+	readonly boardTexts: ReadonlyMap<string, string> | undefined;
 	/** Asks for a picture of the built world. */
 	readonly picture: IBaseHalfWorldPictureRequest | undefined;
 	/** Asks for the triangles and the edges of every body. */

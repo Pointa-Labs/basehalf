@@ -26,7 +26,9 @@ import { BASEHALF_MEDIA_DRAWN_TIMEOUT_MS, baseHalfMediaUrl, baseHalfMediaVersion
 import { createBaseHalfVideoPlayer, IBaseHalfVideoPlayer } from '../../../playback/browser/basehalfVideoPlayer.js';
 import { IBaseHalfCanvasCardDocumentFace, renderBaseHalfCanvasCardDocument } from '../basehalfCanvasCardDocument.js';
 import { baseHalfDocumentVersion } from '../../../documents/common/basehalfDocuments.js';
+import { IBaseHalfCanvasCardBoardFace, renderBaseHalfCanvasCardBoard } from '../basehalfCanvasCardBoard.js';
 import { IBaseHalfCanvasCardWorldFace, renderBaseHalfCanvasCardWorld } from '../basehalfCanvasCardWorld.js';
+import { baseHalfBoardVersion } from '../../../boards/common/basehalfBoards.js';
 import { baseHalfWorldVersion } from '../../../worlds/common/basehalfWorlds.js';
 import { setBaseHalfHover } from '../../../ui/browser/basehalfHover.js';
 import {
@@ -77,6 +79,8 @@ export class BaseHalfCanvasCardRenderer {
 	private readonly documentFaces = new WeakMap<HTMLElement, IBaseHalfCanvasCardDocumentFace>();
 	/** The version of the world file that each card element shows, and its face while that is drawn: a world card is kept while its file changes. */
 	private readonly worldFaces = new WeakMap<HTMLElement, { version: string; face: IBaseHalfCanvasCardWorldFace | undefined }>();
+	/** The version of the board file that each card element shows, and its face while that is drawn: a board card is kept while its file changes. */
+	private readonly boardFaces = new WeakMap<HTMLElement, { version: string; face: IBaseHalfCanvasCardBoardFace | undefined }>();
 	/** The faces of world cards that are drawn now, by the address of the world file: told when a file the world uses changed. */
 	private readonly drawnWorldFaces = new Map<string, Set<IBaseHalfCanvasCardWorldFace>>();
 	/** Cards whose picture, video, or sound could not be shown: drawing the face again tries again. */
@@ -503,6 +507,10 @@ export class BaseHalfCanvasCardRenderer {
 			this.renderWorldPreview(previewNode, item, listeners, card);
 			return;
 		}
+		if (preview.kind === 'board') {
+			this.renderBoardPreview(previewNode, item, listeners, card);
+			return;
+		}
 		if (preview.kind === 'media') {
 			// A generation card with its file shows its image, its video, or its
 			// sound as the card of any such file does; one that cannot be shown says so.
@@ -913,6 +921,42 @@ export class BaseHalfCanvasCardRenderer {
 	}
 
 	/**
+	 * The face of the card of a board: the picture of the board, or the grey
+	 * face with what is to say of it (boards, "The card"). A card that was
+	 * kept while its file changed draws the version it was told last.
+	 */
+	private renderBoardPreview(container: HTMLElement, item: IBaseHalfCanvasItem, listeners: DisposableStore, card: HTMLElement): void {
+		const kept = this.boardFaces.get(card) ?? { version: boardVersion(item), face: undefined };
+		const face = kept.face = listeners.add(renderBaseHalfCanvasCardBoard(container, {
+			resource: item.stat.resource,
+			version: kept.version,
+			pictureService: this.view.boardPictureService,
+			renderGlyph: glyph => this.renderGlyph(glyph, 'board', 'var(--bh-card-text-tertiary)', 24)
+		}));
+		this.boardFaces.set(card, kept);
+		listeners.add(toDisposable(() => {
+			if (kept.face === face) {
+				kept.face = undefined;
+			}
+		}));
+	}
+
+	/**
+	 * A board card is kept while its file changes: its face is told the file's
+	 * version now, and shows the picture it has until the new one is made.
+	 * Whether the card element has drawn a board, and so can be kept.
+	 */
+	updateBoardFace(card: HTMLElement, item: IBaseHalfCanvasItem): boolean {
+		const kept = this.boardFaces.get(card);
+		if (!kept) {
+			return false;
+		}
+		kept.version = boardVersion(item);
+		kept.face?.setVersion(kept.version);
+		return true;
+	}
+
+	/**
 	 * A file that a world uses changed (worlds, "Objects from other files"):
 	 * the cards of the world ask for its picture again and show the one they
 	 * have until it is made, as after a change of the world file itself.
@@ -1169,6 +1213,11 @@ export class BaseHalfCanvasCardRenderer {
 		const fill = append(coverage, $('.basehalf-canvas-card-coverage-fill'));
 		fill.style.width = `${Math.max(6, Math.round(share * 100))}%`;
 	}
+}
+
+/** The version of a board file that its card shows the picture of. */
+function boardVersion(item: IBaseHalfCanvasItem): string {
+	return baseHalfBoardVersion({ mtime: item.stat.mtime ?? 0, size: item.stat.size ?? 0 });
 }
 
 /** The version of a world file that its card shows the picture of. */

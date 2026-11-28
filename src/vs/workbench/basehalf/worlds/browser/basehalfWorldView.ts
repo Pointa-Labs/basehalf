@@ -397,7 +397,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		let built: IBaseHalfWorldBuilt | undefined;
 		try {
 			// With the meshes and the checks together, each pair of objects that share space comes with the mesh of that space.
-			built = await this.engineService.build(key, reading.world, { meshes: true, checks: true, ...(read.used ? { used: read.used } : {}) });
+			built = await this.engineService.build(key, reading.world, { meshes: true, checks: true, ...(read.used ? { used: read.used } : {}), ...(read.boards ? { boards: read.boards } : {}) });
 		} catch (error) {
 			if (!replaced()) {
 				this.logService.error('[BaseHalf] the engine failed to build a world', error);
@@ -462,7 +462,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			name: object.name,
 			faces: object.faces,
 			steps: object.steps,
-			closed: object.mesh && object.bounds ? object.bounds.closed && object.bounds.pieces === 1 : undefined,
+			closed: object.mesh && object.bounds ? object.bounds.closed : undefined,
+			...(object.mesh && object.bounds ? { pieces: object.bounds.pieces } : {}),
 			// The file an object's steps are in, as agents are told it: from the workspace folder.
 			...(object.from && resource && workspaceFolder ? { file: baseHalfWorldUsedFilePath(workspaceFolder, resource, object.from.file) } : {}),
 			...(object.error !== undefined ? { error: object.error } : {})
@@ -595,7 +596,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	/**
 	 * The strip at the top: a failure of the engine, and a line for each
 	 * object that could not be built, each step that failed, each body that
-	 * is not closed, and each pair of objects that share space. A click on a
+	 * is not closed or is in several pieces, and each pair of objects that
+	 * share space. A click on a
 	 * line selects its object, the first of a pair.
 	 */
 	private showProblems(): void {

@@ -58,6 +58,8 @@ export interface IBaseHalfWorldMarkCounts {
 	readonly ok: boolean;
 	readonly failedSteps: number;
 	readonly openBodies: number;
+	/** The bodies that are closed and in several pieces that do not touch. */
+	readonly piecedBodies: number;
 	/** The objects that could not be taken from their file. */
 	readonly failedObjects: number;
 	/** The pairs of objects that share space. */
@@ -67,8 +69,8 @@ export interface IBaseHalfWorldMarkCounts {
 /**
  * What the hover of the mark at the corner of a world's card says: how many
  * steps failed, how many objects could not be built, how many bodies are not
- * one closed solid, and how many pairs of objects share space. Nothing for a
- * world in which all is right.
+ * closed solids, how many are in several pieces, and how many pairs of
+ * objects share space. Nothing for a world in which all is right.
  */
 export function baseHalfWorldMarkText(world: IBaseHalfWorldMarkCounts): string | undefined {
 	if (world.ok) {
@@ -89,6 +91,11 @@ export function baseHalfWorldMarkText(world: IBaseHalfWorldMarkCounts): string |
 		parts.push(world.openBodies === 1
 			? localize('basehalf.worlds.card.oneOpenBody', "1 body is not a closed solid")
 			: localize('basehalf.worlds.card.openBodies', "{0} bodies are not closed solids", world.openBodies));
+	}
+	if (world.piecedBodies > 0) {
+		parts.push(world.piecedBodies === 1
+			? localize('basehalf.worlds.card.onePiecedBody', "1 body is in several pieces")
+			: localize('basehalf.worlds.card.piecedBodies', "{0} bodies are in several pieces", world.piecedBodies));
 	}
 	if (world.interferences > 0) {
 		parts.push(world.interferences === 1
