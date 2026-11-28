@@ -189,6 +189,15 @@ suite('BaseHalf worlds: the engine builds a world (D161)', function () {
 		const [pair] = builder.interferences(through);
 		assert.deepStrictEqual([pair.a, pair.b], ['floor', 'post']);
 		close(pair.volume, Math.PI * 9 * 2, 0.06);
+		// The space they share is the part of the post in the floor, as a mesh to draw.
+		const shared = builder.sharedMesh(through, pair)!;
+		let least = Infinity, greatest = -Infinity;
+		for (let i = 2; i < shared.positions.length; i += 3) {
+			least = Math.min(least, shared.positions[i]);
+			greatest = Math.max(greatest, shared.positions[i]);
+		}
+		assert.deepStrictEqual([Math.round(least), Math.round(greatest), shared.triangles.length > 0], [0, 2, true]);
+		assert.strictEqual(builder.sharedMesh(through, { a: 'floor', b: 'nothing', volume: 0 }), undefined);
 	});
 
 	test('a change of a late step builds less than a change of an early one', () => {

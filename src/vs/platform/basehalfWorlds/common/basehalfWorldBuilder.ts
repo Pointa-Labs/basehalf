@@ -214,6 +214,35 @@ export class BaseHalfWorldBuilder {
 		return found;
 	}
 
+	/**
+	 * The triangles and edges of the space two objects share, so that a person
+	 * sees where they meet; nothing for objects that share none.
+	 */
+	sharedMesh(build: IBaseHalfWorldBuild, pair: IBaseHalfWorldInterference): IBaseHalfWorldMesh | undefined {
+		const body = (name: string) => {
+			const object = build.objects.find(candidate => candidate.name === name);
+			return object?.body !== undefined && this.placed.get(name)?.body === object.body ? object.body : undefined;
+		};
+		const a = body(pair.a), b = body(pair.b);
+		if (a === undefined || b === undefined) {
+			return undefined;
+		}
+		let shared: BaseHalfWorldBody;
+		try {
+			shared = this.kernel.combine(a, b, 'keep');
+		} catch (error) {
+			if (error instanceof BaseHalfWorldKernelError) {
+				return undefined;
+			}
+			throw error;
+		}
+		try {
+			return this.kernel.mesh(shared, 0.05);
+		} finally {
+			this.kernel.release(shared);
+		}
+	}
+
 	dispose(): void {
 		for (const name of [...this.placed.keys()]) {
 			this.release(name);

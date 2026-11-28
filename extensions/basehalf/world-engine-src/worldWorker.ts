@@ -12,7 +12,7 @@ import { BaseHalfWorldBuilder } from '../../../src/vs/platform/basehalfWorlds/co
 import { baseHalfWorldFaceNameText } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldFaceNames.js';
 import { type BaseHalfWorldKernelModule, instantiateBaseHalfWorldKernel } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldKernelModule.js';
 import { type BaseHalfWorldColor, drawBaseHalfWorldPicture, type IBaseHalfWorldMesh } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPicture.js';
-import { BASEHALF_WORLD_WORKER_FAILED, BASEHALF_WORLD_WORKER_LOADED, BASEHALF_WORLD_WORKER_READY, type BaseHalfWorldBuildReply, type BaseHalfWorldWorkerRequest, type IBaseHalfWorldBuildRequest, type IBaseHalfWorldBuiltObjectData } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
+import { BASEHALF_WORLD_WORKER_FAILED, BASEHALF_WORLD_WORKER_LOADED, BASEHALF_WORLD_WORKER_READY, type BaseHalfWorldBuildReply, type BaseHalfWorldWorkerRequest, type IBaseHalfWorldBuildRequest, type IBaseHalfWorldBuiltObjectData, type IBaseHalfWorldInterferenceData } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
 
 interface IWorkerScope {
 	onmessage: ((event: MessageEvent<BaseHalfWorldWorkerRequest>) => void) | null;
@@ -81,7 +81,13 @@ function build(request: IBaseHalfWorldBuildRequest): { reply: BaseHalfWorldBuild
 		picture = { width: drawn.width, height: drawn.height, pixels: drawn.pixels };
 		transfer.push(drawn.pixels.buffer);
 	}
-	const interferences = request.checks ? builder.interferences(built) : [];
+	const interferences = (request.checks ? builder.interferences(built) : []).map((pair): IBaseHalfWorldInterferenceData => {
+		const mesh = request.meshes ? builder.sharedMesh(built, pair) : undefined;
+		if (mesh) {
+			transfer.push(mesh.positions.buffer, mesh.normals.buffer, mesh.triangles.buffer, mesh.triangleFaces.buffer, mesh.edges.buffer);
+		}
+		return { ...pair, mesh };
+	});
 	return { reply: { type: 'basehalf.world.built', id: request.id, ok: built.ok && interferences.length === 0, objects, interferences, picture, took: performance.now() - started }, transfer };
 }
 

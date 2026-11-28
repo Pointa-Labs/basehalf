@@ -80,6 +80,11 @@ export interface IBaseHalfWorldBuiltObjectData {
 	readonly mesh: IBaseHalfWorldMesh | undefined;
 }
 
+/** Two objects that share space, with the triangles and edges of that space where the meshes were asked for. */
+export interface IBaseHalfWorldInterferenceData extends IBaseHalfWorldInterference {
+	readonly mesh?: IBaseHalfWorldMesh;
+}
+
 export interface IBaseHalfWorldPictureData {
 	readonly width: number;
 	readonly height: number;
@@ -94,8 +99,8 @@ export type BaseHalfWorldBuildReply =
 		/** Whether every object was found, every step built, every body is one closed solid, and, where it was asked, no two objects share space. */
 		readonly ok: boolean;
 		readonly objects: readonly IBaseHalfWorldBuiltObjectData[];
-		/** The objects that share space, when that was asked; none otherwise. */
-		readonly interferences: readonly IBaseHalfWorldInterference[];
+		/** The objects that share space, when that was asked; none otherwise. With the meshes, each has the mesh of the space it shares. */
+		readonly interferences: readonly IBaseHalfWorldInterferenceData[];
 		readonly picture: IBaseHalfWorldPictureData | undefined;
 		/** How long the build took in the worker, in milliseconds. */
 		readonly took: number;
