@@ -7,6 +7,7 @@ import * as assert from 'assert';
 import { URI } from '../../../../../base/common/uri.js';
 import { parse as parseYaml } from '../../../../../base/common/yaml.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { writeBaseHalfNoteBlock } from '../../../markdown/common/basehalfNoteWriter.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from '../../common/basehalfAgentLaunchInstructions.js';
 import {
@@ -28,6 +29,7 @@ import {
 	baseHalfAgentSkillVersion,
 	baseHalfIsAgentSkillText
 } from '../../common/basehalfAgentSkill.js';
+import { BASEHALF_AGENT_WORLD_EXAMPLE, BASEHALF_AGENT_WORLDS_SECTION } from '../../common/basehalfAgentWorldsSection.js';
 
 suite('BaseHalfAgentSkill', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -117,7 +119,7 @@ suite('BaseHalfAgentSkill', () => {
 			inDescription: /basehalf\.com|github\.com/.test(BASEHALF_AGENT_SKILL_DESCRIPTION),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes(BASEHALF_AGENT_SKILL_HOME_PAGE)
 		}, {
-			version: '18',
+			version: '19',
 			inFirstSection: true,
 			missing: [],
 			where: ['https://basehalf.com', 'https://github.com/Pointa-Labs/basehalf'],
@@ -137,7 +139,7 @@ suite('BaseHalfAgentSkill', () => {
 			beforeTheFormats: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_NOTE_FORMATS_SECTION.join('\n')),
 			missing: ['a tool of your own', 'the folder of the canvas the user works on', '`.bh/cache/selection.yaml`', '`folder`', 'ask the user'].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('image you make')
-		}, { version: '18', inBody: true, afterShared: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
+		}, { version: '19', inBody: true, afterShared: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('describes the record of what the user selected, and names the request it answers', () => {
@@ -163,7 +165,7 @@ suite('BaseHalfAgentSkill', () => {
 				'The workspace folder itself is `.`.'
 			].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('selection.yaml')
-		}, { version: '18', namesTheRequest: true, afterTheBadge: true, missing: [], inLaunchInstruction: false });
+		}, { version: '19', namesTheRequest: true, afterTheBadge: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('tells agents where comments are, that highlights are entries apart, how to quote a passage, and that they write with their name and never change the user\'s unasked, after the formats (comments, "Agents")', () => {
@@ -188,7 +190,7 @@ suite('BaseHalfAgentSkill', () => {
 			].filter(phrase => !section.includes(phrase)),
 			selectionNamesComments: body.includes('- `comment`: the comment whose note, or the highlight whose tools, the user has open'),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('comments.yaml')
-		}, { version: '18', inBody: true, last: true, missing: [], selectionNamesComments: true, inLaunchInstruction: false });
+		}, { version: '19', inBody: true, last: true, missing: [], selectionNamesComments: true, inLaunchInstruction: false });
 	});
 
 	test('tells agents where a note\'s files are, how to put one in and take one out, before the formats and outside the launch instruction (files in notes, rule 47)', () => {
@@ -209,7 +211,7 @@ suite('BaseHalfAgentSkill', () => {
 				'A selected file under `.bh/attachments/` belongs to the note whose links name its folder.',
 			].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('attachments')
-		}, { version: '18', inBody: true, afterOwnImage: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
+		}, { version: '19', inBody: true, afterOwnImage: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('tells agents the formats a note keeps, each spelled as BaseHalf\'s writer writes it, before the comments and outside the launch instruction (note formats, rule 86)', () => {
@@ -231,13 +233,38 @@ suite('BaseHalfAgentSkill', () => {
 		const toggle = writeBaseHalfNoteBlock({ type: 'toggleListItem', props: {}, content: [text('Title')], children: [paragraph(text('The blocks it holds.'))] });
 		assert.deepStrictEqual({
 			version: BASEHALF_AGENT_SKILL_VERSION,
-			last: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')) && body.trimEnd().endsWith(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')),
+			last: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')) && body.trimEnd().endsWith(BASEHALF_AGENT_WORLDS_SECTION.join('\n')),
 			notWritten: forms.filter(form => !section.includes(form)),
 			toggle: section.includes(`\`\`\`\n${toggle}\n\`\`\``),
 			palette: ['gray `#9b9a97` and `#3f3e3b`', 'pink `#e36aaf` and `#62294b`'].filter(color => !section.includes(color)),
 			keepsOthers: section.includes('keeps any other spelling as written'),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('<u>')
-		}, { version: '18', last: true, notWritten: [], toggle: true, palette: [], keepsOthers: true, inLaunchInstruction: false });
+		}, { version: '19', last: true, notWritten: [], toggle: true, palette: [], keepsOthers: true, inLaunchInstruction: false });
+	});
+
+	test('tells agents how a world is written and built, with an example BaseHalf\'s own reader reads, after the comments and outside the launch instruction (worlds, "The command for agents")', () => {
+		const body = BASEHALF_AGENT_SKILL_MARKDOWN;
+		const section = BASEHALF_AGENT_WORLDS_SECTION.join('\n');
+		const reading = readBaseHalfWorld(BASEHALF_AGENT_WORLD_EXAMPLE);
+		assert.deepStrictEqual({
+			held: body.includes(section),
+			afterTheComments: body.indexOf(section) > body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')),
+			inTheLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('.world.json'),
+			exampleErrors: reading.errors,
+			exampleSteps: reading.world?.objects[0].steps.map(step => step.do),
+			// Every operation the reader takes is told, the choices of edges, and the three forms of the command.
+			untold: ['`box`', '`cylinder`', '`cone`', '`sphere`', '`torus`', '`extrude`', '`revolve`', '`fillet`', '`chamfer`', '`shell`', '"check"', '"picture"', '"export"', '"between"', '"around"', '"along"', '"near"', '.inside.', '.rim', 'selected: "world"']
+				.filter(word => !section.includes(word)),
+			holdsWithoutAWorkspace: body.includes('a note\'s `upstream` list and about worlds applies')
+		}, {
+			held: true,
+			afterTheComments: true,
+			inTheLaunchInstruction: false,
+			exampleErrors: undefined,
+			exampleSteps: ['box', 'fillet', 'fillet', 'shell', 'cylinder', 'extrude', 'fillet'],
+			untold: [],
+			holdsWithoutAWorkspace: true
+		});
 	});
 
 	test('links Claude Code\'s folder and the shared one to BaseHalf\'s own copy, and is offered until one of them is linked', () => {

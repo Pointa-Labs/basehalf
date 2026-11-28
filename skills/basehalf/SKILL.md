@@ -1,8 +1,8 @@
 ---
 name: basehalf
-description: "A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, and when asked what a file is for, what it builds on (upstream), or what uses it (downstream). In such a workspace, also use it when a request does not say which file or text it is about, such as \"this\", \"here\", or \"improve it\": BaseHalf can record what the user selected."
+description: "A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, when asked what a file is for, what it builds on (upstream), or what uses it (downstream), and to make or change a 3D part, which is a file whose name ends in `.world.json`. In such a workspace, also use it when a request does not say which file or text it is about, such as \"this\", \"here\", or \"improve it\": BaseHalf can record what the user selected."
 metadata:
-  version: "18"
+  version: "19"
 ---
 
 # BaseHalf workspace
@@ -11,7 +11,7 @@ metadata:
 
 A folder is a BaseHalf workspace when it contains a `.bh/` directory. `.bh` is hidden, so list hidden entries to see it. Your working directory is usually the workspace folder. When it has no `.bh/` and a folder above it has one, that folder is the workspace folder. Every path in this skill is relative to the workspace folder.
 
-If you find `.bh/`, follow this skill for everything you do in that folder, whether or not BaseHalf is running. If there is no `.bh/`, the folder has nothing of BaseHalf's to keep intact, and only what this skill says about a note's `upstream` list applies.
+If you find `.bh/`, follow this skill for everything you do in that folder, whether or not BaseHalf is running. If there is no `.bh/`, the folder has nothing of BaseHalf's to keep intact, and only what this skill says about a note's `upstream` list and about worlds applies.
 
 In a BaseHalf workspace the user arranges files and folders as cards on a canvas and connects them. Ordinary files are the content. BaseHalf keeps what it knows about each card in the files themselves and in `.bh/`.
 
@@ -155,3 +155,66 @@ comments:
 - `color`, on a highlight: `yellow` when it is missing, `green`, `blue`, `pink`, or `purple`. A comment has no color.
 - `by`: who wrote a comment or a reply when it is not the user. Set it to your own name on everything you write. `at`: when, in ISO 8601 and UTC.
 - To add a comment, append it to `comments`. To answer one, append to its `replies`; to answer about a highlight, add a comment with its `quote`. Leave `id` out, or make one of eight lowercase letters and digits that the file does not hold. Change or delete the user's highlights, comments, and replies only when the user asks.
+
+## Worlds: 3D parts
+
+A file whose name ends in `.world.json` is a world: a card that shows a 3D model and opens into it. The file is a list of steps, and BaseHalf's engine builds exact solids from them. To make or change a shape, write this file; the card and the open world follow the file. Lengths are millimetres and angles degrees. `x` is to the right, `y` away from the viewer, `z` up.
+
+```json
+{
+  "world": 1,
+  "parameters": { "wall": 2, "length": 100 },
+  "objects": [
+    {
+      "name": "shell",
+      "color": "#d9dde2",
+      "steps": [
+        { "name": "body", "do": "box", "from": ["-length/2", -35, 0], "to": ["length/2", 35, 30] },
+        { "name": "corners", "do": "fillet", "edges": { "along": "z" }, "radius": 8 },
+        { "name": "rim", "do": "fillet", "edges": { "around": "body.-z" }, "radius": 3 },
+        { "name": "hollow", "do": "shell", "wall": "wall", "open": ["body.+z"] },
+        { "name": "post", "do": "cylinder", "from": [40, 25, "wall"], "to": [40, 25, 22], "radius": 3.5,
+          "copies": [[-80, 0, 0], [0, -50, 0], [-80, -50, 0]] },
+        { "name": "usb", "do": "extrude", "mode": "cut", "plane": "yz", "at": [44, 0, 12],
+          "profile": { "slot": [9, 3.4] }, "span": [0, 12] },
+        { "name": "feet", "do": "fillet", "edges": { "between": ["post.side", "hollow.inside.body.-z"] }, "radius": 1 }
+      ]
+    }
+  ]
+}
+```
+
+- The file is JSON; comments and a comma after the last entry are read. Any number may be an expression in a string: parameters, `+ - * /`, parentheses, `min`, `max`, `abs`, `sqrt`, `sin`, `cos`, `tan` (of degrees), `pi`. The name of a parameter is letters, digits, and `_`. Use a parameter for a size that several steps share.
+- An object has `name` and `steps`, and may have `color` (`#rrggbb`), `at` (where it is moved to), and `rotate` (degrees about `x`, then `y`, then `z`). Names are letters, digits, `-`, and `_`; an object's name is unique in the file, a step's in its object.
+- An object has `steps`, or it is an object of another world file: `{ "name": "lid", "file": "lid.world.json", "at": [0, 0, 0.2] }`, with `"object"` when that file has several. `file` is a path from the folder of the file that names it. Make each part in a file of its own, and a world that places the parts; the faces of a part keep the names they have in its file.
+- Every step has `name` and `do`. The first step of an object makes its body.
+
+Steps that make a solid join it to the body by `mode`: `add` (the default), `cut` (take it out), or `keep` (keep what both hold). `copies` makes the solid again at each offset.
+
+| `do` | Fields | Its faces |
+| --- | --- | --- |
+| `box` | `from`, `to`: opposite corners | `-x`, `+x`, `-y`, `+y`, `-z`, `+z` |
+| `cylinder` | `from`, `to`: the ends of its axis; `radius` | `side`, `from`, `to` |
+| `cone` | `from`, `to`; `radius`: `[at from, at to]` | `side`, `from`, `to` |
+| `sphere` | `center`, `radius` | `face` |
+| `torus` | `center`, `axis`, `radius` (the ring), `tube` | `face` |
+| `extrude` | `plane`, `at`, `profile`, `span`: `[a, b]`, two distances from the plane along its normal | `start`, `end`, the profile's sides |
+| `revolve` | `plane`, `at`, `profile`, `axis`: `u` or `v`, `angle` (360 by default) | the profile's sides; `start`, `end` when less than 360 |
+
+- `plane` is `xy` (the profile's `u` is `x`, its `v` is `y`, the normal is `z`), `yz` (`u` = `y`, `v` = `z`, normal `x`), `zx` (`u` = `z`, `v` = `x`, normal `y`), or `{ "normal": [..], "right": [..] }`. `at` is the point where the profile's own origin lies.
+- `profile` is one closed outline: `{ "rect": [w, h] }`, `{ "circle": r }`, `{ "slot": [length, width] }` (round ends, long in `u`), or `{ "polygon": [[u, v], ...] }`. `center` moves it; `round` rounds the corners of a `rect` or a `polygon`. Its sides are `side.1`, `side.2`, ... in the order given (a `rect`: `-v`, `+u`, `+v`, `-u`), rounded corners `corner.1`, ..., and a circle's is `side`.
+
+Steps that change the body: `fillet` (`edges`, `radius`), `chamfer` (`edges`, `distance` back on each face), and `shell` (`wall`, and `open`: the faces taken away).
+
+- A face is named `step.face`: `body.+z`, `usb.side.2`. A name also means every face whose name continues it after a dot: `usb.side` is every side of `usb`, `usb` every face that step made. The faces of a copy are `post#2.side`; `post.side` means the side of every copy. The faces a `fillet` or a `chamfer` makes have the step's name alone. Inside a `shell`, a face is `inside` and then the face it is the inside of, `hollow.inside.body.-z` (the floor), and the face around the opening is `hollow.rim`. A face cut into pieces keeps its name on each piece.
+- `edges` is one choice or a list of choices: `{ "between": ["a", "b"] }` (where faces `a` meet faces `b`), `{ "around": "a" }`, `{ "along": "z" }` (straight edges parallel to an axis, of the whole body or `"of": "a"`), `{ "near": [x, y, z] }` (the one edge nearest a point).
+- Steps run in order, and a later step names faces of earlier ones. Round the outside before a `shell` so that the wall follows the rounding, and keep every rounding it follows larger than the wall.
+- Change a world by changing its steps in place. Keep the names of steps: other steps and the user's selection name them.
+
+After every change, build the world, and look at it before you say it is done. These commands need no window of BaseHalf, and paths are taken from the folder you run them in:
+
+- `basehalf --world '{"check": "enclosure.world.json"}'` prints a report as JSON and exits with 0 only when every step built and every body is one closed solid. Each object lists its steps as `built`, `failed` with an `error` in words, or `not tried` (the steps after one that failed), with its `volume` in cubic millimetres, `area`, `box`, and count of `faces`. `interferences` lists each pair of objects whose bodies share space, with the `volume` they share: two things do not hold the same space, so cut what sits inside another out of it. An error of the file itself comes as `errors`, each with `path`, `line`, and `message`.
+- `basehalf --world '{"picture": "enclosure.world.json", "out": "enclosure.png"}'` writes a picture to look at. `view` is `iso` (the default), `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is `[width, height]`.
+- `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.stl"}'` writes the bodies as a mesh for printing.
+
+When the user points at something in an open world, `.bh/cache/selection.yaml` has `selected: "world"` with the file's `path`, and for a selected face its `object`, `step`, `face`, and `point`. "This hole" is that face, and `step` is the step to change.

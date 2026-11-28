@@ -43,7 +43,9 @@ Related: [agent launch context](agent-launch-context.md),
 [the selection agents can see](selection-for-agents.md),
 [reference graph](reference-graph.md),
 [workspace state and legacy cleanup](workspace-state-and-legacy-cleanup.md),
-[generation cards](generation-cards.md#agents)
+[generation cards](generation-cards.md#agents;
+version 19, 2026-11-29, D161: worlds, the format of a world file, and
+`basehalf --world`)
 
 ## Problem
 
@@ -223,6 +225,23 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    replies only when the user asks; that the file stays YAML; and that
    BaseHalf shows a change at once. The record of what the user selected can
    name a comment or a highlight (`selected: "comment"`).
+9. **Worlds.** A file whose name ends in `.world.json` is a world, a card
+   that shows a 3D model and opens into it ([worlds](worlds.md)): that an
+   agent makes or changes a shape by writing this file, and that the card
+   and the open world follow it; one example of a world file; the units and
+   the directions; expressions and parameters; what an object and a step
+   hold, and that an object may be an object of another world file; each
+   step that makes a solid with its fields and the names of its
+   faces, the modes, and copies; planes and profiles; the steps that change
+   the body; how a face is named and how a name means every face that
+   continues it; the choices of edges; that the order of steps matters and
+   that their names are kept when a world changes; the three forms of
+   `basehalf --world`, which need no window, with what the report holds,
+   the objects that share space among it; and
+   that the record of what the user selected names a face of an open world
+   (`selected: "world"`). This section holds whether or not the folder has
+   `.bh/`. The example it shows is read by BaseHalf's own reader of world
+   files in a test, so the skill never teaches a file that BaseHalf refuses.
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500
