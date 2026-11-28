@@ -84,7 +84,8 @@ it is built. Until then the engine does not have them:
 - Adding to a world by hand, and turning an object by a handle
   ([changing a world by hand](#changing-a-world-by-hand) says what a hand
   does).
-- Joints and motion between the objects of a world.
+- Joints between the objects of a world beyond a turn about a line and a
+  move ([parts that move](#parts-that-move)), and motion that is played.
 - Files brought into a world: exact files of other programs, and meshes.
 - [Sizes that files share](#sizes-that-files-share), which is specified
   and not built.
@@ -397,6 +398,50 @@ a post goes through a board, a lid sits in a wall.
   draws the space the two share in the colour of a problem
   ([the card](#the-card), [the world view](#the-world-view),
   [where objects share space](#where-objects-share-space)).
+
+## Parts that move
+
+A lid opens, a lever swings, a drawer slides. A world is right when its
+parts keep clear of each other all the way, and not only where the file
+has them stand.
+
+```json
+{
+  "world": 1,
+  "parameters": { "open": 0 },
+  "objects": [
+    { "name": "base", "file": "base.world.json" },
+    { "name": "lid", "file": "lid.world.json", "at": [0, 0, 30],
+      "turn": { "around": "x", "at": [0, 35, 30], "angle": "open" } }
+  ]
+}
+```
+
+- An object may have `turn`: after `rotate` and `at` have put it where it
+  stands, it is turned about the line through `at` along `around` (`x`,
+  `y`, `z`, or a direction) by `angle` degrees, counter to the clock for an
+  eye at the line's own end. That line is a hinge. `turn` may be a list of
+  turns, which are done in order. What slides is moved by `at`, written
+  with a parameter.
+- A parameter is what moves the parts: `open` above. The file has the
+  parts stand at one value, and the command builds the world at others
+  without changing the file:
+  - `"set": { "open": 60 }` goes with `check`, `picture`, and `export`:
+    the world is built as if the file gave those parameters these numbers.
+    A parameter that is worked out from them follows. A name that is no
+    parameter of the file is refused.
+  - `"vary": { "open": [0, 110], "steps": 12 }` goes with `check`: the
+    world is built at 12 values of `open` from 0 to 110, the ends with
+    them, and the report has `poses`, one for each: the value, whether the
+    world is `ok` there, the interferences, the pairs that come `near`
+    when that was asked, and the steps that failed. The report is `ok`
+    when the world is `ok` as the file has it and at every pose. `steps`
+    is from 2 to 200, and 11 when it is left out.
+- A body that does not change between two poses is not built again: a
+  pose costs what its placements and its checks cost.
+- The view and the card show the world as the file has it. Changing the
+  parameter in the panel of numbers moves the part, as every change of a
+  parameter does.
 
 ## Sizes that files share
 
@@ -1056,6 +1101,12 @@ theme's colour of an error, as the strip's words have.
     to a hundred-thousandth of their sum; its faces are `side` and `sink`.
     A blind hole with a counterbore has `side`, `floor`, `counterbore`, and
     `shoulder`.
+30. A lid on a box, hinged at its back edge, with a stop that stands in
+    its way: `check` with `vary` over the lid's angle reports the poses up
+    to the stop as `ok` and those beyond it with the interference of lid
+    and stop, and is not `ok`; with `"set"` at an angle before the stop it
+    is `ok`, and the picture shows the lid open by that angle. The file is
+    not changed.
 
 ## Verification
 

@@ -30,7 +30,7 @@ export abstract class BaseHalfWorldFileReader {
 	/**
 	 * @param kind What the file is, as an error begins that is about the whole of it: `A world file`.
 	 */
-	constructor(protected readonly text: string, private readonly kind: string) {
+	constructor(protected readonly text: string, private readonly kind: string, private readonly set?: ReadonlyMap<string, number>) {
 		for (let i = 0; i < text.length; i++) {
 			if (text.charCodeAt(i) === 10 /* \n */) {
 				this.lineStarts.push(i + 1);
@@ -188,8 +188,18 @@ export abstract class BaseHalfWorldFileReader {
 			} else {
 				const number = this.number(value, path);
 				if (number !== undefined) {
-					this.parameters.set(name, number);
+					// A parameter that is set from outside has that number, and those after it are worked out from it.
+					this.parameters.set(name, this.set?.get(name) ?? number);
 				}
+			}
+		}
+	}
+
+	/** Refuses a name that was set from outside and is no parameter of the file. */
+	protected refuseUnknownSet(owner: Node): void {
+		for (const name of this.set?.keys() ?? []) {
+			if (!this.parameters.has(name)) {
+				this.fail(`set.${name}`, owner, `The file has no parameter named "${name}"${this.parameters.size > 0 ? `; it has ${[...this.parameters.keys()].map(each => `"${each}"`).join(', ')}` : ''}.`);
 			}
 		}
 	}

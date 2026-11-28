@@ -448,7 +448,11 @@ export class BaseHalfWorldBuilder {
 	 * `trail` is the files that led here, the world's first.
 	 */
 	private resolve(object: IBaseHalfWorldObject, path: string, used: IBaseHalfWorldUsedFiles | undefined, trail: readonly string[]): IResolved {
-		const placement: IPlacement = { rotate: object.rotate, at: object.at };
+		// Where the object stands, and then each turn about a line, as a turn about the origin and a move.
+		const placement: readonly IPlacement[] = [{ rotate: object.rotate, at: object.at }, ...object.turns.map(turn => {
+			const rigid = rigidOf({ turn, move: [0, 0, 0] });
+			return { rotate: rigid.rotate, at: rigid.move };
+		})];
 		// What is wrong with a file, as a sentence that names it.
 		const problemOf = (written: string, problem: string) => `The file ${written} ${problem}${/[.!?]$/.test(problem) ? '' : '.'}`;
 		if (object.board !== undefined) {
@@ -462,10 +466,10 @@ export class BaseHalfWorldBuilder {
 				throw new ObjectError(problemOf(object.board, found?.problem ?? BASEHALF_WORLD_FILE_NOT_THERE));
 			}
 			// The bodies are kept by the board file, so that every object that is this board shares them.
-			return { shape: `${file}\n board`, steps: found.steps, placements: [placement], color: object.color ?? BASEHALF_WORLD_BOARD_COLOR, from: undefined, board: file };
+			return { shape: `${file}\n board`, steps: found.steps, placements: placement, color: object.color ?? BASEHALF_WORLD_BOARD_COLOR, from: undefined, board: file };
 		}
 		if (!object.source) {
-			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: [placement], color: object.color, from: undefined, board: undefined };
+			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: placement, color: object.color, from: undefined, board: undefined };
 		}
 		const file = baseHalfWorldUsedPath(path, object.source.file);
 		const name = (which: string) => which.slice(which.lastIndexOf('/') + 1);
@@ -488,7 +492,7 @@ export class BaseHalfWorldBuilder {
 		return {
 			shape: inner.shape,
 			steps: inner.steps,
-			placements: [...inner.placements, placement],
+			placements: [...inner.placements, ...placement],
 			color: object.color ?? inner.color,
 			from: inner.from ?? { file, object: taken.name },
 			board: inner.board

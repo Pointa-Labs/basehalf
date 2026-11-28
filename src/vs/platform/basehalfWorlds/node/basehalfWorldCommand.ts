@@ -43,10 +43,23 @@ interface ISection {
 	readonly at: number;
 }
 
-type Request =
-	| { readonly kind: 'check'; readonly file: string; readonly near: number | undefined; readonly faces: string | undefined }
+/** A parameter built at several values from one to another, the ends with them. */
+interface IVary {
+	readonly name: string;
+	readonly from: number;
+	readonly to: number;
+	readonly steps: number;
+}
+
+/** What every form of the command may say: the numbers some parameters have for this run. */
+interface ISet {
+	readonly set: ReadonlyMap<string, number> | undefined;
+}
+
+type Request = ISet & (
+	| { readonly kind: 'check'; readonly file: string; readonly near: number | undefined; readonly faces: string | undefined; readonly vary: IVary | undefined }
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly view: BaseHalfWorldView; readonly size: readonly [number, number]; readonly chosen: IChosen; readonly section: ISection | undefined }
-	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined };
+	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined });
 
 class RequestError extends Error { }
 
@@ -92,9 +105,9 @@ function parseRequest(argument: string): Request {
 	}
 	const kind = kinds[0];
 	const allowed: Record<typeof kind, readonly string[]> = {
-		check: ['check', 'near', 'faces'],
-		picture: ['picture', 'out', 'view', 'size', 'objects', 'hide', 'section'],
-		export: ['export', 'out', 'objects', 'hide', 'tolerance']
+		check: ['check', 'near', 'faces', 'set', 'vary'],
+		picture: ['picture', 'out', 'view', 'size', 'objects', 'hide', 'section', 'set'],
+		export: ['export', 'out', 'objects', 'hide', 'tolerance', 'set']
 	};
 	const unknown = Object.keys(fields).find(key => !allowed[kind].includes(key));
 	if (unknown !== undefined) {
@@ -104,7 +117,30 @@ function parseRequest(argument: string): Request {
 	if (typeof file !== 'string' || !isBaseHalfWorldFileName(file)) {
 		throw new RequestError(`"${kind}" names a world file, whose name ends in .world.json.`);
 	}
+	let set: Map<string, number> | undefined;
+	const setField = fields['set'];
+	if (setField !== undefined) {
+		const entries = typeof setField === 'object' && setField !== null && !Array.isArray(setField) ? Object.entries(setField) : [];
+		if (entries.length === 0 || !entries.every(([, value]) => typeof value === 'number' && Number.isFinite(value))) {
+			throw new RequestError('"set" gives parameters of the file numbers for this run, such as {"open": 60}.');
+		}
+		set = new Map(entries as [string, number][]);
+	}
 	if (kind === 'check') {
+		let vary: IVary | undefined;
+		const varyField = fields['vary'];
+		if (varyField !== undefined) {
+			const what = '"vary" builds the world at several values of one parameter, from one to another: {"open": [0, 110], "steps": 12}; "steps" is from 2 to 200, and 11 when it is left out.';
+			const entries = typeof varyField === 'object' && varyField !== null && !Array.isArray(varyField) ? Object.entries(varyField) : [];
+			const named = entries.filter(([name]) => name !== 'steps');
+			const steps = (varyField as Record<string, unknown> | null)?.['steps'] ?? 11;
+			const range = named.length === 1 ? named[0][1] : undefined;
+			if (!Array.isArray(range) || range.length !== 2 || !range.every(value => typeof value === 'number' && Number.isFinite(value)) || range[0] === range[1]
+				|| typeof steps !== 'number' || !Number.isInteger(steps) || steps < 2 || steps > 200) {
+				throw new RequestError(what);
+			}
+			vary = { name: named[0][0], from: range[0], to: range[1], steps };
+		}
 		const near = fields['near'];
 		if (near !== undefined && !(typeof near === 'number' && near > 0 && near <= 1000)) {
 			throw new RequestError('"near" is a distance in millimetres, more than 0 and at most 1000: the pairs of objects that come nearer are listed.');
@@ -113,7 +149,7 @@ function parseRequest(argument: string): Request {
 		if (faces !== undefined && typeof faces !== 'string') {
 			throw new RequestError('"faces" is the name of the object whose faces are listed.');
 		}
-		return { kind, file, near, faces };
+		return { kind, file, near, faces, set, vary };
 	}
 	const out = fields['out'];
 	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl'];
@@ -129,7 +165,7 @@ function parseRequest(argument: string): Request {
 		if (tolerance !== undefined && !out.toLowerCase().endsWith('.stl')) {
 			throw new RequestError('"tolerance" goes with an .stl; a .step holds the exact solids.');
 		}
-		return { kind, file, out, chosen, tolerance };
+		return { kind, file, out, chosen, tolerance, set };
 	}
 	const view = fields['view'] ?? 'iso';
 	if (typeof view !== 'string' || !(BASEHALF_WORLD_VIEWS as readonly string[]).includes(view)) {
@@ -153,7 +189,7 @@ function parseRequest(argument: string): Request {
 		}
 		section = { axis: axis as 0 | 1 | 2, at };
 	}
-	return { kind, file, out, view: view as BaseHalfWorldView, size: [size[0], size[1]], chosen, section };
+	return { kind, file, out, view: view as BaseHalfWorldView, size: [size[0], size[1]], chosen, section, set };
 }
 
 /** The names of the objects a request means, or the error of a name the world does not have. */
@@ -202,7 +238,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 	} catch (error) {
 		return { exitCode: 1, output: { ok: false, error: `The world file ${request.file} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
 	}
-	const reading = readBaseHalfWorld(text);
+	const reading = readBaseHalfWorld(text, { set: request.set });
 	if (!reading.world) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
 	}
@@ -240,7 +276,39 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				return { exitCode: 1, output: { ok: false, error: `The world has no object named "${request.faces}"; it has ${build.objects.map(object => `"${object.name}"`).join(', ')}.` } };
 			}
 			const report = baseHalfWorldReport(build, builder, { near: request.near, faces: request.faces });
-			return { exitCode: report.ok ? 0 : 1, output: report };
+			const vary = request.vary;
+			if (!vary) {
+				return { exitCode: report.ok ? 0 : 1, output: report };
+			}
+			if (!reading.world.parameters.has(vary.name)) {
+				return { exitCode: 1, output: { ok: false, error: `The file has no parameter named "${vary.name}" to vary${reading.world.parameters.size > 0 ? `; it has ${[...reading.world.parameters.keys()].map(each => `"${each}"`).join(', ')}` : ''}.` } };
+			}
+			// The world at each value of the parameter: what does not change between two of them is not built again.
+			const poses: object[] = [];
+			let everywhere = report.ok;
+			for (let index = 0; index < vary.steps; index++) {
+				const value = Number((vary.from + (vary.to - vary.from) * index / (vary.steps - 1)).toFixed(9));
+				const posed = readBaseHalfWorld(text, { set: new Map([...(request.set ?? []), [vary.name, value]]) });
+				if (!posed.world) {
+					everywhere = false;
+					poses.push({ [vary.name]: value, ok: false, errors: posed.errors });
+					continue;
+				}
+				const pose = builder.build(posed.world, used);
+				const interferences = builder.interferences(pose).map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
+				const failed = pose.objects.flatMap(object => [
+					...(object.error ? [`${object.name}: ${object.error}`] : []),
+					...object.steps.filter(step => step.state === 'failed').map(step => `${object.name}: ${step.name}: ${step.error}`)
+				]);
+				const ok = pose.ok && interferences.length === 0;
+				everywhere = everywhere && ok;
+				poses.push({
+					[vary.name]: value, ok, interferences,
+					...(request.near !== undefined ? { near: builder.near(pose, request.near).map(pair => ({ a: pair.a, b: pair.b, distance: Math.round(pair.distance * 1e4) / 1e4 })) } : {}),
+					...(failed.length > 0 ? { failed } : {})
+				});
+			}
+			return { exitCode: everywhere ? 0 : 1, output: { ...report, ok: everywhere, poses } };
 		}
 		// A world that is right says so in a word; one that is not says what `check` says.
 		const interferences = builder.interferences(build);

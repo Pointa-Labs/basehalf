@@ -5,15 +5,25 @@
 
 import { Node } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, IBaseHalfWorldTurn, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 
 /**
  * Reads the text of a world file (docs/specs/worlds.md, "The world file" and
  * "Building", step 1). Every error names its place and its line, and a file
  * with an error gives no world.
  */
-export function readBaseHalfWorld(text: string): BaseHalfWorldReading {
-	return new WorldReader(text).read();
+export function readBaseHalfWorld(text: string, options?: IBaseHalfWorldReadOptions): BaseHalfWorldReading {
+	return new WorldReader(text, options?.set).read();
+}
+
+/** How a world file is read other than as it stands. */
+export interface IBaseHalfWorldReadOptions {
+	/**
+	 * Numbers that parameters of the file have in place of what the file gives
+	 * them (docs/specs/worlds.md, "Parts that move"). A name that is no
+	 * parameter of the file is an error at `set.<name>`.
+	 */
+	readonly set?: ReadonlyMap<string, number>;
 }
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -46,8 +56,8 @@ type Fields = BaseHalfWorldFileFields;
 /** The reading of a world file; what it shares with a board file is in the class it extends. */
 class WorldReader extends BaseHalfWorldFileReader {
 
-	constructor(text: string) {
-		super(text, 'A world file');
+	constructor(text: string, set?: ReadonlyMap<string, number>) {
+		super(text, 'A world file', set);
 	}
 
 	read(): BaseHalfWorldReading {
@@ -72,6 +82,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (parameters) {
 			this.readParameters(parameters);
 		}
+		this.refuseUnknownSet(root);
 		const objects: IBaseHalfWorldObject[] = [];
 		const objectsNode = top.get('objects');
 		if (!objectsNode) {
@@ -226,7 +237,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'at', 'rotate', 'steps', 'file', 'object', 'board']);
+		const fields = this.fields(node, path, ['name', 'color', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board']);
 		if (!fields) {
 			return undefined;
 		}
@@ -243,6 +254,30 @@ class WorldReader extends BaseHalfWorldFileReader {
 		}
 		const at = this.optionalVec3(fields, 'at', path);
 		const rotate = this.optionalVec3(fields, 'rotate', path);
+		// The turns about a line, one or a list of them.
+		const turns: IBaseHalfWorldTurn[] = [];
+		const turnNode = fields.get('turn');
+		if (turnNode) {
+			const written = turnNode.type === 'array' ? (turnNode.children ?? []).map((child, index) => ({ child, at: `${path}.turn[${index}]` })) : [{ child: turnNode, at: `${path}.turn` }];
+			for (const { child, at: turnPath } of written) {
+				if (child.type !== 'object') {
+					this.fail(turnPath, child, '"turn" is a turn about a line, { "around": "x", "at": [0, 35, 30], "angle": 60 }, or a list of them.');
+					continue;
+				}
+				const turnFields = this.fields(child, turnPath, ['around', 'at', 'angle']);
+				if (!turnFields) {
+					continue;
+				}
+				const aroundNode = this.required(turnFields, 'around', turnPath, child);
+				const axis = aroundNode ? this.direction(aroundNode, `${turnPath}.around`) : undefined;
+				const turnAt = this.optionalVec3(turnFields, 'at', turnPath);
+				const angleNode = this.required(turnFields, 'angle', turnPath, child);
+				const angle = angleNode ? this.number(angleNode, `${turnPath}.angle`) : undefined;
+				if (axis && turnAt && angle !== undefined) {
+					turns.push({ at: turnAt, axis, angle });
+				}
+			}
+		}
 		const steps: BaseHalfWorldStep[] = [];
 		let source: IBaseHalfWorldSource | undefined;
 		let board: string | undefined;
@@ -298,7 +333,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (this.errors.length > before || name === undefined || !at || !rotate) {
 			return undefined;
 		}
-		return { name, line: this.lineAt(node.offset), path, color, at, rotate, steps, source, board };
+		return { name, line: this.lineAt(node.offset), path, color, at, rotate, turns, steps, source, board };
 	}
 
 	// --- steps

@@ -248,6 +248,40 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		await fs.rm(join(folder, 'pair.step'));
 	});
 
+	test('a part that turns on a hinge is checked along its way, at values of a parameter the file is not changed for', async () => {
+		// A lid on a box, hinged along its back edge, and a stop behind it that the lid meets on its way up.
+		const hinge = `{ "world": 1, "parameters": { "open": 0, "lift": "open" }, "objects": [
+			{ "name": "base", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [40, 30, 10] } ] },
+			{ "name": "lid", "color": "#d02020", "steps": [ { "name": "plate", "do": "box", "from": [0, 0, 10], "to": [40, 30, 12] } ],
+				"turn": { "around": "-x", "at": [0, 30, 10], "angle": "lift" } },
+			{ "name": "stop", "steps": [ { "name": "bar", "do": "box", "from": [10, 31, 12], "to": [30, 33, 40] } ] } ] }`;
+		await fs.writeFile(join(folder, 'hinge.world.json'), hinge);
+		interface IPosed { ok: boolean; error?: string; errors?: { path: string }[]; objects?: { name: string; box?: { min: number[]; max: number[] } }[]; poses?: { open: number; ok: boolean; interferences: { a: string; b: string }[] }[] }
+		const closed = await run({ check: 'hinge.world.json' });
+		assert.deepStrictEqual([closed.exitCode, (closed.output as IPosed).poses], [0, undefined]);
+		// Along the way: free up to 45 degrees, and in the stop from 60 on.
+		const way = await run({ check: 'hinge.world.json', vary: { open: [0, 90], steps: 7 } });
+		const poses = (way.output as IPosed).poses!;
+		assert.deepStrictEqual([way.exitCode, (way.output as IPosed).ok, poses.map(pose => [pose.open, pose.ok])], [1, false, [[0, true], [15, true], [30, true], [45, true], [60, false], [75, false], [90, false]]]);
+		assert.deepStrictEqual(poses[4].interferences.map(pair => [pair.a, pair.b]), [['lid', 'stop']]);
+		// At one value: the lid stands upright behind the box's back edge at 90 degrees.
+		const upright = await run({ check: 'hinge.world.json', set: { open: 90 } });
+		const lid = (upright.output as IPosed).objects!.find(object => object.name === 'lid')!;
+		assert.deepStrictEqual([upright.exitCode, lid.box], [1, { min: [0, 30, 10], max: [40, 32, 40] }]);
+		assert.strictEqual((await run({ check: 'hinge.world.json', set: { open: 45 } })).exitCode, 0);
+		const pictured = await run({ picture: 'hinge.world.json', out: 'hinge.png', set: { open: 45 }, size: [200, 150] });
+		assert.deepStrictEqual([pictured.exitCode, pictured.output], [0, { ok: true, written: 'hinge.png' }]);
+		// The file is as it was.
+		assert.strictEqual(await fs.readFile(join(folder, 'hinge.world.json'), 'utf8'), hinge);
+		const unknown = await run({ check: 'hinge.world.json', set: { wide: 3 } });
+		assert.deepStrictEqual([unknown.exitCode, (unknown.output as IPosed).errors?.map(error => error.path)], [1, ['set.wide']]);
+		assert.strictEqual(((await run({ check: 'hinge.world.json', vary: { wide: [0, 1] } })).output as IPosed).error, 'The file has no parameter named "wide" to vary; it has "open", "lift".');
+		assert.strictEqual(((await run({ check: 'hinge.world.json', vary: { open: [0, 90], steps: 1 } })).output as IPosed).error,
+			'"vary" builds the world at several values of one parameter, from one to another: {"open": [0, 110], "steps": 12}; "steps" is from 2 to 200, and 11 when it is left out.');
+		await fs.rm(join(folder, 'hinge.png'));
+		await fs.rm(join(folder, 'hinge.world.json'));
+	});
+
 	test('what is asked wrongly is answered in words, and nothing is written', async () => {
 		const error = async (request: object | string) => {
 			const result = await run(request);
@@ -259,7 +293,7 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(await error({}), usage);
 		assert.strictEqual(await error({ check: 'a.world.json', export: 'a.world.json' }), usage);
 		assert.strictEqual(await error({ check: 'enclosure.json' }), '"check" names a world file, whose name ends in .world.json.');
-		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check", "near", "faces".');
+		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check", "near", "faces", "set", "vary".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'copy.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "front", "back", "left", "right", "top", "bottom".');

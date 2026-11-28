@@ -163,12 +163,21 @@ export interface IBaseHalfWorldObject {
 	readonly at: BaseHalfWorldVec3;
 	/** Degrees about the fixed axes x, then y, then z, about the origin. */
 	readonly rotate: BaseHalfWorldVec3;
+	/** The turns about a line that follow `rotate` and `at`, in order: the hinges the object swings on. */
+	readonly turns: readonly IBaseHalfWorldTurn[];
 	/** The steps that make the body; none for an object that is taken from another file or that is a board. */
 	readonly steps: readonly BaseHalfWorldStep[];
 	/** The object of another world file that this object is, or nothing. */
 	readonly source: IBaseHalfWorldSource | undefined;
 	/** The board file that this object is, as its path from the folder of the file that names it, with forward slashes; or nothing. */
 	readonly board: string | undefined;
+}
+
+/** A turn about the line through `at` along `axis` (of length 1) by `angle` degrees. */
+export interface IBaseHalfWorldTurn {
+	readonly at: BaseHalfWorldVec3;
+	readonly axis: BaseHalfWorldVec3;
+	readonly angle: number;
 }
 
 /** An object of another world file, as an object names it. */
