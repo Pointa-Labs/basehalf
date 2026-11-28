@@ -269,7 +269,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	private readPart(node: Node, path: string, names: Set<string>, pinsOfPart: Map<string, IPartPins | undefined>): IBaseHalfBoardPart | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'pins', 'place', 'model']);
+		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'body', 'pins', 'place', 'model']);
 		if (!fields) {
 			return undefined;
 		}
@@ -319,6 +319,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 				this.fail(`${path}.height`, heightNode, `"height" is not less than 0; it is ${height}.`);
 			}
 		}
+		const body = this.readBody(fields.get('body'), path, height, node);
 
 		let placed = true;
 		const placeNode = fields.get('place');
@@ -376,7 +377,37 @@ class BoardReader extends BaseHalfWorldFileReader {
 			return undefined;
 		}
 		pinsOfPart.set(name, { pads: padNumbers, names: pins });
-		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, pins, placed, model };
+		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, ...body ? { body } : {}, pins, placed, model };
+	}
+
+	/** The body of a part that the file gives: `[width, depth]`, or `size` with where its middle is from the footprint's origin. */
+	private readBody(node: Node | undefined, path: string, height: number | undefined, owner: Node): { readonly size: BaseHalfBoardVec2; readonly at: BaseHalfBoardVec2 } | undefined {
+		if (!node) {
+			return undefined;
+		}
+		const what = '"body" is the part\'s own body seen from the top: its width and depth, [5, 2.5], or { "size": [5, 2.5], "at": [0, 1] } for one whose middle is not the footprint\'s origin.';
+		let size: BaseHalfBoardVec2 | undefined, at: BaseHalfBoardVec2 | undefined = [0, 0];
+		if (node.type === 'array') {
+			size = this.vec2(node, `${path}.body`);
+		} else if (node.type === 'object') {
+			const fields = this.fields(node, `${path}.body`, ['size', 'at']);
+			const sizeNode = fields && this.required(fields, 'size', `${path}.body`, node);
+			size = sizeNode ? this.vec2(sizeNode, `${path}.body.size`) : undefined;
+			const atNode = fields?.get('at');
+			at = atNode ? this.vec2(atNode, `${path}.body.at`) : at;
+		} else {
+			return this.fail(`${path}.body`, node, what);
+		}
+		if (!size || !at) {
+			return undefined;
+		}
+		if (size[0] <= 0 || size[1] <= 0) {
+			return this.fail(`${path}.body`, node, `The width and the depth of a body are larger than 0; they are ${size[0]} and ${size[1]}.`);
+		}
+		if (height === undefined || height <= 0) {
+			return this.fail(`${path}.body`, owner, 'A body stands on the board by the part\'s "height": give "height" too, larger than 0.');
+		}
+		return { size, at };
 	}
 
 	/**

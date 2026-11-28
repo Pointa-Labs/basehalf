@@ -515,8 +515,9 @@ against what is around it.
   outline between `z = 0`, the board's bottom, and its `thickness`, its
   top; every hole that carries no copper cut through it, those of the
   file and those of the footprints; and on it each part that has a
-  `height`, as the place its footprint takes, raised from the board by
-  that height on the part's side. A part without a `height`, or with the
+  `height`: its own `body` where the board file gives one, and else the
+  place its footprint takes, raised from the board by that height on the
+  part's side. A part without a `height`, or with the
   height 0, has no body: what is to be checked against a shell is given
   one.
 - The body is then turned and moved by the object's `rotate` and `at`, and
@@ -524,10 +525,12 @@ against what is around it.
   parts on it are drawn dark in the command's pictures, on the card, and
   in the world view, so that they are told from the board; a section
   draws the whole object in its one colour.
-- A part's block is the place its footprint takes on the board, pads and
-  all, and not the part's own body, which is often smaller: a header's
-  pads are wider than its plastic. What is checked against it errs to the
-  safe side.
+- The place a footprint takes is pads and all, and a part's own body is
+  often smaller or lies elsewhere: a header's pads are wider than its
+  plastic, and a connector reaches over the board's edge. A part without a
+  `body` errs to the safe side over the board and says nothing of what
+  reaches beyond its pads; a part that an opening or a wall is fitted to
+  is given its `body` from its drawing.
 - Its faces are named as if steps had made it: the board is `board`
   (`board.start` its bottom, `board.end` its top, `board.side` its edge);
   a hole is its name, or the name of its part and `hole` with its number
@@ -564,9 +567,9 @@ What the solid is, where the list above leaves it open (decided
   so its one face is its `side`. A hole of a footprint is numbered within
   its part from 1, in the order the footprint gives its holes. A pad with
   a hole carries copper and stays closed.
-- A part's body stands on the outline of the place its footprint takes,
-  where the part stands on the board: the outline the footprint gives, or
-  the box around its pads and holes. Its faces are `end`, the face away
+- A part's body stands on the outline of its `body`, or else of the place
+  its footprint takes, where the part stands on the board: the outline the
+  footprint gives, or the box around its pads and holes. Its faces are `end`, the face away
   from the board on whichever side the part is, and `side.1`, `side.2`,
   and so on around it. A part that hangs over the board's edge is in the
   solid as it hangs. Parts that stand in each other's place are one piece

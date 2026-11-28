@@ -128,6 +128,12 @@ export interface IBaseHalfBoardPart {
 	readonly part: string | undefined;
 	/** The height of the part's body above the board. */
 	readonly height: number | undefined;
+	/**
+	 * The part's own body where the file gives it: a rectangle in the
+	 * footprint's directions, of a width along `x` and a depth along `y`,
+	 * about `at` from the footprint's origin.
+	 */
+	readonly body?: { readonly size: BaseHalfBoardVec2; readonly at: BaseHalfBoardVec2 };
 	/** The names the file gives to pins, each with the number of its pad. */
 	readonly pins: ReadonlyMap<string, string>;
 	/** Whether something is put on the part's pads: a part that is not placed gets no paste and stands in neither list. */

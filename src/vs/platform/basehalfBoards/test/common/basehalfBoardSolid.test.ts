@@ -65,6 +65,38 @@ suite('BaseHalf boards: a board as the steps of a solid (D162)', () => {
 		assert.ok(points.reduce((sum, point, index) => sum + point[0] * points[(index + 1) % points.length][1] - points[(index + 1) % points.length][0] * point[1], 0) > 0);
 	});
 
+	test('a part whose file gives its own body stands on that, turned and put on its side with the footprint, and not on its pads', () => {
+		const made = steps(`{
+			"board": 1,
+			"outline": { "rect": [30, 20] },
+			"parts": [
+				{ "name": "R1", "footprint": "0603", "at": [5, 0], "height": 0.45, "body": [1.6, 0.8] },
+				{ "name": "J1", "footprint": "0603", "at": [-10, 0], "rotate": 90, "height": 3, "body": { "size": [9, 7], "at": [0, 2] } },
+				{ "name": "J2", "footprint": "0603", "at": [0, 5], "side": "bottom", "height": 3, "body": { "size": [4, 2], "at": [1, 1] } }
+			]
+		}`);
+		const profile = (name: string) => {
+			const step = made.find(each => each.name === name)!;
+			// The corners, whichever comes first: from the lower left, row by row.
+			return step.do === 'extrude' && step.profile.kind === 'polygon' ? step.profile.points.map(point => point.map(value => Number(value.toFixed(6)))).sort((a, b) => a[1] - b[1] || a[0] - b[0]) : undefined;
+		};
+		// The body of a chip resistor is narrower than its pads reach: 1.6 by 0.8 about the part.
+		assert.deepStrictEqual(profile('R1'), [[4.2, -0.4], [5.8, -0.4], [4.2, 0.4], [5.8, 0.4]]);
+		// Turned a quarter counter to the clock, a middle 2 up from the origin lies 2 to the left, and the body is 7 wide and 9 deep.
+		assert.deepStrictEqual(profile('J1'), [[-15.5, -4.5], [-8.5, -4.5], [-15.5, 4.5], [-8.5, 4.5]]);
+		// On the bottom the footprint is mirrored from left to right: a middle 1 to the right lies 1 to the left, seen from the top; the profile is in the plane that looks down.
+		assert.deepStrictEqual(profile('J2'), [[-3, -7], [1, -7], [-3, -5], [1, -5]]);
+		const errorsOf = (part: string) => readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [30, 20] }, "parts": [ ${part} ] }`, testFootprints).errors?.map(error => [error.path, error.message]);
+		assert.deepStrictEqual(errorsOf('{ "name": "R1", "footprint": "0603", "at": [0, 0], "body": [1.6, 0.8] }'),
+			[['parts[0].body', 'A body stands on the board by the part\'s "height": give "height" too, larger than 0.']]);
+		assert.deepStrictEqual(errorsOf('{ "name": "R1", "footprint": "0603", "at": [0, 0], "height": 1, "body": [1.6, 0] }'),
+			[['parts[0].body', 'The width and the depth of a body are larger than 0; they are 1.6 and 0.']]);
+		assert.deepStrictEqual(errorsOf('{ "name": "R1", "footprint": "0603", "at": [0, 0], "height": 1, "body": "small" }'),
+			[['parts[0].body', '"body" is the part\'s own body seen from the top: its width and depth, [5, 2.5], or { "size": [5, 2.5], "at": [0, 1] } for one whose middle is not the footprint\'s origin.']]);
+		assert.deepStrictEqual(errorsOf('{ "name": "R1", "footprint": "0603", "at": [0, 0], "height": 1, "body": { "at": [0, 1] } }'),
+			[['parts[0].body.size', '"size" is missing.']]);
+	});
+
 	test('a hole of a footprint is named by its part and its number, and a name that is taken gets an underscore after it', () => {
 		const reading = readBaseHalfBoard(`{
 			"board": 1,

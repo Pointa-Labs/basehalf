@@ -290,7 +290,7 @@ suite('BaseHalfAgentSkill', () => {
 				'"check"', '`connected`', '`clear`', '`wide`', '`inside`', '`parts`', '`findings`', '`box`', '`places`', '`unconnected`',
 				'"picture"', '"side": "bottom"', '"size"', '"region"', '"nets": true', 'scale bar',
 				'"export"', 'F_Cu.gbr', 'F_Mask.gbr', 'F_Paste.gbr', 'F_SilkScreen.gbr', 'Edge_Cuts.gbr', 'drill-L1-L2.drl', 'drill_npth.drl', 'parts.csv', 'positions.csv', '`Rotate`',
-				'`shared`', '"footprint": "soic8"', '`pin1`', '`pitch`', '`padBox`', '`read`', '"footprints": true', '`pieces`',
+				'`shared`', '`body`', '"footprint": "soic8"', '`pin1`', '`pitch`', '`padBox`', '`read`', '"footprints": true', '`pieces`',
 				// What of an open board agents see selected (boards, "What agents see selected").
 				'selected: "board"', '`part`', '`net`', '`pin`',
 				// Running a board (board running, "The command for agents").

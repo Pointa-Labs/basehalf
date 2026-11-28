@@ -57,6 +57,8 @@ export interface IBaseHalfBoardLaidPart {
 	readonly rotate: number;
 	/** The outline of the place the part takes on the board. */
 	readonly body: readonly BaseHalfBoardVec2[];
+	/** The outline of the part's own body, for a part whose file gives it. */
+	readonly ownBody?: readonly BaseHalfBoardVec2[];
 	readonly overEdge: boolean;
 	/** Whether something is put on the part's pads. */
 	readonly placed: boolean;
@@ -92,6 +94,12 @@ function within(degrees: number, turn: number): number {
 }
 
 /** Where a point of a part's footprint is on the board. */
+/** The corners of a rectangle about a middle, counter to the clock. */
+function rectangle(at: BaseHalfBoardVec2, size: BaseHalfBoardVec2): BaseHalfBoardVec2[] {
+	const [x, y] = at, [w, d] = [size[0] / 2, size[1] / 2];
+	return [[x - w, y - d], [x + w, y - d], [x + w, y + d], [x - w, y + d]];
+}
+
 function placement(part: IBaseHalfBoardPart): (point: BaseHalfBoardVec2) => BaseHalfBoardVec2 {
 	const mirror = part.side === 'bottom' ? -1 : 1;
 	return point => {
@@ -188,6 +196,7 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 			at: part.at,
 			rotate: within(part.rotate, 360),
 			body: (part.footprint.body ?? baseHalfBoardFootprintPadBox(part.footprint)).map(place),
+			...part.body ? { ownBody: rectangle(part.body.at, part.body.size).map(place) } : {},
 			overEdge: part.footprint.overEdge,
 			placed: part.placed,
 			pads: own,

@@ -66,8 +66,9 @@ function profilePoints(body: readonly BaseHalfBoardVec2[], mirrored: boolean): B
  * - a hole for each hole that carries no copper, cut through the board: one
  *   of the file by its name, one of a footprint by the name of its part,
  *   `-hole`, and its number in the part, from 1;
- * - each part that has a height, by its name: the place its footprint takes,
- *   raised from the board by that height on the part's side. Its face `end`
+ * - each part that has a height, by its name: its own body where the file
+ *   gives it, and else the place its footprint takes, raised from the board
+ *   by that height on the part's side. Its face `end`
  *   is the one away from the board.
  *
  * A part or a hole of the file may have a name that is made here (`board`,
@@ -114,7 +115,8 @@ export function baseHalfBoardSolidSteps(board: IBaseHalfBoard, layout: IBaseHalf
 			return;
 		}
 		const bottom = part.side === 'bottom';
-		const points = profilePoints(layout.parts[index].body, bottom);
+		// The part's own body where the file gives it, and else the place its footprint takes.
+		const points = profilePoints(layout.parts[index].ownBody ?? layout.parts[index].body, bottom);
 		if (!points) {
 			return;
 		}

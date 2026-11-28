@@ -151,8 +151,17 @@ and written strictly, as a world file is.
   to the clock seen from the top), `side` (`top`, the default, or
   `bottom`), `value` (what is printed in the list of parts: `10uF`), `part`
   (the maker's number, for buying it), `height` (of its body above the
-  board, for a world), `pins`, which gives names to the numbers of its
-  footprint's pads, and `place`.
+  board, for a world), `body`, `pins`, which gives names to the numbers of
+  its footprint's pads, and `place`.
+- `body` is the part's own body seen from the top, for a part with a
+  `height`: its width along `x` and its depth along `y` in the footprint's
+  directions, `[5, 2.5]`, about the footprint's origin, or
+  `{ "size": [9, 7.3], "at": [0, 2.2] }` for a body whose middle is
+  elsewhere, as that of a connector that reaches over the board's edge. It
+  is turned and put on its side with the footprint. It changes what stands
+  in a world ([a board in a world](worlds.md#a-board-in-a-world)) and
+  nothing of the board: the place a part takes, which the check of parts
+  tests, is its footprint's.
 - `"place": false` says that nothing is put on the part's pads: a pad to
   test at, a place left empty. The part has its pads and its copper as every
   part has, it gets no paste, and neither `parts.csv` nor `positions.csv`
