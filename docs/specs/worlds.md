@@ -193,9 +193,11 @@ mode but `add`.
   `{ "circle": r }`, `{ "slot": [length, width] }` (a rectangle with round
   ends, long in `u`), `{ "polygon": [[u, v], ...] }`, or
   `{ "regular": n, "across": d }`, the polygon of `n` equal sides that is
-  `d` wide from one side to the side opposite, as a nut is measured, or
-  with `"radius": r` in place of `across`, `r` from its middle to a
-  corner; its first side is the lowest and lies along `u`. `center` moves
+  `d` wide from one side to the side opposite, as a nut is measured (with
+  an odd number of sides, from a side to the corner opposite), or with
+  `"radius": r` in place of `across`, `r` from its middle to a corner; its
+  first side is the lowest and lies along `u`. A step makes at most 400
+  copies. `center` moves
   a profile in the plane, `round` rounds the corners of a `rect`, a
   `polygon`, or a `regular`. Its sides are named `side.1`, `side.2`, and
   so on in the order they are given (a `rect`: `-v`, `+u`, `+v`, `-u`; a

@@ -5,7 +5,7 @@
 
 import { Node } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 
 /**
  * Reads the text of a world file (docs/specs/worlds.md, "The world file" and
@@ -105,6 +105,82 @@ class WorldReader extends BaseHalfWorldFileReader {
 	private optionalVec3(fields: Fields, name: string, path: string): BaseHalfWorldVec3 | undefined {
 		const node = fields.get(name);
 		return node ? this.vec3(node, `${path}.${name}`) : [0, 0, 0];
+	}
+
+	/**
+	 * Where a step makes its solid again: a list of offsets, a row
+	 * (`count`, `step`), or a ring (`count`, `around`, `at`, `angle`).
+	 */
+	private readCopies(node: Node, path: string): IBaseHalfWorldCopy[] {
+		const what = '"copies" is a list of offsets, each a list of 3 numbers; or a row, { "count": 4, "step": [10, 0, 0] }; or a ring, { "count": 12, "around": "z" }.';
+		if (node.type === 'array') {
+			const copies: IBaseHalfWorldCopy[] = [];
+			(node.children ?? []).forEach((child, index) => {
+				const move = this.vec3(child, `${path}[${index}]`);
+				if (move) {
+					copies.push({ turn: undefined, move });
+				}
+			});
+			if (copies.length > BASEHALF_WORLD_COPIES_MOST) {
+				this.fail(path, node, `A step makes at most ${BASEHALF_WORLD_COPIES_MOST} copies; this one asks for ${copies.length}.`);
+				return [];
+			}
+			return copies;
+		}
+		if (node.type !== 'object') {
+			this.fail(path, node, what);
+			return [];
+		}
+		const fields = this.fields(node, path, ['count', 'step', 'around', 'at', 'angle']);
+		if (!fields) {
+			return [];
+		}
+		const stepNode = fields.get('step');
+		const aroundNode = fields.get('around');
+		if ((stepNode === undefined) === (aroundNode === undefined)) {
+			this.fail(path, node, what);
+			return [];
+		}
+		const countNode = this.required(fields, 'count', path, node);
+		const count = countNode ? this.number(countNode, `${path}.count`) : undefined;
+		if (count === undefined) {
+			return [];
+		}
+		if (!Number.isInteger(count) || count < 2 || count > BASEHALF_WORLD_COPIES_MOST + 1) {
+			this.fail(`${path}.count`, countNode!, `"count" is how many solids there are in all, the first with them: a whole number from 2 to ${BASEHALF_WORLD_COPIES_MOST + 1}; it is ${count}.`);
+			return [];
+		}
+		if (stepNode) {
+			for (const name of ['at', 'angle']) {
+				if (fields.has(name)) {
+					this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" goes with "around"; a row has "count" and "step".`);
+					return [];
+				}
+			}
+			const step = this.vec3(stepNode, `${path}.step`);
+			if (!step) {
+				return [];
+			}
+			if (length(step) < 1e-9) {
+				this.fail(`${path}.step`, stepNode, '"step" moves each solid from the one before it, so not all of its numbers are 0.');
+				return [];
+			}
+			return Array.from({ length: count - 1 }, (_, index) => ({ turn: undefined, move: [step[0] * (index + 1), step[1] * (index + 1), step[2] * (index + 1)] as const }));
+		}
+		const axis = this.direction(aroundNode!, `${path}.around`);
+		const at = this.optionalVec3(fields, 'at', path);
+		const angleNode = fields.get('angle');
+		const angle = angleNode ? this.number(angleNode, `${path}.angle`) : 360;
+		if (!axis || !at || angle === undefined) {
+			return [];
+		}
+		if (!(angle > 0 && angle <= 360)) {
+			this.fail(`${path}.angle`, angleNode!, `"angle" is how far the ring goes round, more than 0 and at most 360 degrees; it is ${angle}.`);
+			return [];
+		}
+		// A whole turn is shared out among the solids; less than a whole turn has its last solid turned by the whole angle.
+		const each = angle === 360 ? 360 / count : angle / (count - 1);
+		return Array.from({ length: count - 1 }, (_, index) => ({ turn: { at, axis, angle: each * (index + 1) }, move: [0, 0, 0] as const }));
 	}
 
 	/** A direction: an axis by its letter, or three numbers that are not all 0. Of length 1. */
@@ -228,7 +304,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		const base = { name: name ?? '', line: this.lineAt(node.offset), path };
 
 		let mode: BaseHalfWorldMode = 'add';
-		const copies: BaseHalfWorldVec3[] = [];
+		let copies: IBaseHalfWorldCopy[] = [];
 		if (isMaker) {
 			const modeNode = fields.get('mode');
 			if (modeNode) {
@@ -242,16 +318,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			}
 			const copiesNode = fields.get('copies');
 			if (copiesNode) {
-				if (copiesNode.type !== 'array') {
-					this.fail(`${path}.copies`, copiesNode, '"copies" is a list of offsets, each a list of 3 numbers.');
-				} else {
-					(copiesNode.children ?? []).forEach((child, index) => {
-						const offset = this.vec3(child, `${path}.copies[${index}]`);
-						if (offset) {
-							copies.push(offset);
-						}
-					});
-				}
+				copies = this.readCopies(copiesNode, `${path}.copies`);
 			}
 		}
 

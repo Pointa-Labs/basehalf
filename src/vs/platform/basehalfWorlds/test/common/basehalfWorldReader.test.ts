@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { evaluateBaseHalfWorldExpression } from '../../common/basehalfWorldExpressions.js';
-import { IBaseHalfWorld, IBaseHalfWorldFileError, isBaseHalfWorldFileName } from '../../common/basehalfWorldFormat.js';
+import { IBaseHalfWorld, IBaseHalfWorldFileError, isBaseHalfWorldFileName, isBaseHalfWorldMaker } from '../../common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
 
 suite('BaseHalf worlds: reading a world file (D161)', () => {
@@ -75,7 +75,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 		assert.deepStrictEqual(body, { name: 'body', line: 6, path: 'objects[0].steps[0]', do: 'box', mode: 'add', copies: [], from: [-50, -35, 0], to: [50, 35, 30] });
 		assert.deepStrictEqual(corners.do === 'fillet' && corners.edges, [{ kind: 'along', direction: [0, 0, 1], of: undefined }]);
 		assert.deepStrictEqual(hollow.do === 'shell' && [hollow.wall, hollow.open], [2, ['body.+z']]);
-		assert.deepStrictEqual(post.do === 'cylinder' && [post.from, post.copies, post.mode], [[40, 25, 2], [[-80, 0, 0]], 'add']);
+		assert.deepStrictEqual(post.do === 'cylinder' && [post.from, post.copies, post.mode], [[40, 25, 2], [{ turn: undefined, move: [-80, 0, 0] }], 'add']);
 		assert.deepStrictEqual(usb.do === 'extrude' && [usb.mode, usb.span, usb.profile, usb.plane], ['cut', [0, 12],
 			{ kind: 'slot', length: 9, width: 3.4, center: [0, 0] },
 			{ origin: [44, 0, 12], u: [0, 1, 0], v: [0, 0, 1], normal: [1, 0, 0] }]);
@@ -151,6 +151,43 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 		]);
 	});
 
+	test('copies are a list of offsets, a row, or a ring, and what is neither is refused in words', () => {
+		const copies = (written: string) => {
+			const step = world(oneObject(`${BOX},\n{ "name": "peg", "do": "box", "from": [0, 0, 30], "to": [1, 1, 31], "copies": ${written} }`)).objects[0].steps[1];
+			return isBaseHalfWorldMaker(step) ? step.copies : [];
+		};
+		assert.deepStrictEqual(copies('[[3, 0, 0], [0, "2*2", 0]]'), [{ turn: undefined, move: [3, 0, 0] }, { turn: undefined, move: [0, 4, 0] }]);
+		assert.deepStrictEqual(copies('{ "count": 3, "step": [2.5, 0, 0] }'), [{ turn: undefined, move: [2.5, 0, 0] }, { turn: undefined, move: [5, 0, 0] }]);
+		assert.deepStrictEqual(copies('{ "count": 4, "around": "z" }').map(copy => [copy.turn?.angle, copy.turn?.axis, copy.turn?.at, copy.move]),
+			[[90, [0, 0, 1], [0, 0, 0], [0, 0, 0]], [180, [0, 0, 1], [0, 0, 0], [0, 0, 0]], [270, [0, 0, 1], [0, 0, 0], [0, 0, 0]]]);
+		assert.deepStrictEqual(copies('{ "count": 3, "around": [0, 2, 0], "at": [5, 0, 0], "angle": 90 }').map(copy => [copy.turn?.angle, copy.turn?.axis, copy.turn?.at]),
+			[[45, [0, 1, 0], [5, 0, 0]], [90, [0, 1, 0], [5, 0, 0]]]);
+		const refused = (written: string) => errors(oneObject(`${BOX},\n{ "name": "peg", "do": "box", "from": [0, 0, 30], "to": [1, 1, 31], "copies": ${written} }`)).map(error => [error.path, error.message]);
+		const what = '"copies" is a list of offsets, each a list of 3 numbers; or a row, { "count": 4, "step": [10, 0, 0] }; or a ring, { "count": 12, "around": "z" }.';
+		assert.deepStrictEqual(refused('4'), [['objects[0].steps[1].copies', what]]);
+		assert.deepStrictEqual(refused('{ "count": 4 }'), [['objects[0].steps[1].copies', what]]);
+		assert.deepStrictEqual(refused('{ "count": 4, "step": [1, 0, 0], "around": "z" }'), [['objects[0].steps[1].copies', what]]);
+		assert.deepStrictEqual(refused('{ "count": 1, "around": "z" }'), [['objects[0].steps[1].copies.count', '"count" is how many solids there are in all, the first with them: a whole number from 2 to 401; it is 1.']]);
+		assert.deepStrictEqual(refused('{ "count": 3, "step": [0, 0, 0] }'), [['objects[0].steps[1].copies.step', '"step" moves each solid from the one before it, so not all of its numbers are 0.']]);
+		assert.deepStrictEqual(refused('{ "count": 3, "step": [1, 0, 0], "angle": 90 }'), [['objects[0].steps[1].copies.angle', '"angle" goes with "around"; a row has "count" and "step".']]);
+		assert.deepStrictEqual(refused('{ "count": 3, "around": "z", "angle": 400 }'), [['objects[0].steps[1].copies.angle', '"angle" is how far the ring goes round, more than 0 and at most 360 degrees; it is 400.']]);
+	});
+
+	test('a regular polygon has a number of sides and one size', () => {
+		const profile = (written: string) => {
+			const step = world(oneObject(`{ "name": "nut", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": ${written}, "span": [0, 1] }`)).objects[0].steps[0];
+			return step.do === 'extrude' ? step.profile : undefined;
+		};
+		const square = profile('{ "regular": 4, "across": 2, "center": [10, 0], "round": 0.1 }');
+		assert.strictEqual(square?.kind, 'polygon');
+		assert.deepStrictEqual(square?.kind === 'polygon' && [square.points.map(point => point.map(value => Math.round(value * 1e9) / 1e9 + 0)), square.round], [[[9, -1], [11, -1], [11, 1], [9, 1]], 0.1]);
+		const refused = (written: string) => errors(oneObject(`{ "name": "nut", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": ${written}, "span": [0, 1] }`)).map(error => [error.path, error.message]);
+		assert.deepStrictEqual(refused('{ "regular": 2, "across": 2 }'), [['objects[0].steps[0].profile.regular', '"regular" is the number of equal sides, a whole number from 3 to 360; it is 2.']]);
+		assert.deepStrictEqual(refused('{ "regular": 6 }'), [['objects[0].steps[0].profile', 'A "regular" has one size: "across", from one side to the side opposite, or "radius", from the middle to a corner.']]);
+		assert.deepStrictEqual(refused('{ "regular": 6, "across": 5, "radius": 3 }'), [['objects[0].steps[0].profile', 'A "regular" has one size: "across", from one side to the side opposite, or "radius", from the middle to a corner.']]);
+		assert.deepStrictEqual(refused('{ "circle": 6, "across": 5 }'), [['objects[0].steps[0].profile.across', '"across" is the size of a "regular"; a circle has its own.']]);
+	});
+
 	test('sizes that make no solid are refused where they are written', () => {
 		const messages = errors(oneObject([
 			'{ "name": "flat", "do": "box", "from": [0, 0, 0], "to": [10, 0, 5] }',
@@ -169,7 +206,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 			'"slot" is a length and a width; the width is larger than 0 and the length larger than the width.',
 			'"span" is two distances from the plane that differ.',
 			'"round" is at most half the shorter side, 1.',
-			'"round" rounds the corners of a "rect" or a "polygon"; a circle has none.',
+			'"round" rounds the corners of a "rect", a "polygon", or a "regular"; a circle has none.',
 			'"axis" is "u" or "v": the line of the plane, through "at", that the profile turns about.',
 			'"angle" is more than 0 and at most 360 degrees; it is 400.'
 		]);

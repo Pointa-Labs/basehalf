@@ -171,6 +171,45 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 			['peg#2.+x', 'peg#2.+y', 'peg#2.+z', 'peg#2.-x', 'peg#2.-y', 'peg#3.+x', 'peg#3.+y', 'peg#3.+z', 'peg#3.-x', 'peg#3.-y', 'peg.+x', 'peg.+y', 'peg.+z', 'peg.-x', 'peg.-y']);
 	});
 
+	test('copies stand in a row, or in a ring about a line, and a copy that is turned names its faces as the first does', () => {
+		const row = part(BOX, '{ "name": "peg", "do": "box", "from": [1, 1, 30], "to": [2, 2, 31], "copies": { "count": 3, "step": [3, 0, 0] } }');
+		holds(row, 6003);
+		assert.strictEqual(names(row).filter(name => name.startsWith('peg')).length, 15);
+		// Twelve flutes about z are what the same step with eleven offsets makes.
+		const disc = '{ "name": "disc", "do": "cylinder", "from": [0, 0, 0], "to": [0, 0, 10], "radius": 20 }';
+		const flute = '"name": "flute", "do": "cylinder", "mode": "cut", "from": [20, 0, -1], "to": [20, 0, 11], "radius": 3';
+		const ring = part(disc, `{ ${flute}, "copies": { "count": 12, "around": "z" } }`);
+		const offsets = Array.from({ length: 11 }, (_, index) => {
+			const angle = (index + 1) * Math.PI / 6;
+			return `[${20 * Math.cos(angle) - 20}, ${20 * Math.sin(angle)}, 0]`;
+		});
+		const ringVolume = builder.measure(built(ring))!.volume;
+		const ringNames = names(ring);
+		const writtenVolume = builder.measure(built(part(disc, `{ ${flute}, "copies": [${offsets.join(', ')}] }`)))!.volume;
+		assert.ok(Math.abs(ringVolume - writtenVolume) < 1e-3 && ringVolume < Math.PI * 400 * 10 - 12 * 100, `${ringVolume} and ${writtenVolume}`);
+		assert.deepStrictEqual(ringNames.filter(name => name.startsWith('flute')), ['flute#10.side', 'flute#11.side', 'flute#12.side', 'flute#2.side', 'flute#3.side', 'flute#4.side', 'flute#5.side', 'flute#6.side', 'flute#7.side', 'flute#8.side', 'flute#9.side', 'flute.side']);
+		// A quarter ring of three has its last solid a quarter turn on. Turned about the line through [5, 0, 0] along y,
+		// the third fin lies under the body, from z = -9 to z = -5, and what was its far end in x is now its underside.
+		const fan = part(BOX, '{ "name": "fin", "do": "box", "from": [10, 9, 0], "to": [14, 11, 5], "copies": { "count": 3, "around": "y", "at": [5, 0, 0], "angle": 90 } }');
+		assert.deepStrictEqual(fan.steps.map(step => step.state), ['built', 'built']);
+		assert.ok(Math.abs(fan.bounds!.min[2] - -9) < 1e-6, `${fan.bounds!.min[2]}`);
+		const third = builder.faceList(fan).filter(face => face.names[0].startsWith('fin#3'));
+		assert.deepStrictEqual(third.map(face => face.names[0]).sort(), ['fin#3.+x', 'fin#3.+y', 'fin#3.+z', 'fin#3.-x', 'fin#3.-y', 'fin#3.-z']);
+		assert.ok(Math.abs(third.find(face => face.names[0] === 'fin#3.+x')!.at[2] - -9) < 1e-6);
+		assert.ok(Math.abs(third.find(face => face.names[0] === 'fin#3.+z')!.at[0] - 10) < 1e-6);
+	});
+
+	test('a regular polygon is as wide as it is asked to be between two sides', () => {
+		const nut = part('{ "name": "nut", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": { "regular": 6, "across": 5 }, "span": [0, 2] }');
+		holds(nut, Math.sqrt(3) / 2 * 25 * 2);
+		assert.deepStrictEqual([nut.bounds!.min[1], nut.bounds!.max[1]].map(value => Math.round(value * 1e6) / 1e6), [-2.5, 2.5]);
+		assert.deepStrictEqual(names(nut), ['nut.end', 'nut.side.1', 'nut.side.2', 'nut.side.3', 'nut.side.4', 'nut.side.5', 'nut.side.6', 'nut.start']);
+		const post = part('{ "name": "post", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": { "regular": 3, "radius": 2, "center": [10, 0] }, "span": [0, 1] }');
+		holds(post, 3 * Math.sqrt(3) / 4 * 4);
+		// Its first side is the lowest and lies along u.
+		assert.ok(Math.abs(post.bounds!.min[1] - -1) < 1e-6 && Math.abs(post.bounds!.max[1] - 2) < 1e-6);
+	});
+
 	test('edges are cut flat a distance back on each face', () => {
 		holds(part(BOX, '{ "name": "bevel", "do": "chamfer", "edges": { "between": ["body.+x", "body.+z"] }, "distance": 2 }'), 6000 - 2 * 2 / 2 * 20);
 		const all = part(BOX, '{ "name": "bevel", "do": "chamfer", "edges": { "along": "z" }, "distance": 1 }');

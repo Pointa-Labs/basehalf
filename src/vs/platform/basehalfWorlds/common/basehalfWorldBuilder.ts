@@ -5,7 +5,7 @@
 
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
-import { BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
+import { BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
@@ -584,7 +584,7 @@ export class BaseHalfWorldBuilder {
 				throw error;
 			}
 		}
-		const offsets: BaseHalfWorldVec3[] = [[0, 0, 0], ...step.copies];
+		const copies = step.copies.map(rigidOf);
 		// The solid and its copies are kept until the faces are named, and released then.
 		const solids: BaseHalfWorldBody[] = [];
 		// What the step has built so far: the body before it is kept, every other one is released when it is passed.
@@ -592,8 +592,8 @@ export class BaseHalfWorldBuilder {
 		let own = false;
 		try {
 			solids.push(this.kernelDoes(`make the ${step.do}`, () => this.solid(step, outline)));
-			for (const offset of step.copies) {
-				solids.push(this.kernelDoes('copy the solid', () => this.kernel.placed(solids[0], [0, 0, 0], offset)));
+			for (const copy of copies) {
+				solids.push(this.kernelDoes('copy the solid', () => this.kernel.placed(solids[0], copy.rotate, copy.move)));
 			}
 			for (const solid of solids) {
 				const target = body;
@@ -611,7 +611,11 @@ export class BaseHalfWorldBuilder {
 			// keeps, or on the solid or one of its copies, where it is named by what it
 			// is in the step. A face of a solid that was taken out looks the other way.
 			const made = body!;
-			const makerName = (copy: number, face: Pick<IBaseHalfWorldKernelFace, 'point' | 'normal'>): IBaseHalfWorldFaceName => ({ step: step.name, copy: copy + 1, face: baseHalfWorldMakerFace(step, outline, face, offsets[copy]) });
+			// What a face of the solid or of a copy is in the step: a face of a copy is seen from where the first solid is.
+			const makerName = (copy: number, face: Pick<IBaseHalfWorldKernelFace, 'point' | 'normal'>): IBaseHalfWorldFaceName => ({
+				step: step.name, copy: copy + 1,
+				face: baseHalfWorldMakerFace(step, outline, copy === 0 ? face : { point: copies[copy - 1].back(face.point), normal: copies[copy - 1].backDirection(face.normal) }, [0, 0, 0])
+			});
 			const names = this.kernel.faces(made).map((face): BaseHalfWorldFaceNames => {
 				if (before) {
 					const at = this.kernel.faceAt(before.body, face.point);
@@ -835,6 +839,45 @@ function describeChoice(choice: BaseHalfWorldEdgeChoice): string {
 		case 'along': return `"along": ${JSON.stringify(choice.direction)}${choice.of ? `, "of": "${choice.of}"` : ''}`;
 		case 'near': return `"near": ${JSON.stringify(choice.point)}`;
 	}
+}
+
+/** A copy's turn and move as the kernel takes them, and the way back from the copy to the solid it is a copy of. */
+interface IRigid {
+	/** The turns about x, then y, then z, about the origin, in degrees. */
+	readonly rotate: BaseHalfWorldVec3;
+	readonly move: BaseHalfWorldVec3;
+	/** Where a point of the copy is in the first solid. */
+	readonly back: (point: BaseHalfWorldVec3) => BaseHalfWorldVec3;
+	/** A direction of the copy as it is in the first solid. */
+	readonly backDirection: (direction: BaseHalfWorldVec3) => BaseHalfWorldVec3;
+}
+
+function rigidOf(copy: IBaseHalfWorldCopy): IRigid {
+	if (!copy.turn) {
+		const move = copy.move;
+		return { rotate: [0, 0, 0], move, back: point => [point[0] - move[0], point[1] - move[1], point[2] - move[2]], backDirection: direction => direction };
+	}
+	// The turn as a matrix, by rows.
+	const [x, y, z] = copy.turn.axis;
+	const c = Math.cos(copy.turn.angle * Math.PI / 180), s = Math.sin(copy.turn.angle * Math.PI / 180), k = 1 - c;
+	const r = [
+		[c + x * x * k, x * y * k - z * s, x * z * k + y * s],
+		[y * x * k + z * s, c + y * y * k, y * z * k - x * s],
+		[z * x * k - y * s, z * y * k + x * s, c + z * z * k]
+	];
+	const turned = (point: BaseHalfWorldVec3): BaseHalfWorldVec3 => [0, 1, 2].map(row => r[row][0] * point[0] + r[row][1] * point[1] + r[row][2] * point[2]) as [number, number, number];
+	const backDirection = (direction: BaseHalfWorldVec3): BaseHalfWorldVec3 => [0, 1, 2].map(column => r[0][column] * direction[0] + r[1][column] * direction[1] + r[2][column] * direction[2]) as [number, number, number];
+	// A turn about a line through `at` is the turn about the origin and a move.
+	const at = copy.turn.at;
+	const atTurned = turned(at);
+	const move: BaseHalfWorldVec3 = [at[0] - atTurned[0] + copy.move[0], at[1] - atTurned[1] + copy.move[1], at[2] - atTurned[2] + copy.move[2]];
+	// The same turn as turns about x, then y, then z.
+	const degrees = (angle: number) => angle * 180 / Math.PI;
+	const sy = Math.max(-1, Math.min(1, -r[2][0]));
+	const rotate: BaseHalfWorldVec3 = Math.abs(sy) < 1 - 1e-12
+		? [degrees(Math.atan2(r[2][1], r[2][2])), degrees(Math.asin(sy)), degrees(Math.atan2(r[1][0], r[0][0]))]
+		: [degrees(Math.atan2(-r[1][2], r[1][1])), degrees(Math.asin(sy)), 0];
+	return { rotate, move, back: point => backDirection([point[0] - move[0], point[1] - move[1], point[2] - move[2]]), backDirection };
 }
 
 /** Where a point goes when its object is turned about x, then y, then z, and then moved. */

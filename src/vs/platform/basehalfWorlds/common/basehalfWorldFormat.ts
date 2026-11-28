@@ -68,10 +68,20 @@ interface IStepBase {
 	readonly path: string;
 }
 
+/** Where the same solid is made again: turned about a line, and then moved. */
+export interface IBaseHalfWorldCopy {
+	/** The turn, about the line through `at` along `axis` (of length 1) by `angle` degrees, or nothing. */
+	readonly turn: { readonly at: BaseHalfWorldVec3; readonly axis: BaseHalfWorldVec3; readonly angle: number } | undefined;
+	readonly move: BaseHalfWorldVec3;
+}
+
+/** The most copies one step makes. */
+export const BASEHALF_WORLD_COPIES_MOST = 400;
+
 interface IMakerBase extends IStepBase {
 	readonly mode: BaseHalfWorldMode;
-	/** The offsets at which the same solid is made again. */
-	readonly copies: readonly BaseHalfWorldVec3[];
+	/** Where the same solid is made again, each copy from where the step makes the first. */
+	readonly copies: readonly IBaseHalfWorldCopy[];
 }
 
 export interface IBaseHalfWorldBoxStep extends IMakerBase { readonly do: 'box'; readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3 }

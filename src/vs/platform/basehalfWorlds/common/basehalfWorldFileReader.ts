@@ -195,13 +195,18 @@ export abstract class BaseHalfWorldFileReader {
 	}
 
 	protected readProfile(node: Node, path: string): BaseHalfWorldProfile | undefined {
-		const fields = this.fields(node, path, ['rect', 'circle', 'slot', 'polygon', 'center', 'round']);
+		const fields = this.fields(node, path, ['rect', 'circle', 'slot', 'polygon', 'regular', 'across', 'radius', 'center', 'round']);
 		if (!fields) {
 			return undefined;
 		}
-		const kinds = (['rect', 'circle', 'slot', 'polygon'] as const).filter(kind => fields.has(kind));
+		const kinds = (['rect', 'circle', 'slot', 'polygon', 'regular'] as const).filter(kind => fields.has(kind));
 		if (kinds.length !== 1) {
-			return this.fail(path, node, 'A profile is one outline: "rect", "circle", "slot", or "polygon".');
+			return this.fail(path, node, 'A profile is one outline: "rect", "circle", "slot", "polygon", or "regular".');
+		}
+		for (const name of ['across', 'radius']) {
+			if (kinds[0] !== 'regular' && fields.has(name)) {
+				return this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" is the size of a "regular"; a ${kinds[0]} has its own.`);
+			}
 		}
 		const kind = kinds[0];
 		const shape = fields.get(kind)!;
@@ -211,7 +216,7 @@ export abstract class BaseHalfWorldFileReader {
 		let round = 0;
 		if (roundNode) {
 			if (kind === 'circle' || kind === 'slot') {
-				return this.fail(`${path}.round`, roundNode, `"round" rounds the corners of a "rect" or a "polygon"; a ${kind} has none.`);
+				return this.fail(`${path}.round`, roundNode, `"round" rounds the corners of a "rect", a "polygon", or a "regular"; a ${kind} has none.`);
 			}
 			const value = this.number(roundNode, `${path}.round`);
 			if (value === undefined) {
@@ -258,6 +263,39 @@ export abstract class BaseHalfWorldFileReader {
 					return this.fail(`${path}.slot`, shape, '"slot" is a length and a width; the width is larger than 0 and the length larger than the width.');
 				}
 				return { kind, length: size[0], width: size[1], center };
+			}
+			case 'regular': {
+				const sides = this.number(shape, `${path}.regular`);
+				if (sides === undefined) {
+					return undefined;
+				}
+				if (!Number.isInteger(sides) || sides < 3 || sides > 360) {
+					return this.fail(`${path}.regular`, shape, `"regular" is the number of equal sides, a whole number from 3 to 360; it is ${sides}.`);
+				}
+				const acrossNode = fields.get('across');
+				const radiusNode = fields.get('radius');
+				if ((acrossNode === undefined) === (radiusNode === undefined)) {
+					return this.fail(path, node, 'A "regular" has one size: "across", from one side to the side opposite, or "radius", from the middle to a corner.');
+				}
+				const sizeNode = (acrossNode ?? radiusNode)!;
+				const sizeName = acrossNode ? 'across' : 'radius';
+				const size = this.number(sizeNode, `${path}.${sizeName}`);
+				if (size === undefined) {
+					return undefined;
+				}
+				if (!(size > 0)) {
+					return this.fail(`${path}.${sizeName}`, sizeNode, `"${sizeName}" is larger than 0; it is ${size}.`);
+				}
+				// From the middle to a corner. Across is measured between two sides, or, with an odd number of them, from a side to the corner opposite.
+				const inner = Math.cos(Math.PI / sides);
+				const radius = acrossNode ? size / (sides % 2 === 0 ? 2 * inner : 1 + inner) : size;
+				// The first side is the lowest and lies along u; the corners go counter to the clock.
+				const points: BaseHalfWorldVec2[] = [];
+				for (let corner = 0; corner < sides; corner++) {
+					const angle = -Math.PI / 2 - Math.PI / sides + corner * 2 * Math.PI / sides;
+					points.push([center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)]);
+				}
+				return { kind: 'polygon', points, round };
 			}
 			case 'polygon': {
 				if (centerNode) {
