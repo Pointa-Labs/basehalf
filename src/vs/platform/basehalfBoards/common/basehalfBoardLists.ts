@@ -9,7 +9,8 @@ import { roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
 /**
  * The two lists a factory takes with a board (docs/specs/boards.md, "The
  * command for agents"): the parts to buy, and where each part is put. Each
- * is a CSV file with a line for every part, in the order of the board file.
+ * is a CSV file with a line for every part that is placed, in the order of
+ * the board file.
  */
 
 /** One field of a CSV line: in quotes when it holds a comma, a quote, or the end of a line. */
@@ -29,7 +30,7 @@ export const BASEHALF_BOARD_OWN_FOOTPRINT = 'pads in the board file';
 export function writeBaseHalfBoardPartsList(board: IBaseHalfBoard): string {
 	return csv([
 		['Name', 'Value', 'Footprint', 'Part'],
-		...board.parts.map(part => [part.name, part.value ?? '', part.footprintName ?? BASEHALF_BOARD_OWN_FOOTPRINT, part.part ?? ''])
+		...board.parts.filter(part => part.placed).map(part => [part.name, part.value ?? '', part.footprintName ?? BASEHALF_BOARD_OWN_FOOTPRINT, part.part ?? ''])
 	]);
 }
 
@@ -41,7 +42,7 @@ export function writeBaseHalfBoardPartsList(board: IBaseHalfBoard): string {
 export function writeBaseHalfBoardPositionsList(board: IBaseHalfBoard): string {
 	return csv([
 		['Name', 'X', 'Y', 'Rotate', 'Side'],
-		...board.parts.map(part => [
+		...board.parts.filter(part => part.placed).map(part => [
 			part.name, roundBaseHalfBoardNumber(part.at[0]), roundBaseHalfBoardNumber(part.at[1]),
 			roundBaseHalfBoardNumber(((part.rotate % 360) + 360) % 360) % 360, part.side
 		])

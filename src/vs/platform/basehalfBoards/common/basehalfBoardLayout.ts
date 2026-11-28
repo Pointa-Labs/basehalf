@@ -23,6 +23,8 @@ export interface IBaseHalfBoardPad {
 	readonly name: string;
 	/** The net the pad is in, or nothing for a pad that no net names. */
 	readonly net: string | undefined;
+	/** Whether the file says that the pad's pin is left without a connection on purpose. */
+	readonly open: boolean;
 	readonly at: BaseHalfBoardVec2;
 	/** The width and the height of the pad, before it is turned. */
 	readonly size: BaseHalfBoardVec2;
@@ -56,6 +58,8 @@ export interface IBaseHalfBoardLaidPart {
 	/** The outline of the place the part takes on the board. */
 	readonly body: readonly BaseHalfBoardVec2[];
 	readonly overEdge: boolean;
+	/** Whether something is put on the part's pads. */
+	readonly placed: boolean;
 	/** The part's pads, by their place in the layout's `pads`. */
 	readonly pads: readonly number[];
 	/** The lines printed on the board beside the part. */
@@ -102,7 +106,7 @@ export function baseHalfBoardPadShape(pad: IBaseHalfBoardPad): IBaseHalfBoardSha
 }
 
 /** The box around the pads and the holes of a footprint, for a footprint that says nothing of the place its part takes. */
-function boxOfFootprint(footprint: IBaseHalfBoardFootprint): BaseHalfBoardVec2[] {
+export function baseHalfBoardFootprintPadBox(footprint: IBaseHalfBoardFootprint): BaseHalfBoardVec2[] {
 	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 	const grow = (min: BaseHalfBoardVec2, max: BaseHalfBoardVec2) => {
 		minX = Math.min(minX, min[0]); minY = Math.min(minY, min[1]);
@@ -132,6 +136,7 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 			netOfPin.set(`${pin.part}.${pin.pin}`, net.name);
 		}
 	}
+	const open = new Set(board.open.map(pin => `${pin.part}.${pin.pin}`));
 	const pads: IBaseHalfBoardPad[] = [];
 	const holes: IBaseHalfBoardLaidHole[] = board.holes.map(hole => ({ name: hole.name, part: undefined, at: hole.at, diameter: hole.diameter }));
 	const parts: IBaseHalfBoardLaidPart[] = [];
@@ -163,6 +168,7 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 				pin: pad.pin,
 				name: `${part.name}.${nameOfPin.get(pad.pin) ?? pad.pin}`,
 				net,
+				open: open.has(`${part.name}.${pad.pin}`),
 				at: place(pad.at),
 				size: pad.size,
 				round: pad.round,
@@ -181,8 +187,9 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 			side: part.side,
 			at: part.at,
 			rotate: within(part.rotate, 360),
-			body: (part.footprint.body ?? boxOfFootprint(part.footprint)).map(place),
+			body: (part.footprint.body ?? baseHalfBoardFootprintPadBox(part.footprint)).map(place),
 			overEdge: part.footprint.overEdge,
+			placed: part.placed,
 			pads: own,
 			lines: part.footprint.lines.map(line => ({ points: line.points.map(place), width: line.width }))
 		});

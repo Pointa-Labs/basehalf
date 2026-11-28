@@ -8071,6 +8071,35 @@ judge.
   anything of this ships.
 - Nothing of this is in a release until the first part passes its acceptance criteria.
 
+**Changed 2026-11-29: the plain names of some footprints have sizes of BaseHalf's own, and a name is read whole.**
+The first form of this decision said that the names of footprints are the library's own and that BaseHalf keeps no
+list beside them. An agent that was given only the skill's text designed two boards the same day, and 23 of its 26
+checks that were not `ok` were made to find out what a footprint is. What it found: the library's `soic8` has pads
+1.0 by 0.6 mm on rows 4.3 mm apart, which end 2.65 mm from the middle. The narrow package of 8 pins (JEDEC MS-012)
+has a lead span of 5.8 to 6.2 mm, so its leads end 2.9 to 3.1 mm from the middle, beyond the pads. IPC-7351 at
+density level B, as two makers' documents state it, and the drawings of Texas Instruments and Microchip give pads
+1.55 by 0.6 mm on rows 5.4 mm apart. The library's `tssop` has a pitch of 0.5 mm where every drawing of the package
+of 8 to 20 pins has 0.65, and its `msop` counts the pins of the right row from the top, so that pin 5 of eight lies
+beside pin 1. It also passed over what it did not know: `soic8_padlength2mm` gave the pads of `soic8`, and
+`pinrow2x3` a row of two pins.
+
+So the names stay the library's grammar, and BaseHalf adds two things in it.
+[Boards, "The plain names and the standard parts"](specs/boards.md#the-plain-names-and-the-standard-parts) has the
+table of what was held against which document.
+- For `soic8`, `soic14`, `soic16`, `ms012`, `ms013`, `tssop8`, `tssop14`, `tssop16`, `tssop20`, and `msop10`, the
+  plain name gives the published pattern, written as the library's own pieces after the name's first piece. Every
+  `msop` is numbered counter to the clock. The other names of the table are the library's, kept where a published
+  pattern agrees with them within 0.1 mm, and marked "not verified" where the makers' patterns differ.
+- A name is read whole: a piece after `_` whose taking away changes nothing of what the library gives, and a first
+  piece the library reads short, are errors of the file. This is found by asking the library twice, not by a second
+  grammar of BaseHalf's.
+
+Considered and not done: a table of BaseHalf's own pads for every package (the library says each of these patterns
+exactly, and pieces of the file keep working on top of them); changing a pattern for which the makers' drawings
+differ (no dimension is guessed); a warning in the report in place of an error (a board that got another size
+than was asked must not be `ok`). The measured board has other copper since: 19 vias and 258.983 mm where it had
+13 and 246.422, because the pads of its `soic8` lie 0.55 mm further out. It is `ok` as before.
+
 ## D163 — A board runs its microcontroller's firmware against a circuit of digital nets, and reports what it did (NEW, 2026-11-29)
 
 **Decision.** A part of a board file may say what it does (`model`): a supply, a regulator, a resistor, a light, a

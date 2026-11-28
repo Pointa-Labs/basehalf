@@ -1,0 +1,189 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { IBaseHalfBoardEngine, IBaseHalfBoardNamedFootprint } from '../../common/basehalfBoardEngine.js';
+import { describeBaseHalfBoardFootprint } from '../../common/basehalfBoardFootprintDescription.js';
+import { IBaseHalfBoardFootprint } from '../../common/basehalfBoardFormat.js';
+import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
+import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
+
+/**
+ * The footprints of the plain names, each held against the numbers of the
+ * table in docs/specs/boards.md, "The plain names and the standard parts"
+ * (acceptance criterion 11), and the names that are not read whole
+ * (criterion 12). The numbers here are the table's, and the table's are the
+ * published documents'; a new version of the library that gives other pads
+ * fails here.
+ */
+suite('BaseHalf boards: the plain names and the standard parts (D162)', function () {
+	ensureNoDisposablesAreLeakedInTestSuite();
+	this.timeout(60000);
+
+	let engine: IBaseHalfBoardEngine;
+
+	suiteSetup(async () => {
+		engine = await loadBaseHalfBoardEngine();
+	});
+
+	function footprint(name: string): IBaseHalfBoardFootprint {
+		const found = engine.footprint(name);
+		assert.ok(typeof found !== 'string', `${name}: ${found}`);
+		return found;
+	}
+
+	const millionth = (value: number) => Number(value.toFixed(6)) + 0;
+
+	/** The pads of a footprint as their pin, their middle, and their size. */
+	function pads(name: string): (string | number)[][] {
+		return footprint(name).pads.map(pad => [pad.pin, millionth(pad.at[0]), millionth(pad.at[1]), pad.size[0], pad.size[1]]);
+	}
+
+	/**
+	 * The pads of a package with two upright rows: pin 1 the upper pad of the
+	 * left row, the numbers down the left row and up the right, counter to
+	 * the clock seen from the top.
+	 */
+	function twoRows(count: number, along: number, across: number, rows: number, pitch: number): (string | number)[][] {
+		const half = count / 2;
+		const top = (half - 1) / 2 * pitch;
+		return Array.from({ length: count }, (_, index) => index < half
+			? [String(index + 1), millionth(-rows / 2), millionth(top - index * pitch), along, across]
+			: [String(index + 1), millionth(rows / 2), millionth(-top + (index - half) * pitch), along, across]);
+	}
+
+	test('BaseHalf\'s: the narrow and the wide SOIC have the pattern of IPC-7351 at level B, not the library\'s pads', () => {
+		// 1.55 by 0.6 on rows 5.4 apart, at a pitch of 1.27, for 8, 14, and 16 pins.
+		for (const count of [8, 14, 16]) {
+			assert.deepStrictEqual(pads(`soic${count}`), twoRows(count, 1.55, 0.6, 5.4, 1.27), `soic${count}`);
+		}
+		assert.deepStrictEqual(pads('soic8')[0], ['1', -2.7, 1.905, 1.55, 0.6]);
+		// The family alone is its package of 8 pins, and so is the narrow outline by JEDEC's number.
+		assert.deepStrictEqual([pads('soic'), pads('ms012'), pads('SOIC8')], [pads('soic8'), pads('soic8'), pads('soic8')]);
+		// The wide outline of 16 pins: 1.9 by 0.6 on rows 9.4 apart.
+		assert.deepStrictEqual(pads('ms013'), twoRows(16, 1.9, 0.6, 9.4, 1.27));
+		// What the library was given, and where the sizes are from.
+		const named = engine.namedFootprint('soic14') as IBaseHalfBoardNamedFootprint;
+		assert.deepStrictEqual([named.read, named.standard, named.sizes['w'], named.sizes['pl'], named.sizes['num_pins']], ['soic14_w6.95mm_pl1.55mm_pw0.6mm', 'IPC-7351 at density level B, and the makers\' drawings that agree with it', 6.95, 1.55, 14]);
+		// A piece of the file changes one size of BaseHalf's pattern.
+		assert.deepStrictEqual(pads('soic8_pw0.5mm'), twoRows(8, 1.55, 0.5, 5.4, 1.27));
+		// A count the table does not have is the library's: 1.0 by 0.6 on rows 4.3 apart.
+		assert.deepStrictEqual([pads('soic20')[0], (engine.namedFootprint('soic20') as IBaseHalfBoardNamedFootprint).standard], [['1', -2.15, 5.715, 1, 0.6], undefined]);
+	});
+
+	test('BaseHalf\'s: a TSSOP of 8, 14, 16, or 20 pins has a pitch of 0.65, not the library\'s 0.5', () => {
+		// 1.5 by 0.45 on rows 5.8 apart.
+		for (const count of [8, 14, 16, 20]) {
+			assert.deepStrictEqual(pads(`tssop${count}`), twoRows(count, 1.5, 0.45, 5.8, 0.65), `tssop${count}`);
+		}
+		assert.deepStrictEqual(pads('tssop'), pads('tssop8'));
+		assert.strictEqual(describeBaseHalfBoardFootprint(footprint('tssop16')).pitch, 0.65);
+		// Another count is the library's, with its pitch of 0.5.
+		assert.deepStrictEqual([pads('tssop24')[0], describeBaseHalfBoardFootprint(footprint('tssop24')).pitch], [['1', -2.225, 2.75, 1.45, 0.3], 0.5]);
+	});
+
+	test('BaseHalf\'s: an MSOP is numbered counter to the clock, and the one of 10 pins has the makers\' pattern', () => {
+		// The library counts the right row from the top, so that pin 5 of eight lay beside pin 1.
+		assert.deepStrictEqual(pads('msop8'), twoRows(8, 1.63, 0.4, 4.33, 0.65));
+		assert.deepStrictEqual(pads('msop8').map(pad => pad.slice(0, 3))[4], ['5', 2.165, -0.975]);
+		// 1.45 by 0.3 on rows 4.4 apart, at a pitch of 0.5.
+		assert.deepStrictEqual(pads('msop10'), twoRows(10, 1.45, 0.3, 4.4, 0.5));
+		assert.strictEqual((engine.namedFootprint('msop10') as IBaseHalfBoardNamedFootprint).read, 'msop10_w3.35mm_pl1.45mm_pw0.3mm');
+	});
+
+	test('the library\'s: the chips of two pads, as the makers\' patterns span them', () => {
+		assert.deepStrictEqual(pads('0402'), [['1', -0.51, 0, 0.54, 0.64], ['2', 0.51, 0, 0.54, 0.64]]);
+		assert.deepStrictEqual(pads('0603'), [['1', -0.825, 0, 0.8, 0.95], ['2', 0.825, 0, 0.8, 0.95]]);
+		assert.deepStrictEqual(pads('0805'), [['1', -0.9125, 0, 1.025, 1.4], ['2', 0.9125, 0, 1.025, 1.4]]);
+		assert.deepStrictEqual(pads('1206'), [['1', -1.4625, 0, 1.125, 1.75], ['2', 1.4625, 0, 1.125, 1.75]]);
+		assert.deepStrictEqual([pads('cap0603'), pads('res0603'), pads('led0603')], [pads('0603'), pads('0603'), pads('0603')]);
+	});
+
+	test('the library\'s: the small packages with leads, each with pin 1 at the upper left', () => {
+		// Pins 1 and 2 on the left, 3 on the right.
+		assert.deepStrictEqual(pads('sot23'), [['1', -1.1375, 0.95, 1.325, 0.6], ['2', -1.1375, -0.95, 1.325, 0.6], ['3', 1.1375, 0, 1.325, 0.6]]);
+		// Pin 4 opposite pin 3, pin 5 opposite pin 1, and nothing opposite pin 2.
+		assert.deepStrictEqual(pads('sot23_5'), [['1', -1.1375, 0.95, 1.325, 0.6], ['2', -1.1375, 0, 1.325, 0.6], ['3', -1.1375, -0.95, 1.325, 0.6], ['4', 1.1375, -0.95, 1.325, 0.6], ['5', 1.1375, 0.95, 1.325, 0.6]]);
+		assert.deepStrictEqual(pads('sot23_6'), twoRows(6, 1, 0.6, 2.6, 0.95));
+		// Three leads 2.0 by 1.5 at a pitch of 2.3, and the tab 2.0 by 3.8 as pad 4, 6.3 from them.
+		assert.deepStrictEqual(pads('sot223'), [['1', -3.15, 2.3, 2, 1.5], ['2', -3.15, 0, 2, 1.5], ['3', -3.15, -2.3, 2, 1.5], ['4', 3.15, 0, 2, 3.8]]);
+		// The outer pads 1.3 by 0.9, 1.5 from the middle one, which is 4.6 long with a head 1.733 wide.
+		const sot89 = footprint('sot89');
+		assert.deepStrictEqual(sot89.pads.map(pad => [pad.pin, millionth(pad.at[0]), millionth(pad.at[1]), pad.size[0], pad.size[1], pad.corners?.length]), [['1', -1.95, 1.5, 1.3, 0.9, undefined], ['2', -0.3, 0, 4.6, 1.733, 8], ['3', -1.95, -1.5, 1.3, 0.9, undefined]]);
+		assert.deepStrictEqual(pads('sod123'), [['1', -1.65, 0, 0.9, 1.2], ['2', 1.65, 0, 0.9, 1.2]]);
+		assert.deepStrictEqual(pads('sod323'), [['1', -1.05, 0, 0.6, 0.45], ['2', 1.05, 0, 0.6, 0.45]]);
+	});
+
+	test('the library\'s: the parts whose pins go through the board', () => {
+		// Holes of 0.8 in pads of 1.6, the pad of pin 1 square, at a pitch of 2.54 on rows 7.62 apart.
+		assert.deepStrictEqual(pads('dip8'), twoRows(8, 1.6, 1.6, 7.62, 2.54));
+		assert.deepStrictEqual(footprint('dip8').pads.map(pad => [pad.round, pad.drill]), [[0, [0.8, 0.8]], ...Array.from({ length: 7 }, () => [0.8, [0.8, 0.8]])]);
+		// Holes of 1.0 in pads of 1.5.
+		assert.deepStrictEqual(pads('pinrow4'), [['1', -3.81, 0, 1.5, 1.5], ['2', -1.27, 0, 1.5, 1.5], ['3', 1.27, 0, 1.5, 1.5], ['4', 3.81, 0, 1.5, 1.5]]);
+		assert.deepStrictEqual(footprint('pinrow4').pads.map(pad => [pad.round, pad.drill]), [[0, [1, 1]], [0.75, [1, 1]], [0.75, [1, 1]], [0.75, [1, 1]]]);
+	});
+
+	test('criterion 12: a name is read whole, and one that is not is an error of the file at the part\'s footprint', () => {
+		const error = (name: string) => {
+			const reading = readBaseHalfBoard(`{\n"board": 1,\n"outline": { "rect": [30, 20] },\n"parts": [\n{ "name": "U1", "footprint": "${name}", "at": [0, 0] }\n]\n}`, one => engine.footprint(one));
+			return reading.errors ?? [];
+		};
+		const nothing = (piece: string, name: string) => [{ path: 'parts[0].footprint', line: 5, message: `The piece "${piece}" of the footprint "${name}" changes nothing: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.` }];
+		// A piece the library does not know, which it passes over.
+		assert.deepStrictEqual(error('soic8_bogus3'), nothing('bogus3', 'soic8_bogus3'));
+		assert.deepStrictEqual(error('soic8_padlength2mm'), nothing('padlength2mm', 'soic8_padlength2mm'));
+		assert.deepStrictEqual(error('0603_bogus3'), nothing('bogus3', '0603_bogus3'));
+		// A piece that says what the name has without it: the usual pitch of a row of pins, and a size of BaseHalf's pattern.
+		assert.deepStrictEqual(error('pinrow4_p2.54mm'), nothing('p2.54mm', 'pinrow4_p2.54mm'));
+		assert.deepStrictEqual(error('soic8_w6.95mm'), nothing('w6.95mm', 'soic8_w6.95mm'));
+		// A count the family does not take, and a piece without a name.
+		assert.deepStrictEqual(error('ms012_14'), nothing('14', 'ms012_14'));
+		assert.deepStrictEqual(error('soic8_5.3'), nothing('5.3', 'soic8_5.3'));
+		// A first piece the library reads short.
+		assert.deepStrictEqual(error('pinrow2x3'), [{ path: 'parts[0].footprint', line: 5, message: 'The library of footprints reads "pinrow2x3" as "pinrow2" and passes over the rest.' }]);
+		assert.deepStrictEqual(error('dip8x'), [{ path: 'parts[0].footprint', line: 5, message: 'The library of footprints reads "dip8x" as "dip8" and passes over the rest.' }]);
+		// Names that are read whole: a size that changes, a count after `_`, two rows of pins, a size in millimetres by the metric number.
+		for (const name of ['soic8_pw0.5mm', 'sot23_5', 'pinrow6_rows2', 'pinrow6_p2mm', 'res1608_metric', 'pinheader4', 'usbcmidmount']) {
+			assert.deepStrictEqual(error(name), [], name);
+		}
+		assert.deepStrictEqual(pads('pinrow6_rows2').map(pad => pad.slice(0, 3)), [['1', -2.54, 1.27], ['2', -2.54, -1.27], ['3', 0, -1.27], ['4', 2.54, -1.27], ['5', 2.54, 1.27], ['6', 0, 1.27]]);
+	});
+
+	test('every family the library names has an example the engine reads, or none, and no example passes with a piece that is not read', () => {
+		const list = engine.footprints();
+		assert.strictEqual(list.families.length, 106);
+		for (const family of list.families) {
+			if (family.example === undefined) {
+				continue;
+			}
+			assert.ok(typeof engine.footprint(family.example) !== 'string', family.example);
+			// A piece that is not read is refused: by the library itself in the few families that hold a name against their own sizes, and by the engine in the rest.
+			assert.strictEqual(typeof engine.footprint(`${family.example}_bogus3`), 'string', `${family.example}_bogus3`);
+			// Each piece that is listed changes the footprint when it is changed.
+			for (const [piece, value] of Object.entries(family.pieces)) {
+				const changed = typeof value === 'number' ? [`${piece}${value === 0 ? 1 : Number((Math.abs(value) * 1.5).toFixed(6))}mm`, `${piece}${Math.round(value) + 1}`] : [piece];
+				assert.ok(changed.some(one => typeof engine.footprint(`${family.example}_${one}`) !== 'string'), `${family.example}_${piece}`);
+			}
+		}
+	});
+
+	test('what a footprint is: its pads, where pin 1 is, the pitch, and the two boxes', () => {
+		assert.deepStrictEqual(describeBaseHalfBoardFootprint(footprint('sot223')), {
+			pads: [
+				{ pin: '1', at: [-3.15, 2.3], size: [2, 1.5], round: 0.1875 },
+				{ pin: '2', at: [-3.15, 0], size: [2, 1.5], round: 0.1875 },
+				{ pin: '3', at: [-3.15, -2.3], size: [2, 1.5], round: 0.1875 },
+				{ pin: '4', at: [3.15, 0], size: [2, 3.8], round: 0.25 }
+			],
+			holes: [], pin1: [-3.15, 2.3], pitch: 2.3, padBox: [-4.15, -3.05, 4.15, 3.05], place: [-4.4, -3.6, 4.4, 3.6], overEdge: false
+		});
+		// A socket for the board's edge: holes without copper, slots in its shell's pads, and a place that reaches beyond its pads.
+		const socket = describeBaseHalfBoardFootprint(footprint('usbcmidmount'));
+		assert.deepStrictEqual([socket.overEdge, socket.holes.length, socket.pads[0].drill, socket.pitch], [true, 2, [0.6, 1.5], 0.5]);
+		// A chip of two pads has no pitch; its pad 1 is the left one.
+		assert.deepStrictEqual([describeBaseHalfBoardFootprint(footprint('0603')).pitch, describeBaseHalfBoardFootprint(footprint('0603')).pin1], [undefined, [-0.825, 0]]);
+	});
+});

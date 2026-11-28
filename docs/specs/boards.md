@@ -1,7 +1,10 @@
 # Boards
 
 Status: Draft (2026-11-29; the first part: the board file, the engine that
-routes and checks it, and the command for agents)
+routes and checks it, and the command for agents; the same day, after an
+agent designed two boards from the skill's text alone: a footprint that can
+be looked at, the plain names fitted to the standard parts, names read whole,
+a report of what is there, and pictures that show pins, places, and scale)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
@@ -123,7 +126,8 @@ and written strictly, as a world file is.
     { "name": "5V", "pins": ["U1.VIN", "C1.1"] },
     { "name": "GND", "pins": ["U1.GND", "C1.2", "D1.K"] },
     { "name": "LED", "pins": ["R1.2", "D1.A"] }
-  ]
+  ],
+  "open": ["R1.1"]
 }
 ```
 
@@ -132,7 +136,10 @@ and written strictly, as a world file is.
 - `parameters` and expressions are as in a world file.
 - `outline` is one closed outline, as a profile of a world is: `rect`,
   `circle`, `slot`, or `polygon`, with `center` and `round`. The board lies
-  in the plane of `x` and `y`.
+  in the plane of `x` and `y`. A `rect`, a `circle`, and a `slot` lie about
+  the origin unless `center` says where: a board of `"rect": [46, 30]`
+  reaches from -23 to 23 and from -15 to 15. The number of `circle` is its
+  radius.
 - `thickness` is the board's, 1.6 by default. `layers` is 2, the only
   number of this part; a file may leave it out.
 - `rules` gives the least gap between copper of two nets (`clearance`, 0.15
@@ -145,8 +152,12 @@ and written strictly, as a world file is.
   to the clock seen from the top), `side` (`top`, the default, or
   `bottom`), `value` (what is printed in the list of parts: `10uF`), `part`
   (the maker's number, for buying it), `height` (of its body above the
-  board, for a world), and `pins`, which gives names to the numbers of its
-  footprint's pads.
+  board, for a world), `pins`, which gives names to the numbers of its
+  footprint's pads, and `place`.
+- `"place": false` says that nothing is put on the part's pads: a pad to
+  test at, a place left empty. The part has its pads and its copper as every
+  part has, it gets no paste, and neither `parts.csv` nor `positions.csv`
+  has a line for it. `place` is `true` where it is left out.
 - A part stands as its footprint, turned by `rotate` about the footprint's
   origin, and moved to `at`. A part on the bottom is first mirrored from
   left to right, as a part looks that is seen through the board from the
@@ -174,28 +185,33 @@ and written strictly, as a world file is.
 - A pin of a net is written as the name of its part, a dot, and the pin:
   the name `pins` gives it, or the number of its pad. A pin named by its
   name and by its number is one pin.
+- `open` is a list of pins, each written as a pin of a net is, that are
+  left without a connection on purpose. The report does not list them as
+  `unconnected` ([building](#building)). A pin is in `open` once, and a pin
+  of a net is not in `open`.
 
 Errors of the file are as a world file's: what is not JSON, a field the
 format does not have, a value of the wrong kind, a name used twice, a pin
-that names no part or no pad of its part, a pin in two nets, a net of one
-pin, a footprint the library does not have. Each names its place and its
+that names no part or no pad of its part, a pin in two nets, a pin in a net
+and in `open`, a net of one pin, a footprint the library does not have, and
+a name of a footprint that is not read whole
+([footprints by name](#footprints-by-name)). Each names its place and its
 line, and nothing is built. A board of more parts or nets than the
 [limits](#limits) allow is such an error, at `parts` or at `nets`.
 
 ### Footprints by name
 
-The names of footprints in a board file are the library's own: BaseHalf
-keeps no list of its own that maps to them. (Decided 2026-11-29; this was
-the unresolved question of the first draft.)
+A name of a footprint is read by the library's grammar: the family, its
+count of pins or its size, and after `_` pieces that each change one size
+(`pinrow6_p2mm`). BaseHalf keeps no list of names of its own. It keeps, for
+the plain names of the table below, the sizes that fit the standard part
+where the library's do not. (Decided 2026-11-29; the sizes of BaseHalf's own
+were added the same day, see the note under D162.)
 
-- A name is read by a grammar, not looked up in a list: the family, its
-  count of pins or its size, and after `_` what differs from the family's
-  usual sizes, such as `soic8_w5.3mm` or `pinrow6_p2mm`. A list of
-  BaseHalf's own would be a second grammar to keep in step with the first.
 - The library is taken at one exact version, so a name gives the same pads
-  until BaseHalf changes that version, and a test holds the pads of the
-  footprints the measured board uses against their numbers. A change of
-  version is a change of this specification's engine and is tested as one.
+  until BaseHalf changes that version, and a test holds the pads of every
+  name of the table against its numbers. A change of version is a change of
+  this specification's engine and is tested as one.
 - At the version taken (0.0.452) the library reads the sizes of chips with
   two pads by their number alone (`0402`, `0603`, `0805`, `1206`, and
   `cap0603`, `res0603`, `led0603`, `diode0603` for the kinds), and these
@@ -215,10 +231,7 @@ the unresolved question of the first draft.)
   `sot963`, `ssop`, `stampboard`, `stampreceiver`, `to220`, `to220f`,
   `to252`, `to263`, `to92`, `to92l`, `to92s`, `tqfp`, `tssop`, `usba`,
   `usbcmidmount`, `usbmicro`, `vson`, `vssop`, `wson`.
-- Two traits of the library are known and not yet guarded against: it
-  reads a name without regard to capitals (`SOT223`), and it passes over a
-  piece after `_` that it does not know (`soic8_bogus3` gives `soic8`), so
-  a mistyped size gives the family's usual one without an error.
+- The library reads a name without regard to capitals (`SOT223`).
 - A footprint that cuts a piece out of the board (`m2host`) is refused as
   one the library does not have, with that reason: a board of this part
   has one outline and round holes.
@@ -229,6 +242,169 @@ the unresolved question of the first draft.)
   the lines printed beside the part, and the outline of the place the part
   takes; it leaves out the text the library would print and the notes for
   a factory's drawing.
+- **Where pin 1 is.** A footprint with two rows of pads stands with its
+  rows upright: pin 1 is the upper pad of the left row, the numbers go down
+  the left row and up the right row, counter to the clock seen from the
+  top, as the drawings of the packages number them. `sot23` has pins 1 and
+  2 on the left and 3 on the right; `sot223` and `sot89` have 1, 2, 3 from
+  the top down on the left, and the tab of `sot223` is pad 4 on the right.
+  A chip of two pads and a diode have pad 1 on the left. A row of pins has
+  pin 1 on the left. What a footprint has is what
+  [the command](#the-command-for-agents) shows of it, and that is looked at
+  before a part is connected.
+
+#### A name is read whole
+
+The library passes over what it does not know: at the version taken
+`soic8_bogus3` and `soic8_padlength2mm` give the pads of `soic8`, and
+`pinrow2x3` gives a row of two pins. BaseHalf does not let such a name pass.
+Each is an error of the file at the part's `footprint`. (Decided 2026-11-29:
+an error, not a warning in the report. A size that was asked for and not
+given is a board that is wrong, and the report of a wrong board must not
+say `ok`.)
+
+- **Every piece after `_` changes the footprint.** The engine asks the
+  library for the footprint of the name and for the footprint of the name
+  without the piece, and holds the two answers against each other, with all
+  that the library gives: pads, holes, lines, text, and the place. A piece
+  whose taking away changes nothing was not read, or says what the name
+  has without it, and is an error either way: "The piece "bogus3" of the
+  footprint "soic8_bogus3" changes nothing: the library of footprints does
+  not read it, or it says what the footprint has without it. Leave it
+  out." This asks nothing of how the library reads a piece, so it holds
+  for a version of the library that reads pieces otherwise. Its price is
+  that a size may not be written out where it is the usual one
+  (`pinrow4_p2.54mm`).
+- **The first piece is read to its end.** For a family that is counted, the
+  library takes the number a first piece starts with and passes over what
+  follows it. The engine holds the first piece against the family and the
+  count the library says it read, and a first piece that is longer is an
+  error: "The library of footprints reads "pinrow2x3" as "pinrow2" and
+  passes over the rest." A row of pins in two rows is `pinrow6_rows2`.
+- The sizes BaseHalf gives a plain name are pieces too, put after the first
+  piece and before the pieces of the file. So a piece of the file changes
+  one size of BaseHalf's pattern (`soic8_pw0.5mm`), and a piece that says
+  what BaseHalf's pattern has is an error as every piece is that changes
+  nothing.
+
+#### The plain names and the standard parts
+
+For the packages below, the plain name was held against the land patterns
+that are published, on 2026-11-29. How a name was judged:
+
+1. A pattern is published when a document states the pattern of IPC-7351
+   at density level B for the package, or when a maker's drawing of the
+   package gives one. The numbers held are a pad's length along the lead,
+   its width across the lead, the distance between the middles of the two
+   rows of pads, and the pitch.
+2. The library's plain name is kept where each of these numbers is within
+   0.1 mm of one published pattern. For chips of two pads, whose makers
+   print ranges, and patterns that differ among themselves by more than
+   that, it is kept where each number lies within what the makers'
+   patterns span, widened by 0.1 mm.
+3. Where it is not kept, and IPC-7351 level B is stated, or the drawings of
+   two makers agree within 0.1 mm in every number, BaseHalf gives the
+   plain name that pattern. A count of pins of the same outline, for which
+   one maker's drawing gives that same pattern, gets it too (`soic14`,
+   `tssop8`, `tssop20`); the table says where this is so.
+4. Where neither holds, the name stays the library's and is marked "not
+   verified": the makers' patterns differ. The land pattern is then taken
+   from the datasheet of the part that is bought, and written as pads.
+
+No pattern here is a promise for a part: a land pattern is held against the
+datasheet of the part that is bought, and written as `{ "pads": [...] }`
+where it differs.
+
+Lengths in millimetres. "Pads" is along the lead by across it; "rows" is the
+distance between the middles of the two rows of pads (for a chip and a
+diode, of the two pads).
+
+| Name | Pads | Rows | Pitch | The library's plain name | Published | Whose |
+| --- | --- | --- | --- | --- | --- | --- |
+| `0402` | 0.54 × 0.64 | 1.02 | | the same | Vishay 0.6 × 0.6 at 1.05; Yageo 0.5 × 0.6 at 1.0; KEMET (IPC level B) 0.62 × 0.62 at 0.90; Murata 0.35–0.45 × 0.4–0.6 at 0.65–0.95 | the library's |
+| `0603` | 0.8 × 0.95 | 1.65 | | the same | Vishay 0.75 × 1.00 at 1.50; Yageo 0.9 × 0.8 at 1.7; KEMET (IPC level B) 0.95 × 1.00 at 1.60; Murata 0.6–0.7 × 0.6–0.8 at 1.2–1.5 | the library's |
+| `0805` | 1.025 × 1.4 | 1.825 | | the same | Vishay 0.95 × 1.45 at 1.95; Yageo 0.9 × 1.2 at 2.1; KEMET (IPC level B) 1.15 × 1.45 at 1.80; Murata 0.6–0.7 × 0.8–1.1 at 1.6–1.9 | the library's |
+| `1206` | 1.125 × 1.75 | 2.925 | | the same | Vishay 1.05 × 1.80 at 2.55; Yageo 1.0 × 1.5 at 3.2; KEMET (IPC level B) 1.15 × 1.80 at 3.00; Murata 0.8–0.9 × 1.0–1.4 at 3.0–3.3 | the library's |
+| `sot23` | 1.325 × 0.6 | 2.275 | 0.95 (pins 1 and 2 are 1.9 apart) | the same | TI DBZ0003A 1.3 × 0.6 at 2.1; onsemi 318 0.95 × 0.56 at 1.95; Diodes SOT23 0.9 × 0.8 at 2.0; NXP SOT23 0.7 × 0.6 at 2.0 | the library's, not verified |
+| `sot23_5` | 1.325 × 0.6 | 2.275 | 0.95 | the same | TI DBV0005A 1.1 × 0.6 at 2.6; Microchip C04-2091 1.10 × 0.60 at 2.80; Diodes SOT25 0.80 × 0.55 at 2.40; onsemi 483 1.0 × 0.7 at 2.4 | the library's, not verified |
+| `sot23_6` | 1.0 × 0.6 | 2.6 | 0.95 | the same | TI DBV0006A 1.1 × 0.6 at 2.6 (Diodes SOT26 and NXP SOT457: 0.8 × 0.55 at 2.4) | the library's |
+| `sot223` | leads 2.0 × 1.5, tab 2.0 × 3.8 | 6.3 | 2.3 | the same | onsemi 318E-04, the same numbers (TI DCY0004A: 2.15 × 0.95 and 2.15 × 3.25 at 5.8) | the library's |
+| `sot89` | outer pads 1.3 × 0.9; the middle pad 4.6 long with a head 1.733 wide | | 1.5 | the same | TI 4208221: 1.5 × 1.0, head 2.2 wide, 5.5 long; Diodes SOT89: 1.63 × 0.58, head 1.933, 4.53; NXP SOT89: 1.1 × 0.7, head 2, 4.6 | the library's, not verified |
+| `soic8` | 1.55 × 0.6 | 5.4 | 1.27 | 1.0 × 0.6 at 4.3 | IPC-7351 level B, SOIC127P600X173-8N, as Skyworks 206198A states it; TI D0008A; Microchip C04-2057: all 1.55 × 0.60 at 5.40 | BaseHalf's |
+| `soic14` | 1.55 × 0.6 | 5.4 | 1.27 | 1.0 × 0.6 at 4.3 | TI D0014A, the outline of `soic8` and `soic16` (NXP SOT108-1 1.30 × 0.60 at 5.30; onsemi 751A 1.18 × 0.58 at 5.32) | BaseHalf's, by one maker's drawing |
+| `soic16` | 1.55 × 0.6 | 5.4 | 1.27 | 1.0 × 0.6 at 4.3 | IPC-7351 level B, SOIC127P600X165-16N, as Skyworks 206329A states it (NXP SOT109-1 1.75 × 0.70 at 5.65; onsemi 751B 1.12 × 0.58 at 5.28) | BaseHalf's |
+| `ms012` (the narrow outline, 8 pins) | 1.55 × 0.6 | 5.4 | 1.27 | 1.0 × 0.6 at 4.9 | as `soic8` | BaseHalf's |
+| `ms013` (the wide outline, 16 pins) | 1.9 × 0.6 | 9.4 | 1.27 | 1.0 × 0.6 at 8.5 | IPC-7351 level B, SOIC127P1032X265-16AN, as Skyworks 206329A states it; TI DW0016A 2.0 × 0.6 at 9.3 | BaseHalf's |
+| `tssop8` | 1.5 × 0.45 | 5.8 | 0.65 | 1.45 × 0.3 at 4.45, pitch 0.5 | TI PW0008A (NXP SOT530-1 1.35 × 0.40 at 5.85; onsemi 948S 1.35 × 0.30 at 5.85) | BaseHalf's, by one maker's drawing |
+| `tssop14` | 1.5 × 0.45 | 5.8 | 0.65 | 1.45 × 0.3 at 4.45, pitch 0.5 | TI PW0014A; Microchip C04-2087 1.45 × 0.45 at 5.90 | BaseHalf's |
+| `tssop16` | 1.5 × 0.45 | 5.8 | 0.65 | 1.45 × 0.3 at 4.45, pitch 0.5 | TI PW0016A; NXP SOT403-1 1.5 × 0.4 at 5.90 | BaseHalf's |
+| `tssop20` | 1.5 × 0.45 | 5.8 | 0.65 | 1.45 × 0.3 at 4.45, pitch 0.5 | TI PW0020A (onsemi 948E 1.26 × 0.36 at 5.80) | BaseHalf's, by one maker's drawing |
+| `msop8` | 1.63 × 0.4 | 4.33 | 0.65 | the same sizes; pins 5 to 8 counted from the top of the right row | TI DGK0008A 1.4 × 0.45 at 4.4; NXP SOT505-1 1.15 × 0.45 at 4.35; onsemi 846A-02 0.80 × 0.48 at 4.45; each numbers the pins counter to the clock | the numbers BaseHalf's; the sizes the library's, not verified |
+| `msop10` | 1.45 × 0.3 | 4.4 | 0.5 | 1.63 × 0.33 at 4.33; pins 6 to 10 counted from the top of the right row | TI DGS0010A; Skyworks Si5351 1.40 × 0.30 at 4.40 (NXP SOT552-1 1.4 × 0.27 at 4.50) | BaseHalf's |
+| `sod123` | 0.9 × 1.2 | 3.3 | | the same | onsemi 425 0.91 × 1.22 at 3.27 (Diodes SOD123 0.9 × 0.95 at 3.15) | the library's |
+| `sod323` | 0.6 × 0.45 | 2.1 | | the same | Diodes SOD323 0.59 × 0.45 at 2.11 (onsemi 477 0.63 × 0.83 at 2.23; NXP SOD323 0.6 × 0.6 at 2.2) | the library's |
+| `dip8` | holes of 0.8 in round pads of 1.6, the pad of pin 1 square | 7.62 | 2.54 | the same | pitch and rows: TI P (R-PDIP-T8) and Microchip C04-018. Hole and pad: no drawing of the plastic package gives them; TI JG0008A, the ceramic package of the same pitch and rows, has holes of 1.0 in pads of 1.6, and the leads of the plastic one are up to 0.53 by 0.25 (TI) and 0.56 by 0.38 (Microchip) | the library's; hole and pad not verified |
+| `pinrow4` and every `pinrow` | holes of 1.0 in round pads of 1.5, the pad of pin 1 square | | 2.54 | the same | hole: Harwin M20-999 1.02 ± 0.05; Samtec HTSW 1.02; for posts 0.64 square. No drawing gives a pad | the library's; the pad not verified |
+
+- **Not held against anything:** every other family and every other count
+  of pins. `soic` and `tssop` of another count than the table's have the
+  library's sizes (`tssop24` has a pitch of 0.5), and so have `ssop`,
+  `vssop`, `sop8`, `qfn`, and the rest.
+- **A wide SOIC** is `ms013` for 16 pins. For another count it is written
+  with its sizes: in `soic`, `w` is the distance between the outer ends of
+  the two rows of pads, `pl` the length of a pad along the lead, `pw` its
+  width, and `p` the pitch, so the pattern of `ms013` with 20 pins is
+  `soic20_w11.3mm_pl1.9mm`. In `tssop`, `ms012`, and `ms013`, `w` is the
+  distance between the inner ends of the rows. In `msop` the middles of the
+  rows are `w + pl - 0.4` apart. (Measured at the version taken.)
+- **What BaseHalf's sizes are, as pieces:** `soic8`, `soic14`, and `soic16`
+  are read as `_w6.95mm_pl1.55mm_pw0.6mm`; `ms012` as `_w3.85mm_pl1.55mm`;
+  `ms013` as `_pl1.9mm`; `tssop8`, `tssop14`, `tssop16`, and `tssop20` as
+  `_p0.65mm_w4.3mm_pl1.5mm_pw0.45mm`; `msop10` as
+  `_w3.35mm_pl1.45mm_pw0.3mm`. The library can say each of these patterns
+  exactly, so none is written as pads of BaseHalf's own. The numbers of
+  every `msop` are put right after the library made the pads: pin
+  `n` of the right row becomes pin `count + count / 2 + 1 - n`.
+- **Seen and not changed,** because no document was held against them:
+  `son` counts the right row from the top as `msop` did; a narrow `soic`
+  of the library's sizes has pads that end 0.25 mm short of the least lead
+  span of the outline (5.8), which is how `soic8` was found.
+
+Sources, each read on 2026-11-29:
+
+- IPC-7351, "Generic Requirements for Surface Mount Design and Land Pattern
+  Standard", density level B, only as far as a maker's document states its
+  numbers: Skyworks Si87xx data sheet 206198A, table 18; Skyworks Si864x
+  data sheet 206329A, tables 7.1 and 10.1; KEMET C1002_X7R, table 3 (chip
+  capacitors). IPC's own document was not read, and no document was found
+  that states its pattern for the other packages.
+- The outlines of JEDEC (MS-012, MS-013, MO-153, MO-187, TO-236, MO-178,
+  TO-261, TO-243, MS-001) were not read; the makers' drawings cite them.
+- Texas Instruments, package drawings D0008A (4214825/C), D0014A
+  (4220718/A), DW0016A (4220721/A), PW0008A (4221848/A), PW0014A
+  (4220202/B), PW0016A (4220204/B), PW0020A (4220206/A), DGK0008A
+  (4214862/A), DGS0010A (4221984/A), DBZ0003A (4214838/F), DBV0005A
+  (4214839/K), DBV0006A (4214840/G), DCY0004A (4214843/C), the land pattern
+  4208221/A of the package PK, P (R-PDIP-T8) 4040082/E, and JG0008A
+  (4230036/A). No land pattern of TI's for the narrow package of 16 pins
+  was found.
+- Microchip, drawings C04-2057 (revision L), C04-2087 (revision E),
+  C04-2091 (revision F), and C04-018 (revision E).
+- NXP, "Package information" SOT96-1, SOT108-1, SOT109-1, SOT162-1,
+  SOT530-1, SOT402-1, SOT403-1, SOT360-1, SOT505-1, SOT552-1, SOT23,
+  SOT457, SOT223, SOT89, and SOD323; Philips Semiconductors, "SO & SOJ
+  footprint (reflow soldering)" and "SSOP, TSSOP & VSO footprint (reflow
+  soldering)", 2001.
+- onsemi, case outlines 751-07, 751A-03, 751B, 751G, 948S, 948G, 948F,
+  948E, 846A-02, 318, 483, 318G, 318E-04, 425, and 477.
+- Diodes Incorporated, "Package information" SOT23, SOT25, SOT26, SOT223,
+  SOT89, SOD123, and SOD323.
+- Vishay, "Standard Thick Film Chip Resistors", document 20035; Yageo,
+  "Chip Resistor Surface Mount: Mounting", 2018, V.10; Murata, "Chip
+  Monolithic Ceramic Capacitors", catalogue C02E-15 (an edition of 2009);
+  KEMET, C1002_X7R.
+- Harwin, drawing M20-999; Samtec, "Recommended PCB Layout" of HTSW
+  (revision B) and the catalogue page F-226 of TSW and HTSW.
 
 ## Building
 
@@ -274,19 +450,27 @@ the unresolved question of the first draft.)
 5. Building never changes the file.
 
 The report of a built board has: the count of parts, nets, and vias and the
-length of the copper; for each net whether it is connected; every finding of
-the check with its kind, the nets or parts it is about, and where on the
-board it is; and whether the board is `ok`, which it is with every net
-connected and no finding.
+length of the copper; the board's box; for each net whether it is connected;
+the pins that no net names; the place each part takes; every finding of the
+check with its kind, the nets or parts it is about, and where on the board
+it is; and whether the board is `ok`, which it is with every net connected
+and no finding. What the report says of the board beyond that does not
+change `ok`.
 
 ```json
 {
   "ok": false,
   "parts": 15, "nets": 11, "vias": 13, "copperLength": 246.404,
+  "box": [-23, -15, 23, 15],
   "routing": "The router found no path for the net \"TRAP\"; the other nets were drawn without it.",
   "connected": [
     { "net": "GND", "connected": true },
     { "net": "TRAP", "connected": false, "pieces": [["CAGE.X"], ["TP1.1"]] }
+  ],
+  "unconnected": ["J1.SBU2", "J1.DN2", "U2.RESET"],
+  "places": [
+    { "part": "U1", "side": "top", "box": [-8.4, -3.6, 0.4, 3.6] },
+    { "part": "TP1", "side": "top", "box": [2.5, 8.5, 3.5, 9.5], "placed": false }
   ],
   "findings": [
     { "kind": "connected", "nets": ["TRAP"], "parts": ["TP1"], "at": [3, 9],
@@ -304,41 +488,217 @@ connected and no finding.
 - `routing` is there only for a board whose copper was not drawn to the
   end, and says why: a net without a path, or the time. Such a board is
   not `ok`.
+- A box is `[x1, y1, x2, y2]`, its least and its greatest `x` and `y`, in
+  millimetres to the thousandth. `box` is the box around the board's
+  outline.
+- `unconnected` are the pins that no net names and `open` does not list,
+  each once, written as a finding writes a pin: by the name the file gives
+  it, or the number of its pad. It is not a finding: a pin may be left
+  without a connection. It is there so that a pin that was forgotten, or
+  whose number was mistaken, is seen.
+- `places` has an entry for each part, in the order of the file: its name,
+  its side, and the box around the place it takes, which is the outline
+  the **parts** finding tests. Two parts on one side whose boxes do not
+  overlap do not stand in each other's place. `placed` is there, as
+  `false`, for a part the file says is not placed.
 
 ## The command for agents
 
 `basehalf --board` takes one JSON object, as `--world` does, and needs no
-window:
+window. It has five forms: three of a board, and two of footprints, which
+read no board file.
 
 - `{"check": "main.board.json"}` builds the board and prints the report. It
   exits with 0 when the board is `ok` and with 1 otherwise.
 - `{"picture": "main.board.json", "out": "main.png"}` writes a picture of
-  the board seen from the top: the outline, the pads, the copper of the top
-  in one colour and of the bottom in another, the vias and holes, and the
-  names of the parts. `side` is `top` (the default) or `bottom`, the board
-  seen from below, turned over as a world is, so that `x` stays to the
-  right; `size` is as for a world. The copper of the side that is looked
-  at lies over the copper of the other, and the pads of that side have a
-  colour of their own. A name is drawn in capitals on the middle of its
-  part. A board that is not `ok` is pictured all the same.
+  the board seen from the top, and prints the report with `written`. A
+  board that is not `ok` is pictured all the same.
+  [The picture of a board](#the-picture-of-a-board) says what it shows. Its
+  options:
+  - `side` is `top` (the default) or `bottom`, the board seen from below,
+    turned over as a world is, so that `x` stays to the right.
+  - `size` is the width and the height of the picture in points, `[1200,
+    900]` unless given, each a whole number from 64 to 4096.
+  - `region` is a box of the board, `[x1, y1, x2, y2]` in millimetres, with
+    `x2` larger than `x1` and `y2` larger than `y1`: the picture shows that
+    part of the board at the full size, so that small pads are seen with
+    their pins. The box of a part in the report's `places` is such a box.
+  - `"nets": true` writes each net's name once, on its copper. A net whose
+    name found no room is said in `unwritten`, a list of nets that is left
+    out when every name was written.
 - `{"export": "main.board.json", "out": "fab"}` writes into the folder
-  `out` what a factory takes: the Gerber files of each layer, the drill
+  `out` what a factory takes, 13 files for a board with holes that carry no
+  copper and 12 for one without: the Gerber files of each layer, the drill
   files, the list of parts to buy (`parts.csv`), and where each part is put
   (`positions.csv`). It writes them only for a board that is `ok`, and says
   why not otherwise. The Gerber files are `F_Cu.gbr` and `B_Cu.gbr` (the
   copper), `F_Mask.gbr` and `B_Mask.gbr` (where the solder mask is open),
-  `F_Paste.gbr` and `B_Paste.gbr` (paste on every pad without a hole),
-  `F_SilkScreen.gbr` and `B_SilkScreen.gbr` (the lines printed beside the
-  parts; the names of the parts are not printed on the board in this
-  part), and `Edge_Cuts.gbr` (the outline); the drill files are
-  `drill-L1-L2.drl` (vias and pads with holes) and `drill_npth.drl` (holes
-  without copper), which is left out when there is none. No file holds
-  the time it was written at, so the same board gives the same files.
-  `parts.csv` has `Name`, `Value`, `Footprint`, `Part`, and `positions.csv`
-  has `Name`, `X`, `Y`, `Rotate`, `Side`: the origin of the footprint, and
-  the angle of the file from 0 up to 360. Each has a line for each part,
-  in the order of the file. The report says the folder as `written` and
-  the names as `files`.
+  `F_Paste.gbr` and `B_Paste.gbr` (paste on every pad without a hole of a
+  part that is placed), `F_SilkScreen.gbr` and `B_SilkScreen.gbr` (the
+  lines printed beside the parts; the names of the parts are not printed on
+  the board in this part), and `Edge_Cuts.gbr` (the outline); the drill
+  files are `drill-L1-L2.drl` (vias and pads with holes) and
+  `drill_npth.drl` (holes without copper), which is left out when there is
+  none. No file holds the time it was written at, so the same board gives
+  the same files. `parts.csv` has `Name`, `Value`, `Footprint`, `Part`, and
+  `positions.csv` has `Name`, `X`, `Y`, `Rotate`, `Side`: the origin of the
+  footprint, and the angle of the file from 0 up to 360. Each has a line
+  for each part that is placed, in the order of the file. `Rotate` is the
+  file's `rotate` for a part of the bottom too: counter to the clock seen
+  from the top, of the footprint mirrored from left to right. The report
+  says the folder as `written` and the names as `files`.
+- `{"footprint": "soic8"}` prints what a footprint is, without a board:
+
+  ```json
+  {
+    "ok": true,
+    "footprint": "soic8",
+    "read": "soic8_w6.95mm_pl1.55mm_pw0.6mm",
+    "standard": "IPC-7351 at density level B, and the makers' drawings that agree with it",
+    "sizes": { "num_pins": 8, "w": 6.95, "p": 1.27, "pw": 0.6, "pl": 1.55 },
+    "pads": [
+      { "pin": "1", "at": [-2.7, 1.905], "size": [1.55, 0.6], "round": 0.075 },
+      { "pin": "2", "at": [-2.7, 0.635], "size": [1.55, 0.6], "round": 0.075 }
+    ],
+    "holes": [],
+    "pin1": [-2.7, 1.905],
+    "pitch": 1.27,
+    "padBox": [-3.475, -2.205, 3.475, 2.205],
+    "place": [-3.725, -2.773, 3.725, 2.773],
+    "overEdge": false
+  }
+  ```
+
+  - `pads` are the pads in the order of the footprint, about its origin,
+    before a part is turned, mirrored, or moved: the pin, the middle, the
+    width along `x` and the height along `y`, and, where the pad has them,
+    `round` (the radius of its corners), `drill` (the diameter of its
+    hole, or its width and height for a hole that is a slot), `rotate`
+    (how far it is turned in the footprint), and `corners` (the corners of
+    a pad that is no rectangle, about its middle).
+  - `holes` are the holes that carry no copper, each with `at` and
+    `diameter`.
+  - `pin1` is the middle of the pad of pin 1: the pad numbered `1`, or the
+    first pad of a footprint that has none of that number.
+  - `pitch` is the least distance between the middles of two pads that lie
+    in one row or one column. It is left out for a footprint of fewer than
+    three pads and for one whose pads share no row and no column.
+  - `padBox` is the box around the pads and the holes, and `place` the box
+    around the place the part takes, which is what the report's `places`
+    has for a part and what the **parts** finding tests.
+  - `read` is the name as the library was given it, and `sizes` what the
+    library says it read from it: the sizes of the family, each with the
+    value this name has. `standard` is there for a plain name BaseHalf
+    gives sizes of its own, and says where they are from
+    ([the table](#the-plain-names-and-the-standard-parts)). A name that is
+    not read whole is answered with its error and exits with 1.
+  - `{"footprint": {"pads": [...]}}` says the same of pads written out, as
+    a board file writes them, without `read`, `sizes`, and `standard`.
+  - With `"out": "soic8.png"` it also writes
+    [a picture of the footprint](#the-picture-of-a-footprint), and says it
+    as `written`; `size` is as for a board. `unwritten` is there for a
+    footprint of which some pins found no room in the picture, and lists
+    them.
+- `{"footprints": true}` lists what the library reads: `chips`, the sizes
+  of chips with two pads that are read by their number alone, and
+  `families`, each family with `example`, a name of it that the engine
+  reads, the count of that example's `pads`, and `pieces`, the sizes a name
+  of the family may change after `_`, each with the value the example has.
+
+  ```json
+  { "family": "soic", "example": "soic8", "pads": 8,
+    "pieces": { "w": 6.95, "p": 1.27, "pw": 0.6, "pl": 1.55, "legsoutside": false, "pillpads": false },
+    "standard": true }
+  ```
+
+  How each is established, at the moment the command runs and not from a
+  list kept here: the families are the names the library gives of itself.
+  The example is the family's name alone where the engine reads it, with
+  the count of pins the library says it read where the family is counted
+  and that name gives the same pads (`soic8` for `soic`), and otherwise the
+  family's name with the first of the counts 8, 4, 2, 3, 6, and 16 that the
+  engine reads. A family of which none is read has `example` as `null` and
+  no `pieces`: at the version taken `m2host`, which cuts the board,
+  `mountedpcbmodule`, `pad`, and `vson`, which need more than a count, and
+  `cap`, `diode`, `led`, and `res`, which are read with a size of `chips`. The `pieces` are the
+  sizes the library says it read from the example, of which those are
+  kept that are numbers, lengths, or yes and no, and that change the
+  footprint when they are changed: a number and a length are tried one
+  half larger and as a count one more, and a yes or no the other way
+  round. A piece is written as its name and its value, a length with `mm`
+  after it (`_w7mm`), a count bare (`_rows2`), and a yes as the name alone
+  (`_pillpads`). A family may read pieces the library does not say of the
+  example, which this does not find; a name that uses one is still read
+  whole or refused. `standard` is `true` for a family of which BaseHalf
+  gives some plain name sizes of its own.
+
+### The picture of a board
+
+The picture is for an agent that cannot see the window: it shows what the
+report's numbers are about. It is drawn without a graphics library, so the
+command and a window make the same picture anywhere.
+
+- **The frame.** The lowest strip of the picture, a thirtieth of its height
+  and never less than 14 points, is kept for the scale. The board with the
+  places of its parts is fitted into the rest and fills 0.84 of it, as the
+  bodies of a world fill a world's picture. A `region` is fitted into the
+  rest and fills it in one direction.
+- **The copper.** The board in its colour; the copper of the other side,
+  traces and pads, at less than half its strength, so that it is seen to
+  lie behind; over it the traces of the side that is looked at in that
+  side's colour, and its pads in the colour of pads; the vias; the holes of
+  pads and of the board, through which what is behind the board is seen.
+  The lines printed beside the parts of the side that is looked at are
+  drawn over the copper.
+- **The places.** The outline of the place each part of the side that is
+  looked at takes is drawn as a line one point wide: the outline the
+  **parts** finding tests.
+- **Pin 1.** The pad of pin 1 of each part with more than one pad has a
+  light ring around it, two points wide, on the side that is looked at.
+- **The pins.** A pad of the side that is looked at carries its pin, by
+  the name the file gives it or the number of its pad, in dark letters on
+  the pad itself, when the text fits on the pad with a dot's margin on
+  every side at three points a dot, or at two. A pad too small for that
+  carries nothing: a text of one point a dot is not read reliably, and a
+  text larger than its pad would hide the pad or its neighbour. Such pads
+  are looked at with `region`. A pad that is turned by other than a
+  quarter turn holds its text within the square that fits in it.
+- **The names.** Each part's name is drawn in capitals on a dark plate. It
+  stands on the middle of the part where it covers no pad there, and
+  otherwise beside the part: above it, below it, to its right, or to its
+  left, at the first of these where it covers no pad of the side that is
+  looked at and no other name. A dot of a name is 0.085 mm of the board,
+  from one point of the picture to four. When no place is free the name is
+  tried one point a dot smaller, down to one, and then stands above the
+  part. The name of a part of the other side is dimmer. A part of which
+  nothing is in the picture has no name there.
+- **The nets.** With `nets`, each net that has copper in the picture has
+  its name once, in a colour of its own on a dark plate: on the middle of a
+  straight piece of its traces on the side that is looked at (of the other
+  side for a net with no trace on this one), the longest first, as far as
+  the picture shows the piece, at the first where it covers no pad, no name
+  of a part, and no other net's name. Where no piece has room, the name
+  stands beside the middle of one, above it, below it, to its right, or to
+  its left, up to four of its own heights or half widths away. A net for
+  which that finds no room either has no name in the picture, and the
+  command says so.
+- **The scale.** In the strip at the bottom, a bar of a round length (1,
+  2, or 5 times a power of ten millimetres), the longest that is not
+  longer than a fifth of the picture's width, with the length beside it:
+  `10 MM`.
+- The colours are the board's own and the same in every theme.
+
+### The picture of a footprint
+
+A footprint alone, as large as the picture holds it, on the colour of a
+board: the outline of the place it takes as a thin line, the lines printed
+beside it, its pads and holes, the ring of pin 1, the origin as a small
+cross, and the scale in its strip. Each pad carries its pin as a pad of a
+board does, at up to five points a dot; a pad too small for it has its pin
+beside it, on the side away from the footprint's middle, where that covers
+no pad and no other pin's text, at three points a dot down to one. A pin
+that finds no room there either is not written, and the command lists it;
+the printed `pads` say every pin.
 
 ## The card
 
@@ -428,8 +788,11 @@ view, come after this part.
   module of BaseHalf's that turns a board file into what they take and
   their answer into what BaseHalf keeps. Nothing else of BaseHalf names
   them. The router is used in its form that asks no network.
-- The check, the list of parts, the positions, and the picture are
-  BaseHalf's own.
+- The check, the list of parts, the positions, the pictures, and what is
+  said of a footprint are BaseHalf's own. The sizes BaseHalf gives a plain
+  name, and the two tests of a name that is read whole
+  ([footprints by name](#footprints-by-name)), are in the one module that
+  names the library, because they are written in the library's grammar.
 - What the libraries bring with them is listed with its licences in the
   notices that ship.
 - The module is `extensions/basehalf/board-engine-src/`, built into one
@@ -458,7 +821,10 @@ view, come after this part.
   only from a pad that is in some net: past a row of unused pads it drew
   a trace 0.018 mm from them where 0.15 was asked, and it drew a trace
   across the unused pad of a part that lay in its way). With this the
-  measured board has the copper it had: 13 vias and 246.422 mm.
+  measured board had the copper it had before: 13 vias and 246.422 mm.
+  Since `soic8` has the pads of the standard part
+  ([footprints by name](#footprints-by-name)), it has 19 vias and
+  258.983 mm.
 - A board as a solid for a world
   ([a board in a world](worlds.md#a-board-in-a-world)) is made in
   `platform/basehalfBoards/common/basehalfBoardSolid.ts`, as the steps of
@@ -487,7 +853,7 @@ view, come after this part.
    `picture` writes a PNG in which copper of both sides and every part's
    name are drawn; `export` writes Gerber files that are well-formed and
    whose copper lies where the check saw it, a drill file with every via
-   and hole, and the two lists with a line for each part.
+   and hole, and the two lists with a line for each part that is placed.
 6. The command works with the network off.
 7. The card of the measured board shows its picture, and shows the changed
    picture within three seconds after an agent moves a part in the file.
@@ -502,11 +868,38 @@ view, come after this part.
    place.
 10. A window that shows no board card loads neither the worker nor the
     engine.
+11. Every name of [the table](#the-plain-names-and-the-standard-parts)
+    gives the pads the table says, to the thousandth of a millimetre, with
+    pin 1 the upper pad of the left row and the numbers counter to the
+    clock.
+12. `soic8_bogus3`, `soic8_padlength2mm`, `pinrow2x3`, and `pinrow4_p2.54mm`
+    are each an error of the file at the part's `footprint`, with the piece
+    in its words; `soic8_pw0.5mm` and `pinrow6_rows2` are read.
+13. `footprint` prints the pads of `soic8` with their pins, places, and
+    sizes, the pitch 1.27, the two boxes, and the name the library was
+    given; with `out` it writes a picture in which each pad carries its
+    pin. `footprints` lists the 106 families, each with an example the
+    engine reads or with none, and no example is read with a piece after
+    it that the library does not know.
+14. The report of the measured board has its box, the pins no net names,
+    and the place of each of its 13 parts. A pin in `open` is not in
+    `unconnected`; a pin in `open` and in a net is an error of the file. A
+    part with `"place": false` has copper and no paste, and no line in
+    either list.
+15. In the picture of a board, a pad that holds its pin's text at two
+    points a dot carries it and no other pad does, no name of a part lies
+    over a pad of the side that is looked at, the outline of each part's
+    place and a scale bar are drawn, the pad of pin 1 has its ring, and
+    the copper of the other side is dimmer. `region` pictures a part of
+    the board at the full size, and `nets` writes each net's name once.
 
 ## Verification
 
 - Unit tests of the format and of the check on copper written by hand, of
-  the two lists, and of the picture of a known board: criterion 4.
+  the two lists, of the report, of what is said of a footprint, and of the
+  pictures of a known board and a known footprint: criteria 4, 14, and 15.
+- A test of every name of the table with the bundle loaded, and of the
+  names that are not read whole: criteria 11 and 12.
 - Tests of the engine with the bundle loaded, on the measured board and on
   each failing board, on a board of parts turned by any angle on both
   sides, on a board whose nets pass rows of pads that no net names and a
@@ -516,7 +909,7 @@ view, come after this part.
   written by hand; the solid itself is tested with the world engine
   ([worlds](worlds.md#verification)).
 - A test of the command in a folder of its own, which reads the Gerber and
-  drill files back with a reader of its own: criterion 5.
+  drill files back with a reader of its own: criteria 5 and 13.
 - The bundle is not kept in the repository. `node
   extensions/basehalf/esbuild.boardEngine.mts` builds it, GitHub's CI
   builds it before the Node tests, and without it those tests fail with a
@@ -525,9 +918,13 @@ view, come after this part.
 
 ## Unresolved
 
-- Whether a name of a footprint is first held against the library's
-  grammar by BaseHalf, so that a piece of a name the library passes over is
-  an error of the file ([footprints by name](#footprints-by-name)).
+- The land patterns marked "not verified" in
+  [the table](#the-plain-names-and-the-standard-parts), and every family
+  the table does not name: whether BaseHalf gives them a pattern of its
+  own, and from which documents.
+- Whether a pin of the picture is written upright on a pad that is higher
+  than wide, so that the pads of a package with many pins carry their pins
+  in the picture of the whole board.
 - Whether "on any machine" of [building](#building), step 4, holds between
   kinds of processor: the tests hold the copper of the measured board
   against its numbers, and were run on one machine.

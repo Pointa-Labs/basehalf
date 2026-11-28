@@ -16,12 +16,45 @@ import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout
  * `extensions/basehalf/board-engine-src/`; nothing here names them.
  */
 export interface IBaseHalfBoardEngine {
-	/** The footprint of a name, or a sentence that says why the library has none of that name. */
+	/** The footprint of a name, or a sentence that says why the library has none of that name or why the name is not read whole. */
 	footprint(name: string): IBaseHalfBoardFootprint | string;
+	/** The same, with what the library made of the name. */
+	namedFootprint(name: string): IBaseHalfBoardNamedFootprint | string;
+	/** What the library reads: its families, each with a name of it that is read. */
+	footprints(): IBaseHalfBoardFootprintList;
 	/** Draws the copper for the nets of a board that is laid out. */
 	route(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptions): IBaseHalfBoardRouting;
 	/** What a factory takes for the copper, the holes, and the outline: each file with its name and its text. */
 	fabricate(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper): IBaseHalfBoardFile[];
+}
+
+/** The footprint of a name with what the library made of the name (Boards, "The command for agents", `footprint`). */
+export interface IBaseHalfBoardNamedFootprint {
+	readonly footprint: IBaseHalfBoardFootprint;
+	/** The name as the library was given it: with the sizes BaseHalf gives a plain name put after its first piece. */
+	readonly read: string;
+	/** For a plain name BaseHalf gives sizes of its own: where they are from. */
+	readonly standard: string | undefined;
+	/** What the library says it read from the name: the sizes of the family, each with the value this name has. */
+	readonly sizes: Readonly<Record<string, number | string | boolean>>;
+}
+
+export interface IBaseHalfBoardFootprintFamily {
+	readonly family: string;
+	/** A name of the family that the engine reads, or nothing where the family alone and with a count is not read. */
+	readonly example: string | undefined;
+	/** The count of the example's pads. */
+	readonly pads: number | undefined;
+	/** The sizes a name of the family may change after `_`, each with the value the example has. */
+	readonly pieces: Readonly<Record<string, number | boolean>>;
+	/** Whether BaseHalf gives some plain name of the family sizes of its own. */
+	readonly standard: boolean;
+}
+
+export interface IBaseHalfBoardFootprintList {
+	/** The sizes of chips with two pads that are read by their number alone. */
+	readonly chips: readonly string[];
+	readonly families: readonly IBaseHalfBoardFootprintFamily[];
 }
 
 export interface IBaseHalfBoardRouteOptions {

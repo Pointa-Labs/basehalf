@@ -149,10 +149,10 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 
 	test('a field the format does not have is an error at its place', () => {
 		assert.deepStrictEqual(errors(small({ top: '"traces": [],' })), [
-			{ path: 'traces', line: 4, message: '"traces" is not a field here. The fields are "board", "parameters", "outline", "thickness", "layers", "rules", "holes", "parts", "nets".' }
+			{ path: 'traces', line: 4, message: '"traces" is not a field here. The fields are "board", "parameters", "outline", "thickness", "layers", "rules", "holes", "parts", "nets", "open".' }
 		]);
 		assert.deepStrictEqual(errors(small({ parts: '{ "name": "R1", "footprint": "0603", "at": [0, 0], "angle": 90 }', nets: '' })), [
-			{ path: 'parts[0].angle', line: 6, message: '"angle" is not a field here. The fields are "name", "footprint", "at", "rotate", "side", "value", "part", "height", "pins".' }
+			{ path: 'parts[0].angle', line: 6, message: '"angle" is not a field here. The fields are "name", "footprint", "at", "rotate", "side", "value", "part", "height", "pins", "place".' }
 		]);
 		assert.deepStrictEqual(errors(small({ nets: '{ "name": "A", "pins": ["R1.2", "R2.1"], "class": "power" }' })), [
 			{ path: 'nets[0].class', line: 10, message: '"class" is not a field here. The fields are "name", "pins", "width".' }
@@ -233,6 +233,37 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 		]);
 		assert.deepStrictEqual(errors(small({ nets: '{ "name": "A", "pins": ["R1.2"] }' })), [
 			{ path: 'nets[0].pins', line: 10, message: 'A net connects at least two pins; "A" has 1.' }
+		]);
+	});
+
+	test('pins that are left open on purpose are read, and a part may say that nothing is placed on it', () => {
+		const read = board(small({
+			parts: '{ "name": "U1", "footprint": "sot223", "at": [0, 0], "pins": { "GND": 1 } },\n{ "name": "R2", "footprint": "0603", "at": [5, 4], "place": false }',
+			nets: '{ "name": "A", "pins": ["U1.GND", "R2.1"] }',
+			top: '"open": ["U1.4", "R2.2"],'
+		}));
+		assert.deepStrictEqual(read.open.map(pin => [pin.text, pin.part, pin.pin]), [['U1.4', 'U1', '4'], ['R2.2', 'R2', '2']]);
+		assert.deepStrictEqual(read.parts.map(part => [part.name, part.placed]), [['U1', true], ['R2', false]]);
+		// The layout says of each pad whether its pin is left open, and of each part whether it is placed.
+		const layout = layOutBaseHalfBoard(read);
+		assert.deepStrictEqual(layout.pads.filter(pad => pad.open).map(pad => pad.name), ['U1.4', 'R2.2']);
+		assert.deepStrictEqual(layout.parts.map(part => part.placed), [true, false]);
+		// A file that says nothing of either has no pin left open and every part placed.
+		assert.deepStrictEqual([board(small({})).open, board(small({})).parts.every(part => part.placed)], [[], true]);
+	});
+
+	test('a pin of a net that is said to be left open, a pin said twice, and what is no pin are errors of "open"', () => {
+		assert.deepStrictEqual(errors(small({ top: '"open": ["R1.2", "R1.1", "R1.1", "R9.1", "R1.7"],' })), [
+			{ path: 'open[0]', line: 4, message: '"R1.2" is in the net "A"; a pin of a net is not left open.' },
+			{ path: 'open[2]', line: 4, message: '"R1.1" is in "open" twice.' },
+			{ path: 'open[3]', line: 4, message: '"R9.1" names no part: no part is named "R9".' },
+			{ path: 'open[4]', line: 4, message: '"R1.7" names no pad of its part: "R1" has the pads 1, 2.' }
+		]);
+		assert.deepStrictEqual(errors(small({ top: '"open": "R1.1",' })), [
+			{ path: 'open', line: 4, message: '"open" is a list of the pins that are left without a connection on purpose, each written as "U1.4".' }
+		]);
+		assert.deepStrictEqual(errors(small({ parts: '{ "name": "R1", "footprint": "0603", "at": [-5, 0], "place": "no" },\n{ "name": "R2", "footprint": "0603", "at": [5, 0] }' })), [
+			{ path: 'parts[0].place', line: 6, message: '"place" is false for a part on whose pads nothing is put, such as a pad to test at, or true.' }
 		]);
 	});
 

@@ -98,6 +98,10 @@ function circuitJson(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper)
 				const shape = surfaceShape(pad);
 				elements.push({ type: 'pcb_smtpad', pcb_smtpad_id: `pcb_smtpad_${index}`, pcb_component_id: component, pcb_port_id: `pcb_port_${index}`, layer: pad.sides[0], port_hints: [pad.pin], ...shape });
 				// The library writes paste only where it is asked for: on every pad that a part is soldered to from above.
+				// A part that is not placed gets none (Boards, "The board file", `place`).
+				if (!part.placed) {
+					continue;
+				}
 				elements.push({ type: 'pcb_solder_paste', pcb_solder_paste_id: `pcb_solder_paste_${index}`, pcb_component_id: component, pcb_smtpad_id: `pcb_smtpad_${index}`, layer: pad.sides[0], ...shape });
 			}
 		}

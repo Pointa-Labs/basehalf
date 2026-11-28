@@ -8,9 +8,10 @@ import { deflateSync } from 'zlib';
 import { isAbsolute, join, resolve } from '../../../base/common/path.js';
 import { encodeBaseHalfWorldPng } from '../../basehalfWorlds/common/basehalfWorldPng.js';
 import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoardEngine.js';
-import { BaseHalfBoardSide, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
+import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
+import { BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
-import { drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
+import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
@@ -18,8 +19,8 @@ import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './base
 /**
  * The command by which an agent runs the board engine without a window
  * (docs/specs/boards.md, "The command for agents"): `basehalf --board` with
- * one JSON object that asks to check a board, to picture it, or to write
- * what a factory takes.
+ * one JSON object that asks to check a board, to picture it, to write what
+ * a factory takes, to say what a footprint is, or to list the footprints.
  */
 
 export interface IBaseHalfBoardCommandResult {
@@ -29,18 +30,46 @@ export interface IBaseHalfBoardCommandResult {
 	readonly output: object;
 }
 
+type Size = readonly [number, number];
+
 type Request =
 	| { readonly kind: 'check'; readonly file: string }
-	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly side: BaseHalfBoardSide; readonly size: readonly [number, number] }
-	| { readonly kind: 'export'; readonly file: string; readonly out: string };
+	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly side: BaseHalfBoardSide; readonly size: Size; readonly region: readonly [number, number, number, number] | undefined; readonly nets: boolean }
+	| { readonly kind: 'export'; readonly file: string; readonly out: string }
+	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
+	| { readonly kind: 'footprints' };
 
 class RequestError extends Error { }
 
-const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<folder>"}.';
+const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, or {"footprints": true}.';
 
 /** The names of the two lists that `export` writes beside the factory's files. */
 export const BASEHALF_BOARD_PARTS_LIST = 'parts.csv';
 export const BASEHALF_BOARD_POSITIONS_LIST = 'positions.csv';
+
+const KINDS = ['check', 'picture', 'export', 'footprint', 'footprints'] as const;
+const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
+	check: ['check'],
+	picture: ['picture', 'out', 'side', 'size', 'region', 'nets'],
+	export: ['export', 'out'],
+	footprint: ['footprint', 'out', 'size'],
+	footprints: ['footprints']
+};
+
+function pictureName(out: unknown): string {
+	if (typeof out !== 'string' || !out.toLowerCase().endsWith('.png') || out.length === '.png'.length) {
+		throw new RequestError('"out" names the picture to write, a file whose name ends in .png.');
+	}
+	return out;
+}
+
+function pictureSize(value: unknown): Size {
+	const size = value ?? [1200, 900];
+	if (!Array.isArray(size) || size.length !== 2 || !size.every(length => Number.isInteger(length) && length >= 64 && length <= 4096)) {
+		throw new RequestError('"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
+	}
+	return [size[0], size[1]];
+}
 
 function parseRequest(argument: string): Request {
 	let value: unknown;
@@ -53,15 +82,27 @@ function parseRequest(argument: string): Request {
 		throw new RequestError(USAGE);
 	}
 	const fields = value as Record<string, unknown>;
-	const kinds = (['check', 'picture', 'export'] as const).filter(kind => Object.hasOwn(fields, kind));
+	const kinds = KINDS.filter(kind => Object.hasOwn(fields, kind));
 	if (kinds.length !== 1) {
 		throw new RequestError(USAGE);
 	}
 	const kind = kinds[0];
-	const allowed: Record<typeof kind, readonly string[]> = { check: ['check'], picture: ['picture', 'out', 'side', 'size'], export: ['export', 'out'] };
-	const unknown = Object.keys(fields).find(key => !allowed[kind].includes(key));
+	const unknown = Object.keys(fields).find(key => !FIELDS[kind].includes(key));
 	if (unknown !== undefined) {
-		throw new RequestError(`"${unknown}" does not go with "${kind}". Its fields are ${allowed[kind].map(key => `"${key}"`).join(', ')}.`);
+		throw new RequestError(`"${unknown}" does not go with "${kind}". Its fields are ${FIELDS[kind].map(key => `"${key}"`).join(', ')}.`);
+	}
+	if (kind === 'footprints') {
+		if (fields[kind] !== true) {
+			throw new RequestError('"footprints" is true: it lists the families of footprints the library reads.');
+		}
+		return { kind };
+	}
+	if (kind === 'footprint') {
+		const footprint = fields[kind];
+		if (!(typeof footprint === 'string' && footprint.length > 0) && !(typeof footprint === 'object' && footprint !== null && !Array.isArray(footprint))) {
+			throw new RequestError('"footprint" is the name of a footprint in quotes, such as "soic8", or an object with its "pads".');
+		}
+		return { kind, footprint, out: fields['out'] === undefined ? undefined : pictureName(fields['out']), size: pictureSize(fields['size']) };
 	}
 	const file = fields[kind];
 	if (typeof file !== 'string' || !isBaseHalfBoardFileName(file)) {
@@ -77,18 +118,73 @@ function parseRequest(argument: string): Request {
 		}
 		return { kind, file, out };
 	}
-	if (typeof out !== 'string' || !out.toLowerCase().endsWith('.png') || out.length === '.png'.length) {
-		throw new RequestError('"out" names the picture to write, a file whose name ends in .png.');
-	}
 	const side = fields['side'] ?? 'top';
 	if (side !== 'top' && side !== 'bottom') {
 		throw new RequestError('"side" is "top" or "bottom".');
 	}
-	const size = fields['size'] ?? [1200, 900];
-	if (!Array.isArray(size) || size.length !== 2 || !size.every(length => Number.isInteger(length) && length >= 64 && length <= 4096)) {
-		throw new RequestError('"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
+	const region = fields['region'];
+	if (region !== undefined && !(Array.isArray(region) && region.length === 4 && region.every(one => typeof one === 'number' && Number.isFinite(one)) && region[2] > region[0] && region[3] > region[1])) {
+		throw new RequestError('"region" is a box of the board in millimetres, [x1, y1, x2, y2], with x2 larger than x1 and y2 larger than y1.');
 	}
-	return { kind, file, out, side, size: [size[0], size[1]] };
+	const nets = fields['nets'] ?? false;
+	if (typeof nets !== 'boolean') {
+		throw new RequestError('"nets" is true to write each net\'s name on its copper, or false.');
+	}
+	return { kind, file, out: pictureName(out), side, size: pictureSize(fields['size']), region: region === undefined ? undefined : [region[0], region[1], region[2], region[3]], nets };
+}
+
+/** A footprint whose pads the request gives: read as a board file reads the footprint of a part. */
+function writtenFootprint(value: object): { readonly footprint: IBaseHalfBoardFootprint; readonly errors?: undefined } | { readonly footprint?: undefined; readonly errors: readonly { readonly path: string; readonly message: string }[] } {
+	const reading = readBaseHalfBoard(JSON.stringify({ board: 1, outline: { rect: [1, 1] }, parts: [{ name: 'F', footprint: value, at: [0, 0] }] }), name => `"${name}" is no footprint here.`);
+	if (!reading.board) {
+		return { errors: reading.errors.map(error => ({ path: error.path.replace(/^parts\[0\]\./, ''), message: error.message })) };
+	}
+	return { footprint: reading.board.parts[0].footprint };
+}
+
+async function runFootprintRequest(request: Request & { kind: 'footprint' | 'footprints' }, engine: IBaseHalfBoardEngine, path: (name: string) => string): Promise<IBaseHalfBoardCommandResult> {
+	if (request.kind === 'footprints') {
+		const list = engine.footprints();
+		return {
+			exitCode: 0,
+			output: {
+				ok: true,
+				chips: list.chips,
+				families: list.families.map(family => family.example === undefined
+					? { family: family.family, example: null }
+					: { family: family.family, example: family.example, pads: family.pads, pieces: family.pieces, ...(family.standard ? { standard: true } : {}) })
+			}
+		};
+	}
+	let footprint: IBaseHalfBoardFootprint;
+	let said: object;
+	if (typeof request.footprint === 'string') {
+		const named = engine.namedFootprint(request.footprint);
+		if (typeof named === 'string') {
+			return { exitCode: 1, output: { ok: false, error: named } };
+		}
+		footprint = named.footprint;
+		said = { footprint: request.footprint, read: named.read, ...(named.standard === undefined ? {} : { standard: named.standard }), sizes: named.sizes };
+	} else {
+		const written = writtenFootprint(request.footprint);
+		if (!written.footprint) {
+			return { exitCode: 1, output: { ok: false, errors: written.errors } };
+		}
+		footprint = written.footprint;
+		said = { footprint: 'pads' };
+	}
+	const output = { ok: true, ...said, ...describeBaseHalfBoardFootprint(footprint) };
+	if (request.out === undefined) {
+		return { exitCode: 0, output };
+	}
+	const picture = drawBaseHalfBoardFootprintPicture(footprint, { width: request.size[0], height: request.size[1] });
+	try {
+		await fs.writeFile(path(request.out), encodeBaseHalfWorldPng(picture, raw => deflateSync(raw)));
+	} catch (error) {
+		return { exitCode: 1, output: { ...output, ok: false, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
+	}
+	// A pin that found no room in the picture is said, so that the picture is not taken for all of them.
+	return { exitCode: 0, output: { ...output, written: request.out, ...(picture.unwritten.length > 0 ? { unwritten: picture.unwritten.map(index => footprint.pads[index].pin) } : {}) } };
 }
 
 /**
@@ -106,11 +202,13 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		throw error;
 	}
 	const path = (name: string) => isAbsolute(name) ? name : resolve(cwd, name);
-	let text: string;
-	try {
-		text = await fs.readFile(path(request.file), 'utf8');
-	} catch (error) {
-		return { exitCode: 1, output: { ok: false, error: `The board file ${request.file} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
+	let text = '';
+	if (request.kind !== 'footprint' && request.kind !== 'footprints') {
+		try {
+			text = await fs.readFile(path(request.file), 'utf8');
+		} catch (error) {
+			return { exitCode: 1, output: { ok: false, error: `The board file ${request.file} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
+		}
 	}
 	let engine: IBaseHalfBoardEngine;
 	try {
@@ -120,6 +218,9 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			return { exitCode: 1, output: { ok: false, error: error.message } };
 		}
 		throw error;
+	}
+	if (request.kind === 'footprint' || request.kind === 'footprints') {
+		return runFootprintRequest(request, engine, path);
 	}
 	const reading = readBaseHalfBoard(text, name => engine.footprint(name));
 	if (!reading.board) {
@@ -131,13 +232,13 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		return { exitCode: report.ok ? 0 : 1, output: report };
 	}
 	if (request.kind === 'picture') {
-		const picture = drawBaseHalfBoardPicture(build.layout, build.copper, { width: request.size[0], height: request.size[1], side: request.side });
+		const picture = drawBaseHalfBoardPicture(build.layout, build.copper, { width: request.size[0], height: request.size[1], side: request.side, region: request.region, nets: request.nets });
 		try {
 			await fs.writeFile(path(request.out), encodeBaseHalfWorldPng(picture, raw => deflateSync(raw)));
 		} catch (error) {
 			return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
 		}
-		return { exitCode: report.ok ? 0 : 1, output: { ...report, written: request.out } };
+		return { exitCode: report.ok ? 0 : 1, output: { ...report, written: request.out, ...(picture.unwritten.length > 0 ? { unwritten: picture.unwritten } : {}) } };
 	}
 	if (!report.ok) {
 		// A factory is given only a board that the check passed.

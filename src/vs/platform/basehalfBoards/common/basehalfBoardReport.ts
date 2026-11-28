@@ -6,11 +6,14 @@
 import { IBaseHalfBoardFinding } from './basehalfBoardCheck.js';
 import { baseHalfBoardCopperLength, countBaseHalfBoardVias } from './basehalfBoardCopper.js';
 import { IBaseHalfBoardBuild } from './basehalfBoardEngine.js';
+import { BaseHalfBoardSide } from './basehalfBoardFormat.js';
+import { BaseHalfBoardReportBox, baseHalfBoardReportBox } from './basehalfBoardGeometry.js';
 
 /**
  * The report of a built board (docs/specs/boards.md, "Building"): the counts,
- * each net with whether it is connected, every finding of the check, and
- * whether the board is `ok`.
+ * the board's box, each net with whether it is connected, the pins no net
+ * names, the place each part takes, every finding of the check, and whether
+ * the board is `ok`.
  */
 
 /** What a build says, as the command for agents prints it. */
@@ -22,10 +25,16 @@ export interface IBaseHalfBoardReport {
 	readonly vias: number;
 	/** The length of the traces, in millimetres. */
 	readonly copperLength: number;
+	/** The box around the board's outline. */
+	readonly box: BaseHalfBoardReportBox;
 	/** For a board whose copper was not drawn to the end: why. */
 	readonly routing?: string;
 	/** Each net, with whether it is connected, and for one that is not its pins in the groups that copper joins. */
 	readonly connected: readonly { readonly net: string; readonly connected: boolean; readonly pieces?: readonly (readonly string[])[] }[];
+	/** The pins that no net names and the file does not say are left open, each once. */
+	readonly unconnected: readonly string[];
+	/** Each part with its side and the box around the place it takes; `placed` is there, as false, for a part that is not placed. */
+	readonly places: readonly { readonly part: string; readonly side: BaseHalfBoardSide; readonly box: BaseHalfBoardReportBox; readonly placed?: false }[];
 	readonly findings: readonly IBaseHalfBoardFinding[];
 }
 
@@ -37,8 +46,11 @@ export function baseHalfBoardReport(build: IBaseHalfBoardBuild): IBaseHalfBoardR
 		nets: layout.nets.length,
 		vias: countBaseHalfBoardVias(copper),
 		copperLength: Number(baseHalfBoardCopperLength(copper).toFixed(3)),
+		box: baseHalfBoardReportBox(layout.outline),
 		...(routing.finished ? {} : { routing: routing.reason ?? 'The copper was not drawn to the end.' }),
 		connected: check.nets.map(net => net.connected ? { net: net.name, connected: true } : { net: net.name, connected: false, pieces: net.pieces }),
+		unconnected: [...new Set(layout.pads.filter(pad => pad.net === undefined && !pad.open).map(pad => pad.name))],
+		places: layout.parts.map(part => ({ part: part.name, side: part.side, box: baseHalfBoardReportBox(part.body), ...(part.placed ? {} : { placed: false as const }) })),
 		findings: check.findings
 	};
 }
