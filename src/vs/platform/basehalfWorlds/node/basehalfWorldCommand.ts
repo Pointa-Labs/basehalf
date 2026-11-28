@@ -7,6 +7,7 @@ import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { isAbsolute, resolve } from '../../../base/common/path.js';
 import { BaseHalfWorldBuilder, baseHalfWorldReport } from '../common/basehalfWorldBuilder.js';
+import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, drawBaseHalfWorldPicture } from '../common/basehalfWorldPicture.js';
@@ -109,9 +110,17 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 	if (!reading.world) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
 	}
+	// The files the world uses are read as it is: from the folder of the file that names them.
+	const used = await gatherBaseHalfWorldFiles(reading.world, request.file.replace(/\\/g, '/'), async usedPath => {
+		try {
+			return readBaseHalfWorld(await fs.readFile(path(usedPath), 'utf8'));
+		} catch {
+			return undefined;
+		}
+	});
 	const builder = new BaseHalfWorldBuilder(await loadBaseHalfWorldKernel());
 	try {
-		const build = builder.build(reading.world);
+		const build = builder.build(reading.world, used);
 		const report = baseHalfWorldReport(build, builder);
 		if (request.kind === 'check') {
 			return { exitCode: report.ok ? 0 : 1, output: report };

@@ -103,7 +103,18 @@ export interface IBaseHalfWorldObject {
 	readonly at: BaseHalfWorldVec3;
 	/** Degrees about the fixed axes x, then y, then z, about the origin. */
 	readonly rotate: BaseHalfWorldVec3;
+	/** The steps that make the body; none for an object that is taken from another file. */
 	readonly steps: readonly BaseHalfWorldStep[];
+	/** The object of another world file that this object is, or nothing for an object with steps of its own. */
+	readonly source: IBaseHalfWorldSource | undefined;
+}
+
+/** An object of another world file, as an object names it. */
+export interface IBaseHalfWorldSource {
+	/** The path of the world file from the folder of the file that names it, with forward slashes. */
+	readonly file: string;
+	/** The name of the object taken, or nothing for the one object of a file that has one. */
+	readonly object: string | undefined;
 }
 
 export interface IBaseHalfWorld {

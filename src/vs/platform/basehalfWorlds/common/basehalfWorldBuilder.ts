@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
+import { baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
 import { BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldObject, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { BaseHalfWorldBody, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
@@ -25,6 +26,11 @@ export interface IBaseHalfWorldStepResult {
 export interface IBaseHalfWorldBuiltObject {
 	readonly name: string;
 	readonly color: string | undefined;
+	/** The file and the object this object was taken from, for one that names a file. */
+	readonly from?: { readonly file: string; readonly object: string };
+	/** Why the object could not be taken from its file, in words. */
+	readonly error?: string;
+	/** The steps that make the body: the object's own, or those of the object it was taken from. */
 	readonly steps: readonly IBaseHalfWorldStepResult[];
 	/** The body of the steps that built, where the object stands, or nothing when the first step failed. */
 	readonly body: BaseHalfWorldBody | undefined;
@@ -36,7 +42,7 @@ export interface IBaseHalfWorldBuiltObject {
 
 export interface IBaseHalfWorldBuild {
 	readonly objects: readonly IBaseHalfWorldBuiltObject[];
-	/** Whether every step built and every body is one closed solid. */
+	/** Whether every object was found, every step built, and every body is one closed solid. */
 	readonly ok: boolean;
 }
 
@@ -45,6 +51,17 @@ interface IStage {
 	readonly key: string;
 	readonly body: BaseHalfWorldBody;
 	readonly names: readonly IBaseHalfWorldFaceName[];
+}
+
+/** The bodies kept of one list of steps: those of an object of a file, whoever uses it. */
+interface IShape {
+	readonly stages: IStage[];
+}
+
+/** One turning and moving of a body. */
+interface IPlacement {
+	readonly rotate: BaseHalfWorldVec3;
+	readonly at: BaseHalfWorldVec3;
 }
 
 interface IPlaced {
@@ -58,9 +75,14 @@ interface IPlaced {
 	mesh?: IBaseHalfWorldMesh;
 }
 
-interface IKept {
-	stages: IStage[];
-	placed: IPlaced | undefined;
+/** An object as it is built: the steps that make its body, whose bodies are kept under `shape`, and where it stands. */
+interface IResolved {
+	readonly shape: string;
+	readonly steps: readonly BaseHalfWorldStep[];
+	/** The placements from the object that has the steps outwards to the object of the world. */
+	readonly placements: readonly IPlacement[];
+	readonly color: string | undefined;
+	readonly from: { readonly file: string; readonly object: string } | undefined;
 }
 
 /** Two bodies that share less than this, in cubic millimetres, only touch. */
@@ -79,34 +101,70 @@ export const BASEHALF_WORLD_MEASURE_ACCURACY = 1e-6;
 
 class StepError extends Error { }
 
+/** An object that cannot be taken from its file. */
+class ObjectError extends Error { }
+
 function stepKey(step: BaseHalfWorldStep): string {
 	return JSON.stringify({ ...step, line: undefined, path: undefined });
 }
 
+function stands(placement: IPlacement): boolean {
+	return placement.at.some(value => value !== 0) || placement.rotate.some(value => value !== 0);
+}
+
 export class BaseHalfWorldBuilder {
 
-	private readonly kept = new Map<string, IKept>();
+	/** The bodies after each step, by the file and the object whose steps they are. */
+	private readonly shapes = new Map<string, IShape>();
+	/** The body of each object of the world where it stands, by the object's name. */
+	private readonly placed = new Map<string, IPlaced>();
 
 	constructor(private readonly kernel: IBaseHalfWorldKernel) { }
 
-	build(world: IBaseHalfWorld): IBaseHalfWorldBuild {
+	/**
+	 * Builds a world. `used` holds the world files it uses, already read; an
+	 * object that names a file fails in words without them.
+	 */
+	build(world: IBaseHalfWorld, used?: IBaseHalfWorldUsedFiles): IBaseHalfWorldBuild {
+		const path = used?.path ?? '';
+		const shapes = new Set<string>();
+		const objects = world.objects.map(object => {
+			let resolved: IResolved;
+			try {
+				resolved = this.resolve(object, path, used, [path]);
+			} catch (error) {
+				if (!(error instanceof ObjectError)) {
+					throw error;
+				}
+				this.release(object.name);
+				const failed: IBaseHalfWorldBuiltObject = { name: object.name, color: object.color, error: error.message, steps: [], body: undefined, faces: [], bounds: undefined };
+				return failed;
+			}
+			shapes.add(resolved.shape);
+			return this.buildObject(object.name, resolved);
+		});
+		// What no object of this world uses any more is let go.
 		const names = new Set(world.objects.map(object => object.name));
-		for (const [name, kept] of this.kept) {
+		for (const name of [...this.placed.keys()]) {
 			if (!names.has(name)) {
-				this.forget(kept, 0);
-				this.kept.delete(name);
+				this.release(name);
 			}
 		}
-		const objects = world.objects.map(object => this.buildObject(object));
+		for (const [key, shape] of this.shapes) {
+			if (!shapes.has(key)) {
+				this.forget(shape, 0);
+				this.shapes.delete(key);
+			}
+		}
 		return {
 			objects,
-			ok: objects.every(object => object.steps.every(step => step.state === 'built') && object.bounds?.closed === true)
+			ok: objects.every(object => !object.error && object.steps.every(step => step.state === 'built') && object.bounds?.closed === true)
 		};
 	}
 
 	/** The triangles and edges of a built object, where it stands. */
 	mesh(object: IBaseHalfWorldBuiltObject): IBaseHalfWorldMesh | undefined {
-		const placed = this.kept.get(object.name)?.placed;
+		const placed = this.placed.get(object.name);
 		if (!placed || placed.body !== object.body) {
 			return undefined;
 		}
@@ -124,7 +182,7 @@ export class BaseHalfWorldBuilder {
 	 * for finer, so it is done when they are asked for.
 	 */
 	measure(object: IBaseHalfWorldBuiltObject): IBaseHalfWorldMeasure | undefined {
-		const placed = this.kept.get(object.name)?.placed;
+		const placed = this.placed.get(object.name);
 		if (!placed || placed.body !== object.body) {
 			return undefined;
 		}
@@ -139,7 +197,7 @@ export class BaseHalfWorldBuilder {
 	 */
 	interferences(build: IBaseHalfWorldBuild): IBaseHalfWorldInterference[] {
 		const found: IBaseHalfWorldInterference[] = [];
-		const solids = build.objects.filter(object => object.body !== undefined && object.bounds?.closed && this.kept.get(object.name)?.placed?.body === object.body);
+		const solids = build.objects.filter(object => object.body !== undefined && object.bounds?.closed && this.placed.get(object.name)?.body === object.body);
 		for (let i = 0; i < solids.length; i++) {
 			for (let j = i + 1; j < solids.length; j++) {
 				const a = solids[i], b = solids[j];
@@ -157,83 +215,147 @@ export class BaseHalfWorldBuilder {
 	}
 
 	dispose(): void {
-		for (const kept of this.kept.values()) {
-			this.forget(kept, 0);
+		for (const name of [...this.placed.keys()]) {
+			this.release(name);
 		}
-		this.kept.clear();
+		for (const shape of this.shapes.values()) {
+			this.forget(shape, 0);
+		}
+		this.shapes.clear();
 	}
 
-	/** Releases what was kept of an object from a step on. */
-	private forget(kept: IKept, from: number): void {
-		if (kept.placed?.own) {
-			this.kernel.release(kept.placed.body);
-		}
-		kept.placed = undefined;
-		for (const stage of kept.stages.splice(from)) {
+	/** Releases the bodies kept of a list of steps from a step on. */
+	private forget(shape: IShape, from: number): void {
+		for (const stage of shape.stages.splice(from)) {
 			this.kernel.release(stage.body);
 		}
 	}
 
-	private buildObject(object: IBaseHalfWorldObject): IBaseHalfWorldBuiltObject {
-		let kept = this.kept.get(object.name);
-		if (!kept) {
-			kept = { stages: [], placed: undefined };
-			this.kept.set(object.name, kept);
+	/** Releases the body of an object where it stands. */
+	private release(name: string): void {
+		const placed = this.placed.get(name);
+		if (placed?.own) {
+			this.kernel.release(placed.body);
 		}
-		const keys = object.steps.map(stepKey);
+		this.placed.delete(name);
+	}
+
+	/**
+	 * The steps that make an object's body and where it stands: its own, or
+	 * those of the object it is taken from, in whichever file they are.
+	 * `trail` is the files that led here, the world's first.
+	 */
+	private resolve(object: IBaseHalfWorldObject, path: string, used: IBaseHalfWorldUsedFiles | undefined, trail: readonly string[]): IResolved {
+		const placement: IPlacement = { rotate: object.rotate, at: object.at };
+		if (!object.source) {
+			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: [placement], color: object.color, from: undefined };
+		}
+		const file = baseHalfWorldUsedPath(path, object.source.file);
+		const name = (which: string) => which.slice(which.lastIndexOf('/') + 1);
+		if (trail.includes(file)) {
+			throw new ObjectError(`${name(file)} would use itself: ${[...trail.slice(trail.indexOf(file)), file].map(name).join(', then ')}.`);
+		}
+		const found = used?.files.get(file);
+		if (!found) {
+			throw new ObjectError(`The file ${object.source.file} is not there or cannot be read.`);
+		}
+		if (!found.world) {
+			throw new ObjectError(`The file ${object.source.file} ${found.problem}${/[.!?]$/.test(found.problem) ? '' : '.'}`);
+		}
+		const objects = found.world.objects;
+		const wanted = object.source.object;
+		const taken = wanted === undefined ? (objects.length === 1 ? objects[0] : undefined) : objects.find(candidate => candidate.name === wanted);
+		if (!taken) {
+			throw new ObjectError(wanted === undefined
+				? `The file ${object.source.file} has ${objects.length === 0 ? 'no object' : `${objects.length} objects`}, so "object" says which one is meant${objects.length > 0 ? `: ${objects.map(candidate => `"${candidate.name}"`).join(', ')}` : ''}.`
+				: `The file ${object.source.file} has no object named "${wanted}"${objects.length > 0 ? `; it has ${objects.map(candidate => `"${candidate.name}"`).join(', ')}` : ''}.`);
+		}
+		const inner = this.resolve(taken, file, used, [...trail, file]);
+		return {
+			shape: inner.shape,
+			steps: inner.steps,
+			placements: [...inner.placements, placement],
+			color: object.color ?? inner.color,
+			from: inner.from ?? { file, object: taken.name }
+		};
+	}
+
+	private buildObject(name: string, resolved: IResolved): IBaseHalfWorldBuiltObject {
+		let shape = this.shapes.get(resolved.shape);
+		if (!shape) {
+			shape = { stages: [] };
+			this.shapes.set(resolved.shape, shape);
+		}
+		const keys = resolved.steps.map(stepKey);
 		let same = 0;
-		while (same < kept.stages.length && same < keys.length && kept.stages[same].key === keys[same]) {
+		while (same < shape.stages.length && same < keys.length && shape.stages[same].key === keys[same]) {
 			same++;
 		}
-		const placedKey = JSON.stringify([keys.slice(0, same), object.at, object.rotate]);
-		if (same < kept.stages.length || kept.placed?.key !== placedKey) {
-			this.forget(kept, same);
+		if (same < shape.stages.length) {
+			// The bodies of the changed steps go, and with them every object that stands on the last of them.
+			const gone = new Set(shape.stages.slice(same).map(stage => stage.body));
+			for (const [placedName, placed] of this.placed) {
+				if (!placed.own && gone.has(placed.body)) {
+					this.placed.delete(placedName);
+				}
+			}
+			this.forget(shape, same);
 		}
 
-		const steps: IBaseHalfWorldStepResult[] = object.steps.slice(0, same).map(step => ({ name: step.name, state: 'built' }));
-		for (let index = same; index < object.steps.length; index++) {
-			const step = object.steps[index];
+		const steps: IBaseHalfWorldStepResult[] = resolved.steps.slice(0, same).map(step => ({ name: step.name, state: 'built' }));
+		for (let index = same; index < resolved.steps.length; index++) {
+			const step = resolved.steps[index];
 			try {
-				const before = kept.stages[index - 1];
-				kept.stages.push({ key: keys[index], ...this.buildStep(step, before) });
+				const before = shape.stages[index - 1];
+				shape.stages.push({ key: keys[index], ...this.buildStep(step, before) });
 				steps.push({ name: step.name, state: 'built' });
 			} catch (error) {
 				if (!(error instanceof StepError)) {
 					throw error;
 				}
 				steps.push({ name: step.name, state: 'failed', error: error.message });
-				for (const later of object.steps.slice(index + 1)) {
+				for (const later of resolved.steps.slice(index + 1)) {
 					steps.push({ name: later.name, state: 'not tried' });
 				}
 				break;
 			}
 		}
 
-		const last = kept.stages[kept.stages.length - 1];
+		const from = resolved.from ? { from: resolved.from } : {};
+		const last = shape.stages[shape.stages.length - 1];
 		if (!last) {
-			return { name: object.name, color: object.color, steps, body: undefined, faces: [], bounds: undefined };
+			this.release(name);
+			return { name, color: resolved.color, ...from, steps, body: undefined, faces: [], bounds: undefined };
 		}
-		const key = JSON.stringify([keys.slice(0, kept.stages.length), object.at, object.rotate]);
-		if (kept.placed?.key !== key) {
-			if (kept.placed?.own) {
-				this.kernel.release(kept.placed.body);
-			}
-			kept.placed = this.place(key, object, last);
+		const placements = resolved.placements.filter(stands);
+		const key = JSON.stringify([resolved.shape, keys.slice(0, shape.stages.length), placements]);
+		let placed = this.placed.get(name);
+		if (placed?.key !== key) {
+			this.release(name);
+			placed = this.place(key, placements, last);
+			this.placed.set(name, placed);
 		}
-		return { name: object.name, color: object.color, steps, body: kept.placed.body, faces: kept.placed.names, bounds: kept.placed.bounds };
+		return { name, color: resolved.color, ...from, steps, body: placed.body, faces: placed.names, bounds: placed.bounds };
 	}
 
 	/** The body where the object stands: the last stage's own when the object is neither turned nor moved. */
-	private place(key: string, object: IBaseHalfWorldObject, last: IStage): IPlaced {
-		if (object.at.every(value => value === 0) && object.rotate.every(value => value === 0)) {
+	private place(key: string, placements: readonly IPlacement[], last: IStage): IPlaced {
+		if (placements.length === 0) {
 			return { key, body: last.body, own: false, names: last.names, bounds: this.kernel.bounds(last.body) };
 		}
-		const body = this.kernel.placed(last.body, object.rotate, object.at);
+		let body = last.body;
+		for (const placement of placements) {
+			const next = this.kernel.placed(body, placement.rotate, placement.at);
+			if (body !== last.body) {
+				this.kernel.release(body);
+			}
+			body = next;
+		}
 		// The faces of the placed body are found again by where each face went.
-		const move = placement(object.rotate, object.at);
+		const moves = placements.map(placement => placementOf(placement.rotate, placement.at));
 		const names: IBaseHalfWorldFaceName[] = new Array(last.names.length);
 		this.kernel.faces(last.body).forEach((face, index) => {
-			const at = this.kernel.faceAt(body, move(face.point));
+			const at = this.kernel.faceAt(body, moves.reduce((point, move) => move(point), face.point));
 			names[at >= 0 ? at : index] = last.names[index];
 		});
 		for (let i = 0; i < names.length; i++) {
@@ -442,7 +564,7 @@ function describeChoice(choice: BaseHalfWorldEdgeChoice): string {
 }
 
 /** Where a point goes when its object is turned about x, then y, then z, and then moved. */
-function placement(rotate: BaseHalfWorldVec3, move: BaseHalfWorldVec3): (point: BaseHalfWorldVec3) => BaseHalfWorldVec3 {
+function placementOf(rotate: BaseHalfWorldVec3, move: BaseHalfWorldVec3): (point: BaseHalfWorldVec3) => BaseHalfWorldVec3 {
 	const [cx, cy, cz] = rotate.map(angle => Math.cos(angle * Math.PI / 180));
 	const [sx, sy, sz] = rotate.map(angle => Math.sin(angle * Math.PI / 180));
 	return ([x, y, z]) => {
@@ -473,6 +595,8 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 			const measure = builder.measure(object);
 			return {
 				name: object.name,
+				...(object.from ? { file: object.from.file, object: object.from.object } : {}),
+				...(object.error ? { error: object.error } : {}),
 				steps: object.steps.map(step => step.state === 'failed' ? { name: step.name, state: step.state, error: step.error } : { name: step.name, state: step.state }),
 				...(object.bounds && measure ? {
 					volume: measured(measure.volume),

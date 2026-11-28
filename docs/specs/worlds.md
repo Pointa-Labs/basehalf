@@ -2,7 +2,7 @@
 
 Status: Draft (2026-11-29; the first part: the world file, the engine that
 builds it, the command for agents, the card, and the view; objects that
-share space, 2026-11-29)
+share space, 2026-11-29; objects from other files, 2026-11-29)
 Decision: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
@@ -79,7 +79,7 @@ These are meant, and each needs its own part of this specification before
 it is built. Until then the engine does not have them:
 
 - Changing a world by hand (moving an object, changing a number, deleting).
-- Several worlds in one, joints, and motion.
+- Joints and motion between the objects of a world.
 - Files brought into a world: exact files of other programs, meshes, boards.
 - Checks between objects beyond [shared space](#objects-that-share-space):
   clearances and wall thickness.
@@ -247,6 +247,52 @@ volume and the area take about as long to work out as the body took to
 build, so they are worked out when a report is asked for, and not for a
 card or a view.
 
+## Objects from other files
+
+A product is many parts, and a part is made once and used where it is
+needed. An object of a world may be an object of another world file, placed
+here.
+
+```json
+{
+  "world": 1,
+  "objects": [
+    { "name": "shell", "file": "enclosure.world.json" },
+    { "name": "lid", "file": "lid.world.json", "at": [0, 0, 0.2] },
+    { "name": "left-foot", "file": "parts/foot.world.json", "object": "foot", "at": [-40, -25, -3] },
+    { "name": "right-foot", "file": "parts/foot.world.json", "object": "foot", "at": [40, -25, -3] }
+  ]
+}
+```
+
+- An object has `steps`, or it has `file`, and never both. `file` is the
+  path of a world file from the folder of the file that names it, with
+  forward slashes; it may begin with `../`.
+- `object` names the object of that file whose body is taken. It may be
+  left out when that file has one object.
+- The body is that object's as its own file builds it, where it stands
+  there, and then turned and moved by this object's `rotate` and `at`. Its
+  colour is this object's `color`, or else its colour there.
+- Its faces have the names they have in their own file (`plate.end`).
+- A file may use a file that uses a file. A file that would use itself,
+  through however many files, is refused, and the error names the files in
+  the order they lead back.
+- A file that is not there or cannot be read, an error of that file, and an
+  `object` that file does not have each fail this object alone, in words
+  that name the file, and the other objects build. A step that failed in
+  the other file fails this object too: its body is what built there.
+- A report gives such an object its `file` and `object`, and the steps of
+  the object it took, as that file's report gives them.
+- A world's card and its open view follow every file the world uses: when
+  one of them changes, the world is built again, as when its own file
+  changes.
+- The selection for agents names, for a face of such an object, the
+  `file` its steps are in, from the workspace folder as `path` is, beside
+  `object`, `step`, `face`, and `point`: the step to change is in that
+  file.
+- The command for agents reads the files a world uses as it reads the
+  world: from the folder of the file that names them.
+
 ## Objects that share space
 
 Two objects of a world are two things, and two things do not hold the same
@@ -302,9 +348,22 @@ this command.
 - The picture is made in the window when the card first shows and after the
   file changes, and kept in the application's cache, as the covers of
   documents are; a card at rest holds no 3D view.
-- A world with an error of the file shows the grey face of a file card with
-  the first error's words. A world with an error of a step shows what built,
-  and a mark at its corner.
+- Until its first picture is made, the card shows the grey face of a file
+  card with the glyph of a world and the word World. When the file changes,
+  the picture that is there stays until the next is made: the card never
+  goes back to grey for a change.
+- A world with an error of the file shows the grey face with the first
+  error's words, and under them its place and line.
+- A world with an error of a step shows what built, and a mark at its lower
+  left corner. The mark's hover says how many steps failed, and how many
+  bodies are not one closed solid.
+- A world of which nothing built shows the grey face with the error of the
+  first step that failed and its place; a world without an object says "No
+  objects".
+- When the engine itself fails, or the file cannot be read, the grey face
+  says so in words. That is not kept: the next window builds again.
+- The picture is kept for the file's path and the version of its content. A
+  world file under a new name is built again there.
 
 ## The world view
 
@@ -314,31 +373,64 @@ besides Source.
 - **Opening.** The view opens on the look of the card's picture: from the
   front, the right, and above, parallel, with the bodies fitted to the
   view. So the card and the view it opens into show the same thing.
-- **Looking.** A drag turns the world about what is in the middle of the
-  view; the world stays upright (`z` stays up in the view). A two-finger scroll moves it, a pinch zooms it at the pointer, and a
-  mouse wheel does what it does on the canvas (by the canvas's setting of
-  the wheel). The keys that zoom the canvas zoom the world while it has the
-  keyboard. A button at the bottom left fits the world to the view, beside
-  the zoom, where the canvas has its own.
+- **Looking.** A drag with the main button turns the world about what is
+  in the middle of the view: the body there, or else the middle of the
+  bodies. The world stays upright (`z` stays up in the view): a drag to the
+  side turns it about `z`, half a degree for a pixel, and a drag up or down
+  tilts it, and stops one degree before the eye stands straight above or
+  below. A two-finger scroll moves it, a pinch zooms it at the pointer, and
+  a mouse wheel does what it does on the canvas (by the canvas's setting of
+  the wheel, and the other with the zoom key held;
+  [canvas wheel gestures](canvas-wheel-gestures.md)). A drag with the
+  middle or the right button moves the world, as it moves the canvas. The
+  keys that zoom the canvas zoom the world while it has the keyboard, a
+  quarter larger or smaller at each press, and the key of the canvas's Zoom
+  to 100% fits the world ([each part zooms by itself](zoom.md)). The arrow
+  keys turn the world by 15 degrees. At the bottom left, where the canvas
+  has its zoom, the view has Zoom Out, the zoom, Zoom In, and Fit. The zoom
+  reads as a share of the size at which the world last fitted the view,
+  from 5% to 20,000%. Fit fits the world from the direction it is seen
+  from.
+- **Drawing.** A body is lit as on its card: by a light that follows the
+  eye, with light from everywhere under it, so that no face is black; a
+  round face is smooth and the line between two faces sharp. Edges are
+  lines 1.25 pixels wide, which a body before them hides. The world is
+  drawn when something changed and never in between, at the pixels of the
+  screen, and the view gives its graphics context back when it closes.
 - **Pointing.** A click on a face selects it and its object: the face is
-  tinted and its edges are drawn stronger, and the name of the face shows at
-  the bottom of the view. A click on nothing selects the world. Escape
-  clears a selection, and with no selection it closes Card Detail.
+  tinted and its edges are drawn stronger, and the names of the object and
+  the face show at the bottom of the view. A face that a step cut into
+  pieces is selected with every piece of its name. A click on nothing
+  selects the world. Escape clears a selection, and with no selection it
+  closes Card Detail. Which face lies under the pointer is worked out in
+  the window, from the triangles the view draws.
 - **What agents see.** The selection is recorded for agents as a part of a
   world ([the selection agents can see](selection-for-agents.md)):
   `selected: "world"` with the file's `path`, and, while a face is selected,
   `object`, `step`, `face` (its name), and `point` (where the click hit, in
-  the world's millimetres).
+  the world's millimetres, to 0.001). While an object is selected by a line
+  of what did not build, `object` alone.
 - **Changes of the file.** When the file changes on disk, the view builds
   again and keeps the direction and the zoom of the look. A selected face
-  stays selected while a face of its name is left.
+  stays selected while a face of its name is left on its object.
 - **Errors.** An error of the file takes the place of the view, with its
-  place and line, and Source is one click away. Errors of steps are listed
-  in a strip at the top of the view, one line each, and a click on one
-  selects its object.
+  place and line, and Source is one click away; the look is kept for the
+  file put right, and nothing is selected. Errors of steps are listed in a
+  strip at the top of the view, one line each (`shell: feet:` and the
+  error), with a line for a body that is not one closed solid, and a click
+  on one selects its object, whose edges are drawn stronger. When the
+  engine itself fails, the strip says so in one line with the engine's
+  message, what was built before stays in view, and the next change of the
+  file is built again.
 - **While building.** The world of the last build stays in view until the
   next is ready. The first build of a file shows the card's picture until
-  then.
+  then: Card Detail fades in with the world when it is built within its
+  wait, and otherwise with its own background, on which the world appears.
+  A world with no object says so in one line.
+- **The keyboard.** The view takes the keyboard when Card Detail has
+  opened, without a ring
+  ([opening and closing Card Detail](card-detail-opening.md#the-keyboard)).
+  A press of a control of the view leaves the keyboard on the world.
 
 ## Colours
 
@@ -362,6 +454,11 @@ BaseHalf's and follows [light and dark](light-and-dark.md).
   compares that record with the script's pins.
 - The module is listed in [what the package holds](what-the-package-holds.md)
   and its licence in the notices that ship.
+- The world view draws with three.js (MIT), through WebGL. It is taken
+  into a bundle of its own (`extensions/basehalf/world-view-vendor-src`,
+  550 KiB built), which holds only what the view uses and which the window
+  loads when a world view first opens; its notice ships beside the bundle.
+  The card, the command for agents, and the engine do not use it.
 
 ## Limits
 
@@ -408,6 +505,15 @@ BaseHalf's and follows [light and dark](light-and-dark.md).
 12. A world of two boxes that overlap by 2 x 10 x 10 mm reports one
     interference of 200 mm³ between them and is not `ok`; moved apart so
     that they touch, it reports none and is `ok`.
+13. A world whose two objects are the measured part and a lid, each from its
+    own file, builds both; its report gives each the volume its own file's
+    report gives, and one interference where the lid's lip sits in the
+    shell's wall when the lip is made 0.5 mm too wide.
+14. Changing a number in the lid's file changes the picture on the card of
+    the world that uses it within two seconds, and the body in its open
+    view.
+15. A file that uses itself through a second file is refused with both
+    names; a missing file fails its object alone, in words.
 
 ## Verification
 
@@ -415,6 +521,14 @@ BaseHalf's and follows [light and dark](light-and-dark.md).
 - Unit tests of the engine with the module loaded in the test runner:
   criteria 1 to 5 and 10.
 - A test of the command in a fixture folder: criterion 6.
+- Unit tests of the view without a graphics context: the look (fitting
+  gives the picture's framing, a turn keeps `z` up and stops before the
+  poles, a zoom keeps the place under the pointer, a pan), pointing (the
+  line under the pointer against the triangles, and the outline of a face),
+  what a selected face records for agents and that it is kept through a
+  build by its name, and the view itself with what draws it replaced:
+  opening, a click, Escape, a drag, a change of the file, an error of the
+  file, a failed step, and a failure of the engine.
 - The smoke suite `worlds` in a fixture workspace: criteria 7 to 9, with
   the picture read back from the window.
 - The package layout check: criterion 11.

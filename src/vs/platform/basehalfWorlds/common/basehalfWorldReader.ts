@@ -5,7 +5,7 @@
 
 import { Node, ParseError, ParseErrorCode, parseTree } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_PARAMETER_NAME, BASEHALF_WORLD_RESERVED_NAMES, BaseHalfWorldExpressionError, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldProfile, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec2, BaseHalfWorldVec3, IBaseHalfWorldFileError, IBaseHalfWorldObject, IBaseHalfWorldPlane } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldProfile, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec2, BaseHalfWorldVec3, IBaseHalfWorldFileError, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldSource, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 
 /**
  * Reads the text of a world file (docs/specs/worlds.md, "The world file" and
@@ -281,7 +281,7 @@ class WorldReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'at', 'rotate', 'steps']);
+		const fields = this.fields(node, path, ['name', 'color', 'at', 'rotate', 'steps', 'file', 'object']);
 		if (!fields) {
 			return undefined;
 		}
@@ -299,24 +299,47 @@ class WorldReader {
 		const at = this.optionalVec3(fields, 'at', path);
 		const rotate = this.optionalVec3(fields, 'rotate', path);
 		const steps: BaseHalfWorldStep[] = [];
-		const stepsNode = this.required(fields, 'steps', path, node);
-		if (stepsNode) {
-			if (stepsNode.type !== 'array' || (stepsNode.children ?? []).length === 0) {
-				this.fail(`${path}.steps`, stepsNode, '"steps" is a list with at least one step.');
-			} else {
-				const stepNames = new Set<string>();
-				(stepsNode.children ?? []).forEach((child, index) => {
-					const step = this.readStep(child, `${path}.steps[${index}]`, stepNames, index === 0);
-					if (step) {
-						steps.push(step);
-					}
-				});
+		let source: IBaseHalfWorldSource | undefined;
+		const stepsNode = fields.get('steps');
+		const fileNode = fields.get('file');
+		const objectNode = fields.get('object');
+		if (stepsNode && fileNode) {
+			this.fail(`${path}.file`, fileNode, 'An object has "steps" of its own or is taken from a "file", not both.');
+		} else if (fileNode) {
+			let object: string | undefined;
+			if (objectNode) {
+				if (objectNode.type !== 'string' || !NAME.test(objectNode.value)) {
+					this.fail(`${path}.object`, objectNode, '"object" is the name of an object of the file.');
+				} else {
+					object = objectNode.value;
+				}
 			}
+			if (fileNode.type !== 'string' || !isBaseHalfWorldFileName(fileNode.value.slice(fileNode.value.lastIndexOf('/') + 1))) {
+				this.fail(`${path}.file`, fileNode, '"file" is the path of a world file, whose name ends in .world.json.');
+			} else if (fileNode.value.startsWith('/') || fileNode.value.includes('\\') || /^[A-Za-z]:/.test(fileNode.value)) {
+				this.fail(`${path}.file`, fileNode, '"file" is a path from the folder of this file, with forward slashes, such as "parts/foot.world.json" or "../lid.world.json".');
+			} else {
+				source = { file: fileNode.value, object };
+			}
+		} else if (objectNode) {
+			this.fail(`${path}.object`, objectNode, '"object" goes with "file".');
+		} else if (!stepsNode) {
+			this.fail(`${path}.steps`, node, 'An object has "steps", or a "file" it is taken from.');
+		} else if (stepsNode.type !== 'array' || (stepsNode.children ?? []).length === 0) {
+			this.fail(`${path}.steps`, stepsNode, '"steps" is a list with at least one step.');
+		} else {
+			const stepNames = new Set<string>();
+			(stepsNode.children ?? []).forEach((child, index) => {
+				const step = this.readStep(child, `${path}.steps[${index}]`, stepNames, index === 0);
+				if (step) {
+					steps.push(step);
+				}
+			});
 		}
 		if (this.errors.length > before || name === undefined || !at || !rotate) {
 			return undefined;
 		}
-		return { name, line: this.lineAt(node.offset), path, color, at, rotate, steps };
+		return { name, line: this.lineAt(node.offset), path, color, at, rotate, steps, source };
 	}
 
 	// --- steps

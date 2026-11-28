@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IBaseHalfWorldStepResult } from './basehalfWorldBuilder.js';
+import { IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
 import { IBaseHalfWorld } from './basehalfWorldFormat.js';
 import { IBaseHalfWorldBounds } from './basehalfWorldKernel.js';
 import { BaseHalfWorldColor, BaseHalfWorldView, IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
@@ -47,6 +48,8 @@ export interface IBaseHalfWorldBuildRequest {
 	 */
 	readonly key: string;
 	readonly world: IBaseHalfWorld;
+	/** The world files the world uses, already read, or nothing for a world that uses none. */
+	readonly used: IBaseHalfWorldUsedFiles | undefined;
 	/** Asks for a picture of the built world. */
 	readonly picture: IBaseHalfWorldPictureRequest | undefined;
 	/** Asks for the triangles and the edges of every body. */
@@ -64,6 +67,10 @@ export type BaseHalfWorldWorkerRequest = IBaseHalfWorldWorkerStart | IBaseHalfWo
 export interface IBaseHalfWorldBuiltObjectData {
 	readonly name: string;
 	readonly color: string | undefined;
+	/** The file and the object this object was taken from, for one that names a file. */
+	readonly from: { readonly file: string; readonly object: string } | undefined;
+	/** Why the object could not be taken from its file, in words. */
+	readonly error: string | undefined;
 	readonly steps: readonly IBaseHalfWorldStepResult[];
 	/** The name of each face of the body, as a step writes it. */
 	readonly faces: readonly string[];
