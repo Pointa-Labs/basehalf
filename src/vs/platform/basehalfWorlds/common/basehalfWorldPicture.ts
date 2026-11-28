@@ -71,12 +71,20 @@ const VIEWS: Readonly<Record<BaseHalfWorldView, { readonly eye: Vec3; readonly u
 	bottom: { eye: [0, 0, -1], up: [0, -1, 0] }
 };
 
-/** How much of the shorter side of the picture the bodies fill. */
-const FILL = 0.84;
+/** How much of the shorter side of the picture the bodies fill; the world view opens on the same share of its frame. */
+export const BASEHALF_WORLD_PICTURE_FILL = 0.84;
 /** Each point of the picture is worked out from this many points a side. */
 const SAMPLES = 2;
-/** The width of an edge's line, in points of the picture. */
-const EDGE_WIDTH = 1.25;
+/** The width of an edge's line, in points of the picture; the world view draws its edges as wide. */
+export const BASEHALF_WORLD_EDGE_WIDTH = 1.25;
+/**
+ * The light of a picture, which the world view shares so that a card and the
+ * view it opens into are lit alike: it follows the eye, from its upper left,
+ * by these shares of the directions to the right and up for one towards the
+ * eye; and `ambient` of the whole comes from everywhere, so that no face is
+ * black.
+ */
+export const BASEHALF_WORLD_LIGHT = { right: -0.35, up: 0.55, ambient: 0.42 } as const;
 
 function normalize(a: Vec3): Vec3 {
 	const size = Math.hypot(a[0], a[1], a[2]) || 1;
@@ -123,7 +131,7 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 	if (Number.isFinite(minX)) {
 		const spanX = Math.max(maxX - minX, 1e-9);
 		const spanY = Math.max(maxY - minY, 1e-9);
-		const scale = Math.min(w * FILL / spanX, h * FILL / spanY);
+		const scale = Math.min(w * BASEHALF_WORLD_PICTURE_FILL / spanX, h * BASEHALF_WORLD_PICTURE_FILL / spanY);
 		const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
 		const depthSpan = Math.max(maxZ - minZ, 1e-9);
 		const project = (x: number, y: number, z: number): Vec3 => {
@@ -131,12 +139,13 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 			return [w / 2 + (dot(point, right) - centerX) * scale, h / 2 - (dot(point, up) - centerY) * scale, dot(point, toEye)];
 		};
 		// Light from the eye's upper left, with light from everywhere under it, so that no face is black.
-		const light = normalize([right[0] * -0.35 + up[0] * 0.55 + toEye[0], right[1] * -0.35 + up[1] * 0.55 + toEye[1], right[2] * -0.35 + up[2] * 0.55 + toEye[2]]);
+		const { right: lightRight, up: lightUp } = BASEHALF_WORLD_LIGHT;
+		const light = normalize([right[0] * lightRight + up[0] * lightUp + toEye[0], right[1] * lightRight + up[1] * lightUp + toEye[1], right[2] * lightRight + up[2] * lightUp + toEye[2]]);
 		for (const body of bodies) {
 			drawTriangles(body, project, light, toEye, color, cover, depth, w, h);
 		}
 		const lift = depthSpan * 2e-3 + 1e-6;
-		const half = EDGE_WIDTH * SAMPLES / 2;
+		const half = BASEHALF_WORLD_EDGE_WIDTH * SAMPLES / 2;
 		for (const body of bodies) {
 			const edges = body.mesh.edges;
 			for (let i = 0; i < edges.length; i += 6) {
@@ -191,7 +200,7 @@ function drawTriangles(body: IBaseHalfWorldPictureBody, project: (x: number, y: 
 		if (dot(normal, toEye) < 0) {
 			normal = [-normal[0], -normal[1], -normal[2]];
 		}
-		return 0.42 + 0.58 * Math.max(0, dot(normal, light));
+		return BASEHALF_WORLD_LIGHT.ambient + (1 - BASEHALF_WORLD_LIGHT.ambient) * Math.max(0, dot(normal, light));
 	};
 	for (let t = 0; t < triangles.length; t += 3) {
 		const ia = triangles[t], ib = triangles[t + 1], ic = triangles[t + 2];

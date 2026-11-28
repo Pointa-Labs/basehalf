@@ -1,0 +1,29 @@
+{
+	"kernel": {
+		"name": "NVIDIA USD BRep (SMLib and SM_API)",
+		"repository": "https://github.com/NVIDIA-Omniverse/usd-brep.git",
+		"tag": "v1.0.2",
+		"commit": "9701dd0cf4b8f4fe379290b3032e9407deb220df"
+	},
+	"emscripten": "7.0.1",
+	"compileFlags": "-std=c++17 -O2 -fwasm-exceptions -DNDEBUG -DSM_API_EXPORTS -w",
+	"linkFlags": "-O2 -fwasm-exceptions -sSTANDALONE_WASM --no-entry -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=4MB",
+	"exports": "_malloc,_free,_bh_version,_bh_box,_bh_cylinder,_bh_cone,_bh_sphere,_bh_torus,_bh_extrude,_bh_revolve,_bh_placed,_bh_combine,_bh_fillet,_bh_chamfer,_bh_shell,_bh_faces,_bh_edges,_bh_face_at,_bh_edge_near,_bh_bounds,_bh_measure,_bh_mesh,_bh_buffer,_bh_buffer_count,_bh_release,_bh_bodies,_bh_doubles,_bh_error",
+	"module": {
+		"file": "basehalfWorldKernel.wasm",
+		"bytes": 4739079,
+		"sha256": "3b23e578f29d1db53cd26271d96685e0ce39e3865eeab6b52ae7f2d99b184726"
+	},
+	"sources": {
+		"basehalfWorldKernel.h": "bce2f11f00db21dcc307bd2ffe6e8f2213603e9ac1984e076433c1b8c7875d79",
+		"basehalfWorldKernelShared.h": "c2475cc54e05fcb2bac5ad9569a563d38ca94c9efa8448c8b4d1ee4faf2c6883",
+		"basehalfWorldKernel.cpp": "ae909076c1454593cf5212fc415030540dc3277658d380f3ab52a463992da5af",
+		"basehalfWorldKernelChanges.cpp": "d66896d1f8169262664d807b20d253ed8249200042dadad101a25d0ad0677ae7",
+		"basehalfWorldKernelMesh.cpp": "3e00325bd2cba3e3e9d9cb8a6bdfcd3be537bb39bef2799452976af5e4711a8d",
+		"basehalfWorldKernelQueries.cpp": "4a849d29c6a810db46d2762b15ffe248082ceeb19a4d31130adc4d77f2e34f29",
+		"basehalfWorldKernelSolids.cpp": "a99d5db8e28e355a191816a90e91321f0db81221c6ebe4e449eabce51a10186a",
+		"shim/tbb/blocked_range2d.h": "d068942f7d9ee989cfb802320893fd1be0f015f1266bcfa210367b52acef1a19",
+		"shim/tbb/parallel_for.h": "a0d6db1df02296793c73188dafb77dc2e03ab50572f70fb85905307df6b3d7eb",
+		"shim/tbb/scalable_allocator.h": "5b44c918e2c0bf2f74e250a54a3b20c58bc642a600538994962f85444386db56"
+	}
+}

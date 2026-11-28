@@ -145,6 +145,8 @@ export interface NativeParsedArgs {
 	'generate'?: string;
 	'run-operation'?: string;
 	'list-capabilities'?: boolean;
+	// BaseHalf: the world engine, run by the command itself without a window (D161).
+	'world'?: string;
 	// BaseHalf: Install Agent Skill, asked from the command line (D156).
 	'install-agent-skill'?: boolean;
 	'profile'?: string;

@@ -31,6 +31,7 @@ import { URI } from '../../base/common/uri.js';
 import { DeferredPromise } from '../../base/common/async.js';
 import { BASEHALF_NODE_COMMAND_BRIDGE_HOOK_ENV, BASEHALF_NODE_COMMAND_BRIDGE_VERSION, IBaseHalfAgentCapabilityDiscoveryResponse, IBaseHalfAgentOperationCommandRequest, IBaseHalfAgentOperationCommandResponse, IBaseHalfGenerateCommandResponse } from '../../platform/terminal/common/terminal.js';
 import { baseHalfRejectedAgentCapabilityDiscoveryResponse, baseHalfRejectedAgentOperationResponse, baseHalfRejectedGenerateCommandResponse, requestBaseHalfNodeCommand } from '../../platform/terminal/node/basehalfNodeCommandBridge.js';
+import { runBaseHalfWorldCommand } from '../../platform/basehalfWorlds/node/basehalfWorldCommand.js';
 
 function shouldSpawnCliProcess(argv: NativeParsedArgs): boolean {
 	return !!argv['install-source']
@@ -83,6 +84,18 @@ export async function main(argv: string[]): Promise<void> {
 	if (rawListCapabilities.hasValue) {
 		console.log(JSON.stringify(baseHalfRejectedAgentCapabilityDiscoveryResponse('The --list-capabilities option does not accept a value.')));
 		process.exitCode = 1;
+		return;
+	}
+	// BaseHalf: the world engine stands alone: it runs here, without a window, and goes with no other agent command (D161).
+	if (argv.includes('--world') || args['world']) {
+		if (!args['world'] || args['generate'] || args['run-operation'] || args['list-capabilities']) {
+			console.log(JSON.stringify({ ok: false, error: args['world'] ? 'Use --world without --generate, --run-operation, or --list-capabilities.' : 'The --world option requires one JSON request, such as {"check": "part.world.json"}.' }));
+			process.exitCode = 1;
+			return;
+		}
+		const result = await runBaseHalfWorldCommand(args['world'], process.cwd());
+		console.log(JSON.stringify(result.output, undefined, '\t'));
+		process.exitCode = result.exitCode;
 		return;
 	}
 	const agentCommandCount = Number(!!args['generate']) + Number(!!args['run-operation']) + Number(!!args['list-capabilities']);

@@ -196,7 +196,7 @@ mode but `add`.
 | --- | --- | --- |
 | `fillet` | `edges`, `radius` | every new face is named by the step alone |
 | `chamfer` | `edges`, `distance` | the same |
-| `shell` | `wall`, `open`: the faces that are taken away | the step's name, then the name of the face it is the inside of: `hollow.body.-z`; the new rim is `hollow.rim` |
+| `shell` | `wall`, `open`: the faces that are taken away | an inner face is `inside` and then the name of the face it is the inside of: `hollow.inside.body.-z`; the new face around the opening is `hollow.rim` |
 
 ### Naming faces and choosing edges
 
@@ -216,6 +216,8 @@ mode but `add`.
     `z`, or a direction), of the whole body or `"of": "a"` faces;
   - `{ "near": [x, y, z] }`: the one edge nearest to a point, which is what
     a click in the world records.
+- The line where a round face meets itself, such as the seam of a
+  cylinder's side, is no edge of the shape: no choice finds it.
 - A choice that finds no edge fails its step and says which choice.
 
 ## Building
@@ -235,9 +237,13 @@ mode but `add`.
 5. A body is checked after its last step: it is one closed solid. A body
    that is not is reported as such and still shown.
 
-The report of a built world has, for each object: its steps with `ok` or the
-error; the body's volume, surface area, and the box that holds it; the
-number of faces; and whether it is one closed solid.
+The report of a built world has, for each object: its steps, each `built`,
+`failed` with its error, or `not tried`; the body's volume and surface area,
+each true to a millionth of itself and written with seven figures; the box
+that holds it; the number of faces; and whether it is one closed solid. The
+volume and the area take about as long to work out as the body took to
+build, so they are worked out when a report is asked for, and not for a
+card or a view.
 
 ## The command for agents
 
@@ -285,8 +291,11 @@ this command.
 A world file opens in Card Detail in the world view, its only projection
 besides Source.
 
+- **Opening.** The view opens on the look of the card's picture: from the
+  front, the right, and above, parallel, with the bodies fitted to the
+  view. So the card and the view it opens into show the same thing.
 - **Looking.** A drag turns the world about what is in the middle of the
-  view. A two-finger scroll moves it, a pinch zooms it at the pointer, and a
+  view; the world stays upright (`z` stays up in the view). A two-finger scroll moves it, a pinch zooms it at the pointer, and a
   mouse wheel does what it does on the canvas (by the canvas's setting of
   the wheel). The keys that zoom the canvas zoom the world while it has the
   keyboard. A button at the bottom left fits the world to the view, beside
@@ -310,6 +319,15 @@ besides Source.
 - **While building.** The world of the last build stays in view until the
   next is ready. The first build of a file shows the card's picture until
   then.
+
+## Colours
+
+A body is the colour its object gives it, and light grey when it gives none;
+edges are dark. These are the world's own colours, as a photograph's are its
+own: they are the same under every theme, on the card, in the view, and in
+a picture made for an agent. What BaseHalf draws around a world (what is
+behind it in the view, the tint of a selected face, the strip of errors) is
+BaseHalf's and follows [light and dark](light-and-dark.md).
 
 ## The engine and what ships
 
@@ -339,16 +357,16 @@ besides Source.
 ## Acceptance criteria
 
 1. A file named `enclosure.world.json` holding the nine steps of the
-   measured part builds, and its report gives a volume within 0.001 mm³ of
+   measured part builds, and its report gives a volume within 0.05 mm³ of
    34,004.5656 and 63 faces.
 2. The same file with `wall` changed from 2 to 2.5 builds, with every later
-   step, to within 0.001 mm³ of 41,293.3175.
+   step, to within 0.05 mm³ of 41,293.3175.
 3. A step with a radius too large fails alone: the report names the step
    and gives the body of the steps before it; the other objects build.
 4. A file that is not JSON, a field that the format does not have, a name
    used twice, and an expression that names no parameter each give an error
    of the file with its place and line, and nothing is built.
-5. `{ "between": ["post.side", "hollow.body.-z"] }` chooses the four circles
+5. `{ "between": ["post.side", "hollow.inside.body.-z"] }` chooses the four circles
    where the posts meet the floor, and `{ "along": "z" }` after the first
    step chooses the four upright edges of the box.
 6. `basehalf --world` with `check` prints the report and exits with 0 for
@@ -359,7 +377,7 @@ besides Source.
 7. The card of a world file shows its picture, and shows the changed
    picture within two seconds after an agent rewrites the file.
 8. In the world view, a click on the inner floor records `face:
-   "hollow.body.-z"` for agents, and the status bar's entry names it.
+   "hollow.inside.body.-z"` for agents, and the status bar's entry names it.
 9. With the world view open, rewriting the file with a changed `wall`
    shows the new body without closing, and the look does not move.
 10. Building the measured part takes less than 500 ms in the window on the

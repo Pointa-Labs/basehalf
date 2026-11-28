@@ -1,0 +1,85 @@
+# The world engine's kernel module
+
+This folder builds `extensions/basehalf/world-kernel/basehalfWorldKernel.wasm`,
+the one WebAssembly module of BaseHalf's world engine
+([docs/specs/worlds.md](../../../docs/specs/worlds.md), "The engine and what
+ships"). The module is the geometry kernel of NVIDIA USD BRep, its two
+libraries SMLib and SM_API, with BaseHalf's operations written against it.
+
+| File | What it is |
+| --- | --- |
+| `basehalfWorldKernel.h` | The operations the module exports: the contract with `src/vs/platform/basehalfWorlds/common/basehalfWorldKernelModule.ts`. |
+| `basehalfWorldKernelShared.h` | What the files of the operations share: the bodies the module holds and how an operation fails. |
+| `basehalfWorldKernel.cpp` | The bodies, the reasons of failures, and the helpers every file uses. |
+| `basehalfWorldKernelSolids.cpp` | Box, cylinder, cone, sphere, torus, extrude, revolve. |
+| `basehalfWorldKernelChanges.cpp` | Placing, combining, rounding and cutting edges, hollowing. |
+| `basehalfWorldKernelQueries.cpp` | Faces, edges, the face at a point, the edge near a point, the box, the measures. |
+| `basehalfWorldKernelMesh.cpp` | Triangles and edge lines for drawing. |
+| `shim/tbb/` | A single-thread stand-in for the three calls SMLib makes to oneTBB. |
+| `build.sh` | Compiles all of it into the module and writes the two files beside it. |
+
+The kernel's sources are not in this repository. The module, the record of
+what it was built from (`basehalfWorldKernel.json`), and the kernel's licence
+and notices (`basehalfWorldKernelNotices.txt`) are checked in under
+`extensions/basehalf/world-kernel/`.
+
+## Building again
+
+```sh
+sh build/basehalf/world-kernel/build.sh
+```
+
+It needs `em++` of Emscripten on `PATH` (the script says how to get it when it
+is missing) and `git`. Without `BASEHALF_KERNEL_SOURCE` it fetches the pinned
+commit into `.build/world-kernel/source`; with it, it uses that checkout. In
+both cases it stops unless the checkout is at the pinned commit. Objects go to
+`.build/world-kernel/obj`, and a file is compiled again only when it is newer
+than its object, or when the flags or the compiler's version changed.
+BaseHalf's own files are compiled every time. Paths with spaces in them are
+not handled.
+
+A build from nothing compiles 240 files and takes about 15 s on a machine
+with 16 processors; a build after a change of BaseHalf's files, about 3 s.
+
+## What is pinned
+
+| | |
+| --- | --- |
+| Kernel | https://github.com/NVIDIA-Omniverse/usd-brep.git, tag `v1.0.2`, commit `9701dd0cf4b8f4fe379290b3032e9407deb220df` |
+| Libraries compiled | `source/SMLib/src/*.cpp` and `source/SM_API/src/*.cpp`, without the two `StdAfx.cpp` |
+| Compiler | Emscripten; the version that built the checked-in module is in `basehalfWorldKernel.json` |
+
+A new version of the kernel or of Emscripten changes the module: build it,
+run `src/vs/platform/basehalfWorlds/test/node/basehalfWorldEngine.test.ts`,
+and check in the module with its record.
+
+## What differs from the kernel as published
+
+The kernel's sources are compiled as they are; no file of them is changed.
+What differs is how they are built:
+
+- **Compiler and flags.** The kernel is published for its own build with
+  premake, for desktop compilers. Here each file is compiled by `em++` with
+  `-std=c++17 -O2 -fwasm-exceptions -DNDEBUG -DSM_API_EXPORTS -w`, and linked
+  with `-O2 -fwasm-exceptions -sSTANDALONE_WASM --no-entry
+  -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=4MB` into a module with no JavaScript
+  beside it. The stack is 4 MB because rounding edges fails with the default
+  of 64 KB. Exceptions are WebAssembly's own, so that an operation can catch
+  what the kernel throws when memory runs out.
+- **One include given on the command line.** `SM_API/src/SmApiImportExport.cpp`
+  is compiled with `-include SmApiGeneral.h`. The kernel's own build gives it
+  that header through a precompiled header.
+- **No oneTBB.** SMLib calls `tbb::parallel_for`, `tbb::task_arena`, and
+  TBB's scalable allocator. `shim/tbb/` comes first on the include path and
+  answers them on one thread with the C allocator. The module holds no code
+  of oneTBB.
+- **Only two libraries.** Nothing of the kernel's USD, Python, or import and
+  export libraries is compiled.
+- **What is exported.** `malloc`, `free`, `_initialize`, and every operation
+  of `basehalfWorldKernel.h`; the script reads their names from the header.
+  The kernel's own functions are not exported.
+
+The module asks its host for ten functions: a clock, writing, reading,
+closing, seeking and duplicating a file, the environment, ending, and a
+notice that its memory grew. The loader gives it the clock, drops what it
+writes, and answers the rest with "not here".

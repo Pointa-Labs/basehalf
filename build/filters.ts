@@ -175,6 +175,8 @@ export const indentationFilter = Object.freeze<string[]>([
 	// BaseHalf: bundles of other projects' code, and the licenses of what the reader of books is built from
 	'!src/vs/workbench/basehalf/markdown/common/vendor/**',
 	'!extensions/basehalf/content-viewer-src/bookReaderNotices.txt',
+	// BaseHalf: the license of the kernel under the world engine, as its publisher wrote it (D161)
+	'!extensions/basehalf/world-kernel/basehalfWorldKernelNotices.txt',
 ]);
 
 export const copyrightFilter = Object.freeze<string[]>([
