@@ -350,7 +350,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 					const mesh = builder.sharedMesh(build, pair);
 					return mesh ? [{ mesh, color: BASEHALF_WORLD_PICTURE_SHARED }] : [];
 				});
-				const picture = drawBaseHalfWorldPicture(bodies, { width: request.size[0], height: request.size[1], view: request.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE, marks });
+				const picture = drawBaseHalfWorldPicture(bodies, { width: request.size[0], height: request.size[1], view: request.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE, marks, legend: true });
 				bytes = encodeBaseHalfWorldPng(picture, raw => deflateSync(raw));
 			} else if (request.out.toLowerCase().endsWith('.stl')) {
 				bytes = encodeBaseHalfWorldStl(objects.map(object => builder.mesh(object, request.tolerance)!));

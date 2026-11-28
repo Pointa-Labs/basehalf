@@ -3,6 +3,8 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { drawBaseHalfWorldLegend } from './basehalfWorldPictureLegend.js';
+
 /**
  * Draws a picture of built bodies without a graphics card, so that the
  * command for agents and the card of a world make the same picture anywhere
@@ -50,6 +52,8 @@ export interface IBaseHalfWorldPictureOptions {
 	 * frames.
 	 */
 	readonly marks?: readonly IBaseHalfWorldPictureBody[];
+	/** Whether the picture says its size and its directions: a bar with its millimetres, and the three axes. */
+	readonly legend?: boolean;
 }
 
 /** How much of a mark's colour lies over what the picture shows under it. */
@@ -138,10 +142,13 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 	const color = new Float32Array(w * h * 3);
 	const cover = new Uint8Array(w * h);
 	const depth = new Float32Array(w * h).fill(-Infinity);
+	// How many samples a millimetre of the world is, once it is known.
+	let samplesPerMillimetre: number | undefined;
 	if (Number.isFinite(minX)) {
 		const spanX = Math.max(maxX - minX, 1e-9);
 		const spanY = Math.max(maxY - minY, 1e-9);
 		const scale = Math.min(w * BASEHALF_WORLD_PICTURE_FILL / spanX, h * BASEHALF_WORLD_PICTURE_FILL / spanY);
+		samplesPerMillimetre = scale;
 		const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
 		const depthSpan = Math.max(maxZ - minZ, 1e-9);
 		const project = (x: number, y: number, z: number): Vec3 => {
@@ -234,6 +241,9 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 				pixels[out + 3] = 255 * hits / total;
 			}
 		}
+	}
+	if (options.legend && samplesPerMillimetre !== undefined) {
+		drawBaseHalfWorldLegend({ width, height, pixels }, samplesPerMillimetre / SAMPLES, right, up);
 	}
 	return { width, height, pixels, covered: covered / (width * height) };
 }

@@ -10,6 +10,7 @@ import { inflateSync } from 'zlib';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND } from '../../common/basehalfWorldMeshFiles.js';
+import { BASEHALF_WORLD_AXIS_COLORS, BASEHALF_WORLD_LEGEND_COLOR, baseHalfWorldScaleLength } from '../../common/basehalfWorldPictureLegend.js';
 import { runBaseHalfWorldCommand } from '../../node/basehalfWorldCommand.js';
 import { enclosureWorld } from '../common/basehalfWorldTestWorlds.js';
 
@@ -192,8 +193,8 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 			await fs.rm(join(folder, 'cut.png'));
 			return counted;
 		};
-		// The lid is red. From the top it hides the cup, and without it nothing red is drawn.
-		const red = (counted: Map<string, number>) => [...counted].filter(([colour]) => { const [r, g, b] = colour.split(',').map(Number); return r > 1.6 * g && r > 1.6 * b; }).reduce((sum, [, times]) => sum + times, 0);
+		// The lid is red, far redder than the x of the picture's axes. From the top it hides the cup, and without it nothing so red is drawn.
+		const red = (counted: Map<string, number>) => [...counted].filter(([colour]) => { const [r, g, b] = colour.split(',').map(Number); return r > 4 * g && r > 4 * b; }).reduce((sum, [, times]) => sum + times, 0);
 		assert.ok(red(await colours({ picture: 'pair.world.json', view: 'top' })) > 5000);
 		assert.strictEqual(red(await colours({ picture: 'pair.world.json', view: 'top', hide: ['lid'] })), 0);
 		assert.strictEqual(red(await colours({ picture: 'pair.world.json', view: 'top', objects: ['cup'] })), 0);
@@ -295,6 +296,34 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 			'"vary" builds the world at several values of one parameter, from one to another: {"open": [0, 110], "steps": 12}; "steps" is from 2 to 200, and 11 when it is left out.');
 		await fs.rm(join(folder, 'hinge.png'));
 		await fs.rm(join(folder, 'hinge.world.json'));
+	});
+
+	test('a picture says its size and its directions: a bar with its millimetres and the three axes', async () => {
+		const result = await run({ picture: 'pair.world.json', out: 'legend.png', view: 'front', size: [400, 300] });
+		assert.strictEqual(result.exitCode, 0);
+		const png = await fs.readFile(join(folder, 'legend.png'));
+		const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+		const count = (colour: readonly number[], x0: number, x1: number, y0: number, y1: number) => {
+			let found = 0;
+			for (let y = y0; y < y1; y++) {
+				for (let x = x0; x < x1; x++) {
+					const at = y * (400 * 4 + 1) + 1 + x * 4;
+					if (colour.every((value, index) => raw[at + index] === value)) {
+						found++;
+					}
+				}
+			}
+			return found;
+		};
+		// From the front x and z lie in the picture, and y points away: its axis is not drawn.
+		assert.ok(count(BASEHALF_WORLD_AXIS_COLORS[0], 0, 100, 200, 300) > 20 && count(BASEHALF_WORLD_AXIS_COLORS[2], 0, 100, 200, 300) > 20);
+		assert.strictEqual(count(BASEHALF_WORLD_AXIS_COLORS[1], 0, 400, 0, 300), 0);
+		// The bar and its length are at the lower right.
+		assert.ok(count(BASEHALF_WORLD_LEGEND_COLOR, 250, 400, 250, 300) > 60);
+		// The cup and its lid are 34 wide in a frame they fill to 84 hundredths: a bar of 5 is nearest to a sixth of the width.
+		assert.strictEqual(baseHalfWorldScaleLength(400 * 0.84 / 32, 400), 5);
+		assert.deepStrictEqual([baseHalfWorldScaleLength(10, 600), baseHalfWorldScaleLength(0.3, 1200), baseHalfWorldScaleLength(2000, 1200)], [10, 500, 0.1]);
+		await fs.rm(join(folder, 'legend.png'));
 	});
 
 	test('what is asked wrongly is answered in words, and nothing is written', async () => {

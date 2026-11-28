@@ -624,7 +624,10 @@ in:
   made. `view` is `iso` (the default: from the front, the right, and above),
   `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is
   `[width, height]`, by default `[1200, 900]`, each from 64 to 4096. Edges
-  are drawn. `"objects": ["lid", "board"]` draws only those objects, and
+  are drawn. The picture says its size and its directions: at the lower
+  right a bar of a round length with its millimetres, and at the lower
+  left the axes `x`, `y`, and `z` as the view sees them, red, green, and
+  blue. The card's picture has neither. `"objects": ["lid", "board"]` draws only those objects, and
   `"hide": ["lid"]` every object but those. `"section": { "y": 0 }` draws
   the world cut open at the plane `y = 0` (`x`, `y`, or `z`): of each body,
   the part on the viewer's side of the plane is taken away, and the faces
