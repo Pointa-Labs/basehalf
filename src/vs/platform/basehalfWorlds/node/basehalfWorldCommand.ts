@@ -18,6 +18,7 @@ import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
+import { gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
 
 /**
  * The command by which an agent runs the engine without a window
@@ -235,29 +236,33 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 	} catch (error) {
 		return { exitCode: 1, output: { ok: false, error: `The world file ${request.file} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
 	}
-	const reading = readBaseHalfWorld(text, { set: request.set });
+	// The files a file shares sizes with are read before it, from the folder of the file that names them.
+	const readText = async (name: string) => {
+		try {
+			return await fs.readFile(path(name), 'utf8');
+		} catch {
+			return undefined;
+		}
+	};
+	const shared = await gatherBaseHalfWorldShared(text, request.file.replace(/\\/g, '/'), readText);
+	const reading = readBaseHalfWorld(text, { set: request.set, shared });
 	if (!reading.world) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
 	}
 	// The files the world uses are read as it is: from the folder of the file that names them.
 	const used = await gatherBaseHalfWorldFiles(reading.world, request.file.replace(/\\/g, '/'), async usedPath => {
-		try {
-			return readBaseHalfWorld(await fs.readFile(path(usedPath), 'utf8'));
-		} catch {
-			return undefined;
-		}
+		const usedText = await readText(usedPath);
+		return usedText === undefined ? undefined : readBaseHalfWorld(usedText, { shared: await gatherBaseHalfWorldShared(usedText, usedPath, readText) });
 	}, async usedPath => {
-		let board: string;
-		try {
-			board = await fs.readFile(path(usedPath), 'utf8');
-		} catch {
+		const board = await readText(usedPath);
+		if (board === undefined) {
 			return undefined;
 		}
 		// A board is read with the library of footprints, which the board engine has. It is loaded here, for the
 		// first board a world names, so that a world without a board never loads it.
 		try {
 			const engine = await loadBaseHalfBoardEngine();
-			return readBaseHalfBoardForWorld(board, name => engine.footprint(name));
+			return readBaseHalfBoardForWorld(board, name => engine.footprint(name), await gatherBaseHalfWorldShared(board, usedPath, readText));
 		} catch (error) {
 			if (error instanceof BaseHalfBoardEngineMissingError) {
 				return { problem: `cannot be read as a board: ${error.message}` };
@@ -293,7 +298,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			let everywhere = report.ok;
 			for (let index = 0; index < vary.steps; index++) {
 				const value = Number((vary.from + (vary.to - vary.from) * index / (vary.steps - 1)).toFixed(9));
-				const posed = readBaseHalfWorld(text, { set: new Map([...(request.set ?? []), [vary.name, value]]) });
+				const posed = readBaseHalfWorld(text, { set: new Map([...(request.set ?? []), [vary.name, value]]), shared });
 				if (!posed.world) {
 					everywhere = false;
 					poses.push({ [vary.name]: value, ok: false, errors: posed.errors });

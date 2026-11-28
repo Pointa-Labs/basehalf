@@ -5,7 +5,9 @@
 
 import { Node, ParseError, ParseErrorCode, parseTree } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_PARAMETER_NAME, BASEHALF_WORLD_RESERVED_NAMES, BaseHalfWorldExpressionError, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
+import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath } from './basehalfWorldFiles.js';
 import { BaseHalfWorldProfile, BaseHalfWorldVec2, IBaseHalfWorldFileError } from './basehalfWorldFormat.js';
+import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 
 /**
  * What the reader of a world file and the reader of a board file share
@@ -26,11 +28,14 @@ export abstract class BaseHalfWorldFileReader {
 	protected readonly errors: IBaseHalfWorldFileError[] = [];
 	private readonly lineStarts: number[] = [0];
 	protected readonly parameters = new Map<string, number>();
+	/** The file each parameter is from that the file takes from a file it shares sizes with, by the parameter's name. */
+	protected readonly sharedParameters = new Map<string, string>();
 
 	/**
 	 * @param kind What the file is, as an error begins that is about the whole of it: `A world file`.
+	 * @param shared The files the file shares sizes with, as they were gathered before the reading.
 	 */
-	constructor(protected readonly text: string, private readonly kind: string, private readonly set?: ReadonlyMap<string, number>) {
+	constructor(protected readonly text: string, private readonly kind: string, private readonly set?: ReadonlyMap<string, number>, private readonly shared?: IBaseHalfWorldSharedFiles) {
 		for (let i = 0; i < text.length; i++) {
 			if (text.charCodeAt(i) === 10 /* \n */) {
 				this.lineStarts.push(i + 1);
@@ -166,6 +171,39 @@ export abstract class BaseHalfWorldFileReader {
 
 	// --- parameters
 
+	/**
+	 * Takes the parameters of the files the file shares sizes with
+	 * (docs/specs/worlds.md, "Sizes that files share"), before its own are
+	 * read. `trail` is the files that led to this one, for a file that is
+	 * itself shared, and `read` what was made of each file that was read.
+	 */
+	protected readShared(node: Node, trail: readonly string[] = [], read = new Map<string, SharedParameters>()): void {
+		if (node.type !== 'array' || (node.children ?? []).some(entry => entry.type !== 'string')) {
+			this.fail('shared', node, '"shared" is a list of the files whose parameters this file has too: ["sizes.world.json"].');
+			return;
+		}
+		const own = this.shared?.path ?? '';
+		(node.children ?? []).forEach((entry, index) => {
+			const path = `shared[${index}]`;
+			const file = baseHalfWorldUsedPath(own, String(entry.value));
+			const taken = sharedParametersOf(file, [...trail, own], this.shared, this.set, read);
+			if (taken.problem !== undefined) {
+				this.fail(path, entry, taken.problem);
+				return;
+			}
+			for (const [name, { value, file: from }] of taken.parameters) {
+				const before = this.sharedParameters.get(name);
+				if (before === undefined) {
+					this.parameters.set(name, value);
+					this.sharedParameters.set(name, from);
+				} else if (before !== from) {
+					// The same file reached twice gives its parameters once.
+					this.fail(path, entry, `The parameter "${name}" is in "${before}" and in "${from}": a name is a parameter once.`);
+				}
+			}
+		});
+	}
+
 	protected readParameters(node: Node): void {
 		if (node.type !== 'object') {
 			this.fail('parameters', node, '"parameters" is an object in braces: a name and its number, for each.');
@@ -183,6 +221,8 @@ export abstract class BaseHalfWorldFileReader {
 				this.fail(path, key, `The name of a parameter is letters, digits, and "_", and does not start with a digit.`);
 			} else if (BASEHALF_WORLD_RESERVED_NAMES.includes(name)) {
 				this.fail(path, key, `"${name}" means something in every expression, so no parameter has that name.`);
+			} else if (this.sharedParameters.has(name)) {
+				this.fail(path, key, `"${name}" is a parameter of "${this.sharedParameters.get(name)}", which this file shares: a name is a parameter once.`);
 			} else if (this.parameters.has(name)) {
 				this.fail(path, key, `The parameter "${name}" is given twice.`);
 			} else {
@@ -367,6 +407,60 @@ export abstract class BaseHalfWorldFileReader {
 		}
 	}
 
+}
+
+/** The parameters a shared file gives, each with the file it is written in, or why the file gives none. */
+type SharedParameters =
+	| { readonly parameters: ReadonlyMap<string, { readonly value: number; readonly file: string }>; readonly problem?: undefined }
+	| { readonly parameters?: undefined; readonly problem: string };
+
+/** Reads the parameters of a file that is shared, and of the files it shares: nothing else of it is read. */
+class SharedFileReader extends BaseHalfWorldFileReader {
+
+	constructor(text: string, set: ReadonlyMap<string, number> | undefined, private readonly file: string, files: IBaseHalfWorldSharedFiles | undefined, private readonly trail: readonly string[], private readonly read: Map<string, SharedParameters>) {
+		super(text, 'A shared file', set, { path: file, texts: files?.texts ?? new Map() });
+	}
+
+	take(): SharedParameters {
+		const root = this.parse();
+		if (root && root.type !== 'object') {
+			return { problem: `"${this.file}" is not a world file or a board file.` };
+		}
+		const shared = root && propertyOf(root, 'shared');
+		if (shared) {
+			this.readShared(shared, this.trail, this.read);
+		}
+		const parameters = root && propertyOf(root, 'parameters');
+		if (parameters) {
+			this.readParameters(parameters);
+		}
+		const first = this.errors[0];
+		if (first) {
+			return { problem: `"${this.file}" has an error on line ${first.line}: ${first.message}` };
+		}
+		return { parameters: new Map([...this.parameters].map(([name, value]) => [name, { value, file: this.sharedParameters.get(name) ?? this.file }])) };
+	}
+}
+
+/**
+ * The parameters of a shared file. `trail` is the files that led to it, the
+ * first being the file that is read; a file that is among them would share
+ * itself.
+ */
+function sharedParametersOf(file: string, trail: readonly string[], files: IBaseHalfWorldSharedFiles | undefined, set: ReadonlyMap<string, number> | undefined, read: Map<string, SharedParameters>): SharedParameters {
+	if (trail.includes(file)) {
+		return { problem: `The file would share itself: ${[...trail.slice(trail.indexOf(file)), file].map(each => `"${each}"`).join(', then ')}.` };
+	}
+	const known = read.get(file);
+	if (known) {
+		return known;
+	}
+	const text = files?.texts.get(file);
+	const taken: SharedParameters = text === undefined
+		? { problem: `"${file}" ${BASEHALF_WORLD_FILE_NOT_THERE}.` }
+		: new SharedFileReader(text, set, file, files, trail, read).take();
+	read.set(file, taken);
+	return taken;
 }
 
 export function lastOf(path: string): string {

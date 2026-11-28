@@ -18,6 +18,7 @@ import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BASEHALF_BOARD_RUN_LONGEST, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
+import { gatherBaseHalfWorldShared } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 
 /**
  * The command by which an agent runs the board engine without a window
@@ -245,7 +246,15 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	if (request.kind === 'footprint' || request.kind === 'footprints') {
 		return runFootprintRequest(request, engine, path);
 	}
-	const reading = readBaseHalfBoard(text, name => engine.footprint(name));
+	// The files the board shares sizes with are read before it, from the folder of the file that names them.
+	const shared = await gatherBaseHalfWorldShared(text, request.file.replace(/\\/g, '/'), async name => {
+		try {
+			return await fs.readFile(path(name), 'utf8');
+		} catch {
+			return undefined;
+		}
+	});
+	const reading = readBaseHalfBoard(text, name => engine.footprint(name), shared);
 	if (!reading.board) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
 	}

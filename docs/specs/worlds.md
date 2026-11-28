@@ -492,7 +492,10 @@ files is changed in two and forgotten in the third.
   parameter with the file it is from, and changing it changes that file.
 - The command reads shared files as it reads the world.
 
-Not built yet (2026-11-29): it follows a board in a world.
+Built (2026-11-29) in the readers of both files and in the two commands.
+In the window, the card and the view following a shared file, and the
+panel of numbers showing a shared parameter with its file, are not built
+yet: a file that shares sizes is refused there at each file it names.
 
 ## A board in a world
 
@@ -1165,6 +1168,15 @@ theme's colour of an error, as the strip's words have.
     and stop, and is not `ok`; with `"set"` at an angle before the stop it
     is `ok`, and the picture shows the lid open by that angle. The file is
     not changed.
+31. A file of sizes, a board file that shares it, a tray in a folder of
+    its own that shares it, and a world that holds the tray and the board:
+    the width of the board changed in the one file changes the board's
+    box, the tray, and the world, in `basehalf --world` and in
+    `basehalf --board`. The same name in the file and a shared one, the
+    same name in two shared files, a shared file that is not there, an
+    error of a shared file's parameters, and a file that would share
+    itself are each an error at their place, in words that name the
+    files. A file reached twice gives its parameters once.
 
 ## Verification
 

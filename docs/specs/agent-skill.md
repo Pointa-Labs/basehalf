@@ -246,7 +246,8 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    `.bh/`. The example it shows is read by BaseHalf's own reader of world
    files in a test, so the skill never teaches a file that BaseHalf refuses.
    Since version 20 it also says: that a parameter may use the parameters
-   before it, and that an object is turned before it is moved; that an
+   before it, that files share sizes by `shared`, and that an object is
+   turned before it is moved; that an
    object is one thing in one piece; copies in a row and in a ring; which
    end of an `extrude` is `start`; where `u` and `v` point on the plane of
    a face; the regular polygon; that a face two steps made together has

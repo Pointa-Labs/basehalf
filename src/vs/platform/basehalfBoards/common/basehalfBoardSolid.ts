@@ -8,6 +8,7 @@ import { BASEHALF_WORLD_BOARD_PART_COLOR, BaseHalfWorldStep, BaseHalfWorldVec2, 
 import { BaseHalfBoardFootprintLibrary, BaseHalfBoardVec2, IBaseHalfBoard } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout.js';
 import { readBaseHalfBoard } from './basehalfBoardReader.js';
+import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 
 /**
  * A board as a solid of a world (docs/specs/worlds.md, "A board in a
@@ -132,8 +133,8 @@ export function baseHalfBoardSolidSteps(board: IBaseHalfBoard, layout: IBaseHalf
  * board's solid, or, for a file with an error, the first error in words that
  * follow the file's name.
  */
-export function readBaseHalfBoardForWorld(text: string, footprints: BaseHalfBoardFootprintLibrary): BaseHalfWorldUsedBoard {
-	const reading = readBaseHalfBoard(text, footprints);
+export function readBaseHalfBoardForWorld(text: string, footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles): BaseHalfWorldUsedBoard {
+	const reading = readBaseHalfBoard(text, footprints, shared);
 	if (!reading.board) {
 		const first = reading.errors[0];
 		return { problem: first ? `has an error on line ${first.line}: ${first.message}` : 'is not a board' };

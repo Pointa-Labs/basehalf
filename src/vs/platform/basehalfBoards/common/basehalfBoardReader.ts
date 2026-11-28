@@ -6,6 +6,7 @@
 import { Node } from '../../../base/common/json.js';
 import { BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalfWorlds/common/basehalfWorldFileReader.js';
 import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
+import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardRules } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel } from './basehalfBoardCircuit.js';
 import { baseHalfBoardOutlinePolygon } from './basehalfBoardGeometry.js';
@@ -16,8 +17,8 @@ import { baseHalfBoardOutlinePolygon } from './basehalfBoardGeometry.js';
  * board. The library of footprints is asked for each footprint that is named;
  * the one who calls gives it.
  */
-export function readBaseHalfBoard(text: string, footprints: BaseHalfBoardFootprintLibrary): BaseHalfBoardReading {
-	return new BoardReader(text, footprints).read();
+export function readBaseHalfBoard(text: string, footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles): BaseHalfBoardReading {
+	return new BoardReader(text, footprints, shared).read();
 }
 
 /** What the name of a net and of a pin is: as a name of a world file, and it may start with a digit, as `5V` and `3V3` do. */
@@ -40,8 +41,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 	/** The footprints that were asked for, by name, so that each is made once. */
 	private readonly named = new Map<string, IBaseHalfBoardFootprint | string>();
 
-	constructor(text: string, private readonly footprints: BaseHalfBoardFootprintLibrary) {
-		super(text, 'A board file');
+	constructor(text: string, private readonly footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles) {
+		super(text, 'A board file', undefined, shared);
 	}
 
 	read(): BaseHalfBoardReading {
@@ -49,7 +50,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['board', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets', 'open']);
+		const top = this.fields(root, '', ['board', 'shared', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets', 'open']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -61,6 +62,10 @@ class BoardReader extends BaseHalfWorldFileReader {
 		} else if (version.value > BASEHALF_BOARD_FORMAT_VERSION) {
 			this.fail('board', version, `This board was written for a later BaseHalf (version ${version.value} of the format); this one reads version ${BASEHALF_BOARD_FORMAT_VERSION}.`);
 			return { errors: this.errors };
+		}
+		const sharedFiles = top.get('shared');
+		if (sharedFiles) {
+			this.readShared(sharedFiles);
 		}
 		const parameters = top.get('parameters');
 		if (parameters) {
@@ -190,7 +195,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		if (this.errors.length > 0 || !outline || !rules) {
 			return { errors: this.errors };
 		}
-		return { board: { parameters: this.parameters, outline, thickness, rules, holes, parts, nets, open } };
+		return { board: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, outline, thickness, rules, holes, parts, nets, open } };
 	}
 
 	// --- values

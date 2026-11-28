@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Node } from '../../../base/common/json.js';
+import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
 import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, IBaseHalfWorldTurn, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 
@@ -13,7 +14,7 @@ import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORM
  * with an error gives no world.
  */
 export function readBaseHalfWorld(text: string, options?: IBaseHalfWorldReadOptions): BaseHalfWorldReading {
-	return new WorldReader(text, options?.set).read();
+	return new WorldReader(text, options?.set, options?.shared).read();
 }
 
 /** How a world file is read other than as it stands. */
@@ -24,6 +25,12 @@ export interface IBaseHalfWorldReadOptions {
 	 * parameter of the file is an error at `set.<name>`.
 	 */
 	readonly set?: ReadonlyMap<string, number>;
+	/**
+	 * The files the file shares sizes with, as they were gathered before the
+	 * reading ("Sizes that files share"). Without them a file that names
+	 * some is refused at each.
+	 */
+	readonly shared?: IBaseHalfWorldSharedFiles;
 }
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -56,8 +63,8 @@ type Fields = BaseHalfWorldFileFields;
 /** The reading of a world file; what it shares with a board file is in the class it extends. */
 class WorldReader extends BaseHalfWorldFileReader {
 
-	constructor(text: string, set?: ReadonlyMap<string, number>) {
-		super(text, 'A world file', set);
+	constructor(text: string, set?: ReadonlyMap<string, number>, shared?: IBaseHalfWorldSharedFiles) {
+		super(text, 'A world file', set, shared);
 	}
 
 	read(): BaseHalfWorldReading {
@@ -65,7 +72,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['world', 'parameters', 'objects']);
+		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -77,6 +84,10 @@ class WorldReader extends BaseHalfWorldFileReader {
 		} else if (version.value > BASEHALF_WORLD_FORMAT_VERSION) {
 			this.fail('world', version, `This world was written for a later BaseHalf (version ${version.value} of the format); this one reads version ${BASEHALF_WORLD_FORMAT_VERSION}.`);
 			return { errors: this.errors };
+		}
+		const shared = top.get('shared');
+		if (shared) {
+			this.readShared(shared);
 		}
 		const parameters = top.get('parameters');
 		if (parameters) {
@@ -101,7 +112,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (this.errors.length > 0) {
 			return { errors: this.errors };
 		}
-		return { world: { parameters: this.parameters, objects } };
+		return { world: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, objects } };
 	}
 
 	private vec3(node: Node, path: string): BaseHalfWorldVec3 | undefined {

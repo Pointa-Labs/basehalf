@@ -129,7 +129,10 @@ and written strictly, as a world file is.
 
 - `board` is the version of the format, `1`; a larger number is a board of a
   later BaseHalf, which this one does not build and does not change.
-- `parameters` and expressions are as in a world file.
+- `parameters` and expressions are as in a world file, and so is `shared`,
+  the list of files whose parameters the board has too
+  ([sizes that files share](worlds.md#sizes-that-files-share)): a board
+  and the parts around it take their sizes from one place.
 - `outline` is one closed outline, as a profile of a world is: `rect`,
   `circle`, `slot`, or `polygon`, with `center` and `round`. The board lies
   in the plane of `x` and `y`. A `rect`, a `circle`, and a `slot` lie about

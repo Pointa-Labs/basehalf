@@ -156,8 +156,10 @@ export interface IBaseHalfBoardNet {
 }
 
 export interface IBaseHalfBoard {
-	/** The parameters by name, in the order of the file. */
+	/** The parameters by name: those of the files the file shares sizes with, then its own in the order of the file. */
 	readonly parameters: ReadonlyMap<string, number>;
+	/** For a file that takes parameters from files it shares sizes with: the file each of those is written in, by the parameter's name. */
+	readonly sharedParameters?: ReadonlyMap<string, string>;
 	/** The board's one closed outline, in the plane of `x` and `y`. */
 	readonly outline: BaseHalfWorldProfile;
 	readonly thickness: number;

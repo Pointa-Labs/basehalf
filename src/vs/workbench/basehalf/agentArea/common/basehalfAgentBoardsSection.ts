@@ -46,7 +46,7 @@ export const BASEHALF_AGENT_BOARDS_SECTION: readonly string[] = [
 	BASEHALF_AGENT_BOARD_EXAMPLE,
 	'```',
 	'',
-	'- The file is JSON, read as a world file is: comments, a comma after the last entry, and `parameters` with expressions.',
+	'- The file is JSON, read as a world file is: comments, a comma after the last entry, `parameters` with expressions, and `shared`, the files whose parameters it has too, so that the board and the parts around it take their sizes from one place.',
 	'- `outline` is one closed outline, as the profile of a world: `rect`, `circle` (its radius), `slot`, `polygon`, or `regular`, with `center` and `round`. It lies about the origin unless `center` says where: `"rect": [46, 30]` reaches from -23 to 23 and from -15 to 15. `thickness` is 1.6 unless given.',
 	'- `rules`: `clearance` (the least gap between copper of two nets, 0.15 unless given), `width` (of a trace, 0.2), `via` (`[pad, drill]`, `[0.6, 0.3]`), and `edge` (the least distance of copper from the board\'s edge and from a hole, 0.3).',
 	'- `holes` go through the board and carry no copper: `name`, `at`, `diameter`.',
