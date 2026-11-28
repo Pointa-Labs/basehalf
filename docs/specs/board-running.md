@@ -172,10 +172,10 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 }
 ```
 
-- `serial` is what the chip's serial output sent, by the pin it left on,
-  with the speed it was sent at. For a chip without a serial port of its
-  own, a pin that the firmware toggles as a serial line of 8 bits is read
-  as one when its bits are of one length.
+- `serial` is what the chip's serial port sent, by the pin it left on, with
+  the speed it was sent at. A chip without a serial port of its own has
+  none: a line that firmware makes by toggling a pin shows as that net's
+  rises.
 - `lights` gives each LED the spans of time it was on, in seconds, and how
   many times it came on. A light that changes more than 50 times a second
   is given as `frequency` and `duty` in place of its spans.

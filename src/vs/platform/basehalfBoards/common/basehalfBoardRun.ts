@@ -1,0 +1,309 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+
+/**
+ * A run of a board (docs/specs/board-running.md): the microcontroller's
+ * firmware against the circuit, for a time of the chip's own, and what the
+ * board did. Time is counted in the cycles of the chip's clock and nothing
+ * reads the time of day, so the same board, firmware, and request give the
+ * same report.
+ */
+
+/** What the circuit hears from the microcontroller while it runs. */
+export interface IBaseHalfBoardChipEvents {
+	/** A pin began to drive, stopped, or changed what it drives or how it reads. */
+	pinsChanged(): void;
+	/** The firmware read these pins. */
+	read(pins: readonly string[]): void;
+	/** The chip's serial port sent a byte. */
+	serial(pin: string, baud: number, byte: number): void;
+}
+
+/** A microcontroller that runs its firmware: the emulator behind the adapter, or a script in a test. */
+export interface IBaseHalfBoardChip {
+	/** The cycles of its clock that it has run. */
+	readonly cycles: number;
+	/** The names of its pins that a circuit can be on, as the chip's own port names. */
+	readonly pins: readonly string[];
+	/** What a pin does now. */
+	pin(name: string): BaseHalfBoardPinState;
+	/** Gives a pin that reads the level of its net. */
+	setInput(name: string, high: boolean): void;
+	/** Runs up to a count of cycles, telling the events as they happen. */
+	run(untilCycle: number): void;
+}
+
+/** Makes the chip of a board, with its firmware loaded, to tell these events. */
+export type BaseHalfBoardChipMaker = (kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents) => IBaseHalfBoardChip;
+
+export interface IBaseHalfBoardPress {
+	readonly part: string;
+	/** When it is pressed, and for how long, in seconds. */
+	readonly at: number;
+	readonly for: number;
+}
+
+export interface IBaseHalfBoardRunRequest {
+	/** How long the board runs, in seconds of the chip's time. */
+	readonly for: number;
+	readonly presses: readonly IBaseHalfBoardPress[];
+}
+
+/** The longest run, in seconds of the chip's time. */
+export const BASEHALF_BOARD_RUN_LONGEST = 60;
+/** The most entries a list of the report has; beyond it the report gives the count. */
+export const BASEHALF_BOARD_RUN_LIST_MOST = 200;
+/** A light or a net that changes more often than this in a second is given by its frequency. */
+const FAST = 50;
+
+export interface IBaseHalfBoardRunFinding {
+	readonly kind: BaseHalfBoardRunFindingKind;
+	readonly where: string;
+	/** When it was first so, in seconds; nothing for what is so before the chip runs. */
+	readonly at?: number;
+	readonly message: string;
+}
+
+export interface IBaseHalfBoardRunLight {
+	/** How many times it came on. */
+	readonly times: number;
+	/** The spans it was on, in seconds, for a light that changes slowly. */
+	readonly on?: readonly (readonly [number, number])[];
+	/** For a light that changes fast: how often it comes on in a second, and the share of the time it is on. */
+	readonly frequency?: number;
+	readonly duty?: number;
+}
+
+export interface IBaseHalfBoardRunNet {
+	readonly rises: number;
+	/** Where its rises are evenly spaced: how many in a second, and the share of the time it is high. */
+	readonly frequency?: number;
+	readonly duty?: number;
+}
+
+export interface IBaseHalfBoardRunReport {
+	readonly ok: boolean;
+	/** How long the chip ran, in seconds of its own time: 0 for a chip that has no power. */
+	readonly ran: number;
+	readonly chip: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
+	readonly serial: readonly { readonly pin: string; readonly baud: number; readonly text: string }[];
+	readonly lights: Readonly<Record<string, IBaseHalfBoardRunLight>>;
+	readonly nets: Readonly<Record<string, IBaseHalfBoardRunNet>>;
+	readonly findings: readonly IBaseHalfBoardRunFinding[];
+	readonly notModelled: string;
+}
+
+export const BASEHALF_BOARD_RUN_NOT_MODELLED = 'Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
+
+/** A time in seconds as a report writes it: to a ten-thousandth. */
+function seconds(value: number): number {
+	return Math.round(value * 1e4) / 1e4;
+}
+
+/** How often something happens in a second, with four figures. */
+function hertz(value: number): number {
+	return Number(value.toPrecision(4));
+}
+
+/** What a thing that is on and off did: the times it came on, and for a regular one how often and how much of the time. */
+class Trace {
+	private readonly spans: [number, number][] = [];
+	private count = 0;
+	private since: number | undefined;
+	private total = 0;
+	private first: number | undefined;
+	private last: number | undefined;
+	/** The longest and the shortest time from one coming on to the next. */
+	private longest = 0;
+	private shortest = Infinity;
+	private started = false;
+
+	/** @param countsFirst Whether being on from the start counts as coming on: it does for a light, and not for a net, which rises only from low. */
+	constructor(private readonly countsFirst: boolean) { }
+
+	set(on: boolean, at: number): void {
+		const first = !this.started;
+		this.started = true;
+		if (on === (this.since !== undefined)) {
+			return;
+		}
+		if (on && first && !this.countsFirst) {
+			this.since = at;
+			return;
+		}
+		if (on) {
+			this.since = at;
+			this.count++;
+			if (this.last !== undefined) {
+				this.longest = Math.max(this.longest, at - this.last);
+				this.shortest = Math.min(this.shortest, at - this.last);
+			}
+			this.first ??= at;
+			this.last = at;
+		} else {
+			this.total += at - this.since!;
+			if (this.spans.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+				this.spans.push([seconds(this.since!), seconds(at)]);
+			}
+			this.since = undefined;
+		}
+	}
+
+	get times(): number {
+		return this.count;
+	}
+
+	/** Ends the trace at the end of the run. */
+	end(at: number): { readonly spans: readonly (readonly [number, number])[]; readonly frequency: number | undefined; readonly duty: number | undefined; readonly regular: boolean } {
+		this.set(false, at);
+		const span = this.last !== undefined && this.first !== undefined ? this.last - this.first : 0;
+		const frequency = this.count >= 3 && span > 0 ? (this.count - 1) / span : undefined;
+		// Regular: no gap between two comings-on differs from another by more than a hundredth.
+		const regular = frequency !== undefined && this.longest - this.shortest <= this.longest * 0.01;
+		return { spans: this.spans, frequency, duty: at > 0 ? this.total / at : undefined, regular };
+	}
+}
+
+/**
+ * Runs a board. The circuit has one microcontroller; `firmware` is its
+ * program. A circuit whose chip has no power is reported without a run.
+ */
+export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array, makeChip: BaseHalfBoardChipMaker, request: IBaseHalfBoardRunRequest): IBaseHalfBoardRunReport {
+	const chipPart = circuit.parts.find(part => part.model.is === 'chip') as IBaseHalfBoardCircuitPart & { readonly model: { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number } };
+	const clock = chipPart.model.clock;
+	const findings: IBaseHalfBoardRunFinding[] = [];
+	const found = (finding: IBaseHalfBoardRunFinding) => {
+		if (!findings.some(other => other.kind === finding.kind && other.where === finding.where) && findings.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+			findings.push(finding);
+		}
+	};
+	const nodeOfChipPin = (pin: string) => chipPart.nodes.get(pin) ?? baseHalfBoardLoneNode(chipPart.name, pin);
+
+	// Before the chip runs: its supply. A chip that has none drives nothing and runs nothing.
+	const idle = solveBaseHalfBoardCircuit(circuit, new Map(), new Set());
+	const powered = idle.level(nodeOfChipPin('VCC')) === 'high' && idle.level(nodeOfChipPin('GND')) === 'low';
+	if (!powered) {
+		for (const [pin, wanted] of [['VCC', 'high'], ['GND', 'low']] as const) {
+			if (idle.level(nodeOfChipPin(pin)) !== wanted) {
+				found({ kind: 'no power', where: `${chipPart.name}.${pin}`, message: `${chipPart.name}.${pin} does not reach a ${wanted} level, so the microcontroller has no power and does not run.` });
+			}
+		}
+	}
+
+	const lights = new Map<string, Trace>(circuit.parts.filter(part => part.model.is === 'led').map(part => [part.name, new Trace(true)]));
+	const serial = new Map<string, { baud: number; text: string }>();
+	const pressed = new Set<string>();
+	// The nets a pin of the chip is on, each with what it did.
+	const nets = new Map<string, Trace>();
+	// The pins that read a net nothing holds: a finding once the firmware reads one of them.
+	let floating = new Set<string>();
+	let chip: IBaseHalfBoardChip | undefined;
+	const now = () => (chip?.cycles ?? 0) / clock;
+
+	const solve = () => {
+		const states = new Map<string, BaseHalfBoardPinState>();
+		for (const pin of chip?.pins ?? []) {
+			states.set(pin, chip!.pin(pin));
+		}
+		const state = solveBaseHalfBoardCircuit(circuit, states, pressed);
+		const at = now();
+		for (const finding of state.findings) {
+			found({ ...finding, at: seconds(at) });
+		}
+		floating = new Set();
+		for (const [pin, does] of states) {
+			const node = nodeOfChipPin(pin);
+			const level: BaseHalfBoardLevel = state.level(node);
+			if (does === 'input' || does === 'pullup') {
+				// A pin that is in no net is not connected: it reads what its pull-up gives, and nothing is wrong with it.
+				if (level === 'none' && chipPart.nodes.has(pin)) {
+					floating.add(pin);
+				}
+				if (level === 'unknown') {
+					found({ kind: 'unknown', where: `${chipPart.name}.${pin}`, at: seconds(at), message: `${chipPart.name}.${pin} reads the net "${node}", which is held high and low at once, both weakly: its level is not known without the voltages.` });
+				}
+				chip!.setInput(pin, level === 'high');
+			} else if (chipPart.nodes.has(pin)) {
+				let trace = nets.get(node);
+				if (!trace) {
+					trace = new Trace(false);
+					nets.set(node, trace);
+				}
+				trace.set(level === 'high', at);
+			}
+		}
+		for (const [name, trace] of lights) {
+			trace.set(state.lit.has(name), at);
+		}
+	};
+
+	let ran = 0;
+	if (powered) {
+		chip = makeChip(chipPart.model.chip, clock, firmware, {
+			pinsChanged: solve,
+			read: pins => {
+				for (const pin of pins) {
+					if (floating.has(pin)) {
+						found({ kind: 'floating', where: `${chipPart.name}.${pin}`, at: seconds(now()), message: `The firmware reads ${chipPart.name}.${pin}, and nothing holds its net "${nodeOfChipPin(pin)}" to a level: no driver, no resistor to one, and no pull-up.` });
+					}
+				}
+			},
+			serial: (pin, baud, byte) => {
+				const where = `${chipPart.name}.${pin}`;
+				const line = serial.get(where) ?? { baud, text: '' };
+				line.baud = baud;
+				line.text += String.fromCharCode(byte);
+				serial.set(where, line);
+			}
+		});
+		solve();
+		// The moments a button changes, in order; the chip runs from one to the next.
+		const moments = request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }])
+			.filter(moment => moment.at < request.for)
+			.sort((a, b) => a.at - b.at || Number(a.down) - Number(b.down));
+		for (const moment of moments) {
+			chip.run(Math.round(moment.at * clock));
+			if (moment.down) {
+				pressed.add(moment.part);
+			} else {
+				pressed.delete(moment.part);
+			}
+			solve();
+		}
+		chip.run(Math.round(request.for * clock));
+		ran = request.for;
+	}
+
+	const lightReport: Record<string, IBaseHalfBoardRunLight> = {};
+	for (const [name, trace] of lights) {
+		const times = trace.times;
+		const ended = trace.end(ran);
+		lightReport[name] = ended.frequency !== undefined && ended.frequency > FAST
+			? { times, frequency: hertz(ended.frequency), duty: Number((ended.duty ?? 0).toFixed(3)) }
+			: { times, on: ended.spans };
+	}
+	const netReport: Record<string, IBaseHalfBoardRunNet> = {};
+	for (const name of circuit.nets) {
+		const trace = nets.get(name);
+		if (!trace || trace.times === 0) {
+			continue;
+		}
+		const rises = trace.times;
+		const ended = trace.end(ran);
+		netReport[name] = ended.regular && ended.frequency !== undefined ? { rises, frequency: hertz(ended.frequency), duty: Number((ended.duty ?? 0).toFixed(3)) } : { rises };
+	}
+	return {
+		ok: powered && findings.length === 0,
+		ran,
+		chip: { part: chipPart.name, is: chipPart.model.chip, clock },
+		serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text })),
+		lights: lightReport,
+		nets: netReport,
+		findings,
+		notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
+	};
+}
