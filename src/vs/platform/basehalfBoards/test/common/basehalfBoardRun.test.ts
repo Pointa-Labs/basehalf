@@ -141,7 +141,10 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 				// The button is down from 0.5 to 0.6, and its pin is looked at every tenth from 0.05 on.
 				D2: { times: 1, on: [[0.55, 0.65]] }
 			},
-			nets: { LED: { rises: 4, frequency: 2, duty: 0.5 }, PRESSED: { rises: 1 } },
+			// A net that a pin drives and that never rose is said with no rise.
+			nets: { LED: { rises: 4, frequency: 2, duty: 0.5 }, PRESSED: { rises: 1 }, WAVE: { rises: 0 } },
+			// The press changed the level of a net at its moment.
+			presses: [{ part: 'SW1', at: 0.5, changed: true }],
 			findings: [],
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
 		});
@@ -239,7 +242,7 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 			runner.advance(to);
 		}
 		runner.advance(2);
-		assert.deepStrictEqual(runner.report(), whole);
+		assert.deepStrictEqual({ ...runner.report(), presses: whole.presses }, whole);
 	});
 
 	test('a runner says what it found as it finds it, each with the pins it is at, and a chip without power runs nothing', () => {

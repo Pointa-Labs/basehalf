@@ -111,6 +111,12 @@ export class BaseHalfBoardRuns {
 				ended('The board has no microcontroller to run.');
 				return;
 			}
+			// Logic of one's own and clocks run in the command; the view does not read their netlists yet.
+			const unrun = circuit.parts.find(part => part.model.is === 'logic' || part.model.is === 'clock');
+			if (unrun) {
+				ended(`"${unrun.name}" is ${unrun.model.is === 'logic' ? 'logic' : 'a clock'}, which the board view does not run yet: run the board with the command.`);
+				return;
+			}
 			runner = startBaseHalfBoardRun(circuit, request.firmware, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST });
 		} catch (error) {
 			// A program larger than the chip's memory is refused by the chip, in words.
@@ -125,7 +131,7 @@ export class BaseHalfBoardRuns {
 			sent: new Map(), findings: findings.length
 		};
 		this.runs.set(run.id, run);
-		this.host.post({ type: 'basehalf.board.run.started', id: run.id, chip: runner.chip, powered: runner.powered, findings });
+		this.host.post({ type: 'basehalf.board.run.started', id: run.id, chip: runner.chip!, powered: runner.powered, findings });
 		// A board without power does not run: it is held until it is stopped, and has no timer.
 		if (runner.powered) {
 			run.timer = this.host.setTimeout(() => this.step(run), 0);

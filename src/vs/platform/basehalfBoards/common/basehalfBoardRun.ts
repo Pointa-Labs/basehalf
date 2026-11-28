@@ -4,13 +4,15 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardLoneNode, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 
 /**
  * A run of a board (docs/specs/board-running.md): the microcontroller's
- * firmware against the circuit, for a time of the chip's own, and what the
- * board did. Time is counted in the cycles of the chip's clock and nothing
- * reads the time of day, so the same board, firmware, and request give the
- * same report.
+ * firmware and the product's own logic against the circuit, for a time of
+ * the board's own, and what the board did. Time is counted in the cycles of
+ * the chip's clock and in the edges of the board's clocks, and nothing reads
+ * the time of day, so the same board, firmware, netlists, and request give
+ * the same report.
  */
 
 /** What the circuit hears from the microcontroller while it runs. */
@@ -59,6 +61,10 @@ export const BASEHALF_BOARD_RUN_LONGEST = 60;
 export const BASEHALF_BOARD_RUN_LIST_MOST = 200;
 /** A light or a net that changes more often than this in a second is given by its frequency. */
 const FAST = 50;
+/** The most edges of the board's clocks a run of the command takes ("Logic of one's own"). */
+export const BASEHALF_BOARD_RUN_EDGES_MOST = 20_000_000;
+/** After how many rounds of the logic and the circuit changing each other a moment is said not to settle. */
+const ROUNDS = 100;
 
 export interface IBaseHalfBoardRunFinding {
 	readonly kind: BaseHalfBoardRunFindingKind;
@@ -85,11 +91,23 @@ export interface IBaseHalfBoardRunNet {
 	readonly duty?: number;
 }
 
+/** What a logic part is and did: its gates and registers, and the edges of clocks its registers took. */
+export interface IBaseHalfBoardRunLogic {
+	readonly gates: number;
+	readonly registers: number;
+	readonly edges: number;
+}
+
 export interface IBaseHalfBoardRunReport {
 	readonly ok: boolean;
-	/** How long the chip ran, in seconds of its own time: 0 for a chip that has no power. */
+	/** How long the board ran, in seconds of its own time: 0 for a board whose microcontroller has no power. */
 	readonly ran: number;
-	readonly chip: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
+	/** The microcontroller, for a board that has one. */
+	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
+	/** The logic parts by their names, for a board that has some. */
+	readonly logic?: Readonly<Record<string, IBaseHalfBoardRunLogic>>;
+	/** Each press of the request, and whether a net changed its level at the moment of it: a press that changes nothing joins nothing new. */
+	readonly presses?: readonly { readonly part: string; readonly at: number; readonly changed: boolean }[];
 	readonly serial: readonly { readonly pin: string; readonly baud: number; readonly text: string }[];
 	readonly lights: Readonly<Record<string, IBaseHalfBoardRunLight>>;
 	readonly nets: Readonly<Record<string, IBaseHalfBoardRunNet>>;
@@ -121,6 +139,8 @@ export interface IBaseHalfBoardRunSerial {
 export interface IBaseHalfBoardRunnerOptions {
 	/** The most characters kept of what a serial line sent, the newest: all of it when left out. */
 	readonly serialMost?: number;
+	/** The netlist of each logic part, by the part's name, as it was read. */
+	readonly netlists?: ReadonlyMap<string, IBaseHalfBoardNetlist>;
 }
 
 /**
@@ -132,8 +152,9 @@ export interface IBaseHalfBoardRunnerOptions {
  * both: a runner reads no clock but the chip's.
  */
 export interface IBaseHalfBoardRunner {
-	readonly chip: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
-	/** Whether the microcontroller has its supply. One that has none does not run: advancing and pressing do nothing. */
+	/** The microcontroller, or nothing for a board that runs logic alone. */
+	readonly chip: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number } | undefined;
+	/** Whether the microcontroller has its supply. One that has none does not run: advancing and pressing do nothing. A board without one runs. */
 	readonly powered: boolean;
 	/** The lights of the circuit and its buttons, by their parts' names, in the order of the file. */
 	readonly lights: readonly string[];
@@ -142,9 +163,9 @@ export interface IBaseHalfBoardRunner {
 	readonly time: number;
 	/** Runs the chip up to a time, in seconds of its own. A time that is not later than `time` runs nothing. */
 	advance(to: number): void;
-	/** Presses a button now, and lets it go. A part that is no button of the circuit is not pressed. */
-	press(part: string): void;
-	release(part: string): void;
+	/** Presses a button now, and lets it go. A part that is no button of the circuit is not pressed. Answers whether a net changed its level at that moment. */
+	press(part: string): boolean;
+	release(part: string): boolean;
 	/** Whether a light is on now. */
 	lit(light: string): boolean;
 	/** How long a light was on from the start up to `time`, in seconds: the share of a span it was on is the difference over the span. */
@@ -242,14 +263,51 @@ class Trace {
 	}
 }
 
+/** A clock of the board while it runs. */
+interface IRunningClock {
+	readonly part: IBaseHalfBoardCircuitPart;
+	/** Half of its period, in seconds. */
+	readonly half: number;
+	/** How many edges it has made, and whether it is high. */
+	edges: number;
+	high: boolean;
+	/** Whether only inputs of logic are on its net: its edge is then given to them without the circuit being worked out. */
+	readonly quiet: boolean;
+}
+
+/** A logic part of the board while it runs. */
+interface IRunningLogic {
+	readonly part: IBaseHalfBoardCircuitPart;
+	readonly logic: BaseHalfBoardLogic;
+	/** Its inputs and outputs that the part names as pins, each with the node of its pin. */
+	readonly inputs: readonly { readonly pin: string; readonly node: string }[];
+	readonly outputs: readonly { readonly pin: string; readonly node: string }[];
+	/** What its outputs do, as the circuit takes it. */
+	readonly does: Map<string, BaseHalfBoardPinState>;
+	/** Whether it stopped because it did not settle. */
+	stopped: boolean;
+}
+
+/** How many edges the clocks of a circuit make in a time, in seconds. */
+export function baseHalfBoardClockEdges(circuit: IBaseHalfBoardCircuit, time: number): number {
+	let edges = 0;
+	for (const part of circuit.parts) {
+		if (part.model.is === 'clock') {
+			edges += Math.floor(time * part.model.hertz * 2);
+		}
+	}
+	return edges;
+}
+
 /**
- * Starts a run of a board. The circuit has one microcontroller; `firmware` is
- * its program. A circuit whose chip has no power is not run: its runner says
- * so, and reports that.
+ * Starts a run of a board. The circuit has one microcontroller at most, of
+ * which `firmware` is the program, and any number of clocks and of logic
+ * parts, each of which has its netlist in the options. A circuit whose chip
+ * has no power is not run: its runner says so, and reports that.
  */
-export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array, makeChip: BaseHalfBoardChipMaker, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunner {
-	const chipPart = circuit.parts.find(part => part.model.is === 'chip') as IBaseHalfBoardCircuitPart & { readonly model: { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number } };
-	const clock = chipPart.model.clock;
+export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunner {
+	const chipPart = circuit.parts.find(part => part.model.is === 'chip') as (IBaseHalfBoardCircuitPart & { readonly model: { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number } }) | undefined;
+	const clock = chipPart?.model.clock ?? 1;
 	const serialMost = options.serialMost ?? Infinity;
 	const findings: { readonly finding: IBaseHalfBoardRunFinding; readonly pins: readonly string[] }[] = [];
 	const found = (finding: IBaseHalfBoardRunFinding, pins: readonly string[]) => {
@@ -257,20 +315,60 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			findings.push({ finding, pins });
 		}
 	};
-	const nodeOfChipPin = (pin: string) => chipPart.nodes.get(pin) ?? baseHalfBoardLoneNode(chipPart.name, pin);
+	const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+	const nodeOfChipPin = (pin: string) => nodeOf(chipPart!, pin);
 	// The nets that another part of the circuit is on. A net with the chip alone on it leads off the board, through a
 	// connector or a test point, and what comes in there is not the circuit's to hold.
 	const held = new Set(circuit.parts.filter(part => part !== chipPart).flatMap(part => [...part.nodes.values()]));
 	const buttons = circuit.parts.filter(part => part.model.is === 'button').map(part => part.name);
 
-	// Before the chip runs: its supply. A chip that has none drives nothing and runs nothing.
+	// Before anything runs: the supplies. A part that has none drives nothing and runs nothing.
 	let state: IBaseHalfBoardCircuitState = solveBaseHalfBoardCircuit(circuit, new Map(), new Set());
-	const powered = state.level(nodeOfChipPin('VCC')) === 'high' && state.level(nodeOfChipPin('GND')) === 'low';
-	if (!powered) {
+	const hasPower = (part: IBaseHalfBoardCircuitPart, what: string): boolean => {
+		let has = true;
 		for (const [pin, wanted] of [['VCC', 'high'], ['GND', 'low']] as const) {
-			if (state.level(nodeOfChipPin(pin)) !== wanted) {
-				const where = `${chipPart.name}.${pin}`;
-				found({ kind: 'no power', where, message: `${where} does not reach a ${wanted} level, so the microcontroller has no power and does not run.` }, [where]);
+			if (state.level(nodeOf(part, pin)) !== wanted) {
+				has = false;
+				const where = `${part.name}.${pin}`;
+				found({ kind: 'no power', where, message: `${where} does not reach a ${wanted} level, so ${what} has no power and does not run.` }, [where]);
+			}
+		}
+		return has;
+	};
+	const powered = chipPart ? hasPower(chipPart, 'the microcontroller') : true;
+
+	// What the pins of the clocks and of the logic do, by their parts, as the circuit takes it.
+	const others = new Map<string, Map<string, BaseHalfBoardPinState>>();
+	const logics: IRunningLogic[] = [];
+	const clocks: IRunningClock[] = [];
+	if (powered) {
+		for (const part of circuit.parts) {
+			const netlist = part.model.is === 'logic' ? options.netlists?.get(part.name) : undefined;
+			if (part.model.is !== 'logic' || !netlist || !hasPower(part, 'the logic')) {
+				continue;
+			}
+			const logic = new BaseHalfBoardLogic(netlist);
+			const named = (ports: readonly string[]) => ports.filter(port => part.nodes.has(port)).map(pin => ({ pin, node: nodeOf(part, pin) }));
+			const does = new Map<string, BaseHalfBoardPinState>();
+			others.set(part.name, does);
+			logics.push({ part, logic, inputs: named(logic.inputs), outputs: named(logic.outputs), does, stopped: false });
+		}
+		// The nets that anything but an input of logic is on: a clock on another net is quiet.
+		const loud = new Set<string>();
+		for (const part of circuit.parts) {
+			const running = logics.find(each => each.part === part);
+			for (const [pin, node] of part.nodes) {
+				if (part.model.is !== 'clock' && !running?.inputs.some(input => input.pin === pin)) {
+					loud.add(node);
+				}
+			}
+		}
+		for (const part of circuit.parts) {
+			if (part.model.is === 'clock' && hasPower(part, 'the clock')) {
+				const out = nodeOf(part, 'OUT');
+				const alone = circuit.parts.filter(other => other.model.is === 'clock' && nodeOf(other, 'OUT') === out).length === 1;
+				clocks.push({ part, half: 1 / (2 * part.model.hertz), edges: 0, high: false, quiet: alone && !loud.has(out) });
+				others.set(part.name, new Map([['OUT', 'low']]));
 			}
 		}
 	}
@@ -278,22 +376,83 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 	const lights = new Map<string, Trace>(circuit.parts.filter(part => part.model.is === 'led').map(part => [part.name, new Trace(true)]));
 	const serial = new Map<string, { baud: number; text: string; sent: number }>();
 	const pressed = new Set<string>();
-	// The nets a pin of the chip is on, each with what it did.
+	// The nets a pin of the chip or an output of logic is on, each with what it did.
 	const nets = new Map<string, Trace>();
+	const traceOf = (node: string) => {
+		let trace = nets.get(node);
+		if (!trace) {
+			trace = new Trace(false);
+			nets.set(node, trace);
+		}
+		return trace;
+	};
 	// The pins that read a net nothing holds: a finding once the firmware reads one of them.
 	let floating = new Set<string>();
 	let chip: IBaseHalfBoardChip | undefined;
-	/** The time the board was last advanced to, and whether the run has ended in its report. */
+	/** The time the board was last advanced to, the moment that is being worked out, and whether the run has ended in its report. */
 	let time = 0;
+	let moment = 0;
+	let inChip = false;
 	let reported: IBaseHalfBoardRunReport | undefined;
-	const now = () => (chip?.cycles ?? 0) / clock;
+	const now = () => inChip && chip ? chip.cycles / clock : moment;
+	/** Whether the circuit as it was last worked out is behind what a quiet clock has done since. */
+	let behind = false;
+
+	/** Gives the logic the levels of its inputs and lets it settle. Answers whether an output changed what it does. */
+	const runLogic = (): boolean => {
+		let changed = false;
+		for (const each of logics) {
+			if (each.stopped) {
+				continue;
+			}
+			for (const input of each.inputs) {
+				const level = state.level(input.node);
+				each.logic.set(input.pin, level === 'high' ? 1 : level === 'low' ? 0 : BASEHALF_BOARD_LOGIC_UNKNOWN);
+			}
+			changed = takeLogic(each) || changed;
+		}
+		return changed;
+	};
+	/** Lets a logic part settle and takes what its outputs do. Answers whether one changed. */
+	const takeLogic = (each: IRunningLogic): boolean => {
+		if (!each.logic.settle()) {
+			each.stopped = true;
+			each.does.clear();
+			found({ kind: 'unsettled', where: each.part.name, at: seconds(now()), message: `The logic of "${each.part.name}" does not come to rest: its registers clock each other without end. It is stopped, and its outputs drive nothing.` }, []);
+			return true;
+		}
+		let changed = false;
+		for (const output of each.outputs) {
+			const value = each.logic.output(output.pin);
+			const does: BaseHalfBoardPinState = value === 1 ? 'high' : value === 0 ? 'low' : 'input';
+			if (each.does.get(output.pin) !== does) {
+				each.does.set(output.pin, does);
+				changed = true;
+			}
+		}
+		return changed;
+	};
 
 	const solve = () => {
+		behind = false;
 		const states = new Map<string, BaseHalfBoardPinState>();
 		for (const pin of chip?.pins ?? []) {
 			states.set(pin, chip!.pin(pin));
 		}
-		state = solveBaseHalfBoardCircuit(circuit, states, pressed);
+		// The circuit and the logic change each other until both rest: an output of logic may be an input of logic.
+		state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
+		for (let round = 0; logics.length > 0 && runLogic(); round++) {
+			if (round === ROUNDS) {
+				for (const each of logics) {
+					if (!each.stopped) {
+						each.stopped = true;
+						each.does.clear();
+						found({ kind: 'unsettled', where: each.part.name, at: seconds(now()), message: `The logic of "${each.part.name}" and the circuit around it do not come to rest: an output changes an input that changes it back, without a register between. It is stopped, and its outputs drive nothing.` }, []);
+					}
+				}
+			}
+			state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
+		}
 		const at = now();
 		for (const { pins, ...finding } of state.findings) {
 			found({ ...finding, at: seconds(at) }, pins ?? []);
@@ -309,17 +468,17 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 				}
 				// A net that two drivers fight over is found as their conflict, and not again here.
 				if (level === 'unknown' && !state.conflicted(node)) {
-					const where = `${chipPart.name}.${pin}`;
+					const where = `${chipPart!.name}.${pin}`;
 					found({ kind: 'unknown', where, at: seconds(at), message: `${where} reads the net "${node}", which is held high and low at once, both weakly: its level is not known without the voltages.` }, [where]);
 				}
 				chip!.setInput(pin, level === 'high');
-			} else if (chipPart.nodes.has(pin)) {
-				let trace = nets.get(node);
-				if (!trace) {
-					trace = new Trace(false);
-					nets.set(node, trace);
-				}
-				trace.set(level === 'high', at);
+			} else if (chipPart!.nodes.has(pin)) {
+				traceOf(node).set(level === 'high', at);
+			}
+		}
+		for (const each of logics) {
+			for (const output of each.outputs) {
+				traceOf(output.node).set(state.level(output.node) === 'high', at);
 			}
 		}
 		for (const [name, trace] of lights) {
@@ -327,15 +486,29 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		}
 	};
 
-	if (powered) {
-		chip = makeChip(chipPart.model.chip, clock, firmware, {
+	/** The output of logic that is not known on the net of a pin, if there is one. */
+	const unknownOn = (node: string): string | undefined => {
+		for (const each of logics) {
+			const output = each.outputs.find(one => one.node === node && each.logic.output(one.pin) === BASEHALF_BOARD_LOGIC_UNKNOWN);
+			if (output) {
+				return `${each.part.name}.${output.pin}`;
+			}
+		}
+		return undefined;
+	};
+
+	if (powered && chipPart) {
+		chip = makeChip(chipPart.model.chip, clock, firmware ?? new Uint8Array(0), {
 			pinsChanged: solve,
 			read: pins => {
 				for (const pin of pins) {
 					// A pin that the chip itself has taken since, as its serial port takes its sending pin, reads nothing of the net.
 					if (floating.has(pin) && chip!.pin(pin) === 'input') {
 						const where = `${chipPart.name}.${pin}`;
-						found({ kind: 'floating', where, at: seconds(now()), message: `The firmware reads ${where}, and nothing holds its net "${nodeOfChipPin(pin)}" to a level: no driver, no resistor to one, and no pull-up.` }, [where]);
+						const from = unknownOn(nodeOfChipPin(pin));
+						found(from
+							? { kind: 'unknown', where, at: seconds(now()), message: `The firmware reads ${where}, and ${from}, the output of logic on its net "${nodeOfChipPin(pin)}", is not known: a register it comes from was never reset or written with a known value.` }
+							: { kind: 'floating', where, at: seconds(now()), message: `The firmware reads ${where}, and nothing holds its net "${nodeOfChipPin(pin)}" to a level: no driver, no resistor to one, and no pull-up.` }, [where]);
 					}
 				}
 			},
@@ -352,11 +525,74 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 				serial.set(where, line);
 			}
 		});
+	}
+	if (powered) {
 		solve();
 	}
 
+	/** Runs the chip up to a time. */
+	const runChip = (to: number) => {
+		if (chip) {
+			inChip = true;
+			try {
+				chip.run(Math.round(to * clock));
+			} finally {
+				inChip = false;
+			}
+		}
+	};
+	/** An edge of a clock, at the moment that is being worked out. */
+	const tick = (each: IRunningClock) => {
+		each.edges++;
+		each.high = !each.high;
+		others.get(each.part.name)!.set('OUT', each.high ? 'high' : 'low');
+		if (!each.quiet) {
+			solve();
+			return;
+		}
+		// Only inputs of logic are on this clock's net: they are given the edge, and the circuit is worked out only when an output changed.
+		const node = nodeOf(each.part, 'OUT');
+		let changed = false;
+		for (const logic of logics) {
+			if (logic.stopped) {
+				continue;
+			}
+			let on = false;
+			for (const input of logic.inputs) {
+				if (input.node === node) {
+					logic.logic.set(input.pin, each.high ? 1 : 0);
+					on = true;
+				}
+			}
+			changed = (on && takeLogic(logic)) || changed;
+		}
+		if (changed) {
+			solve();
+		} else {
+			behind = true;
+		}
+	};
+	/** The circuit as it is now, worked out again where a quiet clock has gone on since. */
+	const current = () => {
+		if (behind) {
+			solve();
+		}
+		return state;
+	};
+
 	const report = (): IBaseHalfBoardRunReport => {
 		const ran = time;
+		moment = ran;
+		current();
+		// An output of logic that is still not known when the run ends was never reset or written.
+		for (const each of logics) {
+			for (const output of each.outputs) {
+				if (!each.stopped && each.logic.output(output.pin) === BASEHALF_BOARD_LOGIC_UNKNOWN) {
+					const where = `${each.part.name}.${output.pin}`;
+					found({ kind: 'unknown', where, at: seconds(ran), message: `${where} is still not known at the end of the run: a register it comes from was never reset or written with a known value.` }, [where]);
+				}
+			}
+		}
 		const lightReport: Record<string, IBaseHalfBoardRunLight> = {};
 		for (const [name, trace] of lights) {
 			const times = trace.times;
@@ -365,10 +601,11 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 				? { times, frequency: hertz(ended.frequency), duty: Number((ended.duty ?? 0).toFixed(3)) }
 				: { times, on: ended.spans };
 		}
+		// Every net that a pin of the chip or an output of logic drove is said, one that never rose with no rise.
 		const netReport: Record<string, IBaseHalfBoardRunNet> = {};
 		for (const name of circuit.nets) {
 			const trace = nets.get(name);
-			if (!trace || trace.times === 0) {
+			if (!trace) {
 				continue;
 			}
 			const rises = trace.times;
@@ -378,7 +615,8 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		return {
 			ok: powered && findings.length === 0,
 			ran,
-			chip: { part: chipPart.name, is: chipPart.model.chip, clock },
+			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock } } : {},
+			...logics.length > 0 ? { logic: Object.fromEntries(logics.map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges }])) } : {},
 			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text })),
 			lights: lightReport,
 			nets: netReport,
@@ -387,20 +625,24 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		};
 	};
 
-	const change = (part: string, down: boolean) => {
-		if (!chip || reported || !buttons.includes(part) || pressed.has(part) === down) {
-			return;
+	const change = (part: string, down: boolean): boolean => {
+		if (!powered || reported || !buttons.includes(part) || pressed.has(part) === down) {
+			return false;
 		}
+		const before = current();
+		const levels = circuit.nets.map(net => before.level(net));
 		if (down) {
 			pressed.add(part);
 		} else {
 			pressed.delete(part);
 		}
+		moment = Math.max(time, chip ? chip.cycles / clock : 0);
 		solve();
+		return circuit.nets.some((net, index) => state.level(net) !== levels[index]);
 	};
 
 	return {
-		chip: { part: chipPart.name, is: chipPart.model.chip, clock },
+		chip: chipPart && { part: chipPart.name, is: chipPart.model.chip, clock },
 		powered,
 		lights: [...lights.keys()],
 		buttons,
@@ -408,18 +650,43 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			return time;
 		},
 		advance(to: number): void {
-			if (!chip || reported || !(to > time)) {
+			if (!powered || reported || !(to > time)) {
 				return;
 			}
-			chip.run(Math.round(to * clock));
+			// From one edge of a clock to the next, in the order of their times; the chip runs up to each.
+			for (; ;) {
+				let next: IRunningClock | undefined;
+				let at = Infinity;
+				for (const each of clocks) {
+					const edge = (each.edges + 1) * each.half;
+					if (edge < at) {
+						at = edge;
+						next = each;
+					}
+				}
+				if (!next || at > to) {
+					break;
+				}
+				runChip(at);
+				moment = at;
+				tick(next);
+			}
+			runChip(to);
+			moment = to;
 			time = to;
 		},
 		press: part => change(part, true),
 		release: part => change(part, false),
-		lit: light => lights.get(light)?.on ?? false,
-		litFor: light => lights.get(light)?.onFor(time) ?? 0,
-		litTimes: light => lights.get(light)?.times ?? 0,
-		level: net => state.level(net),
+		lit: light => current().lit.has(light),
+		litFor: light => {
+			current();
+			return lights.get(light)?.onFor(time) ?? 0;
+		},
+		litTimes: light => {
+			current();
+			return lights.get(light)?.times ?? 0;
+		},
+		level: net => current().level(net),
 		get serial() {
 			return [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text, sent: line.sent }));
 		},
@@ -435,8 +702,9 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
  * request, and reports what it did. A circuit whose chip has no power is
  * reported without a run.
  */
-export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array, makeChip: BaseHalfBoardChipMaker, request: IBaseHalfBoardRunRequest): IBaseHalfBoardRunReport {
-	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip);
+export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, request: IBaseHalfBoardRunRequest, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunReport {
+	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, options);
+	const presses: { part: string; at: number; changed: boolean }[] = [];
 	// The moments a button changes, in order; the chip runs from one to the next.
 	const moments = request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }])
 		.filter(moment => moment.at < request.for)
@@ -444,11 +712,12 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 	for (const moment of moments) {
 		runner.advance(moment.at);
 		if (moment.down) {
-			runner.press(moment.part);
+			presses.push({ part: moment.part, at: moment.at, changed: runner.press(moment.part) });
 		} else {
 			runner.release(moment.part);
 		}
 	}
 	runner.advance(request.for);
-	return runner.report();
+	const report = runner.report();
+	return presses.length > 0 ? { ...report, presses } : report;
 }

@@ -295,7 +295,9 @@ suite('BaseHalfAgentSkill', () => {
 				'selected: "board"', '`part`', '`net`', '`pin`',
 				// Running a board (board running, "The command for agents").
 				'`model`', '"supply"', '`regulator`', '`resistor`', '`button`', '`led`', '`atmega328p`', '`attiny85`', '`clock`', '`firmware`', 'no compiler',
-				'"between": [1, 3]', '"volts": 3.3', 'Two pads may have one `pin`', 'pieces follow one another', 'a field of its own beside `outline`', '"run"', '"for": 2', '"press"', '`serial`', '`lights`', '`nets`', '`conflict`', '`floating`', '`no power`', '`unknown`', '`no resistor`', 'not whether that is what was wanted'
+				'"between": [1, 3]', '"volts": 3.3', 'Two pads may have one `pin`', 'pieces follow one another', 'a field of its own beside `outline`', '"run"', '"for": 2', '"press"', '`serial`', '`lights`', '`nets`', '`conflict`', '`floating`', '`no power`', '`unknown`', '`no resistor`', 'not whether that is what was wanted', '"rises": 0', '`presses`', '`unsettled`',
+				// Logic of one's own (board running, "Logic of one's own").
+				'"is": "clock"', '"is": "logic"', '`netlist`', 'write_json', '@yowasp/yosys', 'runYosys', '`led_i`', 'no synthesizer', 'unknown until it is reset', 'A latch'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: section.includes('soic8_w5.3mm'),

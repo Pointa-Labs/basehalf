@@ -8178,8 +8178,8 @@ million clock cycles a second.
 **Considered.**
 - Shipping the synthesizer. Its build for the web is 76 MB on disk and 17 MB packed, a tenth of the package, is
   offered as development versions, and takes a gigabyte of memory a run. D163 decided the same question for
-  firmware: a compiler is a program the user has, and BaseHalf runs what it wrote. An agent runs the synthesizer
-  from the package registry with one command, and the skill gives it.
+  firmware: a compiler is a program the user has, and BaseHalf runs what it wrote. An agent installs the synthesizer
+  from the package registry and runs it with a script of a few lines, which the skill gives.
 - Reading the hardware language itself. A reader and an elaborator of it is the synthesizer's work, and two
   simulators of the language that are complete are under licences the policy does not allow.
 - Compiling the netlist to machine code in the window. Twelve to forty times faster, and a compiler of 100 MB.

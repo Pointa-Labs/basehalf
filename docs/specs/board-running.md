@@ -3,9 +3,8 @@
 Status: Draft (2026-11-29; the first part is built: models of parts, one
 microcontroller of the AVR family run from its firmware, the circuit of
 digital nets, and the command; the same day, the second part: a run in
-the board view. Logic of one's own is specified; of it the reader of
-netlists and the simulator of gates are built, and the run with them is
-not yet)
+the board view; and logic of one's own, which the command runs beside
+the microcontroller or without one, and the board view not yet)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
@@ -201,28 +200,37 @@ firmware, and the run runs it.
   reset or written with a known value, unless the netlist gives it a
   value to begin with. Gates work with what they know: an and of 0 and
   unknown is 0. An output that is unknown drives its net neither high nor
-  low, and the run has the finding `unknown` at that pin with the time,
-  once for each pin. A logic part whose input comes from a net that
-  nothing holds reads unknown, without a finding of its own.
+  low. Before its first reset every design is unknown, and that is no
+  finding. It is the finding `unknown` where the value is taken: when the
+  firmware reads a pin whose net an unknown output is on and nothing else
+  holds, and, in a run of the command, for each output that is still
+  unknown when the run ends. A logic part whose input comes from a net
+  that nothing holds reads unknown, without a finding of its own.
 - **Time.** Gates take no time. When a net of an input changes, the
   gates settle; a register whose clock then has its edge takes the input
   it had before the change, and what follows from the registers settles
   again, until nothing changes. A clock may be any net: a `clock` part's,
   a pin of the microcontroller, or a signal the logic makes. Logic that
-  does not settle in a thousand rounds ends the run with a finding
-  `unsettled`.
+  does not settle in a thousand rounds, and logic whose output changes an
+  input of it through the circuit and back without a register between, is
+  the finding `unsettled`: that part is stopped, its outputs drive
+  nothing, and the rest of the board runs on.
 - **Power.** Logic and a clock work while `VCC` reaches a high and `GND`
   a low, as a microcontroller does; without, `no power`.
 - A board runs when it has a microcontroller, logic, or both. There is
   one microcontroller at most, and any number of logic parts and clocks.
 - A run of logic costs what its registers and gates do: the report says
-  how many clock edges the logic took, and a run that would take more
-  than 20 million of them is refused before it starts, with the time
-  that many would cover.
+  how many clock edges the logic took, and a run of the command whose
+  `clock` parts would make more than 20 million edges is refused before
+  it starts, with the time that many would cover.
 
 The report gains `logic`: for each logic part its gates and registers,
-and the edges its registers took. Nets driven by logic are in `nets` as
-those a microcontroller drives.
+and the edges of clocks its registers took. Nets driven by logic are in
+`nets` as those a microcontroller drives. A board without a
+microcontroller has no `chip` in its report.
+
+The board view does not run logic yet: for a board with a `logic` or a
+`clock` part its Run says so, and the command runs it.
 
 ## A run in the board view
 
@@ -379,13 +387,13 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
                    "press": [{ "part": "SW1", "at": 0.5, "for": 0.1 }]}'
 ```
 
-- `run` builds the circuit, runs the microcontroller for `for` seconds of
-  its own time (1 when left out, at most 60), and prints the report.
-  `firmware` names the file to run in place of the one the board file
-  names. `press` presses buttons: each at a time, for a time.
+- `run` builds the circuit, runs the board for `for` seconds of its own
+  time (1 when left out, at most 60), and prints the report. `firmware`
+  names the file to run in place of the one the board file names. `press`
+  presses buttons: each at a time, for a time.
 - It exits with 0 when the board ran and nothing was found, and with 1 for
-  a finding, an error of the file, a firmware that cannot be read, or a
-  board without a microcontroller.
+  a finding, an error of the file, a firmware or a netlist that cannot be
+  read or run, or a board with neither a microcontroller nor logic.
 
 ```json
 {
@@ -394,7 +402,8 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   "chip": { "part": "U2", "is": "attiny85", "clock": 8000000 },
   "serial": [{ "pin": "U2.PB1", "baud": 9615, "text": "hello\n" }],
   "lights": { "D1": { "on": [[0.2646, 0.5146], [0.7646, 1.0146]], "times": 2 } },
-  "nets": { "LED": { "rises": 4, "frequency": 2 } },
+  "nets": { "LED": { "rises": 4, "frequency": 2 }, "SPARE": { "rises": 0 } },
+  "presses": [{ "part": "SW1", "at": 0.5, "changed": true }],
   "findings": [],
   "notModelled": "Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets."
 }
@@ -407,8 +416,13 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 - `lights` gives each LED the spans of time it was on, in seconds, and how
   many times it came on. A light that changes more than 50 times a second
   is given as `frequency` and `duty` in place of its spans.
-- `nets` gives each net that a pin of the microcontroller drives how often
-  it rose, and its frequency and duty when its rises are evenly spaced.
+- `nets` gives each net that a pin of the microcontroller or an output of
+  logic drove how often it rose, and its frequency and duty when its rises
+  are evenly spaced. A net that was driven and never rose is there with no
+  rise, so that a line that stays low is told from one that is not there.
+- `presses` has each press of the request, and whether a net changed its
+  level at the moment of it. A press that changed nothing joined nothing
+  new: a button wired to the level its pin already has, or to nothing.
 - No list is longer than 200 entries; beyond that the report gives the
   count.
 
@@ -432,7 +446,10 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 
 ## Limits
 
-- One microcontroller, of the two named.
+- One microcontroller, of the two named, and any number of logic parts
+  and clocks. A design of some hundred gates runs at more than half a
+  million clock cycles a second; one of thousands is slower in
+  proportion.
 - 60 seconds of the chip's time in one run of the command; a run of 60
   seconds takes about 22 seconds of the machine's. A run in the board view
   has no end of its own.
@@ -481,6 +498,22 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
     timer of one afterwards, and ends after its five minutes without
     work. A run writes no file.
 
+14. A board with a clock of 1 kHz, a counter of four bits as the netlist
+    a synthesizer wrote, a button on its reset, and no microcontroller,
+    run for 0.2 s with the button pressed at 10 ms for 5 ms: the light on
+    the highest bit comes on 12 times at 62.5 Hz, no finding, exit 0.
+    Without the press each output is `unknown` at the end, and exit 1.
+15. A board with an ATtiny85 whose 500 Hz output clocks two registers in
+    a chain, whose second output goes back to a pin the firmware reads:
+    the nets of the two registers rise at 250 and 125 Hz from the end of
+    their reset, and the pin the firmware mirrors rises as often as the
+    second.
+16. A netlist that is not there, one with a latch, a part that names a
+    pin its module has not, and clocks that would make more than 20
+    million edges are each said in words that name the file, the cell, the
+    ports, or the time that can be run. Logic whose supply pin is in no
+    net is `no power`, and what it would drive stays dark.
+
 ## Verification
 
 - Unit tests of the circuit with a microcontroller played by a script:
@@ -491,6 +524,12 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   regulator, whose firmware holds the chip's own tables to its data sheet.
 - The tests of a board that has no model are those of
   [boards](boards.md): criterion 6.
+- Unit tests of the reader of netlists and of the simulator of gates,
+  with netlists a synthesizer wrote kept as the tests' own files beside
+  the descriptions they came from: counting, a reset with the clock and at
+  any time, a register clocked by another, values that are unknown until
+  they are written, what is refused, and logic that does not settle. A
+  test of the command with those netlists: criteria 14 to 16.
 - Unit tests of the runner with a microcontroller played by a script: it
   is advanced in pieces, pressed and let go between them, and asked for
   its lights, levels, text, and findings at each; advanced in one piece or

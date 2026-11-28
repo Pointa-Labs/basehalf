@@ -275,7 +275,11 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     with their pins by the chip's own names, that BaseHalf has no compiler
     and runs the file one wrote, the `run` form with `for`, `firmware`,
     and `press`, what the report holds, the kinds of findings, and that the
-    report says what happened and the reader judges it.
+    report says what happened and the reader judges it; and logic of one's
+    own: the `clock` and `logic` models, that BaseHalf has no synthesizer
+    and the command that writes the netlist it runs, how ports are pins,
+    that a register is unknown until it is reset, what is refused, and
+    that the command runs logic and the board view not yet.
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500

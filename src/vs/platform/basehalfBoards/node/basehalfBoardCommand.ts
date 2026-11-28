@@ -16,9 +16,11 @@ import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '..
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
-import { BASEHALF_BOARD_RUN_LONGEST, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, baseHalfBoardClockEdges, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
 import { gatherBaseHalfWorldShared } from '../../basehalfWorlds/common/basehalfWorldShared.js';
+import { BaseHalfBoardModel } from '../common/basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_LOGIC_RECIPE, IBaseHalfBoardNetlist, readBaseHalfBoardNetlist } from '../common/basehalfBoardLogic.js';
 
 /**
  * The command by which an agent runs the board engine without a window
@@ -261,37 +263,63 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	if (request.kind === 'run') {
 		// A run is of the circuit the file's nets make, and draws no copper.
 		const circuit = baseHalfBoardCircuitOf(reading.board);
-		// Logic of one's own and clocks are read, and the run with them is the next part (board running, "Logic of one's own").
-		const unrun = reading.board.parts.find(part => part.model?.is === 'logic' || part.model?.is === 'clock');
-		if (unrun) {
-			return { exitCode: 1, output: { ok: false, error: `"${unrun.name}" is ${unrun.model?.is === 'logic' ? 'logic' : 'a clock'}, which this version reads and does not run yet.` } };
-		}
 		const chip = reading.board.parts.find(part => part.model?.is === 'chip');
-		if (!chip || chip.model?.is !== 'chip') {
-			return { exitCode: 1, output: { ok: false, error: 'The board has no microcontroller to run: no part has a "model" that is one.' } };
+		const logicParts = reading.board.parts.filter(part => part.model?.is === 'logic');
+		if (!chip && logicParts.length === 0) {
+			return { exitCode: 1, output: { ok: false, error: 'The board has nothing to run: no part has a "model" that is a microcontroller or logic.' } };
 		}
 		for (const press of request.presses) {
 			if (reading.board.parts.find(part => part.name === press.part)?.model?.is !== 'button') {
 				return { exitCode: 1, output: { ok: false, error: `"${press.part}" is no button of the board: a part that is pressed has the model "button".` } };
 			}
 		}
-		// The firmware the request names is taken from the folder the command runs in, and the board's own from the board's folder.
-		const firmwarePath = request.firmware !== undefined ? path(request.firmware) : chip.model.firmware !== undefined ? resolve(dirname(path(request.file)), chip.model.firmware) : undefined;
-		if (firmwarePath === undefined) {
-			return { exitCode: 1, output: { ok: false, error: `No firmware is named: give "firmware" with the request, or in the model of "${chip.name}".` } };
+		// The netlist of each logic part is taken from the board's folder, as its firmware is.
+		const netlists = new Map<string, IBaseHalfBoardNetlist>();
+		for (const part of logicParts) {
+			const model = part.model as Extract<BaseHalfBoardModel, { is: 'logic' }>;
+			let written: string;
+			try {
+				written = await fs.readFile(resolve(dirname(path(request.file)), model.netlist), 'utf8');
+			} catch (error) {
+				return { exitCode: 1, output: { ok: false, error: `The netlist ${model.netlist} of "${part.name}" cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}. BaseHalf has no synthesizer; write the netlist with: ${BASEHALF_BOARD_LOGIC_RECIPE}` } };
+			}
+			const netlist = readBaseHalfBoardNetlist(written, model.top);
+			if (!netlist.netlist) {
+				return { exitCode: 1, output: { ok: false, error: `The netlist ${model.netlist} of "${part.name}" ${netlist.problem}` } };
+			}
+			// A pin the part names is a port of the logic, or its supply.
+			const ports = new Set([...netlist.netlist.inputs, ...netlist.netlist.outputs].map(port => port.name));
+			const strange = [...part.pins.keys()].filter(pin => pin !== 'VCC' && pin !== 'GND' && !ports.has(pin));
+			if (strange.length > 0) {
+				return { exitCode: 1, output: { ok: false, error: `"${part.name}" names the ${strange.length === 1 ? 'pin' : 'pins'} ${strange.map(pin => `"${pin}"`).join(', ')}, and the module "${netlist.netlist.name}" of ${model.netlist} has no such port. Its ports are ${[...ports].map(port => `"${port}"`).join(', ')}; bit i of a port "name" of several bits is the pin "name_i".` } };
+			}
+			netlists.set(part.name, netlist.netlist);
 		}
-		let hex: string;
+		const edges = baseHalfBoardClockEdges(circuit, request.for);
+		if (edges > BASEHALF_BOARD_RUN_EDGES_MOST) {
+			return { exitCode: 1, output: { ok: false, error: `The clocks of the board make ${edges} edges in ${request.for} s, and a run takes ${BASEHALF_BOARD_RUN_EDGES_MOST} at most: run it for ${Number((request.for * BASEHALF_BOARD_RUN_EDGES_MOST / edges).toPrecision(2))} s or less.` } };
+		}
+		let firmware: Uint8Array | undefined;
+		if (chip && chip.model?.is === 'chip') {
+			// The firmware the request names is taken from the folder the command runs in, and the board's own from the board's folder.
+			const firmwarePath = request.firmware !== undefined ? path(request.firmware) : chip.model.firmware !== undefined ? resolve(dirname(path(request.file)), chip.model.firmware) : undefined;
+			if (firmwarePath === undefined) {
+				return { exitCode: 1, output: { ok: false, error: `No firmware is named: give "firmware" with the request, or in the model of "${chip.name}".` } };
+			}
+			let hex: string;
+			try {
+				hex = await fs.readFile(firmwarePath, 'utf8');
+			} catch (error) {
+				return { exitCode: 1, output: { ok: false, error: `The firmware ${request.firmware ?? chip.model.firmware} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
+			}
+			const read = readBaseHalfBoardFirmware(hex);
+			if (!read.bytes) {
+				return { exitCode: 1, output: { ok: false, error: `The firmware ${request.firmware ?? chip.model.firmware} ${read.problem}.` } };
+			}
+			firmware = read.bytes;
+		}
 		try {
-			hex = await fs.readFile(firmwarePath, 'utf8');
-		} catch (error) {
-			return { exitCode: 1, output: { ok: false, error: `The firmware ${request.firmware ?? chip.model.firmware} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
-		}
-		const firmware = readBaseHalfBoardFirmware(hex);
-		if (!firmware.bytes) {
-			return { exitCode: 1, output: { ok: false, error: `The firmware ${request.firmware ?? chip.model.firmware} ${firmware.problem}.` } };
-		}
-		try {
-			const ran = runBaseHalfBoard(circuit, firmware.bytes, engine.chip, { for: request.for, presses: request.presses });
+			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses }, { netlists });
 			return { exitCode: ran.ok ? 0 : 1, output: ran };
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };

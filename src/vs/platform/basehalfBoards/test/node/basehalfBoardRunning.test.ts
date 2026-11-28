@@ -117,7 +117,8 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 			chip: { part: 'U1', is: 'atmega328p', clock: 16000000 },
 			serial: [{ pin: 'U1.PD1', baud: 9615, text: 'hello from avr\nDU' }],
 			lights: { D1: { times: 4, on: [[0.2646, 0.5146], [0.7646, 1.0146], [1.2646, 1.5146], [1.7646, 2]] }, D2: { times: 1, on: [[0.5, 0.6]] } },
-			nets: { LED: { rises: 4, frequency: 2, duty: 0.493 }, PRESSED: { rises: 1 }, WAVE: { rises: 1985, frequency: 1000, duty: 0.496 } },
+			nets: { LED: { rises: 4, frequency: 2, duty: 0.493 }, PRESSED: { rises: 1 }, WAVE: { rises: 1985, frequency: 1000, duty: 0.496 }, TX: { rises: 0 } },
+			presses: [{ part: 'SW1', at: 0.5, changed: true }],
 			findings: [],
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
 		}]);
@@ -178,7 +179,8 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		assert.deepStrictEqual([Math.round(tinyRunner.litFor('D1') * 1000), Math.round(tinyRunner.litFor('D2') * 1000), tinyRunner.level('LED'), tinyRunner.level('BUTTON'), tinyRunner.findings], [500, 100, 'low', 'high', []]);
 		stepped(tinyRunner, 2);
 		const whole = (await run({ run: 'tiny.board.json', firmware: 'tiny.hex', for: 2, press })).report;
-		assert.deepStrictEqual(tinyRunner.report(), whole);
+		// The command's report adds what each press of its request did.
+		assert.deepStrictEqual({ ...tinyRunner.report(), presses: whole.presses }, whole);
 
 		// The serial text comes as it is sent: at 9600 baud a character takes about a thousandth of a second, and one is told when its sending begins.
 		const measuredRunner = start(measured(), MEASURED_FIRMWARE);
@@ -187,7 +189,8 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		measuredRunner.advance(0.1);
 		assert.deepStrictEqual([early, measuredRunner.serial], [[['U1.PD1', 9615, 'hello', 5]], [{ pin: 'U1.PD1', baud: 9615, text: 'hello from avr\n', sent: 15 }]]);
 		stepped(measuredRunner, 2);
-		assert.deepStrictEqual(measuredRunner.report(), (await run({ run: 'measured.board.json', for: 2, press })).report);
+		const commanded = (await run({ run: 'measured.board.json', for: 2, press })).report;
+		assert.deepStrictEqual({ ...measuredRunner.report(), presses: commanded.presses }, commanded);
 
 		// The planted faults, as they are found: the pin wired to ground when it first goes high, with the pins that hold the net.
 		const short = start(measured().replace('"U1.GND", "D1.K"', '"U1.GND", "U1.PB5", "D1.K"').replace('{ "name": "LED", "pins": ["U1.PB5", "R1.1"] },', '{ "name": "LED", "pins": ["R1.1", "TP1.1"] },').replace('{ "name": "WAVE", "pins": ["U1.PB1", "TP1.1"] },', ''), MEASURED_FIRMWARE);
@@ -210,7 +213,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		assert.strictEqual(await error({ run: 'tiny.board.json', firmware: 'large.hex' }), 'The firmware is 65537 bytes, and the program memory of an attiny85 holds 8192.');
 		const noChip = '{ "board": 1, "outline": { "rect": [10, 10] }, "parts": [ { "name": "R1", "footprint": "0603", "at": [0, 0], "model": "resistor" } ], "nets": [] }';
 		await fs.writeFile(join(folder, 'bare.board.json'), noChip);
-		assert.strictEqual(await error({ run: 'bare.board.json', firmware: 'tiny.hex' }), 'The board has no microcontroller to run: no part has a "model" that is one.');
+		assert.strictEqual(await error({ run: 'bare.board.json', firmware: 'tiny.hex' }), 'The board has nothing to run: no part has a "model" that is a microcontroller or logic.');
 	});
 
 	test('a model that its part cannot be, and a second microcontroller, are errors of the file', async () => {

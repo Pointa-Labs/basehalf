@@ -291,6 +291,37 @@ A board with a microcontroller can be run: BaseHalf runs the firmware a compiler
 - The microcontrollers are `atmega328p` and `attiny85`, one on a board. Name the chip's pins in `pins` by the chip's own names (`VCC`, `GND`, `PB0`, `PD1`), from the pinout of its package in the datasheet; give `clock` in hertz, as the firmware was built for, and `firmware`, the path of an Intel HEX file from the board file's folder. The chip runs only while its `VCC` reaches a high and its `GND` a low.
 - BaseHalf has no compiler. Build the firmware with one the machine has (`avr-gcc`, then `avr-objcopy -O ihex`), and if there is none, say so to the user. BaseHalf runs the `.hex` file.
 - `basehalf --board '{"run": "main.board.json", "for": 2, "press": [{ "part": "SW1", "at": 0.5, "for": 0.1 }]}'` runs the board for `for` seconds of the chip's own time (1 unless given, 60 at most) and prints a report. `"firmware": "build/main.hex"` runs that file in place of the one the board names; `press` presses a button at a time for a time, in seconds. It draws no copper: whether the copper joins the nets is what `check` says.
-- The report: `serial`, the text the chip's serial port sent with the pin and the speed; `lights`, for each LED the spans it was on in seconds and how many `times` it came on (a light faster than 50 times a second is given as `frequency` and `duty`); `nets`, for each net a pin of the chip drives how often it rose, with `frequency` and `duty` when the rises are even; and `findings`. The time is the chip's own, so the same board, firmware, and request give the same report.
-- The kinds of `findings`, each with `where` and the time `at` it was first so: `conflict` (two drivers hold a net to different levels), `floating` (the firmware reads an input that nothing drives and no pull-up holds), `no power` (the chip's supply pins do not reach a high and a low, and nothing ran), `unknown` (a weak high and a weak low both reach a net), `no resistor` (an LED lit with nothing between two drivers). The command exits with 0 only when the board ran and nothing was found.
+- The report: `serial`, the text the chip's serial port sent with the pin and the speed; `lights`, for each LED the spans it was on in seconds and how many `times` it came on (a light faster than 50 times a second is given as `frequency` and `duty`); `nets`, for each net a pin of the chip or an output of logic drove how often it rose, with `frequency` and `duty` when the rises are even (a net that was driven and never rose has `"rises": 0`; a net that is not there was never driven); `presses`, for each press whether a net changed its level at that moment (`"changed": false` is a button wired to the level its pin already has, or to nothing); and `findings`. The time is the chip's own, so the same board, firmware, and request give the same report.
+- The kinds of `findings`, each with `where` and the time `at` it was first so: `conflict` (two drivers hold a net to different levels), `floating` (the firmware reads an input that nothing drives and no pull-up holds), `no power` (the chip's supply pins do not reach a high and a low, and nothing ran), `unknown` (a weak high and a weak low both reach a net; or an output of logic is not known where its value is taken), `no resistor` (an LED lit with nothing between two drivers), `unsettled` (logic that does not come to rest). The command exits with 0 only when the board ran and nothing was found.
 - The report says what happened, not whether that is what was wanted: read it against what the product is to do. It models no voltage and no current, and no part on a bus.
+
+### Logic of your own
+
+A board may hold logic that you write: a description in Verilog, brought down to gates by a synthesizer, and run by BaseHalf beside the microcontroller or without one. This is how a chip of the product's own begins: the same description later goes to a programmable part or to silicon.
+
+```json
+{ "name": "X1", "footprint": "sot23", "at": [-8, 6], "pins": { "VCC": 1, "OUT": 2, "GND": 3 },
+  "model": { "is": "clock", "hertz": 1000000 } },
+{ "name": "U3", "footprint": "tssop14", "at": [8, 0], "value": "logic",
+  "pins": { "VCC": 14, "GND": 7, "clk": 1, "rst_n": 2, "led_0": 8, "led_1": 9 },
+  "model": { "is": "logic", "netlist": "logic/top.json" } }
+```
+
+- BaseHalf has no synthesizer, as it has no compiler. Write the netlist with Yosys: `yosys -p "read_verilog top.v; synth -flatten -top top; write_json top.json"`. Do this again after every change of the Verilog: BaseHalf runs the `.json`, and `netlist` is its path from the board file's folder (`"top": "name"` picks the module where the file has several).
+- Where `yosys` is not installed and Node is, the package `@yowasp/yosys` is the same synthesizer (`npm install @yowasp/yosys`, about 80 MB, in a folder of tools and not in the product), run by a script of a few lines:
+
+```js
+// node synth.mjs top.v top   writes top.json
+import { readFileSync, writeFileSync } from 'node:fs';
+import { runYosys } from '@yowasp/yosys';
+const [file, top] = process.argv.slice(2);
+const files = await runYosys(['-q', '-p', `read_verilog ${file}; synth -flatten -top ${top}; write_json ${top}.json`], { [file]: readFileSync(file, 'utf8') });
+writeFileSync(`${top}.json`, files[`${top}.json`]);
+```
+
+  If neither is there and nothing may be installed, say so to the user.
+- The part's `pins` are the ports of the top module: a port of one bit by its name, bit `i` of a wider port `led` as `led_i`, and `VCC` and `GND`, which must reach a high and a low as a chip's. A port the part does not name is not connected. Choose a footprint with enough pads; the pad numbers are yours to give.
+- `clock` (pins `OUT`, `VCC`, `GND`, with `hertz`, a whole number) drives `OUT` low and high in turn. A clock may also be a pin of the microcontroller, or a signal the logic makes.
+- Inside the logic a value is 0, 1, or unknown. A register is unknown until it is reset or written, so give every register a reset and wire the reset to something that pulses it: a button with a resistor, or a pin of the microcontroller. An output that is still unknown when the run ends is a finding, and so is one the firmware reads. Gates take no time: the run says what the logic does, not how fast it may be clocked.
+- Write plain synthesizable Verilog: `always @(posedge clk)` with `<=` for registers, `assign` or `always @(*)` with `=` for gates, every signal given a value on every path. A latch, a loop of gates without a register, and a maker's cell are refused when the board is run, with the cell and its line in your source.
+- A board runs with a microcontroller, with logic, or with both; `run` reports `logic` with each part's gates, registers, and the clock edges its registers took. A run takes 20 million edges of `clock` parts at most, so a fast clock is run for a short time. The board view runs a microcontroller and not yet logic: run a board with logic from the command.
