@@ -1,0 +1,127 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/**
+ * A world as its file gives it, after reading: every number worked out, every
+ * default filled in (docs/specs/worlds.md, "The world file"). This module
+ * imports nothing, so that every side of the engine can read it.
+ */
+
+/** The end of a world file's name, in lower case. */
+export const BASEHALF_WORLD_FILE_SUFFIX = '.world.json';
+
+/** The version of the format this BaseHalf reads and writes. */
+export const BASEHALF_WORLD_FORMAT_VERSION = 1;
+
+/** Whether a file of this name is a world file. */
+export function isBaseHalfWorldFileName(name: string): boolean {
+	return name.length > BASEHALF_WORLD_FILE_SUFFIX.length && name.toLowerCase().endsWith(BASEHALF_WORLD_FILE_SUFFIX);
+}
+
+export type BaseHalfWorldVec2 = readonly [number, number];
+export type BaseHalfWorldVec3 = readonly [number, number, number];
+
+/** How the solid of a step joins the body: united with it, taken out of it, or what both hold. */
+export type BaseHalfWorldMode = 'add' | 'cut' | 'keep';
+
+/** A plane a profile is drawn in: where its origin lies, and its two directions, of length 1 and square to each other. */
+export interface IBaseHalfWorldPlane {
+	readonly origin: BaseHalfWorldVec3;
+	readonly u: BaseHalfWorldVec3;
+	readonly v: BaseHalfWorldVec3;
+	/** `u × v`. */
+	readonly normal: BaseHalfWorldVec3;
+}
+
+export type BaseHalfWorldProfile =
+	| { readonly kind: 'rect'; readonly size: BaseHalfWorldVec2; readonly center: BaseHalfWorldVec2; readonly round: number }
+	| { readonly kind: 'circle'; readonly radius: number; readonly center: BaseHalfWorldVec2 }
+	| { readonly kind: 'slot'; readonly length: number; readonly width: number; readonly center: BaseHalfWorldVec2 }
+	| { readonly kind: 'polygon'; readonly points: readonly BaseHalfWorldVec2[]; readonly round: number };
+
+/** One choice of edges of a body. */
+export type BaseHalfWorldEdgeChoice =
+	| { readonly kind: 'between'; readonly a: string; readonly b: string }
+	| { readonly kind: 'around'; readonly face: string }
+	| { readonly kind: 'along'; readonly direction: BaseHalfWorldVec3; readonly of: string | undefined }
+	| { readonly kind: 'near'; readonly point: BaseHalfWorldVec3 };
+
+interface IStepBase {
+	/** The step's name, unique in its object. */
+	readonly name: string;
+	/** The line of the file the step starts on, counted from 1. */
+	readonly line: number;
+	/** Where the step is in the file, such as `objects[0].steps[3]`. */
+	readonly path: string;
+}
+
+interface IMakerBase extends IStepBase {
+	readonly mode: BaseHalfWorldMode;
+	/** The offsets at which the same solid is made again. */
+	readonly copies: readonly BaseHalfWorldVec3[];
+}
+
+export interface IBaseHalfWorldBoxStep extends IMakerBase { readonly do: 'box'; readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3 }
+export interface IBaseHalfWorldCylinderStep extends IMakerBase { readonly do: 'cylinder'; readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3; readonly radius: number }
+export interface IBaseHalfWorldConeStep extends IMakerBase { readonly do: 'cone'; readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3; readonly radius: BaseHalfWorldVec2 }
+export interface IBaseHalfWorldSphereStep extends IMakerBase { readonly do: 'sphere'; readonly center: BaseHalfWorldVec3; readonly radius: number }
+export interface IBaseHalfWorldTorusStep extends IMakerBase { readonly do: 'torus'; readonly center: BaseHalfWorldVec3; readonly axis: BaseHalfWorldVec3; readonly radius: number; readonly tube: number }
+export interface IBaseHalfWorldExtrudeStep extends IMakerBase { readonly do: 'extrude'; readonly plane: IBaseHalfWorldPlane; readonly profile: BaseHalfWorldProfile; readonly span: BaseHalfWorldVec2 }
+export interface IBaseHalfWorldRevolveStep extends IMakerBase { readonly do: 'revolve'; readonly plane: IBaseHalfWorldPlane; readonly profile: BaseHalfWorldProfile; readonly axis: 'u' | 'v'; readonly angle: number }
+export interface IBaseHalfWorldFilletStep extends IStepBase { readonly do: 'fillet'; readonly edges: readonly BaseHalfWorldEdgeChoice[]; readonly radius: number }
+export interface IBaseHalfWorldChamferStep extends IStepBase { readonly do: 'chamfer'; readonly edges: readonly BaseHalfWorldEdgeChoice[]; readonly distance: number }
+export interface IBaseHalfWorldShellStep extends IStepBase { readonly do: 'shell'; readonly wall: number; readonly open: readonly string[] }
+
+/** A step that makes a solid and joins it to the body. */
+export type BaseHalfWorldMakerStep =
+	| IBaseHalfWorldBoxStep | IBaseHalfWorldCylinderStep | IBaseHalfWorldConeStep | IBaseHalfWorldSphereStep
+	| IBaseHalfWorldTorusStep | IBaseHalfWorldExtrudeStep | IBaseHalfWorldRevolveStep;
+
+/** A step that changes the body. */
+export type BaseHalfWorldChangeStep = IBaseHalfWorldFilletStep | IBaseHalfWorldChamferStep | IBaseHalfWorldShellStep;
+
+export type BaseHalfWorldStep = BaseHalfWorldMakerStep | BaseHalfWorldChangeStep;
+
+/** The operations of a step, as `do` names them. */
+export const BASEHALF_WORLD_MAKERS: readonly BaseHalfWorldMakerStep['do'][] = ['box', 'cylinder', 'cone', 'sphere', 'torus', 'extrude', 'revolve'];
+export const BASEHALF_WORLD_CHANGES: readonly BaseHalfWorldChangeStep['do'][] = ['fillet', 'chamfer', 'shell'];
+
+export function isBaseHalfWorldMaker(step: BaseHalfWorldStep): step is BaseHalfWorldMakerStep {
+	return (BASEHALF_WORLD_MAKERS as readonly string[]).includes(step.do);
+}
+
+export interface IBaseHalfWorldObject {
+	/** The object's name, unique in its file. */
+	readonly name: string;
+	readonly line: number;
+	readonly path: string;
+	/** `#rrggbb` in lower case, or nothing for the colour BaseHalf gives it. */
+	readonly color: string | undefined;
+	/** The point the body is moved to after it is turned. */
+	readonly at: BaseHalfWorldVec3;
+	/** Degrees about the fixed axes x, then y, then z, about the origin. */
+	readonly rotate: BaseHalfWorldVec3;
+	readonly steps: readonly BaseHalfWorldStep[];
+}
+
+export interface IBaseHalfWorld {
+	/** The parameters by name, in the order of the file. */
+	readonly parameters: ReadonlyMap<string, number>;
+	readonly objects: readonly IBaseHalfWorldObject[];
+}
+
+/** What is wrong with a world file, at one place of it. */
+export interface IBaseHalfWorldFileError {
+	/** Where in the file, such as `objects[0].steps[3].radius`, or nothing for the file as a whole. */
+	readonly path: string;
+	/** The line of the file, counted from 1. */
+	readonly line: number;
+	readonly message: string;
+}
+
+/** A world file read: the world, or what is wrong with the file. */
+export type BaseHalfWorldReading =
+	| { readonly world: IBaseHalfWorld; readonly errors?: undefined }
+	| { readonly world?: undefined; readonly errors: readonly IBaseHalfWorldFileError[] };
