@@ -84,6 +84,8 @@ it is built. Until then the engine does not have them:
   does).
 - Joints and motion between the objects of a world.
 - Files brought into a world: exact files of other programs, and meshes.
+- [Sizes that files share](#sizes-that-files-share), which is specified
+  and not built.
 - Checks between objects beyond [shared space](#objects-that-share-space)
   and [how near they come](#how-near-objects-come): wall thickness.
 - Firmware that runs, and signals (the digital twin). The board itself is
@@ -376,6 +378,40 @@ a post goes through a board, a lid sits in a wall.
   the card counts the pairs in its mark, and the view lists each pair and
   draws the edges of its two bodies in the colour of a warning
   ([the card](#the-card), [the world view](#the-world-view)).
+
+## Sizes that files share
+
+The parts of a product agree on sizes: the board is 65 by 30 in its own
+file, in the base that holds it, and in the lid. A size written in three
+files is changed in two and forgotten in the third.
+
+```json
+{ "world": 1, "shared": ["sizes.world.json"], "parameters": { "gap": 0.3 }, "objects": [] }
+```
+
+- A world file and a [board file](boards.md) may have `shared`: a list of
+  files, each a world file or a board file, by paths from the folder of
+  the file that names them. The `parameters` of those files are parameters
+  of this file too, known before its own, in the order of the list.
+- Only the parameters are taken. A file that holds nothing but sizes is a
+  world file with `parameters` and no objects; a part may take the sizes
+  of the board file it is made for.
+- A file that is shared may share files itself, and their parameters come
+  with it. A file that would share itself, through however many files, is
+  refused with the files in the order they lead back.
+- A name is a parameter once: a parameter of this file with the name of a
+  shared one, and the same name in two shared files, is an error of the
+  file at the place of the second, which names the file of the first.
+  The same file reached twice is read once and is no such error.
+- A shared file that is not there or cannot be read, and an error of that
+  file's parameters, is an error of this file at its place in `shared`.
+- The card and the open view follow the files a file shares as they
+  follow the files a world uses; the panel of numbers
+  ([changing a world by hand](#changing-a-world-by-hand)) shows a shared
+  parameter with the file it is from, and changing it changes that file.
+- The command reads shared files as it reads the world.
+
+Not built yet (2026-11-29): it follows a board in a world.
 
 ## A board in a world
 
