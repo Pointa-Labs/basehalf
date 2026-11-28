@@ -20,6 +20,33 @@ export interface IBaseHalfWorldSharedFiles {
 	readonly path: string;
 	/** The text of each file, or nothing for a file that is not there or cannot be read. */
 	readonly texts: ReadonlyMap<string, string | undefined>;
+	/**
+	 * Numbers that parameters of shared files have in place of what those
+	 * files give them, by the file's path and the parameter's name: what was
+	 * set from outside for the world that is read, for the files it uses.
+	 */
+	readonly set?: BaseHalfWorldSharedSet;
+}
+
+export type BaseHalfWorldSharedSet = ReadonlyMap<string, ReadonlyMap<string, number>>;
+
+/**
+ * Of the numbers set from outside for a file, those of parameters the file
+ * takes from shared files, by the file each is written in: a shared size
+ * is one number wherever it is shared, so the files the world uses are
+ * read with it too.
+ */
+export function baseHalfWorldSharedSet(set: ReadonlyMap<string, number> | undefined, sharedParameters: ReadonlyMap<string, string> | undefined): BaseHalfWorldSharedSet | undefined {
+	const byFile = new Map<string, Map<string, number>>();
+	for (const [name, value] of set ?? []) {
+		const file = sharedParameters?.get(name);
+		if (file !== undefined) {
+			const ofFile = byFile.get(file) ?? new Map<string, number>();
+			ofFile.set(name, value);
+			byFile.set(file, ofFile);
+		}
+	}
+	return byFile.size > 0 ? byFile : undefined;
 }
 
 /** Reads the text of a file, or gives nothing for a file that is not there or cannot be read. */

@@ -81,7 +81,7 @@ test point, a capacitor. A board without any model is a board as before.
   "pins": { "GND": 5, "VBUS": 6 }, "model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 } } },
 { "name": "U1", "footprint": "sot23_5", "at": [-8, 0], "value": "3.3 V regulator",
   "pins": { "VIN": 1, "GND": 2, "EN": 3, "VOUT": 5 }, "model": { "is": "regulator", "volts": 3.3 } },
-{ "name": "U2", "footprint": "soic8", "at": [2, 0], "value": "ATtiny85",
+{ "name": "U2", "footprint": "dip8", "at": [2, 0], "value": "ATtiny85",
   "pins": { "PB5": 1, "PB3": 2, "PB4": 3, "GND": 4, "PB0": 5, "PB1": 6, "PB2": 7, "VCC": 8 },
   "model": { "is": "attiny85", "clock": 8000000, "firmware": "firmware/build/main.hex" } },
 { "name": "R3", "footprint": "0603", "at": [8, 6], "value": "1k", "model": "resistor" },
@@ -98,13 +98,17 @@ takes:
 | `regulator` | `VIN`, `GND`, `VOUT` | `volts`: its output | drives `VOUT` high while `VIN` is high and `GND` low |
 | `resistor` | pads 1 and 2 | | joins its two nets weakly |
 | `led` | `A`, `K` | | is on while `A` reaches a high and `K` a low |
-| `button` | pads 1 and 2 | | joins its two nets while it is pressed |
+| `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]` | joins its two nets while it is pressed |
 | `atmega328p`, `attiny85` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware |
 
 - The pin names of a microcontroller in `pins` are the chip's own port
   names, so that the board file is the one place that says which pad is
   which pin. A pin the firmware uses and the part does not name is not
   connected, and counts as that.
+- A button with four pads has two on each side of its switch, and which
+  two are one side differs from part to part: `between` names one pad of
+  each side, from the part's drawing. Two pads of one side that the
+  footprint numbers apart are both put into the side's net.
 - A model that needs a pin its part does not have is an error of the file,
   with its place and line, as is a model the engine does not have, and
   more than one microcontroller on a board.

@@ -85,6 +85,14 @@ suite('BaseHalf: the commands read the sizes that files share (D161, D162)', fun
 		const set = await world({ check: 'parts/tray.world.json', set: { boardWidth: 50 } });
 		assert.deepStrictEqual([set.ok, span(set, 'tray')], [true, 55]);
 		await write('sizes.world.json', sizes(30));
+		// Set for the product, a size it shares is that size in the tray and the board it uses: the product is tried at another size without a file changed.
+		const tried = await world({ check: 'product.world.json', set: { boardWidth: 50 }, gaps: [['pcb', 'tray']] });
+		assert.deepStrictEqual([tried.ok, span(tried, 'pcb'), span(tried, 'tray'), tried.gaps?.map(gap => Number(gap.distance.toFixed(6)))], [true, 50, 55, [0]]);
+		// And varied: each pose is the whole product at that size.
+		const varied = await world({ check: 'product.world.json', vary: { boardWidth: [20, 60], steps: 3 } }) as unknown as { ok: boolean; poses: { ok: boolean; boardWidth: number }[] };
+		assert.deepStrictEqual([varied.ok, varied.poses.map(pose => [pose.boardWidth, pose.ok])], [true, [[20, true], [40, true], [60, true]]]);
+		// A size of the tray's own is not the product's to set.
+		assert.deepStrictEqual((await world({ check: 'product.world.json', set: { inner: 50 } })).errors?.map(error => error.message), ['The file has no parameter named "inner"; it has "boardWidth", "boardDepth", "gap", "wall".']);
 	});
 
 	test('a shared file that is gone is an error of each file that names it, at its place', async () => {

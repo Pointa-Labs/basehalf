@@ -10,7 +10,7 @@ import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfB
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { BaseHalfWorldBuilder, BaseHalfWorldGapError, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
-import { BASEHALF_WORLD_FILE_SUFFIX, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_FILE_SUFFIX, IBaseHalfWorld, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, BASEHALF_WORLD_PICTURE_SHARED, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, baseHalfWorldMeshPart, baseHalfWorldPictureBodies, drawBaseHalfWorldPicture, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
@@ -18,7 +18,7 @@ import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
-import { gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
+import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
 
 /**
  * The command by which an agent runs the engine without a window
@@ -249,27 +249,32 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 	if (!reading.world) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
 	}
-	// The files the world uses are read as it is: from the folder of the file that names them.
-	const used = await gatherBaseHalfWorldFiles(reading.world, request.file.replace(/\\/g, '/'), async usedPath => {
-		const usedText = await readText(usedPath);
-		return usedText === undefined ? undefined : readBaseHalfWorld(usedText, { shared: await gatherBaseHalfWorldShared(usedText, usedPath, readText) });
-	}, async usedPath => {
-		const board = await readText(usedPath);
-		if (board === undefined) {
-			return undefined;
-		}
-		// A board is read with the library of footprints, which the board engine has. It is loaded here, for the
-		// first board a world names, so that a world without a board never loads it.
-		try {
-			const engine = await loadBaseHalfBoardEngine();
-			return readBaseHalfBoardForWorld(board, name => engine.footprint(name), await gatherBaseHalfWorldShared(board, usedPath, readText));
-		} catch (error) {
-			if (error instanceof BaseHalfBoardEngineMissingError) {
-				return { problem: `cannot be read as a board: ${error.message}` };
+	// The files the world uses are read as it is: from the folder of the file that names them. A number set from
+	// outside for a size the world shares is that size's number in each of them.
+	const gatherUsed = (world: IBaseHalfWorld, set: ReadonlyMap<string, number> | undefined) => {
+		const sharedSet = baseHalfWorldSharedSet(set, world.sharedParameters);
+		return gatherBaseHalfWorldFiles(world, request.file.replace(/\\/g, '/'), async usedPath => {
+			const usedText = await readText(usedPath);
+			return usedText === undefined ? undefined : readBaseHalfWorld(usedText, { shared: { ...await gatherBaseHalfWorldShared(usedText, usedPath, readText), set: sharedSet } });
+		}, async usedPath => {
+			const board = await readText(usedPath);
+			if (board === undefined) {
+				return undefined;
 			}
-			throw error;
-		}
-	});
+			// A board is read with the library of footprints, which the board engine has. It is loaded here, for the
+			// first board a world names, so that a world without a board never loads it.
+			try {
+				const engine = await loadBaseHalfBoardEngine();
+				return readBaseHalfBoardForWorld(board, name => engine.footprint(name), { ...await gatherBaseHalfWorldShared(board, usedPath, readText), set: sharedSet });
+			} catch (error) {
+				if (error instanceof BaseHalfBoardEngineMissingError) {
+					return { problem: `cannot be read as a board: ${error.message}` };
+				}
+				throw error;
+			}
+		});
+	};
+	const used = await gatherUsed(reading.world, request.set);
 	const builder = new BaseHalfWorldBuilder(await loadBaseHalfWorldKernel());
 	try {
 		const build = builder.build(reading.world, used);
@@ -304,7 +309,8 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 					poses.push({ [vary.name]: value, ok: false, errors: posed.errors });
 					continue;
 				}
-				const pose = builder.build(posed.world, used);
+				// A size the world shares is varied in the files it uses too, which are then read again for the pose.
+				const pose = builder.build(posed.world, posed.world.sharedParameters?.has(vary.name) ? await gatherUsed(posed.world, new Map([...(request.set ?? []), [vary.name, value]])) : used);
 				const interferences = builder.interferences(pose).map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
 				const failed = pose.objects.flatMap(object => [
 					...(object.error ? [`${object.name}: ${object.error}`] : []),

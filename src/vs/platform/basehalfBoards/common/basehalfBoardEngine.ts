@@ -38,7 +38,7 @@ export interface IBaseHalfBoardNamedFootprint {
 	readonly read: string;
 	/** For a plain name BaseHalf gives sizes of its own: where they are from. */
 	readonly standard: string | undefined;
-	/** What the library says it read from the name: the sizes of the family, each with the value this name has. */
+	/** The count of pins, and the sizes a name of the family may change after `_`, each with the value this name has. */
 	readonly sizes: Readonly<Record<string, number | string | boolean>>;
 }
 

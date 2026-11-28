@@ -594,10 +594,13 @@ read no board file.
   - `padBox` is the box around the pads and the holes, and `place` the box
     around the place the part takes, which is what the report's `places`
     has for a part and what the **parts** finding tests.
-  - `read` is the name as the library was given it, and `sizes` what the
-    library says it read from it: the sizes of the family, each with the
-    value this name has. `standard` is there for a plain name BaseHalf
-    gives sizes of its own, and says where they are from
+  - `read` is the name as the library was given it, and `sizes` the count
+    of pins and the sizes a name of the family may change after `_`, each
+    with the value this name has; what the library names and no name
+    changes is not among them. A size the name gives takes the place of
+    the one BaseHalf gives the plain name, so `read` has each size once.
+    `standard` is there for a plain name BaseHalf gives sizes of its own,
+    as the plain name alone, and says where they are from
     ([the table](#the-plain-names-and-the-standard-parts)). A name that is
     not read whole is answered with its error and exits with 1.
   - `{"footprint": {"pads": [...]}}` says the same of pads written out, as

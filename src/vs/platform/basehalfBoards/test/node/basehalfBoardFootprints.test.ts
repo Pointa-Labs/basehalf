@@ -152,6 +152,24 @@ suite('BaseHalf boards: the plain names and the standard parts (D162)', function
 		assert.deepStrictEqual(pads('pinrow6_rows2').map(pad => pad.slice(0, 3)), [['1', -2.54, 1.27], ['2', -2.54, -1.27], ['3', 0, -1.27], ['4', 2.54, -1.27], ['5', 2.54, 1.27], ['6', 0, 1.27]]);
 	});
 
+	test('what is said of a name is what a name can change: a size of the file\'s own takes the place of BaseHalf\'s, and such a name is no standard pattern', () => {
+		// The wide package of 8 pins by a name of the file's own sizes: each size once in what the library was given, and no source.
+		const wide = engine.namedFootprint('soic8_w9.1mm_pl1.9mm') as IBaseHalfBoardNamedFootprint;
+		assert.deepStrictEqual([wide.read, wide.standard, wide.sizes['w'], wide.sizes['pl'], wide.sizes['pw']], ['soic8_pw0.6mm_w9.1mm_pl1.9mm', undefined, 9.1, 1.9, 0.6]);
+		assert.deepStrictEqual(pads('soic8_w9.1mm_pl1.9mm'), twoRows(8, 1.9, 0.6, 7.2, 1.27));
+		// The sizes of a name are the count of pins and what a piece after "_" changes of the pads, holes, lines, and body.
+		const header = engine.namedFootprint('pinrow2') as IBaseHalfBoardNamedFootprint;
+		assert.deepStrictEqual([header.sizes['num_pins'], header.sizes['p'], header.sizes['od'], header.sizes['rows']], [2, 2.54, 1.5, 1]);
+		// What the library names and no name changes is not among them, and neither is what changes only the text that BaseHalf leaves out.
+		assert.deepStrictEqual(['rightangle', 'male', 'female', 'nopinlabels', 'pinlabelorthogonal'].filter(key => header.sizes[key] !== undefined), []);
+		// So what the list of families says a name may change is what a name of the family says of itself.
+		const family = engine.footprints().families.find(one => one.family === 'pinrow')!;
+		const example = engine.namedFootprint(family.example!) as IBaseHalfBoardNamedFootprint;
+		assert.deepStrictEqual(Object.keys(family.pieces), Object.keys(example.sizes).filter(key => key !== 'num_pins'));
+		// A piece that changes only what is left out changes nothing of the footprint, and is refused as every such piece is.
+		assert.strictEqual(engine.namedFootprint('pinrow2_nopinlabels'), 'The piece "nopinlabels" of the footprint "pinrow2_nopinlabels" changes nothing: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.');
+	});
+
 	test('every family the library names has an example the engine reads, or none, and no example passes with a piece that is not read', () => {
 		const list = engine.footprints();
 		assert.strictEqual(list.families.length, 106);

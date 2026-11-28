@@ -426,7 +426,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		} else if (node.type === 'object') {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
-			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
+			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], button: ['between'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
 				return undefined;
@@ -445,9 +445,20 @@ class BoardReader extends BaseHalfWorldFileReader {
 			return missing.length === 0;
 		};
 		switch (is) {
+			case 'button': {
+				// A button of four pads has two of them on each side of its switch: the file says which two pins the switch joins.
+				const betweenNode = fields?.get('between');
+				if (!betweenNode) {
+					return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A button') ? { is } : undefined;
+				}
+				const between = betweenNode.type === 'array' ? (betweenNode.children ?? []).map(pin => pin.type === 'string' || pin.type === 'number' ? String(pin.value) : undefined) : [];
+				if (between.length !== 2 || between[0] === undefined || between[1] === undefined || between[0] === between[1]) {
+					return this.fail(`${path}.between`, betweenNode, '"between" is the two pins the button joins while it is pressed, by their names or their pads\' numbers: [1, 3].');
+				}
+				return needs([between[0], between[1]], 'This button') ? { is, between: [between[0], between[1]] } : undefined;
+			}
 			case 'resistor':
 			case 'led':
-			case 'button':
 				return needs(BASEHALF_BOARD_MODEL_PINS[is], `A ${is}`) ? { is } : undefined;
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');

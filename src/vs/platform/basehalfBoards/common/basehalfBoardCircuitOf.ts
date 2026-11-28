@@ -28,8 +28,11 @@ export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCir
 		// The pins the model knows the part by: those it needs, a supply's own, and for a microcontroller every pin the part names.
 		const known = model.is === 'supply' ? [...model.volts.keys()] : model.is === 'chip' ? [...part.pins.keys()] : BASEHALF_BOARD_MODEL_PINS[model.is];
 		const nodes = new Map<string, string>();
+		// A button that says which two pins it joins has those where the model knows pads 1 and 2.
+		const meant = model.is === 'button' && model.between ? new Map([['1', model.between[0]], ['2', model.between[1]]]) : undefined;
 		for (const pin of known) {
-			const pad = part.pins.get(pin) ?? pin;
+			const named = meant?.get(pin) ?? pin;
+			const pad = part.pins.get(named) ?? named;
 			nodes.set(pin, netOfPad.get(`${part.name}.${pad}`) ?? baseHalfBoardLoneNode(part.name, pin));
 		}
 		parts.push({ name: part.name, model, nodes });

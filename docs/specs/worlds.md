@@ -446,7 +446,12 @@ has them stand.
   - `"set": { "open": 60 }` goes with `check`, `picture`, and `export`:
     the world is built as if the file gave those parameters these numbers.
     A parameter that is worked out from them follows. A name that is no
-    parameter of the file is refused.
+    parameter of the file is refused. The numbers reach the parameters of
+    the file that is built, and not those of the files it uses, with one
+    exception: a parameter the file takes from a file it shares
+    ([sizes that files share](#sizes-that-files-share)) is one size
+    wherever that file is shared, so every file the world uses that shares
+    it is built with the number too. `vary` does the same.
   - `"vary": { "open": [0, 110], "steps": 12 }` goes with `check`: the
     world is built at 12 values of `open` from 0 to 110, the ends with
     them, and the report has `poses`, one for each: the value, whether the

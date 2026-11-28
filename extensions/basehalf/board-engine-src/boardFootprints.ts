@@ -304,6 +304,16 @@ function footprintOfElements(name: string, elements: readonly LibraryElement[]):
 }
 
 /**
+ * What BaseHalf keeps of what the library gives for a name, as one text:
+ * the pads, the holes, the lines, and the body. Two names that differ only
+ * in what is left out, as the text the library would print beside a pin,
+ * give the same.
+ */
+function keptOf(name: string, elements: readonly LibraryElement[]): string {
+	return JSON.stringify(footprintOfElements(name, elements));
+}
+
+/**
  * The footprint of a name with what the library made of the name, or a
  * sentence that says why there is none. A name is read whole: a first piece
  * the library reads short, and a piece after `_` whose taking away changes
@@ -315,8 +325,13 @@ function footprintOfElements(name: string, elements: readonly LibraryElement[]):
 export function namedFootprint(name: string): IBaseHalfBoardNamedFootprint | string {
 	const pieces = piecesOf(name);
 	const standard = STANDARD.find(one => one.first.test(pieces[0].toLowerCase()));
-	const readPieces = standard ? [pieces[0], ...standard.pieces, ...pieces.slice(1)] : pieces;
-	const read = readPieces.join('_');
+	// A size the file gives takes the place of the one BaseHalf gives the plain name.
+	const sizeOf = (piece: string) => /^[a-z]+/i.exec(piece)?.[0].toLowerCase();
+	const readOf = (ofFile: readonly string[]) => {
+		const given = new Set(ofFile.slice(1).map(sizeOf));
+		return (standard ? [ofFile[0], ...standard.pieces.filter(piece => !given.has(sizeOf(piece))), ...ofFile.slice(1)] : ofFile).join('_');
+	};
+	const read = readOf(pieces);
 	const made = ask(read);
 	if (!made) {
 		return `The library of footprints reads no footprint named "${name}".`;
@@ -331,22 +346,32 @@ export function namedFootprint(name: string): IBaseHalfBoardNamedFootprint | str
 		}
 	}
 	// Every piece of the file changes the footprint.
-	const whole = JSON.stringify(made.elements);
-	for (let index = readPieces.length - pieces.length + 1; index < readPieces.length; index++) {
-		const without = ask([...readPieces.slice(0, index), ...readPieces.slice(index + 1)].join('_'));
-		if (without && JSON.stringify(without.elements) === whole) {
-			return `The piece "${readPieces[index]}" of the footprint "${name}" changes nothing: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.`;
+	const whole = keptOf(name, made.elements);
+	for (let index = 1; index < pieces.length; index++) {
+		const without = ask(readOf([...pieces.slice(0, index), ...pieces.slice(index + 1)]));
+		if (without && keptOf(name, without.elements) === whole) {
+			return `The piece "${pieces[index]}" of the footprint "${name}" changes nothing: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.`;
 		}
 	}
 	const footprint = footprintOfElements(name, made.elements);
 	if (typeof footprint === 'string') {
 		return footprint;
 	}
+	let sizes: Record<string, number | string | boolean> | undefined;
 	return {
 		footprint: parameters['fn'] === 'msop' ? { ...footprint, pads: renumberMsop(footprint.pads) } : footprint,
 		read,
-		standard: standard?.source,
-		sizes: sizesOf(read)
+		// A name with a size of the file's own is no longer the pattern the source gives.
+		standard: pieces.length === 1 ? standard?.source : undefined,
+		// Worked out when it is asked for: a board that is read asks for the pads alone.
+		get sizes() {
+			if (!sizes) {
+				const all = sizesOf(read);
+				const count = all['num_pins'];
+				sizes = { ...count === undefined ? {} : { 'num_pins': count }, ...changeablePieces(read, all) };
+			}
+			return sizes;
+		}
 	};
 }
 
@@ -360,22 +385,24 @@ export function footprintOfName(name: string): IBaseHalfBoardFootprint | string 
 const EXAMPLE_COUNTS = ['', '8', '4', '2', '3', '6', '16'];
 
 /**
- * The pieces a name of a family may change, as far as the library says them
- * of an example and a change of each changes the footprint (Boards, "The
- * command for agents", `footprints`).
+ * The pieces a name of a family may change, with the value a name has: as
+ * far as the library says them of the name and a change of each changes the
+ * footprint (Boards, "The command for agents", `footprint` and
+ * `footprints`). What the library names and no name changes, as the kind
+ * of a header's pins, is left out.
  */
-function piecesOfExample(named: IBaseHalfBoardNamedFootprint): Record<string, number | boolean> {
-	const whole = ask(named.read);
+function changeablePieces(read: string, sizes: Readonly<Record<string, number | string | boolean>>): Record<string, number | boolean> {
+	const whole = ask(read);
 	const pieces: Record<string, number | boolean> = {};
 	if (!whole) {
 		return pieces;
 	}
-	const text = JSON.stringify(whole.elements);
+	const text = keptOf(read, whole.elements);
 	const changes = (piece: string) => {
-		const changed = ask(`${named.read}_${piece}`);
-		return changed !== undefined && JSON.stringify(changed.elements) !== text;
+		const changed = ask(`${read}_${piece}`);
+		return changed !== undefined && keptOf(read, changed.elements) !== text;
 	};
-	for (const [key, value] of Object.entries(named.sizes)) {
+	for (const [key, value] of Object.entries(sizes)) {
 		if (key === 'num_pins' || !/^[a-z]+$/i.test(key)) {
 			continue;
 		}
@@ -418,7 +445,7 @@ export function footprintList(): IBaseHalfBoardFootprintList {
 			family,
 			example,
 			pads: named?.footprint.pads.length,
-			pieces: named ? piecesOfExample(named) : {},
+			pieces: named ? Object.fromEntries(Object.entries(named.sizes).filter((entry): entry is [string, number | boolean] => entry[0] !== 'num_pins' && typeof entry[1] !== 'string')) : {},
 			standard: STANDARD_FAMILIES.has(family)
 		});
 	}

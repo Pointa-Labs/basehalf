@@ -418,7 +418,7 @@ type SharedParameters =
 class SharedFileReader extends BaseHalfWorldFileReader {
 
 	constructor(text: string, set: ReadonlyMap<string, number> | undefined, private readonly file: string, files: IBaseHalfWorldSharedFiles | undefined, private readonly trail: readonly string[], private readonly read: Map<string, SharedParameters>) {
-		super(text, 'A shared file', set, { path: file, texts: files?.texts ?? new Map() });
+		super(text, 'A shared file', set, { path: file, texts: files?.texts ?? new Map(), set: files?.set });
 	}
 
 	take(): SharedParameters {
@@ -456,6 +456,9 @@ function sharedParametersOf(file: string, trail: readonly string[], files: IBase
 		return known;
 	}
 	const text = files?.texts.get(file);
+	// What was set from outside for this file's parameters, by name for the file that is read and by file for the files it uses.
+	const ofFile = files?.set?.get(file);
+	set = ofFile ? new Map([...set ?? [], ...ofFile]) : set;
 	const taken: SharedParameters = text === undefined
 		? { problem: `"${file}" ${BASEHALF_WORLD_FILE_NOT_THERE}.` }
 		: new SharedFileReader(text, set, file, files, trail, read).take();

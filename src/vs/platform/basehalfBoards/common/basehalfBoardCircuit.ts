@@ -21,7 +21,8 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'regulator'; readonly volts: number }
 	| { readonly is: 'resistor' }
 	| { readonly is: 'led' }
-	| { readonly is: 'button' }
+	/** Joins its two pins while it is pressed: pads 1 and 2, or the two pins `between` names. */
+	| { readonly is: 'button'; readonly between?: readonly [string, string] }
 	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined };
 
 /** The microcontrollers that are run. */
