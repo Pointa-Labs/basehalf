@@ -1,0 +1,58 @@
+--- a/source/SMLib/src/SmFilletSolver.cpp
++++ b/source/SMLib/src/SmFilletSolver.cpp
+@@ -879,7 +879,14 @@
+   double           dRadius, dStartAng, dEndAng;
+   SmAxis2Placement sRefFrame;
+ 
+-  if (   m_pFSG->GetFilletSurfaceGeneratorType() != SM_FSG_CIRCULAR
++  // A linear cross-section on a circular arc is as exact as a circular one: the
++  // line between the two rails, turned about the arc's axis, is a cone.  Left to
++  // the trace, both rails and the surface were cubic fits of circles (within the
++  // approximation tolerance, 4 times the edge's), and the faces beside them were
++  // then trimmed by curves that are not their true boundaries.
++  const SmBoolean bLinearXSect = ( m_pFSG->GetFilletSurfaceGeneratorType() == SM_FSG_LINEAR );
++
++  if (   ( m_pFSG->GetFilletSurfaceGeneratorType() != SM_FSG_CIRCULAR && ! bLinearXSect )
+       || !pCurve->IsArc(11,dAnalyticTol,sRefFrame,dRadius,dStartAng,dEndAng))
+     {
+       return SM_ERR;
+@@ -923,11 +930,35 @@
+   SER(pSurf1->EvaluatePoint(sStartUV1,sP1));   // sP1 = rail2 point
+   ReloadSurfaceOffsets();
+ 
+-  // allocate the arc from the points [centerPoint, sP0, sP1]
++  // allocate the arc from the points [centerPoint, sP0, sP1],
++  // or, for a linear cross-section, the line from sP0 to sP1
+   SmBSplineCurve * pArc = NULL ;
+-  SER(SmBSplineCurve::CreateArcFromPoints(m_crContext, 3,
+-                                          sArcCenter, sP0, sP1,
+-                                          SM_CO_QUADRATIC, pArc));
++  if ( bLinearXSect )
++    {
++      // The line has a length, lies in a plane with the axis, and stays off it;
++      // otherwise the trace makes the surface as before.
++      const SmVector3d sAxis   = sRefFrame.GetZAxis();
++      const SmVector3d sFrom0  = sP0 - sRefFrame.GetOrigin();
++      const SmVector3d sFrom1  = sP1 - sRefFrame.GetOrigin();
++      const SmVector3d sOut0   = sFrom0 - sAxis*(sFrom0.Dot(sAxis));
++      const SmVector3d sOut1   = sFrom1 - sAxis*(sFrom1.Dot(sAxis));
++      const SmVector3d sAcross = sOut0 * sOut1;
++      if (   sP0.DistanceBetween(sP1) < dAnalyticTol
++          || sOut0.Length() < dAnalyticTol
++          || sOut1.Length() < dAnalyticTol
++          || sAcross.Length() > dAnalyticTol * sOut0.Length() * sOut1.Length()
++          || sOut0.Dot(sOut1) < 0.0 )
++        {
++          return SM_ERR;
++        }
++      SER(SmBSplineCurve::CreateLineSegment(m_crContext, 3, sP0, sP1, pArc));
++    }
++  else
++    {
++      SER(SmBSplineCurve::CreateArcFromPoints(m_crContext, 3,
++                                              sArcCenter, sP0, sP1,
++                                              SM_CO_QUADRATIC, pArc));
++    }
+ 
+   // Determine if we need to reverse the axis of revolution
+   // let sVec = Point on Rail - circularFilletEdge Origin

@@ -11,11 +11,12 @@
 	"exports": "_malloc,_free,_bh_version,_bh_box,_bh_cylinder,_bh_cone,_bh_sphere,_bh_torus,_bh_extrude,_bh_revolve,_bh_placed,_bh_mirrored,_bh_combine,_bh_fillet,_bh_chamfer,_bh_shell,_bh_faces,_bh_edges,_bh_face_at,_bh_edge_near,_bh_bounds,_bh_measure,_bh_shared,_bh_surfaces,_bh_distance,_bh_gap,_bh_mesh,_bh_buffer,_bh_buffer_count,_bh_step,_bh_text,_bh_release,_bh_bodies,_bh_doubles,_bh_error",
 	"module": {
 		"file": "basehalfWorldKernel.wasm",
-		"bytes": 4958791,
-		"sha256": "e0a904902816a525290d14c5f8b618262d5c012f8805f59d54406bb97c181855"
+		"bytes": 4959397,
+		"sha256": "8ae92e5cb362886989ed22f163e37cee478a09dbbb1f1b2c755131f1d6ca4c37"
 	},
 	"patches": {
-		"0001-rounding-at-a-seam.diff": "cfe5ea2eef5fd6d279958c0c943746d46225ae99fe0fa3796930770c0f409ff6"
+		"0001-rounding-at-a-seam.diff": "cfe5ea2eef5fd6d279958c0c943746d46225ae99fe0fa3796930770c0f409ff6",
+		"0002-flat-cut-on-a-circle-is-a-cone.diff": "3c6581dcf9f776c69e99c8d877746bfe4a409175be8f3fa5a31c1aea3346cb3c"
 	},
 	"sources": {
 		"basehalfWorldKernel.h": "8096ec144afb5788949da0b4db945f8a062d8a66cf61bb651897e6a4851c2d59",

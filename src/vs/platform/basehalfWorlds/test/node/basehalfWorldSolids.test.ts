@@ -376,6 +376,26 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 		assert.ok(ring.kind === 'torus' && Math.abs(ring.radius! - 10) < 1e-9 && Math.abs(ring.tube! - 2) < 1e-9 && Math.abs(ring.axis!.along[2]) === 1);
 	});
 
+	test('a flat cut on a circle is a cone, and the body it leaves measures the same whichever way it lies', () => {
+		// What the kernel as published fitted with a spline that left the body open by a hair, so that its volume changed with its direction.
+		const exact = Math.PI * 16 - 2 * (Math.PI * 0.2 - Math.PI * 0.2 / 3 * (1 + 0.8 + 0.64));
+		const pin = (from: string, to: string) => part(`{ "name": "rod", "do": "cylinder", "from": ${from}, "to": ${to}, "radius": 1 }`, '{ "name": "ends", "do": "chamfer", "edges": [{ "around": "rod.from" }, { "around": "rod.to" }], "distance": 0.2 }');
+		for (const [from, to] of [['[0, 0, -8]', '[0, 0, 8]'], ['[-8, 0, 0]', '[8, 0, 0]'], ['[0, 0, 0]', '[9.237604307, 9.237604307, 9.237604307]']]) {
+			const built = pin(from, to);
+			const volume = builder.measure(built)!.volume;
+			// True to a millionth of itself, which the spline was not by thirty times.
+			assert.ok(Math.abs(volume - exact) < exact * 1e-6, `${from}: ${volume - exact}`);
+			assert.deepStrictEqual(builder.faceList(built).filter(face => face.names[0] === 'ends').map(face => face.kind), ['cone', 'cone']);
+		}
+		// The rim of a hole in a plate, cut flat: the ring that is taken away, by its formula.
+		const plate = '{ "name": "plate", "do": "box", "from": [0, 0, 0], "to": [20, 20, 6] }';
+		const bore = '{ "name": "bore", "do": "hole", "from": [10, 10, 6], "to": [10, 10, 0], "radius": 3, "through": true }';
+		const plain = builder.measure(built(part(plate, bore)))!.volume;
+		const eased = builder.measure(built(part(plate, bore, '{ "name": "lead", "do": "chamfer", "edges": { "between": ["bore.side", "plate.+z"] }, "distance": 1 }')))!.volume;
+		// A ring of a triangle 1 by 1 turned about the hole's axis, its middle a third of the way out.
+		assert.ok(Math.abs(plain - eased - 2 * Math.PI * (3 + 1 / 3) * 0.5) < 1e-3, `${plain - eased}`);
+	});
+
 	test('objects that come near each other are listed with the distance between them', () => {
 		const world = (gap: number) => readBaseHalfWorld(`{ "world": 1, "objects": [
 			{ "name": "left", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 10, 10] } ] },

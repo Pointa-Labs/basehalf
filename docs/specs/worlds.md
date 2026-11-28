@@ -318,12 +318,29 @@ mode but `add`.
 
 The report of a built world has, for each object: its steps, each `built`,
 `failed` with its error, or `not tried`; the body's volume and surface area,
-each true to a millionth of itself and written with seven figures; the box
+each written with seven figures; the box
 that holds it; the number of faces; whether it is closed; and the number
 of `pieces` it is in. The
 volume and the area take about as long to work out as the body took to
 build, so they are worked out when a report is asked for, and not for a
 card or a view.
+
+How true a volume is depends on what the body's faces are (measured on
+2026-11-29 over twenty bodies, each in twelve directions):
+
+- A body whose faces are planes, cylinders, cones, spheres, and tori that
+  meet in lines and circles is true to a millionth of itself. Boxes,
+  holes, rounds and flat cuts along straight edges and circles, and what
+  hollowing makes of them are such bodies.
+- Where two round faces meet in another curve, or a plane cuts a cylinder
+  on a slant, the kernel holds that edge as a fitted curve. Such a body is
+  true to a millionth too in what was measured, and no finer however it
+  is asked.
+- A round or a flat cut along such an edge, or against a sphere, is a
+  fitted face, within 0.00004 mm of the true one. A body with one is true
+  to between a millionth and a hundred-thousandth of itself, the worse the
+  more slender it is; its error is about 0.000013 mm times the length of
+  the fitted edges times their distance from the body's middle.
 
 ## Objects from other files
 
