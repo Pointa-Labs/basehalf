@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
-import { Schemas } from '../../../../../base/common/network.js';
+import { FileAccess, Schemas } from '../../../../../base/common/network.js';
 import { joinPath } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
@@ -15,9 +15,10 @@ import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common
 import { IBaseHalfWorldBuiltObjectData } from '../../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
 import { IEnvironmentService } from '../../../../../platform/environment/common/environment.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
+import { IResolveMetadataFileOptions } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
-import { IBaseHalfWorldBuilt, IBaseHalfWorldEngineService, IBaseHalfWorldWanted } from '../../browser/basehalfWorldEngineService.js';
+import { BASEHALF_WORLD_BOARD_LIBRARIES_MODULE, IBaseHalfWorldBuilt, IBaseHalfWorldEngineService, IBaseHalfWorldWanted } from '../../browser/basehalfWorldEngineService.js';
 import { BaseHalfWorldPictureService } from '../../browser/basehalfWorldPictures.js';
 import { baseHalfWorldPictureKey, parseBaseHalfWorldPictureEntry } from '../../common/basehalfWorldPictureCache.js';
 import { baseHalfWorldVersion } from '../../common/basehalfWorlds.js';
@@ -170,8 +171,8 @@ suite('BaseHalfWorldPictureService', () => {
 				height: 30
 			}],
 			forgotten: [],
-			made: { picture: { resource: PICTURE.with({ query: 'basehalfWorldPicture=3%3A10-200' }).toString(), width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
-			entry: { version: '3:10-200', picture: { width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
+			made: { picture: { resource: PICTURE.with({ query: 'basehalfWorldPicture=4%3A10-200' }).toString(), width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
+			entry: { version: '4:10-200', picture: { width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
 			known: [true, undefined, true]
 		});
 
@@ -205,7 +206,7 @@ suite('BaseHalfWorldPictureService', () => {
 			where: ['objects[0].steps[1].radius', 6],
 			builds: 0,
 			// The words are kept: the next window says them without reading the file.
-			entry: { version: '3:10-200', ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: first.message, path: 'objects[0].steps[1].radius', line: 6 } },
+			entry: { version: '4:10-200', ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: first.message, path: 'objects[0].steps[1].radius', line: 6 } },
 			picture: false
 		});
 
@@ -234,7 +235,7 @@ suite('BaseHalfWorldPictureService', () => {
 			picture: true,
 			problem: undefined,
 			ok: true,
-			kept: '3:10-200'
+			kept: '4:10-200'
 		});
 	});
 
@@ -262,9 +263,9 @@ suite('BaseHalfWorldPictureService', () => {
 		}, {
 			same: true,
 			heights: [30, 45],
-			version: 'basehalfWorldPicture=3%3A11-200',
+			version: 'basehalfWorldPicture=4%3A11-200',
 			known: [undefined, true, true],
-			kept: '3:11-200'
+			kept: '4:11-200'
 		});
 	});
 
@@ -299,9 +300,9 @@ suite('BaseHalfWorldPictureService', () => {
 			kept: (await entry())?.version
 		}, {
 			heights: [45],
-			version: 'basehalfWorldPicture=3%3A11-200',
+			version: 'basehalfWorldPicture=4%3A11-200',
 			known: [undefined, true, true],
-			kept: '3:11-200'
+			kept: '4:11-200'
 		});
 
 		// An entry whose picture is gone is made again.
@@ -384,6 +385,144 @@ suite('BaseHalfWorldPictureService', () => {
 		assert.strictEqual(later.engine.builds.length, 1);
 	});
 
+	test('a world is read with the files it shares sizes with: a changed size is told and built, the entry holds while the sizes hold, and an error that is the shared file\'s goes when that file is there', async () => {
+		const SIZES = URI.file('/workspace/parts/sizes.world.json');
+		const sizes = (height: number) => `{ "world": 1, "parameters": { "height": ${height} }, "objects": [] }`;
+		const sized = '{ "world": 1,\n "shared": ["sizes.world.json"],\n "objects": [ { "name": "part", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [40, 20, "height"] } ] } ] }';
+		await write(sized);
+		const { service, engine } = openWindow();
+		const told: string[] = [];
+		store.add(service.onDidChangeWorld(world => told.push(world.path)));
+
+		// The file of sizes is not there: the world is refused at the place that names it, and nothing is built.
+		const refused = await service.picture(WORLD, '10-200');
+		assert.deepStrictEqual({ refused, builds: engine.builds.length, entry: await entry() }, {
+			refused: { ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: '"sizes.world.json" is not there or cannot be read.', path: 'shared[0]', line: 2 } },
+			builds: 0,
+			// The words are kept with the file they may be of, which was not there.
+			entry: { version: '4:10-200', used: [{ path: SIZES.path }], ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: '"sizes.world.json" is not there or cannot be read.', path: 'shared[0]', line: 2 } }
+		});
+
+		// The file of sizes appears: who draws the card is told, and the world builds with its size, though its own file is as it was.
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(30)));
+		await until(() => told.length === 1);
+		const made = await service.picture(WORLD, '10-200');
+		const first = baseHalfWorldVersion(await fileService.resolve(SIZES, { resolveMetadata: true }));
+		assert.deepStrictEqual({ told, picture: !!made.picture, problem: made.problem, heights: engine.builds.map(build => heightOf(build.world)), used: (await entry())?.used }, {
+			told: [WORLD.path], picture: true, problem: undefined, heights: [30], used: [{ path: SIZES.path, version: first }]
+		});
+
+		// The size changes in the one file: the picture the window has is of the size before.
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(145)));
+		await until(() => told.length === 2);
+		assert.deepStrictEqual({ known: service.peek(WORLD, '10-200'), last: service.last(WORLD) === made }, { known: undefined, last: true });
+		const again = await service.picture(WORLD, '10-200');
+		assert.deepStrictEqual({ heights: engine.builds.map(build => heightOf(build.world)), address: again.picture?.resource.query !== made.picture?.resource.query }, { heights: [30, 145], address: true });
+
+		// The next window holds the entry while the sizes are as they were read, and makes the picture again when they are not.
+		const second = openWindow();
+		await second.service.picture(WORLD, '10-200');
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(20)));
+		const third = openWindow();
+		await third.service.picture(WORLD, '10-200');
+		assert.deepStrictEqual({ builds: [second.engine.builds.length, third.engine.builds.length], height: heightOf(third.engine.builds[0].world) }, { builds: [0, 1], height: 20 });
+
+		// The kept words of a refused world hold no longer than the shared file they are of: a window that opens after it was taken away says so anew.
+		await fileService.del(SIZES);
+		const fourth = openWindow();
+		const gone = await fourth.service.picture(WORLD, '10-200');
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(60)));
+		const fifth = openWindow();
+		const back = await fifth.service.picture(WORLD, '10-200');
+		assert.deepStrictEqual({ gone: gone.problem?.path, back: [!!back.picture, fifth.engine.builds.length, heightOf(fifth.engine.builds[0].world)] }, { gone: 'shared[0]', back: [true, 1, 60] });
+	});
+
+	test('the picture of a world with a board is made again with other libraries of boards, and a world without a board never asks for them', async () => {
+		const BOARD = URI.file('/workspace/parts/main.board.json');
+		const LIBRARIES = FileAccess.asFileUri(BASEHALF_WORLD_BOARD_LIBRARIES_MODULE);
+		const withBoard = '{ "world": 1, "objects": [ { "name": "pcb", "board": "main.board.json" } ] }';
+		await fileService.writeFile(BOARD, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [46, 30] } }'));
+		await fileService.writeFile(LIBRARIES, VSBuffer.fromString('the libraries'));
+		const librariesNow = async () => baseHalfWorldVersion(await fileService.resolve(LIBRARIES, { resolveMetadata: true }));
+		// What asks the disk for the libraries' version.
+		const asked: string[] = [];
+		const resolve = fileService.resolve.bind(fileService);
+		fileService.resolve = ((resource: URI, options?: IResolveMetadataFileOptions) => {
+			if (resource.toString() === LIBRARIES.toString()) {
+				asked.push(resource.path);
+			}
+			return resolve(resource, options as IResolveMetadataFileOptions);
+		}) as typeof fileService.resolve;
+
+		// A world without a board: its entry records no libraries, and none were asked for, in the window that made it and in the next.
+		await write(boxWorld(30));
+		const plain = openWindow();
+		await plain.service.picture(WORLD, '10-200');
+		const plainNext = openWindow();
+		await plainNext.service.picture(WORLD, '10-200');
+		assert.deepStrictEqual({ libraries: (await entry())?.boardLibraries, asked, builds: [plain.engine.builds.length, plainNext.engine.builds.length] }, { libraries: undefined, asked: [], builds: [1, 0] });
+
+		// A world with a board records the libraries its picture was made with.
+		await write(withBoard);
+		const first = openWindow();
+		const made = await first.service.picture(WORLD, '11-200');
+		const before = await librariesNow();
+		assert.deepStrictEqual({ libraries: (await entry())?.boardLibraries, asked: asked.length > 0 }, { libraries: before, asked: true });
+
+		// The same BaseHalf opens again: the picture holds.
+		const second = openWindow();
+		const cached = await second.service.picture(WORLD, '11-200');
+		assert.deepStrictEqual({ builds: second.engine.builds.length, same: cached.picture?.resource.toString() === made.picture?.resource.toString() }, { builds: 0, same: true });
+
+		// A BaseHalf with other libraries: the board file and the world file are as they were, and the picture is made again.
+		await fileService.writeFile(LIBRARIES, VSBuffer.fromString('the libraries of the next release'));
+		const third = openWindow();
+		const remade = await third.service.picture(WORLD, '11-200');
+		assert.deepStrictEqual({
+			builds: third.engine.builds.length,
+			libraries: (await entry())?.boardLibraries === await librariesNow(),
+			changed: before !== await librariesNow(),
+			address: remade.picture?.resource.query !== made.picture?.resource.query
+		}, { builds: 1, libraries: true, changed: true, address: true });
+	});
+
+	test('a build in which the libraries of boards could not be loaded shows what built and is not kept: the next window builds again', async () => {
+		const BOARD = URI.file('/workspace/parts/main.board.json');
+		await write('{ "world": 1, "objects": [ { "name": "part", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [40, 20, 30] } ] }, { "name": "pcb", "board": "main.board.json" } ] }');
+		await fileService.writeFile(BOARD, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [46, 30] } }'));
+		await fileService.writeFile(FileAccess.asFileUri(BASEHALF_WORLD_BOARD_LIBRARIES_MODULE), VSBuffer.fromString('the libraries'));
+		const pcb = (error?: string): IBaseHalfWorldBuiltObjectData => ({ ...builtObject(error === undefined ? [{ name: 'board', state: 'built' }] : []), name: 'pcb', ...(error !== undefined ? { error, bounds: undefined } : {}) });
+
+		// A window whose libraries load: the picture is kept.
+		const first = openWindow();
+		first.engine.answers = () => ({ ok: true, objects: [builtObject([{ name: 'body', state: 'built' }]), pcb()], interferences: [], picture: drawnPicture(), took: 1 });
+		const good = await first.service.picture(WORLD, '10-200');
+		assert.deepStrictEqual([(await entry())?.version, good.failedObjects], ['4:10-200', 0]);
+
+		// The board changes, and in this window the libraries cannot be loaded: the board fails alone, which is not the files'.
+		await fileService.writeFile(BOARD, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [150, 30] } }'));
+		const second = openWindow();
+		const failure = 'The libraries of boards could not be loaded: the bundle is not there';
+		second.engine.answers = () => ({ ok: false, objects: [builtObject([{ name: 'body', state: 'built' }]), pcb('The file main.board.json cannot be read as a board: the bundle is not there.')], interferences: [], picture: drawnPicture(), took: 1, failure });
+		const made = await second.service.picture(WORLD, '10-200');
+		assert.deepStrictEqual({
+			// The card shows what built, and its mark counts the board.
+			made: { picture: !!made.picture, ok: made.ok, failedObjects: made.failedObjects, problem: made.problem },
+			// Nothing of the build is kept, and the entry of the picture it replaced is gone with that picture.
+			kept: [await fileService.exists(ENTRY), await fileService.exists(PICTURE)],
+			// The window does not take the picture of the build that failed for the one before it.
+			address: made.picture?.resource.query !== good.picture?.resource.query,
+			again: await second.service.picture(WORLD, '10-200') === made,
+			builds: second.engine.builds.length
+		}, { made: { picture: true, ok: false, failedObjects: 1, problem: undefined }, kept: [false, true], address: true, again: true, builds: 1 });
+
+		// The next window builds again, and with the libraries the picture is kept.
+		const third = openWindow();
+		third.engine.answers = first.engine.answers;
+		const rebuilt = await third.service.picture(WORLD, '10-200');
+		assert.deepStrictEqual([third.engine.builds.length, rebuilt.failedObjects, (await entry())?.version, (await entry())?.failure], [1, 0, '4:10-200', undefined]);
+	});
+
 	test('a picture is of the world and of the files it uses: a part that changes is told, and the next picture is built with what it holds then', async () => {
 		await write(deviceWorld());
 		await fileService.writeFile(LID, VSBuffer.fromString(boxWorld(2)));
@@ -425,7 +564,7 @@ suite('BaseHalfWorldPictureService', () => {
 		}, {
 			lids: [2, 12],
 			used: [{ path: LID.path, version: second }],
-			version: '3:10-200',
+			version: '4:10-200',
 			address: true,
 			known: [true, true],
 			told: 1,
@@ -504,7 +643,7 @@ suite('BaseHalfWorldPictureService', () => {
 		}, {
 			marked: { picture: true, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 1 },
 			// The counts are kept, so that the next window marks the card without building.
-			kept: { version: '3:10-200', used: 1, picture: { width: 8, height: 6 }, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 1 },
+			kept: { version: '4:10-200', used: 1, picture: { width: 8, height: 6 }, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 1 },
 			// The error names the file, and its place is where the world names the object.
 			nothing: { ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 0, problem: { kind: 'nothingBuilt', message: missing, path: 'objects[0]', line: 4 } }
 		});
@@ -532,6 +671,6 @@ suite('BaseHalfWorldPictureService', () => {
 		// A file that is gone is not read: the card says so, and nothing is built.
 		await fileService.del(WORLD);
 		const gone = await second.service.picture(WORLD, '11-0');
-		assert.deepStrictEqual([gone.problem?.kind, gone.picture, second.engine.builds.length, (await entry())?.version], ['unreadable', undefined, 1, '3:10-200']);
+		assert.deepStrictEqual([gone.problem?.kind, gone.picture, second.engine.builds.length, (await entry())?.version], ['unreadable', undefined, 1, '4:10-200']);
 	});
 });

@@ -6,8 +6,10 @@
 import * as assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { baseHalfWorldEditable } from '../../../../../platform/basehalfWorlds/common/basehalfWorldEdits.js';
+import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
+import { IBaseHalfWorldSharedFiles } from '../../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 import { enclosureWorld } from '../../../../../platform/basehalfWorlds/test/common/basehalfWorldTestWorlds.js';
-import { baseHalfWorldNumbers, baseHalfWorldStepNameOfFace, IBaseHalfWorldNumbersSection } from '../../common/basehalfWorldNumbers.js';
+import { baseHalfWorldNumbers, baseHalfWorldSharedNumbers, baseHalfWorldStepNameOfFace, IBaseHalfWorldNumbersSection } from '../../common/basehalfWorldNumbers.js';
 
 suite('BaseHalf: what the panel of numbers of the world view shows', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -83,6 +85,49 @@ suite('BaseHalf: what the panel of numbers of the world view shows', () => {
 		assert.deepStrictEqual(lines(baseHalfWorldNumbers(enclosure, { object: 'shell', face: { name: 'usb.side.2', point } })[2]), ['usb | extrude', 'at: length/2 - 6 0 12', 'slot: 9 3.4', 'span: 0 12']);
 		// A face whose step the file no longer has shows the object alone.
 		assert.deepStrictEqual(baseHalfWorldNumbers(enclosure, { object: 'shell', face: { name: 'lug.side', point } }).map(section => section.id), ['parameters', 'object:shell']);
+	});
+
+	test('the parameters a world takes from shared files stand before its own, those of one file together under that file, and each field knows its file', () => {
+		// The product takes its sizes from a file of sizes, which takes the wall from a file of units, and from the board file.
+		const files: Record<string, string> = {
+			'../common/units.world.json': '{ "world": 1, "parameters": { "wall": 2.0 }, "objects": [] }',
+			'sizes.world.json': '{ "world": 1, "shared": ["../common/units.world.json"],\n\t"parameters": { "board_w": 65, "inner": "board_w - 2 * wall" }, "objects": [] }',
+			'main.board.json': '{ "board": 1, "parameters": { "pitch": 2.54 }, "outline": { "rect": [65, 30] } }',
+			// A shared file that gives no parameter has no section.
+			'empty.world.json': '{ "world": 1, "objects": [] }'
+		};
+		const text = `{ "world": 1, "shared": ["sizes.world.json", "main.board.json", "empty.world.json"], "parameters": { "gap": 0.3 },
+	"objects": [ { "name": "tray", "steps": [ { "name": "floor", "do": "box", "from": [0, 0, 0], "to": ["inner + gap", 30, "wall"] } ] } ] }`;
+		const shared: IBaseHalfWorldSharedFiles = { path: 'product.world.json', texts: new Map(Object.entries(files)) };
+		const world = readBaseHalfWorld(text, { shared }).world!;
+		const numbers = baseHalfWorldSharedNumbers(world.sharedParameters, shared, file => `device/${file}`.replace('device/../', ''));
+		assert.deepStrictEqual(numbers.map(file => [file.file, file.path, file.parameters.map(row => row.name)]), [
+			// In the order the world has the parameters: the file a shared file shares comes before it.
+			['../common/units.world.json', 'common/units.world.json', ['wall']],
+			['sizes.world.json', 'device/sizes.world.json', ['board_w', 'inner']],
+			['main.board.json', 'device/main.board.json', ['pitch']]
+		]);
+
+		const sections = baseHalfWorldNumbers(baseHalfWorldEditable(text), undefined, undefined, numbers);
+		assert.deepStrictEqual(sections.map(lines), [
+			['common/units.world.json | Parameters', 'wall: 2.0'],
+			['device/sizes.world.json | Parameters', 'board_w: 65', 'inner: board_w - 2 * wall'],
+			['device/main.board.json | Parameters', 'pitch: 2.54'],
+			['Parameters', 'gap: 0.3']
+		]);
+		assert.deepStrictEqual(sections.map(section => section.id), ['shared:../common/units.world.json', 'shared:sizes.world.json', 'shared:main.board.json', 'parameters']);
+		// A shared parameter is a number of the file it is written in: the field says which, and its change is named as a parameter's.
+		assert.deepStrictEqual(sections[1].rows[1].fields[0], { place: 'parameters.inner', text: 'board_w - 2 * wall', expression: true, file: 'shared', sharedFile: 'sizes.world.json', label: 'device/sizes.world.json inner', change: 'Change inner' });
+		assert.deepStrictEqual(sections[0].rows[0].fields[0], { place: 'parameters.wall', text: '2.0', expression: false, file: 'shared', sharedFile: '../common/units.world.json', label: 'common/units.world.json wall', change: 'Change wall' });
+		assert.deepStrictEqual(sections[3].rows[0].fields[0], { place: 'parameters.gap', text: '0.3', expression: false, file: 'world', label: 'gap', change: 'Change gap' });
+		// With a selection the shared parameters stay at the top.
+		assert.deepStrictEqual(baseHalfWorldNumbers(baseHalfWorldEditable(text), { object: 'tray' }, undefined, numbers).map(section => section.id).slice(2), ['shared:main.board.json', 'parameters', 'object:tray']);
+
+		// A world that shares nothing, and one whose shared files were not read, shows none.
+		assert.deepStrictEqual([baseHalfWorldSharedNumbers(undefined, shared, file => file), baseHalfWorldSharedNumbers(world.sharedParameters, undefined, file => file)], [[], []]);
+		// A shared file whose text is gone shows no section, and the others stay.
+		const without: IBaseHalfWorldSharedFiles = { path: shared.path, texts: new Map([...shared.texts].filter(([file]) => file !== 'main.board.json')) };
+		assert.deepStrictEqual(baseHalfWorldSharedNumbers(world.sharedParameters, without, file => file).map(file => file.file), ['../common/units.world.json', 'sizes.world.json']);
 	});
 
 	test('a face of an object taken from another file shows its place in the world\'s file and its step in the part\'s file', () => {

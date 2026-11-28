@@ -8,14 +8,17 @@
 // starts it, reads, lays out, routes, and checks a board in this thread, so
 // that drawing the copper never holds up the window, and draws the picture of
 // a card. The same text gives the same copper, so it keeps what it built of
-// the texts it was given last.
+// the texts it was given last, each with the texts of the files it shares
+// sizes with (Worlds, "Sizes that files share").
 
 import { type IBaseHalfBoardBuild, type IBaseHalfBoardEngine, buildBaseHalfBoard } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
 import type { IBaseHalfBoardFileError } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { drawBaseHalfBoardPicture } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardPicture.js';
 import { readBaseHalfBoard } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardReport.js';
+import type { IBaseHalfWorldSharedFiles } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldShared.js';
 import { baseHalfBoardFrame } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardLook.js';
+import { baseHalfWorldTextKey } from '../../../src/vs/workbench/basehalf/worlds/common/basehalfWorldTextKey.js';
 import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, type BaseHalfBoardBuildReply, type BaseHalfBoardWorkerRequest, type IBaseHalfBoardBuildRequest, type IBaseHalfBoardPartData, type IBaseHalfBoardPictureData } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardWorkerProtocol.js';
 
 interface IWorkerScope {
@@ -28,16 +31,16 @@ type Made =
 	| { readonly errors: readonly IBaseHalfBoardFileError[]; readonly build?: undefined }
 	| { readonly errors?: undefined; readonly build: IBaseHalfBoardBuild; readonly parts: readonly IBaseHalfBoardPartData[]; readonly ok: boolean; readonly routing: string | undefined };
 
-/** The texts whose boards are kept. The one built longest ago goes first. */
+/** The texts whose boards are kept, each with the texts of the files it shares sizes with. The one built longest ago goes first. */
 const BOARDS_KEPT = 6;
 
 const scope = globalThis as unknown as IWorkerScope;
 let engine: IBaseHalfBoardEngine | undefined;
 const made = new Map<string, Made>();
 
-function make(text: string): Made {
+function make(text: string, shared: IBaseHalfWorldSharedFiles | undefined): Made {
 	const loaded = engine!;
-	const reading = readBaseHalfBoard(text, name => loaded.footprint(name));
+	const reading = readBaseHalfBoard(text, name => loaded.footprint(name), shared);
 	if (!reading.board) {
 		return { errors: reading.errors };
 	}
@@ -53,11 +56,13 @@ function make(text: string): Made {
 
 function build(request: IBaseHalfBoardBuildRequest): { reply: BaseHalfBoardBuildReply; transfer: Transferable[] } {
 	const started = performance.now();
-	let board = made.get(request.text);
+	// A board that shares sizes is another board when a shared size changed, though its own text is the same.
+	const kept = baseHalfWorldTextKey(request.text, request.shared);
+	let board = made.get(kept);
 	// Taking it out and putting it back makes it the newest.
-	made.delete(request.text);
-	board ??= make(request.text);
-	made.set(request.text, board);
+	made.delete(kept);
+	board ??= make(request.text, request.shared);
+	made.set(kept, board);
 	for (const text of made.keys()) {
 		if (made.size <= BOARDS_KEPT) {
 			break;
@@ -110,7 +115,7 @@ scope.onmessage = event => {
 				scope.postMessage(reply, transfer);
 			} catch (error) {
 				// The engine failed in a way no file accounts for: what it kept of this text is not kept.
-				made.delete(request.text);
+				made.delete(baseHalfWorldTextKey(request.text, request.shared));
 				const reply: BaseHalfBoardBuildReply = { type: 'basehalf.board.broke', id: request.id, message: String((error as Error)?.message ?? error) };
 				scope.postMessage(reply);
 			}

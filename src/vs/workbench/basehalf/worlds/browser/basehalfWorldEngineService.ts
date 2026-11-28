@@ -6,10 +6,11 @@
 import { mainWindow } from '../../../../base/browser/window.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { FileAccess } from '../../../../base/common/network.js';
+import { AppResourcePath, FileAccess } from '../../../../base/common/network.js';
 import { mark } from '../../../../base/common/performance.js';
 import { IBaseHalfWorldUsedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_WORLD_WORKER_BOARDS, BASEHALF_WORLD_WORKER_FAILED, BASEHALF_WORLD_WORKER_LOADED, BASEHALF_WORLD_WORKER_READY, BaseHalfWorldBuildReply, IBaseHalfWorldBuildRequest, IBaseHalfWorldBuiltObjectData, IBaseHalfWorldForgetRequest, IBaseHalfWorldInterferenceData, IBaseHalfWorldPictureData, IBaseHalfWorldPictureRequest, IBaseHalfWorldWorkerStart, isBaseHalfWorldBuildReply } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
@@ -29,6 +30,8 @@ export interface IBaseHalfWorldWanted {
 	readonly used?: IBaseHalfWorldUsedFiles;
 	/** The text of each board file the world uses, by its path, which the engine reads (docs/specs/worlds.md, "A board in a world"). */
 	readonly boards?: ReadonlyMap<string, string>;
+	/** The files each of those boards shares sizes with, by the board's path, with which the engine reads the board (docs/specs/worlds.md, "Sizes that files share"). */
+	readonly boardShared?: ReadonlyMap<string, IBaseHalfWorldSharedFiles>;
 }
 
 /** A world as the engine built it. */
@@ -41,6 +44,8 @@ export interface IBaseHalfWorldBuilt {
 	readonly picture: IBaseHalfWorldPictureData | undefined;
 	/** How long the build took in the worker, in milliseconds. */
 	readonly took: number;
+	/** What failed in this build that is not the files', such as the libraries of boards that could not be loaded. Such a build is shown and not kept. */
+	readonly failure?: string;
 }
 
 /**
@@ -66,7 +71,7 @@ export interface IBaseHalfWorldEngineService {
 const engineRoot = 'vs/../../extensions/basehalf/world-engine-out';
 const kernelModule = 'vs/../../extensions/basehalf/world-kernel/basehalfWorldKernel.wasm';
 /** The libraries of boards, which the worker loads for the first world that names a board. */
-const boardEngineModule = 'vs/../../extensions/basehalf/board-engine-out/boardEngine.js';
+export const BASEHALF_WORLD_BOARD_LIBRARIES_MODULE: AppResourcePath = 'vs/../../extensions/basehalf/board-engine-out/boardEngine.js';
 /** The mark the window sets when the worker of worlds loaded the libraries of boards, by which a check tells that a world without a board never loads them. */
 export const BASEHALF_WORLD_ENGINE_BOARDS_MARK = 'basehalf/worldEngine/didLoadBoardLibraries';
 /** The worker ends after it was not used for this long; what it kept is built again when it is next needed. */
@@ -98,7 +103,8 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 
 	build(key: string, world: IBaseHalfWorld, wanted: IBaseHalfWorldWanted): Promise<IBaseHalfWorldBuilt | undefined> {
 		this.idle.clear();
-		const request: IBaseHalfWorldBuildRequest = { type: 'basehalf.world.build', id: this.nextId++, key, world, used: wanted.used, boardTexts: wanted.boards && wanted.boards.size > 0 ? wanted.boards : undefined, picture: wanted.picture, meshes: wanted.meshes ?? false, checks: wanted.checks ?? false };
+		const boards = wanted.boards && wanted.boards.size > 0 ? wanted.boards : undefined;
+		const request: IBaseHalfWorldBuildRequest = { type: 'basehalf.world.build', id: this.nextId++, key, world, used: wanted.used, boardTexts: boards, boardShared: boards && wanted.boardShared && wanted.boardShared.size > 0 ? wanted.boardShared : undefined, picture: wanted.picture, meshes: wanted.meshes ?? false, checks: wanted.checks ?? false };
 		return new Promise((resolve, reject) => {
 			const entry: IWaiting = { request, resolve, reject };
 			// A newer build of the same key takes the place of one that has not begun.
@@ -154,7 +160,7 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 
 	private answer(reply: BaseHalfWorldBuildReply): void {
 		if (reply.type === 'basehalf.world.built') {
-			this.finish(reply.id, { ok: reply.ok, objects: reply.objects, interferences: reply.interferences, picture: reply.picture, took: reply.took }, undefined);
+			this.finish(reply.id, { ok: reply.ok, objects: reply.objects, interferences: reply.interferences, picture: reply.picture, took: reply.took, ...(reply.failure !== undefined ? { failure: reply.failure } : {}) }, undefined);
 		} else {
 			this.finish(reply.id, undefined, new Error(reply.message));
 		}
@@ -179,7 +185,7 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 			worker.onmessage = event => {
 				const data = event.data as { readonly type?: unknown; readonly message?: unknown } | undefined;
 				if (data?.type === BASEHALF_WORLD_WORKER_LOADED) {
-					const begin: IBaseHalfWorldWorkerStart = { type: 'basehalf.world.start', moduleUrl: FileAccess.asBrowserUri(kernelModule).toString(true), boardEngineUrl: FileAccess.asBrowserUri(boardEngineModule).toString(true) };
+					const begin: IBaseHalfWorldWorkerStart = { type: 'basehalf.world.start', moduleUrl: FileAccess.asBrowserUri(kernelModule).toString(true), boardEngineUrl: FileAccess.asBrowserUri(BASEHALF_WORLD_BOARD_LIBRARIES_MODULE).toString(true) };
 					worker.postMessage(begin);
 				} else if (data?.type === BASEHALF_WORLD_WORKER_READY) {
 					started = true;

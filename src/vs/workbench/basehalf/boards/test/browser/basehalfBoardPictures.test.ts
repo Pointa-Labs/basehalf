@@ -18,6 +18,7 @@ import { BASEHALF_BOARD_ENGINE_MODULE, BASEHALF_BOARD_WORKER_MODULE, IBaseHalfBo
 import { BaseHalfBoardPictureService } from '../../browser/basehalfBoardPictures.js';
 import { baseHalfBoardPictureKey, parseBaseHalfBoardPictureEntry } from '../../common/basehalfBoardPictureCache.js';
 import { IBaseHalfBoardPictureData } from '../../common/basehalfBoardWorkerProtocol.js';
+import { baseHalfBoardVersion } from '../../common/basehalfBoards.js';
 
 const BOARD = URI.file('/workspace/device/main.board.json');
 const CACHE = URI.file('/application/cache');
@@ -110,7 +111,7 @@ suite('BaseHalf boards: the pictures of boards for their cards (D162)', () => {
 			// The mark of the byte order is no part of the file's text.
 			builds: engine.builds.map(build => ({ key: build.key, text: build.text, wanted: build.wanted })),
 			made: { ...made, picture: made.picture && { ...made.picture, resource: made.picture.resource.with({ query: '' }).toString(), query: made.picture.resource.query === `basehalfBoardPicture=${encodeURIComponent(kept!.version)}` } },
-			entry: { ...kept, version: /^1:\d+-10\+\d+-13:10-200$/.test(kept!.version) },
+			entry: { ...kept, version: /^2:\d+-10\+\d+-13:10-200$/.test(kept!.version) },
 			known: [service.peek(BOARD, '10-200') === made, service.peek(BOARD, '11-200'), service.last(BOARD) === made]
 		}, {
 			builds: [{ key: `card:${BOARD.toString()}`, text: '{ "board": 1 }', wanted: { picture: { width: 960, height: 720, side: 'top', clear: true } } }],
@@ -210,6 +211,86 @@ suite('BaseHalf boards: the pictures of boards for their cards (D162)', () => {
 		await fileService.del(BOARD);
 		const gone = await next.service.picture(BOARD, '12-0');
 		assert.deepStrictEqual([gone.problem?.kind, gone.ok, next.engine.builds.length], ['unreadable', false, 1]);
+	});
+
+	test('a board is built with the files it shares sizes with: a changed size is told and built, and the entry holds while the sizes hold', async () => {
+		const SIZES = URI.file('/workspace/device/sizes.world.json');
+		const sizes = (width: number) => `{ "world": 1, "parameters": { "board_w": ${width} }, "objects": [] }`;
+		const board = '{ "board": 1, "shared": ["sizes.world.json"], "outline": { "rect": ["board_w", 30] }, "parts": [], "nets": [] }';
+		await write(board);
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(46)));
+		const sizesNow = async () => baseHalfBoardVersion(await fileService.resolve(SIZES, { resolveMetadata: true }));
+		const { service, engine } = openWindow();
+		const told: string[] = [];
+		store.add(service.onDidChangeBoard(changed => told.push(changed.path)));
+
+		const made = await service.picture(BOARD, '10-200');
+		const first = await sizesNow();
+		assert.deepStrictEqual({
+			// The engine is given the board's text and, with it, the files it shares as the window read them, named from the board's folder.
+			given: engine.builds.map(build => [build.text, build.wanted.shared?.path, [...build.wanted.shared?.texts ?? []]]),
+			shared: (await entry())?.shared,
+			told
+		}, {
+			given: [[board, 'main.board.json', [['sizes.world.json', sizes(46)]]]],
+			shared: [{ path: SIZES.path, version: first }],
+			told: []
+		});
+
+		// The size changes in the one file: who draws the card is told, and the picture the window has is of the size before.
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(152)));
+		await until(() => told.length === 1);
+		assert.deepStrictEqual({ told, known: service.peek(BOARD, '10-200'), last: service.last(BOARD) === made }, { told: [BOARD.path], known: undefined, last: true });
+		const again = await service.picture(BOARD, '10-200');
+		// One change that the file service tells twice, as an operation and as a change on disk, counts once.
+		await timeout(30);
+		assert.deepStrictEqual({
+			given: engine.builds.map(build => build.wanted.shared?.texts.get('sizes.world.json')),
+			shared: (await entry())?.shared,
+			// The same board file, and another picture: its address differs, so the window does not show the old one.
+			address: again.picture?.resource.query !== made.picture?.resource.query,
+			known: [service.peek(BOARD, '10-200') === again, service.last(BOARD) === again],
+			told: told.length
+		}, {
+			given: [sizes(46), sizes(152)],
+			shared: [{ path: SIZES.path, version: await sizesNow() }],
+			address: true,
+			known: [true, true],
+			told: 1
+		});
+
+		// The next window holds the entry while the sizes are as they were read, follows them from the entry alone, and builds nothing.
+		const second = openWindow();
+		const secondTold: string[] = [];
+		store.add(second.service.onDidChangeBoard(changed => secondTold.push(changed.path)));
+		await second.service.picture(BOARD, '10-200');
+		assert.strictEqual(second.engine.builds.length, 0);
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(60)));
+		await until(() => secondTold.length === 1);
+		// A window that opens after the size changed makes the picture again.
+		const third = openWindow();
+		await third.service.picture(BOARD, '10-200');
+		assert.deepStrictEqual([third.engine.builds.length, third.engine.builds[0].wanted.shared?.texts.get('sizes.world.json')], [1, sizes(60)]);
+
+		// The file of sizes goes: the board is refused in the reader's words, which are kept with the file they are of, and built again when it is back.
+		await fileService.del(SIZES);
+		await until(() => told.length === 2);
+		engine.answers = () => builtBoard({ errors: [{ path: 'shared[0]', line: 1, message: '"sizes.world.json" is not there or cannot be read.' }], ok: false, picture: undefined });
+		const refused = await service.picture(BOARD, '10-200');
+		assert.deepStrictEqual({ problem: refused.problem, given: [...engine.builds.at(-1)!.wanted.shared!.texts], shared: (await entry())?.shared }, {
+			problem: { kind: 'file', message: '"sizes.world.json" is not there or cannot be read.', path: 'shared[0]', line: 1 },
+			given: [['sizes.world.json', undefined]],
+			shared: [{ path: SIZES.path }]
+		});
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(46)));
+		const fourth = openWindow();
+		const back = await fourth.service.picture(BOARD, '10-200');
+		assert.deepStrictEqual([fourth.engine.builds.length, !!back.picture], [1, true]);
+
+		// A board that shares nothing is given none, records none, and is followed by nothing.
+		await write('{ "board": 1 }');
+		await fourth.service.picture(BOARD, '11-200');
+		assert.deepStrictEqual([fourth.engine.builds.at(-1)!.wanted.shared, (await entry())?.shared], [undefined, undefined]);
 	});
 
 	test('a file that changes while its picture is made shows the picture of what it holds last', async () => {

@@ -16,6 +16,8 @@ import { setBaseHalfHover } from '../../ui/browser/basehalfHover.js';
 export interface IBaseHalfCanvasCardBoardFace extends IDisposable {
 	/** The file changed: the face keeps what it shows until the picture of this version is made. */
 	setVersion(version: string): void;
+	/** A file the board shares sizes with changed: the face keeps what it shows until the picture of the board as it is now is made. */
+	refresh(): void;
 }
 
 export interface IBaseHalfCanvasCardBoardOptions {
@@ -173,6 +175,12 @@ export function renderBaseHalfCanvasCardBoard(container: HTMLElement, options: I
 				setWaiting(false);
 				show(made);
 			} else {
+				ask();
+			}
+		},
+		refresh(): void {
+			// The picture service knows that the picture it has is of what the shared files held before.
+			if (!disposed) {
 				ask();
 			}
 		},

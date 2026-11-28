@@ -7,6 +7,7 @@ import { IBaseHalfWorldInterference, IBaseHalfWorldStepResult } from './basehalf
 import { IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
 import { IBaseHalfWorld } from './basehalfWorldFormat.js';
 import { IBaseHalfWorldBounds } from './basehalfWorldKernel.js';
+import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BaseHalfWorldColor, BaseHalfWorldView, IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 
 /**
@@ -61,6 +62,13 @@ export interface IBaseHalfWorldBuildRequest {
 	 * steps of its solid, in place of what `used` holds for that path.
 	 */
 	readonly boardTexts: ReadonlyMap<string, string> | undefined;
+	/**
+	 * The files each of those boards shares sizes with, as the window read
+	 * them, by the board's path (docs/specs/worlds.md, "Sizes that files
+	 * share"); nothing while no board shares any. The worker reads a board
+	 * with them.
+	 */
+	readonly boardShared: ReadonlyMap<string, IBaseHalfWorldSharedFiles> | undefined;
 	/** Asks for a picture of the built world. */
 	readonly picture: IBaseHalfWorldPictureRequest | undefined;
 	/** Asks for the triangles and the edges of every body. */
@@ -117,6 +125,13 @@ export type BaseHalfWorldBuildReply =
 		readonly picture: IBaseHalfWorldPictureData | undefined;
 		/** How long the build took in the worker, in milliseconds. */
 		readonly took: number;
+		/**
+		 * What failed in this build that is not the files', such as the
+		 * libraries of boards that could not be loaded: the objects it
+		 * concerns failed alone and the others were built. Such a build is
+		 * shown, and nothing of it is kept beyond the window.
+		 */
+		readonly failure?: string;
 	}
 	| {
 		/** The engine itself failed, which no file should bring about. */

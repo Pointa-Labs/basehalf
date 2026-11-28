@@ -20,9 +20,12 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * that could not be built and the pairs that share space. 3: a world with a
  * board is built, with the board file among the files it uses, and an entry
  * counts the bodies that are in several pieces apart from those that are not
- * closed.
+ * closed. 4: a file is read with the files it shares sizes with, which an
+ * entry records with the files the world uses, also for an error of the
+ * file; and an entry of a world that names a board records the version of
+ * the libraries of boards.
  */
-const PICTURE_FORMAT = 3;
+const PICTURE_FORMAT = 4;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the
@@ -41,7 +44,12 @@ export interface IBaseHalfWorldPictureProblem {
 	readonly line?: number;
 }
 
-/** A world file that a world uses, as it was when the world's picture was made (docs/specs/worlds.md, "Objects from other files"). */
+/**
+ * A file that a world was read with, as it was when the world's picture was
+ * made: a world file or a board file the world uses (docs/specs/worlds.md,
+ * "Objects from other files"), or a file that the world or one of those
+ * shares sizes with ("Sizes that files share").
+ */
 export interface IBaseHalfWorldPictureUsedFile {
 	/** The path of the file's address, which differs from the world file's own address in nothing else. */
 	readonly path: string;
@@ -54,11 +62,25 @@ export interface IBaseHalfWorldPictureEntry {
 	/** The version of the file the picture was made from, and how. */
 	readonly version: string;
 	/**
-	 * The files the world uses, through however many files, each at the
-	 * version the picture was made from; left out for a world that uses none.
-	 * The entry holds only while every one of them still has its version.
+	 * The files the world uses and the files that are shared, through however
+	 * many files, each at the version the picture was made from; left out for
+	 * a world that is read with none. The entry holds only while every one of
+	 * them still has its version.
 	 */
 	readonly used?: readonly IBaseHalfWorldPictureUsedFile[];
+	/**
+	 * For a world that names a board that was read: the version of the
+	 * libraries of boards the picture was made with (docs/specs/worlds.md, "A
+	 * board in a world"). The entry holds only with those libraries. Left out
+	 * for a world without a board, which never asks for them.
+	 */
+	readonly boardLibraries?: string;
+	/**
+	 * What failed in the build that is not the files', such as the libraries
+	 * of boards that could not be loaded. The picture is shown in the window
+	 * that made it, and the entry is not kept.
+	 */
+	readonly failure?: string;
 	/** The width and the height of the picture kept beside the entry; none without a picture. */
 	readonly picture?: { readonly width: number; readonly height: number };
 	/** Whether every step built and every body is one closed solid, so that a card shows its mark without building again. */
@@ -81,7 +103,7 @@ const KEPT_PROBLEMS = new Set<BaseHalfWorldPictureProblemKind>(['file', 'nothing
 
 /** Whether an entry holds for every reading of its version of the file, and so is written to the cache. */
 export function isBaseHalfWorldPictureEntryKept(entry: IBaseHalfWorldPictureEntry): boolean {
-	return !entry.problem || KEPT_PROBLEMS.has(entry.problem.kind);
+	return entry.failure === undefined && (!entry.problem || KEPT_PROBLEMS.has(entry.problem.kind));
 }
 
 /** The name of the entry of a file in the cache, the same for every version of it. */
@@ -98,27 +120,40 @@ export function baseHalfWorldPictureVersion(fileVersion: string): string {
 
 /**
  * Whether an entry is the picture of a world as it is now: it was made from
- * this version of the world file, and every file the world uses still has
- * the version it had then. `versionOf` gives the version a used file has
- * now, by its path, or nothing for a file that is not there.
+ * this version of the world file, every file the world was read with still
+ * has the version it had then, and, for a world with a board, the libraries
+ * of boards are those it was made with. `versionOf` gives the version a file
+ * has now, by its path, or nothing for a file that is not there;
+ * `boardLibraries` the version of the libraries now, which is asked only of
+ * an entry that records one.
  */
-export function baseHalfWorldPictureEntryHolds(entry: IBaseHalfWorldPictureEntry, version: string, versionOf: (path: string) => string | undefined): boolean {
-	return entry.version === version && (entry.used ?? []).every(file => versionOf(file.path) === file.version);
+export function baseHalfWorldPictureEntryHolds(entry: IBaseHalfWorldPictureEntry, version: string, versionOf: (path: string) => string | undefined, boardLibraries?: string): boolean {
+	return entry.version === version
+		&& (entry.boardLibraries === undefined || entry.boardLibraries === boardLibraries)
+		&& (entry.used ?? []).every(file => versionOf(file.path) === file.version);
 }
 
 /**
  * What tells the picture of one entry from the picture of another of the
- * same world file: the version of the file, and the versions of the files
- * the world uses. It goes into the picture's address, so that a picture made
- * again for a changed part is not taken from the window's cache.
+ * same world file: the version of the file, the versions of the files the
+ * world was read with, the libraries of boards, and whether something
+ * failed that is not the files'. It goes into the picture's address, so
+ * that a picture made again for a changed part is not taken from the
+ * window's cache.
  */
 export function baseHalfWorldPictureStamp(entry: IBaseHalfWorldPictureEntry): string {
-	if (!entry.used || entry.used.length === 0) {
+	if ((!entry.used || entry.used.length === 0) && entry.boardLibraries === undefined && entry.failure === undefined) {
 		return entry.version;
 	}
 	const sha = new StringSHA1();
-	for (const file of entry.used) {
+	for (const file of entry.used ?? []) {
 		sha.update(`${file.path}\n${file.version ?? ''}\n`);
+	}
+	if (entry.boardLibraries !== undefined) {
+		sha.update(`libraries of boards\n${entry.boardLibraries}\n`);
+	}
+	if (entry.failure !== undefined) {
+		sha.update(`failure\n${entry.failure}\n`);
 	}
 	return `${entry.version}:${sha.digest().slice(0, 16)}`;
 }
@@ -145,6 +180,13 @@ export function parseBaseHalfWorldPictureEntry(raw: string): IBaseHalfWorldPictu
 		&& typeof file.path === 'string' && (file.version === undefined || typeof file.version === 'string')))) {
 		return undefined;
 	}
+	if (entry.boardLibraries !== undefined && typeof entry.boardLibraries !== 'string') {
+		return undefined;
+	}
+	// An entry with a failure that is not the files' is never written: one that is read was not written by this.
+	if (entry.failure !== undefined) {
+		return undefined;
+	}
 	const picture = entry.picture as Partial<Record<'width' | 'height', unknown>> | undefined;
 	if (picture !== undefined && !(typeof picture === 'object' && picture !== null && isPositive(picture.width) && isPositive(picture.height))) {
 		return undefined;
@@ -164,6 +206,7 @@ export function parseBaseHalfWorldPictureEntry(raw: string): IBaseHalfWorldPictu
 	return {
 		version: entry.version,
 		...(used && used.length > 0 ? { used: used.map(file => ({ path: file.path as string, ...(typeof file.version === 'string' ? { version: file.version } : {}) })) } : {}),
+		...(typeof entry.boardLibraries === 'string' ? { boardLibraries: entry.boardLibraries } : {}),
 		...(picture ? { picture: { width: picture.width as number, height: picture.height as number } } : {}),
 		ok: entry.ok,
 		failedSteps: entry.failedSteps,

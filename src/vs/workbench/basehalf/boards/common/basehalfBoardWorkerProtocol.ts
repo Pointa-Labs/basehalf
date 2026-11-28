@@ -7,6 +7,7 @@ import type { IBaseHalfBoardCheck } from '../../../../platform/basehalfBoards/co
 import type { IBaseHalfBoardCopper } from '../../../../platform/basehalfBoards/common/basehalfBoardCopper.js';
 import type { BaseHalfBoardSide, IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import type { IBaseHalfBoardLayout } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
+import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 
 /**
  * What the window and its worker that builds boards say to each other
@@ -42,6 +43,13 @@ export interface IBaseHalfBoardBuildRequest {
 	readonly id: number;
 	/** The text of the board file. The same text gives the same copper, so the worker keeps what it built of a text. */
 	readonly text: string;
+	/**
+	 * The files the board shares sizes with, as the window read them
+	 * (docs/specs/worlds.md, "Sizes that files share"), or nothing for a
+	 * board that names none. The board is read with them, and what the
+	 * worker keeps of the text it keeps for their texts too.
+	 */
+	readonly shared: IBaseHalfWorldSharedFiles | undefined;
 	/** Asks for a picture of the built board. */
 	readonly picture: IBaseHalfBoardPictureRequest | undefined;
 	/** Asks for the board as it was built: where everything lies, the copper, and what the check found. */

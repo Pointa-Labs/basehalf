@@ -5,14 +5,14 @@
 
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { Emitter, Event } from '../../../../base/common/event.js';
-import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
-import { isEqualOrParent, joinPath } from '../../../../base/common/resources.js';
+import { Event } from '../../../../base/common/event.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { FileAccess } from '../../../../base/common/network.js';
+import { joinPath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_BODY_COLOR, BASEHALF_WORLD_PICTURE_EDGE } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
-import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { IBaseHalfWorldPictureData } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
 import { IEnvironmentService } from '../../../../platform/environment/common/environment.js';
 import { FileOperationError, FileOperationResult, IFileService } from '../../../../platform/files/common/files.js';
@@ -32,9 +32,10 @@ import {
 	parseBaseHalfWorldPictureEntry,
 	serializeBaseHalfWorldPictureEntry
 } from '../common/basehalfWorldPictureCache.js';
-import { BASEHALF_WORLD_FILE_MAX_BYTES, baseHalfWorldFileText, IBaseHalfWorldUsedFileRead, readBaseHalfWorldUsedFiles } from '../common/basehalfWorldUsedFiles.js';
+import { BaseHalfWorldFollowedFiles } from '../common/basehalfWorldFollowedFiles.js';
+import { BASEHALF_WORLD_FILE_MAX_BYTES, readBaseHalfWorldFile } from '../common/basehalfWorldUsedFiles.js';
 import { BASEHALF_WORLD_CARD_RATIO, BASEHALF_WORLD_PICTURE_WIDTH, baseHalfWorldVersion } from '../common/basehalfWorlds.js';
-import { IBaseHalfWorldBuilt, IBaseHalfWorldEngineService } from './basehalfWorldEngineService.js';
+import { BASEHALF_WORLD_BOARD_LIBRARIES_MODULE, IBaseHalfWorldBuilt, IBaseHalfWorldEngineService } from './basehalfWorldEngineService.js';
 
 /** At most this many pictures are made at a time. The engine builds one world at a time. */
 const PICTURES_AT_A_TIME = 2;
@@ -74,11 +75,12 @@ export interface IBaseHalfWorldCardPicture {
 export interface IBaseHalfWorldPictureService {
 	readonly _serviceBrand: undefined;
 	/**
-	 * A file that a world uses changed, appeared, or went
-	 * (docs/specs/worlds.md, "Objects from other files"): the picture this
-	 * window has of the world is of what the file held before. Who draws the
-	 * world's card asks for its picture again, and shows the one it has until
-	 * the new one is made. The event names the world file.
+	 * A file that a world uses, or one that is shared with it or with one of
+	 * those, changed, appeared, or went (docs/specs/worlds.md, "Objects from
+	 * other files" and "Sizes that files share"): the picture this window has
+	 * of the world is of what the file held before. Who draws the world's
+	 * card asks for its picture again, and shows the one it has until the new
+	 * one is made. The event names the world file.
 	 */
 	readonly onDidChangeWorld: Event<URI>;
 	/** The picture of this version of a world file, when this window knows it already, so that a card draws it at once. */
@@ -96,19 +98,6 @@ export interface IBaseHalfWorldPictureService {
 	picture(resource: URI, fileVersion: string): Promise<IBaseHalfWorldCardPicture>;
 }
 
-/** A file that worlds use, which this window follows while it has the picture of one of them. */
-interface IBaseHalfWorldFollowedFile {
-	readonly resource: URI;
-	/**
-	 * The worlds that use it, by the names of their entries, each with the
-	 * version of the file that its picture is of: nothing for a file that was
-	 * not there. A change of the file counts for a world when the file has
-	 * another version than this, so that one change told twice counts once.
-	 */
-	readonly worlds: Map<string, string | undefined>;
-	readonly watch: IDisposable;
-}
-
 /** What was made of one version of a world file: its entry, and the picture's file when it has one. */
 interface IBaseHalfWorldPictureMade {
 	readonly entry: IBaseHalfWorldPictureEntry;
@@ -124,16 +113,17 @@ interface IBaseHalfWorldPictureMade {
  * file builds from its first changed step; it lets go of the oldest by itself,
  * and this service, which does not know when a card is gone, tells it nothing.
  *
- * A picture is of the world file and of the files it uses. The entry records
- * the version of each, and holds only while each has that version; in a
- * running window the service follows the files of the worlds whose pictures
- * it made, and says when one of them changed.
+ * A picture is of the world file, of the files it uses, and of the files
+ * that are shared with any of them. The entry records the version of each,
+ * and holds only while each has that version; in a running window the
+ * service follows the files of the worlds whose pictures it made, and says
+ * when one of them changed. The picture of a world with a board is of the
+ * libraries of boards too, whose version its entry records.
  */
 export class BaseHalfWorldPictureService extends Disposable implements IBaseHalfWorldPictureService {
 	declare readonly _serviceBrand: undefined;
 
-	private readonly onDidChangeWorldEmitter = this._register(new Emitter<URI>());
-	readonly onDidChangeWorld = this.onDidChangeWorldEmitter.event;
+	readonly onDidChangeWorld: Event<URI>;
 
 	private readonly folder: URI;
 	/** What the window knows of each file: its picture, and what was asked for when it was made. */
@@ -141,12 +131,10 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 	private readonly loading = new Map<string, Promise<IBaseHalfWorldCardPicture>>();
 	/** What was asked last of each file. Only its picture is kept, and a build it replaced answers with it. */
 	private readonly newest = new Map<string, string>();
-	/** How often a file that a world uses changed since the window opened, by the world. A picture asked for after a change is another one than before it. */
-	private readonly rounds = new Map<string, number>();
-	/** The worlds that use files, each with the files it was last found to use. */
-	private readonly followed = new Map<string, { readonly resource: URI; readonly files: ReadonlySet<string> }>();
-	/** The files that the followed worlds use, by their addresses. */
-	private readonly usedFiles = new Map<string, IBaseHalfWorldFollowedFile>();
+	/** The files the worlds were read with whose pictures the window has. */
+	private readonly followed: BaseHalfWorldFollowedFiles;
+	/** The version of the libraries of boards, once a world with a board asked for it. */
+	private boardLibraries: Promise<string> | undefined;
 	private readonly turns: (() => void)[] = [];
 	private running = 0;
 
@@ -158,18 +146,8 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 	) {
 		super();
 		this.folder = joinPath(environmentService.cacheHome, BASEHALF_WORLD_PICTURE_CACHE_FOLDER);
-		// A used file that changed on disk, and one that this window moved, deleted, or wrote.
-		this._register(this.fileService.onDidFilesChange(event => void this.usedFilesChanged(file => event.contains(file))));
-		this._register(this.fileService.onDidRunOperation(event => void this.usedFilesChanged(file => isEqualOrParent(file, event.resource) || (!!event.target && isEqualOrParent(file, event.target.resource)))));
-	}
-
-	override dispose(): void {
-		for (const file of this.usedFiles.values()) {
-			file.watch.dispose();
-		}
-		this.usedFiles.clear();
-		this.followed.clear();
-		super.dispose();
+		this.followed = this._register(new BaseHalfWorldFollowedFiles(this.fileService));
+		this.onDidChangeWorld = this.followed.onDidChange;
 	}
 
 	peek(resource: URI, fileVersion: string): IBaseHalfWorldCardPicture | undefined {
@@ -206,7 +184,20 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 	 * whose part changed is so another one than the window knows.
 	 */
 	private asked(key: string, version: string): string {
-		return `${version}\n${this.rounds.get(key) ?? 0}`;
+		return `${version}\n${this.followed.round(key)}`;
+	}
+
+	/**
+	 * The version of the libraries of boards: what tells their bundle from
+	 * that of another BaseHalf, by the time it was written and its size. It
+	 * is asked only for a world that names a board, whose picture is their
+	 * work too.
+	 */
+	private versionOfBoardLibraries(): Promise<string> {
+		this.boardLibraries ??= this.fileService.resolve(FileAccess.asFileUri(BASEHALF_WORLD_BOARD_LIBRARIES_MODULE), { resolveMetadata: true })
+			// A bundle that is not there reads no board: that build says so, and nothing of it is kept.
+			.then(stat => baseHalfWorldVersion(stat), () => 'none');
+		return this.boardLibraries;
 	}
 
 	private async load(resource: URI, key: string, version: string, asked: string): Promise<IBaseHalfWorldCardPicture> {
@@ -262,84 +253,6 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 		return known?.asked === newest ? Promise.resolve(known.picture) : undefined;
 	}
 
-	//#region The files a world uses
-
-	/**
-	 * Follows the files a world was found to use, in place of those it used
-	 * before, each at the version the world's picture is of. Each is watched
-	 * while a followed world uses it, since a file outside the workspace
-	 * folder is watched by nothing else.
-	 */
-	private follow(key: string, resource: URI, files: readonly IBaseHalfWorldUsedFileRead[]): void {
-		const next = new Map(files.map(file => [file.resource.toString(), file]));
-		for (const id of this.followed.get(key)?.files ?? []) {
-			const file = this.usedFiles.get(id);
-			if (file && !next.has(id)) {
-				file.worlds.delete(key);
-				if (file.worlds.size === 0) {
-					file.watch.dispose();
-					this.usedFiles.delete(id);
-				}
-			}
-		}
-		for (const [id, file] of next) {
-			let used = this.usedFiles.get(id);
-			if (!used) {
-				used = { resource: file.resource, worlds: new Map(), watch: this.fileService.watch(file.resource) };
-				this.usedFiles.set(id, used);
-			}
-			used.worlds.set(key, file.version);
-		}
-		if (next.size > 0) {
-			this.followed.set(key, { resource, files: new Set(next.keys()) });
-		} else {
-			this.followed.delete(key);
-		}
-	}
-
-	/**
-	 * Files changed: each world that uses one of them at another version has
-	 * another picture from now on, and who draws its card is told, once for
-	 * all its files that changed together.
-	 */
-	private async usedFilesChanged(changed: (file: URI) => boolean): Promise<void> {
-		const files = [...this.usedFiles.values()].filter(file => changed(file.resource));
-		if (files.length === 0) {
-			return;
-		}
-		const versions = await Promise.all(files.map(file => this.versionNow(file.resource)));
-		if (this._store.isDisposed) {
-			return;
-		}
-		const worlds = new Set<string>();
-		files.forEach((file, index) => {
-			for (const [key, version] of file.worlds) {
-				if (version !== versions[index]) {
-					file.worlds.set(key, versions[index]);
-					worlds.add(key);
-				}
-			}
-		});
-		for (const key of worlds) {
-			const world = this.followed.get(key);
-			if (world) {
-				this.rounds.set(key, (this.rounds.get(key) ?? 0) + 1);
-				this.onDidChangeWorldEmitter.fire(world.resource);
-			}
-		}
-	}
-
-	/** The version a file a world uses has now; nothing for a file that is not there. */
-	private async versionNow(file: URI): Promise<string | undefined> {
-		try {
-			return baseHalfWorldVersion(await this.fileService.resolve(file, { resolveMetadata: true }));
-		} catch {
-			return undefined;
-		}
-	}
-
-	//#endregion
-
 	/**
 	 * Reads the file and builds it. Nothing when a build of a newer version of
 	 * the file took the place of this one; a build that was replaced otherwise
@@ -353,23 +266,28 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 				text = (await this.fileService.readFile(resource, { limits: { size: BASEHALF_WORLD_FILE_MAX_BYTES } })).value.toString();
 			} catch (error) {
 				this.logService.info(`[BaseHalf] the world ${resource.toString()} was not read for its picture: ${getErrorMessage(error)}`);
-				this.follow(key, resource, []);
+				this.followed.follow(key, resource, []);
 				return { entry: { ...nothing, problem: { kind: 'unreadable', message: getErrorMessage(error) } } };
 			}
-			const reading = readBaseHalfWorld(baseHalfWorldFileText(text));
+			// The file is read with the files it shares sizes with, and the world with the files it uses.
+			const read = await readBaseHalfWorldFile(this.fileService, resource, text);
+			// Followed before the build, so that a part that changes while the world is built is noticed.
+			this.followed.follow(key, resource, read.files);
+			const used: readonly IBaseHalfWorldPictureUsedFile[] = read.files.map(file => ({ path: file.resource.path, ...(file.version !== undefined ? { version: file.version } : {}) }));
+			const reading = read.reading;
 			if (!reading.world) {
 				const first = reading.errors[0];
-				this.follow(key, resource, []);
 				return {
 					entry: {
 						...nothing,
+						// The error may be of a file that is shared: the entry holds only while those files are as they were read.
+						...(used.length > 0 ? { used } : {}),
 						problem: { kind: 'file', message: first?.message ?? localize('basehalf.worlds.picture.notAWorld', "The file is not a world."), ...(first?.path ? { path: first.path } : {}), ...(first ? { line: first.line } : {}) }
 					}
 				};
 			}
-			const read = await readBaseHalfWorldUsedFiles(this.fileService, resource, reading.world);
-			// Followed before the build, so that a part that changes while the world is built is noticed.
-			this.follow(key, resource, read.files);
+			// The libraries of boards are asked for their version only by a world of which a board was read.
+			const boardLibraries = read.boards ? await this.versionOfBoardLibraries() : undefined;
 			let built: IBaseHalfWorldBuilt | undefined;
 			try {
 				built = await this.engineService.build(`card:${resource.toString()}`, reading.world, {
@@ -383,14 +301,15 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 					// The card's mark counts the objects that share space.
 					checks: true,
 					...(read.used ? { used: read.used } : {}),
-					...(read.boards ? { boards: read.boards } : {})
+					...(read.boards ? { boards: read.boards } : {}),
+					...(read.boardShared ? { boardShared: read.boardShared } : {})
 				});
 			} catch (error) {
 				this.logService.warn(`[BaseHalf] the engine did not build ${resource.toString()}: ${getErrorMessage(error)}`);
 				return { entry: this.failed(version, getErrorMessage(error)) };
 			}
 			if (built) {
-				return this.madeOf(reading.world, built, version, read.files.map(file => ({ path: file.resource.path, ...(file.version !== undefined ? { version: file.version } : {}) })));
+				return this.madeOf(reading.world, built, version, used, boardLibraries);
 			}
 			if (this.newer(key, asked)) {
 				return undefined;
@@ -400,7 +319,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 	}
 
 	/** The entry of a built world, and its picture as a file. */
-	private async madeOf(world: IBaseHalfWorld, built: IBaseHalfWorldBuilt, version: string, used: readonly IBaseHalfWorldPictureUsedFile[]): Promise<IBaseHalfWorldPictureMade> {
+	private async madeOf(world: IBaseHalfWorld, built: IBaseHalfWorldBuilt, version: string, used: readonly IBaseHalfWorldPictureUsedFile[], boardLibraries: string | undefined): Promise<IBaseHalfWorldPictureMade> {
 		let failedSteps = 0;
 		let openBodies = 0;
 		let piecedBodies = 0;
@@ -430,7 +349,13 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 				piecedBodies++;
 			}
 		}
-		const state = { version, ...(used.length > 0 ? { used } : {}), ok: built.ok, failedSteps, openBodies, piecedBodies, failedObjects, interferences: built.interferences.length };
+		const state = {
+			version, ...(used.length > 0 ? { used } : {}),
+			...(boardLibraries !== undefined ? { boardLibraries } : {}),
+			// What failed that is not the files': the picture is shown, and the entry is not kept.
+			...(built.failure !== undefined ? { failure: built.failure } : {}),
+			ok: built.ok, failedSteps, openBodies, piecedBodies, failedObjects, interferences: built.interferences.length
+		};
 		if (!built.picture) {
 			// No object built a body: the card says why in words.
 			const problem: IBaseHalfWorldPictureProblem = built.objects.length === 0
@@ -468,14 +393,24 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 				// The picture still shows in this window; another one makes it again.
 				this.logService.warn(`[BaseHalf] the entry of a world's picture could not be kept: ${getErrorMessage(error)}`);
 			}
+		} else if (made.bytes) {
+			// A picture that is not kept took the place of the kept one: the entry that was written for that one goes, so that the next window builds again.
+			try {
+				await this.fileService.del(joinPath(this.folder, `${key}.json`));
+			} catch (error) {
+				if (!(error instanceof FileOperationError && error.fileOperationResult === FileOperationResult.FILE_NOT_FOUND)) {
+					this.logService.warn(`[BaseHalf] the entry of a world's picture could not be taken away: ${getErrorMessage(error)}`);
+				}
+			}
 		}
 		return made.entry;
 	}
 
 	/**
 	 * The entry of this version of a file as the cache holds it, while every
-	 * file the world uses still has the version the entry records; an entry
-	 * whose picture is gone is made again.
+	 * file the world was read with still has the version the entry records,
+	 * and, for a world with a board, the libraries of boards are those the
+	 * picture was made with; an entry whose picture is gone is made again.
 	 */
 	private async readEntry(resource: URI, key: string, version: string): Promise<IBaseHalfWorldPictureEntry | undefined> {
 		try {
@@ -486,12 +421,14 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 			}
 			const files = (entry.used ?? []).map(file => ({ resource: resource.with({ path: file.path }), version: file.version }));
 			const versions = new Map<string, string | undefined>();
-			await Promise.all(files.map(async file => versions.set(file.resource.path, await this.versionNow(file.resource))));
-			if (!baseHalfWorldPictureEntryHolds(entry, version, path => versions.get(path))) {
+			await Promise.all(files.map(async file => versions.set(file.resource.path, await this.followed.versionNow(file.resource))));
+			// A world without a board records no libraries, and asks for none.
+			const boardLibraries = entry.boardLibraries !== undefined ? await this.versionOfBoardLibraries() : undefined;
+			if (!baseHalfWorldPictureEntryHolds(entry, version, path => versions.get(path), boardLibraries)) {
 				return undefined;
 			}
 			// The entry is the world's picture from now on: its files are followed at the versions it records.
-			this.follow(key, resource, files);
+			this.followed.follow(key, resource, files);
 			return !entry.picture || await this.fileService.exists(joinPath(this.folder, `${key}.webp`)) ? entry : undefined;
 		} catch (error) {
 			if (!(error instanceof FileOperationError && error.fileOperationResult === FileOperationResult.FILE_NOT_FOUND)) {

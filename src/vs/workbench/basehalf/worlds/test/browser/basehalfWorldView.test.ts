@@ -216,6 +216,60 @@ suite('BaseHalf: the world view of Card Detail', () => {
 		});
 	});
 
+	test('a world follows the files that share sizes with it, with a part, and with a board: a change, a going, and an appearing each build again', async () => {
+		const at = (path: string) => URI.from({ scheme: Schemas.inMemory, path: `/device/${path}` });
+		const sizes = (width: number) => `{ "world": 1, "parameters": { "board_w": ${width} }, "objects": [] }`;
+		// The product takes the width of its base from the file of sizes; its tray, in a folder of its own, and its board take theirs from the same file.
+		const product = '{ "world": 1,\n "shared": ["sizes.world.json"], "objects": [ { "name": "base", "steps": [ { "name": "plate", "do": "box", "from": [0, 0, -2], "to": ["board_w", 30, 0] } ] }, { "name": "tray", "file": "parts/tray.world.json" }, { "name": "pcb", "board": "main.board.json", "at": [0, 0, 4] } ] }';
+		const tray = '{ "world": 1, "shared": ["../sizes.world.json"], "objects": [ { "name": "tray", "steps": [ { "name": "floor", "do": "box", "from": [0, 0, 0], "to": ["board_w + 2", 30, 2] } ] } ] }';
+		const board = '{ "board": 1, "shared": ["sizes.world.json"], "outline": { "rect": ["board_w", 30] }, "parts": [], "nets": [] }';
+		const { view, root, scene, engine, state, fileService, until } = await createView(product);
+		await fileService.writeFile(at('sizes.world.json'), VSBuffer.fromString(sizes(46)));
+		await fileService.writeFile(at('parts/tray.world.json'), VSBuffer.fromString(tray));
+		await fileService.writeFile(at('main.board.json'), VSBuffer.fromString(board));
+		await view.open(state);
+		/** The widths the engine was given last: of the base, of the tray as its file was read, and the size the board was given to be read with. */
+		const widths = () => {
+			const wanted = engine.wanted.at(-1)!;
+			const plate = engine.worlds.at(-1)!.objects[0].steps[0];
+			const floor = wanted.used?.files.get('/device/parts/tray.world.json')?.world?.objects[0].steps[0];
+			return {
+				base: plate.do === 'box' ? plate.to[0] : undefined,
+				tray: floor?.do === 'box' ? floor.to[0] : wanted.used?.files.get('/device/parts/tray.world.json')?.problem,
+				board: [...wanted.boardShared?.get('/device/main.board.json')?.texts ?? []]
+			};
+		};
+		assert.deepStrictEqual({ state: root.getAttribute('data-world-state'), widths: widths(), bodies: scene.bodies.length }, {
+			state: 'built',
+			// The board is read by the engine, which is given the file of sizes as the window read it, named from the world's folder.
+			widths: { base: 46, tray: 48, board: [['sizes.world.json', sizes(46)]] },
+			bodies: 3
+		});
+		view.zoomBy(1);
+		await new Promise<void>(resolve => mainWindow.requestAnimationFrame(() => resolve()));
+		const look = scene.look!;
+
+		// The size is changed in the one file: no file that names it changed, and the world is built again with all three wider.
+		await fileService.writeFile(at('sizes.world.json'), VSBuffer.fromString(sizes(52)));
+		await until(() => root.getAttribute('data-world-builds') === '2', 'the build after the size changed');
+		assert.deepStrictEqual({ widths: widths(), look: scene.look }, { widths: { base: 52, tray: 54, board: [['sizes.world.json', sizes(52)]] }, look });
+
+		// The file of sizes goes: the world is refused at the place that names it, and the look is kept for when it is back.
+		await fileService.del(at('sizes.world.json'));
+		await until(() => root.getAttribute('data-world-state') === 'fileErrors', 'the world without its sizes');
+		const errors = root.querySelector<HTMLElement>('.basehalf-world-view-file-errors')!;
+		assert.deepStrictEqual([errors.querySelector('.basehalf-world-view-file-error-message')?.textContent, /shared\[0\]/.test(errors.textContent ?? ''), /line 2/.test(errors.textContent ?? '')], ['"sizes.world.json" is not there or cannot be read.', true, true]);
+
+		// It appears again: the world is built, with nothing else written.
+		await fileService.writeFile(at('sizes.world.json'), VSBuffer.fromString(sizes(60)));
+		await until(() => root.getAttribute('data-world-state') === 'built' && scene.bodies.length === 3, 'the world with its sizes back');
+		assert.deepStrictEqual({ widths: widths(), look: scene.look }, { widths: { base: 60, tray: 62, board: [['sizes.world.json', sizes(60)]] }, look });
+
+		// The file of sizes is renamed away by this window: the world follows that too.
+		await fileService.move(at('sizes.world.json'), at('old-sizes.world.json'));
+		await until(() => root.getAttribute('data-world-state') === 'fileErrors', 'the world after its sizes were renamed');
+	});
+
 	test('a world that uses another file builds with it, and a change of that file builds again and keeps the look', async () => {
 		const { view, root, scene, engine, state, writeLid, deleteLid, until } = await createView(deviceText(), lidText(32));
 		await view.open(state);

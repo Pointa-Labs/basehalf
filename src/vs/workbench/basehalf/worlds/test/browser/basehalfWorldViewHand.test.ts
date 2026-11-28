@@ -6,6 +6,7 @@
 import assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { timeout } from '../../../../../base/common/async.js';
+import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
@@ -27,8 +28,12 @@ const SHELL = `{
 suite('BaseHalf: changing a world by hand in its view', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
-	async function open(text: string, lidFile?: string) {
+	/** Opens the view on a world, with the lid's file and with other files of the workspace folder, by their paths from it. */
+	async function open(text: string, lidFile?: string, more: Record<string, string> = {}) {
 		const harness = await createWorldView(store, text, lidFile);
+		for (const [path, held] of Object.entries(more)) {
+			await harness.fileService.writeFile(WORLD_RESOURCE.with({ path: `/device/${path}` }), VSBuffer.fromString(held));
+		}
 		await harness.view.open(harness.state);
 		const panel = harness.root.querySelector<HTMLElement>('[data-testid="world-numbers"]')!;
 		/** The panel as lines: each section's heading, and each row with what its fields hold. */
@@ -219,6 +224,119 @@ suite('BaseHalf: changing a world by hand in its view', () => {
 		key('ArrowUp', { altKey: true }, z);
 		await built(3);
 		assert.deepStrictEqual([steps[1].label, steps[1].resource.toString(), await read(WORLD_RESOURCE), await read(LID_RESOURCE)], ['Move lid', WORLD_RESOURCE.toString(), deviceText([0, 0, 0.1]), lidText(33)]);
+	});
+
+	/** A tray that takes the size of its board from the file of sizes, which it shares. */
+	const TRAY = `{
+	// The tray under the board.
+	"world": 1,
+	"shared": ["sizes.world.json"],
+	"parameters": { "gap": 1 },
+	"objects": [
+		{ "name": "tray", "steps": [{ "name": "floor", "do": "box", "from": [0, 0, 0], "to": ["board_w + gap", 30, 2] }] }
+	]
+}
+`;
+	/** The sizes the parts agree on, as a person leaves the file. */
+	const SIZES = `{
+	// What the board, the tray, and the lid agree on.
+	"world": 1,
+	"parameters": { "board_w": 65, "board_d": "board_w / 2" },
+	"objects": []
+}
+`;
+	const SIZES_RESOURCE = WORLD_RESOURCE.with({ path: '/device/sizes.world.json' });
+
+	test('a shared parameter is shown under the file it is from, and a change of it is one step of that file, with which the world builds', async () => {
+		const { shown, field, type, key, read, built, steps, engine, panel, scene } = await open(TRAY, undefined, { 'sizes.world.json': SIZES });
+		// The parameters of the shared file come first, under its path from the workspace folder; then the world's own.
+		assert.deepStrictEqual(shown(), [
+			['sizes.world.json | Parameters', 'board_w: 65', 'board_d: board_w / 2'],
+			['Parameters', 'gap: 1']
+		]);
+		const width = field('shared:parameters.board_w');
+		assert.deepStrictEqual([width.getAttribute('aria-label'), panel.querySelector('[data-section="shared:sizes.world.json"] .basehalf-world-view-numbers-from')?.textContent], ['sizes.world.json board_w', 'sizes.world.json']);
+		const widthOfTray = () => {
+			const floor = engine.worlds.at(-1)!.objects[0].steps[0];
+			return floor.do === 'box' ? floor.to[0] : undefined;
+		};
+		assert.strictEqual(widthOfTray(), 66);
+		const look = scene.look;
+
+		// A typed number is one value of the shared file, and one step of it; the world's own file is as it was.
+		type(width, '70');
+		key('Enter', {}, width);
+		await built(2);
+		assert.deepStrictEqual(steps.map(step => [step.label, step.resource.toString(), step.before === SIZES]), [['Change board_w', SIZES_RESOURCE.toString(), true]]);
+		assert.deepStrictEqual([await read(SIZES_RESOURCE), await read(WORLD_RESOURCE)], [SIZES.replace('"board_w": 65', '"board_w": 70'), TRAY]);
+		// The world is built with the new size, seen from where it was, and the same field keeps the keyboard with its text selected.
+		assert.deepStrictEqual([widthOfTray(), scene.look === look], [71, true]);
+		assert.strictEqual(field('shared:parameters.board_w'), width);
+		assert.deepStrictEqual([mainWindow.document.activeElement === width, width.value, width.selectionStart, width.selectionEnd], [true, '70', 0, 2]);
+
+		// The arrow keys change it as any number, and an expression of the shared file uses that file's parameters.
+		key('ArrowUp', {}, width);
+		await built(3);
+		const depth = field('shared:parameters.board_d');
+		type(depth, 'board_w / 4');
+		key('Enter', {}, depth);
+		await built(4);
+		assert.deepStrictEqual([await read(SIZES_RESOURCE), steps.map(step => step.label), widthOfTray()], [
+			SIZES.replace('"board_w": 65', '"board_w": 71').replace('"board_w / 2"', '"board_w / 4"'),
+			['Change board_w', 'Change board_w', 'Change board_d'],
+			72
+		]);
+
+		// Undo puts the shared file back, a step at a time, and the world follows.
+		const command = isMacintosh ? { metaKey: true } : { ctrlKey: true };
+		key('z', command, depth);
+		await built(5);
+		key('z', command, depth);
+		await built(6);
+		key('z', command, depth);
+		await built(7);
+		assert.deepStrictEqual([await read(SIZES_RESOURCE), width.value, depth.value, widthOfTray()], [SIZES, '65', 'board_w / 2', 66]);
+	});
+
+	test('a shared parameter with which the world would be no world is not written, and the world\'s own numbers are checked with the shared sizes', async () => {
+		const { field, type, key, read, built, steps, problemOf, press, view, shown, until } = await open(TRAY, undefined, { 'sizes.world.json': SIZES });
+		const width = field('shared:parameters.board_w');
+		// With a width of -1 the floor of the tray has no size in x: the world would be refused, so the shared file is not changed.
+		type(width, '-1');
+		key('Enter', {}, width);
+		await until(() => problemOf(width) !== undefined, 'why the width is not written');
+		assert.deepStrictEqual([problemOf(width), await read(SIZES_RESOURCE), steps.length], ['A box has a size in x, y, and z: "from" and "to" are opposite corners.', SIZES, 0]);
+		// An expression that the shared file cannot work out is refused in the words of expressions: the world's own "gap" is no parameter there.
+		type(width, 'gap * 60');
+		key('Enter', {}, width);
+		await until(() => /cannot be worked out/.test(problemOf(width) ?? ''), 'why the expression is not written');
+		assert.deepStrictEqual([await read(SIZES_RESOURCE), steps.length], [SIZES, 0]);
+		key('Escape', {}, width);
+
+		// A number of the world's own file may be an expression of a shared parameter, which the check knows.
+		press(400, 300);
+		await until(() => shown().length === 4, 'the step of the floor');
+		const depth = field('world:objects[0].steps[0].to[1]');
+		type(depth, 'board_d - gap');
+		key('Enter', {}, depth);
+		await built(2);
+		assert.deepStrictEqual([await read(WORLD_RESOURCE), problemOf(depth)], [TRAY.replace('"board_w + gap", 30, 2', '"board_w + gap", "board_d - gap", 2'), undefined]);
+		// And what the file would be refused for is still not written, though the file reads only with its shared sizes.
+		const top = field('world:objects[0].steps[0].to[2]');
+		type(top, '0');
+		key('Enter', {}, top);
+		await until(() => problemOf(top) !== undefined, 'why the height is not written');
+		assert.deepStrictEqual([problemOf(top), steps.length], ['A box has a size in x, y, and z: "from" and "to" are opposite corners.', 1]);
+		key('Escape', {}, top);
+
+		// An arrow moves an object of a world that shares sizes, and Delete removes it: both read the file with its shared sizes.
+		assert.strictEqual(await view.writeMove('tray', 2, 5), undefined);
+		await built(3);
+		assert.strictEqual((await read(WORLD_RESOURCE)).includes('{ "name": "tray", "at": [0, 0, 5], "steps": ['), true);
+		view.focus();
+		view.removeSelectedObject();
+		await built(4);
+		assert.deepStrictEqual([steps.map(step => step.label), /"objects": \[\s*\]/.test(await read(WORLD_RESOURCE)), await read(SIZES_RESOURCE)], [['Change to of floor', 'Move tray', 'Remove tray'], true, SIZES]);
 	});
 
 	test('a drag of an arrow moves the object in the view by whole tenths, and letting go writes its place; Escape puts it back', async () => {

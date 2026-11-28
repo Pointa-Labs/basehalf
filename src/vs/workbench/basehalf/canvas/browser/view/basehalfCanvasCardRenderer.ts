@@ -83,6 +83,8 @@ export class BaseHalfCanvasCardRenderer {
 	private readonly boardFaces = new WeakMap<HTMLElement, { version: string; face: IBaseHalfCanvasCardBoardFace | undefined }>();
 	/** The faces of world cards that are drawn now, by the address of the world file: told when a file the world uses changed. */
 	private readonly drawnWorldFaces = new Map<string, Set<IBaseHalfCanvasCardWorldFace>>();
+	/** The faces of board cards that are drawn now, by the address of the board file: told when a file the board shares sizes with changed. */
+	private readonly drawnBoardFaces = new Map<string, Set<IBaseHalfCanvasCardBoardFace>>();
 	/** Cards whose picture, video, or sound could not be shown: drawing the face again tries again. */
 	private readonly failedFaces = new WeakSet<HTMLElement>();
 	private readonly coverToggles = new WeakMap<HTMLElement, () => void>();
@@ -934,11 +936,34 @@ export class BaseHalfCanvasCardRenderer {
 			renderGlyph: glyph => this.renderGlyph(glyph, 'board', 'var(--bh-card-text-tertiary)', 24)
 		}));
 		this.boardFaces.set(card, kept);
+		const address = item.stat.resource.toString();
+		let drawn = this.drawnBoardFaces.get(address);
+		if (!drawn) {
+			drawn = new Set();
+			this.drawnBoardFaces.set(address, drawn);
+		}
+		drawn.add(face);
 		listeners.add(toDisposable(() => {
 			if (kept.face === face) {
 				kept.face = undefined;
 			}
+			drawn.delete(face);
+			if (drawn.size === 0 && this.drawnBoardFaces.get(address) === drawn) {
+				this.drawnBoardFaces.delete(address);
+			}
 		}));
+	}
+
+	/**
+	 * A file that a board shares sizes with changed (worlds, "Sizes that
+	 * files share"): the cards of the board ask for its picture again and
+	 * show the one they have until it is made, as after a change of the
+	 * board file itself.
+	 */
+	refreshBoardFaces(board: URI): void {
+		for (const face of this.drawnBoardFaces.get(board.toString()) ?? []) {
+			face.refresh();
+		}
 	}
 
 	/**

@@ -6,7 +6,8 @@
 // Boards in the window (docs/specs/boards.md, "The card" and "The board view", criteria 7 to 10): a window that
 // shows no board loads no engine; the card of a board shows its picture, follows its file, and marks a board that
 // is not right; the board view records the part and the net a click meets, turns the board over, and lists what is
-// not right with a ring at its place; and a world that names a board has the board on its card.
+// not right with a ring at its place; a world that names a board has the board on its card; and the cards of a
+// board and of a world follow the file they share their sizes with (docs/specs/worlds.md, "Sizes that files share").
 
 import fs from 'fs';
 import path from 'path';
@@ -98,6 +99,35 @@ const TRAY_WORLD = `{
 			{ "name": "hollow", "do": "box", "mode": "cut", "from": [-24, -16, 2], "to": [24, 16, 9] }
 		] },
 		{ "name": "pcb", "board": "main.board.json", "at": [0, 0, 3] }
+	]
+}
+`;
+
+/** The sizes a board and the world that holds it agree on, a board that takes its outline from them, and a tray as long as the board with the board on it. */
+const SIZES_PATH = `${FOLDER}/sizes.world.json`;
+const SIZED_BOARD_PATH = `${FOLDER}/sized.board.json`;
+const SIZED_WORLD_PATH = `${FOLDER}/sized.world.json`;
+const sizesWorld = width => `{ "world": 1, "parameters": { "board_w": ${width}, "board_d": 30 }, "objects": [] }\n`;
+const SIZED_BOARD = `{
+	"board": 1,
+	"shared": ["sizes.world.json"],
+	"outline": { "rect": ["board_w", "board_d"] },
+	"parts": [
+		{ "name": "R1", "footprint": "0603", "at": [-4, 0], "value": "330", "height": 0.5 },
+		{ "name": "D1", "footprint": "0603", "at": [4, 0], "value": "green", "height": 0.6, "pins": { "A": 1, "K": 2 } }
+	],
+	"nets": [ { "name": "LED", "pins": ["R1.2", "D1.A"] } ],
+	"open": ["R1.1", "D1.K"]
+}
+`;
+const SIZED_WORLD = `{
+	"world": 1,
+	"shared": ["sizes.world.json"],
+	"objects": [
+		{ "name": "tray", "color": "#c9ced6", "steps": [
+			{ "name": "body", "do": "box", "from": ["-board_w / 2 - 3", "-board_d / 2 - 3", 0], "to": ["board_w / 2 + 3", "board_d / 2 + 3", 2] }
+		] },
+		{ "name": "pcb", "board": "sized.board.json", "at": [0, 0, 2] }
 	]
 }
 `;
@@ -250,6 +280,50 @@ export async function assertWorldWithABoardShowsItOnItsCard(page) {
 	fs.rmSync(path.join(workspacePath, TRAY_PATH));
 	writeBoard();
 	await cardOf(page, TRAY_PATH).waitFor({ state: 'detached', timeout: 20_000 });
+}
+
+/**
+ * Sizes that files share (worlds, criterion 32): the card of a board and the card of a world that holds it follow
+ * the file both take their sizes from. A size changed there shows on both cards, a file of sizes that goes is
+ * said on both in words that name it, and one that is back builds both again.
+ */
+export async function assertCardsFollowTheSizesTheirFilesShare(page) {
+	fs.writeFileSync(path.join(workspacePath, SIZES_PATH), sizesWorld(46), 'utf8');
+	fs.writeFileSync(path.join(workspacePath, SIZED_BOARD_PATH), SIZED_BOARD, 'utf8');
+	fs.writeFileSync(path.join(workspacePath, SIZED_WORLD_PATH), SIZED_WORLD, 'utf8');
+	const pictured = (cardPath, kind) => waitForReading(() => readCard(page, cardPath, kind), read => read.state === 'picture' && read.source !== null && !read.marked, `the card of ${cardPath} to show its picture`, 60_000);
+	const board = await pictured(SIZED_BOARD_PATH, 'board');
+	const world = await pictured(SIZED_WORLD_PATH, 'world');
+
+	// An agent makes the board wider in the one file: neither the board file nor the world file changes, and both cards show another picture.
+	const started = Date.now();
+	fs.writeFileSync(path.join(workspacePath, SIZES_PATH), sizesWorld(60), 'utf8');
+	const [boardTook, worldTook] = await Promise.all([waitForNewPicture(page, SIZED_BOARD_PATH, 'board', board.source, started), waitForNewPicture(page, SIZED_WORLD_PATH, 'world', world.source, started)]);
+	if (boardTook > FOLLOW_LIMIT_MS || worldTook > FOLLOW_LIMIT_MS) {
+		throw new Error(`Both cards must show a changed shared size within ${FOLLOW_LIMIT_MS} ms: the board took ${boardTook} ms and the world ${worldTook} ms`);
+	}
+	console.log(`[basehalf-smoke] the cards showed the changed shared size after ${boardTook} ms (board) and ${worldTook} ms (world)`);
+	const [widerBoard, widerWorld] = [await readCard(page, SIZED_BOARD_PATH), await readCard(page, SIZED_WORLD_PATH, 'world')];
+	// A board twice as wide as deep covers less of a picture of 4:3 than one of 46 by 30, and the tray under it is longer.
+	if (widerBoard.state !== 'picture' || widerBoard.marked || !(widerBoard.covered < board.covered * 0.95) || widerWorld.state !== 'picture' || widerWorld.marked || widerWorld.covered === world.covered) {
+		throw new Error(`The new pictures are of the wider board: ${JSON.stringify({ board, widerBoard, world, widerWorld })}`);
+	}
+
+	// The file of sizes goes: both files are refused at the place that names it, in words that name it from their folder.
+	fs.rmSync(path.join(workspacePath, SIZES_PATH));
+	const missing = '"sizes.world.json" is not there or cannot be read.';
+	const refused = (cardPath, kind) => waitForReading(() => readCard(page, cardPath, kind), read => read.state === 'face' && read.words === missing, `the card of ${cardPath} to say that its sizes are not there`, 30_000);
+	await refused(SIZED_BOARD_PATH, 'board');
+	await refused(SIZED_WORLD_PATH, 'world');
+	// It appears again: both cards show their pictures without another change of their own files.
+	fs.writeFileSync(path.join(workspacePath, SIZES_PATH), sizesWorld(46), 'utf8');
+	await pictured(SIZED_BOARD_PATH, 'board');
+	await pictured(SIZED_WORLD_PATH, 'world');
+
+	for (const cardPath of [SIZED_WORLD_PATH, SIZED_BOARD_PATH, SIZES_PATH]) {
+		fs.rmSync(path.join(workspacePath, cardPath));
+		await cardOf(page, cardPath).waitFor({ state: 'detached', timeout: 20_000 });
+	}
 }
 
 const view = page => page.locator('.basehalf-card-detail-surface.active .basehalf-board-view');
