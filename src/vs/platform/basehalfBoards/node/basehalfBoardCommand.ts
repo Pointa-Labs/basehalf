@@ -261,6 +261,11 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	if (request.kind === 'run') {
 		// A run is of the circuit the file's nets make, and draws no copper.
 		const circuit = baseHalfBoardCircuitOf(reading.board);
+		// Logic of one's own and clocks are read, and the run with them is the next part (board running, "Logic of one's own").
+		const unrun = reading.board.parts.find(part => part.model?.is === 'logic' || part.model?.is === 'clock');
+		if (unrun) {
+			return { exitCode: 1, output: { ok: false, error: `"${unrun.name}" is ${unrun.model?.is === 'logic' ? 'logic' : 'a clock'}, which this version reads and does not run yet.` } };
+		}
 		const chip = reading.board.parts.find(part => part.model?.is === 'chip');
 		if (!chip || chip.model?.is !== 'chip') {
 			return { exitCode: 1, output: { ok: false, error: 'The board has no microcontroller to run: no part has a "model" that is one.' } };

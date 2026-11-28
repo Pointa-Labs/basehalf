@@ -23,14 +23,19 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'led' }
 	/** Joins its two pins while it is pressed: pads 1 and 2, or the two pins `between` names. */
 	| { readonly is: 'button'; readonly between?: readonly [string, string] }
-	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined };
+	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined }
+	/** While it has power, drives `OUT` low and high in turn, so many times a second. */
+	| { readonly is: 'clock'; readonly hertz: number }
+	/** Logic of the product's own: runs the netlist of gates a synthesizer wrote, by the ports its part names as pins. */
+	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined };
 
 /** The microcontrollers that are run. */
 export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85'] as const;
 export type BaseHalfBoardChipKind = typeof BASEHALF_BOARD_CHIPS[number];
 
 /** The pins a model needs its part to have, by the names the model knows them by. A supply needs those it names, and a chip its supply pins. */
-export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardModel['is'], 'supply' | 'chip'>, readonly string[]>> = {
+export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardModel['is'], 'supply' | 'chip' | 'logic'>, readonly string[]>> = {
+	clock: ['OUT', 'VCC', 'GND'],
 	regulator: ['VIN', 'GND', 'VOUT'],
 	resistor: ['1', '2'],
 	led: ['A', 'K'],
@@ -91,9 +96,11 @@ interface IDrive {
 /**
  * Works out the circuit for what the microcontroller's pins do and which
  * buttons are pressed. `pinStates` gives each pin of the chip by its name;
- * a chip that has no power drives nothing.
+ * a chip that has no power drives nothing. `others` gives what the pins of
+ * the clocks and the logic parts do, by the part's name and the pin's: a
+ * pin that is not among them drives nothing.
  */
-export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>): IBaseHalfBoardCircuitState {
+export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>): IBaseHalfBoardCircuitState {
 	const findings: IBaseHalfBoardCircuitFinding[] = [];
 
 	// A pressed button makes its two nodes one.
@@ -134,6 +141,12 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 			const a = nodeOf(part, '1'), b = nodeOf(part, '2');
 			through.set(a, [...through.get(a) ?? [], b]);
 			through.set(b, [...through.get(b) ?? [], a]);
+		} else if (model.is === 'clock' || model.is === 'logic') {
+			for (const [pin, state] of others?.get(part.name) ?? []) {
+				if (state === 'high' || state === 'low') {
+					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`);
+				}
+			}
 		} else if (model.is === 'chip') {
 			for (const [pin, state] of pinStates) {
 				if (state === 'high' || state === 'low') {

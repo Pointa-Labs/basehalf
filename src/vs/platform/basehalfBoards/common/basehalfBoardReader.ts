@@ -417,7 +417,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', ...BASEHALF_BOARD_CHIPS];
+		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'logic', ...BASEHALF_BOARD_CHIPS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -426,7 +426,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		} else if (node.type === 'object') {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
-			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], button: ['between'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
+			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], button: ['between'], clock: ['hertz'], logic: ['netlist', 'top'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
 				return undefined;
@@ -460,6 +460,24 @@ class BoardReader extends BaseHalfWorldFileReader {
 			case 'resistor':
 			case 'led':
 				return needs(BASEHALF_BOARD_MODEL_PINS[is], `A ${is}`) ? { is } : undefined;
+			case 'clock': {
+				const hertz = fields ? this.positive(fields, 'hertz', path, node) : this.fail(path, node, 'A clock says how often it goes high in a second: { "is": "clock", "hertz": 1000000 }.');
+				if (hertz !== undefined && !Number.isInteger(hertz)) {
+					return this.fail(`${path}.hertz`, node, `"hertz" is a whole number; it is ${hertz}.`);
+				}
+				return hertz !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.clock, 'A clock') ? { is, hertz } : undefined;
+			}
+			case 'logic': {
+				const netlistNode = fields?.get('netlist');
+				if (!netlistNode || netlistNode.type !== 'string' || !/\.json$/i.test(netlistNode.value)) {
+					return this.fail(netlistNode ? `${path}.netlist` : path, netlistNode ?? node, 'Logic names the netlist a synthesizer wrote, a file whose name ends in .json, by its path from the folder of this file: { "is": "logic", "netlist": "logic/top.json" }.');
+				}
+				const topNode = fields?.get('top');
+				if (topNode && topNode.type !== 'string') {
+					return this.fail(`${path}.top`, topNode, '"top" is the name of the module that is run, where the netlist has several.');
+				}
+				return needs(['VCC', 'GND'], 'Logic') ? { is, netlist: netlistNode.value, top: topNode?.value } : undefined;
+			}
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
 				return volts !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.regulator, 'A regulator') ? { is, volts } : undefined;
