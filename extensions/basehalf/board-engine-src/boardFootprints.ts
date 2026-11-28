@@ -6,9 +6,13 @@
 // Footprints by name (Boards, "The board file"): the library `@tscircuit/footprinter`
 // reads a name with its sizes in it, such as `0603` or `soic8`, and gives the
 // footprint as a list of elements; this module turns them into the pads,
-// holes, and lines BaseHalf keeps.
+// holes, and lines BaseHalf keeps. It also holds what BaseHalf adds in the
+// library's own grammar (Boards, "Footprints by name"): the sizes of the
+// plain names that the library's do not fit the standard part with, and the
+// two tests of a name that is read whole.
 
-import { fp } from '@tscircuit/footprinter';
+import { fp, getFootprintNames, getFootprintSizes } from '@tscircuit/footprinter';
+import type { IBaseHalfBoardFootprintFamily, IBaseHalfBoardFootprintList, IBaseHalfBoardNamedFootprint } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
 import type { BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { roundBaseHalfBoardNumber } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardGeometry.js';
 
@@ -163,17 +167,96 @@ function bodyOf(elements: readonly LibraryElement[]): BaseHalfBoardVec2[] | unde
 }
 
 /**
- * The footprint of a name, or a sentence that says why there is none. Text,
- * notes for the factory's drawing, and the name the library would print
- * beside the part are left out: the board file names the part.
+ * The sizes BaseHalf gives a plain name (Boards, "The plain names and the
+ * standard parts"), as pieces of the library's grammar that are put after
+ * the name's first piece. Each was held against published land patterns on
+ * 2026-11-29; the specification has the table and its sources.
  */
-export function footprintOfName(name: string): IBaseHalfBoardFootprint | string {
-	let elements: readonly LibraryElement[];
+interface IStandard {
+	/** The first piece of a name that gets the sizes, in lower case. */
+	readonly first: RegExp;
+	readonly pieces: readonly string[];
+	/** Where the sizes are from, as the command says it. */
+	readonly source: string;
+}
+
+const IPC_AND_MAKERS = 'IPC-7351 at density level B, and the makers\' drawings that agree with it';
+
+const STANDARD: readonly IStandard[] = [
+	// 1.55 by 0.6 on rows 5.4 apart: in `soic`, `w` is the distance between the outer ends of the two rows.
+	{ first: /^soic(8|14|16)?$/, pieces: ['w6.95mm', 'pl1.55mm', 'pw0.6mm'], source: IPC_AND_MAKERS },
+	// The same pattern: in `ms012` and `ms013`, `w` is the distance between the inner ends of the rows.
+	{ first: /^ms012$/, pieces: ['w3.85mm', 'pl1.55mm'], source: IPC_AND_MAKERS },
+	// 1.9 by 0.6 on rows 9.4 apart.
+	{ first: /^ms013$/, pieces: ['pl1.9mm'], source: IPC_AND_MAKERS },
+	// 1.5 by 0.45 on rows 5.8 apart, at a pitch of 0.65.
+	{ first: /^tssop(8|14|16|20)?$/, pieces: ['p0.65mm', 'w4.3mm', 'pl1.5mm', 'pw0.45mm'], source: 'the drawings of the package by Texas Instruments, with which a second maker\'s agree for 14 and 16 pins' },
+	// 1.45 by 0.3 on rows 4.4 apart: in `msop` the middles of the rows are `w + pl - 0.4` apart.
+	{ first: /^msop10$/, pieces: ['w3.35mm', 'pl1.45mm', 'pw0.3mm'], source: 'the drawings of the package by two makers that agree' }
+];
+
+/** The families of which BaseHalf gives some plain name sizes of its own. */
+const STANDARD_FAMILIES: ReadonlySet<string> = new Set(['soic', 'ms012', 'ms013', 'tssop', 'msop']);
+
+/** The pieces of a name, as the library takes it apart. */
+function piecesOf(name: string): string[] {
+	return name.trim().split(/_(?!metric)/);
+}
+
+/** What the library gives for a name, or nothing where it reads none. */
+function ask(name: string): { readonly elements: readonly LibraryElement[]; readonly parameters: LibraryElement } | undefined {
 	try {
-		elements = fp.string(name).circuitJson() as unknown as readonly LibraryElement[];
+		const made = fp.string(name);
+		const elements = made.circuitJson() as unknown as readonly LibraryElement[];
+		return { elements, parameters: made.params() as unknown as LibraryElement };
 	} catch {
-		return `The library of footprints reads no footprint named "${name}".`;
+		return undefined;
 	}
+}
+
+/** What the library says it read from a name: the sizes of the family, each a number, a text, or yes and no. */
+function sizesOf(name: string): Record<string, number | string | boolean> {
+	let read: LibraryElement;
+	try {
+		read = fp.string(name).json() as unknown as LibraryElement;
+	} catch {
+		return {};
+	}
+	const sizes: Record<string, number | string | boolean> = {};
+	for (const [key, value] of Object.entries(read)) {
+		if (key === 'fn' || key === 'string' || key === read['fn']) {
+			continue;
+		}
+		if (typeof value === 'number' && Number.isFinite(value)) {
+			sizes[key] = roundBaseHalfBoardNumber(value);
+		} else if (typeof value === 'string') {
+			// The library keeps the lengths of some families as it was given them: "2.275mm".
+			const length = /^(-?\d+(?:\.\d+)?)mm$/.exec(value);
+			sizes[key] = length ? roundBaseHalfBoardNumber(Number(length[1])) : value;
+		} else if (typeof value === 'boolean') {
+			sizes[key] = value;
+		}
+	}
+	return sizes;
+}
+
+/**
+ * The numbers of an `msop` put right. The library counts the right row from
+ * the top, so that pin 5 of eight lies beside pin 1; every drawing of the
+ * package counts counter to the clock, with pin 5 beside pin 4.
+ */
+function renumberMsop(pads: readonly IBaseHalfBoardFootprintPad[]): IBaseHalfBoardFootprintPad[] {
+	const numbered = pads.filter(pad => /^\d+$/.test(pad.pin));
+	const count = numbered.length;
+	const renumbered = numbered.map(pad => {
+		const number = Number(pad.pin);
+		return number > count / 2 && number <= count ? { ...pad, pin: String(count + count / 2 + 1 - number) } : pad;
+	});
+	// The pads stay in the order of their numbers; a pad that has none, as the one under the package, comes after them.
+	return [...renumbered.sort((a, b) => Number(a.pin) - Number(b.pin)), ...pads.filter(pad => !/^\d+$/.test(pad.pin))];
+}
+
+function footprintOfElements(name: string, elements: readonly LibraryElement[]): IBaseHalfBoardFootprint | string {
 	try {
 		const pads: IBaseHalfBoardFootprintPad[] = [];
 		const holes: { at: BaseHalfBoardVec2; diameter: number }[] = [];
@@ -218,4 +301,127 @@ export function footprintOfName(name: string): IBaseHalfBoardFootprint | string 
 		}
 		throw error;
 	}
+}
+
+/**
+ * The footprint of a name with what the library made of the name, or a
+ * sentence that says why there is none. A name is read whole: a first piece
+ * the library reads short, and a piece after `_` whose taking away changes
+ * nothing of what the library gives, are answered with a sentence. Text,
+ * notes for the factory's drawing, and the name the library would print
+ * beside the part are left out of the footprint: the board file names the
+ * part.
+ */
+export function namedFootprint(name: string): IBaseHalfBoardNamedFootprint | string {
+	const pieces = piecesOf(name);
+	const standard = STANDARD.find(one => one.first.test(pieces[0].toLowerCase()));
+	const readPieces = standard ? [pieces[0], ...standard.pieces, ...pieces.slice(1)] : pieces;
+	const read = readPieces.join('_');
+	const made = ask(read);
+	if (!made) {
+		return `The library of footprints reads no footprint named "${name}".`;
+	}
+	// The first piece is read to its end: the library takes the number it starts with and passes over what follows.
+	const { parameters } = made;
+	if (typeof parameters['num_pins'] === 'number' && typeof parameters['fn'] === 'string') {
+		const first = String(parameters['string'] ?? read).split('_')[0].toLowerCase();
+		const understood = `${parameters['fn']}${parameters['num_pins']}`;
+		if (first !== understood) {
+			return `The library of footprints reads "${pieces[0]}" as "${understood}" and passes over the rest.`;
+		}
+	}
+	// Every piece of the file changes the footprint.
+	const whole = JSON.stringify(made.elements);
+	for (let index = readPieces.length - pieces.length + 1; index < readPieces.length; index++) {
+		const without = ask([...readPieces.slice(0, index), ...readPieces.slice(index + 1)].join('_'));
+		if (without && JSON.stringify(without.elements) === whole) {
+			return `The piece "${readPieces[index]}" of the footprint "${name}" changes nothing: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.`;
+		}
+	}
+	const footprint = footprintOfElements(name, made.elements);
+	if (typeof footprint === 'string') {
+		return footprint;
+	}
+	return {
+		footprint: parameters['fn'] === 'msop' ? { ...footprint, pads: renumberMsop(footprint.pads) } : footprint,
+		read,
+		standard: standard?.source,
+		sizes: sizesOf(read)
+	};
+}
+
+/** The footprint of a name, or a sentence that says why there is none. */
+export function footprintOfName(name: string): IBaseHalfBoardFootprint | string {
+	const named = namedFootprint(name);
+	return typeof named === 'string' ? named : named.footprint;
+}
+
+/** The counts a family is tried with, after its name alone, for a name of it that is read. */
+const EXAMPLE_COUNTS = ['', '8', '4', '2', '3', '6', '16'];
+
+/**
+ * The pieces a name of a family may change, as far as the library says them
+ * of an example and a change of each changes the footprint (Boards, "The
+ * command for agents", `footprints`).
+ */
+function piecesOfExample(named: IBaseHalfBoardNamedFootprint): Record<string, number | boolean> {
+	const whole = ask(named.read);
+	const pieces: Record<string, number | boolean> = {};
+	if (!whole) {
+		return pieces;
+	}
+	const text = JSON.stringify(whole.elements);
+	const changes = (piece: string) => {
+		const changed = ask(`${named.read}_${piece}`);
+		return changed !== undefined && JSON.stringify(changed.elements) !== text;
+	};
+	for (const [key, value] of Object.entries(named.sizes)) {
+		if (key === 'num_pins' || !/^[a-z]+$/i.test(key)) {
+			continue;
+		}
+		if (typeof value === 'number') {
+			// A length is tried one half larger, and a count one more.
+			if (changes(`${key}${roundBaseHalfBoardNumber(value === 0 ? 1 : Math.abs(value) * 1.5)}mm`) || changes(`${key}${Math.round(value) + 1}`)) {
+				pieces[key] = value;
+			}
+		} else if (value === false && changes(key)) {
+			pieces[key] = value;
+		}
+	}
+	return pieces;
+}
+
+/** What the library reads: the chips that are read by their number alone, and each family with a name of it that is read. */
+export function footprintList(): IBaseHalfBoardFootprintList {
+	const families: IBaseHalfBoardFootprintFamily[] = [];
+	for (const family of [...getFootprintNames()].sort()) {
+		let example: string | undefined;
+		let named: IBaseHalfBoardNamedFootprint | undefined;
+		for (const count of EXAMPLE_COUNTS) {
+			const tried = namedFootprint(`${family}${count}`);
+			if (typeof tried !== 'string') {
+				example = `${family}${count}`;
+				named = tried;
+				break;
+			}
+		}
+		// A family that is counted shows its count in its example: `soic8` for `soic`.
+		const pins = named?.sizes['num_pins'];
+		if (named && example === family && typeof pins === 'number') {
+			const counted = namedFootprint(`${family}${pins}`);
+			if (typeof counted !== 'string' && counted.footprint.pads.length === named.footprint.pads.length) {
+				example = `${family}${pins}`;
+				named = counted;
+			}
+		}
+		families.push({
+			family,
+			example,
+			pads: named?.footprint.pads.length,
+			pieces: named ? piecesOfExample(named) : {},
+			standard: STANDARD_FAMILIES.has(family)
+		});
+	}
+	const chips = [...new Set(getFootprintSizes().map(size => size.imperial))].filter(size => typeof footprintOfName(size) !== 'string').sort();
+	return { chips, families };
 }

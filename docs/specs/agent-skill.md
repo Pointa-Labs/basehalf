@@ -258,10 +258,14 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     nets, and no trace, and that the engine draws the copper and checks it;
     one example; the outline, the rules with what they are when left out,
     holes, what a part and a net hold, footprints by name and as pads, and
-    how a pin is written; that the agent places the parts; and the three
-    forms of `basehalf --board` with what the report holds and the kinds of
-    finding. It holds whether or not the folder has `.bh/`. Its example is
-    read by BaseHalf's own reader of board files in a test.
+    how a pin is written; that the outline lies about the origin, that a
+    part of the bottom is mirrored, where pin 1 is, pins left open and
+    parts not placed; that a footprint is looked at and held against the
+    part's datasheet before it is connected; that the agent places the
+    parts; and the five forms of `basehalf --board` with what the report
+    holds, what each kind of finding means, the options of a picture, and
+    the files of an export. It holds whether or not the folder has `.bh/`.
+    Its example is read by BaseHalf's own reader of board files in a test.
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500

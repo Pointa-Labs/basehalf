@@ -11,11 +11,13 @@
 
 import type { IBaseHalfBoardEngine } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
 import { fabricationFiles } from './boardFabrication.js';
-import { footprintOfName } from './boardFootprints.js';
+import { footprintList, footprintOfName, namedFootprint } from './boardFootprints.js';
 import { routeBoard } from './boardRouting.js';
 
 export const boardEngine: IBaseHalfBoardEngine = {
 	footprint: footprintOfName,
+	namedFootprint,
+	footprints: footprintList,
 	route: routeBoard,
 	fabricate: fabricationFiles
 };

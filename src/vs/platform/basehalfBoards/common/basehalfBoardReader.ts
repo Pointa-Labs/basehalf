@@ -48,7 +48,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['board', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets']);
+		const top = this.fields(root, '', ['board', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets', 'open']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -135,6 +135,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 		}
 
 		const nets: IBaseHalfBoardNet[] = [];
+		// The net each pin is in, by its part and the number of its pad.
+		const netOfPin = new Map<string, string>();
 		const netsNode = top.get('nets');
 		if (netsNode) {
 			if (netsNode.type !== 'array') {
@@ -145,8 +147,6 @@ class BoardReader extends BaseHalfWorldFileReader {
 					this.fail('nets', netsNode, `A board has at most ${BASEHALF_BOARD_MOST_NETS} nets; this one has ${count}.`);
 				}
 				const netNames = new Set<string>();
-				// The net each pin is in, by its part and the number of its pad.
-				const netOfPin = new Map<string, string>();
 				(netsNode.children ?? []).forEach((node, index) => {
 					const net = this.readNet(node, `nets[${index}]`, netNames, pinsOfPart, netOfPin, rules?.width ?? BASEHALF_BOARD_DEFAULT_RULES.width);
 					if (net) {
@@ -156,10 +156,35 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 		}
 
+		// The pins that are left open on purpose: none of them is a pin of a net, and none is said twice.
+		const open: IBaseHalfBoardNetPin[] = [];
+		const openNode = top.get('open');
+		if (openNode && openNode.type !== 'array') {
+			this.fail('open', openNode, '"open" is a list of the pins that are left without a connection on purpose, each written as "U1.4".');
+		} else if (openNode) {
+			const said = new Set<string>();
+			(openNode.children ?? []).forEach((child, index) => {
+				const pin = this.readPin(child, `open[${index}]`, pinsOfPart);
+				if (!pin) {
+					return;
+				}
+				const key = `${pin.part}.${pin.pin}`;
+				const net = netOfPin.get(key);
+				if (net !== undefined) {
+					this.fail(`open[${index}]`, child, `"${pin.text}" is in the net "${net}"; a pin of a net is not left open.`);
+				} else if (said.has(key)) {
+					this.fail(`open[${index}]`, child, `"${pin.text}" is in "open" twice.`);
+				} else {
+					said.add(key);
+					open.push(pin);
+				}
+			});
+		}
+
 		if (this.errors.length > 0 || !outline || !rules) {
 			return { errors: this.errors };
 		}
-		return { board: { parameters: this.parameters, outline, thickness, rules, holes, parts, nets } };
+		return { board: { parameters: this.parameters, outline, thickness, rules, holes, parts, nets, open } };
 	}
 
 	// --- values
@@ -233,7 +258,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	private readPart(node: Node, path: string, names: Set<string>, pinsOfPart: Map<string, IPartPins | undefined>): IBaseHalfBoardPart | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'pins']);
+		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'pins', 'place']);
 		if (!fields) {
 			return undefined;
 		}
@@ -284,6 +309,16 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 		}
 
+		let placed = true;
+		const placeNode = fields.get('place');
+		if (placeNode) {
+			if (placeNode.type !== 'boolean') {
+				this.fail(`${path}.place`, placeNode, '"place" is false for a part on whose pads nothing is put, such as a pad to test at, or true.');
+			} else {
+				placed = placeNode.value;
+			}
+		}
+
 		const pins = new Map<string, string>();
 		const pinsNode = fields.get('pins');
 		const padNumbers = new Set(footprint?.pads.map(pad => pad.pin));
@@ -327,7 +362,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			return undefined;
 		}
 		pinsOfPart.set(name, { pads: padNumbers, names: pins });
-		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, pins };
+		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, pins, placed };
 	}
 
 	/** A footprint whose pads the file gives. */

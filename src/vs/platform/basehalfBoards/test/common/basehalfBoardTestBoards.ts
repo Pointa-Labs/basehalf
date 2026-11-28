@@ -19,6 +19,8 @@ export interface IMeasuredBoardChanges {
 	readonly parts?: readonly string[];
 	/** Lines to put after the last net of `nets`. */
 	readonly nets?: readonly string[];
+	/** The pins that are left open on purpose. */
+	readonly open?: readonly string[];
 }
 
 export function measuredBoard(changes: IMeasuredBoardChanges = {}): string {
@@ -65,7 +67,7 @@ export function measuredBoard(changes: IMeasuredBoardChanges = {}): string {
 		{ "name": "LED_A", "pins": ["R4.2", "D1.A"] },
 		{ "name": "SDA", "pins": ["U2.PB0", "J2.SDA"] },
 		{ "name": "SCL", "pins": ["U2.PB2", "J2.SCL"] }${more(changes.nets)}
-	],
+	],${changes.open ? `\n\t"open": ${JSON.stringify(changes.open)},` : ''}
 }
 `;
 }
@@ -88,6 +90,19 @@ export function boardWithTrappedNet(): string {
 			'{ "name": "TP1", "at": [3, 9], "footprint": { "pads": [ { "pin": 1, "at": [0, 0], "size": [1, 1] } ] } }'
 		],
 		nets: ['{ "name": "TRAP", "pins": ["CAGE.X", "TP1.1"] }']
+	});
+}
+
+/**
+ * The measured board with a pad to test at, on which nothing is placed, in a
+ * net with a pin of the microcontroller, and with the pins of the socket and
+ * of the button that the board does not use said to be left open.
+ */
+export function boardWithTestPadAndOpenPins(): string {
+	return measuredBoard({
+		parts: ['{ "name": "TP1", "at": [3, 9], "place": false, "footprint": { "pads": [ { "pin": 1, "at": [0, 0], "size": [1, 1] } ] } }'],
+		nets: ['{ "name": "TEST", "pins": ["TP1.1", "U2.PB1"] }'],
+		open: ['J1.SBU1', 'J1.SBU2', 'J1.DP1', 'J1.DN1', 'J1.DP2', 'J1.DN2', 'SW1.2', 'SW1.4']
 	});
 }
 

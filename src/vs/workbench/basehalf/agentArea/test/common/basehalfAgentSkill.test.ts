@@ -283,9 +283,17 @@ suite('BaseHalfAgentSkill', () => {
 			exampleErrors: reading.errors,
 			exampleParts: reading.board?.parts.map(part => part.name),
 			exampleNets: reading.board?.nets.map(net => net.name),
-			// What a board file holds, what the check finds, and the three forms of the command.
-			untold: ['`outline`', '`rules`', '`holes`', '`footprint`', '`pins`', '"pads"', '"check"', '"picture"', '"export"', '`connected`', '`clear`', '`wide`', '`inside`', '`parts`', '`findings`', 'parts.csv', 'positions.csv']
-				.filter(word => !section.includes(word)),
+			// What a board file holds, what the check finds and what the report says is there, and the five forms of the command with their options.
+			untold: [
+				'`outline`', '`rules`', '`holes`', '`footprint`', '`pins`', '"pads"', '`open`', '"place": false', 'about the origin', '(its radius)', 'mirrored from left to right',
+				'datasheet', 'pin 1 is the upper pad of the left row', 'changes nothing of the footprint',
+				'"check"', '`connected`', '`clear`', '`wide`', '`inside`', '`parts`', '`findings`', '`box`', '`places`', '`unconnected`',
+				'"picture"', '"side": "bottom"', '"size"', '"region"', '"nets": true', 'scale bar',
+				'"export"', 'F_Cu.gbr', 'F_Mask.gbr', 'F_Paste.gbr', 'F_SilkScreen.gbr', 'Edge_Cuts.gbr', 'drill-L1-L2.drl', 'drill_npth.drl', 'parts.csv', 'positions.csv', '`Rotate`',
+				'"footprint": "soic8"', '`pin1`', '`pitch`', '`padBox`', '`read`', '"footprints": true', '`pieces`'
+			].filter(word => !section.includes(word)),
+			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
+			misleading: section.includes('soic8_w5.3mm'),
 			inDescription: BASEHALF_AGENT_SKILL_DESCRIPTION.includes('`.board.json`')
 		}, {
 			held: true,
@@ -295,6 +303,7 @@ suite('BaseHalfAgentSkill', () => {
 			exampleParts: ['U1', 'C1', 'R1', 'D1'],
 			exampleNets: ['5V', 'GND', 'LED'],
 			untold: [],
+			misleading: false,
 			inDescription: true
 		});
 	});

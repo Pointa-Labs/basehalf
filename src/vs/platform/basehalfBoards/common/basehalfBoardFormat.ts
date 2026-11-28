@@ -129,6 +129,8 @@ export interface IBaseHalfBoardPart {
 	readonly height: number | undefined;
 	/** The names the file gives to pins, each with the number of its pad. */
 	readonly pins: ReadonlyMap<string, string>;
+	/** Whether something is put on the part's pads: a part that is not placed gets no paste and stands in neither list. */
+	readonly placed: boolean;
 }
 
 /** One pin of a net. */
@@ -160,6 +162,8 @@ export interface IBaseHalfBoard {
 	readonly holes: readonly IBaseHalfBoardHole[];
 	readonly parts: readonly IBaseHalfBoardPart[];
 	readonly nets: readonly IBaseHalfBoardNet[];
+	/** The pins that are left without a connection on purpose. */
+	readonly open: readonly IBaseHalfBoardNetPin[];
 }
 
 /** What is wrong with a board file, at one place of it: as a world file's errors are. */

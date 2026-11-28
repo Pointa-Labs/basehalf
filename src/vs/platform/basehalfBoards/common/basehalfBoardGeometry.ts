@@ -277,3 +277,16 @@ export function baseHalfBoardOutlinePolygon(profile: BaseHalfWorldProfile): Base
 		return Math.hypot(point[0] - before[0], point[1] - before[1]) > 1e-9;
 	});
 }
+
+/** A box as the report writes it: its least `x` and `y` and its greatest, in millimetres to the thousandth. */
+export type BaseHalfBoardReportBox = readonly [number, number, number, number];
+
+/** The box around some points, as the report writes it. */
+export function baseHalfBoardReportBox(points: readonly BaseHalfBoardVec2[]): BaseHalfBoardReportBox {
+	// A half is rounded away from 0 on both sides of it, so that a place about its part's middle has the same numbers left and right.
+	const thousandth = (value: number) => (value < 0 ? -1 : 1) * Math.round(Math.abs(value) * 1000 + 1e-6) / 1000 + 0;
+	return [
+		thousandth(Math.min(...points.map(point => point[0]))), thousandth(Math.min(...points.map(point => point[1]))),
+		thousandth(Math.max(...points.map(point => point[0]))), thousandth(Math.max(...points.map(point => point[1])))
+	];
+}

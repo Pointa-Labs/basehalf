@@ -120,11 +120,12 @@ suite('BaseHalf boards: the engine builds a board (D162)', function () {
 		assert.deepStrictEqual(report.findings, []);
 		assert.deepStrictEqual(report.connected, ['VBUS', 'GND', 'V3', 'CC1', 'CC2', 'BTN', 'LED', 'LED_A', 'SDA', 'SCL'].map(net => ({ net, connected: true })));
 		assert.deepStrictEqual([report.ok, report.parts, report.nets, report.routing], [true, 13, 10, undefined]);
-		// The router's version is fixed, so its copper is: these are its numbers for this board.
-		assert.deepStrictEqual([report.vias, report.copperLength], [13, 246.422]);
+		// The router's version is fixed, so its copper is: these are its numbers for this board. They were 13 vias and 246.422 mm
+		// while `soic8` had the library's pads; with the pads of the standard part, 0.55 mm further out, the nets of U2 take other ways.
+		assert.deepStrictEqual([report.vias, report.copperLength], [19, 258.983]);
 		// Every trace is as wide as the rules ask, as the router drew it.
 		assert.deepStrictEqual([...new Set(built.routing.copper.nets.flatMap(net => net.traces.map(trace => trace.width)))], [0.2]);
-		assert.deepStrictEqual(built.check.extents, { top: { min: [-22.025, -11.75], max: [20, 8.975] }, bottom: { min: [-22.025, -11.75], max: [20, 5.201] } });
+		assert.deepStrictEqual(built.check.extents, { top: { min: [-22.025, -11.75], max: [20, 8.975] }, bottom: { min: [-22.025, -11.75], max: [20, 4.925] } });
 	});
 
 	test('criterion 2: the same file builds to the same copper twice, byte for byte, and to the same files for a factory', () => {

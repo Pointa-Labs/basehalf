@@ -9,10 +9,10 @@ import { tmpdir } from 'os';
 import { inflateSync } from 'zlib';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BASEHALF_BOARD_PICTURE_BOTTOM, BASEHALF_BOARD_PICTURE_NAME, BASEHALF_BOARD_PICTURE_PAD, BASEHALF_BOARD_PICTURE_TOP } from '../../common/basehalfBoardPicture.js';
+import { BASEHALF_BOARD_PICTURE_BEHIND, BASEHALF_BOARD_PICTURE_BOARD, BASEHALF_BOARD_PICTURE_BOTTOM, BASEHALF_BOARD_PICTURE_NAME, BASEHALF_BOARD_PICTURE_PAD, BASEHALF_BOARD_PICTURE_TOP } from '../../common/basehalfBoardPicture.js';
 import { countBaseHalfBoardTextDots } from '../../common/basehalfBoardRaster.js';
 import { runBaseHalfBoardCommand } from '../../node/basehalfBoardCommand.js';
-import { boardWithCopperThroughHole, boardWithPartsOnEachOther, boardWithTrappedNet, measuredBoard } from '../common/basehalfBoardTestBoards.js';
+import { boardWithCopperThroughHole, boardWithPartsOnEachOther, boardWithTestPadAndOpenPins, boardWithTrappedNet, measuredBoard } from '../common/basehalfBoardTestBoards.js';
 import { readDrill, readGerber } from './basehalfBoardTestGerber.js';
 
 /**
@@ -32,6 +32,7 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		await fs.writeFile(join(folder, 'onto.board.json'), boardWithPartsOnEachOther());
 		await fs.writeFile(join(folder, 'trapped.board.json'), boardWithTrappedNet());
 		await fs.writeFile(join(folder, 'hole.board.json'), boardWithCopperThroughHole());
+		await fs.writeFile(join(folder, 'testpad.board.json'), boardWithTestPadAndOpenPins());
 		await fs.writeFile(join(folder, 'broken.board.json'), '{\n"board": 1,\n"outline": { "rect": [20, 10] },\n"parts": [\n{ "name": "R1", "footprint": "0603", "at": [0, "far"] },\n{ "name": "U1", "footprint": "widget12", "at": [5, 0] }\n],\n"nets": [ { "name": "A", "pins": ["R1.1", "R9.2"] } ]\n}');
 	});
 
@@ -52,6 +53,10 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		readonly vias?: number;
 		readonly copperLength?: number;
 		readonly connected?: readonly { readonly net: string; readonly connected: boolean }[];
+		readonly box?: readonly number[];
+		readonly unconnected?: readonly string[];
+		readonly places?: readonly { readonly part: string; readonly side: string; readonly box: readonly number[]; readonly placed?: boolean }[];
+		readonly unwritten?: readonly string[];
 		readonly findings?: readonly { readonly kind: string; readonly at: readonly [number, number]; readonly message: string }[];
 	}
 
@@ -61,6 +66,12 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		assert.strictEqual(result.exitCode, 0);
 		assert.deepStrictEqual([report.ok, report.parts, report.nets, report.findings, report.connected?.every(net => net.connected), report.connected?.length], [true, 13, 10, [], true, 10]);
 		assert.ok(report.vias! > 0 && report.copperLength! > 200, `${report.vias} vias, ${report.copperLength} mm`);
+		// Criterion 14: the board's box, the pins no net names, and the place of each part.
+		assert.deepStrictEqual(report.box, [-23, -15, 23, 15]);
+		assert.deepStrictEqual(report.unconnected, ['J1.SBU2', 'J1.DN2', 'J1.DP1', 'J1.DN1', 'J1.DP2', 'J1.SBU1', 'U2.RESET', 'U2.PB1', 'SW1.2', 'SW1.4']);
+		assert.deepStrictEqual(report.places!.map(place => place.part), PARTS);
+		// The regulator stands at [-4, 0]: its place is the library's, 8.8 by 7.2 about it. The narrow package of 8 pins at [9, 0] takes 7.45 by 5.545.
+		assert.deepStrictEqual([report.places![4], report.places![6]], [{ part: 'U1', side: 'top', box: [-8.4, -3.6, 0.4, 3.6] }, { part: 'U2', side: 'top', box: [5.275, -2.773, 12.725, 2.773] }]);
 		// What is printed is JSON as it stands.
 		assert.deepStrictEqual(JSON.parse(JSON.stringify(result.output)), result.output);
 	});
@@ -106,7 +117,9 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 			return found;
 		};
 		assert.ok(count(BASEHALF_BOARD_PICTURE_TOP) > 500, `copper of the top: ${count(BASEHALF_BOARD_PICTURE_TOP)} points`);
-		assert.ok(count(BASEHALF_BOARD_PICTURE_BOTTOM) > 100, `copper of the bottom: ${count(BASEHALF_BOARD_PICTURE_BOTTOM)} points`);
+		// The copper of the other side is dimmer: its colour over the board's, at less than half its strength.
+		const behind = BASEHALF_BOARD_PICTURE_BOTTOM.map((value, index) => Math.round(BASEHALF_BOARD_PICTURE_BOARD[index] + (value - BASEHALF_BOARD_PICTURE_BOARD[index]) * BASEHALF_BOARD_PICTURE_BEHIND));
+		assert.deepStrictEqual([count(BASEHALF_BOARD_PICTURE_BOTTOM), count(behind) > 100], [0, true], `copper of the bottom: ${count(behind)} points`);
 		assert.ok(count(BASEHALF_BOARD_PICTURE_PAD) > 500, `pads: ${count(BASEHALF_BOARD_PICTURE_PAD)} points`);
 		// Nothing else of the picture has the colour of the names, and each dot of a letter is a square of whole points.
 		const dots = PARTS.reduce((sum, name) => sum + countBaseHalfBoardTextDots(name), 0);
@@ -131,9 +144,9 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		for (const name of report.files!.filter(file => file.endsWith('.gbr'))) {
 			assert.deepStrictEqual(readGerber(await text(name)).problems, [], name);
 		}
-		// The check saw the copper of the top from [-22.025, -11.75] to [20, 8.975], and of the bottom to [20, 5.201].
+		// The check saw the copper of the top from [-22.025, -11.75] to [20, 8.975], and of the bottom to [20, 4.925].
 		assert.deepStrictEqual(readGerber(await text('F_Cu.gbr')).box, { min: [-22.025, -11.75], max: [20, 8.975] });
-		assert.deepStrictEqual(readGerber(await text('B_Cu.gbr')).box, { min: [-22.025, -11.75], max: [20, 5.201] });
+		assert.deepStrictEqual(readGerber(await text('B_Cu.gbr')).box, { min: [-22.025, -11.75], max: [20, 4.925] });
 		// The outline of 46 by 30, drawn with a line of 0.05; paste on the pads of the top only, where every part without holes stands.
 		assert.deepStrictEqual(readGerber(await text('Edge_Cuts.gbr')).box, { min: [-23.025, -15.025], max: [23.025, 15.025] });
 		assert.deepStrictEqual([readGerber(await text('F_Paste.gbr')).flashes, readGerber(await text('B_Paste.gbr')).flashes], [40, 0]);
@@ -157,6 +170,75 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		}
 	});
 
+	test('criterion 14: pins said to be left open are not listed, and a part that is not placed has copper, no paste, and no line in either list', async () => {
+		const result = await run({ export: 'testpad.board.json', out: 'fab-testpad' });
+		const report = result.output as IReport;
+		assert.deepStrictEqual([result.exitCode, report.ok, report.parts, report.nets], [0, true, 14, 11]);
+		assert.deepStrictEqual(report.unconnected, ['U2.RESET']);
+		assert.deepStrictEqual(report.places![13], { part: 'TP1', side: 'top', box: [2.5, 8.5, 3.5, 9.5], placed: false });
+		assert.ok(report.places!.slice(0, 13).every(place => place.placed === undefined));
+		const text = (name: string) => fs.readFile(join(folder, 'fab-testpad', name), 'utf8');
+		// The pad is copper with the mask open over it, as the 40 pads of the placed parts are, and has no paste.
+		assert.deepStrictEqual([readGerber(await text('F_Mask.gbr')).flashes - readGerber(await fs.readFile(join(folder, 'fab', 'F_Mask.gbr'), 'utf8')).flashes, readGerber(await text('F_Paste.gbr')).flashes], [1, 40]);
+		assert.deepStrictEqual((await text('parts.csv')).trimEnd().split('\n').map(line => line.split(',')[0]), ['Name', ...PARTS]);
+		assert.deepStrictEqual((await text('positions.csv')).trimEnd().split('\n').map(line => line.split(',')[0]), ['Name', ...PARTS]);
+		// A pin of a net that is said to be left open is an error of the file.
+		await fs.writeFile(join(folder, 'both.board.json'), boardWithTestPadAndOpenPins().replace('"open": [', '"open": ["U2.PB1", '));
+		assert.deepStrictEqual(await run({ check: 'both.board.json' }), { exitCode: 1, output: { ok: false, errors: [{ path: 'open[0]', line: 45, message: '"U2.PB1" is in the net "TEST"; a pin of a net is not left open.' }] } });
+	});
+
+	test('criterion 15: a region is pictured at the full size with the pins on its pads, and each net\'s name is written once', async () => {
+		// The place of the microcontroller, as the report gives it, with a millimetre around it.
+		const result = await run({ picture: 'measured.board.json', out: 'region.png', region: [4.275, -3.773, 13.725, 3.773], nets: true, size: [1000, 800] });
+		assert.deepStrictEqual([result.exitCode, (result.output as IReport).written, (result.output as IReport).unwritten], [0, 'region.png', undefined]);
+		const bytes = await fs.readFile(join(folder, 'region.png'));
+		assert.deepStrictEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1000, 800]);
+		assert.deepStrictEqual(await run({ picture: 'measured.board.json', out: 'a.png', region: [4, 0, 4, 2] }), { exitCode: 1, output: { ok: false, error: '"region" is a box of the board in millimetres, [x1, y1, x2, y2], with x2 larger than x1 and y2 larger than y1.' } });
+		assert.deepStrictEqual(await run({ picture: 'measured.board.json', out: 'a.png', nets: 'all' }), { exitCode: 1, output: { ok: false, error: '"nets" is true to write each net\'s name on its copper, or false.' } });
+	});
+
+	test('criterion 13: footprint says what a footprint is and pictures it, without a board file', async () => {
+		const result = await run({ footprint: 'soic8', out: 'soic8.png', size: [800, 600] });
+		const said = result.output as { readonly pads: readonly object[] } & Record<string, unknown>;
+		assert.strictEqual(result.exitCode, 0);
+		assert.deepStrictEqual({ ...said, pads: said.pads.length, sizes: undefined }, {
+			ok: true, footprint: 'soic8', read: 'soic8_w6.95mm_pl1.55mm_pw0.6mm', standard: 'IPC-7351 at density level B, and the makers\' drawings that agree with it', sizes: undefined,
+			pads: 8, holes: [], pin1: [-2.7, 1.905], pitch: 1.27, padBox: [-3.475, -2.205, 3.475, 2.205], place: [-3.725, -2.773, 3.725, 2.773], overEdge: false, written: 'soic8.png'
+		});
+		assert.deepStrictEqual([said.pads[0], said.pads[7]], [{ pin: '1', at: [-2.7, 1.905], size: [1.55, 0.6], round: 0.075 }, { pin: '8', at: [2.7, 1.905], size: [1.55, 0.6], round: 0.075 }]);
+		assert.deepStrictEqual(Object.entries(said.sizes as object).slice(0, 5), [['num_pins', 8], ['w', 6.95], ['p', 1.27], ['pw', 0.6], ['pl', 1.55]]);
+		const bytes = await fs.readFile(join(folder, 'soic8.png'));
+		assert.deepStrictEqual([[...bytes.subarray(0, 4)], bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [[0x89, 0x50, 0x4e, 0x47], 800, 600]);
+		// Without `out` nothing is written; a name that is not read whole is answered with its error.
+		assert.deepStrictEqual([(await run({ footprint: 'sot223' })).exitCode, Object.hasOwn((await run({ footprint: 'sot223' })).output, 'written')], [0, false]);
+		assert.deepStrictEqual(await run({ footprint: 'pinrow2x3' }), { exitCode: 1, output: { ok: false, error: 'The library of footprints reads "pinrow2x3" as "pinrow2" and passes over the rest.' } });
+		// Pads written out are said as the pads of a name are, and read as a board file reads them.
+		assert.deepStrictEqual(await run({ footprint: { pads: [{ pin: 'A', at: [-1, 0], size: [1, 1.2] }, { pin: 'K', at: [1, 0], size: [1.4, 1.4], round: 0.7, drill: 0.8 }] } }), {
+			exitCode: 0, output: {
+				ok: true, footprint: 'pads',
+				pads: [{ pin: 'A', at: [-1, 0], size: [1, 1.2] }, { pin: 'K', at: [1, 0], size: [1.4, 1.4], round: 0.7, drill: 0.8 }],
+				holes: [], pin1: [-1, 0], padBox: [-1.5, -0.7, 1.7, 0.7], place: [-1.5, -0.7, 1.7, 0.7], overEdge: false
+			}
+		});
+		assert.deepStrictEqual(await run({ footprint: { pads: [{ pin: 1, at: [0, 0], size: [1, 0] }] } }), { exitCode: 1, output: { ok: false, errors: [{ path: 'footprint.pads[0].size', message: '"size" is a width and a height, each larger than 0.' }] } });
+		assert.deepStrictEqual(await run({ footprint: 8 }), { exitCode: 1, output: { ok: false, error: '"footprint" is the name of a footprint in quotes, such as "soic8", or an object with its "pads".' } });
+		assert.deepStrictEqual(await run({ footprint: 'soic8', side: 'top' }), { exitCode: 1, output: { ok: false, error: '"side" does not go with "footprint". Its fields are "footprint", "out", "size".' } });
+	});
+
+	test('criterion 13: footprints lists the families the library reads, each with a name of it and the sizes that name may change', async () => {
+		const result = await run({ footprints: true });
+		const list = result.output as { readonly ok: boolean; readonly chips: readonly string[]; readonly families: readonly { readonly family: string; readonly example: string | null; readonly pads?: number; readonly pieces?: Record<string, number | boolean>; readonly standard?: boolean }[] };
+		assert.deepStrictEqual([result.exitCode, list.ok, list.families.length], [0, true, 106]);
+		assert.deepStrictEqual(['0402', '0603', '0805', '1206'].filter(chip => !list.chips.includes(chip)), []);
+		const family = (name: string) => list.families.find(one => one.family === name);
+		assert.deepStrictEqual(family('soic'), { family: 'soic', example: 'soic8', pads: 8, pieces: { w: 6.95, p: 1.27, pw: 0.6, pl: 1.55, legsoutside: false, pillpads: false }, standard: true });
+		assert.deepStrictEqual(family('sot223'), { family: 'sot223', example: 'sot223', pads: 4, pieces: { w: 8.5, h: 6.9, pl: 2, pw: 1.5, p: 2.3, tabpw: 3.8, taboffset: 0 } });
+		assert.deepStrictEqual(family('pinrow')?.example, 'pinrow6');
+		// A family that cuts the board, and the kinds of chips, which are read by a size and not by a count, have no example.
+		assert.deepStrictEqual(list.families.filter(one => one.example === null).map(one => one.family), ['cap', 'diode', 'led', 'm2host', 'mountedpcbmodule', 'pad', 'res', 'vson']);
+		assert.deepStrictEqual(await run({ footprints: 'all' }), { exitCode: 1, output: { ok: false, error: '"footprints" is true: it lists the families of footprints the library reads.' } });
+	});
+
 	test('export writes nothing for a board that is not ok, and says why', async () => {
 		const result = await run({ export: 'trapped.board.json', out: 'fab-trapped' });
 		const report = result.output as IReport;
@@ -166,7 +248,7 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 	});
 
 	test('a request that is not one says what one is', async () => {
-		const usage = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<folder>"}.';
+		const usage = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, or {"footprints": true}.';
 		assert.deepStrictEqual(await run('check measured.board.json'), { exitCode: 1, output: { ok: false, error: `What follows --board is not JSON. ${usage}` } });
 		assert.deepStrictEqual(await run({}), { exitCode: 1, output: { ok: false, error: usage } });
 		assert.deepStrictEqual(await run({ check: 'measured.board.json', picture: 'measured.board.json' }), { exitCode: 1, output: { ok: false, error: usage } });

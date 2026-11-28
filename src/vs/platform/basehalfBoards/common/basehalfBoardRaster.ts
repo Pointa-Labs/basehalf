@@ -59,7 +59,9 @@ const GLYPHS: Readonly<Record<string, string>> = {
 	'8': '.###./#...#/#...#/.###./#...#/#...#/.###.',
 	'9': '.###./#...#/#...#/.####/....#/....#/.###.',
 	'-': '...../...../...../#####/...../...../.....',
-	'_': '...../...../...../...../...../...../#####'
+	'_': '...../...../...../...../...../...../#####',
+	'.': '...../...../...../...../...../.##../.##..',
+	' ': '...../...../...../...../...../...../.....'
 };
 
 /** The dots of a letter: a name is drawn in capitals, as it is printed on a board. */
@@ -169,6 +171,13 @@ export class BaseHalfBoardRaster {
 					this.blend(y * this.w + x, color, opacity);
 				}
 			}
+		}
+	}
+
+	/** Draws the closed outline of a polygon as a line of a width. */
+	strokePolygon(points: readonly BaseHalfBoardVec2[], width: number, color: BaseHalfBoardColor, opacity = 1): void {
+		for (let i = 0; i < points.length; i++) {
+			this.fillShape({ points: [points[i], points[(i + 1) % points.length]], radius: width / 2 }, color, opacity);
 		}
 	}
 
