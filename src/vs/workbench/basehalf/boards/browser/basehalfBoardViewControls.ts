@@ -23,14 +23,18 @@ export interface IBaseHalfBoardViewControlsTarget {
 	fit(): void;
 	/** Looks at a side of the board. */
 	showSide(side: BaseHalfBoardSide): void;
+	/** Runs the board, or stops it while it runs. */
+	toggleRun(): void;
 }
 
 /**
  * The controls of the board view at its bottom left, where the canvas has
  * its own (docs/specs/boards.md, "The board view", "Looking"): Zoom Out, the
  * zoom, Zoom In, and Fit, as the world view has, and beside them Top and
- * Bottom, the side that is looked at. A press leaves the keyboard with the
- * board.
+ * Bottom, the side that is looked at. A board that can be run has Run after
+ * them, which is Stop while it runs, and beside it the board's time
+ * (docs/specs/board-running.md, "A run in the board view"). A press leaves
+ * the keyboard with the board.
  */
 export class BaseHalfBoardViewControls extends Disposable {
 
@@ -38,6 +42,12 @@ export class BaseHalfBoardViewControls extends Disposable {
 	private readonly value: HTMLElement;
 	private readonly buttons: HTMLButtonElement[] = [];
 	private readonly sides: Record<BaseHalfBoardSide, HTMLButtonElement>;
+	/** Run and what stands with it: the gap before it, the button with its sign and its word, and the board's time. */
+	private readonly runGap: HTMLElement;
+	private readonly run: HTMLButtonElement;
+	private readonly runSign: HTMLElement;
+	private readonly runWord: HTMLElement;
+	private readonly runTime: HTMLElement;
 
 	constructor(
 		parent: HTMLElement,
@@ -67,9 +77,47 @@ export class BaseHalfBoardViewControls extends Disposable {
 			top: side('top', localize('basehalf.board.top', "Top")),
 			bottom: side('bottom', localize('basehalf.board.bottom', "Bottom"))
 		};
+		this.runGap = append(this.controls, $('span.basehalf-board-view-controls-gap'));
+		this.runGap.setAttribute('aria-hidden', 'true');
+		// Run shows its word, so it has no hover.
+		this.run = this.button('basehalf-board-view-run', () => target.toggleRun());
+		this.run.setAttribute('data-testid', 'board-run');
+		this.runSign = append(this.run, $('span.codicon'));
+		this.runSign.setAttribute('aria-hidden', 'true');
+		this.runWord = append(this.run, $('span.basehalf-board-view-run-word'));
+		this.runTime = append(this.controls, $('span.basehalf-board-view-run-time'));
+		this.runTime.setAttribute('data-testid', 'board-run-time');
 		this.setZoom(1);
 		this.setSide('top');
+		this.setRunnable(false);
+		this.setRunning(false);
 		this.setEnabled(false);
+	}
+
+	/** Whether the board can be run: one that cannot has no Run. */
+	setRunnable(runnable: boolean): void {
+		for (const element of [this.runGap, this.run]) {
+			element.classList.toggle('hidden', !runnable);
+		}
+		if (!runnable) {
+			this.setRunTime(undefined);
+		}
+	}
+
+	/** The control is Stop while the board runs, and Run otherwise. */
+	setRunning(running: boolean): void {
+		this.runSign.classList.toggle('codicon-play', !running);
+		this.runSign.classList.toggle('codicon-primitive-square', running);
+		this.runWord.textContent = running ? localize('basehalf.board.stop', "Stop") : localize('basehalf.board.run', "Run");
+		this.run.setAttribute('data-board-running', String(running));
+	}
+
+	/** The board's time beside the control, or what stands in its place; nothing while no board runs. */
+	setRunTime(text: string | undefined): void {
+		if (this.runTime.textContent !== (text ?? '')) {
+			this.runTime.textContent = text ?? '';
+		}
+		this.runTime.classList.toggle('hidden', text === undefined);
 	}
 
 	/** The zoom as a share of the size at which the board fits the view. */

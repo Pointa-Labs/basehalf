@@ -39,7 +39,7 @@ function drawnPicture(): IBaseHalfBoardPictureData {
 }
 
 function builtBoard(more: Partial<IBaseHalfBoardBuilt> = {}): IBaseHalfBoardBuilt {
-	return { errors: undefined, ok: true, unconnected: 0, findings: 0, routing: undefined, board: undefined, picture: drawnPicture(), took: 1, ...more };
+	return { errors: undefined, ok: true, unconnected: 0, findings: 0, routing: undefined, holds: true, board: undefined, picture: drawnPicture(), took: 1, ...more };
 }
 
 /** An engine that builds nothing: it lists what it is asked, and a test answers each build. */
@@ -63,6 +63,8 @@ class StandInEngine implements IBaseHalfBoardEngineService {
 	}
 
 	forget(): void { }
+
+	run(): never { throw new Error('a card runs no board'); }
 }
 
 async function until(condition: () => boolean): Promise<void> {
@@ -291,6 +293,76 @@ suite('BaseHalf boards: the pictures of boards for their cards (D162)', () => {
 		await write('{ "board": 1 }');
 		await fourth.service.picture(BOARD, '11-200');
 		assert.deepStrictEqual([fourth.engine.builds.at(-1)!.wanted.shared, (await entry())?.shared], [undefined, undefined]);
+	});
+
+	test('a failure that is not the file\'s is not remembered by the window: the card that asks next has the board built again', async () => {
+		await write('{ "board": 1 }');
+		const { service, engine } = openWindow();
+		// The engine did not start.
+		engine.answers = () => { throw new Error('The engine did not start: It did not start in time.'); };
+		const failed = await service.picture(BOARD, '10-200');
+		assert.deepStrictEqual({
+			failed: failed.problem,
+			// The window does not know the picture of this version: a card that is drawn now asks. Until it is answered it shows what was said last.
+			peek: service.peek(BOARD, '10-200'), last: service.last(BOARD) === failed, builds: engine.builds.length, kept: await fileService.exists(ENTRY)
+		}, { failed: { kind: 'engine', message: 'The engine did not start: It did not start in time.' }, peek: undefined, last: true, builds: 1, kept: false });
+		// The engine works now: the same version of the file is built, and that is known.
+		engine.answers = () => builtBoard();
+		const built = await service.picture(BOARD, '10-200');
+		assert.deepStrictEqual([built.ok, !!built.picture, engine.builds.length, service.peek(BOARD, '10-200') === built, (await entry())?.version.endsWith(':10-200')], [true, true, 2, true, true]);
+		await service.picture(BOARD, '10-200');
+		assert.strictEqual(engine.builds.length, 2);
+
+		// The file could not be read once: the next card that asks reads it again.
+		const { service: other, engine: otherEngine } = openWindow();
+		const content = (await fileService.readFile(BOARD)).value;
+		await fileService.del(BOARD);
+		const unread = await other.picture(BOARD, '11-200');
+		await fileService.writeFile(BOARD, content);
+		const read = await other.picture(BOARD, '11-200');
+		assert.deepStrictEqual([unread.problem?.kind, other.peek(BOARD, '11-200') === read, read.ok, otherEngine.builds.length], ['unreadable', true, true, 1]);
+
+		// A picture that could not be made is asked again too.
+		const { service: third, engine: thirdEngine } = openWindow();
+		third.setEncoder(async () => { throw new Error('The window gave no canvas.'); });
+		const unmade = await third.picture(BOARD, '12-200');
+		third.setEncoder(async () => new Uint8Array([1, 2, 3]));
+		const made = await third.picture(BOARD, '12-200');
+		assert.deepStrictEqual([unmade.problem?.kind, !!made.picture, thirdEngine.builds.length], ['engine', true, 2]);
+	});
+
+	test('a board whose copper was not drawn because the time ran out is shown and not kept: no entry is written, and the next look builds again', async () => {
+		await write('{ "board": 1 }');
+		const { service, engine } = openWindow();
+		engine.answers = () => builtBoard({ ok: false, unconnected: 2, routing: 'The copper was not drawn within 60 seconds.', holds: false });
+		const late = await service.picture(BOARD, '10-200');
+		assert.deepStrictEqual({
+			// The card shows the picture that was drawn, the board without its copper, and its mark.
+			late: { picture: !!late.picture, ok: late.ok, unconnected: late.unconnected, problem: late.problem },
+			files: [await fileService.exists(PICTURE), await fileService.exists(ENTRY)],
+			peek: service.peek(BOARD, '10-200'), last: service.last(BOARD) === late
+		}, { late: { picture: true, ok: false, unconnected: 2, problem: undefined }, files: [true, false], peek: undefined, last: true });
+
+		// The next look in this window tries again, and so does the next window: nothing was kept as the file's.
+		await service.picture(BOARD, '10-200');
+		const next = openWindow();
+		next.engine.answers = () => builtBoard({ ok: false, unconnected: 2, routing: 'The copper was not drawn within 60 seconds.', holds: false });
+		await next.service.picture(BOARD, '10-200');
+		assert.deepStrictEqual([engine.builds.length, next.engine.builds.length, await fileService.exists(ENTRY)], [2, 1, false]);
+
+		// This time the copper is drawn to the end: that is the file's answer, and it is kept.
+		next.engine.answers = () => builtBoard();
+		const drawn = await next.service.picture(BOARD, '10-200');
+		await next.service.picture(BOARD, '10-200');
+		assert.deepStrictEqual([drawn.ok, next.engine.builds.length, next.service.peek(BOARD, '10-200') === drawn, (await entry())?.ok], [true, 2, true, true]);
+
+		// A kept entry of a version before is not this version's: a time-out of the next version leaves it, and it answers nothing for the new version.
+		next.engine.answers = () => builtBoard({ ok: false, unconnected: 2, routing: 'The copper was not drawn within 60 seconds.', holds: false });
+		const again = await next.service.picture(BOARD, '11-200');
+		const kept = (await entry())?.version;
+		const third = openWindow();
+		await third.service.picture(BOARD, '11-200');
+		assert.deepStrictEqual([again.ok, kept?.endsWith(':10-200'), third.engine.builds.length], [false, true, 1]);
 	});
 
 	test('a file that changes while its picture is made shows the picture of what it holds last', async () => {

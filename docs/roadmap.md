@@ -364,7 +364,7 @@ Current status (2026-11-29, on the branch `feat/world-engine`, not on
 `main`): the three engines and their commands are built; the cards, the
 world view with changes by hand, and the board view are built; shared
 sizes are in the commands and in the window; a run is in the command and
-not yet in the view. Logic of one's own (D164) is read as the gates a
+in the board view. Logic of one's own (D164) is read as the gates a
 synthesizer wrote and has its simulator, and is not yet run on a board.
 Not started, each with its own part of a specification first: parts on a
 bus and analog parts in a run, a second family of microcontrollers, logic

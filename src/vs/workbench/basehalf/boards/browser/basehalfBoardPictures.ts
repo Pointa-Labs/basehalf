@@ -69,17 +69,24 @@ export interface IBaseHalfBoardPictureService {
 	 * the new one is made. The event names the board file.
 	 */
 	readonly onDidChangeBoard: Event<URI>;
-	/** The picture of this version of a board file, when this window knows it already, so that a card draws it at once. */
+	/**
+	 * The picture of this version of a board file, when this window knows it
+	 * already, so that a card draws it at once. An answer that is not the
+	 * file's is not known so: the engine failed, the file could not be read,
+	 * or the copper was not drawn because the time ran out. A card that finds
+	 * nothing here asks again.
+	 */
 	peek(resource: URI, fileVersion: string): IBaseHalfBoardCardPicture | undefined;
 	/**
-	 * What this window knows of a board file at the version it asked for last,
-	 * which a card shows until the picture of a newer version is made.
+	 * What this window was last answered of a board file, which a card shows
+	 * until the picture of a newer version, or of another try, is made.
 	 */
 	last(resource: URI): IBaseHalfBoardCardPicture | undefined;
 	/**
 	 * The picture of this version of a board file: from the cache, or built
 	 * now. It never fails: a board without a picture has a problem that says
-	 * why in words.
+	 * why in words. An answer that is not the file's is given to the one who
+	 * asked and kept nowhere: the next one who asks has the board built again.
 	 */
 	picture(resource: URI, fileVersion: string): Promise<IBaseHalfBoardCardPicture>;
 }
@@ -88,6 +95,8 @@ export interface IBaseHalfBoardPictureService {
 interface IBaseHalfBoardPictureMade {
 	readonly entry: IBaseHalfBoardPictureEntry;
 	readonly bytes?: Uint8Array;
+	/** Whether this is the file's answer, which holds for every reading of this version: only such an answer is kept. */
+	readonly holds: boolean;
 }
 
 /** Turns the picture the engine drew into the bytes of its file. Tests give one that needs no canvas. */
@@ -115,8 +124,8 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 	private readonly folder: URI;
 	/** The files the boards share sizes with whose pictures the window has. */
 	private readonly followed: BaseHalfWorldFollowedFiles;
-	/** What the window knows of each file: its picture, and what was asked for when it was made. */
-	private readonly known = new Map<string, { readonly asked: string; readonly picture: IBaseHalfBoardCardPicture }>();
+	/** What the window was last answered of each file: its picture, the version of the file it is of, and whether it is the file's answer. */
+	private readonly known = new Map<string, { readonly asked: string; readonly picture: IBaseHalfBoardCardPicture; readonly holds: boolean }>();
 	private readonly loading = new Map<string, Promise<IBaseHalfBoardCardPicture>>();
 	/** What was asked last of each file. Only its picture is kept, and a build it replaced answers with it. */
 	private readonly newest = new Map<string, string>();
@@ -145,7 +154,7 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 	peek(resource: URI, fileVersion: string): IBaseHalfBoardCardPicture | undefined {
 		const key = baseHalfBoardPictureKey(resource);
 		const known = this.known.get(key);
-		return known?.asked === this.asked(key, fileVersion) ? known.picture : undefined;
+		return known?.asked === this.asked(key, fileVersion) && known.holds ? known.picture : undefined;
 	}
 
 	last(resource: URI): IBaseHalfBoardCardPicture | undefined {
@@ -157,7 +166,8 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 		const asked = this.asked(key, fileVersion);
 		this.newest.set(key, asked);
 		const known = this.known.get(key);
-		if (known?.asked === asked) {
+		// An answer that is not the file's is asked for again.
+		if (known?.asked === asked && known.holds) {
 			return Promise.resolve(known.picture);
 		}
 		const id = `${key}\n${asked}`;
@@ -201,6 +211,7 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 		const version = baseHalfBoardPictureVersion(fileVersion, await this.versionOfEngine());
 		// The entry of this version needs nothing built.
 		let entry = await this.readEntry(resource, key, version);
+		let holds = true;
 		if (!entry) {
 			await this.takeTurn();
 			let made: IBaseHalfBoardPictureMade | undefined;
@@ -215,6 +226,8 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 				return newer;
 			}
 			entry = made ? await this.keep(key, made) : this.failed(version, localize('basehalf.boards.picture.replaced', "A newer build took the place of this one."));
+			// A picture that could not be written is not the file's answer either.
+			holds = !!made?.holds && entry === made.entry;
 		}
 		const picture: IBaseHalfBoardCardPicture = Object.freeze({
 			...(entry.picture ? { picture: { resource: this.pictureResource(key, baseHalfBoardPictureStamp(entry)), width: entry.picture.width, height: entry.picture.height, frame: entry.picture.frame } } : {}),
@@ -225,7 +238,7 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 		});
 		// What the window knows of a file is what was asked last, also when an older picture is answered after it.
 		if (this.newest.get(key) === asked) {
-			this.known.set(key, { asked, picture });
+			this.known.set(key, { asked, picture, holds });
 		}
 		return picture;
 	}
@@ -258,7 +271,7 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 			} catch (error) {
 				this.logService.info(`[BaseHalf] the board ${resource.toString()} was not read for its picture: ${getErrorMessage(error)}`);
 				this.followed.follow(key, resource, []);
-				return { entry: { version, ok: false, unconnected: 0, findings: 0, problem: { kind: 'unreadable', message: getErrorMessage(error) } } };
+				return { entry: { version, ok: false, unconnected: 0, findings: 0, problem: { kind: 'unreadable', message: getErrorMessage(error) } }, holds: false };
 			}
 			// The files the board shares sizes with are read before it, each once, and given to the engine with its text.
 			const own = baseHalfBoardFileText(text);
@@ -275,7 +288,7 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 				});
 			} catch (error) {
 				this.logService.warn(`[BaseHalf] the engine did not build ${resource.toString()}: ${getErrorMessage(error)}`);
-				return { entry: this.failed(version, getErrorMessage(error)) };
+				return { entry: this.failed(version, getErrorMessage(error)), holds: false };
 			}
 			if (built) {
 				return this.madeOf(built, version, sharedFiles);
@@ -297,26 +310,33 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 				entry: {
 					version, ...shared, ok: false, unconnected: 0, findings: 0,
 					problem: { kind: 'file', message: first?.message ?? localize('basehalf.boards.picture.notABoard', "The file is not a board."), ...(first?.path ? { path: first.path } : {}), ...(first ? { line: first.line } : {}) }
-				}
+				},
+				holds: built.holds
 			};
 		}
 		if (!built.picture || !(built.picture.frame[0] > 0) || !(built.picture.frame[1] > 0)) {
-			return { entry: this.failed(version, localize('basehalf.boards.picture.noPicture', "The engine drew no picture.")) };
+			return { entry: this.failed(version, localize('basehalf.boards.picture.noPicture', "The engine drew no picture.")), holds: false };
 		}
 		try {
-			return { entry: { version, ...shared, picture: { width: built.picture.width, height: built.picture.height, frame: built.picture.frame }, ok: built.ok, unconnected: built.unconnected, findings: built.findings }, bytes: await this.encode(built.picture) };
+			// A board whose time ran out has the picture that was drawn, the board and its parts without copper, and is not the file's answer.
+			return { entry: { version, ...shared, picture: { width: built.picture.width, height: built.picture.height, frame: built.picture.frame }, ok: built.ok, unconnected: built.unconnected, findings: built.findings }, bytes: await this.encode(built.picture), holds: built.holds };
 		} catch (error) {
 			this.logService.warn(`[BaseHalf] the picture of a board was not made: ${getErrorMessage(error)}`);
-			return { entry: this.failed(version, getErrorMessage(error)) };
+			return { entry: this.failed(version, getErrorMessage(error)), holds: false };
 		}
 	}
 
-	/** The entry of a board that was not built for a reason that is not the file's. It is not kept: the next window builds again. */
+	/** The entry of a board that was not built for a reason that is not the file's. It is not kept: the next one who asks has it built again. */
 	private failed(version: string, message: string): IBaseHalfBoardPictureEntry {
 		return { version, ok: false, unconnected: 0, findings: 0, problem: { kind: 'engine', message } };
 	}
 
-	/** Writes what was made to the cache, the picture before the entry that names it, and answers the entry that holds. */
+	/**
+	 * Writes what was made to the cache, the picture before the entry that
+	 * names it, and answers the entry that holds. Of an answer that is not the
+	 * file's, only the picture is written, for the card that asked to show:
+	 * no entry names it, so no window takes it for the picture of the file.
+	 */
 	private async keep(key: string, made: IBaseHalfBoardPictureMade): Promise<IBaseHalfBoardPictureEntry> {
 		if (made.bytes) {
 			try {
@@ -326,7 +346,7 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 				return this.failed(made.entry.version, getErrorMessage(error));
 			}
 		}
-		if (isBaseHalfBoardPictureEntryKept(made.entry)) {
+		if (made.holds && isBaseHalfBoardPictureEntryKept(made.entry)) {
 			try {
 				await this.fileService.writeFile(joinPath(this.folder, `${key}.json`), VSBuffer.fromString(serializeBaseHalfBoardPictureEntry(made.entry)), { atomic: { postfix: '.basehalf-tmp' } });
 			} catch (error) {

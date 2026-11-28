@@ -54,7 +54,12 @@
 	outline: none;
 }
 
-/* What is not right, in a strip at the top: one line each. */
+/* A button of the board under the pointer, while the board runs. */
+.monaco-workbench .basehalf-board-view-stage.over-button {
+	cursor: pointer;
+}
+
+/* What is not right, in a strip at the top: one line each, and last what a running board sends. */
 .monaco-workbench .basehalf-board-view-problems {
 	position: absolute;
 	top: 12px;
@@ -62,12 +67,23 @@
 	left: 16px;
 	z-index: 1;
 	display: flex;
-	max-height: 30%;
+	max-height: 40%;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	pointer-events: none;
+}
+
+/* The lines scroll among themselves, so that the text a board sends keeps its room under many of them. */
+.monaco-workbench .basehalf-board-view-problem-lines {
+	display: flex;
+	min-height: 0;
+	max-width: 100%;
+	flex: 0 1 auto;
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 2px;
 	overflow-y: auto;
-	pointer-events: none;
 }
 
 .monaco-workbench .basehalf-board-view-problem {
@@ -101,6 +117,44 @@
 /* The line whose place has the ring. */
 .monaco-workbench .basehalf-board-view button.basehalf-board-view-problem[aria-pressed="true"] {
 	border-color: var(--vscode-editorWarning-foreground);
+}
+
+/* What a running board sends on a serial line: the pin and its speed, and under them the text, which scrolls in
+ * six lines of room and can be selected. */
+.monaco-workbench .basehalf-board-view-serial {
+	display: flex;
+	max-width: min(100%, 560px);
+	box-sizing: border-box;
+	flex: none;
+	flex-direction: column;
+	gap: 2px;
+	padding: 3px var(--vscode-spacing-size80);
+	color: var(--vscode-foreground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+	font-size: var(--vscode-bodyFontSize-small);
+	line-height: 1.4;
+	pointer-events: auto;
+}
+
+.monaco-workbench .basehalf-board-view-serial-label {
+	color: var(--vscode-descriptionForeground);
+	font-family: var(--monaco-monospace-font);
+}
+
+.monaco-workbench .basehalf-board-view-serial-text {
+	max-height: calc(6 * 1.4em);
+	margin: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	font-family: var(--monaco-monospace-font);
+	font-size: inherit;
+	line-height: inherit;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	user-select: text;
+	cursor: text;
 }
 
 /* One quiet line where the board would be. */
@@ -233,8 +287,23 @@
 }
 
 .monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-fit,
-.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-side {
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-side,
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-run {
 	padding: 0 var(--vscode-spacing-size80);
+}
+
+/* Run and Stop: a small sign, and the word after it. */
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-board-view-run {
+	gap: 4px;
+}
+
+/* The board's time beside the control. Its figures are as wide as each other, so that it does not shake as it counts. */
+.monaco-workbench .basehalf-board-view-run-time {
+	padding: 0 var(--vscode-spacing-size80) 0 4px;
+	color: var(--vscode-foreground);
+	font-size: var(--vscode-bodyFontSize-small);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 /* The side that is looked at has its button pressed in. */

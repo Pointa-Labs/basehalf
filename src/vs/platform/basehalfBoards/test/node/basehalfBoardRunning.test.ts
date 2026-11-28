@@ -8,8 +8,12 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BASEHALF_BOARD_RUN_NOT_MODELLED, IBaseHalfBoardRunReport } from '../../common/basehalfBoardRun.js';
+import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
+import { readBaseHalfBoardFirmware } from '../../common/basehalfBoardFirmware.js';
+import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
+import { BASEHALF_BOARD_RUN_NOT_MODELLED, IBaseHalfBoardRunReport, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
 import { runBaseHalfBoardCommand } from '../../node/basehalfBoardCommand.js';
+import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
 import { MEASURED_FIRMWARE, MEASURED_FIRMWARE_WITHOUT_PULL_UP, TINY_FIRMWARE } from '../common/basehalfBoardTestFirmware.js';
 
 /**
@@ -140,6 +144,57 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 			{ D1: { times: 4, on: [[0.25, 0.5], [0.75, 1], [1.25, 1.5], [1.75, 2]] }, D2: { times: 1, on: [[0.5, 0.6]] } },
 			{ WAVE: { rises: 1000, frequency: 500, duty: 0.5 }, LED: { rises: 4, frequency: 2, duty: 0.5 }, PRESSED: { rises: 1 } },
 			[]]);
+	});
+
+	test('a runner with the engine\'s microcontroller, advanced in step as a window advances it, does what the command reports', async () => {
+		const engine = await loadBaseHalfBoardEngine();
+		const start = (text: string, hex: string) => {
+			const reading = readBaseHalfBoard(text, name => engine.footprint(name));
+			assert.deepStrictEqual(reading.errors, undefined);
+			return startBaseHalfBoardRun(baseHalfBoardCircuitOf(reading.board!), readBaseHalfBoardFirmware(hex).bytes!, engine.chip);
+		};
+		/** Advances a runner in pieces of ten thousandths of a second, with the button down from 0.5 to 0.6, and says what the lights are at each tenth. */
+		const stepped = (runner: ReturnType<typeof start>, until: number) => {
+			const seen: string[] = [];
+			for (let piece = 1; piece <= until * 100; piece++) {
+				runner.advance(piece / 100);
+				if (piece === 50) {
+					runner.press('SW1');
+				} else if (piece === 60) {
+					runner.release('SW1');
+				}
+				if (piece % 10 === 0) {
+					seen.push(`${runner.lit('D1') ? 'D1' : '--'} ${runner.lit('D2') ? 'D2' : '--'}`);
+				}
+			}
+			return seen;
+		};
+
+		const tinyRunner = start(tiny, TINY_FIRMWARE);
+		assert.deepStrictEqual([tinyRunner.chip, tinyRunner.powered, tinyRunner.lights, tinyRunner.buttons], [{ part: 'U2', is: 'attiny85', clock: 8000000 }, true, ['D1', 'D2'], ['SW1']]);
+		// The first light is on from 0.25 to 0.5 and from 0.75 to 1. The second is on while the button is down: at 0.6
+		// the button was let go a moment ago, and the firmware has not looked at its pin since.
+		assert.deepStrictEqual(stepped(tinyRunner, 1), ['-- --', '-- --', 'D1 --', 'D1 --', '-- --', '-- D2', '-- --', 'D1 --', 'D1 --', '-- --']);
+		assert.deepStrictEqual([Math.round(tinyRunner.litFor('D1') * 1000), Math.round(tinyRunner.litFor('D2') * 1000), tinyRunner.level('LED'), tinyRunner.level('BUTTON'), tinyRunner.findings], [500, 100, 'low', 'high', []]);
+		stepped(tinyRunner, 2);
+		const whole = (await run({ run: 'tiny.board.json', firmware: 'tiny.hex', for: 2, press })).report;
+		assert.deepStrictEqual(tinyRunner.report(), whole);
+
+		// The serial text comes as it is sent: at 9600 baud a character takes about a thousandth of a second, and one is told when its sending begins.
+		const measuredRunner = start(measured(), MEASURED_FIRMWARE);
+		measuredRunner.advance(0.005);
+		const early = measuredRunner.serial.map(line => [line.pin, line.baud, line.text, line.sent]);
+		measuredRunner.advance(0.1);
+		assert.deepStrictEqual([early, measuredRunner.serial], [[['U1.PD1', 9615, 'hello', 5]], [{ pin: 'U1.PD1', baud: 9615, text: 'hello from avr\n', sent: 15 }]]);
+		stepped(measuredRunner, 2);
+		assert.deepStrictEqual(measuredRunner.report(), (await run({ run: 'measured.board.json', for: 2, press })).report);
+
+		// The planted faults, as they are found: the pin wired to ground when it first goes high, with the pins that hold the net.
+		const short = start(measured().replace('"U1.GND", "D1.K"', '"U1.GND", "U1.PB5", "D1.K"').replace('{ "name": "LED", "pins": ["U1.PB5", "R1.1"] },', '{ "name": "LED", "pins": ["R1.1", "TP1.1"] },').replace('{ "name": "WAVE", "pins": ["U1.PB1", "TP1.1"] },', ''), MEASURED_FIRMWARE);
+		short.advance(0.2);
+		assert.strictEqual(short.findings.length, 0);
+		short.advance(0.3);
+		assert.deepStrictEqual(short.findings.map(finding => [finding.kind, finding.where, finding.at, finding.pins]), [['conflict', 'GND', 0.2646, ['J1.GND', 'U1.PB5']]]);
 	});
 
 	test('what cannot be run is said in words', async () => {

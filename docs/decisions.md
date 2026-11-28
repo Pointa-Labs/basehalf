@@ -8143,6 +8143,17 @@ timings came out to the hundredth of a hertz; a circuit of digital nets in 150 l
   for; this is the weakest link of the first part, and it is not BaseHalf's to close by shipping one.
 - The window shows a run on the board in a later part.
 
+**Changed 2026-11-29: the board view runs the board.** The direction set the same day: a board in BaseHalf is the
+twin of the hardware, which an agent on the other half of the screen writes, board file and firmware, and which a
+person watches and tries. So the view has Run and Stop, the board's time follows real time one to one, lights are drawn
+lit, a button is pressed with the pointer, and the serial text and the findings of the run stand in the view's
+strip ([Running a board, "A run in the board view"](specs/board-running.md#a-run-in-the-board-view)). The run is
+the command's own runner, advanced in step with real time in the window's worker, so the twin a person watches and
+the report an agent reads are one model. A run in the view writes nothing, and the report stays the command's.
+Considered and not done: a speed other than the board's own (a person tries a board at its speed; the command runs
+it faster); keeping the run going after the view closes (nothing shows it then); a light in the colour its part's
+`value` names (the board's colours are its own, and a value is free text).
+
 ## D164 — A chip of one's own is logic that a synthesizer wrote as gates, and a board runs it beside its microcontroller (NEW, 2026-11-29)
 
 **Decision.** A part of a board file may be logic of the product's own: a description in a hardware language that a
@@ -8183,4 +8194,3 @@ million clock cycles a second.
 - A machine without a synthesizer has nothing to run, as one without a compiler has no firmware.
 - The gates a netlist may hold are the ones the synthesizer's own library of gates has; a netlist of a maker's
   cells is refused in words that say how to write the other.
-

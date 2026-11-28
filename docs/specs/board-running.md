@@ -2,9 +2,10 @@
 
 Status: Draft (2026-11-29; the first part is built: models of parts, one
 microcontroller of the AVR family run from its firmware, the circuit of
-digital nets, and the command. Logic of one's own is specified; of it the
-reader of netlists and the simulator of gates are built, and the run with
-them is not yet)
+digital nets, and the command; the same day, the second part: a run in
+the board view. Logic of one's own is specified; of it the reader of
+netlists and the simulator of gates are built, and the run with them is
+not yet)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
@@ -50,6 +51,8 @@ read with nothing driving it.
 - A board file says what its parts do, in the file a board already is.
 - An agent runs a board with its firmware from a command, without a window
   and without a network, and reads what the board did.
+- A person watches the board run in its view, at the speed of the board
+  itself, and presses its buttons.
 - What is wrong in the circuit is found and named with its place and time.
 - The same input gives the same report.
 - Every dependency is under a licence the dependency policy allows.
@@ -58,8 +61,9 @@ read with nothing driving it.
 
 Meant, each with its own part of this specification first:
 
-- Showing a run on the board in the window: lights that light, buttons a
-  person presses, the serial text.
+- In the board view: pressing a button of the board with the keyboard, the
+  level of a net while the board runs, and text sent to the board's serial
+  port.
 - Parts on a bus: sensors, displays, memories.
 - Logic as a bit file for a programmable part, and as a layout for
   silicon: both begin with the logic this specification runs.
@@ -220,6 +224,152 @@ The report gains `logic`: for each logic part its gates and registers,
 and the edges its registers took. Nets driven by logic are in `nets` as
 those a microcontroller drives.
 
+## A run in the board view
+
+The [board view](boards.md#the-board-view) runs the board it shows: the
+lights light, a person presses the buttons, and what the serial port sends
+is read as text. The board in the window is the twin of the one on the
+desk. An agent writes the board file and the firmware, and a person
+watches the board and tries it.
+
+- **The control.** The view of a board whose microcontroller names a
+  `firmware` has one more control, after Top and Bottom: Run, which is Stop
+  while the board runs, as a video has its play. A board without a
+  microcontroller has no such control, and neither has one whose
+  microcontroller names no firmware. Nothing runs before Run is pressed.
+  Stop ends the run, and so does closing the view, and so does another
+  view of the file shown in its place, as a player stops then.
+- **Time.** While it runs, the board's own time follows real time one to
+  one from the press of Run, and the view shows it beside the control. The
+  emulator is faster than the chips, so the board keeps up. When the
+  machine cannot keep up, the board's time falls behind and the view says
+  how far, and the board runs as fast as the machine allows until it has
+  caught up. It never skips: every cycle of the chip is run.
+- **Lights.** An LED that is on is drawn lit on the board, the same under
+  a light theme and a dark one. One that blinks faster than the eye
+  follows is drawn at a strength that is its share of the time on.
+- **Buttons.** A button of the board is pressed with the pointer: the
+  pointer going down on the part presses it, and the pointer going up or
+  leaving the part lets it go. While a run goes, a pointer that goes down
+  on a button presses it and selects nothing.
+- **The serial text.** What the serial port sends shows as text in the
+  view's strip, the one that lists
+  [what is not right](boards.md#the-board-view), and grows as it comes.
+- **Findings.** Each finding of the run is a line of the same strip, in
+  the words of the report. A click on a line rings its place on the board,
+  as a finding of the check is shown. `no power` means that nothing runs,
+  and the view says so.
+- **Changes of the files.** When the board file or the firmware file
+  changes on disk during a run, the run starts again with the new files. A
+  firmware file that is not there, or cannot be read, is said in words.
+- **Nothing is written.** A run in the view writes no file and keeps
+  nothing in a cache. The report for agents is the
+  [command's](#the-command-for-agents).
+- **Reduced motion.** A light changes with no animation of the view's own,
+  with reduced motion and without it: the view shows what the board does.
+
+What a run in the view is, where the list above leaves it open (decided
+2026-11-29, with the view):
+
+- *The control.* Run and Stop show their word after a small sign, a
+  triangle and a square. It is a button of the view's controls: the Tab key
+  reaches it and Space or Enter presses it, and a press with the pointer
+  leaves the keyboard with the board, as with the other controls. What
+  reads the window aloud is told "The board runs" and "The board
+  stopped". Run has no key of its own and is no command.
+- *Run is a state of the view, not one press.* From Run until Stop, the
+  view runs what the two files hold. When a run cannot start with what
+  they hold, the strip says why in a line, the control stays Stop, and the
+  run starts with the next change of either file. So an agent that builds
+  the firmware again, which takes the file away for a moment, need not ask
+  the person to press anything.
+- *Stop.* The lights go dark, a pressed button is let go, and the time is
+  no longer shown. The serial text and the findings of the run stay in the
+  strip until the next Run, or until the board is built again.
+- *The time.* It reads in seconds to a tenth (`12.3 s`), and from a minute
+  on in minutes (`1:02.3`). While the board's time is a tenth of a second
+  or more behind, the view says how far beside it (`12.3 s, 0.4 s
+  behind`). A board is at most two seconds behind: time beyond that is not
+  made up, and the board goes on from where it is. So a machine that slept
+  does not run for minutes to catch up, and a machine too slow for a board
+  reads as two seconds behind for as long as it is.
+- *A light.* A lit LED has the place of its part filled with a warm white
+  and a glow around it of twice the part's reach, never less than 12
+  pixels, both at the light's strength. The colour is the board's own and
+  the same in every theme, as the board's other colours are; it does not
+  follow the part's `value`. The strength is the share of the board's time
+  the light was on since the worker last looked, which it does at most 30
+  times a second: 1 for a light that is on, 0 for one that is off, and
+  between them for one that changed in that time, so a light that comes on
+  is at its full strength two looks later. For a light that came on twice
+  or more between two looks, the share is taken over the last eight looks,
+  about a quarter of a second, so that its strength stands still and does
+  not move with where a look happens to fall. A strength is told to a
+  hundredth. A light of the side that is not looked at is drawn at 0.4 of
+  its strength, as the name of its part is fainter. Lights are drawn over
+  the copper and the places, and under the names.
+- *A button.* A button is pressed where the place of its part holds the
+  pointer, on the side that is looked at, also where a pad of the part
+  lies under the pointer. A pressed button has its place filled with the
+  white of what is selected, at a third of its strength. The pointer shows
+  a hand over a button while the board runs. A pointer that leaves the
+  part lets go, and coming back does not press again. While nothing runs,
+  and on a board without power, a click on a button selects it, as it
+  selects every part.
+- *The serial text.* It is the last entry of the strip, under the lines:
+  first the pin it leaves on and its speed (`U1.PD1, 9615 baud`), then the
+  text in the fixed-width type, wrapped, in at most six lines of room,
+  which scroll. The view keeps the newest 8,000 characters. A new line
+  starts where the board sent a line feed; a carriage return is left out,
+  and every other character that cannot be drawn shows as a middle dot.
+  The text stays at its end as it grows, unless it was scrolled up. It can
+  be selected and copied, and the Tab key reaches it, so that it scrolls
+  by the keyboard. A chip without a serial port of its own has no such
+  entry.
+- *Where a finding is.* A finding at a pin (`floating`, `unknown`, `no
+  power`) is at the pad of that pin; one at a part (`no resistor`) on the
+  middle of the part; a `conflict` at the pad of the pin of the
+  microcontroller among the pins that hold the net, and at the first of
+  them when the microcontroller is none of them. A finding whose pad the
+  board does not have is a line that shows no place. The places carry the
+  mark of what is not right, as those of the check do. The lines of a run
+  stand after those of the check. With a new start they go, and with them
+  their marks and a ring around the place of one of them.
+- *No power.* The findings say which supply pin reaches no level, the time
+  reads "No power", no light is lit, and no button is pressed. The control
+  stays Stop: the run starts when the file is put right.
+- *A new start.* A change of the board file starts the run again once the
+  board is built, and a change of the firmware file a tenth of a second
+  after the last change. The board's time starts at 0, and the text and
+  the findings of the run before go. A board file with an error takes the
+  place of the view, as it does without a run; the run starts again with
+  the file that builds. When the engine fails to build a changed board,
+  the run of the board before goes on.
+- *A firmware that cannot be run.* The line names the file as the board
+  file names it: "The firmware build/main.hex cannot be read: there is no
+  such file.", or what the reader of the file says of it ("is cut: it has
+  no last record"), or that the program is larger than the chip's memory.
+  A firmware file is read up to 4 MiB.
+- *Where it runs.* In the window's worker that builds boards, with the
+  [runner](#the-engine-and-what-ships) the command uses. The worker runs
+  the chip in slices of at most 12 ms and hears the window between them: a
+  press, a release, Stop, and the builds of cards. While it builds a
+  board, the run stands still; it falls behind by that time and catches
+  up. Within a slice the chip runs a thousandth of a second of its own
+  time at a go, and the clock is read between. A board that has caught up
+  rests 8 ms before its next slice. The worker tells the window what
+  changed at most 30 times a second, and the time at least 10 times a
+  second. It does not end for want of work while a board runs. A view has
+  one run at a time; two views, should the window have them, each have
+  their own.
+- *What ends a run.* Stop, closing the view, another view shown in its
+  place, a new start, the worker ending, and an error of the engine. Each takes the run out of the
+  worker, or goes with the worker, and leaves no timer behind. When the
+  worker ends or the engine fails, the strip says so and the control is
+  Run again.
+- *What agents see.* Nothing of a run is recorded for agents: the
+  selection is what it is without a run.
+
 ## The command for agents
 
 `basehalf --board` takes a fifth form:
@@ -273,12 +423,19 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   the adapter in tests, with a microcontroller that is played by a script.
 - Time is the microcontroller's own, counted in its clock's cycles. Nothing
   reads the time of day.
+- A run is a **runner**: it is advanced to a time, a button is pressed and
+  let go at any moment, and it says what the lights, the nets, the serial
+  lines, and the findings are now. The command advances one to the end and
+  prints its report. The board view advances one in step with real time,
+  which only the window's worker reads; what the board does at a time of
+  its own is the same in both.
 
 ## Limits
 
 - One microcontroller, of the two named.
-- 60 seconds of the chip's time in one run; a run of 60 seconds takes about
-  22 seconds of the machine's.
+- 60 seconds of the chip's time in one run of the command; a run of 60
+  seconds takes about 22 seconds of the machine's. A run in the board view
+  has no end of its own.
 - Firmware as Intel HEX.
 
 ## Acceptance criteria
@@ -300,6 +457,29 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
    line.
 6. A board with no model checks, pictures, and exports as before.
 7. The command works with the network off.
+8. The view of a board with a microcontroller that names a firmware has
+   Run, and the view of a board without one has not. Nothing runs before
+   the press. After it the control is Stop, the board's time is shown, and
+   it follows real time to within a tenth of a second on a machine that
+   keeps up.
+9. With the ATtiny85 board and its firmware, the first light is lit and
+   dark by turns, a quarter of a second each; the second light is lit
+   while the pointer holds the button and dark after it is let go, and the
+   press selects nothing. With the ATmega328P board, the strip shows
+   `hello from avr`.
+10. A light that is on a fifth of the time, 100 times a second, is drawn
+    at a fifth of its strength.
+11. The board with the light's pin wired to ground lists the `conflict` in
+    the strip, and a click on the line rings the pad of that pin. The
+    board whose chip has no supply lists `no power`, reads "No power", and
+    lights nothing.
+12. During a run, a firmware file written again starts the run again from
+    0 with the new program, and so does a changed board file. A firmware
+    file that is taken away is said in a line, and the run starts when it
+    is there again.
+13. Stop, and closing the view, end the run: the worker has no run and no
+    timer of one afterwards, and ends after its five minutes without
+    work. A run writes no file.
 
 ## Verification
 
@@ -311,6 +491,35 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   regulator, whose firmware holds the chip's own tables to its data sheet.
 - The tests of a board that has no model are those of
   [boards](boards.md): criterion 6.
+- Unit tests of the runner with a microcontroller played by a script: it
+  is advanced in pieces, pressed and let go between them, and asked for
+  its lights, levels, text, and findings at each; advanced in one piece or
+  in many, its report is the same. The same with the adapter and the
+  firmware of both chips.
+- Unit tests of the window's side: what the worker does with a run, with
+  its clock and its timers played by the test (slices, catching up, the
+  two seconds, what it tells and how often, each way a run ends); the
+  service that owns a run's life; what the view makes of a run (the
+  places of findings, the kept text, the words of the time); and the view
+  with the engine replaced: criteria 8 to 13 as far as they need no
+  emulator.
+- The smoke suite `boards` runs the ATtiny85 board in the window, with the
+  engine's libraries: the control, the light that blinks, the button held
+  with the pointer, and Stop.
+- Measured on 2026-11-29 on one machine, in the window, with the engine's
+  own microcontroller. The ATmega328P at 16 MHz, over ten seconds: the
+  board's time was at most 0.013 s behind real time, 0.011 s on average,
+  which is the length of a slice and its rest. The window's process, of
+  which the worker is a thread, took 50% of one processor while the board
+  ran, and 0.1% before Run and after Stop. The ATtiny85 at 8 MHz, over
+  three seconds: at most 0.008 s behind. Its first light changed every
+  quarter of a second of the board's time; the view drew the change begun
+  9 to 20 ms after it and whole 40 to 60 ms after it. The second light was
+  lit 60 ms after the pointer went down on the button and dark 72 ms after
+  it went up. The text `hello from avr` stood in the strip 71 ms after
+  Run. A firmware file written again ran from 0 within 250 to 300 ms, and
+  a board file written again with a planted fault listed the fault 0.8 s
+  later, the copper drawn anew in between.
 
 ## Unresolved
 
