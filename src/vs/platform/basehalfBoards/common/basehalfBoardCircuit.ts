@@ -75,6 +75,8 @@ export interface IBaseHalfBoardCircuitFinding {
 export interface IBaseHalfBoardCircuitState {
 	/** The level of a node. */
 	level(node: string): BaseHalfBoardLevel;
+	/** Whether two drivers hold a node to different levels: its level is then no question of weak holds. */
+	conflicted(node: string): boolean;
 	/** The lights that are on. */
 	readonly lit: ReadonlySet<string>;
 	readonly findings: readonly IBaseHalfBoardCircuitFinding[];
@@ -218,5 +220,9 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 			}
 		}
 	}
-	return { level, lit, findings };
+	const conflicted = (node: string) => {
+		const drivers = strong.get(root(node));
+		return !!drivers && drivers.some(driver => driver.high) && drivers.some(driver => !driver.high);
+	};
+	return { level, conflicted, lit, findings };
 }

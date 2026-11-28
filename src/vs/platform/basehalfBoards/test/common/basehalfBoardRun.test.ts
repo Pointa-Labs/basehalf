@@ -157,6 +157,8 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 		const open = runBaseHalfBoard(board(), new Uint8Array(4), scripted([{ at: 0, pins: { PD2: 'input' } }, { at: 15, read: ['PD2'] }, { at: 30, read: ['PD2'] }]), { for: 1, presses: [] });
 		assert.deepStrictEqual(open.findings.map(finding => [finding.kind, finding.where, finding.at, finding.message]),
 			[['floating', 'U1.PD2', 0.015, 'The firmware reads U1.PD2, and nothing holds its net "BUTTON" to a level: no driver, no resistor to one, and no pull-up.']]);
+		// A pin on a net that leads off the board, with no other part of the circuit on it, reads what comes there.
+		assert.deepStrictEqual(runBaseHalfBoard(board({ U1: [chip, { VCC: '5V', GND: 'GND', PD2: 'HEADER' }] }), new Uint8Array(4), scripted([{ at: 0, pins: { PD2: 'input' } }, { at: 15, read: ['PD2'] }]), { for: 1, presses: [] }).findings, []);
 		// A pin that is in no net is not connected, and reading it is nothing wrong.
 		assert.deepStrictEqual(runBaseHalfBoard(board({ U1: [chip, { VCC: '5V', GND: 'GND' }] }), new Uint8Array(4), scripted([{ at: 0, pins: { PD2: 'input' } }, { at: 15, read: ['PD2'] }]), { for: 1, presses: [] }).findings, []);
 		const dark = runBaseHalfBoard(board({ U1: [chip, { GND: 'GND', PB5: 'LED' }] }), new Uint8Array(4), scripted(blink), { for: 1, presses: [] });

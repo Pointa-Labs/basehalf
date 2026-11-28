@@ -132,7 +132,10 @@ What the engine finds wrong, each a **finding** with its kind, where it is
 
 - `conflict`: two drivers hold one net to different levels.
 - `floating`: the firmware reads an input that nothing drives and no
-  pull-up holds. It is found when the port is read, and not before.
+  pull-up holds. It is found when the port is read, and not before. An
+  input on a net with no other part of the circuit on it is not found so:
+  that net leads off the board, through a connector or a test point, and
+  what comes in there is not the board's to hold.
 - `no power`: a microcontroller whose supply pins do not reach a high and a
   low; it does not run.
 - `unknown`: a net that a weak high and a weak low both reach.

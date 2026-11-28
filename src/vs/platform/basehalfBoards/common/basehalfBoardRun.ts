@@ -182,6 +182,9 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 		}
 	};
 	const nodeOfChipPin = (pin: string) => chipPart.nodes.get(pin) ?? baseHalfBoardLoneNode(chipPart.name, pin);
+	// The nets that another part of the circuit is on. A net with the chip alone on it leads off the board, through a
+	// connector or a test point, and what comes in there is not the circuit's to hold.
+	const held = new Set(circuit.parts.filter(part => part !== chipPart).flatMap(part => [...part.nodes.values()]));
 
 	// Before the chip runs: its supply. A chip that has none drives nothing and runs nothing.
 	const idle = solveBaseHalfBoardCircuit(circuit, new Map(), new Set());
@@ -219,11 +222,12 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 			const node = nodeOfChipPin(pin);
 			const level: BaseHalfBoardLevel = state.level(node);
 			if (does === 'input' || does === 'pullup') {
-				// A pin that is in no net is not connected: it reads what its pull-up gives, and nothing is wrong with it.
-				if (level === 'none' && chipPart.nodes.has(pin)) {
+				// A pin that is in no net, or on a net that leads off the board, reads what comes: nothing is wrong with it.
+				if (level === 'none' && held.has(node)) {
 					floating.add(pin);
 				}
-				if (level === 'unknown') {
+				// A net that two drivers fight over is found as their conflict, and not again here.
+				if (level === 'unknown' && !state.conflicted(node)) {
 					found({ kind: 'unknown', where: `${chipPart.name}.${pin}`, at: seconds(at), message: `${chipPart.name}.${pin} reads the net "${node}", which is held high and low at once, both weakly: its level is not known without the voltages.` });
 				}
 				chip!.setInput(pin, level === 'high');
@@ -247,7 +251,8 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 			pinsChanged: solve,
 			read: pins => {
 				for (const pin of pins) {
-					if (floating.has(pin)) {
+					// A pin that the chip itself has taken since, as its serial port takes its sending pin, reads nothing of the net.
+					if (floating.has(pin) && chip!.pin(pin) === 'input') {
 						found({ kind: 'floating', where: `${chipPart.name}.${pin}`, at: seconds(now()), message: `The firmware reads ${chipPart.name}.${pin}, and nothing holds its net "${nodeOfChipPin(pin)}" to a level: no driver, no resistor to one, and no pull-up.` });
 					}
 				}
