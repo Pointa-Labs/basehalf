@@ -120,6 +120,19 @@ export interface IBaseHalfWorldInterference {
 }
 
 /** A face as a list of faces gives it. */
+/** An edge of the outline a plane cuts of a body. */
+export interface IBaseHalfWorldOutlineEdge {
+	readonly from: BaseHalfWorldVec3;
+	readonly to: BaseHalfWorldVec3;
+	/** The point half way along the edge. */
+	readonly middle: BaseHalfWorldVec3;
+	readonly straight: boolean;
+	/** For an edge that is not straight: whether it is part of a circle. */
+	readonly circular: boolean;
+	/** For a curve that is no part of a circle: the name of the face of the body it is cut from, where it is known. */
+	readonly face?: string;
+}
+
 export interface IBaseHalfWorldListedFace {
 	readonly names: readonly string[];
 	readonly kind: BaseHalfWorldFaceKind;
@@ -295,6 +308,55 @@ export class BaseHalfWorldBuilder {
 				}
 			}
 			return { mesh, cut: Uint32Array.from(cut) };
+		} finally {
+			this.kernel.release(open);
+		}
+	}
+
+	/**
+	 * The outline of a built object where a plane cuts it: the edges the cut
+	 * leaves in the plane, each straight or by three points of its curve, with
+	 * whether that curve is part of a circle. Nothing for a plane that does
+	 * not meet the body.
+	 */
+	outline(object: IBaseHalfWorldBuiltObject, axis: 0 | 1 | 2, at: number): readonly IBaseHalfWorldOutlineEdge[] | undefined {
+		const placed = this.placed.get(object.name);
+		if (!placed || placed.body !== object.body) {
+			return undefined;
+		}
+		const { min, max } = placed.bounds;
+		if (at <= min[axis] || at >= max[axis]) {
+			return undefined;
+		}
+		const margin = 1 + Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+		const from: [number, number, number] = [min[0] - margin, min[1] - margin, min[2] - margin];
+		const to: [number, number, number] = [max[0] + margin, max[1] + margin, max[2] + margin];
+		from[axis] = at;
+		const away = this.kernel.box(from, to);
+		let open: BaseHalfWorldBody;
+		try {
+			open = this.kernel.combine(placed.body, away, 'cut');
+		} finally {
+			this.kernel.release(away);
+		}
+		try {
+			const surfaces = this.kernel.surfaces(open);
+			const inPlane = (point: BaseHalfWorldVec3) => Math.abs(point[axis] - at) < 1e-6;
+			const edges: IBaseHalfWorldOutlineEdge[] = [];
+			for (const edge of this.kernel.edges(open)) {
+				if (!inPlane(edge.from) || !inPlane(edge.to) || !inPlane(edge.middle)) {
+					continue;
+				}
+				// A curve in the plane is part of a circle where the face it borders is round about an axis that stands on the plane, or is a sphere.
+				const round = edge.straight || edge.faces.some(face => {
+					const surface = surfaces[face];
+					return surface.kind === 'sphere' || ((surface.kind === 'cylinder' || surface.kind === 'cone' || surface.kind === 'torus') && Math.abs(Math.abs(surface.axis[axis]) - 1) < 1e-9);
+				});
+				// A curve that is none is told with the face of the body it is cut from.
+				const cut = round ? -1 : this.kernel.faceAt(placed.body, edge.middle);
+				edges.push({ from: edge.from, to: edge.to, middle: edge.middle, straight: edge.straight, circular: round, ...cut >= 0 ? { face: baseHalfWorldFaceNameText(placed.names[cut][0]) } : {} });
+			}
+			return edges;
 		} finally {
 			this.kernel.release(open);
 		}

@@ -747,6 +747,18 @@ in:
   in millimetres with `z` up, as fine as an `.stl`. USD holds what was
   built and not the steps that built it: it is a file to give away, and
   the world file stays the source.
+  `.dxf` is the flat outline of the bodies where a plane cuts them, for
+  cutting a sheet: it goes with `"section"`, as `{"z": 1.5}`, and holds
+  the outline of each chosen object in that plane, on a layer of the
+  object's name. A straight edge is a line; an edge that is part of a
+  circle is an arc of that circle, exact, and a whole circle is a circle,
+  so that a hole is a hole to the machine. The file is in millimetres,
+  and its two directions are those of the plane as it is seen from the
+  end of its axis for `z` (`x` to the right, `y` up) and from the front
+  or the right for the other two (`x` and `z`, or `y` and `z`). An
+  outline with a curve that is no part of a circle, as where the plane
+  cuts a cylinder at a slant, is not written, and the error names the
+  face. A plane that meets no body writes nothing and says so.
   The same world gives the same bytes: the file says nothing of when it was
   written.
 - `picture` and `export` print `{ "ok": true, "written": "<file>" }` for
@@ -1271,6 +1283,14 @@ theme's colour of an error, as the strip's words have.
     built with its mark, nothing of that build is kept, and the next
     window builds again. A view that closes while its first build waits
     for the libraries leaves no bodies in the worker.
+
+34. A plate with rounded corners, two round holes, and a slot, exported
+    as `.dxf` with a section through its middle, gives four lines and
+    four arcs of the corners' radius for its outline, a circle for each
+    hole at its place and radius, and two lines and two arcs for the
+    slot, all on the layer of the object's name; the same world gives the
+    same bytes. A `.dxf` without `"section"`, a plane that meets no body,
+    and a cut of a cylinder at a slant are each refused in words.
 
 ## Verification
 

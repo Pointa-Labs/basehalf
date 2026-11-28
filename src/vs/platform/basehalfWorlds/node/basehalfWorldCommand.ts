@@ -19,6 +19,7 @@ import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
 import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
+import { BaseHalfWorldFlatPiece, IBaseHalfWorldFlatOutline, baseHalfWorldFlatArc, encodeBaseHalfWorldDxf, joinBaseHalfWorldFlatCircles } from '../common/basehalfWorldDxf.js';
 
 /**
  * The command by which an agent runs the engine without a window
@@ -61,9 +62,20 @@ interface ISet {
 type Request = ISet & (
 	| { readonly kind: 'check'; readonly file: string; readonly near: number | undefined; readonly faces: string | undefined; readonly vary: IVary | undefined; readonly gaps: readonly (readonly [string, string])[] | undefined }
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly view: BaseHalfWorldView; readonly size: readonly [number, number]; readonly chosen: IChosen; readonly section: ISection | undefined }
-	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined });
+	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined; readonly section: ISection | undefined });
 
 class RequestError extends Error { }
+
+/** The plane a request names: the axis it stands on, and where along it. */
+function sectionOf(cut: unknown): ISection {
+	const keys = typeof cut === 'object' && cut !== null && !Array.isArray(cut) ? Object.keys(cut) : [];
+	const axis = keys.length === 1 ? ['x', 'y', 'z'].indexOf(keys[0]) : -1;
+	const at = axis >= 0 ? (cut as Record<string, unknown>)[keys[0]] : undefined;
+	if (typeof at !== 'number' || !Number.isFinite(at)) {
+		throw new RequestError('"section" is the plane the world is cut open at: {"x": 0}, {"y": 12.5}, or {"z": 3}.');
+	}
+	return { axis: axis as 0 | 1 | 2, at };
+}
 
 const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<file>.step"}.';
 
@@ -109,7 +121,7 @@ function parseRequest(argument: string): Request {
 	const allowed: Record<typeof kind, readonly string[]> = {
 		check: ['check', 'near', 'faces', 'gaps', 'set', 'vary'],
 		picture: ['picture', 'out', 'view', 'size', 'objects', 'hide', 'section', 'set'],
-		export: ['export', 'out', 'objects', 'hide', 'tolerance', 'set']
+		export: ['export', 'out', 'objects', 'hide', 'tolerance', 'section', 'set']
 	};
 	const unknown = Object.keys(fields).find(key => !allowed[kind].includes(key));
 	if (unknown !== undefined) {
@@ -163,9 +175,9 @@ function parseRequest(argument: string): Request {
 		return { kind, file, near, faces, set, vary, gaps };
 	}
 	const out = fields['out'];
-	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl', '.usda'];
+	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl', '.usda', '.dxf'];
 	if (typeof out !== 'string' || !extensions.some(extension => out.toLowerCase().endsWith(extension) && out.length > extension.length)) {
-		throw new RequestError(kind === 'picture' ? '"out" names the picture to write, a file whose name ends in .png.' : '"out" names the file to write; its name ends in .step for the exact solids, in .stl for a mesh, or in .usda for a scene.');
+		throw new RequestError(kind === 'picture' ? '"out" names the picture to write, a file whose name ends in .png.' : '"out" names the file to write; its name ends in .step for the exact solids, in .stl for a mesh, in .usda for a scene, or in .dxf for the flat outline at a section.');
 	}
 	const chosen = chosenOf(fields);
 	if (kind === 'export') {
@@ -173,10 +185,18 @@ function parseRequest(argument: string): Request {
 		if (tolerance !== undefined && !(typeof tolerance === 'number' && tolerance >= 0.001 && tolerance <= 1)) {
 			throw new RequestError('"tolerance" is how near the triangles of an .stl lie to the body, in millimetres, from 0.001 to 1.');
 		}
-		if (tolerance !== undefined && /\.(step|stp)$/i.test(out)) {
-			throw new RequestError('"tolerance" goes with a mesh, an .stl or a .usda; a .step holds the exact solids.');
+		if (tolerance !== undefined && /\.(step|stp|dxf)$/i.test(out)) {
+			throw new RequestError('"tolerance" goes with a mesh, an .stl or a .usda; a .step holds the exact solids, and a .dxf exact lines and arcs.');
 		}
-		return { kind, file, out, chosen, tolerance, set };
+		// A flat outline is that of a plane, and the other files are of the whole bodies.
+		const flat = /\.dxf$/i.test(out);
+		const section = fields['section'] === undefined ? undefined : sectionOf(fields['section']);
+		if (flat !== (section !== undefined)) {
+			throw new RequestError(flat
+				? 'A .dxf file is the flat outline of the bodies where a plane cuts them: give "section" with it, as {"z": 1.5}.'
+				: '"section" goes with a .dxf file, the flat outline at that plane; the other files hold the whole bodies.');
+		}
+		return { kind, file, out, chosen, tolerance, section, set };
 	}
 	const view = fields['view'] ?? 'iso';
 	if (typeof view !== 'string' || !(BASEHALF_WORLD_VIEWS as readonly string[]).includes(view)) {
@@ -186,19 +206,9 @@ function parseRequest(argument: string): Request {
 	if (!Array.isArray(size) || size.length !== 2 || !size.every(side => Number.isInteger(side) && side >= 64 && side <= 4096)) {
 		throw new RequestError('"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
 	}
-	let section: ISection | undefined;
-	const cut = fields['section'];
-	if (cut !== undefined) {
-		const keys = typeof cut === 'object' && cut !== null && !Array.isArray(cut) ? Object.keys(cut) : [];
-		const axis = keys.length === 1 ? ['x', 'y', 'z'].indexOf(keys[0]) : -1;
-		const at = axis >= 0 ? (cut as Record<string, unknown>)[keys[0]] : undefined;
-		if (typeof at !== 'number' || !Number.isFinite(at)) {
-			throw new RequestError('"section" is the plane the world is cut open at: {"x": 0}, {"y": 12.5}, or {"z": 3}.');
-		}
-		if (Math.abs(baseHalfWorldViewAxes(view as BaseHalfWorldView).toEye[axis]) < 1e-9) {
-			throw new RequestError(`The view "${view}" looks along the plane ${keys[0]} = ${at}, so the cut would not be seen. Take a view that looks at it${view === 'iso' ? '' : ', such as "iso"'}.`);
-		}
-		section = { axis: axis as 0 | 1 | 2, at };
+	const section = fields['section'] === undefined ? undefined : sectionOf(fields['section']);
+	if (section && Math.abs(baseHalfWorldViewAxes(view as BaseHalfWorldView).toEye[section.axis]) < 1e-9) {
+		throw new RequestError(`The view "${view}" looks along the plane ${'xyz'[section.axis]} = ${section.at}, so the cut would not be seen. Take a view that looks at it${view === 'iso' ? '' : ', such as "iso"'}.`);
 	}
 	return { kind, file, out, view: view as BaseHalfWorldView, size: [size[0], size[1]], chosen, section, set };
 }
@@ -380,6 +390,34 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				});
 				const picture = drawBaseHalfWorldPicture(bodies, { width: request.size[0], height: request.size[1], view: request.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE, marks, legend: true });
 				bytes = encodeBaseHalfWorldPng(picture, raw => deflateSync(raw));
+			} else if (request.section) {
+				// The flat outline of each body in the plane: the plane's two directions are the file's.
+				const { axis, at } = request.section;
+				const flat = (point: readonly number[]): [number, number] => axis === 2 ? [point[0], point[1]] : axis === 1 ? [point[0], point[2]] : [point[1], point[2]];
+				const outlines: IBaseHalfWorldFlatOutline[] = [];
+				for (const object of objects) {
+					const edges = builder.outline(object, axis, at);
+					if (!edges || edges.length === 0) {
+						continue;
+					}
+					const pieces: BaseHalfWorldFlatPiece[] = [];
+					for (const edge of edges) {
+						if (edge.straight) {
+							pieces.push({ is: 'line', from: flat(edge.from), to: flat(edge.to) });
+							continue;
+						}
+						const arc = edge.circular ? baseHalfWorldFlatArc(flat(edge.from), flat(edge.middle), flat(edge.to)) : undefined;
+						if (!arc) {
+							throw new RequestError(`The outline of "${object.name}" at ${'xyz'[axis]} = ${at} has a curve that is no part of a circle${edge.face ? `, where the plane cuts the face "${edge.face}"` : ''}: a plane that cuts a round face at a slant leaves no arc, and a .dxf of it is not written. Cut it square to the face's axis.`);
+						}
+						pieces.push(arc);
+					}
+					outlines.push({ name: object.name, pieces: joinBaseHalfWorldFlatCircles(pieces) });
+				}
+				if (outlines.length === 0) {
+					return { exitCode: 1, output: { ...said(), written: null, error: `The plane ${'xyz'[axis]} = ${at} meets no body, so nothing was written.` } };
+				}
+				bytes = Buffer.from(encodeBaseHalfWorldDxf(outlines), 'utf8');
 			} else if (request.out.toLowerCase().endsWith('.stl')) {
 				bytes = encodeBaseHalfWorldStl(objects.map(object => builder.mesh(object, request.tolerance)!));
 			} else if (request.out.toLowerCase().endsWith('.usda')) {

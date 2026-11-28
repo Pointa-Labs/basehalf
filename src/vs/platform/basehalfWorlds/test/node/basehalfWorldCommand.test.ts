@@ -384,7 +384,7 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'copy.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "below", "front", "back", "left", "right", "top", "bottom".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', size: [10, 10] }), '"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
-		assert.strictEqual(await error({ export: 'enclosure.world.json', out: 'a.obj' }), '"out" names the file to write; its name ends in .step for the exact solids, in .stl for a mesh, or in .usda for a scene.');
+		assert.strictEqual(await error({ export: 'enclosure.world.json', out: 'a.obj' }), '"out" names the file to write; its name ends in .step for the exact solids, in .stl for a mesh, in .usda for a scene, or in .dxf for the flat outline at a section.');
 		assert.strictEqual(await error({ check: 'missing.world.json' }), 'The world file missing.world.json cannot be read: there is no such file.');
 		assert.deepStrictEqual((await fs.readdir(folder)).sort(), ['broken.world.json', 'enclosure.png', 'enclosure.stl', 'enclosure.world.json', 'failing.world.json', 'pair.world.json']);
 	});
