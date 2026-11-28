@@ -8,6 +8,8 @@ markdown-rich-src/**
 esbuild.markdownRich.mts
 world-engine-src/**
 esbuild.worldEngine.mts
+board-engine-src/**
+esbuild.boardEngine.mts
 world-view-vendor-src/**
 esbuild.worldViewVendor.mts
 test/**

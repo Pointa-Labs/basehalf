@@ -78,7 +78,16 @@ history still finds its file.
   the command with its loader of the module in `node/` (D161). The kernel's
   module is built by `build/basehalf/world-kernel/` into
   `extensions/basehalf/world-kernel/`, and the worker's bundle is
-  `extensions/basehalf/world-engine-src/`.
+  `extensions/basehalf/world-engine-src/`. The engine of boards is
+  `platform/basehalfBoards/` in the same way: the format of a board file and
+  its reader, the layout, the copper, the check, the report, the picture, and
+  the two lists in `common/`, which import only each other and what a board
+  file shares with a world file from `platform/basehalfWorlds/common/`, and
+  the command with its loader of the libraries in `node/` (D162). The
+  libraries are reached through one module,
+  `extensions/basehalf/board-engine-src/`, which is built into the bundle
+  `extensions/basehalf/board-engine-out/boardEngine.js`; no file under `src/`
+  imports them.
 
 A file in BaseHalf's own folders starts with Pointa Labs' header: `build/basehalf/`,
 `extensions/basehalf/`, `scripts/basehalf-*`, `src/vs/platform/basehalf*/`, and

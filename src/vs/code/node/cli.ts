@@ -32,6 +32,8 @@ import { DeferredPromise } from '../../base/common/async.js';
 import { BASEHALF_NODE_COMMAND_BRIDGE_HOOK_ENV, BASEHALF_NODE_COMMAND_BRIDGE_VERSION, IBaseHalfAgentCapabilityDiscoveryResponse, IBaseHalfAgentOperationCommandRequest, IBaseHalfAgentOperationCommandResponse, IBaseHalfGenerateCommandResponse } from '../../platform/terminal/common/terminal.js';
 import { baseHalfRejectedAgentCapabilityDiscoveryResponse, baseHalfRejectedAgentOperationResponse, baseHalfRejectedGenerateCommandResponse, requestBaseHalfNodeCommand } from '../../platform/terminal/node/basehalfNodeCommandBridge.js';
 import { runBaseHalfWorldCommand } from '../../platform/basehalfWorlds/node/basehalfWorldCommand.js';
+// BaseHalf: the command of the board engine, which runs in this process as the world's does (D162).
+import { runBaseHalfBoardCommand } from '../../platform/basehalfBoards/node/basehalfBoardCommand.js';
 
 function shouldSpawnCliProcess(argv: NativeParsedArgs): boolean {
 	return !!argv['install-source']
@@ -84,6 +86,18 @@ export async function main(argv: string[]): Promise<void> {
 	if (rawListCapabilities.hasValue) {
 		console.log(JSON.stringify(baseHalfRejectedAgentCapabilityDiscoveryResponse('The --list-capabilities option does not accept a value.')));
 		process.exitCode = 1;
+		return;
+	}
+	// BaseHalf: the board engine stands alone as the world engine does: it runs here, without a window, and goes with no other agent command and not with --world (D162).
+	if (argv.includes('--board') || args['board']) {
+		if (!args['board'] || args['world'] || argv.includes('--world') || args['generate'] || args['run-operation'] || args['list-capabilities']) {
+			console.log(JSON.stringify({ ok: false, error: args['board'] ? 'Use --board without --world, --generate, --run-operation, or --list-capabilities.' : 'The --board option requires one JSON request, such as {"check": "main.board.json"}.' }));
+			process.exitCode = 1;
+			return;
+		}
+		const result = await runBaseHalfBoardCommand(args['board'], process.cwd());
+		console.log(JSON.stringify(result.output, undefined, '\t'));
+		process.exitCode = result.exitCode;
 		return;
 	}
 	// BaseHalf: the world engine stands alone: it runs here, without a window, and goes with no other agent command (D161).

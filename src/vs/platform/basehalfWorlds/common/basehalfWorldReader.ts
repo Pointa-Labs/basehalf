@@ -3,9 +3,9 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { Node, ParseError, ParseErrorCode, parseTree } from '../../../base/common/json.js';
-import { BASEHALF_WORLD_PARAMETER_NAME, BASEHALF_WORLD_RESERVED_NAMES, BaseHalfWorldExpressionError, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldProfile, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec2, BaseHalfWorldVec3, IBaseHalfWorldFileError, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldSource, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { Node } from '../../../base/common/json.js';
+import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldSource, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 
 /**
  * Reads the text of a world file (docs/specs/worlds.md, "The world file" and
@@ -16,7 +16,6 @@ export function readBaseHalfWorld(text: string): BaseHalfWorldReading {
 	return new WorldReader(text).read();
 }
 
-const NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const AXES: Readonly<Record<string, BaseHalfWorldVec3>> = {
 	'x': [1, 0, 0], '+x': [1, 0, 0], '-x': [-1, 0, 0],
@@ -42,35 +41,19 @@ function unit(a: BaseHalfWorldVec3): BaseHalfWorldVec3 {
 	return [a[0] / size, a[1] / size, a[2] / size];
 }
 
-/** The fields of an object node, by name. */
-type Fields = Map<string, Node>;
+type Fields = BaseHalfWorldFileFields;
 
-class WorldReader {
+/** The reading of a world file; what it shares with a board file is in the class it extends. */
+class WorldReader extends BaseHalfWorldFileReader {
 
-	private readonly errors: IBaseHalfWorldFileError[] = [];
-	private readonly lineStarts: number[] = [0];
-	private readonly parameters = new Map<string, number>();
-
-	constructor(private readonly text: string) {
-		for (let i = 0; i < text.length; i++) {
-			if (text.charCodeAt(i) === 10 /* \n */) {
-				this.lineStarts.push(i + 1);
-			}
-		}
+	constructor(text: string) {
+		super(text, 'A world file');
 	}
 
 	read(): BaseHalfWorldReading {
-		const parseErrors: ParseError[] = [];
-		const root = parseTree(this.text, parseErrors, { allowTrailingComma: true, allowEmptyContent: false }) as Node | undefined;
-		if (parseErrors.length > 0 || !root) {
-			const first = parseErrors[0];
-			return {
-				errors: [{
-					path: '',
-					line: first ? this.lineAt(first.offset) : 1,
-					message: first ? `The file is not JSON: ${jsonProblem(first.error)}.` : 'The file is empty.'
-				}]
-			};
+		const root = this.parse();
+		if (!root) {
+			return { errors: this.errors };
 		}
 		const top = this.fields(root, '', ['world', 'parameters', 'objects']);
 		if (!top) {
@@ -110,107 +93,8 @@ class WorldReader {
 		return { world: { parameters: this.parameters, objects } };
 	}
 
-	// --- places and errors
-
-	private lineAt(offset: number): number {
-		let low = 0;
-		let high = this.lineStarts.length - 1;
-		while (low < high) {
-			const middle = (low + high + 1) >> 1;
-			if (this.lineStarts[middle] <= offset) {
-				low = middle;
-			} else {
-				high = middle - 1;
-			}
-		}
-		return low + 1;
-	}
-
-	private fail(path: string, node: Node, message: string): undefined {
-		this.errors.push({ path, line: this.lineAt(node.offset), message });
-		return undefined;
-	}
-
-	// --- values
-
-	/** The fields of an object, with an error for a field the format does not have. */
-	private fields(node: Node, path: string, allowed: readonly string[]): Fields | undefined {
-		if (node.type !== 'object') {
-			return this.fail(path, node, `${path ? `"${lastOf(path)}"` : 'A world file'} is an object in braces.`);
-		}
-		const fields: Fields = new Map();
-		for (const property of node.children ?? []) {
-			const key = property.children?.[0];
-			const value = property.children?.[1];
-			if (!key || !value) {
-				continue;
-			}
-			const name = String(key.value);
-			const place = path ? `${path}.${name}` : name;
-			if (fields.has(name)) {
-				this.fail(place, key, `"${name}" is given twice.`);
-				continue;
-			}
-			if (!allowed.includes(name)) {
-				this.fail(place, key, `"${name}" is not a field here. The fields are ${allowed.map(field => `"${field}"`).join(', ')}.`);
-				continue;
-			}
-			fields.set(name, value);
-		}
-		return fields;
-	}
-
-	private number(node: Node, path: string): number | undefined {
-		if (node.type === 'number') {
-			return node.value;
-		}
-		if (node.type === 'string') {
-			try {
-				return evaluateBaseHalfWorldExpression(node.value, name => this.parameters.get(name));
-			} catch (error) {
-				if (error instanceof BaseHalfWorldExpressionError) {
-					return this.fail(path, node, `"${node.value}" cannot be worked out: ${error.message}.`);
-				}
-				throw error;
-			}
-		}
-		return this.fail(path, node, `"${lastOf(path)}" is a number, or an expression in quotes.`);
-	}
-
-	private required(fields: Fields, name: string, path: string, owner: Node): Node | undefined {
-		const node = fields.get(name);
-		if (!node) {
-			this.fail(`${path}.${name}`, owner, `"${name}" is missing.`);
-		}
-		return node;
-	}
-
-	private positive(fields: Fields, name: string, path: string, owner: Node): number | undefined {
-		const node = this.required(fields, name, path, owner);
-		if (!node) {
-			return undefined;
-		}
-		const value = this.number(node, `${path}.${name}`);
-		if (value !== undefined && !(value > 0)) {
-			return this.fail(`${path}.${name}`, node, `"${name}" is larger than 0; it is ${value}.`);
-		}
-		return value;
-	}
-
-	private numbers(node: Node, path: string, count: number): number[] | undefined {
-		if (node.type !== 'array' || (node.children ?? []).length !== count) {
-			return this.fail(path, node, `"${lastOf(path)}" is a list of ${count} numbers.`);
-		}
-		const values = (node.children ?? []).map((child, index) => this.number(child, `${path}[${index}]`));
-		return values.every(value => value !== undefined) ? values as number[] : undefined;
-	}
-
 	private vec3(node: Node, path: string): BaseHalfWorldVec3 | undefined {
 		return this.numbers(node, path, 3) as BaseHalfWorldVec3 | undefined;
-	}
-
-	private vec2(node: Node, path: string): BaseHalfWorldVec2 | undefined {
-		return this.numbers(node, path, 2) as BaseHalfWorldVec2 | undefined;
 	}
 
 	private requiredVec3(fields: Fields, name: string, path: string, owner: Node): BaseHalfWorldVec3 | undefined {
@@ -234,47 +118,6 @@ class WorldReader {
 			return this.fail(path, node, `"${lastOf(path)}" is a direction, so not all of its numbers are 0.`);
 		}
 		return value ? unit(value) : undefined;
-	}
-
-	private name(node: Node, path: string, taken: Set<string>, what: string): string | undefined {
-		if (node.type !== 'string' || !NAME.test(node.value)) {
-			return this.fail(path, node, `The name of ${what} is letters, digits, "-", and "_", and starts with a letter.`);
-		}
-		if (taken.has(node.value)) {
-			return this.fail(path, node, `The name "${node.value}" is used twice.`);
-		}
-		taken.add(node.value);
-		return node.value;
-	}
-
-	// --- parameters
-
-	private readParameters(node: Node): void {
-		if (node.type !== 'object') {
-			this.fail('parameters', node, '"parameters" is an object in braces: a name and its number, for each.');
-			return;
-		}
-		for (const property of node.children ?? []) {
-			const key = property.children?.[0];
-			const value = property.children?.[1];
-			if (!key || !value) {
-				continue;
-			}
-			const name = String(key.value);
-			const path = `parameters.${name}`;
-			if (!BASEHALF_WORLD_PARAMETER_NAME.test(name)) {
-				this.fail(path, key, `The name of a parameter is letters, digits, and "_", and does not start with a digit.`);
-			} else if (BASEHALF_WORLD_RESERVED_NAMES.includes(name)) {
-				this.fail(path, key, `"${name}" means something in every expression, so no parameter has that name.`);
-			} else if (this.parameters.has(name)) {
-				this.fail(path, key, `The parameter "${name}" is given twice.`);
-			} else {
-				const number = this.number(value, path);
-				if (number !== undefined) {
-					this.parameters.set(name, number);
-				}
-			}
-		}
 	}
 
 	// --- objects
@@ -308,7 +151,7 @@ class WorldReader {
 		} else if (fileNode) {
 			let object: string | undefined;
 			if (objectNode) {
-				if (objectNode.type !== 'string' || !NAME.test(objectNode.value)) {
+				if (objectNode.type !== 'string' || !BASEHALF_WORLD_NAME.test(objectNode.value)) {
 					this.fail(`${path}.object`, objectNode, '"object" is the name of an object of the file.');
 				} else {
 					object = objectNode.value;
@@ -585,90 +428,6 @@ class WorldReader {
 		return { origin, u, v: cross(normal, u), normal };
 	}
 
-	private readProfile(node: Node, path: string): BaseHalfWorldProfile | undefined {
-		const fields = this.fields(node, path, ['rect', 'circle', 'slot', 'polygon', 'center', 'round']);
-		if (!fields) {
-			return undefined;
-		}
-		const kinds = (['rect', 'circle', 'slot', 'polygon'] as const).filter(kind => fields.has(kind));
-		if (kinds.length !== 1) {
-			return this.fail(path, node, 'A profile is one outline: "rect", "circle", "slot", or "polygon".');
-		}
-		const kind = kinds[0];
-		const shape = fields.get(kind)!;
-		const centerNode = fields.get('center');
-		const center = centerNode ? this.vec2(centerNode, `${path}.center`) : [0, 0] as const;
-		const roundNode = fields.get('round');
-		let round = 0;
-		if (roundNode) {
-			if (kind === 'circle' || kind === 'slot') {
-				return this.fail(`${path}.round`, roundNode, `"round" rounds the corners of a "rect" or a "polygon"; a ${kind} has none.`);
-			}
-			const value = this.number(roundNode, `${path}.round`);
-			if (value === undefined) {
-				return undefined;
-			}
-			if (value < 0) {
-				return this.fail(`${path}.round`, roundNode, `"round" is not less than 0; it is ${value}.`);
-			}
-			round = value;
-		}
-		if (!center) {
-			return undefined;
-		}
-		switch (kind) {
-			case 'rect': {
-				const size = this.vec2(shape, `${path}.rect`);
-				if (!size) {
-					return undefined;
-				}
-				if (!(size[0] > 0 && size[1] > 0)) {
-					return this.fail(`${path}.rect`, shape, '"rect" is a width and a height, each larger than 0.');
-				}
-				if (round * 2 > Math.min(size[0], size[1])) {
-					return this.fail(`${path}.round`, roundNode!, `"round" is at most half the shorter side, ${Math.min(size[0], size[1]) / 2}.`);
-				}
-				return { kind, size, center, round };
-			}
-			case 'circle': {
-				const radius = this.number(shape, `${path}.circle`);
-				if (radius === undefined) {
-					return undefined;
-				}
-				if (!(radius > 0)) {
-					return this.fail(`${path}.circle`, shape, `"circle" is a radius larger than 0; it is ${radius}.`);
-				}
-				return { kind, radius, center };
-			}
-			case 'slot': {
-				const size = this.vec2(shape, `${path}.slot`);
-				if (!size) {
-					return undefined;
-				}
-				if (!(size[1] > 0 && size[0] > size[1])) {
-					return this.fail(`${path}.slot`, shape, '"slot" is a length and a width; the width is larger than 0 and the length larger than the width.');
-				}
-				return { kind, length: size[0], width: size[1], center };
-			}
-			case 'polygon': {
-				if (centerNode) {
-					return this.fail(`${path}.center`, centerNode, 'A "polygon" is where its points are; it has no "center".');
-				}
-				if (shape.type !== 'array' || (shape.children ?? []).length < 3) {
-					return this.fail(`${path}.polygon`, shape, '"polygon" is a list of at least 3 points, each a list of 2 numbers.');
-				}
-				const points: BaseHalfWorldVec2[] = [];
-				(shape.children ?? []).forEach((child, index) => {
-					const point = this.vec2(child, `${path}.polygon[${index}]`);
-					if (point) {
-						points.push(point);
-					}
-				});
-				return points.length === (shape.children ?? []).length ? { kind, points, round } : undefined;
-			}
-		}
-	}
-
 	private readEdges(node: Node, path: string, steps: ReadonlySet<string>): BaseHalfWorldEdgeChoice[] | undefined {
 		const nodes = node.type === 'array' ? node.children ?? [] : [node];
 		if (nodes.length === 0) {
@@ -746,40 +505,5 @@ class WorldReader {
 			return this.fail(path, node, `No step named "${head[1]}" comes before this one${steps.size > 0 ? `; the steps before it are ${[...steps].map(step => `"${step}"`).join(', ')}` : ''}.`);
 		}
 		return node.value;
-	}
-}
-
-function lastOf(path: string): string {
-	const dot = path.lastIndexOf('.');
-	return (dot < 0 ? path : path.slice(dot + 1)).replace(/\[\d+\]$/, '');
-}
-
-function propertyOf(node: Node, name: string): Node | undefined {
-	for (const property of node.children ?? []) {
-		if (property.children?.[0]?.value === name) {
-			return property.children[1];
-		}
-	}
-	return undefined;
-}
-
-function jsonProblem(code: ParseErrorCode): string {
-	switch (code) {
-		case ParseErrorCode.InvalidSymbol: return 'a character that does not belong there';
-		case ParseErrorCode.InvalidNumberFormat: return 'a number that is not written as one';
-		case ParseErrorCode.PropertyNameExpected: return 'the name of a field is expected, in quotes';
-		case ParseErrorCode.ValueExpected: return 'a value is expected';
-		case ParseErrorCode.ColonExpected: return 'a colon is expected after the name of a field';
-		case ParseErrorCode.CommaExpected: return 'a comma is expected';
-		case ParseErrorCode.CloseBraceExpected: return 'a closing brace is expected';
-		case ParseErrorCode.CloseBracketExpected: return 'a closing bracket is expected';
-		case ParseErrorCode.EndOfFileExpected: return 'there is text after the end';
-		case ParseErrorCode.UnexpectedEndOfComment: return 'a comment does not end';
-		case ParseErrorCode.UnexpectedEndOfString: return 'a string does not end';
-		case ParseErrorCode.UnexpectedEndOfNumber: return 'a number does not end';
-		case ParseErrorCode.InvalidUnicode: return 'a character code that is not one';
-		case ParseErrorCode.InvalidEscapeCharacter: return 'an escape in a string that is not one';
-		case ParseErrorCode.InvalidCharacter: return 'a character that a string cannot hold';
-		default: return 'it cannot be read';
 	}
 }

@@ -19,9 +19,17 @@
 		"test:markdown-rich-formats": "node test.markdownRichFormats.mts"
 	},
 	"devDependencies": {
+		"@tscircuit/capacity-autorouter": "0.0.1169",
+		"@tscircuit/circuit-json-util": "0.0.136",
+		"@tscircuit/footprinter": "0.0.452",
+		"@tscircuit/math-utils": "0.0.39",
 		"@types/three": "0.187.0",
 		"@types/vscode-webview": "1.57.5",
+		"circuit-json": "0.0.563",
+		"circuit-json-to-gerber": "0.0.126",
 		"foliate-js": "github:johnfactotum/foliate-js#78914aef4466eb960965702401634c2cb348e9b1",
-		"three": "0.187.0"
+		"format-si-unit": "0.0.14",
+		"three": "0.187.0",
+		"zod": "3.25.76"
 	}
 }

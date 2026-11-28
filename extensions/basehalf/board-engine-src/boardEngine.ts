@@ -1,0 +1,21 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+// The one module of BaseHalf that the libraries of the board engine are
+// reached through (Boards, "The engine and what ships"): footprints by name,
+// the copper of a board that is laid out, and the files a factory takes. It
+// is built into one file that runs in Node and in a worker of a window alike,
+// and that asks no network.
+
+import type { IBaseHalfBoardEngine } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
+import { fabricationFiles } from './boardFabrication.js';
+import { footprintOfName } from './boardFootprints.js';
+import { routeBoard } from './boardRouting.js';
+
+export const boardEngine: IBaseHalfBoardEngine = {
+	footprint: footprintOfName,
+	route: routeBoard,
+	fabricate: fabricationFiles
+};

@@ -1,0 +1,199 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoard, IBaseHalfBoardFootprint, IBaseHalfBoardPart, IBaseHalfBoardRules } from './basehalfBoardFormat.js';
+import { IBaseHalfBoardShape, baseHalfBoardOutlinePolygon, baseHalfBoardRoundedRect, baseHalfBoardShapeBox, roundBaseHalfBoardNumber, turnBaseHalfBoardPoint } from './basehalfBoardGeometry.js';
+
+/**
+ * A board laid out: every pad where its part stands, with the net it is in
+ * (docs/specs/boards.md, "Building", step 1). A part is its footprint, turned
+ * counter to the clock seen from the top, and moved to where it stands; a
+ * part on the bottom is first mirrored from left to right, as a part looks
+ * that is seen through the board.
+ */
+
+/** One pad on the board. */
+export interface IBaseHalfBoardPad {
+	readonly part: string;
+	/** The number of the pad's pin. */
+	readonly pin: string;
+	/** The pin as a finding names it: `U1.VIN` where the file names the pin, `R1.2` otherwise. */
+	readonly name: string;
+	/** The net the pad is in, or nothing for a pad that no net names. */
+	readonly net: string | undefined;
+	readonly at: BaseHalfBoardVec2;
+	/** The width and the height of the pad, before it is turned. */
+	readonly size: BaseHalfBoardVec2;
+	/** The radius of the pad's corners. */
+	readonly round: number;
+	/** How far the pad is turned on the board, counter to the clock seen from the top; from 0 to 180. */
+	readonly rotate: number;
+	/** The sides the pad has copper on. */
+	readonly sides: readonly BaseHalfBoardSide[];
+	/** The hole through the pad as its width and height, turned as the pad is. */
+	readonly drill: BaseHalfBoardVec2 | undefined;
+	/** The corners of a pad that is no rectangle, on the board. */
+	readonly corners: readonly BaseHalfBoardVec2[] | undefined;
+}
+
+/** A hole through the board that carries no copper. */
+export interface IBaseHalfBoardLaidHole {
+	/** The hole's name in the file, or its part's name for a hole of a footprint. */
+	readonly name: string;
+	/** The part whose footprint has the hole, or nothing for a hole of the board. */
+	readonly part: string | undefined;
+	readonly at: BaseHalfBoardVec2;
+	readonly diameter: number;
+}
+
+export interface IBaseHalfBoardLaidPart {
+	readonly name: string;
+	readonly side: BaseHalfBoardSide;
+	readonly at: BaseHalfBoardVec2;
+	readonly rotate: number;
+	/** The outline of the place the part takes on the board. */
+	readonly body: readonly BaseHalfBoardVec2[];
+	readonly overEdge: boolean;
+	/** The part's pads, by their place in the layout's `pads`. */
+	readonly pads: readonly number[];
+	/** The lines printed on the board beside the part. */
+	readonly lines: readonly { readonly points: readonly BaseHalfBoardVec2[]; readonly width: number }[];
+}
+
+export interface IBaseHalfBoardLaidNet {
+	readonly name: string;
+	/** The width of the net's traces. */
+	readonly width: number;
+	/** The net's pads, by their place in the layout's `pads`. */
+	readonly pads: readonly number[];
+}
+
+export interface IBaseHalfBoardLayout {
+	/** The board's outline as a polygon. */
+	readonly outline: readonly BaseHalfBoardVec2[];
+	readonly thickness: number;
+	readonly rules: IBaseHalfBoardRules;
+	readonly parts: readonly IBaseHalfBoardLaidPart[];
+	readonly pads: readonly IBaseHalfBoardPad[];
+	readonly holes: readonly IBaseHalfBoardLaidHole[];
+	readonly nets: readonly IBaseHalfBoardLaidNet[];
+}
+
+/** An angle from 0 up to, and not with, `turn`. */
+function within(degrees: number, turn: number): number {
+	const angle = ((degrees % turn) + turn) % turn;
+	return roundBaseHalfBoardNumber(angle) === turn ? 0 : roundBaseHalfBoardNumber(angle);
+}
+
+/** Where a point of a part's footprint is on the board. */
+function placement(part: IBaseHalfBoardPart): (point: BaseHalfBoardVec2) => BaseHalfBoardVec2 {
+	const mirror = part.side === 'bottom' ? -1 : 1;
+	return point => {
+		const turned = turnBaseHalfBoardPoint([mirror * point[0], point[1]], part.rotate);
+		return [roundBaseHalfBoardNumber(part.at[0] + turned[0]), roundBaseHalfBoardNumber(part.at[1] + turned[1])];
+	};
+}
+
+/** The shape of a pad on the board. */
+export function baseHalfBoardPadShape(pad: IBaseHalfBoardPad): IBaseHalfBoardShape {
+	return pad.corners ? { points: pad.corners, radius: 0 } : baseHalfBoardRoundedRect(pad.at, pad.size, pad.round, pad.rotate);
+}
+
+/** The box around the pads and the holes of a footprint, for a footprint that says nothing of the place its part takes. */
+function boxOfFootprint(footprint: IBaseHalfBoardFootprint): BaseHalfBoardVec2[] {
+	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+	const grow = (min: BaseHalfBoardVec2, max: BaseHalfBoardVec2) => {
+		minX = Math.min(minX, min[0]); minY = Math.min(minY, min[1]);
+		maxX = Math.max(maxX, max[0]); maxY = Math.max(maxY, max[1]);
+	};
+	for (const pad of footprint.pads) {
+		const shape: IBaseHalfBoardShape = pad.corners
+			? { points: pad.corners.map(corner => [pad.at[0] + corner[0], pad.at[1] + corner[1]] as const), radius: 0 }
+			: baseHalfBoardRoundedRect(pad.at, pad.size, pad.round, pad.rotate);
+		const box = baseHalfBoardShapeBox(shape);
+		grow(box.min, box.max);
+	}
+	for (const hole of footprint.holes) {
+		grow([hole.at[0] - hole.diameter / 2, hole.at[1] - hole.diameter / 2], [hole.at[0] + hole.diameter / 2, hole.at[1] + hole.diameter / 2]);
+	}
+	if (!Number.isFinite(minX)) {
+		return [[0, 0]];
+	}
+	return [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]];
+}
+
+export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout {
+	// The net of each pin, by its part and the number of its pad.
+	const netOfPin = new Map<string, string>();
+	for (const net of board.nets) {
+		for (const pin of net.pins) {
+			netOfPin.set(`${pin.part}.${pin.pin}`, net.name);
+		}
+	}
+	const pads: IBaseHalfBoardPad[] = [];
+	const holes: IBaseHalfBoardLaidHole[] = board.holes.map(hole => ({ name: hole.name, part: undefined, at: hole.at, diameter: hole.diameter }));
+	const parts: IBaseHalfBoardLaidPart[] = [];
+	const padsOfNet = new Map<string, number[]>();
+	for (const part of board.parts) {
+		const place = placement(part);
+		const mirrored = part.side === 'bottom';
+		// The name a pin has in the file, by the number of its pad; the first name of a pad that has several.
+		const nameOfPin = new Map<string, string>();
+		for (const [name, pin] of part.pins) {
+			if (!nameOfPin.has(pin)) {
+				nameOfPin.set(pin, name);
+			}
+		}
+		const own: number[] = [];
+		for (const pad of part.footprint.pads) {
+			const net = netOfPin.get(`${part.name}.${pad.pin}`);
+			own.push(pads.length);
+			if (net !== undefined) {
+				let list = padsOfNet.get(net);
+				if (!list) {
+					list = [];
+					padsOfNet.set(net, list);
+				}
+				list.push(pads.length);
+			}
+			pads.push({
+				part: part.name,
+				pin: pad.pin,
+				name: `${part.name}.${nameOfPin.get(pad.pin) ?? pad.pin}`,
+				net,
+				at: place(pad.at),
+				size: pad.size,
+				round: pad.round,
+				// A rectangle and a slot look the same after half a turn.
+				rotate: within((mirrored ? -pad.rotate : pad.rotate) + part.rotate, 180),
+				sides: pad.drill ? ['top', 'bottom'] : [part.side],
+				drill: pad.drill,
+				corners: pad.corners?.map(corner => place([pad.at[0] + corner[0], pad.at[1] + corner[1]]))
+			});
+		}
+		for (const hole of part.footprint.holes) {
+			holes.push({ name: part.name, part: part.name, at: place(hole.at), diameter: hole.diameter });
+		}
+		parts.push({
+			name: part.name,
+			side: part.side,
+			at: part.at,
+			rotate: within(part.rotate, 360),
+			body: (part.footprint.body ?? boxOfFootprint(part.footprint)).map(place),
+			overEdge: part.footprint.overEdge,
+			pads: own,
+			lines: part.footprint.lines.map(line => ({ points: line.points.map(place), width: line.width }))
+		});
+	}
+	return {
+		outline: baseHalfBoardOutlinePolygon(board.outline),
+		thickness: board.thickness,
+		rules: board.rules,
+		parts,
+		pads,
+		holes,
+		nets: board.nets.map(net => ({ name: net.name, width: net.width, pads: padsOfNet.get(net.name) ?? [] }))
+	};
+}
