@@ -13,6 +13,6 @@ export const SUITE_LIST = [
 	{ name: 'canvas', description: 'The canvas: creating, editing Notes, renaming, cards that follow renames, connections, badges, selection, zoom, snapping, and the covers of PDFs and books.' },
 	{ name: 'cardDetail', description: 'Card Detail and its projections: the rich Markdown editor, source, media, PDF, and books; the editors of a video, an image, and a sound; back and forward from it.' },
 	{ name: 'navigation', description: 'Quick Text Search, the Explorer, back and forward between folders and cards, what happens to the files of the workspace, and the settings of the workbench that the surfaces of BaseHalf follow.' },
-	{ name: 'worlds', description: 'Worlds: the world view of Card Detail, the face a click records for agents, a rewritten file built again where it is seen, and a world of two files, whose view and card follow the file of the part and show the objects that share space.' },
+	{ name: 'worlds', description: 'Worlds: the world view of Card Detail, the face a click records for agents, a rewritten file built again where it is seen, and a world of two files, whose view and card follow the file of the part and show the objects that share space; and a world changed by hand, with the panel of numbers, the arrows that move an object, Delete, and undo.' },
 	{ name: 'video', description: 'Generation cards of images, videos, and sounds: drafts, the panel, the voice menu, generations against the local test provider, Providers, the starter template, and Sequence.' }
 ];

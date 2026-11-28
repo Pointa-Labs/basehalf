@@ -1,0 +1,160 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The panel of numbers of the world view. It lies over the right of the
+ * world, which keeps its size, and is as tall as what it holds, up to the
+ * height of the view, where it scrolls by itself. */
+.monaco-workbench .basehalf-world-view-numbers {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	z-index: 2;
+	display: flex;
+	width: 288px;
+	max-height: calc(100% - 24px);
+	box-sizing: border-box;
+	flex-direction: column;
+	padding: var(--vscode-spacing-size80) 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	color: var(--vscode-foreground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+	font-size: var(--vscode-bodyFontSize-small);
+	line-height: 1.4;
+}
+
+.monaco-workbench .basehalf-world-view .basehalf-world-view-numbers.hidden {
+	display: none;
+}
+
+/* A section: the parameters, the selected object, the step of the selected face. */
+.monaco-workbench .basehalf-world-view-numbers-section {
+	padding: var(--vscode-spacing-size40) var(--vscode-spacing-size100) var(--vscode-spacing-size80);
+}
+
+.monaco-workbench .basehalf-world-view-numbers-section + .basehalf-world-view-numbers-section {
+	border-top: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	padding-top: var(--vscode-spacing-size80);
+}
+
+.monaco-workbench .basehalf-world-view-numbers-heading {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	margin-bottom: var(--vscode-spacing-size40);
+	color: var(--vscode-descriptionForeground);
+}
+
+.monaco-workbench .basehalf-world-view-numbers-heading-name {
+	overflow: hidden;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.monaco-workbench .basehalf-world-view-numbers-heading-detail {
+	flex: none;
+}
+
+/* The file a step of a part is in, above the step. */
+.monaco-workbench .basehalf-world-view-numbers-from {
+	overflow: hidden;
+	color: var(--vscode-descriptionForeground);
+	font-family: var(--monaco-monospace-font);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* A row: the name of a field of the file, and its numbers. */
+.monaco-workbench .basehalf-world-view-numbers-row {
+	padding: 2px 0;
+}
+
+.monaco-workbench .basehalf-world-view-numbers-line,
+.monaco-workbench .basehalf-world-view-numbers-axes {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.monaco-workbench .basehalf-world-view-numbers-name,
+.monaco-workbench .basehalf-world-view-numbers-axes > span:first-child {
+	width: 60px;
+	flex: none;
+	overflow: hidden;
+	font-family: var(--monaco-monospace-font);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The letters of the axes over the three numbers of where an object stands. */
+.monaco-workbench .basehalf-world-view-numbers-axes > span {
+	min-width: 0;
+	flex: 1;
+	color: var(--vscode-descriptionForeground);
+	text-align: center;
+}
+
+/* A field: one number of the file, as it is written there. */
+.monaco-workbench .basehalf-world-view-numbers input.basehalf-world-view-number {
+	min-width: 0;
+	height: 24px;
+	box-sizing: border-box;
+	flex: 1;
+	padding: 0 6px;
+	color: var(--vscode-input-foreground);
+	background: var(--vscode-input-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-input-border, transparent);
+	border-radius: var(--vscode-cornerRadius-small);
+	outline: 0;
+	font-family: inherit;
+	font-size: var(--vscode-bodyFontSize-small);
+	font-variant-numeric: tabular-nums;
+}
+
+/* An expression is words of the file: it is set as the file sets them. */
+.monaco-workbench .basehalf-world-view-numbers input.basehalf-world-view-number.expression {
+	font-family: var(--monaco-monospace-font);
+}
+
+/* A field shows its focus by its border. The workbench rings every focused
+ * text field, which drew a second frame around it. */
+.monaco-workbench .basehalf-world-view-numbers input.basehalf-world-view-number:focus {
+	border-color: var(--vscode-focusBorder);
+	outline: none;
+}
+
+.monaco-workbench .basehalf-world-view-numbers input.basehalf-world-view-number.refused {
+	border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
+}
+
+.monaco-workbench .basehalf-world-view-number::selection {
+	color: var(--vscode-editor-selectionForeground, var(--vscode-input-foreground));
+	background: var(--vscode-editor-selectionBackground);
+}
+
+/* Why a typed text was not written, under its field; and why a move or a
+ * removal was not, at the top of the panel. */
+.monaco-workbench .basehalf-world-view-numbers-problem,
+.monaco-workbench .basehalf-world-view-numbers-notice {
+	color: var(--vscode-errorForeground);
+	overflow-wrap: anywhere;
+}
+
+.monaco-workbench .basehalf-world-view-numbers-problem {
+	padding: 2px 0 2px 64px;
+}
+
+.monaco-workbench .basehalf-world-view-numbers-notice {
+	padding: 0 var(--vscode-spacing-size100) var(--vscode-spacing-size40);
+}
+
+/* One quiet line after the sections. */
+.monaco-workbench .basehalf-world-view-numbers-quiet {
+	padding: var(--vscode-spacing-size40) var(--vscode-spacing-size100);
+	color: var(--vscode-descriptionForeground);
+}

@@ -30,7 +30,7 @@ per feature:
 | `canvasContrib/` | The features of the canvas, a folder each, such as `zoom/`, `snap/`, `tidy/`, `generationPanel/`, and `templates/` | [The canvas: a core and its features](#the-canvas-a-core-and-its-features) |
 | `cardDetail/` | Card Detail and its projections | Roadmap tracks 2 and 5, [formats of a note](../specs/note-formats.md) |
 | `documents/` | PDFs and books: which files they are, their covers and the cache that keeps them, the readers of covers, and the book reader's page | [PDFs and books](../specs/documents-and-books.md) |
-| `worlds/` | Worlds: which files are worlds, the engine in the window (its worker and the service that builds through it), the picture of a world for its card, and the world view of Card Detail. The engine itself, which the command for agents runs too, is `platform/basehalfWorlds/` | [Worlds](../specs/worlds.md) |
+| `worlds/` | Worlds: which files are worlds, the engine in the window (its worker and the service that builds through it), the picture of a world for its card, and the world view of Card Detail with the parts by which a hand changes a world: the panel of numbers, the arrows that move an object, and the writing of each change. The engine itself, which the command for agents runs too, is `platform/basehalfWorlds/` | [Worlds](../specs/worlds.md) |
 | `changes/` | What git says about a file as BaseHalf's surfaces read it, the Changes view of Card Detail with a picture's two versions, and what the rows of Source Control open | [The changes of a file](../specs/changes-of-a-file.md) |
 | `agentArea/` | The Agent Area, its terminal, the agent skill, the selection agents can see, and the registry of the capabilities agents read | [Agent Area terminal](../specs/agent-area-terminal.md), [agent skill](../specs/agent-skill.md), [selection for agents](../specs/selection-for-agents.md) |
 | `generation/` | Generation cards of images, videos, and sounds: their drafts and generation information, the task records, the model catalog as the window receives it, the providers' settings, and the Providers page | [Generation cards](../specs/generation-cards.md), [providers and the model catalog](../specs/providers.md) |
@@ -73,7 +73,8 @@ history still finds its file.
   several forms at once, which a window cannot make, is
   `platform/basehalfClipboard/` (D104). The engine that builds worlds runs in a
   window's worker and in the command for agents alike, so it is
-  `platform/basehalfWorlds/`: the format of a world file, the builder, the
+  `platform/basehalfWorlds/`: the format of a world file, the changes a
+  hand makes to its text, the builder, the
   kernel's module as the engine calls it, and the picture in `common/`, and
   the command with its loader of the module in `node/` (D161). The kernel's
   module is built by `build/basehalf/world-kernel/` into
@@ -268,7 +269,8 @@ folder of its own (`workbench/contrib/terminalContrib/<feature>/`).
   `IBaseHalfCardDetailHost` (`cardDetail/browser/basehalfCardDetailSurface.ts`),
   what a projection reaches of Card Detail: the header's save status and its
   places for a projection's actions, what agents see selected, and what the
-  canvas under Card Detail does for a projection. Rich, Preview, Source, and
+  canvas under Card Detail does for a projection, such as changing files
+  in place as a step of its undo, which the world view writes through. Rich, Preview, Source, and
   the view of media register in
   `cardDetail/browser/basehalfCardDetailProjections.contribution.ts`, Changes
   in `changes/`, Sequence in `sequence/`, and the world view in `worlds/`;

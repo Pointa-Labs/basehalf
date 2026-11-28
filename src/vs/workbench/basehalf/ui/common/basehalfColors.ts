@@ -198,6 +198,11 @@ export const BASEHALF_PAGE_SELECTION = register('pageSelection', ink(51, 136, 25
 // selected face and the stronger lines around it are the same under every kind.
 export const BASEHALF_WORLD_SELECTED_FACE = register('worldSelectedFace', ink(51, 136, 255, 0.45), ink(51, 136, 255, 0.45), localize('basehalf.color.worldSelectedFace', "The tint of a selected face in the view of a world."));
 export const BASEHALF_WORLD_SELECTED_EDGE = register('worldSelectedEdge', '#1f6fe0', '#1f6fe0', localize('basehalf.color.worldSelectedEdge', "The lines around a selected face or object in the view of a world."));
+// The arrows that move an object lie on the user's material too, and each axis has the colour it has by custom.
+export const BASEHALF_WORLD_AXIS_X = register('worldAxisX', '#e5484d', '#e5484d', localize('basehalf.color.worldAxisX', "The arrow that moves an object along x in the view of a world."));
+export const BASEHALF_WORLD_AXIS_Y = register('worldAxisY', '#2fa84f', '#2fa84f', localize('basehalf.color.worldAxisY', "The arrow that moves an object along y in the view of a world."));
+export const BASEHALF_WORLD_AXIS_Z = register('worldAxisZ', '#2f7de1', '#2f7de1', localize('basehalf.color.worldAxisZ', "The arrow that moves an object along z in the view of a world."));
+export const BASEHALF_WORLD_AXIS_RIM = register('worldAxisRim', '#ffffff', '#ffffff', localize('basehalf.color.worldAxisRim', "The rim around an arrow that moves an object in the view of a world, which keeps it apart from a body of its own colour."));
 
 // The button that ends an edit of a picture, a video, or a sound.
 export const BASEHALF_EDIT_MODE_BACKGROUND = register('editModeBackground', '#ffd60a', '#f5c400', localize('basehalf.color.editModeBackground', "The button that ends an edit of a picture, a video, or a sound, and the frame of what is kept."));

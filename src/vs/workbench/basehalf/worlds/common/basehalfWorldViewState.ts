@@ -166,22 +166,6 @@ export function baseHalfWorldSharedVolumeText(volume: number): string {
 	return String(Number(volume.toPrecision(3)));
 }
 
-/**
- * The bodies that share space with another, by their places in the list of
- * objects: the view draws their edges as a problem, so that a person sees
- * which they are.
- */
-export function baseHalfWorldSharingBodies(objects: readonly IBaseHalfWorldViewObject[], interferences: readonly IBaseHalfWorldInterference[]): number[] {
-	const names = new Set(interferences.flatMap(pair => [pair.a, pair.b]));
-	const bodies: number[] = [];
-	objects.forEach((object, index) => {
-		if (names.has(object.name)) {
-			bodies.push(index);
-		}
-	});
-	return bodies;
-}
-
 /** An error of the file as one line: where it is, on which line, and what is wrong. */
 export function baseHalfWorldFileErrorLine(error: IBaseHalfWorldFileError): { readonly place: string; readonly message: string } {
 	const line = localize('basehalf.world.errorLine', "line {0}", error.line);

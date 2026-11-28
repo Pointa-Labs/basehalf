@@ -4,12 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IDisposable } from '../../../../base/common/lifecycle.js';
+import { BaseHalfWorldVec3 } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_PICTURE_EDGE } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_EDGE_WIDTH, BASEHALF_WORLD_LIGHT, BaseHalfWorldColor, IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
-import type { BufferGeometry, Mesh, OrthographicCamera, Scene, ShaderMaterial, WebGLRenderer } from 'three';
+import type { BufferGeometry, InterleavedBufferAttribute, Mesh, OrthographicCamera, Scene, ShaderMaterial, WebGLRenderer } from 'three';
 import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { baseHalfWorldLookAxes, IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../common/basehalfWorldLook.js';
+import { BASEHALF_WORLD_AXES, BaseHalfWorldAxis, baseHalfWorldArrows } from '../common/basehalfWorldMove.js';
 import { IBaseHalfWorldViewVendor } from './basehalfWorldViewVendor.js';
 
 /** A body as the view draws it: its triangles and edges, and its colour as red, green, and blue from 0 to 255. */
@@ -34,8 +36,20 @@ export interface IBaseHalfWorldSceneColors {
 	readonly tint: readonly [number, number, number, number];
 	/** The stronger lines around what is selected. */
 	readonly strongEdge: readonly [number, number, number];
-	/** The edges of a body that shares space with another. */
-	readonly problemEdge: readonly [number, number, number];
+	/** The space two objects share: its lines, and its faces half as strong. */
+	readonly problem: readonly [number, number, number];
+	/** The arrows that move an object, along `x`, `y`, and `z`. */
+	readonly axes: readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
+	/** The rim around an arrow, which keeps it apart from a body or a tint of its own colour. */
+	readonly axisRim: readonly [number, number, number];
+}
+
+/** The arrows of the selected object. */
+export interface IBaseHalfWorldSceneArrows {
+	/** Where the arrows begin: the middle of the object's box, in millimetres. */
+	readonly origin: BaseHalfWorldVec3;
+	/** The one arrow that is drawn while it is dragged; all three otherwise. */
+	readonly only?: BaseHalfWorldAxis;
 }
 
 /**
@@ -51,8 +65,20 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 	/** The bodies, in the order of the objects; an object without a body keeps its place. */
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void;
 	setMark(mark: IBaseHalfWorldSceneMark | undefined): void;
-	/** The bodies that share space with another, by their places in the list: their edges are drawn as a problem. */
-	setProblemBodies(bodies: readonly number[]): void;
+	/**
+	 * The spaces that pairs of objects share (worlds, "Where objects share
+	 * space"): each is drawn in the colour of a problem, half transparent,
+	 * over the bodies and through them, with its edges.
+	 */
+	setSharedSpaces(spaces: readonly IBaseHalfWorldMesh[]): void;
+	/**
+	 * Draws a body away from where it was built, with the lines around it,
+	 * while a hand moves it; nothing puts it back. New bodies stand where
+	 * they were built.
+	 */
+	setBodyOffset(body: number, offset: BaseHalfWorldVec3 | undefined): void;
+	/** The arrows that move the selected object, over everything else and as large at every zoom; nothing for none. */
+	setArrows(arrows: IBaseHalfWorldSceneArrows | undefined): void;
 	setColors(colors: IBaseHalfWorldSceneColors): void;
 	/** The size of the view in its own pixels, and how many pixels of the device one of them is. */
 	setSize(size: IBaseHalfWorldViewSize, pixelRatio: number): void;
@@ -91,10 +117,45 @@ void main() {
 	gl_FragColor = vec4(color, 1.0);
 }`;
 
+// What BaseHalf draws over a world in one colour: the space two objects share, and the head of an arrow.
+const FLAT_VERTEX_SHADER = `
+void main() {
+	gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+const FLAT_FRAGMENT_SHADER = `
+uniform vec4 paint;
+void main() {
+	gl_FragColor = paint;
+}`;
+
+/** How much of the colour of a problem covers what is behind the space two objects share. */
+const SHARED_SPACE_COVER = 0.5;
+/** How wide the line of an arrow is, in pixels of the view, and how wide the rim on each side of it. */
+const ARROW_WIDTH = 2.5;
+const ARROW_RIM = 1.25;
+
 /** How much wider than an edge the lines around what is selected are. */
 const STRONG_EDGE_WIDTH = BASEHALF_WORLD_EDGE_WIDTH * 2;
 /** The colour space the colours of a world are written in, as the renderer names it. */
 const SRGB = 'srgb';
+
+/** A space two objects share, as it is drawn: its faces once, where they are nearest to the eye, and its edges. */
+interface IDrawnSpace {
+	readonly geometry: BufferGeometry;
+	readonly depth: Mesh<BufferGeometry, ShaderMaterial>;
+	readonly faces: Mesh<BufferGeometry, ShaderMaterial>;
+	readonly edges: LineSegments2 | undefined;
+}
+
+/** An arrow as it is drawn: its line and its head, which are placed anew for each look. */
+interface IDrawnArrow {
+	/** The rim: the line and the three sides of the head, wider and under them. */
+	readonly rim: LineSegments2;
+	readonly line: LineSegments2;
+	readonly lineMaterial: LineMaterial;
+	readonly head: Mesh<BufferGeometry, ShaderMaterial>;
+	readonly corners: Float32Array;
+}
 
 interface IDrawnBody {
 	readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
@@ -113,21 +174,34 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	private readonly camera: OrthographicCamera;
 	private readonly edgeMaterial: LineMaterial;
 	private readonly strongEdgeMaterial: LineMaterial;
-	private readonly problemEdgeMaterial: LineMaterial;
+	/** What is drawn after the bodies, each with nothing of what was drawn before hiding it. */
+	private readonly sharedScene: Scene;
+	private readonly arrowScene: Scene;
+	private readonly sharedEdgeMaterial: LineMaterial;
+	private readonly sharedDepthMaterial: ShaderMaterial;
+	private readonly sharedFaceMaterial: ShaderMaterial;
+	private readonly arrowRimMaterial: LineMaterial;
 	private readonly light: readonly [number, number, number];
 	private bodies: (IDrawnBody | undefined)[] = [];
+	private spaces: IDrawnSpace[] = [];
+	private drawnArrows: IDrawnArrow[] | undefined;
+	private arrows: IBaseHalfWorldSceneArrows | undefined;
+	private readonly offsets = new Map<number, BaseHalfWorldVec3>();
 	private strongEdges: LineSegments2 | undefined;
 	private mark: IBaseHalfWorldSceneMark | undefined;
-	private problemBodies: ReadonlySet<number> = new Set();
-	private colors: IBaseHalfWorldSceneColors = { tint: [0, 0, 0, 0], strongEdge: [0, 0, 0], problemEdge: [0, 0, 0] };
+	private colors: IBaseHalfWorldSceneColors = { tint: [0, 0, 0, 0], strongEdge: [0, 0, 0], problem: [0, 0, 0], axes: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], axisRim: [0, 0, 0] };
 	private size: IBaseHalfWorldViewSize = { width: 0, height: 0 };
 
 	constructor(private readonly three: IBaseHalfWorldViewVendor) {
 		// What is behind the world is Card Detail's own background: the picture is clear there.
 		this.renderer = new three.WebGLRenderer({ antialias: true, alpha: true });
 		this.renderer.setClearAlpha(0);
+		// One picture is three drawings, one over the other: it is cleared once, before the first.
+		this.renderer.autoClear = false;
 		this.element = this.renderer.domElement;
 		this.scene = new three.Scene();
+		this.sharedScene = new three.Scene();
+		this.arrowScene = new three.Scene();
 		this.camera = new three.OrthographicCamera();
 		// The light in the eye's own directions: to the right, up, and towards the eye.
 		const size = Math.hypot(BASEHALF_WORLD_LIGHT.right, BASEHALF_WORLD_LIGHT.up, 1);
@@ -137,20 +211,52 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		// The stronger lines stand a little forward: they follow the triangles of a face, which leave the body's
 		// own edge by a hair here and there, and would show in dashes where the edge's line came before them.
 		this.strongEdgeMaterial = new three.LineMaterial({ linewidth: STRONG_EDGE_WIDTH, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-		// The edges of a body that shares space are its own edges, as wide as the lines around what is selected.
-		this.problemEdgeMaterial = new three.LineMaterial({ linewidth: STRONG_EDGE_WIDTH });
+		// The space two objects share is drawn after the bodies, which do not hide it. Its faces are drawn once for
+		// each point of the view, the nearest to the eye: first only how far they are, then their colour where they
+		// are that far, so that the space is as strong everywhere however many of its faces lie behind each other.
+		const back = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: three.DoubleSide };
+		this.sharedDepthMaterial = new three.ShaderMaterial({ vertexShader: FLAT_VERTEX_SHADER, fragmentShader: FLAT_FRAGMENT_SHADER, uniforms: { paint: { value: [0, 0, 0, 0] } }, colorWrite: false, ...back });
+		this.sharedFaceMaterial = new three.ShaderMaterial({ vertexShader: FLAT_VERTEX_SHADER, fragmentShader: FLAT_FRAGMENT_SHADER, uniforms: { paint: { value: [0, 0, 0, SHARED_SPACE_COVER] } }, transparent: true, depthWrite: false, ...back });
+		this.sharedEdgeMaterial = new three.LineMaterial({ linewidth: STRONG_EDGE_WIDTH, transparent: true });
+		// Nothing hides an arrow: it is drawn over the bodies, the shared space, and the lines.
+		this.arrowRimMaterial = new three.LineMaterial({ linewidth: ARROW_WIDTH + 2 * ARROW_RIM, depthTest: false, transparent: true });
 	}
 
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void {
 		this.clearBodies();
+		this.offsets.clear();
 		this.bodies = bodies.map(body => body ? this.drawnBody(body) : undefined);
-		this.applyProblemBodies();
 		this.applyMark();
 	}
 
-	setProblemBodies(bodies: readonly number[]): void {
-		this.problemBodies = new Set(bodies);
-		this.applyProblemBodies();
+	setSharedSpaces(spaces: readonly IBaseHalfWorldMesh[]): void {
+		this.clearSpaces();
+		const three = this.three;
+		this.spaces = spaces.map(space => {
+			const geometry = new three.BufferGeometry();
+			geometry.setAttribute('position', new three.BufferAttribute(space.positions, 3));
+			geometry.setIndex(new three.BufferAttribute(space.triangles, 1));
+			const depth = new three.Mesh(geometry, this.sharedDepthMaterial);
+			const faces = new three.Mesh(geometry, this.sharedFaceMaterial);
+			depth.frustumCulled = faces.frustumCulled = false;
+			faces.renderOrder = 1;
+			this.sharedScene.add(depth, faces);
+			const edges = space.edges.length >= 6 ? this.lines(space.edges, this.sharedEdgeMaterial, 2, this.sharedScene) : undefined;
+			return { geometry, depth, faces, edges };
+		});
+	}
+
+	setBodyOffset(body: number, offset: BaseHalfWorldVec3 | undefined): void {
+		if (offset) {
+			this.offsets.set(body, offset);
+		} else {
+			this.offsets.delete(body);
+		}
+		this.applyOffsets();
+	}
+
+	setArrows(arrows: IBaseHalfWorldSceneArrows | undefined): void {
+		this.arrows = arrows;
 	}
 
 	setMark(mark: IBaseHalfWorldSceneMark | undefined): void {
@@ -161,10 +267,13 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	setColors(colors: IBaseHalfWorldSceneColors): void {
 		this.colors = colors;
 		this.strongEdgeMaterial.color.setRGB(colors.strongEdge[0], colors.strongEdge[1], colors.strongEdge[2], SRGB);
-		this.problemEdgeMaterial.color.setRGB(colors.problemEdge[0], colors.problemEdge[1], colors.problemEdge[2], SRGB);
+		this.sharedEdgeMaterial.color.setRGB(colors.problem[0], colors.problem[1], colors.problem[2], SRGB);
+		this.sharedFaceMaterial.uniforms.paint.value.splice(0, 3, ...colors.problem);
+		this.arrowRimMaterial.color.setRGB(colors.axisRim[0], colors.axisRim[1], colors.axisRim[2], SRGB);
 		for (const body of this.bodies) {
 			body?.mesh.material.uniforms.tint.value.splice(0, 4, ...colors.tint);
 		}
+		this.drawnArrows?.forEach((arrow, axis) => this.paintArrow(arrow, colors.axes[axis]));
 	}
 
 	setSize(size: IBaseHalfWorldViewSize, pixelRatio: number): void {
@@ -192,14 +301,35 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		camera.up.set(up[0], up[1], up[2]);
 		camera.lookAt(look.center[0], look.center[1], look.center[2]);
 		camera.updateProjectionMatrix();
+		this.renderer.clear();
 		this.renderer.render(this.scene, camera);
+		if (this.spaces.length > 0) {
+			// What the bodies hid is forgotten: the shared space shows through them.
+			this.renderer.clearDepth();
+			this.renderer.render(this.sharedScene, camera);
+		}
+		if (this.placeArrows(look)) {
+			this.renderer.render(this.arrowScene, camera);
+		}
 	}
 
 	dispose(): void {
 		this.clearBodies();
+		this.clearSpaces();
+		for (const arrow of this.drawnArrows ?? []) {
+			arrow.rim.geometry.dispose();
+			arrow.line.geometry.dispose();
+			arrow.lineMaterial.dispose();
+			arrow.head.geometry.dispose();
+			arrow.head.material.dispose();
+		}
+		this.drawnArrows = undefined;
 		this.edgeMaterial.dispose();
 		this.strongEdgeMaterial.dispose();
-		this.problemEdgeMaterial.dispose();
+		this.sharedEdgeMaterial.dispose();
+		this.sharedDepthMaterial.dispose();
+		this.sharedFaceMaterial.dispose();
+		this.arrowRimMaterial.dispose();
 		this.renderer.dispose();
 		// A window keeps few graphics contexts, and the terminal draws with them too: this one is given back now, not when memory is collected.
 		this.renderer.forceContextLoss();
@@ -239,23 +369,96 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	}
 
 	/** Line pieces drawn with a width in pixels of the view; a body before a line hides it. */
-	private lines(pieces: Float32Array, material: LineMaterial, order: number): LineSegments2 {
+	private lines(pieces: Float32Array, material: LineMaterial, order: number, scene: Scene = this.scene): LineSegments2 {
 		const geometry = new this.three.LineSegmentsGeometry();
 		geometry.setPositions(pieces);
 		const lines = new this.three.LineSegments2(geometry, material);
 		lines.frustumCulled = false;
 		lines.renderOrder = order;
-		this.scene.add(lines);
+		scene.add(lines);
 		return lines;
 	}
 
-	/** The edges of each body in the colour of a problem or in their own. */
-	private applyProblemBodies(): void {
+	/** Each body where a hand has moved it, with the lines around it when it is the one selected. */
+	private applyOffsets(): void {
 		this.bodies.forEach((body, index) => {
-			if (body?.edges) {
-				body.edges.material = this.problemBodies.has(index) ? this.problemEdgeMaterial : this.edgeMaterial;
-			}
+			const [x, y, z] = this.offsets.get(index) ?? [0, 0, 0];
+			body?.mesh.position.set(x, y, z);
+			body?.edges?.position.set(x, y, z);
 		});
+		const [x, y, z] = (this.mark ? this.offsets.get(this.mark.body) : undefined) ?? [0, 0, 0];
+		this.strongEdges?.position.set(x, y, z);
+	}
+
+	/**
+	 * Places the arrows for a look: their length in the world is the one that
+	 * gives them their size in the view at the look's zoom. Answers whether
+	 * there is an arrow to draw.
+	 */
+	private placeArrows(look: IBaseHalfWorldLook): boolean {
+		const wanted = this.arrows;
+		if (!wanted) {
+			return false;
+		}
+		const drawn = this.drawnArrows ??= BASEHALF_WORLD_AXES.map(axis => this.drawnArrow(this.colors.axes[axis]));
+		const placed = baseHalfWorldArrows(look, wanted.origin);
+		let any = false;
+		drawn.forEach((arrow, axis) => {
+			const place = wanted.only === undefined || wanted.only === axis ? placed.find(candidate => candidate.axis === axis) : undefined;
+			arrow.rim.visible = arrow.line.visible = arrow.head.visible = !!place;
+			if (!place) {
+				return;
+			}
+			any = true;
+			// The line ends inside the head, whose point is the end of the arrow.
+			const neck = [(place.head[0][0] + place.head[1][0]) / 2, (place.head[0][1] + place.head[1][1]) / 2, (place.head[0][2] + place.head[1][2]) / 2];
+			this.moveLines(arrow.line, [...place.from, ...neck]);
+			this.moveLines(arrow.rim, [...place.from, ...neck, ...place.to, ...place.head[0], ...place.head[0], ...place.head[1], ...place.head[1], ...place.to]);
+			arrow.corners.set([...place.to, ...place.head[0], ...place.head[1]]);
+			arrow.head.geometry.getAttribute('position').needsUpdate = true;
+		});
+		return any;
+	}
+
+	/**
+	 * Puts line pieces that are drawn already at other places, in the numbers
+	 * they have: an arrow is placed anew for every picture, and new numbers
+	 * each time would be kept by the graphics card until the view closes.
+	 */
+	private moveLines(lines: LineSegments2, pieces: readonly number[]): void {
+		// Both ends of every piece are read from one list of numbers.
+		const ends = (lines.geometry.getAttribute('instanceStart') as InterleavedBufferAttribute).data;
+		ends.array.set(pieces);
+		ends.needsUpdate = true;
+	}
+
+	private drawnArrow(color: readonly [number, number, number]): IDrawnArrow {
+		const three = this.three;
+		const rim = this.lines(new Float32Array(24), this.arrowRimMaterial, 0, this.arrowScene);
+		const lineMaterial = new three.LineMaterial({ linewidth: ARROW_WIDTH, depthTest: false, transparent: true });
+		const line = this.lines(new Float32Array(6), lineMaterial, 1, this.arrowScene);
+		const corners = new Float32Array(9);
+		const geometry = new three.BufferGeometry();
+		geometry.setAttribute('position', new three.BufferAttribute(corners, 3));
+		const head = new three.Mesh(geometry, new three.ShaderMaterial({
+			vertexShader: FLAT_VERTEX_SHADER,
+			fragmentShader: FLAT_FRAGMENT_SHADER,
+			uniforms: { paint: { value: [0, 0, 0, 1] } },
+			side: three.DoubleSide,
+			depthTest: false,
+			transparent: true
+		}));
+		head.frustumCulled = false;
+		head.renderOrder = 2;
+		this.arrowScene.add(head);
+		const arrow = { rim, line, lineMaterial, head, corners };
+		this.paintArrow(arrow, color);
+		return arrow;
+	}
+
+	private paintArrow(arrow: IDrawnArrow, color: readonly [number, number, number]): void {
+		arrow.lineMaterial.color.setRGB(color[0], color[1], color[2], SRGB);
+		arrow.head.material.uniforms.paint.value.splice(0, 3, ...color);
 	}
 
 	private applyMark(): void {
@@ -285,6 +488,19 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			// After the edges, which lie in the same places: the stronger line is the one that shows.
 			this.strongEdges = this.lines(mark.lines, this.strongEdgeMaterial, 2);
 		}
+		this.applyOffsets();
+	}
+
+	private clearSpaces(): void {
+		for (const space of this.spaces) {
+			this.sharedScene.remove(space.depth, space.faces);
+			space.geometry.dispose();
+			if (space.edges) {
+				this.sharedScene.remove(space.edges);
+				space.edges.geometry.dispose();
+			}
+		}
+		this.spaces = [];
 	}
 
 	private clearBodies(): void {

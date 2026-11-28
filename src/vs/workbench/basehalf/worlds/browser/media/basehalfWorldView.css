@@ -202,3 +202,31 @@
 	font-variant-numeric: tabular-nums;
 	text-align: center;
 }
+
+/* How far a drag has moved an object, beside the arrow that is dragged. */
+.monaco-workbench .basehalf-world-view-move-distance {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 1;
+	padding: 1px 6px;
+	color: var(--vscode-foreground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-small);
+	font-size: var(--vscode-bodyFontSize-small);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+/* While the panel is shown, what stands at the top and at the bottom of the
+ * view keeps to the part of the world that the panel leaves free. */
+.monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-problems {
+	right: 312px;
+}
+
+.monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-selected {
+	left: calc(50% - 150px);
+	max-width: calc(100% - 320px - 300px);
+}

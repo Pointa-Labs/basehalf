@@ -137,11 +137,11 @@ export async function assertWorldViewRecordsTheClickedFace(page) {
 
 /** Criterion 9: rewriting the file with another wall shows the new body without closing, and the look does not move. */
 export async function assertWorldViewFollowsItsFile(page) {
-	// A look of the user's own: turned, and zoomed in.
+	// A look of the user's own: turned, and zoomed in. The drag begins at the left, which the panel of numbers leaves free.
 	const box = await stage(page).boundingBox();
-	await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.25);
+	await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.25);
 	await page.mouse.down();
-	await page.mouse.move(box.x + box.width * 0.75 + 40, box.y + box.height * 0.25 + 20, { steps: 4 });
+	await page.mouse.move(box.x + box.width * 0.25 + 40, box.y + box.height * 0.25 + 20, { steps: 4 });
 	await page.mouse.up();
 	await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Equal' : 'Control+Equal');
 	await page.waitForFunction(() => document.querySelector('.basehalf-card-detail-surface.active [data-testid="world-zoom-value"]')?.textContent === '125%', null, { timeout: 10_000 }).catch(error => {

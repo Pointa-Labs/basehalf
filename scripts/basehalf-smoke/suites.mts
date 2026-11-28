@@ -122,6 +122,7 @@ import {
 import { app, workspacePath } from './context.mts';
 import { assertCanvasShowsWhatFilesShows, assertCardComesToAChangeInView, assertCardEditorFollowsSettings, assertCardKeepsItsPlace, assertCardReadsItsFileInItsEncoding, assertCardStandsAtWhatWasRead, assertCodeCardFace, assertCodeCardWheel, assertEditingOnTheCard, assertExpandAndCommit, assertJsonHasItsLanguageService, assertLargeFileKeepsItsHead, assertSourceIsTheEditor, assertViewsOfANoteGoOn, prepareCodeCards } from './areas/workbench/codeCards.mts';
 import { commitFixtureChanges } from './fixture.mts';
+import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter } from './areas/worlds/worldHand.mts';
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
 import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
 import { assertCanvasEdgeVisible, assertCanvasFolder } from './lib/canvas.mts';
@@ -432,7 +433,13 @@ async function runNavigationSuite(page) {
 	await step('nothing-installed-after-session', () => assertWorkspaceOpenInstallsNothing());
 }
 
-/** Worlds: the world view of Card Detail, the face a click records for agents, a rewritten file built again where it is seen, and a world of two files, whose view and card follow the file of the part and show the objects that share space. */
+/**
+ * Worlds: the world view of Card Detail, the face a click records for agents, a rewritten file built again where it
+ * is seen, and a world of two files, whose view and card follow the file of the part and show the objects that
+ * share space; then a world changed by hand: a number typed into the panel and undone, an arrow key in the field
+ * of a step, the space two objects share drawn in the colour of a problem, and an object moved by its arrow and
+ * removed.
+ */
 async function runWorldsSuite(page) {
 	await step('world-opens-in-its-view', () => assertWorldOpensInItsView(page));
 	await step('world-view-records-the-clicked-face', () => assertWorldViewRecordsTheClickedFace(page));
@@ -441,6 +448,10 @@ async function runWorldsSuite(page) {
 	await step('world-view-follows-the-file-of-a-part', () => assertWorldViewFollowsTheFileOfAPart(page));
 	await step('world-view-lists-objects-that-share-space', () => assertWorldViewListsObjectsThatShareSpace(page));
 	await step('world-card-follows-the-file-of-a-part', () => assertWorldCardFollowsTheFileOfAPart(page));
+	await step('world-numbers-change-a-parameter', () => assertWorldNumbersChangeAParameter(page));
+	await step('world-arrow-key-changes-a-step', () => assertWorldArrowKeyChangesAStep(page));
+	await step('world-draws-where-objects-share-space', () => assertWorldDrawsWhereObjectsShareSpace(page));
+	await step('world-arrow-moves-an-object', () => assertWorldArrowMovesAnObject(page));
 }
 
 /** Generation cards of images, videos, and sounds: drafts, the panel, the voice menu, generations against the local test provider, Providers, the starter template, and Sequence. */

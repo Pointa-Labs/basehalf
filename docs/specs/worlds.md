@@ -3,7 +3,8 @@
 Status: Draft (2026-11-29; the first part: the world file, the engine that
 builds it, the command for agents, the card, and the view; objects that
 share space, 2026-11-29; objects from other files, 2026-11-29; both on the
-card and in the view, 2026-11-29)
+card and in the view, 2026-11-29; changing a world by hand and where
+objects share space, in the view, 2026-11-29)
 Decision: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
@@ -376,8 +377,9 @@ a post goes through a board, a lid sits in a wall.
   between objects whose boxes overlap.
 - The card of a world and its open view ask for them with every build:
   the card counts the pairs in its mark, and the view lists each pair and
-  draws the edges of its two bodies in the colour of a warning
-  ([the card](#the-card), [the world view](#the-world-view)).
+  draws the space the two share in the colour of a problem
+  ([the card](#the-card), [the world view](#the-world-view),
+  [where objects share space](#where-objects-share-space)).
 
 ## Sizes that files share
 
@@ -639,10 +641,9 @@ besides Source.
   be read.`), and the other objects are drawn. After these lines the strip
   has one for each pair of objects that share space, the two names and the
   volume with three figures: `shell and lid share 85.3 cubic mm`. A click
-  on it selects the first of the two. While two objects share space, the
-  edges of both bodies are drawn in the colour of a warning, as wide as
-  the lines around what is selected, which are drawn over them. When the
-  engine itself fails, the strip says so in one line with the engine's
+  on it selects the first of the two. The space the two share is drawn in
+  the world ([where objects share space](#where-objects-share-space)). When
+  the engine itself fails, the strip says so in one line with the engine's
   message, what was built before stays in view, and the next change of the
   file is built again.
 - **While building.** The world of the last build stays in view until the
@@ -677,6 +678,36 @@ file, as after any change of it: there is no second state beside the file.
   world's own file and its step is in the part's file: the panel says the
   part's file above the step, and a change there is a change of that file,
   and so of every world that uses the part.
+- **Where the panel is.** The panel is shown when a world first opens. It
+  lies over the top right of the world, 288 pixels wide, and the world keeps
+  its size and its look when the panel comes and goes. It is as tall as what
+  it holds, up to the height of the view, and scrolls by itself. The strip
+  at the top and the names at the bottom keep to the part of the view that
+  the panel leaves free. The button is **Hide Numbers** while the panel is
+  shown and **Show Numbers** while it is not, with BaseHalf's hover, and
+  stands in the header before Close
+  ([layout controls](layout-controls.md#card-detail)). The choice is kept
+  as the reader of a PDF keeps its panels: for the windows of this profile
+  on this machine. A press on the button, or in the panel beside its
+  fields, leaves the keyboard where it is. While an error of the file takes
+  the place of the world, the panel is gone with it and the button does
+  nothing.
+- **What the panel lists.** The numbers are read from the text of the
+  files, in the order the files have them, and each field shows the
+  characters that are written there: `100.0` stays `100.0` until it is
+  changed. A list of numbers is one row; each offset of `copies` is a row
+  named for the copy it makes (`copy 2` for the first, as that copy's faces
+  are named `post#2`), and each point of a polygon a row (`point 1`). The
+  numbers of a profile and of a plane given by directions are rows under
+  their own names (`slot`, `center`, `round`, `normal`). Where an object
+  stands is shown with zeros while the file does not say it, under the
+  letters `x`, `y`, and `z`. What is no number is left out: names, `do`,
+  `mode`, the choices of `edges` and `open`, a plane or an axis named by
+  its letters, and the face a profile is drawn on. With nothing selected
+  the panel says "No object selected" under the parameters, and with an
+  object selected by a line of the strip "No face selected" under where it
+  stands. The parameters of a part's file are not shown: the fields of its
+  step show the expressions that use them.
 - **A field** shows what the file has: a number as written, or an
   expression as written. Typing a number or an expression and pressing
   Enter, or leaving the field, writes it. The arrow keys up and down change
@@ -685,25 +716,103 @@ file, as after any change of it: there is no second state beside the file.
   typed is checked before it is written: text that is no number and no
   expression of the file's parameters is not written, the field says why
   under it, and Escape puts back what the file has.
+  - A number is digits with a point, a sign, or a power of ten, and is
+    written as a number in the shortest text that reads back the same,
+    with its digits written out: `2.50` is written `2.5`, and never
+    `1e-7`. Anything else is an expression and is written in quotes as it
+    was typed. A parameter's expression uses the parameters named before
+    it, as the file reads them.
+  - An arrow key keeps as many decimals as the number or the step has: 0.2
+    and 0.1 make 0.3.
+  - A value with which the file would be no world is not written either: a
+    radius of 0, a box without a height. The field says the words the file
+    would be refused with. Such a file would build nothing, where a step
+    that fails still shows the rest (what does not build, below).
+  - After a write the field keeps the keyboard, shows the value as the file
+    has it, and has that text selected, also through the build that
+    follows: the next number is typed at once. A field of a number that the
+    files still have is the same field after a build.
+  - A text that is refused stays in the field, with the reason under it,
+    while the field has the keyboard. A field that is left with such a text
+    shows what the file has again and keeps the reason until something is
+    typed into it or the file changes.
+  - Escape in a field puts back what the file has and gives the keyboard
+    to the world. It clears no selection and does not close Card Detail.
+  - An expression longer than its field has BaseHalf's hover with all of
+    it.
 - **Moving an object.** A selected object shows three arrows at the middle
   of its box, along `x`, `y`, and `z`. A drag of an arrow moves the object
   along it, by whole tenths of a millimetre, and with the zoom key held by
   any amount; the object moves in the view while it is dragged, and its
   `at` is written when the drag ends. A drag that ends where it began
   writes nothing.
+  - The arrows are 72 pixels long at every zoom, where their axis lies
+    across the line of sight, and shorter as it turns towards the eye; an
+    axis of which the view shows less than three tenths has no arrow.
+    They are drawn over the bodies, the lines, and the shared space.
+  - A press within 9 pixels of an arrow's line takes the arrow, the
+    nearest of them; within 16 pixels of the middle, where the three
+    begin, a press is on the body. A press on an arrow turns nothing and
+    selects nothing.
+  - The object moves by the pointer's movement laid on the line of the
+    axis in the view: the place that was pressed stays under a pointer
+    that follows the arrow, and a movement across the arrow moves nothing.
+  - While an arrow is dragged, only that arrow shows, and the distance
+    stands beside its point, inside the view: `12 mm`. Escape puts the
+    object back and writes nothing, whatever the pointer does until it is
+    let go.
+  - Letting go writes one number: the coordinate of `at` along the arrow,
+    as a number with at most six decimals. The other two stay as they are
+    written, an expression too; an expression in the coordinate that moved
+    gives way to the number. An object without `at` is given the list, as
+    the last field before its `steps` or its `file`, on a line of its own
+    where that field has one.
+  - The body stays where the hand left it until the world is built from
+    the file. A build that comes while an arrow is dragged ends the drag
+    and shows what the file has.
 - **Removing an object.** Delete or Backspace, with an object selected and
   the keyboard on the world, takes the object out of the file.
+  - The key is a command, **Remove Selected Object from World**, as the
+    keys of the canvas are commands ([canvas keys](canvas-keys.md)): Delete
+    and Backspace, and Command+Backspace on a system with a Command key.
+    It acts while the world has the keyboard and an object is selected. In
+    a field of the panel the keys edit the field's text.
+  - The object goes with the comma that parted it from its neighbour, and
+    with its own lines where it has lines of its own. A comment after it on
+    its last line goes with it; comments on lines of their own stay, as do
+    those of its neighbours. Nothing is selected afterwards.
 - **One step of undo each.** Every such change is a step of the canvas's
   undo, as a change of a file in place is
   ([exact undo](exact-undo.md#changing-files-in-place)): Cmd+Z in the world
   view puts the file back, and the world follows. A file with changes that
   are not saved in Source is not changed: the panel says so.
+  - A step is named for what it did: "Change wall" for a parameter,
+    "Change radius of post" for a number of a step, "Move lid" and "Turn
+    lid" for where an object stands, "Remove lid".
+  - Cmd+Z and Shift+Cmd+Z in a field of the panel undo and redo the
+    field's own typing while it holds text that is not written, and
+    otherwise the steps of the canvas, as on the world.
+  - The versions of the file that these steps keep for undo are deleted
+    when the window closes, and none goes to the Trash: the file is still
+    there, and a change of what it says ends with its window as the
+    history of typing in a note does. Forty presses of an arrow key leave
+    nothing behind.
+  - Each change reads its file as it is at that moment, so that what an
+    agent wrote since the last build is kept, and the world is built once
+    for it, at once.
+  - A change that is not written says why: under its field for a typed
+    text; at the top of the panel for a move or a removal, and in the
+    strip while the panel is hidden. The reason goes with the next change
+    or selection. A part outside the workspace folder is refused there
+    too: a step changes files of the workspace.
 - **What does not build.** A change that makes a step fail is written like
   any other: the file is the user's, the strip says what failed, and undo
   takes it back.
 - **What stays selected.** After a change the same object and face are
   selected while they are still there, so that a number can be changed
-  again and again.
+  again and again. The look stays too. When the selected face is gone,
+  and with it the field that had the keyboard, the world takes the
+  keyboard.
 - What a hand does not do in this part: add a step or an object, change a
   name, a mode, or a choice of edges, or turn an object by a handle. An
   agent does these, or Source.
@@ -716,15 +825,30 @@ meet and how much. The two bodies keep their own colours; their edges are
 drawn as every body's. A click on the line of the strip that names the pair
 selects its first object, as before.
 
+- The colour is the one of the words that say so in the strip. The edges of
+  the shared space are lines of it, as wide as the lines around what is
+  selected; its faces cover what is behind them by half, once for each
+  point of the view, however many of them lie behind each other there.
+- Nothing of a body hides the shared space; the lines around what is
+  selected stay under it, and the arrows of a selected object over it.
+- The view asks the engine for the bodies and the pairs together, and the
+  space of each pair comes with it as a mesh. The space is what the last
+  build found: while an arrow is dragged it stays where it was.
+
 ## Colours
 
 A body is the colour its object gives it, and light grey when it gives none;
 edges are dark. These are the world's own colours, as a photograph's are its
 own: they are the same under every theme, on the card, in the view, and in
 a picture made for an agent. What BaseHalf draws around a world (what is
-behind it in the view, the tint of a selected face, the edges of two bodies
-that share space, the strip of errors) is BaseHalf's and follows
-[light and dark](light-and-dark.md).
+behind it in the view, the strip of errors, the panel of numbers) is
+BaseHalf's and follows [light and dark](light-and-dark.md). What it draws on
+the bodies lies on the user's material and has registered colours of its
+own: the tint of a selected face and the lines around it, and the arrows of
+a selected object, red along `x`, green along `y`, and blue along `z`, each
+with a white rim that keeps it apart from a body of its own colour. These
+are the same under every theme. The space two objects share has the
+theme's colour of an error, as the strip's words have.
 
 ## The engine and what ships
 
@@ -874,9 +998,40 @@ that share space, the strip of errors) is BaseHalf's and follows
   criterion 14 for the open view and for the card, each within two
   seconds, the file of a part in the record for agents, and a pair that
   shares space in the strip of the view and in the mark of the card.
+- Unit tests of the changes of a file as text: every number of a file full
+  of comments and uneven layout is changed to a number and to an
+  expression, each change is the characters of that one value, and the
+  file reads as a world afterwards; a place added to an object; an object
+  removed with its comma, with the comments of its neighbours kept; how a
+  number is written and read back; and what a typed text is refused for
+  (criterion 19).
+- Unit tests of the arrows without a view: a millimetre along an axis in
+  the view, the movement of the pointer laid on it, the steps of a tenth,
+  the size of the arrows at every zoom, and which arrow a press takes.
+- Unit tests of the panel and the view with what draws the world and what
+  changes files replaced: what the panel lists for nothing, an object, a
+  face, and a face of a part; a typed number, an arrow key, a refused
+  text, Escape, and leaving a field; that a build keeps the field that has
+  the keyboard, the selection, and the look, and that a write builds once;
+  undo from a field; a drag of an arrow, with the zoom key and with
+  Escape; a place added and an expression replaced by a drag; Delete; the
+  button of the header; and that each change is made as one named step of
+  what changes files in place.
+- The smoke suite `worlds`, on the measured part with comments in its
+  file: criterion 16, with the file compared byte for byte after Cmd+Z in
+  the field and on the world, and the build within a second; criterion 17,
+  by a click beside the post that meets its side 4.5 mm from its axis only
+  after the arrow up; criterion 19. On a device of two files: criterion 18,
+  with Escape during a drag, Delete, and two undos; and criterion 20, by
+  reading the stage point by point with the lip too wide and with the lip
+  put right: the points of the colour of a problem, and every point that
+  differs, lie on the shared space, and none shows with nothing shared.
 - The package layout check: criterion 11.
 
 ## Unresolved
 
 None that blocks the first part. The parts named under
 [non-goals](#non-goals) each begin with their own section here.
+
+- The parameters of a part's file can be changed only in that file's own
+  world view, or in Source.
