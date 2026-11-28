@@ -1,8 +1,8 @@
 ---
 name: basehalf
-description: "A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, when asked what a file is for, what it builds on (upstream), or what uses it (downstream), and to make or change a 3D part, which is a file whose name ends in `.world.json`. In such a workspace, also use it when a request does not say which file or text it is about, such as \"this\", \"here\", or \"improve it\": BaseHalf can record what the user selected."
+description: "A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, when asked what a file is for, what it builds on (upstream), or what uses it (downstream), and to make or change a 3D part or a circuit board, which are files whose names end in `.world.json` and `.board.json`. In such a workspace, also use it when a request does not say which file or text it is about, such as \"this\", \"here\", or \"improve it\": BaseHalf can record what the user selected."
 metadata:
-  version: "19"
+  version: "20"
 ---
 
 # BaseHalf workspace
@@ -11,7 +11,7 @@ metadata:
 
 A folder is a BaseHalf workspace when it contains a `.bh/` directory. `.bh` is hidden, so list hidden entries to see it. Your working directory is usually the workspace folder. When it has no `.bh/` and a folder above it has one, that folder is the workspace folder. Every path in this skill is relative to the workspace folder.
 
-If you find `.bh/`, follow this skill for everything you do in that folder, whether or not BaseHalf is running. If there is no `.bh/`, the folder has nothing of BaseHalf's to keep intact, and only what this skill says about a note's `upstream` list and about worlds applies.
+If you find `.bh/`, follow this skill for everything you do in that folder, whether or not BaseHalf is running. If there is no `.bh/`, the folder has nothing of BaseHalf's to keep intact, and only what this skill says about a note's `upstream` list and about worlds and boards applies.
 
 In a BaseHalf workspace the user arranges files and folders as cards on a canvas and connects them. Ordinary files are the content. BaseHalf keeps what it knows about each card in the files themselves and in `.bh/`.
 
@@ -184,12 +184,12 @@ A file whose name ends in `.world.json` is a world: a card that shows a 3D model
 }
 ```
 
-- The file is JSON; comments and a comma after the last entry are read. Any number may be an expression in a string: parameters, `+ - * /`, parentheses, `min`, `max`, `abs`, `sqrt`, `sin`, `cos`, `tan` (of degrees), `pi`. The name of a parameter is letters, digits, and `_`. Use a parameter for a size that several steps share.
-- An object has `name` and `steps`, and may have `color` (`#rrggbb`), `at` (where it is moved to), and `rotate` (degrees about `x`, then `y`, then `z`). Names are letters, digits, `-`, and `_`; an object's name is unique in the file, a step's in its object.
-- An object has `steps`, or it is an object of another world file: `{ "name": "lid", "file": "lid.world.json", "at": [0, 0, 0.2] }`, with `"object"` when that file has several. `file` is a path from the folder of the file that names it. Make each part in a file of its own, and a world that places the parts; the faces of a part keep the names they have in its file.
+- The file is JSON; comments and a comma after the last entry are read. Any number may be an expression in a string: parameters, `+ - * /`, parentheses, `min`, `max`, `abs`, `sqrt`, `sin`, `cos`, `tan` (of degrees), `pi`. The name of a parameter is letters, digits, and `_`, and a parameter may use the parameters named before it. Use a parameter for a size that several steps share.
+- An object has `name` and `steps`, and may have `color` (`#rrggbb`; a light colour shows the edges in a picture), `rotate` (degrees about `x`, then `y`, then `z`, about the origin), and `at` (where it is moved to after it is turned). Names are letters, digits, `-`, and `_`; an object's name is unique in the file, a step's in its object.
+- An object has `steps`, or it is an object of another world file: `{ "name": "lid", "file": "lid.world.json", "at": [0, 0, 0.2] }`, with `"object"` when that file has several. `file` is a path from the folder of the file that names it. Make each part in a file of its own, and a world that places the parts; the faces of a part keep the names they have in its file. An object is one thing: a body in several pieces that do not touch is not right, so things that are apart are objects of their own.
 - Every step has `name` and `do`. The first step of an object makes its body.
 
-Steps that make a solid join it to the body by `mode`: `add` (the default), `cut` (take it out), or `keep` (keep what both hold). `copies` makes the solid again at each offset.
+Steps that make a solid join it to the body by `mode`: `add` (the default), `cut` (take it out), or `keep` (keep what both hold). `copies` makes the solid again: at each offset of a list, `[[10, 0, 0], [20, 0, 0]]`; in a row, `{ "count": 4, "step": [10, 0, 0] }`; or in a ring, `{ "count": 12, "around": "z", "at": [0, 0, 0] }`, turned evenly about the line through `at` along `around` (a whole turn, or `"angle": 90`). `count` is all the solids, the first with them.
 
 | `do` | Fields | Its faces |
 | --- | --- | --- |
@@ -198,24 +198,66 @@ Steps that make a solid join it to the body by `mode`: `add` (the default), `cut
 | `cone` | `from`, `to`; `radius`: `[at from, at to]` | `side`, `from`, `to` |
 | `sphere` | `center`, `radius` | `face` |
 | `torus` | `center`, `axis`, `radius` (the ring), `tube` | `face` |
-| `extrude` | `plane`, `at`, `profile`, `span`: `[a, b]`, two distances from the plane along its normal | `start`, `end`, the profile's sides |
+| `extrude` | `plane`, `at`, `profile`, `span`: `[a, b]`, two distances from the plane along its normal | `start` (at the lesser distance), `end`, the profile's sides |
 | `revolve` | `plane`, `at`, `profile`, `axis`: `u` or `v`, `angle` (360 by default) | the profile's sides; `start`, `end` when less than 360 |
 
 - `plane` is `xy` (the profile's `u` is `x`, its `v` is `y`, the normal is `z`), `yz` (`u` = `y`, `v` = `z`, normal `x`), `zx` (`u` = `z`, `v` = `x`, normal `y`), or `{ "normal": [..], "right": [..] }`. `at` is the point where the profile's own origin lies.
-- `plane` may also be `{ "on": "body.+z" }`, the plane of a flat face, wherever the steps before put it: its normal points out of the body, so `span` `[0, 5]` builds out of the face and `[-5, 0]` cuts into it, and `at` is a point straight over or under the profile's origin. Prefer it for what stands on or goes into a face: it stays there when sizes change.
-- `profile` is one closed outline: `{ "rect": [w, h] }`, `{ "circle": r }`, `{ "slot": [length, width] }` (round ends, long in `u`), or `{ "polygon": [[u, v], ...] }`. `center` moves it; `round` rounds the corners of a `rect` or a `polygon`. Its sides are `side.1`, `side.2`, ... in the order given (a `rect`: `-v`, `+u`, `+v`, `-u`), rounded corners `corner.1`, ..., and a circle's is `side`.
+- `plane` may also be `{ "on": "body.+z" }`, the plane of a flat face, wherever the steps before put it: its normal points out of the body, so `span` `[0, 5]` builds out of the face and `[-5, 0]` cuts into it, and `at` is a point straight over or under the profile's origin. Its `u` is `x` laid into the face, or `y` on a face that looks along `x`, unless `"right": [..]` gives it; `v` is the normal crossed with `u`. Prefer it for what stands on or goes into a face: it stays there when sizes change.
+- `profile` is one closed outline: `{ "rect": [w, h] }`, `{ "circle": r }`, `{ "slot": [length, width] }` (round ends, long in `u`), `{ "polygon": [[u, v], ...] }`, or `{ "regular": 6, "across": 5 }` (equal sides, measured from side to side as a nut is, or with `"radius"` to a corner). `center` moves it; `round` rounds the corners of a `rect`, a `polygon`, or a `regular`. Its sides are `side.1`, `side.2`, ... in the order given (a `rect`: `-v`, `+u`, `+v`, `-u`), rounded corners `corner.1`, ..., and a circle's is `side`.
 
 Steps that change the body: `fillet` (`edges`, `radius`), `chamfer` (`edges`, `distance` back on each face), and `shell` (`wall`, and `open`: the faces taken away).
 
-- A face is named `step.face`: `body.+z`, `usb.side.2`. A name also means every face whose name continues it after a dot: `usb.side` is every side of `usb`, `usb` every face that step made. The faces of a copy are `post#2.side`; `post.side` means the side of every copy. The faces a `fillet` or a `chamfer` makes have the step's name alone. Inside a `shell`, a face is `inside` and then the face it is the inside of, `hollow.inside.body.-z` (the floor), and the face around the opening is `hollow.rim`. A face cut into pieces keeps its name on each piece.
-- `edges` is one choice or a list of choices: `{ "between": ["a", "b"] }` (where faces `a` meet faces `b`), `{ "around": "a" }`, `{ "along": "z" }` (straight edges parallel to an axis, of the whole body or `"of": "a"`), `{ "near": [x, y, z] }` (the one edge nearest a point).
+- A face is named `step.face`: `body.+z`, `usb.side.2`. A name also means every face whose name continues it after a dot: `usb.side` is every side of `usb`, `usb` every face that step made. The faces of a copy are `post#2.side`; `post.side` means the side of every copy. The faces a `fillet` or a `chamfer` makes have the step's name alone. Inside a `shell`, a face is `inside` and then the face it is the inside of, `hollow.inside.body.-z` (the floor), and the face around the opening is `hollow.rim`. A face cut into pieces keeps its name on each piece. Where a step lays a face into the plane of a face that was there, the two are one face with both names: an arm flush with the end of a ring makes one face that is `arm.+y` and `ring.to`, and the edges around it are those of the whole face.
+- `edges` is one choice or a list of choices: `{ "between": ["a", "b"] }` (where faces `a` meet faces `b`), `{ "around": "a" }`, `{ "along": "z" }` (straight edges parallel to an axis, of the whole body or `"of": "a"`), `{ "near": [x, y, z] }` (the one edge nearest a point). Each side of `between` is one name, which may mean many faces. When a rounding is refused, the error names the edges the kernel refuses, by their faces and a point, and says whether a smaller radius would build there; leave those out or shape them another way.
 - Steps run in order, and a later step names faces of earlier ones. Round the outside before a `shell` so that the wall follows the rounding, and keep every rounding it follows larger than the wall.
 - Change a world by changing its steps in place. Keep the names of steps: other steps and the user's selection name them.
 
 After every change, build the world, and look at it before you say it is done. These commands need no window of BaseHalf, and paths are taken from the folder you run them in:
 
-- `basehalf --world '{"check": "enclosure.world.json"}'` prints a report as JSON and exits with 0 only when every step built and every body is one closed solid. Each object lists its steps as `built`, `failed` with an `error` in words, or `not tried` (the steps after one that failed), with its `volume` in cubic millimetres, `area`, `box`, and count of `faces`. `interferences` lists each pair of objects whose bodies share space, with the `volume` they share: two things do not hold the same space, so cut what sits inside another out of it. An error of the file itself comes as `errors`, each with `path`, `line`, and `message`.
-- `basehalf --world '{"picture": "enclosure.world.json", "out": "enclosure.png"}'` writes a picture to look at. `view` is `iso` (the default), `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is `[width, height]`.
-- `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.step"}'` writes the bodies for making them: `.step` is the exact solids, each object with its name and colour, for machining and for other programs; `.stl` is a mesh, for printing.
+- `basehalf --world '{"check": "enclosure.world.json"}'` prints a report as JSON and exits with 0 only when every step built, every body is one closed solid in one piece (`pieces`), and no two objects share space. Each object lists its steps as `built`, `failed` with an `error` in words, or `not tried` (the steps after one that failed), with its `volume` in cubic millimetres, `area`, `box`, and count of `faces`. `interferences` lists each pair of objects whose bodies share space, with the `volume` they share: two things do not hold the same space, so cut what sits inside another out of it. An error of the file itself comes as `errors`, each with `path`, `line`, and `message`. With `"near": 0.3` it also lists as `near` the pairs of objects that share no space and come nearer than that, with their `distance`: use it to see that a gap you meant is there. With `"faces": "shell"` it lists that object's faces, each with its `names`, its `kind`, and a point `at` it: use it when you are not sure what a face is called.
+- `basehalf --world '{"picture": "enclosure.world.json", "out": "enclosure.png"}'` writes a picture to look at. `view` is `iso` (the default: from the front, the right, and above), `front` (seen from `-y`), `back`, `left`, `right`, `top` (with `y` up the picture), or `bottom` (turned over, `y` down the picture); `size` is `[width, height]`. `"objects": ["lid"]` draws only those objects and `"hide": ["lid"]` all but those. `"section": { "y": 0 }` (`x`, `y`, or `z`) draws the world cut open at that plane, the near part taken away and the cut faces darker: use it to look inside. A world with a failed step is drawn as far as it built.
+- `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.step"}'` writes the bodies for making them: `.step` is the exact solids, each object with its name and colour, for machining and for other programs; `.stl` is a mesh, for printing, every object in the one file; `"tolerance": 0.01` makes it finer than the usual 0.05 mm. `"objects"` and `"hide"` choose what is written, as for a picture. `picture` and `export` print `{ "ok": true, "written": ... }`, or the report when the world is not right.
 
 When the user points at something in an open world, `.bh/cache/selection.yaml` has `selected: "world"` with the file's `path`, and for a selected face its `object`, `step`, `face`, and `point`, and `file` when the object is taken from another world file. "This hole" is that face, and `step` is the step to change, in `file` when there is one.
+
+## Boards: circuit boards
+
+A file whose name ends in `.board.json` is a circuit board. It says what is on the board, where each part stands, and which pins are connected. It holds no trace: BaseHalf's engine draws the copper between the pins on two layers, checks what it drew, and writes the files a factory takes. To make or change a board, write this file. Lengths are millimetres and angles degrees; `x` is to the right and `y` away from the viewer, seen from the top.
+
+```json
+{
+  "board": 1,
+  "outline": { "rect": [46, 30], "round": 2 },
+  "rules": { "clearance": 0.15, "width": 0.2 },
+  "holes": [
+    { "name": "m1", "at": [-20, -12.5], "diameter": 2.7 }
+  ],
+  "parts": [
+    { "name": "U1", "footprint": "sot223", "at": [-4, 0], "value": "AMS1117-3.3",
+      "pins": { "GND": 1, "VOUT": 2, "VIN": 3 } },
+    { "name": "C1", "footprint": "0603", "at": [-10, 0], "rotate": 90, "value": "10uF" },
+    { "name": "R1", "footprint": "0603", "at": [6, 8], "value": "330" },
+    { "name": "D1", "footprint": "0603", "at": [10, 8], "value": "green", "pins": { "A": 1, "K": 2 } }
+  ],
+  "nets": [
+    { "name": "5V", "pins": ["U1.VIN", "C1.1"] },
+    { "name": "GND", "pins": ["U1.GND", "C1.2", "D1.K"] },
+    { "name": "LED", "pins": ["R1.2", "D1.A"] }
+  ]
+}
+```
+
+- The file is JSON, read as a world file is: comments, a comma after the last entry, and `parameters` with expressions.
+- `outline` is one closed outline, as the profile of a world: `rect`, `circle`, `slot`, `polygon`, or `regular`, with `center` and `round`. `thickness` is 1.6 unless given.
+- `rules`: `clearance` (the least gap between copper of two nets, 0.15 unless given), `width` (of a trace, 0.2), `via` (`[pad, drill]`, `[0.6, 0.3]`), and `edge` (the least distance of copper from the board's edge and from a hole, 0.3).
+- `holes` go through the board and carry no copper: `name`, `at`, `diameter`.
+- A part has `name`, `footprint`, and `at`, and may have `rotate` (counter to the clock seen from the top), `side` (`top` or `bottom`), `value` (what it is: `10uF`), `part` (the maker's number), `height`, and `pins`, which names the numbers of its footprint's pads.
+- A `footprint` is a standard one by its name, with its size in the name: `0402`, `0603`, `0805`, `1206`, `sot23`, `sot223`, `soic8`, `tssop16`, `qfn32`, `dip8`, `pinrow4`, `usbcmidmount`, and many more of the same families; a piece after `_` changes a size (`soic8_w5.3mm`, `pinrow6_p2mm`). Or it is the pads themselves: `{ "pads": [{ "pin": 1, "at": [-1, 0], "size": [1, 1.2] }, ...] }`, a pad with `"drill"` being one with a hole. A name the library does not know is an error of the file; a mistyped piece after `_` is not caught, so look at the picture.
+- A net has `name` and `pins`, each pin written `PART.PIN` by its name or its number (`U1.VIN`, `R1.2`), and may have `width`. A pin is in one net at most; a net has two pins or more.
+- Place the parts yourself, near what they connect to and clear of each other; the engine does not move them.
+
+After every change, build the board and look at it. These commands need no window of BaseHalf:
+
+- `basehalf --board '{"check": "main.board.json"}'` routes the board, prints a report, and exits with 0 only when the board is `ok`: every net is one piece of copper and the check has no finding. `connected` says it for each net, with the pins left apart for one that is not. Each of the `findings` has a `kind` (`connected`, `clear`, `wide`, `inside`, or `parts`), the `nets` or `parts` it is about, where it is (`at`), and a `message` with the distance measured and the distance asked. Move parts apart, turn one, or widen the board, and check again.
+- `basehalf --board '{"picture": "main.board.json", "out": "main.png"}'` writes a picture seen from the top, the copper of the two sides in two colours; `"side": "bottom"` shows the other side.
+- `basehalf --board '{"export": "main.board.json", "out": "fab"}'` writes into the folder `fab` the Gerber and drill files, `parts.csv` (what to buy), and `positions.csv` (where each part is put), only for a board that is `ok`.

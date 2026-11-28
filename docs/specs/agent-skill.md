@@ -45,7 +45,9 @@ Related: [agent launch context](agent-launch-context.md),
 [workspace state and legacy cleanup](workspace-state-and-legacy-cleanup.md),
 [generation cards](generation-cards.md#agents;
 version 19, 2026-11-29, D161: worlds, the format of a world file, and
-`basehalf --world`)
+`basehalf --world`; version 20, 2026-11-29, D162: boards, the format of a
+board file, and `basehalf --board`, and for worlds what two agents who
+built parts from the text alone had to guess or could not do)
 
 ## Problem
 
@@ -242,6 +244,24 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    (`selected: "world"`). This section holds whether or not the folder has
    `.bh/`. The example it shows is read by BaseHalf's own reader of world
    files in a test, so the skill never teaches a file that BaseHalf refuses.
+   Since version 20 it also says: that a parameter may use the parameters
+   before it, and that an object is turned before it is moved; that an
+   object is one thing in one piece; copies in a row and in a ring; which
+   end of an `extrude` is `start`; where `u` and `v` point on the plane of
+   a face; the regular polygon; that a face two steps made together has
+   both names; what the error of a refused rounding says; `near` and
+   `faces` of `check`; the directions of the views, `objects`, `hide`, and
+   `section` of `picture`, and that a failed world is drawn as far as it
+   built; `tolerance` of an `.stl`; and what `picture` and `export` print.
+10. **Boards.** A file whose name ends in `.board.json` is a circuit board
+    ([boards](boards.md)): that the file holds parts, where they stand, and
+    nets, and no trace, and that the engine draws the copper and checks it;
+    one example; the outline, the rules with what they are when left out,
+    holes, what a part and a net hold, footprints by name and as pads, and
+    how a pin is written; that the agent places the parts; and the three
+    forms of `basehalf --board` with what the report holds and the kinds of
+    finding. It holds whether or not the folder has `.bh/`. Its example is
+    read by BaseHalf's own reader of board files in a test.
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500

@@ -9,6 +9,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { BaseHalfFileLinkEntry } from '../../../../platform/basehalfFiles/common/basehalfFileLinks.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { BASEHALF_NOTE_PALETTE, BASEHALF_NOTE_PALETTE_COLORS } from '../../markdown/common/basehalfNotePalette.js';
+import { BASEHALF_AGENT_BOARDS_SECTION } from './basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from './basehalfAgentLaunchInstructions.js';
 import { BASEHALF_AGENT_WORLDS_SECTION } from './basehalfAgentWorldsSection.js';
 
@@ -19,11 +20,12 @@ export const BASEHALF_AGENT_SKILL_FILE_NAME = 'SKILL.md';
  * copy never takes the text of a lower version (agent skill, "Keeping it
  * current"). Development builds wrote texts numbered 14 and 15 into that copy, and
  * release 0.7.1 wrote 16, which had not the comments yet, so 17 holds both.
- * Version 19 adds worlds (D161).
+ * Version 19 adds worlds (D161). Version 20 adds boards (D162) and what the
+ * engine of worlds learned from agents that used it.
  * The repository publishes this text too, and the plugin's version there is
  * this number (agent skill, "The published copy"): after a change, run
  * `npm run basehalf:publish-agent-skill`. */
-export const BASEHALF_AGENT_SKILL_VERSION = '19';
+export const BASEHALF_AGENT_SKILL_VERSION = '20';
 
 /**
  * The version of the Claude Code plugin that the repository publishes the
@@ -51,7 +53,7 @@ export const BASEHALF_AGENT_SKILL_WITHOUT_BASEHALF = `Only BaseHalf makes \`.bh/
  * the working folder: every session on the machine reads this text, and a
  * look above the working folder is one the agent has to ask the user for.
  */
-export const BASEHALF_AGENT_SKILL_DESCRIPTION = 'A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, when asked what a file is for, what it builds on (upstream), or what uses it (downstream), and to make or change a 3D part, which is a file whose name ends in `.world.json`. In such a workspace, also use it when a request does not say which file or text it is about, such as "this", "here", or "improve it": BaseHalf can record what the user selected.';
+export const BASEHALF_AGENT_SKILL_DESCRIPTION = 'A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, when asked what a file is for, what it builds on (upstream), or what uses it (downstream), and to make or change a 3D part or a circuit board, which are files whose names end in `.world.json` and `.board.json`. In such a workspace, also use it when a request does not say which file or text it is about, such as "this", "here", or "improve it": BaseHalf can record what the user selected.';
 
 /**
  * What the record of the user's selection is (the selection agents can see,
@@ -191,7 +193,7 @@ export const BASEHALF_AGENT_SKILL_MARKDOWN = [
 	'',
 	'A folder is a BaseHalf workspace when it contains a `.bh/` directory. `.bh` is hidden, so list hidden entries to see it. Your working directory is usually the workspace folder. When it has no `.bh/` and a folder above it has one, that folder is the workspace folder. Every path in this skill is relative to the workspace folder.',
 	'',
-	'If you find `.bh/`, follow this skill for everything you do in that folder, whether or not BaseHalf is running. If there is no `.bh/`, the folder has nothing of BaseHalf\'s to keep intact, and only what this skill says about a note\'s `upstream` list and about worlds applies.',
+	'If you find `.bh/`, follow this skill for everything you do in that folder, whether or not BaseHalf is running. If there is no `.bh/`, the folder has nothing of BaseHalf\'s to keep intact, and only what this skill says about a note\'s `upstream` list and about worlds and boards applies.',
 	'',
 	'In a BaseHalf workspace the user arranges files and folders as cards on a canvas and connects them. Ordinary files are the content. BaseHalf keeps what it knows about each card in the files themselves and in `.bh/`.',
 	'',
@@ -220,6 +222,8 @@ export const BASEHALF_AGENT_SKILL_MARKDOWN = [
 	...BASEHALF_AGENT_COMMENTS_SECTION,
 	'',
 	...BASEHALF_AGENT_WORLDS_SECTION,
+	'',
+	...BASEHALF_AGENT_BOARDS_SECTION,
 	''
 ].join('\n');
 
