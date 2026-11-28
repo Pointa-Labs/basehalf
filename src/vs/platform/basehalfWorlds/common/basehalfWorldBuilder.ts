@@ -5,7 +5,7 @@
 
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
-import { BASEHALF_WORLD_BOARD_COLOR, BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_BOARD_COLOR, BASEHALF_WORLD_HOLE_REACH, BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldHoleStep, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
@@ -779,8 +779,37 @@ export class BaseHalfWorldBuilder {
 				: this.kernel.cone(step.from, step.to, step.radius[0], step.radius[1]);
 			case 'sphere': return this.kernel.sphere(step.center, step.radius);
 			case 'torus': return this.kernel.torus(step.center, step.axis, step.radius, step.tube);
+			case 'hole': return this.holeSolid(step);
 			case 'extrude': return this.kernel.extrude(step.plane, outline!, step.span[0], step.span[1]);
 			case 'revolve': return this.kernel.revolve(step.plane, outline!, step.axis, step.angle);
+		}
+	}
+
+	/**
+	 * The solid a hole takes out: its bore, begun a little before `from` and, for
+	 * one that goes through, ended a little beyond `to`; and with it the cone of
+	 * its sink or the wide bore at its mouth.
+	 */
+	private holeSolid(step: IBaseHalfWorldHoleStep): BaseHalfWorldBody {
+		const deep = Math.hypot(step.to[0] - step.from[0], step.to[1] - step.from[1], step.to[2] - step.from[2]);
+		const along = (distance: number): BaseHalfWorldVec3 => [0, 1, 2].map(axis => step.from[axis] + (step.to[axis] - step.from[axis]) * distance / deep) as [number, number, number];
+		const reach = BASEHALF_WORLD_HOLE_REACH;
+		const bore = this.kernel.cylinder(along(-reach), along(step.through ? deep + reach : deep), step.radius);
+		let mouth: BaseHalfWorldBody | undefined;
+		try {
+			if (step.sink) {
+				// The cone widens by this much for each length towards the mouth, and goes on a little before it.
+				const slope = Math.tan(step.sink.angle * Math.PI / 360);
+				mouth = this.kernel.cone(along(-reach), along((step.sink.radius - step.radius) / slope), step.sink.radius + reach * slope, step.radius);
+			} else if (step.counterbore) {
+				mouth = this.kernel.cylinder(along(-reach), along(step.counterbore.depth), step.counterbore.radius);
+			}
+			return mouth === undefined ? bore : this.kernel.combine(bore, mouth, 'add');
+		} finally {
+			if (mouth !== undefined) {
+				this.kernel.release(mouth);
+				this.kernel.release(bore);
+			}
 		}
 	}
 

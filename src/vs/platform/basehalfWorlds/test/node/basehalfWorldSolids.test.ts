@@ -223,6 +223,25 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 		holds(part(BOX, `{ "name": "ell", ${ell.replace('"at": [0, 0, 0]', '"at": [0, 0, 30]')}, "copies": { "mirror": "x", "at": [5, 0, 0] } }`), 6000 + 2 * 5);
 	});
 
+	test('a hole is taken out in one step, with a sink for a screw\'s head or a wider bore at its mouth', () => {
+		const plate = '{ "name": "plate", "do": "box", "from": [0, 0, 0], "to": [20, 20, 6] }';
+		// Through the plate, countersunk at 90 degrees from a radius of 4.5 to the hole's 2.25: the bore and the ring of the cone around it.
+		const cone = Math.PI * 2.25 / 3 * (4.5 * 4.5 + 4.5 * 2.25 + 2.25 * 2.25) - Math.PI * 2.25 * 2.25 * 2.25;
+		const sunk = part(plate, '{ "name": "screw", "do": "hole", "from": [10, 10, 6], "to": [10, 10, 0], "radius": 2.25, "through": true, "sink": { "radius": 4.5 } }');
+		holds(sunk, 2400 - Math.PI * 2.25 * 2.25 * 6 - cone);
+		assert.deepStrictEqual(names(sunk).filter(name => name.startsWith('screw')), ['screw.side', 'screw.sink']);
+		// A blind hole with a wide bore at its mouth has a floor, and a flat ring where the wide part ends.
+		const bored = part(plate, '{ "name": "bolt", "do": "hole", "from": [10, 10, 6], "to": [10, 10, 2], "radius": 1.5, "counterbore": { "radius": 3, "depth": 2 } }');
+		holds(bored, 2400 - Math.PI * 9 * 2 - Math.PI * 2.25 * 2);
+		assert.deepStrictEqual(names(bored).filter(name => name.startsWith('bolt')), ['bolt.counterbore', 'bolt.floor', 'bolt.shoulder', 'bolt.side']);
+		const listed = new Map(builder.faceList(bored).map(face => [face.names[0], face]));
+		const sixth = (value: number | undefined) => value === undefined ? undefined : Math.round(value * 1e6) / 1e6;
+		assert.deepStrictEqual([listed.get('bolt.side')?.radius, listed.get('bolt.counterbore')?.radius, sixth(listed.get('bolt.floor')?.at[2]), sixth(listed.get('bolt.shoulder')?.at[2])], [1.5, 3, 2, 4]);
+		// A plain hole from a side, and three of them in a ring.
+		holds(part(plate, '{ "name": "pin", "do": "hole", "from": [0, 10, 3], "to": [5, 10, 3], "radius": 1 }'), 2400 - Math.PI * 5);
+		holds(part(plate, '{ "name": "vent", "do": "hole", "from": [15, 10, 6], "to": [15, 10, 0], "radius": 1, "through": true, "copies": { "count": 3, "around": "z", "at": [10, 10, 0] } }'), 2400 - 3 * Math.PI * 6);
+	});
+
 	test('a regular polygon is as wide as it is asked to be between two sides', () => {
 		const nut = part('{ "name": "nut", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": { "regular": 6, "across": 5 }, "span": [0, 2] }');
 		holds(nut, Math.sqrt(3) / 2 * 25 * 2);

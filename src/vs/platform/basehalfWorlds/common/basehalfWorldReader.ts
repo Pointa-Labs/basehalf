@@ -317,8 +317,8 @@ class WorldReader extends BaseHalfWorldFileReader {
 		}
 		const kind = doNode.value as BaseHalfWorldStep['do'];
 		const isMaker = (BASEHALF_WORLD_MAKERS as readonly string[]).includes(kind);
-		if (first && !isMaker) {
-			return this.fail(`${path}.do`, doNode, `The first step of an object makes its body, so it is one of ${BASEHALF_WORLD_MAKERS.map(name => `"${name}"`).join(', ')}.`);
+		if (first && (!isMaker || kind === 'hole')) {
+			return this.fail(`${path}.do`, doNode, `The first step of an object makes its body, so it is one of ${BASEHALF_WORLD_MAKERS.filter(name => name !== 'hole').map(name => `"${name}"`).join(', ')}.`);
 		}
 		const own: Readonly<Record<BaseHalfWorldStep['do'], readonly string[]>> = {
 			box: ['from', 'to'],
@@ -328,6 +328,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			torus: ['center', 'axis', 'radius', 'tube'],
 			extrude: ['plane', 'at', 'profile', 'span'],
 			revolve: ['plane', 'at', 'profile', 'axis', 'angle'],
+			hole: ['from', 'to', 'radius', 'through', 'sink', 'counterbore'],
 			fillet: ['edges', 'radius'],
 			chamfer: ['edges', 'distance'],
 			shell: ['wall', 'open']
@@ -347,7 +348,13 @@ class WorldReader extends BaseHalfWorldFileReader {
 		let copies: IBaseHalfWorldCopy[] = [];
 		if (isMaker) {
 			const modeNode = fields.get('mode');
-			if (modeNode) {
+			if (kind === 'hole') {
+				// A hole is what is taken out.
+				mode = 'cut';
+				if (modeNode) {
+					this.fail(`${path}.mode`, modeNode, 'A hole is taken out of the body, so it has no "mode".');
+				}
+			} else if (modeNode) {
 				if (modeNode.type !== 'string' || !['add', 'cut', 'keep'].includes(modeNode.value)) {
 					this.fail(`${path}.mode`, modeNode, '"mode" is "add", "cut", or "keep".');
 				} else if (first && modeNode.value !== 'add') {
@@ -402,6 +409,80 @@ class WorldReader extends BaseHalfWorldFileReader {
 						step = { ...base, do: 'cone', mode, copies, from, to, radius };
 					}
 				}
+				break;
+			}
+			case 'hole': {
+				const from = this.requiredVec3(fields, 'from', path, node);
+				const to = this.requiredVec3(fields, 'to', path, node);
+				const radius = this.positive(fields, 'radius', path, node);
+				if (from && to && from.every((value, index) => value === to[index])) {
+					this.fail(`${path}.to`, fields.get('to')!, '"from" is where the hole begins and "to" where it ends, so they differ.');
+					break;
+				}
+				const throughNode = fields.get('through');
+				if (throughNode && throughNode.type !== 'boolean') {
+					this.fail(`${path}.through`, throughNode, '"through" is true for a hole that goes on through whatever is beyond "to", or false.');
+					break;
+				}
+				const sinkNode = fields.get('sink');
+				const boreNode = fields.get('counterbore');
+				if (sinkNode && boreNode) {
+					this.fail(`${path}.counterbore`, boreNode, 'A hole has a "sink" or a "counterbore" at its mouth, or neither.');
+					break;
+				}
+				if (!from || !to || radius === undefined) {
+					break;
+				}
+				const deep = length([to[0] - from[0], to[1] - from[1], to[2] - from[2]]);
+				let sink: { radius: number; angle: number } | undefined;
+				let counterbore: { radius: number; depth: number } | undefined;
+				// The mouth is wider than the hole and ends before the hole does.
+				const wider = (owner: Node, ownerPath: string, ownerFields: Fields): number | undefined => {
+					const wide = this.positive(ownerFields, 'radius', ownerPath, owner);
+					if (wide !== undefined && !(wide > radius)) {
+						return this.fail(`${ownerPath}.radius`, ownerFields.get('radius')!, `"radius" here is that of the hole's mouth, larger than the hole's own, ${radius}; it is ${wide}.`);
+					}
+					return wide;
+				};
+				if (sinkNode) {
+					const sinkFields = this.fields(sinkNode, `${path}.sink`, ['radius', 'angle']);
+					if (!sinkFields) {
+						break;
+					}
+					const wide = wider(sinkNode, `${path}.sink`, sinkFields);
+					const angleNode = sinkFields.get('angle');
+					const angle = angleNode ? this.number(angleNode, `${path}.sink.angle`) : 90;
+					if (wide === undefined || angle === undefined) {
+						break;
+					}
+					if (!(angle >= 30 && angle <= 150)) {
+						this.fail(`${path}.sink.angle`, angleNode!, `"angle" is the angle between the two sides of the cone, from 30 to 150 degrees; it is ${angle}.`);
+						break;
+					}
+					const depth = (wide - radius) / Math.tan(angle * Math.PI / 360);
+					if (!(depth < deep)) {
+						this.fail(`${path}.sink`, sinkNode, `The cone of this sink is ${Number(depth.toFixed(4))} deep, and the hole ${Number(deep.toFixed(4))}: the sink ends before the hole does.`);
+						break;
+					}
+					sink = { radius: wide, angle };
+				}
+				if (boreNode) {
+					const boreFields = this.fields(boreNode, `${path}.counterbore`, ['radius', 'depth']);
+					if (!boreFields) {
+						break;
+					}
+					const wide = wider(boreNode, `${path}.counterbore`, boreFields);
+					const depth = this.positive(boreFields, 'depth', `${path}.counterbore`, boreNode);
+					if (wide === undefined || depth === undefined) {
+						break;
+					}
+					if (!(depth < deep)) {
+						this.fail(`${path}.counterbore.depth`, boreFields.get('depth')!, `"depth" is how deep the wide part is, less than the hole's own depth, ${Number(deep.toFixed(4))}; it is ${depth}.`);
+						break;
+					}
+					counterbore = { radius: wide, depth };
+				}
+				step = { ...base, do: 'hole', mode, copies, from, to, radius, through: throughNode?.value === true, sink, counterbore };
 				break;
 			}
 			case 'sphere': {

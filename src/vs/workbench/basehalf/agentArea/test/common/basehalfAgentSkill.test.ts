@@ -256,7 +256,7 @@ suite('BaseHalfAgentSkill', () => {
 			exampleErrors: reading.errors,
 			exampleSteps: reading.world?.objects[0].steps.map(step => step.do),
 			// Every operation the reader takes is told, the choices of edges, and the three forms of the command.
-			untold: ['`box`', '`cylinder`', '`cone`', '`sphere`', '`torus`', '`extrude`', '`revolve`', '`fillet`', '`chamfer`', '`shell`', '"check"', '"picture"', '"export"', '"between"', '"around"', '"along"', '"near"', '.inside.', '.rim', 'selected: "world"',
+			untold: ['`box`', '`cylinder`', '`cone`', '`sphere`', '`torus`', '`extrude`', '`revolve`', '`hole`', '`fillet`', '`chamfer`', '`shell`', '"check"', '"picture"', '"export"', '"between"', '"around"', '"along"', '"near"', '.inside.', '.rim', 'selected: "world"',
 				// What agents who built parts from this text alone asked for.
 				'"count"', '"mirror"', '"regular"', '"path"', '"section"', '"hide"', '"faces"', '"tolerance"', '`pieces`', 'both names']
 				.filter(word => !section.includes(word)),

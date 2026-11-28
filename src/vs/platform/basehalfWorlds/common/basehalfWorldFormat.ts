@@ -115,9 +115,29 @@ export interface IBaseHalfWorldChamferStep extends IStepBase { readonly do: 'cha
 export interface IBaseHalfWorldShellStep extends IStepBase { readonly do: 'shell'; readonly wall: number; readonly open: readonly string[] }
 
 /** A step that makes a solid and joins it to the body. */
+/**
+ * A round hole from `from`, on the body's surface, to `to`, with a cone at its
+ * mouth for a countersunk head (`sink`: the radius at the mouth and the angle
+ * between the cone's sides) or a wider flat-bottomed bore (`counterbore`), or
+ * neither. Its mode is `cut`.
+ */
+export interface IBaseHalfWorldHoleStep extends IMakerBase {
+	readonly do: 'hole';
+	readonly from: BaseHalfWorldVec3;
+	readonly to: BaseHalfWorldVec3;
+	readonly radius: number;
+	/** Whether the hole goes on through whatever is beyond `to`. */
+	readonly through: boolean;
+	readonly sink: { readonly radius: number; readonly angle: number } | undefined;
+	readonly counterbore: { readonly radius: number; readonly depth: number } | undefined;
+}
+
+/** How far before `from` the solid that a hole takes out begins, so that no face of it lies in the face the hole starts on. */
+export const BASEHALF_WORLD_HOLE_REACH = 0.01;
+
 export type BaseHalfWorldMakerStep =
 	| IBaseHalfWorldBoxStep | IBaseHalfWorldCylinderStep | IBaseHalfWorldConeStep | IBaseHalfWorldSphereStep
-	| IBaseHalfWorldTorusStep | IBaseHalfWorldExtrudeStep | IBaseHalfWorldRevolveStep;
+	| IBaseHalfWorldTorusStep | IBaseHalfWorldExtrudeStep | IBaseHalfWorldRevolveStep | IBaseHalfWorldHoleStep;
 
 /** A step that changes the body. */
 export type BaseHalfWorldChangeStep = IBaseHalfWorldFilletStep | IBaseHalfWorldChamferStep | IBaseHalfWorldShellStep;
@@ -125,7 +145,7 @@ export type BaseHalfWorldChangeStep = IBaseHalfWorldFilletStep | IBaseHalfWorldC
 export type BaseHalfWorldStep = BaseHalfWorldMakerStep | BaseHalfWorldChangeStep;
 
 /** The operations of a step, as `do` names them. */
-export const BASEHALF_WORLD_MAKERS: readonly BaseHalfWorldMakerStep['do'][] = ['box', 'cylinder', 'cone', 'sphere', 'torus', 'extrude', 'revolve'];
+export const BASEHALF_WORLD_MAKERS: readonly BaseHalfWorldMakerStep['do'][] = ['box', 'cylinder', 'cone', 'sphere', 'torus', 'extrude', 'revolve', 'hole'];
 export const BASEHALF_WORLD_CHANGES: readonly BaseHalfWorldChangeStep['do'][] = ['fillet', 'chamfer', 'shell'];
 
 export function isBaseHalfWorldMaker(step: BaseHalfWorldStep): step is BaseHalfWorldMakerStep {

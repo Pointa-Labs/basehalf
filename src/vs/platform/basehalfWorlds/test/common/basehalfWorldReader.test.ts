@@ -121,7 +121,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 			{ path: 'objects[0].steps[1].radius', line: 7, message: '"wall * 2" cannot be worked out: no parameter is named "wall".' },
 			{ path: 'objects[0].steps[2].depth', line: 8, message: '"depth" is not a field here. The fields are "name", "do", "mode", "copies", "from", "to", "radius".' },
 			{ path: 'objects[0].steps[2].to', line: 8, message: '"from" and "to" are the two ends of the axis, so they differ.' },
-			{ path: 'objects[0].steps[3].do', line: 9, message: '"do" is one of "box", "cylinder", "cone", "sphere", "torus", "extrude", "revolve", "fillet", "chamfer", "shell".' }
+			{ path: 'objects[0].steps[3].do', line: 9, message: '"do" is one of "box", "cylinder", "cone", "sphere", "torus", "extrude", "revolve", "hole", "fillet", "chamfer", "shell".' }
 		]);
 	});
 
@@ -249,6 +249,24 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 			['objects[8].board', 12, '"board" is the path of a board file, whose name ends in .board.json.'],
 			['objects[9].file', 13, '"file" is the path of a world file, whose name ends in .world.json.']
 		]);
+	});
+
+	test('a hole is taken out of a body that is there, and its mouth is wider than it and ends before it', () => {
+		const hole = (written: string) => oneObject(`${BOX},\n{ "name": "screw", "do": "hole", "from": [5, 10, 30], "to": [5, 10, 20], "radius": 2${written} }`);
+		const step = world(hole(', "through": true, "sink": { "radius": 4 }')).objects[0].steps[1];
+		assert.deepStrictEqual(step.do === 'hole' && [step.mode, step.through, step.sink, step.counterbore], ['cut', true, { radius: 4, angle: 90 }, undefined]);
+		const plain = world(hole(', "counterbore": { "radius": 3, "depth": "1 + 1" }')).objects[0].steps[1];
+		assert.deepStrictEqual(plain.do === 'hole' && [plain.through, plain.sink, plain.counterbore], [false, undefined, { radius: 3, depth: 2 }]);
+		const refused = (written: string) => errors(hole(written)).map(error => [error.path, error.message]);
+		assert.deepStrictEqual(refused(', "mode": "add"'), [['objects[0].steps[1].mode', 'A hole is taken out of the body, so it has no "mode".']]);
+		assert.deepStrictEqual(refused(', "sink": { "radius": 4 }, "counterbore": { "radius": 3, "depth": 2 }'), [['objects[0].steps[1].counterbore', 'A hole has a "sink" or a "counterbore" at its mouth, or neither.']]);
+		assert.deepStrictEqual(refused(', "sink": { "radius": 2 }'), [['objects[0].steps[1].sink.radius', '"radius" here is that of the hole\'s mouth, larger than the hole\'s own, 2; it is 2.']]);
+		assert.deepStrictEqual(refused(', "sink": { "radius": 13 }'), [['objects[0].steps[1].sink', 'The cone of this sink is 11 deep, and the hole 10: the sink ends before the hole does.']]);
+		assert.deepStrictEqual(refused(', "sink": { "radius": 4, "angle": 10 }'), [['objects[0].steps[1].sink.angle', '"angle" is the angle between the two sides of the cone, from 30 to 150 degrees; it is 10.']]);
+		assert.deepStrictEqual(refused(', "counterbore": { "radius": 3, "depth": 10 }'), [['objects[0].steps[1].counterbore.depth', '"depth" is how deep the wide part is, less than the hole\'s own depth, 10; it is 10.']]);
+		assert.deepStrictEqual(refused(', "through": "yes"'), [['objects[0].steps[1].through', '"through" is true for a hole that goes on through whatever is beyond "to", or false.']]);
+		assert.deepStrictEqual(errors(oneObject('{ "name": "screw", "do": "hole", "from": [5, 10, 30], "to": [5, 10, 20], "radius": 2 }')).map(error => error.message),
+			['The first step of an object makes its body, so it is one of "box", "cylinder", "cone", "sphere", "torus", "extrude", "revolve".']);
 	});
 
 	test('sizes that make no solid are refused where they are written', () => {

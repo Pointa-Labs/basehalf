@@ -68,6 +68,21 @@ export function baseHalfWorldMakerFace(step: BaseHalfWorldMakerStep, outline: re
 			}
 			return dot(subtract(point, step.from), axis) / size < size / 2 ? 'from' : 'to';
 		}
+		case 'hole': {
+			const axis = subtract(step.to, step.from);
+			const deep = Math.hypot(axis[0], axis[1], axis[2]);
+			const into = dot(subtract(point, step.from), axis) / deep;
+			if (Math.abs(dot(face.normal, axis)) / deep >= ALONG) {
+				// A flat face square to the hole: the ring where a wide bore ends, or the hole's bottom.
+				return step.counterbore && Math.abs(into - step.counterbore.depth) < Math.abs(into - deep) ? 'shoulder' : 'floor';
+			}
+			const from = subtract(point, step.from);
+			const out = Math.hypot(from[0] - into * axis[0] / deep, from[1] - into * axis[1] / deep, from[2] - into * axis[2] / deep);
+			if (Math.abs(out - step.radius) < 1e-6) {
+				return 'side';
+			}
+			return step.counterbore ? 'counterbore' : 'sink';
+		}
 		case 'sphere':
 		case 'torus':
 			return 'face';

@@ -181,7 +181,20 @@ mode but `add`.
 | `torus` | `center`, `axis`, `radius` of the ring, `tube` | `face` |
 | `extrude` | `plane`, `at`, `profile`, `span` | `start`, `end`, and the profile's sides |
 | `revolve` | `plane`, `at`, `profile`, `axis`, `angle` (by default 360) | `start`, `end` (when less than 360), and the profile's sides |
+| `hole` | `from`, `to`: where it begins and where it ends; `radius`; and may have `through`, `sink`, `counterbore` | `side`, `floor`, `sink`, `counterbore`, `shoulder` |
 
+- A `hole` is taken out of the body, so it has no `mode` and is not an
+  object's first step. It is round about the line from `from`, a point of
+  the body's surface, to `to`, its bottom (`floor`). With `"through": true`
+  it goes on through whatever is beyond `to`, and has no floor. `"sink":
+  { "radius": 4.5 }` widens its mouth to that radius by a cone for the head
+  of a countersunk screw, whose sides stand at `"angle": 90` to each other
+  unless another angle is given (`sink`). `"counterbore": { "radius": 4,
+  "depth": 3 }` widens it by a flat-bottomed bore for a screw's head or a
+  nut (`counterbore`, and its flat ring `shoulder`). A hole has one of the
+  two or neither. The solid that is taken out begins a hundredth of a
+  millimetre before `from`, so that no face of it lies in the face it
+  starts on. `copies` make the hole again, as they do every solid.
 - A `plane` is `xy`, `yz`, or `zx`, or `{ "normal": [..], "right": [..] }`,
   or the plane of a flat face of the body, `{ "on": "body.+z" }`.
   The profile is drawn in the plane's two directions `u` and `v`, and the
@@ -1038,6 +1051,11 @@ theme's colour of an error, as the strip's words have.
 28. A `path` of a line and an arc through three points makes the D of a
     shaft with a flat: its area is the circle's less the segment the flat
     cuts off, and its sides are `side.1`, the flat, and `side.2`, the arc.
+29. A hole through a plate of 6 with a sink of radius 4.5 on a bore of
+    radius 2.25 takes out the bore's cylinder and the cone's ring above it,
+    to a hundred-thousandth of their sum; its faces are `side` and `sink`.
+    A blind hole with a counterbore has `side`, `floor`, `counterbore`, and
+    `shoulder`.
 
 ## Verification
 
