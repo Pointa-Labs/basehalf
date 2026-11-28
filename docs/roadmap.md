@@ -331,6 +331,44 @@ the published developer packages are not deprecated. Builds that are already
 distributed still show the Plugins library and keep showing their catalog
 error until they are updated.
 
+### 12. Worlds, Boards, And Boards That Run
+
+Goal: a hardware product is made in a workspace as software is. An agent on
+the other half of the screen writes files; BaseHalf's own engines build,
+check, picture, and run them from a command; and a person sees the same on a
+card and in its view. A part is a solid, a board is a board with its copper,
+and a board with a microcontroller runs its firmware.
+The owning specifications are [worlds](specs/worlds.md) (D161),
+[boards](specs/boards.md) (D162), and
+[running a board](specs/board-running.md) (D163).
+
+Done means:
+
+- A world file is a card that opens into a world. Solids are exact: made by
+  steps, named by face, checked for being one closed piece, for shared space
+  and for gaps, and written as files a machine shop and a printer take.
+- A board file is a card that opens into a board view. The engine draws the
+  copper, checks what it drew, and writes the files a factory takes. A board
+  stands in a world as a solid among the parts around it.
+- A board runs its microcontroller's firmware against its circuit, from the
+  command and in its view, and says what in the circuit cannot be right.
+- Files of one product share their sizes, so one number changes the board,
+  the part that holds it, and the product.
+- Every engine and library is under a licence the
+  [dependency policy](dependency-policy.md) allows, and works with the
+  network off.
+- An agent that has only the skill's text builds a product and passes a
+  change request. Trials of that are the measure of each round.
+
+Current status (2026-11-29, on the branch `feat/world-engine`, not on
+`main`): the three engines and their commands are built; the cards, the
+world view with changes by hand, and the board view are built; a run is in
+the command and not yet in the view; shared sizes are in the commands and
+not yet in the window. Not started, each with its own part of a
+specification first: parts on a bus and analog parts in a run, a second
+family of microcontrollers, custom logic as a chip, joints and motion over
+time in a world, and files of other tools brought in.
+
 ## Current Execution Order
 
 1. Complete the module audit against D23 and VS Code source, with parallel
