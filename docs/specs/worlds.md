@@ -197,8 +197,15 @@ mode but `add`.
   `d` wide from one side to the side opposite, as a nut is measured (with
   an odd number of sides, from a side to the corner opposite), or with
   `"radius": r` in place of `across`, `r` from its middle to a corner; its
-  first side is the lowest and lies along `u`. A step makes at most 400
-  copies. `center` moves
+  first side is the lowest and lies along `u`. Or it is
+  `{ "path": [[u, v], [u, v], { "through": [u, v], "to": [u, v] }, ...] }`,
+  an outline of lines and arcs: it begins at its first point; a point
+  draws a line to it; `through` and `to` draw the arc of a circle from
+  where the outline is, through the one point, to the other. It closes
+  with a line back to its beginning, unless it ends there. Each line and
+  each arc is a side, named in order. A `path` has no `center` and no
+  `round`: it is where its points are, and an arc is its rounding. A step
+  makes at most 400 copies. `center` moves
   a profile in the plane, `round` rounds the corners of a `rect`, a
   `polygon`, or a `regular`. Its sides are named `side.1`, `side.2`, and
   so on in the order they are given (a `rect`: `-v`, `+u`, `+v`, `-u`; a
@@ -788,6 +795,9 @@ that share space, the strip of errors) is BaseHalf's and follows
     none. The board's report in that world has `board`, one piece, and a
     volume that is the outline's area times 1.6, less the holes, plus the
     parts that have a height.
+28. A `path` of a line and an arc through three points makes the D of a
+    shaft with a flat: its area is the circle's less the segment the flat
+    cuts off, and its sides are `side.1`, the flat, and `side.2`, the arc.
 
 ## Verification
 

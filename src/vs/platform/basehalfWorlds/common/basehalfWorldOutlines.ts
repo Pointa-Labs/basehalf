@@ -41,7 +41,50 @@ export function baseHalfWorldOutline(profile: BaseHalfWorldProfile): BaseHalfWor
 		}
 		case 'polygon':
 			return polygonOutline(profile.points, profile.round);
+		case 'path':
+			return pathOutline(profile.start, profile.pieces);
 	}
+}
+
+/** The lines and arcs of a path, from its first point round to it again. */
+function pathOutline(start: BaseHalfWorldVec2, pieces: readonly { readonly through: BaseHalfWorldVec2 | undefined; readonly to: BaseHalfWorldVec2 }[]): BaseHalfWorldOutlinePiece[] {
+	const same = (a: BaseHalfWorldVec2, b: BaseHalfWorldVec2) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
+	const outline: BaseHalfWorldOutlinePiece[] = [];
+	let at = start;
+	// A path that does not end where it began is closed by a line.
+	const all = pieces.length > 0 && same(pieces[pieces.length - 1].to, start) ? pieces : [...pieces, { through: undefined, to: start }];
+	for (const piece of all) {
+		const name = `side.${outline.length + 1}`;
+		if (same(piece.to, at)) {
+			throw new BaseHalfWorldOutlineError(`two points of the outline are the same, ${JSON.stringify(piece.to)}`);
+		}
+		if (!piece.through) {
+			outline.push({ kind: 'line', name, from: at, to: piece.to });
+			at = piece.to;
+			continue;
+		}
+		// The circle through the three points: its middle is as far from each.
+		const [ax, ay] = at, [bx, by] = piece.through, [cx, cy] = piece.to;
+		const twice = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+		const span = Math.max(Math.hypot(bx - ax, by - ay), Math.hypot(cx - bx, cy - by));
+		if (Math.abs(twice) < 1e-9 * span * span) {
+			throw new BaseHalfWorldOutlineError(`the three points of an arc lie on one line: ${JSON.stringify(at)}, ${JSON.stringify(piece.through)}, ${JSON.stringify(piece.to)}`);
+		}
+		const a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+		const center: BaseHalfWorldVec2 = [(a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / twice, (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / twice];
+		const angle = (point: BaseHalfWorldVec2) => Math.atan2(point[1] - center[1], point[0] - center[0]) * DEGREES;
+		const begin = angle(at);
+		const turned = (to: number) => ((to - begin) % 360 + 360) % 360;
+		// The arc goes the way that passes the middle point before the end.
+		const counter = turned(angle(piece.to));
+		const sweep = turned(angle(piece.through)) < counter ? counter : counter - 360;
+		outline.push({ kind: 'arc', name, center, radius: Math.hypot(ax - center[0], ay - center[1]), start: begin, sweep });
+		at = piece.to;
+	}
+	if (outline.length < 2) {
+		throw new BaseHalfWorldOutlineError('a path of one line encloses nothing');
+	}
+	return outline;
 }
 
 /** The sides of a polygon from its first point on, and an arc at each corner that is rounded. */

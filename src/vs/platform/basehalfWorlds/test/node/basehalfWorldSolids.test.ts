@@ -210,6 +210,22 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 		assert.ok(Math.abs(post.bounds!.min[1] - -1) < 1e-6 && Math.abs(post.bounds!.max[1] - 2) < 1e-6);
 	});
 
+	test('a path of lines and arcs is the outline it draws: the D of a shaft with a flat', () => {
+		// A circle of radius 3 about the origin, with a flat 2 from its middle: the flat from left to right, then the arc round below it.
+		const half = Math.sqrt(9 - 4);
+		const shaft = part(`{ "name": "shaft", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": { "path": [[${-half}, 2], [${half}, 2], { "through": [0, -3], "to": [${-half}, 2] }] }, "span": [0, 10] }`);
+		const segment = 9 * Math.acos(2 / 3) - 2 * half;
+		holds(shaft, (Math.PI * 9 - segment) * 10);
+		assert.deepStrictEqual(names(shaft), ['shaft.end', 'shaft.side.1', 'shaft.side.2', 'shaft.start']);
+		const kinds = new Map(builder.faceList(shaft).map(face => [face.names[0], face.kind]));
+		assert.deepStrictEqual([kinds.get('shaft.side.1'), kinds.get('shaft.side.2')], ['plane', 'cylinder']);
+		// A path that does not come back to its beginning is closed by a line: a quarter of a disc.
+		holds(part('{ "name": "fan", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": { "path": [[0, 0], [4, 0], { "through": [2.8284271247461903, 2.8284271247461903], "to": [0, 4] }] }, "span": [0, 1] }'), Math.PI * 16 / 4);
+		// Three points on one line draw no arc.
+		assert.strictEqual(error(part('{ "name": "bad", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": { "path": [[0, 0], [4, 0], { "through": [4, 2], "to": [4, 4] }] }, "span": [0, 1] }')),
+			'The profile makes no outline: the three points of an arc lie on one line: [4,0], [4,2], [4,4].');
+	});
+
 	test('edges are cut flat a distance back on each face', () => {
 		holds(part(BOX, '{ "name": "bevel", "do": "chamfer", "edges": { "between": ["body.+x", "body.+z"] }, "distance": 2 }'), 6000 - 2 * 2 / 2 * 20);
 		const all = part(BOX, '{ "name": "bevel", "do": "chamfer", "edges": { "along": "z" }, "distance": 1 }');

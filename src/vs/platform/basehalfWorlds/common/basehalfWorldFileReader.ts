@@ -195,13 +195,13 @@ export abstract class BaseHalfWorldFileReader {
 	}
 
 	protected readProfile(node: Node, path: string): BaseHalfWorldProfile | undefined {
-		const fields = this.fields(node, path, ['rect', 'circle', 'slot', 'polygon', 'regular', 'across', 'radius', 'center', 'round']);
+		const fields = this.fields(node, path, ['rect', 'circle', 'slot', 'polygon', 'regular', 'path', 'across', 'radius', 'center', 'round']);
 		if (!fields) {
 			return undefined;
 		}
-		const kinds = (['rect', 'circle', 'slot', 'polygon', 'regular'] as const).filter(kind => fields.has(kind));
+		const kinds = (['rect', 'circle', 'slot', 'polygon', 'regular', 'path'] as const).filter(kind => fields.has(kind));
 		if (kinds.length !== 1) {
-			return this.fail(path, node, 'A profile is one outline: "rect", "circle", "slot", "polygon", or "regular".');
+			return this.fail(path, node, 'A profile is one outline: "rect", "circle", "slot", "polygon", "regular", or "path".');
 		}
 		for (const name of ['across', 'radius']) {
 			if (kinds[0] !== 'regular' && fields.has(name)) {
@@ -215,6 +215,9 @@ export abstract class BaseHalfWorldFileReader {
 		const roundNode = fields.get('round');
 		let round = 0;
 		if (roundNode) {
+			if (kind === 'path') {
+				return this.fail(`${path}.round`, roundNode, 'A "path" has its roundings as arcs; it has no "round".');
+			}
 			if (kind === 'circle' || kind === 'slot') {
 				return this.fail(`${path}.round`, roundNode, `"round" rounds the corners of a "rect", a "polygon", or a "regular"; a ${kind} has none.`);
 			}
@@ -296,6 +299,44 @@ export abstract class BaseHalfWorldFileReader {
 					points.push([center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)]);
 				}
 				return { kind: 'polygon', points, round };
+			}
+			case 'path': {
+				if (centerNode) {
+					return this.fail(`${path}.center`, centerNode, 'A "path" is where its points are; it has no "center".');
+				}
+				const what = '"path" is a list that begins with a point; then each entry is a point, to which a line goes, or { "through": [u, v], "to": [u, v] }, an arc.';
+				const entries = shape.type === 'array' ? shape.children ?? [] : [];
+				if (entries.length < 2 || entries[0].type !== 'array') {
+					return this.fail(`${path}.path`, shape, what);
+				}
+				const start = this.vec2(entries[0], `${path}.path[0]`);
+				const pieces: { through: BaseHalfWorldVec2 | undefined; to: BaseHalfWorldVec2 }[] = [];
+				for (let index = 1; index < entries.length; index++) {
+					const entry = entries[index];
+					const entryPath = `${path}.path[${index}]`;
+					if (entry.type === 'array') {
+						const to = this.vec2(entry, entryPath);
+						if (to) {
+							pieces.push({ through: undefined, to });
+						}
+						continue;
+					}
+					if (entry.type !== 'object') {
+						return this.fail(entryPath, entry, what);
+					}
+					const arc = this.fields(entry, entryPath, ['through', 'to']);
+					if (!arc) {
+						continue;
+					}
+					const throughNode = this.required(arc, 'through', entryPath, entry);
+					const toNode = this.required(arc, 'to', entryPath, entry);
+					const through = throughNode ? this.vec2(throughNode, `${entryPath}.through`) : undefined;
+					const to = toNode ? this.vec2(toNode, `${entryPath}.to`) : undefined;
+					if (through && to) {
+						pieces.push({ through, to });
+					}
+				}
+				return start && pieces.length === entries.length - 1 ? { kind, start, pieces } : undefined;
 			}
 			case 'polygon': {
 				if (centerNode) {

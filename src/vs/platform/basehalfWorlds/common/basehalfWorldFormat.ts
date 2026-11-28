@@ -50,7 +50,9 @@ export type BaseHalfWorldProfile =
 	| { readonly kind: 'rect'; readonly size: BaseHalfWorldVec2; readonly center: BaseHalfWorldVec2; readonly round: number }
 	| { readonly kind: 'circle'; readonly radius: number; readonly center: BaseHalfWorldVec2 }
 	| { readonly kind: 'slot'; readonly length: number; readonly width: number; readonly center: BaseHalfWorldVec2 }
-	| { readonly kind: 'polygon'; readonly points: readonly BaseHalfWorldVec2[]; readonly round: number };
+	| { readonly kind: 'polygon'; readonly points: readonly BaseHalfWorldVec2[]; readonly round: number }
+	/** Lines and arcs from `start` on: each piece goes to `to`, straight, or as the arc of a circle through `through`. */
+	| { readonly kind: 'path'; readonly start: BaseHalfWorldVec2; readonly pieces: readonly { readonly through: BaseHalfWorldVec2 | undefined; readonly to: BaseHalfWorldVec2 }[] };
 
 /** One choice of edges of a body. */
 export type BaseHalfWorldEdgeChoice =

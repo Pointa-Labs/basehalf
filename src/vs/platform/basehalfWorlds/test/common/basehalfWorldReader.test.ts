@@ -188,6 +188,23 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 		assert.deepStrictEqual(refused('{ "circle": 6, "across": 5 }'), [['objects[0].steps[0].profile.across', '"across" is the size of a "regular"; a circle has its own.']]);
 	});
 
+	test('a path begins with a point, and goes on by points and arcs', () => {
+		const profile = (written: string) => {
+			const step = world(oneObject(`{ "name": "part", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": ${written}, "span": [0, 1] }`)).objects[0].steps[0];
+			return step.do === 'extrude' ? step.profile : undefined;
+		};
+		assert.deepStrictEqual(profile('{ "path": [[0, 0], [4, 0], { "through": [5, "2/2"], "to": [4, 2] }, [0, 2]] }'),
+			{ kind: 'path', start: [0, 0], pieces: [{ through: undefined, to: [4, 0] }, { through: [5, 1], to: [4, 2] }, { through: undefined, to: [0, 2] }] });
+		const refused = (written: string) => errors(oneObject(`{ "name": "part", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": ${written}, "span": [0, 1] }`)).map(error => [error.path, error.message]);
+		const what = '"path" is a list that begins with a point; then each entry is a point, to which a line goes, or { "through": [u, v], "to": [u, v] }, an arc.';
+		assert.deepStrictEqual(refused('{ "path": [[0, 0]] }'), [['objects[0].steps[0].profile.path', what]]);
+		assert.deepStrictEqual(refused('{ "path": [{ "through": [1, 1], "to": [2, 0] }, [0, 0]] }'), [['objects[0].steps[0].profile.path', what]]);
+		assert.deepStrictEqual(refused('{ "path": [[0, 0], [4, 0], 7] }'), [['objects[0].steps[0].profile.path[2]', what]]);
+		assert.deepStrictEqual(refused('{ "path": [[0, 0], [4, 0], { "to": [4, 2] }] }').map(error => error[0]), ['objects[0].steps[0].profile.path[2].through']);
+		assert.deepStrictEqual(refused('{ "path": [[0, 0], [4, 0], [4, 4]], "round": 1 }'), [['objects[0].steps[0].profile.round', 'A "path" has its roundings as arcs; it has no "round".']]);
+		assert.deepStrictEqual(refused('{ "path": [[0, 0], [4, 0], [4, 4]], "center": [1, 1] }'), [['objects[0].steps[0].profile.center', 'A "path" is where its points are; it has no "center".']]);
+	});
+
 	test('sizes that make no solid are refused where they are written', () => {
 		const messages = errors(oneObject([
 			'{ "name": "flat", "do": "box", "from": [0, 0, 0], "to": [10, 0, 5] }',
