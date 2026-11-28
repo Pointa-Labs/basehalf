@@ -367,9 +367,19 @@ window:
   check found the router's copper short of them: each net gives its own
   width (a net that gave none got traces 0.1 mm wide); the distances are
   larger by what the widest net is wider than the least width (the router
-  keeps its distances for the least width); and a hole is given larger by
+  keeps its distances for the least width); a hole is given larger by
   what `edge` is more than `clearance` (the router kept the distance of a
-  pad from a hole).
+  pad from a hole); and a pad that no net names is given in a net of its
+  own, which no net of a file can be called (the router kept its distance
+  only from a pad that is in some net: past a row of unused pads it drew
+  a trace 0.018 mm from them where 0.15 was asked, and it drew a trace
+  across the unused pad of a part that lay in its way). With this the
+  measured board has the copper it had: 13 vias and 246.422 mm.
+- A board as a solid for a world
+  ([a board in a world](worlds.md#a-board-in-a-world)) is made in
+  `platform/basehalfBoards/common/basehalfBoardSolid.ts`, as the steps of
+  a world file, from the file and its layout alone: no library is asked
+  but the one of footprints, and no copper is drawn.
 
 ## Limits
 
@@ -402,8 +412,12 @@ window:
   the two lists, and of the picture of a known board: criterion 4.
 - Tests of the engine with the bundle loaded, on the measured board and on
   each failing board, on a board of parts turned by any angle on both
-  sides, and with the network's functions replaced by ones that fail, in
+  sides, on a board whose nets pass rows of pads that no net names and a
+  hole, and with the network's functions replaced by ones that fail, in
   Node and in what a worker of a window has: criteria 1, 2, 3, and 6.
+- Unit tests of the steps that make a board's solid, with footprints
+  written by hand; the solid itself is tested with the world engine
+  ([worlds](worlds.md#verification)).
 - A test of the command in a folder of its own, which reads the Gerber and
   drill files back with a reader of its own: criterion 5.
 - The bundle is not kept in the repository. `node

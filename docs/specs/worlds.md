@@ -3,7 +3,8 @@
 Status: Draft (2026-11-29; the first part: the world file, the engine that
 builds it, the command for agents, the card, and the view; objects that
 share space, 2026-11-29; objects from other files, 2026-11-29; both on the
-card and in the view, 2026-11-29)
+card and in the view, 2026-11-29; a board in a world, in the engine and the
+command, 2026-11-29)
 Decision: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
@@ -310,7 +311,8 @@ here.
 }
 ```
 
-- An object has `steps`, or it has `file`, and never both. `file` is the
+- An object has `steps`, or it has `file`, and never both (or it is a
+  board: [a board in a world](#a-board-in-a-world)). `file` is the
   path of a world file from the folder of the file that names it, with
   forward slashes; it may begin with `../`.
 - `object` names the object of that file whose body is taken. It may be
@@ -376,16 +378,18 @@ against what is around it.
 
 - An object has `steps`, or `file`, or `board`, and one of them only.
   `board` is the path of a board file, from the folder of the file that
-  names it, as `file` is.
+  names it, as `file` is. `object` goes with `file` and not with `board`: a
+  board file holds one board.
 - Its body is the board as a solid, in the board's own directions: the
   outline between `z = 0`, the board's bottom, and its `thickness`, its
   top; every hole that carries no copper cut through it, those of the
   file and those of the footprints; and on it each part that has a
   `height`, as the place its footprint takes, raised from the board by
-  that height on the part's side. A part without a `height` has no body:
-  what is to be checked against a shell is given one.
+  that height on the part's side. A part without a `height`, or with the
+  height 0, has no body: what is to be checked against a shell is given
+  one.
 - The body is then turned and moved by the object's `rotate` and `at`, and
-  has the object's `color`, or else the green of a board.
+  has the object's `color`, or else the green of a board, `#1f6f43`.
 - Its faces are named as if steps had made it: the board is `board`
   (`board.start` its bottom, `board.end` its top, `board.side` its edge);
   a hole is its name, or the name of its part and `hole` with its number
@@ -401,6 +405,64 @@ against what is around it.
 - The command for agents reads the board as it reads the world. The card
   and the view of a world with a board come with
   [the card of a board](boards.md#non-goals).
+
+What the solid is, where the list above leaves it open (decided
+2026-11-29, with the engine):
+
+- The solid is made of steps, as a world file writes them, and the engine
+  of worlds builds them as it builds the steps of any object. The report
+  lists them in this order: `board`; the holes of the file, in the order
+  of the file; the holes of the footprints, part by part; the parts that
+  have a height, in the order of the file. So a hole that lies under a
+  part of its own footprint is closed by that part, as a peg of the part
+  closes it.
+- `board` is the file's own outline, drawn exactly: a round corner is a
+  round face and a round board one round face, and the faces of its edge
+  are named as the sides of a profile are (`board.side.1`, and
+  `board.corner.1` for a rounded corner of a `rect` or a `polygon`). The
+  polygon that the [check of a board](boards.md#building) holds copper
+  against is not used here.
+- A hole is cut by a cylinder that reaches beyond both sides of the board,
+  so its one face is its `side`. A hole of a footprint is numbered within
+  its part from 1, in the order the footprint gives its holes. A pad with
+  a hole carries copper and stays closed.
+- A part's body stands on the outline of the place its footprint takes,
+  where the part stands on the board: the outline the footprint gives, or
+  the box around its pads and holes. Its faces are `end`, the face away
+  from the board on whichever side the part is, and `side.1`, `side.2`,
+  and so on around it. A part that hangs over the board's edge is in the
+  solid as it hangs. Parts that stand in each other's place are one piece
+  of the solid; a part that stands outside the board makes the body two
+  pieces, and the report says so.
+- A part or a hole of the file may have a name that is made here (`board`,
+  `J1-hole1`). The name made here then gets `_` after it (`board_`), so
+  that the names the file gives are the names of its faces.
+- Whether the board is right as a board is not asked here: a board whose
+  nets are not connected gives the same solid. `basehalf --board` checks
+  the board ([boards](boards.md#the-command-for-agents)).
+- A board file is read once for a build, however many objects are that
+  board, also through a world file that the world uses, from whose folder
+  its path is then taken. The bodies of its steps are kept for the file:
+  a board that did not change is not built again, and a changed part
+  builds from its step on.
+- The errors: `The file main.board.json is not there or cannot be read.`;
+  `The file main.board.json has an error on line 12:` and the first error
+  of the file, among which a footprint the library does not have is one.
+  The other objects build, and the world is not `ok`.
+- A report gives `board` as the path of the board file from the folder the
+  command runs in, as it gives `file`. An object taken from a world file
+  whose object there is a board has `file`, `object`, and `board`.
+- The command loads the libraries of boards only when a world names a
+  board: a world without one is read and built without them. Where the
+  libraries are missing, in a checkout of the source that has not built
+  them, the object fails alone with a sentence that names the command
+  that builds them.
+- Until the card of a board is there, the card and the view of a world do
+  not read boards. An object that is a board is there an object that
+  could not be built: `The board main.board.json was not read: a world
+  with a board is built by the command for agents, and not yet for a card
+  or a view.` The other objects are drawn, and a change of the board file
+  is not followed.
 
 ## How near objects come
 
@@ -794,6 +856,29 @@ that share space, the strip of errors) is BaseHalf's and follows
 - Unit tests of the format: reading, errors with places, expressions.
 - Unit tests of the engine with the module loaded in the test runner:
   criteria 1 to 5 and 10.
+- Unit tests of a board in a world, with the engine's module and the
+  libraries of boards loaded and the files held in memory: criterion 27
+  (the volume of the measured board against its outline, holes, and
+  parts; the box in the regulator and on it; the wall 0.3 mm from the
+  board's edge), the names of the faces, a board turned and moved with a
+  part on its bottom, a round board with a part outside it and with two
+  parts on each other, a board that is not there and a board with an
+  error, a world without a board that asks for none, a board that did not
+  change, a board of a world file that the world uses, and a world built
+  where no board is read. The steps of the solid are tested apart from
+  the engine, with footprints written by hand
+  (`platform/basehalfBoards/test/common/basehalfBoardSolid.test.ts`).
+- A test of the command in a fixture folder of a tray and the measured
+  board: `check` with `near`, a board that sits in the posts it should
+  lie on, `picture`, and `export` to a STEP file of two solids and to an
+  `.stl`.
+- Measured on 2026-11-29 on one machine: the measured board is read into
+  its 20 steps in 1 to 8 ms and built in 175 ms (250 ms the first time in
+  a process); built again unchanged, in under 1 ms. The libraries of
+  boards load in 96 ms. `check` of a tray with the board takes 0.74 s as
+  a command, and of a world without a board 0.23 s. With the libraries
+  moved away, the world without a board built and the board alone failed,
+  in the sentence above.
 - A test of the command in a fixture folder: criterion 6.
   The STEP file is checked there by what it holds; that another kernel
   reads it as the same solid was measured on 2026-11-29 for 22 bodies (the

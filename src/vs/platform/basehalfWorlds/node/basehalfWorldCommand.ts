@@ -6,6 +6,8 @@
 import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { isAbsolute, resolve } from '../../../base/common/path.js';
+import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
+import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { BaseHalfWorldBuilder, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
@@ -210,6 +212,24 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			return readBaseHalfWorld(await fs.readFile(path(usedPath), 'utf8'));
 		} catch {
 			return undefined;
+		}
+	}, async usedPath => {
+		let board: string;
+		try {
+			board = await fs.readFile(path(usedPath), 'utf8');
+		} catch {
+			return undefined;
+		}
+		// A board is read with the library of footprints, which the board engine has. It is loaded here, for the
+		// first board a world names, so that a world without a board never loads it.
+		try {
+			const engine = await loadBaseHalfBoardEngine();
+			return readBaseHalfBoardForWorld(board, name => engine.footprint(name));
+		} catch (error) {
+			if (error instanceof BaseHalfBoardEngineMissingError) {
+				return { problem: `cannot be read as a board: ${error.message}` };
+			}
+			throw error;
 		}
 	});
 	const builder = new BaseHalfWorldBuilder(await loadBaseHalfWorldKernel());
