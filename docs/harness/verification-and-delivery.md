@@ -27,6 +27,22 @@ Run the narrowest relevant Node, browser, or Electron tests for the affected
 service. Do not substitute an unrelated passing suite for the specified
 behavior.
 
+For changes to the board engine (`src/vs/platform/basehalfBoards/`,
+`extensions/basehalf/board-engine-src/`, or the versions of its libraries):
+
+```bash
+npx tsgo --project extensions/basehalf/board-engine-src/tsconfig.json --noEmit
+node extensions/basehalf/esbuild.boardEngine.mts
+npm run transpile-client
+npm run test-node -- --runGlob "vs/platform/basehalf{Boards,Worlds}/**/test/{common,node}/**/*.test.js"
+```
+
+The second command builds the bundle that the Node tests load, and fails when
+the bundle holds anything that asks a network or when the packages the router
+carries are not the ones whose licenses are recorded. Build it again after a
+change to a file under `platform/basehalfBoards/common/` that the bundle
+imports.
+
 For BaseHalf UI, workbench, canvas, or routing changes:
 
 ```bash
@@ -178,10 +194,16 @@ every pull request, from a fresh checkout. Its jobs:
   npm run typecheck-client
   NODE_OPTIONS=--max-old-space-size=8192 npm run valid-layers-check
   npm run transpile-client
+  node extensions/basehalf/esbuild.boardEngine.mts
   npm run test-node
   ```
 
-  The layers check needs more than Node's default heap.
+  The layers check needs more than Node's default heap. The fourth command
+  builds the bundle of the board engine's libraries, which is not kept in the
+  repository and which the Node tests of `platform/basehalfBoards/` load: it
+  is the one bundle a unit test needs, built from the packages that `npm ci`
+  installs in `extensions/basehalf`. Without it those tests fail with a
+  sentence that names the command.
 - `install`, on Node 22.12 and 24: the package of the install command, as
   [its specification](../specs/install-command.md#verification) runs it.
 - `action-pins`: every action of every workflow is pinned to a full commit

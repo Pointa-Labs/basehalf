@@ -1,0 +1,351 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { IBaseHalfBoardCopper } from './basehalfBoardCopper.js';
+import { BaseHalfBoardSide, BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
+import { BASEHALF_BOARD_TOLERANCE, IBaseHalfBoardBox, IBaseHalfBoardGap, IBaseHalfBoardShape, baseHalfBoardBoxesNear, baseHalfBoardInsideGap, baseHalfBoardShapeBox, baseHalfBoardShapeGap, roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
+import { IBaseHalfBoardLayout, baseHalfBoardPadShape } from './basehalfBoardLayout.js';
+
+/**
+ * The check of a board (docs/specs/boards.md, "Building", step 3). It reads
+ * the pads and the copper as geometry and trusts nothing about how the
+ * copper was drawn: which pads are joined is worked out from the shapes that
+ * touch, and every distance is measured.
+ */
+
+/** What a finding is about, as the specification names the five parts of the check. */
+export type BaseHalfBoardFindingKind = 'connected' | 'clear' | 'wide' | 'inside' | 'parts';
+
+export interface IBaseHalfBoardFinding {
+	readonly kind: BaseHalfBoardFindingKind;
+	/** The nets the finding is about. */
+	readonly nets: readonly string[];
+	/** The parts the finding is about. */
+	readonly parts: readonly string[];
+	/** Where on the board it is. */
+	readonly at: BaseHalfBoardVec2;
+	/** The side of the board it is on, or nothing for what goes through the board. */
+	readonly side: BaseHalfBoardSide | undefined;
+	readonly message: string;
+}
+
+export interface IBaseHalfBoardNetCheck {
+	readonly name: string;
+	/** Whether the pads of the net are joined by copper into one piece. */
+	readonly connected: boolean;
+	/** For a net that is not: its pins, in the groups that copper joins. */
+	readonly pieces: readonly (readonly string[])[];
+}
+
+export interface IBaseHalfBoardCheck {
+	readonly nets: readonly IBaseHalfBoardNetCheck[];
+	readonly findings: readonly IBaseHalfBoardFinding[];
+	/** The box around the copper of each side, pads and vias with it; nothing for a side without copper. */
+	readonly extents: { readonly top: IBaseHalfBoardBox | undefined; readonly bottom: IBaseHalfBoardBox | undefined };
+}
+
+/** One piece of copper: a pad, a trace, or a via. */
+interface IPiece {
+	readonly kind: 'pad' | 'trace' | 'via';
+	/** How a finding names the piece, at the start of a sentence. */
+	readonly label: string;
+	/** Whose copper the piece is said to be: a net, or, for a pad that no net names, the pad itself. */
+	readonly owner: string;
+	readonly net: string | undefined;
+	readonly part: string | undefined;
+	readonly sides: readonly BaseHalfBoardSide[];
+	readonly shapes: readonly IBaseHalfBoardShape[];
+	readonly boxes: readonly IBaseHalfBoardBox[];
+	readonly box: IBaseHalfBoardBox;
+	/** Whether the piece may lie at or over the board's edge: a pad of a part that hangs over it. */
+	readonly overEdge: boolean;
+	/** The place of the layout's pad, for a pad. */
+	readonly pad: number | undefined;
+}
+
+function boxAround(boxes: readonly IBaseHalfBoardBox[]): IBaseHalfBoardBox {
+	return {
+		min: [Math.min(...boxes.map(box => box.min[0])), Math.min(...boxes.map(box => box.min[1]))],
+		max: [Math.max(...boxes.map(box => box.max[0])), Math.max(...boxes.map(box => box.max[1]))]
+	};
+}
+
+function piece(fields: Omit<IPiece, 'boxes' | 'box'>): IPiece {
+	const boxes = fields.shapes.map(baseHalfBoardShapeBox);
+	return { ...fields, boxes, box: boxAround(boxes) };
+}
+
+/** The least gap between two pieces, among those of their shapes that may come within `reach`. */
+function pieceGap(a: IPiece, b: IPiece, reach: number): IBaseHalfBoardGap | undefined {
+	let least: IBaseHalfBoardGap | undefined;
+	for (let i = 0; i < a.shapes.length; i++) {
+		for (let j = 0; j < b.shapes.length; j++) {
+			if (!baseHalfBoardBoxesNear(a.boxes[i], b.boxes[j], reach)) {
+				continue;
+			}
+			const gap = baseHalfBoardShapeGap(a.shapes[i], b.shapes[j]);
+			if (!least || gap.gap < least.gap) {
+				least = gap;
+			}
+		}
+	}
+	return least;
+}
+
+/** A length as a message prints it: in millimetres, to the thousandth. */
+function mm(value: number): string {
+	return `${Number(Math.max(0, value).toFixed(3))} mm`;
+}
+
+function place(at: BaseHalfBoardVec2): BaseHalfBoardVec2 {
+	return [Number(at[0].toFixed(3)), Number(at[1].toFixed(3))];
+}
+
+function lower(label: string): string {
+	return label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper): IBaseHalfBoardCheck {
+	const { clearance, edge } = layout.rules;
+	const tolerance = BASEHALF_BOARD_TOLERANCE;
+	const partOfPad = new Map<number, { readonly overEdge: boolean }>();
+	for (const part of layout.parts) {
+		for (const pad of part.pads) {
+			partOfPad.set(pad, part);
+		}
+	}
+
+	// --- the pieces of copper
+	const pieces: IPiece[] = [];
+	layout.pads.forEach((pad, index) => {
+		pieces.push(piece({
+			kind: 'pad', label: `The pad ${pad.name}`, owner: pad.net ?? `pad ${pad.part}.${pad.pin}`, net: pad.net, part: pad.part,
+			sides: pad.sides, shapes: [baseHalfBoardPadShape(pad)], overEdge: partOfPad.get(index)?.overEdge ?? false, pad: index
+		}));
+	});
+	const widthOfNet = new Map(layout.nets.map(net => [net.name, net.width]));
+	const findings: IBaseHalfBoardFinding[] = [];
+	const narrow: IBaseHalfBoardFinding[] = [];
+	for (const net of copper.nets) {
+		for (const trace of net.traces) {
+			if (trace.points.length === 0) {
+				continue;
+			}
+			const shapes: IBaseHalfBoardShape[] = trace.points.length === 1
+				? [{ points: [trace.points[0]], radius: trace.width / 2 }]
+				: trace.points.slice(1).map((point, index) => ({ points: [trace.points[index], point], radius: trace.width / 2 }));
+			pieces.push(piece({ kind: 'trace', label: `A trace of the net "${net.net}"`, owner: net.net, net: net.net, part: undefined, sides: [trace.side], shapes, overEdge: false, pad: undefined }));
+			const asked = widthOfNet.get(net.net) ?? layout.rules.width;
+			if (trace.width < asked - tolerance) {
+				narrow.push({
+					kind: 'wide', nets: [net.net], parts: [], at: place(trace.points[0]), side: trace.side,
+					message: `A trace of the net "${net.net}" is ${mm(trace.width)} wide; its net asks for ${mm(asked)}.`
+				});
+			}
+		}
+		for (const via of net.vias) {
+			pieces.push(piece({ kind: 'via', label: `A via of the net "${net.net}"`, owner: net.net, net: net.net, part: undefined, sides: ['top', 'bottom'], shapes: [{ points: [via.at], radius: via.pad / 2 }], overEdge: false, pad: undefined }));
+		}
+	}
+
+	// --- which pieces touch, and which come too near
+	const group = pieces.map((_, index) => index);
+	const find = (index: number): number => {
+		while (group[index] !== index) {
+			group[index] = group[group[index]];
+			index = group[index];
+		}
+		return index;
+	};
+	interface INear { readonly a: number; readonly b: number; readonly gap: IBaseHalfBoardGap; readonly side: BaseHalfBoardSide }
+	const touching: INear[] = [];
+	const near: INear[] = [];
+	const reach = clearance + tolerance;
+	for (let a = 0; a < pieces.length; a++) {
+		for (let b = a + 1; b < pieces.length; b++) {
+			const side = pieces[a].sides.find(one => pieces[b].sides.includes(one));
+			if (!side || !baseHalfBoardBoxesNear(pieces[a].box, pieces[b].box, reach)) {
+				continue;
+			}
+			const gap = pieceGap(pieces[a], pieces[b], reach);
+			if (!gap) {
+				continue;
+			}
+			if (gap.gap <= tolerance) {
+				group[find(a)] = find(b);
+				if (pieces[a].owner !== pieces[b].owner) {
+					touching.push({ a, b, gap, side });
+				}
+			} else if (gap.gap < clearance - tolerance && pieces[a].owner !== pieces[b].owner && !(pieces[a].kind === 'pad' && pieces[b].kind === 'pad')) {
+				near.push({ a, b, gap, side });
+			}
+		}
+	}
+
+	// --- connected: the pads of each net are in one group
+	const nets: IBaseHalfBoardNetCheck[] = layout.nets.map(net => {
+		const groups = new Map<number, number[]>();
+		for (const pad of net.pads) {
+			const root = find(pad);
+			let members = groups.get(root);
+			if (!members) {
+				members = [];
+				groups.set(root, members);
+			}
+			members.push(pad);
+		}
+		if (groups.size <= 1) {
+			return { name: net.name, connected: true, pieces: [] };
+		}
+		const apart = [...groups.values()];
+		const names = apart.map(members => [...new Set(members.map(pad => layout.pads[pad].name))]);
+		findings.push({
+			kind: 'connected', nets: [net.name], parts: [...new Set(apart.slice(1).flat().map(pad => layout.pads[pad].part))], at: place(layout.pads[apart[1][0]].at), side: undefined,
+			message: `The net "${net.name}" is in ${apart.length} pieces that no copper joins: ${names.map(group => group.join(', ')).join(' | ')}.`
+		});
+		return { name: net.name, connected: false, pieces: names };
+	});
+
+	// --- clear: copper of two nets, and copper and a pad of another net
+	const about = (a: IPiece, b: IPiece) => ({
+		nets: [...new Set([a.net, b.net].filter((net): net is string => net !== undefined))],
+		parts: [...new Set([a.part, b.part].filter((part): part is string => part !== undefined))]
+	});
+	const sideWords = (side: BaseHalfBoardSide) => side === 'top' ? 'on the top' : 'on the bottom';
+	for (const pair of touching) {
+		const a = pieces[pair.a], b = pieces[pair.b];
+		findings.push({
+			kind: 'clear', ...about(a, b), at: place(pair.gap.at), side: pair.side,
+			message: `${a.label} touches ${lower(b.label)} ${sideWords(pair.side)}${a.net === undefined || b.net === undefined ? ', which is in no net' : ''}.`
+		});
+	}
+	for (const pair of near) {
+		// Copper of one piece is not too near itself, whatever it is said to be of.
+		if (find(pair.a) === find(pair.b)) {
+			continue;
+		}
+		const a = pieces[pair.a], b = pieces[pair.b];
+		findings.push({
+			kind: 'clear', ...about(a, b), at: place(pair.gap.at), side: pair.side,
+			message: `${a.label} is ${mm(pair.gap.gap)} from ${lower(b.label)} ${sideWords(pair.side)}; the least gap is ${mm(clearance)}.`
+		});
+	}
+
+	// --- wide
+	findings.push(...narrow);
+
+	// --- inside: away from the outline and from every hole
+	for (const one of pieces) {
+		if (!one.overEdge) {
+			let least: IBaseHalfBoardGap | undefined;
+			for (const shape of one.shapes) {
+				const gap = baseHalfBoardInsideGap(shape, layout.outline);
+				if (!least || gap.gap < least.gap) {
+					least = gap;
+				}
+			}
+			if (least && least.gap < edge - tolerance) {
+				findings.push({
+					kind: 'inside', nets: one.net === undefined ? [] : [one.net], parts: one.part === undefined ? [] : [one.part], at: place(least.at), side: one.sides.length === 1 ? one.sides[0] : undefined,
+					message: least.gap < -tolerance
+						? `${one.label} reaches over the board's edge.`
+						: `${one.label} is ${mm(least.gap)} from the board's edge; the least distance is ${mm(edge)}.`
+				});
+			}
+		}
+		for (const hole of layout.holes) {
+			// A pad and a hole of one footprint are where their footprint has them.
+			if (hole.part !== undefined && hole.part === one.part) {
+				continue;
+			}
+			const shape: IBaseHalfBoardShape = { points: [hole.at], radius: hole.diameter / 2 };
+			const gap = pieceGap(one, piece({ kind: 'via', label: '', owner: '', net: undefined, part: undefined, sides: [], shapes: [shape], overEdge: false, pad: undefined }), edge + tolerance);
+			if (gap && gap.gap < edge - tolerance) {
+				const name = hole.part === undefined ? `the hole "${hole.name}"` : `a hole of "${hole.part}"`;
+				findings.push({
+					kind: 'inside', nets: one.net === undefined ? [] : [one.net], parts: [...new Set([one.part, hole.part].filter((part): part is string => part !== undefined))], at: place(gap.gap < 0 ? hole.at : gap.at), side: one.sides.length === 1 ? one.sides[0] : undefined,
+					message: gap.gap < -tolerance
+						? `${one.label} lies over ${name}.`
+						: `${one.label} is ${mm(gap.gap)} from ${name}; the least distance is ${mm(edge)}.`
+				});
+			}
+		}
+	}
+
+	// --- parts: none in another's place, none over the edge
+	const bodies = layout.parts.map(part => {
+		const shape: IBaseHalfBoardShape = { points: part.body, radius: 0 };
+		return { part, shape, box: baseHalfBoardShapeBox(shape) };
+	});
+	for (let a = 0; a < bodies.length; a++) {
+		for (let b = a + 1; b < bodies.length; b++) {
+			if (bodies[a].part.side !== bodies[b].part.side || !baseHalfBoardBoxesNear(bodies[a].box, bodies[b].box, 0)) {
+				continue;
+			}
+			if (sharesGround(bodies[a].part.body, bodies[b].part.body)) {
+				findings.push({
+					kind: 'parts', nets: [], parts: [bodies[a].part.name, bodies[b].part.name], at: place(baseHalfBoardShapeGap(bodies[a].shape, bodies[b].shape).at), side: bodies[a].part.side,
+					message: `"${bodies[a].part.name}" and "${bodies[b].part.name}" stand in each other's place ${sideWords(bodies[a].part.side)}.`
+				});
+			}
+		}
+	}
+	for (const body of bodies) {
+		if (body.part.overEdge) {
+			continue;
+		}
+		const gap = baseHalfBoardInsideGap(body.shape, layout.outline);
+		if (gap.gap < -tolerance) {
+			findings.push({
+				kind: 'parts', nets: [], parts: [body.part.name], at: place(gap.at), side: body.part.side,
+				message: `"${body.part.name}" stands over the board's edge, and its footprint does not say that it hangs over it.`
+			});
+		}
+	}
+
+	// --- where the copper of each side lies
+	const extent = (side: BaseHalfBoardSide) => {
+		const boxes = pieces.filter(one => one.sides.includes(side)).map(one => one.box);
+		if (boxes.length === 0) {
+			return undefined;
+		}
+		const box = boxAround(boxes);
+		return { min: [roundBaseHalfBoardNumber(box.min[0]), roundBaseHalfBoardNumber(box.min[1])] as const, max: [roundBaseHalfBoardNumber(box.max[0]), roundBaseHalfBoardNumber(box.max[1])] as const };
+	};
+	return { nets, findings, extents: { top: extent('top'), bottom: extent('bottom') } };
+}
+
+/**
+ * Whether two outlines share ground: a corner of one, the middle of one of
+ * its sides, or its own middle lies within the other, or their sides cross.
+ * Outlines that only share a side or a corner do not, so that two parts
+ * placed side by side are not in each other's place.
+ */
+function sharesGround(a: readonly BaseHalfBoardVec2[], b: readonly BaseHalfBoardVec2[]): boolean {
+	if (a.length < 3 || b.length < 3) {
+		return false;
+	}
+	const tolerance = BASEHALF_BOARD_TOLERANCE;
+	const within = (point: BaseHalfBoardVec2, outline: readonly BaseHalfBoardVec2[]) => baseHalfBoardInsideGap({ points: [point], radius: 0 }, outline).gap > tolerance;
+	const middle = (points: readonly BaseHalfBoardVec2[]): BaseHalfBoardVec2 => [points.reduce((sum, point) => sum + point[0], 0) / points.length, points.reduce((sum, point) => sum + point[1], 0) / points.length];
+	// The middles of the sides find two outlines of one width, of which one is moved along the other.
+	const marks = (points: readonly BaseHalfBoardVec2[]): BaseHalfBoardVec2[] => [...points, ...points.map((point, index) => middle([point, points[(index + 1) % points.length]])), middle(points)];
+	if (marks(a).some(mark => within(mark, b)) || marks(b).some(mark => within(mark, a))) {
+		return true;
+	}
+	// Two outlines may cross with no corner of either inside the other, as the bars of a plus sign do.
+	const turn = (p: BaseHalfBoardVec2, q: BaseHalfBoardVec2, r: BaseHalfBoardVec2) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+	for (let i = 0; i < a.length; i++) {
+		const a0 = a[i], a1 = a[(i + 1) % a.length];
+		for (let j = 0; j < b.length; j++) {
+			const b0 = b[j], b1 = b[(j + 1) % b.length];
+			const d1 = turn(a0, a1, b0), d2 = turn(a0, a1, b1), d3 = turn(b0, b1, a0), d4 = turn(b0, b1, a1);
+			if (((d1 > tolerance && d2 < -tolerance) || (d1 < -tolerance && d2 > tolerance)) && ((d3 > tolerance && d4 < -tolerance) || (d3 < -tolerance && d4 > tolerance))) {
+				return true;
+			}
+		}
+	}
+	return false;
+}

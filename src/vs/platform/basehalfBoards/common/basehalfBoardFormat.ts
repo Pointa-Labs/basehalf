@@ -1,0 +1,171 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { BaseHalfWorldProfile, IBaseHalfWorldFileError } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+
+/**
+ * A board as its file gives it, after reading: every number worked out, every
+ * default filled in, every footprint as its pads (docs/specs/boards.md, "The
+ * board file"). Lengths are millimetres and angles degrees; `x` is to the
+ * right and `y` away from the viewer, seen from the board's top.
+ */
+
+/** The end of a board file's name, in lower case. */
+export const BASEHALF_BOARD_FILE_SUFFIX = '.board.json';
+
+/** The version of the format this BaseHalf reads and writes. */
+export const BASEHALF_BOARD_FORMAT_VERSION = 1;
+
+/** The most parts and nets a board may have, until a larger board was measured (Boards, "Limits"). */
+export const BASEHALF_BOARD_MOST_PARTS = 200;
+export const BASEHALF_BOARD_MOST_NETS = 300;
+
+/** How long the drawing of the copper may take, in milliseconds (Boards, "Limits"). */
+export const BASEHALF_BOARD_ROUTING_TIME = 60000;
+
+/** Whether a file of this name is a board file. */
+export function isBaseHalfBoardFileName(name: string): boolean {
+	return name.length > BASEHALF_BOARD_FILE_SUFFIX.length && name.toLowerCase().endsWith(BASEHALF_BOARD_FILE_SUFFIX);
+}
+
+export type BaseHalfBoardVec2 = readonly [number, number];
+
+/** A side of the board. The top is the side at the greater `z`. */
+export type BaseHalfBoardSide = 'top' | 'bottom';
+
+/** The least distances and sizes the board is made with. */
+export interface IBaseHalfBoardRules {
+	/** The least gap between copper of two nets. */
+	readonly clearance: number;
+	/** The width of a trace whose net gives none. */
+	readonly width: number;
+	/** The pad and the drill of a via, as diameters. */
+	readonly via: BaseHalfBoardVec2;
+	/** The least distance of copper from the board's edge and from a hole. */
+	readonly edge: number;
+}
+
+export const BASEHALF_BOARD_DEFAULT_RULES: IBaseHalfBoardRules = { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3 };
+
+/** The thickness of a board whose file gives none. */
+export const BASEHALF_BOARD_DEFAULT_THICKNESS = 1.6;
+
+/**
+ * One pad of a footprint, where the footprint has it: before its part is
+ * turned, mirrored, or moved.
+ */
+export interface IBaseHalfBoardFootprintPad {
+	/** The number of the pin the pad is soldered to, as the footprint counts it. */
+	readonly pin: string;
+	/** The middle of the pad. */
+	readonly at: BaseHalfBoardVec2;
+	/** The width and the height of the pad, before it is turned. */
+	readonly size: BaseHalfBoardVec2;
+	/** The radius of the pad's corners: 0 for a rectangle, half the shorter side for a circle or a rounded slot. */
+	readonly round: number;
+	/** How far the pad is turned in its footprint, counter to the clock. */
+	readonly rotate: number;
+	/**
+	 * The hole through a pad that has one, as its width and height, turned as
+	 * the pad is: two equal numbers for a round hole. A pad with a hole has
+	 * copper on both sides of the board; a pad without one on its part's side.
+	 */
+	readonly drill: BaseHalfBoardVec2 | undefined;
+	/** The corners of a pad that is no rectangle, about `at`; `size` is then the box around them. */
+	readonly corners: readonly BaseHalfBoardVec2[] | undefined;
+}
+
+/** The copper a part is soldered to, and what else its footprint has, about the footprint's own origin. */
+export interface IBaseHalfBoardFootprint {
+	readonly pads: readonly IBaseHalfBoardFootprintPad[];
+	/** Holes through the board that carry no copper. */
+	readonly holes: readonly { readonly at: BaseHalfBoardVec2; readonly diameter: number }[];
+	/** The lines printed on the board beside the part. */
+	readonly lines: readonly { readonly points: readonly BaseHalfBoardVec2[]; readonly width: number }[];
+	/** The outline of the place the part takes on the board, or nothing for the box around its pads and holes. */
+	readonly body: readonly BaseHalfBoardVec2[] | undefined;
+	/** Whether the part is made to hang over the board's edge. */
+	readonly overEdge: boolean;
+}
+
+/**
+ * The library of footprints: the footprint of a name, or, for a name it does
+ * not read, a sentence that says why. The engine gives it
+ * (basehalfBoardEngine.ts); the reader of a board file asks it.
+ */
+export type BaseHalfBoardFootprintLibrary = (name: string) => IBaseHalfBoardFootprint | string;
+
+export interface IBaseHalfBoardHole {
+	/** The hole's name, unique among parts and holes. */
+	readonly name: string;
+	readonly line: number;
+	readonly path: string;
+	readonly at: BaseHalfBoardVec2;
+	readonly diameter: number;
+}
+
+export interface IBaseHalfBoardPart {
+	/** The part's name, unique among parts and holes: `R1`. */
+	readonly name: string;
+	/** The line of the file the part starts on, counted from 1. */
+	readonly line: number;
+	/** Where the part is in the file, such as `parts[3]`. */
+	readonly path: string;
+	/** The name of the footprint, or nothing for a footprint whose pads the file gives. */
+	readonly footprintName: string | undefined;
+	readonly footprint: IBaseHalfBoardFootprint;
+	/** Where the footprint's origin is on the board. */
+	readonly at: BaseHalfBoardVec2;
+	/** How far the part is turned, counter to the clock seen from the top. */
+	readonly rotate: number;
+	readonly side: BaseHalfBoardSide;
+	/** What is printed in the list of parts: `10uF`. */
+	readonly value: string | undefined;
+	/** The maker's number, for buying the part. */
+	readonly part: string | undefined;
+	/** The height of the part's body above the board. */
+	readonly height: number | undefined;
+	/** The names the file gives to pins, each with the number of its pad. */
+	readonly pins: ReadonlyMap<string, string>;
+}
+
+/** One pin of a net. */
+export interface IBaseHalfBoardNetPin {
+	/** The pin as the file writes it: `U1.VIN`. */
+	readonly text: string;
+	readonly part: string;
+	/** The number of the pin's pad. */
+	readonly pin: string;
+}
+
+export interface IBaseHalfBoardNet {
+	/** The net's name, unique among nets. */
+	readonly name: string;
+	readonly line: number;
+	readonly path: string;
+	readonly pins: readonly IBaseHalfBoardNetPin[];
+	/** The width of the net's traces. */
+	readonly width: number;
+}
+
+export interface IBaseHalfBoard {
+	/** The parameters by name, in the order of the file. */
+	readonly parameters: ReadonlyMap<string, number>;
+	/** The board's one closed outline, in the plane of `x` and `y`. */
+	readonly outline: BaseHalfWorldProfile;
+	readonly thickness: number;
+	readonly rules: IBaseHalfBoardRules;
+	readonly holes: readonly IBaseHalfBoardHole[];
+	readonly parts: readonly IBaseHalfBoardPart[];
+	readonly nets: readonly IBaseHalfBoardNet[];
+}
+
+/** What is wrong with a board file, at one place of it: as a world file's errors are. */
+export type IBaseHalfBoardFileError = IBaseHalfWorldFileError;
+
+/** A board file read: the board, or what is wrong with the file. */
+export type BaseHalfBoardReading =
+	| { readonly board: IBaseHalfBoard; readonly errors?: undefined }
+	| { readonly board?: undefined; readonly errors: readonly IBaseHalfBoardFileError[] };

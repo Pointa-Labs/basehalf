@@ -1,0 +1,75 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { IBaseHalfBoardCopper } from '../../common/basehalfBoardCopper.js';
+import { IBaseHalfBoardEngine, IBaseHalfBoardRouting, buildBaseHalfBoard } from '../../common/basehalfBoardEngine.js';
+import { IBaseHalfBoard } from '../../common/basehalfBoardFormat.js';
+import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
+import { baseHalfBoardReport } from '../../common/basehalfBoardReport.js';
+import { testFootprints } from './basehalfBoardTestFootprints.js';
+
+/**
+ * The build of a board and its report (docs/specs/boards.md, "Building"),
+ * with a router that gives the copper a test hands it: what the engine does
+ * with a router's answer, whatever router gave it.
+ */
+suite('BaseHalf boards: the build and its report (D162)', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	function board(nets: string): IBaseHalfBoard {
+		const reading = readBaseHalfBoard(`{
+			"board": 1,
+			"outline": { "rect": [20, 10] },
+			"parts": [ { "name": "R1", "footprint": "0603", "at": [-5, 0] }, { "name": "R2", "footprint": "0603", "at": [5, 0] } ],
+			"nets": [ ${nets} ]
+		}`, testFootprints);
+		assert.deepStrictEqual(reading.errors, undefined);
+		return reading.board!;
+	}
+
+	function engine(routing: IBaseHalfBoardRouting | undefined): IBaseHalfBoardEngine {
+		return {
+			footprint: testFootprints,
+			route: () => {
+				assert.ok(routing, 'a board without a net is not given to the router');
+				return routing;
+			},
+			fabricate: () => []
+		};
+	}
+
+	const joined: IBaseHalfBoardCopper = { nets: [{ net: 'A', traces: [{ side: 'top', width: 0.1, points: [[-4.175, 0], [4.175, 0]] }], vias: [] }] };
+	let time = 0;
+	const now = () => time += 250;
+
+	test('a board whose nets the copper joins is ok, and its report counts what it has', () => {
+		const build = buildBaseHalfBoard(board('{ "name": "A", "pins": ["R1.2", "R2.1"] }'), engine({ copper: joined, finished: true, reason: undefined }), { now });
+		assert.strictEqual(build.routingTime, 250);
+		assert.deepStrictEqual(baseHalfBoardReport(build), { ok: true, parts: 2, nets: 1, vias: 0, copperLength: 8.35, connected: [{ net: 'A', connected: true }], findings: [] });
+	});
+
+	test('a trace the router drew narrower than its net asks is widened before the check, and what was drawn is kept beside it', () => {
+		const build = buildBaseHalfBoard(board('{ "name": "A", "pins": ["R1.2", "R2.1"], "width": 0.4 }'), engine({ copper: joined, finished: true, reason: undefined }), { now });
+		assert.deepStrictEqual([build.routing.copper.nets[0].traces[0].width, build.copper.nets[0].traces[0].width], [0.1, 0.4]);
+		assert.deepStrictEqual(build.check.findings, []);
+		// The copper of the top as it was checked: the pads, and the trace 0.4 wide.
+		assert.deepStrictEqual(build.check.extents.top, { min: [-6.225, -0.475], max: [6.225, 0.475] });
+	});
+
+	test('a board whose copper was not drawn to the end is not ok, and its report says why', () => {
+		const build = buildBaseHalfBoard(board('{ "name": "A", "pins": ["R1.2", "R2.1"] }'), engine({ copper: { nets: [] }, finished: false, reason: 'The copper was not drawn within 60 seconds.' }), { now });
+		const report = baseHalfBoardReport(build);
+		assert.deepStrictEqual([report.ok, report.routing, report.connected], [false, 'The copper was not drawn within 60 seconds.', [{ net: 'A', connected: false, pieces: [['R1.2'], ['R2.1']] }]]);
+		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.nets, finding.at]), [['connected', ['A'], [4.175, 0]]]);
+		// Copper that joins every net does not make a board ok whose drawing did not finish.
+		assert.strictEqual(baseHalfBoardReport(buildBaseHalfBoard(board('{ "name": "A", "pins": ["R1.2", "R2.1"] }'), engine({ copper: joined, finished: false, reason: 'The router found no path for the net "B".' }), { now })).ok, false);
+	});
+
+	test('a board without a net has no copper to draw and is ok', () => {
+		assert.deepStrictEqual(baseHalfBoardReport(buildBaseHalfBoard(board(''), engine(undefined), { now })), { ok: true, parts: 2, nets: 0, vias: 0, copperLength: 0, connected: [], findings: [] });
+	});
+});

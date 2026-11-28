@@ -1,0 +1,489 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { Node } from '../../../base/common/json.js';
+import { BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalfWorlds/common/basehalfWorldFileReader.js';
+import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
+import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardRules } from './basehalfBoardFormat.js';
+import { baseHalfBoardOutlinePolygon } from './basehalfBoardGeometry.js';
+
+/**
+ * Reads the text of a board file (docs/specs/boards.md, "The board file").
+ * Every error names its place and its line, and a file with an error gives no
+ * board. The library of footprints is asked for each footprint that is named;
+ * the one who calls gives it.
+ */
+export function readBaseHalfBoard(text: string, footprints: BaseHalfBoardFootprintLibrary): BaseHalfBoardReading {
+	return new BoardReader(text, footprints).read();
+}
+
+/** What the name of a net and of a pin is: as a name of a world file, and it may start with a digit, as `5V` and `3V3` do. */
+const NET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+type Fields = BaseHalfWorldFileFields;
+
+/** A part as far as the nets need it: the numbers of its pads and the names the file gives to pins. */
+interface IPartPins {
+	readonly pads: ReadonlySet<string>;
+	readonly names: ReadonlyMap<string, string>;
+}
+
+function quoted(values: Iterable<string>): string {
+	return [...values].map(value => `"${value}"`).join(', ');
+}
+
+class BoardReader extends BaseHalfWorldFileReader {
+
+	/** The footprints that were asked for, by name, so that each is made once. */
+	private readonly named = new Map<string, IBaseHalfBoardFootprint | string>();
+
+	constructor(text: string, private readonly footprints: BaseHalfBoardFootprintLibrary) {
+		super(text, 'A board file');
+	}
+
+	read(): BaseHalfBoardReading {
+		const root = this.parse();
+		if (!root) {
+			return { errors: this.errors };
+		}
+		const top = this.fields(root, '', ['board', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets']);
+		if (!top) {
+			return { errors: this.errors };
+		}
+		const version = top.get('board');
+		if (!version) {
+			this.fail('board', root, 'A board file says its version: "board": 1.');
+		} else if (version.type !== 'number' || !Number.isInteger(version.value) || version.value < 1) {
+			this.fail('board', version, '"board" is the version of the format, 1.');
+		} else if (version.value > BASEHALF_BOARD_FORMAT_VERSION) {
+			this.fail('board', version, `This board was written for a later BaseHalf (version ${version.value} of the format); this one reads version ${BASEHALF_BOARD_FORMAT_VERSION}.`);
+			return { errors: this.errors };
+		}
+		const parameters = top.get('parameters');
+		if (parameters) {
+			this.readParameters(parameters);
+		}
+
+		const outlineNode = top.get('outline');
+		const outline = outlineNode ? this.readProfile(outlineNode, 'outline') : this.fail('outline', root, 'A board file has an "outline".');
+		if (outline && outlineNode) {
+			try {
+				baseHalfBoardOutlinePolygon(outline);
+			} catch (error) {
+				if (!(error instanceof BaseHalfWorldOutlineError)) {
+					throw error;
+				}
+				this.fail('outline', outlineNode, `The outline cannot be drawn: ${error.message}.`);
+			}
+		}
+
+		let thickness = BASEHALF_BOARD_DEFAULT_THICKNESS;
+		const thicknessNode = top.get('thickness');
+		if (thicknessNode) {
+			const value = this.number(thicknessNode, 'thickness');
+			if (value !== undefined && !(value > 0)) {
+				this.fail('thickness', thicknessNode, `"thickness" is larger than 0; it is ${value}.`);
+			} else if (value !== undefined) {
+				thickness = value;
+			}
+		}
+		const layersNode = top.get('layers');
+		if (layersNode && (layersNode.type !== 'number' || layersNode.value !== 2)) {
+			this.fail('layers', layersNode, '"layers" is 2: a board of this version has copper on its two sides and nowhere between them.');
+		}
+		const rulesNode = top.get('rules');
+		const rules = rulesNode ? this.readRules(rulesNode) : BASEHALF_BOARD_DEFAULT_RULES;
+
+		// A part's name is unique among parts and holes.
+		const names = new Set<string>();
+		const holes: IBaseHalfBoardHole[] = [];
+		const holesNode = top.get('holes');
+		if (holesNode) {
+			if (holesNode.type !== 'array') {
+				this.fail('holes', holesNode, '"holes" is a list.');
+			} else {
+				(holesNode.children ?? []).forEach((node, index) => {
+					const hole = this.readHole(node, `holes[${index}]`, names);
+					if (hole) {
+						holes.push(hole);
+					}
+				});
+			}
+		}
+
+		const parts: IBaseHalfBoardPart[] = [];
+		// Every part that has a name, also one with an error elsewhere, so that a net is not told its part is missing.
+		const pinsOfPart = new Map<string, IPartPins | undefined>();
+		const partsNode = top.get('parts');
+		if (!partsNode) {
+			this.fail('parts', root, 'A board file has a list of "parts".');
+		} else if (partsNode.type !== 'array') {
+			this.fail('parts', partsNode, '"parts" is a list.');
+		} else {
+			const count = (partsNode.children ?? []).length;
+			if (count > BASEHALF_BOARD_MOST_PARTS) {
+				this.fail('parts', partsNode, `A board has at most ${BASEHALF_BOARD_MOST_PARTS} parts; this one has ${count}.`);
+			}
+			(partsNode.children ?? []).forEach((node, index) => {
+				const part = this.readPart(node, `parts[${index}]`, names, pinsOfPart);
+				if (part) {
+					parts.push(part);
+				}
+			});
+		}
+
+		const nets: IBaseHalfBoardNet[] = [];
+		const netsNode = top.get('nets');
+		if (netsNode) {
+			if (netsNode.type !== 'array') {
+				this.fail('nets', netsNode, '"nets" is a list.');
+			} else {
+				const count = (netsNode.children ?? []).length;
+				if (count > BASEHALF_BOARD_MOST_NETS) {
+					this.fail('nets', netsNode, `A board has at most ${BASEHALF_BOARD_MOST_NETS} nets; this one has ${count}.`);
+				}
+				const netNames = new Set<string>();
+				// The net each pin is in, by its part and the number of its pad.
+				const netOfPin = new Map<string, string>();
+				(netsNode.children ?? []).forEach((node, index) => {
+					const net = this.readNet(node, `nets[${index}]`, netNames, pinsOfPart, netOfPin, rules?.width ?? BASEHALF_BOARD_DEFAULT_RULES.width);
+					if (net) {
+						nets.push(net);
+					}
+				});
+			}
+		}
+
+		if (this.errors.length > 0 || !outline || !rules) {
+			return { errors: this.errors };
+		}
+		return { board: { parameters: this.parameters, outline, thickness, rules, holes, parts, nets } };
+	}
+
+	// --- values
+
+	private requiredVec2(fields: Fields, name: string, path: string, owner: Node): BaseHalfBoardVec2 | undefined {
+		const node = this.required(fields, name, path, owner);
+		return node ? this.vec2(node, `${path}.${name}`) : undefined;
+	}
+
+	private words(fields: Fields, name: string, path: string): string | undefined {
+		const node = fields.get(name);
+		if (!node) {
+			return undefined;
+		}
+		if (node.type !== 'string') {
+			return this.fail(`${path}.${name}`, node, `"${name}" is text in quotes.`);
+		}
+		return node.value;
+	}
+
+	// --- rules and holes
+
+	private readRules(node: Node): IBaseHalfBoardRules | undefined {
+		const before = this.errors.length;
+		const fields = this.fields(node, 'rules', ['clearance', 'width', 'via', 'edge']);
+		if (!fields) {
+			return undefined;
+		}
+		const defaults = BASEHALF_BOARD_DEFAULT_RULES;
+		const clearance = fields.has('clearance') ? this.positive(fields, 'clearance', 'rules', node) : defaults.clearance;
+		const width = fields.has('width') ? this.positive(fields, 'width', 'rules', node) : defaults.width;
+		let via: BaseHalfBoardVec2 | undefined = defaults.via;
+		const viaNode = fields.get('via');
+		if (viaNode) {
+			via = this.vec2(viaNode, 'rules.via');
+			if (via && !(via[1] > 0 && via[0] > via[1])) {
+				via = this.fail('rules.via', viaNode, '"via" is the pad and the drill of a via, as diameters: the drill is larger than 0 and the pad larger than the drill.');
+			}
+		}
+		let edge: number | undefined = defaults.edge;
+		const edgeNode = fields.get('edge');
+		if (edgeNode) {
+			edge = this.number(edgeNode, 'rules.edge');
+			if (edge !== undefined && edge < 0) {
+				edge = this.fail('rules.edge', edgeNode, `"edge" is not less than 0; it is ${edge}.`);
+			}
+		}
+		if (this.errors.length > before || clearance === undefined || width === undefined || !via || edge === undefined) {
+			return undefined;
+		}
+		return { clearance, width, via, edge };
+	}
+
+	private readHole(node: Node, path: string, names: Set<string>): IBaseHalfBoardHole | undefined {
+		const before = this.errors.length;
+		const fields = this.fields(node, path, ['name', 'at', 'diameter']);
+		if (!fields) {
+			return undefined;
+		}
+		const nameNode = this.required(fields, 'name', path, node);
+		const name = nameNode ? this.name(nameNode, `${path}.name`, names, 'a hole') : undefined;
+		const at = this.requiredVec2(fields, 'at', path, node);
+		const diameter = this.positive(fields, 'diameter', path, node);
+		if (this.errors.length > before || name === undefined || !at || diameter === undefined) {
+			return undefined;
+		}
+		return { name, line: this.lineAt(node.offset), path, at, diameter };
+	}
+
+	// --- parts
+
+	private readPart(node: Node, path: string, names: Set<string>, pinsOfPart: Map<string, IPartPins | undefined>): IBaseHalfBoardPart | undefined {
+		const before = this.errors.length;
+		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'pins']);
+		if (!fields) {
+			return undefined;
+		}
+		const nameNode = this.required(fields, 'name', path, node);
+		const name = nameNode ? this.name(nameNode, `${path}.name`, names, 'a part') : undefined;
+		// A part whose name is taken is a part all the same: a net that names it is not told that there is none.
+		if (nameNode?.type === 'string' && !pinsOfPart.has(nameNode.value)) {
+			pinsOfPart.set(nameNode.value, undefined);
+		}
+
+		let footprintName: string | undefined;
+		let footprint: IBaseHalfBoardFootprint | undefined;
+		const footprintNode = this.required(fields, 'footprint', path, node);
+		if (footprintNode?.type === 'string') {
+			footprintName = footprintNode.value;
+			let found = this.named.get(footprintNode.value);
+			if (found === undefined) {
+				found = this.footprints(footprintNode.value);
+				this.named.set(footprintNode.value, found);
+			}
+			footprint = typeof found === 'string' ? this.fail(`${path}.footprint`, footprintNode, found) : found;
+		} else if (footprintNode?.type === 'object') {
+			footprint = this.readFootprint(footprintNode, `${path}.footprint`);
+		} else if (footprintNode) {
+			this.fail(`${path}.footprint`, footprintNode, '"footprint" is the name of a footprint in quotes, such as "0603", or an object with its "pads".');
+		}
+
+		const at = this.requiredVec2(fields, 'at', path, node);
+		const rotateNode = fields.get('rotate');
+		const rotate = rotateNode ? this.number(rotateNode, `${path}.rotate`) : 0;
+		let side: BaseHalfBoardSide = 'top';
+		const sideNode = fields.get('side');
+		if (sideNode) {
+			if (sideNode.type !== 'string' || (sideNode.value !== 'top' && sideNode.value !== 'bottom')) {
+				this.fail(`${path}.side`, sideNode, '"side" is "top" or "bottom".');
+			} else {
+				side = sideNode.value;
+			}
+		}
+		const value = this.words(fields, 'value', path);
+		const partNumber = this.words(fields, 'part', path);
+		let height: number | undefined;
+		const heightNode = fields.get('height');
+		if (heightNode) {
+			height = this.number(heightNode, `${path}.height`);
+			if (height !== undefined && height < 0) {
+				this.fail(`${path}.height`, heightNode, `"height" is not less than 0; it is ${height}.`);
+			}
+		}
+
+		const pins = new Map<string, string>();
+		const pinsNode = fields.get('pins');
+		const padNumbers = new Set(footprint?.pads.map(pad => pad.pin));
+		if (pinsNode && pinsNode.type !== 'object') {
+			this.fail(`${path}.pins`, pinsNode, '"pins" is an object in braces: a name and the number of its pad, for each.');
+		} else if (pinsNode) {
+			for (const property of pinsNode.children ?? []) {
+				const key = property.children?.[0];
+				const numberNode = property.children?.[1];
+				if (!key || !numberNode) {
+					continue;
+				}
+				const pinName = String(key.value);
+				const place = `${path}.pins.${pinName}`;
+				if (!NET_NAME.test(pinName)) {
+					this.fail(place, key, 'The name of a pin is letters, digits, "-", and "_".');
+					continue;
+				}
+				if (pins.has(pinName)) {
+					this.fail(place, key, `The pin "${pinName}" is given twice.`);
+					continue;
+				}
+				const number = numberNode.type === 'number' && Number.isInteger(numberNode.value) ? String(numberNode.value) : numberNode.type === 'string' ? numberNode.value : undefined;
+				if (number === undefined) {
+					this.fail(place, numberNode, `"${pinName}" is given the number of a pad of the footprint.`);
+					continue;
+				}
+				if (footprint && !padNumbers.has(number)) {
+					this.fail(place, numberNode, `The footprint has no pad numbered ${number}; its pads are ${[...padNumbers].join(', ')}.`);
+					continue;
+				}
+				if (padNumbers.has(pinName) && pinName !== number) {
+					this.fail(place, key, `"${pinName}" is the number of a pad of this footprint, so it is not the name of another.`);
+					continue;
+				}
+				pins.set(pinName, number);
+			}
+		}
+
+		if (this.errors.length > before || name === undefined || !footprint || !at || rotate === undefined) {
+			return undefined;
+		}
+		pinsOfPart.set(name, { pads: padNumbers, names: pins });
+		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, pins };
+	}
+
+	/** A footprint whose pads the file gives. */
+	private readFootprint(node: Node, path: string): IBaseHalfBoardFootprint | undefined {
+		const before = this.errors.length;
+		const fields = this.fields(node, path, ['pads', 'overEdge']);
+		if (!fields) {
+			return undefined;
+		}
+		let overEdge = false;
+		const overEdgeNode = fields.get('overEdge');
+		if (overEdgeNode) {
+			if (overEdgeNode.type !== 'boolean') {
+				this.fail(`${path}.overEdge`, overEdgeNode, '"overEdge" is true for a part that is made to hang over the board\'s edge, or false.');
+			} else {
+				overEdge = overEdgeNode.value;
+			}
+		}
+		const pads: IBaseHalfBoardFootprintPad[] = [];
+		const padsNode = this.required(fields, 'pads', path, node);
+		if (padsNode && (padsNode.type !== 'array' || (padsNode.children ?? []).length === 0)) {
+			this.fail(`${path}.pads`, padsNode, '"pads" is a list with at least one pad.');
+		} else if (padsNode) {
+			(padsNode.children ?? []).forEach((child, index) => {
+				const pad = this.readPad(child, `${path}.pads[${index}]`);
+				if (pad) {
+					pads.push(pad);
+				}
+			});
+		}
+		return this.errors.length > before ? undefined : { pads, holes: [], lines: [], body: undefined, overEdge };
+	}
+
+	private readPad(node: Node, path: string): IBaseHalfBoardFootprintPad | undefined {
+		const before = this.errors.length;
+		const fields = this.fields(node, path, ['pin', 'at', 'size', 'round', 'drill']);
+		if (!fields) {
+			return undefined;
+		}
+		let pin: string | undefined;
+		const pinNode = this.required(fields, 'pin', path, node);
+		if (pinNode) {
+			if (pinNode.type === 'number' && Number.isInteger(pinNode.value) && pinNode.value >= 0) {
+				pin = String(pinNode.value);
+			} else if (pinNode.type === 'string' && NET_NAME.test(pinNode.value)) {
+				pin = pinNode.value;
+			} else {
+				this.fail(`${path}.pin`, pinNode, '"pin" is the number of the pad\'s pin: a whole number, or letters and digits in quotes.');
+			}
+		}
+		const at = this.requiredVec2(fields, 'at', path, node);
+		const sizeNode = this.required(fields, 'size', path, node);
+		let size = sizeNode ? this.vec2(sizeNode, `${path}.size`) : undefined;
+		if (size && sizeNode && !(size[0] > 0 && size[1] > 0)) {
+			size = this.fail(`${path}.size`, sizeNode, '"size" is a width and a height, each larger than 0.');
+		}
+		let round = 0;
+		const roundNode = fields.get('round');
+		if (roundNode) {
+			const value = this.number(roundNode, `${path}.round`);
+			if (value !== undefined && size && !(value >= 0 && value * 2 <= Math.min(size[0], size[1]))) {
+				this.fail(`${path}.round`, roundNode, `"round" is the radius of the pad's corners, from 0 to half its shorter side, ${Math.min(size[0], size[1]) / 2}; it is ${value}.`);
+			} else if (value !== undefined) {
+				round = value;
+			}
+		}
+		let drill: BaseHalfBoardVec2 | undefined;
+		const drillNode = fields.get('drill');
+		if (drillNode) {
+			const value = this.number(drillNode, `${path}.drill`);
+			if (value !== undefined && size && !(value > 0 && value < Math.min(size[0], size[1]))) {
+				this.fail(`${path}.drill`, drillNode, `"drill" is the diameter of the pad's hole, larger than 0 and smaller than the pad's shorter side, ${Math.min(size[0], size[1])}; it is ${value}.`);
+			} else if (value !== undefined) {
+				drill = [value, value];
+			}
+		}
+		if (this.errors.length > before || pin === undefined || !at || !size) {
+			return undefined;
+		}
+		return { pin, at, size, round, rotate: 0, drill, corners: undefined };
+	}
+
+	// --- nets
+
+	private readNet(node: Node, path: string, names: Set<string>, pinsOfPart: ReadonlyMap<string, IPartPins | undefined>, netOfPin: Map<string, string>, defaultWidth: number): IBaseHalfBoardNet | undefined {
+		const before = this.errors.length;
+		const fields = this.fields(node, path, ['name', 'pins', 'width']);
+		if (!fields) {
+			return undefined;
+		}
+		let name: string | undefined;
+		const nameNode = this.required(fields, 'name', path, node);
+		if (nameNode) {
+			if (nameNode.type !== 'string' || !NET_NAME.test(nameNode.value)) {
+				this.fail(`${path}.name`, nameNode, 'The name of a net is letters, digits, "-", and "_".');
+			} else if (names.has(nameNode.value)) {
+				this.fail(`${path}.name`, nameNode, `The name "${nameNode.value}" is used twice.`);
+			} else {
+				const value: string = nameNode.value;
+				name = value;
+				names.add(value);
+			}
+		}
+		const width = fields.has('width') ? this.positive(fields, 'width', path, node) : defaultWidth;
+		const pins: IBaseHalfBoardNetPin[] = [];
+		const pinsNode = this.required(fields, 'pins', path, node);
+		if (pinsNode && pinsNode.type !== 'array') {
+			this.fail(`${path}.pins`, pinsNode, '"pins" is a list of pins, each written as "R1.1" or "U1.VIN".');
+		} else if (pinsNode) {
+			const children = pinsNode.children ?? [];
+			children.forEach((child, index) => {
+				const pin = this.readPin(child, `${path}.pins[${index}]`, pinsOfPart);
+				if (!pin) {
+					return;
+				}
+				const key = `${pin.part}.${pin.pin}`;
+				const other = netOfPin.get(key);
+				if (other !== undefined) {
+					this.fail(`${path}.pins[${index}]`, child, other === (name ?? '')
+						? `"${pin.text}" is in this net twice.`
+						: `"${pin.text}" is in the net "${other}" too; a pin is in at most one net.`);
+					return;
+				}
+				netOfPin.set(key, name ?? '');
+				pins.push(pin);
+			});
+			if (children.length < 2) {
+				this.fail(`${path}.pins`, pinsNode, `A net connects at least two pins; ${name === undefined ? 'this one' : `"${name}"`} has ${children.length}.`);
+			}
+		}
+		if (this.errors.length > before || name === undefined || width === undefined) {
+			return undefined;
+		}
+		return { name, line: this.lineAt(node.offset), path, pins, width };
+	}
+
+	private readPin(node: Node, path: string, pinsOfPart: ReadonlyMap<string, IPartPins | undefined>): IBaseHalfBoardNetPin | undefined {
+		const text = node.type === 'string' ? node.value : '';
+		const dot = text.indexOf('.');
+		if (dot <= 0 || dot === text.length - 1) {
+			return this.fail(path, node, 'A pin is written as the name of its part, a dot, and the pin: "R1.1" or "U1.VIN".');
+		}
+		const partName = text.slice(0, dot);
+		const pinName = text.slice(dot + 1);
+		if (!pinsOfPart.has(partName)) {
+			return this.fail(path, node, `"${text}" names no part: no part is named "${partName}".`);
+		}
+		const part = pinsOfPart.get(partName);
+		if (!part) {
+			// The part has an error of its own, which is told at its place.
+			return undefined;
+		}
+		const pin = part.names.get(pinName) ?? (part.pads.has(pinName) ? pinName : undefined);
+		if (pin === undefined) {
+			return this.fail(path, node, `"${text}" names no pad of its part: "${partName}" has ${part.names.size > 0 ? `the pins ${quoted(part.names.keys())} and ` : ''}the pads ${[...part.pads].join(', ')}.`);
+		}
+		return { text, part: partName, pin };
+	}
+}

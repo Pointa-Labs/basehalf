@@ -8027,3 +8027,46 @@ system's own compiler in 18 seconds, 234 of its 235 files as they are.
 - What a person selects in a world is recorded for agents as a face by its name, so "this hole" has a meaning.
 - The skill for agents describes the format of a world file and the command.
 - Nothing of this is in a release until the first part passes its acceptance criteria in a real window.
+
+## D162 — A board is a file of parts and nets that BaseHalf's engine routes, checks, and writes for a factory (NEW, 2026-11-29)
+
+**Decision.** BaseHalf gets a second kind of file that an engine of its own builds: the board (`*.board.json`). The
+file says what is on a circuit board, where each part stands, and which pins are connected. The engine draws the
+copper between them, checks what it drew as geometry, apart from how it was drawn, and writes the files a factory
+takes. The file holds no trace: the same file gives the same copper. A command runs the engine without the window,
+as `--world` does. [Boards](specs/boards.md) is the specification. Footprints, the router, and the writer of Gerber
+files are libraries of the tscircuit project (MIT and ISC), each at an exact version behind one module of
+BaseHalf's; the check, the lists of parts, and the picture are BaseHalf's own.
+
+**Why.** The owner, 2026-11-29, on what worlds are for: "现在大语言模型已经可以让用户轻松地创造软件产品了，但是硬件产品还说不上轻松创造。主要硬件产品里面还有电路板，还有各种结构件等等一系列的难题", and in the standing goal of the work: "实现我们要实现的大方向，包括一些芯片设计等等". A product of hardware is a shell and a board; D161 gave the shell.
+
+A board follows what D161 found for a shape. An agent has a source that is text, an answer within seconds, checks
+that run, and a history. Reports of 2026 on agents that design boards agree that a description written as data,
+answered by an engine, does better than a board file written whole, where one number off a grid step breaks it.
+Measured on 2026-11-29: a board of 13 parts and 10 nets on two layers was routed from a list of parts and nets in
+0.67 s without a network, 10 of 10 nets, and a check written apart from the router found every net in one piece and
+one defect of the router (four traces narrower than asked), which is why the check is BaseHalf's own and is the
+judge.
+
+**Considered.**
+- The files of an established board program as the source, with that program as the engine. It is under a strong
+  copyleft, the user has to install it, BaseHalf cannot show what it does, and its files are the format agents
+  write worst.
+- A program in a general language as the source, as the libraries' own project has it. A hand cannot move a part
+  in a program; D161 decided the same for a shape.
+- The libraries' own data format as the file. It holds the copper with the description, and it had 83 releases in
+  three months: it is a good form to keep inside, behind BaseHalf's own file.
+- A router of BaseHalf's own. Routing is the kernel of this engine as the geometry kernel is of D161's: it is
+  taken, and what is BaseHalf's is the file, the check, and what a person sees. Two other routers under licences
+  the policy allows were tried or read; one put vias on pads, the others have no build that runs here.
+- Trusting the router's own check. It passed the traces that were too narrow.
+
+**Consequences.**
+- The first part is the file, the engine, and the command. The card of a board, the view it opens into, a board as
+  an object of a world, a hand moving a part, and running the circuit follow, each with its part of the
+  specification.
+- The libraries change every few days: each is held at one exact version, and a new one is taken only with the
+  measured board built again and its copper compared.
+- The router's bundle carries other projects' code without their notices; their licences are listed before
+  anything of this ships.
+- Nothing of this is in a release until the first part passes its acceptance criteria.
