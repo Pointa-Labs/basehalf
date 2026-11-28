@@ -15,7 +15,7 @@ import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
  */
 
 /** The version of the module's operations that this code calls. */
-export const BASEHALF_WORLD_KERNEL_VERSION = 2;
+export const BASEHALF_WORLD_KERNEL_VERSION = 3;
 
 /** The operations the module exports, by the names of the header without `bh_`'s underscore before them. */
 interface IKernelExports {
@@ -32,6 +32,7 @@ interface IKernelExports {
 	bh_extrude(plane: number, outline: number, count: number, from: number, to: number): number;
 	bh_revolve(plane: number, outline: number, count: number, axis: number, angle: number): number;
 	bh_placed(body: number, rx: number, ry: number, rz: number, mx: number, my: number, mz: number): number;
+	bh_mirrored(body: number, px: number, py: number, pz: number, nx: number, ny: number, nz: number): number;
 	bh_combine(body: number, tool: number, mode: number): number;
 	bh_fillet(body: number, edges: number, count: number, radius: number): number;
 	bh_chamfer(body: number, edges: number, count: number, distance: number): number;
@@ -224,6 +225,10 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 
 	placed(body: BaseHalfWorldBody, rotate: BaseHalfWorldVec3, move: BaseHalfWorldVec3): BaseHalfWorldBody {
 		return this.body(this.module.bh_placed(body, rotate[0], rotate[1], rotate[2], move[0], move[1], move[2]));
+	}
+
+	mirrored(body: BaseHalfWorldBody, at: BaseHalfWorldVec3, normal: BaseHalfWorldVec3): BaseHalfWorldBody {
+		return this.body(this.module.bh_mirrored(body, at[0], at[1], at[2], normal[0], normal[1], normal[2]));
 	}
 
 	combine(body: BaseHalfWorldBody, tool: BaseHalfWorldBody, mode: BaseHalfWorldMode): BaseHalfWorldBody {

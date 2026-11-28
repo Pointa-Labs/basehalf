@@ -13,6 +13,7 @@
 #include <SmApiBrep.h>
 #include <SmApiGeneral.h>
 #include <SmApiQueries.h>
+#include <SmAxis2Placement.h>
 #include <SmBrep.h>
 #include <SmEdge.h>
 #include <SmFace.h>
@@ -216,6 +217,23 @@ int bh_placed(int body, double rx, double ry, double rz, double mx, double my, d
 		{
 			check(SmApiTranslate(copy.get(), SmVector3d(mx, my, mz)), "SmApiTranslate");
 		}
+		return keep(copy.release());
+	});
+}
+
+int bh_mirrored(int body, double px, double py, double pz, double nx, double ny, double nz)
+{
+	return answer(0, [&] {
+		const double size = std::sqrt(nx * nx + ny * ny + nz * nz);
+		if (!(size > 1e-12) || !std::isfinite(size))
+		{
+			fail("the direction a mirror looks along is not all 0");
+		}
+		Owned copy(copyOf(bodyOf(body)));
+		// The kernel's plane is the points x with n . x + d = 0.
+		const SmVector3d normal(nx / size, ny / size, nz / size);
+		const SmAxis2Placement plane(normal, -(normal.x * px + normal.y * py + normal.z * pz));
+		check(copy.get()->Mirror(plane), "SmBrep::Mirror");
 		return keep(copy.release());
 	});
 }

@@ -82,6 +82,8 @@ export interface IBaseHalfWorldKernel {
 
 	/** The body turned about the fixed axes x, then y, then z, by degrees, and then moved. */
 	placed(body: BaseHalfWorldBody, rotate: BaseHalfWorldVec3, move: BaseHalfWorldVec3): BaseHalfWorldBody;
+	/** The body as a mirror shows it: the plane through `at` that looks along `normal`. */
+	mirrored(body: BaseHalfWorldBody, at: BaseHalfWorldVec3, normal: BaseHalfWorldVec3): BaseHalfWorldBody;
 	combine(body: BaseHalfWorldBody, tool: BaseHalfWorldBody, mode: BaseHalfWorldMode): BaseHalfWorldBody;
 	/** Rounds the edges, given by their places in `edges`. */
 	fillet(body: BaseHalfWorldBody, edges: readonly number[], radius: number): BaseHalfWorldBody;

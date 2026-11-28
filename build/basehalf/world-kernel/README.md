@@ -12,7 +12,7 @@ libraries SMLib and SM_API, with BaseHalf's operations written against it.
 | `basehalfWorldKernelShared.h` | What the files of the operations share: the bodies the module holds and how an operation fails. |
 | `basehalfWorldKernel.cpp` | The bodies, the reasons of failures, and the helpers every file uses. |
 | `basehalfWorldKernelSolids.cpp` | Box, cylinder, cone, sphere, torus, extrude, revolve. |
-| `basehalfWorldKernelChanges.cpp` | Placing, combining, rounding and cutting edges, hollowing. |
+| `basehalfWorldKernelChanges.cpp` | Placing, mirroring, combining, rounding and cutting edges, hollowing. |
 | `basehalfWorldKernelQueries.cpp` | Faces, edges, the face at a point, the edge near a point, the box, the measures. |
 | `basehalfWorldKernelMesh.cpp` | Triangles and edge lines for drawing. |
 | `basehalfWorldKernelStep.h` | What the two files that write a STEP file share: the text while it is written. |

@@ -54,6 +54,9 @@ int bh_revolve(const double* plane, const double* outline, int count, int axis, 
 
 // The body turned about the fixed axes x, then y, then z, about the origin, and then moved.
 int bh_placed(int body, double rx, double ry, double rz, double mx, double my, double mz);
+// The body as a mirror shows it, the mirror being the plane through a point that
+// looks along a direction.
+int bh_mirrored(int body, double px, double py, double pz, double nx, double ny, double nz);
 // mode 0: the two united; 1: the tool taken out of the body; 2: what both hold.
 int bh_combine(int body, int tool, int mode);
 // The edges, by their places in bh_edges, rounded to a radius.

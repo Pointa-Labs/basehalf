@@ -593,7 +593,21 @@ export class BaseHalfWorldBuilder {
 		try {
 			solids.push(this.kernelDoes(`make the ${step.do}`, () => this.solid(step, outline)));
 			for (const copy of copies) {
-				solids.push(this.kernelDoes('copy the solid', () => this.kernel.placed(solids[0], copy.rotate, copy.move)));
+				solids.push(this.kernelDoes('copy the solid', () => {
+					// A copy in several mirrors is mirrored in one after the other; each body but the last is let go.
+					let mirrored = solids[0];
+					for (const axis of copy.mirror?.axes ?? []) {
+						const next = this.kernel.mirrored(mirrored, copy.mirror!.at, [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0]);
+						if (mirrored !== solids[0]) {
+							this.kernel.release(mirrored);
+						}
+						mirrored = next;
+					}
+					if (mirrored === solids[0]) {
+						return this.kernel.placed(solids[0], copy.rotate, copy.move);
+					}
+					return mirrored;
+				}));
 			}
 			for (const solid of solids) {
 				const target = body;
@@ -885,9 +899,17 @@ interface IRigid {
 	readonly back: (point: BaseHalfWorldVec3) => BaseHalfWorldVec3;
 	/** A direction of the copy as it is in the first solid. */
 	readonly backDirection: (direction: BaseHalfWorldVec3) => BaseHalfWorldVec3;
+	/** The mirrors the copy is made in, in place of a turn and a move. */
+	readonly mirror?: IBaseHalfWorldCopy['mirror'];
 }
 
 function rigidOf(copy: IBaseHalfWorldCopy): IRigid {
+	if (copy.mirror) {
+		// A mirror is its own way back: a point across each mirror's plane, a direction turned over across each axis.
+		const { at, axes } = copy.mirror;
+		const flipped = (value: BaseHalfWorldVec3, about: BaseHalfWorldVec3): BaseHalfWorldVec3 => [0, 1, 2].map(axis => (axes as readonly number[]).includes(axis) ? 2 * about[axis] - value[axis] : value[axis]) as [number, number, number];
+		return { rotate: [0, 0, 0], move: [0, 0, 0], mirror: copy.mirror, back: point => flipped(point, at), backDirection: direction => flipped(direction, [0, 0, 0]) };
+	}
 	if (!copy.turn) {
 		const move = copy.move;
 		return { rotate: [0, 0, 0], move, back: point => [point[0] - move[0], point[1] - move[1], point[2] - move[2]], backDirection: direction => direction };

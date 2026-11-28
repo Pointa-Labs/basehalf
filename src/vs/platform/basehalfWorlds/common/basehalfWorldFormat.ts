@@ -70,8 +70,10 @@ interface IStepBase {
 	readonly path: string;
 }
 
-/** Where the same solid is made again: turned about a line, and then moved. */
+/** Where the same solid is made again: as a mirror shows it, turned about a line, and then moved. */
 export interface IBaseHalfWorldCopy {
+	/** The mirrors, each the plane through `at` across one of the axes `x`, `y`, `z` (0, 1, 2), or nothing. */
+	readonly mirror?: { readonly at: BaseHalfWorldVec3; readonly axes: readonly (0 | 1 | 2)[] };
 	/** The turn, about the line through `at` along `axis` (of length 1) by `angle` degrees, or nothing. */
 	readonly turn: { readonly at: BaseHalfWorldVec3; readonly axis: BaseHalfWorldVec3; readonly angle: number } | undefined;
 	readonly move: BaseHalfWorldVec3;

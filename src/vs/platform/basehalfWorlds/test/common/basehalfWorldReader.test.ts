@@ -162,8 +162,15 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 			[[90, [0, 0, 1], [0, 0, 0], [0, 0, 0]], [180, [0, 0, 1], [0, 0, 0], [0, 0, 0]], [270, [0, 0, 1], [0, 0, 0], [0, 0, 0]]]);
 		assert.deepStrictEqual(copies('{ "count": 3, "around": [0, 2, 0], "at": [5, 0, 0], "angle": 90 }').map(copy => [copy.turn?.angle, copy.turn?.axis, copy.turn?.at]),
 			[[45, [0, 1, 0], [5, 0, 0]], [90, [0, 1, 0], [5, 0, 0]]]);
+		assert.deepStrictEqual(copies('{ "mirror": "y", "at": [0, 10, 0] }'), [{ mirror: { at: [0, 10, 0], axes: [1] }, turn: undefined, move: [0, 0, 0] }]);
+		assert.deepStrictEqual(copies('{ "mirror": ["x", "z"] }').map(copy => copy.mirror?.axes), [[0], [2], [0, 2]]);
+		assert.strictEqual(copies('{ "mirror": ["x", "y", "z"] }').length, 7);
 		const refused = (written: string) => errors(oneObject(`${BOX},\n{ "name": "peg", "do": "box", "from": [0, 0, 30], "to": [1, 1, 31], "copies": ${written} }`)).map(error => [error.path, error.message]);
-		const what = '"copies" is a list of offsets, each a list of 3 numbers; or a row, { "count": 4, "step": [10, 0, 0] }; or a ring, { "count": 12, "around": "z" }.';
+		const what = '"copies" is a list of offsets, each a list of 3 numbers; or a row, { "count": 4, "step": [10, 0, 0] }; or a ring, { "count": 12, "around": "z" }; or a mirror, { "mirror": "x" }.';
+		assert.deepStrictEqual(refused('{ "mirror": "w" }'), [['objects[0].steps[1].copies.mirror', '"mirror" is "x", "y", or "z", the direction across which the solid is mirrored, or a list of two or three of them.']]);
+		assert.deepStrictEqual(refused('{ "mirror": ["x", "x"] }'), [['objects[0].steps[1].copies.mirror', '"mirror" is "x", "y", or "z", the direction across which the solid is mirrored, or a list of two or three of them.']]);
+		assert.deepStrictEqual(refused('{ "mirror": "x", "count": 2 }'), [['objects[0].steps[1].copies.count', '"count" does not go with "mirror": a mirror makes one copy, and two or three mirrors every copy they make together.']]);
+		assert.deepStrictEqual(refused('{ "mirror": "x", "around": "z", "count": 2 }'), [['objects[0].steps[1].copies', what]]);
 		assert.deepStrictEqual(refused('4'), [['objects[0].steps[1].copies', what]]);
 		assert.deepStrictEqual(refused('{ "count": 4 }'), [['objects[0].steps[1].copies', what]]);
 		assert.deepStrictEqual(refused('{ "count": 4, "step": [1, 0, 0], "around": "z" }'), [['objects[0].steps[1].copies', what]]);

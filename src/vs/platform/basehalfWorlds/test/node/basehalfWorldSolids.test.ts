@@ -199,6 +199,30 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 		assert.ok(Math.abs(third.find(face => face.names[0] === 'fin#3.+z')!.at[0] - 10) < 1e-6);
 	});
 
+	test('a solid is mirrored across one axis, or across two or three, and a mirrored copy names its faces as the first does', () => {
+		// A peg in one corner of the top, and its mirrors in the other three.
+		const pegs = part(BOX, '{ "name": "peg", "do": "box", "from": [1, 1, 30], "to": [2, 3, 31], "copies": { "mirror": ["x", "y"], "at": [5, 10, 0] } }');
+		holds(pegs, 6008);
+		const faces = builder.faceList(pegs);
+		const at = (name: string) => faces.find(face => face.names[0] === name)?.at.map(value => Math.round(value * 1e6) / 1e6);
+		// The second is the first across x: what was its far side in x is now its near one, at 10 - 2.
+		assert.strictEqual(at('peg#2.+x')?.[0], 8);
+		assert.strictEqual(at('peg#2.-x')?.[0], 9);
+		// The third is across y, and the fourth across both.
+		assert.strictEqual(at('peg#3.+y')?.[1], 17);
+		assert.deepStrictEqual([at('peg#4.+x')?.[0], at('peg#4.+y')?.[1]], [8, 17]);
+		// A shape that is not its own mirror image: an L, whose foot points the other way in the copy.
+		const ell = '"do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": { "polygon": [[1, 0], [4, 0], [4, 1], [2, 1], [2, 3], [1, 3]] }, "span": [0, 1]';
+		const pair = part(`{ "name": "ell", ${ell}, "copies": { "mirror": "x" } }`);
+		assert.deepStrictEqual([pair.bounds!.min, pair.bounds!.max], [[-4, 0, 0], [4, 3, 1]]);
+		assert.strictEqual(pair.bounds!.pieces, 2);
+		const mirrored = builder.faceList(pair).filter(face => face.names[0].startsWith('ell#2'));
+		assert.strictEqual(mirrored.length, 8);
+		// The foot's end, side.2 of the first at u = 4, is at x = -4 in the copy.
+		assert.strictEqual(Math.round(mirrored.find(face => face.names[0] === 'ell#2.side.2')!.at[0] * 1e6) / 1e6, -4);
+		holds(part(BOX, `{ "name": "ell", ${ell.replace('"at": [0, 0, 0]', '"at": [0, 0, 30]')}, "copies": { "mirror": "x", "at": [5, 0, 0] } }`), 6000 + 2 * 5);
+	});
+
 	test('a regular polygon is as wide as it is asked to be between two sides', () => {
 		const nut = part('{ "name": "nut", "do": "extrude", "plane": "xy", "at": [0, 0, 0], "profile": { "regular": 6, "across": 5 }, "span": [0, 2] }');
 		holds(nut, Math.sqrt(3) / 2 * 25 * 2);

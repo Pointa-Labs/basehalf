@@ -223,8 +223,14 @@ mode but `add`.
   turned evenly about the line through `at` (by default the origin) along
   `around` (`x`, `y`, `z`, or a direction). A ring fills a whole turn, or
   with `"angle": 90` only that much, its last solid turned by the whole
-  angle. The faces of a copy have the names of the first with the copy's
-  number after the step's name: `post#2.side`.
+  angle. Or it is a mirror, `{ "mirror": "x", "at": [0, 0, 0] }`: one copy,
+  the solid as a mirror shows it that stands at `at` and looks along `x`
+  (`x`, `y`, or `z`); with a list of two or three axes, every copy those
+  mirrors make together, three of two mirrors and seven of three, so that
+  one post in a corner and `"mirror": ["x", "y"]` are the four posts of a
+  box. The faces of a copy have the names of the first with the copy's
+  number after the step's name: `post#2.side`; in a mirrored copy a name
+  means the face that is the mirror image of the first's.
 
 ### Steps that change the body
 

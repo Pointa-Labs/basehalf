@@ -112,7 +112,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 	 * (`count`, `step`), or a ring (`count`, `around`, `at`, `angle`).
 	 */
 	private readCopies(node: Node, path: string): IBaseHalfWorldCopy[] {
-		const what = '"copies" is a list of offsets, each a list of 3 numbers; or a row, { "count": 4, "step": [10, 0, 0] }; or a ring, { "count": 12, "around": "z" }.';
+		const what = '"copies" is a list of offsets, each a list of 3 numbers; or a row, { "count": 4, "step": [10, 0, 0] }; or a ring, { "count": 12, "around": "z" }; or a mirror, { "mirror": "x" }.';
 		if (node.type === 'array') {
 			const copies: IBaseHalfWorldCopy[] = [];
 			(node.children ?? []).forEach((child, index) => {
@@ -131,15 +131,41 @@ class WorldReader extends BaseHalfWorldFileReader {
 			this.fail(path, node, what);
 			return [];
 		}
-		const fields = this.fields(node, path, ['count', 'step', 'around', 'at', 'angle']);
+		const fields = this.fields(node, path, ['count', 'step', 'around', 'at', 'angle', 'mirror']);
 		if (!fields) {
 			return [];
 		}
 		const stepNode = fields.get('step');
 		const aroundNode = fields.get('around');
-		if ((stepNode === undefined) === (aroundNode === undefined)) {
+		const mirrorNode = fields.get('mirror');
+		if ([stepNode, aroundNode, mirrorNode].filter(one => one !== undefined).length !== 1) {
 			this.fail(path, node, what);
 			return [];
+		}
+		if (mirrorNode) {
+			for (const name of ['count', 'angle']) {
+				if (fields.has(name)) {
+					this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" does not go with "mirror": a mirror makes one copy, and two or three mirrors every copy they make together.`);
+					return [];
+				}
+			}
+			// One axis, or a list of two or three different ones.
+			const letters = mirrorNode.type === 'array' ? (mirrorNode.children ?? []).map(child => child.type === 'string' ? child.value as string : '') : [mirrorNode.type === 'string' ? mirrorNode.value as string : ''];
+			const axes = letters.map(letter => ['x', 'y', 'z'].indexOf(letter));
+			if (axes.length === 0 || axes.includes(-1) || new Set(axes).size !== axes.length) {
+				this.fail(`${path}.mirror`, mirrorNode, '"mirror" is "x", "y", or "z", the direction across which the solid is mirrored, or a list of two or three of them.');
+				return [];
+			}
+			const at = this.optionalVec3(fields, 'at', path);
+			if (!at) {
+				return [];
+			}
+			// Every way of taking some of the mirrors, but none: one mirror makes one copy, two make three, three make seven.
+			const copies: IBaseHalfWorldCopy[] = [];
+			for (let chosen = 1; chosen < 1 << axes.length; chosen++) {
+				copies.push({ mirror: { at, axes: axes.filter((_, index) => chosen & (1 << index)) as (0 | 1 | 2)[] }, turn: undefined, move: [0, 0, 0] });
+			}
+			return copies;
 		}
 		const countNode = this.required(fields, 'count', path, node);
 		const count = countNode ? this.number(countNode, `${path}.count`) : undefined;
