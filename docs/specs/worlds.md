@@ -573,7 +573,9 @@ in:
   the cut leaves are drawn in a darker tone of the body's colour, so that
   what is solid is told from what is seen behind it. A view that looks
   along the plane is refused. A world with a failed step is drawn as far
-  as it built.
+  as it built. Where two of the drawn objects share space, that space is
+  drawn over the picture in red, through whatever hides it, so that an
+  agent sees where the report's interference is.
 - `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.step"}'`
   writes the bodies in the format the end of `out`'s name says. `.step` or
   `.stp` is a STEP file (ISO 10303-21, protocol 214) of the exact solids,

@@ -43,7 +43,17 @@ export interface IBaseHalfWorldPictureOptions {
 	/** What is behind the bodies, or nothing for a picture that is clear there. */
 	readonly background: BaseHalfWorldColor | undefined;
 	readonly edgeColor: BaseHalfWorldColor;
+	/**
+	 * What is drawn over the picture, through whatever hides it: each as a tint
+	 * of its colour over what is there, with its edges in that colour. The
+	 * space two objects share is drawn so. They do not change what the picture
+	 * frames.
+	 */
+	readonly marks?: readonly IBaseHalfWorldPictureBody[];
 }
+
+/** How much of a mark's colour lies over what the picture shows under it. */
+export const BASEHALF_WORLD_MARK_TINT = 0.6;
 
 export interface IBaseHalfWorldPicture {
 	readonly width: number;
@@ -150,6 +160,44 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 			const edges = body.mesh.edges;
 			for (let i = 0; i < edges.length; i += 6) {
 				drawLine(project(edges[i], edges[i + 1], edges[i + 2]), project(edges[i + 3], edges[i + 4], edges[i + 5]), half, lift, options.edgeColor, color, cover, depth, w, h);
+			}
+		}
+		// A mark is drawn after everything and through it: nothing is in front of it.
+		for (const mark of options.marks ?? []) {
+			const tinted = new Uint8Array(w * h);
+			const through = new Float32Array(w * h).fill(-Infinity);
+			const { positions, triangles } = mark.mesh;
+			for (let t = 0; t < triangles.length; t += 3) {
+				const [a, b, c] = [0, 1, 2].map(corner => {
+					const at = triangles[t + corner] * 3;
+					return project(positions[at], positions[at + 1], positions[at + 2]);
+				});
+				const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+				if (Math.abs(area) < 1e-12) {
+					continue;
+				}
+				for (let y = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))); y <= Math.min(h - 1, Math.ceil(Math.max(a[1], b[1], c[1]))); y++) {
+					for (let x = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))); x <= Math.min(w - 1, Math.ceil(Math.max(a[0], b[0], c[0]))); x++) {
+						const px = x + 0.5, py = y + 0.5;
+						const wa = ((b[0] - px) * (c[1] - py) - (c[0] - px) * (b[1] - py)) / area;
+						const wb = ((c[0] - px) * (a[1] - py) - (a[0] - px) * (c[1] - py)) / area;
+						const index = y * w + x;
+						if (wa < 0 || wb < 0 || 1 - wa - wb < 0 || tinted[index]) {
+							continue;
+						}
+						// Each point is tinted once, however many of the mark's faces lie over it.
+						tinted[index] = 1;
+						for (let channel = 0; channel < 3; channel++) {
+							const under = cover[index] ? color[index * 3 + channel] : (options.background?.[channel] ?? 0);
+							color[index * 3 + channel] = under + (mark.color[channel] - under) * BASEHALF_WORLD_MARK_TINT;
+						}
+						cover[index] = 1;
+					}
+				}
+			}
+			const edges = mark.mesh.edges;
+			for (let i = 0; i < edges.length; i += 6) {
+				drawLine(project(edges[i], edges[i + 1], edges[i + 2]), project(edges[i + 3], edges[i + 4], edges[i + 5]), half, 0, mark.color, color, cover, through, w, h);
 			}
 		}
 	}

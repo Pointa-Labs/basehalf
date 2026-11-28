@@ -203,6 +203,26 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		const tone = [0x40, 0xa0, 0x60].map(value => Math.round(value * 0.62));
 		const dark = (counted: Map<string, number>) => [...counted].filter(([colour]) => colour.split(',').map(Number).every((value, index) => Math.abs(value - tone[index]) <= 40 && value < [0x40, 0xa0, 0x60][index] * 0.8)).reduce((sum, [, times]) => sum + times, 0);
 		assert.ok(dark(open) > 300 && dark(open) > 4 * dark(whole), `${dark(open)} and ${dark(whole)}`);
+		// A ball sunk into the cup's floor from below shares space with it: the space is drawn in red, seen through the cup from above.
+		await fs.writeFile(join(folder, 'sunk.world.json'), `{ "world": 1, "objects": [
+			{ "name": "cup", "color": "#40a060", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 20, 30] } ] },
+			{ "name": "ball", "color": "#4060c0", "steps": [ { "name": "body", "do": "sphere", "center": [5, 10, 0], "radius": 3 } ] } ] }`);
+		const shared = await run({ picture: 'sunk.world.json', out: 'cut.png', size: [200, 150], view: 'top' });
+		assert.deepStrictEqual([shared.exitCode, (shared.output as IReport).ok, (shared.output as IReport).written], [1, false, 'cut.png']);
+		const sunk = await fs.readFile(join(folder, 'cut.png'));
+		const raw = inflateSync(sunk.subarray(41, 41 + sunk.readUInt32BE(33)));
+		let reddish = 0;
+		for (let y = 0; y < 150; y++) {
+			for (let x = 0; x < 200; x++) {
+				const at = y * (200 * 4 + 1) + 1 + x * 4;
+				if (raw[at] > 150 && raw[at] > 1.3 * raw[at + 1] && raw[at] > 1.3 * raw[at + 2]) {
+					reddish++;
+				}
+			}
+		}
+		assert.ok(reddish > 150, `${reddish}`);
+		await fs.rm(join(folder, 'cut.png'));
+		await fs.rm(join(folder, 'sunk.world.json'));
 		const refused = await run({ picture: 'pair.world.json', out: 'cut.png', view: 'front', section: { x: 5 } });
 		assert.deepStrictEqual([refused.exitCode, (refused.output as IReport).error], [1, 'The view "front" looks along the plane x = 5, so the cut would not be seen. Take a view that looks at it, such as "iso".']);
 		const none = await run({ picture: 'pair.world.json', out: 'cut.png', hide: ['knob'] });

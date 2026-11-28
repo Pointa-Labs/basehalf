@@ -16,6 +16,8 @@ export const BASEHALF_WORLD_BODY_COLOR: BaseHalfWorldColor = [205, 210, 217];
 /** What is behind the bodies in a picture for an agent. */
 export const BASEHALF_WORLD_PICTURE_BACKGROUND: BaseHalfWorldColor = [246, 247, 249];
 export const BASEHALF_WORLD_PICTURE_EDGE: BaseHalfWorldColor = [46, 52, 62];
+/** The colour of the space two objects share, in a picture that an agent looks at. */
+export const BASEHALF_WORLD_PICTURE_SHARED: BaseHalfWorldColor = [214, 40, 40];
 
 /** The red, green, and blue of a colour written as `#rrggbb`. */
 export function baseHalfWorldColor(text: string | undefined): BaseHalfWorldColor {

@@ -12,7 +12,7 @@ import { BaseHalfWorldBuilder, baseHalfWorldReport, IBaseHalfWorldBuild } from '
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
-import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
+import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, BASEHALF_WORLD_PICTURE_SHARED, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, drawBaseHalfWorldPicture, IBaseHalfWorldMesh, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
@@ -243,7 +243,8 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			return { exitCode: report.ok ? 0 : 1, output: report };
 		}
 		// A world that is right says so in a word; one that is not says what `check` says.
-		const ok = build.ok && builder.interferences(build).length === 0;
+		const interferences = builder.interferences(build);
+		const ok = build.ok && interferences.length === 0;
 		const said = (): object => ok ? { ok } : baseHalfWorldReport(build, builder);
 		let bytes: Uint8Array;
 		try {
@@ -275,7 +276,12 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				if (bodies.length === 0) {
 					return { exitCode: 1, output: { ...said(), written: null, error: 'The section takes every body away, so nothing was written.' } };
 				}
-				const picture = drawBaseHalfWorldPicture(bodies, { width: request.size[0], height: request.size[1], view: request.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE });
+				// The space two of the drawn objects share is drawn over the picture, through what hides it.
+				const marks = interferences.filter(pair => meant.has(pair.a) && meant.has(pair.b)).flatMap(pair => {
+					const mesh = builder.sharedMesh(build, pair);
+					return mesh ? [{ mesh, color: BASEHALF_WORLD_PICTURE_SHARED }] : [];
+				});
+				const picture = drawBaseHalfWorldPicture(bodies, { width: request.size[0], height: request.size[1], view: request.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE, marks });
 				bytes = encodeBaseHalfWorldPng(picture, raw => deflateSync(raw));
 			} else if (request.out.toLowerCase().endsWith('.stl')) {
 				bytes = encodeBaseHalfWorldStl(objects.map(object => builder.mesh(object, request.tolerance)!));
