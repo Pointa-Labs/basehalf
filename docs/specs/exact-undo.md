@@ -287,7 +287,9 @@ Not in scope, and unchanged:
   to remove that is not there.
 - The step says what becomes of the versions it keeps when the window
   closes: they go to the Trash, or they are deleted for good when its feature
-  keeps elsewhere what the user may want of them
+  keeps elsewhere what the user may want of them, or when the step changed
+  what a text file says and the file is still there, as a change of a
+  [world by hand](worlds.md#changing-a-world-by-hand) does
   ([When the kept versions go to the Trash](#when-the-kept-versions-go-to-the-trash)).
 - A version that the step, its undo, or its redo moves into the place of a
   file takes the time of then as its modification time, as a save would.

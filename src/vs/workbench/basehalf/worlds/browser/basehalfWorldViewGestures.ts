@@ -11,8 +11,25 @@ import { baseHalfZoomFactor } from '../../cardDetail/common/basehalfCardDetailZo
 import { followBaseHalfControlKey } from '../../ui/browser/basehalfControlKey.js';
 import { IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
 
+/**
+ * A handle of the view that took a press, such as an arrow that moves an
+ * object (docs/specs/worlds.md, "Changing a world by hand"): the drag is its
+ * own until the button is let go.
+ */
+export interface IBaseHalfWorldViewGrab {
+	/** The pointer is at a place of the view. `free` says that the zoom key is held. */
+	move(at: IBaseHalfWorldViewPoint, free: boolean): void;
+	/** The button was let go, or, when `completed` is false, the drag was taken away. */
+	end(completed: boolean): void;
+}
+
 /** What the pointer and the wheel ask of the world view (docs/specs/worlds.md, "The world view"). */
 export interface IBaseHalfWorldViewGestureTarget {
+	/**
+	 * The main button went down at a place. A handle there takes the drag:
+	 * the world is then neither turned nor clicked.
+	 */
+	press(at: IBaseHalfWorldViewPoint): IBaseHalfWorldViewGrab | undefined;
 	/** A drag with the main button is about to turn the world. */
 	beginTurn(): void;
 	/** The drag went on by this many pixels to the right and down. */
@@ -32,8 +49,9 @@ const CLICK_SLOP = 3;
 
 /**
  * Hears the pointer and the wheel on the element the world is drawn on. A
- * drag with the main button turns the world, and one with the middle or the
- * right button moves it, as such a drag moves the canvas. The wheel is read
+ * drag with the main button turns the world, unless it began on a handle of
+ * the view, and one with the middle or the right button moves it, as such a
+ * drag moves the canvas. The wheel is read
  * as the canvas reads it: a pinch zooms at the pointer, and a scroll of two
  * fingers or of a mouse wheel moves the world or zooms it as the canvas's
  * setting says, the other with the zoom key held.
@@ -45,7 +63,10 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 		return { x: event.clientX - box.left, y: event.clientY - box.top };
 	};
 
-	let drag: { readonly pointer: number; readonly button: number; readonly startX: number; readonly startY: number; lastX: number; lastY: number; moved: boolean } | undefined;
+	// The zoom key frees a drag of a handle from its steps: Command where the system has it, Control elsewhere.
+	const zoomKeyHeld = (event: MouseEvent): boolean => isMacintosh ? event.metaKey : event.ctrlKey;
+
+	let drag: { readonly pointer: number; readonly button: number; readonly startX: number; readonly startY: number; lastX: number; lastY: number; moved: boolean; readonly grab: IBaseHalfWorldViewGrab | undefined } | undefined;
 	const end = (event: PointerEvent, completed: boolean): void => {
 		if (!drag || drag.pointer !== event.pointerId) {
 			return;
@@ -55,7 +76,9 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 		if (element.hasPointerCapture(event.pointerId)) {
 			element.releasePointerCapture(event.pointerId);
 		}
-		if (completed && !ended.moved && ended.button === 0) {
+		if (ended.grab) {
+			ended.grab.end(completed);
+		} else if (completed && !ended.moved && ended.button === 0) {
 			target.click(at(event));
 		}
 	};
@@ -64,7 +87,8 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 			if (drag || event.button > 2) {
 				return;
 			}
-			drag = { pointer: event.pointerId, button: event.button, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
+			const grab = event.button === 0 ? target.press(at(event)) : undefined;
+			drag = { pointer: event.pointerId, button: event.button, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false, grab };
 			// The drag goes on outside the view. A pointer that is no longer down cannot be held, and then the drag ends where it leaves.
 			try {
 				element.setPointerCapture(event.pointerId);
@@ -78,6 +102,10 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 		}),
 		addDisposableListener(element, 'pointermove', (event: PointerEvent) => {
 			if (!drag || drag.pointer !== event.pointerId) {
+				return;
+			}
+			if (drag.grab) {
+				drag.grab.move(at(event), zoomKeyHeld(event));
 				return;
 			}
 			if (!drag.moved) {

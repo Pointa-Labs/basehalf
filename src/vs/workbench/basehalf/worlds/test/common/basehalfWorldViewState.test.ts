@@ -15,7 +15,6 @@ import {
 	baseHalfWorldSelectionAt,
 	baseHalfWorldSelectionForAgents,
 	baseHalfWorldSharedVolumeText,
-	baseHalfWorldSharingBodies,
 	baseHalfWorldStepOfFace,
 	IBaseHalfWorldViewObject,
 	keepBaseHalfWorldSelection
@@ -160,10 +159,6 @@ suite('BaseHalf: what the world view holds of a built world', () => {
 		]);
 		// Three figures that count, whatever the size.
 		assert.deepStrictEqual([85.3492, 200.00004, 12345.6, 0.0012349, 1.5, 0.000002].map(baseHalfWorldSharedVolumeText), ['85.3', '200', '12300', '0.00123', '1.5', '0.000002']);
-		// The bodies of each pair, by their places, each once.
-		assert.deepStrictEqual(baseHalfWorldSharingBodies([shell, lid, open], pairs), [0, 1, 2]);
-		assert.deepStrictEqual(baseHalfWorldSharingBodies([open, shell, lid], [pairs[0]]), [1, 2]);
-		assert.deepStrictEqual(baseHalfWorldSharingBodies(objects, []), []);
 	});
 
 	test('an error of the file reads with its place and its line', () => {

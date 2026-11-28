@@ -721,20 +721,8 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 			}
 			return Promise.resolve(active.instance.redo()).catch(error => this.reportCanvasMutationError(error));
 		}));
-		this._register(UndoCommand.addImplementation(BASEHALF_CANVAS_UNDO_REDO_PRIORITY, 'basehalfCanvas', () => {
-			if (!this.geometry.isCanvasUndoRedoActive()) {
-				return false;
-			}
-			const step = this.canvasUndoRedoQueue.take(() => this.undoRedoService.canUndo(this.canvasUndoRedoSource), () => this.undoRedoService.undo(this.canvasUndoRedoSource));
-			return step && step.catch(error => this.reportCanvasMutationError(error));
-		}));
-		this._register(RedoCommand.addImplementation(BASEHALF_CANVAS_UNDO_REDO_PRIORITY, 'basehalfCanvas', () => {
-			if (!this.geometry.isCanvasUndoRedoActive()) {
-				return false;
-			}
-			const step = this.canvasUndoRedoQueue.take(() => this.undoRedoService.canRedo(this.canvasUndoRedoSource), () => this.undoRedoService.redo(this.canvasUndoRedoSource));
-			return step && step.catch(error => this.reportCanvasMutationError(error));
-		}));
+		this._register(UndoCommand.addImplementation(BASEHALF_CANVAS_UNDO_REDO_PRIORITY, 'basehalfCanvas', () => this.geometry.isCanvasUndoRedoActive() && this.undoCanvasStep()));
+		this._register(RedoCommand.addImplementation(BASEHALF_CANVAS_UNDO_REDO_PRIORITY, 'basehalfCanvas', () => this.geometry.isCanvasUndoRedoActive() && this.redoCanvasStep()));
 		this._register(this.viewportStateService.onDidImport(folders => this.geometry.onDidImportViewports(folders)));
 		this._register(toDisposable(() => {
 			for (const timer of this.badgeDescriptionTimers.values()) {
@@ -1351,6 +1339,22 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 		if (!this.pendingCanvasWarnings.includes(message)) {
 			this.pendingCanvasWarnings.push(message);
 		}
+	}
+
+	/**
+	 * Undoes the last step of the canvas, after a step that still runs (exact
+	 * undo, "One step after another"). False when there is nothing to undo
+	 * and nothing runs.
+	 */
+	undoCanvasStep(): false | Promise<void> {
+		const step = this.canvasUndoRedoQueue.take(() => this.undoRedoService.canUndo(this.canvasUndoRedoSource), () => this.undoRedoService.undo(this.canvasUndoRedoSource));
+		return step && step.catch(error => this.reportCanvasMutationError(error));
+	}
+
+	/** Does the last undone step of the canvas again, after a step that still runs. */
+	redoCanvasStep(): false | Promise<void> {
+		const step = this.canvasUndoRedoQueue.take(() => this.undoRedoService.canRedo(this.canvasUndoRedoSource), () => this.undoRedoService.redo(this.canvasUndoRedoSource));
+		return step && step.catch(error => this.reportCanvasMutationError(error));
 	}
 
 	reportCanvasMutationError(error: unknown): void {

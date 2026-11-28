@@ -663,7 +663,11 @@ export class BaseHalfCanvasCardDetailHost {
 			closeBadgePopover: () => this.view.badgeEditor.closeDetailBadgePopover(cardDetail, false),
 			takeFormatCommands: () => this.view.noteEditing.takeMarkdownRichFormatCommands(cardDetail.resource),
 			createDocumentBranch: (resource, selection) => this.view.creation.createDocumentBranch(resource, selection),
-			noteUserInteraction: () => this.view.markCanvasUserInteraction()
+			noteUserInteraction: () => this.view.markCanvasUserInteraction(),
+			// The file stays, and what it held before is text that undo holds while the window is open: no version of it goes to the Trash.
+			changeFiles: (changes, label) => this.view.keptVersions.replaceFiles(changes, { label, whenClosed: 'delete' }),
+			undo: () => void this.view.undoCanvasStep(),
+			redo: () => void this.view.redoCanvasStep()
 		};
 		const created = this.view.cardDetailSurfaceRegistryService.create(projection, this.view.detailBody, cardDetail, detailHost);
 		const { host, instance } = created;

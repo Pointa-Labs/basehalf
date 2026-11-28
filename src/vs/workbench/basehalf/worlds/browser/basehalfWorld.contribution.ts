@@ -8,13 +8,15 @@ import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { BASEHALF_WORLD_FILE_SUFFIX } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { InputFocusedContext } from '../../../../platform/contextkey/common/contextkeys.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IBaseHalfCardDetailSurfaceRegistryService } from '../../cardDetail/browser/basehalfCardDetailSurface.js';
 import { IBaseHalfCardProjectionRegistryService } from '../../cardDetail/common/basehalfCardDetail.js';
 import { BASEHALF_WORLD_PROJECTION_ID } from '../common/basehalfWorlds.js';
-import { BaseHalfWorldView, BaseHalfWorldViewFocusContext } from './basehalfWorldView.js';
+import { BaseHalfWorldObjectSelectedContext, BaseHalfWorldView, BaseHalfWorldViewFocusContext } from './basehalfWorldView.js';
 import { BASEHALF_WORLD_FIT_COMMAND_ID, BASEHALF_WORLD_ZOOM_IN_COMMAND_ID, BASEHALF_WORLD_ZOOM_OUT_COMMAND_ID } from './basehalfWorldViewControls.js';
 
 /**
@@ -80,4 +82,18 @@ KeybindingsRegistry.registerCommandAndKeybindingRule({
 	primary: KeyMod.CtrlCmd | KeyCode.Digit0,
 	secondary: [KeyMod.CtrlCmd | KeyCode.Numpad0],
 	handler: () => BaseHalfWorldView.withKeyboard?.fit()
+});
+
+// Delete and Backspace take the selected object out of the world's file while the keyboard is on the world,
+// and edit the text of a field of the panel of numbers while it is there (docs/specs/worlds.md, "Changing a
+// world by hand"). The key is a command, as the canvas's Delete is: a user gives it another key or takes it away.
+export const BASEHALF_WORLD_REMOVE_OBJECT_COMMAND_ID = 'basehalf.world.removeObject';
+KeybindingsRegistry.registerCommandAndKeybindingRule({
+	id: BASEHALF_WORLD_REMOVE_OBJECT_COMMAND_ID,
+	weight: KeybindingWeight.WorkbenchContrib + 1,
+	when: ContextKeyExpr.and(BaseHalfWorldViewFocusContext, BaseHalfWorldObjectSelectedContext, InputFocusedContext.toNegated()),
+	primary: KeyCode.Delete,
+	secondary: [KeyCode.Backspace],
+	mac: { primary: KeyCode.Delete, secondary: [KeyCode.Backspace, KeyMod.CtrlCmd | KeyCode.Backspace] },
+	handler: () => BaseHalfWorldView.withKeyboard?.removeSelectedObject()
 });

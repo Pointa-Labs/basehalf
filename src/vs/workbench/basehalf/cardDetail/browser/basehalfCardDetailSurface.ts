@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { VSBuffer } from '../../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -42,6 +43,12 @@ export interface IBaseHalfCardDetailSurfaceInstance extends IDisposable {
 /** What the header of Card Detail says of the file's saving. */
 export type BaseHalfCardDetailSaveStatus = 'saving' | 'saved' | 'error';
 
+/** What a step of a projection changes in one file of the workspace: its new bytes. */
+export interface IBaseHalfCardDetailFileChange {
+	readonly resource: URI;
+	readonly contents: VSBuffer;
+}
+
 /**
  * What a projection reaches of the Card Detail that shows it: the header's
  * save status and its places for a projection's actions, what agents see
@@ -69,6 +76,23 @@ export interface IBaseHalfCardDetailHost {
 	createDocumentBranch(resource: URI, selection: IBaseHalfDocumentSelection): Promise<void>;
 	/** The user worked in the projection, which counts as working on the canvas. */
 	noteUserInteraction(): void;
+	/**
+	 * Changes files in place as one step of the canvas's undo, named `label`
+	 * (exact undo, "Changing files in place"). A file that is refused, such
+	 * as one with changes that are not saved, fails the step with the reason
+	 * in words, and nothing is changed. The versions the step keeps for undo
+	 * are deleted when the window closes and do not go to the Trash: this is
+	 * for a change of what a file says, as typing in a note is, after which
+	 * the file is still there.
+	 */
+	changeFiles(changes: readonly IBaseHalfCardDetailFileChange[], label: string): Promise<void>;
+	/**
+	 * Undoes the last step of the canvas, as Cmd+Z does while the keyboard is
+	 * in no editor of text; `redo` does it again. A field of a projection
+	 * calls them while it holds nothing of its own to undo.
+	 */
+	undo(): void;
+	redo(): void;
 }
 
 /**
