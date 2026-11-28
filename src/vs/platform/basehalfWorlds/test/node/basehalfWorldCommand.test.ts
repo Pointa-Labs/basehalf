@@ -241,6 +241,21 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		const lid = await triangles({ objects: ['lid'] });
 		assert.ok(lid > 0 && lid < both, `${lid} of ${both}`);
 		assert.ok(await triangles({ objects: ['lid'], tolerance: 0.002 }) > 2 * lid);
+		// A scene for programs that show and render: one mesh for each object under a root named after the file, in millimetres, z up.
+		const scene = await run({ export: 'pair.world.json', out: 'pair.usda' });
+		assert.strictEqual(scene.exitCode, 0);
+		const usd = await fs.readFile(join(folder, 'pair.usda'), 'utf8');
+		assert.ok(usd.startsWith('#usda 1.0\n(\n    defaultPrim = "pair"\n    metersPerUnit = 0.001\n    upAxis = "Z"\n)\n'));
+		assert.deepStrictEqual([...usd.matchAll(/def (\w+) "(\w+)"/g)].map(found => [found[1], found[2]]), [['Xform', 'pair'], ['Mesh', 'cup'], ['Mesh', 'lid']]);
+		// Every corner a triangle names is a point of its mesh, and the lid is the red the file gives it.
+		const counts = [...usd.matchAll(/faceVertexIndices = \[([^\]]*)\]/g)].map(found => Math.max(...found[1].split(', ').map(Number)) + 1);
+		const points = [...usd.matchAll(/point3f\[\] points = \[([^\]]*)\]/g)].map(found => found[1].split('), (').length);
+		assert.deepStrictEqual(counts, points);
+		assert.ok(usd.includes('primvars:displayColor = [(0.81569, 0.12549, 0.12549)]'));
+		await run({ export: 'pair.world.json', out: 'again.usda' });
+		assert.strictEqual(await fs.readFile(join(folder, 'again.usda'), 'utf8'), usd);
+		await fs.rm(join(folder, 'pair.usda'));
+		await fs.rm(join(folder, 'again.usda'));
 		const step = await run({ export: 'pair.world.json', out: 'pair.step', hide: ['cup'] });
 		assert.strictEqual(step.exitCode, 0);
 		const text = await fs.readFile(join(folder, 'pair.step'), 'utf8');
@@ -298,7 +313,7 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'copy.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "front", "back", "left", "right", "top", "bottom".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', size: [10, 10] }), '"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
-		assert.strictEqual(await error({ export: 'enclosure.world.json', out: 'a.obj' }), '"out" names the file to write; its name ends in .step for the exact solids, or in .stl for a mesh.');
+		assert.strictEqual(await error({ export: 'enclosure.world.json', out: 'a.obj' }), '"out" names the file to write; its name ends in .step for the exact solids, in .stl for a mesh, or in .usda for a scene.');
 		assert.strictEqual(await error({ check: 'missing.world.json' }), 'The world file missing.world.json cannot be read: there is no such file.');
 		assert.deepStrictEqual((await fs.readdir(folder)).sort(), ['broken.world.json', 'enclosure.png', 'enclosure.stl', 'enclosure.world.json', 'failing.world.json', 'pair.world.json']);
 	});

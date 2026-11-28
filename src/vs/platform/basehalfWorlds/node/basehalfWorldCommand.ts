@@ -15,6 +15,7 @@ import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, BASEHALF_WORLD_PICTURE_SHARED, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, drawBaseHalfWorldPicture, IBaseHalfWorldMesh, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
+import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
 
@@ -152,9 +153,9 @@ function parseRequest(argument: string): Request {
 		return { kind, file, near, faces, set, vary };
 	}
 	const out = fields['out'];
-	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl'];
+	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl', '.usda'];
 	if (typeof out !== 'string' || !extensions.some(extension => out.toLowerCase().endsWith(extension) && out.length > extension.length)) {
-		throw new RequestError(kind === 'picture' ? '"out" names the picture to write, a file whose name ends in .png.' : '"out" names the file to write; its name ends in .step for the exact solids, or in .stl for a mesh.');
+		throw new RequestError(kind === 'picture' ? '"out" names the picture to write, a file whose name ends in .png.' : '"out" names the file to write; its name ends in .step for the exact solids, in .stl for a mesh, or in .usda for a scene.');
 	}
 	const chosen = chosenOf(fields);
 	if (kind === 'export') {
@@ -162,8 +163,8 @@ function parseRequest(argument: string): Request {
 		if (tolerance !== undefined && !(typeof tolerance === 'number' && tolerance >= 0.001 && tolerance <= 1)) {
 			throw new RequestError('"tolerance" is how near the triangles of an .stl lie to the body, in millimetres, from 0.001 to 1.');
 		}
-		if (tolerance !== undefined && !out.toLowerCase().endsWith('.stl')) {
-			throw new RequestError('"tolerance" goes with an .stl; a .step holds the exact solids.');
+		if (tolerance !== undefined && /\.(step|stp)$/i.test(out)) {
+			throw new RequestError('"tolerance" goes with a mesh, an .stl or a .usda; a .step holds the exact solids.');
 		}
 		return { kind, file, out, chosen, tolerance, set };
 	}
@@ -353,6 +354,11 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				bytes = encodeBaseHalfWorldPng(picture, raw => deflateSync(raw));
 			} else if (request.out.toLowerCase().endsWith('.stl')) {
 				bytes = encodeBaseHalfWorldStl(objects.map(object => builder.mesh(object, request.tolerance)!));
+			} else if (request.out.toLowerCase().endsWith('.usda')) {
+				// The scene is named after the world file, as the part of a STEP file is.
+				const name = request.file.replace(/\\/g, '/').split('/').pop()!;
+				const scene = objects.map(object => ({ name: object.name, color: baseHalfWorldColor(object.color), mesh: builder.mesh(object, request.tolerance)! }));
+				bytes = Buffer.from(encodeBaseHalfWorldUsd(scene, name.slice(0, name.length - BASEHALF_WORLD_FILE_SUFFIX.length)), 'utf8');
 			} else {
 				// The part is named after the world file, without the end of its name.
 				const name = request.file.replace(/\\/g, '/').split('/').pop()!;

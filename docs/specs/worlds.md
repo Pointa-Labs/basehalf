@@ -645,6 +645,11 @@ in:
   within `tolerance` millimetres of the body (by default 0.05, or coarser
   for a body larger than 2 m; from 0.001 to 1). `"objects"` and `"hide"`
   choose the objects that are written, as they do for a picture.
+  `.usda` is a USD file in its text form, for programs that show and
+  render scenes: one mesh for each object under one root, with its colour,
+  in millimetres with `z` up, as fine as an `.stl`. USD holds what was
+  built and not the steps that built it: it is a file to give away, and
+  the world file stays the source.
   The same world gives the same bytes: the file says nothing of when it was
   written.
 - `picture` and `export` print `{ "ok": true, "written": "<file>" }` for
