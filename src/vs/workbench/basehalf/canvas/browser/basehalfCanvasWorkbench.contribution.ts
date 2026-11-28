@@ -26,6 +26,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IBaseHalfDocumentCoverService } from '../../documents/browser/basehalfDocumentCovers.js';
+import { IBaseHalfWorldPictureService } from '../../worlds/browser/basehalfWorldPictures.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
@@ -68,6 +69,7 @@ import { BaseHalfCanvasViewportPersister, IBaseHalfCanvasViewportStateService } 
 import { BaseHalfCardDetailProjection, IBaseHalfCardProjectionRegistryService } from '../../cardDetail/common/basehalfCardDetail.js';
 import { BaseHalfAgentSelectionDetail, IBaseHalfAgentSelectionService, IBaseHalfAgentSelectionText } from '../../agentArea/common/basehalfAgentSelection.js';
 import { setBaseHalfHover } from '../../ui/browser/basehalfHover.js';
+import { appendBaseHalfViewControls } from '../../ui/browser/basehalfViewControls.js';
 import { baseHalfUserFacingErrorMessage } from '../../workspace/common/basehalfPlainFailureReason.js';
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { DiffEditorInput } from '../../../common/editor/diffEditorInput.js';
@@ -380,6 +382,7 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 		@IContextKeyService public readonly contextKeyService: IContextKeyService,
 		@IAccessibilityService public readonly accessibilityService: IAccessibilityService,
 		@IBaseHalfDocumentCoverService public readonly documentCoverService: IBaseHalfDocumentCoverService,
+		@IBaseHalfWorldPictureService public readonly worldPictureService: IBaseHalfWorldPictureService,
 		@ILanguageService public readonly languageService: ILanguageService,
 		@IExtensionService public readonly extensionService: IExtensionService,
 		@IKeybindingService public readonly keybindingService: IKeybindingService,
@@ -445,9 +448,7 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 		this._register(this.addDisposableListener(this.createButton, 'click', () => this.selectionActions.showCanvasCreateMenu(this.createButton)));
 
 		this.chrome = DOM.append(this.root, DOM.$('.basehalf-canvas-chrome'));
-		this.viewControls = DOM.append(this.chrome, DOM.$('.basehalf-canvas-zoom-controls'));
-		this.viewControls.setAttribute('role', 'group');
-		this.viewControls.setAttribute('aria-label', localize('basehalf.canvas.viewControls', "Canvas view controls"));
+		this.viewControls = appendBaseHalfViewControls(this.chrome, localize('basehalf.canvas.viewControls', "Canvas view controls"));
 		this._register(toDisposable(() => this.inlineRenameEditor?.store.dispose()));
 		this.surface = DOM.append(this.root, DOM.$('.basehalf-canvas-surface'));
 		this.cards = DOM.append(this.surface, DOM.$('.basehalf-canvas-cards'));
@@ -619,7 +620,7 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 				this.onDidChangeVideoPointerPlaysEmitter.fire();
 			}
 			if (event.affectsConfiguration('files.encoding') || event.affectsConfiguration('files.autoGuessEncoding') || event.affectsConfiguration('files.candidateGuessEncodings')) {
-				this.renderedCardPreviewsByPath = new Map([...this.renderedCardPreviewsByPath].filter(([, entry]) => entry.preview.kind === 'media' || entry.preview.kind === 'folder'));
+				this.renderedCardPreviewsByPath = new Map([...this.renderedCardPreviewsByPath].filter(([, entry]) => entry.preview.kind === 'media' || entry.preview.kind === 'world' || entry.preview.kind === 'folder'));
 				this.renderer.scheduleBackgroundRender();
 			}
 		}));

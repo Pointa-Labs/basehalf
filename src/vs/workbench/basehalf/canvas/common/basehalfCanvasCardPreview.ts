@@ -13,6 +13,17 @@ export interface IBaseHalfCanvasMediaPreview {
 }
 
 /**
+ * A world file, whose card shows the picture of the built world (worlds, "The
+ * card"). The card's face reads the picture for the file's version itself, so
+ * this names the file alone, and a card keeps it while its file changes.
+ */
+export interface IBaseHalfCanvasWorldPreview {
+	readonly kind: 'world';
+	readonly text: string;
+	readonly resource: URI;
+}
+
+/**
  * What the card of a code file shows (note rendering, rule 33): the file's first
  * lines as the editor shows them. `languageId` is missing when the window has no
  * language for the file, which then shows in one color.
@@ -38,6 +49,7 @@ export type BaseHalfCanvasFolderPreviewItem = { readonly name: string; readonly 
 export type BaseHalfCanvasCardPreview =
 	| { readonly kind: 'folder'; readonly total: number; readonly items: readonly BaseHalfCanvasFolderPreviewItem[] }
 	| ({ readonly kind: 'media' } & IBaseHalfCanvasMediaPreview)
+	| IBaseHalfCanvasWorldPreview
 	| { readonly kind: 'draft' }
 	| IBaseHalfCanvasCodePreview
 	| { readonly kind: 'text' | 'markdown' | 'empty' | 'loading' | 'unavailable' | 'richRequired'; readonly text: string };

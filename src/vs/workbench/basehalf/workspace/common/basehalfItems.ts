@@ -5,6 +5,7 @@
 
 import { extname } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
+import { isBaseHalfWorldFileName } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { isBaseHalfRenderableContentResource } from './basehalfContentRendering.js';
 
 // What BaseHalf knows of an item of a workspace by its path alone: whether it
@@ -65,7 +66,7 @@ export function isBaseHalfMediaResource(resource: URI): boolean {
 //#region The icon of an item's kind
 
 /** The icon of an item's kind, as the caption of its card draws it. */
-export type BaseHalfItemKindIcon = 'folder' | 'text' | 'image' | 'audio' | 'video' | 'pdf' | 'book' | 'code' | 'generic';
+export type BaseHalfItemKindIcon = 'folder' | 'text' | 'image' | 'audio' | 'video' | 'pdf' | 'book' | 'world' | 'code' | 'generic';
 
 /**
  * The kind of an item by its name, as the caption of its card draws it. The
@@ -74,6 +75,10 @@ export type BaseHalfItemKindIcon = 'folder' | 'text' | 'image' | 'audio' | 'vide
 export function baseHalfItemIcon(name: string, isFolder: boolean): BaseHalfItemKindIcon {
 	if (isFolder) {
 		return 'folder';
+	}
+	// A world file is one by the end of its name, `.world.json`, which its extension alone would call code.
+	if (isBaseHalfWorldFileName(name)) {
+		return 'world';
 	}
 	const lower = name.toLowerCase();
 	const dot = lower.lastIndexOf('.');

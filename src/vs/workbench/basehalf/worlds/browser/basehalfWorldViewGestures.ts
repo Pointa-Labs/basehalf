@@ -1,0 +1,138 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
+import { combinedDisposable, IDisposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { isMacintosh } from '../../../../base/common/platform.js';
+import { BaseHalfCanvasWheelGestures, baseHalfCanvasWheelAfterQuietTime, readBaseHalfCanvasWheel } from '../../canvas/common/basehalfCanvasWheelGesture.js';
+import { baseHalfZoomFactor } from '../../cardDetail/common/basehalfCardDetailZoom.js';
+import { followBaseHalfControlKey } from '../../ui/browser/basehalfControlKey.js';
+import { IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
+
+/** What the pointer and the wheel ask of the world view (docs/specs/worlds.md, "The world view"). */
+export interface IBaseHalfWorldViewGestureTarget {
+	/** A drag with the main button is about to turn the world. */
+	beginTurn(): void;
+	/** The drag went on by this many pixels to the right and down. */
+	turn(dx: number, dy: number): void;
+	/** The world moves in the view by this many pixels to the right and down. */
+	pan(dx: number, dy: number): void;
+	/** The world grows by `factor` where the place under `at` stays. */
+	zoom(factor: number, at: IBaseHalfWorldViewPoint): void;
+	/** The main button was pressed and let go at one place. */
+	click(at: IBaseHalfWorldViewPoint): void;
+	/** Whether the setting of the canvas says that the wheel zooms; otherwise it moves. */
+	wheelZooms(): boolean;
+}
+
+/** A press that moves farther than this many pixels is a drag and selects nothing. */
+const CLICK_SLOP = 3;
+
+/**
+ * Hears the pointer and the wheel on the element the world is drawn on. A
+ * drag with the main button turns the world, and one with the middle or the
+ * right button moves it, as such a drag moves the canvas. The wheel is read
+ * as the canvas reads it: a pinch zooms at the pointer, and a scroll of two
+ * fingers or of a mouse wheel moves the world or zooms it as the canvas's
+ * setting says, the other with the zoom key held.
+ */
+export function installBaseHalfWorldViewGestures(element: HTMLElement, target: IBaseHalfWorldViewGestureTarget): IDisposable {
+	const targetWindow = getWindow(element);
+	const at = (event: MouseEvent): IBaseHalfWorldViewPoint => {
+		const box = element.getBoundingClientRect();
+		return { x: event.clientX - box.left, y: event.clientY - box.top };
+	};
+
+	let drag: { readonly pointer: number; readonly button: number; readonly startX: number; readonly startY: number; lastX: number; lastY: number; moved: boolean } | undefined;
+	const end = (event: PointerEvent, completed: boolean): void => {
+		if (!drag || drag.pointer !== event.pointerId) {
+			return;
+		}
+		const ended = drag;
+		drag = undefined;
+		if (element.hasPointerCapture(event.pointerId)) {
+			element.releasePointerCapture(event.pointerId);
+		}
+		if (completed && !ended.moved && ended.button === 0) {
+			target.click(at(event));
+		}
+	};
+	const pointer = combinedDisposable(
+		addDisposableListener(element, 'pointerdown', (event: PointerEvent) => {
+			if (drag || event.button > 2) {
+				return;
+			}
+			drag = { pointer: event.pointerId, button: event.button, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
+			// The drag goes on outside the view. A pointer that is no longer down cannot be held, and then the drag ends where it leaves.
+			try {
+				element.setPointerCapture(event.pointerId);
+			} catch {
+				// Nothing to hold.
+			}
+			// The middle button would start the browser's own scrolling.
+			if (event.button === 1) {
+				event.preventDefault();
+			}
+		}),
+		addDisposableListener(element, 'pointermove', (event: PointerEvent) => {
+			if (!drag || drag.pointer !== event.pointerId) {
+				return;
+			}
+			if (!drag.moved) {
+				if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= CLICK_SLOP) {
+					return;
+				}
+				drag.moved = true;
+				if (drag.button === 0) {
+					target.beginTurn();
+				}
+			}
+			const dx = event.clientX - drag.lastX, dy = event.clientY - drag.lastY;
+			drag.lastX = event.clientX;
+			drag.lastY = event.clientY;
+			if (drag.button === 0) {
+				target.turn(dx, dy);
+			} else {
+				target.pan(dx, dy);
+			}
+		}),
+		addDisposableListener(element, 'pointerup', (event: PointerEvent) => end(event, true)),
+		addDisposableListener(element, 'pointercancel', (event: PointerEvent) => end(event, false)),
+		// A drag with the right button moves the world: no menu opens where it ends.
+		addDisposableListener(element, 'contextmenu', (event: MouseEvent) => event.preventDefault())
+	);
+
+	const gestures = new BaseHalfCanvasWheelGestures();
+	const quietTime = new MutableDisposable();
+	const zoomKeyIsControl = !isMacintosh;
+	const controlKey = zoomKeyIsControl ? followBaseHalfControlKey(targetWindow) : undefined;
+	const none = () => undefined;
+	const wheel = addDisposableListener(element, 'wheel', (event: WheelEvent) => {
+		// Nothing behind the world scrolls or zooms with it.
+		event.preventDefault();
+		event.stopPropagation();
+		const scroll = readBaseHalfCanvasWheel(event, { zoomKeyIsControl, controlDown: controlKey?.down ?? false, shiftTurnsSideways: !isMacintosh });
+		if (!scroll) {
+			// A pinch, by the measure every page of Card Detail zooms with.
+			target.zoom(baseHalfZoomFactor(event), at(event));
+			return;
+		}
+		// The world has no cards: every gesture is the view's own, as a gesture on the blank canvas is the canvas's.
+		const step = gestures.step(scroll, () => ({ ownScroll: false, card: undefined, buttonHeld: event.buttons !== 0, wheelZooms: target.wheelZooms() }), none, none);
+		quietTime.value = baseHalfCanvasWheelAfterQuietTime({
+			now: () => targetWindow.performance.now(),
+			setTimeout: (handler, ms) => targetWindow.setTimeout(handler, ms),
+			clearTimeout: timer => targetWindow.clearTimeout(timer)
+		}, () => gestures.end());
+		if (step.kind === 'pan') {
+			// A scroll to the right shows what is to the right: the world moves left.
+			target.pan(-step.deltaX, -step.deltaY);
+		} else if (step.kind === 'zoom') {
+			target.zoom(step.factor, at(event));
+		}
+	}, { passive: false });
+
+	return combinedDisposable(pointer, wheel, quietTime, ...(controlKey ? [controlKey] : []));
+}

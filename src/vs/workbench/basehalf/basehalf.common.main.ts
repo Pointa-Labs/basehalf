@@ -31,6 +31,7 @@ import './shell/browser/basehalfConfiguration.contribution.js';
 import './generation/browser/basehalfVideoProviders.contribution.js';
 import './sequence/browser/basehalfSequence.contribution.js';
 import './changes/browser/basehalfChanges.contribution.js';
+import './worlds/browser/basehalfWorld.contribution.js';
 import './mediaEdit/browser/basehalfMediaEdit.contribution.js';
 import './markdown/browser/basehalfNoteTypography.contribution.js';
 import './cardDetail/browser/basehalfCardDetailPagePinch.js';

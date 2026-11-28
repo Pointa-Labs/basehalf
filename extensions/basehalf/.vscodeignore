@@ -6,6 +6,10 @@ content-viewer-src/**
 esbuild.contentViewer.mts
 markdown-rich-src/**
 esbuild.markdownRich.mts
+world-engine-src/**
+esbuild.worldEngine.mts
+world-view-vendor-src/**
+esbuild.worldViewVendor.mts
 test/**
 test.*.mts
 tsconfig.json

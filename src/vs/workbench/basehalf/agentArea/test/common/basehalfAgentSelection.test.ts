@@ -11,6 +11,7 @@ import {
 	BASEHALF_AGENT_SELECTION_TEXT_LIMIT,
 	baseHalfAgentSelectionFor,
 	baseHalfAgentSelectionLabel,
+	baseHalfAgentSelectionOfDetail,
 	IBaseHalfAgentSelectionInput,
 	serializeBaseHalfAgentSelection
 } from '../../common/basehalfAgentSelection.js';
@@ -116,6 +117,69 @@ suite('BaseHalfAgentSelection', () => {
 			{ selected: 'comment', path: 'sources/strang.pdf', comment: 'p0w8r4zz', text: '' }
 		]);
 		assert.deepStrictEqual(records.map(baseHalfAgentSelectionLabel), [{ icon: 'comment', text: '这里没看懂' }, { icon: 'comment', text: '' }]);
+	});
+
+	test('a world in its view is recorded as a world, with the object, the step, the face, and the point of what is selected (worlds, "The world view")', () => {
+		const world = { path: 'device/enclosure.world.json', isFolder: false };
+		const face = { object: 'shell', step: 'hollow', face: 'hollow.inside.body.-z', point: [12.3456, -0.0004, 2] as const };
+		const nothing = baseHalfAgentSelectionFor({ ...canvas, detail: world, world: { path: world.path, world: {} } });
+		const object = baseHalfAgentSelectionFor({ ...canvas, detail: world, world: { path: world.path, world: { object: 'shell' } } });
+		const selected = baseHalfAgentSelectionFor({ ...canvas, cards: [note], detail: world, world: { path: world.path, world: face } });
+		// A face without its point is no face: the object alone is recorded.
+		const half = baseHalfAgentSelectionFor({ ...canvas, detail: world, world: { path: world.path, world: { object: 'shell', face: 'body.+z' } } });
+		assert.deepStrictEqual([nothing, object, selected, half], [
+			{ selected: 'world', path: 'device/enclosure.world.json' },
+			{ selected: 'world', path: 'device/enclosure.world.json', object: 'shell' },
+			// To a thousandth of a millimetre, and never -0.
+			{ selected: 'world', path: 'device/enclosure.world.json', object: 'shell', step: 'hollow', face: 'hollow.inside.body.-z', point: [12.346, 0, 2] },
+			{ selected: 'world', path: 'device/enclosure.world.json', object: 'shell' }
+		]);
+		assert.ok(Object.is((selected as { point: readonly number[] }).point[1], 0));
+		assert.deepStrictEqual([nothing, object, selected].map(selection => toPlain(parseYaml(serializeBaseHalfAgentSelection(selection), []))), [
+			{ selected: 'world', path: 'device/enclosure.world.json' },
+			{ selected: 'world', path: 'device/enclosure.world.json', object: 'shell' },
+			{ selected: 'world', path: 'device/enclosure.world.json', object: 'shell', step: 'hollow', face: 'hollow.inside.body.-z', point: ['12.346', '0', '2'] }
+		]);
+		assert.strictEqual(serializeBaseHalfAgentSelection(selected).split('\n')[6], 'point: [12.346, 0, 2]');
+		// Selected text wins over the world, as it wins over a card.
+		assert.strictEqual(baseHalfAgentSelectionFor({ ...canvas, detail: world, text, world: { path: world.path, world: face } }).selected, 'text');
+	});
+
+	test('the status bar names the selected object and face of a world, and the world itself by its caption', () => {
+		const world = { path: 'device/enclosure.world.json', isFolder: false, caption: { name: 'enclosure.world.json', icon: 'file' as const } };
+		const label = (part: { object?: string; step?: string; face?: string; point?: readonly [number, number, number] }) =>
+			baseHalfAgentSelectionLabel(baseHalfAgentSelectionFor({ ...canvas, detail: world, world: { path: world.path, world: part } }));
+		assert.deepStrictEqual([
+			label({}),
+			label({ object: 'shell' }),
+			label({ object: 'shell', step: 'hollow', face: 'hollow.inside.body.-z', point: [0, 0, 2] })
+		], [
+			{ icon: 'file', text: 'enclosure.world.json' },
+			{ icon: 'file', text: 'shell' },
+			{ icon: 'file', text: 'shell: hollow.inside.body.-z' }
+		]);
+		// Without a caption the world is named by its file.
+		assert.strictEqual(baseHalfAgentSelectionLabel(baseHalfAgentSelectionFor({ ...canvas, world: { path: world.path, world: {} } })).text, 'enclosure.world.json');
+	});
+
+	test('what the view of Card Detail told is text, a comment, or a world, and counts only for the file that is shown', () => {
+		const comment = { path: 'courses/paper.pdf', comment: 'c1', text: 'check this' };
+		const world = { path: 'device/enclosure.world.json', world: { object: 'shell' } };
+		assert.deepStrictEqual([
+			baseHalfAgentSelectionOfDetail(text, 'courses/untitled.md'),
+			baseHalfAgentSelectionOfDetail(comment, 'courses/paper.pdf'),
+			baseHalfAgentSelectionOfDetail(world, 'device/enclosure.world.json'),
+			baseHalfAgentSelectionOfDetail({ path: world.path, world: {} }, 'device/enclosure.world.json'),
+			baseHalfAgentSelectionOfDetail(world, 'device/other.world.json'),
+			baseHalfAgentSelectionOfDetail(undefined, 'device/enclosure.world.json')
+		], [
+			{ text },
+			{ comment },
+			{ world },
+			{ world: { path: world.path, world: {} } },
+			{},
+			{}
+		]);
 	});
 
 	test('text that is only white space shows nothing, and a card is shown as its caption', () => {

@@ -117,6 +117,12 @@ function renderGlyphPath(svg: SVGElement, type: BaseHalfItemGlyph): void {
 		appendPath('M8 4.6c1.2-.9 3-1.3 5.5-1.2v8.8c-2.5-.1-4.3.3-5.5 1.2z');
 		return;
 	}
+	if (type === 'world') {
+		// A box seen from the front, the right, and above, as the picture of a world is.
+		appendPath('M8 2.3l5 2.85v5.7L8 13.7l-5-2.85v-5.7z');
+		appendPath('M3 5.15l5 2.85 5-2.85M8 8v5.7');
+		return;
+	}
 	if (type === 'coverShown' || type === 'coverHidden') {
 		// An eye, crossed out while the cover is hidden.
 		appendPath('M1.8 8C3.3 5.4 5.4 4 8 4s4.7 1.4 6.2 4c-1.5 2.6-3.6 4-6.2 4S3.3 10.6 1.8 8z');

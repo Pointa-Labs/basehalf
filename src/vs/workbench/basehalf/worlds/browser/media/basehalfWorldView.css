@@ -1,0 +1,199 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The world view of Card Detail. What is behind the world is Card Detail's
+ * own background: the view and the element the world is drawn on have none. */
+.monaco-workbench .basehalf-world-view {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	font-family: var(--vscode-font-family);
+}
+
+.monaco-workbench .basehalf-world-view .hidden {
+	display: none;
+}
+
+/* The world itself. It holds the keyboard without a ring, as a picture in
+ * Card Detail does, and keeps every touch and drag to itself. */
+.monaco-workbench .basehalf-world-view-stage {
+	position: absolute;
+	inset: 0;
+	touch-action: none;
+	user-select: none;
+}
+
+.monaco-workbench .basehalf-world-view .basehalf-world-view-stage:focus {
+	outline: none;
+}
+
+.monaco-workbench .basehalf-world-view-stage > canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* A control shows a ring only when the keyboard moved the focus there. */
+.monaco-workbench .basehalf-world-view button:focus:not(:focus-visible) {
+	outline: none;
+}
+
+/* What did not build, in a strip at the top: one line each. */
+.monaco-workbench .basehalf-world-view-problems {
+	position: absolute;
+	top: 12px;
+	right: 16px;
+	left: 16px;
+	z-index: 1;
+	display: flex;
+	max-height: 30%;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	overflow-y: auto;
+}
+
+.monaco-workbench .basehalf-world-view-problem {
+	max-width: 100%;
+	box-sizing: border-box;
+	margin: 0;
+	padding: 3px var(--vscode-spacing-size80);
+	overflow: hidden;
+	color: var(--vscode-errorForeground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+	font-family: inherit;
+	font-size: var(--vscode-bodyFontSize-small);
+	line-height: 1.4;
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.monaco-workbench .basehalf-world-view button.basehalf-world-view-problem {
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-world-view button.basehalf-world-view-problem:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+/* One quiet line where the world would be. */
+.monaco-workbench .basehalf-world-view-notice {
+	position: absolute;
+	top: 50%;
+	right: 32px;
+	left: 32px;
+	color: var(--vscode-descriptionForeground);
+	font-size: var(--vscode-bodyFontSize-small);
+	text-align: center;
+	transform: translateY(-50%);
+	pointer-events: none;
+}
+
+/* The errors of the file, which take the place of the world. */
+.monaco-workbench .basehalf-world-view-file-errors {
+	position: absolute;
+	inset: 0;
+	box-sizing: border-box;
+	padding: 32px;
+	overflow: auto;
+	color: var(--vscode-foreground);
+	font-size: var(--vscode-bodyFontSize-small);
+	line-height: 1.5;
+	user-select: text;
+}
+
+.monaco-workbench .basehalf-world-view-file-errors-heading {
+	margin-bottom: 12px;
+	font-weight: 600;
+}
+
+.monaco-workbench .basehalf-world-view-file-errors-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.monaco-workbench .basehalf-world-view-file-errors-list > li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 12px;
+	padding: 4px 0;
+}
+
+.monaco-workbench .basehalf-world-view-file-error-place {
+	color: var(--vscode-descriptionForeground);
+	font-family: var(--monaco-monospace-font);
+}
+
+/* The names of the selected object and face, at the bottom of the view. */
+.monaco-workbench .basehalf-world-view-selected {
+	position: absolute;
+	bottom: 16px;
+	left: 50%;
+	z-index: 1;
+	display: flex;
+	max-width: calc(100% - 320px);
+	height: 28px;
+	box-sizing: border-box;
+	align-items: center;
+	gap: 8px;
+	padding: 0 var(--vscode-spacing-size100);
+	overflow: hidden;
+	color: var(--vscode-foreground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+	font-size: var(--vscode-bodyFontSize-small);
+	white-space: nowrap;
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+
+.monaco-workbench .basehalf-world-view-selected-object {
+	flex: none;
+	color: var(--vscode-descriptionForeground);
+}
+
+.monaco-workbench .basehalf-world-view-selected-face {
+	overflow: hidden;
+	font-family: var(--monaco-monospace-font);
+	text-overflow: ellipsis;
+}
+
+/* The controls at the bottom left, where the canvas has its own. */
+.monaco-workbench .basehalf-world-view-chrome {
+	position: absolute;
+	bottom: 16px;
+	left: 14px;
+	z-index: 1;
+	display: flex;
+	height: 28px;
+	align-items: center;
+}
+
+/* Each is also a chrome button, whose size it sets whatever order the stylesheets load in. */
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-world-view-zoom-out,
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-world-view-zoom-in {
+	width: 28px;
+}
+
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-world-view-fit {
+	padding: 0 var(--vscode-spacing-size80);
+}
+
+.monaco-workbench .basehalf-world-view-controls .codicon {
+	font-size: var(--vscode-codiconFontSize);
+}
+
+.monaco-workbench .basehalf-world-view-zoom-value {
+	min-width: 44px;
+	color: var(--vscode-foreground);
+	font-size: var(--vscode-bodyFontSize-small);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}

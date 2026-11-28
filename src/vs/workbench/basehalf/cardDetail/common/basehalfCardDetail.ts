@@ -36,6 +36,13 @@ export interface IBaseHalfCardProjectionSelector {
 	readonly extensions?: readonly string[];
 	/** Lower-case exact file names. Combined with extensions using OR semantics. */
 	readonly fileNames?: readonly string[];
+	/**
+	 * Lower-case ends of file names, each starting with a dot, such as
+	 * `.world.json`: a file matches whose name ends in one after at least one
+	 * other character. It is how a kind of file is told that has the extension
+	 * of another kind. Combined with the two above using OR semantics.
+	 */
+	readonly fileNameSuffixes?: readonly string[];
 	/** Lower-case extensions that must not use this projection. */
 	readonly excludedExtensions?: readonly string[];
 }
@@ -171,6 +178,7 @@ export class BaseHalfCardProjectionRegistryService extends Disposable implements
 				? {
 					extensions: descriptor.selector.extensions?.map(extension => extension.toLowerCase()),
 					fileNames: descriptor.selector.fileNames?.map(fileName => fileName.toLowerCase()),
+					fileNameSuffixes: descriptor.selector.fileNameSuffixes?.map(suffix => suffix.toLowerCase()),
 					excludedExtensions: descriptor.selector.excludedExtensions?.map(extension => extension.toLowerCase())
 				}
 				: undefined
@@ -199,6 +207,11 @@ export class BaseHalfCardProjectionRegistryService extends Disposable implements
 				throw new Error(`Invalid file name '${fileName}' in BaseHalf card projection '${descriptor.id}'.`);
 			}
 		}
+		for (const suffix of descriptor.selector?.fileNameSuffixes ?? []) {
+			if (!/^(\.[a-z0-9][a-z0-9_-]*)+$/i.test(suffix)) {
+				throw new Error(`Invalid file name suffix '${suffix}' in BaseHalf card projection '${descriptor.id}'.`);
+			}
+		}
 		for (const extension of descriptor.selector?.excludedExtensions ?? []) {
 			if (!/^\.[a-z0-9][a-z0-9.-]*$/i.test(extension)) {
 				throw new Error(`Invalid excluded extension '${extension}' in BaseHalf card projection '${descriptor.id}'.`);
@@ -217,10 +230,13 @@ export function baseHalfCardProjectionMatches(resource: URI, descriptor: IBaseHa
 	}
 	const extensions = descriptor.selector?.extensions;
 	const fileNames = descriptor.selector?.fileNames;
-	if ((!extensions || extensions.length === 0) && (!fileNames || fileNames.length === 0)) {
+	const fileNameSuffixes = descriptor.selector?.fileNameSuffixes;
+	if ((!extensions || extensions.length === 0) && (!fileNames || fileNames.length === 0) && (!fileNameSuffixes || fileNameSuffixes.length === 0)) {
 		return true;
 	}
-	return !!extensions?.includes(extension) || !!fileNames?.includes(basename(resource).toLowerCase());
+	const name = basename(resource).toLowerCase();
+	return !!extensions?.includes(extension) || !!fileNames?.includes(name)
+		|| !!fileNameSuffixes?.some(suffix => name.length > suffix.length && name.endsWith(suffix));
 }
 
 function baseHalfCardProjectionsFor(resource: URI, descriptors: Iterable<IBaseHalfCardProjectionDescriptor>): IBaseHalfCardProjectionDescriptor[] {

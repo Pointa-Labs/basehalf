@@ -4,16 +4,18 @@ Status: Active (2026-10-14; a selected draft, 2026-10-22 for D63; text in a
 PDF or a book, 2026-10-25 for D81; the entry while the skill is not
 installed, 2026-10-26 for D83; a toggle's child, 2026-11-02 for D110; the
 Changes view, 2026-11-04 for D119; the setting that shares the selection,
-2026-11-21 for D147)
+2026-11-21 for D147; a part of a world, 2026-11-29 for D161)
 Decisions: [D57](../decisions.md#d57--agents-can-read-what-the-user-selected-and-the-window-shows-it-new-2026-10-14),
 [D63](../decisions.md#d63--a-generated-file-is-its-card-new-2026-10-22),
 [D81](../decisions.md),
 [D83](../decisions.md#d83--the-agent-skill-is-a-link-to-basehalfs-own-copy-which-follows-each-release-and-its-offer-stays-until-it-is-answered-new-2026-10-26),
 [D110](../decisions.md#d110--what-rich-shows-of-a-note-is-what-its-file-keeps-and-rich-offers-nothing-the-file-cannot-keep-new-2026-11-02),
-[D147](../decisions.md#d147--a-folder-opens-with-the-arrangement-of-its-agent-area-and-every-session-starts-anew-new-2026-11-21)
+[D147](../decisions.md#d147--a-folder-opens-with-the-arrangement-of-its-agent-area-and-every-session-starts-anew-new-2026-11-21),
+[D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
 Related: [agent skill](agent-skill.md),
 [BaseHalf's Settings](settings-pages.md#agent-area),
 [PDFs and books](documents-and-books.md),
+[worlds](worlds.md#the-world-view),
 [workspace state and legacy cleanup](workspace-state-and-legacy-cleanup.md),
 [canvas selection and arrangement](canvas-selection-and-arrangement.md),
 [canvas card name](canvas-card-name.md),
@@ -85,6 +87,9 @@ says what differs in this record.
 | Selected text in a code file, on its card or in Card Detail | the text, its file, and the lines it is on | the same |
 | Selected text in a PDF or a book in Card Detail | the text, its document, and the pages or the chapter it is in | the same |
 | Opened a comment of a PDF, a book, or a note ([comments](comments.md#agents)) | the comment, by its file and its id | a comment glyph and the start of its words |
+| Opened a world in its world view and selected nothing in it ([worlds](worlds.md#the-world-view)) | the world | the world's icon and name, as its caption shows them |
+| Selected a face in the world view | the world, the object, the step that made the face, the face, and the point that was clicked | the world's icon, and the names of the object and the face |
+| Selected an object in the world view, by a line of what did not build | the world and the object | the world's icon and the name of the object |
 | Selected two or more cards | every selected card | "N cards selected" |
 
 - **Only selecting changes it.** Moving the pointer, scrolling, zooming, and
@@ -103,7 +108,13 @@ says what differs in this record.
 - A connection that is selected selects no card; the folder is recorded.
 - Card Detail's preview cannot be selected, and an image or a video holds no
   text to select: there the card is recorded. So is a selection that holds
-  only white space, such as a selected image block or line break. Text in a
+  only white space, such as a selected image block or line break. A world
+  shown in Source is recorded as a card, or as the text selected in it;
+  only its world view records it as a world. In the world view, turning,
+  moving, and zooming the world change nothing; a click on nothing and
+  Escape record the world again. When the world is built again after its
+  file changed, a face stays recorded while a face of its name is left on
+  its object, and the world is recorded once none is. Text in a
   PDF or a book is recorded once its selection has not changed for 30 ms
   ([PDFs and books](documents-and-books.md#what-agents-can-see)); when it
   ends, the document's card is recorded again.
@@ -163,15 +174,32 @@ last_line: 5
 text: "核心概念\nIR（原始需求）：用户想要什么（业务导向、模糊）"
 ```
 
-- `selected` is `folder`, `card`, `cards`, `text`, or `comment`.
+- `selected` is `folder`, `card`, `cards`, `text`, `comment`, or `world`.
 - `comment` has `path`, the PDF, the book, or the note; `comment`, the
   comment's `id` in its `comments.yaml`; `quote`, its passage, missing for a
   comment on a place of a page; and `text`, its words, empty for a
   highlight. It is recorded while the comment's note or the highlight's
   tools are open, and the record goes back to the document's card, or to
   the note's text, when they close ([comments](comments.md#agents)).
-- `path` names the folder, the card, or the note of the text, relative to the
-  workspace folder, with forward slashes, as the entries of an upstream list
+- `world` has `path`, the world file. While a face is selected it adds
+  `object`, the object's name in the file; `step`, the step that made the
+  face, which is the face's name before its first dot, with the number of a
+  copy kept (`post#2`); `face`, the face's whole name, as a step of the
+  file can write it; and `point`, where the click hit the face: three
+  numbers `[x, y, z]` in the world's millimetres, each rounded to 0.001.
+  While an object is selected and no face, it adds `object` alone
+  ([worlds](worlds.md#the-world-view)).
+
+  ```yaml
+  selected: "world"
+  path: "enclosure.world.json"
+  object: "shell"
+  step: "hollow"
+  face: "hollow.inside.body.-z"
+  point: [-13, 13, 2]
+  ```
+- `path` names the folder, the card, the world, or the note of the text,
+  relative to the workspace folder, with forward slashes, as the entries of an upstream list
   do. The workspace folder itself is `.`.
 - `cards` has `paths`, a list of the selected cards in the order of the
   canvas's list order, instead of `path`.
@@ -227,6 +255,9 @@ are there already. It shows the icon and the text of the table above.
   will have with the glyph of its kind.
 - The start of the selected text is the text with each run of white space,
   line breaks included, made one space.
+- A part of a world shows the world's glyph and, after it, the name of the
+  object, a colon, and the name of the face: `shell: hollow.inside.body.-z`.
+  The world view shows the same two names at its bottom.
 - Resting the pointer on the entry shows "Agents that use the BaseHalf skill
   can see this." A click on a selection does nothing.
 - While the skill is not installed and its [offer](agent-skill.md#offer) is
@@ -315,6 +346,14 @@ record: without the skill there is no record.
   changing, with the pages it is on or the chapter it begins in, and an
   empty selection when it ends. It sends at most one character more than
   the record keeps.
+- *A part of a world.* The world view tells Card Detail the world's path
+  when it opens and, at each click, what is selected: the object, the face
+  by its name, and the point where the line under the pointer met the
+  body's mesh, worked out in the window. It tells it again when a build
+  ends a selection.
+- What a view of Card Detail told counts only while that view is the one
+  shown and the file is the one Card Detail shows
+  (`baseHalfAgentSelectionOfDetail`).
 - Text is used only while the note it is in is the one being edited on its
   card, or the one Card Detail shows. Each projection of Card Detail keeps
   its own text, and the one shown counts.
@@ -389,6 +428,11 @@ entry of the offer are each added anew when the one replaces the other.
      most 120 characters;
    - text of only white space counts as none; characters YAML does not allow
      are escaped and read back; a cut never splits a character;
+   - a world in its view is a `world` with its `path`; a selected face adds
+     `object`, `step`, `face`, and `point` rounded to 0.001 and never `-0`,
+     a face of a copy has the copy's number in its `step`, and a selected
+     object adds `object` alone; the label names the object and the face;
+     what a view told counts only for the file Card Detail shows;
    - the narrowing of lines: one item of a list, a selection from inside one
      item to inside the next, a selection from a heading into a list, text
      found on several lines, a link read as its text, and a selection that

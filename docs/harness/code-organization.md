@@ -18,7 +18,7 @@ per feature:
 | Folder | What it holds | Owning documents |
 | --- | --- | --- |
 | `workspace/` | The workspace as every feature reads it: what an item is by its path (a note or media, the name BaseHalf shows for it, the icon of its kind, and whether BaseHalf shows it), the `.bh/` folder and the parts of its mirror files (their tree, YAML, recovery, commits, and ignore rules), the marker that keeps BaseHalf from setting up a folder, failure reasons in plain words, and the coordinator of workspace mutations. It imports no other folder of BaseHalf's | [Mirror file resilience](../specs/mirror-file-resilience.md), [workspace state](../specs/workspace-state-and-legacy-cleanup.md), [spec-driven development](../specs/spec-driven-development.md) for the marker |
-| `ui/` | What several surfaces draw alike: the hover, the glyph of an item, and the sideways scrollbar | [Architecture invariants](architecture-invariants.md#product-shell), [workbench appearance](../specs/workbench-appearance.md) |
+| `ui/` | What several surfaces draw alike: the hover, the glyph of an item, the sideways scrollbar, and the controls of a view at its bottom left | [Architecture invariants](architecture-invariants.md#product-shell), [workbench appearance](../specs/workbench-appearance.md) |
 | `comments/` | Comments on PDFs, books, and notes: the comment and its colors, finding a passage by its quote, `comments.yaml` read and written field by field, what the pages that show comments and the window say to each other, and the service that keeps a change as a step of undo and follows the file | [Comments](../specs/comments.md) |
 | `playback/` | How videos and sounds play anywhere in BaseHalf: the player, its sound, one medium playing at a time, what a media element shows and when it is released, and the media in notes | [Generation cards](../specs/generation-cards.md#the-player), [note rendering](../specs/note-rendering.md) |
 | `shell/` | The product profile with the extension allowlist and install policy, About, release notes, settings, and layout controls | [Layout controls](../specs/layout-controls.md), [workbench appearance](../specs/workbench-appearance.md) |
@@ -30,6 +30,7 @@ per feature:
 | `canvasContrib/` | The features of the canvas, a folder each, such as `zoom/`, `snap/`, `tidy/`, `generationPanel/`, and `templates/` | [The canvas: a core and its features](#the-canvas-a-core-and-its-features) |
 | `cardDetail/` | Card Detail and its projections | Roadmap tracks 2 and 5, [formats of a note](../specs/note-formats.md) |
 | `documents/` | PDFs and books: which files they are, their covers and the cache that keeps them, the readers of covers, and the book reader's page | [PDFs and books](../specs/documents-and-books.md) |
+| `worlds/` | Worlds: which files are worlds, the engine in the window (its worker and the service that builds through it), the picture of a world for its card, and the world view of Card Detail. The engine itself, which the command for agents runs too, is `platform/basehalfWorlds/` | [Worlds](../specs/worlds.md) |
 | `changes/` | What git says about a file as BaseHalf's surfaces read it, the Changes view of Card Detail with a picture's two versions, and what the rows of Source Control open | [The changes of a file](../specs/changes-of-a-file.md) |
 | `agentArea/` | The Agent Area, its terminal, the agent skill, the selection agents can see, and the registry of the capabilities agents read | [Agent Area terminal](../specs/agent-area-terminal.md), [agent skill](../specs/agent-skill.md), [selection for agents](../specs/selection-for-agents.md) |
 | `generation/` | Generation cards of images, videos, and sounds: their drafts and generation information, the task records, the model catalog as the window receives it, the providers' settings, and the Providers page | [Generation cards](../specs/generation-cards.md), [providers and the model catalog](../specs/providers.md) |
@@ -70,7 +71,14 @@ history still finds its file.
   file times, which the undo of a change in place needs and a window cannot
   do, is `platform/basehalfFiles/` (D82). The write of the clipboard in
   several forms at once, which a window cannot make, is
-  `platform/basehalfClipboard/` (D104).
+  `platform/basehalfClipboard/` (D104). The engine that builds worlds runs in a
+  window's worker and in the command for agents alike, so it is
+  `platform/basehalfWorlds/`: the format of a world file, the builder, the
+  kernel's module as the engine calls it, and the picture in `common/`, and
+  the command with its loader of the module in `node/` (D161). The kernel's
+  module is built by `build/basehalf/world-kernel/` into
+  `extensions/basehalf/world-kernel/`, and the worker's bundle is
+  `extensions/basehalf/world-engine-src/`.
 
 A file in BaseHalf's own folders starts with Pointa Labs' header: `build/basehalf/`,
 `extensions/basehalf/`, `scripts/basehalf-*`, `src/vs/platform/basehalf*/`, and
@@ -89,8 +97,8 @@ BaseHalf's folders are in an order, from the bottom:
 
 | Layer | The order of its folders |
 | --- | --- |
-| `common/` | `workspace`, `ui`, `comments`, `playback`, `cardDetail`, `navigation`, `mediaEdit`, `markdown`, `agentArea`, `generation`, `references`, `documents`, `canvas`, `canvasContrib/*`, `changes`, `clipboard`, `sequence`, `shell`, `upkeep` |
-| `browser/` and `electron-browser/` | `workspace`, `ui`, `comments`, `playback`, `navigation`, `clipboard`, `documents`, `markdown`, `mediaEdit`, `cardDetail`, `changes`, `references`, `upkeep`, `generation`, `canvas`, `canvasContrib/*`, `sequence`, `agentArea`, `shell` |
+| `common/` | `workspace`, `ui`, `comments`, `playback`, `cardDetail`, `navigation`, `mediaEdit`, `markdown`, `agentArea`, `generation`, `references`, `documents`, `worlds`, `canvas`, `canvasContrib/*`, `changes`, `clipboard`, `sequence`, `shell`, `upkeep` |
+| `browser/` and `electron-browser/` | `workspace`, `ui`, `comments`, `playback`, `navigation`, `clipboard`, `documents`, `markdown`, `mediaEdit`, `cardDetail`, `worlds`, `changes`, `references`, `upkeep`, `generation`, `canvas`, `canvasContrib/*`, `sequence`, `agentArea`, `shell` |
 
 - In its own layer, a module of a folder imports only folders that come
   before its folder in that layer's order.
@@ -155,6 +163,11 @@ BaseHalf's folders are in an order, from the bottom:
 - Only `canvas/` imports the types of React, React DOM, and React Flow, in its
   `browser/` layer: its scene loads them when it mounts
   (`canvas/browser/scene/README.md`). Lint allows it there and nowhere else.
+  Only `worlds/` imports the types of three.js, in its `browser/` layer:
+  its world view loads a bundle of it when it first opens
+  (`worlds/browser/basehalfWorldViewVendor.ts`). The types lie with the
+  packages that bundle is built from, under `extensions/basehalf/`, and
+  `src/tsconfig.base.json` names the place.
   One model breaks this, `canvas/common/basehalfCanvasFlowSnap.ts`, and says
   so on its import. While it does, the layers check cannot see a DOM type in
   a `common/` module, and `canvas/common/basehalfCanvasScene.ts` has nine
@@ -249,8 +262,8 @@ folder of its own (`workbench/contrib/terminalContrib/<feature>/`).
   canvas under Card Detail does for a projection. Rich, Preview, Source, and
   the view of media register in
   `cardDetail/browser/basehalfCardDetailProjections.contribution.ts`, Changes
-  in `changes/`, and Sequence in `sequence/`; the canvas imports none of
-  them. When a projection needs more of Card Detail, the host grows by what
+  in `changes/`, Sequence in `sequence/`, and the world view in `worlds/`;
+  the canvas imports none of them. When a projection needs more of Card Detail, the host grows by what
   it needs.
 - The canvas view itself is a set of parts, one concern per file, as VS Code's
   code editor widget delegates to its view, model, and controllers. The view,

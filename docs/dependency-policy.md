@@ -32,6 +32,7 @@ gets considered.
 | **EmbedPDF** (`@embedpdf/core`, `@embedpdf/engines`, `@embedpdf/plugin-*`, `@embedpdf/pdfium`) | The engine and headless parts under BaseHalf's own PDF reader (D135); bundles PDFium WASM | MIT (PDFium: Apache-2.0) | ✅ Locked in |
 | **Preact** (`preact`) | The components of EmbedPDF's headless parts that draw the pages of the PDF reader | MIT | ✅ Locked in |
 | **foliate-js** | Book reader: EPUB, MOBI, KF8, FictionBook, comic book archives (D81). Taken from its author's repository at a fixed commit; the npm package of that name is someone else's | MIT (with zip.js: BSD-3-Clause, fflate: MIT) | ✅ Locked in |
+| **three.js** (`three`) | Draws the world view of Card Detail with WebGL (D161). Taken into a bundle of its own that holds only what the view uses, with its notice beside it; its types (`@types/three`) only type the view | MIT | ✅ Locked in |
 | **VS Code workbench services** | Files, watching, working copies, UI state | MIT | ✅ Lower application substrate |
 
 **Other vetted libraries (reference for future decisions):**

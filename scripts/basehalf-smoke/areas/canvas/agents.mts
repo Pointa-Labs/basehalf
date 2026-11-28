@@ -16,7 +16,7 @@ import { assertCanvasEdgeVisible, openRootCanvas, waitForCanvasCardSelection, wa
 import { assertCardDetail, closeCardDetailIfOpen } from '../../lib/cardDetail.mts';
 import { activeMarkdownRichFrame } from '../../lib/markdownRich.mts';
 import { cardFramesFailing, stopCardFrames, watchCardFrames } from '../../lib/cardFrames.mts';
-import { clickNotificationAction } from '../../lib/notifications.mts';
+import { acceptAgentSkillOffer } from '../../lib/agentSkill.mts';
 import { quickOpen, runCommand } from '../../lib/quickInput.mts';
 import { waitUntil } from '../../lib/steps.mts';
 import { openExplorerRow, readWorkspaceFile } from '../../lib/workspace.mts';
@@ -97,9 +97,7 @@ export async function assertAgentSeesSelection(page) {
 	if (readRecord() !== undefined || offerEntry.cursor !== 'pointer' || !offerEntry.icon || offerEntry.ownContent) {
 		throw new Error(`Before the skill, nothing may be recorded and the entry must lead to the offer: ${JSON.stringify({ record: readRecord(), offerEntry })}`);
 	}
-	await offerLabel.click();
-	await clickNotificationAction(page, 'Install the BaseHalf skill for your agents?', 'Install');
-	await waitUntil(() => isLink(skillLink) && isLink(sharedSkillLink), 'both skill folders to become links', 10_000);
+	await acceptAgentSkillOffer(page);
 	const installedSkill = {
 		target: fs.readlinkSync(skillLink),
 		sharedTarget: fs.readlinkSync(sharedSkillLink),

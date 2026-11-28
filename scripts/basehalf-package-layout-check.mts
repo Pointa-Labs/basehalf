@@ -170,6 +170,8 @@ for (const required of [
 	'extensions/basehalf/content-viewer-out/NotoSansHans-LICENSE.txt',
 	'extensions/basehalf/content-viewer-out/pdfViewerNotices.txt',
 	'extensions/basehalf/content-viewer-out/bookReaderNotices.txt',
+	'extensions/basehalf/world-view-vendor-out/worldViewVendor.js',
+	'extensions/basehalf/world-view-vendor-out/worldViewVendorNotices.txt',
 	'extensions/git/dist/main.js',
 	'extensions/github-authentication/dist/extension.js',
 	'node_modules/@vscode/ripgrep-universal/package.json',

@@ -65,6 +65,51 @@ export interface IBaseHalfCanvasWheelEvent extends IBaseHalfCanvasWheelDelta {
 	readonly zoomKey?: boolean;
 }
 
+/** What a wheel event of a window says: how far, in which unit, and which keys are held. */
+export interface IBaseHalfCanvasWheelInput {
+	readonly deltaX: number;
+	readonly deltaY: number;
+	/** 0 for pixels and 1 for lines, as `WheelEvent.deltaMode`. */
+	readonly deltaMode: number;
+	readonly ctrlKey: boolean;
+	readonly metaKey: boolean;
+	readonly shiftKey: boolean;
+}
+
+/** What the system and the keyboard say when a wheel event is read. */
+export interface IBaseHalfCanvasWheelKeys {
+	/** Ctrl is the zoom key, as on a system that has no Command key. */
+	readonly zoomKeyIsControl: boolean;
+	/** The Ctrl key itself went down and has not come up. */
+	readonly controlDown: boolean;
+	/** Shift turns the wheel sideways, as on a system that does not turn it itself. */
+	readonly shiftTurnsSideways: boolean;
+}
+
+/**
+ * Tells a pinch from a scroll (canvas wheel gestures, "Terms"), for the
+ * canvas and for every view that takes the wheel as the canvas does. A pinch
+ * arrives as a wheel event that says Ctrl is held while the zoom key is not,
+ * and is `undefined` here: it is no scroll. A scroll, of two fingers or of a
+ * mouse wheel, is returned in pixels, with whether the zoom key is held: a
+ * line is 20 pixels, and where Shift turns the wheel sideways, the vertical
+ * movement becomes horizontal.
+ */
+export function readBaseHalfCanvasWheel(event: IBaseHalfCanvasWheelInput, keys: IBaseHalfCanvasWheelKeys): IBaseHalfCanvasWheelEvent | undefined {
+	// Where Ctrl is the zoom key, a pinch says that Ctrl is held too. The key itself tells them apart.
+	const zoomKey = keys.zoomKeyIsControl ? event.ctrlKey && keys.controlDown : event.metaKey;
+	if (event.ctrlKey && !zoomKey) {
+		return undefined;
+	}
+	const scale = event.deltaMode === 1 ? 20 : 1;
+	const sideways = keys.shiftTurnsSideways && event.shiftKey;
+	return {
+		deltaX: (sideways ? event.deltaY : event.deltaX) * scale,
+		deltaY: sideways ? 0 : event.deltaY * scale,
+		zoomKey
+	};
+}
+
 /** What the first event of a gesture is delivered to, and what the setting says then. */
 export interface IBaseHalfCanvasWheelStart {
 	/** It is on a surface that handles the wheel by itself. */

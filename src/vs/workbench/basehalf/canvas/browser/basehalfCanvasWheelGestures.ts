@@ -9,11 +9,12 @@ import { isMacintosh } from '../../../../base/common/platform.js';
 import {
 	BASEHALF_CANVAS_SIDEWAYS_BOX_CLASS,
 	BaseHalfCanvasWheelGestures,
-	IBaseHalfCanvasWheelEvent,
 	IBaseHalfCanvasWheelExtent,
 	baseHalfCanvasWheelAfterQuietTime,
-	baseHalfCanvasWheelContentPosition
+	baseHalfCanvasWheelContentPosition,
+	readBaseHalfCanvasWheel
 } from '../common/basehalfCanvasWheelGesture.js';
+import { followBaseHalfControlKey } from '../../ui/browser/basehalfControlKey.js';
 import { buildBaseHalfCanvasNotePartsTo } from './basehalfCanvasNoteParts.js';
 
 const CARD_SELECTOR = '.basehalf-canvas-card';
@@ -91,12 +92,7 @@ export function installBaseHalfCanvasWheelGestures(host: HTMLElement, options: I
 	// Where Ctrl is the zoom key, a pinch says that Ctrl is held too. The key
 	// itself tells them apart: whether it went down and has not come up.
 	const zoomKeyIsControl = options.zoomKeyIsControl ?? !isMacintosh;
-	let controlDown = false;
-	const controlKey = zoomKeyIsControl ? combinedDisposable(
-		addDisposableListener(targetWindow, 'keydown', (event: KeyboardEvent) => controlDown = event.ctrlKey, true),
-		addDisposableListener(targetWindow, 'keyup', (event: KeyboardEvent) => controlDown = event.ctrlKey, true),
-		addDisposableListener(targetWindow, 'blur', () => controlDown = false)
-	) : undefined;
+	const controlKey = zoomKeyIsControl ? followBaseHalfControlKey(targetWindow) : undefined;
 
 	const shownContent = (path: string): HTMLElement | undefined => {
 		if (gestureCard?.path !== path) {
@@ -203,21 +199,13 @@ export function installBaseHalfCanvasWheelGestures(host: HTMLElement, options: I
 		if (redirecting) {
 			return;
 		}
-		const zoomKey = zoomKeyIsControl ? event.ctrlKey && controlDown : event.metaKey;
+		// The canvas pans by the same pixels that the scroll is read in.
+		const delta = readBaseHalfCanvasWheel(event, { zoomKeyIsControl, controlDown: controlKey?.down ?? false, shiftTurnsSideways: !isMacintosh });
 		// A pinch is no scroll. It stays with the canvas, which zooms on it.
-		if (event.ctrlKey && !zoomKey) {
+		if (!delta) {
 			return;
 		}
 		const target = wheelTarget(event);
-		// The canvas pans by the same pixels: a line is 20 of them, and where Shift
-		// turns the wheel sideways, the vertical movement becomes horizontal.
-		const scale = event.deltaMode === event.DOM_DELTA_LINE ? 20 : 1;
-		const sideways = !isMacintosh && event.shiftKey;
-		const delta: IBaseHalfCanvasWheelEvent = {
-			deltaX: (sideways ? event.deltaY : event.deltaX) * scale,
-			deltaY: sideways ? 0 : event.deltaY * scale,
-			zoomKey
-		};
 		const step = gestures.step(delta, () => {
 			const element = target?.closest(CARD_CONTENT_SELECTOR)?.closest<HTMLElement>(CARD_SELECTOR);
 			const path = element?.dataset.basehalfCardPath;

@@ -11,7 +11,6 @@ import { localize } from '../../../../../nls.js';
 import { FileChangesEvent, IFileStat } from '../../../../../platform/files/common/files.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import {
-	BASEHALF_CANVAS_DOCUMENT_CARD_RATIO,
 	BASEHALF_CANVAS_PICTURE_DEFAULT_RATIO,
 	baseHalfCanvasCardBuiltConnections,
 	baseHalfCanvasCardResizes,
@@ -20,8 +19,8 @@ import {
 	baseHalfCanvasModelFromStat,
 	baseHalfCanvasChildPath,
 	baseHalfCanvasFolderWithDrafts,
+	baseHalfCanvasKindCardRatio,
 	baseHalfCanvasPictureKind,
-	baseHalfCanvasShowsDocument,
 	IBaseHalfCanvasCard,
 	IBaseHalfCanvasFile,
 	IBaseHalfCanvasGenerationCard,
@@ -114,8 +113,8 @@ export class BaseHalfCanvasRenderer {
 	 * ratio is known: a file's, which the window measures, and the one a
 	 * draft's settings choose, its kind's when they choose none (canvas card
 	 * placement, "The card of an image or a video has its picture's shape").
-	 * A PDF or a book has the ratio of its card, 3:4, without measuring. It
-	 * waits for the pictures of cards that appear, at most
+	 * A PDF or a book has the ratio of its card, 3:4, and a world 4:3, without
+	 * measuring. It waits for the pictures of cards that appear, at most
 	 * {@link PICTURES_APPEAR_WAIT_MS}, so that their places are chosen with
 	 * their shape, and for a new version of the picture a card shows, so that
 	 * the card takes the new picture and its shape in one drawing. A draft
@@ -133,15 +132,16 @@ export class BaseHalfCanvasRenderer {
 		const rows = new Set((canvas?.cards ?? []).map(card => pathKey(card.path)));
 		const pictures: { readonly path: string; readonly picture: IBaseHalfCanvasPicture; readonly appears: boolean; readonly replaced: boolean }[] = [];
 		const drafts: { readonly path: string; readonly resource: URI; readonly kind: 'image' | 'video' }[] = [];
-		const documents: string[] = [];
+		const ratios = new Map<string, number>();
 		for (const child of stat.children ?? []) {
 			const path = baseHalfCanvasChildPath(folder.relativePath, basename(child.resource));
 			const generation = generationCards.get(path);
 			const shaped = { kind: child.isDirectory ? 'folder' as const : 'file' as const, stat: child, generation };
 			const kind = baseHalfCanvasPictureKind(shaped);
 			if (!kind) {
-				if (baseHalfCanvasShowsDocument(shaped)) {
-					documents.push(path);
+				const ofKind = baseHalfCanvasKindCardRatio(shaped);
+				if (ofKind !== undefined) {
+					ratios.set(path, ofKind);
 				}
 				continue;
 			}
@@ -159,7 +159,6 @@ export class BaseHalfCanvasRenderer {
 				replaced: !!shown && `${shown.mtime ?? 0}-${shown.size ?? 0}` !== version
 			});
 		}
-		const ratios = new Map<string, number>(documents.map(path => [path, BASEHALF_CANVAS_DOCUMENT_CARD_RATIO]));
 		const appearing = pictures.some(entry => entry.appears) || drafts.some(draft => !rows.has(pathKey(draft.path)));
 		const replaced = pictures.some(entry => entry.replaced && this.view.pictureShapes.ratioOf(entry.picture) === undefined);
 		const [catalog] = await Promise.all([
@@ -929,15 +928,15 @@ export class BaseHalfCanvasRenderer {
 	}
 
 	/**
-	 * A new version of a file that its card showed as a picture, a video, or a
-	 * sound: the face of the new version at once, which reads nothing, so that
-	 * the card changes from the old picture to the new one in one drawing,
-	 * without a loading face between them (canvas card placement, "The size
-	 * follows").
+	 * A new version of a file that its card showed as a picture, a video, a
+	 * sound, or a world: the face of the new version at once, which reads
+	 * nothing, so that the card changes from the old picture to the new one in
+	 * one drawing, without a loading face between them (canvas card placement,
+	 * "The size follows").
 	 */
 	private replacedMediaPreview(item: IBaseHalfCanvasItem): BaseHalfCanvasCardPreview | undefined {
 		const cached = this.view.renderedCardPreviewsByPath.get(item.path);
-		return cached?.preview.kind === 'media' ? this.view.previews.mediaPreview(item) : undefined;
+		return cached?.preview.kind === 'media' || cached?.preview.kind === 'world' ? this.view.previews.mediaPreview(item) : undefined;
 	}
 
 	cardVisualKey(item: IBaseHalfCanvasItem): string {
@@ -1025,6 +1024,19 @@ export class BaseHalfCanvasRenderer {
 			if (preview.kind === 'code') {
 				this.view.cardRenderer.updateCodePreview(cached.element, item, preview);
 			}
+			return true;
+		}
+		// A world card keeps its face while its file changes: the face shows the picture it has until the
+		// one of the new version is made, so no frame is without a picture (worlds, "The card").
+		if (cached
+			&& cached.sceneKey === sceneKey
+			&& cached.visualKey === visualKey
+			&& renameKeepsElement
+			&& !this.view.openBadgeFaces.has(item.path)
+			&& cached.preview?.kind === 'world'
+			&& preview?.kind === 'world'
+			&& this.view.uriIdentityService.extUri.isEqual(cached.preview.resource, preview.resource)
+			&& this.view.cardRenderer.updateWorldFace(cached.element, item)) {
 			return true;
 		}
 		const retainedNote = cached ? this.view.canvasNotePreviewMounts.get(cached.element) : undefined;

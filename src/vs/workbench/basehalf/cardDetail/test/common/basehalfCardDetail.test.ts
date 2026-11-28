@@ -138,6 +138,35 @@ suite('BaseHalfCardDetail', () => {
 		registry.dispose();
 	});
 
+	test('matches the end of a file name, for a kind of file that has the extension of another kind', () => {
+		const registry = new BaseHalfCardProjectionRegistryService(new TestConfigurationService());
+		const registration = registry.registerProjection({
+			id: 'world',
+			label: 'World',
+			icon: 'codicon-symbol-method',
+			selector: { fileNameSuffixes: ['.World.json'] },
+			order: 300,
+			defaultPriority: 200
+		});
+
+		// A world file opens in its view and keeps Source; the case of its name does not matter.
+		assert.deepStrictEqual(registry.getProjections(URI.file('/workspace/enclosure.world.json')).map(projection => projection.id), ['world', 'source']);
+		assert.strictEqual(registry.defaultProjection(URI.file('/workspace/enclosure.world.json')), 'world');
+		assert.strictEqual(registry.defaultProjection(URI.file('/workspace/Enclosure.WORLD.JSON')), 'world');
+		assert.strictEqual(registry.normalizeProjection(URI.file('/workspace/enclosure.world.json'), 'source'), 'source');
+		// Any other JSON file, a name that is the suffix alone, and a name that only holds it are not worlds.
+		assert.deepStrictEqual(registry.getProjections(URI.file('/workspace/package.json')).map(projection => projection.id), ['source']);
+		assert.deepStrictEqual(registry.getProjections(URI.file('/workspace/.world.json')).map(projection => projection.id), ['source']);
+		assert.deepStrictEqual(registry.getProjections(URI.file('/workspace/world.json')).map(projection => projection.id), ['source']);
+		assert.deepStrictEqual(registry.getProjections(URI.file('/workspace/a.world.json.bak')).map(projection => projection.id), ['source']);
+		assert.strictEqual(registry.normalizeProjection(URI.file('/workspace/package.json'), 'world'), 'source');
+		registration.dispose();
+
+		assert.throws(() => registry.registerProjection({ id: 'bad', label: 'Bad', icon: 'codicon-file', selector: { fileNameSuffixes: ['world.json'] }, order: 1 }), /Invalid file name suffix/);
+		assert.throws(() => registry.registerProjection({ id: 'bad', label: 'Bad', icon: 'codicon-file', selector: { fileNameSuffixes: ['.world/json'] }, order: 1 }), /Invalid file name suffix/);
+		registry.dispose();
+	});
+
 	test('a note opens in the form the setting names, and every other file as before', () => {
 		const sequence: IBaseHalfCardProjectionDescriptor = { id: 'pointa.video.sequence', label: 'Sequence', icon: 'codicon-list-ordered', selector: { fileNames: ['sequence.json'] }, order: 400, defaultPriority: 300 };
 		const projections = [...BASEHALF_BUILTIN_CARD_PROJECTIONS, sequence];

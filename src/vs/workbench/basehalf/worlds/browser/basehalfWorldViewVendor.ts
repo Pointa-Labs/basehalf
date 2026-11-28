@@ -1,0 +1,50 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { FileAccess } from '../../../../base/common/network.js';
+import type { BufferAttribute, BufferGeometry, DoubleSide, Mesh, OrthographicCamera, Scene, ShaderMaterial, WebGLRenderer } from 'three';
+import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import type { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+
+/**
+ * What the world view draws with: three.js, built into a bundle of its own
+ * (`extensions/basehalf/world-view-vendor-src`). The window imports the
+ * bundle by URL when a world view first opens, as the canvas imports what it
+ * draws with, so a window that shows no world never loads it. Only the types
+ * are imported here; they are erased when this module is compiled.
+ */
+export interface IBaseHalfWorldViewVendor {
+	readonly BufferAttribute: typeof BufferAttribute;
+	readonly BufferGeometry: typeof BufferGeometry;
+	readonly DoubleSide: typeof DoubleSide;
+	readonly LineMaterial: typeof LineMaterial;
+	readonly LineSegments2: typeof LineSegments2;
+	readonly LineSegmentsGeometry: typeof LineSegmentsGeometry;
+	readonly Mesh: typeof Mesh;
+	readonly OrthographicCamera: typeof OrthographicCamera;
+	readonly Scene: typeof Scene;
+	readonly ShaderMaterial: typeof ShaderMaterial;
+	readonly WebGLRenderer: typeof WebGLRenderer;
+}
+
+const WORLD_VIEW_VENDOR_SCRIPT = 'vs/../../extensions/basehalf/world-view-vendor-out/worldViewVendor.js';
+
+let vendor: Promise<IBaseHalfWorldViewVendor> | undefined;
+
+/** The bundle, loaded once for the window. A load that failed is tried again by the next view. */
+export function loadBaseHalfWorldViewVendor(): Promise<IBaseHalfWorldViewVendor> {
+	if (!vendor) {
+		const moduleUrl = FileAccess.asBrowserUri(WORLD_VIEW_VENDOR_SCRIPT).toString(true);
+		vendor = import(moduleUrl).then(
+			module => module as unknown as IBaseHalfWorldViewVendor,
+			error => {
+				vendor = undefined;
+				throw error;
+			}
+		);
+	}
+	return vendor;
+}

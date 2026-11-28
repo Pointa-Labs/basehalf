@@ -15,6 +15,16 @@
 		"forceConsistentCasingInFileNames": true,
 		"target": "ES2024",
 		"useDefineForClassFields": false,
+		// BaseHalf: the types of three.js, which the world view loads as a bundle of its own
+		// (docs/specs/worlds.md, "The world view"). They lie with the packages that bundle is built from.
+		"paths": {
+			"three": [
+				"../extensions/basehalf/node_modules/@types/three/index.d.ts"
+			],
+			"three/addons/lines/*": [
+				"../extensions/basehalf/node_modules/@types/three/examples/jsm/lines/*"
+			]
+		},
 		"lib": [
 			"ES2024",
 			"ESNext.Disposable",

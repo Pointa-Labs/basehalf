@@ -114,8 +114,9 @@ Three more things came out of the same measurements:
 6. **No Agents window and no agent host.** Their bundles, page, and resources do not ship.
 7. **Notices.** What leaves `node_modules` takes its license text with it, so its notices
    stay in the package: those of what the reader's bundle holds beside it, as
-   `content-viewer-out/pdfViewerNotices.txt`, and those of `yjs` and `lib0`, which the
-   workbench bundles, in `ThirdPartyNotices.txt`.
+   `content-viewer-out/pdfViewerNotices.txt`, that of three.js beside the bundle the
+   world view draws with, as `world-view-vendor-out/worldViewVendorNotices.txt`, and
+   those of `yjs` and `lib0`, which the workbench bundles, in `ThirdPartyNotices.txt`.
 
 The list of rule 1 holds, since D142, JSON's language service
 (`json-language-features`) and the extension that tells it which files are

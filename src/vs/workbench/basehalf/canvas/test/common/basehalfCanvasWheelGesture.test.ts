@@ -14,7 +14,8 @@ import {
 	baseHalfCanvasWheelContentPosition,
 	baseHalfCanvasWheelMovesContent,
 	baseHalfCanvasWheelZoomFactor,
-	baseHalfCanvasWheelZooms
+	baseHalfCanvasWheelZooms,
+	readBaseHalfCanvasWheel
 } from '../../common/basehalfCanvasWheelGesture.js';
 
 suite('BaseHalfCanvasWheelGesture', () => {
@@ -327,6 +328,34 @@ suite('BaseHalfCanvasWheelGesture', () => {
 			downAtTop: true,
 			downAtBottom: false,
 			upAtBottom: true
+		});
+	});
+
+	test('a wheel event reads as a pinch, or as a scroll in pixels with whether the zoom key is held', () => {
+		const event = { deltaX: 3, deltaY: -4, deltaMode: 0, ctrlKey: false, metaKey: false, shiftKey: false };
+		const withCommand = { zoomKeyIsControl: false, controlDown: false, shiftTurnsSideways: false };
+		const withControl = { zoomKeyIsControl: true, controlDown: false, shiftTurnsSideways: true };
+		assert.deepStrictEqual({
+			scroll: readBaseHalfCanvasWheel(event, withCommand),
+			// A pinch says that Ctrl is held while the zoom key is not: it is no scroll.
+			pinch: readBaseHalfCanvasWheel({ ...event, ctrlKey: true }, withCommand),
+			withZoomKey: readBaseHalfCanvasWheel({ ...event, metaKey: true }, withCommand),
+			// Where Ctrl is the zoom key, the key itself tells a pinch from the wheel with the key.
+			pinchWhereControlZooms: readBaseHalfCanvasWheel({ ...event, ctrlKey: true }, withControl),
+			withControlKey: readBaseHalfCanvasWheel({ ...event, ctrlKey: true }, { ...withControl, controlDown: true }),
+			// A line is 20 pixels, and Shift turns the wheel sideways where the system does not.
+			lines: readBaseHalfCanvasWheel({ ...event, deltaX: 0, deltaY: 3, deltaMode: 1 }, withControl),
+			sideways: readBaseHalfCanvasWheel({ ...event, deltaX: 0, deltaY: 3, deltaMode: 1, shiftKey: true }, withControl),
+			shiftWhereTheSystemTurns: readBaseHalfCanvasWheel({ ...event, shiftKey: true }, withCommand)
+		}, {
+			scroll: { deltaX: 3, deltaY: -4, zoomKey: false },
+			pinch: undefined,
+			withZoomKey: { deltaX: 3, deltaY: -4, zoomKey: true },
+			pinchWhereControlZooms: undefined,
+			withControlKey: { deltaX: 3, deltaY: -4, zoomKey: true },
+			lines: { deltaX: 0, deltaY: 60, zoomKey: false },
+			sideways: { deltaX: 60, deltaY: 0, zoomKey: false },
+			shiftWhereTheSystemTurns: { deltaX: 3, deltaY: -4, zoomKey: false }
 		});
 	});
 

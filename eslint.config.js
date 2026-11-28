@@ -1834,6 +1834,32 @@ export default defineConfig(
 					]
 				},
 				{
+					// BaseHalf: worlds, whose view is typed with the three.js that it loads when it first
+					// opens (docs/specs/worlds.md, "The world view"). Otherwise as every BaseHalf folder below.
+					'target': 'src/vs/workbench/basehalf/worlds/~',
+					'restrictions': [
+						'vs/base/~',
+						'vs/base/parts/*/~',
+						'vs/platform/*/~',
+						'vs/editor/~',
+						'vs/editor/contrib/*/~',
+						'vs/workbench/~',
+						'vs/workbench/services/*/~',
+						'vs/workbench/contrib/*/~',
+						'vs/workbench/basehalf/*/~',
+						'assert',
+						'crypto',
+						{
+							'when': 'hasBrowser',
+							'pattern': 'three'
+						}, // type import
+						{
+							'when': 'hasBrowser',
+							'pattern': 'three/addons/lines/*'
+						} // type import
+					]
+				},
+				{
 					// BaseHalf: one folder per feature under its own root (D60, docs/harness/code-organization.md)
 					'target': 'src/vs/workbench/basehalf/*/~',
 					'restrictions': [
@@ -2420,15 +2446,15 @@ export default defineConfig(
 					'order': {
 						'common': [
 							'workspace', 'ui', 'comments', 'playback', 'cardDetail', 'navigation', 'mediaEdit', 'markdown', 'agentArea', 'generation',
-							'references', 'documents', 'canvas', 'canvasContrib/*', 'changes', 'clipboard', 'sequence', 'shell', 'upkeep'
+							'references', 'documents', 'worlds', 'canvas', 'canvasContrib/*', 'changes', 'clipboard', 'sequence', 'shell', 'upkeep'
 						],
 						'browser': [
 							'workspace', 'ui', 'comments', 'playback', 'navigation', 'clipboard', 'documents', 'markdown', 'mediaEdit', 'cardDetail',
-							'changes', 'references', 'upkeep', 'generation', 'canvas', 'canvasContrib/*', 'sequence', 'agentArea', 'shell'
+							'worlds', 'changes', 'references', 'upkeep', 'generation', 'canvas', 'canvasContrib/*', 'sequence', 'agentArea', 'shell'
 						],
 						'electron-browser': [
 							'workspace', 'ui', 'comments', 'playback', 'navigation', 'clipboard', 'documents', 'markdown', 'mediaEdit', 'cardDetail',
-							'changes', 'references', 'upkeep', 'generation', 'canvas', 'canvasContrib/*', 'sequence', 'agentArea', 'shell'
+							'worlds', 'changes', 'references', 'upkeep', 'generation', 'canvas', 'canvasContrib/*', 'sequence', 'agentArea', 'shell'
 						]
 					}
 				}

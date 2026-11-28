@@ -122,6 +122,7 @@ import {
 import { app, workspacePath } from './context.mts';
 import { assertCanvasShowsWhatFilesShows, assertCardComesToAChangeInView, assertCardEditorFollowsSettings, assertCardKeepsItsPlace, assertCardReadsItsFileInItsEncoding, assertCardStandsAtWhatWasRead, assertCodeCardFace, assertCodeCardWheel, assertEditingOnTheCard, assertExpandAndCommit, assertJsonHasItsLanguageService, assertLargeFileKeepsItsHead, assertSourceIsTheEditor, assertViewsOfANoteGoOn, prepareCodeCards } from './areas/workbench/codeCards.mts';
 import { commitFixtureChanges } from './fixture.mts';
+import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
 import { assertCanvasEdgeVisible, assertCanvasFolder } from './lib/canvas.mts';
 import { assertCardDetail, assertNativeBackOpensPreviousCanvas, assertNativeForwardOpensCardDetail, assertNoEditorTabFor } from './lib/cardDetail.mts';
 import { quickOpen, runCommand } from './lib/quickInput.mts';
@@ -139,6 +140,7 @@ export const SUITES = {
 	canvas: runCanvasSuite,
 	cardDetail: runCardDetailSuite,
 	navigation: runNavigationSuite,
+	worlds: runWorldsSuite,
 	video: runVideoSuite
 };
 
@@ -427,6 +429,13 @@ async function runNavigationSuite(page) {
 	await step('reduced-motion-follows-the-setting', () => assertReducedMotionFollowsTheSetting(page));
 	await step('light-and-dark', () => assertLightAndDark(page));
 	await step('nothing-installed-after-session', () => assertWorkspaceOpenInstallsNothing());
+}
+
+/** Worlds: the world view of Card Detail, the face a click records for agents, and a rewritten file built again where it is seen. */
+async function runWorldsSuite(page) {
+	await step('world-opens-in-its-view', () => assertWorldOpensInItsView(page));
+	await step('world-view-records-the-clicked-face', () => assertWorldViewRecordsTheClickedFace(page));
+	await step('world-view-follows-its-file', () => assertWorldViewFollowsItsFile(page));
 }
 
 /** Generation cards of images, videos, and sounds: drafts, the panel, the voice menu, generations against the local test provider, Providers, the starter template, and Sequence. */

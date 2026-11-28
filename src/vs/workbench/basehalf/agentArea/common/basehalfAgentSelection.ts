@@ -70,8 +70,46 @@ export interface IBaseHalfAgentSelectionComment {
 	readonly text: string;
 }
 
-/** What a view of Card Detail tells of its selection: text, or an open comment. */
-export type BaseHalfAgentSelectionDetail = IBaseHalfAgentSelectionText | IBaseHalfAgentSelectionDocumentText | IBaseHalfAgentSelectionComment;
+/** What is selected in a world: nothing of it for the world itself, an object, or a face of an object. */
+export interface IBaseHalfAgentSelectionWorldPart {
+	/** The object by its name in the file. */
+	readonly object?: string;
+	/** The step that made the selected face, with the number of its copy: the face's name before its first dot. */
+	readonly step?: string;
+	/** The whole name of the selected face. */
+	readonly face?: string;
+	/** Where on the face the click hit, in the world's millimetres, to a thousandth. */
+	readonly point?: readonly [number, number, number];
+}
+
+/** A world open in the world view of Card Detail, and what is selected in it (worlds, "The world view"). */
+export interface IBaseHalfAgentSelectionWorld {
+	/** The world file, relative to the workspace folder. */
+	readonly path: string;
+	readonly world: IBaseHalfAgentSelectionWorldPart;
+}
+
+/** What a view of Card Detail tells of its selection: text, an open comment, or a part of a world. */
+export type BaseHalfAgentSelectionDetail = IBaseHalfAgentSelectionText | IBaseHalfAgentSelectionDocumentText | IBaseHalfAgentSelectionComment | IBaseHalfAgentSelectionWorld;
+
+/**
+ * What the view of Card Detail that is shown told of its selection, as the
+ * parts of the selection it fills. `detailPath` is the file Card Detail
+ * shows: what a view told of another file, as of the one it showed before,
+ * counts for nothing.
+ */
+export function baseHalfAgentSelectionOfDetail(told: BaseHalfAgentSelectionDetail | undefined, detailPath: string): Pick<IBaseHalfAgentSelectionInput, 'text' | 'comment' | 'world'> {
+	if (!told || told.path !== detailPath) {
+		return {};
+	}
+	if (hasKey(told, { comment: true })) {
+		return { comment: told };
+	}
+	if (hasKey(told, { world: true })) {
+		return { world: told };
+	}
+	return { text: told };
+}
 
 /**
  * What a window knows of the user's selection. Paths are relative to
@@ -91,6 +129,8 @@ export interface IBaseHalfAgentSelectionInput {
 	readonly text?: IBaseHalfAgentSelectionText | IBaseHalfAgentSelectionDocumentText;
 	/** The comment whose note is open in Card Detail. */
 	readonly comment?: IBaseHalfAgentSelectionComment;
+	/** The world that the world view of Card Detail shows, and what is selected in it. */
+	readonly world?: IBaseHalfAgentSelectionWorld;
 }
 
 /** What is recorded (the selection agents can see, "What is recorded"). */
@@ -114,11 +154,13 @@ export type BaseHalfAgentSelection =
 		readonly text: string;
 		readonly cut: boolean;
 	}
-	| { readonly selected: 'comment'; readonly path: string; readonly comment: string; readonly quote?: string; readonly text: string };
+	| { readonly selected: 'comment'; readonly path: string; readonly comment: string; readonly quote?: string; readonly text: string }
+	| ({ readonly selected: 'world'; readonly path: string; readonly caption?: IBaseHalfAgentSelectionCaption } & IBaseHalfAgentSelectionWorldPart);
 
 /**
- * The rule: selected text wins, then the card Card Detail shows, then the
- * selected cards, then the folder of the canvas.
+ * The rule: selected text wins, then the world Card Detail shows in its world
+ * view, then the card Card Detail shows, then the selected cards, then the
+ * folder of the canvas.
  */
 export function baseHalfAgentSelectionFor(input: IBaseHalfAgentSelectionInput): BaseHalfAgentSelection {
 	// An open comment is what the user is on (comments, "Agents").
@@ -151,6 +193,19 @@ export function baseHalfAgentSelectionFor(input: IBaseHalfAgentSelectionInput): 
 			cut
 		};
 	}
+	// A world in its view is recorded as a world, with the part of it that is selected (worlds, "The world view").
+	if (input.world) {
+		const { object, step, face, point } = input.world.world;
+		const caption = input.detail?.path === input.world.path ? input.detail.caption : undefined;
+		return {
+			selected: 'world',
+			path: input.world.path,
+			...(caption ? { caption } : {}),
+			...(object !== undefined ? { object } : {}),
+			// A face is recorded whole or not at all: its step, its name, and the point.
+			...(object !== undefined && step !== undefined && face !== undefined && point ? { step, face, point: [roundToThousandth(point[0]), roundToThousandth(point[1]), roundToThousandth(point[2])] as const } : {})
+		};
+	}
 	const card = (selected: IBaseHalfAgentSelectionCard): BaseHalfAgentSelection => ({
 		selected: 'card',
 		path: selected.path,
@@ -169,6 +224,12 @@ export function baseHalfAgentSelectionFor(input: IBaseHalfAgentSelectionInput): 
 	}
 	const name = input.folderPath === '.' ? input.workspaceFolderName : input.folderPath.slice(input.folderPath.lastIndexOf('/') + 1);
 	return { selected: 'folder', path: input.folderPath, name };
+}
+
+/** A length to a thousandth of a millimetre; what rounds to nothing is 0 and never -0. */
+function roundToThousandth(value: number): number {
+	const rounded = Math.round(value * 1000) / 1000;
+	return Number.isFinite(rounded) && rounded !== 0 ? rounded : 0;
 }
 
 /**
@@ -222,6 +283,16 @@ export function serializeBaseHalfAgentSelection(selection: BaseHalfAgentSelectio
 			}
 			lines.push(`text: ${quote(selection.text)}`);
 			break;
+		case 'world':
+			lines.push(`path: ${quote(selection.path)}`);
+			if (selection.object !== undefined) {
+				lines.push(`object: ${quote(selection.object)}`);
+			}
+			if (selection.step !== undefined && selection.face !== undefined && selection.point) {
+				// The point is three numbers in millimetres, written as a list on its line.
+				lines.push(`step: ${quote(selection.step)}`, `face: ${quote(selection.face)}`, `point: [${selection.point.join(', ')}]`);
+			}
+			break;
 	}
 	return `${lines.join('\n')}\n`;
 }
@@ -265,7 +336,21 @@ export function baseHalfAgentSelectionLabel(selection: BaseHalfAgentSelection): 
 			return { icon: 'selectedText', text: selection.text.slice(0, LABEL_TEXT_LIMIT * 4).replace(/\s+/g, ' ').trim().slice(0, LABEL_TEXT_LIMIT) };
 		case 'comment':
 			return { icon: 'comment', text: (selection.text.trim() || selection.quote || '').slice(0, LABEL_TEXT_LIMIT * 4).replace(/\s+/g, ' ').trim().slice(0, LABEL_TEXT_LIMIT) };
+		case 'world': {
+			// The world's own glyph, with the names of the object and the face that are selected, or the world's name.
+			const name = selection.path.slice(selection.path.lastIndexOf('/') + 1);
+			const icon = selection.caption?.icon ?? baseHalfItemIcon(name, false);
+			if (selection.object === undefined) {
+				return { icon, text: selection.caption?.name ?? baseHalfItemDisplayName(name, false) };
+			}
+			return { icon, text: baseHalfWorldPartLabel(selection.object, selection.face).slice(0, LABEL_TEXT_LIMIT) };
+		}
 	}
+}
+
+/** How a selected object and its face are named in one line, in the status bar and in the world view alike. */
+export function baseHalfWorldPartLabel(object: string, face: string | undefined): string {
+	return face === undefined ? object : `${object}: ${face}`;
 }
 
 export const IBaseHalfAgentSelectionService = createDecorator<IBaseHalfAgentSelectionService>('baseHalfAgentSelectionService');

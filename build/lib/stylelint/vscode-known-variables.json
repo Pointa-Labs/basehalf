@@ -179,6 +179,8 @@
 		"--vscode-basehalf-tint10",
 		"--vscode-basehalf-tint12",
 		"--vscode-basehalf-tint6",
+		"--vscode-basehalf-worldSelectedEdge",
+		"--vscode-basehalf-worldSelectedFace",
 		"--vscode-breadcrumb-activeSelectionForeground",
 		"--vscode-breadcrumb-background",
 		"--vscode-breadcrumb-focusForeground",

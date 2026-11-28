@@ -28,7 +28,11 @@ export const BASEHALF_KEYED_COMMANDS: readonly IBaseHalfKeyedCommand[] = [
 	// The reader's page zooms a PDF and sizes a book's text on these keys; the commands keep them from the window.
 	{ id: 'basehalf.reader.zoomIn', title: localize2('basehalf.keyed.readerZoomIn', "Zoom Reader In") },
 	{ id: 'basehalf.reader.zoomOut', title: localize2('basehalf.keyed.readerZoomOut', "Zoom Reader Out") },
-	{ id: 'basehalf.reader.zoomReset', title: localize2('basehalf.keyed.readerZoomReset', "Zoom Reader to 100%") }
+	{ id: 'basehalf.reader.zoomReset', title: localize2('basehalf.keyed.readerZoomReset', "Zoom Reader to 100%") },
+	// The world view of Card Detail zooms and fits its world on the keys that zoom the canvas.
+	{ id: 'basehalf.world.zoomIn', title: localize2('basehalf.keyed.worldZoomIn', "Zoom World In") },
+	{ id: 'basehalf.world.zoomOut', title: localize2('basehalf.keyed.worldZoomOut', "Zoom World Out") },
+	{ id: 'basehalf.world.fit', title: localize2('basehalf.keyed.worldFit', "Fit World to View") }
 ];
 
 /** What the window writes to its log, followed by the commands, when a command of BaseHalf's has a key and no name. */

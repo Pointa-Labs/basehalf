@@ -193,6 +193,12 @@ export const BASEHALF_PAGE_FIND_MATCH_ACTIVE = register('pageFindMatchActive', i
 export const BASEHALF_PAGE_FIND_MATCH_BORDER = register('pageFindMatchBorder', ink(240, 118, 0, 0.9), ink(240, 118, 0, 0.9), localize('basehalf.color.pageFindMatchBorder', "The ring of the match of Find shown, on a PDF's page."));
 export const BASEHALF_PAGE_SELECTION = register('pageSelection', ink(51, 136, 255, 0.3), ink(51, 136, 255, 0.3), localize('basehalf.color.pageSelection', "Text selected on a PDF's page."));
 
+// The view of a world (worlds, "Colours"). A body and its edges have the world's own colours under every kind of
+// theme, so what BaseHalf draws on them lies on the user's material, as a highlight lies on a page: the tint of a
+// selected face and the stronger lines around it are the same under every kind.
+export const BASEHALF_WORLD_SELECTED_FACE = register('worldSelectedFace', ink(51, 136, 255, 0.45), ink(51, 136, 255, 0.45), localize('basehalf.color.worldSelectedFace', "The tint of a selected face in the view of a world."));
+export const BASEHALF_WORLD_SELECTED_EDGE = register('worldSelectedEdge', '#1f6fe0', '#1f6fe0', localize('basehalf.color.worldSelectedEdge', "The lines around a selected face or object in the view of a world."));
+
 // The button that ends an edit of a picture, a video, or a sound.
 export const BASEHALF_EDIT_MODE_BACKGROUND = register('editModeBackground', '#ffd60a', '#f5c400', localize('basehalf.color.editModeBackground', "The button that ends an edit of a picture, a video, or a sound, and the frame of what is kept."));
 export const BASEHALF_EDIT_MODE_FOREGROUND = register('editModeForeground', '#1c1c1e', '#1c1c1e', localize('basehalf.color.editModeForeground', "The words on the button that ends an edit."));

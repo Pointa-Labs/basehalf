@@ -1,0 +1,123 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import * as assert from 'assert';
+import { URI } from '../../../../../base/common/uri.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { baseHalfAgentSelectionFor, serializeBaseHalfAgentSelection } from '../../../agentArea/common/basehalfAgentSelection.js';
+import {
+	baseHalfWorldFileErrorLine,
+	baseHalfWorldProblems,
+	baseHalfWorldSelectedFaces,
+	baseHalfWorldSelectionAt,
+	baseHalfWorldSelectionForAgents,
+	baseHalfWorldStepOfFace,
+	IBaseHalfWorldViewObject,
+	keepBaseHalfWorldSelection
+} from '../../common/basehalfWorldViewState.js';
+
+suite('BaseHalf: what the world view holds of a built world', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	const built = (name: string, state: 'built' | 'failed' | 'not tried' = 'built', error?: string) => ({ name, state, ...(error ? { error } : {}) });
+	const shell: IBaseHalfWorldViewObject = {
+		name: 'shell',
+		faces: ['body.-x', 'hollow.inside.body.-z', 'post.side', 'post#2.side', 'hollow.inside.body.-z', 'corners'],
+		steps: [built('body'), built('corners'), built('hollow'), built('post')],
+		closed: true
+	};
+	const lid: IBaseHalfWorldViewObject = { name: 'lid', faces: ['plate.+z'], steps: [built('plate')], closed: true };
+	const objects = [shell, lid];
+
+	test('the step of a face is its name before the first dot, with the number of a copy kept', () => {
+		assert.deepStrictEqual(
+			['hollow.inside.body.-z', 'post#2.side', 'corners', 'usb.side.2', 'post#12'].map(baseHalfWorldStepOfFace),
+			['hollow', 'post#2', 'corners', 'usb', 'post#12']
+		);
+	});
+
+	test('a click on a face selects the face and its object, and agents see the object, the step, the face, and the point', () => {
+		const selection = baseHalfWorldSelectionAt(objects, { body: 0, face: 1, point: [12.34567, -3.25, 2.0000004] });
+		assert.deepStrictEqual(selection, { object: 'shell', face: { name: 'hollow.inside.body.-z', point: [12.34567, -3.25, 2.0000004] } });
+		const input = {
+			workspaceFolder: URI.file('/work/device'), workspaceFolderName: 'device', folderPath: '.', cards: [],
+			detail: { path: 'enclosure.world.json', isFolder: false }
+		};
+		const recorded = baseHalfAgentSelectionFor({ ...input, world: baseHalfWorldSelectionForAgents('enclosure.world.json', selection) });
+		// The point is rounded to a thousandth of a millimetre.
+		assert.deepStrictEqual(recorded, { selected: 'world', path: 'enclosure.world.json', object: 'shell', step: 'hollow', face: 'hollow.inside.body.-z', point: [12.346, -3.25, 2] });
+		assert.strictEqual(serializeBaseHalfAgentSelection(recorded), [
+			'# What the user selected last in BaseHalf. BaseHalf rewrites this file; see the basehalf skill.',
+			'selected: "world"',
+			'path: "enclosure.world.json"',
+			'object: "shell"',
+			'step: "hollow"',
+			'face: "hollow.inside.body.-z"',
+			'point: [12.346, -3.25, 2]',
+			''
+		].join('\n'));
+	});
+
+	test('a face of a copy is recorded with the copy\'s number in its step', () => {
+		const selection = baseHalfWorldSelectionAt(objects, { body: 0, face: 3, point: [-40, 25, 10] });
+		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', selection).world, { object: 'shell', step: 'post#2', face: 'post#2.side', point: [-40, 25, 10] });
+	});
+
+	test('nothing selected is the world, and a selected object is recorded by its name alone', () => {
+		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', undefined), { path: 'a.world.json', world: {} });
+		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', { object: 'lid' }), { path: 'a.world.json', world: { object: 'lid' } });
+		assert.strictEqual(baseHalfWorldSelectionAt(objects, { body: 7, face: 0, point: [0, 0, 0] }), undefined);
+	});
+
+	test('a selection tints every face of its name, and a selected object none', () => {
+		const face = { object: 'shell', face: { name: 'hollow.inside.body.-z', point: [0, 0, 2] as const } };
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces(face, objects), { body: 0, faces: [1, 4] });
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces({ object: 'lid' }, objects), { body: 1, faces: undefined });
+		assert.strictEqual(baseHalfWorldSelectedFaces(undefined, objects), undefined);
+		assert.strictEqual(baseHalfWorldSelectedFaces({ object: 'gone' }, objects), undefined);
+	});
+
+	test('a selected face stays selected through a build while a face of its name is left on its object', () => {
+		const selection = { object: 'shell', face: { name: 'hollow.inside.body.-z', point: [0, 0, 2] as const } };
+		// The faces have other places after the build, and the name is still there.
+		const rebuilt: IBaseHalfWorldViewObject = { ...shell, faces: ['corners', 'post.side', 'hollow.inside.body.-z'] };
+		assert.strictEqual(keepBaseHalfWorldSelection(selection, [lid, rebuilt]), selection);
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces(selection, [lid, rebuilt]), { body: 1, faces: [2] });
+		// The name is gone from the object, though another object has a face of that name.
+		const without: IBaseHalfWorldViewObject = { ...shell, faces: ['corners', 'post.side'] };
+		assert.strictEqual(keepBaseHalfWorldSelection(selection, [without, { ...lid, faces: ['hollow.inside.body.-z'] }]), undefined);
+		// The object is gone.
+		assert.strictEqual(keepBaseHalfWorldSelection(selection, [lid]), undefined);
+		// A selected object stays while the world has it.
+		assert.deepStrictEqual(keepBaseHalfWorldSelection({ object: 'lid' }, [lid]), { object: 'lid' });
+		assert.strictEqual(keepBaseHalfWorldSelection({ object: 'lid' }, [shell]), undefined);
+		assert.strictEqual(keepBaseHalfWorldSelection(undefined, objects), undefined);
+	});
+
+	test('each step that failed is one line, and a body that is not closed another', () => {
+		const failed: IBaseHalfWorldViewObject = {
+			name: 'shell', faces: [], closed: true,
+			steps: [built('body'), built('feet', 'failed', 'the radius 40 is larger than the edge allows'), built('vents', 'not tried')]
+		};
+		const open: IBaseHalfWorldViewObject = { name: 'lid', faces: [], steps: [built('plate')], closed: false };
+		const none: IBaseHalfWorldViewObject = { name: 'knob', faces: [], steps: [built('stem', 'failed', 'no face `body.+z` is left')], closed: undefined };
+		assert.deepStrictEqual(baseHalfWorldProblems([shell, failed, open, none]).map(problem => [problem.object, problem.text]), [
+			['shell', 'shell: feet: the radius 40 is larger than the edge allows'],
+			['lid', 'lid: The body is not one closed solid.'],
+			['knob', 'knob: stem: no face `body.+z` is left']
+		]);
+		assert.deepStrictEqual(baseHalfWorldProblems(objects), []);
+	});
+
+	test('an error of the file reads with its place and its line', () => {
+		assert.deepStrictEqual([
+			baseHalfWorldFileErrorLine({ path: 'objects[0].steps[3].radius', line: 12, message: 'The expression names no parameter: `wal`.' }),
+			baseHalfWorldFileErrorLine({ path: '', line: 4, message: 'The file is not JSON.' })
+		], [
+			{ place: 'objects[0].steps[3].radius, line 12', message: 'The expression names no parameter: `wal`.' },
+			{ place: 'line 4', message: 'The file is not JSON.' }
+		]);
+	});
+});

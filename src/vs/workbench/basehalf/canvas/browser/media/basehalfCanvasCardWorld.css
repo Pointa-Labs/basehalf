@@ -1,0 +1,90 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The card of a world (worlds, "The card"): the picture of the built world on
+ * the card's own background; the grey face of a file card until the first
+ * picture is there and for a world without a picture, with the words that say
+ * why; and a mark at the corner of a world in which a step failed. */
+
+.monaco-workbench .basehalf-canvas-card-preview.basehalf-canvas-card-world {
+	position: relative;
+	padding: 0;
+	color: var(--bh-card-text-tertiary);
+	font-family: inherit;
+	white-space: normal;
+	mask-image: none;
+	-webkit-mask-image: none;
+}
+
+/* The grey face is the one of a file card that shows no picture. */
+.monaco-workbench .basehalf-canvas-card-preview.basehalf-canvas-card-world[data-world="face"] {
+	background: color-mix(in srgb, var(--bh-card-surface) 82%, var(--vscode-basehalf-shade));
+}
+
+.monaco-workbench .basehalf-canvas-card-world:not([data-world="face"]) .basehalf-canvas-card-world-face {
+	display: none;
+}
+
+/* The words of a world without a picture: what is wrong, and under it where. */
+.monaco-workbench .basehalf-canvas-card-world-words,
+.monaco-workbench .basehalf-canvas-card-world-place {
+	display: -webkit-box;
+	max-width: 100%;
+	overflow: hidden;
+	text-align: center;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+}
+
+.monaco-workbench .basehalf-canvas-card-world-words {
+	-webkit-line-clamp: 4;
+}
+
+.monaco-workbench .basehalf-canvas-card-world-place {
+	color: var(--bh-card-text-ghost);
+	font-family: var(--monaco-monospace-font);
+	font-size: 10px;
+	line-height: 1.35;
+	-webkit-line-clamp: 3;
+}
+
+.monaco-workbench .basehalf-canvas-card-world-place[hidden] {
+	display: none;
+}
+
+.monaco-workbench .basehalf-canvas-card-world-frame {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.monaco-workbench .basehalf-canvas-card-world:not([data-world="picture"]) .basehalf-canvas-card-world-frame {
+	visibility: hidden;
+}
+
+/* The picture has the card's shape and is clear where no body is: the card's
+ * own background shows there. Its colours are the world's own under every
+ * theme, as a photograph's are. */
+.monaco-workbench .basehalf-canvas-card-world-picture {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	user-select: none;
+	-webkit-user-drag: none;
+}
+
+/* The mark of a world in which a step failed, at the lower left corner. Its hover says how many. */
+.monaco-workbench .basehalf-canvas-card-world-mark {
+	position: absolute;
+	left: 10px;
+	bottom: 10px;
+	z-index: 1;
+	color: var(--bh-card-warning);
+}
+
+.monaco-workbench .basehalf-canvas-card-world-mark[hidden] {
+	display: none;
+}

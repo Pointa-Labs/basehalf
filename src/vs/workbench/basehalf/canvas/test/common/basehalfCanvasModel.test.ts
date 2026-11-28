@@ -28,6 +28,7 @@ import {
 	baseHalfCanvasItemsShareFileVersion,
 	baseHalfCanvasItemsSharePreviewVersion,
 	baseHalfCanvasItemBounds,
+	baseHalfCanvasKindCardRatio,
 	baseHalfCanvasLineSides,
 	baseHalfCanvasLineSidesFace,
 	baseHalfCanvasModelFromStat,
@@ -40,6 +41,7 @@ import {
 	baseHalfCanvasPosition,
 	baseHalfCanvasRowSpan,
 	baseHalfCanvasShowsDocument,
+	baseHalfCanvasShowsWorld,
 	baseHalfCanvasTransferPlaces,
 	baseHalfCanvasTransferPosition,
 	IBaseHalfCanvasBounds,
@@ -142,6 +144,21 @@ suite('BaseHalfCanvasModel', () => {
 			baseHalfCanvasItemsShareFileVersion(previous, renamed('Anatomy.txt')),
 			baseHalfCanvasItemsSharePreviewVersion(previous, renamed('Anatomy.md'))
 		], [true, false, false, false]);
+	});
+
+	test('a file renamed into a world file, or out of one, is another kind of card though its extension stays', () => {
+		const item = (name: string) => ({
+			path: name,
+			name,
+			kind: 'file' as const,
+			stat: { ...file(`/workspace/${name}`), etag: 'v1', mtime: 10, size: 12 }
+		});
+		assert.deepStrictEqual([
+			baseHalfCanvasItemsShareFileVersion(item('enclosure.json'), item('enclosure.world.json')),
+			baseHalfCanvasItemsShareFileVersion(item('enclosure.world.json'), item('enclosure.json')),
+			baseHalfCanvasItemsShareFileVersion(item('enclosure.world.json'), item('lid.world.json')),
+			baseHalfCanvasItemsShareFileVersion(item('enclosure.json'), item('lid.json'))
+		], [false, false, true, true]);
 	});
 
 	test('returns stable grid positions', () => {
@@ -857,6 +874,52 @@ suite('BaseHalfCanvasModel', () => {
 			old: { width: 165, height: 220 },
 			roomy: { width: 300, height: 400 },
 			appeared: { width: 300, height: 400 }
+		});
+	});
+
+	test('the card of a world is 400 by 300, keeps its shape, and where it is as large as the room at its corner allows', () => {
+		const item = (path: string, kind: 'file' | 'folder' = 'file') => ({ kind, stat: { resource: URI.file(`/workspace/${path}`) } });
+		// A world file is one by the end of its name: its extension alone is a code file's.
+		assert.deepStrictEqual(
+			[item('enclosure.world.json'), item('Lid.WORLD.JSON'), item('world.json'), item('enclosure.json'), item('parts.world.json', 'folder'), item('paper.pdf')]
+				.map(entry => [baseHalfCanvasShowsWorld(entry), baseHalfCanvasCardResizes(entry), baseHalfCanvasKindCardRatio(entry), baseHalfCanvasNewCardSize(entry)]),
+			[
+				[true, false, 4 / 3, { width: 400, height: 300 }],
+				[true, false, 4 / 3, { width: 400, height: 300 }],
+				[false, true, undefined, { width: 300, height: 220 }],
+				[false, true, undefined, { width: 300, height: 220 }],
+				[false, true, undefined, { width: 248, height: 188 }],
+				[false, false, BASEHALF_CANVAS_DOCUMENT_CARD_RATIO, { width: 300, height: 400 }]
+			]
+		);
+		// A world is no picture to measure, and no document.
+		assert.deepStrictEqual([baseHalfCanvasPictureKind(item('enclosure.world.json')), baseHalfCanvasShowsDocument(item('enclosure.world.json'))], [undefined, false]);
+
+		const root = folder('/workspace', ['below.md', 'old.world.json', 'roomy.world.json', 'new.world.json'].map(name => file(`/workspace/${name}`)));
+		const model = baseHalfCanvasModelFromStat(root, {
+			rootLevel: true,
+			canvas: {
+				path: '',
+				cards: [
+					// The row of a file card, as the file had before it was a world's: a note 60 below it.
+					{ path: 'old.world.json', kind: 'file', x: 100, y: 50, width: 300, height: 220, auto: true },
+					{ path: 'below.md', kind: 'file', x: 100, y: 330, width: 300, height: 220 },
+					// A world with nothing near: it takes its full shape.
+					{ path: 'roomy.world.json', kind: 'file', x: 1000, y: 50, width: 300, height: 220, auto: true }
+				],
+				edges: []
+			},
+			// The renderer gives every world the ratio of its card.
+			pictureRatios: new Map(['old.world.json', 'roomy.world.json', 'new.world.json'].map(path => [path, baseHalfCanvasKindCardRatio(item(path))!]))
+		});
+		const size = (path: string) => {
+			const card = model.items.find(candidate => candidate.path === path)?.card;
+			return card && { width: card.width, height: card.height };
+		};
+		assert.deepStrictEqual({ old: size('old.world.json'), roomy: size('roomy.world.json'), appeared: size('new.world.json') }, {
+			old: { width: 293, height: 220 },
+			roomy: { width: 400, height: 300 },
+			appeared: { width: 400, height: 300 }
 		});
 	});
 

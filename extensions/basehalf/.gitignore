@@ -2,5 +2,7 @@ canvas-react-vendor-out/
 canvas-markdown-inline-out/
 content-viewer-out/
 markdown-rich-out/
+world-engine-out/
+world-view-vendor-out/
 node_modules/
 *.tsbuildinfo

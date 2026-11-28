@@ -84,7 +84,7 @@ export const BASEHALF_WORLD_EDGE_WIDTH = 1.25;
  * eye; and `ambient` of the whole comes from everywhere, so that no face is
  * black.
  */
-export const BASEHALF_WORLD_LIGHT = { right: -0.35, up: 0.55, ambient: 0.42 } as const;
+export const BASEHALF_WORLD_LIGHT = { right: -0.25, up: 0.5, ambient: 0.52 } as const;
 
 function normalize(a: Vec3): Vec3 {
 	const size = Math.hypot(a[0], a[1], a[2]) || 1;

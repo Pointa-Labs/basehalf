@@ -2,8 +2,9 @@
 
 Status: Active (2026-11-22)
 Decision: [D153](../decisions.md#d153--each-part-of-the-window-zooms-by-itself-new-2026-11-22)
+Revised 2026-11-29: the world view zooms its world (D161).
 Related: [the keys of the canvas](canvas-keys.md) (Zoom Canvas In, Out, and
-to 100%), [Agent Area terminal](agent-area-terminal.md) (the terminal's
+to 100%), [worlds](worlds.md#the-world-view) (the zoom of a world), [Agent Area terminal](agent-area-terminal.md) (the terminal's
 font), [PDFs and books](documents-and-books.md) (the zoom of a PDF and the
 text of a book), [BaseHalf's Settings](settings-pages.md) (the rows of Zoom
 and Font Size), [canvas wheel gestures](canvas-wheel-gestures.md) (a pinch
@@ -46,7 +47,8 @@ Pressed in the real window on 2026-11-22, with the window at 100%:
 1. **The keys that zoom change the zoom of the part that has the keyboard.**
    They are Cmd+=, Cmd+Shift+=, and Cmd+NumPad + to zoom in; Cmd+-,
    Cmd+Shift+-, and Cmd+NumPad - to zoom out; and Cmd+NumPad 0 to go back,
-   with Cmd+0 too on the canvas, in the Agent Area, and in a PDF. Elsewhere
+   with Cmd+0 too on the canvas, in the Agent Area, in a PDF, and in the
+   world view. Elsewhere
    Cmd+0 is the base's Focus into Primary Side Bar, as before.
 
    | The keyboard is | The keys change |
@@ -55,6 +57,7 @@ Pressed in the real window on 2026-11-22, with the window at 100%:
    | in the Agent Area | the size of the Agent Area's text |
    | in a PDF in Card Detail | the PDF's zoom |
    | in a book in Card Detail | the size of the book's text |
+   | in the world view of Card Detail | the world's zoom; the key that goes back fits the world to the view |
    | anywhere else | the window's zoom |
 
 2. **Each zoom is its own.** The window's zoom does not change the size on
@@ -144,6 +147,9 @@ Pressed in the real window on 2026-11-22, with the window at 100%:
   Zoom Reader In, Zoom Reader Out, and Zoom Reader to 100% hold them so that
   the window does not zoom there; another key given to them in Keyboard
   Shortcuts does not zoom the reader.
+- The keys of the world view are the commands Zoom World In, Zoom World
+  Out, and Fit World to View, which act while the view has the keyboard;
+  another key given to them in Keyboard Shortcuts zooms the world too.
 - The window's zoom is the base's, with the base's steps: a key changes its
   level by one, a factor of 1.2. Nothing of this specification adds steps to
   it.

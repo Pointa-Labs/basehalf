@@ -188,68 +188,6 @@
 	display: none;
 }
 
-.monaco-workbench .basehalf-canvas-zoom-controls {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-	flex: none;
-	height: 28px;
-	pointer-events: auto;
-}
-
-.monaco-workbench .basehalf-canvas-chrome-button {
-	display: inline-flex;
-	height: 28px;
-	align-items: center;
-	justify-content: center;
-	box-sizing: border-box;
-	padding: 0;
-	color: var(--vscode-foreground);
-	background: transparent;
-	border: var(--vscode-strokeThickness) solid transparent;
-	border-radius: var(--vscode-cornerRadius-medium);
-	font-family: var(--vscode-font-family);
-	font-size: var(--vscode-bodyFontSize-small);
-	font-variant-numeric: tabular-nums;
-	font-weight: 400;
-	cursor: pointer;
-	transition: background-color 100ms ease, color 100ms ease;
-}
-
-.monaco-workbench .basehalf-canvas-chrome-button:hover,
-.monaco-workbench .basehalf-canvas-chrome-button.open {
-	background-color: var(--vscode-toolbar-hoverBackground);
-}
-
-.monaco-workbench .basehalf-canvas-chrome-button:focus-visible {
-	background-color: var(--vscode-toolbar-hoverBackground);
-	border-color: var(--bh-canvas-focus-ring);
-	outline: none;
-}
-
-.monaco-workbench .basehalf-canvas-chrome-button:active {
-	transform: translateY(1px);
-}
-
-.monaco-workbench .basehalf-canvas-chrome-button:disabled {
-	opacity: 0.4;
-	cursor: default;
-}
-
-.monaco-workbench .basehalf-canvas-chrome-button:disabled:hover {
-	background-color: transparent;
-}
-
-.monaco-workbench .basehalf-canvas-chrome-button:disabled:active {
-	transform: none;
-}
-
-@media (forced-colors: active) {
-	.monaco-workbench .basehalf-canvas-chrome-button:focus-visible {
-		border-color: Highlight;
-	}
-}
-
 .monaco-workbench .basehalf-canvas-surface {
 	position: absolute;
 	inset: 0;

@@ -26,6 +26,8 @@ import { BASEHALF_MEDIA_DRAWN_TIMEOUT_MS, baseHalfMediaUrl, baseHalfMediaVersion
 import { createBaseHalfVideoPlayer, IBaseHalfVideoPlayer } from '../../../playback/browser/basehalfVideoPlayer.js';
 import { IBaseHalfCanvasCardDocumentFace, renderBaseHalfCanvasCardDocument } from '../basehalfCanvasCardDocument.js';
 import { baseHalfDocumentVersion } from '../../../documents/common/basehalfDocuments.js';
+import { IBaseHalfCanvasCardWorldFace, renderBaseHalfCanvasCardWorld } from '../basehalfCanvasCardWorld.js';
+import { baseHalfWorldVersion } from '../../../worlds/common/basehalfWorlds.js';
 import { setBaseHalfHover } from '../../../ui/browser/basehalfHover.js';
 import {
 	BaseHalfCanvasSceneCardControls,
@@ -73,6 +75,8 @@ export class BaseHalfCanvasCardRenderer {
 	private readonly badgeToggles = new WeakMap<HTMLElement, { readonly container: HTMLElement; readonly listeners: DisposableStore; readonly issueCount: number }>();
 	/** The face of the PDF or the book drawn in each card element, and its cover toggle, which a click changes in place. */
 	private readonly documentFaces = new WeakMap<HTMLElement, IBaseHalfCanvasCardDocumentFace>();
+	/** The version of the world file that each card element shows, and its face while that is drawn: a world card is kept while its file changes. */
+	private readonly worldFaces = new WeakMap<HTMLElement, { version: string; face: IBaseHalfCanvasCardWorldFace | undefined }>();
 	/** Cards whose picture, video, or sound could not be shown: drawing the face again tries again. */
 	private readonly failedFaces = new WeakSet<HTMLElement>();
 	private readonly coverToggles = new WeakMap<HTMLElement, () => void>();
@@ -493,6 +497,10 @@ export class BaseHalfCanvasCardRenderer {
 			this.renderDocumentPreview(previewNode, item, preview, listeners, card);
 			return;
 		}
+		if (preview.kind === 'world') {
+			this.renderWorldPreview(previewNode, item, listeners, card);
+			return;
+		}
 		if (preview.kind === 'media') {
 			// A generation card with its file shows its image, its video, or its
 			// sound as the card of any such file does; one that cannot be shown says so.
@@ -871,6 +879,42 @@ export class BaseHalfCanvasCardRenderer {
 	}
 
 	/**
+	 * The face of the card of a world: the picture of the built world, or the
+	 * grey face with what is to say of it (worlds, "The card"). A card that was
+	 * kept while its file changed draws the version it was told last.
+	 */
+	private renderWorldPreview(container: HTMLElement, item: IBaseHalfCanvasItem, listeners: DisposableStore, card: HTMLElement): void {
+		const kept = this.worldFaces.get(card) ?? { version: worldVersion(item), face: undefined };
+		const face = kept.face = listeners.add(renderBaseHalfCanvasCardWorld(container, {
+			resource: item.stat.resource,
+			version: kept.version,
+			pictureService: this.view.worldPictureService,
+			renderGlyph: glyph => this.renderGlyph(glyph, 'world', 'var(--bh-card-text-tertiary)', 24)
+		}));
+		this.worldFaces.set(card, kept);
+		listeners.add(toDisposable(() => {
+			if (kept.face === face) {
+				kept.face = undefined;
+			}
+		}));
+	}
+
+	/**
+	 * A world card is kept while its file changes: its face is told the file's
+	 * version now, and shows the picture it has until the new one is made.
+	 * Whether the card element has drawn a world, and so can be kept.
+	 */
+	updateWorldFace(card: HTMLElement, item: IBaseHalfCanvasItem): boolean {
+		const kept = this.worldFaces.get(card);
+		if (!kept) {
+			return false;
+		}
+		kept.version = worldVersion(item);
+		kept.face?.setVersion(kept.version);
+		return true;
+	}
+
+	/**
 	 * The button at the right end of the caption of a PDF's or a book's card
 	 * that hides or shows its cover (PDFs and books, "Hiding and showing the
 	 * cover"). A click changes the card's face in place and keeps the choice in
@@ -1101,6 +1145,11 @@ export class BaseHalfCanvasCardRenderer {
 		const fill = append(coverage, $('.basehalf-canvas-card-coverage-fill'));
 		fill.style.width = `${Math.max(6, Math.round(share * 100))}%`;
 	}
+}
+
+/** The version of a world file that its card shows the picture of. */
+function worldVersion(item: IBaseHalfCanvasItem): string {
+	return baseHalfWorldVersion({ mtime: item.stat.mtime ?? 0, size: item.stat.size ?? 0 });
 }
 
 /** The name of a card without its extension, which names what is made from it: `shot.mp4` is `shot`. */

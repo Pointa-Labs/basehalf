@@ -19,7 +19,9 @@
 		"test:markdown-rich-formats": "node test.markdownRichFormats.mts"
 	},
 	"devDependencies": {
+		"@types/three": "0.187.0",
 		"@types/vscode-webview": "1.57.5",
-		"foliate-js": "github:johnfactotum/foliate-js#78914aef4466eb960965702401634c2cb348e9b1"
+		"foliate-js": "github:johnfactotum/foliate-js#78914aef4466eb960965702401634c2cb348e9b1",
+		"three": "0.187.0"
 	}
 }
