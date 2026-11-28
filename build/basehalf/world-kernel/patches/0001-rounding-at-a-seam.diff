@@ -1,0 +1,59 @@
+--- a/source/SMLib/src/SmFilletCorner.cpp
++++ b/source/SMLib/src/SmFilletCorner.cpp
+@@ -6044,6 +6044,26 @@
+   SmBoolean bSideEdgeSameCvxty[2];
+   bSideEdgeSameCvxty[0] = same_convexity_edges(pFilEdgeuse, pEU[0], m_cpVertex, iDebugLevel );
+   bSideEdgeSameCvxty[1] = same_convexity_edges(pFilEdgeuse, pEU[1], m_cpVertex, iDebugLevel );
++
++  // A seam of a closed surface is no edge to extend around the corner: the side
++  // face of the fillet is smooth across it, and the rail on that face runs into
++  // it.  Where the other side edge is a cliff edge, the seam is one too.  (Left
++  // as an edge to extend, the corner always failed: a seam has one face, and
++  // CalcEdgeOnExtendedEdge() needs two.)
++  SmBoolean bSideEdgeIsSeam[2];
++  for ( ii=0; ii<2; ii++ )
++    {
++      bSideEdgeIsSeam[ii] =    lTotalEUs > 3
++                            && ! bClosedSideEdge
++                            && pEU[ii]->GetFace() == pEU[ii]->GetRadial()->GetFace()
++                            && pEU[ii]->GetEdge()->IsSeam();
++    }
++  if      ( bSideEdgeIsSeam[0] && ! bSideEdgeIsSeam[1] && ! bSideEdgeSameCvxty[1] )
++    { bSideEdgeSameCvxty[0] = FALSE; }
++  else if ( bSideEdgeIsSeam[1] && ! bSideEdgeIsSeam[0] && ! bSideEdgeSameCvxty[0] )
++    { bSideEdgeSameCvxty[1] = FALSE; }
++  else
++    { bSideEdgeIsSeam[0] = bSideEdgeIsSeam[1] = FALSE; }
+ 
+   SmBoolean bMixedCvxty = ! bSideEdgeSameCvxty[0] || ! bSideEdgeSameCvxty[1];
+ 
+@@ -6260,6 +6280,14 @@
+                   pExtendEdge       = pEU[1]->GetEdge();
+                   pOtherSideEdgeuse = pEU[0] ;
+                 }
++              else if ( bSideEdgeIsSeam[0] )
++                {
++                  // The face on a seam is the fillet's own side face: the end
++                  // face is the one on the other side edge.
++                  pEndFace          = pEU[1]->GetFace();
++                  pExtendEdge       = pEU[1]->GetEdge();
++                  pOtherSideEdgeuse = pEU[0] ;
++                }
+               else  // both are cliff edges, just pick one.
+                 {
+                   pEndFace          = pEU[0]->GetFace();
+--- a/source/SMLib/src/SmFilletSolver.cpp
++++ b/source/SMLib/src/SmFilletSolver.cpp
+@@ -1008,8 +1008,11 @@
+   if ( dSpanAng < SM_ANG_TOL_RAD )
+     { dSpanAng += 2*SM_PI; }
+ 
++  // The span is measured from the first cross-section, which is where the torus
++  // begins.  dStartAng is the edge's start in its circle's own frame (0 for a
++  // B-spline arc, anything for an SmCircle), and it is no part of the span.
+   dEndAng = SM_RAD2DEG( dSpanAng );
+-  double dAngleSpan = dEndAng - dStartAng;
++  double dAngleSpan = dEndAng;
+ 
+   // Determine if we need to extend the span even when 'm_bExtendBefore' is FALSE
+   // In some cases, fillet(torus) will go beyond the start or end of the edge

@@ -19,7 +19,8 @@ libraries SMLib and SM_API, with BaseHalf's operations written against it.
 | `basehalfWorldKernelStep.cpp` | Bodies as a STEP file: the header, the part, the faces with their loops, edges and vertices, names and colours. |
 | `basehalfWorldKernelStepGeometry.cpp` | The surfaces and curves of a STEP file: plain ones as what they are, the others as B-splines. |
 | `shim/tbb/` | A single-thread stand-in for the three calls SMLib makes to oneTBB. |
-| `build.sh` | Compiles all of it into the module and writes the two files beside it. |
+| `patches/` | BaseHalf's changes to the kernel's sources, each a diff against the pinned commit. |
+| `build.sh` | Applies the patches to copies of the files they change, compiles all of it into the module, and writes the two files beside it. |
 
 The kernel's sources are not in this repository. The module, the record of
 what it was built from (`basehalfWorldKernel.json`), and the kernel's licence
@@ -58,8 +59,22 @@ and check in the module with its record.
 
 ## What differs from the kernel as published
 
-The kernel's sources are compiled as they are; no file of them is changed.
-What differs is how they are built:
+The kernel's sources are compiled as they are, but for the files the
+patches under `patches/` change. The script leaves the checkout alone: it
+copies each file a patch changes into `.build/world-kernel/patched`, applies
+the patches there in the order of their names, and compiles a copy in place
+of its file. The record names each patch with its hash, and the notices say
+that files were changed.
+
+| Patch | What it changes | Why |
+| --- | --- | --- |
+| `0001-rounding-at-a-seam.diff` | `SMLib/src/SmFilletSolver.cpp`, `SMLib/src/SmFilletCorner.cpp` | Rounding the arc where a flat face meets a cylinder failed, at any radius, whenever the arc began far from the cylinder's seam or ended on it: a rib or an arm that runs into a round boss. The span of the round's torus had the arc's start angle taken from it twice, and a seam at the end of the arc was taken for an edge to carry the round around, which a seam cannot be. Measured on 2026-11-29 over 83 shapes: 39 built before and 79 after, every one a closed solid with the volume its formula gives, and the shapes that built before are the same to the last figure but two, which differ by 3 parts in a million of a cubic millimetre. |
+
+A patch is kept small and says in its own comments what was wrong. A new
+version of the kernel is taken with each patch applied again or dropped
+because the kernel has it.
+
+Beyond the patches, what differs is how the sources are built:
 
 - **Compiler and flags.** The kernel is published for its own build with
   premake, for desktop compilers. Here each file is compiled by `em++` with

@@ -756,14 +756,20 @@ export class BaseHalfWorldBuilder {
 				const [first, second] = edge.faces.map(face => baseHalfWorldFaceNameText(before.names[face][0]));
 				return `the edge between "${first}" and "${second}" at [${edge.middle.map(number).join(', ')}]`;
 			};
-			const refused = chosen.length === 1 ? [...chosen] : chosen.filter(index => !builds([index], size));
+			// The pieces of one edge are tried together: a round cannot stop in the middle of a smooth edge.
+			const chains = new Map<number, number[]>();
+			for (const index of chosen) {
+				const chain = chainOf(edges, index).filter(piece => chosen.includes(piece));
+				chains.set(Math.min(...chain), chain);
+			}
+			const refused = chains.size === 1 ? [...chosen] : [...chains.values()].filter(chain => !builds(chain, size)).flat();
 			if (refused.length === 0) {
 				throw new StepError(builds(chosen, size / 100)
 					? `The engine could not ${what} these ${chosen.length} edges with the ${sizeName} ${number(size)}, though it can ${what} each of them alone: a smaller ${sizeName} builds, so ${number(size)} is too large where the edges come near each other (${error.message}).`
 					: `The engine could not ${what} these ${chosen.length} edges together, though it can ${what} each of them alone (${error.message}). Changing them in steps of their own, one after another, may build.`);
 			}
 			// A far smaller size tells an edge the size is too large for from one the kernel cannot change at all.
-			const smaller = refused.filter(index => builds([index], size / 100));
+			const smaller = refused.filter(index => builds(chainOf(edges, index).filter(piece => chosen.includes(piece)), size / 100));
 			const reason = smaller.length === refused.length
 				? `a smaller ${sizeName} builds there, so ${number(size)} is too large for ${refused.length === 1 ? 'it' : 'them'}`
 				: smaller.length === 0
@@ -807,6 +813,10 @@ export class BaseHalfWorldBuilder {
 			}
 			found.forEach(index => chosen.add(index));
 		}
+		// An edge that a seam or a corner of a neighbour cuts in pieces is one edge to whoever chose it: every piece goes with it.
+		for (const index of [...chosen]) {
+			chainOf(edges, index).forEach(piece => chosen.add(piece));
+		}
 		return [...chosen].sort((a, b) => a - b);
 	}
 
@@ -830,6 +840,31 @@ export class BaseHalfWorldBuilder {
 				return false;
 		}
 	}
+}
+
+/**
+ * The pieces of the edge that an edge is a piece of: the edges between the
+ * same two faces that meet end to end, the edge itself with them. Two smooth
+ * faces meet in a smooth line, so where two such edges share an end, one
+ * goes on where the other stops.
+ */
+function chainOf(edges: readonly IBaseHalfWorldKernelEdge[], index: number): number[] {
+	const same = (a: BaseHalfWorldVec3, b: BaseHalfWorldVec3) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7 && Math.abs(a[2] - b[2]) < 1e-7;
+	const [first, second] = edges[index].faces;
+	if (first === second) {
+		return [index];
+	}
+	const candidates = edges.flatMap((edge, at) => (edge.faces[0] === first && edge.faces[1] === second) || (edge.faces[0] === second && edge.faces[1] === first) ? [at] : []);
+	const chain = [index];
+	for (let next = 0; next < chain.length; next++) {
+		const edge = edges[chain[next]];
+		for (const at of candidates) {
+			if (!chain.includes(at) && [edge.from, edge.to].some(end => same(end, edges[at].from) || same(end, edges[at].to))) {
+				chain.push(at);
+			}
+		}
+	}
+	return chain.sort((a, b) => a - b);
 }
 
 function describeChoice(choice: BaseHalfWorldEdgeChoice): string {

@@ -177,6 +177,8 @@ export const indentationFilter = Object.freeze<string[]>([
 	'!extensions/basehalf/content-viewer-src/bookReaderNotices.txt',
 	// BaseHalf: the license of the kernel under the world engine, as its publisher wrote it (D161)
 	'!extensions/basehalf/world-kernel/basehalfWorldKernelNotices.txt',
+	// BaseHalf: changes to the kernel's sources, in the kernel's own style (D161)
+	'!build/basehalf/world-kernel/patches/*.diff',
 ]);
 
 export const copyrightFilter = Object.freeze<string[]>([
@@ -242,6 +244,8 @@ export const copyrightFilter = Object.freeze<string[]>([
 
 	// BaseHalf: bundles of other projects' code, whose headers say what they are built from
 	'!src/vs/workbench/basehalf/markdown/common/vendor/**',
+	// BaseHalf: changes to the kernel's sources, under the license of the files they change (D161)
+	'!build/basehalf/world-kernel/patches/*.diff',
 ]);
 
 export const tsFormattingFilter = Object.freeze<string[]>([

@@ -11,8 +11,11 @@
 	"exports": "_malloc,_free,_bh_version,_bh_box,_bh_cylinder,_bh_cone,_bh_sphere,_bh_torus,_bh_extrude,_bh_revolve,_bh_placed,_bh_combine,_bh_fillet,_bh_chamfer,_bh_shell,_bh_faces,_bh_edges,_bh_face_at,_bh_edge_near,_bh_bounds,_bh_measure,_bh_shared,_bh_distance,_bh_mesh,_bh_buffer,_bh_buffer_count,_bh_step,_bh_text,_bh_release,_bh_bodies,_bh_doubles,_bh_error",
 	"module": {
 		"file": "basehalfWorldKernel.wasm",
-		"bytes": 4951323,
-		"sha256": "cea4afe2c909e4d57f4ff6f5127dbb327bfe28b9150382929596bffb55f71f2c"
+		"bytes": 4951463,
+		"sha256": "1adb16f202459edd492de293908f95140746f6e40dcbd66170ee1b011f801ad7"
+	},
+	"patches": {
+		"0001-rounding-at-a-seam.diff": "cfe5ea2eef5fd6d279958c0c943746d46225ae99fe0fa3796930770c0f409ff6"
 	},
 	"sources": {
 		"basehalfWorldKernel.h": "d8bcc59671f99142485271127ae7bd6c765dfa88ba4c7d8d6cc0a0131f23253f",

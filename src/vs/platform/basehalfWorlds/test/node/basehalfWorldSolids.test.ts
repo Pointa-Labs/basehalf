@@ -275,6 +275,25 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 		assert.match(one, /^The engine could not round the edge between "boss\.-[xy]" and "boss\.-[xy]" at \[4, 9, 30\.5\]: a smaller radius builds there, so 3 is too large for it \(.+\)\.$/);
 	});
 
+	test('a round runs along the arc where a flat face meets a cylinder, whatever the cylinder\'s seam cuts', () => {
+		// What the kernel as published refuses, and BaseHalf's patch of it builds (build/basehalf/world-kernel/patches).
+		const ring = '{ "name": "ring", "do": "cylinder", "from": [55, -9, 0], "to": [55, 9, 0], "radius": 15.7 }';
+		const volume = (...steps: string[]) => builder.measure(built(part(ring, ...steps)))!.volume;
+		// A plate through the ring: the half circle on its side gains what a round of radius 2 adds, by Pappus.
+		const plate = '{ "name": "rib", "do": "box", "from": [30, -3, -30], "to": [80, 3, 0] }';
+		const plain = volume(plate);
+		const rounded = volume(plate, '{ "name": "neck", "do": "fillet", "edges": { "between": ["rib.+y", "ring.side"] }, "radius": 2 }');
+		// A volume is true to a millionth of itself, which is 0.02 here.
+		assert.ok(Math.abs(rounded - plain - 43.543972) < 0.05, `${rounded - plain}`);
+		// The one edge nearest a point is the whole arc, though the seam cuts it in pieces.
+		const byPoint = volume(plate, '{ "name": "neck", "do": "fillet", "edges": { "near": [55, 3, -15.7] }, "radius": 2 }');
+		assert.ok(Math.abs(byPoint - rounded) < 1e-6, `${byPoint} and ${rounded}`);
+		// A rib that slants into the ring.
+		const rib = '{ "name": "rib", "do": "extrude", "plane": "zx", "at": [0, 0, 0], "profile": { "polygon": [[0, 2], [0, 55], [-14.7, 55], [-44, 4], [-44, 2]] }, "span": [-3, 3] }';
+		const slanted = volume(rib, '{ "name": "neck", "do": "fillet", "edges": { "between": ["rib.end", "ring.side"] }, "radius": 2 }') - volume(rib);
+		assert.ok(Math.abs(slanted - 19.845950) < 0.05, `${slanted}`);
+	});
+
 	test('objects that come near each other are listed with the distance between them', () => {
 		const world = (gap: number) => readBaseHalfWorld(`{ "world": 1, "objects": [
 			{ "name": "left", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 10, 10] } ] },

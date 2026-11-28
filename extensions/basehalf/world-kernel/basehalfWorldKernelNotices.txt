@@ -2,6 +2,8 @@ basehalfWorldKernel.wasm holds SMLib and SM_API, the solid modelling kernel of N
 
 The module holds no code of any other component of USD BRep. SMLib calls oneTBB in three places; the module is compiled with a single-thread stand-in written for BaseHalf and holds no code of oneTBB. Its entry in the kernel's notices is kept below, because the kernel's sources name it.
 
+BaseHalf changes files of SMLib before it compiles them. The changes are the files under build/basehalf/world-kernel/patches of BaseHalf's sources, each of which names the files it changes; they are under the licence of the files they change.
+
 ---- LICENSE of USD BRep ----
 
 Copyright (c) 2020-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.

@@ -58,18 +58,49 @@ case "$HEAD_COMMIT" in
 		;;
 esac
 
+sha256() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d ' ' -f 1
+	else
+		shasum -a 256 "$1" | cut -d ' ' -f 1
+	fi
+}
+
 mkdir -p "$WORK/obj" "$OUT"
 
+# BaseHalf's changes to the kernel's sources, in the order of their names. The checkout
+# is left as it is: each file a patch changes is copied, the patches are applied to the
+# copies, and a copy is compiled in place of the file it is a copy of.
+PATCHED=$WORK/patched
+rm -rf "$PATCHED"
+mkdir -p "$PATCHED/source/SMLib/inc" "$PATCHED/source/SM_API/inc"
+PATCHES=
+for patch in "$HERE"/patches/*.diff; do
+	[ -f "$patch" ] || continue
+	for changed in $(sed -n 's|^+++ b/||p' "$patch"); do
+		if [ ! -f "$PATCHED/$changed" ]; then
+			mkdir -p "$PATCHED/$(dirname "$changed")"
+			cp "$SOURCE/$changed" "$PATCHED/$changed"
+		fi
+	done
+	if ! patch -s -p1 -d "$PATCHED" < "$patch"; then
+		echo "$(basename "$patch") does not apply to the kernel at the pinned commit." >&2
+		exit 1
+	fi
+	PATCHES="$PATCHES $(basename "$patch"):$(sha256 "$patch")"
+done
+find "$PATCHED" -name '*.orig' -delete
+
 # The stand-in for TBB comes first, so that the kernel's includes of tbb/ find it.
-INCLUDES="-I$HERE/shim -I$SOURCE/source/SMLib/inc -I$SOURCE/source/SM_API/inc"
+INCLUDES="-I$HERE/shim -I$PATCHED/source/SMLib/inc -I$PATCHED/source/SM_API/inc -I$SOURCE/source/SMLib/inc -I$SOURCE/source/SM_API/inc"
 # The kernel keeps the names of its source files for its messages. They are written
 # without the folders they happen to be in, so that the same sources give the same
 # module wherever they are built.
-INCLUDES="$INCLUDES -ffile-prefix-map=$SOURCE=kernel -ffile-prefix-map=$HERE=world-kernel"
+INCLUDES="$INCLUDES -ffile-prefix-map=$PATCHED=kernel -ffile-prefix-map=$SOURCE=kernel -ffile-prefix-map=$HERE=world-kernel"
 
 # Objects compiled with other flags, or by another compiler, are compiled again.
 EMSCRIPTEN_VERSION=$(em++ -dumpversion)
-STAMP="$EMSCRIPTEN_VERSION | $COMPILE_FLAGS | $INCLUDES"
+STAMP="$EMSCRIPTEN_VERSION | $COMPILE_FLAGS | $INCLUDES |$PATCHES"
 if [ ! -f "$WORK/obj/stamp.txt" ] || [ "$(cat "$WORK/obj/stamp.txt")" != "$STAMP" ]; then
 	rm -f "$WORK"/obj/*.o
 	printf '%s\n' "$STAMP" > "$WORK/obj/stamp.txt"
@@ -81,7 +112,10 @@ fi
 	for library in SMLib SM_API; do
 		for file in "$SOURCE/source/$library/src"/*.cpp; do
 			name=$(basename "$file" .cpp)
-			[ "$name" = StdAfx ] || printf '%s\n' "${library}_$name.o $file"
+			[ "$name" = StdAfx ] && continue
+			# A file that a patch changed is compiled from its changed copy.
+			[ -f "$PATCHED/source/$library/src/$name.cpp" ] && file=$PATCHED/source/$library/src/$name.cpp
+			printf '%s\n' "${library}_$name.o $file"
 		done
 	done
 	for file in "$HERE"/*.cpp; do
@@ -131,14 +165,6 @@ em++ $LINK_FLAGS -sEXPORTED_FUNCTIONS="$EXPORTS" "@$WORK/objects.rsp" -o "$MODUL
 # The linker marks the module as a program to run; it is a file that is loaded.
 chmod 644 "$MODULE"
 
-sha256() {
-	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum "$1" | cut -d ' ' -f 1
-	else
-		shasum -a 256 "$1" | cut -d ' ' -f 1
-	fi
-}
-
 # What the module was built from.
 {
 	printf '{\n'
@@ -157,6 +183,14 @@ sha256() {
 	printf '\t\t"bytes": %s,\n' "$(wc -c < "$MODULE" | tr -d ' ')"
 	printf '\t\t"sha256": "%s"\n' "$(sha256 "$MODULE")"
 	printf '\t},\n'
+	printf '\t"patches": {'
+	separator=
+	for patch in "$HERE"/patches/*.diff; do
+		[ -f "$patch" ] || continue
+		printf '%s\n\t\t"%s": "%s"' "$separator" "$(basename "$patch")" "$(sha256 "$patch")"
+		separator=,
+	done
+	printf '\n\t},\n'
 	printf '\t"sources": {\n'
 	separator=
 	for file in "$HERE"/*.h "$HERE"/*.cpp "$HERE"/shim/tbb/*.h; do
@@ -172,6 +206,7 @@ sha256() {
 {
 	printf '%s\n\n' "basehalfWorldKernel.wasm holds SMLib and SM_API, the solid modelling kernel of NVIDIA USD BRep $KERNEL_TAG, compiled from $KERNEL_URL at commit $HEAD_COMMIT."
 	printf '%s\n\n' "The module holds no code of any other component of USD BRep. SMLib calls oneTBB in three places; the module is compiled with a single-thread stand-in written for BaseHalf and holds no code of oneTBB. Its entry in the kernel's notices is kept below, because the kernel's sources name it."
+	printf '%s\n\n' "BaseHalf changes files of SMLib before it compiles them. The changes are the files under build/basehalf/world-kernel/patches of BaseHalf's sources, each of which names the files it changes; they are under the licence of the files they change."
 	printf '%s\n\n' "---- LICENSE of USD BRep ----"
 	cat "$SOURCE/LICENSE"
 	printf '\n%s\n\n' "---- From THIRD_PARTY_NOTICES.md of USD BRep ----"
