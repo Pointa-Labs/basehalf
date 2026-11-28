@@ -7,6 +7,7 @@ import { Node } from '../../../base/common/json.js';
 import { BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalfWorlds/common/basehalfWorldFileReader.js';
 import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardRules } from './basehalfBoardFormat.js';
+import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel } from './basehalfBoardCircuit.js';
 import { baseHalfBoardOutlinePolygon } from './basehalfBoardGeometry.js';
 
 /**
@@ -129,6 +130,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 			(partsNode.children ?? []).forEach((node, index) => {
 				const part = this.readPart(node, `parts[${index}]`, names, pinsOfPart);
 				if (part) {
+					// A board that is run has one microcontroller.
+					const first = part.model?.is === 'chip' ? parts.find(other => other.model?.is === 'chip') : undefined;
+					if (first) {
+						this.fail(`parts[${index}].model`, node, `A board is run with one microcontroller, and "${first.name}" is one already.`);
+					}
 					parts.push(part);
 				}
 			});
@@ -258,7 +264,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	private readPart(node: Node, path: string, names: Set<string>, pinsOfPart: Map<string, IPartPins | undefined>): IBaseHalfBoardPart | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'pins', 'place']);
+		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'pins', 'place', 'model']);
 		if (!fields) {
 			return undefined;
 		}
@@ -358,11 +364,89 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 		}
 
+		const modelNode = fields.get('model');
+		const model = modelNode ? this.readModel(modelNode, `${path}.model`, pins, padNumbers) : undefined;
+
 		if (this.errors.length > before || name === undefined || !footprint || !at || rotate === undefined) {
 			return undefined;
 		}
 		pinsOfPart.set(name, { pads: padNumbers, names: pins });
-		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, pins, placed };
+		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, pins, placed, model };
+	}
+
+	/**
+	 * What a part does in the circuit of a board that is run
+	 * (docs/specs/board-running.md, "What a part is"): the name of a model, or an
+	 * object with `is` and what that model takes. A model that needs a pin its
+	 * part does not have is an error here.
+	 */
+	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>): BaseHalfBoardModel | undefined {
+		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', ...BASEHALF_BOARD_CHIPS];
+		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
+		let is: unknown;
+		let fields: Fields | undefined;
+		if (node.type === 'string') {
+			is = node.value;
+		} else if (node.type === 'object') {
+			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
+			is = isNode?.value;
+			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
+			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
+			if (typeof is === 'string' && kinds.includes(is) && !fields) {
+				return undefined;
+			}
+		}
+		if (typeof is !== 'string' || !kinds.includes(is)) {
+			return this.fail(path, node, what);
+		}
+		// A pin of the model is a pin the part names, or the number of one of its pads.
+		const has = (pin: string) => pins.has(pin) || pads.has(pin);
+		const needs = (needed: readonly string[], who: string): boolean => {
+			const missing = needed.filter(pin => !has(pin));
+			if (missing.length > 0) {
+				this.fail(path, node, `${who} needs the ${missing.length === 1 ? 'pin' : 'pins'} ${quoted(missing)}, and the part has ${missing.length === 1 ? 'none of that name' : 'none of those names'}: name ${missing.length === 1 ? 'it' : 'them'} in "pins".`);
+			}
+			return missing.length === 0;
+		};
+		switch (is) {
+			case 'resistor':
+			case 'led':
+			case 'button':
+				return needs(BASEHALF_BOARD_MODEL_PINS[is], `A ${is}`) ? { is } : undefined;
+			case 'regulator': {
+				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
+				return volts !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.regulator, 'A regulator') ? { is, volts } : undefined;
+			}
+			case 'supply': {
+				const voltsNode = fields?.get('volts');
+				const given = voltsNode?.type === 'object' ? voltsNode.children ?? [] : [];
+				if (given.length === 0) {
+					return this.fail(path, node, 'A supply says the voltage of each of its pins: { "is": "supply", "volts": { "VBUS": 5, "GND": 0 } }.');
+				}
+				const volts = new Map<string, number>();
+				for (const property of given) {
+					const pin = String(property.children?.[0]?.value);
+					const valueNode = property.children?.[1];
+					const value = valueNode ? this.number(valueNode, `${path}.volts.${pin}`) : undefined;
+					if (value === undefined) {
+						return undefined;
+					}
+					if (value < 0) {
+						return this.fail(`${path}.volts.${pin}`, valueNode!, `A voltage here is not less than 0; it is ${value}.`);
+					}
+					volts.set(pin, value);
+				}
+				return needs([...volts.keys()], 'This supply') ? { is, volts } : undefined;
+			}
+			default: {
+				const clock = fields ? this.positive(fields, 'clock', path, node) : this.fail(path, node, `A microcontroller says its clock in hertz: { "is": "${is}", "clock": 8000000 }.`);
+				const firmwareNode = fields?.get('firmware');
+				if (firmwareNode && (firmwareNode.type !== 'string' || !/\.hex$/i.test(firmwareNode.value))) {
+					return this.fail(`${path}.firmware`, firmwareNode, '"firmware" is the path of an Intel HEX file, whose name ends in .hex, from the folder of this file.');
+				}
+				return clock !== undefined && needs(['VCC', 'GND'], 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value } : undefined;
+			}
+		}
 	}
 
 	/** A footprint whose pads the file gives. */

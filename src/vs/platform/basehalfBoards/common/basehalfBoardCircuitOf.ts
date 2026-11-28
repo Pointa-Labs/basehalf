@@ -1,0 +1,38 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { IBaseHalfBoard } from './basehalfBoardFormat.js';
+
+/**
+ * The circuit of a board (docs/specs/board-running.md, "The circuit"): its
+ * parts that have a model, each with the net of every pin the model knows,
+ * as the file's nets give them. The copper is no part of it.
+ */
+export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCircuit {
+	// The net of each pad, by the part's name and the pad's number.
+	const netOfPad = new Map<string, string>();
+	for (const net of board.nets) {
+		for (const pin of net.pins) {
+			netOfPad.set(`${pin.part}.${pin.pin}`, net.name);
+		}
+	}
+	const parts: IBaseHalfBoardCircuitPart[] = [];
+	for (const part of board.parts) {
+		const model = part.model;
+		if (!model) {
+			continue;
+		}
+		// The pins the model knows the part by: those it needs, a supply's own, and for a microcontroller every pin the part names.
+		const known = model.is === 'supply' ? [...model.volts.keys()] : model.is === 'chip' ? [...part.pins.keys()] : BASEHALF_BOARD_MODEL_PINS[model.is];
+		const nodes = new Map<string, string>();
+		for (const pin of known) {
+			const pad = part.pins.get(pin) ?? pin;
+			nodes.set(pin, netOfPad.get(`${part.name}.${pad}`) ?? baseHalfBoardLoneNode(part.name, pin));
+		}
+		parts.push({ name: part.name, model, nodes });
+	}
+	return { parts, nets: board.nets.map(net => net.name) };
+}

@@ -248,7 +248,7 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 	});
 
 	test('a request that is not one says what one is', async () => {
-		const usage = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, or {"footprints": true}.';
+		const usage = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, {"footprints": true}, or {"run": "<file>"}.';
 		assert.deepStrictEqual(await run('check measured.board.json'), { exitCode: 1, output: { ok: false, error: `What follows --board is not JSON. ${usage}` } });
 		assert.deepStrictEqual(await run({}), { exitCode: 1, output: { ok: false, error: usage } });
 		assert.deepStrictEqual(await run({ check: 'measured.board.json', picture: 'measured.board.json' }), { exitCode: 1, output: { ok: false, error: usage } });

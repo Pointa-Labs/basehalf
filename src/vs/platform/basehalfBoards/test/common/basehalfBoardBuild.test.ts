@@ -35,6 +35,7 @@ suite('BaseHalf boards: the build and its report (D162)', () => {
 		return {
 			footprint: testFootprints,
 			namedFootprint: name => `The test's library gives no reading of "${name}".`,
+			chip: () => { throw new Error('this test runs no board'); },
 			footprints: () => ({ chips: [], families: [] }),
 			route: () => {
 				assert.ok(routing, 'a board without a net is not given to the router');

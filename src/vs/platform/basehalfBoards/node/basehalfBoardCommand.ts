@@ -5,15 +5,18 @@
 
 import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
-import { isAbsolute, join, resolve } from '../../../base/common/path.js';
+import { dirname, isAbsolute, join, resolve } from '../../../base/common/path.js';
 import { encodeBaseHalfWorldPng } from '../../basehalfWorlds/common/basehalfWorldPng.js';
+import { baseHalfBoardCircuitOf } from '../common/basehalfBoardCircuitOf.js';
 import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoardEngine.js';
+import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
 import { BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
+import { BASEHALF_BOARD_RUN_LONGEST, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
 
 /**
@@ -37,23 +40,25 @@ type Request =
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly side: BaseHalfBoardSide; readonly size: Size; readonly region: readonly [number, number, number, number] | undefined; readonly nets: boolean }
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
-	| { readonly kind: 'footprints' };
+	| { readonly kind: 'footprints' }
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[] };
 
 class RequestError extends Error { }
 
-const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, or {"footprints": true}.';
+const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, {"footprints": true}, or {"run": "<file>"}.';
 
 /** The names of the two lists that `export` writes beside the factory's files. */
 export const BASEHALF_BOARD_PARTS_LIST = 'parts.csv';
 export const BASEHALF_BOARD_POSITIONS_LIST = 'positions.csv';
 
-const KINDS = ['check', 'picture', 'export', 'footprint', 'footprints'] as const;
+const KINDS = ['check', 'picture', 'export', 'footprint', 'footprints', 'run'] as const;
 const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	check: ['check'],
 	picture: ['picture', 'out', 'side', 'size', 'region', 'nets'],
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
-	footprints: ['footprints']
+	footprints: ['footprints'],
+	run: ['run', 'for', 'firmware', 'press']
 };
 
 function pictureName(out: unknown): string {
@@ -110,6 +115,24 @@ function parseRequest(argument: string): Request {
 	}
 	if (kind === 'check') {
 		return { kind, file };
+	}
+	if (kind === 'run') {
+		const time = fields['for'] ?? 1;
+		if (typeof time !== 'number' || !(time > 0) || time > BASEHALF_BOARD_RUN_LONGEST) {
+			throw new RequestError(`"for" is how long the board runs, in seconds of the microcontroller's own time: more than 0 and at most ${BASEHALF_BOARD_RUN_LONGEST}.`);
+		}
+		const firmware = fields['firmware'];
+		if (firmware !== undefined && (typeof firmware !== 'string' || !/\.hex$/i.test(firmware))) {
+			throw new RequestError('"firmware" names the Intel HEX file to run, whose name ends in .hex.');
+		}
+		const press = fields['press'] ?? [];
+		const pressed = (one: unknown): one is { part: string; at: number; for: number } => typeof one === 'object' && one !== null
+			&& typeof (one as { part?: unknown }).part === 'string' && typeof (one as { at?: unknown }).at === 'number' && (one as { at: number }).at >= 0
+			&& typeof (one as { for?: unknown }).for === 'number' && (one as { for: number }).for > 0;
+		if (!Array.isArray(press) || !press.every(pressed)) {
+			throw new RequestError('"press" is a list of presses of buttons, each with the part, when, and for how long, in seconds: [{"part": "SW1", "at": 0.5, "for": 0.1}].');
+		}
+		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })) };
 	}
 	const out = fields['out'];
 	if (kind === 'export') {
@@ -225,6 +248,40 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	const reading = readBaseHalfBoard(text, name => engine.footprint(name));
 	if (!reading.board) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
+	}
+	if (request.kind === 'run') {
+		// A run is of the circuit the file's nets make, and draws no copper.
+		const circuit = baseHalfBoardCircuitOf(reading.board);
+		const chip = reading.board.parts.find(part => part.model?.is === 'chip');
+		if (!chip || chip.model?.is !== 'chip') {
+			return { exitCode: 1, output: { ok: false, error: 'The board has no microcontroller to run: no part has a "model" that is one.' } };
+		}
+		for (const press of request.presses) {
+			if (reading.board.parts.find(part => part.name === press.part)?.model?.is !== 'button') {
+				return { exitCode: 1, output: { ok: false, error: `"${press.part}" is no button of the board: a part that is pressed has the model "button".` } };
+			}
+		}
+		// The firmware the request names is taken from the folder the command runs in, and the board's own from the board's folder.
+		const firmwarePath = request.firmware !== undefined ? path(request.firmware) : chip.model.firmware !== undefined ? resolve(dirname(path(request.file)), chip.model.firmware) : undefined;
+		if (firmwarePath === undefined) {
+			return { exitCode: 1, output: { ok: false, error: `No firmware is named: give "firmware" with the request, or in the model of "${chip.name}".` } };
+		}
+		let hex: string;
+		try {
+			hex = await fs.readFile(firmwarePath, 'utf8');
+		} catch (error) {
+			return { exitCode: 1, output: { ok: false, error: `The firmware ${request.firmware ?? chip.model.firmware} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
+		}
+		const firmware = readBaseHalfBoardFirmware(hex);
+		if (!firmware.bytes) {
+			return { exitCode: 1, output: { ok: false, error: `The firmware ${request.firmware ?? chip.model.firmware} ${firmware.problem}.` } };
+		}
+		try {
+			const ran = runBaseHalfBoard(circuit, firmware.bytes, engine.chip, { for: request.for, presses: request.presses });
+			return { exitCode: ran.ok ? 0 : 1, output: ran };
+		} catch (error) {
+			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };
+		}
 	}
 	const build = buildBaseHalfBoard(reading.board, engine, { now: () => performance.now() });
 	const report = baseHalfBoardReport(build);

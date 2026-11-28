@@ -104,8 +104,9 @@ Three more things came out of the same measurements:
      which the reader's bundle takes in (D135), and `yjs`, of which the workbench
      has a bundle in `markdown/common/vendor`;
    - in `extensions/basehalf`, the libraries of the board engine (footprints, the
-     router, and the writer of Gerber files, with what they need), which the engine's
-     bundle `board-engine-out/boardEngine.js` takes in (D162);
+     router, and the writer of Gerber files, with what they need, and the
+     microcontroller of a board that is run), which the engine's bundle
+     `board-engine-out/boardEngine.js` takes in (D162, D163);
    - `@github/copilot`, `@github/copilot-sdk`, `@vscode/copilot-api`,
      `@anthropic-ai/sdk`, `@microsoft/dev-tunnels-*`, `ssh2`, and `zod`, of the agent
      host and of its tunnels;

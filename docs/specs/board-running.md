@@ -1,8 +1,8 @@
 # Running a board
 
-Status: Draft (2026-11-29; the first part: models of parts, one
+Status: Draft (2026-11-29; the first part is built: models of parts, one
 microcontroller of the AVR family run from its firmware, the circuit of
-digital nets, and the command; not built yet)
+digital nets, and the command)
 Decision: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
@@ -230,13 +230,15 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 
 - Unit tests of the circuit with a microcontroller played by a script:
   levels, weak and strong, the button, the LED, each finding.
-- Tests of the engine with the adapter and the measured firmware, which is
-  written in the test's folder as the bytes of its HEX file with the
-  assembly it came from beside it: criteria 1 to 4.
-- A test of the command: criteria 1, 5, 6.
+- A test of the command with the adapter and the measured firmware, which
+  is written in the test's folder as the lines of its HEX file with what it
+  does beside it: criteria 1 to 5, and the same for an ATtiny85 behind a
+  regulator, whose firmware holds the chip's own tables to its data sheet.
+- The tests of a board that has no model are those of
+  [boards](boards.md): criterion 6.
 
 ## Unresolved
 
 - What an agent builds firmware with on a machine that has no compiler for
-  the chip. This specification gives it nothing; the agent skill says which
-  programs are looked for.
+  the chip. This specification gives it nothing; the agent skill names the
+  compiler to look for and has the agent tell the user when there is none.

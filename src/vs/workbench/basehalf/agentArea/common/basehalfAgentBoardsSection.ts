@@ -6,7 +6,8 @@
 /**
  * The section of the agent skill about boards (docs/specs/boards.md, "The
  * command for agents"): the format of a board file as an agent writes it,
- * and the command that routes and checks one without the window. It says
+ * the command that routes and checks one without the window, and how a
+ * board is run with its firmware (docs/specs/board-running.md). It says
  * what the specification says, in the skill's words; a test holds the
  * example to the reader of board files.
  */
@@ -62,5 +63,28 @@ export const BASEHALF_AGENT_BOARDS_SECTION: readonly string[] = [
 	'- `basehalf --board \'{"picture": "main.board.json", "out": "main.png"}\'` writes a picture seen from the top: the copper of that side over the dimmer copper of the other, the place of each part as a thin outline, a light ring around the pad of pin 1, the pin\'s name or number on each pad that is large enough to hold it, the parts\' names, and a scale bar. `"side": "bottom"` shows the board turned over; `"size": [1600, 1200]` sets the picture\'s width and height; `"region": [x1, y1, x2, y2]` pictures that part of the board at the full size, which is how the pins of small pads are read (a part\'s box from `places` is such a region); `"nets": true` writes each net\'s name on its copper.',
 	'- `basehalf --board \'{"export": "main.board.json", "out": "fab"}\'` writes into the folder `fab`, only for a board that is `ok`: the Gerber files `F_Cu.gbr` and `B_Cu.gbr` (copper), `F_Mask.gbr` and `B_Mask.gbr`, `F_Paste.gbr` and `B_Paste.gbr`, `F_SilkScreen.gbr` and `B_SilkScreen.gbr`, and `Edge_Cuts.gbr`; the drill files `drill-L1-L2.drl` and, for holes without copper, `drill_npth.drl`; `parts.csv` (what to buy); and `positions.csv` (where each part is put: `X`, `Y`, `Rotate`, `Side`). `Rotate` is the file\'s `rotate` from 0 up to 360, counter to the clock seen from the top, for a part on the bottom too.',
 	'- `basehalf --board \'{"footprint": "soic8", "out": "soic8.png"}\'` reads no board. It prints what the footprint is: each pad with its `pin`, `at`, and `size`, `pin1`, the `pitch`, `padBox` (the box around the pads), `place` (the box the part takes), and `read` and `sizes`, what the library made of the name. With `out` it writes a picture of the footprint alone with the pin on each pad. `{"footprint": {"pads": [...]}}` does the same for pads you wrote.',
-	'- `basehalf --board \'{"footprints": true}\'` lists the families of footprints, each with an example name and the `pieces` a name may change after `_`, with the value the example has: a length is written with `mm` (`_w7mm`), a count bare (`_rows2`), a yes as the name alone.'
+	'- `basehalf --board \'{"footprints": true}\'` lists the families of footprints, each with an example name and the `pieces` a name may change after `_`, with the value the example has: a length is written with `mm` (`_w7mm`), a count bare (`_rows2`), a yes as the name alone.',
+	'',
+	'### Running a board',
+	'',
+	'A board with a microcontroller can be run: BaseHalf runs the firmware a compiler wrote in a model of the chip, against the circuit the nets make, and reports what the board did. Run it as you run a test, after every change of the firmware or of the nets. For that, parts say what they do with `model`; a part without one (a connector, a capacitor, a test point) is not in the circuit.',
+	'',
+	'```json',
+	'{ "name": "J1", "footprint": "pinrow2", "at": [-11, 0], "pins": { "VBUS": 1, "GND": 2 },',
+	'  "model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 } } },',
+	'{ "name": "U2", "footprint": "soic8", "at": [3, 0], "value": "ATtiny85",',
+	'  "pins": { "PB5": 1, "PB3": 2, "PB4": 3, "GND": 4, "PB0": 5, "PB1": 6, "PB2": 7, "VCC": 8 },',
+	'  "model": { "is": "attiny85", "clock": 8000000, "firmware": "firmware/main.hex" } },',
+	'{ "name": "R3", "footprint": "0603", "at": [10, 6], "value": "1k", "model": "resistor" },',
+	'{ "name": "D1", "footprint": "0603", "at": [10, 3], "pins": { "A": 1, "K": 2 }, "model": "led" },',
+	'{ "name": "SW1", "footprint": "pinrow2", "at": [-3, -7], "model": "button" }',
+	'```',
+	'',
+	'- `supply` drives each pin named in `volts`: high for more than 0, low for 0. `regulator` (pins `VIN`, `GND`, `VOUT`, with `volts`) drives `VOUT` high while `VIN` is high and `GND` low. `resistor` and `button` use pads 1 and 2: a resistor carries a level weakly to its other net, and a pressed button makes its two nets one. `led` (pins `A`, `K`) is on while `A` reaches a high and `K` a low.',
+	'- The microcontrollers are `atmega328p` and `attiny85`, one on a board. Name the chip\'s pins in `pins` by the chip\'s own names (`VCC`, `GND`, `PB0`, `PD1`), from the pinout of its package in the datasheet; give `clock` in hertz, as the firmware was built for, and `firmware`, the path of an Intel HEX file from the board file\'s folder. The chip runs only while its `VCC` reaches a high and its `GND` a low.',
+	'- BaseHalf has no compiler. Build the firmware with one the machine has (`avr-gcc`, then `avr-objcopy -O ihex`), and if there is none, say so to the user. BaseHalf runs the `.hex` file.',
+	'- `basehalf --board \'{"run": "main.board.json", "for": 2, "press": [{ "part": "SW1", "at": 0.5, "for": 0.1 }]}\'` runs the board for `for` seconds of the chip\'s own time (1 unless given, 60 at most) and prints a report. `"firmware": "build/main.hex"` runs that file in place of the one the board names; `press` presses a button at a time for a time, in seconds. It draws no copper: whether the copper joins the nets is what `check` says.',
+	'- The report: `serial`, the text the chip\'s serial port sent with the pin and the speed; `lights`, for each LED the spans it was on in seconds and how many `times` it came on (a light faster than 50 times a second is given as `frequency` and `duty`); `nets`, for each net a pin of the chip drives how often it rose, with `frequency` and `duty` when the rises are even; and `findings`. The time is the chip\'s own, so the same board, firmware, and request give the same report.',
+	'- The kinds of `findings`, each with `where` and the time `at` it was first so: `conflict` (two drivers hold a net to different levels), `floating` (the firmware reads an input that nothing drives and no pull-up holds), `no power` (the chip\'s supply pins do not reach a high and a low, and nothing ran), `unknown` (a weak high and a weak low both reach a net), `no resistor` (an LED lit with nothing between two drivers). The command exits with 0 only when the board ran and nothing was found.',
+	'- The report says what happened, not whether that is what was wanted: read it against what the product is to do. It models no voltage and no current, and no part on a bus.'
 ];

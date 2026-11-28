@@ -7,6 +7,7 @@ import { IBaseHalfBoardCheck, checkBaseHalfBoard } from './basehalfBoardCheck.js
 import { IBaseHalfBoardCopper, widenBaseHalfBoardCopper } from './basehalfBoardCopper.js';
 import { BASEHALF_BOARD_ROUTING_TIME, IBaseHalfBoard, IBaseHalfBoardFootprint } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout.js';
+import { BaseHalfBoardChipMaker } from './basehalfBoardRun.js';
 
 /**
  * The engine of boards (docs/specs/boards.md, "Building" and "The engine and
@@ -22,6 +23,8 @@ export interface IBaseHalfBoardEngine {
 	namedFootprint(name: string): IBaseHalfBoardNamedFootprint | string;
 	/** What the library reads: its families, each with a name of it that is read. */
 	footprints(): IBaseHalfBoardFootprintList;
+	/** Makes the microcontroller of a board that is run, with its firmware loaded (docs/specs/board-running.md). */
+	chip: BaseHalfBoardChipMaker;
 	/** Draws the copper for the nets of a board that is laid out. */
 	route(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptions): IBaseHalfBoardRouting;
 	/** What a factory takes for the copper, the holes, and the outline: each file with its name and its text. */

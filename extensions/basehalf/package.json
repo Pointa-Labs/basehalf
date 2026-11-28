@@ -25,6 +25,7 @@
 		"@tscircuit/math-utils": "0.0.39",
 		"@types/three": "0.187.0",
 		"@types/vscode-webview": "1.57.5",
+		"avr8js": "0.21.1",
 		"circuit-json": "0.0.563",
 		"circuit-json-to-gerber": "0.0.126",
 		"foliate-js": "github:johnfactotum/foliate-js#78914aef4466eb960965702401634c2cb348e9b1",

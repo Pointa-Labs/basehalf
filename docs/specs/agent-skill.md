@@ -46,8 +46,9 @@ Related: [agent launch context](agent-launch-context.md),
 [generation cards](generation-cards.md#agents;
 version 19, 2026-11-29, D161: worlds, the format of a world file, and
 `basehalf --world`; version 20, 2026-11-29, D162: boards, the format of a
-board file, and `basehalf --board`, and for worlds what two agents who
-built parts from the text alone had to guess or could not do)
+board file, and `basehalf --board`, for worlds what two agents who
+built parts from the text alone had to guess or could not do, and D163:
+running a board)
 
 ## Problem
 
@@ -266,6 +267,12 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     holds, what each kind of finding means, the options of a picture, and
     the files of an export. It holds whether or not the folder has `.bh/`.
     Its example is read by BaseHalf's own reader of board files in a test.
+    It also says how a board is run ([running a board](board-running.md)):
+    `model` with what each model needs and does, the two microcontrollers
+    with their pins by the chip's own names, that BaseHalf has no compiler
+    and runs the file one wrote, the `run` form with `for`, `firmware`,
+    and `press`, what the report holds, the kinds of findings, and that the
+    report says what happened and the reader judges it.
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500

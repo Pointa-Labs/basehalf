@@ -1,0 +1,85 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/**
+ * The firmware the tests of a run use (docs/specs/board-running.md,
+ * "Acceptance criteria"), as the Intel HEX files a compiler would write.
+ * They were written by hand, instruction by instruction, on 2026-11-29,
+ * since the machine had no compiler for these chips, and what each does is
+ * said here in place of its source.
+ */
+
+/**
+ * For an ATmega328P at 16 MHz, 288 bytes:
+ * - timer 1 makes a wave of 1 kHz on PB1 by its own output;
+ * - its compare interrupt toggles PB5 every quarter of a second;
+ * - the serial port sends `hello from avr` and a new line at 9600 baud;
+ * - PD2 is read with its pull-up, and PD3 is high while PD2 is low; `D` is
+ *   sent when PD2 goes low and `U` when it goes high again.
+ */
+export const MEASURED_FIRMWARE = [
+	':100000000C9435000C9434000C9434000C9434009F',
+	':100010000C9434000C9434000C9434000C94340090',
+	':100020000C9434000C9434000C9434000C947B0039',
+	':100030000C9434000C9434000C9434000C94340070',
+	':100040000C9434000C9434000C9434000C94340060',
+	':100050000C9434000C9434000C9434000C94340050',
+	':100060000C9434000C94340018950FEF0DBF08E089',
+	':100070000EBF02E204B908E00AB904E00BB900E0DF',
+	':100080000093C50007E60093C40008E00093C10098',
+	':1000900006E00093C200E0E1F1E00591003011F0CC',
+	':1000A00023D0FBCF0FE1009389000FE3009388007A',
+	':1000B00000E40093800009E00093810002E00093D7',
+	':1000C0006F0084EF91E044E0789419B11470141734',
+	':1000D000E1F3412F103021F05B9805E505D0F5CF15',
+	':1000E0005B9A04E401D0F1CF2091C00025FFFCCF42',
+	':1000F0000093C60008950F930FB70F93815090405F',
+	':1001000019F484EF91E01D9A0F910FBF0F9118958C',
+	':1001100068656C6C6F2066726F6D206176720A0084',
+	':00000001FF'
+].join('\n');
+
+/** The same without the pull-up of PD2: the button's pin is read with nothing holding it. */
+export const MEASURED_FIRMWARE_WITHOUT_PULL_UP = [
+	':100000000C9435000C9434000C9434000C9434009F',
+	':100010000C9434000C9434000C9434000C94340090',
+	':100020000C9434000C9434000C9434000C947B0039',
+	':100030000C9434000C9434000C9434000C94340070',
+	':100040000C9434000C9434000C9434000C94340060',
+	':100050000C9434000C9434000C9434000C94340050',
+	':100060000C9434000C94340018950FEF0DBF08E089',
+	':100070000EBF02E204B908E00AB900E00BB900E0E3',
+	':100080000093C50007E60093C40008E00093C10098',
+	':1000900006E00093C200E0E1F1E00591003011F0CC',
+	':1000A00023D0FBCF0FE1009389000FE3009388007A',
+	':1000B00000E40093800009E00093810002E00093D7',
+	':1000C0006F0084EF91E044E0789419B11470141734',
+	':1000D000E1F3412F103021F05B9805E505D0F5CF15',
+	':1000E0005B9A04E401D0F1CF2091C00025FFFCCF42',
+	':1000F0000093C60008950F930FB70F93815090405F',
+	':1001000019F484EF91E01D9A0F910FBF0F9118958C',
+	':1001100068656C6C6F2066726F6D206176720A0084',
+	':00000001FF'
+].join('\n');
+
+/**
+ * For an ATtiny85 at 8 MHz, 88 bytes:
+ * - timer 0 clears on its compare at 124 with the clock over 64, a compare
+ *   each millisecond, and toggles its own output OC0A on PB0: 500 Hz;
+ * - its compare interrupt, the chip's vector 10, counts 250 of them and
+ *   toggles PB4 by writing its input register: every quarter of a second;
+ * - PB3 is read with its pull-up, and PB1 is high while PB3 is low.
+ * It holds the chip's own tables to its data sheet: the port at 0x36 to
+ * 0x38, the timer's registers, flags, and vector.
+ */
+export const TINY_FIRMWARE = [
+	':100000000EC0189518951895189518951895189567',
+	':10001000189518951CC0189518951895189502E014',
+	':100020000EBF0FE50DBF03E107BB08E008BB02E40C',
+	':100030000ABD0CE709BD00E109BF03E003BF1AEFE9',
+	':100040007894B39902C0C19AFCCFC198FACF1150ED',
+	':0800500011F41AEFB49A18959F',
+	':00000001FF'
+].join('\n');

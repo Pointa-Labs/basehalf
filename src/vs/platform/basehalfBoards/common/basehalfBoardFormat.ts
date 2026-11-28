@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BASEHALF_WORLD_BOARD_FILE_SUFFIX, BaseHalfWorldProfile, IBaseHalfWorldFileError, isBaseHalfWorldBoardFileName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BaseHalfBoardModel } from './basehalfBoardCircuit.js';
 
 /**
  * A board as its file gives it, after reading: every number worked out, every
@@ -131,6 +132,8 @@ export interface IBaseHalfBoardPart {
 	readonly pins: ReadonlyMap<string, string>;
 	/** Whether something is put on the part's pads: a part that is not placed gets no paste and stands in neither list. */
 	readonly placed: boolean;
+	/** What the part does in the circuit of a board that is run, or nothing for a part that is not in it. */
+	readonly model: BaseHalfBoardModel | undefined;
 }
 
 /** One pin of a net. */

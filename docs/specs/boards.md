@@ -787,7 +787,9 @@ view, come after this part.
   the tscircuit project (MIT and ISC), each at an exact version, behind one
   module of BaseHalf's that turns a board file into what they take and
   their answer into what BaseHalf keeps. Nothing else of BaseHalf names
-  them. The router is used in its form that asks no network.
+  them. The router is used in its form that asks no network. The same
+  module holds the microcontroller of a board that is run
+  ([running a board](board-running.md)), which is avr8js (MIT).
 - The check, the list of parts, the positions, the pictures, and what is
   said of a footprint are BaseHalf's own. The sizes BaseHalf gives a plain
   name, and the two tests of a name that is read whole
