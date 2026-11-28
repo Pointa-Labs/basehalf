@@ -64,7 +64,9 @@ well-formed.
 Meant, each with its own part of this specification first:
 
 - The card of a board and the view it opens into.
-- A board as an object of a world.
+- A board as an object of a world, on the card and in the view (the
+  engine and the command have it:
+  [a board in a world](worlds.md#a-board-in-a-world)).
 - Moving a part by hand, and traces a person fixes in place.
 - More than two layers, copper areas, pairs of traces of matched length.
 - A drawing of the circuit (a schematic) made from the nets.

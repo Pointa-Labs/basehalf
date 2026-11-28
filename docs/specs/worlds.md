@@ -83,10 +83,11 @@ it is built. Until then the engine does not have them:
   ([changing a world by hand](#changing-a-world-by-hand) says what a hand
   does).
 - Joints and motion between the objects of a world.
-- Files brought into a world: exact files of other programs, meshes, boards.
-- Checks between objects beyond [shared space](#objects-that-share-space):
-  clearances and wall thickness.
-- Circuit boards, chips, firmware that runs, and signals (the digital twin).
+- Files brought into a world: exact files of other programs, and meshes.
+- Checks between objects beyond [shared space](#objects-that-share-space)
+  and [how near they come](#how-near-objects-come): wall thickness.
+- Firmware that runs, and signals (the digital twin). The board itself is
+  [a board in a world](#a-board-in-a-world).
 
 Never meant:
 
@@ -362,6 +363,44 @@ a post goes through a board, a lid sits in a wall.
   the card counts the pairs in its mark, and the view lists each pair and
   draws the edges of its two bodies in the colour of a warning
   ([the card](#the-card), [the world view](#the-world-view)).
+
+## A board in a world
+
+A product is a shell and a board in it. An object of a world may be a
+[board](boards.md), so that the board is seen where it sits and is checked
+against what is around it.
+
+```json
+{ "name": "pcb", "board": "main.board.json", "at": [0, 0, 4.6], "color": "#1f6f43" }
+```
+
+- An object has `steps`, or `file`, or `board`, and one of them only.
+  `board` is the path of a board file, from the folder of the file that
+  names it, as `file` is.
+- Its body is the board as a solid, in the board's own directions: the
+  outline between `z = 0`, the board's bottom, and its `thickness`, its
+  top; every hole that carries no copper cut through it, those of the
+  file and those of the footprints; and on it each part that has a
+  `height`, as the place its footprint takes, raised from the board by
+  that height on the part's side. A part without a `height` has no body:
+  what is to be checked against a shell is given one.
+- The body is then turned and moved by the object's `rotate` and `at`, and
+  has the object's `color`, or else the green of a board.
+- Its faces are named as if steps had made it: the board is `board`
+  (`board.start` its bottom, `board.end` its top, `board.side` its edge);
+  a hole is its name, or the name of its part and `hole` with its number
+  (`m1.side`, `J1-hole1.side`); a part is its name (`U1.end` its top).
+- The copper is not in the body, and building a world draws none: a world
+  with a board builds as fast as its solids do.
+- An error of the board file, a file that is not there, and a footprint
+  the library does not have each fail this object alone, in words that
+  name the file, as for an object from a world file.
+- A report gives such an object its `board`, and the steps as `built`.
+  Shared space and nearness are found for it as for any object: a part
+  that stands in a wall is an interference.
+- The command for agents reads the board as it reads the world. The card
+  and the view of a world with a board come with
+  [the card of a board](boards.md#non-goals).
 
 ## How near objects come
 
@@ -744,6 +783,11 @@ that share space, the strip of errors) is BaseHalf's and follows
 26. A picture with `"section": { "y": 0 }` of a hollow box shows the wall's
     cut faces in the darker tone and the inner floor behind them; the same
     picture from `front` with `"section": { "x": 0 }` is refused in words.
+27. A world of the measured board and a box that stands where its
+    regulator is reports their interference; with the box moved off it,
+    none. The board's report in that world has `board`, one piece, and a
+    volume that is the outline's area times 1.6, less the holes, plus the
+    parts that have a height.
 
 ## Verification
 
