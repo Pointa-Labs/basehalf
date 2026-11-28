@@ -145,6 +145,34 @@ suite('BaseHalfAgentSelection', () => {
 		assert.strictEqual(baseHalfAgentSelectionFor({ ...canvas, detail: world, text, world: { path: world.path, world: face } }).selected, 'text');
 	});
 
+	test('a part of a world that is taken from another file is recorded with that file, after the object (worlds, "Objects from other files")', () => {
+		const world = { path: 'device/device.world.json', isFolder: false };
+		const face = { object: 'lid', file: 'device/parts/lid.world.json', step: 'lip', face: 'lip.side.2', point: [0, 47.8, 28.5] as const };
+		const selected = baseHalfAgentSelectionFor({ ...canvas, detail: world, world: { path: world.path, world: face } });
+		const object = baseHalfAgentSelectionFor({ ...canvas, detail: world, world: { path: world.path, world: { object: 'lid', file: face.file } } });
+		// A file without its object names nothing.
+		const alone = baseHalfAgentSelectionFor({ ...canvas, detail: world, world: { path: world.path, world: { file: face.file } } });
+		assert.deepStrictEqual([selected, object, alone], [
+			{ selected: 'world', path: 'device/device.world.json', object: 'lid', file: 'device/parts/lid.world.json', step: 'lip', face: 'lip.side.2', point: [0, 47.8, 28.5] },
+			{ selected: 'world', path: 'device/device.world.json', object: 'lid', file: 'device/parts/lid.world.json' },
+			{ selected: 'world', path: 'device/device.world.json' }
+		]);
+		assert.strictEqual(serializeBaseHalfAgentSelection(selected), [
+			'# What the user selected last in BaseHalf. BaseHalf rewrites this file; see the basehalf skill.',
+			'selected: "world"',
+			'path: "device/device.world.json"',
+			'object: "lid"',
+			'file: "device/parts/lid.world.json"',
+			'step: "lip"',
+			'face: "lip.side.2"',
+			'point: [0, 47.8, 28.5]',
+			''
+		].join('\n'));
+		assert.deepStrictEqual(toPlain(parseYaml(serializeBaseHalfAgentSelection(object), [])), { selected: 'world', path: 'device/device.world.json', object: 'lid', file: 'device/parts/lid.world.json' });
+		// The status bar names the object and the face, as for an object of the world's own.
+		assert.deepStrictEqual(baseHalfAgentSelectionLabel(selected).text, 'lid: lip.side.2');
+	});
+
 	test('the status bar names the selected object and face of a world, and the world itself by its caption', () => {
 		const world = { path: 'device/enclosure.world.json', isFolder: false, caption: { name: 'enclosure.world.json', icon: 'file' as const } };
 		const label = (part: { object?: string; step?: string; face?: string; point?: readonly [number, number, number] }) =>

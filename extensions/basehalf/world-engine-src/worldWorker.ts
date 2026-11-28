@@ -81,7 +81,8 @@ function build(request: IBaseHalfWorldBuildRequest): { reply: BaseHalfWorldBuild
 		picture = { width: drawn.width, height: drawn.height, pixels: drawn.pixels };
 		transfer.push(drawn.pixels.buffer);
 	}
-	return { reply: { type: 'basehalf.world.built', id: request.id, ok: built.ok, objects, picture, took: performance.now() - started }, transfer };
+	const interferences = request.checks ? builder.interferences(built) : [];
+	return { reply: { type: 'basehalf.world.built', id: request.id, ok: built.ok && interferences.length === 0, objects, interferences, picture, took: performance.now() - started }, transfer };
 }
 
 scope.onmessage = event => {

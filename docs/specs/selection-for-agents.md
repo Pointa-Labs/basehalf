@@ -4,7 +4,8 @@ Status: Active (2026-10-14; a selected draft, 2026-10-22 for D63; text in a
 PDF or a book, 2026-10-25 for D81; the entry while the skill is not
 installed, 2026-10-26 for D83; a toggle's child, 2026-11-02 for D110; the
 Changes view, 2026-11-04 for D119; the setting that shares the selection,
-2026-11-21 for D147; a part of a world, 2026-11-29 for D161)
+2026-11-21 for D147; a part of a world, and the file of a part taken from
+another world file, 2026-11-29 for D161)
 Decisions: [D57](../decisions.md#d57--agents-can-read-what-the-user-selected-and-the-window-shows-it-new-2026-10-14),
 [D63](../decisions.md#d63--a-generated-file-is-its-card-new-2026-10-22),
 [D81](../decisions.md),
@@ -88,8 +89,8 @@ says what differs in this record.
 | Selected text in a PDF or a book in Card Detail | the text, its document, and the pages or the chapter it is in | the same |
 | Opened a comment of a PDF, a book, or a note ([comments](comments.md#agents)) | the comment, by its file and its id | a comment glyph and the start of its words |
 | Opened a world in its world view and selected nothing in it ([worlds](worlds.md#the-world-view)) | the world | the world's icon and name, as its caption shows them |
-| Selected a face in the world view | the world, the object, the step that made the face, the face, and the point that was clicked | the world's icon, and the names of the object and the face |
-| Selected an object in the world view, by a line of what did not build | the world and the object | the world's icon and the name of the object |
+| Selected a face in the world view | the world, the object, the step that made the face, the face, and the point that was clicked; for an object taken from another world file, that file too | the world's icon, and the names of the object and the face |
+| Selected an object in the world view, by a line of what is not right | the world and the object; for an object taken from another world file, that file too | the world's icon and the name of the object |
 | Selected two or more cards | every selected card | "N cards selected" |
 
 - **Only selecting changes it.** Moving the pointer, scrolling, zooming, and
@@ -113,8 +114,10 @@ says what differs in this record.
   only its world view records it as a world. In the world view, turning,
   moving, and zooming the world change nothing; a click on nothing and
   Escape record the world again. When the world is built again after its
-  file changed, a face stays recorded while a face of its name is left on
-  its object, and the world is recorded once none is. Text in a
+  file, or a file it uses, changed, a face stays recorded while a face of
+  its name is left on its object, and the world is recorded once none is;
+  the record is written again when the selected object is then taken from
+  another file, or from none. Text in a
   PDF or a book is recorded once its selection has not changed for 30 ms
   ([PDFs and books](documents-and-books.md#what-agents-can-see)); when it
   ends, the document's card is recorded again.
@@ -198,6 +201,26 @@ text: "核心概念\nIR（原始需求）：用户想要什么（业务导向、
   face: "hollow.inside.body.-z"
   point: [-13, 13, 2]
   ```
+
+  An object that the world takes from another world file
+  ([worlds](worlds.md#objects-from-other-files)) adds `file` after
+  `object`: the file the object's steps are in, relative to the workspace
+  folder as `path` is, through however many files the object is taken. It
+  is written with a face and with an object alone, since `step` and `face`
+  are names of that file: the step to change is there. A file outside the
+  workspace folder is written by the way there, beginning with `../`. An
+  object with steps of its own has no `file`, and neither has one that
+  could not be taken from its file.
+
+  ```yaml
+  selected: "world"
+  path: "device.world.json"
+  object: "lid"
+  file: "parts/lid.world.json"
+  step: "lip"
+  face: "lip.side.2"
+  point: [0, 47.8, 28.5]
+  ```
 - `path` names the folder, the card, the world, or the note of the text,
   relative to the workspace folder, with forward slashes, as the entries of an upstream list
   do. The workspace folder itself is `.`.
@@ -257,7 +280,9 @@ are there already. It shows the icon and the text of the table above.
   line breaks included, made one space.
 - A part of a world shows the world's glyph and, after it, the name of the
   object, a colon, and the name of the face: `shell: hollow.inside.body.-z`.
-  The world view shows the same two names at its bottom.
+  The world view shows the same two names at its bottom. The file of an
+  object taken from another world file is not in the entry; the hover of
+  the names in the world view adds it.
 - Resting the pointer on the entry shows "Agents that use the BaseHalf skill
   can see this." A click on a selection does nothing.
 - While the skill is not installed and its [offer](agent-skill.md#offer) is
@@ -349,8 +374,10 @@ record: without the skill there is no record.
 - *A part of a world.* The world view tells Card Detail the world's path
   when it opens and, at each click, what is selected: the object, the face
   by its name, and the point where the line under the pointer met the
-  body's mesh, worked out in the window. It tells it again when a build
-  ends a selection.
+  body's mesh, worked out in the window; and, for an object the engine
+  took from another file, that file, which the engine names by its path
+  and the view writes from the workspace folder. It tells it again when a
+  build ends a selection or changes the file of the selected object.
 - What a view of Card Detail told counts only while that view is the one
   shown and the file is the one Card Detail shows
   (`baseHalfAgentSelectionOfDetail`).
@@ -431,7 +458,9 @@ entry of the offer are each added anew when the one replaces the other.
    - a world in its view is a `world` with its `path`; a selected face adds
      `object`, `step`, `face`, and `point` rounded to 0.001 and never `-0`,
      a face of a copy has the copy's number in its `step`, and a selected
-     object adds `object` alone; the label names the object and the face;
+     object adds `object` alone; an object taken from another world file
+     has `file` after `object`, with a face and alone, and a `file` without
+     its object is not recorded; the label names the object and the face;
      what a view told counts only for the file Card Detail shows;
    - the narrowing of lines: one item of a list, a selection from inside one
      item to inside the next, a selection from a heading into a list, text

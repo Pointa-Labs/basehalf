@@ -217,4 +217,4 @@ After every change, build the world, and look at it before you say it is done. T
 - `basehalf --world '{"picture": "enclosure.world.json", "out": "enclosure.png"}'` writes a picture to look at. `view` is `iso` (the default), `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is `[width, height]`.
 - `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.stl"}'` writes the bodies as a mesh for printing.
 
-When the user points at something in an open world, `.bh/cache/selection.yaml` has `selected: "world"` with the file's `path`, and for a selected face its `object`, `step`, `face`, and `point`. "This hole" is that face, and `step` is the step to change.
+When the user points at something in an open world, `.bh/cache/selection.yaml` has `selected: "world"` with the file's `path`, and for a selected face its `object`, `step`, `face`, and `point`, and `file` when the object is taken from another world file. "This hole" is that face, and `step` is the step to change, in `file` when there is one.

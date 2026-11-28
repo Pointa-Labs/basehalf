@@ -53,23 +53,47 @@ function placeText(path: string | undefined, line: number | undefined): string |
 	return path || undefined;
 }
 
+/** What a card counts of a world that is not right. */
+export interface IBaseHalfWorldMarkCounts {
+	readonly ok: boolean;
+	readonly failedSteps: number;
+	readonly openBodies: number;
+	/** The objects that could not be taken from their file. */
+	readonly failedObjects: number;
+	/** The pairs of objects that share space. */
+	readonly interferences: number;
+}
+
 /**
  * What the hover of the mark at the corner of a world's card says: how many
- * steps failed, and how many bodies are not one closed solid. Nothing for a
- * world in which every step built and every body is closed.
+ * steps failed, how many objects could not be built, how many bodies are not
+ * one closed solid, and how many pairs of objects share space. Nothing for a
+ * world in which all is right.
  */
-export function baseHalfWorldMarkText(world: { readonly ok: boolean; readonly failedSteps: number; readonly openBodies: number }): string | undefined {
+export function baseHalfWorldMarkText(world: IBaseHalfWorldMarkCounts): string | undefined {
 	if (world.ok) {
 		return undefined;
 	}
-	const steps = world.failedSteps === 1
-		? localize('basehalf.worlds.card.oneStepFailed', "1 step failed")
-		: world.failedSteps > 1 ? localize('basehalf.worlds.card.stepsFailed', "{0} steps failed", world.failedSteps) : undefined;
-	const bodies = world.openBodies === 1
-		? localize('basehalf.worlds.card.oneOpenBody', "1 body is not a closed solid")
-		: world.openBodies > 1 ? localize('basehalf.worlds.card.openBodies', "{0} bodies are not closed solids", world.openBodies) : undefined;
-	if (steps && bodies) {
-		return localize('basehalf.worlds.card.stepsAndBodies', "{0}; {1}", steps, bodies);
+	const parts: string[] = [];
+	if (world.failedSteps > 0) {
+		parts.push(world.failedSteps === 1
+			? localize('basehalf.worlds.card.oneStepFailed', "1 step failed")
+			: localize('basehalf.worlds.card.stepsFailed', "{0} steps failed", world.failedSteps));
 	}
-	return steps ?? bodies ?? localize('basehalf.worlds.card.notAllBuilt', "Not every step built");
+	if (world.failedObjects > 0) {
+		parts.push(world.failedObjects === 1
+			? localize('basehalf.worlds.card.oneObjectFailed', "1 object could not be built")
+			: localize('basehalf.worlds.card.objectsFailed', "{0} objects could not be built", world.failedObjects));
+	}
+	if (world.openBodies > 0) {
+		parts.push(world.openBodies === 1
+			? localize('basehalf.worlds.card.oneOpenBody', "1 body is not a closed solid")
+			: localize('basehalf.worlds.card.openBodies', "{0} bodies are not closed solids", world.openBodies));
+	}
+	if (world.interferences > 0) {
+		parts.push(world.interferences === 1
+			? localize('basehalf.worlds.card.onePairSharesSpace', "1 pair of objects shares space")
+			: localize('basehalf.worlds.card.pairsShareSpace', "{0} pairs of objects share space", world.interferences));
+	}
+	return parts.length > 0 ? parts.join(localize('basehalf.worlds.card.markSeparator', "; ")) : localize('basehalf.worlds.card.notAllBuilt', "Not every step built");
 }

@@ -16,6 +16,8 @@ import { baseHalfWorldFaceLabel, baseHalfWorldMarkText, baseHalfWorldProblemText
 export interface IBaseHalfCanvasCardWorldFace extends IDisposable {
 	/** The file changed: the face keeps what it shows until the picture of this version is made. */
 	setVersion(version: string): void;
+	/** A file the world uses changed: the face keeps what it shows until the picture of the world as it is now is made. */
+	refresh(): void;
 }
 
 export interface IBaseHalfCanvasCardWorldOptions {
@@ -33,7 +35,8 @@ export interface IBaseHalfCanvasCardWorldOptions {
  * picture of the built world on the card's own background; the grey face of a
  * file card until the first picture is there, and with words in place of a
  * picture for a world that has none, such as the first error of its file; and
- * a mark at its corner when a step failed, whose hover says how many.
+ * a mark at its corner when a step failed, an object could not be built, or
+ * two objects share space, whose hover says how many.
  *
  * What the face shows stays until what takes its place can be drawn: a
  * picture is put on the card when it is decoded, so a changed file goes from
@@ -148,6 +151,12 @@ export function renderBaseHalfCanvasCardWorld(container: HTMLElement, options: I
 			if (made) {
 				show(made);
 			} else {
+				ask();
+			}
+		},
+		refresh(): void {
+			// The picture service knows that the picture it has is of what the world's files held before.
+			if (!disposed) {
 				ask();
 			}
 		},

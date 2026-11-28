@@ -2,7 +2,8 @@
 
 Status: Draft (2026-11-29; the first part: the world file, the engine that
 builds it, the command for agents, the card, and the view; objects that
-share space, 2026-11-29; objects from other files, 2026-11-29)
+share space, 2026-11-29; objects from other files, 2026-11-29; both on the
+card and in the view, 2026-11-29)
 Decision: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
@@ -285,7 +286,11 @@ here.
   the object it took, as that file's report gives them.
 - A world's card and its open view follow every file the world uses: when
   one of them changes, the world is built again, as when its own file
-  changes.
+  changes. So it is when a file the world names appears or goes, and for
+  a file outside the workspace folder, which the window reads as any file
+  it can read. The window reads each file once for a build, from the
+  folder of the file that names it
+  ([the card](#the-card), [the world view](#the-world-view)).
 - The selection for agents names, for a face of such an object, the
   `file` its steps are in, from the workspace folder as `path` is, beside
   `object`, `step`, `face`, and `point`: the step to change is in that
@@ -310,6 +315,10 @@ a post goes through a board, a lid sits in a wall.
   what is built: the hole a post stands in is a step of the board.
 - The interferences are worked out when a report is asked for, and only
   between objects whose boxes overlap.
+- The card of a world and its open view ask for them with every build:
+  the card counts the pairs in its mark, and the view lists each pair and
+  draws the edges of its two bodies in the colour of a warning
+  ([the card](#the-card), [the world view](#the-world-view)).
 
 ## The command for agents
 
@@ -357,13 +366,33 @@ this command.
 - A world with an error of a step shows what built, and a mark at its lower
   left corner. The mark's hover says how many steps failed, and how many
   bodies are not one closed solid.
+- An object that could not be taken from its file
+  ([objects from other files](#objects-from-other-files)) is counted in
+  the mark as a failed step is, in words of its own: "1 object could not
+  be built". Two objects that share space
+  ([objects that share space](#objects-that-share-space)) mark the card
+  too: "1 pair of objects shares space". The hover says each count that is
+  not zero, in this order: steps, objects, bodies, pairs.
 - A world of which nothing built shows the grey face with the error of the
   first step that failed and its place; a world without an object says "No
-  objects".
+  objects". When the first thing that failed is an object that could not
+  be taken from its file, the face says that error, which names the file,
+  and under it the place of the object in the world file.
 - When the engine itself fails, or the file cannot be read, the grey face
   says so in words. That is not kept: the next window builds again.
 - The picture is kept for the file's path and the version of its content. A
   world file under a new name is built again there.
+- The picture of a world that uses other files is of all of them. What is
+  kept with it records each file the world uses, through however many
+  files, with the version of its content, or that it was not there; the
+  counts of the mark are kept too, so that a card is marked without a
+  build. The kept picture holds only while the world file and every one
+  of those files still have their versions: a picture made before a part
+  changed is made again, also by the next window.
+- In a running window, when a file that a world uses changes, appears, or
+  goes, the card of the world shows the picture it has until the new one
+  is made, as after a change of the world file itself, and never the grey
+  face in between. A change that the window is told twice builds once.
 
 ## The world view
 
@@ -399,7 +428,10 @@ besides Source.
   screen, and the view gives its graphics context back when it closes.
 - **Pointing.** A click on a face selects it and its object: the face is
   tinted and its edges are drawn stronger, and the names of the object and
-  the face show at the bottom of the view. A face that a step cut into
+  the face show at the bottom of the view. For an object taken from
+  another world file, the hover of those names adds the file, from the
+  workspace folder: "lid: lip.side.2, from parts/lid.world.json". A face
+  that a step cut into
   pieces is selected with every piece of its name. A click on nothing
   selects the world. Escape clears a selection, and with no selection it
   closes Card Detail. Which face lies under the pointer is worked out in
@@ -409,16 +441,31 @@ besides Source.
   `selected: "world"` with the file's `path`, and, while a face is selected,
   `object`, `step`, `face` (its name), and `point` (where the click hit, in
   the world's millimetres, to 0.001). While an object is selected by a line
-  of what did not build, `object` alone.
+  of what did not build, `object` alone. An object taken from another
+  world file has `file` after `object`, in both cases
+  ([objects from other files](#objects-from-other-files)).
 - **Changes of the file.** When the file changes on disk, the view builds
   again and keeps the direction and the zoom of the look. A selected face
-  stays selected while a face of its name is left on its object.
+  stays selected while a face of its name is left on its object. A change
+  of a file the world uses, and such a file that appears or goes, is
+  followed in the same way, after the same short wait, and the view
+  builds only when what it read differs from what it shows. A change that
+  is told while a build runs, of files that hold what is being built,
+  starts no build and leaves that one to be shown.
 - **Errors.** An error of the file takes the place of the view, with its
   place and line, and Source is one click away; the look is kept for the
   file put right, and nothing is selected. Errors of steps are listed in a
   strip at the top of the view, one line each (`shell: feet:` and the
   error), with a line for a body that is not one closed solid, and a click
-  on one selects its object, whose edges are drawn stronger. When the
+  on one selects its object, whose edges are drawn stronger. An object
+  that could not be taken from its file is a line of the strip too, its
+  name and the error (`lid: The file lid.world.json is not there or cannot
+  be read.`), and the other objects are drawn. After these lines the strip
+  has one for each pair of objects that share space, the two names and the
+  volume with three figures: `shell and lid share 85.3 cubic mm`. A click
+  on it selects the first of the two. While two objects share space, the
+  edges of both bodies are drawn in the colour of a warning, as wide as
+  the lines around what is selected, which are drawn over them. When the
   engine itself fails, the strip says so in one line with the engine's
   message, what was built before stays in view, and the next change of the
   file is built again.
@@ -438,8 +485,9 @@ A body is the colour its object gives it, and light grey when it gives none;
 edges are dark. These are the world's own colours, as a photograph's are its
 own: they are the same under every theme, on the card, in the view, and in
 a picture made for an agent. What BaseHalf draws around a world (what is
-behind it in the view, the tint of a selected face, the strip of errors) is
-BaseHalf's and follows [light and dark](light-and-dark.md).
+behind it in the view, the tint of a selected face, the edges of two bodies
+that share space, the strip of errors) is BaseHalf's and follows
+[light and dark](light-and-dark.md).
 
 ## The engine and what ships
 
@@ -529,8 +577,20 @@ BaseHalf's and follows [light and dark](light-and-dark.md).
   build by its name, and the view itself with what draws it replaced:
   opening, a click, Escape, a drag, a change of the file, an error of the
   file, a failed step, and a failure of the engine.
+- Unit tests of the window's side of a world of several files: reading the
+  files a world uses (each once, one that is not there, a path that leads
+  out of the workspace folder), the kept picture (it holds while every
+  version holds, and one of the earlier format is made again), the picture
+  service (a changed part is told and the next picture is built with what
+  it holds, the mark counts objects and pairs), what the view lists and
+  records (the lines of objects and pairs, the `file` of a part), and the
+  view with what draws it replaced (a change of a part builds again and
+  keeps the look).
 - The smoke suite `worlds` in a fixture workspace: criteria 7 to 9, with
-  the picture read back from the window.
+  the picture read back from the window; and, with a world of two files,
+  criterion 14 for the open view and for the card, each within two
+  seconds, the file of a part in the record for agents, and a pair that
+  shares space in the strip of the view and in the mark of the card.
 - The package layout check: criterion 11.
 
 ## Unresolved

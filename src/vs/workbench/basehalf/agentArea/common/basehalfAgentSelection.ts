@@ -74,6 +74,12 @@ export interface IBaseHalfAgentSelectionComment {
 export interface IBaseHalfAgentSelectionWorldPart {
 	/** The object by its name in the file. */
 	readonly object?: string;
+	/**
+	 * The file the steps of the object are in, for an object the world takes
+	 * from another world file: relative to the workspace folder, as the path
+	 * of the world is (worlds, "Objects from other files").
+	 */
+	readonly file?: string;
 	/** The step that made the selected face, with the number of its copy: the face's name before its first dot. */
 	readonly step?: string;
 	/** The whole name of the selected face. */
@@ -195,13 +201,15 @@ export function baseHalfAgentSelectionFor(input: IBaseHalfAgentSelectionInput): 
 	}
 	// A world in its view is recorded as a world, with the part of it that is selected (worlds, "The world view").
 	if (input.world) {
-		const { object, step, face, point } = input.world.world;
+		const { object, file, step, face, point } = input.world.world;
 		const caption = input.detail?.path === input.world.path ? input.detail.caption : undefined;
 		return {
 			selected: 'world',
 			path: input.world.path,
 			...(caption ? { caption } : {}),
 			...(object !== undefined ? { object } : {}),
+			// The file belongs to the object: it is where the object's steps are.
+			...(object !== undefined && file !== undefined ? { file } : {}),
 			// A face is recorded whole or not at all: its step, its name, and the point.
 			...(object !== undefined && step !== undefined && face !== undefined && point ? { step, face, point: [roundToThousandth(point[0]), roundToThousandth(point[1]), roundToThousandth(point[2])] as const } : {})
 		};
@@ -287,6 +295,9 @@ export function serializeBaseHalfAgentSelection(selection: BaseHalfAgentSelectio
 			lines.push(`path: ${quote(selection.path)}`);
 			if (selection.object !== undefined) {
 				lines.push(`object: ${quote(selection.object)}`);
+				if (selection.file !== undefined) {
+					lines.push(`file: ${quote(selection.file)}`);
+				}
 			}
 			if (selection.step !== undefined && selection.face !== undefined && selection.point) {
 				// The point is three numbers in millimetres, written as a list on its line.

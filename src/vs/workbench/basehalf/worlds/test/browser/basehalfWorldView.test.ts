@@ -5,19 +5,21 @@
 
 import assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
-import { timeout } from '../../../../../base/common/async.js';
+import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { IBaseHalfWorld, IBaseHalfWorldBoxStep } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { IBaseHalfWorldInterference } from '../../../../../platform/basehalfWorlds/common/basehalfWorldBuilder.js';
+import { baseHalfWorldUsedPath } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
+import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoxStep } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { IBaseHalfWorldBuiltObjectData } from '../../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
 import { boxMesh } from '../../../../../platform/basehalfWorlds/test/common/basehalfWorldTestMeshes.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
-import { IFileService } from '../../../../../platform/files/common/files.js';
+import { IFileContent, IFileService, IReadFileOptions } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { TestInstantiationService } from '../../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
@@ -28,8 +30,9 @@ import { TestColorTheme, TestThemeService } from '../../../../../platform/theme/
 import { BaseHalfAgentSelectionDetail } from '../../../agentArea/common/basehalfAgentSelection.js';
 import { IBaseHalfCardDetailHost } from '../../../cardDetail/browser/basehalfCardDetailSurface.js';
 import { IBaseHalfCardDetailState } from '../../../navigation/common/basehalfCanvasNavigation.js';
-import { BASEHALF_WORLD_SELECTED_EDGE, BASEHALF_WORLD_SELECTED_FACE } from '../../../ui/common/basehalfColors.js';
-import { IBaseHalfWorldBuilt, IBaseHalfWorldEngineService } from '../../browser/basehalfWorldEngineService.js';
+import { BASEHALF_CARD_WARNING, BASEHALF_WORLD_SELECTED_EDGE, BASEHALF_WORLD_SELECTED_FACE } from '../../../ui/common/basehalfColors.js';
+import { BASEHALF_HOVER_ATTRIBUTE } from '../../../ui/common/basehalfHover.js';
+import { IBaseHalfWorldBuilt, IBaseHalfWorldEngineService, IBaseHalfWorldWanted } from '../../browser/basehalfWorldEngineService.js';
 import { BaseHalfWorldView } from '../../browser/basehalfWorldView.js';
 import { IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneMark, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
 import { baseHalfWorldOpeningDirection, fitBaseHalfWorldLook, IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../../common/basehalfWorldLook.js';
@@ -45,7 +48,9 @@ class TestScene implements IBaseHalfWorldViewScene {
 	bodiesSet = 0;
 	disposed = false;
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void { this.bodies = bodies; this.bodiesSet++; }
+	problemBodies: readonly number[] = [];
 	setMark(mark: IBaseHalfWorldSceneMark | undefined): void { this.mark = mark; }
+	setProblemBodies(bodies: readonly number[]): void { this.problemBodies = bodies; }
 	setColors(colors: IBaseHalfWorldSceneColors): void { this.colors = colors; }
 	setSize(size: IBaseHalfWorldViewSize): void { this.size = size; }
 	draw(look: IBaseHalfWorldLook): void { this.looks.push(look); }
@@ -53,33 +58,83 @@ class TestScene implements IBaseHalfWorldViewScene {
 	get look(): IBaseHalfWorldLook | undefined { return this.looks.at(-1); }
 }
 
-/** Builds each object as the box of its first step, with the six faces of that step. */
+/**
+ * Builds each object as the box of its first step, with the six faces of that
+ * step, where the object stands. An object of another file is the first
+ * object of that file as it was given with the world, and two boxes that
+ * overlap share the space of their overlap.
+ */
 class TestEngine implements IBaseHalfWorldEngineService {
 	declare readonly _serviceBrand: undefined;
 	builds: string[] = [];
+	wanted: IBaseHalfWorldWanted[] = [];
 	forgotten: string[] = [];
 	failure: string | undefined;
-	async build(key: string, world: IBaseHalfWorld): Promise<IBaseHalfWorldBuilt | undefined> {
+	/** While set, a build does not answer before it is completed. */
+	hold: DeferredPromise<void> | undefined;
+	async build(key: string, world: IBaseHalfWorld, wanted: IBaseHalfWorldWanted): Promise<IBaseHalfWorldBuilt | undefined> {
 		this.builds.push(key);
+		this.wanted.push(wanted);
+		await this.hold?.p;
 		if (this.failure !== undefined) {
 			throw new Error(this.failure);
 		}
 		const objects: IBaseHalfWorldBuiltObjectData[] = world.objects.map(object => {
-			const box = object.steps[0] as IBaseHalfWorldBoxStep;
+			let steps = object.steps;
+			let from: IBaseHalfWorldBuiltObjectData['from'];
+			if (object.source) {
+				const file = baseHalfWorldUsedPath(wanted.used?.path ?? '', object.source.file);
+				const found = wanted.used?.files.get(file);
+				if (!found?.world) {
+					return { name: object.name, color: object.color, from: undefined, error: `The file ${object.source.file} ${found?.problem ?? 'is not there or cannot be read'}.`, steps: [], faces: [], bounds: undefined, mesh: undefined };
+				}
+				steps = found.world.objects[0].steps;
+				from = { file, object: found.world.objects[0].name };
+			}
+			const box = steps[0] as IBaseHalfWorldBoxStep;
+			const moved = (corner: BaseHalfWorldVec3): BaseHalfWorldVec3 => [corner[0] + object.at[0], corner[1] + object.at[1], corner[2] + object.at[2]];
 			return {
 				name: object.name,
 				color: object.color,
-				from: undefined,
+				from,
 				error: undefined,
-				steps: object.steps.map((step, index) => index === 0 ? { name: step.name, state: 'built' as const } : { name: step.name, state: 'failed' as const, error: 'the radius is too large' }),
+				steps: steps.map((step, index) => index === 0 ? { name: step.name, state: 'built' as const } : { name: step.name, state: 'failed' as const, error: 'the radius is too large' }),
 				faces: ['-x', '+x', '-y', '+y', '-z', '+z'].map(face => `${box.name}.${face}`),
-				bounds: { min: box.from, max: box.to, closed: true },
-				mesh: boxMesh(box.from, box.to)
+				bounds: { min: moved(box.from), max: moved(box.to), closed: true },
+				mesh: boxMesh(moved(box.from), moved(box.to))
 			};
 		});
-		return { ok: true, objects, picture: undefined, took: 1 };
+		const interferences: IBaseHalfWorldInterference[] = [];
+		if (wanted.checks) {
+			objects.forEach((a, index) => objects.slice(index + 1).forEach(b => {
+				const volume = a.bounds && b.bounds ? [0, 1, 2].reduce((shared, axis) => shared * Math.max(0, Math.min(a.bounds!.max[axis], b.bounds!.max[axis]) - Math.max(a.bounds!.min[axis], b.bounds!.min[axis])), 1) : 0;
+				if (volume > 0) {
+					interferences.push({ a: a.name, b: b.name, volume });
+				}
+			}));
+		}
+		return { ok: interferences.length === 0, objects, interferences, picture: undefined, took: 1 };
 	}
 	forget(key: string): void { this.forgotten.push(key); }
+}
+
+/** A world of a shell with steps of its own and a lid that is the object of the file of the lid. */
+const deviceText = (lidAt: readonly number[] = [0, 0, 0]): string => JSON.stringify({
+	world: 1,
+	objects: [
+		{ name: 'shell', steps: [{ name: 'body', do: 'box', from: [-50, -35, 0], to: [50, 35, 30] }] },
+		{ name: 'lid', file: 'parts/lid.world.json', at: lidAt }
+	]
+});
+
+/** The file of the lid: a plate that lies on the shell, from 30 up to a height. */
+const lidText = (top = 32): string => JSON.stringify({ world: 1, objects: [{ name: 'lid', steps: [{ name: 'plate', do: 'box', from: [-50, -35, 30], to: [50, 35, top] }] }] });
+
+/** A file service whose files keep the time they were first written at: writing what a file holds leaves its version as it was. */
+class SameTimeFileService extends FileService {
+	override async readFile(resource: URI, options?: IReadFileOptions): Promise<IFileContent> {
+		return { ...await super.readFile(resource, options), mtime: 1 };
+	}
 }
 
 const worldText = (step: string, to: readonly number[], more = ''): string => JSON.stringify({
@@ -91,11 +146,15 @@ suite('BaseHalf: the world view of Card Detail', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
 	const resource = URI.from({ scheme: Schemas.inMemory, path: '/device/enclosure.world.json' });
+	const lid = URI.from({ scheme: Schemas.inMemory, path: '/device/parts/lid.world.json' });
 
-	async function createView(text: string) {
-		const fileService = store.add(new FileService(new NullLogService()));
+	async function createView(text: string, lidFile?: string, sameTime = false) {
+		const fileService = store.add(sameTime ? new SameTimeFileService(new NullLogService()) : new FileService(new NullLogService()));
 		store.add(fileService.registerProvider(Schemas.inMemory, store.add(new InMemoryFileSystemProvider())));
 		await fileService.writeFile(resource, VSBuffer.fromString(text));
+		if (lidFile !== undefined) {
+			await fileService.writeFile(lid, VSBuffer.fromString(lidFile));
+		}
 		const engine = new TestEngine();
 		const scene = new TestScene();
 		const told: (BaseHalfAgentSelectionDetail | undefined)[] = [];
@@ -109,7 +168,7 @@ suite('BaseHalf: the world view of Card Detail', () => {
 		instantiationService.stub(IFileService, fileService);
 		instantiationService.stub(IBaseHalfWorldEngineService, engine);
 		// The theme's values stand in for the registered colours of a selected face and its lines.
-		instantiationService.stub(IThemeService, new TestThemeService(new TestColorTheme({ [BASEHALF_WORLD_SELECTED_FACE]: '#3388ff80', [BASEHALF_WORLD_SELECTED_EDGE]: '#1f6fe0' })));
+		instantiationService.stub(IThemeService, new TestThemeService(new TestColorTheme({ [BASEHALF_WORLD_SELECTED_FACE]: '#3388ff80', [BASEHALF_WORLD_SELECTED_EDGE]: '#1f6fe0', [BASEHALF_CARD_WARNING]: '#cca700' })));
 		instantiationService.stub(IConfigurationService, new TestConfigurationService());
 		instantiationService.stub(IContextKeyService, store.add(new MockContextKeyService()));
 		instantiationService.stub(IKeybindingService, new MockKeybindingService());
@@ -125,6 +184,8 @@ suite('BaseHalf: the world view of Card Detail', () => {
 		root.style.cssText = stage.style.cssText = scene.element.style.cssText = 'position: absolute; inset: 0; width: 100%; height: 100%;';
 		const state: IBaseHalfCardDetailState = { workspaceFolder: URI.from({ scheme: Schemas.inMemory, path: '/device' }), resource, relativePath: 'enclosure.world.json', source: 'explorer', projection: 'world' };
 		const write = (next: string) => fileService.writeFile(resource, VSBuffer.fromString(next));
+		const writeLid = (next: string) => fileService.writeFile(lid, VSBuffer.fromString(next));
+		const deleteLid = () => fileService.del(lid);
 		/** Waits until the view says so, as a change of the file reaches it after a moment. */
 		const until = async (condition: () => boolean, what: string): Promise<void> => {
 			for (let waited = 0; !condition(); waited += 10) {
@@ -143,7 +204,7 @@ suite('BaseHalf: the world view of Card Detail', () => {
 			stage.dispatchEvent(event);
 			return event;
 		};
-		return { view, root, stage, scene, engine, told, state, write, until, press, key, interactions: () => interactions };
+		return { view, root, stage, scene, engine, told, state, write, writeLid, deleteLid, until, press, key, interactions: () => interactions };
 	}
 
 	test('opens on the look of the card\'s picture, and says for agents that the world is shown', async () => {
@@ -284,6 +345,130 @@ suite('BaseHalf: the world view of Card Detail', () => {
 		await write(worldText('body', [50, 35, 36]));
 		await until(() => root.getAttribute('data-world-builds') === '2', 'the build after the failure');
 		assert.ok(strip.classList.contains('hidden'));
+	});
+
+	test('a change told while a build runs, of files that hold what is being built, leaves the build to be shown', async () => {
+		const { view, root, scene, engine, state, write, writeLid, until } = await createView(deviceText(), lidText(32), true);
+		engine.hold = new DeferredPromise<void>();
+		const opened = view.open(state);
+		await until(() => engine.builds.length === 1, 'the first build to be asked for');
+		// The world file and the lid are written again with what they hold, as the files of a world just made are told once more.
+		await write(deviceText());
+		await writeLid(lidText(32));
+		// Longer than the view waits for more changes before it reads again.
+		await timeout(300);
+		assert.deepStrictEqual([engine.builds.length, root.getAttribute('data-world-state')], [1, null]);
+		void engine.hold.complete();
+		await opened;
+		await until(() => root.getAttribute('data-world-state') === 'built', 'the world of the build that ran');
+		assert.deepStrictEqual([engine.builds.length, scene.bodies.length, root.getAttribute('data-world-builds')], [1, 2, '1']);
+	});
+
+	test('a world that uses another file builds with it, and a change of that file builds again and keeps the look', async () => {
+		const { view, root, scene, engine, state, writeLid, deleteLid, until } = await createView(deviceText(), lidText(32));
+		await view.open(state);
+		assert.strictEqual(root.getAttribute('data-world-state'), 'built');
+		// The engine is given the lid as it was read, by its path, and is asked which objects share space.
+		const given = engine.wanted[0];
+		assert.deepStrictEqual({
+			bodies: scene.bodies.length,
+			path: given.used?.path,
+			files: [...given.used!.files].map(([path, file]) => [path, file.world?.objects[0].name]),
+			checks: given.checks,
+			meshes: given.meshes
+		}, { bodies: 2, path: '/device/enclosure.world.json', files: [['/device/parts/lid.world.json', 'lid']], checks: true, meshes: true });
+		view.zoomBy(2);
+		await new Promise<void>(resolve => mainWindow.requestAnimationFrame(() => resolve()));
+		const look = scene.look!;
+		const strip = root.querySelector<HTMLElement>('.basehalf-world-view-problems')!;
+
+		// A thicker lid: the world file is as it was, and the world is built again from where it is seen.
+		await writeLid(lidText(36));
+		await until(() => root.getAttribute('data-world-builds') === '2', 'the build after the lid changed');
+		assert.strictEqual(scene.bodies[1]!.mesh.positions.includes(36), true);
+		assert.deepStrictEqual(scene.look, look);
+		assert.ok(strip.classList.contains('hidden'));
+
+		// The lid's file goes: the lid alone is not built, and the strip says why in the engine's words.
+		await deleteLid();
+		await until(() => root.getAttribute('data-world-builds') === '3', 'the build after the lid went');
+		assert.deepStrictEqual({ lines: [...strip.children].map(line => line.textContent), bodies: scene.bodies.map(body => !!body), look: scene.look }, {
+			lines: ['lid: The file parts/lid.world.json is not there or cannot be read.'],
+			bodies: [true, false],
+			look
+		});
+
+		// It appears again: the view followed the file while it was not there.
+		await writeLid(lidText(33));
+		await until(() => root.getAttribute('data-world-builds') === '4', 'the build after the lid came back');
+		assert.deepStrictEqual({ strip: strip.classList.contains('hidden'), bodies: scene.bodies.length, top: scene.bodies[1]!.mesh.positions.includes(33), look: scene.look, builds: engine.builds.length }, {
+			strip: true, bodies: 2, top: true, look, builds: 4
+		});
+	});
+
+	test('a face of an object taken from another file is told to agents with that file, and the hover of its names adds it', async () => {
+		const { view, root, told, state, press, writeLid, until } = await createView(deviceText(), lidText(32));
+		await view.open(state);
+		const names = root.querySelector<HTMLElement>('[data-testid="world-selected"]')!;
+		// The middle of the opening view lies on the top of the lid.
+		press(400, 300);
+		const selected = told.at(-1) as { path: string; world: { object: string; file?: string; step: string; face: string; point: readonly number[] } };
+		assert.deepStrictEqual({ path: selected.path, keys: Object.keys(selected.world), object: selected.world.object, file: selected.world.file, step: selected.world.step, face: selected.world.face, height: Math.round(selected.world.point[2] * 1000) / 1000 }, {
+			path: 'enclosure.world.json',
+			// The file is written after the object, whose steps it holds.
+			keys: ['object', 'file', 'step', 'face', 'point'],
+			object: 'lid',
+			file: 'parts/lid.world.json',
+			step: 'plate',
+			face: 'plate.+z',
+			height: 32
+		});
+		assert.deepStrictEqual({ shown: names.textContent, hover: names.getAttribute(BASEHALF_HOVER_ATTRIBUTE), label: names.getAttribute('aria-label'), title: names.hasAttribute('title') }, {
+			shown: 'lidplate.+z',
+			hover: 'lid: plate.+z, from parts/lid.world.json',
+			label: 'lid: plate.+z, from parts/lid.world.json',
+			title: false
+		});
+
+		// The face stays selected through a build of the changed lid, by its name.
+		await writeLid(lidText(31));
+		await until(() => root.getAttribute('data-world-builds') === '2', 'the build after the lid changed');
+		assert.deepStrictEqual((told.at(-1) as typeof selected).world.file, 'parts/lid.world.json');
+		assert.strictEqual(names.getAttribute(BASEHALF_HOVER_ATTRIBUTE), 'lid: plate.+z, from parts/lid.world.json');
+	});
+
+	test('a face of an object with steps of its own names no file, and its names have no hover', async () => {
+		const { view, root, told, state, press } = await createView(worldText('body', [50, 35, 30]));
+		await view.open(state);
+		press(400, 300);
+		const names = root.querySelector<HTMLElement>('[data-testid="world-selected"]')!;
+		assert.deepStrictEqual({ keys: Object.keys((told.at(-1) as { world: object }).world), hover: names.getAttribute(BASEHALF_HOVER_ATTRIBUTE), label: names.getAttribute('aria-label') }, {
+			keys: ['object', 'step', 'face', 'point'],
+			hover: null,
+			label: 'shell: body.+z'
+		});
+	});
+
+	test('two objects that share space are a line of the strip that selects the first, and the edges of both are drawn as a problem', async () => {
+		// The lid sits 2 mm down in the shell: they share 100 x 70 x 2.
+		const { view, root, scene, told, state, write, until } = await createView(deviceText([0, 0, -2]), lidText(32));
+		await view.open(state);
+		const strip = root.querySelector<HTMLElement>('.basehalf-world-view-problems')!;
+		assert.deepStrictEqual({ lines: [...strip.children].map(line => line.textContent), problem: scene.problemBodies, state: root.getAttribute('data-world-state') }, {
+			lines: ['shell and lid share 14000 cubic mm'],
+			problem: [0, 1],
+			state: 'built'
+		});
+		// The colour the app has for a warning, as the mark on the world's card.
+		assert.deepStrictEqual(scene.colors?.problemEdge.map(part => Math.round(part * 255)), [204, 167, 0]);
+		(strip.firstElementChild as HTMLElement).click();
+		assert.deepStrictEqual(told.at(-1), { path: 'enclosure.world.json', world: { object: 'shell' } });
+		assert.deepStrictEqual([scene.mark?.body, scene.mark?.faces], [0, []]);
+
+		// Moved up so that it lies on the shell, the two only touch: no line, and no edge is a problem.
+		await write(deviceText([0, 0, 0]));
+		await until(() => root.getAttribute('data-world-builds') === '2', 'the build after the lid moved');
+		assert.deepStrictEqual({ strip: strip.classList.contains('hidden'), problem: scene.problemBodies }, { strip: true, problem: [] });
 	});
 
 	test('a world with no object says so, and closing the view gives back what it held', async () => {

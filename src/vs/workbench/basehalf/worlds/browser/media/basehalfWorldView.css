@@ -154,6 +154,11 @@
 	pointer-events: none;
 }
 
+/* The names of an object taken from another file have a hover that names the file, so the pointer finds them. */
+.monaco-workbench .basehalf-world-view-selected[data-basehalf-hover] {
+	pointer-events: auto;
+}
+
 .monaco-workbench .basehalf-world-view-selected-object {
 	flex: none;
 	color: var(--vscode-descriptionForeground);

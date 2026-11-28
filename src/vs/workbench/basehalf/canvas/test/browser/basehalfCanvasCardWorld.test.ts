@@ -6,6 +6,7 @@
 import * as assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
+import { Event } from '../../../../../base/common/event.js';
 import { encodeBase64, VSBuffer } from '../../../../../base/common/buffer.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -19,6 +20,7 @@ const WORLD = URI.file('/workspace/parts/enclosure.world.json');
 /** A picture service that makes nothing: a test says what the window knows and answers what a face asks for. */
 class StandInPictures implements IBaseHalfWorldPictureService {
 	declare readonly _serviceBrand: undefined;
+	readonly onDidChangeWorld = Event.None;
 	readonly known = new Map<string, IBaseHalfWorldCardPicture>();
 	lastKnown: IBaseHalfWorldCardPicture | undefined;
 	readonly asked: { readonly version: string; readonly answer: DeferredPromise<IBaseHalfWorldCardPicture> }[] = [];
@@ -47,7 +49,7 @@ async function picture(shade: number, state: Partial<IBaseHalfWorldCardPicture> 
 	}
 	canvas.getContext('2d')!.putImageData(new ImageData(pixels, 4, 3), 0, 0);
 	const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
-	return { picture: { resource: URI.parse(`data:image/png;base64,${encodeBase64(VSBuffer.wrap(bytes))}`), width: 4, height: 3 }, ok: true, failedSteps: 0, openBodies: 0, ...state };
+	return { picture: { resource: URI.parse(`data:image/png;base64,${encodeBase64(VSBuffer.wrap(bytes))}`), width: 4, height: 3 }, ok: true, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, ...state };
 }
 
 async function until(condition: () => boolean): Promise<void> {
@@ -104,7 +106,7 @@ suite('BaseHalfCanvasCardWorld', () => {
 
 	test('a world with an error of its file shows the grey face with the first error\'s words, place, and line', () => {
 		const pictures = new StandInPictures();
-		pictures.known.set('10-200', { ok: false, failedSteps: 0, openBodies: 0, problem: { kind: 'file', message: 'no parameter is named "wide"', path: 'objects[0].steps[1].radius', line: 6 } });
+		pictures.known.set('10-200', { ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: 'no parameter is named "wide"', path: 'objects[0].steps[1].radius', line: 6 } });
 		const card = draw(pictures);
 		assert.deepStrictEqual({ state: card.state(), words: card.words(), images: card.images().length, mark: card.mark().hidden, asked: pictures.asked.length }, {
 			state: 'face',
@@ -173,9 +175,42 @@ suite('BaseHalfCanvasCardWorld', () => {
 
 		// A file that is changed into one with an error shows the words, and no picture of what it was.
 		card.face.setVersion('13-200');
-		void pictures.asked[2].answer.complete({ ok: false, failedSteps: 0, openBodies: 0, problem: { kind: 'file', message: 'The file is not JSON.', line: 1 } });
+		void pictures.asked[2].answer.complete({ ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: 'The file is not JSON.', line: 1 } });
 		await until(() => card.state() === 'face');
 		assert.deepStrictEqual({ words: card.words(), images: card.images().length }, { words: ['The file is not JSON.', 'Line 1'], images: 0 });
+	});
+
+	test('a changed file of a part keeps the picture on the card until the one of the world as it is now is made, and the mark counts what is not right', async () => {
+		const pictures = new StandInPictures();
+		const old = await picture(200);
+		pictures.known.set('10-200', old);
+		const card = draw(pictures);
+		await until(() => card.state() === 'picture');
+		const states: (string | undefined)[] = [];
+		const observer = new MutationObserver(() => states.push(card.state()));
+		observer.observe(card.container, { attributes: true, attributeFilter: ['data-world'] });
+		store.add(toDisposable(() => observer.disconnect()));
+
+		// The world file is as it was: the face asks for the same version again, and keeps what it shows.
+		card.face.refresh();
+		assert.deepStrictEqual({ asked: pictures.asked.map(ask => ask.version), shows: card.shows(old), state: card.state() }, { asked: ['10-200'], shows: true, state: 'picture' });
+
+		// The part is now too wide and another could not be read: the new picture has the mark, which counts both.
+		const made = await picture(120, { ok: false, failedObjects: 1, interferences: 1 });
+		void pictures.asked[0].answer.complete(made);
+		await until(() => card.shows(made));
+		await timeout(0);
+		assert.deepStrictEqual({ state: card.state(), mark: card.mark().hidden, hover: card.mark().getAttribute(BASEHALF_HOVER_ATTRIBUTE), between: states.filter(state => state !== 'picture') }, {
+			state: 'picture',
+			mark: false,
+			hover: '1 object could not be built; 1 pair of objects shares space',
+			between: []
+		});
+
+		// A face that is gone asks for nothing.
+		card.face.dispose();
+		card.face.refresh();
+		assert.strictEqual(pictures.asked.length, 1);
 	});
 
 	test('a card drawn anew for a changed file shows the picture the window has of the file until the new one is made', async () => {

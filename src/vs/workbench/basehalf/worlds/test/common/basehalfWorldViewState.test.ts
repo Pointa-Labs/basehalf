@@ -9,10 +9,13 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { baseHalfAgentSelectionFor, serializeBaseHalfAgentSelection } from '../../../agentArea/common/basehalfAgentSelection.js';
 import {
 	baseHalfWorldFileErrorLine,
+	baseHalfWorldFileOfObject,
 	baseHalfWorldProblems,
 	baseHalfWorldSelectedFaces,
 	baseHalfWorldSelectionAt,
 	baseHalfWorldSelectionForAgents,
+	baseHalfWorldSharedVolumeText,
+	baseHalfWorldSharingBodies,
 	baseHalfWorldStepOfFace,
 	IBaseHalfWorldViewObject,
 	keepBaseHalfWorldSelection
@@ -45,7 +48,7 @@ suite('BaseHalf: what the world view holds of a built world', () => {
 			workspaceFolder: URI.file('/work/device'), workspaceFolderName: 'device', folderPath: '.', cards: [],
 			detail: { path: 'enclosure.world.json', isFolder: false }
 		};
-		const recorded = baseHalfAgentSelectionFor({ ...input, world: baseHalfWorldSelectionForAgents('enclosure.world.json', selection) });
+		const recorded = baseHalfAgentSelectionFor({ ...input, world: baseHalfWorldSelectionForAgents('enclosure.world.json', selection, objects) });
 		// The point is rounded to a thousandth of a millimetre.
 		assert.deepStrictEqual(recorded, { selected: 'world', path: 'enclosure.world.json', object: 'shell', step: 'hollow', face: 'hollow.inside.body.-z', point: [12.346, -3.25, 2] });
 		assert.strictEqual(serializeBaseHalfAgentSelection(recorded), [
@@ -62,13 +65,39 @@ suite('BaseHalf: what the world view holds of a built world', () => {
 
 	test('a face of a copy is recorded with the copy\'s number in its step', () => {
 		const selection = baseHalfWorldSelectionAt(objects, { body: 0, face: 3, point: [-40, 25, 10] });
-		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', selection).world, { object: 'shell', step: 'post#2', face: 'post#2.side', point: [-40, 25, 10] });
+		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', selection, objects).world, { object: 'shell', step: 'post#2', face: 'post#2.side', point: [-40, 25, 10] });
 	});
 
 	test('nothing selected is the world, and a selected object is recorded by its name alone', () => {
-		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', undefined), { path: 'a.world.json', world: {} });
-		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', { object: 'lid' }), { path: 'a.world.json', world: { object: 'lid' } });
+		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', undefined, objects), { path: 'a.world.json', world: {} });
+		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('a.world.json', { object: 'lid' }, objects), { path: 'a.world.json', world: { object: 'lid' } });
 		assert.strictEqual(baseHalfWorldSelectionAt(objects, { body: 7, face: 0, point: [0, 0, 0] }), undefined);
+	});
+
+	test('a face of an object taken from another file is recorded with the file its steps are in, after the object', () => {
+		// The lid of the device is the object of its own file, in a folder beside the world.
+		const part: IBaseHalfWorldViewObject = { ...lid, file: 'parts/lid.world.json' };
+		const world = [shell, part];
+		const selection = baseHalfWorldSelectionAt(world, { body: 1, face: 0, point: [0, 0, 32.2] });
+		const told = baseHalfWorldSelectionForAgents('device.world.json', selection, world);
+		assert.deepStrictEqual(told, { path: 'device.world.json', world: { object: 'lid', file: 'parts/lid.world.json', step: 'plate', face: 'plate.+z', point: [0, 0, 32.2] } });
+		const input = { workspaceFolder: URI.file('/work/device'), workspaceFolderName: 'device', folderPath: '.', cards: [], detail: { path: 'device.world.json', isFolder: false } };
+		assert.strictEqual(serializeBaseHalfAgentSelection(baseHalfAgentSelectionFor({ ...input, world: told })), [
+			'# What the user selected last in BaseHalf. BaseHalf rewrites this file; see the basehalf skill.',
+			'selected: "world"',
+			'path: "device.world.json"',
+			'object: "lid"',
+			'file: "parts/lid.world.json"',
+			'step: "plate"',
+			'face: "plate.+z"',
+			'point: [0, 0, 32.2]',
+			''
+		].join('\n'));
+		// The object alone, as a line of what is not right selects it, is told with its file too.
+		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('device.world.json', { object: 'lid' }, world).world, { object: 'lid', file: 'parts/lid.world.json' });
+		// An object with steps of its own has no file, and neither has one the world does not have.
+		assert.deepStrictEqual([baseHalfWorldFileOfObject('lid', world), baseHalfWorldFileOfObject('shell', world), baseHalfWorldFileOfObject('gone', world)], ['parts/lid.world.json', undefined, undefined]);
+		assert.deepStrictEqual(baseHalfWorldSelectionForAgents('device.world.json', { object: 'shell' }, world).world, { object: 'shell' });
 	});
 
 	test('a selection tints every face of its name, and a selected object none', () => {
@@ -109,6 +138,32 @@ suite('BaseHalf: what the world view holds of a built world', () => {
 			['knob', 'knob: stem: no face `body.+z` is left']
 		]);
 		assert.deepStrictEqual(baseHalfWorldProblems(objects), []);
+	});
+
+	test('an object that could not be taken from its file is one line with the error\'s words', () => {
+		const missing: IBaseHalfWorldViewObject = { name: 'lid', faces: [], steps: [], closed: undefined, error: 'The file lid.world.json is not there or cannot be read.' };
+		// A part whose own file has a step that failed is listed by that step, as an object of the world is.
+		const part: IBaseHalfWorldViewObject = { name: 'foot', faces: [], closed: true, file: 'parts/foot.world.json', steps: [built('pad'), built('round', 'failed', 'the radius 9 is too large')] };
+		assert.deepStrictEqual(baseHalfWorldProblems([shell, missing, part]).map(problem => [problem.object, problem.text]), [
+			['lid', 'lid: The file lid.world.json is not there or cannot be read.'],
+			['foot', 'foot: round: the radius 9 is too large']
+		]);
+	});
+
+	test('each pair of objects that share space is one line after the others, which selects the first of the pair', () => {
+		const open: IBaseHalfWorldViewObject = { name: 'knob', faces: [], steps: [built('stem')], closed: false };
+		const pairs = [{ a: 'shell', b: 'lid', volume: 85.3492 }, { a: 'lid', b: 'knob', volume: 200.00004 }];
+		assert.deepStrictEqual(baseHalfWorldProblems([shell, lid, open], pairs).map(problem => [problem.object, problem.text]), [
+			['knob', 'knob: The body is not one closed solid.'],
+			['shell', 'shell and lid share 85.3 cubic mm'],
+			['lid', 'lid and knob share 200 cubic mm']
+		]);
+		// Three figures that count, whatever the size.
+		assert.deepStrictEqual([85.3492, 200.00004, 12345.6, 0.0012349, 1.5, 0.000002].map(baseHalfWorldSharedVolumeText), ['85.3', '200', '12300', '0.00123', '1.5', '0.000002']);
+		// The bodies of each pair, by their places, each once.
+		assert.deepStrictEqual(baseHalfWorldSharingBodies([shell, lid, open], pairs), [0, 1, 2]);
+		assert.deepStrictEqual(baseHalfWorldSharingBodies([open, shell, lid], [pairs[0]]), [1, 2]);
+		assert.deepStrictEqual(baseHalfWorldSharingBodies(objects, []), []);
 	});
 
 	test('an error of the file reads with its place and its line', () => {

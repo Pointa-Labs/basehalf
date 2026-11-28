@@ -147,6 +147,8 @@ export async function assertWorldViewFollowsItsFile(page) {
 	await page.waitForFunction(() => document.querySelector('.basehalf-card-detail-surface.active [data-testid="world-zoom-value"]')?.textContent === '125%', null, { timeout: 10_000 }).catch(error => {
 		throw new Error('The key that zooms the canvas in must zoom the world while its view has the keyboard', { cause: error });
 	});
+	// The world is drawn at the next frame, and what the view says of its look is of what it drew.
+	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))));
 	const before = await readView(page);
 	if (before.selected.length !== 2) {
 		throw new Error(`A drag turns the world and keeps what is selected: ${JSON.stringify(before)}`);

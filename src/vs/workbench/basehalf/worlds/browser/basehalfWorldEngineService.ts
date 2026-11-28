@@ -7,6 +7,7 @@ import { mainWindow } from '../../../../base/browser/window.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { FileAccess } from '../../../../base/common/network.js';
+import { IBaseHalfWorldInterference } from '../../../../platform/basehalfWorlds/common/basehalfWorldBuilder.js';
 import { IBaseHalfWorldUsedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_WORKER_FAILED, BASEHALF_WORLD_WORKER_LOADED, BASEHALF_WORLD_WORKER_READY, BaseHalfWorldBuildReply, IBaseHalfWorldBuildRequest, IBaseHalfWorldBuiltObjectData, IBaseHalfWorldForgetRequest, IBaseHalfWorldPictureData, IBaseHalfWorldPictureRequest, IBaseHalfWorldWorkerStart, isBaseHalfWorldBuildReply } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
@@ -22,6 +23,8 @@ export interface IBaseHalfWorldWanted {
 	readonly picture?: IBaseHalfWorldPictureRequest;
 	/** Asks for the triangles and the edges of every body. */
 	readonly meshes?: boolean;
+	/** Asks which objects share space (docs/specs/worlds.md, "Objects that share space"). */
+	readonly checks?: boolean;
 	/** The world files the world uses, already read (docs/specs/worlds.md, "Objects from other files"). */
 	readonly used?: IBaseHalfWorldUsedFiles;
 }
@@ -31,6 +34,8 @@ export interface IBaseHalfWorldBuilt {
 	/** Whether every step built and every body is one closed solid. */
 	readonly ok: boolean;
 	readonly objects: readonly IBaseHalfWorldBuiltObjectData[];
+	/** The objects that share space, when that was asked; none otherwise. */
+	readonly interferences: readonly IBaseHalfWorldInterference[];
 	readonly picture: IBaseHalfWorldPictureData | undefined;
 	/** How long the build took in the worker, in milliseconds. */
 	readonly took: number;
@@ -87,7 +92,7 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 
 	build(key: string, world: IBaseHalfWorld, wanted: IBaseHalfWorldWanted): Promise<IBaseHalfWorldBuilt | undefined> {
 		this.idle.clear();
-		const request: IBaseHalfWorldBuildRequest = { type: 'basehalf.world.build', id: this.nextId++, key, world, used: wanted.used, picture: wanted.picture, meshes: wanted.meshes ?? false };
+		const request: IBaseHalfWorldBuildRequest = { type: 'basehalf.world.build', id: this.nextId++, key, world, used: wanted.used, picture: wanted.picture, meshes: wanted.meshes ?? false, checks: wanted.checks ?? false };
 		return new Promise((resolve, reject) => {
 			const entry: IWaiting = { request, resolve, reject };
 			// A newer build of the same key takes the place of one that has not begun.
@@ -143,7 +148,7 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 
 	private answer(reply: BaseHalfWorldBuildReply): void {
 		if (reply.type === 'basehalf.world.built') {
-			this.finish(reply.id, { ok: reply.ok, objects: reply.objects, picture: reply.picture, took: reply.took }, undefined);
+			this.finish(reply.id, { ok: reply.ok, objects: reply.objects, interferences: reply.interferences, picture: reply.picture, took: reply.took }, undefined);
 		} else {
 			this.finish(reply.id, undefined, new Error(reply.message));
 		}

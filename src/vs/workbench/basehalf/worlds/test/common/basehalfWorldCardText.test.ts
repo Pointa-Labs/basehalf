@@ -53,14 +53,15 @@ suite('BaseHalfWorldCardText', () => {
 	});
 
 	test('the mark of a world says how many steps failed and how many bodies are not closed, and a world that built has none', () => {
+		const none = { failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0 };
 		assert.deepStrictEqual([
-			baseHalfWorldMarkText({ ok: true, failedSteps: 0, openBodies: 0 }),
-			baseHalfWorldMarkText({ ok: false, failedSteps: 1, openBodies: 0 }),
-			baseHalfWorldMarkText({ ok: false, failedSteps: 3, openBodies: 0 }),
-			baseHalfWorldMarkText({ ok: false, failedSteps: 0, openBodies: 1 }),
-			baseHalfWorldMarkText({ ok: false, failedSteps: 0, openBodies: 2 }),
-			baseHalfWorldMarkText({ ok: false, failedSteps: 2, openBodies: 1 }),
-			baseHalfWorldMarkText({ ok: false, failedSteps: 0, openBodies: 0 })
+			baseHalfWorldMarkText({ ...none, ok: true }),
+			baseHalfWorldMarkText({ ...none, ok: false, failedSteps: 1 }),
+			baseHalfWorldMarkText({ ...none, ok: false, failedSteps: 3 }),
+			baseHalfWorldMarkText({ ...none, ok: false, openBodies: 1 }),
+			baseHalfWorldMarkText({ ...none, ok: false, openBodies: 2 }),
+			baseHalfWorldMarkText({ ...none, ok: false, failedSteps: 2, openBodies: 1 }),
+			baseHalfWorldMarkText({ ...none, ok: false })
 		], [
 			undefined,
 			'1 step failed',
@@ -69,6 +70,26 @@ suite('BaseHalfWorldCardText', () => {
 			'2 bodies are not closed solids',
 			'2 steps failed; 1 body is not a closed solid',
 			'Not every step built'
+		]);
+	});
+
+	test('the mark counts the objects that could not be taken from their file, and the pairs of objects that share space', () => {
+		const none = { ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0 };
+		assert.deepStrictEqual([
+			baseHalfWorldMarkText({ ...none, failedObjects: 1 }),
+			baseHalfWorldMarkText({ ...none, failedObjects: 2 }),
+			baseHalfWorldMarkText({ ...none, interferences: 1 }),
+			baseHalfWorldMarkText({ ...none, interferences: 3 }),
+			baseHalfWorldMarkText({ ok: false, failedSteps: 1, failedObjects: 1, openBodies: 1, interferences: 2 }),
+			// A world that is right has no mark, whatever was counted before.
+			baseHalfWorldMarkText({ ...none, ok: true, interferences: 1 })
+		], [
+			'1 object could not be built',
+			'2 objects could not be built',
+			'1 pair of objects shares space',
+			'3 pairs of objects share space',
+			'1 step failed; 1 object could not be built; 1 body is not a closed solid; 2 pairs of objects share space',
+			undefined
 		]);
 	});
 });

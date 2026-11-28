@@ -9,12 +9,13 @@ import { PixelRatio } from '../../../../base/browser/pixelRatio.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { basename, isEqual } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKey, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IBaseHalfWorldInterference } from '../../../../platform/basehalfWorlds/common/basehalfWorldBuilder.js';
 import { BaseHalfWorldVec3, IBaseHalfWorldFileError } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { baseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
@@ -27,7 +28,8 @@ import { baseHalfWorldPartLabel } from '../../agentArea/common/basehalfAgentSele
 import { IBaseHalfCardDetailHost, IBaseHalfCardDetailSurfaceInstance } from '../../cardDetail/browser/basehalfCardDetailSurface.js';
 import { IBaseHalfCardDetailState } from '../../navigation/common/basehalfCanvasNavigation.js';
 import { BaseHalfSetting } from '../../shell/common/basehalfConfiguration.js';
-import { BASEHALF_WORLD_SELECTED_EDGE, BASEHALF_WORLD_SELECTED_FACE } from '../../ui/common/basehalfColors.js';
+import { setBaseHalfHover } from '../../ui/browser/basehalfHover.js';
+import { BASEHALF_CARD_WARNING, BASEHALF_WORLD_SELECTED_EDGE, BASEHALF_WORLD_SELECTED_FACE } from '../../ui/common/basehalfColors.js';
 import {
 	BASEHALF_WORLD_MAX_ZOOM,
 	BASEHALF_WORLD_MIN_ZOOM,
@@ -46,12 +48,15 @@ import {
 	zoomBaseHalfWorldLook
 } from '../common/basehalfWorldLook.js';
 import { baseHalfWorldFacesOutline, IBaseHalfWorldHit, pickBaseHalfWorld } from '../common/basehalfWorldPicking.js';
+import { baseHalfWorldFileText, baseHalfWorldReadVersion, baseHalfWorldUsedFilePath, IBaseHalfWorldUsedFileRead, readBaseHalfWorldUsedFiles } from '../common/basehalfWorldUsedFiles.js';
 import {
 	baseHalfWorldFileErrorLine,
+	baseHalfWorldFileOfObject,
 	baseHalfWorldProblems,
 	baseHalfWorldSelectedFaces,
 	baseHalfWorldSelectionAt,
 	baseHalfWorldSelectionForAgents,
+	baseHalfWorldSharingBodies,
 	IBaseHalfWorldSelection,
 	IBaseHalfWorldViewObject,
 	keepBaseHalfWorldSelection
@@ -89,9 +94,9 @@ type WorldViewState = 'building' | 'built' | 'empty' | 'fileErrors' | 'failed' |
 /**
  * The world view of Card Detail (docs/specs/worlds.md, "The world view"): a
  * world file read, built by the engine, and drawn so that it can be turned,
- * moved, zoomed, and pointed in. It follows its file: when the file changes
- * it builds again and keeps the look and, by its name, what is selected.
- * What is selected is what agents see.
+ * moved, zoomed, and pointed in. It follows its file and the world files
+ * that one uses: when one of them changes it builds again and keeps the look
+ * and, by its name, what is selected. What is selected is what agents see.
  */
 export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetailSurfaceInstance {
 
@@ -114,15 +119,21 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private scene: IBaseHalfWorldViewScene | undefined;
 	private sceneLoading: Promise<IBaseHalfWorldViewScene> | undefined;
 	private resource: URI | undefined;
+	private workspaceFolder: URI | undefined;
 	private path = '';
 	/** The key the engine keeps this view's bodies under. */
 	private engineKey: string | undefined;
-	/** The version of the file that is shown, or was last tried. */
+	/** The version of the file, and of the files it uses, that is shown or was last tried. */
 	private shownVersion: string | undefined;
+	/** The world files the shown world uses, which the view follows as its own file. */
+	private usedFiles: readonly URI[] = [];
+	private readonly usedWatches = this._register(new DisposableMap<string>());
 	private loads = 0;
 	private builds = 0;
 
 	private objects: readonly IBaseHalfWorldViewObject[] = [];
+	/** The objects of the shown world that share space. */
+	private interferences: readonly IBaseHalfWorldInterference[] = [];
 	private meshes: readonly (IBaseHalfWorldMesh | undefined)[] = [];
 	/** The boxes that hold the bodies, worked out once for each build. */
 	private boxes: { readonly of: readonly (IBaseHalfWorldMesh | undefined)[]; readonly boxes: readonly IBox[] } | undefined;
@@ -159,6 +170,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.fileErrors = append(this.root, $('.basehalf-world-view-file-errors.hidden'));
 		this.selected = append(this.root, $('.basehalf-world-view-selected.hidden'));
 		this.selected.setAttribute('data-testid', 'world-selected');
+		// A press on the names leaves the keyboard with the world.
+		this._register(addDisposableListener(this.selected, 'mousedown', event => event.preventDefault()));
 		const chrome = append(this.root, $('.basehalf-world-view-chrome'));
 		this.controls = this._register(instantiationService.createInstance(BaseHalfWorldViewControls, chrome, {
 			zoomBy: steps => this.zoomBy(steps),
@@ -198,6 +211,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 
 	async open(state: IBaseHalfCardDetailState): Promise<void> {
 		const resource = this.resource = state.resource;
+		this.workspaceFolder = state.workspaceFolder;
 		this.path = state.relativePath;
 		this.engineKey = `view:${resource.toString()}`;
 		this.stage.setAttribute('aria-label', localize('basehalf.world.viewName', "World {0}", basename(resource)));
@@ -235,6 +249,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		}
 		this.scene?.dispose();
 		this.scene = undefined;
+		setBaseHalfHover(this.selected, undefined);
 		super.dispose();
 		this.root.remove();
 	}
@@ -259,56 +274,91 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private followFile(resource: URI): void {
 		const check = this._register(new RunOnceScheduler(() => void this.load(), FILE_CHANGE_DELAY_MS));
 		this._register(this.fileService.watch(resource));
+		// The files the world uses are followed as its own: one that changes, appears, or goes builds the world again.
 		this._register(this.fileService.onDidFilesChange(event => {
-			if (event.contains(resource)) {
+			if (event.contains(resource) || this.usedFiles.some(file => event.contains(file))) {
 				check.schedule();
 			}
 		}));
 		this._register(this.fileService.onDidRunOperation(event => {
-			if (isEqual(event.resource, resource) || (event.target && isEqual(event.target.resource, resource))) {
+			if ([resource, ...this.usedFiles].some(file => isEqual(event.resource, file) || (event.target && isEqual(event.target.resource, file)))) {
 				check.schedule();
 			}
 		}));
 	}
 
-	/** Reads the file and builds it, unless the version that is shown is the one in the file. */
+	/** Follows the files the world was found to use, in place of those it used before. Each is watched, since one outside the workspace folder is watched by nothing else. */
+	private followUsed(files: readonly IBaseHalfWorldUsedFileRead[]): void {
+		const next = new Map(files.map(file => [file.resource.toString(), file.resource]));
+		for (const id of [...this.usedWatches.keys()]) {
+			if (!next.has(id)) {
+				this.usedWatches.deleteAndDispose(id);
+			}
+		}
+		for (const [id, file] of next) {
+			if (!this.usedWatches.has(id)) {
+				this.usedWatches.set(id, this.fileService.watch(file));
+			}
+		}
+		this.usedFiles = [...next.values()];
+	}
+
+	/** Reads the file and the files it uses and builds the world, unless what is shown is what the files hold. */
 	private async load(): Promise<void> {
 		const resource = this.resource;
 		const key = this.engineKey;
 		if (this.disposed || !resource || !key) {
 			return;
 		}
+		// A later reading takes the place of this one while this one reads.
 		const load = ++this.loads;
 		const stale = () => this.disposed || load !== this.loads;
 		let text: string;
+		let version: string;
 		try {
 			const content = await this.fileService.readFile(resource);
 			if (stale()) {
 				return;
 			}
-			const version = baseHalfWorldVersion(content);
+			version = baseHalfWorldVersion(content);
+			// The file is as it is shown, and the world uses no other.
 			if (version === this.shownVersion) {
 				return;
 			}
-			this.shownVersion = version;
 			text = content.value.toString();
 		} catch (error) {
 			if (!stale()) {
 				this.shownVersion = undefined;
+				this.followUsed([]);
 				this.showInPlace('missing', localize('basehalf.world.missing', "This world file can't be read: {0}", getErrorMessage(error)));
 			}
 			return;
 		}
-		const reading = readBaseHalfWorld(text);
+		const reading = readBaseHalfWorld(baseHalfWorldFileText(text));
 		if (reading.errors) {
+			this.shownVersion = version;
+			this.followUsed([]);
 			this.showFileErrors(reading.errors);
 			return;
 		}
+		const read = await readBaseHalfWorldUsedFiles(this.fileService, resource, reading.world);
+		if (stale()) {
+			return;
+		}
+		this.followUsed(read.files);
+		const readVersion = baseHalfWorldReadVersion(version, read.files);
+		if (readVersion === this.shownVersion) {
+			return;
+		}
+		this.shownVersion = readVersion;
+		// From here on this build is the view's while no other content was read: a later reading that
+		// finds what is being built ends at once, and must not take the build's place.
+		const replaced = () => this.disposed || this.shownVersion !== readVersion;
 		let built: IBaseHalfWorldBuilt | undefined;
 		try {
-			built = await this.engineService.build(key, reading.world, { meshes: true });
+			built = await this.engineService.build(key, reading.world, { meshes: true, checks: true, ...(read.used ? { used: read.used } : {}) });
 		} catch (error) {
-			if (!stale()) {
+			if (!replaced()) {
 				this.logService.error('[BaseHalf] the engine failed to build a world', error);
 				// What was built before stays in view, and the next change of the file tries again.
 				this.engineFailure = getErrorMessage(error);
@@ -318,20 +368,20 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			return;
 		}
 		// Nothing is answered when a newer build of this view took this one's place.
-		if (!built || stale()) {
+		if (!built || replaced()) {
 			return;
 		}
 		let scene: IBaseHalfWorldViewScene;
 		try {
 			scene = await this.ensureScene();
 		} catch (error) {
-			if (!stale()) {
+			if (!replaced()) {
 				this.logService.error('[BaseHalf] the world view could not start drawing', error);
 				this.showInPlace('failed', localize('basehalf.world.cannotDraw', "This world can't be drawn: {0}", getErrorMessage(error)));
 			}
 			return;
 		}
-		if (!stale()) {
+		if (!replaced()) {
 			this.showBuilt(built, scene);
 		}
 	}
@@ -363,9 +413,22 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 
 	private showBuilt(built: IBaseHalfWorldBuilt, scene: IBaseHalfWorldViewScene): void {
 		this.engineFailure = undefined;
-		this.objects = built.objects.map(object => ({ name: object.name, faces: object.faces, steps: object.steps, closed: object.mesh ? object.bounds?.closed : undefined }));
+		const resource = this.resource;
+		const workspaceFolder = this.workspaceFolder;
+		const selectedFile = this.selection ? baseHalfWorldFileOfObject(this.selection.object, this.objects) : undefined;
+		this.objects = built.objects.map(object => ({
+			name: object.name,
+			faces: object.faces,
+			steps: object.steps,
+			closed: object.mesh ? object.bounds?.closed : undefined,
+			// The file an object's steps are in, as agents are told it: from the workspace folder.
+			...(object.from && resource && workspaceFolder ? { file: baseHalfWorldUsedFilePath(workspaceFolder, resource, object.from.file) } : {}),
+			...(object.error !== undefined ? { error: object.error } : {})
+		}));
+		this.interferences = built.interferences;
 		this.meshes = built.objects.map(object => object.mesh);
 		scene.setBodies(built.objects.map(object => object.mesh ? { mesh: object.mesh, color: baseHalfWorldColor(object.color) } : undefined));
+		scene.setProblemBodies(baseHalfWorldSharingBodies(this.objects, this.interferences));
 		this.builds++;
 		this.fileErrors.classList.add('hidden');
 		this.stage.classList.remove('hidden');
@@ -385,7 +448,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			this.fit();
 		}
 		const kept = keepBaseHalfWorldSelection(this.selection, this.objects);
-		const changed = kept !== this.selection;
+		// What agents see changes with the selection, and with the file a selected object is taken from.
+		const changed = kept !== this.selection || (kept ? baseHalfWorldFileOfObject(kept.object, this.objects) : undefined) !== selectedFile;
 		this.selection = kept;
 		this.applySelectionToScene();
 		if (changed) {
@@ -456,8 +520,10 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	 */
 	private forgetBuilt(): void {
 		this.objects = [];
+		this.interferences = [];
 		this.meshes = [];
 		this.scene?.setBodies([]);
+		this.scene?.setProblemBodies([]);
 		this.engineFailure = undefined;
 		this.stage.classList.add('hidden');
 		this.controls.setVisible(false);
@@ -469,7 +535,12 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		}
 	}
 
-	/** The strip at the top: a failure of the engine, and a line for each step that failed, which selects its object. */
+	/**
+	 * The strip at the top: a failure of the engine, and a line for each
+	 * object that could not be built, each step that failed, each body that
+	 * is not closed, and each pair of objects that share space. A click on a
+	 * line selects its object, the first of a pair.
+	 */
 	private showProblems(): void {
 		clearNode(this.problems);
 		this.problemListeners.clear();
@@ -477,7 +548,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			const line = append(this.problems, $('.basehalf-world-view-problem'));
 			line.textContent = localize('basehalf.world.engineFailed', "The engine failed: {0}", this.engineFailure);
 		}
-		for (const problem of baseHalfWorldProblems(this.objects)) {
+		for (const problem of baseHalfWorldProblems(this.objects, this.interferences)) {
 			const line = append(this.problems, $('button.basehalf-world-view-problem')) as HTMLButtonElement;
 			line.type = 'button';
 			line.textContent = problem.text;
@@ -615,8 +686,14 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		const theme = this.themeService.getColorTheme();
 		const tint = theme.getColor(BASEHALF_WORLD_SELECTED_FACE)?.rgba;
 		const edge = theme.getColor(BASEHALF_WORLD_SELECTED_EDGE)?.rgba;
-		if (tint && edge) {
-			this.scene?.setColors({ tint: [tint.r / 255, tint.g / 255, tint.b / 255, tint.a], strongEdge: [edge.r / 255, edge.g / 255, edge.b / 255] });
+		// Two bodies that share space are marked as the card of their world is: in the colour of a warning.
+		const problem = theme.getColor(BASEHALF_CARD_WARNING)?.rgba;
+		if (tint && edge && problem) {
+			this.scene?.setColors({
+				tint: [tint.r / 255, tint.g / 255, tint.b / 255, tint.a],
+				strongEdge: [edge.r / 255, edge.g / 255, edge.b / 255],
+				problemEdge: [problem.r / 255, problem.g / 255, problem.b / 255]
+			});
 		}
 	}
 
@@ -668,12 +745,16 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			}
 		}
 		this.selected.classList.toggle('hidden', !selection);
-		this.selected.setAttribute('aria-label', label);
+		// The hover adds the file an object is taken from, where its steps are.
+		const file = selection ? baseHalfWorldFileOfObject(selection.object, this.objects) : undefined;
+		const told = file !== undefined ? localize('basehalf.world.selectedFromFile', "{0}, from {1}", label, file) : label;
+		setBaseHalfHover(this.selected, file !== undefined ? told : undefined);
+		this.selected.setAttribute('aria-label', told);
 	}
 
 	/** Tells Card Detail what agents see of the world, and says a new selection to what reads the window aloud. */
 	private reportSelection(announce: boolean): void {
-		this.host.setSelectionForAgents(baseHalfWorldSelectionForAgents(this.path, this.selection));
+		this.host.setSelectionForAgents(baseHalfWorldSelectionForAgents(this.path, this.selection, this.objects));
 		if (announce) {
 			status(this.selection
 				? localize('basehalf.world.selectedStatus', "Selected {0}", baseHalfWorldPartLabel(this.selection.object, this.selection.face?.name))

@@ -646,6 +646,8 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 		this._register(this.videoCatalogService.onDidChange(() => this.renderer.scheduleBackgroundRender()));
 		// A generation that starts or ends changes the toolbar of its cards.
 		this._register(this.videoGenerationService.onDidChangeProgress(card => this.cardRenderer.refreshGenerationControls(card)));
+		// A world's card follows the files the world uses: its file did not change, so its face asks for the picture again.
+		this._register(this.worldPictureService.onDidChangeWorld(world => this.cardRenderer.refreshWorldFaces(world)));
 		this._register(this.workingCopyService.onDidChangeDirty(workingCopy => {
 			const folder = this.getCurrentFolder();
 			if (folder && isEqualOrParent(workingCopy.resource, folder.workspaceFolder)) {

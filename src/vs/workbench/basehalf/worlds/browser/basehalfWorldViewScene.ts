@@ -34,6 +34,8 @@ export interface IBaseHalfWorldSceneColors {
 	readonly tint: readonly [number, number, number, number];
 	/** The stronger lines around what is selected. */
 	readonly strongEdge: readonly [number, number, number];
+	/** The edges of a body that shares space with another. */
+	readonly problemEdge: readonly [number, number, number];
 }
 
 /**
@@ -49,6 +51,8 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 	/** The bodies, in the order of the objects; an object without a body keeps its place. */
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void;
 	setMark(mark: IBaseHalfWorldSceneMark | undefined): void;
+	/** The bodies that share space with another, by their places in the list: their edges are drawn as a problem. */
+	setProblemBodies(bodies: readonly number[]): void;
 	setColors(colors: IBaseHalfWorldSceneColors): void;
 	/** The size of the view in its own pixels, and how many pixels of the device one of them is. */
 	setSize(size: IBaseHalfWorldViewSize, pixelRatio: number): void;
@@ -109,11 +113,13 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	private readonly camera: OrthographicCamera;
 	private readonly edgeMaterial: LineMaterial;
 	private readonly strongEdgeMaterial: LineMaterial;
+	private readonly problemEdgeMaterial: LineMaterial;
 	private readonly light: readonly [number, number, number];
 	private bodies: (IDrawnBody | undefined)[] = [];
 	private strongEdges: LineSegments2 | undefined;
 	private mark: IBaseHalfWorldSceneMark | undefined;
-	private colors: IBaseHalfWorldSceneColors = { tint: [0, 0, 0, 0], strongEdge: [0, 0, 0] };
+	private problemBodies: ReadonlySet<number> = new Set();
+	private colors: IBaseHalfWorldSceneColors = { tint: [0, 0, 0, 0], strongEdge: [0, 0, 0], problemEdge: [0, 0, 0] };
 	private size: IBaseHalfWorldViewSize = { width: 0, height: 0 };
 
 	constructor(private readonly three: IBaseHalfWorldViewVendor) {
@@ -131,12 +137,20 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		// The stronger lines stand a little forward: they follow the triangles of a face, which leave the body's
 		// own edge by a hair here and there, and would show in dashes where the edge's line came before them.
 		this.strongEdgeMaterial = new three.LineMaterial({ linewidth: STRONG_EDGE_WIDTH, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+		// The edges of a body that shares space are its own edges, as wide as the lines around what is selected.
+		this.problemEdgeMaterial = new three.LineMaterial({ linewidth: STRONG_EDGE_WIDTH });
 	}
 
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void {
 		this.clearBodies();
 		this.bodies = bodies.map(body => body ? this.drawnBody(body) : undefined);
+		this.applyProblemBodies();
 		this.applyMark();
+	}
+
+	setProblemBodies(bodies: readonly number[]): void {
+		this.problemBodies = new Set(bodies);
+		this.applyProblemBodies();
 	}
 
 	setMark(mark: IBaseHalfWorldSceneMark | undefined): void {
@@ -147,6 +161,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	setColors(colors: IBaseHalfWorldSceneColors): void {
 		this.colors = colors;
 		this.strongEdgeMaterial.color.setRGB(colors.strongEdge[0], colors.strongEdge[1], colors.strongEdge[2], SRGB);
+		this.problemEdgeMaterial.color.setRGB(colors.problemEdge[0], colors.problemEdge[1], colors.problemEdge[2], SRGB);
 		for (const body of this.bodies) {
 			body?.mesh.material.uniforms.tint.value.splice(0, 4, ...colors.tint);
 		}
@@ -184,6 +199,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		this.clearBodies();
 		this.edgeMaterial.dispose();
 		this.strongEdgeMaterial.dispose();
+		this.problemEdgeMaterial.dispose();
 		this.renderer.dispose();
 		// A window keeps few graphics contexts, and the terminal draws with them too: this one is given back now, not when memory is collected.
 		this.renderer.forceContextLoss();
@@ -231,6 +247,15 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		lines.renderOrder = order;
 		this.scene.add(lines);
 		return lines;
+	}
+
+	/** The edges of each body in the colour of a problem or in their own. */
+	private applyProblemBodies(): void {
+		this.bodies.forEach((body, index) => {
+			if (body?.edges) {
+				body.edges.material = this.problemBodies.has(index) ? this.problemEdgeMaterial : this.edgeMaterial;
+			}
+		});
 	}
 
 	private applyMark(): void {

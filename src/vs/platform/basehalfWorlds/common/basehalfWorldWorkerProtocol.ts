@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { IBaseHalfWorldStepResult } from './basehalfWorldBuilder.js';
+import { IBaseHalfWorldInterference, IBaseHalfWorldStepResult } from './basehalfWorldBuilder.js';
 import { IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
 import { IBaseHalfWorld } from './basehalfWorldFormat.js';
 import { IBaseHalfWorldBounds } from './basehalfWorldKernel.js';
@@ -54,6 +54,8 @@ export interface IBaseHalfWorldBuildRequest {
 	readonly picture: IBaseHalfWorldPictureRequest | undefined;
 	/** Asks for the triangles and the edges of every body. */
 	readonly meshes: boolean;
+	/** Asks which objects share space (docs/specs/worlds.md, "Objects that share space"). */
+	readonly checks: boolean;
 }
 
 /** Tells the worker that a key is no longer shown, so that it lets go of its bodies. */
@@ -89,9 +91,11 @@ export type BaseHalfWorldBuildReply =
 	| {
 		readonly type: 'basehalf.world.built';
 		readonly id: number;
-		/** Whether every step built and every body is one closed solid. */
+		/** Whether every object was found, every step built, every body is one closed solid, and, where it was asked, no two objects share space. */
 		readonly ok: boolean;
 		readonly objects: readonly IBaseHalfWorldBuiltObjectData[];
+		/** The objects that share space, when that was asked; none otherwise. */
+		readonly interferences: readonly IBaseHalfWorldInterference[];
 		readonly picture: IBaseHalfWorldPictureData | undefined;
 		/** How long the build took in the worker, in milliseconds. */
 		readonly took: number;

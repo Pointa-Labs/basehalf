@@ -5,7 +5,7 @@
 
 import { localize } from '../../../../nls.js';
 import { BaseHalfWorldVec3, IBaseHalfWorldFileError } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
-import { IBaseHalfWorldStepResult } from '../../../../platform/basehalfWorlds/common/basehalfWorldBuilder.js';
+import { IBaseHalfWorldInterference, IBaseHalfWorldStepResult } from '../../../../platform/basehalfWorlds/common/basehalfWorldBuilder.js';
 import { IBaseHalfAgentSelectionWorld } from '../../agentArea/common/basehalfAgentSelection.js';
 
 /**
@@ -23,6 +23,14 @@ export interface IBaseHalfWorldViewObject {
 	readonly steps: readonly IBaseHalfWorldStepResult[];
 	/** Whether its body is one closed solid; nothing while it has no body. */
 	readonly closed: boolean | undefined;
+	/**
+	 * The file its steps are in, for an object taken from another world file:
+	 * a path from the workspace folder with forward slashes, as the path of
+	 * the world is (worlds, "Objects from other files").
+	 */
+	readonly file?: string;
+	/** Why the object could not be taken from its file, in words. */
+	readonly error?: string;
 }
 
 /** What is selected in a world: an object, or a face of an object. Nothing selected is the world itself. */
@@ -99,28 +107,45 @@ export function baseHalfWorldSelectedFaces(selection: IBaseHalfWorldSelection | 
 /**
  * What agents see of a world in its view (the selection agents can see): the
  * world by its path, and the object, the step, the face, and the point of
- * what is selected in it.
+ * what is selected in it. An object that was taken from another world file
+ * is told with that file, where its steps are.
  */
-export function baseHalfWorldSelectionForAgents(path: string, selection: IBaseHalfWorldSelection | undefined): IBaseHalfAgentSelectionWorld {
+export function baseHalfWorldSelectionForAgents(path: string, selection: IBaseHalfWorldSelection | undefined, objects: readonly IBaseHalfWorldViewObject[]): IBaseHalfAgentSelectionWorld {
 	if (!selection) {
 		return { path, world: {} };
 	}
+	const file = baseHalfWorldFileOfObject(selection.object, objects);
+	const object = { object: selection.object, ...(file !== undefined ? { file } : {}) };
 	if (!selection.face) {
-		return { path, world: { object: selection.object } };
+		return { path, world: object };
 	}
-	return { path, world: { object: selection.object, step: baseHalfWorldStepOfFace(selection.face.name), face: selection.face.name, point: selection.face.point } };
+	return { path, world: { ...object, step: baseHalfWorldStepOfFace(selection.face.name), face: selection.face.name, point: selection.face.point } };
 }
 
-/** What did not build of an object, as one line of the strip at the top of the view. */
+/** The file the steps of an object are in, for an object that was taken from another world file. */
+export function baseHalfWorldFileOfObject(object: string, objects: readonly IBaseHalfWorldViewObject[]): string | undefined {
+	return objects.find(candidate => candidate.name === object)?.file;
+}
+
+/** What is not right in a built world, as one line of the strip at the top of the view. */
 export interface IBaseHalfWorldProblem {
+	/** The object a click on the line selects: the one the line is about, or the first of a pair. */
 	readonly object: string;
 	readonly text: string;
 }
 
-/** One line for each step that failed, as `shell: feet: <error>`, and one for each body that is not one closed solid. */
-export function baseHalfWorldProblems(objects: readonly IBaseHalfWorldViewObject[]): IBaseHalfWorldProblem[] {
+/**
+ * One line for each object that could not be taken from its file, as
+ * `lid: <error>`, for each step that failed, as `shell: feet: <error>`, and
+ * for each body that is not one closed solid; then one for each pair of
+ * objects that share space, with the volume they share.
+ */
+export function baseHalfWorldProblems(objects: readonly IBaseHalfWorldViewObject[], interferences: readonly IBaseHalfWorldInterference[] = []): IBaseHalfWorldProblem[] {
 	const problems: IBaseHalfWorldProblem[] = [];
 	for (const object of objects) {
+		if (object.error !== undefined) {
+			problems.push({ object: object.name, text: `${object.name}: ${object.error}` });
+		}
 		for (const step of object.steps) {
 			if (step.state === 'failed') {
 				problems.push({ object: object.name, text: `${object.name}: ${step.name}: ${step.error ?? localize('basehalf.world.stepFailed', "The step did not build.")}` });
@@ -130,7 +155,31 @@ export function baseHalfWorldProblems(objects: readonly IBaseHalfWorldViewObject
 			problems.push({ object: object.name, text: `${object.name}: ${localize('basehalf.world.notClosed', "The body is not one closed solid.")}` });
 		}
 	}
+	for (const pair of interferences) {
+		problems.push({ object: pair.a, text: localize('basehalf.world.shareSpace', "{0} and {1} share {2} cubic mm", pair.a, pair.b, baseHalfWorldSharedVolumeText(pair.volume)) });
+	}
 	return problems;
+}
+
+/** The volume two objects share, in cubic millimetres, with three figures that count. */
+export function baseHalfWorldSharedVolumeText(volume: number): string {
+	return String(Number(volume.toPrecision(3)));
+}
+
+/**
+ * The bodies that share space with another, by their places in the list of
+ * objects: the view draws their edges as a problem, so that a person sees
+ * which they are.
+ */
+export function baseHalfWorldSharingBodies(objects: readonly IBaseHalfWorldViewObject[], interferences: readonly IBaseHalfWorldInterference[]): number[] {
+	const names = new Set(interferences.flatMap(pair => [pair.a, pair.b]));
+	const bodies: number[] = [];
+	objects.forEach((object, index) => {
+		if (names.has(object.name)) {
+			bodies.push(index);
+		}
+	});
+	return bodies;
 }
 
 /** An error of the file as one line: where it is, on which line, and what is wrong. */

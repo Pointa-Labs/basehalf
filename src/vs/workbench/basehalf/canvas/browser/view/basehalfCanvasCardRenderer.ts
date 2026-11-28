@@ -77,6 +77,8 @@ export class BaseHalfCanvasCardRenderer {
 	private readonly documentFaces = new WeakMap<HTMLElement, IBaseHalfCanvasCardDocumentFace>();
 	/** The version of the world file that each card element shows, and its face while that is drawn: a world card is kept while its file changes. */
 	private readonly worldFaces = new WeakMap<HTMLElement, { version: string; face: IBaseHalfCanvasCardWorldFace | undefined }>();
+	/** The faces of world cards that are drawn now, by the address of the world file: told when a file the world uses changed. */
+	private readonly drawnWorldFaces = new Map<string, Set<IBaseHalfCanvasCardWorldFace>>();
 	/** Cards whose picture, video, or sound could not be shown: drawing the face again tries again. */
 	private readonly failedFaces = new WeakSet<HTMLElement>();
 	private readonly coverToggles = new WeakMap<HTMLElement, () => void>();
@@ -892,11 +894,33 @@ export class BaseHalfCanvasCardRenderer {
 			renderGlyph: glyph => this.renderGlyph(glyph, 'world', 'var(--bh-card-text-tertiary)', 24)
 		}));
 		this.worldFaces.set(card, kept);
+		const address = item.stat.resource.toString();
+		let drawn = this.drawnWorldFaces.get(address);
+		if (!drawn) {
+			drawn = new Set();
+			this.drawnWorldFaces.set(address, drawn);
+		}
+		drawn.add(face);
 		listeners.add(toDisposable(() => {
 			if (kept.face === face) {
 				kept.face = undefined;
 			}
+			drawn.delete(face);
+			if (drawn.size === 0 && this.drawnWorldFaces.get(address) === drawn) {
+				this.drawnWorldFaces.delete(address);
+			}
 		}));
+	}
+
+	/**
+	 * A file that a world uses changed (worlds, "Objects from other files"):
+	 * the cards of the world ask for its picture again and show the one they
+	 * have until it is made, as after a change of the world file itself.
+	 */
+	refreshWorldFaces(world: URI): void {
+		for (const face of this.drawnWorldFaces.get(world.toString()) ?? []) {
+			face.refresh();
+		}
 	}
 
 	/**
