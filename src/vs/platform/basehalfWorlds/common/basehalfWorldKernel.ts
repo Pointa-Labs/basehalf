@@ -1,0 +1,89 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { BaseHalfWorldMode, BaseHalfWorldVec3, IBaseHalfWorldPlane } from './basehalfWorldFormat.js';
+import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
+
+/**
+ * The operations of the geometry kernel, as the engine calls them
+ * (docs/specs/worlds.md, "The engine and what ships"). A body is a solid the
+ * kernel holds. No operation changes a body it is given: each returns a new
+ * one, so that the body after every step can be kept. Whoever gets a body
+ * releases it.
+ */
+export type BaseHalfWorldBody = number;
+
+/** An operation the kernel could not do, with its reason in plain words. */
+export class BaseHalfWorldKernelError extends Error { }
+
+/** One piece of a profile's outline, in the two directions of its plane. */
+export type BaseHalfWorldOutlinePiece =
+	| { readonly kind: 'line'; readonly name: string; readonly from: readonly [number, number]; readonly to: readonly [number, number] }
+	/** An arc about `center`, from the angle `start` by `sweep` degrees, counted from `u` towards `v`. */
+	| { readonly kind: 'arc'; readonly name: string; readonly center: readonly [number, number]; readonly radius: number; readonly start: number; readonly sweep: number };
+
+export interface IBaseHalfWorldKernelFace {
+	/** A point of the face that is not on its edge. */
+	readonly point: BaseHalfWorldVec3;
+	/** The direction out of the body there, of length 1. */
+	readonly normal: BaseHalfWorldVec3;
+}
+
+export interface IBaseHalfWorldKernelEdge {
+	/** The two faces the edge lies between, by their place in `faces`; the same face twice where a face meets itself. */
+	readonly faces: readonly [number, number];
+	readonly from: BaseHalfWorldVec3;
+	readonly to: BaseHalfWorldVec3;
+	/** Whether the edge is a straight line. */
+	readonly straight: boolean;
+}
+
+export interface IBaseHalfWorldBounds {
+	/** The least and the greatest corner of the box that holds the body. */
+	readonly min: BaseHalfWorldVec3;
+	readonly max: BaseHalfWorldVec3;
+	/** Whether the body is one closed solid. */
+	readonly closed: boolean;
+}
+
+export interface IBaseHalfWorldMeasure {
+	readonly volume: number;
+	readonly area: number;
+}
+
+export interface IBaseHalfWorldKernel {
+	box(from: BaseHalfWorldVec3, to: BaseHalfWorldVec3): BaseHalfWorldBody;
+	cylinder(from: BaseHalfWorldVec3, to: BaseHalfWorldVec3, radius: number): BaseHalfWorldBody;
+	cone(from: BaseHalfWorldVec3, to: BaseHalfWorldVec3, radiusFrom: number, radiusTo: number): BaseHalfWorldBody;
+	sphere(center: BaseHalfWorldVec3, radius: number): BaseHalfWorldBody;
+	torus(center: BaseHalfWorldVec3, axis: BaseHalfWorldVec3, radius: number, tube: number): BaseHalfWorldBody;
+	/** The outline, closed and in order, pushed from the distance `from` to the distance `to` along the plane's normal. */
+	extrude(plane: IBaseHalfWorldPlane, outline: readonly BaseHalfWorldOutlinePiece[], from: number, to: number): BaseHalfWorldBody;
+	/** The outline turned by `angle` degrees about the plane's `u` or `v` through its origin. */
+	revolve(plane: IBaseHalfWorldPlane, outline: readonly BaseHalfWorldOutlinePiece[], axis: 'u' | 'v', angle: number): BaseHalfWorldBody;
+
+	/** The body turned about the fixed axes x, then y, then z, by degrees, and then moved. */
+	placed(body: BaseHalfWorldBody, rotate: BaseHalfWorldVec3, move: BaseHalfWorldVec3): BaseHalfWorldBody;
+	combine(body: BaseHalfWorldBody, tool: BaseHalfWorldBody, mode: BaseHalfWorldMode): BaseHalfWorldBody;
+	/** Rounds the edges, given by their places in `edges`. */
+	fillet(body: BaseHalfWorldBody, edges: readonly number[], radius: number): BaseHalfWorldBody;
+	chamfer(body: BaseHalfWorldBody, edges: readonly number[], distance: number): BaseHalfWorldBody;
+	/** Hollows the body to a wall, taking away the faces given by their places in `faces`. */
+	shell(body: BaseHalfWorldBody, open: readonly number[], wall: number): BaseHalfWorldBody;
+
+	faces(body: BaseHalfWorldBody): readonly IBaseHalfWorldKernelFace[];
+	edges(body: BaseHalfWorldBody): readonly IBaseHalfWorldKernelEdge[];
+	/** The face a point lies on, by its place in `faces`, or -1 when it lies on none. */
+	faceAt(body: BaseHalfWorldBody, point: BaseHalfWorldVec3): number;
+	/** The edge nearest to a point, by its place in `edges`. */
+	edgeNear(body: BaseHalfWorldBody, point: BaseHalfWorldVec3): number;
+	/** The box that holds the body and whether it is closed, which costs little. */
+	bounds(body: BaseHalfWorldBody): IBaseHalfWorldBounds;
+	/** The volume and the area to a relative accuracy; the finer, the longer it takes. */
+	measure(body: BaseHalfWorldBody, accuracy: number): IBaseHalfWorldMeasure;
+	/** Triangles that lie within `tolerance` of the body, and its edges as line pieces. */
+	mesh(body: BaseHalfWorldBody, tolerance: number): IBaseHalfWorldMesh;
+	release(body: BaseHalfWorldBody): void;
+}
