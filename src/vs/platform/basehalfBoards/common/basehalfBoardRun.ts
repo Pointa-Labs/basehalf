@@ -195,9 +195,9 @@ export interface IBaseHalfBoardRunner {
 
 export const BASEHALF_BOARD_RUN_NOT_MODELLED = 'Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 
-/** A time in seconds as a report writes it: to a ten-thousandth. */
+/** A time in seconds as a report writes it: to a millionth. */
 function seconds(value: number): number {
-	return Math.round(value * 1e4) / 1e4;
+	return Math.round(value * 1e6) / 1e6;
 }
 
 /** How often something happens in a second, with four figures. */
@@ -446,7 +446,7 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		}
 		of.last = value;
 		if (of.at.length < BASEHALF_BOARD_RUN_LIST_MOST) {
-			of.at.push([Math.round(at * 1e6) / 1e6, value]);
+			of.at.push([seconds(at), value]);
 		}
 	};
 	// The pins that read a net nothing holds: a finding once the firmware reads one of them.

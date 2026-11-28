@@ -418,7 +418,7 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   "ran": 2,
   "chip": { "part": "U2", "is": "attiny85", "clock": 8000000 },
   "serial": [{ "pin": "U2.PB1", "baud": 9615, "text": "hello\n" }],
-  "lights": { "D1": { "on": [[0.2646, 0.5146], [0.7646, 1.0146]], "times": 2 } },
+  "lights": { "D1": { "on": [[0.264569, 0.514569], [0.764569, 1.014569]], "times": 2 } },
   "nets": { "LED": { "rises": 4, "frequency": 2 }, "SPARE": { "rises": 0 } },
   "presses": [{ "part": "SW1", "at": 0.5, "changed": true }],
   "findings": [],
@@ -430,8 +430,8 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   the speed it was sent at. A chip without a serial port of its own has
   none: a line that firmware makes by toggling a pin shows as that net's
   rises.
-- `lights` gives each LED the spans of time it was on, in seconds, and how
-  many times it came on. A light that changes more than 50 times a second
+- `lights` gives each LED the spans of time it was on, in seconds to a
+  millionth, and how many times it came on. A light that changes more than 50 times a second
   is given as `frequency` and `duty` in place of its spans.
 - `nets` gives each net that a pin of the microcontroller or an output of
   logic drove how often it rose, and its frequency and duty when its rises

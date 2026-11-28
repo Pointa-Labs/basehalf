@@ -116,7 +116,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 			ran: 2,
 			chip: { part: 'U1', is: 'atmega328p', clock: 16000000 },
 			serial: [{ pin: 'U1.PD1', baud: 9615, text: 'hello from avr\nDU' }],
-			lights: { D1: { times: 4, on: [[0.2646, 0.5146], [0.7646, 1.0146], [1.2646, 1.5146], [1.7646, 2]] }, D2: { times: 1, on: [[0.5, 0.6]] } },
+			lights: { D1: { times: 4, on: [[0.264569, 0.514569], [0.764569, 1.014569], [1.264569, 1.514569], [1.764569, 2]] }, D2: { times: 1, on: [[0.5, 0.600001]] } },
 			nets: { LED: { rises: 4, frequency: 2, duty: 0.493 }, PRESSED: { rises: 1 }, WAVE: { rises: 1985, frequency: 1000, duty: 0.496 }, TX: { rises: 0 } },
 			presses: [{ part: 'SW1', at: 0.5, changed: true }],
 			findings: [],
@@ -128,7 +128,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 
 	test('what is wrong in the circuit is found: a pin wired to ground, an input that nothing holds, a chip without its supply', async () => {
 		const short = await run({ run: 'short.board.json', for: 1 });
-		assert.deepStrictEqual([short.exitCode, short.report.findings.map(finding => [finding.kind, finding.where, finding.at])], [1, [['conflict', 'GND', 0.2646]]]);
+		assert.deepStrictEqual([short.exitCode, short.report.findings.map(finding => [finding.kind, finding.where, finding.at])], [1, [['conflict', 'GND', 0.264569]]]);
 		const open = await run({ run: 'measured.board.json', firmware: 'open.hex', for: 1 });
 		assert.deepStrictEqual([open.exitCode, open.report.findings.map(finding => [finding.kind, finding.where])], [1, [['floating', 'U1.PD2']]]);
 		const dark = await run({ run: 'dark.board.json', for: 1 });
@@ -142,7 +142,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		const { exitCode, report } = await run({ run: 'tiny.board.json', firmware: 'tiny.hex', for: 2, press });
 		assert.deepStrictEqual([exitCode, report.chip, report.lights, report.nets, report.findings], [0,
 			{ part: 'U2', is: 'attiny85', clock: 8000000 },
-			{ D1: { times: 4, on: [[0.25, 0.5], [0.75, 1], [1.25, 1.5], [1.75, 2]] }, D2: { times: 1, on: [[0.5, 0.6]] } },
+			{ D1: { times: 4, on: [[0.249995, 0.499995], [0.749995, 0.999995], [1.249995, 1.499995], [1.749995, 1.999995]] }, D2: { times: 1, on: [[0.5, 0.6]] } },
 			{ WAVE: { rises: 1000, frequency: 500, duty: 0.5 }, LED: { rises: 4, frequency: 2, duty: 0.5 }, PRESSED: { rises: 1 } },
 			[]]);
 	});
@@ -197,7 +197,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		short.advance(0.2);
 		assert.strictEqual(short.findings.length, 0);
 		short.advance(0.3);
-		assert.deepStrictEqual(short.findings.map(finding => [finding.kind, finding.where, finding.at, finding.pins]), [['conflict', 'GND', 0.2646, ['J1.GND', 'U1.PB5']]]);
+		assert.deepStrictEqual(short.findings.map(finding => [finding.kind, finding.where, finding.at, finding.pins]), [['conflict', 'GND', 0.264569, ['J1.GND', 'U1.PB5']]]);
 	});
 
 	test('what cannot be run is said in words', async () => {
