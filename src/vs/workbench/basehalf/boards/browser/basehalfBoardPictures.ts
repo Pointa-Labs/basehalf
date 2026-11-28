@@ -5,6 +5,7 @@
 
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
+import { Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { FileAccess } from '../../../../base/common/network.js';
 import { joinPath } from '../../../../base/common/resources.js';
@@ -15,12 +16,17 @@ import { FileOperationError, FileOperationResult, IFileService } from '../../../
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
+import { BaseHalfWorldFollowedFiles } from '../../worlds/common/basehalfWorldFollowedFiles.js';
+import { BaseHalfWorldFileReads } from '../../worlds/common/basehalfWorldUsedFiles.js';
 import {
 	BASEHALF_BOARD_PICTURE_CACHE_FOLDER,
+	baseHalfBoardPictureEntryHolds,
 	baseHalfBoardPictureKey,
+	baseHalfBoardPictureStamp,
 	baseHalfBoardPictureVersion,
 	IBaseHalfBoardPictureEntry,
 	IBaseHalfBoardPictureProblem,
+	IBaseHalfBoardPictureSharedFile,
 	isBaseHalfBoardPictureEntryKept,
 	parseBaseHalfBoardPictureEntry,
 	serializeBaseHalfBoardPictureEntry
@@ -55,6 +61,14 @@ export interface IBaseHalfBoardCardPicture {
 
 export interface IBaseHalfBoardPictureService {
 	readonly _serviceBrand: undefined;
+	/**
+	 * A file that a board shares sizes with changed, appeared, or went
+	 * (docs/specs/worlds.md, "Sizes that files share"): the picture this
+	 * window has of the board is of what the file held before. Who draws the
+	 * board's card asks for its picture again, and shows the one it has until
+	 * the new one is made. The event names the board file.
+	 */
+	readonly onDidChangeBoard: Event<URI>;
 	/** The picture of this version of a board file, when this window knows it already, so that a card draws it at once. */
 	peek(resource: URI, fileVersion: string): IBaseHalfBoardCardPicture | undefined;
 	/**
@@ -87,12 +101,21 @@ export type BaseHalfBoardPictureEncoder = (picture: IBaseHalfBoardPictureData) =
  * content and the version of the engine. An entry of another version is made
  * again. A card at rest asks nothing of the engine: an entry that holds needs
  * no build, and then the worker is not started.
+ *
+ * A picture is of the board file and of the files it shares sizes with. The
+ * entry records the version of each, and holds only while each has that
+ * version; in a running window the service follows the shared files of the
+ * boards whose pictures it made, and says when one of them changed.
  */
 export class BaseHalfBoardPictureService extends Disposable implements IBaseHalfBoardPictureService {
 	declare readonly _serviceBrand: undefined;
 
+	readonly onDidChangeBoard: Event<URI>;
+
 	private readonly folder: URI;
-	/** What the window knows of each file: its picture, and the version of the file it is of. */
+	/** The files the boards share sizes with whose pictures the window has. */
+	private readonly followed: BaseHalfWorldFollowedFiles;
+	/** What the window knows of each file: its picture, and what was asked for when it was made. */
 	private readonly known = new Map<string, { readonly asked: string; readonly picture: IBaseHalfBoardCardPicture }>();
 	private readonly loading = new Map<string, Promise<IBaseHalfBoardCardPicture>>();
 	/** What was asked last of each file. Only its picture is kept, and a build it replaced answers with it. */
@@ -110,6 +133,8 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 	) {
 		super();
 		this.folder = joinPath(environmentService.cacheHome, BASEHALF_BOARD_PICTURE_CACHE_FOLDER);
+		this.followed = this._register(new BaseHalfWorldFollowedFiles(this.fileService));
+		this.onDidChangeBoard = this.followed.onDidChange;
 	}
 
 	/** For tests: what turns a drawn picture into the bytes of its file from now on. */
@@ -118,8 +143,9 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 	}
 
 	peek(resource: URI, fileVersion: string): IBaseHalfBoardCardPicture | undefined {
-		const known = this.known.get(baseHalfBoardPictureKey(resource));
-		return known?.asked === fileVersion ? known.picture : undefined;
+		const key = baseHalfBoardPictureKey(resource);
+		const known = this.known.get(key);
+		return known?.asked === this.asked(key, fileVersion) ? known.picture : undefined;
 	}
 
 	last(resource: URI): IBaseHalfBoardCardPicture | undefined {
@@ -128,18 +154,29 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 
 	picture(resource: URI, fileVersion: string): Promise<IBaseHalfBoardCardPicture> {
 		const key = baseHalfBoardPictureKey(resource);
-		this.newest.set(key, fileVersion);
+		const asked = this.asked(key, fileVersion);
+		this.newest.set(key, asked);
 		const known = this.known.get(key);
-		if (known?.asked === fileVersion) {
+		if (known?.asked === asked) {
 			return Promise.resolve(known.picture);
 		}
-		const id = `${key}\n${fileVersion}`;
+		const id = `${key}\n${asked}`;
 		let loading = this.loading.get(id);
 		if (!loading) {
-			loading = this.load(resource, key, fileVersion).finally(() => this.loading.delete(id));
+			loading = this.load(resource, key, fileVersion, asked).finally(() => this.loading.delete(id));
 			this.loading.set(id, loading);
 		}
 		return loading;
+	}
+
+	/**
+	 * What a picture is asked by: the version of the board file, and how
+	 * often a file the board shares sizes with changed before. The picture of
+	 * a board whose shared size changed is so another one than the window
+	 * knows.
+	 */
+	private asked(key: string, fileVersion: string): string {
+		return `${fileVersion}\n${this.followed.round(key)}`;
 	}
 
 	/**
@@ -160,40 +197,40 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 		return this.engineVersion;
 	}
 
-	private async load(resource: URI, key: string, fileVersion: string): Promise<IBaseHalfBoardCardPicture> {
+	private async load(resource: URI, key: string, fileVersion: string, asked: string): Promise<IBaseHalfBoardCardPicture> {
 		const version = baseHalfBoardPictureVersion(fileVersion, await this.versionOfEngine());
 		// The entry of this version needs nothing built.
-		let entry = await this.readEntry(key, version);
+		let entry = await this.readEntry(resource, key, version);
 		if (!entry) {
 			await this.takeTurn();
 			let made: IBaseHalfBoardPictureMade | undefined;
 			try {
-				made = await this.make(resource, key, version, fileVersion);
+				made = await this.make(resource, key, version, asked);
 			} finally {
 				this.endTurn();
 			}
 			// The file was asked for anew meanwhile: that picture is the file's.
-			const newer = this.newer(key, fileVersion);
+			const newer = this.newer(key, asked);
 			if (newer) {
 				return newer;
 			}
 			entry = made ? await this.keep(key, made) : this.failed(version, localize('basehalf.boards.picture.replaced', "A newer build took the place of this one."));
 		}
 		const picture: IBaseHalfBoardCardPicture = Object.freeze({
-			...(entry.picture ? { picture: { resource: this.pictureResource(key, entry.version), width: entry.picture.width, height: entry.picture.height, frame: entry.picture.frame } } : {}),
+			...(entry.picture ? { picture: { resource: this.pictureResource(key, baseHalfBoardPictureStamp(entry)), width: entry.picture.width, height: entry.picture.height, frame: entry.picture.frame } } : {}),
 			ok: entry.ok,
 			unconnected: entry.unconnected,
 			findings: entry.findings,
 			...(entry.problem ? { problem: entry.problem } : {})
 		});
 		// What the window knows of a file is what was asked last, also when an older picture is answered after it.
-		if (this.newest.get(key) === fileVersion) {
-			this.known.set(key, { asked: fileVersion, picture });
+		if (this.newest.get(key) === asked) {
+			this.known.set(key, { asked, picture });
 		}
 		return picture;
 	}
 
-	/** What the load that was asked last answers, when that is another one than this: the file changed again while this picture was made. */
+	/** What the load that was asked last answers, when that is another one than this: the file, or a file it shares sizes with, changed again while this picture was made. */
 	private newer(key: string, asked: string): Promise<IBaseHalfBoardCardPicture> | undefined {
 		const newest = this.newest.get(key);
 		if (newest === undefined || newest === asked) {
@@ -208,9 +245,10 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 	}
 
 	/**
-	 * Reads the file and builds it. Nothing when a build of a newer version of
-	 * the file took the place of this one; a build that was replaced otherwise
-	 * is asked again with what the file holds then.
+	 * Reads the file, and the files it shares sizes with, and builds it.
+	 * Nothing when a build of a newer version of the file took the place of
+	 * this one; a build that was replaced otherwise is asked again with what
+	 * the files hold then.
 	 */
 	private async make(resource: URI, key: string, version: string, asked: string): Promise<IBaseHalfBoardPictureMade | undefined> {
 		for (let replaced = 0; replaced <= REPLACED_BUILDS_LIMIT; replaced++) {
@@ -219,19 +257,28 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 				text = (await this.fileService.readFile(resource, { limits: { size: BASEHALF_BOARD_FILE_MAX_BYTES } })).value.toString();
 			} catch (error) {
 				this.logService.info(`[BaseHalf] the board ${resource.toString()} was not read for its picture: ${getErrorMessage(error)}`);
+				this.followed.follow(key, resource, []);
 				return { entry: { version, ok: false, unconnected: 0, findings: 0, problem: { kind: 'unreadable', message: getErrorMessage(error) } } };
 			}
+			// The files the board shares sizes with are read before it, each once, and given to the engine with its text.
+			const own = baseHalfBoardFileText(text);
+			const reads = new BaseHalfWorldFileReads(this.fileService, resource);
+			const shared = await reads.shared(own, resource.path);
+			// Followed before the build, so that a size that changes while the board is built is noticed.
+			this.followed.follow(key, resource, reads.files);
+			const sharedFiles: readonly IBaseHalfBoardPictureSharedFile[] = reads.files.map(file => ({ path: file.resource.path, ...(file.version !== undefined ? { version: file.version } : {}) }));
 			let built: IBaseHalfBoardBuilt | undefined;
 			try {
-				built = await this.engineService.build(`card:${resource.toString()}`, baseHalfBoardFileText(text), {
-					picture: { width: BASEHALF_BOARD_PICTURE_WIDTH, height: Math.round(BASEHALF_BOARD_PICTURE_WIDTH / BASEHALF_BOARD_CARD_RATIO), side: 'top', clear: true }
+				built = await this.engineService.build(`card:${resource.toString()}`, own, {
+					picture: { width: BASEHALF_BOARD_PICTURE_WIDTH, height: Math.round(BASEHALF_BOARD_PICTURE_WIDTH / BASEHALF_BOARD_CARD_RATIO), side: 'top', clear: true },
+					...(shared ? { shared } : {})
 				});
 			} catch (error) {
 				this.logService.warn(`[BaseHalf] the engine did not build ${resource.toString()}: ${getErrorMessage(error)}`);
 				return { entry: this.failed(version, getErrorMessage(error)) };
 			}
 			if (built) {
-				return this.madeOf(built, version);
+				return this.madeOf(built, version, sharedFiles);
 			}
 			if (this.newer(key, asked)) {
 				return undefined;
@@ -241,12 +288,14 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 	}
 
 	/** The entry of a built board, and its picture as a file. */
-	private async madeOf(built: IBaseHalfBoardBuilt, version: string): Promise<IBaseHalfBoardPictureMade> {
+	private async madeOf(built: IBaseHalfBoardBuilt, version: string, sharedFiles: readonly IBaseHalfBoardPictureSharedFile[]): Promise<IBaseHalfBoardPictureMade> {
+		// The entry holds only while the files that are shared are as they were read: an error of the file may be one of theirs.
+		const shared = sharedFiles.length > 0 ? { shared: sharedFiles } : {};
 		if (built.errors) {
 			const first = built.errors[0];
 			return {
 				entry: {
-					version, ok: false, unconnected: 0, findings: 0,
+					version, ...shared, ok: false, unconnected: 0, findings: 0,
 					problem: { kind: 'file', message: first?.message ?? localize('basehalf.boards.picture.notABoard', "The file is not a board."), ...(first?.path ? { path: first.path } : {}), ...(first ? { line: first.line } : {}) }
 				}
 			};
@@ -255,7 +304,7 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 			return { entry: this.failed(version, localize('basehalf.boards.picture.noPicture', "The engine drew no picture.")) };
 		}
 		try {
-			return { entry: { version, picture: { width: built.picture.width, height: built.picture.height, frame: built.picture.frame }, ok: built.ok, unconnected: built.unconnected, findings: built.findings }, bytes: await this.encode(built.picture) };
+			return { entry: { version, ...shared, picture: { width: built.picture.width, height: built.picture.height, frame: built.picture.frame }, ok: built.ok, unconnected: built.unconnected, findings: built.findings }, bytes: await this.encode(built.picture) };
 		} catch (error) {
 			this.logService.warn(`[BaseHalf] the picture of a board was not made: ${getErrorMessage(error)}`);
 			return { entry: this.failed(version, getErrorMessage(error)) };
@@ -288,14 +337,26 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 		return made.entry;
 	}
 
-	/** The entry of this version of a file as the cache holds it; an entry whose picture is gone is made again. */
-	private async readEntry(key: string, version: string): Promise<IBaseHalfBoardPictureEntry | undefined> {
+	/**
+	 * The entry of this version of a file as the cache holds it, while every
+	 * file the board shares sizes with still has the version the entry
+	 * records; an entry whose picture is gone is made again.
+	 */
+	private async readEntry(resource: URI, key: string, version: string): Promise<IBaseHalfBoardPictureEntry | undefined> {
 		try {
 			const content = await this.fileService.readFile(joinPath(this.folder, `${key}.json`), { limits: { size: ENTRY_MAX_BYTES } });
 			const entry = parseBaseHalfBoardPictureEntry(content.value.toString());
 			if (entry?.version !== version) {
 				return undefined;
 			}
+			const files = (entry.shared ?? []).map(file => ({ resource: resource.with({ path: file.path }), version: file.version }));
+			const versions = new Map<string, string | undefined>();
+			await Promise.all(files.map(async file => versions.set(file.resource.path, await this.followed.versionNow(file.resource))));
+			if (!baseHalfBoardPictureEntryHolds(entry, version, path => versions.get(path))) {
+				return undefined;
+			}
+			// The entry is the board's picture from now on: its shared files are followed at the versions it records.
+			this.followed.follow(key, resource, files);
 			return !entry.picture || await this.fileService.exists(joinPath(this.folder, `${key}.webp`)) ? entry : undefined;
 		} catch (error) {
 			if (!(error instanceof FileOperationError && error.fileOperationResult === FileOperationResult.FILE_NOT_FOUND)) {
@@ -306,8 +367,8 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 	}
 
 	/** The picture of an entry; what it was made from in the query, so that a picture made again is not taken from the window's cache. */
-	private pictureResource(key: string, version: string): URI {
-		return joinPath(this.folder, `${key}.webp`).with({ query: `basehalfBoardPicture=${encodeURIComponent(version)}` });
+	private pictureResource(key: string, stamp: string): URI {
+		return joinPath(this.folder, `${key}.webp`).with({ query: `basehalfBoardPicture=${encodeURIComponent(stamp)}` });
 	}
 
 	private takeTurn(): Promise<void> {

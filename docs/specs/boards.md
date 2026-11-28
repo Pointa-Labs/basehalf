@@ -723,6 +723,11 @@ the printed `pads` say every pin.
   version of the engine, as a world's picture is. A card at rest holds no
   engine. The worker and the engine are loaded when the first board card
   shows, and not before.
+- The card follows the files the board shares sizes with
+  ([sizes that files share](worlds.md#sizes-that-files-share)) as the card
+  of a world follows the files the world uses: when one of them changes,
+  appears, or goes, the picture is made again, and the card shows the one
+  it has until then.
 - Until its first picture is made, the card shows the grey face of a file
   card with the glyph of a board and the word Board. When the file
   changes, the picture that is there stays until the next is made.
@@ -762,6 +767,16 @@ with the card):
   of the six texts it was given last, so the card and the open view of one
   file share one build, and a file written again with what it held costs
   nothing. The worker ends after five minutes without work.
+- The window reads the files a board shares sizes with before the board,
+  each once, from the folder of the file that names them, and gives their
+  texts to the worker with the board's. What the worker keeps of a board
+  that shares sizes, it keeps for the board's text, its path, and the
+  texts of those files: a changed size is drawn again.
+- What is kept with a picture records each file the board shares sizes
+  with, through however many files, with the version of its content, or
+  that it was not there. The kept picture holds only while each still has
+  that version, also in the next window; so does the kept error of a
+  file, which may be the shared file's.
 - What is kept with a picture also records the width and the height of
   what the picture frames, the board with its parts, by which the board
   view lays the picture where it will draw the board.
@@ -811,7 +826,10 @@ besides Source.
   places of all findings carry a small mark in the colour of a warning.
 - **Changes of the file.** When the file changes on disk, the view builds
   again and keeps the place, the zoom, and the side. A selected part or
-  net stays selected while the board has one of its name.
+  net stays selected while the board has one of its name. A change of a
+  file the board shares sizes with, and such a file that appears or goes,
+  is followed in the same way, after the same short wait, and the view
+  builds only when what it read differs from what it shows.
 - **While building.** The board of the last build stays in view until the
   next is ready, and after a second of work the view says that it is
   drawing the copper. The first build shows the card's picture until
@@ -1038,6 +1056,13 @@ world's card and in the world view
   Bottom, the controls and the keys, a change of the file, the strip and
   the ring, an error of the file, a failure of the engine, and the first
   build.
+- Unit tests of a board that shares sizes in the window: what is kept of
+  its picture and for how long, the picture service that follows the
+  shared files and builds with their texts, the card that keeps its
+  picture until the new one is made, and the view that builds again
+  when a shared file changes, goes, or appears
+  ([worlds](worlds.md#verification)); the smoke suite `boards` changes a
+  size that a board and a world share and reads both cards.
 - The smoke suite `boards` in a fixture workspace, with the engine's
   libraries: criterion 10, by the marks the window sets when the worker
   starts and when the libraries are loaded, and by the count of the

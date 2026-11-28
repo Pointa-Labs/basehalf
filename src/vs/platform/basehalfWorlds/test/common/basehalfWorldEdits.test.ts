@@ -19,6 +19,7 @@ import {
 	stepBaseHalfWorldNumberText
 } from '../../common/basehalfWorldEdits.js';
 import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
+import { IBaseHalfWorldSharedFiles } from '../../common/basehalfWorldShared.js';
 import { enclosureWorld } from './basehalfWorldTestWorlds.js';
 
 /** A world file as a person and an agent leave it: comments of both kinds, uneven space, a comma after a last entry, and every kind of step. */
@@ -283,5 +284,48 @@ suite('BaseHalf worlds: the changes a hand makes to a world file (D161)', () => 
 		assert.strictEqual(problem('parameters.length', '20'), undefined);
 		assert.strictEqual(problem('objects[0].steps[9].radius', '1'), 'The file has no such number any more.');
 		assert.strictEqual(checkBaseHalfWorldTyped('{ "world": ', 'parameters.wall', '1').problem, 'The file is not JSON, so nothing is written into it.');
+	});
+
+	test('what is typed into a file that shares sizes is checked with the shared files: their parameters are known, and what the reader refuses is not written', () => {
+		const sizes = '{ "world": 1, "parameters": { "board_w": 65, "board_d": "board_w / 2" }, "objects": [] }';
+		const tray = `{ "world": 1, "shared": ["sizes.world.json"], "parameters": { "gap": 1, "inner": "board_w + gap" },
+	"objects": [ { "name": "tray", "steps": [ { "name": "floor", "do": "box", "from": [0, 0, 0], "to": ["inner", 30, 2] } ] } ] }`;
+		const shared: IBaseHalfWorldSharedFiles = { path: 'tray.world.json', texts: new Map([['sizes.world.json', sizes]]) };
+		const check = (place: string, typed: string) => checkBaseHalfWorldTyped(tray, place, typed, { shared });
+		// An expression may name a shared parameter, in a step and in a parameter of the file, whose own earlier parameters it knows too.
+		assert.deepStrictEqual([check('objects[0].steps[0].to[1]', 'board_d - gap').value, check('parameters.gap', 'board_w / 65').value, check('parameters.inner', 'board_w + 2 * gap').value], ['board_d - gap', 'board_w / 65', 'board_w + 2 * gap']);
+		assert.strictEqual(check('objects[0].steps[0].to[1]', 'board_d - gap').text, tray.replace('"inner", 30, 2', '"inner", "board_d - gap", 2'));
+		// A name that is no parameter of the file or of a shared one is refused, and a parameter still knows no later one.
+		assert.deepStrictEqual([check('objects[0].steps[0].to[1]', 'board_h').problem, check('parameters.gap', 'inner / 2').problem], ['"board_h" cannot be worked out: no parameter is named "board_h".', '"inner / 2" cannot be worked out: no parameter is named "inner".']);
+		// What the reader would refuse is not written: the file reads as a world only with what it shares, and is read with it.
+		assert.deepStrictEqual([check('objects[0].steps[0].to[2]', '0').problem, check('parameters.gap', '-board_w').problem, check('objects[0].steps[0].to[2]', '3').problem], [
+			'A box has a size in x, y, and z: "from" and "to" are opposite corners.',
+			'A box has a size in x, y, and z: "from" and "to" are opposite corners.',
+			undefined
+		]);
+		// Without the shared files the file is no world before or after, so nothing of it can be held against a change: who writes gives them.
+		assert.strictEqual(checkBaseHalfWorldTyped(tray, 'objects[0].steps[0].to[2]', '0').problem, undefined);
+
+		// A parameter of the file of sizes is checked by the file that takes it: what that file would be refused for is said in its reader's words.
+		const refused = (next: string) => readBaseHalfWorld(tray, { shared: { path: shared.path, texts: new Map([['sizes.world.json', next]]) } }).errors?.[0]?.message;
+		const size = (place: string, typed: string) => checkBaseHalfWorldTyped(sizes, place, typed, { refused });
+		assert.deepStrictEqual([size('parameters.board_w', '70').text, size('parameters.board_d', 'board_w / 4').value], [sizes.replace('"board_w": 65', '"board_w": 70'), 'board_w / 4']);
+		assert.deepStrictEqual([size('parameters.board_w', '-1').problem, size('parameters.board_w', 'gap * 2').problem], [
+			'A box has a size in x, y, and z: "from" and "to" are opposite corners.',
+			// The file of sizes is a world itself, so its own parameters decide what an expression of it may name.
+			'"gap * 2" cannot be worked out: no parameter is named "gap".'
+		]);
+		// A board file is no world: an expression in it is worked out by the reader of the file that takes its parameters.
+		const board = '{ "board": 1, "parameters": { "board_w": 65, "board_d": 30 }, "outline": { "rect": ["board_w", "board_d"] }, "parts": [], "nets": [] }';
+		const withBoard = (next: string) => readBaseHalfWorld(tray.replace('sizes.world.json', 'main.board.json'), { shared: { path: shared.path, texts: new Map([['main.board.json', next]]) } }).errors?.[0]?.message;
+		assert.deepStrictEqual([
+			checkBaseHalfWorldTyped(board, 'parameters.board_d', 'board_w / 2', { refused: withBoard }).text,
+			checkBaseHalfWorldTyped(board, 'parameters.board_w', '-1', { refused: withBoard }).problem,
+			checkBaseHalfWorldTyped(board, 'parameters.board_d', 'depth', { refused: withBoard }).problem
+		], [
+			board.replace('"board_d": 30', '"board_d": "board_w / 2"'),
+			'A box has a size in x, y, and z: "from" and "to" are opposite corners.',
+			'"main.board.json" has an error on line 1: "depth" cannot be worked out: no parameter is named "depth".'
+		]);
 	});
 });

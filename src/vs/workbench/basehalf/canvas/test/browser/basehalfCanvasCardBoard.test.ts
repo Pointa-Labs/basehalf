@@ -7,6 +7,7 @@ import * as assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
 import { encodeBase64, VSBuffer } from '../../../../../base/common/buffer.js';
+import { Event } from '../../../../../base/common/event.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
@@ -19,6 +20,7 @@ const BOARD = URI.file('/workspace/device/main.board.json');
 /** A picture service that makes nothing: a test says what the window knows and answers what a face asks for. */
 class StandInPictures implements IBaseHalfBoardPictureService {
 	declare readonly _serviceBrand: undefined;
+	readonly onDidChangeBoard = Event.None;
 	readonly known = new Map<string, IBaseHalfBoardCardPicture>();
 	lastKnown: IBaseHalfBoardCardPicture | undefined;
 	readonly asked: { readonly version: string; readonly answer: DeferredPromise<IBaseHalfBoardCardPicture> }[] = [];
@@ -186,6 +188,39 @@ suite('BaseHalf boards: the card of a board (D162)', () => {
 			working: true,
 			between: []
 		});
+	});
+
+	test('a changed file that the board shares sizes with keeps the picture on the card until the one of the board as it is now is made', async () => {
+		const pictures = new StandInPictures();
+		const old = await picture(200);
+		pictures.known.set('10-200', old);
+		const card = draw(pictures);
+		await until(() => card.state() === 'picture');
+		const states: (string | undefined)[] = [];
+		const observer = new MutationObserver(() => states.push(card.state()));
+		observer.observe(card.container, { attributes: true, attributeFilter: ['data-board'] });
+		store.add(toDisposable(() => observer.disconnect()));
+
+		// The board file is as it was: the face asks for the same version again, and keeps what it shows.
+		card.face.refresh();
+		assert.deepStrictEqual({ asked: pictures.asked.map(ask => ask.version), shows: card.shows(old), state: card.state() }, { asked: ['10-200'], shows: true, state: 'picture' });
+
+		// The board is wider now, and a net no longer reaches: the new picture has the mark.
+		const made = await picture(120, { ok: false, unconnected: 1 });
+		void pictures.asked[0].answer.complete(made);
+		await until(() => card.shows(made));
+		await timeout(0);
+		assert.deepStrictEqual({ state: card.state(), hover: card.mark().getAttribute(BASEHALF_HOVER_ATTRIBUTE), working: card.working().hidden, between: states.filter(state => state !== 'picture') }, {
+			state: 'picture',
+			hover: '1 net is not connected',
+			working: true,
+			between: []
+		});
+
+		// A face that is gone asks for nothing.
+		card.face.dispose();
+		card.face.refresh();
+		assert.strictEqual(pictures.asked.length, 1);
 	});
 
 	test('a card drawn anew for a changed file shows the picture the window has of the file until the new one is made', async () => {

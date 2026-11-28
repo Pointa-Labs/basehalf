@@ -94,6 +94,28 @@ function lidWorld(wider) {
 `;
 }
 
+/** The sizes two files agree on, as a person leaves the file (worlds, "Sizes that files share"). */
+const SIZES_PATH = 'plate-sizes.world.json';
+const SIZED_PATH = 'sized-plate.world.json';
+const SIZES_WORLD = `{
+	// What the plate and what stands on it agree on.
+	"world": 1,
+	"parameters": { "plate_w": 60, "plate_d": "plate_w / 2" },
+	"objects": []
+}
+`;
+const SIZED_WORLD = `{
+	"world": 1,
+	"shared": ["${SIZES_PATH}"],
+	"parameters": { "rim": 2 },
+	"objects": [
+		{ "name": "plate", "steps": [{ "name": "body", "do": "box", "from": [0, 0, 0], "to": ["plate_w", "plate_d", "rim"] }] }
+	]
+}
+`;
+/** How long the open view may take to show a size that an agent changed in a shared file, in milliseconds. */
+const FOLLOW_LIMIT_MS = 2000;
+
 const file = relative => path.join(workspacePath, relative);
 const read = relative => fs.readFileSync(file(relative), 'utf8');
 
@@ -256,6 +278,74 @@ export async function assertWorldNumbersChangeAParameter(page) {
 	await page.keyboard.press(`${COMMAND}+Z`);
 	await waitUntil(() => fs.readFileSync(file(PART_PATH)).equals(original), 'undo on the world to put the file back byte for byte', 10_000);
 	await waitForReading(() => readView(page), now => now.builds > redone.builds && now.numbers[0]?.[1] === 'wall: 2', 'the world to follow the undo on the world');
+}
+
+/**
+ * Criterion 32, in the open view: a parameter that a world takes from a file it shares sizes with is shown under
+ * that file, a change of it by an agent builds the world again, a typed number is one value of that file, and
+ * Cmd+Z puts that file back byte for byte.
+ */
+export async function assertWorldNumbersChangeASharedSize(page) {
+	fs.writeFileSync(file(SIZES_PATH), SIZES_WORLD, 'utf8');
+	fs.writeFileSync(file(SIZED_PATH), SIZED_WORLD, 'utf8');
+	const original = fs.readFileSync(file(SIZES_PATH));
+	const sized = fs.readFileSync(file(SIZED_PATH));
+	await openWorld(page, SIZED_PATH);
+	const opened = await readView(page);
+	if (JSON.stringify(opened.numbers) !== JSON.stringify([[`${SIZES_PATH} | Parameters`, 'plate_w: 60', 'plate_d: plate_w / 2'], ['Parameters', 'rim: 2']])) {
+		throw new Error(`The panel of numbers shows the shared parameters under the file they are from, before the world's own: ${JSON.stringify(opened)}`);
+	}
+
+	// An agent changes the width in the file of sizes: the world's own file is as it was, and the world is built again.
+	let started = Date.now();
+	fs.writeFileSync(file(SIZES_PATH), SIZES_WORLD.replace('"plate_w": 60', '"plate_w": 64'), 'utf8');
+	const followed = await waitForBuildAfter(page, opened.builds, started, 'a shared size changed');
+	const wider = await waitForReading(() => readView(page), now => now.numbers[0]?.[1] === 'plate_w: 64', 'the panel to show the changed size');
+	if (followed > FOLLOW_LIMIT_MS || wider.look !== opened.look || wider.state !== 'built') {
+		throw new Error(`The open view must follow a shared size within ${FOLLOW_LIMIT_MS} ms and keep its look: it took ${followed} ms, ${JSON.stringify(wider)}`);
+	}
+	console.log(`[basehalf-smoke] the world showed the shared size an agent changed after ${followed} ms`);
+	fs.writeFileSync(file(SIZES_PATH), SIZES_WORLD, 'utf8');
+	const back = await waitForReading(() => readView(page), now => now.builds > wider.builds && now.numbers[0]?.[1] === 'plate_w: 60', 'the world to follow the size put back');
+
+	// A width with which the world would be no world is not written: the plate would have no size.
+	const width = field(page, 'shared:parameters.plate_w');
+	await width.click();
+	await page.keyboard.press(`${COMMAND}+A`);
+	await page.keyboard.type('0');
+	await page.keyboard.press('Enter');
+	const refused = await waitForReading(() => readView(page), now => now.refused.length > 0, 'the reason a shared size was not written');
+	if (refused.refused[0] !== 'A box has a size in x, y, and z: "from" and "to" are opposite corners.' || !fs.readFileSync(file(SIZES_PATH)).equals(original) || refused.builds !== back.builds) {
+		throw new Error(`A shared size with which the world would be no world is not written, and its file is as it was: ${JSON.stringify(refused)}`);
+	}
+
+	// 70 and Enter: one value of the file of sizes, and the wider plate within a second.
+	await page.keyboard.press(`${COMMAND}+A`);
+	await page.keyboard.type('70');
+	started = Date.now();
+	await page.keyboard.press('Enter');
+	const took = await waitForBuildAfter(page, back.builds, started, 'a shared size was typed');
+	if (read(SIZES_PATH) !== SIZES_WORLD.replace('"plate_w": 60', '"plate_w": 70') || !fs.readFileSync(file(SIZED_PATH)).equals(sized)) {
+		throw new Error(`A typed shared size changes that one value of the file it is from, and nothing of the world's own file: ${JSON.stringify(read(SIZES_PATH))}`);
+	}
+	if (took > SHOWN_LIMIT_MS) {
+		throw new Error(`The world must show a typed shared size within ${SHOWN_LIMIT_MS} ms: it took ${took} ms`);
+	}
+	console.log(`[basehalf-smoke] the world showed the typed shared size after ${took} ms`);
+	const written = await waitForReading(() => readView(page), now => now.numbers[0]?.[1] === 'plate_w: 70', 'the panel to show the typed size');
+	if (written.state !== 'built' || written.look !== opened.look || written.refused.length > 0 || written.keyboard !== 'shared:parameters.plate_w' || written.selectedText !== '70') {
+		throw new Error(`After a write of a shared size the world is built from where it was seen, and the field keeps the keyboard with its text selected: ${JSON.stringify(written)}`);
+	}
+
+	// Cmd+Z in the field: the file of sizes is back, byte for byte, and the world follows.
+	await page.keyboard.press(`${COMMAND}+Z`);
+	await waitUntil(() => fs.readFileSync(file(SIZES_PATH)).equals(original), 'undo to put the file of sizes back byte for byte', 10_000);
+	await waitForReading(() => readView(page), now => now.builds > written.builds && now.numbers[0]?.[1] === 'plate_w: 60', 'the world to follow the undo of a shared size');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
+	fs.rmSync(file(SIZED_PATH));
+	fs.rmSync(file(SIZES_PATH));
 }
 
 /** Criterion 17: a click on a post's side shows the step `post` with its radius; the arrow up makes it 4.5, and the four posts are wider. */

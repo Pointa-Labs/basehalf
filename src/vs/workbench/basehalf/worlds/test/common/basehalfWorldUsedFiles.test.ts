@@ -8,13 +8,14 @@ import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { baseHalfWorldUsedPath } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { IBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
-import { baseHalfWorldFileText, baseHalfWorldReadVersion, baseHalfWorldUsedFilePath, readBaseHalfWorldUsedFiles } from '../../common/basehalfWorldUsedFiles.js';
+import { BaseHalfWorldFileReads, baseHalfWorldFileText, baseHalfWorldPathFrom, baseHalfWorldReadVersion, baseHalfWorldUsedFilePath, readBaseHalfWorldFile, readBaseHalfWorldUsedFiles } from '../../common/basehalfWorldUsedFiles.js';
 import { baseHalfWorldVersion } from '../../common/basehalfWorlds.js';
 
 const at = (path: string) => URI.from({ scheme: Schemas.inMemory, path });
@@ -59,8 +60,8 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 	const versionOf = async (path: string) => baseHalfWorldVersion(await fileService.resolve(at(path), { resolveMetadata: true }));
 
 	test('a world whose objects have steps of their own uses no file, and nothing is read', async () => {
-		const read = await readBaseHalfWorldUsedFiles(reader, at('/work/device/foot.world.json'), world(part('foot')));
-		assert.deepStrictEqual({ read, reads }, { read: { used: undefined, files: [], boards: undefined }, reads: [] });
+		const read = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, at('/work/device/foot.world.json')), world(part('foot')));
+		assert.deepStrictEqual({ read, reads }, { read: { used: undefined, files: [], boards: undefined, boardShared: undefined }, reads: [] });
 	});
 
 	test('a board that a world names is read as its text, once, from the folder of the file that names it, and is followed as a world file is', async () => {
@@ -73,7 +74,7 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 			'/work/device/parts/tray.world.json': tray,
 			'/work/device/parts/small.board.json': '{ "board": 1, "outline": { "rect": [10, 10] } }'
 		});
-		const read = await readBaseHalfWorldUsedFiles(reader, at('/work/device/device.world.json'), world(device));
+		const read = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, at('/work/device/device.world.json')), world(device));
 		assert.deepStrictEqual({
 			reads: [...reads].sort(),
 			files: read.files.map(file => [file.resource.path, file.version]).sort(),
@@ -104,7 +105,7 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 		// A change of the board is another reading of the world.
 		const before = baseHalfWorldReadVersion('1-2', read.files);
 		await write({ '/work/device/main.board.json': '{ "board": 1, "outline": { "rect": [48, 30] } }' });
-		const again = await readBaseHalfWorldUsedFiles(reader, at('/work/device/device.world.json'), world(device));
+		const again = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, at('/work/device/device.world.json')), world(device));
 		assert.notStrictEqual(baseHalfWorldReadVersion('1-2', again.files), before);
 	});
 
@@ -117,7 +118,7 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 			// The stand is made of the foot, which the device uses too, and names it from its own folder.
 			'/work/device/parts/stand.world.json': assembly('foot.world.json')
 		});
-		const read = await readBaseHalfWorldUsedFiles(reader, at('/work/device/device.world.json'), world(device));
+		const read = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, at('/work/device/device.world.json')), world(device));
 		const paths = ['/work/device/lid.world.json', '/work/device/parts/foot.world.json', '/work/device/parts/stand.world.json'];
 		assert.deepStrictEqual({
 			reads: [...reads].sort(),
@@ -138,7 +139,7 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 			'/work/device/lid.world.json': part('lid'),
 			'/work/device/broken.world.json': '{ "world": 1,\n  "objects": [ { "name": "knob", "steps": [], "colour": "#ffffff" } ]\n}'
 		});
-		const read = await readBaseHalfWorldUsedFiles(reader, at('/work/device/device.world.json'), world(device));
+		const read = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, at('/work/device/device.world.json')), world(device));
 		const used = read.used!.files;
 		assert.deepStrictEqual({
 			lid: !!used.get('/work/device/lid.world.json')?.world,
@@ -163,7 +164,7 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 			'/work/shared/knob.world.json': part('knob')
 		});
 		const resource = at('/work/device/assembly/device.world.json');
-		const read = await readBaseHalfWorldUsedFiles(reader, resource, world(device));
+		const read = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, resource), world(device));
 		const folder = at('/work/device');
 		assert.deepStrictEqual({
 			files: read.files.map(file => [file.resource.toString(), file.version !== undefined]),
@@ -184,14 +185,100 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 			'/work/device/lid.world.json': assembly('seal.world.json', 'device.world.json'),
 			'/work/device/seal.world.json': assembly('lid.world.json')
 		});
-		const read = await readBaseHalfWorldUsedFiles(reader, at('/work/device/device.world.json'), world(device));
+		const read = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, at('/work/device/device.world.json')), world(device));
 		assert.deepStrictEqual({ reads: [...reads].sort(), files: read.files.length }, { reads: ['/work/device/lid.world.json', '/work/device/seal.world.json'], files: 2 });
+	});
+
+	test('a file is read with the files it shares sizes with: each once, however many files share it, by its path from the folder of the world', async () => {
+		// One file of sizes for the product, the board, and a tray in a folder of its own, which reaches it from there.
+		const sizes = '﻿{ "world": 1, "parameters": { "board_w": 46, "board_d": 30 }, "objects": [] }';
+		const board = '{ "board": 1, "shared": ["sizes.world.json"], "outline": { "rect": ["board_w", "board_d"] } }';
+		const tray = '{ "world": 1, "shared": ["../sizes.world.json"], "parameters": { "gap": 1 }, "objects": [ { "name": "tray", "steps": [ { "name": "floor", "do": "box", "from": [0, 0, 0], "to": ["board_w + gap", "board_d + gap", 2] } ] } ] }';
+		const product = '{ "world": 1, "shared": ["sizes.world.json"], "objects": [ { "name": "tray", "file": "parts/tray.world.json" }, { "name": "pcb", "board": "main.board.json", "at": [0, 0, "board_d / 10"] } ] }';
+		await write({
+			'/work/device/sizes.world.json': sizes,
+			'/work/device/main.board.json': board,
+			'/work/device/parts/tray.world.json': tray,
+			'/work/device/product.world.json': product
+		});
+		const read = await readBaseHalfWorldFile(reader, at('/work/device/product.world.json'), product);
+		const floor = read.used!.files.get('/work/device/parts/tray.world.json')!.world!.objects[0].steps[0];
+		assert.deepStrictEqual({
+			errors: read.reading.errors,
+			// The world's own file was given as text, and every other file is read once.
+			reads: [...reads].sort(),
+			files: read.files.map(file => [file.resource.path, file.version]),
+			// The reader names the file a parameter is written in by its path from the folder of the world.
+			shared: [...read.reading.world!.sharedParameters!],
+			own: { path: read.shared?.path, texts: [...read.shared!.texts.keys()] },
+			at: read.reading.world!.objects[1].at,
+			floor: floor.do === 'box' && floor.to,
+			traySays: [...read.used!.files.get('/work/device/parts/tray.world.json')!.world!.sharedParameters!],
+			// The board is read by the engine's worker, with the files it shares as the window read them, without the mark of the byte order.
+			boardShared: [...read.boardShared!].map(([path, shared]) => [path, shared.path, [...shared.texts]])
+		}, {
+			errors: undefined,
+			reads: ['/work/device/main.board.json', '/work/device/parts/tray.world.json', '/work/device/sizes.world.json'],
+			files: [
+				['/work/device/sizes.world.json', await versionOf('/work/device/sizes.world.json')],
+				['/work/device/parts/tray.world.json', await versionOf('/work/device/parts/tray.world.json')],
+				['/work/device/main.board.json', await versionOf('/work/device/main.board.json')]
+			],
+			shared: [['board_w', 'sizes.world.json'], ['board_d', 'sizes.world.json']],
+			own: { path: 'product.world.json', texts: ['sizes.world.json'] },
+			at: [0, 0, 3],
+			floor: [47, 31, 2],
+			traySays: [['board_w', 'sizes.world.json'], ['board_d', 'sizes.world.json']],
+			boardShared: [['/work/device/main.board.json', 'main.board.json', [['sizes.world.json', sizes.slice(1)]]]]
+		});
+		// A changed size is another reading of the world, though the world file is as it was.
+		const before = baseHalfWorldReadVersion('1-2', read.files);
+		await write({ '/work/device/sizes.world.json': sizes.replace('46', '150') });
+		const again = await readBaseHalfWorldFile(reader, at('/work/device/product.world.json'), product);
+		const wider = again.used!.files.get('/work/device/parts/tray.world.json')!.world!.objects[0].steps[0];
+		assert.deepStrictEqual({ differs: baseHalfWorldReadVersion('1-2', again.files) !== before, floor: wider.do === 'box' && wider.to }, { differs: true, floor: [151, 31, 2] });
+	});
+
+	test('a shared file that is not there is an error of the file that names it, in words that name it from the folder of the world, and is listed to be followed', async () => {
+		const product = '{ "world": 1,\n "shared": ["../common/sizes.world.json"], "objects": [ { "name": "tray", "file": "tray.world.json" } ] }';
+		await write({ '/work/device/tray.world.json': '{ "world": 1, "shared": ["more.world.json"], "objects": [] }' });
+		const read = await readBaseHalfWorldFile(reader, at('/work/device/product.world.json'), product);
+		assert.deepStrictEqual({
+			errors: read.reading.errors?.map(error => [error.path, error.line, error.message]),
+			// The world is not read, so the files it uses are not: only what the error may be of is followed.
+			files: read.files.map(file => [file.resource.path, file.version]),
+			used: read.used
+		}, {
+			errors: [['shared[0]', 2, '"../common/sizes.world.json" is not there or cannot be read.']],
+			files: [['/work/common/sizes.world.json', undefined]],
+			used: undefined
+		});
+
+		// With the sizes there, the world reads; the part whose own shared file is missing fails alone, and that file is followed too.
+		await write({ '/work/common/sizes.world.json': '{ "world": 1, "parameters": { "w": 4 }, "objects": [] }' });
+		const there = await readBaseHalfWorldFile(reader, at('/work/device/product.world.json'), product);
+		assert.deepStrictEqual({
+			errors: there.reading.errors,
+			tray: there.used?.files.get('/work/device/tray.world.json'),
+			files: there.files.map(file => [file.resource.path, file.version !== undefined])
+		}, {
+			errors: undefined,
+			tray: { problem: 'has an error on line 1: "more.world.json" is not there or cannot be read.' },
+			files: [['/work/common/sizes.world.json', true], ['/work/device/tray.world.json', true], ['/work/device/more.world.json', false]]
+		});
+	});
+
+	test('the path of a file from the folder of another is the way a file of that folder names it, and leads back', () => {
+		const from = '/work/device/product.world.json';
+		const paths = ['/work/device/product.world.json', '/work/device/sizes.world.json', '/work/device/parts/tray.world.json', '/work/common/sizes.world.json', '/other/sizes.world.json'];
+		assert.deepStrictEqual(paths.map(path => baseHalfWorldPathFrom(from, path)), ['product.world.json', 'sizes.world.json', 'parts/tray.world.json', '../common/sizes.world.json', '../../other/sizes.world.json']);
+		assert.deepStrictEqual(paths.map(path => baseHalfWorldUsedPath(from, baseHalfWorldPathFrom(from, path))), paths);
 	});
 
 	test('a mark of the byte order is no part of a world file', async () => {
 		assert.deepStrictEqual([baseHalfWorldFileText('﻿{}'), baseHalfWorldFileText('{}'), baseHalfWorldFileText('')], ['{}', '{}', '']);
 		await write({ '/work/device/lid.world.json': `﻿${part('lid')}` });
-		const read = await readBaseHalfWorldUsedFiles(reader, at('/work/device/device.world.json'), world(assembly('lid.world.json')));
+		const read = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, at('/work/device/device.world.json')), world(assembly('lid.world.json')));
 		assert.deepStrictEqual(read.used!.files.get('/work/device/lid.world.json')?.world?.objects.map(object => object.name), ['lid']);
 	});
 

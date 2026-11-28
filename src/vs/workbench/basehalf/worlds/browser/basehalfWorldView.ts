@@ -17,10 +17,10 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKey, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IBaseHalfWorldInterference } from '../../../../platform/basehalfWorlds/common/basehalfWorldBuilder.js';
 import { baseHalfWorldEditable, IBaseHalfWorldEditable } from '../../../../platform/basehalfWorlds/common/basehalfWorldEdits.js';
+import { baseHalfWorldUsedPath } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { BaseHalfWorldVec3, IBaseHalfWorldFileError } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { baseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
-import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -50,9 +50,9 @@ import {
 	zoomBaseHalfWorldLook
 } from '../common/basehalfWorldLook.js';
 import { BaseHalfWorldAxis } from '../common/basehalfWorldMove.js';
-import { baseHalfWorldNumbers, IBaseHalfWorldNumbersField, IBaseHalfWorldNumbersPart } from '../common/basehalfWorldNumbers.js';
+import { baseHalfWorldNumbers, baseHalfWorldSharedNumbers, IBaseHalfWorldNumbersField, IBaseHalfWorldNumbersPart, IBaseHalfWorldNumbersShared } from '../common/basehalfWorldNumbers.js';
 import { baseHalfWorldFacesOutline, IBaseHalfWorldHit, pickBaseHalfWorld } from '../common/basehalfWorldPicking.js';
-import { baseHalfWorldFileText, baseHalfWorldReadVersion, baseHalfWorldUsedFilePath, IBaseHalfWorldUsedFileRead, readBaseHalfWorldUsedFiles } from '../common/basehalfWorldUsedFiles.js';
+import { baseHalfWorldFileText, baseHalfWorldReadVersion, baseHalfWorldUsedFilePath, IBaseHalfWorldFileRead, IBaseHalfWorldUsedFileRead, readBaseHalfWorldFile } from '../common/basehalfWorldUsedFiles.js';
 import {
 	baseHalfWorldFileErrorLine,
 	baseHalfWorldFileOfObject,
@@ -103,9 +103,10 @@ type WorldViewState = 'building' | 'built' | 'empty' | 'fileErrors' | 'failed' |
 /**
  * The world view of Card Detail (docs/specs/worlds.md, "The world view"): a
  * world file read, built by the engine, and drawn so that it can be turned,
- * moved, zoomed, and pointed in. It follows its file and the world files
- * that one uses: when one of them changes it builds again and keeps the look
- * and, by its name, what is selected. What is selected is what agents see.
+ * moved, zoomed, and pointed in. It follows its file, the files that one
+ * uses, and the files that share sizes with any of them: when one of them
+ * changes it builds again and keeps the look and, by its name, what is
+ * selected. What is selected is what agents see.
  *
  * A hand changes the world through three parts of the view, each a class in
  * a file of its own that reaches the rest through the view
@@ -144,7 +145,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private engineKey: string | undefined;
 	/** The version of the file, and of the files it uses, that is shown or was last tried. */
 	private shownVersion: string | undefined;
-	/** The world files the shown world uses, which the view follows as its own file. */
+	/** The files the shown world was read with, those it uses and those that are shared, which the view follows as its own file. */
 	private usedFiles: readonly URI[] = [];
 	private readonly usedWatches = this._register(new DisposableMap<string>());
 	private loads = 0;
@@ -158,6 +159,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private editable: IBaseHalfWorldEditable | undefined;
 	/** For each object taken from another world file, by its name: that file, and the object there whose steps made the body. */
 	private parts = new Map<string, { readonly resource: URI; readonly object: string }>();
+	/** The files the world takes parameters from, as they were when the shown world was built (docs/specs/worlds.md, "Sizes that files share"). */
+	private sharedNumbers: readonly IBaseHalfWorldNumbersShared[] = [];
 	private numbersShown = 0;
 	/** Why the last change of a hand was not written, until the next change or selection. */
 	private refusal: string | undefined;
@@ -314,7 +317,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private followFile(resource: URI): void {
 		const check = this._register(new RunOnceScheduler(() => void this.load(), FILE_CHANGE_DELAY_MS));
 		this._register(this.fileService.watch(resource));
-		// The files the world uses are followed as its own: one that changes, appears, or goes builds the world again.
+		// The files the world uses, and the files that are shared, are followed as its own: one that changes, appears, or goes builds the world again.
 		this._register(this.fileService.onDidFilesChange(event => {
 			if (event.contains(resource) || this.usedFiles.some(file => event.contains(file))) {
 				check.schedule();
@@ -327,7 +330,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		}));
 	}
 
-	/** Follows the files the world was found to use, in place of those it used before. Each is watched, since one outside the workspace folder is watched by nothing else. */
+	/** Follows the files the world was read with, in place of those it was read with before. Each is watched, since one outside the workspace folder is watched by nothing else. */
 	private followUsed(files: readonly IBaseHalfWorldUsedFileRead[]): void {
 		const next = new Map(files.map(file => [file.resource.toString(), file.resource]));
 		for (const id of [...this.usedWatches.keys()]) {
@@ -343,7 +346,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.usedFiles = [...next.values()];
 	}
 
-	/** Reads the file and the files it uses and builds the world, unless what is shown is what the files hold. */
+	/** Reads the file, the files it shares sizes with, and the files it uses, and builds the world, unless what is shown is what the files hold. */
 	private async load(): Promise<void> {
 		const resource = this.resource;
 		const key = this.engineKey;
@@ -361,7 +364,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 				return;
 			}
 			version = baseHalfWorldVersion(content);
-			// The file is as it is shown, and the world uses no other.
+			// The file is as it is shown, and the world is read with no other.
 			if (version === this.shownVersion) {
 				return;
 			}
@@ -374,14 +377,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			}
 			return;
 		}
-		const reading = readBaseHalfWorld(baseHalfWorldFileText(text));
-		if (reading.errors) {
-			this.shownVersion = version;
-			this.followUsed([]);
-			this.showFileErrors(reading.errors);
-			return;
-		}
-		const read = await readBaseHalfWorldUsedFiles(this.fileService, resource, reading.world);
+		const read = await readBaseHalfWorldFile(this.fileService, resource, text);
 		if (stale()) {
 			return;
 		}
@@ -391,13 +387,19 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			return;
 		}
 		this.shownVersion = readVersion;
+		const reading = read.reading;
+		if (reading.errors) {
+			// The shared files that were read stay followed: the error may be one of theirs, and goes when that file is put right.
+			this.showFileErrors(reading.errors);
+			return;
+		}
 		// From here on this build is the view's while no other content was read: a later reading that
 		// finds what is being built ends at once, and must not take the build's place.
 		const replaced = () => this.disposed || this.shownVersion !== readVersion;
 		let built: IBaseHalfWorldBuilt | undefined;
 		try {
 			// With the meshes and the checks together, each pair of objects that share space comes with the mesh of that space.
-			built = await this.engineService.build(key, reading.world, { meshes: true, checks: true, ...(read.used ? { used: read.used } : {}), ...(read.boards ? { boards: read.boards } : {}) });
+			built = await this.engineService.build(key, reading.world, { meshes: true, checks: true, ...(read.used ? { used: read.used } : {}), ...(read.boards ? { boards: read.boards } : {}), ...(read.boardShared ? { boardShared: read.boardShared } : {}) });
 		} catch (error) {
 			if (!replaced()) {
 				this.logService.error('[BaseHalf] the engine failed to build a world', error);
@@ -423,7 +425,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			return;
 		}
 		if (!replaced()) {
-			this.showBuilt(built, scene, baseHalfWorldFileText(text));
+			this.showBuilt(built, scene, baseHalfWorldFileText(text), read);
 		}
 	}
 
@@ -452,11 +454,13 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		return this.sceneLoading;
 	}
 
-	private showBuilt(built: IBaseHalfWorldBuilt, scene: IBaseHalfWorldViewScene, text: string): void {
+	private showBuilt(built: IBaseHalfWorldBuilt, scene: IBaseHalfWorldViewScene, text: string, read: IBaseHalfWorldFileRead): void {
 		this.engineFailure = undefined;
 		this.editable = baseHalfWorldEditable(text);
 		const resource = this.resource;
 		const workspaceFolder = this.workspaceFolder;
+		// The parameters the world takes from shared files are shown from the texts the world was read with, each file by its path from the workspace folder.
+		this.sharedNumbers = baseHalfWorldSharedNumbers(read.reading.world?.sharedParameters, read.shared, file => resource && workspaceFolder ? baseHalfWorldUsedFilePath(workspaceFolder, resource, baseHalfWorldUsedPath(resource.path, file)) : file);
 		const selectedFile = this.selection ? baseHalfWorldFileOfObject(this.selection.object, this.objects) : undefined;
 		this.objects = built.objects.map(object => ({
 			name: object.name,
@@ -572,6 +576,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.interferences = [];
 		this.meshes = [];
 		this.editable = undefined;
+		this.sharedNumbers = [];
 		this.parts = new Map();
 		this.refusal = undefined;
 		this.scene?.setBodies([]);
@@ -923,15 +928,23 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		return problem;
 	}
 
-	/** Writes what was typed into a field of the panel: into the world's file, or into the file of the part the selected object is taken from. */
+	/**
+	 * Writes what was typed into a field of the panel: into the world's file,
+	 * into the file of the part the selected object is taken from, or, for a
+	 * shared parameter, into the file it is written in.
+	 */
 	private writeNumber(field: IBaseHalfWorldNumbersField, typed: string): Promise<BaseHalfWorldNumberWritten> {
-		const resource = field.file === 'part' ? (this.selection ? this.parts.get(this.selection.object)?.resource : undefined) : this.resource;
-		if (!resource) {
+		const world = this.resource;
+		const resource = field.file === 'part' ? (this.selection ? this.parts.get(this.selection.object)?.resource : undefined)
+			: field.file === 'shared' ? (world && field.sharedFile !== undefined ? world.with({ path: baseHalfWorldUsedPath(world.path, field.sharedFile) }) : undefined)
+				: world;
+		if (!resource || !world) {
 			return Promise.resolve({ problem: localize('basehalf.world.fileGone', "The file of this number is not shown any more.") });
 		}
 		this.host.noteUserInteraction();
 		this.showRefusal(undefined);
-		return this.writing.typed(resource, field.place, typed, field.change);
+		// A shared parameter is a size of the world that is shown: what the world would be refused for is not written.
+		return this.writing.typed(resource, field.place, typed, field.change, field.file === 'shared' ? world : undefined);
 	}
 
 	/** Says why a change of a hand was not written, in the panel of numbers and, while that is hidden, in the strip. Without a reason, what was said goes. */
@@ -955,10 +968,11 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	}
 
 	/**
-	 * Fills the panel of numbers from the files: the parameters of the world,
-	 * where the selected object stands, and the step that made the selected
-	 * face. The step of an object taken from another file is read from that
-	 * file, which is where a change of it is written.
+	 * Fills the panel of numbers from the files: the parameters the world
+	 * takes from shared files, each under its file, the parameters of the
+	 * world, where the selected object stands, and the step that made the
+	 * selected face. The step of an object taken from another file is read
+	 * from that file, which is where a change of it is written.
 	 */
 	private showNumbers(): void {
 		const shown = ++this.numbersShown;
@@ -970,7 +984,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			? localize('basehalf.world.numbers.noObject', "No object selected")
 			: !selection.face ? localize('basehalf.world.numbers.noFace', "No face selected") : undefined;
 		const part = selection?.face ? this.parts.get(selection.object) : undefined;
-		const show = (read?: IBaseHalfWorldNumbersPart) => this.numbers.show(baseHalfWorldNumbers(this.editable, selection, read), quiet);
+		const show = (read?: IBaseHalfWorldNumbersPart) => this.numbers.show(baseHalfWorldNumbers(this.editable, selection, read, this.sharedNumbers), quiet);
 		if (!selection || !part) {
 			show();
 			return;

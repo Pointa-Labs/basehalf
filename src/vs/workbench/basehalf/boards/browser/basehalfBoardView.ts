@@ -10,7 +10,7 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Color } from '../../../../base/common/color.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { FileAccess } from '../../../../base/common/network.js';
 import { basename, isEqual } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -30,6 +30,7 @@ import { IBaseHalfCardDetailState } from '../../navigation/common/basehalfCanvas
 import { BaseHalfSetting } from '../../shell/common/basehalfConfiguration.js';
 import { BASEHALF_BOARD_SELECTED } from '../../ui/common/basehalfColors.js';
 import { installBaseHalfWorldViewGestures } from '../../worlds/browser/basehalfWorldViewGestures.js';
+import { BaseHalfWorldFileReads, baseHalfWorldReadVersion, IBaseHalfWorldUsedFileRead } from '../../worlds/common/basehalfWorldUsedFiles.js';
 import { baseHalfBoardDrawing, BaseHalfBoardDrawItem } from '../common/basehalfBoardDrawing.js';
 import {
 	BASEHALF_BOARD_MAX_ZOOM,
@@ -90,9 +91,10 @@ type BoardViewState = 'building' | 'built' | 'fileErrors' | 'failed' | 'missing'
 /**
  * The board view of Card Detail (docs/specs/boards.md, "The board view"): a
  * board file built by the engine and drawn flat, so that it can be moved,
- * zoomed, turned over, and pointed in. It follows its file: when the file
- * changes it builds again and keeps the place, the zoom, the side, and, by
- * its name, what is selected. What is selected is what agents see.
+ * zoomed, turned over, and pointed in. It follows its file and the files
+ * that one shares sizes with: when one of them changes it builds again and
+ * keeps the place, the zoom, the side, and, by its name, what is selected.
+ * What is selected is what agents see.
  */
 export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetailSurfaceInstance {
 
@@ -119,8 +121,11 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	private resource: URI | undefined;
 	private path = '';
 	private engineKey: string | undefined;
-	/** The version of the file that is shown or was last tried. */
+	/** The version of the file, and of the files it shares sizes with, that is shown or was last tried. */
 	private shownVersion: string | undefined;
+	/** The files the shown board shares sizes with, which the view follows as its own file (docs/specs/worlds.md, "Sizes that files share"). */
+	private sharedFiles: readonly URI[] = [];
+	private readonly sharedWatches = this._register(new DisposableMap<string>());
 	private loads = 0;
 	private builds = 0;
 	private workingTimer: number | undefined;
@@ -295,19 +300,36 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	private followFile(resource: URI): void {
 		const check = this._register(new RunOnceScheduler(() => void this.load(), FILE_CHANGE_DELAY_MS));
 		this._register(this.fileService.watch(resource));
+		// The files the board shares sizes with are followed as its own: one that changes, appears, or goes builds the board again.
 		this._register(this.fileService.onDidFilesChange(event => {
-			if (event.contains(resource)) {
+			if (event.contains(resource) || this.sharedFiles.some(file => event.contains(file))) {
 				check.schedule();
 			}
 		}));
 		this._register(this.fileService.onDidRunOperation(event => {
-			if (isEqual(event.resource, resource) || (event.target && isEqual(event.target.resource, resource))) {
+			if ([resource, ...this.sharedFiles].some(file => isEqual(event.resource, file) || (event.target && isEqual(event.target.resource, file)))) {
 				check.schedule();
 			}
 		}));
 	}
 
-	/** Reads the file and builds the board, unless what is shown is what the file holds. */
+	/** Follows the files the board was read with, in place of those it was read with before. Each is watched, since one outside the workspace folder is watched by nothing else. */
+	private followShared(files: readonly IBaseHalfWorldUsedFileRead[]): void {
+		const next = new Map(files.map(file => [file.resource.toString(), file.resource]));
+		for (const id of [...this.sharedWatches.keys()]) {
+			if (!next.has(id)) {
+				this.sharedWatches.deleteAndDispose(id);
+			}
+		}
+		for (const [id, file] of next) {
+			if (!this.sharedWatches.has(id)) {
+				this.sharedWatches.set(id, this.fileService.watch(file));
+			}
+		}
+		this.sharedFiles = [...next.values()];
+	}
+
+	/** Reads the file, and the files it shares sizes with, and builds the board, unless what is shown is what the files hold. */
 	private async load(): Promise<void> {
 		const resource = this.resource;
 		const key = this.engineKey;
@@ -316,23 +338,37 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		}
 		// A later reading takes the place of this one while this one reads.
 		const load = ++this.loads;
+		const stale = () => this.disposed || load !== this.loads;
 		let text: string;
-		let version: string;
+		let fileVersion: string;
 		try {
 			const content = await this.fileService.readFile(resource);
-			if (this.disposed || load !== this.loads) {
+			if (stale()) {
 				return;
 			}
-			version = baseHalfBoardVersion(content);
-			if (version === this.shownVersion) {
+			fileVersion = baseHalfBoardVersion(content);
+			// The file is as it is shown, and the board shares sizes with no other.
+			if (fileVersion === this.shownVersion) {
 				return;
 			}
-			text = content.value.toString();
+			text = baseHalfBoardFileText(content.value.toString());
 		} catch (error) {
-			if (!this.disposed && load === this.loads) {
+			if (!stale()) {
 				this.shownVersion = undefined;
+				this.followShared([]);
 				this.showInPlace('missing', localize('basehalf.board.missing', "This board file can't be read: {0}", getErrorMessage(error)));
 			}
+			return;
+		}
+		// The files the board shares sizes with are read before it, and given to the engine with its text.
+		const reads = new BaseHalfWorldFileReads(this.fileService, resource);
+		const shared = await reads.shared(text, resource.path);
+		if (stale()) {
+			return;
+		}
+		this.followShared(reads.files);
+		const version = baseHalfWorldReadVersion(fileVersion, reads.files);
+		if (version === this.shownVersion) {
 			return;
 		}
 		this.shownVersion = version;
@@ -341,7 +377,7 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.setWorking(true);
 		let built: IBaseHalfBoardBuilt | undefined;
 		try {
-			built = await this.engineService.build(key, baseHalfBoardFileText(text), { board: true });
+			built = await this.engineService.build(key, text, { board: true, ...(shared ? { shared } : {}) });
 		} catch (error) {
 			if (!replaced()) {
 				this.setWorking(false);

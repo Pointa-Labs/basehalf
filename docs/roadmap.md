@@ -340,7 +340,7 @@ card and in its view. A part is a solid, a board is a board with its copper,
 and a board with a microcontroller runs its firmware.
 The owning specifications are [worlds](specs/worlds.md) (D161),
 [boards](specs/boards.md) (D162), and
-[running a board](specs/board-running.md) (D163).
+[running a board](specs/board-running.md) (D163, D164).
 
 Done means:
 
@@ -362,12 +362,14 @@ Done means:
 
 Current status (2026-11-29, on the branch `feat/world-engine`, not on
 `main`): the three engines and their commands are built; the cards, the
-world view with changes by hand, and the board view are built; a run is in
-the command and not yet in the view; shared sizes are in the commands and
-not yet in the window. Not started, each with its own part of a
-specification first: parts on a bus and analog parts in a run, a second
-family of microcontrollers, custom logic as a chip, joints and motion over
-time in a world, and files of other tools brought in.
+world view with changes by hand, and the board view are built; shared
+sizes are in the commands and in the window; a run is in the command and
+not yet in the view. Logic of one's own (D164) is read as the gates a
+synthesizer wrote and has its simulator, and is not yet run on a board.
+Not started, each with its own part of a specification first: parts on a
+bus and analog parts in a run, a second family of microcontrollers, logic
+as a bit file and as silicon, joints and motion over time in a world, and
+files of other tools brought in.
 
 ## Current Execution Order
 

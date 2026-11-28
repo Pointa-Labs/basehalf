@@ -6,6 +6,7 @@
 import { createScanner, findNodeAtLocation, JSONPath, Node, ParseError, parseTree, SyntaxKind } from '../../../base/common/json.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 import { readBaseHalfWorld } from './basehalfWorldReader.js';
+import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 
 /**
  * The changes a hand makes to a world file (docs/specs/worlds.md, "Changing
@@ -430,9 +431,14 @@ export type BaseHalfWorldTypedCheck =
 	| { readonly value: BaseHalfWorldEditValue; readonly text: string; readonly problem?: undefined }
 	| { readonly problem: string; readonly value?: undefined; readonly text?: undefined };
 
-/** The parameters of a file that an expression at a place can use: all of them, or for a parameter those named before it. */
-function parametersFor(root: Node, path: JSONPath): Map<string, number> {
-	const parameters = new Map<string, number>();
+/**
+ * The parameters of a file that an expression at a place can use: all of
+ * them, or for a parameter those named before it. `shared` are the
+ * parameters the file takes from the files it shares sizes with, which are
+ * known before its own.
+ */
+function parametersFor(root: Node, path: JSONPath, shared: ReadonlyMap<string, number>): Map<string, number> {
+	const parameters = new Map<string, number>(shared);
 	const own = path[0] === 'parameters' ? path[1] : undefined;
 	for (const property of fieldOf(root, 'parameters')?.children ?? []) {
 		const key = property.children?.[0];
@@ -458,15 +464,33 @@ function parametersFor(root: Node, path: JSONPath): Map<string, number> {
 	return parameters;
 }
 
+/** What a typed text is checked with, beside the text of its file. */
+export interface IBaseHalfWorldTypedWith {
+	/**
+	 * The files the file shares sizes with, as they were gathered
+	 * (docs/specs/worlds.md, "Sizes that files share"): the file is read with
+	 * them, and an expression may name their parameters.
+	 */
+	readonly shared?: IBaseHalfWorldSharedFiles;
+	/**
+	 * For a file whose parameters another file takes: what that other file
+	 * would be refused for with this text of the file, in the reader's
+	 * words, or nothing. A file that is no world itself, as a board file is,
+	 * is checked by this alone.
+	 */
+	readonly refused?: (next: string) => string | undefined;
+}
+
 /**
  * Checks what was typed for a place of a world file before it is written. A
  * number is written as a number, and anything else is an expression that
- * the file's parameters can work out; a parameter uses only those named
- * before it, as the reader says. The file with the value must still read as
- * a world: a radius of 0 is not written either, and the reader's words say
- * why.
+ * the file's parameters can work out, with those of the files it shares
+ * sizes with; a parameter uses only those named before it, as the reader
+ * says. The file with the value must still read as a world: a radius of 0
+ * is not written either, and the reader's words say why. So it is for a
+ * file that takes its parameters, where `checked.refused` asks it.
  */
-export function checkBaseHalfWorldTyped(text: string, place: string, typed: string): BaseHalfWorldTypedCheck {
+export function checkBaseHalfWorldTyped(text: string, place: string, typed: string, checked: IBaseHalfWorldTypedWith = {}): BaseHalfWorldTypedCheck {
 	const trimmed = typed.trim();
 	if (trimmed.length === 0) {
 		return { problem: 'A number or an expression is expected.' };
@@ -475,6 +499,7 @@ export function checkBaseHalfWorldTyped(text: string, place: string, typed: stri
 	if (!root) {
 		return { problem: 'The file is not JSON, so nothing is written into it.' };
 	}
+	const before = readBaseHalfWorld(text, { shared: checked.shared });
 	let value: BaseHalfWorldEditValue;
 	if (TYPED_NUMBER.test(trimmed)) {
 		value = Number(trimmed);
@@ -482,14 +507,21 @@ export function checkBaseHalfWorldTyped(text: string, place: string, typed: stri
 			return { problem: `"${trimmed}" is too large to be a number.` };
 		}
 	} else {
-		const parameters = parametersFor(root, baseHalfWorldEditPath(place));
-		try {
-			evaluateBaseHalfWorldExpression(trimmed, name => parameters.get(name));
-		} catch (error) {
-			if (error instanceof BaseHalfWorldExpressionError) {
-				return { problem: `"${trimmed}" cannot be worked out: ${error.message}.` };
+		// A file that is no world itself and whose parameters another file takes has its expressions worked out by the reader of that file, below.
+		if (before.world || !checked.refused) {
+			const shared = new Map<string, number>();
+			for (const name of before.world?.sharedParameters?.keys() ?? []) {
+				shared.set(name, before.world!.parameters.get(name)!);
 			}
-			throw error;
+			const parameters = parametersFor(root, baseHalfWorldEditPath(place), shared);
+			try {
+				evaluateBaseHalfWorldExpression(trimmed, name => parameters.get(name));
+			} catch (error) {
+				if (error instanceof BaseHalfWorldExpressionError) {
+					return { problem: `"${trimmed}" cannot be worked out: ${error.message}.` };
+				}
+				throw error;
+			}
 		}
 		value = trimmed;
 	}
@@ -498,9 +530,13 @@ export function checkBaseHalfWorldTyped(text: string, place: string, typed: stri
 		return { problem: 'The file has no such number any more.' };
 	}
 	// A file that read as a world before reads as one after: what the reader refuses is not written.
-	const after = readBaseHalfWorld(next);
-	if (after.errors && !readBaseHalfWorld(text).errors) {
+	const after = readBaseHalfWorld(next, { shared: checked.shared });
+	if (after.errors && !before.errors) {
 		return { problem: after.errors[0]?.message ?? 'The file would not be a world.' };
+	}
+	const refused = checked.refused?.(next);
+	if (refused !== undefined) {
+		return { problem: refused };
 	}
 	return { value, text: next };
 }

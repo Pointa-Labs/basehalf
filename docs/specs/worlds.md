@@ -497,10 +497,38 @@ files is changed in two and forgotten in the third.
   parameter with the file it is from, and changing it changes that file.
 - The command reads shared files as it reads the world.
 
-Built (2026-11-29) in the readers of both files and in the two commands.
-In the window, the card and the view following a shared file, and the
-panel of numbers showing a shared parameter with its file, are not built
-yet: a file that shares sizes is refused there at each file it names.
+Built (2026-11-29) in the readers of both files, in the two commands, and
+in the window. What the window does, where the list above leaves it open
+(decided 2026-11-29, with the window):
+
+- Wherever the window reads a world file or a board file, it reads the
+  files that file shares first, from the folder of the file that names
+  them, and gives them to the reader: for the file of a card or a view,
+  for each world file a world uses, and for each board a world names. A
+  file is read once for a build, however many files share it.
+- The card and the open view of a world, and those of a board, follow
+  each shared file as a world follows the files it uses: a change of it, a
+  deletion, a rename, and a shared file that appears build again what
+  shares it, through however many files. The card shows the picture it has
+  until the new one is made.
+- A kept picture, of a world and of a board, records each shared file
+  with the version of its content, or that it was not there, with the
+  files a world uses. It holds only while each still has that version,
+  also in the next window. So does the picture of a file that could not
+  be read as what it is: the error may be the shared file's, and goes when
+  that file is put right.
+- What a worker keeps of a file it built, it keeps for the text of the
+  file and the texts of the files it shares: a changed size is never
+  answered from what was built before.
+- The panel of numbers shows the parameters a world takes from shared
+  files under the path of each file, and a change there is written into
+  that file ([changing a world by hand](#changing-a-world-by-hand)). A
+  board has no panel of numbers yet: its shared sizes are changed in the
+  world view of a world that shares them, or in Source.
+- A change of a hand in a file that shares sizes is checked with the
+  shared files as they are then: an expression may name a shared
+  parameter, and a value with which the file would be no world is not
+  written.
 
 ## A board in a world
 
@@ -609,11 +637,21 @@ What the solid is, where the list above leaves it open (decided
   libraries, which the worker of worlds loads for the first world that
   names a board, and not before. A world without a board loads nothing of
   boards. Where the bundle cannot be loaded, the board fails alone, in
-  words that say so, and the other objects are drawn.
+  words that say so, and the other objects are drawn. That failure is
+  not the file's: the card shows what was drawn, and nothing of that
+  build is kept, so the next window builds again. A build is asked to be
+  forgotten when the view that asked for it closes; when that reaches
+  the worker while it loads the bundle for that build, the bodies of the
+  build are let go as soon as it has answered.
 - The card and the view follow the board file: a change of it, and a
   board file that appears or goes, builds the world again, and the kept
   picture of a world records the board file with the files the world
-  uses. A selected face of a board is told to agents as a face of any
+  uses. The kept picture of a world that names a board, through however
+  many files, also records the version of the libraries of boards, told
+  from their file in the application by the time it was written and its
+  size: a BaseHalf with other libraries makes that picture again. The
+  picture of a world without a board records none and never asks for it.
+  A selected face of a board is told to agents as a face of any
   object is, with its step, the part or the hole of the board it is
   (`U1.end`); the panel of numbers shows where the board stands, and no
   step, since a board's steps are in no world file.
@@ -755,12 +793,18 @@ this command.
   be taken from its file, the face says that error, which names the file,
   and under it the place of the object in the world file.
 - When the engine itself fails, or the file cannot be read, the grey face
-  says so in words. That is not kept: the next window builds again.
+  says so in words. That is not kept: the next window builds again. So it
+  is for a build in which something failed that is not the files', as
+  the libraries of boards that could not be loaded
+  ([a board in a world](#a-board-in-a-world)): the card shows what built,
+  and it is not kept.
 - The picture is kept for the file's path and the version of its content. A
   world file under a new name is built again there.
 - The picture of a world that uses other files is of all of them. What is
   kept with it records each file the world uses, through however many
-  files, with the version of its content, or that it was not there; the
+  files, and each file one of them shares sizes with
+  ([sizes that files share](#sizes-that-files-share)), with the version
+  of its content, or that it was not there; the
   counts of the mark are kept too, so that a card is marked without a
   build. The kept picture holds only while the world file and every one
   of those files still have their versions: a picture made before a part
@@ -868,6 +912,10 @@ file, as after any change of it: there is no second state beside the file.
 - **The numbers.** The world view has a panel of numbers at its right, which
   a button of Card Detail's header shows and hides; the view remembers which
   for the window. The panel shows, from the top:
+  - the parameters the world takes from the files it shares sizes with
+    ([sizes that files share](#sizes-that-files-share)), each with its
+    name: those of one file together, under the path of that file from
+    the workspace folder, in the order the world has them;
   - the world's `parameters`, each with its name;
   - while an object is selected, where it stands: `at` and `rotate`, three
     numbers each;
@@ -878,7 +926,10 @@ file, as after any change of it: there is no second state beside the file.
   For an object taken from another file, the object's place is in the
   world's own file and its step is in the part's file: the panel says the
   part's file above the step, and a change there is a change of that file,
-  and so of every world that uses the part.
+  and so of every world that uses the part. A shared parameter is in the
+  file that is said above it, the file it is written in, also when the
+  world reaches that file through another: a change there is a change of
+  that file, and so of every file that shares it.
 - **Where the panel is.** The panel is shown when a world first opens. It
   lies over the top right of the world, 288 pixels wide, and the world keeps
   its size and its look when the panel comes and goes. It is as tall as what
@@ -908,7 +959,11 @@ file, as after any change of it: there is no second state beside the file.
   the panel says "No object selected" under the parameters, and with an
   object selected by a line of the strip "No face selected" under where it
   stands. The parameters of a part's file are not shown: the fields of its
-  step show the expressions that use them.
+  step show the expressions that use them. The shared parameters have the
+  heading "Parameters" as the world's own have, with the file above it as
+  the step of a part has its file; a shared file that gives the world no
+  parameter is not listed. They are read from the text of the shared file
+  as it was when the world was built.
 - **A field** shows what the file has: a number as written, or an
   expression as written. Typing a number or an expression and pressing
   Enter, or leaving the field, writes it. The arrow keys up and down change
@@ -922,13 +977,20 @@ file, as after any change of it: there is no second state beside the file.
     with its digits written out: `2.50` is written `2.5`, and never
     `1e-7`. Anything else is an expression and is written in quotes as it
     was typed. A parameter's expression uses the parameters named before
-    it, as the file reads them.
+    it, as the file reads them. In a file that shares sizes, an expression
+    may name a shared parameter; the expression of a shared parameter
+    uses the parameters of its own file that are named before it, and
+    those that file shares.
   - An arrow key keeps as many decimals as the number or the step has: 0.2
     and 0.1 make 0.3.
   - A value with which the file would be no world is not written either: a
     radius of 0, a box without a height. The field says the words the file
     would be refused with. Such a file would build nothing, where a step
-    that fails still shows the rest (what does not build, below).
+    that fails still shows the rest (what does not build, below). A value
+    of a shared parameter with which the world that is shown would be no
+    world is not written either, in the words the world would be refused
+    with: a width of 0 in the file of sizes leaves a box of the world
+    without a size.
   - After a write the field keeps the keyboard, shows the value as the file
     has it, and has that text selected, also through the build that
     follows: the next number is typed at once. A field of a number that the
@@ -987,9 +1049,12 @@ file, as after any change of it: there is no second state beside the file.
   ([exact undo](exact-undo.md#changing-files-in-place)): Cmd+Z in the world
   view puts the file back, and the world follows. A file with changes that
   are not saved in Source is not changed: the panel says so.
-  - A step is named for what it did: "Change wall" for a parameter,
-    "Change radius of post" for a number of a step, "Move lid" and "Turn
-    lid" for where an object stands, "Remove lid".
+  - A step is named for what it did: "Change wall" for a parameter, of
+    the world's own file or of a shared one, "Change radius of post" for a
+    number of a step, "Move lid" and "Turn lid" for where an object
+    stands, "Remove lid". A change of a shared parameter is one step, of
+    the shared file: undo puts that file back, and every card and view
+    that shares it follows.
   - Cmd+Z and Shift+Cmd+Z in a field of the panel undo and redo the
     field's own typing while it holds text that is not written, and
     otherwise the steps of the canvas, as on the world.
@@ -1005,7 +1070,8 @@ file, as after any change of it: there is no second state beside the file.
     text; at the top of the panel for a move or a removal, and in the
     strip while the panel is hidden. The reason goes with the next change
     or selection. A part outside the workspace folder is refused there
-    too: a step changes files of the workspace.
+    too, and so is a shared file outside it: a step changes files of the
+    workspace.
 - **What does not build.** A change that makes a step fail is written like
   any other: the file is the user's, the strip says what failed, and undo
   takes it back.
@@ -1185,6 +1251,26 @@ theme's colour of an error, as the strip's words have.
     error of a shared file's parameters, and a file that would share
     itself are each an error at their place, in words that name the
     files. A file reached twice gives its parameters once.
+32. In a window that shows a file of sizes, a board that shares it, a
+    tray in a folder of its own that shares it, and a world that holds
+    the tray and the board: the width changed in the one file shows on
+    the card of the board, of the tray, and of the world within two
+    seconds, and in the open view of each, which keeps its look. With the
+    file of sizes taken away, each card says the error that names it, and
+    with it back each shows its picture. The next window makes no picture
+    again while the sizes are as they were, and makes each again after a
+    size changed while no window was open. The panel of the world shows
+    the width under `sizes.world.json`; 70 typed there changes that one
+    value of that file and nothing of the world's own, a width with which
+    the world would be no world is not written, and Cmd+Z puts the file
+    of sizes back byte for byte.
+33. The kept picture of a world with a board is made again by a BaseHalf
+    whose libraries of boards have another time or size, and that of a
+    world without a board is not, and asks nothing of them. With
+    libraries that cannot be loaded, the card of the world shows what
+    built with its mark, nothing of that build is kept, and the next
+    window builds again. A view that closes while its first build waits
+    for the libraries leaves no bodies in the worker.
 
 ## Verification
 
@@ -1245,6 +1331,43 @@ theme's colour of an error, as the strip's words have.
   kept picture. The smoke suite `boards` builds a tray with the measured
   board on the card of the world, with the engine's libraries loaded by
   the worker of worlds, changes the board, and takes the board away.
+- Unit tests of sizes that files share in the window: the files a file is
+  read with (each once however many share it, named from the folder of
+  the file that is read for, a shared file that is not there listed to be
+  followed, a path from one folder to another and back); what the worker
+  of worlds does, with its builders and the libraries replaced (a board
+  read with its shared files and kept by their texts, libraries that
+  cannot be loaded said as a failure that is not the files', a key
+  forgotten while its build waits for the libraries, the oldest keys let
+  go); the kept pictures of worlds and of boards (the shared files and
+  the libraries of boards recorded and held to, a build with such a
+  failure not kept and the entry it replaced taken away); the two picture
+  services with the engine replaced (a changed, a missing, and an
+  appearing shared file told and built, also in the next window); the
+  world view and the board view (a change, a going, an appearing, and a
+  rename of a shared file, with the look kept); the panel (the shared
+  parameters under their files, a typed number as one step of the shared
+  file, undo, a value the world would be refused for, an expression of a
+  shared parameter in the world's own file, a move and a removal in a
+  world that shares sizes); and the check of a typed text with shared
+  files: criteria 32 and 33.
+- The smoke suites: `boards` writes a file of sizes, a board, and a world
+  that share it, changes the width in the one file with both cards
+  followed within three seconds, takes the file away and brings it back;
+  `worlds` opens a world that shares sizes, has an agent change a size,
+  types one into the panel, is refused a width of 0, and undoes, with the
+  file of sizes compared byte for byte.
+- Seen in a real window on 2026-11-29, on a fixture of a file of sizes, a
+  board, a tray in a folder of its own, and a product: the width changed
+  on disk showed on the board's card after 340 ms, on the product's
+  after 395 ms, and on the tray's after 200 ms; the open world view built
+  again 387 ms after such a change and 94 ms after a width typed into
+  the panel, and the open board view after 349 ms. A reload of the
+  window with nothing changed started neither worker; with the file of
+  the libraries of boards given another time, the product's picture was
+  made again and the tray's was not; with that file moved away, the
+  product's card showed the tray alone with "1 object could not be
+  built", no entry was kept, and the next window built the board again.
 - The smoke suite `worlds` in a fixture workspace: criteria 7 to 9, with
   the picture read back from the window; and, with a world of two files,
   criterion 14 for the open view and for the card, each within two

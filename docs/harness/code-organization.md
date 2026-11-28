@@ -93,7 +93,11 @@ history still finds its file.
   of the libraries, and loads them when a world names a board; in a
   window, the worker of worlds (`extensions/basehalf/world-engine-src/`)
   reads the text of a board with what makes its solid, and loads the
-  bundle of the libraries for the first world that names one. The window's
+  bundle of the libraries for the first world that names one. What that
+  worker does with a build and with a key that is forgotten is
+  `worlds/common/basehalfWorldWorkerBuilds.ts`, which its bundle imports,
+  so that it is tested without a worker; the worker's own file gives it
+  the kernel's module, the libraries, and the window's messages. The window's
   worker that builds boards is `extensions/basehalf/board-worker-src/`,
   built into `extensions/basehalf/board-worker-out/boardWorker.js`: it
   holds BaseHalf's own part of the engine and loads the same bundle of the

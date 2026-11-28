@@ -5,6 +5,7 @@
 
 import assert from 'assert';
 import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
+import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IBaseHalfAgentSelectionBoard } from '../../../agentArea/common/basehalfAgentSelection.js';
@@ -186,6 +187,48 @@ suite('BaseHalf boards: the board view of Card Detail (D162)', () => {
 		await write(RIGHT_BOARD.replace('"name": "R1"', '"name": "R9"').replaceAll('"R1.', '"R9.'));
 		await until(() => view.board?.layout.parts[0].name === 'R9', 'the renamed part');
 		assert.deepStrictEqual([shown().selected, told.at(-1), view.look === look], [undefined, { path: 'main.board.json', board: {} }, true]);
+	});
+
+	test('a board is built with the files it shares sizes with, and a change of one of them, its going, and its appearing build again and keep the look', async () => {
+		const SIZES = BOARD_RESOURCE.with({ path: '/device/sizes.world.json' });
+		const sizes = (width: number) => `{ "world": 1, "parameters": { "board_w": ${width} }, "objects": [] }`;
+		const sized = RIGHT_BOARD.replace('"board": 1,', '"board": 1,\n\t"shared": ["sizes.world.json"],').replace('"rect": [20, 10]', '"rect": ["board_w", 10]');
+		const { view, state, engine, shown, until, root, fileService, click } = await createBoardView(store, sized);
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(20)));
+		await view.open(state);
+		/** How wide the board that is shown is, from its outline. */
+		const width = () => {
+			const xs = view.board!.layout.outline.map(point => point[0]);
+			return round(Math.max(...xs) - Math.min(...xs));
+		};
+		assert.deepStrictEqual({
+			state: shown().state, width: width(),
+			// The engine is given the texts of the shared files with the board's, named from the board's folder.
+			given: [engine.wanted[0].shared?.path, [...engine.wanted[0].shared?.texts ?? []]]
+		}, { state: 'built', width: 20, given: ['main.board.json', [['sizes.world.json', sizes(20)]]] });
+		click(-5, 0.3);
+		view.zoomBy(1);
+		const look = view.look;
+
+		// The size is changed in the one file: the board file is as it was, and the board is built again, wider, with what was selected.
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(24)));
+		await until(() => root.getAttribute('data-board-builds') === '2', 'the board of the changed size');
+		assert.deepStrictEqual({ width: width(), look: view.look === look, selected: shown().selected, texts: engine.texts[1] === engine.texts[0] }, { width: 24, look: true, selected: ['R1', '10k', '0603'], texts: true });
+
+		// The file of sizes is written again with what it holds: it is another version of it, and what is shown stays.
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(24)));
+		await until(() => engine.builds.length === 3, 'the board asked again');
+		assert.deepStrictEqual([width(), view.look === look], [24, true]);
+
+		// The file of sizes goes: the board is refused at the place that names it, in the reader's words.
+		await fileService.del(SIZES);
+		await until(() => shown().state === 'fileErrors', 'the board without its sizes');
+		assert.strictEqual([...root.querySelectorAll('.basehalf-board-view-file-errors li')][0]?.textContent?.includes('"sizes.world.json" is not there or cannot be read.'), true);
+
+		// It appears again, with another size: the board is built, seen from where it was.
+		await fileService.writeFile(SIZES, VSBuffer.fromString(sizes(30)));
+		await until(() => shown().state === 'built', 'the board with its sizes back');
+		assert.deepStrictEqual({ width: width(), look: view.look === look }, { width: 30, look: true });
 	});
 
 	test('a board that is not right lists each finding in the strip; a click on a line rings its place on its side, and moves the view only when the place is outside it', async () => {

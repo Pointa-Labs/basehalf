@@ -7,6 +7,7 @@ import assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
+import { Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -80,7 +81,8 @@ export class TestEngine implements IBaseHalfBoardEngineService {
 			throw new Error(this.failure);
 		}
 		const nothing = { ok: false, unconnected: 0, findings: 0, routing: undefined, board: undefined, picture: undefined, took: 1 };
-		const reading = readBaseHalfBoard(text, testFootprints);
+		// The board is read with the files the window gave with it, as the engine's worker reads it.
+		const reading = readBaseHalfBoard(text, testFootprints, wanted.shared);
 		if (!reading.board) {
 			return { ...nothing, errors: reading.errors };
 		}
@@ -143,6 +145,7 @@ export async function createBoardView(store: Pick<DisposableStore, 'add'>, text:
 	};
 	const pictures: IBaseHalfBoardPictureService = {
 		_serviceBrand: undefined,
+		onDidChangeBoard: Event.None,
 		peek: () => cardPicture,
 		last: () => cardPicture,
 		picture: async () => cardPicture ?? { ok: true, unconnected: 0, findings: 0 }

@@ -9,6 +9,7 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../base/co
 import { AppResourcePath, FileAccess } from '../../../../base/common/network.js';
 import { mark } from '../../../../base/common/performance.js';
 import { IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -22,6 +23,8 @@ export interface IBaseHalfBoardWanted {
 	readonly picture?: IBaseHalfBoardPictureRequest;
 	/** Asks for the board as it was built: where everything lies, the copper, and what the check found. */
 	readonly board?: boolean;
+	/** The files the board shares sizes with, already read, with which the engine reads the board (docs/specs/worlds.md, "Sizes that files share"). */
+	readonly shared?: IBaseHalfWorldSharedFiles;
 }
 
 /** A board file as the engine read and built it. */
@@ -109,7 +112,7 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 
 	build(key: string, text: string, wanted: IBaseHalfBoardWanted): Promise<IBaseHalfBoardBuilt | undefined> {
 		this.idle.clear();
-		const request: IBaseHalfBoardBuildRequest = { type: 'basehalf.board.build', id: this.nextId++, text, picture: wanted.picture, board: wanted.board ?? false };
+		const request: IBaseHalfBoardBuildRequest = { type: 'basehalf.board.build', id: this.nextId++, text, shared: wanted.shared && wanted.shared.texts.size > 0 ? wanted.shared : undefined, picture: wanted.picture, board: wanted.board ?? false };
 		return new Promise((resolve, reject) => {
 			const entry: IWaiting = { key, request, resolve, reject };
 			// A newer build of the same key takes the place of one that has not begun.
