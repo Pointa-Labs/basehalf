@@ -7966,3 +7966,64 @@ jschardet, whose license asks for a notice that the library is used.
 - Terms of use that BaseHalf may write later cannot forbid replacing jschardet or studying the program to that end.
 - The entry for the codicons still names the version VS Code recorded, 0.0.46-0; the attribution is the same.
 - The first run of the check on GitHub comes with the next push.
+
+## D161 — A world is a card that opens into 3D, built by BaseHalf's own engine from a file of steps (NEW, 2026-11-29)
+
+**Decision.** BaseHalf gets a new kind of card, the world. A world's file (`*.world.json`) is a list of steps in
+plain text: make a box, round these edges, hollow it, cut this opening. An engine of BaseHalf's own builds exact
+solids from the steps and shows them: the card shows a picture, and the card opens into a world a person can turn
+and point in. The agent in the Agent Area writes the file as it writes a note, a person changes the same file by
+working in the world, and a command runs the same engine without the window so that an agent can check and look at
+what it made. The canvas stays flat. The geometry kernel under the engine is SMLib of NVIDIA's USD BRep
+(Apache-2.0), compiled to WebAssembly with BaseHalf's operations written against it.
+[Worlds](specs/worlds.md) is the specification.
+
+**Why.** The owner, 2026-11-29: a product made of hardware should be as easy to make as software has become with
+agents, "言出法随": say what should change and the model changes, round after round, and then buy the parts and
+build it. The owner's words on each point of the decision, the same day:
+- where 3D lives: "沿着我们的这个画布做一个 3D 卡片。3D 卡片里面打开就是一个世界，在这个世界里面，用户怎么折腾都可以";
+- who the intelligence is: "这个 AI 还是屏幕另一半的 Agent";
+- how a person changes it: "所有逻辑都和我们在改一篇 note 一样：Agent 可以写一篇 note，我们人类也可以打开去编辑 note";
+- an engine and no second description beside it: "我们要做的是不是一套引擎，而不是一份描述性的文本？因为如果用描述性的文本，我们就得比如说定义什么是孔，还得定义这个孔怎么摆放";
+- whose engine: "我们可以基于宽松许可的引擎，再自己去迭代改进这种引擎，不用依赖那些不宽松的引擎", and of the kernel
+  chosen, after the measurements: "那个 NVIDIA 的，我觉得我们可以用";
+- what it is for beyond shapes: "我希望这个世界里除了静态物体，还可以有像芯片这样的数字孪生。因为我们的目的是让用户自由地创造硬件产品".
+
+What an agent has when it writes code, and a shape in BaseHalf lacked: a source that is text, an answer within
+seconds, checks that run, and a history. A file of steps gives the first and the last, the engine in the window and
+in a command the other two. The file holds no vocabulary of BaseHalf's own beside the operations: a hole is a
+cylinder taken out of the body, and "hole" is a word of neither the file nor the engine.
+
+Measured on 2026-11-29: three exact kernels under licences the [dependency policy](dependency-policy.md) allows
+each built the lower shell of a small desk device in nine steps to within 0.0003 mm³ of the volume an established
+kernel computes, in 93 ms, 281 ms, and about 1.4 s. The kernel chosen compiled on the owner's machine with the
+system's own compiler in 18 seconds, 234 of its 235 files as they are.
+
+**Considered.**
+- A 3D space in place of the canvas. Most of what a product is made of is flat: notes, drawings, schematics, lists
+  of parts, code. They stay cards, and a world is one card among them.
+- A kernel written from nothing. Each kernel in use holds three decades of work on the cases where rounding and
+  cutting fail. The kernel is taken, and changed where BaseHalf needs it to be.
+- The most complete open kernel. Its licence is a weak copyleft: a version changed by BaseHalf would stay under it.
+- A program in a general language as the file. An agent writes it well, but a hand cannot change it: a moved part
+  or a changed number has no one place in a program. A list of steps has one place for each.
+- A complete open CAD program of one of the measured kernels as the engine, driven as a second program. It built
+  the part with every step right and kept a changed part's later steps, but took about 1.4 s for each change, its
+  program is larger than BaseHalf's whole package, and it would be a second window's worth of interface to keep in
+  step with BaseHalf's.
+- A scene format of the film and simulation industries as the file. It holds results, not the steps that made them,
+  so it is a format to write for other programs, not the source.
+- Generating shapes with the providers of 3D models. They make meshes that look like a thing; a part that is made
+  needs exact sizes, and the agent already writes those.
+- The command for agents running in the window, as `--generate` does. An agent then checks a shape only while a
+  window is open. The engine runs in the command's own process.
+
+**Consequences.**
+- BaseHalf ships a geometry kernel. Its sources are fetched at a pinned commit and built by a script of the
+  repository; the built module is checked in with the record of what it was built from.
+- The first part is the file, the engine, the command, the card, and the view with pointing. Changing a world by
+  hand, several worlds in one with joints and motion, files brought in from other programs, checks between objects,
+  circuit boards and chips, and exact files for machining each follow with their own part of the specification.
+- What a person selects in a world is recorded for agents as a face by its name, so "this hole" has a meaning.
+- The skill for agents describes the format of a world file and the command.
+- Nothing of this is in a release until the first part passes its acceptance criteria in a real window.

@@ -1,0 +1,384 @@
+# Worlds
+
+Status: Draft (2026-11-29; the first part: the world file, the engine that
+builds it, the command for agents, the card, and the view)
+Decision: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
+Related: [the items a canvas shows](canvas-items.md),
+[canvas card placement](canvas-card-placement.md) (the size of a card),
+[opening and closing Card Detail](card-detail-opening.md),
+[the selection agents can see](selection-for-agents.md),
+[agent skill](agent-skill.md), [exact undo](exact-undo.md),
+[each part zooms by itself](zoom.md), [light and dark](light-and-dark.md),
+[dependency policy](../dependency-policy.md),
+[what the package holds](what-the-package-holds.md),
+[code organization](../harness/code-organization.md)
+
+## The rule
+
+**A world is a card that opens into 3D.** Its file is a list of steps in
+plain text: make a box, round these edges, hollow it, cut this opening.
+BaseHalf's own engine builds the solids from the steps, exactly, and shows
+them. An agent writes the file as it writes a note, a person changes the same
+file by working in the world, and the engine builds for both from the same
+steps.
+
+**The engine is one set of operations.** A step in the file, an action of a
+hand in the world, and the command an agent runs to check its work are the
+same operations of the same engine. BaseHalf adds no second description of a
+shape beside them.
+
+**The canvas stays flat.** A world is a place a card opens into, as a note is
+a page a card opens into. Schematics, drawings, lists of parts, and notes are
+cards of the folder's canvas beside the world's card.
+
+## Problem
+
+The owner wants a product made of hardware to be as easy to make as software
+has become with agents: say what should change, see it change, and repeat,
+until the parts can be bought and made. An agent that writes code has text
+sources, an answer within seconds, checks that run, and a history. For a
+shape it has none of them in BaseHalf:
+
+- Measured on 2026-11-22 on main: a file of a 3D model is a grey file card.
+  BaseHalf has no code that reads one.
+- An agent can make a shape only by driving another program that the user
+  installed, and BaseHalf shows nothing of it until a file is exported.
+- A person who points at a hole and says "make this bigger" points at
+  nothing an agent can read.
+
+Measured on 2026-11-29 on one machine: three exact geometry kernels under
+permissive licences each built the lower shell of a small desk device in
+nine steps (a box, two sets of rounded edges, a 2 mm shell, four posts, four
+blind holes, an obround opening, four vent holes, four rounded feet) to
+within 0.0003 mm³ of the volume an established kernel computes (34,004.5656
+mm³, 63 faces), in 93 ms, 281 ms, and about 1.4 s. So an engine of
+BaseHalf's own does not need a kernel written from nothing, and none that
+BaseHalf's [dependency policy](../dependency-policy.md) refuses.
+
+## Goals
+
+- A shape is a text file an agent can write, read, and change with the tools
+  it has for any file, and that git compares line by line.
+- The same file opens as a world a person can turn, look into, and point in.
+- What a person selects in a world is what an agent can see, as everywhere
+  in BaseHalf.
+- An agent can check what it built without the window: whether every step
+  built, how large the result is, and what it looks like.
+- Geometry is exact (planes, cylinders, cones, spheres, tori, and NURBS
+  between them), so that a part can later be written for machining as well
+  as for printing: a mesh can be made from exact geometry, and not the
+  other way.
+- The engine is BaseHalf's own to change: every part of it is under a
+  licence the dependency policy allows, and its sources build from the
+  repository.
+
+## Non-goals
+
+These are meant, and each needs its own part of this specification before
+it is built. Until then the engine does not have them:
+
+- Changing a world by hand (moving an object, changing a number, deleting).
+- Several worlds in one, joints, and motion.
+- Files brought into a world: exact files of other programs, meshes, boards.
+- Checks between objects: interference, clearances, wall thickness.
+- Circuit boards, chips, firmware that runs, and signals (the digital twin).
+- Writing exact exchange files for machining.
+
+Never meant:
+
+- A 3D canvas. Cards are not placed in space.
+- Drawing tools for building a part from nothing by hand: sketching with
+  constraints, sculpting, editing vertices. A person changes what is there
+  and says what is to be made.
+- A model that answers requests. The agent is the one in the Agent Area.
+
+## Terms
+
+- **World file**: a file whose name ends in `.world.json`.
+- **Object**: one named thing in a world. Its **body** is the solid the
+  engine built for it.
+- **Step**: one operation in an object's list, with a name of its own in
+  that object.
+- **Face name**: the name of a face of a body, made of the name of the step
+  that made the face and of what the face is in that step.
+- **Engine**: the geometry kernel, compiled to WebAssembly, and BaseHalf's
+  code that reads a world file and builds its bodies with the kernel.
+- **Report**: what the engine says about a world it built: for each object
+  whether each step built, and the measures of the body.
+
+Lengths are millimetres and angles are degrees, everywhere, with no field
+that changes it. `x` is to the right, `y` away from the viewer, and `z` up.
+
+## The world file
+
+A world file is JSON. BaseHalf reads comments (`//` and `/* */`) and a comma
+after the last entry, so that an agent or a person can annotate a step; what
+BaseHalf writes into the file is strict JSON, and it changes only the values
+it means to change.
+
+```json
+{
+  "world": 1,
+  "parameters": { "wall": 2, "length": 100 },
+  "objects": [
+    {
+      "name": "shell",
+      "color": "#d9dde2",
+      "steps": [
+        { "name": "body", "do": "box", "from": ["-length/2", -35, 0], "to": ["length/2", 35, 30] },
+        { "name": "corners", "do": "fillet", "edges": { "along": "z" }, "radius": 8 },
+        { "name": "rim", "do": "fillet", "edges": { "around": "body.-z" }, "radius": 3 },
+        { "name": "hollow", "do": "shell", "wall": "wall", "open": ["body.+z"] },
+        { "name": "post", "do": "cylinder", "from": [40, 25, "wall"], "to": [40, 25, 22], "radius": 3.5,
+          "copies": [[-80, 0, 0], [0, -50, 0], [-80, -50, 0]] },
+        { "name": "usb", "do": "extrude", "mode": "cut", "plane": "yz", "at": [44, 0, 12],
+          "profile": { "slot": [9, 3.4] }, "span": [0, 12] }
+      ]
+    }
+  ]
+}
+```
+
+- `world` is the version of the format, `1`. A file with a larger number
+  was written for a later BaseHalf: it shows as a world that cannot be built
+  here, and BaseHalf changes nothing in it.
+- `parameters` names numbers. Every number of the file may be written as a
+  number or as an expression in a string: parameters, numbers, `+ - * /`,
+  parentheses, and `min`, `max`, `abs`, `sqrt`, `sin`, `cos`, `tan` (of
+  degrees), and `pi`. A parameter may use parameters named before it.
+- `objects` is the list of objects, drawn and reported in this order. Names
+  are unique in the file; a name is letters, digits, `-`, and `_`, starting
+  with a letter.
+- An object has `name` and `steps`, and may have `color` (`#rrggbb`), `at`
+  (a point its body is moved to, by default `[0, 0, 0]`), and `rotate`
+  (turns about the fixed axes `x`, then `y`, then `z`, about the origin,
+  before the move).
+
+### Steps that make a shape
+
+Each makes a solid and joins it to the object's body by its `mode`: `add`
+(the default) unites them, `cut` takes the solid out of the body, and `keep`
+keeps what both hold. The first step of an object makes its body and has no
+mode but `add`.
+
+| `do` | Fields | Faces |
+| --- | --- | --- |
+| `box` | `from`, `to`: two opposite corners | `-x`, `+x`, `-y`, `+y`, `-z`, `+z` |
+| `cylinder` | `from`, `to`: the ends of its axis; `radius` | `side`, `from`, `to` |
+| `cone` | `from`, `to`; `radius`: at `from` and at `to`, `[r1, r2]`, one of which may be 0 | `side`, `from`, `to` |
+| `sphere` | `center`, `radius` | `face` |
+| `torus` | `center`, `axis`, `radius` of the ring, `tube` | `face` |
+| `extrude` | `plane`, `at`, `profile`, `span` | `start`, `end`, and the profile's sides |
+| `revolve` | `plane`, `at`, `profile`, `axis`, `angle` (by default 360) | `start`, `end` (when less than 360), and the profile's sides |
+
+- A `plane` is `xy`, `yz`, or `zx`, or `{ "normal": [..], "right": [..] }`.
+  The profile is drawn in the plane's two directions `u` and `v`, and the
+  plane's normal is `u × v`: `xy` is `u = x`, `v = y`, normal `z`; `yz` is
+  `u = y`, `v = z`, normal `x`; `zx` is `u = z`, `v = x`, normal `y`. `at`
+  is the point of the world where the profile's own origin lies.
+- A `profile` is one closed outline: `{ "rect": [w, h] }`,
+  `{ "circle": r }`, `{ "slot": [length, width] }` (a rectangle with round
+  ends, long in `u`), or `{ "polygon": [[u, v], ...] }`. `center` moves it
+  in the plane, `round` rounds the corners of a `rect` or a `polygon`. Its
+  sides are named `side.1`, `side.2`, and so on in the order they are
+  given (a `rect`: `-v`, `+u`, `+v`, `-u`; a `circle`: `side`).
+- `span` is `[a, b]`: the solid lies between the distances `a` and `b` from
+  the plane, along its normal.
+- `axis` of a `revolve` is `u` or `v`, the line of the plane through `at`
+  that the profile turns about; the profile lies on one side of it.
+- `copies` makes the same solid again, moved by each offset in the list,
+  and joins every one by the step's mode. The faces of a copy have the names
+  of the first with the copy's number after the step's name: `post#2.side`.
+
+### Steps that change the body
+
+| `do` | Fields | Faces |
+| --- | --- | --- |
+| `fillet` | `edges`, `radius` | every new face is named by the step alone |
+| `chamfer` | `edges`, `distance` | the same |
+| `shell` | `wall`, `open`: the faces that are taken away | the step's name, then the name of the face it is the inside of: `hollow.body.-z`; the new rim is `hollow.rim` |
+
+### Naming faces and choosing edges
+
+- A face name is `step.face`, such as `body.+z` or `usb.side.2`. A name
+  also means every face whose name continues it after a dot: `usb.side` is
+  every side of `usb`, and `usb` every face that step made. Where a step has
+  copies, a name without a number means the faces of every copy.
+- A face that a later step cuts into pieces keeps its name on every piece.
+  A face that a later step removes is gone, and a step that names it fails
+  with "no face `body.+z` is left".
+- `edges` is one choice or a list of choices, whose edges are taken
+  together:
+  - `{ "between": ["a", "b"] }`: the edges where a face named `a` meets a
+    face named `b`;
+  - `{ "around": "a" }`: the edges around the faces named `a`;
+  - `{ "along": "z" }`: the straight edges parallel to an axis (`x`, `y`,
+    `z`, or a direction), of the whole body or `"of": "a"` faces;
+  - `{ "near": [x, y, z] }`: the one edge nearest to a point, which is what
+    a click in the world records.
+- A choice that finds no edge fails its step and says which choice.
+
+## Building
+
+1. BaseHalf reads the file. What is not JSON, a field the format does not
+   have, a value of the wrong kind, a name used twice, and an expression
+   that cannot be worked out are **errors of the file**: each names its
+   place (`objects[0].steps[3].radius`) and its line, and nothing is built.
+2. The engine builds each object by its steps, in order. A step that the
+   kernel cannot do is an **error of the step**, in plain words with the
+   kernel's reason. The object's body is then what the steps before it
+   built, the steps after it are not tried, and the other objects build.
+3. Building never changes the file.
+4. The engine keeps the body after each step. When the file changes, it
+   builds an object again from its first changed step, and an object none
+   of whose steps and parameters changed is not built again.
+5. A body is checked after its last step: it is one closed solid. A body
+   that is not is reported as such and still shown.
+
+The report of a built world has, for each object: its steps with `ok` or the
+error; the body's volume, surface area, and the box that holds it; the
+number of faces; and whether it is one closed solid.
+
+## The command for agents
+
+An agent runs the engine without the window, on the files of the folder it
+works in. The command takes one JSON object, as BaseHalf's other commands
+for agents do, and paths in it are taken from the folder the command runs
+in:
+
+- `basehalf --world '{"check": "enclosure.world.json"}'` builds the world
+  and prints the report as JSON. It exits with 0 when every step built and
+  every body is a closed solid, and with 1 otherwise, so that an agent can
+  use it as it uses a test. An error of the file is printed in the same
+  place, as `errors`, each with its `path`, `line`, and `message`.
+- `basehalf --world '{"picture": "enclosure.world.json", "out": "enclosure.png"}'`
+  writes a picture of the built world, so that an agent can look at what it
+  made. `view` is `iso` (the default: from the front, the right, and above),
+  `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is
+  `[width, height]`, by default `[1200, 900]`, each from 64 to 4096. Edges
+  are drawn. The command prints the report too.
+- `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.stl"}'`
+  writes the bodies in a format named by the extension of `out`: `.stl`
+  (a mesh, for printing). The command prints the report too.
+
+The command reads the world file and writes only the file named by `out`,
+and it does not need a window of BaseHalf to be open. It refuses an `out`
+that is a world file.
+The [agent skill](agent-skill.md) describes the format of a world file and
+this command.
+
+## The card
+
+- A world file is a card of the canvas like every item. Its card shows a
+  picture of the built world in the `iso` view, on the card's own
+  background, at the size of an image card with the proportions 4:3, which
+  the user does not change.
+- The picture is made in the window when the card first shows and after the
+  file changes, and kept in the application's cache, as the covers of
+  documents are; a card at rest holds no 3D view.
+- A world with an error of the file shows the grey face of a file card with
+  the first error's words. A world with an error of a step shows what built,
+  and a mark at its corner.
+
+## The world view
+
+A world file opens in Card Detail in the world view, its only projection
+besides Source.
+
+- **Looking.** A drag turns the world about what is in the middle of the
+  view. A two-finger scroll moves it, a pinch zooms it at the pointer, and a
+  mouse wheel does what it does on the canvas (by the canvas's setting of
+  the wheel). The keys that zoom the canvas zoom the world while it has the
+  keyboard. A button at the bottom left fits the world to the view, beside
+  the zoom, where the canvas has its own.
+- **Pointing.** A click on a face selects it and its object: the face is
+  tinted and its edges are drawn stronger, and the name of the face shows at
+  the bottom of the view. A click on nothing selects the world. Escape
+  clears a selection, and with no selection it closes Card Detail.
+- **What agents see.** The selection is recorded for agents as a part of a
+  world ([the selection agents can see](selection-for-agents.md)):
+  `selected: "world"` with the file's `path`, and, while a face is selected,
+  `object`, `step`, `face` (its name), and `point` (where the click hit, in
+  the world's millimetres).
+- **Changes of the file.** When the file changes on disk, the view builds
+  again and keeps the direction and the zoom of the look. A selected face
+  stays selected while a face of its name is left.
+- **Errors.** An error of the file takes the place of the view, with its
+  place and line, and Source is one click away. Errors of steps are listed
+  in a strip at the top of the view, one line each, and a click on one
+  selects its object.
+- **While building.** The world of the last build stays in view until the
+  next is ready. The first build of a file shows the card's picture until
+  then.
+
+## The engine and what ships
+
+- The kernel is SMLib, the solid modelling kernel of NVIDIA's USD BRep
+  (Apache-2.0), with BaseHalf's operations written against it in C++. Both
+  are compiled to one WebAssembly module, which the window, the command for
+  agents, and the tests load alike.
+- The kernel's sources are not copied into the repository. A script under
+  `build/basehalf/` fetches them at a pinned commit, checks their hash,
+  applies BaseHalf's patches, and compiles the module; the module it wrote
+  is checked in, with the record of what it was built from, and a check
+  compares that record with the script's pins.
+- The module is listed in [what the package holds](what-the-package-holds.md)
+  and its licence in the notices that ship.
+
+## Limits
+
+- One window builds one world at a time, in a worker, and the newest change
+  of a file replaces a build that has not begun.
+- A world's picture and view are made from a mesh of each body whose
+  triangles lie within 0.05 mm of it, or coarser for a body larger than
+  2 m.
+- The format has no curves drawn freely, no text, and no surface that is
+  not one of the solids above or made by rounding, cutting, and hollowing
+  them. They come with the steps that need them.
+
+## Acceptance criteria
+
+1. A file named `enclosure.world.json` holding the nine steps of the
+   measured part builds, and its report gives a volume within 0.001 mm³ of
+   34,004.5656 and 63 faces.
+2. The same file with `wall` changed from 2 to 2.5 builds, with every later
+   step, to within 0.001 mm³ of 41,293.3175.
+3. A step with a radius too large fails alone: the report names the step
+   and gives the body of the steps before it; the other objects build.
+4. A file that is not JSON, a field that the format does not have, a name
+   used twice, and an expression that names no parameter each give an error
+   of the file with its place and line, and nothing is built.
+5. `{ "between": ["post.side", "hollow.body.-z"] }` chooses the four circles
+   where the posts meet the floor, and `{ "along": "z" }` after the first
+   step chooses the four upright edges of the box.
+6. `basehalf --world` with `check` prints the report and exits with 0 for
+   criterion 1 and with 1 for criterion 3, with no window open; `picture`
+   writes a PNG of the asked size in which the body covers between a fifth
+   and nine tenths of the frame; `export` writes an `.stl` whose mesh is
+   closed and whose volume is within 0.5 % of the body's.
+7. The card of a world file shows its picture, and shows the changed
+   picture within two seconds after an agent rewrites the file.
+8. In the world view, a click on the inner floor records `face:
+   "hollow.body.-z"` for agents, and the status bar's entry names it.
+9. With the world view open, rewriting the file with a changed `wall`
+   shows the new body without closing, and the look does not move.
+10. Building the measured part takes less than 500 ms in the window on the
+    measuring machine, and a change of a late step less than a change of
+    an early one.
+11. The engine's module and its notices are in the package, and the package
+    grows by less than 4 MiB.
+
+## Verification
+
+- Unit tests of the format: reading, errors with places, expressions.
+- Unit tests of the engine with the module loaded in the test runner:
+  criteria 1 to 5 and 10.
+- A test of the command in a fixture folder: criterion 6.
+- The smoke suite `worlds` in a fixture workspace: criteria 7 to 9, with
+  the picture read back from the window.
+- The package layout check: criterion 11.
+
+## Unresolved
+
+None that blocks the first part. The parts named under
+[non-goals](#non-goals) each begin with their own section here.
