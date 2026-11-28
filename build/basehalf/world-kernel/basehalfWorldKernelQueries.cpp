@@ -36,6 +36,7 @@ const std::vector<FacePoint>& facePoints(Body& body)
 			points[i].point[1] = inside.y;
 			points[i].point[2] = inside.z;
 			outwardNormal(body.faces[i], inside, points[i].normal);
+			points[i].kind = faceKind(body.faces[i]);
 		}
 		body.facePoints.swap(points);
 		body.described = true;
@@ -75,6 +76,7 @@ int bh_faces(int body)
 		{
 			list.insert(list.end(), face.point, face.point + 3);
 			list.insert(list.end(), face.normal, face.normal + 3);
+			list.push_back(face.kind);
 		}
 		return static_cast<int>(points.size());
 	});

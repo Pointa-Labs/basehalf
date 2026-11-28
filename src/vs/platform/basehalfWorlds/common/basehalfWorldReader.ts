@@ -5,7 +5,7 @@
 
 import { Node, ParseError, ParseErrorCode, parseTree } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_PARAMETER_NAME, BASEHALF_WORLD_RESERVED_NAMES, BaseHalfWorldExpressionError, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldProfile, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec2, BaseHalfWorldVec3, IBaseHalfWorldFileError, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldSource, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldProfile, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec2, BaseHalfWorldVec3, IBaseHalfWorldFileError, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 
 /**
  * Reads the text of a world file (docs/specs/worlds.md, "The world file" and
@@ -477,7 +477,9 @@ class WorldReader {
 			}
 			case 'extrude':
 			case 'revolve': {
-				const plane = this.readPlane(fields, path);
+				const placed = this.readPlane(fields, path, earlier);
+				const plane = placed?.plane;
+				const on = placed?.on;
 				const profileNode = this.required(fields, 'profile', path, node);
 				const profile = profileNode ? this.readProfile(profileNode, `${path}.profile`) : undefined;
 				if (kind === 'extrude') {
@@ -486,7 +488,7 @@ class WorldReader {
 					if (span && spanNode && span[0] === span[1]) {
 						this.fail(`${path}.span`, spanNode, '"span" is two distances from the plane that differ.');
 					} else if (plane && profile && span) {
-						step = { ...base, do: 'extrude', mode, copies, plane, profile, span: [Math.min(span[0], span[1]), Math.max(span[0], span[1])] };
+						step = { ...base, do: 'extrude', mode, copies, plane, on, profile, span: [Math.min(span[0], span[1]), Math.max(span[0], span[1])] };
 					}
 				} else {
 					const axisNode = this.required(fields, 'axis', path, node);
@@ -503,7 +505,7 @@ class WorldReader {
 					if (angle !== undefined && angleNode && !(angle > 0 && angle <= 360)) {
 						this.fail(`${path}.angle`, angleNode, `"angle" is more than 0 and at most 360 degrees; it is ${angle}.`);
 					} else if (plane && profile && axis && angle !== undefined) {
-						step = { ...base, do: 'revolve', mode, copies, plane, profile, axis, angle };
+						step = { ...base, do: 'revolve', mode, copies, plane, on, profile, axis, angle };
 					}
 				}
 				break;
@@ -550,19 +552,37 @@ class WorldReader {
 		return this.errors.length > before || name === undefined ? undefined : step;
 	}
 
-	private readPlane(fields: Fields, path: string): IBaseHalfWorldPlane | undefined {
+	/**
+	 * The plane of a profile. For the plane of a face, `on` names the face, and
+	 * the plane given with it only holds `at`: the engine finds the plane when
+	 * the steps before have built.
+	 */
+	private readPlane(fields: Fields, path: string, steps: ReadonlySet<string>): { readonly plane: IBaseHalfWorldPlane; readonly on: IBaseHalfWorldPlaneOn | undefined } | undefined {
 		const atNode = fields.get('at');
 		const origin = atNode ? this.vec3(atNode, `${path}.at`) : [0, 0, 0] as const;
 		const node = fields.get('plane');
 		if (!node) {
-			return origin ? { origin, ...PLANES.xy } : undefined;
+			return origin ? { plane: { origin, ...PLANES.xy }, on: undefined } : undefined;
 		}
 		if (node.type === 'string') {
 			const plane = PLANES[node.value];
 			if (!plane) {
-				return this.fail(`${path}.plane`, node, '"plane" is "xy", "yz", "zx", or an object with "normal" and "right".');
+				return this.fail(`${path}.plane`, node, '"plane" is "xy", "yz", "zx", an object with "normal" and "right", or an object with "on", the name of a flat face.');
 			}
-			return origin ? { origin, ...plane } : undefined;
+			return origin ? { plane: { origin, ...plane }, on: undefined } : undefined;
+		}
+		if (node.type === 'object' && propertyOf(node, 'on')) {
+			const own = this.fields(node, `${path}.plane`, ['on', 'right']);
+			if (!own) {
+				return undefined;
+			}
+			const face = this.faceName(own.get('on')!, `${path}.plane.on`, steps);
+			const rightNode = own.get('right');
+			const right = rightNode ? this.direction(rightNode, `${path}.plane.right`) : undefined;
+			if (!face || !origin || (rightNode && !right)) {
+				return undefined;
+			}
+			return { plane: { origin, ...PLANES.xy }, on: { face, right } };
 		}
 		const own = this.fields(node, `${path}.plane`, ['normal', 'right']);
 		if (!own) {
@@ -582,7 +602,7 @@ class WorldReader {
 			return this.fail(`${path}.plane.right`, rightNode!, '"right" is a direction in the plane, so it is not along "normal".');
 		}
 		const u = unit(flat);
-		return { origin, u, v: cross(normal, u), normal };
+		return { plane: { origin, u, v: cross(normal, u), normal }, on: undefined };
 	}
 
 	private readProfile(node: Node, path: string): BaseHalfWorldProfile | undefined {

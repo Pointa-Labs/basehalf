@@ -65,8 +65,10 @@ int bh_shell(int body, const int* faces, int count, double wall);
 
 // --- what a body is
 
-// The faces. Answers with 6 numbers for each: a point of the face that is not on
-// its edge, and the direction out of the body there, of length 1. Returns their count.
+// The faces. Answers with 7 numbers for each: a point of the face that is not on
+// its edge, the direction out of the body there, of length 1, and what the face's
+// surface is: 1 a plane, 2 a cylinder, 3 a cone, 4 a sphere, 5 a torus, 0 anything
+// else. Returns their count.
 int bh_faces(int body);
 // The edges. Answers with 9 numbers for each: the places in bh_faces of the two
 // faces it lies between (the same twice where a face meets itself), where it

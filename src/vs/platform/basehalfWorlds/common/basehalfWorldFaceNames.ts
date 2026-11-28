@@ -51,7 +51,7 @@ const ALONG = 0.99996;
  * What a face of the solid a step made is in that step. `offset` is where
  * the solid was moved to, for a copy.
  */
-export function baseHalfWorldMakerFace(step: BaseHalfWorldMakerStep, outline: readonly BaseHalfWorldOutlinePiece[] | undefined, face: IBaseHalfWorldKernelFace, offset: BaseHalfWorldVec3): string {
+export function baseHalfWorldMakerFace(step: BaseHalfWorldMakerStep, outline: readonly BaseHalfWorldOutlinePiece[] | undefined, face: Pick<IBaseHalfWorldKernelFace, 'point' | 'normal'>, offset: BaseHalfWorldVec3): string {
 	const point = subtract(face.point, offset);
 	switch (step.do) {
 		case 'box': {

@@ -35,6 +35,17 @@ export interface IBaseHalfWorldPlane {
 	readonly normal: BaseHalfWorldVec3;
 }
 
+/**
+ * A plane that is the plane of a flat face of the body, where the body's steps
+ * before have put it. Its normal is the direction out of the body there.
+ */
+export interface IBaseHalfWorldPlaneOn {
+	/** The name of the face. */
+	readonly face: string;
+	/** The profile's first direction, or nothing for `x`, and `y` where the face looks along `x`. */
+	readonly right: BaseHalfWorldVec3 | undefined;
+}
+
 export type BaseHalfWorldProfile =
 	| { readonly kind: 'rect'; readonly size: BaseHalfWorldVec2; readonly center: BaseHalfWorldVec2; readonly round: number }
 	| { readonly kind: 'circle'; readonly radius: number; readonly center: BaseHalfWorldVec2 }
@@ -68,8 +79,8 @@ export interface IBaseHalfWorldCylinderStep extends IMakerBase { readonly do: 'c
 export interface IBaseHalfWorldConeStep extends IMakerBase { readonly do: 'cone'; readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3; readonly radius: BaseHalfWorldVec2 }
 export interface IBaseHalfWorldSphereStep extends IMakerBase { readonly do: 'sphere'; readonly center: BaseHalfWorldVec3; readonly radius: number }
 export interface IBaseHalfWorldTorusStep extends IMakerBase { readonly do: 'torus'; readonly center: BaseHalfWorldVec3; readonly axis: BaseHalfWorldVec3; readonly radius: number; readonly tube: number }
-export interface IBaseHalfWorldExtrudeStep extends IMakerBase { readonly do: 'extrude'; readonly plane: IBaseHalfWorldPlane; readonly profile: BaseHalfWorldProfile; readonly span: BaseHalfWorldVec2 }
-export interface IBaseHalfWorldRevolveStep extends IMakerBase { readonly do: 'revolve'; readonly plane: IBaseHalfWorldPlane; readonly profile: BaseHalfWorldProfile; readonly axis: 'u' | 'v'; readonly angle: number }
+export interface IBaseHalfWorldExtrudeStep extends IMakerBase { readonly do: 'extrude'; readonly plane: IBaseHalfWorldPlane; readonly on: IBaseHalfWorldPlaneOn | undefined; readonly profile: BaseHalfWorldProfile; readonly span: BaseHalfWorldVec2 }
+export interface IBaseHalfWorldRevolveStep extends IMakerBase { readonly do: 'revolve'; readonly plane: IBaseHalfWorldPlane; readonly on: IBaseHalfWorldPlaneOn | undefined; readonly profile: BaseHalfWorldProfile; readonly axis: 'u' | 'v'; readonly angle: number }
 export interface IBaseHalfWorldFilletStep extends IStepBase { readonly do: 'fillet'; readonly edges: readonly BaseHalfWorldEdgeChoice[]; readonly radius: number }
 export interface IBaseHalfWorldChamferStep extends IStepBase { readonly do: 'chamfer'; readonly edges: readonly BaseHalfWorldEdgeChoice[]; readonly distance: number }
 export interface IBaseHalfWorldShellStep extends IStepBase { readonly do: 'shell'; readonly wall: number; readonly open: readonly string[] }

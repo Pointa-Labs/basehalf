@@ -29,7 +29,12 @@ export interface IBaseHalfWorldKernelFace {
 	readonly point: BaseHalfWorldVec3;
 	/** The direction out of the body there, of length 1. */
 	readonly normal: BaseHalfWorldVec3;
+	/** What the face's surface is. */
+	readonly kind: BaseHalfWorldFaceKind;
 }
+
+/** What the surface of a face is: one of the plain kinds, or any other. */
+export type BaseHalfWorldFaceKind = 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other';
 
 export interface IBaseHalfWorldKernelEdge {
 	/** The two faces the edge lies between, by their place in `faces`; the same face twice where a face meets itself. */

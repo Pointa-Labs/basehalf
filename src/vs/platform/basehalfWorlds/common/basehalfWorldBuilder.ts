@@ -5,7 +5,7 @@
 
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
-import { BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldObject, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
+import { BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { BaseHalfWorldBody, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
@@ -448,7 +448,9 @@ export class BaseHalfWorldBuilder {
 		}
 	}
 
-	private make(step: BaseHalfWorldMakerStep, before: IStage | undefined): { body: BaseHalfWorldBody; names: readonly IBaseHalfWorldFaceName[] } {
+	private make(written: BaseHalfWorldMakerStep, before: IStage | undefined): { body: BaseHalfWorldBody; names: readonly IBaseHalfWorldFaceName[] } {
+		// A profile drawn on a face has its plane where the steps before put that face.
+		const step = (written.do === 'extrude' || written.do === 'revolve') && written.on ? { ...written, plane: this.planeOn(written.on, written.plane.origin, before) } : written;
 		let outline: BaseHalfWorldOutlinePiece[] | undefined;
 		if (step.do === 'extrude' || step.do === 'revolve') {
 			try {
@@ -513,6 +515,41 @@ export class BaseHalfWorldBuilder {
 				this.kernel.release(solid);
 			}
 		}
+	}
+
+	/**
+	 * The plane of a flat face of the body: through the face, with the direction
+	 * out of the body as its normal, and its origin at the point of the plane
+	 * that `at` lies above or below.
+	 */
+	private planeOn(on: IBaseHalfWorldPlaneOn, at: BaseHalfWorldVec3, before: IStage | undefined): IBaseHalfWorldPlane {
+		const faces = before ? this.kernel.faces(before.body) : [];
+		const found = faces.filter((_face, index) => baseHalfWorldFaceNameMatches(on.face, before!.names[index]));
+		if (found.length === 0) {
+			throw new StepError(`No face "${on.face}" is left.`);
+		}
+		const face = found[0];
+		if (face.kind !== 'plane') {
+			throw new StepError(`The face "${on.face}" is not flat, so no profile is drawn on it.`);
+		}
+		const normal = face.normal;
+		const dot = (a: BaseHalfWorldVec3, b: BaseHalfWorldVec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+		const flat = (direction: BaseHalfWorldVec3): BaseHalfWorldVec3 => {
+			const along = dot(direction, normal);
+			return [direction[0] - along * normal[0], direction[1] - along * normal[1], direction[2] - along * normal[2]];
+		};
+		let right = flat(on.right ?? [1, 0, 0]);
+		if (Math.hypot(right[0], right[1], right[2]) < 1e-6) {
+			if (on.right) {
+				throw new StepError(`"right" is a direction in the plane of the face "${on.face}", so it is not the direction the face looks in.`);
+			}
+			right = flat([0, 1, 0]);
+		}
+		const size = Math.hypot(right[0], right[1], right[2]);
+		const u: BaseHalfWorldVec3 = [right[0] / size, right[1] / size, right[2] / size];
+		const v: BaseHalfWorldVec3 = [normal[1] * u[2] - normal[2] * u[1], normal[2] * u[0] - normal[0] * u[2], normal[0] * u[1] - normal[1] * u[0]];
+		const off = dot([at[0] - face.point[0], at[1] - face.point[1], at[2] - face.point[2]], normal);
+		return { origin: [at[0] - off * normal[0], at[1] - off * normal[1], at[2] - off * normal[2]], u, v, normal };
 	}
 
 	private solid(step: BaseHalfWorldMakerStep, outline: readonly BaseHalfWorldOutlinePiece[] | undefined): BaseHalfWorldBody {

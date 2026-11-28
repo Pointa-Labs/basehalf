@@ -132,6 +132,38 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 		holds(part(BOX, '{ "name": "ball", "mode": "keep", "do": "sphere", "center": [0, 0, 0], "radius": 10 }'), 4 / 3 * Math.PI * 1000 / 8);
 	});
 
+	test('a profile is drawn on a flat face of the body, out of it or into it, wherever the steps before put the face', () => {
+		// Out of the top: `at` says where above the face, whatever its height.
+		const post = part(BOX, '{ "name": "post", "do": "extrude", "plane": { "on": "body.+z" }, "at": [5, 10, 999], "profile": { "circle": 2 }, "span": [0, 10] }');
+		holds(post, 6000 + Math.PI * 4 * 10);
+		assert.deepStrictEqual([post.bounds?.max[2], names(post).filter(name => name.startsWith('post'))], [40, ['post.end', 'post.side']]);
+		// Into the side that looks along x: the profile's first direction is then y.
+		const pocket = part(BOX, '{ "name": "pocket", "do": "extrude", "mode": "cut", "plane": { "on": "body.+x" }, "at": [0, 10, 15], "profile": { "rect": [6, 4] }, "span": [-3, 0] }');
+		holds(pocket, 6000 - 6 * 4 * 3);
+		const floor = pocket.faces.findIndex(face => face.step === 'pocket' && face.face === 'start');
+		// The floor of the pocket lies 3 inside the face at x = 10.
+		assert.strictEqual(Math.round(kernel.faces(pocket.body!)[floor].point[0] * 1e6) / 1e6, 7);
+		// The same steps on a taller box: the post still stands on the top.
+		const tall = part('{ "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 20, 50] }',
+			'{ "name": "post", "do": "extrude", "plane": { "on": "body.+z" }, "at": [5, 10, 0], "profile": { "circle": 2 }, "span": [0, 10] }');
+		assert.deepStrictEqual([tall.bounds?.max[2], builder.measure(built(tall)) !== undefined], [60, true]);
+		// A face that is not flat takes no profile, and neither does one that is gone.
+		assert.strictEqual(error(part('{ "name": "rod", "do": "cylinder", "from": [0, 0, 0], "to": [0, 0, 10], "radius": 5 }',
+			'{ "name": "pad", "do": "extrude", "plane": { "on": "rod.side" }, "profile": { "circle": 1 }, "span": [0, 1] }')), 'The face "rod.side" is not flat, so no profile is drawn on it.');
+		assert.strictEqual(error(part(BOX, '{ "name": "hollow", "do": "shell", "wall": 1, "open": ["body.+z"] }',
+			'{ "name": "pad", "do": "extrude", "plane": { "on": "body.+z" }, "profile": { "circle": 1 }, "span": [0, 1] }')), 'No face "body.+z" is left.');
+	});
+
+	test('every face says what its surface is', () => {
+		const rounded = part(BOX, '{ "name": "post", "do": "cylinder", "from": [5, 10, 30], "to": [5, 10, 40], "radius": 2 }',
+			'{ "name": "foot", "do": "fillet", "edges": { "between": ["post.side", "body.+z"] }, "radius": 1 }',
+			'{ "name": "ball", "do": "sphere", "center": [5, 10, 40], "radius": 3 }',
+			'{ "name": "tip", "do": "cone", "from": [5, 2, 30], "to": [5, 2, 34], "radius": [1.5, 0.5] }');
+		const kinds = new Map<string, string>();
+		kernel.faces(built(rounded).body!).forEach((face, index) => kinds.set(baseHalfWorldFaceNameText(rounded.faces[index]), face.kind));
+		assert.deepStrictEqual(['body.+z', 'body.-x', 'post.side', 'foot', 'ball.face', 'tip.side', 'tip.to'].map(name => kinds.get(name)), ['plane', 'plane', 'cylinder', 'torus', 'sphere', 'cone', 'plane']);
+	});
+
 	test('copies are made at their offsets, each with its number', () => {
 		const pegs = part(BOX, '{ "name": "peg", "do": "box", "from": [1, 1, 30], "to": [2, 2, 31], "copies": [[3, 0, 0], [6, 0, 0]] }');
 		holds(pegs, 6003);

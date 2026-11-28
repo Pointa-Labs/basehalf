@@ -52,11 +52,13 @@ struct Box
 	double max[3];
 };
 
-// One face as bh_faces answers: a point inside it, and the direction out of the body there.
+// One face as bh_faces answers: a point inside it, the direction out of the body
+// there, and what its surface is.
 struct FacePoint
 {
 	double point[3];
 	double normal[3];
+	int kind;
 };
 
 // A solid the module holds. The kernel's body is never changed once it is here, so
@@ -112,6 +114,10 @@ bool isClosed(SmBrep* brep);
 double outwardSign(SmFace* face);
 // The direction out of the body at a point of a face.
 void outwardNormal(SmFace* face, const SmPoint3d& point, double normal[3]);
+// What the surface of a face is: 1 a plane, 2 a cylinder, 3 a cone, 4 a sphere,
+// 5 a torus, and 0 anything else. The writer of STEP files finds it, also where the
+// kernel holds a plain surface in another form.
+int faceKind(const SmFace* face);
 // Where an edge begins and ends, and the point half way along its curve.
 void edgePoints(SmEdge* edge, SmPoint3d& from, SmPoint3d& to, SmPoint3d& middle);
 

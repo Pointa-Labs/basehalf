@@ -881,6 +881,19 @@ bool turnsWithFrame(const Frame& frame, const SmCurve* held, double from, double
 
 }
 
+int faceKind(const SmFace* face)
+{
+	switch (plainOfFace(face).kind)
+	{
+		case Plain::Plane: return 1;
+		case Plain::Cylinder: return 2;
+		case Plain::Cone: return 3;
+		case Plain::Sphere: return 4;
+		case Plain::Torus: return 5;
+		default: return 0;
+	}
+}
+
 int writeSurface(StepText& text, SmFace* face, const Triple& at, Triple& direction, StepCounts& counts)
 {
 	SmSurface* held = face->GetSurface();

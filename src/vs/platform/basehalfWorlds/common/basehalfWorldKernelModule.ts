@@ -248,10 +248,12 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 		if (count < 0) {
 			this.fail();
 		}
-		const values = this.doubles(count * 6);
+		const values = this.doubles(count * 7);
+		const kinds = ['other', 'plane', 'cylinder', 'cone', 'sphere', 'torus'] as const;
 		const faces: IBaseHalfWorldKernelFace[] = [];
 		for (let i = 0; i < count; i++) {
-			faces.push({ point: [values[i * 6], values[i * 6 + 1], values[i * 6 + 2]], normal: [values[i * 6 + 3], values[i * 6 + 4], values[i * 6 + 5]] });
+			const at = i * 7;
+			faces.push({ point: [values[at], values[at + 1], values[at + 2]], normal: [values[at + 3], values[at + 4], values[at + 5]], kind: kinds[values[at + 6]] ?? 'other' });
 		}
 		return faces;
 	}

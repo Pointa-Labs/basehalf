@@ -63,6 +63,7 @@ export const BASEHALF_AGENT_WORLDS_SECTION: readonly string[] = [
 	'| `revolve` | `plane`, `at`, `profile`, `axis`: `u` or `v`, `angle` (360 by default) | the profile\'s sides; `start`, `end` when less than 360 |',
 	'',
 	'- `plane` is `xy` (the profile\'s `u` is `x`, its `v` is `y`, the normal is `z`), `yz` (`u` = `y`, `v` = `z`, normal `x`), `zx` (`u` = `z`, `v` = `x`, normal `y`), or `{ "normal": [..], "right": [..] }`. `at` is the point where the profile\'s own origin lies.',
+	'- `plane` may also be `{ "on": "body.+z" }`, the plane of a flat face, wherever the steps before put it: its normal points out of the body, so `span` `[0, 5]` builds out of the face and `[-5, 0]` cuts into it, and `at` is a point straight over or under the profile\'s origin. Prefer it for what stands on or goes into a face: it stays there when sizes change.',
 	'- `profile` is one closed outline: `{ "rect": [w, h] }`, `{ "circle": r }`, `{ "slot": [length, width] }` (round ends, long in `u`), or `{ "polygon": [[u, v], ...] }`. `center` moves it; `round` rounds the corners of a `rect` or a `polygon`. Its sides are `side.1`, `side.2`, ... in the order given (a `rect`: `-v`, `+u`, `+v`, `-u`), rounded corners `corner.1`, ..., and a circle\'s is `side`.',
 	'',
 	'Steps that change the body: `fillet` (`edges`, `radius`), `chamfer` (`edges`, `distance` back on each face), and `shell` (`wall`, and `open`: the faces taken away).',

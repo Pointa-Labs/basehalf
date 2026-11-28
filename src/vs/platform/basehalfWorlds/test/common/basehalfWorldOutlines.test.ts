@@ -118,12 +118,12 @@ suite('BaseHalf worlds: outlines and the names of faces (D161)', () => {
 		// A copy is named as the first is, from where it was moved to.
 		assert.strictEqual(name(post, [-40, 25, 22], [0, 0, 1], [-80, 0, 0]), 'to');
 		const usb: BaseHalfWorldMakerStep = {
-			...base, do: 'extrude', mode: 'cut', span: [0, 12], profile: { kind: 'slot', length: 9, width: 3.4, center: [0, 0] },
+			...base, do: 'extrude', mode: 'cut', on: undefined, span: [0, 12], profile: { kind: 'slot', length: 9, width: 3.4, center: [0, 0] },
 			plane: { origin: [44, 0, 12], u: [0, 1, 0], v: [0, 0, 1], normal: [1, 0, 0] }
 		};
 		assert.deepStrictEqual([name(usb, [44, 0, 12], [-1, 0, 0]), name(usb, [56, 0, 12], [1, 0, 0]), name(usb, [50, 0, 10.3], [0, 0, -1]), name(usb, [50, 4.5, 12], [0, 1, 0])], ['start', 'end', 'side.1', 'side.2']);
 		const cup: BaseHalfWorldMakerStep = {
-			...base, do: 'revolve', axis: 'v', angle: 180, profile: { kind: 'rect', size: [2, 10], center: [5, 5], round: 0 },
+			...base, do: 'revolve', on: undefined, axis: 'v', angle: 180, profile: { kind: 'rect', size: [2, 10], center: [5, 5], round: 0 },
 			plane: { origin: [0, 0, 0], u: [1, 0, 0], v: [0, 0, 1], normal: [0, -1, 0] }
 		};
 		// The profile lies in the plane y = 0 at x from 4 to 6, and turns about z.

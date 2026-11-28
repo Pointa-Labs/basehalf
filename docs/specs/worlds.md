@@ -175,11 +175,20 @@ mode but `add`.
 | `extrude` | `plane`, `at`, `profile`, `span` | `start`, `end`, and the profile's sides |
 | `revolve` | `plane`, `at`, `profile`, `axis`, `angle` (by default 360) | `start`, `end` (when less than 360), and the profile's sides |
 
-- A `plane` is `xy`, `yz`, or `zx`, or `{ "normal": [..], "right": [..] }`.
+- A `plane` is `xy`, `yz`, or `zx`, or `{ "normal": [..], "right": [..] }`,
+  or the plane of a flat face of the body, `{ "on": "body.+z" }`.
   The profile is drawn in the plane's two directions `u` and `v`, and the
   plane's normal is `u × v`: `xy` is `u = x`, `v = y`, normal `z`; `yz` is
   `u = y`, `v = z`, normal `x`; `zx` is `u = z`, `v = x`, normal `y`. `at`
   is the point of the world where the profile's own origin lies.
+- A plane `on` a face lies in that face wherever the steps before put it,
+  so that what is drawn on the top of a box stays on its top when the box
+  grows. Its normal is the direction out of the body: a `span` of `[0, 5]`
+  builds 5 out of the face, and `[-5, 0]` goes 5 into it. Its `u` is `x`
+  laid into the plane, or `y` where the face looks along `x`, or `right`
+  when the plane gives one. `at` is a point of the world, and the
+  profile's origin is the point of the plane straight under or over it. A
+  face that is not flat takes no profile, and the step fails in words.
 - A `profile` is one closed outline: `{ "rect": [w, h] }`,
   `{ "circle": r }`, `{ "slot": [length, width] }` (a rectangle with round
   ends, long in `u`), or `{ "polygon": [[u, v], ...] }`. `center` moves it
