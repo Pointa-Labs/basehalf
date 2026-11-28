@@ -8,26 +8,26 @@
 	"emscripten": "7.0.1",
 	"compileFlags": "-std=c++17 -O2 -fwasm-exceptions -DNDEBUG -DSM_API_EXPORTS -w",
 	"linkFlags": "-O2 -fwasm-exceptions -sSTANDALONE_WASM --no-entry -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=4MB",
-	"exports": "_malloc,_free,_bh_version,_bh_box,_bh_cylinder,_bh_cone,_bh_sphere,_bh_torus,_bh_extrude,_bh_revolve,_bh_placed,_bh_mirrored,_bh_combine,_bh_fillet,_bh_chamfer,_bh_shell,_bh_faces,_bh_edges,_bh_face_at,_bh_edge_near,_bh_bounds,_bh_measure,_bh_shared,_bh_distance,_bh_mesh,_bh_buffer,_bh_buffer_count,_bh_step,_bh_text,_bh_release,_bh_bodies,_bh_doubles,_bh_error",
+	"exports": "_malloc,_free,_bh_version,_bh_box,_bh_cylinder,_bh_cone,_bh_sphere,_bh_torus,_bh_extrude,_bh_revolve,_bh_placed,_bh_mirrored,_bh_combine,_bh_fillet,_bh_chamfer,_bh_shell,_bh_faces,_bh_edges,_bh_face_at,_bh_edge_near,_bh_bounds,_bh_measure,_bh_shared,_bh_surfaces,_bh_distance,_bh_mesh,_bh_buffer,_bh_buffer_count,_bh_step,_bh_text,_bh_release,_bh_bodies,_bh_doubles,_bh_error",
 	"module": {
 		"file": "basehalfWorldKernel.wasm",
-		"bytes": 4955002,
-		"sha256": "f7bddf8a709708356586014b33b497b377eb284b32ba61c69cf41194e7310b58"
+		"bytes": 4956506,
+		"sha256": "c7c613fca4adaef648396f397f6065b03dd27e026a5e3a92ffe20823f57c353a"
 	},
 	"patches": {
 		"0001-rounding-at-a-seam.diff": "cfe5ea2eef5fd6d279958c0c943746d46225ae99fe0fa3796930770c0f409ff6"
 	},
 	"sources": {
-		"basehalfWorldKernel.h": "3e87e36ad09e1ec831dc70d993d9487cc6313b679caa0996d8b221dff289a02b",
-		"basehalfWorldKernelShared.h": "0913f53d50fc9cd9edd7fc10e122ab2efe33d51efcb33f9cdb150341b28bda54",
+		"basehalfWorldKernel.h": "5b1706d28be8fbe9f20a556335fd9859f6f723ac2f0f971e975079db90c72e35",
+		"basehalfWorldKernelShared.h": "5b3ebbc4f00c0d90b66c9db1417af7be399311338e26bff13eed82c3725e0339",
 		"basehalfWorldKernelStep.h": "0ceb42b9a10c878634825fe9362a2a57c25489fcd24aa9a14860becfe75a88ed",
-		"basehalfWorldKernel.cpp": "0d45f11bbd2cb6b75a8f123ef44c2ef48cc5d30db3ea233ab1c3c37bb8fa6ce1",
+		"basehalfWorldKernel.cpp": "685679f9c00c834fce03d6fc73e363bf30dc4ac63dfc2d3350a2016bc204b90e",
 		"basehalfWorldKernelChanges.cpp": "1e5644483847003f87621749bed839bfa1f86a354122ce6b0a7e83de90248804",
 		"basehalfWorldKernelMesh.cpp": "3e00325bd2cba3e3e9d9cb8a6bdfcd3be537bb39bef2799452976af5e4711a8d",
-		"basehalfWorldKernelQueries.cpp": "ff80f581cc1595830fddee02d67a97c88ac18edc4616811c449276de2b06c2fa",
+		"basehalfWorldKernelQueries.cpp": "ba4f86282353c0bbdc5d331623157d5d7908b35215baa03e1e5e8709819c552e",
 		"basehalfWorldKernelSolids.cpp": "a99d5db8e28e355a191816a90e91321f0db81221c6ebe4e449eabce51a10186a",
 		"basehalfWorldKernelStep.cpp": "e0c80eff45581264e5a3bb9f447d19957b5466b8f5fa11a5740adfd8222accbe",
-		"basehalfWorldKernelStepGeometry.cpp": "1c2133930184b1606924d3ca9889289d50e1770c80b66ec2c30f913b0d32a1cc",
+		"basehalfWorldKernelStepGeometry.cpp": "9904f5046c3b8d84b0a894eaab616cfbcc9a9545771491a44373e2a7a9a4ec9f",
 		"shim/tbb/blocked_range2d.h": "d068942f7d9ee989cfb802320893fd1be0f015f1266bcfa210367b52acef1a19",
 		"shim/tbb/parallel_for.h": "a0d6db1df02296793c73188dafb77dc2e03ab50572f70fb85905307df6b3d7eb",
 		"shim/tbb/scalable_allocator.h": "5b44c918e2c0bf2f74e250a54a3b20c58bc642a600538994962f85444386db56"

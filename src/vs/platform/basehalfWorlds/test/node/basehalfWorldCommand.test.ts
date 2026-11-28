@@ -159,12 +159,15 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 	});
 
 	test('check lists the faces of an object, and the objects that come near each other', async () => {
-		const faces = (await run({ check: 'pair.world.json', faces: 'cup' })).output as { objects: { name: string; faceList?: { names: string[]; kind: string; at: number[] }[] }[] };
+		const faces = (await run({ check: 'pair.world.json', faces: 'cup' })).output as { objects: { name: string; faceList?: { names: string[]; kind: string; at: number[]; normal?: number[] }[] }[] };
 		const [cup, lid] = faces.objects;
 		assert.strictEqual(lid.faceList, undefined);
 		assert.strictEqual(cup.faceList?.length, 11);
 		const floor = cup.faceList?.find(face => face.names[0] === 'hollow.inside.body.-z');
-		assert.deepStrictEqual([floor?.names, floor?.kind, floor?.at[2]], [['hollow.inside.body.-z'], 'plane', 1]);
+		assert.deepStrictEqual([floor?.names, floor?.kind, floor?.at[2], floor?.normal], [['hollow.inside.body.-z'], 'plane', 1, [0, 0, 1]]);
+		// The lid is a plate with a round side: its axis and its radius are told.
+		const lidFaces = (await run({ check: 'pair.world.json', faces: 'lid' })).output as { objects: { faceList?: object[] }[] };
+		assert.deepStrictEqual(lidFaces.objects[1].faceList?.find(face => (face as { kind: string }).kind === 'cylinder'), { names: ['plate.side'], kind: 'cylinder', at: (lidFaces.objects[1].faceList!.find(face => (face as { kind: string }).kind === 'cylinder') as { at: number[] }).at, axis: { at: [5, 10, 30.3], along: [0, 0, 1] }, radius: 16 });
 		const near = await run({ check: 'pair.world.json', near: 0.5 });
 		assert.deepStrictEqual([near.exitCode, (near.output as { near?: object[] }).near], [0, [{ a: 'cup', b: 'lid', distance: 0.3 }]]);
 		assert.deepStrictEqual(((await run({ check: 'pair.world.json', near: 0.2 })).output as { near?: object[] }).near, []);

@@ -118,6 +118,13 @@ void outwardNormal(SmFace* face, const SmPoint3d& point, double normal[3]);
 // 5 a torus, and 0 anything else. The writer of STEP files finds it, also where the
 // kernel holds a plain surface in another form.
 int faceKind(const SmFace* face);
+// The plain surface of a face as 8 numbers: a point of its axis (of a plane, a point
+// of it; of a sphere, its middle), the direction of the axis, of length 1 (of a plane,
+// the surface's own direction), its radius (of a cylinder or a sphere; of a cone, at
+// that point; of a torus, of its ring), and one more (of a cone, how much the radius
+// grows for each length along the axis; of a torus, the radius of its tube). Returns
+// the kind as faceKind does, and 0 with nothing written for any other surface.
+int faceSurface(const SmFace* face, double numbers[8]);
 // Where an edge begins and ends, and the point half way along its curve.
 void edgePoints(SmEdge* edge, SmPoint3d& from, SmPoint3d& to, SmPoint3d& middle);
 

@@ -42,6 +42,8 @@
 #include <SmTol.h>
 #include <SmTorus.h>
 
+#include <algorithm>
+
 namespace basehalf
 {
 
@@ -879,6 +881,18 @@ bool turnsWithFrame(const Frame& frame, const SmCurve* held, double from, double
 	return dot(cross(earlier - frame.origin, later - frame.origin), frame.z) > 0;
 }
 
+}
+
+int faceSurface(const SmFace* face, double numbers[8])
+{
+	const Plain plain = plainOfFace(face);
+	if (plain.kind == Plain::None)
+	{
+		return 0;
+	}
+	const double values[8] = { plain.frame.origin.x, plain.frame.origin.y, plain.frame.origin.z, plain.frame.z.x, plain.frame.z.y, plain.frame.z.z, plain.radius, plain.other };
+	std::copy(values, values + 8, numbers);
+	return faceKind(face);
 }
 
 int faceKind(const SmFace* face)

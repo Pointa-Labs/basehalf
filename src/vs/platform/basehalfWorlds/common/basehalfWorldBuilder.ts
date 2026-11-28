@@ -117,6 +117,26 @@ export interface IBaseHalfWorldInterference {
 	readonly volume: number;
 }
 
+/** A face as a list of faces gives it. */
+export interface IBaseHalfWorldListedFace {
+	readonly names: readonly string[];
+	readonly kind: BaseHalfWorldFaceKind;
+	/** A point of the face. */
+	readonly at: BaseHalfWorldVec3;
+	/** Of a plane: the direction out of the body. */
+	readonly normal?: BaseHalfWorldVec3;
+	/** Of a cylinder, a cone, and a torus: a point of the axis and its direction, of length 1. */
+	readonly axis?: { readonly at: BaseHalfWorldVec3; readonly along: BaseHalfWorldVec3 };
+	/** Of a sphere: its middle. */
+	readonly center?: BaseHalfWorldVec3;
+	/** Of a cylinder and a sphere; of a cone, at the axis's point; of a torus, of its ring. */
+	readonly radius?: number;
+	/** Of a cone: how much the radius grows for each millimetre along the axis. */
+	readonly grows?: number;
+	/** Of a torus: the radius of its tube. */
+	readonly tube?: number;
+}
+
 /** Two objects that share no space and come near each other. */
 export interface IBaseHalfWorldNear {
 	readonly a: string;
@@ -266,13 +286,31 @@ export class BaseHalfWorldBuilder {
 		}
 	}
 
-	/** Every face of a built object: its names, what its surface is, and a point of it. */
-	faceList(object: IBaseHalfWorldBuiltObject): { readonly names: readonly string[]; readonly kind: BaseHalfWorldFaceKind; readonly at: BaseHalfWorldVec3 }[] {
+	/**
+	 * Every face of a built object: its names, what its surface is, a point of
+	 * it, and the numbers of a plain surface, by which what lies between two
+	 * faces is worked out: a plane's direction out of the body, the axis and the
+	 * radius of what is round.
+	 */
+	faceList(object: IBaseHalfWorldBuiltObject): IBaseHalfWorldListedFace[] {
 		const placed = this.placed.get(object.name);
 		if (!placed || placed.body !== object.body) {
 			return [];
 		}
-		return this.kernel.faces(placed.body).map((face, index) => ({ names: placed.names[index].map(baseHalfWorldFaceNameText), kind: face.kind, at: face.point }));
+		const surfaces = this.kernel.surfaces(placed.body);
+		return this.kernel.faces(placed.body).map((face, index) => {
+			const surface = surfaces[index];
+			const axis = { at: surface.at, along: surface.axis };
+			return {
+				names: placed.names[index].map(baseHalfWorldFaceNameText), kind: face.kind, at: face.point,
+				...(surface.kind === 'plane' ? { normal: surface.axis }
+					: surface.kind === 'cylinder' ? { axis, radius: surface.radius }
+						: surface.kind === 'cone' ? { axis, radius: surface.radius, grows: surface.other }
+							: surface.kind === 'sphere' ? { center: surface.at, radius: surface.radius }
+								: surface.kind === 'torus' ? { axis, radius: surface.radius, tube: surface.other }
+									: {})
+			};
+		});
 	}
 
 	/**
@@ -987,7 +1025,9 @@ export interface IBaseHalfWorldReportOptions {
 
 /** The report of a build, with the measures of each body and the objects that share space. */
 export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHalfWorldBuilder, options: IBaseHalfWorldReportOptions = {}): IBaseHalfWorldReport {
-	const round = (value: number) => Math.round(value * 1e4) / 1e4;
+	const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
+	// A direction is written with six decimals, so that what is worked out from it is true to the fourth of a length.
+	const fine = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
 	// A measure is true to a millionth of itself, so it is printed with the seven figures that are.
 	const measured = (value: number) => Number(value.toPrecision(7));
 	const interferences = builder.interferences(build).map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
@@ -1009,7 +1049,17 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 					closed: object.bounds.closed,
 					pieces: object.bounds.pieces
 				} : {}),
-				...(options.faces === object.name ? { faceList: builder.faceList(object).map(face => ({ names: face.names, kind: face.kind, at: face.at.map(round) })) } : {})
+				...(options.faces === object.name ? {
+					faceList: builder.faceList(object).map(face => ({
+						names: face.names, kind: face.kind, at: face.at.map(round),
+						...(face.normal ? { normal: face.normal.map(fine) } : {}),
+						...(face.axis ? { axis: { at: face.axis.at.map(round), along: face.axis.along.map(fine) } } : {}),
+						...(face.center ? { center: face.center.map(round) } : {}),
+						...(face.radius !== undefined ? { radius: round(face.radius) } : {}),
+						...(face.grows !== undefined ? { grows: fine(face.grows) } : {}),
+						...(face.tube !== undefined ? { tube: round(face.tube) } : {})
+					}))
+				} : {})
 			};
 		}),
 		interferences,

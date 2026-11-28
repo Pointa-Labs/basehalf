@@ -334,6 +334,29 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 		assert.ok(Math.abs(slanted - 19.845950) < 0.05, `${slanted}`);
 	});
 
+	test('the list of faces gives a plain surface its numbers: a plane its direction, what is round its axis and radius', () => {
+		const listed = (...steps: string[]) => builder.faceList(built(part(...steps)));
+		const near = (a: readonly number[], b: readonly number[]) => a.every((value, index) => Math.abs(value - b[index]) < 1e-9);
+		const post = listed(BOX, '{ "name": "post", "do": "cylinder", "from": [5, 10, 30], "to": [5, 10, 40], "radius": 2 }');
+		const top = post.find(face => face.names[0] === 'body.+z')!;
+		assert.ok(top.kind === 'plane' && near(top.normal!, [0, 0, 1]));
+		assert.ok(near(post.find(face => face.names[0] === 'body.-x')!.normal!, [-1, 0, 0]));
+		const side = post.find(face => face.names[0] === 'post.side')!;
+		// The axis passes through the post's middle, along z one way or the other.
+		assert.ok(side.kind === 'cylinder' && side.radius === 2 && Math.abs(side.axis!.along[2]) === 1);
+		assert.ok(Math.abs(side.axis!.at[0] - 5) < 1e-9 && Math.abs(side.axis!.at[1] - 10) < 1e-9);
+		// A hole in the body is a cylinder too, told by the same numbers: the wall between the two is worked out from them.
+		const bored = listed(BOX, '{ "name": "bore", "do": "cylinder", "mode": "cut", "from": [5, 10, -1], "to": [5, 10, 31], "radius": 1.5 }');
+		assert.strictEqual(bored.find(face => face.names[0] === 'bore.side')!.radius, 1.5);
+		const cone = listed('{ "name": "spike", "do": "cone", "from": [0, 0, 0], "to": [0, 0, 10], "radius": [5, 0] }').find(face => face.kind === 'cone')!;
+		// Half a millimetre of radius for each millimetre along the axis, growing or shrinking by the way the axis looks.
+		assert.ok(Math.abs(Math.abs(cone.grows!) - 0.5) < 1e-9, `${cone.grows}`);
+		const ball = listed('{ "name": "ball", "do": "sphere", "center": [1, 2, 3], "radius": 4 }')[0];
+		assert.ok(ball.kind === 'sphere' && ball.radius === 4 && near(ball.center!, [1, 2, 3]));
+		const ring = listed('{ "name": "ring", "do": "torus", "center": [0, 0, 5], "axis": "z", "radius": 10, "tube": 2 }')[0];
+		assert.ok(ring.kind === 'torus' && Math.abs(ring.radius! - 10) < 1e-9 && Math.abs(ring.tube! - 2) < 1e-9 && Math.abs(ring.axis!.along[2]) === 1);
+	});
+
 	test('objects that come near each other are listed with the distance between them', () => {
 		const world = (gap: number) => readBaseHalfWorld(`{ "world": 1, "objects": [
 			{ "name": "left", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 10, 10] } ] },

@@ -36,6 +36,19 @@ export interface IBaseHalfWorldKernelFace {
 /** What the surface of a face is: one of the plain kinds, or any other. */
 export type BaseHalfWorldFaceKind = 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'other';
 
+/** The plain surface a face lies on, by its numbers; for any other surface they are 0. */
+export interface IBaseHalfWorldKernelSurface {
+	readonly kind: BaseHalfWorldFaceKind;
+	/** A point of the axis; of a plane, a point of it; of a sphere, its middle. */
+	readonly at: BaseHalfWorldVec3;
+	/** The direction of the axis, of length 1; of a plane, the direction out of the body. */
+	readonly axis: BaseHalfWorldVec3;
+	/** Of a cylinder or a sphere; of a cone, at `at`; of a torus, of its ring. */
+	readonly radius: number;
+	/** Of a cone, how much the radius grows for each length along the axis; of a torus, the radius of its tube. */
+	readonly other: number;
+}
+
 export interface IBaseHalfWorldKernelEdge {
 	/** The two faces the edge lies between, by their place in `faces`; the same face twice where a face meets itself. */
 	readonly faces: readonly [number, number];
@@ -92,6 +105,8 @@ export interface IBaseHalfWorldKernel {
 	shell(body: BaseHalfWorldBody, open: readonly number[], wall: number): BaseHalfWorldBody;
 
 	faces(body: BaseHalfWorldBody): readonly IBaseHalfWorldKernelFace[];
+	/** The plain surface of each face, in the order of `faces`. */
+	surfaces(body: BaseHalfWorldBody): readonly IBaseHalfWorldKernelSurface[];
 	edges(body: BaseHalfWorldBody): readonly IBaseHalfWorldKernelEdge[];
 	/** The face a point lies on, by its place in `faces`, or -1 when it lies on none. */
 	faceAt(body: BaseHalfWorldBody, point: BaseHalfWorldVec3): number;

@@ -96,6 +96,15 @@ int bh_measure(int body, double accuracy);
 // Answers with 1 number: the volume of the space two bodies both hold, to the
 // relative accuracy asked for, and 0 when they share none. Both bodies are closed solids.
 int bh_shared(int body, int other, double accuracy);
+// The plain surface of each face, in the order of bh_faces. Answers with 9 numbers
+// for each: what it is as bh_faces says it, and for a plain surface a point of its
+// axis (of a plane, a point of it; of a sphere, its middle), the direction of the
+// axis, of length 1 (of a plane, the direction out of the body), its radius (of a
+// cylinder or a sphere; of a cone, at that point; of a torus, of its ring), and one
+// more (of a cone, how much the radius grows for each length along the axis; of a
+// torus, the radius of its tube). The eight are 0 for any other surface. Returns
+// the count of faces.
+int bh_surfaces(int body);
 // Answers with 2 numbers: the least distance between the surfaces of two bodies,
 // and how they lie: 0 apart, 1 touching, 2 sharing space, 3 the second inside the
 // first, 4 the first inside the second. The distance is 0 for bodies that touch or

@@ -161,7 +161,9 @@ it means to change.
 - An object has `name` and `steps`, and may have `color` (`#rrggbb`), `at`
   (a point its body is moved to, by default `[0, 0, 0]`), and `rotate`
   (turns about the fixed axes `x`, then `y`, then `z`, about the origin,
-  before the move).
+  before the move; a turn is counter to the clock for an eye at the axis's
+  own end that looks back to the origin, so a turn of 90 about `x` takes
+  `y` to `z`).
 
 ### Steps that make a shape
 
@@ -196,7 +198,7 @@ mode but `add`.
   face that is not flat takes no profile, and the step fails in words.
 - A `profile` is one closed outline: `{ "rect": [w, h] }`,
   `{ "circle": r }`, `{ "slot": [length, width] }` (a rectangle with round
-  ends, long in `u`), `{ "polygon": [[u, v], ...] }`, or
+  ends, long in `u`; the length is over the round ends), `{ "polygon": [[u, v], ...] }`, or
   `{ "regular": n, "across": d }`, the polygon of `n` equal sides that is
   `d` wide from one side to the side opposite, as a nut is measured (with
   an odd number of sides, from a side to the corner opposite), or with
@@ -550,7 +552,15 @@ in:
   With `"faces": "shell"` the report gives that object its `faceList`:
   for each face of its body the `names` it has, what its surface is
   (`plane`, `cylinder`, `cone`, `sphere`, `torus`, or `other`), and a
-  point `at` it, so that an agent sees what a step can name.
+  point `at` it, so that an agent sees what a step can name. A plain
+  surface has its numbers too, where the object stands, so that what lies
+  between two faces is worked out and not guessed: a plane its `normal`,
+  the direction out of the body; a cylinder its `axis` (a point `at` it
+  and its direction `along`) and its `radius`; a cone its `axis`, its
+  `radius` at that point, and how much it `grows` for each millimetre
+  along the axis; a sphere its `center` and `radius`; a torus its `axis`,
+  the `radius` of its ring, and that of its `tube`. A pin of radius 1 in
+  a hole of radius 1.1 about the same axis has 0.1 all round.
 - `basehalf --world '{"picture": "enclosure.world.json", "out": "enclosure.png"}'`
   writes a picture of the built world, so that an agent can look at what it
   made. `view` is `iso` (the default: from the front, the right, and above),

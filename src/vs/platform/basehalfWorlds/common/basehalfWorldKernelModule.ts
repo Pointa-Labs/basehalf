@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfWorldMode, BaseHalfWorldVec3, IBaseHalfWorldPlane } from './basehalfWorldFormat.js';
-import { BaseHalfWorldBody, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
+import { BaseHalfWorldBody, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldKernelSurface, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 
 /**
@@ -15,7 +15,7 @@ import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
  */
 
 /** The version of the module's operations that this code calls. */
-export const BASEHALF_WORLD_KERNEL_VERSION = 3;
+export const BASEHALF_WORLD_KERNEL_VERSION = 4;
 
 /** The operations the module exports, by the names of the header without `bh_`'s underscore before them. */
 interface IKernelExports {
@@ -38,6 +38,7 @@ interface IKernelExports {
 	bh_chamfer(body: number, edges: number, count: number, distance: number): number;
 	bh_shell(body: number, faces: number, count: number, wall: number): number;
 	bh_faces(body: number): number;
+	bh_surfaces(body: number): number;
 	bh_edges(body: number): number;
 	bh_face_at(body: number, x: number, y: number, z: number): number;
 	bh_edge_near(body: number, x: number, y: number, z: number): number;
@@ -262,6 +263,21 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 			faces.push({ point: [values[at], values[at + 1], values[at + 2]], normal: [values[at + 3], values[at + 4], values[at + 5]], kind: kinds[values[at + 6]] ?? 'other' });
 		}
 		return faces;
+	}
+
+	surfaces(body: BaseHalfWorldBody): readonly IBaseHalfWorldKernelSurface[] {
+		const count = this.module.bh_surfaces(body);
+		if (count < 0) {
+			this.fail();
+		}
+		const values = this.doubles(count * 9);
+		const kinds = ['other', 'plane', 'cylinder', 'cone', 'sphere', 'torus'] as const;
+		const surfaces: IBaseHalfWorldKernelSurface[] = [];
+		for (let i = 0; i < count; i++) {
+			const at = i * 9;
+			surfaces.push({ kind: kinds[values[at]] ?? 'other', at: [values[at + 1], values[at + 2], values[at + 3]], axis: [values[at + 4], values[at + 5], values[at + 6]], radius: values[at + 7], other: values[at + 8] });
+		}
+		return surfaces;
 	}
 
 	edges(body: BaseHalfWorldBody): readonly IBaseHalfWorldKernelEdge[] {

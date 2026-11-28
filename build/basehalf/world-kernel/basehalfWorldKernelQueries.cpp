@@ -18,6 +18,8 @@
 #include <SmRegion.h>
 #include <SmTol.h>
 
+#include <algorithm>
+
 using namespace basehalf;
 
 namespace
@@ -80,6 +82,29 @@ int bh_faces(int body)
 			list.push_back(face.kind);
 		}
 		return static_cast<int>(points.size());
+	});
+}
+
+int bh_surfaces(int body)
+{
+	return answer(-1, [&] {
+		Body& from = bodyOf(body);
+		const std::vector<FacePoint>& points = facePoints(from);
+		std::vector<double> list;
+		for (size_t place = 0; place < from.faces.size(); ++place)
+		{
+			double numbers[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+			const int kind = faceSurface(from.faces[place], numbers);
+			if (kind == 1)
+			{
+				// A plane is told by the direction out of the body, which every point of it has.
+				std::copy(points[place].normal, points[place].normal + 3, numbers + 3);
+			}
+			list.push_back(kind);
+			list.insert(list.end(), numbers, numbers + 8);
+		}
+		doubles().swap(list);
+		return static_cast<int>(from.faces.size());
 	});
 }
 
