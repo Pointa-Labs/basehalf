@@ -65,14 +65,15 @@ suite('BaseHalf worlds: the engine builds a world (D161)', function () {
 		assert.strictEqual(shell.bounds?.closed, true);
 		assert.deepStrictEqual([shell.bounds?.min.map(Math.round), shell.bounds?.max.map(Math.round)], [[-50, -35, 0], [50, 35, 30]]);
 		assert.strictEqual(build.ok, true);
-		const report = baseHalfWorldReport(build, builder) as { ok: boolean; objects: { name: string; steps: object[]; volume: number; area: number; box: object; faces: number; closed: boolean }[] };
-		const [reported] = report.objects;
+		const report = baseHalfWorldReport(build, builder);
+		const [reported] = report.objects as { name: string; steps: object[]; volume: number; area: number; box: object; faces: number; closed: boolean }[];
 		assert.deepStrictEqual({ ...report, objects: [{ ...reported, volume: 0, area: 0 }] }, {
 			ok: true,
 			objects: [{
 				name: 'shell', steps: ALL_BUILT.map(text => ({ name: text.split(':')[0], state: 'built' })),
 				volume: 0, area: 0, box: { min: [-50, -35, 0], max: [50, 35, 30] }, faces: 63, closed: true
-			}]
+			}],
+			interferences: []
 		});
 		// A measure is printed with seven figures, which is as fine as it is true.
 		close(reported.volume, 34004.57, 0.05);
@@ -167,6 +168,27 @@ suite('BaseHalf worlds: the engine builds a world (D161)', function () {
 		const faces = kernel.faces(bar.body!);
 		const far = faces.findIndex(face => Math.abs(face.normal[1] - 1) < 1e-9);
 		assert.strictEqual(baseHalfWorldFaceNameText(bar.faces[far]), 'body.+x');
+	});
+
+	test('objects whose bodies share space are reported with the volume they share, and bodies that touch are not', () => {
+		const two = (x: number) => world(`{ "world": 1, "objects": [
+			{ "name": "block", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 10, 10] } ] },
+			{ "name": "plate", "at": [${x}, 0, 0], "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 10, 10] } ] },
+			{ "name": "far", "steps": [ { "name": "body", "do": "sphere", "center": [100, 100, 100], "radius": 2 } ] } ] }`);
+		const overlapping = builder.build(two(8));
+		assert.strictEqual(overlapping.ok, true);
+		const report = baseHalfWorldReport(overlapping, builder);
+		assert.deepStrictEqual(report.interferences, [{ a: 'block', b: 'plate', volume: 200 }]);
+		assert.strictEqual(report.ok, false);
+		const touching = baseHalfWorldReport(builder.build(two(10)), builder);
+		assert.deepStrictEqual([touching.interferences, touching.ok], [[], true]);
+		// A post through a floor shares the part of it that is in the floor.
+		const through = builder.build(world(`{ "world": 1, "objects": [
+			{ "name": "floor", "steps": [ { "name": "body", "do": "box", "from": [-10, -10, 0], "to": [10, 10, 2] } ] },
+			{ "name": "post", "steps": [ { "name": "body", "do": "cylinder", "from": [0, 0, -5], "to": [0, 0, 5], "radius": 3 } ] } ] }`));
+		const [pair] = builder.interferences(through);
+		assert.deepStrictEqual([pair.a, pair.b], ['floor', 'post']);
+		close(pair.volume, Math.PI * 9 * 2, 0.06);
 	});
 
 	test('a change of a late step builds less than a change of an early one', () => {

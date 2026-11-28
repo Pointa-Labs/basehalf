@@ -1,7 +1,8 @@
 # Worlds
 
 Status: Draft (2026-11-29; the first part: the world file, the engine that
-builds it, the command for agents, the card, and the view)
+builds it, the command for agents, the card, and the view; objects that
+share space, 2026-11-29)
 Decision: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
@@ -80,7 +81,8 @@ it is built. Until then the engine does not have them:
 - Changing a world by hand (moving an object, changing a number, deleting).
 - Several worlds in one, joints, and motion.
 - Files brought into a world: exact files of other programs, meshes, boards.
-- Checks between objects: interference, clearances, wall thickness.
+- Checks between objects beyond [shared space](#objects-that-share-space):
+  clearances and wall thickness.
 - Circuit boards, chips, firmware that runs, and signals (the digital twin).
 - Writing exact exchange files for machining.
 
@@ -245,6 +247,24 @@ volume and the area take about as long to work out as the body took to
 build, so they are worked out when a report is asked for, and not for a
 card or a view.
 
+## Objects that share space
+
+Two objects of a world are two things, and two things do not hold the same
+space. Where the bodies of two objects share space, the world is not right:
+a post goes through a board, a lid sits in a wall.
+
+- A report lists `interferences`: for each pair of objects whose bodies
+  share more than a millionth of a cubic millimetre, the names of the two,
+  `a` and `b` in the order of the file, and the `volume` they share, true to
+  a thousandth of itself. Bodies that only touch, face on face, share
+  nothing.
+- A world with an interference is not `ok`, as a world with a failed step
+  is not: the command for agents exits with 1.
+- What is meant to sit inside something else is cut out of it, as it is in
+  what is built: the hole a post stands in is a step of the board.
+- The interferences are worked out when a report is asked for, and only
+  between objects whose boxes overlap.
+
 ## The command for agents
 
 An agent runs the engine without the window, on the files of the folder it
@@ -385,6 +405,9 @@ BaseHalf's and follows [light and dark](light-and-dark.md).
     an early one.
 11. The engine's module and its notices are in the package, and the package
     grows by less than 4 MiB.
+12. A world of two boxes that overlap by 2 x 10 x 10 mm reports one
+    interference of 200 mm³ between them and is not `ok`; moved apart so
+    that they touch, it reports none and is `ok`.
 
 ## Verification
 

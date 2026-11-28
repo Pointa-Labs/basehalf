@@ -62,6 +62,10 @@ mkdir -p "$WORK/obj" "$OUT"
 
 # The stand-in for TBB comes first, so that the kernel's includes of tbb/ find it.
 INCLUDES="-I$HERE/shim -I$SOURCE/source/SMLib/inc -I$SOURCE/source/SM_API/inc"
+# The kernel keeps the names of its source files for its messages. They are written
+# without the folders they happen to be in, so that the same sources give the same
+# module wherever they are built.
+INCLUDES="$INCLUDES -ffile-prefix-map=$SOURCE=kernel -ffile-prefix-map=$HERE=world-kernel"
 
 # Objects compiled with other flags, or by another compiler, are compiled again.
 EMSCRIPTEN_VERSION=$(em++ -dumpversion)

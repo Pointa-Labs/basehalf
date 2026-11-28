@@ -114,7 +114,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 		const build = builder.build(reading.world);
 		const report = baseHalfWorldReport(build, builder);
 		if (request.kind === 'check') {
-			return { exitCode: build.ok ? 0 : 1, output: report };
+			return { exitCode: report.ok ? 0 : 1, output: report };
 		}
 		const bodies = build.objects.flatMap(object => {
 			const mesh = builder.mesh(object);
@@ -135,7 +135,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 		} catch (error) {
 			return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
 		}
-		return { exitCode: build.ok ? 0 : 1, output: { ...report, written: request.out } };
+		return { exitCode: report.ok ? 0 : 1, output: { ...report, written: request.out } };
 	} finally {
 		builder.dispose();
 	}

@@ -83,6 +83,8 @@ export interface IBaseHalfWorldKernel {
 	bounds(body: BaseHalfWorldBody): IBaseHalfWorldBounds;
 	/** The volume and the area to a relative accuracy; the finer, the longer it takes. */
 	measure(body: BaseHalfWorldBody, accuracy: number): IBaseHalfWorldMeasure;
+	/** The volume of the space two closed bodies both hold, to a relative accuracy; 0 when they share none. */
+	shared(body: BaseHalfWorldBody, other: BaseHalfWorldBody, accuracy: number): number;
 	/** Triangles that lie within `tolerance` of the body, and its edges as line pieces. */
 	mesh(body: BaseHalfWorldBody, tolerance: number): IBaseHalfWorldMesh;
 	release(body: BaseHalfWorldBody): void;

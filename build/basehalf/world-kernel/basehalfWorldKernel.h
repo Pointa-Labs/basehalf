@@ -86,6 +86,10 @@ int bh_bounds(int body);
 // measured part takes several hundred milliseconds, at 1e-6 a few tens.
 int bh_measure(int body, double accuracy);
 
+// Answers with 1 number: the volume of the space two bodies both hold, to the
+// relative accuracy asked for, and 0 when they share none. Both bodies are closed solids.
+int bh_shared(int body, int other, double accuracy);
+
 // Triangles within `tolerance` of the body, and its edges. Afterwards bh_buffer
 // and bh_buffer_count give:
 //   0: the corners, 3 numbers of 32 bits each (count: numbers)

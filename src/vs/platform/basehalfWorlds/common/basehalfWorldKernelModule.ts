@@ -42,6 +42,7 @@ interface IKernelExports {
 	bh_edge_near(body: number, x: number, y: number, z: number): number;
 	bh_bounds(body: number): number;
 	bh_measure(body: number, accuracy: number): number;
+	bh_shared(body: number, other: number, accuracy: number): number;
 	bh_mesh(body: number, tolerance: number): number;
 	bh_buffer(which: number): number;
 	bh_buffer_count(which: number): number;
@@ -281,6 +282,13 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 		}
 		const values = this.doubles(2);
 		return { volume: values[0], area: values[1] };
+	}
+
+	shared(body: BaseHalfWorldBody, other: BaseHalfWorldBody, accuracy: number): number {
+		if (this.module.bh_shared(body, other, accuracy) < 0) {
+			this.fail();
+		}
+		return this.doubles(1)[0];
 	}
 
 	mesh(body: BaseHalfWorldBody, tolerance: number): IBaseHalfWorldMesh {

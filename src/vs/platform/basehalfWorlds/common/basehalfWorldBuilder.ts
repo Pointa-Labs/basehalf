@@ -63,6 +63,17 @@ interface IKept {
 	placed: IPlaced | undefined;
 }
 
+/** Two bodies that share less than this, in cubic millimetres, only touch. */
+export const BASEHALF_WORLD_SHARED_LEAST = 1e-6;
+
+/** Two objects whose bodies share space. */
+export interface IBaseHalfWorldInterference {
+	readonly a: string;
+	readonly b: string;
+	/** The volume they share, in cubic millimetres, true to a thousandth of itself. */
+	readonly volume: number;
+}
+
 /** How fine the volume and the area of a body are worked out: to this part of themselves. */
 export const BASEHALF_WORLD_MEASURE_ACCURACY = 1e-6;
 
@@ -119,6 +130,30 @@ export class BaseHalfWorldBuilder {
 		}
 		placed.measure ??= this.kernel.measure(placed.body, BASEHALF_WORLD_MEASURE_ACCURACY);
 		return placed.measure;
+	}
+
+	/**
+	 * The pairs of objects whose bodies share space, with the volume each pair
+	 * shares (docs/specs/worlds.md, "Objects that share space"). Only objects
+	 * whose boxes overlap are asked.
+	 */
+	interferences(build: IBaseHalfWorldBuild): IBaseHalfWorldInterference[] {
+		const found: IBaseHalfWorldInterference[] = [];
+		const solids = build.objects.filter(object => object.body !== undefined && object.bounds?.closed && this.kept.get(object.name)?.placed?.body === object.body);
+		for (let i = 0; i < solids.length; i++) {
+			for (let j = i + 1; j < solids.length; j++) {
+				const a = solids[i], b = solids[j];
+				const apart = [0, 1, 2].some(axis => a.bounds!.max[axis] <= b.bounds!.min[axis] || b.bounds!.max[axis] <= a.bounds!.min[axis]);
+				if (apart) {
+					continue;
+				}
+				const volume = this.kernel.shared(a.body!, b.body!, 1e-3);
+				if (volume > BASEHALF_WORLD_SHARED_LEAST) {
+					found.push({ a: a.name, b: b.name, volume });
+				}
+			}
+		}
+		return found;
 	}
 
 	dispose(): void {
@@ -418,13 +453,22 @@ function placement(rotate: BaseHalfWorldVec3, move: BaseHalfWorldVec3): (point: 
 	};
 }
 
-/** What a build says, as the command for agents prints it, with the measures of each body. */
-export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHalfWorldBuilder): object {
+/** What a build says, as the command for agents prints it. */
+export interface IBaseHalfWorldReport {
+	/** Whether every step built, every body is one closed solid, and no two objects share space. */
+	readonly ok: boolean;
+	readonly objects: readonly object[];
+	readonly interferences: readonly IBaseHalfWorldInterference[];
+}
+
+/** The report of a build, with the measures of each body and the objects that share space. */
+export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHalfWorldBuilder): IBaseHalfWorldReport {
 	const round = (value: number) => Math.round(value * 1e4) / 1e4;
 	// A measure is true to a millionth of itself, so it is printed with the seven figures that are.
 	const measured = (value: number) => Number(value.toPrecision(7));
+	const interferences = builder.interferences(build).map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
 	return {
-		ok: build.ok,
+		ok: build.ok && interferences.length === 0,
 		objects: build.objects.map(object => {
 			const measure = builder.measure(object);
 			return {
@@ -438,6 +482,7 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 					closed: object.bounds.closed
 				} : {})
 			};
-		})
+		}),
+		interferences
 	};
 }

@@ -253,6 +253,48 @@ int bh_combine(int body, int tool, int mode)
 	});
 }
 
+int bh_shared(int body, int other, double accuracy)
+{
+	return answer(-1, [&] {
+		if (!(accuracy > 0) || !(accuracy < 1))
+		{
+			fail("the accuracy must be more than 0 and less than 1, and it is " + number(accuracy));
+		}
+		const Body& one = bodyOf(body);
+		const Body& two = bodyOf(other);
+		if (!isClosed(one.brep) || !isClosed(two.brep))
+		{
+			fail("only two closed solids share a volume");
+		}
+		Owned first(copyOf(one));
+		Owned second(copyOf(two));
+		SmBrep* result = nullptr;
+		const long status = SmApiBooleanIntersection(first.get(), second.get(), result);
+		// The kernel deletes the second body when it succeeds, and leaves both when it fails.
+		if (status == SM_SUCCESS)
+		{
+			second.release();
+		}
+		check(status, "SmApiBooleanIntersection");
+		if (result && result != first.get())
+		{
+			Owned changed(result);
+			std::swap(first.slot(), changed.slot());
+		}
+		double volume = 0;
+		// Bodies that are apart, or that only touch, leave nothing, or faces that hold no space.
+		if (!isEmpty(first.get()) && isClosed(first.get()))
+		{
+			double area = 0, mass = 0;
+			SmPoint3d centre;
+			SmVector3d moments, products;
+			check(SmApiBrepComputeMassProperties(first.get(), accuracy, 1.0, SmPoint3d(0, 0, 0), area, volume, mass, centre, moments, products), "SmApiBrepComputeMassProperties");
+		}
+		doubles() = { volume };
+		return 0;
+	});
+}
+
 int bh_fillet(int body, const int* edges, int count, double radius)
 {
 	return answer(0, [&] { return edged(body, edges, count, radius, false); });
