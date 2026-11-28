@@ -72,7 +72,8 @@ Meant, each with its own part of this specification first:
 - Moving a part by hand, and traces a person fixes in place.
 - More than two layers, copper areas, pairs of traces of matched length.
 - A drawing of the circuit (a schematic) made from the nets.
-- Running the circuit: its voltages, and the program of its microcontroller.
+- Running the circuit: the program of its microcontroller against its nets is
+  [running a board](board-running.md); its voltages are not meant yet.
 - Placing the parts for the user.
 
 Never meant:

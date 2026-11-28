@@ -8070,3 +8070,46 @@ judge.
 - The router's bundle carries other projects' code without their notices; their licences are listed before
   anything of this ships.
 - Nothing of this is in a release until the first part passes its acceptance criteria.
+
+## D163 — A board runs its microcontroller's firmware against a circuit of digital nets, and reports what it did (NEW, 2026-11-29)
+
+**Decision.** A part of a board file may say what it does (`model`): a supply, a regulator, a resistor, a light, a
+button, a microcontroller with its clock and its firmware. `basehalf --board` gets a form that runs the board: the
+firmware runs in a model of the microcontroller, against the circuit the file's nets make, and the report says which
+lights were on and when, what a serial line said, how often a net rose, and what in the circuit cannot be right.
+[Running a board](specs/board-running.md) is the specification. The first microcontrollers are two of the AVR
+family, run by avr8js (MIT) at an exact version behind the board engine's adapter; the circuit, the models of parts,
+and the report are BaseHalf's own.
+
+**Why.** The owner, 2026-11-29: "我希望这个世界里除了静态物体，还可以有像芯片这样的数字孪生", and in the standing
+goal: "包括一些芯片设计等等". D161 gave a product its shell and D162 its board; a board that cannot be run is a drawing.
+
+An agent that writes firmware and cannot run it reasons about code. Studies of 2025 and 2026 agree that feedback from
+running raises what agents get right by wide margins, and that without it models put messages where behaviour should
+be. In the one study with an emulator in the loop, a model's own checks of its work barely moved its results and a
+judge outside it did: so the engine reports facts and finds what is wrong in the circuit, and does not ask the model
+whether it is content.
+
+Measured on 2026-11-29: a firmware of 288 bytes ran at 44 emulated MHz, 2.7 times the chip's own speed, and its
+timings came out to the hundredth of a hertz; a circuit of digital nets in 150 lines found each planted fault.
+
+**Considered.**
+- An analog simulator under the circuit. The established one carries code under a weak copyleft in its default
+  build, and so do the builds of it that are offered under a permissive licence. Lights, buttons, and a pin held to
+  ground need levels and not voltages; voltages come when a part needs them.
+- The RP2040 first. Its emulator is as good, but firmware built with its usual kit calls a boot ROM whose licence
+  allows two of its files only on the chip itself. It follows a ROM of BaseHalf's own.
+- A library of part models. None exists under a licence the policy allows: the one that is published holds pictures.
+- Shipping a compiler. A compiler for these chips is a program under a strong copyleft that the user installs; an
+  agent calls it, and BaseHalf reads the file it wrote.
+- Judging the run against what was wanted. What a product is meant to do is not in the board file, and the reader of
+  the report knows it.
+
+**Consequences.**
+- The board file is the one place that says which pad is which pin: a microcontroller's pins are named by the
+  chip's own port names.
+- A run uses the nets as the file gives them and draws no copper. That the copper joins them is the check's to say,
+  and the report of a run says that it did not look.
+- A machine without a compiler for the chip has nothing to run. The agent skill says which programs an agent looks
+  for; this is the weakest link of the first part, and it is not BaseHalf's to close by shipping one.
+- The window shows a run on the board in a later part.
