@@ -6,7 +6,8 @@ agent designed two boards from the skill's text alone: a footprint that can
 be looked at, the plain names fitted to the standard parts, names read whole,
 a report of what is there, and pictures that show pins, places, and scale;
 and the second part: the card of a board, the board view, and a board on
-the card and in the view of a world)
+the card and in the view of a world; and what is not the file's answer is
+kept nowhere)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
@@ -723,7 +724,8 @@ the printed `pads` say every pin.
 - A board that takes longer than a second to draw shows a quiet sign of
   work on its card after that second, over the picture that is there.
 - When the engine itself fails, or the file cannot be read, the grey face
-  says so in words. That is not kept.
+  says so in words. That is not kept: the card asks again the next time it
+  is drawn.
 
 What the card is, where the list above leaves it open (decided 2026-11-29,
 with the card):
@@ -749,7 +751,20 @@ with the card):
 - The window builds one board at a time. The worker keeps what it built
   of the six texts it was given last, so the card and the open view of one
   file share one build, and a file written again with what it held costs
-  nothing. The worker ends after five minutes without work.
+  nothing. The worker ends after five minutes without work, and not while
+  a board [runs in its view](board-running.md#a-run-in-the-board-view).
+- *What is the file's, and what is not.* A picture, the counts of its
+  mark, and an error of the file hold for every reading of that version
+  of the file: they are kept, in the worker, in the window, and in the
+  cache. Three answers are not the file's: the engine failed, the file
+  could not be read, and the copper was not drawn because the time ran
+  out. None of them is kept anywhere. The window shows such an answer on
+  the card that asked, and builds again the next time a card of the file
+  is drawn, in the same window too. A board whose time ran out shows the
+  picture that was drawn, the board and its parts without copper, with
+  its mark; the picture's file is written for the card to show, and no
+  entry of the cache names it, so no window takes it for the file's
+  picture.
 - What is kept with a picture also records the width and the height of
   what the picture frames, the board with its parts, by which the board
   view lays the picture where it will draw the board.
@@ -777,7 +792,8 @@ besides Source.
   100% fits it. At the bottom left the view has Zoom Out, the zoom, Zoom
   In, and Fit, as the world view has, and beside them Top and Bottom: the
   side that is looked at. The bottom is the board turned over, so that `x`
-  stays to the right.
+  stays to the right. A board that can be run has Run after them
+  ([a run in the board view](board-running.md#a-run-in-the-board-view)).
 - **Pointing.** A click on a part selects it: its outline is drawn
   stronger and its name, its value, and its footprint show at the bottom
   of the view. A click on a pad selects the pin and its net, and a click
@@ -806,6 +822,9 @@ besides Source.
   then.
 - **Errors.** An error of the file takes the place of the view, with its
   place and line; Source is one click away.
+- **Running.** A board with a microcontroller and its firmware runs in the
+  view: [a run in the board view](board-running.md#a-run-in-the-board-view)
+  says what the view shows of it and what a person does on the board.
 - **The keyboard.** As the world view.
 
 What the view is, where the list above leaves it open (decided 2026-11-29,
@@ -851,7 +870,14 @@ with the view):
   is gone. Escape clears the selection and the ring together. The marks
   of findings, of both sides, and the ring are drawn last. A finding is
   often on the middle of a part, where its name is: a name that a mark
-  would lie on stands under the mark, so that both can be read.
+  would lie on stands under the mark, so that both can be read. The strip
+  is at the top of the view. After the lines of the check it has those of
+  a run, and last the text a running board sends.
+- *When the engine fails.* The strip says so in its first line. A board
+  that is in view stays in view. When no board is in view, on the first
+  build and after an error of the file or a file that could not be read,
+  the line stands alone: the errors of the version before are taken away,
+  since they are not this version's. The next change of the file is built.
 - *While building.* The words "Drawing the copper" stand at the bottom
   right. During the first build the card's picture stands where the board
   will be drawn, at the size at which its board is the size of the fitted
@@ -893,10 +919,13 @@ world's card and in the world view
   `src/vs/platform/basehalfBoards/`.
 - The window's worker that builds boards is a bundle of its own,
   `extensions/basehalf/board-worker-src/`, built into
-  `extensions/basehalf/board-worker-out/boardWorker.js` (48 KiB). It holds
+  `extensions/basehalf/board-worker-out/boardWorker.js` (70 KiB). It holds
   BaseHalf's own part of the engine, the reader, the layout, the check,
-  and the picture, and loads the bundle of the libraries when the window
-  starts it. The worker of worlds loads the same bundle of libraries for
+  the picture, and the circuit and the runner of a board that is run, and
+  loads the bundle of the libraries when the window starts it. What it
+  does with a build and with a run is in
+  `src/vs/workbench/basehalf/boards/common/`, so that it is tested without
+  the bundle. The worker of worlds loads the same bundle of libraries for
   the first world that names a board. The window's side is
   `src/vs/workbench/basehalf/boards/`.
 - The build of the bundle fails when the bundle holds one of the router's
@@ -1024,8 +1053,12 @@ world's card and in the world view
   replaced; the card's face; and the view with what draws it replaced:
   opening, a click on a part, a pad, a trace, and nothing, Escape, Top and
   Bottom, the controls and the keys, a change of the file, the strip and
-  the ring, an error of the file, a failure of the engine, and the first
-  build.
+  the ring, an error of the file, a failure of the engine with a board in
+  view and with none, and the first build. The picture service with an
+  engine that fails, a file that cannot be read, and a board whose time
+  ran out: none is kept, and each is asked again. The worker with the
+  engine's libraries replaced: it keeps what it built of a text, and not a
+  board whose time ran out.
 - The smoke suite `boards` in a fixture workspace, with the engine's
   libraries: criterion 10, by the marks the window sets when the worker
   starts and when the libraries are loaded, and by the count of the

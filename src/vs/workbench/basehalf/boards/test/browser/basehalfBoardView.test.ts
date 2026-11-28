@@ -5,6 +5,7 @@
 
 import assert from 'assert';
 import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
+import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IBaseHalfAgentSelectionBoard } from '../../../agentArea/common/basehalfAgentSelection.js';
@@ -293,6 +294,36 @@ suite('BaseHalf boards: the board view of Card Detail (D162)', () => {
 		otherEngine.failure = 'The engine did not start: its bundle is missing.';
 		await other.open(otherState);
 		assert.deepStrictEqual(otherShown(), { state: 'failed', selected: undefined, problems: ['The engine failed: The engine did not start: its bundle is missing.'] });
+	});
+
+	test('when the engine fails after an error of the file took the place of the view, the failure is shown and not the errors of the version before', async () => {
+		const { view, state, engine, shown, root, write, until } = await createBoardView(store, RIGHT_BOARD);
+		await view.open(state);
+		const hidden = (selector: string) => root.querySelector(selector)!.classList.contains('hidden');
+		await write(RIGHT_BOARD.replace('"footprint": "0603", "at": [5, 0]', '"footprint": "sot999x", "at": [5, 0]'));
+		await until(() => shown().state === 'fileErrors', 'the error of the file');
+		assert.deepStrictEqual([hidden('.basehalf-board-view-file-errors'), view.board], [false, undefined]);
+
+		// The next version of the file is right, and the engine fails at it.
+		engine.failure = 'The router gave up.';
+		await write(RIGHT_BOARD.replace('"at": [5, 0] }', '"at": [5, 0], "value": "1k" }'));
+		await until(() => shown().problems.length === 1, 'the failure');
+		assert.deepStrictEqual({ shown: shown(), errors: hidden('.basehalf-board-view-file-errors'), notice: hidden('.basehalf-board-view-notice'), stage: hidden('.basehalf-board-view-stage') },
+			{ shown: { state: 'failed', selected: undefined, problems: ['The engine failed: The router gave up.'] }, errors: true, notice: true, stage: true });
+
+		// The same after a file that could not be read; and the next change of the file is built.
+		const { view: other, state: otherState, engine: otherEngine, shown: otherShown, root: otherRoot, fileService, until: otherUntil } = await createBoardView(store, RIGHT_BOARD);
+		const gone = URI.from({ scheme: BOARD_RESOURCE.scheme, path: '/device/later.board.json' });
+		await other.open({ ...otherState, resource: gone });
+		assert.strictEqual(otherShown().state, 'missing');
+		otherEngine.failure = 'The router gave up.';
+		await fileService.writeFile(gone, VSBuffer.fromString(RIGHT_BOARD));
+		await otherUntil(() => otherShown().state === 'failed', 'the failure');
+		assert.deepStrictEqual([otherShown().problems, otherRoot.querySelector('.basehalf-board-view-notice')!.classList.contains('hidden')], [['The engine failed: The router gave up.'], true]);
+		otherEngine.failure = undefined;
+		await fileService.writeFile(gone, VSBuffer.fromString(RIGHT_BOARD.replace('"at": [5, 0] }', '"at": [5, 0], "value": "2k" }')));
+		await otherUntil(() => otherShown().state === 'built', 'the next build');
+		assert.deepStrictEqual([otherShown().problems, other.board?.parts[1].value], [[], '2k']);
 	});
 
 	test('the first build shows the card\'s picture where the board will be, and after a second of work the view says that it is drawing the copper', async () => {

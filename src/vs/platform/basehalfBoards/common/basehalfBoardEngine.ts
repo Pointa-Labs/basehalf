@@ -76,6 +76,13 @@ export interface IBaseHalfBoardRouting {
 	readonly finished: boolean;
 	/** For a drawing that did not finish: why, as a sentence. */
 	readonly reason: string | undefined;
+	/**
+	 * Whether the drawing did not finish because its time ran out. That is
+	 * no answer of the file's: another try, on a machine that is less busy,
+	 * may finish. It is left out for a drawing that finished, and for one the
+	 * router gave up for a reason that is the board's.
+	 */
+	readonly late?: boolean;
 }
 
 export interface IBaseHalfBoardFile {

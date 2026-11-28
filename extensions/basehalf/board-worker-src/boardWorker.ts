@@ -3,94 +3,30 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-// The worker of the window that builds boards (Boards, "The card" and "The
-// board view"). It loads the bundle of the engine's libraries when the window
-// starts it, reads, lays out, routes, and checks a board in this thread, so
-// that drawing the copper never holds up the window, and draws the picture of
-// a card. The same text gives the same copper, so it keeps what it built of
-// the texts it was given last.
+// The worker of the window that builds boards and runs them (Boards, "The
+// card" and "The board view"; Running a board, "A run in the board view"). It
+// loads the bundle of the engine's libraries when the window starts it. It
+// reads, lays out, routes, and checks a board in this thread, so that drawing
+// the copper never holds up the window, and draws the picture of a card. It
+// runs a board's microcontroller in slices, between which it hears the window.
+// What it does with a build and with a run is in the two modules it takes in
+// from src/, which are tested there.
 
-import { type IBaseHalfBoardBuild, type IBaseHalfBoardEngine, buildBaseHalfBoard } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
-import type { IBaseHalfBoardFileError } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardFormat.js';
-import { drawBaseHalfBoardPicture } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardPicture.js';
-import { readBaseHalfBoard } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardReader.js';
-import { baseHalfBoardReport } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardReport.js';
-import { baseHalfBoardFrame } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardLook.js';
-import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, type BaseHalfBoardBuildReply, type BaseHalfBoardWorkerRequest, type IBaseHalfBoardBuildRequest, type IBaseHalfBoardPartData, type IBaseHalfBoardPictureData } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardWorkerProtocol.js';
+import type { IBaseHalfBoardEngine } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
+import { BaseHalfBoardBuilds } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardBuilds.js';
+import { BaseHalfBoardRuns } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardRuns.js';
+import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, type BaseHalfBoardBuildReply, type BaseHalfBoardWorkerRequest } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardWorkerProtocol.js';
 
 interface IWorkerScope {
 	onmessage: ((event: MessageEvent<BaseHalfBoardWorkerRequest>) => void) | null;
 	postMessage(message: unknown, transfer?: Transferable[]): void;
+	setTimeout(handler: () => void, milliseconds: number): number;
+	clearTimeout(timer: number): void;
 }
-
-/** What was made of one text: the errors of its file, or the board as it was built. */
-type Made =
-	| { readonly errors: readonly IBaseHalfBoardFileError[]; readonly build?: undefined }
-	| { readonly errors?: undefined; readonly build: IBaseHalfBoardBuild; readonly parts: readonly IBaseHalfBoardPartData[]; readonly ok: boolean; readonly routing: string | undefined };
-
-/** The texts whose boards are kept. The one built longest ago goes first. */
-const BOARDS_KEPT = 6;
 
 const scope = globalThis as unknown as IWorkerScope;
-let engine: IBaseHalfBoardEngine | undefined;
-const made = new Map<string, Made>();
-
-function make(text: string): Made {
-	const loaded = engine!;
-	const reading = readBaseHalfBoard(text, name => loaded.footprint(name));
-	if (!reading.board) {
-		return { errors: reading.errors };
-	}
-	const build = buildBaseHalfBoard(reading.board, loaded, { now: () => performance.now() });
-	const report = baseHalfBoardReport(build);
-	return {
-		build,
-		parts: reading.board.parts.map(part => ({ name: part.name, value: part.value, footprint: part.footprintName })),
-		ok: report.ok,
-		routing: report.routing
-	};
-}
-
-function build(request: IBaseHalfBoardBuildRequest): { reply: BaseHalfBoardBuildReply; transfer: Transferable[] } {
-	const started = performance.now();
-	let board = made.get(request.text);
-	// Taking it out and putting it back makes it the newest.
-	made.delete(request.text);
-	board ??= make(request.text);
-	made.set(request.text, board);
-	for (const text of made.keys()) {
-		if (made.size <= BOARDS_KEPT) {
-			break;
-		}
-		made.delete(text);
-	}
-	if (!board.build) {
-		return { reply: { type: 'basehalf.board.built', id: request.id, errors: board.errors, ok: false, unconnected: 0, findings: 0, routing: undefined, board: undefined, picture: undefined, took: performance.now() - started }, transfer: [] };
-	}
-	const { layout, copper, check } = board.build;
-	const transfer: Transferable[] = [];
-	let picture: IBaseHalfBoardPictureData | undefined;
-	if (request.picture) {
-		// A board that is not right is pictured all the same.
-		const drawn = drawBaseHalfBoardPicture(layout, copper, { width: request.picture.width, height: request.picture.height, side: request.picture.side, ground: !request.picture.clear });
-		const frame = baseHalfBoardFrame(layout);
-		picture = { width: drawn.width, height: drawn.height, pixels: drawn.pixels, frame: frame ? [frame.max[0] - frame.min[0], frame.max[1] - frame.min[1]] : [0, 0] };
-		transfer.push(drawn.pixels.buffer);
-	}
-	const unconnected = check.nets.filter(net => !net.connected).length;
-	return {
-		reply: {
-			type: 'basehalf.board.built', id: request.id, errors: undefined, ok: board.ok,
-			unconnected,
-			// A net that is not connected has a finding that says so: it is counted once, as a net.
-			findings: check.findings.filter(finding => finding.kind !== 'connected').length,
-			routing: board.routing,
-			board: request.board ? { layout, copper, check, parts: board.parts } : undefined,
-			picture, took: performance.now() - started
-		},
-		transfer
-	};
-}
+let builds: BaseHalfBoardBuilds | undefined;
+let runs: BaseHalfBoardRuns | undefined;
 
 scope.onmessage = event => {
 	const request = event.data;
@@ -100,20 +36,36 @@ scope.onmessage = event => {
 			// eslint-disable-next-line no-restricted-syntax
 			import(request.engineUrl)
 				.then((module: { readonly boardEngine: IBaseHalfBoardEngine }) => {
-					engine = module.boardEngine;
+					const engine = module.boardEngine;
+					builds = new BaseHalfBoardBuilds(engine, () => performance.now());
+					runs = new BaseHalfBoardRuns({
+						now: () => performance.now(),
+						setTimeout: (handler, milliseconds) => scope.setTimeout(handler, milliseconds),
+						clearTimeout: timer => scope.clearTimeout(timer),
+						post: reply => scope.postMessage(reply)
+					}, name => engine.footprint(name), engine.chip);
 					scope.postMessage({ type: BASEHALF_BOARD_WORKER_READY });
 				}, error => scope.postMessage({ type: BASEHALF_BOARD_WORKER_FAILED, message: String(error?.message ?? error) }));
 			return;
 		case 'basehalf.board.build':
 			try {
-				const { reply, transfer } = build(request);
+				const { reply, transfer } = builds!.build(request);
 				scope.postMessage(reply, transfer);
 			} catch (error) {
 				// The engine failed in a way no file accounts for: what it kept of this text is not kept.
-				made.delete(request.text);
+				builds?.forget(request.text);
 				const reply: BaseHalfBoardBuildReply = { type: 'basehalf.board.broke', id: request.id, message: String((error as Error)?.message ?? error) };
 				scope.postMessage(reply);
 			}
+			return;
+		case 'basehalf.board.run':
+			runs?.start(request);
+			return;
+		case 'basehalf.board.run.press':
+			runs?.press(request.id, request.part, request.down);
+			return;
+		case 'basehalf.board.run.stop':
+			runs?.stop(request.id);
 			return;
 	}
 };

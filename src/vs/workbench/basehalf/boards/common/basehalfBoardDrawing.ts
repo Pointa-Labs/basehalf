@@ -17,7 +17,9 @@ import { IBaseHalfBoardBuiltData } from './basehalfBoardWorkerProtocol.js';
  * of the screen at every zoom. The order is the picture's: the board, the
  * copper of the other side, the copper of the side that is looked at, the
  * vias, what is selected drawn stronger, the holes, and over them what the
- * view adds: the places of the parts, their names, and the marks of what is
+ * view adds: the places of the parts, a button that is pressed and the
+ * lights that are lit while the board runs (docs/specs/board-running.md, "A
+ * run in the board view"), the names of the parts, and the marks of what is
  * not right.
  */
 
@@ -35,6 +37,10 @@ export type BaseHalfBoardDrawItem =
 	| { readonly kind: 'hole'; readonly shape: IBaseHalfBoardShape }
 	/** The outline of the place a part takes, a line of `width` pixels; dashed for a part of the other side. */
 	| { readonly kind: 'place'; readonly ink: BaseHalfBoardInk; readonly part: string; readonly points: readonly BaseHalfBoardVec2[]; readonly width: number; readonly dashed: boolean }
+	/** A button that is pressed while the board runs: its place, filled. */
+	| { readonly kind: 'pressed'; readonly part: string; readonly points: readonly BaseHalfBoardVec2[] }
+	/** A light that is lit while the board runs: its place and its middle, at a strength from 0 to 1. */
+	| { readonly kind: 'light'; readonly part: string; readonly points: readonly BaseHalfBoardVec2[]; readonly at: BaseHalfBoardVec2; readonly strength: number }
 	/** The small mark at the place of a finding. */
 	| { readonly kind: 'mark'; readonly at: BaseHalfBoardVec2 }
 	/** The ring around the place of the finding whose line was clicked. */
@@ -47,6 +53,8 @@ export const BASEHALF_BOARD_SELECTED_RIM = 1.5;
 /** The outline of a part's place, and of the selected part's, in pixels of the screen. */
 const PLACE_WIDTH = 1;
 const SELECTED_PLACE_WIDTH = 2;
+/** A light of the side that is not looked at is drawn at this share of its strength, as the name of its part is fainter. */
+export const BASEHALF_BOARD_LIGHT_BEHIND = 0.4;
 
 export interface IBaseHalfBoardDrawingOptions {
 	/** The side that is looked at. */
@@ -56,6 +64,10 @@ export interface IBaseHalfBoardDrawingOptions {
 	readonly marks?: readonly BaseHalfBoardVec2[];
 	/** The place of the finding whose line was clicked. */
 	readonly ring?: BaseHalfBoardVec2;
+	/** While the board runs: the lights that are lit, each part with its strength from 0 to 1. */
+	readonly lights?: ReadonlyMap<string, number>;
+	/** While the board runs: the button that is pressed. */
+	readonly pressed?: string;
 }
 
 function drillShape(pad: IBaseHalfBoardPad): IBaseHalfBoardShape | undefined {
@@ -63,7 +75,7 @@ function drillShape(pad: IBaseHalfBoardPad): IBaseHalfBoardShape | undefined {
 }
 
 /** The middle of the box around the place of a part. */
-function middle(body: readonly BaseHalfBoardVec2[]): BaseHalfBoardVec2 {
+export function baseHalfBoardPlaceMiddle(body: readonly BaseHalfBoardVec2[]): BaseHalfBoardVec2 {
 	const xs = body.map(corner => corner[0]), ys = body.map(corner => corner[1]);
 	return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
 }
@@ -184,9 +196,26 @@ export function baseHalfBoardDrawing(board: IBaseHalfBoardBuiltData, options: IB
 		place(selectedPart, true);
 	}
 
+	// What the board does while it runs, over the copper and the places and under the names: the button that is
+	// held down, and the lights, those of the other side fainter and under those of this side.
+	const pressed = options.pressed !== undefined ? layout.parts.find(part => part.name === options.pressed) : undefined;
+	if (pressed) {
+		items.push({ kind: 'pressed', part: pressed.name, points: pressed.body });
+	}
+	if (options.lights && options.lights.size > 0) {
+		for (const side of [other, seen]) {
+			for (const part of layout.parts) {
+				const strength = part.side === side ? options.lights.get(part.name) ?? 0 : 0;
+				if (strength > 0) {
+					items.push({ kind: 'light', part: part.name, points: part.body, at: baseHalfBoardPlaceMiddle(part.body), strength: Math.min(1, strength) * (side === seen ? 1 : BASEHALF_BOARD_LIGHT_BEHIND) });
+				}
+			}
+		}
+	}
+
 	// The names, each on the middle of its part, over all of the board.
 	for (const part of layout.parts) {
-		items.push({ kind: 'name', text: part.name, at: middle(part.body), faint: part.side !== seen });
+		items.push({ kind: 'name', text: part.name, at: baseHalfBoardPlaceMiddle(part.body), faint: part.side !== seen });
 	}
 
 	// What is not right is marked last: a finding often lies on the middle of a part, where its name is.

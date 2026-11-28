@@ -10,16 +10,18 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Color } from '../../../../base/common/color.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { FileAccess } from '../../../../base/common/network.js';
-import { basename, isEqual } from '../../../../base/common/resources.js';
+import { basename, dirname, isEqual, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { readBaseHalfBoardFirmware } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { BASEHALF_WORLD_PICTURE_FILL } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKey, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { IFileService } from '../../../../platform/files/common/files.js';
+import { FileOperationResult, IFileService, toFileOperationResult } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { editorWarningForeground } from '../../../../platform/theme/common/colorRegistry.js';
@@ -29,7 +31,7 @@ import { IBaseHalfCardDetailHost, IBaseHalfCardDetailSurfaceInstance } from '../
 import { IBaseHalfCardDetailState } from '../../navigation/common/basehalfCanvasNavigation.js';
 import { BaseHalfSetting } from '../../shell/common/basehalfConfiguration.js';
 import { BASEHALF_BOARD_SELECTED } from '../../ui/common/basehalfColors.js';
-import { installBaseHalfWorldViewGestures } from '../../worlds/browser/basehalfWorldViewGestures.js';
+import { IBaseHalfWorldViewGrab, installBaseHalfWorldViewGestures } from '../../worlds/browser/basehalfWorldViewGestures.js';
 import { baseHalfBoardDrawing, BaseHalfBoardDrawItem } from '../common/basehalfBoardDrawing.js';
 import {
 	BASEHALF_BOARD_MAX_ZOOM,
@@ -49,6 +51,17 @@ import {
 } from '../common/basehalfBoardLook.js';
 import { pickBaseHalfBoard } from '../common/basehalfBoardPicking.js';
 import {
+	addBaseHalfBoardSerial,
+	baseHalfBoardButtonAt,
+	baseHalfBoardNoPowerText,
+	baseHalfBoardRunnable,
+	baseHalfBoardRunProblems,
+	baseHalfBoardRunTimeText,
+	baseHalfBoardSerialLabel,
+	baseHalfBoardSerialShown,
+	IBaseHalfBoardSerialLine
+} from '../common/basehalfBoardRunState.js';
+import {
 	baseHalfBoardFileErrorLine,
 	baseHalfBoardProblems,
 	baseHalfBoardSelectedText,
@@ -58,9 +71,9 @@ import {
 	IBaseHalfBoardSelection,
 	keepBaseHalfBoardSelection
 } from '../common/basehalfBoardViewState.js';
-import { IBaseHalfBoardBuiltData } from '../common/basehalfBoardWorkerProtocol.js';
+import { BaseHalfBoardRunFrame, BaseHalfBoardRunStarted, IBaseHalfBoardBuiltData } from '../common/basehalfBoardWorkerProtocol.js';
 import { baseHalfBoardFileText, baseHalfBoardVersion } from '../common/basehalfBoards.js';
-import { IBaseHalfBoardBuilt, IBaseHalfBoardEngineService } from './basehalfBoardEngineService.js';
+import { IBaseHalfBoardBuilt, IBaseHalfBoardEngineService, IBaseHalfBoardRun } from './basehalfBoardEngineService.js';
 import { IBaseHalfBoardCardPicture, IBaseHalfBoardPictureService } from './basehalfBoardPictures.js';
 import { BaseHalfBoardViewControls } from './basehalfBoardViewControls.js';
 import { BaseHalfBoardCanvasPainter, IBaseHalfBoardViewPainter } from './basehalfBoardViewPainter.js';
@@ -80,6 +93,15 @@ const ARROW_KEY_PIXELS = 40;
 const CLICK_SLACK_PIXELS = 3;
 /** The place of a finding is in the view when it is at least this many pixels from its edges. */
 const RING_MARGIN_PIXELS = 48;
+/** A firmware file is text that a compiler wrote: a larger one is not read. */
+const FIRMWARE_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Where a run of the view's board stands (docs/specs/board-running.md, "A
+ * run in the board view"): no run is wanted; one is wanted and has not begun,
+ * or cannot begin until a file changes; the board runs; or it has no power.
+ */
+type BoardRunState = 'off' | 'waiting' | 'running' | 'no power';
 
 /** Makes what draws the board. Tests give one that needs no canvas. */
 export type BaseHalfBoardViewPainterFactory = () => IBaseHalfBoardViewPainter;
@@ -92,7 +114,11 @@ type BoardViewState = 'building' | 'built' | 'fileErrors' | 'failed' | 'missing'
  * board file built by the engine and drawn flat, so that it can be moved,
  * zoomed, turned over, and pointed in. It follows its file: when the file
  * changes it builds again and keeps the place, the zoom, the side, and, by
- * its name, what is selected. What is selected is what agents see.
+ * its name, what is selected. What is selected is what agents see. A board
+ * with a microcontroller and its firmware runs in the view
+ * (docs/specs/board-running.md, "A run in the board view"): its lights are
+ * drawn lit, its buttons are pressed with the pointer, and what it sends and
+ * what the run finds stand in the strip.
  */
 export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetailSurfaceInstance {
 
@@ -105,6 +131,10 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	/** Where the board is drawn, and what holds the keyboard. */
 	private readonly stage: HTMLElement;
 	private readonly problemsStrip: HTMLElement;
+	/** The lines of the strip, and under them what a running board sends. */
+	private readonly problemLines: HTMLElement;
+	private readonly serialBox: HTMLElement;
+	private readonly serialTexts = new Map<string, { readonly label: HTMLElement; readonly text: HTMLElement }>();
 	private readonly notice: HTMLElement;
 	private readonly fileErrors: HTMLElement;
 	private readonly selected: HTMLElement;
@@ -138,6 +168,30 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	size: IBaseHalfBoardViewSize = { width: 0, height: 0 };
 	selection: IBaseHalfBoardSelection | undefined;
 	private engineFailure: string | undefined;
+	/** The text of the board file that the board in view was built from: what a run runs. */
+	private builtText: string | undefined;
+	/** Whether the board is to run: from Run until Stop, through every change of its files. */
+	private runWanted = false;
+	runState: BoardRunState = 'off';
+	/** The run in the engine's worker, while there is one. */
+	private run: IBaseHalfBoardRun | undefined;
+	/** Counts the starts of a run, so that what a start before this one reads or hears is let go. */
+	private runStarts = 0;
+	/** The part of the microcontroller that runs. */
+	private runChip: string | undefined;
+	/** The lights that are lit, each with its strength. */
+	readonly lights = new Map<string, number>();
+	/** The button the pointer holds down. */
+	pressed: string | undefined;
+	private runFindings: IBaseHalfBoardRunnerFinding[] = [];
+	runProblems: readonly IBaseHalfBoardProblem[] = [];
+	/** Why a run cannot begin, or ended by itself. */
+	private runLine: string | undefined;
+	serial: readonly IBaseHalfBoardSerialLine[] = [];
+	/** The firmware file of the run, which is followed while a run is wanted. */
+	private firmwareResource: URI | undefined;
+	private readonly firmwareWatch = this._register(new MutableDisposable());
+	private readonly firmwareChanged = this._register(new RunOnceScheduler(() => this.startRunAgain(), FILE_CHANGE_DELAY_MS));
 	/** What was drawn last, for a check of the view. */
 	drawn: readonly BaseHalfBoardDrawItem[] = [];
 	private drawScheduled = false;
@@ -167,6 +221,10 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.problemsStrip = append(this.root, $('.basehalf-board-view-problems.hidden'));
 		this.problemsStrip.setAttribute('role', 'group');
 		this.problemsStrip.setAttribute('aria-label', localize('basehalf.board.problems', "What is not right"));
+		this.problemLines = append(this.problemsStrip, $('.basehalf-board-view-problem-lines'));
+		this.serialBox = append(this.problemsStrip, $('.basehalf-board-view-serial.hidden'));
+		this.serialBox.setAttribute('role', 'log');
+		this.serialBox.setAttribute('aria-label', localize('basehalf.board.run.serial', "What the board sends"));
 		this.notice = append(this.root, $('.basehalf-board-view-notice.hidden'));
 		this.fileErrors = append(this.root, $('.basehalf-board-view-file-errors.hidden'));
 		this.selected = append(this.root, $('.basehalf-board-view-selected.hidden'));
@@ -178,13 +236,14 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.controls = this._register(instantiationService.createInstance(BaseHalfBoardViewControls, chrome, {
 			zoomBy: steps => this.zoomBy(steps),
 			fit: () => this.fit(),
-			showSide: side => this.showSide(side)
+			showSide: side => this.showSide(side),
+			toggleRun: () => this.toggleRun()
 		}));
 
 		// The pointer and the wheel are heard as the world view hears them. A board is not turned, and nothing of
 		// it takes a drag: a drag with the main button is kept for moving a part, which comes later.
 		this._register(installBaseHalfWorldViewGestures(this.stage, {
-			press: () => undefined,
+			press: at => this.pressAt(at),
 			beginTurn: () => undefined,
 			turn: () => undefined,
 			pan: (dx, dy) => this.changeLook(look => panBaseHalfBoardLook(look, dx, dy)),
@@ -193,6 +252,23 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 			wheelZooms: () => this.configurationService.getValue(BaseHalfSetting.CanvasWheel) === 'zoom'
 		}));
 		this._register(addDisposableListener(this.root, 'keydown', (event: KeyboardEvent) => this.onKeyDown(event)));
+		// The pointer shows a hand over a button of a board that runs.
+		this._register(addDisposableListener(this.stage, 'pointermove', (event: PointerEvent) => {
+			const box = this.stage.getBoundingClientRect();
+			this.stage.classList.toggle('over-button', this.buttonAt({ x: event.clientX - box.left, y: event.clientY - box.top }) !== undefined);
+		}));
+		this._register(addDisposableListener(this.stage, 'pointerleave', () => this.stage.classList.remove('over-button')));
+		// The firmware file of a run is followed as the board file is.
+		this._register(this.fileService.onDidFilesChange(event => {
+			if (this.firmwareResource && event.contains(this.firmwareResource)) {
+				this.firmwareChanged.schedule();
+			}
+		}));
+		this._register(this.fileService.onDidRunOperation(event => {
+			if (this.firmwareResource && (isEqual(event.resource, this.firmwareResource) || (event.target && isEqual(event.target.resource, this.firmwareResource)))) {
+				this.firmwareChanged.schedule();
+			}
+		}));
 
 		// Which view has the keyboard, for the keys that zoom the board and not the window.
 		this.hasKeyboard = BaseHalfBoardViewFocusContext.bindTo(contextKeyService);
@@ -244,6 +320,9 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	setVisible(visible: boolean): void {
 		if (visible) {
 			this.layout();
+		} else if (this.runWanted) {
+			// Another view shows in its place: the board stops, as a player does.
+			this.stopRun();
 		}
 	}
 
@@ -253,6 +332,9 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 
 	override dispose(): void {
 		this.disposed = true;
+		// Closing the view ends the run.
+		this.runWanted = false;
+		this.dropRun();
 		if (this.engineKey) {
 			this.engineService.forget(this.engineKey);
 		}
@@ -349,8 +431,14 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 				// What was built before stays in view, and the next change of the file tries again.
 				this.engineFailure = getErrorMessage(error);
 				this.hideFirstPicture();
+				if (!this.board) {
+					// No board is in view: the failure stands alone. The errors of the version before, or the
+					// words of a file that could not be read, are not this version's.
+					this.fileErrors.classList.add('hidden');
+					this.notice.classList.add('hidden');
+				}
 				this.showProblems();
-				this.setState(this.builds > 0 ? 'built' : 'failed');
+				this.setState(this.board ? 'built' : 'failed');
 			}
 			return;
 		}
@@ -362,13 +450,14 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		if (built.errors) {
 			this.showFileErrors(built.errors);
 		} else if (built.board) {
-			this.showBuilt(built.board, built.routing);
+			this.showBuilt(built.board, built.routing, baseHalfBoardFileText(text));
 		}
 	}
 
-	private showBuilt(board: IBaseHalfBoardBuiltData, routing: string | undefined): void {
+	private showBuilt(board: IBaseHalfBoardBuiltData, routing: string | undefined, text: string): void {
 		this.engineFailure = undefined;
 		this.board = board;
+		this.builtText = text;
 		this.builds++;
 		this.hideFirstPicture();
 		this.fileErrors.classList.add('hidden');
@@ -385,6 +474,14 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.problems = baseHalfBoardProblems(board, routing);
 		// The ring stays around the finding it was put around while the board still has it, where it is now.
 		this.ring = this.ring ? this.problems.find(problem => problem.id === this.ring!.id && problem.at) : undefined;
+		// What a run before this build left in the strip goes: a run that is wanted starts again below.
+		this.forgetRunLeft();
+		const runnable = baseHalfBoardRunnable(board);
+		this.controls.setRunnable(!!runnable);
+		if (!runnable && this.runWanted) {
+			// The board has no microcontroller with a firmware any more.
+			this.stopRun();
+		}
 		this.showProblems();
 		const kept = keepBaseHalfBoardSelection(this.selection, board);
 		const changed = kept?.part !== this.selection?.part || kept?.net !== this.selection?.net || kept?.pin !== this.selection?.pin;
@@ -397,6 +494,10 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.root.setAttribute('data-board-builds', String(this.builds));
 		// Drawn now, so that the frame Card Detail fades in with holds the board.
 		this.draw();
+		// A changed board file starts the run again with what it holds now.
+		if (this.runWanted) {
+			void this.beginRun();
+		}
 	}
 
 	//#endregion
@@ -496,9 +597,17 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.setWorking(false);
 		this.hideFirstPicture();
 		this.board = undefined;
+		this.builtText = undefined;
 		this.problems = [];
 		this.ring = undefined;
 		this.engineFailure = undefined;
+		// No board is in view to run. A run that is wanted starts again with the file that builds.
+		this.runStarts++;
+		this.dropRun();
+		this.forgetRunLeft();
+		if (this.runWanted) {
+			this.setRunState('waiting');
+		}
 		this.stage.classList.add('hidden');
 		this.controls.setVisible(false);
 		this.problemsStrip.classList.add('hidden');
@@ -510,31 +619,82 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	}
 
 	/**
-	 * The strip at the top: a failure of the engine, and a line for each
-	 * finding of the check, among which each net that is not connected. A
-	 * click on a line that has a place puts the ring around it.
+	 * The strip at the top: a failure of the engine, a line for each finding
+	 * of the check, among which each net that is not connected, why a run
+	 * cannot begin, and a line for each finding of a run. A click on a line
+	 * that has a place puts the ring around it. What a running board sends
+	 * stands under the lines.
 	 */
 	private showProblems(): void {
-		clearNode(this.problemsStrip);
+		clearNode(this.problemLines);
 		this.problemListeners.clear();
-		if (this.engineFailure !== undefined) {
-			const line = append(this.problemsStrip, $('.basehalf-board-view-problem'));
-			line.textContent = localize('basehalf.board.engineFailed', "The engine failed: {0}", this.engineFailure);
-		}
-		for (const problem of this.problems) {
-			if (!problem.at) {
-				append(this.problemsStrip, $('.basehalf-board-view-problem')).textContent = problem.text;
-				continue;
+		const words = (text: string) => append(this.problemLines, $('.basehalf-board-view-problem')).textContent = text;
+		const lines = (problems: readonly IBaseHalfBoardProblem[]) => {
+			for (const problem of problems) {
+				if (!problem.at) {
+					words(problem.text);
+					continue;
+				}
+				const line = append(this.problemLines, $('button.basehalf-board-view-problem')) as HTMLButtonElement;
+				line.type = 'button';
+				line.textContent = problem.text;
+				line.setAttribute('aria-pressed', String(this.ring?.id === problem.id));
+				// The press leaves the keyboard with the board.
+				this.problemListeners.add(addDisposableListener(line, 'mousedown', event => event.preventDefault()));
+				this.problemListeners.add(addDisposableListener(line, 'click', () => this.showPlaceOf(problem)));
 			}
-			const line = append(this.problemsStrip, $('button.basehalf-board-view-problem')) as HTMLButtonElement;
-			line.type = 'button';
-			line.textContent = problem.text;
-			line.setAttribute('aria-pressed', String(this.ring?.id === problem.id));
-			// The press leaves the keyboard with the board.
-			this.problemListeners.add(addDisposableListener(line, 'mousedown', event => event.preventDefault()));
-			this.problemListeners.add(addDisposableListener(line, 'click', () => this.showPlaceOf(problem)));
+		};
+		if (this.engineFailure !== undefined) {
+			words(localize('basehalf.board.engineFailed', "The engine failed: {0}", this.engineFailure));
 		}
-		this.problemsStrip.classList.toggle('hidden', !this.problemsStrip.firstChild);
+		lines(this.problems);
+		if (this.runLine !== undefined) {
+			words(this.runLine);
+		}
+		lines(this.runProblems);
+		this.showStrip();
+	}
+
+	/** The strip shows while it has a line or text of a serial line. */
+	private showStrip(): void {
+		this.problemsStrip.classList.toggle('hidden', !this.problemLines.firstChild && this.serial.length === 0);
+	}
+
+	/**
+	 * What the board sent, under the lines of the strip: each serial line
+	 * with its pin and its speed. The text stays at its end as it grows,
+	 * unless it was scrolled up.
+	 */
+	private showSerial(): void {
+		for (const [pin, shown] of this.serialTexts) {
+			if (!this.serial.some(line => line.pin === pin)) {
+				shown.label.remove();
+				shown.text.remove();
+				this.serialTexts.delete(pin);
+			}
+		}
+		for (const line of this.serial) {
+			let shown = this.serialTexts.get(line.pin);
+			if (!shown) {
+				shown = { label: append(this.serialBox, $('.basehalf-board-view-serial-label')), text: append(this.serialBox, $('pre.basehalf-board-view-serial-text')) };
+				shown.text.tabIndex = 0;
+				this.serialTexts.set(line.pin, shown);
+			}
+			const label = baseHalfBoardSerialLabel(line);
+			if (shown.label.textContent !== label) {
+				shown.label.textContent = label;
+			}
+			const text = baseHalfBoardSerialShown(line.text);
+			if (shown.text.textContent !== text) {
+				const atEnd = shown.text.scrollTop + shown.text.clientHeight >= shown.text.scrollHeight - 4;
+				shown.text.textContent = text;
+				if (atEnd) {
+					shown.text.scrollTop = shown.text.scrollHeight;
+				}
+			}
+		}
+		this.serialBox.classList.toggle('hidden', this.serial.length === 0);
+		this.showStrip();
 	}
 
 	/**
@@ -630,8 +790,10 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.drawn = baseHalfBoardDrawing(this.board, {
 			side: look.side,
 			...(this.selection ? { selection: this.selection } : {}),
-			marks: this.problems.flatMap(problem => problem.at ? [problem.at] : []),
-			...(this.ring?.at ? { ring: this.ring.at } : {})
+			marks: [...this.problems, ...this.runProblems].flatMap(problem => problem.at ? [problem.at] : []),
+			...(this.ring?.at ? { ring: this.ring.at } : {}),
+			...(this.lights.size > 0 ? { lights: this.lights } : {}),
+			...(this.pressed !== undefined ? { pressed: this.pressed } : {})
 		});
 		this.painter.draw(this.drawn, look);
 		const round = (value: number) => Math.round(value * 1e4) / 1e4;
@@ -652,6 +814,265 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		if (selected && warning) {
 			this.painter.setColors({ selected: Color.Format.CSS.format(selected), warning: Color.Format.CSS.format(warning) });
 		}
+	}
+
+	//#endregion
+
+	//#region Running the board
+
+	/** Run, and Stop while the board runs. */
+	toggleRun(): void {
+		this.host.noteUserInteraction();
+		if (this.runWanted) {
+			this.stopRun();
+			status(localize('basehalf.board.run.stoppedStatus', "The board stopped"));
+		} else if (baseHalfBoardRunnable(this.board)) {
+			this.runWanted = true;
+			this.controls.setRunning(true);
+			status(localize('basehalf.board.run.runsStatus', "The board runs"));
+			void this.beginRun();
+		}
+	}
+
+	private setRunState(state: BoardRunState): void {
+		this.runState = state;
+		this.root.setAttribute('data-board-run', state);
+		if (state === 'off' || state === 'waiting') {
+			this.controls.setRunTime(undefined);
+			this.root.removeAttribute('data-board-run-time');
+		}
+	}
+
+	/**
+	 * Ends the run: the lights go dark, a pressed button is let go, and the
+	 * time is no longer shown. What the run sent and found stays in the strip
+	 * until the next Run, or until the board is built again.
+	 */
+	private stopRun(): void {
+		this.runWanted = false;
+		this.runStarts++;
+		this.dropRun();
+		this.firmwareResource = undefined;
+		this.firmwareWatch.clear();
+		this.firmwareChanged.cancel();
+		this.controls.setRunning(false);
+		this.setRunState('off');
+	}
+
+	/** Takes the run out of the worker, with what the view shows of a board that runs. */
+	private dropRun(): void {
+		this.run?.dispose();
+		this.run = undefined;
+		this.pressed = undefined;
+		this.root.removeAttribute('data-board-pressed');
+		this.stage.classList.remove('over-button');
+		if (this.lights.size > 0) {
+			this.lights.clear();
+			this.showLights();
+			this.requestDraw();
+		}
+	}
+
+	/** What a run left in the strip goes: its findings with their marks and their ring, its line, and what it sent. */
+	private forgetRunLeft(): void {
+		if (this.ring && this.runProblems.some(problem => problem.id === this.ring!.id)) {
+			this.ring = undefined;
+		}
+		this.runFindings = [];
+		this.runProblems = [];
+		this.runLine = undefined;
+		this.runChip = undefined;
+		this.serial = [];
+		this.showSerial();
+	}
+
+	/** A change of the firmware file starts the run again with what the file holds now. */
+	private startRunAgain(): void {
+		if (this.runWanted && !this.disposed) {
+			void this.beginRun();
+		}
+	}
+
+	/** Follows the firmware file of the run, which may not be there yet. */
+	private followFirmware(resource: URI): void {
+		if (this.firmwareResource && isEqual(this.firmwareResource, resource)) {
+			return;
+		}
+		this.firmwareResource = resource;
+		this.firmwareWatch.value = this.fileService.watch(resource);
+	}
+
+	/**
+	 * Starts the run with what the two files hold now: from 0, in place of a
+	 * run that goes. A firmware that cannot be read or run is said in a line
+	 * of the strip, and the run starts with the next change of either file.
+	 */
+	private async beginRun(): Promise<void> {
+		const start = ++this.runStarts;
+		this.dropRun();
+		this.forgetRunLeft();
+		const board = this.board;
+		const text = this.builtText;
+		const resource = this.resource;
+		const runnable = baseHalfBoardRunnable(board);
+		if (!this.runWanted || !board || text === undefined || !resource || !runnable) {
+			this.showProblems();
+			return;
+		}
+		this.setRunState('waiting');
+		this.showProblems();
+		this.requestDraw();
+		const replaced = () => this.disposed || start !== this.runStarts || !this.runWanted;
+		const refuse = (line: string) => {
+			this.runLine = line;
+			this.showProblems();
+		};
+		// The firmware is named from the board file's folder.
+		const firmware = resolvePath(dirname(resource), runnable.firmware);
+		this.followFirmware(firmware);
+		let bytes: Uint8Array;
+		try {
+			const content = await this.fileService.readFile(firmware, { limits: { size: FIRMWARE_MAX_BYTES } });
+			if (replaced()) {
+				return;
+			}
+			const read = readBaseHalfBoardFirmware(content.value.toString());
+			if (!read.bytes) {
+				refuse(localize('basehalf.board.run.firmwareWrong', "The firmware {0} {1}.", runnable.firmware, read.problem));
+				return;
+			}
+			bytes = read.bytes;
+		} catch (error) {
+			if (!replaced()) {
+				refuse(toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND
+					? localize('basehalf.board.run.firmwareMissing', "The firmware {0} cannot be read: there is no such file.", runnable.firmware)
+					: localize('basehalf.board.run.firmwareUnreadable', "The firmware {0} cannot be read: {1}", runnable.firmware, getErrorMessage(error)));
+			}
+			return;
+		}
+		let began = false;
+		this.run = this.engineService.run(text, bytes, {
+			started: run => {
+				if (!replaced()) {
+					began = true;
+					this.runStarted(run);
+				}
+			},
+			frame: frame => {
+				if (!replaced()) {
+					this.runFrame(frame);
+				}
+			},
+			ended: message => {
+				if (replaced()) {
+					return;
+				}
+				this.run = undefined;
+				if (began) {
+					// The worker ended or the engine failed: nothing runs any more, and the control is Run again.
+					this.stopRun();
+					this.runLine = localize('basehalf.board.run.ended', "The run ended: {0}", message);
+				} else {
+					// The run cannot begin with these files: it starts with the next change of either.
+					this.runLine = message;
+				}
+				this.showProblems();
+			}
+		});
+	}
+
+	private runStarted(run: BaseHalfBoardRunStarted): void {
+		this.runChip = run.chip.part;
+		this.setRunState(run.powered ? 'running' : 'no power');
+		this.controls.setRunTime(run.powered ? baseHalfBoardRunTimeText(0, 0) : baseHalfBoardNoPowerText());
+		if (run.powered) {
+			this.root.setAttribute('data-board-run-time', '0 0');
+		}
+		this.addRunFindings(run.findings);
+	}
+
+	private runFrame(frame: BaseHalfBoardRunFrame): void {
+		this.controls.setRunTime(baseHalfBoardRunTimeText(frame.time, frame.behind));
+		// What a check of the window reads: the board's time, and how far it is behind.
+		this.root.setAttribute('data-board-run-time', `${frame.time} ${frame.behind}`);
+		let lights = false;
+		for (const [light, strength] of Object.entries(frame.lights)) {
+			lights = true;
+			if (strength > 0) {
+				this.lights.set(light, strength);
+			} else {
+				this.lights.delete(light);
+			}
+		}
+		if (lights) {
+			this.showLights();
+			this.requestDraw();
+		}
+		if (frame.serial.length > 0) {
+			this.serial = addBaseHalfBoardSerial(this.serial, frame.serial);
+			this.showSerial();
+		}
+		this.addRunFindings(frame.findings);
+	}
+
+	private addRunFindings(findings: readonly IBaseHalfBoardRunnerFinding[]): void {
+		if (findings.length === 0) {
+			return;
+		}
+		this.runFindings.push(...findings);
+		this.runProblems = baseHalfBoardRunProblems(this.board, this.runChip, this.runFindings);
+		this.showProblems();
+		this.requestDraw();
+	}
+
+	/** What a check of the window reads: the lights that are lit, each with its strength. */
+	private showLights(): void {
+		this.root.setAttribute('data-board-lights', [...this.lights].map(([light, strength]) => `${light}:${strength}`).join(' '));
+	}
+
+	/** The button of a board that runs under a place of the view. */
+	private buttonAt(at: IBaseHalfBoardViewPoint): string | undefined {
+		if (this.runState !== 'running' || !this.run || !this.look || !this.board) {
+			return undefined;
+		}
+		return baseHalfBoardButtonAt(this.board, this.look.side, baseHalfBoardPointAt(this.look, this.size, at));
+	}
+
+	/**
+	 * The pointer goes down: on a button of a board that runs it presses the
+	 * button and selects nothing. The pointer going up, or leaving the part,
+	 * lets it go.
+	 */
+	private pressAt(at: IBaseHalfBoardViewPoint): IBaseHalfWorldViewGrab | undefined {
+		const button = this.buttonAt(at);
+		const run = this.run;
+		if (button === undefined || !run) {
+			return undefined;
+		}
+		this.host.noteUserInteraction();
+		const set = (down: boolean) => {
+			// A run that started again meanwhile has no button down.
+			if (this.run !== run || (this.pressed === button) === down) {
+				return;
+			}
+			run.press(button, down);
+			this.pressed = down ? button : undefined;
+			if (down) {
+				this.root.setAttribute('data-board-pressed', button);
+			} else {
+				this.root.removeAttribute('data-board-pressed');
+			}
+			this.requestDraw();
+		};
+		set(true);
+		return {
+			move: next => {
+				if (this.buttonAt(next) !== button) {
+					set(false);
+				}
+			},
+			end: () => set(false)
+		};
 	}
 
 	//#endregion

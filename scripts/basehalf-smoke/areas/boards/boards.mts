@@ -6,7 +6,8 @@
 // Boards in the window (docs/specs/boards.md, "The card" and "The board view", criteria 7 to 10): a window that
 // shows no board loads no engine; the card of a board shows its picture, follows its file, and marks a board that
 // is not right; the board view records the part and the net a click meets, turns the board over, and lists what is
-// not right with a ring at its place; and a world that names a board has the board on its card.
+// not right with a ring at its place; a world that names a board has the board on its card; and a board with a
+// microcontroller and its firmware runs in its view (docs/specs/board-running.md, "A run in the board view").
 
 import fs from 'fs';
 import path from 'path';
@@ -20,6 +21,8 @@ const FOLDER = 'boards';
 const BOARD_PATH = `${FOLDER}/main.board.json`;
 const TRAPPED_PATH = `${FOLDER}/trapped.board.json`;
 const TRAY_PATH = `${FOLDER}/tray.world.json`;
+const RUNNING_PATH = `${FOLDER}/running.board.json`;
+const FIRMWARE_PATH = `${FOLDER}/running.hex`;
 /** Criterion 7: how long a change of the file may take to show on its card, in milliseconds. */
 const FOLLOW_LIMIT_MS = 3000;
 /** The marks the window sets as its engines start (basehalfBoardEngineService.ts, basehalfWorldEngineService.ts). */
@@ -101,6 +104,56 @@ const TRAY_WORLD = `{
 	]
 }
 `;
+
+/**
+ * A board that runs: an ATtiny85 behind a regulator, a light on PB4, a second light on PB1, and a button from PB3 to
+ * ground. It is the board of the engine's own test of a run (platform/basehalfBoards/test/node/basehalfBoardRunning.test.ts),
+ * with its firmware named.
+ */
+const RUNNING_BOARD = `{
+	"board": 1,
+	"outline": { "rect": [30, 20], "round": 2 },
+	"parts": [
+		{ "name": "J1", "footprint": "pinrow2", "at": [-11, 0], "rotate": 90, "pins": { "VBUS": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 } } },
+		{ "name": "U1", "footprint": "sot23_5", "at": [-5, 0], "pins": { "VIN": 1, "GND": 2, "EN": 3, "VOUT": 5 }, "model": { "is": "regulator", "volts": 3.3 } },
+		{ "name": "U2", "footprint": "soic8", "at": [3, 0], "value": "ATtiny85",
+			"pins": { "PB5": 1, "PB3": 2, "PB4": 3, "GND": 4, "PB0": 5, "PB1": 6, "PB2": 7, "VCC": 8 },
+			"model": { "is": "attiny85", "clock": 8000000, "firmware": "running.hex" } },
+		{ "name": "R3", "footprint": "0603", "at": [10, 6], "model": "resistor" },
+		{ "name": "D1", "footprint": "0603", "at": [10, 3], "pins": { "A": 1, "K": 2 }, "model": "led" },
+		{ "name": "R5", "footprint": "0603", "at": [10, -3], "model": "resistor" },
+		{ "name": "D2", "footprint": "0603", "at": [10, -6], "pins": { "A": 1, "K": 2 }, "model": "led" },
+		{ "name": "R6", "footprint": "0603", "at": [-3, 7], "model": "resistor" },
+		{ "name": "SW1", "footprint": { "pads": [{ "pin": 1, "at": [-2.2, 0], "size": [1.2, 1.8] }, { "pin": 2, "at": [2.2, 0], "size": [1.2, 1.8] }] }, "at": [-3, -7], "model": "button" }
+	],
+	"nets": [
+		{ "name": "VBUS", "pins": ["J1.VBUS", "U1.VIN", "U1.EN"] },
+		{ "name": "3V3", "pins": ["U1.VOUT", "U2.VCC"] },
+		{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U2.GND", "D1.K", "D2.K", "SW1.2", "R6.2"] },
+		{ "name": "WAVE", "pins": ["U2.PB0", "R6.1"] },
+		{ "name": "LED", "pins": ["U2.PB4", "R3.1"] },
+		{ "name": "LED_A", "pins": ["R3.2", "D1.A"] },
+		{ "name": "PRESSED", "pins": ["U2.PB1", "R5.1"] },
+		{ "name": "PRESSED_A", "pins": ["R5.2", "D2.A"] },
+		{ "name": "BUTTON", "pins": ["U2.PB3", "SW1.1"] }
+	]
+}
+`;
+
+/**
+ * Its firmware, 88 bytes, as the file a compiler writes (platform/basehalfBoards/test/common/basehalfBoardTestFirmware.ts
+ * says what each part of it does): PB4 turns every quarter of a second, and PB1 is high while PB3 is low.
+ */
+const RUNNING_FIRMWARE = [
+	':100000000EC0189518951895189518951895189567',
+	':10001000189518951CC0189518951895189502E014',
+	':100020000EBF0FE50DBF03E107BB08E008BB02E40C',
+	':100030000ABD0CE709BD00E109BF03E003BF1AEFE9',
+	':100040007894B39902C0C19AFCCFC198FACF1150ED',
+	':0800500011F41AEFB49A18959F',
+	':00000001FF',
+	''
+].join('\n');
 
 function writeBoard(changes) {
 	fs.writeFileSync(path.join(workspacePath, BOARD_PATH), measuredBoard(changes), 'utf8');
@@ -264,7 +317,9 @@ const readView = page => view(page).evaluate(element => ({
 	pressed: [...element.querySelectorAll('.basehalf-board-view-problems:not(.hidden) button.basehalf-board-view-problem')].map(line => line.getAttribute('aria-pressed')),
 	selected: [...element.querySelectorAll('.basehalf-board-view-selected:not(.hidden) > span')].map(part => part.textContent),
 	zoom: element.querySelector('[data-testid="board-zoom-value"]')?.textContent ?? null,
-	sides: ['top', 'bottom'].map(side => element.querySelector(`[data-testid="board-side-${side}"]`)?.getAttribute('aria-pressed'))
+	sides: ['top', 'bottom'].map(side => element.querySelector(`[data-testid="board-side-${side}"]`)?.getAttribute('aria-pressed')),
+	// Run, or Stop while the board runs; nothing for a board that has no such control.
+	control: element.querySelector('[data-testid="board-run"]:not(.hidden)')?.textContent ?? null
 }));
 
 /** Where a place of the board is in the window, as the view looks at the board now. */
@@ -331,6 +386,10 @@ export async function assertBoardViewRecordsThePartAndTheNet(page) {
 	const opened = await readView(page);
 	if (opened.builds !== 1 || opened.problems.length > 0 || opened.zoom !== '100%' || opened.selected.length > 0 || !opened.look.startsWith('top ') || opened.sides.join() !== 'true,false') {
 		throw new Error(`The board view must open on the board from the top, fitted, with nothing selected: ${JSON.stringify(opened)}`);
+	}
+	// The measured board says of no part what it does: it has no microcontroller to run, and no control for it.
+	if (opened.control !== null) {
+		throw new Error(`A board without a microcontroller has no Run: ${JSON.stringify(opened)}`);
 	}
 	const projections = await page.locator('.basehalf-card-detail-projection').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent));
 	if (projections.length !== 2) {
@@ -462,6 +521,144 @@ export async function assertBoardViewListsWhatIsNotRight(page) {
 	if (!(await page.locator('.basehalf-card-detail.visible').isVisible())) {
 		throw new Error('Escape with a selection must leave Card Detail open');
 	}
+	await page.keyboard.press('Escape');
+	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
+}
+
+const readRun = page => view(page).evaluate(element => {
+	const [time, behind] = (element.getAttribute('data-board-run-time') ?? '').split(' ').map(Number);
+	return {
+		state: element.getAttribute('data-board-state'),
+		run: element.getAttribute('data-board-run'),
+		time: Number.isFinite(time) ? time : null,
+		behind: Number.isFinite(behind) ? behind : null,
+		lights: (element.getAttribute('data-board-lights') ?? '').split(' ').filter(Boolean),
+		pressed: element.getAttribute('data-board-pressed'),
+		control: element.querySelector('[data-testid="board-run"]:not(.hidden)')?.textContent ?? null,
+		shownTime: element.querySelector('[data-testid="board-run-time"]:not(.hidden)')?.textContent ?? null,
+		problems: [...element.querySelectorAll('.basehalf-board-view-problems:not(.hidden) .basehalf-board-view-problem')].map(line => line.textContent),
+		selected: [...element.querySelectorAll('.basehalf-board-view-selected:not(.hidden) > span')].map(part => part.textContent)
+	};
+});
+
+/** The colour the board is drawn in at a place of the board, as the view looks at it now. */
+async function colourOnBoard(page, x, y) {
+	const [left, top] = await placeInWindow(page, x, y);
+	return view(page).evaluate((element, [left, top]) => {
+		const canvas = element.querySelector('canvas.basehalf-board-view-canvas');
+		const box = canvas.getBoundingClientRect();
+		const ratio = canvas.width / box.width;
+		return [...canvas.getContext('2d').getImageData(Math.round((left - box.left) * ratio), Math.round((top - box.top) * ratio), 1, 1).data];
+	}, [left, top]);
+}
+
+/**
+ * Running a board, criteria 8, 9, 12, and 13: the view of a board whose microcontroller names a firmware has Run, and
+ * nothing runs before it is pressed; then the board's time goes on, the first light is lit and dark by turns, the second
+ * is lit while the pointer holds the button, a firmware written again starts the run again, and Stop ends it. The
+ * engine's own microcontroller runs the firmware, in the window's worker.
+ */
+export async function assertBoardRunsInItsView(page) {
+	fs.writeFileSync(path.join(workspacePath, FIRMWARE_PATH), RUNNING_FIRMWARE, 'utf8');
+	fs.writeFileSync(path.join(workspacePath, RUNNING_PATH), RUNNING_BOARD, 'utf8');
+	await cardOf(page, RUNNING_PATH).waitFor({ state: 'visible', timeout: 20_000 });
+	await waitForReading(() => readCard(page, RUNNING_PATH), read => read.state === 'picture' && read.source !== null, 'the card of the board that runs to show its picture', 120_000);
+	await cardOf(page, RUNNING_PATH).locator('.basehalf-canvas-card-board').dblclick();
+	await assertCardDetail(page, 'running.board.json');
+	await view(page).waitFor({ state: 'visible', timeout: 20_000 });
+	const opened = await waitForReading(() => readRun(page), read => read.state === 'built', 'the board that runs to be built', 60_000);
+	if (opened.control !== 'Run' || opened.run !== null || opened.shownTime !== null || opened.problems.length > 0) {
+		throw new Error(`A board whose microcontroller names a firmware has Run, and nothing runs before it is pressed: ${JSON.stringify(opened)}`);
+	}
+	// The second pad of D1, at [10.825, 3], is within the place of the part: it has the colour of a pad while the light is dark.
+	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))));
+	const dark = await colourOnBoard(page, 10.9, 3.25);
+	await page.waitForTimeout(600);
+	const still = await readRun(page);
+	if (still.run !== null || still.lights.length > 0) {
+		throw new Error(`Nothing runs before Run is pressed: ${JSON.stringify(still)}`);
+	}
+
+	// The control is a button of the view's controls: with the keyboard on it, Enter presses it.
+	const control = view(page).locator('[data-testid="board-run"]');
+	await control.focus();
+	await page.keyboard.press('Enter');
+	const started = Date.now();
+	await waitForReading(() => readRun(page), read => read.run === 'running' && read.control === 'Stop' && read.time !== null && read.time > 0.6, 'the board to run and its time to go on', 30_000).catch(async error => {
+		throw new Error(`Run must run the board, show Stop, and show the board's time: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	});
+	// The board's time is the time since Run, as far as a machine that also runs this check keeps up; it is never ahead of it.
+	const going = await readRun(page);
+	const real = (Date.now() - started) / 1000;
+	if (!(going.time <= real + 0.1) || !(going.time + going.behind >= real - 1.5) || !/^\d+\.\d s/.test(going.shownTime ?? '')) {
+		throw new Error(`The board's time follows real time: ${JSON.stringify({ going, real })}`);
+	}
+	console.log(`[basehalf-smoke] the board ran ${going.time} s in ${Math.round(real * 1000)} ms, and said it was ${going.behind} s behind`);
+
+	// The first light is lit and dark by turns, a quarter of a second each: within a second and a half both are seen, and each more than once.
+	const turns = await view(page).evaluate(element => new Promise(resolve => {
+		const seen = [];
+		const from = performance.now();
+		const look = () => {
+			const lights = (element.getAttribute('data-board-lights') ?? '').split(' ');
+			const now = lights.includes('D1:1') ? 'lit' : lights.some(light => light.startsWith('D1:')) ? 'between' : 'dark';
+			if (now !== 'between' && seen.at(-1) !== now) {
+				seen.push(now);
+			}
+			if (performance.now() - from < 1500) {
+				requestAnimationFrame(look);
+			} else {
+				resolve(seen);
+			}
+		};
+		requestAnimationFrame(look);
+	}));
+	if (!(turns.length >= 4 && turns.length <= 8)) {
+		throw new Error(`The light on PB4 is lit and dark by turns, a quarter of a second each: in a second and a half it was ${JSON.stringify(turns)}`);
+	}
+	// A lit light is drawn lit: where the pad was, the board shows the light's own colour.
+	await page.waitForFunction(() => (document.querySelector('.basehalf-card-detail-surface.active .basehalf-board-view')?.getAttribute('data-board-lights') ?? '').split(' ').includes('D1:1'), null, { timeout: 5000, polling: 'raf' });
+	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))));
+	const lit = await colourOnBoard(page, 10.9, 3.25);
+	const litThen = (await readRun(page)).lights.includes('D1:1');
+	if (litThen && !(lit[0] > 240 && lit[1] > 225 && lit[2] > 170 && lit[2] > dark[2] + 60)) {
+		throw new Error(`A light that is on is drawn lit: its pad was ${JSON.stringify(dark)}, and lit it is ${JSON.stringify(lit)}`);
+	}
+
+	// The button: the pointer going down on it presses it and selects nothing; the second light is lit while it is held.
+	await page.mouse.move(...await placeInWindow(page, -3, -7));
+	await page.mouse.down();
+	const held = await waitForReading(() => readRun(page), read => read.lights.includes('D2:1'), 'the light on PB1 to be lit while the button is held', 10_000).catch(async error => {
+		await page.mouse.up();
+		throw new Error(`Holding the button must light the second light: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	});
+	if (held.pressed !== 'SW1' || held.selected.length > 0) {
+		await page.mouse.up();
+		throw new Error(`A pointer down on a button of a board that runs presses it and selects nothing: ${JSON.stringify(held)}`);
+	}
+	await page.mouse.up();
+	const letGo = await waitForReading(() => readRun(page), read => !read.lights.some(light => light.startsWith('D2:')), 'the second light to go dark when the button is let go', 10_000);
+	if (letGo.pressed !== null || letGo.selected.length > 0) {
+		throw new Error(`The pointer going up lets the button go, and still selects nothing: ${JSON.stringify(letGo)}`);
+	}
+
+	// The firmware is written again: the run starts again from 0.
+	const before = await waitForReading(() => readRun(page), read => read.time > 1.2, 'the board to have run for a while', 10_000);
+	fs.writeFileSync(path.join(workspacePath, FIRMWARE_PATH), `${RUNNING_FIRMWARE}\n`, 'utf8');
+	await waitForReading(() => readRun(page), read => read.run === 'running' && read.time !== null && read.time < before.time - 0.5, 'the run to start again with the firmware that was written again', 15_000).catch(async error => {
+		throw new Error(`A firmware file written again starts the run again from 0: ${JSON.stringify({ before, now: await readRun(page) })}`, { cause: error });
+	});
+
+	// Stop: the lights are dark, the time is gone, and the control is Run again.
+	await control.click();
+	const stopped = await waitForReading(() => readRun(page), read => read.run === 'off', 'Stop to end the run', 10_000);
+	if (stopped.control !== 'Run' || stopped.lights.length > 0 || stopped.shownTime !== null) {
+		throw new Error(`Stop ends the run: ${JSON.stringify(stopped)}`);
+	}
+	// A click on the button selects it now, as it selects every part.
+	await page.mouse.click(...await placeInWindow(page, -3, -7));
+	await waitForReading(() => readRun(page), read => read.selected.join(' | ') === 'SW1', 'a click on the button of a board that does not run to select it', 10_000);
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
 }

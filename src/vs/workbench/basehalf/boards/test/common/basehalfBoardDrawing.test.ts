@@ -5,8 +5,8 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { baseHalfBoardDrawing, BaseHalfBoardDrawItem, BASEHALF_BOARD_SELECTED_RIM } from '../../common/basehalfBoardDrawing.js';
-import { testBoard } from './basehalfBoardTestData.js';
+import { baseHalfBoardDrawing, BaseHalfBoardDrawItem, BASEHALF_BOARD_LIGHT_BEHIND, BASEHALF_BOARD_SELECTED_RIM } from '../../common/basehalfBoardDrawing.js';
+import { TEST_RUN_BOARD_TEXT, testBoard } from './basehalfBoardTestData.js';
 
 suite('BaseHalf boards: what the board view draws, in its order (D162)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -20,6 +20,8 @@ suite('BaseHalf boards: what the board view draws, in its order (D162)', () => {
 			case 'hole': return `hole ${first(item.shape.points)} r${item.shape.radius}`;
 			case 'place': return `place ${item.part} ${item.ink} ${item.width}${item.dashed ? ' dashed' : ''}`;
 			case 'name': return `name ${item.text}${item.faint ? ' faint' : ''}`;
+			case 'pressed': return `pressed ${item.part} ${first(item.points)}`;
+			case 'light': return `light ${item.part} ${item.strength} ${item.at.join(',')}`;
 			case 'mark': return `mark ${item.at.join(',')}`;
 			case 'ring': return `ring ${item.at.join(',')}`;
 		}
@@ -131,5 +133,23 @@ suite('BaseHalf boards: what the board view draws, in its order (D162)', () => {
 			'mark 2,0',
 			'ring 2,0'
 		]);
+	});
+
+	test('while a board runs, a pressed button and the lit lights are drawn over the places and under the names, a light of the other side fainter', () => {
+		const running = testBoard({ nets: [] }, TEST_RUN_BOARD_TEXT);
+		const plain = baseHalfBoardDrawing(running, { side: 'top' }).map(told);
+		// D1 is on the top and D2 on the bottom; a light that is not lit, and a part that is no part of the board, draw nothing.
+		const drawn = baseHalfBoardDrawing(running, { side: 'top', lights: new Map([['D1', 1], ['D2', 0.5], ['R1', 0], ['D9', 1]]), pressed: 'SW1' }).map(told);
+		const firstName = plain.findIndex(line => line.startsWith('name'));
+		assert.deepStrictEqual([drawn.slice(0, firstName), drawn.slice(firstName, firstName + 3), drawn.slice(firstName + 3)], [
+			plain.slice(0, firstName),
+			['pressed SW1 -8.8,-6.9', `light D2 ${0.5 * BASEHALF_BOARD_LIGHT_BEHIND} 11,-6`, 'light D1 1 11,6'],
+			plain.slice(firstName)
+		]);
+		// From the bottom, the light of the bottom has its strength and that of the top is the fainter one.
+		assert.deepStrictEqual(baseHalfBoardDrawing(running, { side: 'bottom', lights: new Map([['D1', 1], ['D2', 0.5]]) }).map(told).filter(line => line.startsWith('light')), [`light D1 ${BASEHALF_BOARD_LIGHT_BEHIND} 11,6`, 'light D2 0.5 11,-6']);
+		// A strength is never more than 1, and nothing of a run is drawn of a board that does not run.
+		assert.deepStrictEqual(baseHalfBoardDrawing(running, { side: 'top', lights: new Map([['D1', 3]]) }).map(told).filter(line => line.startsWith('light')), ['light D1 1 11,6']);
+		assert.ok(plain.every(line => !line.startsWith('light') && !line.startsWith('pressed')));
 	});
 });

@@ -122,7 +122,7 @@ import {
 import { app, workspacePath } from './context.mts';
 import { assertCanvasShowsWhatFilesShows, assertCardComesToAChangeInView, assertCardEditorFollowsSettings, assertCardKeepsItsPlace, assertCardReadsItsFileInItsEncoding, assertCardStandsAtWhatWasRead, assertCodeCardFace, assertCodeCardWheel, assertEditingOnTheCard, assertExpandAndCommit, assertJsonHasItsLanguageService, assertLargeFileKeepsItsHead, assertSourceIsTheEditor, assertViewsOfANoteGoOn, prepareCodeCards } from './areas/workbench/codeCards.mts';
 import { commitFixtureChanges } from './fixture.mts';
-import { assertBoardCardFollowsItsFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
+import { assertBoardCardFollowsItsFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardRunsInItsView, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
 import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter } from './areas/worlds/worldHand.mts';
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
 import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
@@ -458,8 +458,9 @@ async function runWorldsSuite(page) {
 
 /**
  * Boards: a window without a board loads no engine; the card of a board shows its picture, follows its file, and
- * marks a board that is not right; a world that names a board has it on its card; and the board view records the
- * part and the net a click meets, turns the board over, and lists what is not right with a ring at its place.
+ * marks a board that is not right; a world that names a board has it on its card; the board view records the
+ * part and the net a click meets, turns the board over, and lists what is not right with a ring at its place; and a
+ * board with a microcontroller runs its firmware in its view.
  */
 async function runBoardsSuite(page) {
 	await step('board-engine-starts-with-the-first-board-card', () => assertBoardEngineStartsWithTheFirstBoardCard(page));
@@ -467,6 +468,7 @@ async function runBoardsSuite(page) {
 	await step('world-with-a-board-shows-it-on-its-card', () => assertWorldWithABoardShowsItOnItsCard(page));
 	await step('board-view-records-the-part-and-the-net', () => assertBoardViewRecordsThePartAndTheNet(page));
 	await step('board-view-lists-what-is-not-right', () => assertBoardViewListsWhatIsNotRight(page));
+	await step('board-runs-in-its-view', () => assertBoardRunsInItsView(page));
 }
 
 /** Generation cards of images, videos, and sounds: drafts, the panel, the voice menu, generations against the local test provider, Providers, the starter template, and Sequence. */

@@ -69,6 +69,8 @@ export interface IBaseHalfBoardCircuitFinding {
 	/** A pin (`U1.PB5`), a net, or a part. */
 	readonly where: string;
 	readonly message: string;
+	/** For a conflict: the pins that hold the net, each as `PART.PIN`, by which a view shows where it is. */
+	readonly pins?: readonly string[];
 }
 
 /** The circuit at one moment. */
@@ -196,7 +198,8 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 		if (drivers.some(driver => driver.high) && drivers.some(driver => !driver.high)) {
 			findings.push({
 				kind: 'conflict', where: node,
-				message: `${drivers.map(driver => `${driver.who} holds it ${driver.high ? 'high' : 'low'}`).join(', and ')}: two drivers hold ${node.startsWith('~') ? 'one pin' : `the net "${node}"`} to different levels.`
+				message: `${drivers.map(driver => `${driver.who} holds it ${driver.high ? 'high' : 'low'}`).join(', and ')}: two drivers hold ${node.startsWith('~') ? 'one pin' : `the net "${node}"`} to different levels.`,
+				pins: drivers.map(driver => driver.who)
 			});
 		}
 	}

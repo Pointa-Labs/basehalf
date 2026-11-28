@@ -7,7 +7,7 @@ import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, solveBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
 import { readBaseHalfBoardFirmware } from '../../common/basehalfBoardFirmware.js';
-import { BASEHALF_BOARD_RUN_NOT_MODELLED, IBaseHalfBoardChip, IBaseHalfBoardChipEvents, runBaseHalfBoard } from '../../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_NOT_MODELLED, IBaseHalfBoardChip, IBaseHalfBoardChipEvents, runBaseHalfBoard, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
 
 suite('BaseHalf boards: the circuit of a board that is run, and its report (D163)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -174,6 +174,107 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 		const fast = runBaseHalfBoard(board(), new Uint8Array(4), scripted(script), { for: 1, presses: [] });
 		assert.deepStrictEqual(fast.lights.D1, { times: 100, frequency: 100, duty: 0.2 });
 		assert.deepStrictEqual(fast.nets.LED, { rises: 100, frequency: 100, duty: 0.2 });
+	});
+
+	/** The script of the measured firmware at 1000 cycles a second: the light blinks twice a second, the button's pin is read every tenth, and `hi` is sent at the start. */
+	const blinking = () => [
+		{ at: 0, pins: { PB5: 'low', PD3: 'low', PD2: 'pullup', PB1: 'low' } as Record<string, BaseHalfBoardPinState>, send: 'hi\n' },
+		...Array.from({ length: 20 }, (_, index) => ({ at: 100 * index + 50, read: ['PD2'], mirror: ['PD2', 'PD3'] as [string, string] })),
+		...Array.from({ length: 8 }, (_, index) => ({ at: 250 * (index + 1), pins: { PB5: index % 2 === 0 ? 'high' : 'low' } as Record<string, BaseHalfBoardPinState> }))
+	].sort((a, b) => a.at - b.at);
+
+	test('a runner is advanced to a time, pressed and let go between, and says what the lights, the nets, and the text are now', () => {
+		const runner = startBaseHalfBoardRun(board(), new Uint8Array(4), scripted(blinking()));
+		assert.deepStrictEqual([runner.chip, runner.powered, runner.lights, runner.buttons, runner.time], [{ part: 'U1', is: 'atmega328p', clock: 1000 }, true, ['D1', 'D2'], ['SW1'], 0]);
+		// Before any time has passed the chip has not run: what it does at 0 comes with the first advance.
+		assert.deepStrictEqual([runner.lit('D1'), runner.level('5V'), runner.level('LED'), runner.serial], [false, 'high', 'none', []]);
+
+		runner.advance(0.2);
+		assert.deepStrictEqual([runner.time, runner.lit('D1'), runner.litFor('D1'), runner.level('LED'), runner.level('BUTTON'), runner.serial], [0.2, false, 0, 'low', 'high', [{ pin: 'U1.PD1', baud: 9600, text: 'hi\n', sent: 3 }]]);
+		runner.advance(0.4);
+		// On since 0.25.
+		assert.deepStrictEqual([runner.lit('D1'), Math.round(runner.litFor('D1') * 1000), runner.level('LED'), runner.level('LED_A')], [true, 150, 'high', 'high']);
+
+		// The button goes down at 0.4: its net is low at once, and the second light follows when the firmware next looks, at 0.45.
+		runner.press('SW1');
+		assert.deepStrictEqual([runner.level('BUTTON'), runner.lit('D2')], ['low', false]);
+		runner.advance(0.5);
+		assert.deepStrictEqual([runner.lit('D2'), Math.round(runner.litFor('D2') * 1000), runner.lit('D1'), Math.round(runner.litFor('D1') * 1000)], [true, 50, false, 250]);
+		assert.deepStrictEqual([runner.litTimes('D1'), runner.litTimes('D2'), runner.litTimes('R1')], [1, 1, 0]);
+		runner.release('SW1');
+		runner.advance(0.6);
+		assert.deepStrictEqual([runner.level('BUTTON'), runner.lit('D2'), Math.round(runner.litFor('D2') * 1000)], ['high', false, 100]);
+
+		// A time that is not later runs nothing, and a part that is no button is not pressed.
+		runner.advance(0.3);
+		runner.press('R1');
+		runner.press('D1');
+		assert.deepStrictEqual([runner.time, runner.level('LED'), runner.findings], [0.6, 'low', []]);
+
+		// The report is of the run as far as it went, and ends it.
+		const report = runner.report();
+		assert.deepStrictEqual([report.ok, report.ran, report.lights, report.serial], [true, 0.6, { D1: { times: 1, on: [[0.25, 0.5]] }, D2: { times: 1, on: [[0.45, 0.55]] } }, [{ pin: 'U1.PD1', baud: 9600, text: 'hi\n' }]]);
+		runner.advance(2);
+		runner.press('SW1');
+		assert.deepStrictEqual([runner.time, runner.level('BUTTON'), runner.report() === report], [0.6, 'high', true]);
+	});
+
+	test('a runner advanced in many pieces reports what a run in one piece reports', () => {
+		const press = [{ part: 'SW1', at: 0.5, for: 0.1 }];
+		const whole = runBaseHalfBoard(board(), new Uint8Array(4), scripted(blinking()), { for: 2, presses: press });
+		const runner = startBaseHalfBoardRun(board(), new Uint8Array(4), scripted(blinking()));
+		// A piece every 7 thousandths, as a window that follows real time advances it, with the press at its two moments.
+		for (let piece = 1; piece * 0.007 < 2; piece++) {
+			const to = piece * 0.007;
+			for (const [moment, down] of [[0.5, true], [0.6, false]] as const) {
+				if (runner.time < moment && to >= moment) {
+					runner.advance(moment);
+					if (down) {
+						runner.press('SW1');
+					} else {
+						runner.release('SW1');
+					}
+				}
+			}
+			runner.advance(to);
+		}
+		runner.advance(2);
+		assert.deepStrictEqual(runner.report(), whole);
+	});
+
+	test('a runner says what it found as it finds it, each with the pins it is at, and a chip without power runs nothing', () => {
+		const blink = [{ at: 0, pins: { PB5: 'low' } as Record<string, BaseHalfBoardPinState> }, { at: 250, pins: { PB5: 'high' } as Record<string, BaseHalfBoardPinState> }, { at: 300, pins: { PD2: 'input' } as Record<string, BaseHalfBoardPinState> }, { at: 315, read: ['PD2'] }];
+		const short = startBaseHalfBoardRun(board({ U1: [chip, { VCC: '5V', GND: 'GND', PB5: 'GND', PD2: 'BUTTON' }] }), new Uint8Array(4), scripted(blink));
+		short.advance(0.2);
+		assert.strictEqual(short.findings.length, 0);
+		short.advance(0.26);
+		// The pins that hold the net two ways: the supply's and the chip's.
+		assert.deepStrictEqual(short.findings.map(finding => [finding.kind, finding.where, finding.at, finding.pins]), [['conflict', 'GND', 0.25, ['J1.GND', 'U1.PB5']]]);
+		short.advance(0.4);
+		assert.deepStrictEqual(short.findings.map(finding => [finding.kind, finding.where, finding.at, finding.pins]), [['conflict', 'GND', 0.25, ['J1.GND', 'U1.PB5']], ['floating', 'U1.PD2', 0.315, ['U1.PD2']]]);
+		// The report says the same without the pins, as the command prints it.
+		assert.deepStrictEqual(short.report().findings.map(finding => Object.keys(finding)), [['kind', 'where', 'message', 'at'], ['kind', 'where', 'at', 'message']]);
+
+		const bare = startBaseHalfBoardRun(board({ D1: [{ is: 'led' }, { A: 'LED', K: 'GND' }] }), new Uint8Array(4), scripted(blink));
+		bare.advance(0.3);
+		assert.deepStrictEqual(bare.findings.map(finding => [finding.kind, finding.where, finding.pins]), [['no resistor', 'D1', []]]);
+
+		const dark = startBaseHalfBoardRun(board({ U1: [chip, { GND: 'GND', PB5: 'LED' }] }), new Uint8Array(4), scripted(blink));
+		dark.advance(1);
+		dark.press('SW1');
+		assert.deepStrictEqual([dark.powered, dark.time, dark.lit('D1'), dark.litFor('D1'), dark.level('BUTTON'), dark.findings.map(finding => [finding.kind, finding.where, finding.at, finding.pins])],
+			[false, 0, false, 0, 'none', [['no power', 'U1.VCC', undefined, ['U1.VCC']]]]);
+		assert.deepStrictEqual([dark.report().ok, dark.report().ran], [false, 0]);
+	});
+
+	test('a runner that keeps only so much of the text keeps the newest, and counts all that was sent', () => {
+		const sends = Array.from({ length: 30 }, (_, index) => ({ at: 10 * index, send: `${String(index).padStart(2, '0')};` }));
+		const runner = startBaseHalfBoardRun(board(), new Uint8Array(4), scripted(sends), { serialMost: 12 });
+		runner.advance(0.035);
+		assert.deepStrictEqual(runner.serial, [{ pin: 'U1.PD1', baud: 9600, text: '00;01;02;03;', sent: 12 }]);
+		runner.advance(0.3);
+		assert.deepStrictEqual(runner.serial, [{ pin: 'U1.PD1', baud: 9600, text: '26;27;28;29;', sent: 90 }]);
+		assert.deepStrictEqual(runner.report().serial, [{ pin: 'U1.PD1', baud: 9600, text: '26;27;28;29;' }]);
 	});
 
 	test('a firmware file is read by its records, and one that was cut or changed is refused in words', () => {

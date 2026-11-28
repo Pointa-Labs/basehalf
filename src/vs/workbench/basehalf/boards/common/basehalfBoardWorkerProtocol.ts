@@ -4,15 +4,18 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { IBaseHalfBoardCheck } from '../../../../platform/basehalfBoards/common/basehalfBoardCheck.js';
+import type { BaseHalfBoardChipKind, BaseHalfBoardModel } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopper } from '../../../../platform/basehalfBoards/common/basehalfBoardCopper.js';
-import type { BaseHalfBoardSide, IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import type { BaseHalfBoardSide, IBaseHalfBoardFileError, IBaseHalfBoardPart } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import type { IBaseHalfBoardLayout } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
+import type { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 
 /**
  * What the window and its worker that builds boards say to each other
  * (docs/specs/boards.md, "The card": the picture is made in a worker that
- * holds the engine). The worker's bundle imports this module, so it imports
- * nothing but the types of the engine, which leave no code behind.
+ * holds the engine; docs/specs/board-running.md, "A run in the board view":
+ * a board runs there too). The worker's bundle imports this module, so it
+ * imports nothing but the types of the engine, which leave no code behind.
  */
 
 /** The worker says this once, when its own code is loaded and it can hear the window. The window then sends the start. */
@@ -48,7 +51,32 @@ export interface IBaseHalfBoardBuildRequest {
 	readonly board: boolean;
 }
 
-export type BaseHalfBoardWorkerRequest = IBaseHalfBoardWorkerStart | IBaseHalfBoardBuildRequest;
+/** Starts a run of a board (docs/specs/board-running.md, "A run in the board view"). The worker answers with `started` or with `ended`. */
+export interface IBaseHalfBoardRunRequest {
+	readonly type: 'basehalf.board.run';
+	/** What tells this run from the others of the window. */
+	readonly id: number;
+	/** The text of the board file. */
+	readonly text: string;
+	/** The program of its microcontroller, as the bytes of its firmware file. */
+	readonly firmware: Uint8Array;
+}
+
+/** A button of a running board goes down, or is let go. */
+export interface IBaseHalfBoardRunPressRequest {
+	readonly type: 'basehalf.board.run.press';
+	readonly id: number;
+	readonly part: string;
+	readonly down: boolean;
+}
+
+/** Ends a run. The worker says nothing of it afterwards. */
+export interface IBaseHalfBoardRunStopRequest {
+	readonly type: 'basehalf.board.run.stop';
+	readonly id: number;
+}
+
+export type BaseHalfBoardWorkerRequest = IBaseHalfBoardWorkerStart | IBaseHalfBoardBuildRequest | IBaseHalfBoardRunRequest | IBaseHalfBoardRunPressRequest | IBaseHalfBoardRunStopRequest;
 
 /** What the view says of a part beside its place: what its file gives it. */
 export interface IBaseHalfBoardPartData {
@@ -57,6 +85,19 @@ export interface IBaseHalfBoardPartData {
 	readonly value: string | undefined;
 	/** The name of its footprint, or nothing for a footprint whose pads the file gives. */
 	readonly footprint: string | undefined;
+	/** What the part does in the circuit of a board that is run: left out for a part that is not in it. */
+	readonly model?: BaseHalfBoardModel['is'];
+	/** For a microcontroller whose model names one: the path of its firmware file, from the board file's folder. */
+	readonly firmware?: string;
+}
+
+/** What the view says of a part of a board file. */
+export function baseHalfBoardPartData(part: IBaseHalfBoardPart): IBaseHalfBoardPartData {
+	return {
+		name: part.name, value: part.value, footprint: part.footprintName,
+		...(part.model ? { model: part.model.is } : {}),
+		...(part.model?.is === 'chip' && part.model.firmware !== undefined ? { firmware: part.model.firmware } : {})
+	};
 }
 
 /** A board as the engine built it: what the board view draws and points in. */
@@ -92,6 +133,12 @@ export type BaseHalfBoardBuildReply =
 		readonly findings: number;
 		/** For a board whose copper was not drawn to the end: why. */
 		readonly routing: string | undefined;
+		/**
+		 * Whether the answer is the file's, and so holds for every build of
+		 * this text. It is not for a board whose copper was not drawn because
+		 * the time ran out: another try may draw it, so nothing keeps it.
+		 */
+		readonly holds: boolean;
 		readonly board: IBaseHalfBoardBuiltData | undefined;
 		readonly picture: IBaseHalfBoardPictureData | undefined;
 		/** How long the worker took, in milliseconds: nearly nothing for a text it had built before. */
@@ -107,4 +154,53 @@ export type BaseHalfBoardBuildReply =
 export function isBaseHalfBoardBuildReply(value: unknown): value is BaseHalfBoardBuildReply {
 	const type = (value as { readonly type?: unknown } | undefined)?.type;
 	return type === 'basehalf.board.built' || type === 'basehalf.board.broke';
+}
+
+/** What a serial line of a running board sent since the window was last told. */
+export interface IBaseHalfBoardRunSerialData {
+	/** The pin it leaves on: `U1.PD1`. */
+	readonly pin: string;
+	readonly baud: number;
+	readonly text: string;
+}
+
+export type BaseHalfBoardRunReply =
+	| {
+		/** The run has begun: the board's time is 0. */
+		readonly type: 'basehalf.board.run.started';
+		readonly id: number;
+		readonly chip: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
+		/** Whether the microcontroller has its supply. One that has none does not run, and the findings say which pin lacks its level. */
+		readonly powered: boolean;
+		/** What is found before the chip runs. */
+		readonly findings: readonly IBaseHalfBoardRunnerFinding[];
+	}
+	| {
+		/** What changed since the window was last told, at most a few dozen times a second. */
+		readonly type: 'basehalf.board.run.frame';
+		readonly id: number;
+		/** The board's time, in seconds. */
+		readonly time: number;
+		/** How far the board's time is behind the real time since the run began, in seconds. */
+		readonly behind: number;
+		/** The lights whose strength changed, each with the share of the board's time it was on since the frame before: from 0 to 1. */
+		readonly lights: Readonly<Record<string, number>>;
+		/** What the serial lines sent since the frame before. */
+		readonly serial: readonly IBaseHalfBoardRunSerialData[];
+		/** What was found since the frame before. */
+		readonly findings: readonly IBaseHalfBoardRunnerFinding[];
+	}
+	| {
+		/** The run could not begin, or ended by itself: the engine failed. The worker holds nothing of it any more. */
+		readonly type: 'basehalf.board.run.ended';
+		readonly id: number;
+		readonly message: string;
+	};
+
+export type BaseHalfBoardRunStarted = Extract<BaseHalfBoardRunReply, { readonly type: 'basehalf.board.run.started' }>;
+export type BaseHalfBoardRunFrame = Extract<BaseHalfBoardRunReply, { readonly type: 'basehalf.board.run.frame' }>;
+
+export function isBaseHalfBoardRunReply(value: unknown): value is BaseHalfBoardRunReply {
+	const type = (value as { readonly type?: unknown } | undefined)?.type;
+	return type === 'basehalf.board.run.started' || type === 'basehalf.board.run.frame' || type === 'basehalf.board.run.ended';
 }

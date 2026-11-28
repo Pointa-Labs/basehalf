@@ -5,7 +5,7 @@
 
 import { mainWindow } from '../../../../base/browser/window.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { AppResourcePath, FileAccess } from '../../../../base/common/network.js';
 import { mark } from '../../../../base/common/performance.js';
 import { IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
@@ -13,7 +13,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { createBlobWorker } from '../../../../platform/webWorker/browser/webWorkerServiceImpl.js';
-import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, BaseHalfBoardBuildReply, IBaseHalfBoardBuildRequest, IBaseHalfBoardBuiltData, IBaseHalfBoardPictureData, IBaseHalfBoardPictureRequest, IBaseHalfBoardWorkerStart, isBaseHalfBoardBuildReply } from '../common/basehalfBoardWorkerProtocol.js';
+import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, BaseHalfBoardBuildReply, BaseHalfBoardRunFrame, BaseHalfBoardRunReply, BaseHalfBoardRunStarted, BaseHalfBoardWorkerRequest, IBaseHalfBoardBuildRequest, IBaseHalfBoardBuiltData, IBaseHalfBoardPictureData, IBaseHalfBoardPictureRequest, IBaseHalfBoardWorkerStart, isBaseHalfBoardBuildReply, isBaseHalfBoardRunReply } from '../common/basehalfBoardWorkerProtocol.js';
 
 export const IBaseHalfBoardEngineService = createDecorator<IBaseHalfBoardEngineService>('baseHalfBoardEngineService');
 
@@ -36,10 +36,32 @@ export interface IBaseHalfBoardBuilt {
 	readonly findings: number;
 	/** For a board whose copper was not drawn to the end: why. */
 	readonly routing: string | undefined;
+	/**
+	 * Whether the answer is the file's, and so holds for every build of this
+	 * text. It is not for a board whose copper was not drawn because the time
+	 * ran out: nothing keeps such an answer, and the next look builds again.
+	 */
+	readonly holds: boolean;
 	readonly board: IBaseHalfBoardBuiltData | undefined;
 	readonly picture: IBaseHalfBoardPictureData | undefined;
 	/** How long the build took in the worker, in milliseconds. */
 	readonly took: number;
+}
+
+/** What a run of a board tells the one who started it (docs/specs/board-running.md, "A run in the board view"). */
+export interface IBaseHalfBoardRunEvents {
+	/** The run has begun: the board's time is 0. */
+	started(run: BaseHalfBoardRunStarted): void;
+	/** What changed since the frame before. */
+	frame(frame: BaseHalfBoardRunFrame): void;
+	/** The run could not begin, or ended by itself: the engine failed, or its worker ended. Nothing more is said of it. */
+	ended(message: string): void;
+}
+
+/** A run of a board in the engine's worker. Disposing it ends the run, and nothing is said of it afterwards. */
+export interface IBaseHalfBoardRun extends IDisposable {
+	/** A button of the board goes down, or is let go. */
+	press(part: string, down: boolean): void;
 }
 
 /**
@@ -47,7 +69,8 @@ export interface IBaseHalfBoardBuilt {
  * drawing the copper never holds up the window (docs/specs/boards.md, "The
  * card"). The worker and the engine's libraries are loaded with the first
  * build, and not before. One board is built at a time, and a newer build of
- * the same key takes the place of one that has not begun.
+ * the same key takes the place of one that has not begun. A board runs in
+ * the same worker (docs/specs/board-running.md, "A run in the board view").
  */
 export interface IBaseHalfBoardEngineService {
 	readonly _serviceBrand: undefined;
@@ -60,6 +83,14 @@ export interface IBaseHalfBoardEngineService {
 	build(key: string, text: string, wanted: IBaseHalfBoardWanted): Promise<IBaseHalfBoardBuilt | undefined>;
 	/** Takes back a build of a key that has not begun, when nothing shows it any more. */
 	forget(key: string): void;
+	/**
+	 * Runs a board in the worker, in step with real time, until what it
+	 * answers is disposed: the text of the board file, and the program of
+	 * its microcontroller as the bytes of its firmware file. The worker does
+	 * not end for want of work while a run goes. A run ends by itself when
+	 * the engine fails or the worker ends, and says so.
+	 */
+	run(text: string, firmware: Uint8Array, events: IBaseHalfBoardRunEvents): IBaseHalfBoardRun;
 }
 
 /** The marks the window sets as the engine starts, by which a check tells that a window without a board never loaded it. */
@@ -82,6 +113,12 @@ interface IWaiting {
 	readonly reject: (error: Error) => void;
 }
 
+/** A run that the service holds: who hears of it, and the worker it runs in once it was sent there. */
+interface IRunning {
+	readonly events: IBaseHalfBoardRunEvents;
+	worker: Worker | undefined;
+}
+
 /** What starts the worker. Tests give one that needs no thread. */
 export type BaseHalfBoardWorkerFactory = (bootstrap: string) => Worker;
 
@@ -94,6 +131,8 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 	private readonly waiting: IWaiting[] = [];
 	/** The build the worker is at. */
 	private running: IWaiting | undefined;
+	/** The boards that run, by the number of each run. */
+	private readonly runs = new Map<number, IRunning>();
 	private readonly idle = this._register(new MutableDisposable());
 	private createWorker: BaseHalfBoardWorkerFactory = bootstrap => createBlobWorker(bootstrap, { name: 'BaseHalfBoardEngine' });
 
@@ -130,14 +169,86 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 		}
 	}
 
+	run(text: string, firmware: Uint8Array, events: IBaseHalfBoardRunEvents): IBaseHalfBoardRun {
+		this.idle.clear();
+		const id = this.nextId++;
+		const entry: IRunning = { events, worker: undefined };
+		this.runs.set(id, entry);
+		const say = (worker: Worker, request: BaseHalfBoardWorkerRequest) => worker.postMessage(request);
+		this.start().then(
+			worker => {
+				// A run that was disposed, or that ended with a worker before this one, is not started.
+				if (this.runs.get(id) === entry) {
+					entry.worker = worker;
+					say(worker, { type: 'basehalf.board.run', id, text, firmware });
+				}
+			},
+			error => this.endRun(id, `The engine did not start: ${getErrorMessage(error)}`)
+		);
+		return {
+			press: (part, down) => {
+				if (this.runs.get(id) === entry && entry.worker) {
+					say(entry.worker, { type: 'basehalf.board.run.press', id, part, down });
+				}
+			},
+			dispose: () => {
+				if (this.runs.get(id) !== entry) {
+					return;
+				}
+				this.runs.delete(id);
+				if (entry.worker) {
+					say(entry.worker, { type: 'basehalf.board.run.stop', id });
+				}
+				this.rest();
+			}
+		};
+	}
+
+	/** A run ended by itself: the one who started it is told, once, and the service holds nothing of it. */
+	private endRun(id: number, message: string): void {
+		const entry = this.runs.get(id);
+		if (entry) {
+			this.runs.delete(id);
+			this.rest();
+			entry.events.ended(message);
+		}
+	}
+
+	private runAnswer(reply: BaseHalfBoardRunReply): void {
+		// What a worker says of a run that was stopped meanwhile is not heard.
+		const entry = this.runs.get(reply.id);
+		if (!entry) {
+			return;
+		}
+		switch (reply.type) {
+			case 'basehalf.board.run.started':
+				entry.events.started(reply);
+				return;
+			case 'basehalf.board.run.frame':
+				entry.events.frame(reply);
+				return;
+			case 'basehalf.board.run.ended':
+				this.endRun(reply.id, reply.message);
+				return;
+		}
+	}
+
+	/** With no build to do and no board that runs, the worker ends after its time without work. */
+	private rest(): void {
+		if (this.running || this.waiting.length > 0 || this.runs.size > 0) {
+			return;
+		}
+		const timer = mainWindow.setTimeout(() => this.stop(), WORKER_IDLE_MS);
+		this.idle.value = toDisposable(() => mainWindow.clearTimeout(timer));
+	}
+
 	private next(): void {
 		if (this.running) {
 			return;
 		}
 		const entry = this.waiting.shift();
 		if (!entry) {
-			const timer = mainWindow.setTimeout(() => this.stop(), WORKER_IDLE_MS);
-			this.idle.value = toDisposable(() => mainWindow.clearTimeout(timer));
+			this.rest();
 			return;
 		}
 		this.running = entry;
@@ -163,7 +274,7 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 
 	private answer(reply: BaseHalfBoardBuildReply): void {
 		if (reply.type === 'basehalf.board.built') {
-			this.finish(reply.id, { errors: reply.errors, ok: reply.ok, unconnected: reply.unconnected, findings: reply.findings, routing: reply.routing, board: reply.board, picture: reply.picture, took: reply.took }, undefined);
+			this.finish(reply.id, { errors: reply.errors, ok: reply.ok, unconnected: reply.unconnected, findings: reply.findings, routing: reply.routing, holds: reply.holds, board: reply.board, picture: reply.picture, took: reply.took }, undefined);
 		} else {
 			this.finish(reply.id, undefined, new Error(reply.message));
 		}
@@ -201,6 +312,8 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 					fail(new Error(String(data.message)));
 				} else if (isBaseHalfBoardBuildReply(data)) {
 					this.answer(data);
+				} else if (isBaseHalfBoardRunReply(data)) {
+					this.runAnswer(data);
 				}
 			};
 			worker.onerror = event => {
@@ -227,6 +340,10 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 		if (running) {
 			this.running = undefined;
 			running.reject(new Error(reason));
+		}
+		// The boards that ran in the worker ended with it.
+		for (const id of [...this.runs.keys()]) {
+			this.endRun(id, reason);
 		}
 	}
 }

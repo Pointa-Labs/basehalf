@@ -47,7 +47,11 @@ commands for a change to the world engine
 (`src/vs/platform/basehalfWorlds/`).
 
 The window builds boards and worlds in two workers, each a bundle of its
-own that takes in what it imports from `src/`. After a change to
+own that takes in what it imports from `src/`. The worker of boards also
+runs a board in its view; what it does with a build and with a run is in
+`workbench/basehalf/boards/common/` (`basehalfBoardBuilds.ts`,
+`basehalfBoardRuns.ts`), tested there in Node with the engine's libraries
+replaced. After a change to
 `platform/basehalfBoards/common/`, `platform/basehalfWorlds/common/`, or
 `workbench/basehalf/boards/common/`, build them again before a window, the
 smoke, or a hand check uses them, and check their types:
@@ -92,8 +96,8 @@ hides, the Agent Area, Source Control, and Settings), `canvas`, `cardDetail`
 (Quick Open, Quick Text Search, the Explorer, back and forward, and what
 happens to the files of the workspace), `worlds` (the world view, the card
 of a world, and a world changed by hand), `boards` (the card of a board,
-the board view, a world with a board, and that a window without a board
-loads no engine), and `video` (generation cards of
+the board view, a world with a board, a board that runs in its view, and
+that a window without a board loads no engine), and `video` (generation cards of
 images and videos: drafts, the panel, a generation against the local test
 provider, Providers, the starter template, and Sequence). A new step goes
 into the suite of its area. A suite that needs something done first

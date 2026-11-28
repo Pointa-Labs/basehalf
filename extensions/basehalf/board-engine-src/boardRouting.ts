@@ -253,7 +253,7 @@ export function routeBoard(layout: IBaseHalfBoardLayout, options: IBaseHalfBoard
 			return { copper: result.copper, finished: false, reason: `The router found no path for the ${left.length === 1 ? 'net' : 'nets'} ${names}; the other nets were drawn without ${left.length === 1 ? 'it' : 'them'}.` };
 		}
 		if (result.kind === 'late') {
-			return { copper: nothing, finished: false, reason: `The copper was not drawn within ${Math.round(options.time / 1000)} seconds.` };
+			return { copper: nothing, finished: false, reason: `The copper was not drawn within ${Math.round(options.time / 1000)} seconds.`, late: true };
 		}
 		// The router names the net it found no path for in parentheses.
 		const named = nets.find(net => result.failure.includes(`(${net.name})`));

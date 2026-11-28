@@ -50,6 +50,20 @@ const MARK_RIM = 2.5;
 const RING_RADIUS = 22;
 const RING_WIDTH = 3;
 const RING_RIM = 1.5;
+/**
+ * A lit light (docs/specs/board-running.md, "A run in the board view"): a
+ * warm white, the board's own and the same under every theme, which the dark
+ * board, the copper, and the pads all stand off from. Its glow reaches this
+ * many times as far as its part does from its middle, and never less than so
+ * many pixels; the glow is this strong at the middle and half that at the
+ * part's rim.
+ */
+const LIGHT: readonly [number, number, number] = [255, 242, 196];
+const LIGHT_GLOW_REACH = 2;
+const LIGHT_GLOW_MIN_PIXELS = 12;
+const LIGHT_GLOW_OPACITY = 0.7;
+/** A pressed button has its place filled with the colour of what is selected, at this share. */
+const PRESSED_OPACITY = 1 / 3;
 
 function css(color: readonly [number, number, number], opacity = 1): string {
 	return Color.Format.CSS.format(new Color(new RGBA(color[0], color[1], color[2], opacity)));
@@ -156,6 +170,28 @@ export class BaseHalfBoardCanvasPainter implements IBaseHalfBoardViewPainter {
 					context.strokeStyle = this.ink(item.ink);
 					context.stroke();
 					context.setLineDash([]);
+					break;
+				}
+				case 'pressed': {
+					context.globalAlpha = PRESSED_OPACITY;
+					this.fill(item.points.map(at), 0, this.ink('selected'));
+					context.globalAlpha = 1;
+					break;
+				}
+				case 'light': {
+					const points = item.points.map(at);
+					const middle = at(item.at);
+					const reach = Math.max(...points.map(point => Math.hypot(point.x - middle.x, point.y - middle.y)));
+					const glow = Math.max(reach * LIGHT_GLOW_REACH, LIGHT_GLOW_MIN_PIXELS);
+					const gradient = context.createRadialGradient(middle.x, middle.y, 0, middle.x, middle.y, glow);
+					gradient.addColorStop(0, css(LIGHT, LIGHT_GLOW_OPACITY * item.strength));
+					gradient.addColorStop(Math.min(1, reach / glow), css(LIGHT, LIGHT_GLOW_OPACITY / 2 * item.strength));
+					gradient.addColorStop(1, css(LIGHT, 0));
+					context.fillStyle = gradient;
+					context.beginPath();
+					context.arc(middle.x, middle.y, glow, 0, Math.PI * 2);
+					context.fill();
+					this.fill(points, 0, css(LIGHT, item.strength));
 					break;
 				}
 				case 'mark': {
