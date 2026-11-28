@@ -15,6 +15,9 @@ libraries SMLib and SM_API, with BaseHalf's operations written against it.
 | `basehalfWorldKernelChanges.cpp` | Placing, combining, rounding and cutting edges, hollowing. |
 | `basehalfWorldKernelQueries.cpp` | Faces, edges, the face at a point, the edge near a point, the box, the measures. |
 | `basehalfWorldKernelMesh.cpp` | Triangles and edge lines for drawing. |
+| `basehalfWorldKernelStep.h` | What the two files that write a STEP file share: the text while it is written. |
+| `basehalfWorldKernelStep.cpp` | Bodies as a STEP file: the header, the part, the faces with their loops, edges and vertices, names and colours. |
+| `basehalfWorldKernelStepGeometry.cpp` | The surfaces and curves of a STEP file: plain ones as what they are, the others as B-splines. |
 | `shim/tbb/` | A single-thread stand-in for the three calls SMLib makes to oneTBB. |
 | `build.sh` | Compiles all of it into the module and writes the two files beside it. |
 
@@ -38,7 +41,7 @@ than its object, or when the flags or the compiler's version changed.
 BaseHalf's own files are compiled every time. Paths with spaces in them are
 not handled.
 
-A build from nothing compiles 240 files and takes about 15 s on a machine
+A build from nothing compiles 242 files and takes about 15 s on a machine
 with 16 processors; a build after a change of BaseHalf's files, about 3 s.
 
 ## What is pinned

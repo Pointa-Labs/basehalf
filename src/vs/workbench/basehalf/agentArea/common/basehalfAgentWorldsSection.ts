@@ -76,7 +76,7 @@ export const BASEHALF_AGENT_WORLDS_SECTION: readonly string[] = [
 	'',
 	'- `basehalf --world \'{"check": "enclosure.world.json"}\'` prints a report as JSON and exits with 0 only when every step built and every body is one closed solid. Each object lists its steps as `built`, `failed` with an `error` in words, or `not tried` (the steps after one that failed), with its `volume` in cubic millimetres, `area`, `box`, and count of `faces`. `interferences` lists each pair of objects whose bodies share space, with the `volume` they share: two things do not hold the same space, so cut what sits inside another out of it. An error of the file itself comes as `errors`, each with `path`, `line`, and `message`.',
 	'- `basehalf --world \'{"picture": "enclosure.world.json", "out": "enclosure.png"}\'` writes a picture to look at. `view` is `iso` (the default), `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is `[width, height]`.',
-	'- `basehalf --world \'{"export": "enclosure.world.json", "out": "enclosure.stl"}\'` writes the bodies as a mesh for printing.',
+	'- `basehalf --world \'{"export": "enclosure.world.json", "out": "enclosure.step"}\'` writes the bodies for making them: `.step` is the exact solids, each object with its name and colour, for machining and for other programs; `.stl` is a mesh, for printing.',
 	'',
 	'When the user points at something in an open world, `.bh/cache/selection.yaml` has `selected: "world"` with the file\'s `path`, and for a selected face its `object`, `step`, `face`, and `point`, and `file` when the object is taken from another world file. "This hole" is that face, and `step` is the step to change, in `file` when there is one.'
 ];

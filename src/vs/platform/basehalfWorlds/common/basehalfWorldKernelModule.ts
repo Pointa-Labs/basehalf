@@ -43,6 +43,8 @@ interface IKernelExports {
 	bh_bounds(body: number): number;
 	bh_measure(body: number, accuracy: number): number;
 	bh_shared(body: number, other: number, accuracy: number): number;
+	bh_step(bodies: number, count: number, title: number, names: number, colours: number): number;
+	bh_text(): number;
 	bh_mesh(body: number, tolerance: number): number;
 	bh_buffer(which: number): number;
 	bh_buffer_count(which: number): number;
@@ -105,6 +107,7 @@ export async function instantiateBaseHalfWorldKernel(bytes: BufferSource): Promi
 export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 
 	private readonly text = new TextDecoder();
+	private readonly encoder = new TextEncoder();
 
 	constructor(private readonly module: IKernelExports) {
 		const version = module.bh_version();
@@ -148,6 +151,20 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 		const pointer = this.module.malloc(Math.max(1, values.length) * 4);
 		try {
 			new Int32Array(this.module.memory.buffer, pointer, values.length).set(values);
+			return use(pointer);
+		} finally {
+			this.module.free(pointer);
+		}
+	}
+
+	/** Text as the module reads it: its bytes in UTF-8 with a 0 after them. */
+	private withText<T>(text: string, use: (pointer: number) => T): T {
+		const bytes = this.encoder.encode(text);
+		const pointer = this.module.malloc(bytes.length + 1);
+		try {
+			const memory = new Uint8Array(this.module.memory.buffer, pointer, bytes.length + 1);
+			memory.set(bytes);
+			memory[bytes.length] = 0;
 			return use(pointer);
 		} finally {
 			this.module.free(pointer);
@@ -289,6 +306,22 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 			this.fail();
 		}
 		return this.doubles(1)[0];
+	}
+
+	step(bodies: readonly { readonly body: BaseHalfWorldBody; readonly name: string; readonly color: string | undefined }[], title: string): string {
+		// A name is one line of the list of names, so it holds no break of a line.
+		const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ');
+		return this.withText(oneLine(title), titlePointer =>
+			this.withText(bodies.map(each => oneLine(each.name)).join('\n'), namesPointer =>
+				this.withText(bodies.map(each => each.color ?? '').join('\n'), coloursPointer =>
+					this.withInts(bodies.map(each => each.body), bodiesPointer => {
+						const length = this.module.bh_step(bodiesPointer, bodies.length, titlePointer, namesPointer, coloursPointer);
+						if (length < 0) {
+							this.fail();
+						}
+						const start = this.module.bh_text();
+						return this.text.decode(new Uint8Array(this.module.memory.buffer).subarray(start, start + length));
+					}))));
 	}
 
 	mesh(body: BaseHalfWorldBody, tolerance: number): IBaseHalfWorldMesh {

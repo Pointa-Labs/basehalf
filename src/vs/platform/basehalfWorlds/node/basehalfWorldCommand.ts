@@ -8,7 +8,7 @@ import { deflateSync } from 'zlib';
 import { isAbsolute, resolve } from '../../../base/common/path.js';
 import { BaseHalfWorldBuilder, baseHalfWorldReport } from '../common/basehalfWorldBuilder.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
-import { isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_FILE_SUFFIX, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, drawBaseHalfWorldPicture } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
@@ -35,7 +35,7 @@ type Request =
 
 class RequestError extends Error { }
 
-const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<file>.stl"}.';
+const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<file>.step"}.';
 
 function parseRequest(argument: string): Request {
 	let value: unknown;
@@ -66,9 +66,9 @@ function parseRequest(argument: string): Request {
 		return { kind, file };
 	}
 	const out = fields['out'];
-	const extension = kind === 'picture' ? '.png' : '.stl';
-	if (typeof out !== 'string' || !out.toLowerCase().endsWith(extension) || out.length === extension.length) {
-		throw new RequestError(kind === 'picture' ? '"out" names the picture to write, a file whose name ends in .png.' : '"out" names the file to write; its name ends in .stl.');
+	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl'];
+	if (typeof out !== 'string' || !extensions.some(extension => out.toLowerCase().endsWith(extension) && out.length > extension.length)) {
+		throw new RequestError(kind === 'picture' ? '"out" names the picture to write, a file whose name ends in .png.' : '"out" names the file to write; its name ends in .step for the exact solids, or in .stl for a mesh.');
 	}
 	if (kind === 'export') {
 		return { kind, file, out };
@@ -136,8 +136,12 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 		if (request.kind === 'picture') {
 			const picture = drawBaseHalfWorldPicture(bodies, { width: request.size[0], height: request.size[1], view: request.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE });
 			bytes = encodeBaseHalfWorldPng(picture, raw => deflateSync(raw));
-		} else {
+		} else if (request.out.toLowerCase().endsWith('.stl')) {
 			bytes = encodeBaseHalfWorldStl(bodies.map(body => body.mesh));
+		} else {
+			// The part is named after the world file, without the end of its name.
+			const name = request.file.replace(/\\/g, '/').split('/').pop()!;
+			bytes = Buffer.from(builder.step(build, name.slice(0, name.length - BASEHALF_WORLD_FILE_SUFFIX.length)) ?? '', 'utf8');
 		}
 		try {
 			await fs.writeFile(path(request.out), bytes);

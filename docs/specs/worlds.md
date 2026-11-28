@@ -79,13 +79,14 @@ BaseHalf's [dependency policy](../dependency-policy.md) refuses.
 These are meant, and each needs its own part of this specification before
 it is built. Until then the engine does not have them:
 
-- Changing a world by hand (moving an object, changing a number, deleting).
+- Adding to a world by hand, and turning an object by a handle
+  ([changing a world by hand](#changing-a-world-by-hand) says what a hand
+  does).
 - Joints and motion between the objects of a world.
 - Files brought into a world: exact files of other programs, meshes, boards.
 - Checks between objects beyond [shared space](#objects-that-share-space):
   clearances and wall thickness.
 - Circuit boards, chips, firmware that runs, and signals (the digital twin).
-- Writing exact exchange files for machining.
 
 Never meant:
 
@@ -338,9 +339,15 @@ in:
   `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is
   `[width, height]`, by default `[1200, 900]`, each from 64 to 4096. Edges
   are drawn. The command prints the report too.
-- `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.stl"}'`
-  writes the bodies in a format named by the extension of `out`: `.stl`
-  (a mesh, for printing). The command prints the report too.
+- `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.step"}'`
+  writes the bodies in the format the end of `out`'s name says. `.step` or
+  `.stp` is a STEP file (ISO 10303-21, protocol 214) of the exact solids,
+  for machining and for other programs: each object is a solid of its own
+  with its name and its colour, a plane is written as a plane, a cylinder,
+  a cone, a sphere, and a torus as what they are, and every other surface
+  as a B-spline; lengths are millimetres. `.stl` is a mesh, for printing.
+  The same world gives the same bytes: the file says nothing of when it was
+  written. The command prints the report too.
 
 The command reads the world file and writes only the file named by `out`,
 and it does not need a window of BaseHalf to be open. It refuses an `out`
@@ -479,6 +486,67 @@ besides Source.
   ([opening and closing Card Detail](card-detail-opening.md#the-keyboard)).
   A press of a control of the view leaves the keyboard on the world.
 
+## Changing a world by hand
+
+**A person changes a world by changing its file, through the world.** Each
+change of a hand is one value of the file, the same file an agent writes.
+BaseHalf writes that value and leaves every other character of the file as
+it is, its comments and its layout too. The world is then built from the
+file, as after any change of it: there is no second state beside the file.
+
+- **The numbers.** The world view has a panel of numbers at its right, which
+  a button of Card Detail's header shows and hides; the view remembers which
+  for the window. The panel shows, from the top:
+  - the world's `parameters`, each with its name;
+  - while an object is selected, where it stands: `at` and `rotate`, three
+    numbers each;
+  - while a face is selected, the step that made it, by its name and what
+    it does, and every number of that step with the name of its field
+    (`radius`, `wall`, `from` as three numbers, the numbers of its profile).
+    For a face of a copy, that is the step of the copies.
+  For an object taken from another file, the object's place is in the
+  world's own file and its step is in the part's file: the panel says the
+  part's file above the step, and a change there is a change of that file,
+  and so of every world that uses the part.
+- **A field** shows what the file has: a number as written, or an
+  expression as written. Typing a number or an expression and pressing
+  Enter, or leaving the field, writes it. The arrow keys up and down change
+  a number by 1, with Shift by 10 and with Alt by 0.1, and write it at
+  once. A field that holds an expression takes the arrows as text. What is
+  typed is checked before it is written: text that is no number and no
+  expression of the file's parameters is not written, the field says why
+  under it, and Escape puts back what the file has.
+- **Moving an object.** A selected object shows three arrows at the middle
+  of its box, along `x`, `y`, and `z`. A drag of an arrow moves the object
+  along it, by whole tenths of a millimetre, and with the zoom key held by
+  any amount; the object moves in the view while it is dragged, and its
+  `at` is written when the drag ends. A drag that ends where it began
+  writes nothing.
+- **Removing an object.** Delete or Backspace, with an object selected and
+  the keyboard on the world, takes the object out of the file.
+- **One step of undo each.** Every such change is a step of the canvas's
+  undo, as a change of a file in place is
+  ([exact undo](exact-undo.md#changing-files-in-place)): Cmd+Z in the world
+  view puts the file back, and the world follows. A file with changes that
+  are not saved in Source is not changed: the panel says so.
+- **What does not build.** A change that makes a step fail is written like
+  any other: the file is the user's, the strip says what failed, and undo
+  takes it back.
+- **What stays selected.** After a change the same object and face are
+  selected while they are still there, so that a number can be changed
+  again and again.
+- What a hand does not do in this part: add a step or an object, change a
+  name, a mode, or a choice of edges, or turn an object by a handle. An
+  agent does these, or Source.
+
+## Where objects share space
+
+In the world view, the space two objects share is drawn in the colour of a
+problem, over the bodies and through them, so that a person sees where they
+meet and how much. The two bodies keep their own colours; their edges are
+drawn as every body's. A click on the line of the strip that names the pair
+selects its first object, as before.
+
 ## Colours
 
 A body is the colour its object gives it, and light grey when it gives none;
@@ -538,7 +606,9 @@ that share space, the strip of errors) is BaseHalf's and follows
    criterion 1 and with 1 for criterion 3, with no window open; `picture`
    writes a PNG of the asked size in which the body covers between a fifth
    and nine tenths of the frame; `export` writes an `.stl` whose mesh is
-   closed and whose volume is within 0.5 % of the body's.
+   closed and whose volume is within 0.5 % of the body's, and a `.step`
+   that another kernel reads as one valid solid of 63 faces with the
+   body's volume to a millionth.
 7. The card of a world file shows its picture, and shows the changed
    picture within two seconds after an agent rewrites the file.
 8. In the world view, a click on the inner floor records `face:
@@ -562,6 +632,18 @@ that share space, the strip of errors) is BaseHalf's and follows
     view.
 15. A file that uses itself through a second file is refused with both
     names; a missing file fails its object alone, in words.
+16. With the measured part open, the panel shows `wall`, `length`, and
+    `post_x`. Typing 2.5 into `wall` and pressing Enter changes the file in
+    that one value, the view shows the thicker wall within a second, and
+    Cmd+Z puts the file back byte for byte.
+17. A click on a post's side shows the step `post` with its `radius`; the
+    arrow up makes it 4.5, and the four posts are wider.
+18. In a world of two parts, a drag of the lid's `z` arrow by 12 mm writes
+    `"at": [0, 0, 12]` in the world's file and nothing in the lid's file.
+19. Text that is no number and no expression is not written, and the file
+    is as it was.
+20. Where a lid's lip sits in a shell's wall, the shared space is drawn in
+    the colour of a problem, and nowhere else.
 
 ## Verification
 
@@ -569,6 +651,11 @@ that share space, the strip of errors) is BaseHalf's and follows
 - Unit tests of the engine with the module loaded in the test runner:
   criteria 1 to 5 and 10.
 - A test of the command in a fixture folder: criterion 6.
+  The STEP file is checked there by what it holds; that another kernel
+  reads it as the same solid was measured on 2026-11-29 for 22 bodies (the
+  solids of every step, the measured part, two bodies with names and
+  colours, an open surface): every one valid, the faces equal in number,
+  the volumes within 3.4 parts in ten million.
 - Unit tests of the view without a graphics context: the look (fitting
   gives the picture's framing, a turn keeps `z` up and stops before the
   poles, a zoom keeps the place under the pointer, a pan), pointing (the

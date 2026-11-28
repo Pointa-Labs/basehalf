@@ -103,6 +103,24 @@ int bh_mesh(int body, double tolerance);
 const void* bh_buffer(int which);
 int bh_buffer_count(int which);
 
+// --- files
+
+// The bodies as one STEP file (ISO 10303-21, application protocol 214), each body a
+// solid of its own with its exact faces: planes, cylinders, cones, spheres and tori
+// as what they are, every other surface as a B-spline. Lengths are millimetres.
+// `title` names the part; `names` holds the bodies' names, one on each line, and
+// `colours` their colours, each written #rrggbb, with an empty line for a body
+// without one. Each of the three is text in UTF-8 that ends with a 0, and may be null.
+// A body that is no closed solid is written as its open surfaces. The same bodies
+// give the same bytes: the file says nothing of when it was written.
+// Returns the length of the file in bytes, which bh_text then gives, or -1.
+// Afterwards bh_doubles gives 5 numbers: the solids, the open shells and the faces
+// that were written, and how many surfaces and how many curves were written as the
+// kernel's approximation, because it holds them in a form that has no exact B-spline.
+int bh_step(const int* bodies, int count, const char* title, const char* names, const char* colours);
+// The text the last bh_step wrote. It stays until the next call that answers with text.
+const char* bh_text(void);
+
 void bh_release(int body);
 // How many bodies the module holds, for finding one that was not released.
 int bh_bodies(void);

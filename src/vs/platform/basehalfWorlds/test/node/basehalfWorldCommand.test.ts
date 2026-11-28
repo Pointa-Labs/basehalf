@@ -125,13 +125,32 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.ok(Math.abs(six / 6 - 34004.5656) < 34004.5656 * 0.005, `the mesh holds ${six / 6}`);
 	});
 
+	test('export writes a STEP file of the exact solids, the same bytes each time', async () => {
+		const result = await run({ export: 'enclosure.world.json', out: 'enclosure.step' });
+		assert.strictEqual(result.exitCode, 0);
+		assert.strictEqual((result.output as IReport).written, 'enclosure.step');
+		const step = await fs.readFile(join(folder, 'enclosure.step'), 'utf8');
+		assert.ok(step.startsWith('ISO-10303-21;'));
+		assert.ok(step.trimEnd().endsWith('END-ISO-10303-21;'));
+		const count = (entity: string) => step.split(`=${entity}(`).length - 1;
+		// One solid named after its object, with a face for each of the body's 63, each surface as what it is.
+		assert.deepStrictEqual([count('MANIFOLD_SOLID_BREP'), count('ADVANCED_FACE'), count('PLANE'), count('CYLINDRICAL_SURFACE'), count('TOROIDAL_SURFACE'), count('B_SPLINE_SURFACE_WITH_KNOTS')], [1, 63, 21, 30, 12, 0]);
+		assert.ok(step.includes(`MANIFOLD_SOLID_BREP('shell'`));
+		assert.ok(step.includes(`PRODUCT('enclosure'`));
+		assert.ok(/SI_UNIT\(\.MILLI\.,\.METRE\.\)/.test(step));
+		await run({ export: 'enclosure.world.json', out: 'again.stp' });
+		assert.strictEqual(await fs.readFile(join(folder, 'again.stp'), 'utf8'), step.replace(/enclosure\.step/g, 'again.stp'));
+		await fs.rm(join(folder, 'again.stp'));
+		await fs.rm(join(folder, 'enclosure.step'));
+	});
+
 	test('what is asked wrongly is answered in words, and nothing is written', async () => {
 		const error = async (request: object | string) => {
 			const result = await run(request);
 			assert.strictEqual(result.exitCode, 1);
 			return (result.output as IReport).error;
 		};
-		const usage = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<file>.stl"}.';
+		const usage = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<file>.step"}.';
 		assert.strictEqual(await error('check enclosure'), `What follows --world is not JSON. ${usage}`);
 		assert.strictEqual(await error({}), usage);
 		assert.strictEqual(await error({ check: 'a.world.json', export: 'a.world.json' }), usage);
@@ -141,7 +160,7 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'copy.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "front", "back", "left", "right", "top", "bottom".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', size: [10, 10] }), '"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
-		assert.strictEqual(await error({ export: 'enclosure.world.json', out: 'a.obj' }), '"out" names the file to write; its name ends in .stl.');
+		assert.strictEqual(await error({ export: 'enclosure.world.json', out: 'a.obj' }), '"out" names the file to write; its name ends in .step for the exact solids, or in .stl for a mesh.');
 		assert.strictEqual(await error({ check: 'missing.world.json' }), 'The world file missing.world.json cannot be read: there is no such file.');
 		assert.deepStrictEqual((await fs.readdir(folder)).sort(), ['broken.world.json', 'enclosure.png', 'enclosure.stl', 'enclosure.world.json', 'failing.world.json']);
 	});

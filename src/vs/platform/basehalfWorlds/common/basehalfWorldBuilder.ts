@@ -215,6 +215,18 @@ export class BaseHalfWorldBuilder {
 	}
 
 	/**
+	 * The built objects as the text of one STEP file, each a solid of its own
+	 * with its exact faces, its name and its colour, where they stand
+	 * (docs/specs/worlds.md, "The command for agents"). Nothing when no object
+	 * has a body.
+	 */
+	step(build: IBaseHalfWorldBuild, title: string): string | undefined {
+		const bodies = build.objects.flatMap(object => object.body !== undefined && this.placed.get(object.name)?.body === object.body
+			? [{ body: object.body, name: object.name, color: object.color }] : []);
+		return bodies.length > 0 ? this.kernel.step(bodies, title) : undefined;
+	}
+
+	/**
 	 * The triangles and edges of the space two objects share, so that a person
 	 * sees where they meet; nothing for objects that share none.
 	 */

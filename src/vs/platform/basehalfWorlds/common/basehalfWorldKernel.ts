@@ -85,6 +85,12 @@ export interface IBaseHalfWorldKernel {
 	measure(body: BaseHalfWorldBody, accuracy: number): IBaseHalfWorldMeasure;
 	/** The volume of the space two closed bodies both hold, to a relative accuracy; 0 when they share none. */
 	shared(body: BaseHalfWorldBody, other: BaseHalfWorldBody, accuracy: number): number;
+	/**
+	 * The bodies as the text of one STEP file, each a solid of its own with its
+	 * exact faces, in millimetres. `title` names the part; each body may have a
+	 * name and a colour written `#rrggbb`. The same bodies give the same text.
+	 */
+	step(bodies: readonly { readonly body: BaseHalfWorldBody; readonly name: string; readonly color: string | undefined }[], title: string): string;
 	/** Triangles that lie within `tolerance` of the body, and its edges as line pieces. */
 	mesh(body: BaseHalfWorldBody, tolerance: number): IBaseHalfWorldMesh;
 	release(body: BaseHalfWorldBody): void;
