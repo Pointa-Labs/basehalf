@@ -591,6 +591,18 @@ does not say the gap is there.
 - Where one object lies inside a hollow of another without touching it,
   the distance is the least between the two surfaces.
 - Only pairs whose boxes come nearer than `d` are measured.
+- The least distance of a pair is one number, and parts that touch
+  somewhere are 0 apart, though the gap that was meant is elsewhere: a
+  board rests on its posts and must clear the wall. So a report asked for
+  with `"gaps": [["pcb.J1", "base.usb"], ["lid", "pin"]]` measures between
+  the two things of each pair that are named: an object, or faces of an
+  object written as its name, a dot, and a face name, which means every
+  face whose name continues it. `gaps` gives each pair its least
+  `distance`, to a ten-thousandth of a millimetre, and the point of each
+  thing where they are that near, `from` and `to`. The two may be faces of
+  one object: a wall's thickness is the gap between its two sides. A name
+  that names nothing is refused in words. With `vary`, every pose has its
+  `gaps`.
 
 ## The command for agents
 

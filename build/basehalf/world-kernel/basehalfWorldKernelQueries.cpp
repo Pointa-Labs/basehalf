@@ -16,6 +16,9 @@
 #include <SmFace.h>
 #include <SmPointClass.h>
 #include <SmRegion.h>
+#include <SmShape.h>
+#include <SmTopologySolver.h>
+#include <SmVertex.h>
 #include <SmTol.h>
 
 #include <algorithm>
@@ -265,6 +268,52 @@ int bh_measure(int body, double accuracy)
 			check(SmApiBrepComputeArea(from.brep, accuracy, area), "SmApiBrepComputeArea", hint);
 		}
 		doubles() = { volume, area };
+		return 0;
+	});
+}
+
+int bh_gap(int body, const int* faces, int count, int other, const int* otherFaces, int otherCount)
+{
+	return answer(-1, [&] {
+		const Body& one = bodyOf(body);
+		const Body& two = bodyOf(other);
+		// The faces that are meant of a body: those named, or all of them.
+		const auto meant = [](const Body& from, const int* places, int howMany, SmTArray<SmFace*>& list) {
+			for (int i = 0; i < howMany; ++i)
+			{
+				if (places[i] < 0 || static_cast<size_t>(places[i]) >= from.faces.size())
+				{
+					fail("it was given face " + std::to_string(places[i]) + ", and the body has " + std::to_string(from.faces.size()));
+				}
+				list.Add(from.faces[static_cast<size_t>(places[i])]);
+			}
+			if (howMany == 0)
+			{
+				for (SmFace* face : from.faces)
+				{
+					list.Add(face);
+				}
+			}
+		};
+		SmTArray<SmFace*> first, second;
+		meant(one, faces, count, first);
+		meant(two, otherFaces, otherCount, second);
+		const SmTArray<SmBrep*> noBreps;
+		const SmTArray<SmEdge*> noEdges;
+		const SmTArray<SmVertex*> noVertices;
+		const SmShape shapeOne(noBreps, first, noEdges, noVertices);
+		const SmShape shapeTwo(noBreps, second, noEdges, noVertices);
+		SmSolutionArray solutions;
+		const double far = 1.0e+20;
+		check(SmTopologySolver::ShapeShapeSolve(&shapeOne, &shapeTwo, SM_SO_MINIMIZE, SM_SR_SINGLE, SM_ZONE_TOL_3D, far * far, nullptr, solutions), "SmTopologySolver::ShapeShapeSolve");
+		if (solutions.GetSize() < 1)
+		{
+			fail("the kernel found no nearest points of the two");
+		}
+		SmPoint3d onOne, onTwo;
+		check(solutions[0].GetPoint(0, onOne), "SmSolution::GetPoint");
+		check(solutions[0].GetPoint(1, onTwo), "SmSolution::GetPoint");
+		doubles() = { solutions[0].m_vStart.m_dSolutionValue, onOne.x, onOne.y, onOne.z, onTwo.x, onTwo.y, onTwo.z };
 		return 0;
 	});
 }

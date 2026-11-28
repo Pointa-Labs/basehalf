@@ -137,6 +137,18 @@ export interface IBaseHalfWorldListedFace {
 	readonly tube?: number;
 }
 
+/** The least distance between two named things, with the point of each where they are that near. */
+export interface IBaseHalfWorldGapFound {
+	readonly a: string;
+	readonly b: string;
+	readonly distance: number;
+	readonly from: BaseHalfWorldVec3;
+	readonly to: BaseHalfWorldVec3;
+}
+
+/** A gap that was asked between things of which one is not there, in words. */
+export class BaseHalfWorldGapError extends Error { }
+
 /** Two objects that share no space and come near each other. */
 export interface IBaseHalfWorldNear {
 	readonly a: string;
@@ -314,6 +326,37 @@ export class BaseHalfWorldBuilder {
 	}
 
 	/**
+	 * The least distance between two things that are named
+	 * (docs/specs/worlds.md, "How near objects come"): each an object, or
+	 * faces of an object written as its name, a dot, and a face name, which
+	 * means every face whose name continues it. Fails in words for a name that
+	 * names nothing.
+	 */
+	gap(build: IBaseHalfWorldBuild, a: string, b: string): IBaseHalfWorldGapFound {
+		const meant = (written: string) => {
+			const dot = written.indexOf('.');
+			const objectName = dot < 0 ? written : written.slice(0, dot);
+			const object = build.objects.find(candidate => candidate.name === objectName);
+			const placed = object && this.placed.get(object.name);
+			if (!object || !placed || placed.body !== object.body) {
+				throw new BaseHalfWorldGapError(`"${written}" names no object that built; the world has ${build.objects.filter(candidate => candidate.body !== undefined).map(candidate => `"${candidate.name}"`).join(', ') || 'none'}.`);
+			}
+			if (dot < 0) {
+				return { body: placed.body, faces: [] as number[] };
+			}
+			const face = written.slice(dot + 1);
+			const faces = placed.names.flatMap((names, index) => named(face, names) ? [index] : []);
+			if (faces.length === 0) {
+				throw new BaseHalfWorldGapError(`The object "${objectName}" has no face "${face}".`);
+			}
+			return { body: placed.body, faces };
+		};
+		const first = meant(a), second = meant(b);
+		const found = this.kernel.gap(first.body, first.faces, second.body, second.faces);
+		return { a, b, distance: found.distance, from: found.from, to: found.to };
+	}
+
+	/**
 	 * The pairs of objects that share no space and whose surfaces come nearer
 	 * than `within` (docs/specs/worlds.md, "How near objects come"). Only
 	 * objects whose boxes come that near are measured.
@@ -329,7 +372,8 @@ export class BaseHalfWorldBuilder {
 					continue;
 				}
 				const between = this.kernel.distance(a.body!, b.body!);
-				if (between.lies !== 'sharing' && between.distance < within) {
+				// A distance that is the one asked, to the millionth of a millimetre, is not nearer than it.
+				if (between.lies !== 'sharing' && between.distance < within - 1e-9) {
 					found.push({ a: a.name, b: b.name, distance: between.distance });
 				}
 			}
@@ -1046,6 +1090,8 @@ export interface IBaseHalfWorldReport {
 	readonly interferences: readonly IBaseHalfWorldInterference[];
 	/** The pairs that come nearer than was asked, when it was asked. */
 	readonly near?: readonly IBaseHalfWorldNear[];
+	/** The distances that were asked for, each with the two points it lies between. */
+	readonly gaps?: readonly IBaseHalfWorldGapFound[];
 }
 
 /** What a report is asked to say beyond what it always says. */
@@ -1054,6 +1100,8 @@ export interface IBaseHalfWorldReportOptions {
 	readonly near?: number;
 	/** Gives the object of this name the list of its faces. */
 	readonly faces?: string;
+	/** Measures the least distance between each of these pairs of named things. */
+	readonly gaps?: readonly (readonly [string, string])[];
 }
 
 /** The report of a build, with the measures of each body and the objects that share space. */
@@ -1096,6 +1144,7 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 			};
 		}),
 		interferences,
-		...(options.near !== undefined ? { near: builder.near(build, options.near).map(pair => ({ a: pair.a, b: pair.b, distance: round(pair.distance) })) } : {})
+		...(options.near !== undefined ? { near: builder.near(build, options.near).map(pair => ({ a: pair.a, b: pair.b, distance: round(pair.distance) })) } : {}),
+		...(options.gaps ? { gaps: options.gaps.map(([a, b]) => { const found = builder.gap(build, a, b); return { a, b, distance: round(found.distance), from: found.from.map(round) as unknown as BaseHalfWorldVec3, to: found.to.map(round) as unknown as BaseHalfWorldVec3 }; }) } : {})
 	};
 }

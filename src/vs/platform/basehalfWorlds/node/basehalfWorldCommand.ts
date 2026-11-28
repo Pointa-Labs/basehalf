@@ -8,7 +8,7 @@ import { deflateSync } from 'zlib';
 import { isAbsolute, resolve } from '../../../base/common/path.js';
 import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
-import { BaseHalfWorldBuilder, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
+import { BaseHalfWorldBuilder, BaseHalfWorldGapError, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
@@ -58,7 +58,7 @@ interface ISet {
 }
 
 type Request = ISet & (
-	| { readonly kind: 'check'; readonly file: string; readonly near: number | undefined; readonly faces: string | undefined; readonly vary: IVary | undefined }
+	| { readonly kind: 'check'; readonly file: string; readonly near: number | undefined; readonly faces: string | undefined; readonly vary: IVary | undefined; readonly gaps: readonly (readonly [string, string])[] | undefined }
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly view: BaseHalfWorldView; readonly size: readonly [number, number]; readonly chosen: IChosen; readonly section: ISection | undefined }
 	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined });
 
@@ -106,7 +106,7 @@ function parseRequest(argument: string): Request {
 	}
 	const kind = kinds[0];
 	const allowed: Record<typeof kind, readonly string[]> = {
-		check: ['check', 'near', 'faces', 'set', 'vary'],
+		check: ['check', 'near', 'faces', 'gaps', 'set', 'vary'],
 		picture: ['picture', 'out', 'view', 'size', 'objects', 'hide', 'section', 'set'],
 		export: ['export', 'out', 'objects', 'hide', 'tolerance', 'set']
 	};
@@ -150,7 +150,16 @@ function parseRequest(argument: string): Request {
 		if (faces !== undefined && typeof faces !== 'string') {
 			throw new RequestError('"faces" is the name of the object whose faces are listed.');
 		}
-		return { kind, file, near, faces, set, vary };
+		let gaps: [string, string][] | undefined;
+		const gapsField = fields['gaps'];
+		if (gapsField !== undefined) {
+			const pairs = Array.isArray(gapsField) ? gapsField : [];
+			if (pairs.length === 0 || pairs.length > 50 || !pairs.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(name => typeof name === 'string' && name !== ''))) {
+				throw new RequestError('"gaps" is a list of pairs to measure between, each two names: an object, or an object, a dot, and a face of it, such as [["pcb.J1", "base.usb"], ["lid", "pin"]].');
+			}
+			gaps = pairs as [string, string][];
+		}
+		return { kind, file, near, faces, set, vary, gaps };
 	}
 	const out = fields['out'];
 	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl', '.usda'];
@@ -276,7 +285,15 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			if (request.faces !== undefined && !build.objects.some(object => object.name === request.faces)) {
 				return { exitCode: 1, output: { ok: false, error: `The world has no object named "${request.faces}"; it has ${build.objects.map(object => `"${object.name}"`).join(', ')}.` } };
 			}
-			const report = baseHalfWorldReport(build, builder, { near: request.near, faces: request.faces });
+			let report: ReturnType<typeof baseHalfWorldReport>;
+			try {
+				report = baseHalfWorldReport(build, builder, { near: request.near, faces: request.faces, gaps: request.gaps });
+			} catch (error) {
+				if (error instanceof BaseHalfWorldGapError) {
+					return { exitCode: 1, output: { ok: false, error: error.message } };
+				}
+				throw error;
+			}
 			const vary = request.vary;
 			if (!vary) {
 				return { exitCode: report.ok ? 0 : 1, output: report };
@@ -306,6 +323,19 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				poses.push({
 					[vary.name]: value, ok, interferences,
 					...(request.near !== undefined ? { near: builder.near(pose, request.near).map(pair => ({ a: pair.a, b: pair.b, distance: Math.round(pair.distance * 1e4) / 1e4 })) } : {}),
+					// A gap is measured where the pose has both things; one that has not is left out of that pose.
+					...(request.gaps ? {
+						gaps: request.gaps.flatMap(([a, b]) => {
+							try {
+								return [{ a, b, distance: Math.round(builder.gap(pose, a, b).distance * 1e4) / 1e4 }];
+							} catch (error) {
+								if (error instanceof BaseHalfWorldGapError) {
+									return [];
+								}
+								throw error;
+							}
+						})
+					} : {}),
 					...(failed.length > 0 ? { failed } : {})
 				});
 			}

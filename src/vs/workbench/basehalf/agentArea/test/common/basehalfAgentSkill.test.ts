@@ -258,7 +258,7 @@ suite('BaseHalfAgentSkill', () => {
 			// Every operation the reader takes is told, the choices of edges, and the three forms of the command.
 			untold: ['`box`', '`cylinder`', '`cone`', '`sphere`', '`torus`', '`extrude`', '`revolve`', '`hole`', '`fillet`', '`chamfer`', '`shell`', '"check"', '"picture"', '"export"', '"between"', '"around"', '"along"', '"near"', '.inside.', '.rim', 'selected: "world"',
 				// What agents who built parts from this text alone asked for.
-				'"count"', '"mirror"', '"regular"', '"path"', '"turn"', '"set"', '"vary"', '"board"', '"section"', '"hide"', '"faces"', '"tolerance"', '`pieces`', 'both names']
+				'"count"', '"mirror"', '"regular"', '"path"', '"turn"', '"set"', '"vary"', '"gaps"', '"board"', '"section"', '"hide"', '"faces"', '"tolerance"', '`pieces`', 'both names']
 				.filter(word => !section.includes(word)),
 			holdsWithoutAWorkspace: body.includes('a note\'s `upstream` list and about worlds and boards applies')
 		}, {

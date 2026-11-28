@@ -111,6 +111,12 @@ int bh_surfaces(int body);
 // share space, and the least wall between them where one is inside the other.
 int bh_distance(int body, int other);
 
+// Answers with 7 numbers: the least distance between some faces of one body and
+// some faces of another, by their places in bh_faces, and the point of each where
+// they are that near. A count of 0 means every face of that body. The two bodies
+// may be one and the same.
+int bh_gap(int body, const int* faces, int count, int other, const int* otherFaces, int otherCount);
+
 // Triangles within `tolerance` of the body, and its edges. Afterwards bh_buffer
 // and bh_buffer_count give:
 //   0: the corners, 3 numbers of 32 bits each (count: numbers)

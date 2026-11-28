@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfWorldMode, BaseHalfWorldVec3, IBaseHalfWorldPlane } from './basehalfWorldFormat.js';
-import { BaseHalfWorldBody, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldKernelSurface, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
+import { BaseHalfWorldBody, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldGap, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldKernelSurface, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 
 /**
@@ -15,7 +15,7 @@ import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
  */
 
 /** The version of the module's operations that this code calls. */
-export const BASEHALF_WORLD_KERNEL_VERSION = 4;
+export const BASEHALF_WORLD_KERNEL_VERSION = 5;
 
 /** The operations the module exports, by the names of the header without `bh_`'s underscore before them. */
 interface IKernelExports {
@@ -46,6 +46,7 @@ interface IKernelExports {
 	bh_measure(body: number, accuracy: number): number;
 	bh_shared(body: number, other: number, accuracy: number): number;
 	bh_distance(body: number, other: number): number;
+	bh_gap(body: number, faces: number, count: number, other: number, otherFaces: number, otherCount: number): number;
 	bh_step(bodies: number, count: number, title: number, names: number, colours: number): number;
 	bh_text(): number;
 	bh_mesh(body: number, tolerance: number): number;
@@ -331,6 +332,15 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 			this.fail();
 		}
 		return this.doubles(1)[0];
+	}
+
+	gap(body: BaseHalfWorldBody, faces: readonly number[], other: BaseHalfWorldBody, otherFaces: readonly number[]): IBaseHalfWorldGap {
+		const status = this.withInts(faces, first => this.withInts(otherFaces, second => this.module.bh_gap(body, first, faces.length, other, second, otherFaces.length)));
+		if (status < 0) {
+			this.fail();
+		}
+		const values = this.doubles(7);
+		return { distance: values[0], from: [values[1], values[2], values[3]], to: [values[4], values[5], values[6]] };
 	}
 
 	distance(body: BaseHalfWorldBody, other: BaseHalfWorldBody): IBaseHalfWorldDistance {

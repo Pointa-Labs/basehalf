@@ -175,6 +175,20 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(((await run({ check: 'pair.world.json' })).output as { near?: object[] }).near, undefined);
 	});
 
+	test('a gap is measured between two things that are named, with the two points it lies between', async () => {
+		interface IGaps { ok: boolean; error?: string; gaps?: { a: string; b: string; distance: number; from: number[]; to: number[] }[] }
+		// The lid hangs 0.3 above the cup, whose inner floor is 1 above its bottom.
+		const measured = await run({ check: 'pair.world.json', gaps: [['cup', 'lid'], ['cup.hollow.inside.body.-z', 'lid.plate.from'], ['cup.body.-x', 'cup.body.+x']] });
+		const gaps = (measured.output as IGaps).gaps!;
+		assert.deepStrictEqual([measured.exitCode, gaps.map(gap => [gap.a, gap.b, gap.distance])], [0, [['cup', 'lid', 0.3], ['cup.hollow.inside.body.-z', 'lid.plate.from', 29.3], ['cup.body.-x', 'cup.body.+x', 10]]]);
+		// The two points of the first lie one over the other, on the cup's rim and under the lid.
+		assert.deepStrictEqual([gaps[0].from[2], gaps[0].to[2], gaps[0].from[0] === gaps[0].to[0]], [30, 30.3, true]);
+		const error = async (pairs: unknown) => ((await run({ check: 'pair.world.json', gaps: pairs })).output as IGaps).error;
+		assert.strictEqual(await error([['cup', 'knob']]), '"knob" names no object that built; the world has "cup", "lid".');
+		assert.strictEqual(await error([['cup.rim', 'lid']]), 'The object "cup" has no face "rim".');
+		assert.strictEqual(await error([['cup']]), '"gaps" is a list of pairs to measure between, each two names: an object, or an object, a dot, and a face of it, such as [["pcb.J1", "base.usb"], ["lid", "pin"]].');
+	});
+
 	test('a picture is drawn of some objects, or cut open at a plane', async () => {
 		/** The colours of a written picture's points, each counted. */
 		const colours = async (request: object) => {
@@ -276,8 +290,11 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		const closed = await run({ check: 'hinge.world.json' });
 		assert.deepStrictEqual([closed.exitCode, (closed.output as IPosed).poses], [0, undefined]);
 		// Along the way: free up to 45 degrees, and in the stop from 60 on.
-		const way = await run({ check: 'hinge.world.json', vary: { open: [0, 90], steps: 7 } });
+		const way = await run({ check: 'hinge.world.json', vary: { open: [0, 90], steps: 7 }, gaps: [['lid', 'stop']] });
 		const poses = (way.output as IPosed).poses!;
+		// The gap to the stop along the way: a millimetre while the lid is down, and none once it is in the stop.
+		assert.deepStrictEqual((poses as unknown as { gaps: { distance: number }[] }[]).map(pose => pose.gaps[0].distance > 0), [true, true, true, true, false, false, false]);
+		assert.strictEqual((poses as unknown as { gaps: { distance: number }[] }[])[0].gaps[0].distance, 1);
 		assert.deepStrictEqual([way.exitCode, (way.output as IPosed).ok, poses.map(pose => [pose.open, pose.ok])], [1, false, [[0, true], [15, true], [30, true], [45, true], [60, false], [75, false], [90, false]]]);
 		assert.deepStrictEqual(poses[4].interferences.map(pair => [pair.a, pair.b]), [['lid', 'stop']]);
 		// At one value: the lid stands upright behind the box's back edge at 90 degrees.
@@ -337,7 +354,7 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(await error({}), usage);
 		assert.strictEqual(await error({ check: 'a.world.json', export: 'a.world.json' }), usage);
 		assert.strictEqual(await error({ check: 'enclosure.json' }), '"check" names a world file, whose name ends in .world.json.');
-		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check", "near", "faces", "set", "vary".');
+		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check", "near", "faces", "gaps", "set", "vary".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'copy.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "front", "back", "left", "right", "top", "bottom".');

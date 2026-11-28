@@ -82,6 +82,13 @@ export interface IBaseHalfWorldMeasure {
 	readonly area: number;
 }
 
+/** The least distance between some faces of one body and some of another, and the point of each where they are that near. */
+export interface IBaseHalfWorldGap {
+	readonly distance: number;
+	readonly from: BaseHalfWorldVec3;
+	readonly to: BaseHalfWorldVec3;
+}
+
 export interface IBaseHalfWorldKernel {
 	box(from: BaseHalfWorldVec3, to: BaseHalfWorldVec3): BaseHalfWorldBody;
 	cylinder(from: BaseHalfWorldVec3, to: BaseHalfWorldVec3, radius: number): BaseHalfWorldBody;
@@ -118,6 +125,8 @@ export interface IBaseHalfWorldKernel {
 	measure(body: BaseHalfWorldBody, accuracy: number): IBaseHalfWorldMeasure;
 	/** The volume of the space two closed bodies both hold, to a relative accuracy; 0 when they share none. */
 	shared(body: BaseHalfWorldBody, other: BaseHalfWorldBody, accuracy: number): number;
+	/** The least distance between faces of one body and faces of another, by their places in `faces`; no place means every face of that body. */
+	gap(body: BaseHalfWorldBody, faces: readonly number[], other: BaseHalfWorldBody, otherFaces: readonly number[]): IBaseHalfWorldGap;
 	/** The least distance between the surfaces of two bodies, and how they lie. */
 	distance(body: BaseHalfWorldBody, other: BaseHalfWorldBody): IBaseHalfWorldDistance;
 	/**
