@@ -144,9 +144,9 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		for (const name of report.files!.filter(file => file.endsWith('.gbr'))) {
 			assert.deepStrictEqual(readGerber(await text(name)).problems, [], name);
 		}
-		// The check saw the copper of the top from [-22.025, -11.75] to [20, 8.975], and of the bottom to [20, 4.925].
+		// The check saw the copper of the top from [-22.025, -11.75] to [20, 8.975], and of the bottom to [20, 5.201].
 		assert.deepStrictEqual(readGerber(await text('F_Cu.gbr')).box, { min: [-22.025, -11.75], max: [20, 8.975] });
-		assert.deepStrictEqual(readGerber(await text('B_Cu.gbr')).box, { min: [-22.025, -11.75], max: [20, 4.925] });
+		assert.deepStrictEqual(readGerber(await text('B_Cu.gbr')).box, { min: [-22.025, -11.75], max: [20, 5.201] });
 		// The outline of 46 by 30, drawn with a line of 0.05; paste on the pads of the top only, where every part without holes stands.
 		assert.deepStrictEqual(readGerber(await text('Edge_Cuts.gbr')).box, { min: [-23.025, -15.025], max: [23.025, 15.025] });
 		assert.deepStrictEqual([readGerber(await text('F_Paste.gbr')).flashes, readGerber(await text('B_Paste.gbr')).flashes], [40, 0]);

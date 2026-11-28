@@ -44,7 +44,7 @@ type Request =
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[] };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[] };
 
 class RequestError extends Error { }
 
@@ -61,7 +61,7 @@ const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
-	run: ['run', 'for', 'firmware', 'press']
+	run: ['run', 'for', 'firmware', 'press', 'watch']
 };
 
 function pictureName(out: unknown): string {
@@ -135,7 +135,11 @@ function parseRequest(argument: string): Request {
 		if (!Array.isArray(press) || !press.every(pressed)) {
 			throw new RequestError('"press" is a list of presses of buttons, each with the part, when, and for how long, in seconds: [{"part": "SW1", "at": 0.5, "for": 0.1}].');
 		}
-		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })) };
+		const watch = fields['watch'] ?? [];
+		if (!Array.isArray(watch) || watch.length > 32 || !watch.every(one => typeof one === 'string' && one.length > 0)) {
+			throw new RequestError('"watch" is what is watched as it changes, 32 names at most: nets by their names, and signals of logic as "PART.signal": ["LED", "U3.count"].');
+		}
+		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[] };
 	}
 	const out = fields['out'];
 	if (kind === 'export') {
@@ -295,6 +299,20 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			}
 			netlists.set(part.name, netlist.netlist);
 		}
+		// What is watched is a net of the board, or a signal that the netlist of a logic part names.
+		for (const name of request.watch) {
+			if (circuit.nets.includes(name)) {
+				continue;
+			}
+			const dot = name.indexOf('.');
+			const netlist = dot > 0 ? netlists.get(name.slice(0, dot)) : undefined;
+			if (!netlist) {
+				return { exitCode: 1, output: { ok: false, error: `"${name}" is watched and is no net of the board${dot > 0 ? `, and "${name.slice(0, dot)}" is no logic part` : ''}. The nets are ${circuit.nets.map(net => `"${net}"`).join(', ')}; a signal of logic is written "PART.signal".` } };
+			}
+			if (!netlist.signals.has(name.slice(dot + 1))) {
+				return { exitCode: 1, output: { ok: false, error: `"${name}" is watched, and the module "${netlist.name}" names no signal "${name.slice(dot + 1)}". It names ${[...netlist.signals.keys()].map(signal => `"${signal}"`).join(', ')}; a signal the synthesizer took away is not among them.` } };
+			}
+		}
 		const edges = baseHalfBoardClockEdges(circuit, request.for);
 		if (edges > BASEHALF_BOARD_RUN_EDGES_MOST) {
 			return { exitCode: 1, output: { ok: false, error: `The clocks of the board make ${edges} edges in ${request.for} s, and a run takes ${BASEHALF_BOARD_RUN_EDGES_MOST} at most: run it for ${Number((request.for * BASEHALF_BOARD_RUN_EDGES_MOST / edges).toPrecision(2))} s or less.` } };
@@ -319,7 +337,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			firmware = read.bytes;
 		}
 		try {
-			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses }, { netlists });
+			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses }, { netlists, watch: request.watch });
 			return { exitCode: ran.ok ? 0 : 1, output: ran };
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };

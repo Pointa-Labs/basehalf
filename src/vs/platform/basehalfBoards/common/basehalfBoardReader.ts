@@ -417,7 +417,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'logic', ...BASEHALF_BOARD_CHIPS];
+		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'reset', 'logic', ...BASEHALF_BOARD_CHIPS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -426,7 +426,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		} else if (node.type === 'object') {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
-			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], button: ['between'], clock: ['hertz'], logic: ['netlist', 'top'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
+			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], button: ['between'], clock: ['hertz'], reset: ['seconds'], logic: ['netlist', 'top'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
 				return undefined;
@@ -466,6 +466,10 @@ class BoardReader extends BaseHalfWorldFileReader {
 					return this.fail(`${path}.hertz`, node, `"hertz" is a whole number; it is ${hertz}.`);
 				}
 				return hertz !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.clock, 'A clock') ? { is, hertz } : undefined;
+			}
+			case 'reset': {
+				const held = fields ? this.positive(fields, 'seconds', path, node) : this.fail(path, node, 'A reset says for how long from the start it holds its line low: { "is": "reset", "seconds": 0.01 }.');
+				return held !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.reset, 'A reset') ? { is, seconds: held } : undefined;
 			}
 			case 'logic': {
 				const netlistNode = fields?.get('netlist');

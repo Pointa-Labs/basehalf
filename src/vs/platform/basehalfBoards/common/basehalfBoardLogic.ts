@@ -78,6 +78,9 @@ interface IRegister {
 	/** The net that sets the register to 1 at any time, and the level at which it does, or -1. */
 	readonly setNet: number;
 	readonly setAt: 0 | 1;
+	/** What the description calls what the register holds, as `count[2]`, and where it is written, as `top.v:12`: each where the netlist says it. */
+	readonly name?: string;
+	readonly source?: string;
 }
 
 /** The registers of the synthesizer's library, by how their names are built. */
@@ -121,6 +124,8 @@ export interface IBaseHalfBoardNetlist {
 	readonly registers: readonly IRegister[];
 	/** The value each net begins with: unknown, or what the netlist gives the output of a register. */
 	readonly begins: Uint8Array;
+	/** The signals the description names, each with the nets of its bits from the lowest: ports, registers, and wires that the synthesizer kept. */
+	readonly signals: ReadonlyMap<string, readonly number[]>;
 }
 
 export type BaseHalfBoardNetlistReading =
@@ -140,7 +145,7 @@ interface IWrittenModule {
 	readonly attributes?: { readonly top?: unknown };
 	readonly ports?: Readonly<Record<string, { readonly direction?: unknown; readonly bits?: unknown }>>;
 	readonly cells?: Readonly<Record<string, IWrittenCell>>;
-	readonly netnames?: Readonly<Record<string, { readonly bits?: unknown; readonly attributes?: { readonly init?: unknown } }>>;
+	readonly netnames?: Readonly<Record<string, { readonly hide_name?: unknown; readonly bits?: unknown; readonly attributes?: { readonly init?: unknown } }>>;
 }
 
 /**
@@ -265,12 +270,14 @@ export function readBaseHalfBoardNetlist(text: string, top?: string): BaseHalfBo
 			}
 		}
 		if (!kind) {
-			const what = /^\$_DLATCH|^\$_SR_|^\$dlatch|^\$sr$/.test(type) ? 'a latch: a value that is kept without a clock, as when a branch of the description says nothing of a signal'
+			// What to do about it: a latch is in the description, and the other cells are in how the netlist was written.
+			const latch = /^\$_DLATCH|^\$_SR_|^\$dlatch|^\$sr$/.test(type);
+			const what = latch ? 'a latch: a value that is kept without a clock, as when a branch of the description says nothing of a signal'
 				: /^\$_TBUF_|^\$tribuf/.test(type) ? 'a gate of three states'
 					: /^\$mem|^\$_?MEM/i.test(type) ? 'a memory that was not brought down to registers'
 						: /^\$_/.test(type) ? 'a gate that is not run'
 							: /^\$/.test(type) ? 'a cell that was not brought down to gates' : 'a maker\'s cell, or a module that was not flattened';
-			return { problem: `has the cell "${cellName}" of the kind ${type}${from}, ${what}. A netlist that is run holds the plain gates and the clocked registers of the synthesizer's own library. ${how}` };
+			return { problem: `has the cell "${cellName}" of the kind ${type}${from}, ${what}. A netlist that is run holds the plain gates and the clocked registers of the synthesizer's own library. ${latch ? 'Give the signal a value on every path of its block, and write the netlist again.' : how}` };
 		}
 		const base = need(['C', 'D', 'Q']);
 		const enable = kind.enabled ? pin('E') : -1;
@@ -283,7 +290,8 @@ export function readBaseHalfBoardNetlist(text: string, top?: string): BaseHalfBo
 		if (twice) {
 			return { problem: twice };
 		}
-		registers.push({ clock: base[0], input: base[1], output: base[2], rising: kind.rising, enable, enabledAt: kind.enabledAt, reset: kind.reset, resetNet, resetAt: kind.resetAt, resetTo: kind.resetTo, setNet, setAt: kind.setAt });
+		const source = typeof cell.attributes?.src === 'string' ? /^(.*?:\d+)/.exec(cell.attributes.src)?.[1] : undefined;
+		registers.push({ clock: base[0], input: base[1], output: base[2], rising: kind.rising, enable, enabledAt: kind.enabledAt, reset: kind.reset, resetNet, resetAt: kind.resetAt, resetTo: kind.resetTo, setNet, setAt: kind.setAt, ...source ? { source } : {} });
 	}
 	for (const input of inputs) {
 		if (driven.has(input.net)) {
@@ -342,7 +350,26 @@ export function readBaseHalfBoardNetlist(text: string, top?: string): BaseHalfBo
 			}
 		}
 	}
-	return { netlist: { name, nets, inputs, outputs, gates: packed, registers, begins } };
+	// The signals the description names, and by them what each register holds.
+	const signals = new Map<string, number[]>();
+	const nameOf = new Map<number, string>();
+	for (const [signal, { hide_name: hidden, bits }] of Object.entries(design.netnames ?? {})) {
+		if (hidden === 1 || hidden === '1') {
+			continue;
+		}
+		const of = bitsOf(bits).map(net);
+		if (of.length === 0 || of.some(each => each === undefined)) {
+			continue;
+		}
+		signals.set(signal, of as number[]);
+		(of as number[]).forEach((each, index) => {
+			if (each >= 3 && !nameOf.has(each)) {
+				nameOf.set(each, of.length === 1 ? signal : `${signal}[${index}]`);
+			}
+		});
+	}
+	const named = registers.map(each => nameOf.has(each.output) ? { ...each, name: nameOf.get(each.output)! } : each);
+	return { netlist: { name, nets, inputs, outputs, gates: packed, registers: named, begins, signals } };
 }
 
 function not(a: number): number {
@@ -512,6 +539,43 @@ export class BaseHalfBoardLogic {
 		return this.taken;
 	}
 
+	/** The signals the description names. */
+	get signals(): readonly string[] {
+		return [...this.netlist.signals.keys()];
+	}
+
+	/** How many bits a signal has, or 0 for a name that is none. */
+	width(signal: string): number {
+		return this.netlist.signals.get(signal)?.length ?? 0;
+	}
+
+	/** A signal as a number, its first bit the lowest, or nothing while a bit of it is not known. */
+	value(signal: string): number | undefined {
+		const nets = this.netlist.signals.get(signal);
+		if (!nets) {
+			return undefined;
+		}
+		let value = 0;
+		for (let bit = nets.length - 1; bit >= 0; bit--) {
+			const of = this.values[nets[bit]];
+			if (of === BASEHALF_BOARD_LOGIC_UNKNOWN) {
+				return undefined;
+			}
+			value = value * 2 + of;
+		}
+		return value;
+	}
+
+	/** The inputs that are not known now. */
+	unknownInputs(): string[] {
+		return this.netlist.inputs.filter(port => this.values[port.net] === BASEHALF_BOARD_LOGIC_UNKNOWN).map(port => port.name);
+	}
+
+	/** The registers that hold no known value now, each with its name and where it is written, as far as the netlist says them. */
+	unknownRegisters(): { readonly name: string | undefined; readonly source: string | undefined }[] {
+		return this.netlist.registers.filter(each => this.values[each.output] === BASEHALF_BOARD_LOGIC_UNKNOWN).map(each => ({ name: each.name, source: each.source }));
+	}
+
 	/** Gives an input its value from now on. A name that is no input changes nothing. */
 	set(input: string, value: BaseHalfBoardLogicValue): void {
 		const net = this.inputNets.get(input);
@@ -640,8 +704,9 @@ export class BaseHalfBoardLogic {
 		if (from === low && to === high) {
 			return 1;
 		}
-		// From an unknown level to the level after the edge, and from the level before it to an unknown one, there may have been one.
-		return from !== to && from !== high && to !== low ? 2 : 0;
+		// From the level before the edge to an unknown one there may have been an edge. A clock that was not known and
+		// becomes known made none: a line that is driven for the first time comes to rest, it does not pulse.
+		return from === low && to === 2 ? 2 : 0;
 	}
 
 	/** What a register holds after this round. */

@@ -160,10 +160,46 @@ suite('BaseHalf boards: logic that a synthesizer wrote as gates (D164)', () => {
 		assert.strictEqual(run.output('out'), X);
 	});
 
+	test('a clock that was not known and becomes known made no edge, at either level: a register keeps what it began with', () => {
+		// A register on the falling edge that begins at 1, and its clock, which nothing has driven yet.
+		const falling = () => logic(JSON.stringify({
+			modules: {
+				top: {
+					ports: { clk: { direction: 'input', bits: [2] }, q: { direction: 'output', bits: [3] } },
+					cells: { invert: { type: '$_NOT_', connections: { A: [3], Y: [4] } }, held: { type: '$_DFF_N_', attributes: { src: 'top.v:4.2-4.30' }, connections: { C: [2], D: [4], Q: [3] } } },
+					netnames: { q: { hide_name: 0, bits: [3], attributes: { init: '1' } }, clk: { hide_name: 0, bits: [2] } }
+				}
+			}
+		}));
+		const low = falling();
+		put(low, { clk: 0 });
+		assert.deepStrictEqual([low.output('q'), low.edges], [1, 0]);
+		// Its first real falling edge is taken.
+		put(low, { clk: 1 });
+		put(low, { clk: 0 });
+		assert.deepStrictEqual([low.output('q'), low.edges], [0, 1]);
+		const high = falling();
+		put(high, { clk: 1 });
+		assert.strictEqual(high.output('q'), 1);
+		// A clock that was known and is lost at the level before its edge may have had one.
+		put(high, { clk: X });
+		assert.strictEqual(high.output('q'), X);
+		// What the logic says of itself: its signals by their names, and the registers that hold no known value, with where they are written.
+		assert.deepStrictEqual([high.signals, high.width('q'), high.value('q'), high.unknownInputs(), high.unknownRegisters()], [['q', 'clk'], 1, undefined, ['clk'], [{ name: 'q', source: 'top.v:4' }]]);
+		const counter = logic(COUNTER_NETLIST);
+		put(counter, { clk: 0, rst: 1, en: 1 });
+		tick(counter);
+		put(counter, { rst: 0 });
+		tick(counter);
+		tick(counter);
+		tick(counter);
+		assert.deepStrictEqual([counter.signals, counter.width('count'), counter.value('count'), counter.value('full'), counter.value('none'), counter.unknownRegisters()], [['clk', 'count', 'en', 'full', 'rst'], 4, 3, 0, undefined, []]);
+	});
+
 	test('what cannot be run is said in words: a latch, a loop, a cell of a maker, what is no netlist', () => {
 		const how = `Write it with: ${BASEHALF_BOARD_LOGIC_RECIPE}`;
 		assert.strictEqual(readBaseHalfBoardNetlist(LATCH_NETLIST).problem,
-			`has the cell "$auto$ff.cc:337:slice$87" of the kind $_DLATCH_P_ (latch.v:3.2-5.5), a latch: a value that is kept without a clock, as when a branch of the description says nothing of a signal. A netlist that is run holds the plain gates and the clocked registers of the synthesizer's own library. ${how}`);
+			`has the cell "$auto$ff.cc:337:slice$87" of the kind $_DLATCH_P_ (latch.v:3.2-5.5), a latch: a value that is kept without a clock, as when a branch of the description says nothing of a signal. A netlist that is run holds the plain gates and the clocked registers of the synthesizer's own library. Give the signal a value on every path of its block, and write the netlist again.`);
 		const cells = (written: object) => JSON.stringify({ modules: { top: { ports: { a: { direction: 'input', bits: [2] }, y: { direction: 'output', bits: [3] } }, cells: written } } });
 		assert.strictEqual(readBaseHalfBoardNetlist(cells({ n: { type: '$_NAND_', connections: { A: [2], B: [3], Y: [3] } } })).problem,
 			'has logic that feeds itself without a register between, through 1 gates (one is "n"): such a loop has no value that can be worked out.');

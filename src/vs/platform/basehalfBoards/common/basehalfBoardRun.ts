@@ -106,6 +106,8 @@ export interface IBaseHalfBoardRunReport {
 	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
 	/** The logic parts by their names, for a board that has some. */
 	readonly logic?: Readonly<Record<string, IBaseHalfBoardRunLogic>>;
+	/** What was watched, by its name as the request gave it. */
+	readonly watched?: Readonly<Record<string, IBaseHalfBoardRunWatched>>;
 	/** Each press of the request, and whether a net changed its level at the moment of it: a press that changes nothing joins nothing new. */
 	readonly presses?: readonly { readonly part: string; readonly at: number; readonly changed: boolean }[];
 	readonly serial: readonly { readonly pin: string; readonly baud: number; readonly text: string }[];
@@ -141,6 +143,15 @@ export interface IBaseHalfBoardRunnerOptions {
 	readonly serialMost?: number;
 	/** The netlist of each logic part, by the part's name, as it was read. */
 	readonly netlists?: ReadonlyMap<string, IBaseHalfBoardNetlist>;
+	/** What is watched: nets by their names, and signals of logic as `PART.signal`. Each change of one is kept with its time. */
+	readonly watch?: readonly string[];
+}
+
+/** What a watched net or signal did: how many times it changed, and the first of its changes, each with its time in seconds. */
+export interface IBaseHalfBoardRunWatched {
+	readonly changes: number;
+	/** A net is `high`, `low`, `none`, or `unknown`; a signal of logic is its number, or nothing while a bit of it is not known. */
+	readonly at: readonly (readonly [number, string | number | null])[];
 }
 
 /**
@@ -286,6 +297,15 @@ interface IRunningLogic {
 	readonly does: Map<string, BaseHalfBoardPinState>;
 	/** Whether it stopped because it did not settle. */
 	stopped: boolean;
+	/** Since when each output that is not known has not been, in seconds. */
+	readonly unknownSince: Map<string, number>;
+}
+
+/** A part that holds a reset line low for a time from the start, and high after, while it runs. */
+interface IRunningReset {
+	readonly part: IBaseHalfBoardCircuitPart;
+	readonly until: number;
+	released: boolean;
 }
 
 /** How many edges the clocks of a circuit make in a time, in seconds. */
@@ -341,6 +361,7 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 	const others = new Map<string, Map<string, BaseHalfBoardPinState>>();
 	const logics: IRunningLogic[] = [];
 	const clocks: IRunningClock[] = [];
+	const resets: IRunningReset[] = [];
 	if (powered) {
 		for (const part of circuit.parts) {
 			const netlist = part.model.is === 'logic' ? options.netlists?.get(part.name) : undefined;
@@ -351,10 +372,18 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			const named = (ports: readonly string[]) => ports.filter(port => part.nodes.has(port)).map(pin => ({ pin, node: nodeOf(part, pin) }));
 			const does = new Map<string, BaseHalfBoardPinState>();
 			others.set(part.name, does);
-			logics.push({ part, logic, inputs: named(logic.inputs), outputs: named(logic.outputs), does, stopped: false });
+			const outputs = named(logic.outputs);
+			logics.push({ part, logic, inputs: named(logic.inputs), outputs, does, stopped: false, unknownSince: new Map(outputs.map(output => [output.pin, 0])) });
+			// An input of the module that no pin of the part names is read as not known, for good.
+			for (const port of logic.inputs) {
+				if (!part.nodes.has(port)) {
+					const where = `${part.name}.${port}`;
+					found({ kind: 'floating', where, message: `The module's input "${port}" is named by no pin of "${part.name}", so the logic reads it as not known for the whole run: name it in the part's "pins" and connect it, or take the port out of the description.` }, []);
+				}
+			}
 		}
-		// The nets that anything but an input of logic is on: a clock on another net is quiet.
-		const loud = new Set<string>();
+		// The nets that anything but an input of logic is on, and those that are watched: a clock on another net is quiet.
+		const loud = new Set<string>(options.watch ?? []);
 		for (const part of circuit.parts) {
 			const running = logics.find(each => each.part === part);
 			for (const [pin, node] of part.nodes) {
@@ -368,6 +397,10 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 				const out = nodeOf(part, 'OUT');
 				const alone = circuit.parts.filter(other => other.model.is === 'clock' && nodeOf(other, 'OUT') === out).length === 1;
 				clocks.push({ part, half: 1 / (2 * part.model.hertz), edges: 0, high: false, quiet: alone && !loud.has(out) });
+				others.set(part.name, new Map([['OUT', 'low']]));
+			}
+			if (part.model.is === 'reset' && hasPower(part, 'the reset')) {
+				resets.push({ part, until: part.model.seconds, released: false });
 				others.set(part.name, new Map([['OUT', 'low']]));
 			}
 		}
@@ -385,6 +418,36 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			nets.set(node, trace);
 		}
 		return trace;
+	};
+	// What is watched: a net by its name, a signal of logic by its part and its name.
+	const watched = new Map<string, { changes: number; last: string | number | null | undefined; readonly at: [number, string | number | null][] }>();
+	const watchedNets: string[] = [];
+	const watchedSignals = new Map<IRunningLogic, { readonly name: string; readonly signal: string }[]>();
+	for (const name of options.watch ?? []) {
+		const dot = name.indexOf('.');
+		const logic = dot > 0 ? logics.find(each => each.part.name === name.slice(0, dot)) : undefined;
+		if (circuit.nets.includes(name)) {
+			watchedNets.push(name);
+		} else if (logic && logic.logic.width(name.slice(dot + 1)) > 0) {
+			watchedSignals.set(logic, [...watchedSignals.get(logic) ?? [], { name, signal: name.slice(dot + 1) }]);
+		} else {
+			continue;
+		}
+		watched.set(name, { changes: 0, last: undefined, at: [] });
+	}
+	const watch = (name: string, value: string | number | null, at: number) => {
+		const of = watched.get(name)!;
+		if (of.last === value) {
+			return;
+		}
+		// What it is at the start is where it begins, and no change.
+		if (of.last !== undefined) {
+			of.changes++;
+		}
+		of.last = value;
+		if (of.at.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+			of.at.push([Math.round(at * 1e6) / 1e6, value]);
+		}
 	};
 	// The pins that read a net nothing holds: a finding once the firmware reads one of them.
 	let floating = new Set<string>();
@@ -428,7 +491,15 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			if (each.does.get(output.pin) !== does) {
 				each.does.set(output.pin, does);
 				changed = true;
+				if (does === 'input') {
+					each.unknownSince.set(output.pin, now());
+				} else {
+					each.unknownSince.delete(output.pin);
+				}
 			}
+		}
+		for (const { name, signal } of watchedSignals.get(each) ?? []) {
+			watch(name, each.logic.value(signal) ?? null, now());
 		}
 		return changed;
 	};
@@ -483,6 +554,9 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		}
 		for (const [name, trace] of lights) {
 			trace.set(state.lit.has(name), at);
+		}
+		for (const net of watchedNets) {
+			watch(net, state.level(net), at);
 		}
 	};
 
@@ -584,13 +658,30 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		const ran = time;
 		moment = ran;
 		current();
-		// An output of logic that is still not known when the run ends was never reset or written.
+		// An output of logic that is still not known when the run ends: since when, and by what the logic says of itself.
 		for (const each of logics) {
+			if (each.stopped) {
+				continue;
+			}
+			let why: string | undefined;
 			for (const output of each.outputs) {
-				if (!each.stopped && each.logic.output(output.pin) === BASEHALF_BOARD_LOGIC_UNKNOWN) {
-					const where = `${each.part.name}.${output.pin}`;
-					found({ kind: 'unknown', where, at: seconds(ran), message: `${where} is still not known at the end of the run: a register it comes from was never reset or written with a known value.` }, [where]);
+				if (each.logic.output(output.pin) !== BASEHALF_BOARD_LOGIC_UNKNOWN) {
+					continue;
 				}
+				if (why === undefined) {
+					const unknown = new Set(each.logic.unknownInputs());
+					const inputs = each.inputs.filter(input => unknown.has(input.pin));
+					const registers = each.logic.unknownRegisters();
+					const said = (list: readonly string[]) => list.length > 3 ? `${list.slice(0, 3).join(', ')}, and ${list.length - 3} more` : list.join(', ');
+					why = inputs.length > 0
+						? `Of the logic's inputs, ${said(inputs.map(input => `"${input.pin}" (the net "${input.node}")`))} ${inputs.length === 1 ? 'is' : 'are'} not known: nothing holds ${inputs.length === 1 ? 'its net' : 'their nets'} to a level.`
+						: registers.length > 0
+							? `${registers.length === 1 ? 'The register' : 'The registers'} ${said(registers.map(register => `${register.name ? `"${register.name}"` : 'without a name'}${register.source ? ` (${register.source})` : ''}`))} ${registers.length === 1 ? 'holds' : 'hold'} no known value: ${registers.length === 1 ? 'it was' : 'they were'} never reset or written with a known value.`
+							: 'An input that no pin names, or a value the description never gives, is behind it.';
+				}
+				const where = `${each.part.name}.${output.pin}`;
+				const since = each.unknownSince.get(output.pin) ?? 0;
+				found({ kind: 'unknown', where, at: seconds(since), message: `${where} is not known ${since > 0 ? `from ${seconds(since)} s to` : 'from the start to'} the end of the run. ${why}` }, [where]);
 			}
 		}
 		const lightReport: Record<string, IBaseHalfBoardRunLight> = {};
@@ -620,6 +711,7 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text })),
 			lights: lightReport,
 			nets: netReport,
+			...watched.size > 0 ? { watched: Object.fromEntries([...watched].map(([name, of]) => [name, { changes: of.changes, at: of.at }])) } : {},
 			findings: findings.map(found => found.finding),
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
 		};
@@ -663,6 +755,16 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 						at = edge;
 						next = each;
 					}
+				}
+				// A reset is let go at its time, before a clock's edge at the same time.
+				const reset = resets.find(each => !each.released && each.until <= at && each.until <= to);
+				if (reset) {
+					runChip(reset.until);
+					moment = reset.until;
+					reset.released = true;
+					others.get(reset.part.name)!.set('OUT', 'high');
+					solve();
+					continue;
 				}
 				if (!next || at > to) {
 					break;

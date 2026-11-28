@@ -19,6 +19,10 @@ import type { BaseHalfBoardSide, BaseHalfBoardVec2 } from '../../../src/vs/platf
 import { baseHalfBoardShapeBox, roundBaseHalfBoardNumber } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardGeometry.js';
 import { type IBaseHalfBoardLayout, baseHalfBoardPadShape } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardLayout.js';
 
+// What the router is asked to keep beyond the least distances of the rules: it works on a grid and rounds, and a
+// trace it draws a thousandth of a millimetre inside a rule is a finding of the check that no one can act on.
+const HAIR = 0.01;
+
 /** The router's input, as far as the engine fills it. */
 type RouterInput = ConstructorParameters<typeof AutoroutingPipelineSolver>[0];
 
@@ -94,12 +98,12 @@ function routerInput(layout: IBaseHalfBoardLayout): RouterInput {
 		nominalTraceWidth: layout.rules.width,
 		minViaPadDiameter: via[0],
 		minViaHoleDiameter: via[1],
-		defaultObstacleMargin: clearance + spare,
-		minTraceToPadEdgeClearance: clearance + spare,
-		minViaEdgeToPadEdgeClearance: clearance,
+		defaultObstacleMargin: clearance + spare + HAIR,
+		minTraceToPadEdgeClearance: clearance + spare + HAIR,
+		minViaEdgeToPadEdgeClearance: clearance + HAIR,
 		minPadEdgeToPadEdgeClearance: clearance,
-		minTraceToHoleEdgeClearance: edge + spare / 2,
-		minBoardEdgeClearance: edge + spare / 2,
+		minTraceToHoleEdgeClearance: edge + spare / 2 + HAIR,
+		minBoardEdgeClearance: edge + spare / 2 + HAIR,
 		obstacles: [...obstacles, ...holes],
 		connections: layout.nets.filter(net => net.pads.length >= 2).map(net => ({
 			name: net.name,

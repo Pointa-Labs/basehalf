@@ -142,7 +142,8 @@ not draw copper and takes no time for it.
 What the engine finds wrong, each a **finding** with its kind, where it is
 (`U2.PB1`, or a net), and the time it was first so:
 
-- `conflict`: two drivers hold one net to different levels.
+- `conflict`: two drivers hold one net to different levels. A light whose
+  way leads to such a net is not lit: the net has no level.
 - `floating`: the firmware reads an input that nothing drives and no
   pull-up holds. It is found when the port is read, and not before. An
   input on a net with no other part of the circuit on it is not found so:
@@ -174,7 +175,8 @@ firmware, and the run runs it.
 
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
-| `clock` | `OUT`, `VCC`, `GND` | `hertz` | while it has power, drives `OUT` low and high in turn, a whole number of times a second, beginning low |
+| `clock` | `OUT`, `VCC`, `GND` | `hertz` | while it has power, drives `OUT` low and high in turn, a whole number of times a second, beginning low: it first rises after half a period |
+| `reset` | `OUT`, `VCC`, `GND` | `seconds` | while it has power, holds `OUT` low for that long from the start, and high after: what resets a board when it is switched on |
 | `logic` | `VCC`, `GND`, and the ports of its netlist that the board uses | `netlist`, the path of the file from the board file's folder; `top`, the name of the module where the file has several | runs the gates: reads its inputs from their nets and drives its outputs |
 
 - **The netlist** is the file a synthesizer writes for a design that it
@@ -192,8 +194,9 @@ firmware, and the run runs it.
   between.
 - **Pins.** A port of one bit is the part's pin of that name. Bit `i` of
   a wider port `led` is the pin `led_i`. A port the part does not name is
-  not connected: an input that is not connected is unknown, and an output
-  goes nowhere. A pin the part names that is neither a port nor `VCC` or
+  not connected: an output goes nowhere, and an input that is not
+  connected is unknown for the whole run, which is the finding `floating`
+  at that port before the run begins. A pin the part names that is neither a port nor `VCC` or
   `GND` is an error of the run, with the ports the netlist has.
 - **Values.** A net is high, low, or as before neither; inside the logic
   a value is 0, 1, or **unknown**. A register is unknown until it is
@@ -203,13 +206,27 @@ firmware, and the run runs it.
   low. Before its first reset every design is unknown, and that is no
   finding. It is the finding `unknown` where the value is taken: when the
   firmware reads a pin whose net an unknown output is on and nothing else
-  holds, and, in a run of the command, for each output that is still
-  unknown when the run ends. A logic part whose input comes from a net
-  that nothing holds reads unknown, without a finding of its own.
+  holds (a pull-up of the pin holds it, and then nothing is found), and,
+  in a run of the command, for each output that is still unknown when the
+  run ends. That finding has the time since which the output has not been
+  known, and says why as far as the logic knows: the inputs that are not
+  known, each with its net, or else the registers that hold no known
+  value, by the names the description gives them and the lines they are
+  written on. A logic part whose input comes from a net that nothing
+  holds reads unknown.
+- A value the description gives a register to begin with counts as known.
+  A programmable part keeps such values and silicon does not, so logic
+  that is to go further has a reset all the same.
 - **Time.** Gates take no time. When a net of an input changes, the
   gates settle; a register whose clock then has its edge takes the input
   it had before the change, and what follows from the registers settles
-  again, until nothing changes. A clock may be any net: a `clock` part's,
+  again, until nothing changes. So of two changes at one moment, a clock's
+  edge and a change of what the register reads, the register sees what
+  was before; a reset at any time that is held at that moment wins over
+  the edge. A clock that was not known and becomes known made no edge: a
+  line that is driven for the first time comes to rest. One that is lost
+  at the level before its edge may have had one, and the register is
+  unknown unless it would have taken what it holds. A clock may be any net: a `clock` part's,
   a pin of the microcontroller, or a signal the logic makes. Logic that
   does not settle in a thousand rounds, and logic whose output changes an
   input of it through the circuit and back without a register between, is
@@ -420,6 +437,14 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   logic drove how often it rose, and its frequency and duty when its rises
   are evenly spaced. A net that was driven and never rose is there with no
   rise, so that a line that stays low is told from one that is not there.
+- `"watch": ["LED", "U3.count"]` with the request watches nets, by their
+  names, and signals of logic, as `PART.signal` by the names the
+  description gives them and the synthesizer kept: 32 at most. The report
+  has `watched`: for each, how many times it changed, and its first 200
+  changes, each with its time to a millionth of a second and what it
+  became: a net's level, or a signal's number, which is null while a bit
+  of it is not known. A name that is neither is refused with the names
+  there are.
 - `presses` has each press of the request, and whether a net changed its
   level at the moment of it. A press that changed nothing joined nothing
   new: a button wired to the level its pin already has, or to nothing.
@@ -508,7 +533,15 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
     the nets of the two registers rise at 250 and 125 Hz from the end of
     their reset, and the pin the firmware mirrors rises as often as the
     second.
-16. A netlist that is not there, one with a latch, a part that names a
+16. With a `reset` part in place of the button, the same board runs
+    without a press and its nets rise as often; the reset's net, watched,
+    changes once, at the part's time, and the first register's net,
+    watched, changes at the times of the wave's edges. A register on the
+    falling edge that begins with a value keeps it when its clock is first
+    driven. A counter whose enable no pin names is `floating` at that
+    port; one whose reset net loses its resistor is `unknown` from the
+    edge at which the count is lost, with that input and its net named.
+17. A netlist that is not there, one with a latch, a part that names a
     pin its module has not, and clocks that would make more than 20
     million edges are each said in words that name the file, the cell, the
     ports, or the time that can be run. Logic whose supply pin is in no

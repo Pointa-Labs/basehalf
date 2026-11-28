@@ -125,12 +125,49 @@ suite('BaseHalf boards: a board runs logic of its own (D164)', function () {
 		assert.deepStrictEqual((await run({ run: 'counter.board.json', for: 0.2, press: [{ part: 'SW1', at: 0.01, for: 0.005 }] })).report, report);
 	});
 
-	test('a register that nothing resets is found: its outputs are still not known when the run ends', async () => {
+	test('a register that nothing resets is found: its outputs are not known from the start, and the registers behind them are named', async () => {
 		const { exitCode, report } = await run({ run: 'counter.board.json', for: 0.05 });
+		const why = 'The registers "count[0]" (counter.v:3), "count[1]" (counter.v:3), "count[2]" (counter.v:3), and 1 more hold no known value: they were never reset or written with a known value.';
 		assert.deepStrictEqual([exitCode, report.ok, report.lights, report.findings], [1, false, { D1: { times: 0, on: [] }, D2: { times: 0, on: [] } }, [
-			{ kind: 'unknown', where: 'U1.count_3', at: 0.05, message: 'U1.count_3 is still not known at the end of the run: a register it comes from was never reset or written with a known value.' },
-			{ kind: 'unknown', where: 'U1.full', at: 0.05, message: 'U1.full is still not known at the end of the run: a register it comes from was never reset or written with a known value.' }
+			{ kind: 'unknown', where: 'U1.count_3', at: 0, message: `U1.count_3 is not known from the start to the end of the run. ${why}` },
+			{ kind: 'unknown', where: 'U1.full', at: 0, message: `U1.full is not known from the start to the end of the run. ${why}` }
 		]]);
+	});
+
+	test('an input of the module that no pin names, and an input on a net that nothing holds, are said as what they are', async () => {
+		// The part names no pin for "en": the port is read as not known for good, which is told before the run and not as a missing reset.
+		await fs.writeFile(join(folder, 'open.board.json'), COUNTER_BOARD.replace('"clk": 1, "rst": 2, "en": 3,', '"clk": 1, "rst": 2,').replace('"U1.VCC", "U1.en", "SW1.1"', '"U1.VCC", "SW1.1"'));
+		const open = await run({ run: 'open.board.json', for: 0.05, press: [{ part: 'SW1', at: 0.01, for: 0.005 }] });
+		assert.deepStrictEqual(open.report.findings[0], { kind: 'floating', where: 'U1.en', message: 'The module\'s input "en" is named by no pin of "U1", so the logic reads it as not known for the whole run: name it in the part\'s "pins" and connect it, or take the port out of the description.' });
+		// The reset's resistor to ground is gone: let go at 15 ms, the reset's net is held by nothing. The count was 0, and a reset to 0 that may
+		// or may not be taken loses only the bits that would change: the lowest at the edge of 15.5 ms, and one more with each edge, the highest at 18.5 ms.
+		await fs.writeFile(join(folder, 'loose.board.json'), COUNTER_BOARD.replace('"U1.GND", "R1.2", "D1.K"', '"U1.GND", "D1.K"').replace('"pins": ["U1.rst", "SW1.2", "R1.1"]', '"pins": ["U1.rst", "SW1.2"]'));
+		const loose = await run({ run: 'loose.board.json', for: 0.05, press: [{ part: 'SW1', at: 0.01, for: 0.005 }] });
+		assert.deepStrictEqual(loose.report.findings, [
+			{ kind: 'unknown', where: 'U1.count_3', at: 0.0185, message: 'U1.count_3 is not known from 0.0185 s to the end of the run. Of the logic\'s inputs, "rst" (the net "RST") is not known: nothing holds its net to a level.' },
+			{ kind: 'unknown', where: 'U1.full', at: 0.0185, message: 'U1.full is not known from 0.0185 s to the end of the run. Of the logic\'s inputs, "rst" (the net "RST") is not known: nothing holds its net to a level.' }
+		]);
+	});
+
+	test('a reset part holds its line low from the start and lets it go, and what is watched is said change by change', async () => {
+		// The board of the two, with a reset part in place of the button and its resistor.
+		await fs.writeFile(join(folder, 'reset.board.json'), BOTH_BOARD
+			.replace(/\t\t\{ "name": "R1"[^\n]*\n\t\t\{ "name": "SW1"[^\n]*\n/, '\t\t{ "name": "U4", "footprint": "sot23", "at": [8, 8], "pins": { "GND": 1, "OUT": 2, "VCC": 3 }, "model": { "is": "reset", "seconds": 0.15 } },\n')
+			.replace('"U3.VCC", "R1.1"]', '"U3.VCC", "U4.VCC"]').replace('"U3.GND", "SW1.2", "D2.K"]', '"U3.GND", "U4.GND", "D2.K"]').replace('"pins": ["U3.rst_n", "R1.2", "SW1.1"]', '"pins": ["U3.rst_n", "U4.OUT"]'));
+		const { exitCode, report } = await run({ run: 'reset.board.json', for: 1, watch: ['RESET_N', 'HALF', 'U3.quarter'] });
+		assert.deepStrictEqual([exitCode, report.ok, report.findings, report.presses], [0, true, [], undefined]);
+		// As with the button let go at 0.15 s: no press is needed.
+		assert.deepStrictEqual([report.nets.HALF, report.nets.MIRROR], [{ rises: 213, frequency: 250, duty: 0.425 }, { rises: 107 }]);
+		const watched = report.watched!;
+		// A net by its level, a signal of the logic by its number; each with the time of its change, to a millionth of a second.
+		assert.deepStrictEqual(watched.RESET_N, { changes: 1, at: [[0, 'low'], [0.15, 'high']] });
+		assert.deepStrictEqual([watched.HALF.changes, watched.HALF.at.slice(0, 4), watched.HALF.at.length], [425, [[0, 'low'], [0.150994, 'high'], [0.152994, 'low'], [0.154994, 'high']], 200]);
+		assert.deepStrictEqual([watched['U3.quarter'].changes, watched['U3.quarter'].at.slice(0, 3)], [212, [[0, 0], [0.152994, 1], [0.156994, 0]]]);
+		// What is watched is a net of the board or a signal the netlist names.
+		const error = async (watch: string[]) => (await run({ run: 'reset.board.json', watch })).report.error;
+		assert.strictEqual(await error(['NOPE']), '"NOPE" is watched and is no net of the board. The nets are "3V3", "GND", "WAVE", "RESET_N", "HALF", "QUARTER", "MIRROR", "D2_A"; a signal of logic is written "PART.signal".');
+		assert.strictEqual(await error(['U3.count']), '"U3.count" is watched, and the module "divider" names no signal "count". It names "clk", "half", "quarter", "rst_n"; a signal the synthesizer took away is not among them.');
+		assert.strictEqual(await error(['U2.x']), '"U2.x" is watched and is no net of the board, and "U2" is no logic part. The nets are "3V3", "GND", "WAVE", "RESET_N", "HALF", "QUARTER", "MIRROR", "D2_A"; a signal of logic is written "PART.signal".');
 	});
 
 	test('a microcontroller and logic run on the same nets in the same time: its pin clocks the logic, and the logic\'s output comes back to a pin it reads', async () => {

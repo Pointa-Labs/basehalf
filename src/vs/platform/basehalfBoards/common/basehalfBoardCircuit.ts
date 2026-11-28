@@ -26,6 +26,8 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined }
 	/** While it has power, drives `OUT` low and high in turn, so many times a second. */
 	| { readonly is: 'clock'; readonly hertz: number }
+	/** While it has power, holds `OUT` low for so many seconds from the start, and high after: what resets a board when it is switched on. */
+	| { readonly is: 'reset'; readonly seconds: number }
 	/** Logic of the product's own: runs the netlist of gates a synthesizer wrote, by the ports its part names as pins. */
 	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined };
 
@@ -36,6 +38,7 @@ export type BaseHalfBoardChipKind = typeof BASEHALF_BOARD_CHIPS[number];
 /** The pins a model needs its part to have, by the names the model knows them by. A supply needs those it names, and a chip its supply pins. */
 export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardModel['is'], 'supply' | 'chip' | 'logic'>, readonly string[]>> = {
 	clock: ['OUT', 'VCC', 'GND'],
+	reset: ['OUT', 'VCC', 'GND'],
 	regulator: ['VIN', 'GND', 'VOUT'],
 	resistor: ['1', '2'],
 	led: ['A', 'K'],
@@ -143,7 +146,7 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 			const a = nodeOf(part, '1'), b = nodeOf(part, '2');
 			through.set(a, [...through.get(a) ?? [], b]);
 			through.set(b, [...through.get(b) ?? [], a]);
-		} else if (model.is === 'clock' || model.is === 'logic') {
+		} else if (model.is === 'clock' || model.is === 'reset' || model.is === 'logic') {
 			for (const [pin, state] of others?.get(part.name) ?? []) {
 				if (state === 'high' || state === 'low') {
 					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`);
@@ -229,8 +232,8 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 			continue;
 		}
 		const anode = reach(nodeOf(part, 'A')), cathode = reach(nodeOf(part, 'K'));
-		// A side that is driven the wrong way is not turned by what reaches it weakly.
-		if (anode.high && cathode.low && !(anode.driven && anode.low) && !(cathode.driven && cathode.high)) {
+		// A side that both levels reach, as one on a net two drivers fight over, has no level that lights a light.
+		if (anode.high && !anode.low && cathode.low && !cathode.high) {
 			lit.add(part.name);
 			if (anode.driven && cathode.driven) {
 				findings.push({ kind: 'no resistor', where: part.name, message: `"${part.name}" is lit with no resistor on its way: its two sides are driven high and low.` });
