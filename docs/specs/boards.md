@@ -63,7 +63,9 @@ well-formed.
 
 Meant, each with its own part of this specification first:
 
-- The card of a board and the view it opens into.
+- The card of a board and the view it opens into are specified below
+  ([the card](#the-card), [the board view](#the-board-view)) and not built
+  yet.
 - A board as an object of a world, on the card and in the view (the
   engine and the command have it:
   [a board in a world](worlds.md#a-board-in-a-world)).
@@ -337,6 +339,87 @@ window:
   in the order of the file. The report says the folder as `written` and
   the names as `files`.
 
+## The card
+
+- A board file is a card of the canvas like every item. Its card shows the
+  board seen from the top, as the command's picture shows it, on the
+  card's own background, at the size of an image card with the proportions
+  4:3, which the user does not change.
+- The picture is made in the window, in a worker that holds the engine,
+  when the card first shows and after the file changes, and kept in the
+  application's cache with the version of the file's content and the
+  version of the engine, as a world's picture is. A card at rest holds no
+  engine. The worker and the engine are loaded when the first board card
+  shows, and not before.
+- Until its first picture is made, the card shows the grey face of a file
+  card with the glyph of a board and the word Board. When the file
+  changes, the picture that is there stays until the next is made.
+- An error of the file shows the grey face with the first error's words,
+  and under them its place and line.
+- A board that is not `ok` shows its picture, and a mark at its lower left
+  corner whose hover says each count that is not zero, in this order:
+  "2 nets are not connected", "3 findings". The counts are kept with the
+  picture, so that a card is marked without a build.
+- A board that takes longer than a second to draw shows a quiet sign of
+  work on its card after that second, over the picture that is there.
+- When the engine itself fails, or the file cannot be read, the grey face
+  says so in words. That is not kept.
+
+## The board view
+
+A board file opens in Card Detail in the board view, its only projection
+besides Source.
+
+- **Opening.** The view opens on the card's picture: the board from the
+  top, fitted to the view.
+- **Drawing.** The board is drawn flat, from what the engine answered and
+  at the pixels of the screen at every zoom: the board in its colour, the
+  holes, the pads, the copper of the side that is looked at over the
+  copper of the other, each in the colour the picture gives it, the vias,
+  the outline of the place each part takes, and its name. The colours are
+  the board's own and the same in every theme, as a world's are; what is
+  around the board is BaseHalf's and follows light and dark.
+- **Looking.** A two-finger scroll moves the board, a pinch zooms it at
+  the pointer, and a mouse wheel does what it does on the canvas; a drag
+  with the middle or the right button moves it. The keys that zoom the
+  canvas zoom the board while it has the keyboard, and the key of Zoom to
+  100% fits it. At the bottom left the view has Zoom Out, the zoom, Zoom
+  In, and Fit, as the world view has, and beside them Top and Bottom: the
+  side that is looked at. The bottom is the board turned over, so that `x`
+  stays to the right.
+- **Pointing.** A click on a part selects it: its outline is drawn
+  stronger and its name, its value, and its footprint show at the bottom
+  of the view. A click on a pad selects the pin and its net, and a click
+  on a trace or a via its net: all the copper and every pad of that net is
+  drawn stronger, and the net's name shows, with the pin's for a pad. A
+  click on nothing selects the board. Escape clears a selection, and with
+  no selection it closes Card Detail.
+- **What agents see.** The selection is recorded for agents
+  ([the selection agents can see](selection-for-agents.md)):
+  `selected: "board"` with the file's `path`, and, while something is
+  selected, `part` (a part's name), or `net` and for a pad `pin`
+  (`U1.VIN`), and `point` (where the click hit, in the board's
+  millimetres). "This resistor" is that part, and "this trace" that net.
+- **What is not right.** Each finding of the check, and each net that is
+  not connected, is a line in a strip at the top of the view, in the
+  words of the report. A click on a line shows where it is: a ring is
+  drawn around the place, on the side it is on, and the view moves there
+  only when the place is outside it. While a board is not `ok`, the
+  places of all findings carry a small mark in the colour of a warning.
+- **Changes of the file.** When the file changes on disk, the view builds
+  again and keeps the place, the zoom, and the side. A selected part or
+  net stays selected while the board has one of its name.
+- **While building.** The board of the last build stays in view until the
+  next is ready, and after a second of work the view says that it is
+  drawing the copper. The first build shows the card's picture until
+  then.
+- **Errors.** An error of the file takes the place of the view, with its
+  place and line; Source is one click away.
+- **The keyboard.** As the world view.
+
+Moving a part by hand, and a board in a world on the card and in the world
+view, come after this part.
+
 ## The engine and what ships
 
 - Footprints, the router, and the writer of Gerber files are libraries of
@@ -395,6 +478,19 @@ window:
    whose copper lies where the check saw it, a drill file with every via
    and hole, and the two lists with a line for each part.
 6. The command works with the network off.
+7. The card of the measured board shows its picture, and shows the changed
+   picture within three seconds after an agent moves a part in the file.
+   A board with a net that cannot be joined has the mark, and its hover
+   says "1 net is not connected".
+8. In the board view, a click on the regulator records `part: "U1"` for
+   agents; a click on a trace of the net `GND` records `net: "GND"` and
+   draws every pad of that net stronger; Bottom shows the other side with
+   `x` to the right.
+9. With the board view open, a board that is made not `ok` in its file
+   lists the finding in the strip, and a click on the line rings its
+   place.
+10. A window that shows no board card loads neither the worker nor the
+    engine.
 
 ## Verification
 
