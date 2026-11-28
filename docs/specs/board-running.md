@@ -2,8 +2,11 @@
 
 Status: Draft (2026-11-29; the first part is built: models of parts, one
 microcontroller of the AVR family run from its firmware, the circuit of
-digital nets, and the command)
-Decision: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29)
+digital nets, and the command. Logic of one's own is specified; of it the
+reader of netlists and the simulator of gates are built, and the run with
+them is not yet)
+Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
+[D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -58,6 +61,8 @@ Meant, each with its own part of this specification first:
 - Showing a run on the board in the window: lights that light, buttons a
   person presses, the serial text.
 - Parts on a bus: sensors, displays, memories.
+- Logic as a bit file for a programmable part, and as a layout for
+  silicon: both begin with the logic this specification runs.
 - Other families of microcontrollers. The RP2040 needs a boot ROM whose
   licence does not allow shipping it; it follows a ROM of BaseHalf's own.
 - Voltages and currents: brightness, the time of a capacitor, a voltage
@@ -148,6 +153,72 @@ What the engine finds wrong, each a **finding** with its kind, where it is
 The report ends with what a run does not model, in one sentence: voltages
 and currents, timing of parts that are not the microcontroller, and
 whether the copper joins the nets.
+
+## Logic of one's own
+
+A part may be logic that the product's maker wrote ([D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29)):
+a description in a hardware language, which a synthesizer has written
+out as gates. The part names that file as a microcontroller names its
+firmware, and the run runs it.
+
+```json
+{ "name": "X1", "footprint": "0603", "at": [-6, 8], "pins": { "VCC": 1, "OUT": 2, "GND": 3 },
+  "model": { "is": "clock", "hertz": 1000000 } },
+{ "name": "U3", "footprint": "tssop20", "at": [8, 0], "value": "logic",
+  "pins": { "VCC": 20, "GND": 10, "clk": 1, "rst_n": 2, "sck": 3, "mosi": 4, "led_0": 12, "led_1": 13 },
+  "model": { "is": "logic", "netlist": "logic/build/top.json" } }
+```
+
+| `is` | Pins it needs | What it takes | What it does |
+| --- | --- | --- | --- |
+| `clock` | `OUT`, `VCC`, `GND` | `hertz` | while it has power, drives `OUT` low and high in turn, a whole number of times a second, beginning low |
+| `logic` | `VCC`, `GND`, and the ports of its netlist that the board uses | `netlist`, the path of the file from the board file's folder; `top`, the name of the module where the file has several | runs the gates: reads its inputs from their nets and drives its outputs |
+
+- **The netlist** is the file a synthesizer writes for a design that it
+  has brought down to gates, in the format Yosys writes with
+  `write_json`. BaseHalf has no synthesizer, as it has no compiler: the
+  agent runs one, and BaseHalf runs what it wrote. The gates it reads are
+  those of the synthesizer's own library: not, and, or, their inversions,
+  exclusive or, the choice of one of two, and the registers that take
+  their input at an edge of a clock, with or without an enable, a reset
+  with or at any time, and a set. A netlist with another cell (a latch, a
+  memory that was not brought down to registers, a gate of three states,
+  a maker's cell) is refused with the cell's name, where it is from in
+  the source when the file says so, and the commands that write a netlist
+  BaseHalf reads. So is logic that feeds itself without a register
+  between.
+- **Pins.** A port of one bit is the part's pin of that name. Bit `i` of
+  a wider port `led` is the pin `led_i`. A port the part does not name is
+  not connected: an input that is not connected is unknown, and an output
+  goes nowhere. A pin the part names that is neither a port nor `VCC` or
+  `GND` is an error of the run, with the ports the netlist has.
+- **Values.** A net is high, low, or as before neither; inside the logic
+  a value is 0, 1, or **unknown**. A register is unknown until it is
+  reset or written with a known value, unless the netlist gives it a
+  value to begin with. Gates work with what they know: an and of 0 and
+  unknown is 0. An output that is unknown drives its net neither high nor
+  low, and the run has the finding `unknown` at that pin with the time,
+  once for each pin. A logic part whose input comes from a net that
+  nothing holds reads unknown, without a finding of its own.
+- **Time.** Gates take no time. When a net of an input changes, the
+  gates settle; a register whose clock then has its edge takes the input
+  it had before the change, and what follows from the registers settles
+  again, until nothing changes. A clock may be any net: a `clock` part's,
+  a pin of the microcontroller, or a signal the logic makes. Logic that
+  does not settle in a thousand rounds ends the run with a finding
+  `unsettled`.
+- **Power.** Logic and a clock work while `VCC` reaches a high and `GND`
+  a low, as a microcontroller does; without, `no power`.
+- A board runs when it has a microcontroller, logic, or both. There is
+  one microcontroller at most, and any number of logic parts and clocks.
+- A run of logic costs what its registers and gates do: the report says
+  how many clock edges the logic took, and a run that would take more
+  than 20 million of them is refused before it starts, with the time
+  that many would cover.
+
+The report gains `logic`: for each logic part its gates and registers,
+and the edges its registers took. Nets driven by logic are in `nets` as
+those a microcontroller drives.
 
 ## The command for agents
 

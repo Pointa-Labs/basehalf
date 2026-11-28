@@ -8142,3 +8142,45 @@ timings came out to the hundredth of a hertz; a circuit of digital nets in 150 l
 - A machine without a compiler for the chip has nothing to run. The agent skill says which programs an agent looks
   for; this is the weakest link of the first part, and it is not BaseHalf's to close by shipping one.
 - The window shows a run on the board in a later part.
+
+## D164 — A chip of one's own is logic that a synthesizer wrote as gates, and a board runs it beside its microcontroller (NEW, 2026-11-29)
+
+**Decision.** A part of a board file may be logic of the product's own: a description in a hardware language that a
+synthesizer has written out as a netlist of gates, which the part's `model` names as a microcontroller's names its
+firmware. The run of a board runs that netlist beside the microcontroller, on the same nets and in the same time, and
+a board with logic and no microcontroller runs too. A part that gives a clock is a model of its own.
+[Running a board](specs/board-running.md) is the specification. BaseHalf ships no synthesizer: it reads the netlist
+that one wrote, in the format Yosys writes, and the simulator of gates is BaseHalf's own.
+
+**Why.** The owner's standing goal, 2026-11-29: "包括一些芯片设计等等", and the direction of D161: a world holds
+twins such as chips, so that a hardware product is made as software is. A product's own logic is the first form of a
+chip that can be made today and tried at once: the same description later goes to a programmable part that is
+soldered on the board, and to a shuttle for silicon.
+
+Measured and read on 2026-11-29. Agents write logic that works when something runs it for them: single attempts pass
+about a third of realistic tasks, and with a simulator in the loop the published loops pass nearly all of the small
+ones. They write weak tests of their own, so the judge is the board that runs, as for firmware. What they get wrong is
+reset, the two kinds of assignment, and widths, of which a missing reset is hidden by a simulator that knows only 0
+and 1. A netlist of 250 gates was written in 0.6 s, and a simulator of gates in plain script ran it at more than four
+million clock cycles a second.
+
+**Considered.**
+- Shipping the synthesizer. Its build for the web is 76 MB on disk and 17 MB packed, a tenth of the package, is
+  offered as development versions, and takes a gigabyte of memory a run. D163 decided the same question for
+  firmware: a compiler is a program the user has, and BaseHalf runs what it wrote. An agent runs the synthesizer
+  from the package registry with one command, and the skill gives it.
+- Reading the hardware language itself. A reader and an elaborator of it is the synthesizer's work, and two
+  simulators of the language that are complete are under licences the policy does not allow.
+- Compiling the netlist to machine code in the window. Twelve to forty times faster, and a compiler of 100 MB.
+  It is the tier for a design that is too large for the simulator of gates.
+- A programmable part's bit file, and silicon, first. Both begin with logic that works, and neither can be tried
+  without waiting.
+
+**Consequences.**
+- A value is 0, 1, or unknown. A register that nothing resets is unknown until it is written, and what the board
+  does with an unknown value is a finding of the run.
+- Everything is without delay: the run says what the logic does, not how fast it can be clocked.
+- A machine without a synthesizer has nothing to run, as one without a compiler has no firmware.
+- The gates a netlist may hold are the ones the synthesizer's own library of gates has; a netlist of a maker's
+  cells is refused in words that say how to write the other.
+
