@@ -419,7 +419,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 					message: failed.error ?? localize('basehalf.worlds.picture.stepFailed', "The step {0} failed.", failed.name),
 					...(written ? { path: written.path, line: written.line } : {})
 				};
-			} else if (object.bounds && !object.bounds.closed) {
+			} else if (object.bounds && !(object.bounds.closed && object.bounds.pieces === 1)) {
 				openBodies++;
 			}
 		}

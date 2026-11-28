@@ -180,7 +180,7 @@ int edged(int body, const int* edges, int count, double size, bool flat)
 	if (oneRadius)
 	{
 		// 0 is the flat cross section and 1 the round one; the last two numbers are for a third kind.
-		check(SmApiFilletEdges(copy.get(), itsEdges, radii[0], flat ? 0 : 1, 1, 1.0), "SmApiFilletEdges", hint);
+		check(SmApiFilletEdges(copy.get(), itsEdges, radii[0], flat ? 0 : 1, 1, 1.0), "SmApiFilletEdges");
 	}
 	else
 	{
@@ -189,7 +189,7 @@ int edged(int body, const int* edges, int count, double size, bool flat)
 		{
 			kinds.Add(SM_FSG_LINEAR);
 		}
-		check(SmApiFilletEdgesPerEdge(copy.get(), itsEdges, radii, kinds, 1, 1.0), "SmApiFilletEdgesPerEdge", hint);
+		check(SmApiFilletEdgesPerEdge(copy.get(), itsEdges, radii, kinds, 1, 1.0), "SmApiFilletEdgesPerEdge");
 	}
 	return keepChanged(before, copy, hint);
 }

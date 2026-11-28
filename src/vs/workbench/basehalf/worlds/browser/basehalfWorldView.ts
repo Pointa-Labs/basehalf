@@ -420,7 +420,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			name: object.name,
 			faces: object.faces,
 			steps: object.steps,
-			closed: object.mesh ? object.bounds?.closed : undefined,
+			closed: object.mesh && object.bounds ? object.bounds.closed && object.bounds.pieces === 1 : undefined,
 			// The file an object's steps are in, as agents are told it: from the workspace folder.
 			...(object.from && resource && workspaceFolder ? { file: baseHalfWorldUsedFilePath(workspaceFolder, resource, object.from.file) } : {}),
 			...(object.error !== undefined ? { error: object.error } : {})

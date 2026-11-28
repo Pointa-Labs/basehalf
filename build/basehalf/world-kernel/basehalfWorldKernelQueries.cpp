@@ -15,6 +15,7 @@
 #include <SmEdge.h>
 #include <SmFace.h>
 #include <SmPointClass.h>
+#include <SmRegion.h>
 #include <SmTol.h>
 
 using namespace basehalf;
@@ -112,8 +113,8 @@ int bh_edges(int body)
 			}
 			SmPoint3d begin, end, middle;
 			edgePoints(edge, begin, end, middle);
-			const double ends[6] = { begin.x, begin.y, begin.z, end.x, end.y, end.z };
-			list.insert(list.end(), ends, ends + 6);
+			const double points[9] = { begin.x, begin.y, begin.z, end.x, end.y, end.z, middle.x, middle.y, middle.z };
+			list.insert(list.end(), points, points + 9);
 			list.push_back(edge->GetCurve()->IsLinear(1e-9) ? 1 : 0);
 		}
 		doubles().swap(list);
@@ -194,11 +195,23 @@ int bh_bounds(int body)
 		SmPoint3d least, greatest;
 		check(SmApiBrepBoundingBox(from.brep, TRUE, least, greatest), "SmApiBrepBoundingBox");
 		const double closed = isClosed(from.brep) ? 1 : 0;
+		// A piece is a space the body fills: a region that is neither the space around
+		// the body nor a hollow inside it.
+		SmTArray<SmRegion*> regions;
+		from.brep->GetRegions(regions);
+		double pieces = 0;
+		for (ULONG i = 0; i < regions.GetSize(); ++i)
+		{
+			if (!regions[i]->IsInfiniteRegion() && regions[i]->IsVoid() != TRUE)
+			{
+				++pieces;
+			}
+		}
 		// The kernel finds the tight box by a search that stops about 1e-12 from the true
 		// one, so a body that stands on a plane begins at -4e-13 and not at 0. The box is
 		// answered to a millionth of a micrometre, far finer than ON_FACE.
 		const auto settled = [](double value) { return std::round(value * 1e9) / 1e9 + 0.0; };
-		doubles() = { settled(least.x), settled(least.y), settled(least.z), settled(greatest.x), settled(greatest.y), settled(greatest.z), closed };
+		doubles() = { settled(least.x), settled(least.y), settled(least.z), settled(greatest.x), settled(greatest.y), settled(greatest.z), closed, pieces };
 		return 0;
 	});
 }
@@ -227,6 +240,19 @@ int bh_measure(int body, double accuracy)
 			check(SmApiBrepComputeArea(from.brep, accuracy, area), "SmApiBrepComputeArea", hint);
 		}
 		doubles() = { volume, area };
+		return 0;
+	});
+}
+
+int bh_distance(int body, int other)
+{
+	return answer(-1, [&] {
+		const Body& one = bodyOf(body);
+		const Body& two = bodyOf(other);
+		int relationship = 0;
+		double distance = 0;
+		check(SmApiBrepRelationship(one.brep, two.brep, relationship, distance), "SmApiBrepRelationship");
+		doubles() = { distance, static_cast<double>(relationship) };
 		return 0;
 	});
 }

@@ -6,11 +6,12 @@
 import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { isAbsolute, resolve } from '../../../base/common/path.js';
-import { BaseHalfWorldBuilder, baseHalfWorldReport } from '../common/basehalfWorldBuilder.js';
+import { BaseHalfWorldBuilder, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
+import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
-import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, drawBaseHalfWorldPicture } from '../common/basehalfWorldPicture.js';
+import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, drawBaseHalfWorldPicture, IBaseHalfWorldMesh, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
@@ -28,14 +29,49 @@ export interface IBaseHalfWorldCommandResult {
 	readonly output: object;
 }
 
+/** Which objects of the world are drawn or written: only those named, or every one but those. */
+interface IChosen {
+	readonly objects: readonly string[] | undefined;
+	readonly hide: readonly string[] | undefined;
+}
+
+/** A plane across an axis at which the world is drawn cut open. */
+interface ISection {
+	readonly axis: 0 | 1 | 2;
+	readonly at: number;
+}
+
 type Request =
-	| { readonly kind: 'check'; readonly file: string }
-	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly view: BaseHalfWorldView; readonly size: readonly [number, number] }
-	| { readonly kind: 'export'; readonly file: string; readonly out: string };
+	| { readonly kind: 'check'; readonly file: string; readonly near: number | undefined; readonly faces: string | undefined }
+	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly view: BaseHalfWorldView; readonly size: readonly [number, number]; readonly chosen: IChosen; readonly section: ISection | undefined }
+	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined };
 
 class RequestError extends Error { }
 
 const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<file>.step"}.';
+
+/** How much darker the faces a section cuts are drawn than the body they are of. */
+const SECTION_TONE = 0.62;
+
+function names(fields: Record<string, unknown>, key: string): readonly string[] | undefined {
+	const value = fields[key];
+	if (value === undefined) {
+		return undefined;
+	}
+	if (!Array.isArray(value) || value.length === 0 || !value.every(name => typeof name === 'string')) {
+		throw new RequestError(`"${key}" is a list of the names of objects, such as ["lid"].`);
+	}
+	return value as string[];
+}
+
+function chosenOf(fields: Record<string, unknown>): IChosen {
+	const objects = names(fields, 'objects');
+	const hide = names(fields, 'hide');
+	if (objects && hide) {
+		throw new RequestError('"objects" names the only objects that are meant, and "hide" the ones that are not; give one of the two.');
+	}
+	return { objects, hide };
+}
 
 function parseRequest(argument: string): Request {
 	let value: unknown;
@@ -53,7 +89,11 @@ function parseRequest(argument: string): Request {
 		throw new RequestError(USAGE);
 	}
 	const kind = kinds[0];
-	const allowed: Record<typeof kind, readonly string[]> = { check: ['check'], picture: ['picture', 'out', 'view', 'size'], export: ['export', 'out'] };
+	const allowed: Record<typeof kind, readonly string[]> = {
+		check: ['check', 'near', 'faces'],
+		picture: ['picture', 'out', 'view', 'size', 'objects', 'hide', 'section'],
+		export: ['export', 'out', 'objects', 'hide', 'tolerance']
+	};
 	const unknown = Object.keys(fields).find(key => !allowed[kind].includes(key));
 	if (unknown !== undefined) {
 		throw new RequestError(`"${unknown}" does not go with "${kind}". Its fields are ${allowed[kind].map(key => `"${key}"`).join(', ')}.`);
@@ -63,15 +103,31 @@ function parseRequest(argument: string): Request {
 		throw new RequestError(`"${kind}" names a world file, whose name ends in .world.json.`);
 	}
 	if (kind === 'check') {
-		return { kind, file };
+		const near = fields['near'];
+		if (near !== undefined && !(typeof near === 'number' && near > 0 && near <= 1000)) {
+			throw new RequestError('"near" is a distance in millimetres, more than 0 and at most 1000: the pairs of objects that come nearer are listed.');
+		}
+		const faces = fields['faces'];
+		if (faces !== undefined && typeof faces !== 'string') {
+			throw new RequestError('"faces" is the name of the object whose faces are listed.');
+		}
+		return { kind, file, near, faces };
 	}
 	const out = fields['out'];
 	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl'];
 	if (typeof out !== 'string' || !extensions.some(extension => out.toLowerCase().endsWith(extension) && out.length > extension.length)) {
 		throw new RequestError(kind === 'picture' ? '"out" names the picture to write, a file whose name ends in .png.' : '"out" names the file to write; its name ends in .step for the exact solids, or in .stl for a mesh.');
 	}
+	const chosen = chosenOf(fields);
 	if (kind === 'export') {
-		return { kind, file, out };
+		const tolerance = fields['tolerance'];
+		if (tolerance !== undefined && !(typeof tolerance === 'number' && tolerance >= 0.001 && tolerance <= 1)) {
+			throw new RequestError('"tolerance" is how near the triangles of an .stl lie to the body, in millimetres, from 0.001 to 1.');
+		}
+		if (tolerance !== undefined && !out.toLowerCase().endsWith('.stl')) {
+			throw new RequestError('"tolerance" goes with an .stl; a .step holds the exact solids.');
+		}
+		return { kind, file, out, chosen, tolerance };
 	}
 	const view = fields['view'] ?? 'iso';
 	if (typeof view !== 'string' || !(BASEHALF_WORLD_VIEWS as readonly string[]).includes(view)) {
@@ -81,7 +137,45 @@ function parseRequest(argument: string): Request {
 	if (!Array.isArray(size) || size.length !== 2 || !size.every(side => Number.isInteger(side) && side >= 64 && side <= 4096)) {
 		throw new RequestError('"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
 	}
-	return { kind, file, out, view: view as BaseHalfWorldView, size: [size[0], size[1]] };
+	let section: ISection | undefined;
+	const cut = fields['section'];
+	if (cut !== undefined) {
+		const keys = typeof cut === 'object' && cut !== null && !Array.isArray(cut) ? Object.keys(cut) : [];
+		const axis = keys.length === 1 ? ['x', 'y', 'z'].indexOf(keys[0]) : -1;
+		const at = axis >= 0 ? (cut as Record<string, unknown>)[keys[0]] : undefined;
+		if (typeof at !== 'number' || !Number.isFinite(at)) {
+			throw new RequestError('"section" is the plane the world is cut open at: {"x": 0}, {"y": 12.5}, or {"z": 3}.');
+		}
+		if (Math.abs(baseHalfWorldViewAxes(view as BaseHalfWorldView).toEye[axis]) < 1e-9) {
+			throw new RequestError(`The view "${view}" looks along the plane ${keys[0]} = ${at}, so the cut would not be seen. Take a view that looks at it${view === 'iso' ? '' : ', such as "iso"'}.`);
+		}
+		section = { axis: axis as 0 | 1 | 2, at };
+	}
+	return { kind, file, out, view: view as BaseHalfWorldView, size: [size[0], size[1]], chosen, section };
+}
+
+/** The names of the objects a request means, or the error of a name the world does not have. */
+function chosenNames(build: IBaseHalfWorldBuild, chosen: IChosen): ReadonlySet<string> {
+	const all = build.objects.map(object => object.name);
+	for (const name of chosen.objects ?? chosen.hide ?? []) {
+		if (!all.includes(name)) {
+			throw new RequestError(`The world has no object named "${name}"; it has ${all.map(each => `"${each}"`).join(', ')}.`);
+		}
+	}
+	return new Set(chosen.objects ?? all.filter(name => !chosen.hide?.includes(name)));
+}
+
+/** A mesh with only some of its triangles, and its edges or none. */
+function partOf(mesh: IBaseHalfWorldMesh, keep: (triangle: number) => boolean, edges: boolean): IBaseHalfWorldMesh {
+	const triangles: number[] = [];
+	const triangleFaces: number[] = [];
+	for (let triangle = 0; triangle < mesh.triangleFaces.length; triangle++) {
+		if (keep(triangle)) {
+			triangles.push(mesh.triangles[triangle * 3], mesh.triangles[triangle * 3 + 1], mesh.triangles[triangle * 3 + 2]);
+			triangleFaces.push(mesh.triangleFaces[triangle]);
+		}
+	}
+	return { positions: mesh.positions, normals: mesh.normals, triangles: Uint32Array.from(triangles), triangleFaces: Uint32Array.from(triangleFaces), edges: edges ? mesh.edges : new Float32Array(0) };
 }
 
 /**
@@ -121,34 +215,70 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 	const builder = new BaseHalfWorldBuilder(await loadBaseHalfWorldKernel());
 	try {
 		const build = builder.build(reading.world, used);
-		const report = baseHalfWorldReport(build, builder);
 		if (request.kind === 'check') {
+			if (request.faces !== undefined && !build.objects.some(object => object.name === request.faces)) {
+				return { exitCode: 1, output: { ok: false, error: `The world has no object named "${request.faces}"; it has ${build.objects.map(object => `"${object.name}"`).join(', ')}.` } };
+			}
+			const report = baseHalfWorldReport(build, builder, { near: request.near, faces: request.faces });
 			return { exitCode: report.ok ? 0 : 1, output: report };
 		}
-		const bodies = build.objects.flatMap(object => {
-			const mesh = builder.mesh(object);
-			return mesh ? [{ mesh, color: baseHalfWorldColor(object.color) }] : [];
-		});
-		if (bodies.length === 0) {
-			return { exitCode: 1, output: { ...report, written: null, error: 'No body was built, so nothing was written.' } };
-		}
+		// A world that is right says so in a word; one that is not says what `check` says.
+		const ok = build.ok && builder.interferences(build).length === 0;
+		const said = (): object => ok ? { ok } : baseHalfWorldReport(build, builder);
 		let bytes: Uint8Array;
-		if (request.kind === 'picture') {
-			const picture = drawBaseHalfWorldPicture(bodies, { width: request.size[0], height: request.size[1], view: request.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE });
-			bytes = encodeBaseHalfWorldPng(picture, raw => deflateSync(raw));
-		} else if (request.out.toLowerCase().endsWith('.stl')) {
-			bytes = encodeBaseHalfWorldStl(bodies.map(body => body.mesh));
-		} else {
-			// The part is named after the world file, without the end of its name.
-			const name = request.file.replace(/\\/g, '/').split('/').pop()!;
-			bytes = Buffer.from(builder.step(build, name.slice(0, name.length - BASEHALF_WORLD_FILE_SUFFIX.length)) ?? '', 'utf8');
+		try {
+			const meant = chosenNames(build, request.chosen);
+			const objects = build.objects.filter(object => meant.has(object.name) && object.body !== undefined);
+			if (objects.length === 0) {
+				return { exitCode: 1, output: { ...said(), written: null, error: 'No body was built, so nothing was written.' } };
+			}
+			if (request.kind === 'picture') {
+				const bodies: IBaseHalfWorldPictureBody[] = [];
+				const section = request.section;
+				// Of each body, the part on the viewer's side of the plane is taken away.
+				const side = section && baseHalfWorldViewAxes(request.view).toEye[section.axis] > 0 ? 1 : -1;
+				for (const object of objects) {
+					const color = baseHalfWorldColor(object.color);
+					if (!section) {
+						bodies.push({ mesh: builder.mesh(object)!, color });
+						continue;
+					}
+					const open = builder.sectionMesh(object, section.axis, section.at, side);
+					if (open) {
+						const cut = new Set(open.cut);
+						bodies.push({ mesh: partOf(open.mesh, triangle => !cut.has(triangle), true), color });
+						if (cut.size > 0) {
+							bodies.push({ mesh: partOf(open.mesh, triangle => cut.has(triangle), false), color: [color[0] * SECTION_TONE, color[1] * SECTION_TONE, color[2] * SECTION_TONE] });
+						}
+					}
+				}
+				if (bodies.length === 0) {
+					return { exitCode: 1, output: { ...said(), written: null, error: 'The section takes every body away, so nothing was written.' } };
+				}
+				const picture = drawBaseHalfWorldPicture(bodies, { width: request.size[0], height: request.size[1], view: request.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE });
+				bytes = encodeBaseHalfWorldPng(picture, raw => deflateSync(raw));
+			} else if (request.out.toLowerCase().endsWith('.stl')) {
+				bytes = encodeBaseHalfWorldStl(objects.map(object => builder.mesh(object, request.tolerance)!));
+			} else {
+				// The part is named after the world file, without the end of its name.
+				const name = request.file.replace(/\\/g, '/').split('/').pop()!;
+				bytes = Buffer.from(builder.step(build, name.slice(0, name.length - BASEHALF_WORLD_FILE_SUFFIX.length), meant) ?? '', 'utf8');
+			}
+		} catch (error) {
+			if (error instanceof RequestError) {
+				return { exitCode: 1, output: { ok: false, error: error.message } };
+			}
+			if (error instanceof BaseHalfWorldKernelError) {
+				return { exitCode: 1, output: { ...said(), written: null, error: `The engine could not ${request.kind === 'picture' ? 'cut the world open' : 'write the bodies'}: ${error.message}.` } };
+			}
+			throw error;
 		}
 		try {
 			await fs.writeFile(path(request.out), bytes);
 		} catch (error) {
-			return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
+			return { exitCode: 1, output: { ...said(), written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
 		}
-		return { exitCode: report.ok ? 0 : 1, output: { ...report, written: request.out } };
+		return { exitCode: ok ? 0 : 1, output: { ...said(), written: request.out } };
 	} finally {
 		builder.dispose();
 	}

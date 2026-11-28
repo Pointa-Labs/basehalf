@@ -100,7 +100,7 @@ class TestEngine implements IBaseHalfWorldEngineService {
 				error: undefined,
 				steps: steps.map((step, index) => index === 0 ? { name: step.name, state: 'built' as const } : { name: step.name, state: 'failed' as const, error: 'the radius is too large' }),
 				faces: ['-x', '+x', '-y', '+y', '-z', '+z'].map(face => `${box.name}.${face}`),
-				bounds: { min: moved(box.from), max: moved(box.to), closed: true },
+				bounds: { min: moved(box.from), max: moved(box.to), closed: true, pieces: 1 },
 				mesh: boxMesh(moved(box.from), moved(box.to))
 			};
 		});

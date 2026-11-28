@@ -71,7 +71,7 @@ function drawnPicture(): { readonly width: number; readonly height: number; read
 }
 
 function builtObject(steps: IBaseHalfWorldBuiltObjectData['steps'], closed = true): IBaseHalfWorldBuiltObjectData {
-	return { name: 'part', color: undefined, from: undefined, error: undefined, steps, faces: [], bounds: { min: [0, 0, 0], max: [40, 20, 30], closed }, mesh: undefined };
+	return { name: 'part', color: undefined, from: undefined, error: undefined, steps, faces: [], bounds: { min: [0, 0, 0], max: [40, 20, 30], closed, pieces: 1 }, mesh: undefined };
 }
 
 /** A world in which every step built, with its picture. */

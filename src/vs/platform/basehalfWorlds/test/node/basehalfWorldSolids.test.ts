@@ -191,15 +191,90 @@ suite('BaseHalf worlds: every step of a world (D161)', function () {
 		const far = '"do": "sphere", "center": [100, 100, 100], "radius": 1';
 		assert.strictEqual(error(part(BOX, `{ "name": "ball", "mode": "keep", ${far} }`)), 'The engine could not keep what the solid and the body both hold: the solid and the body share no space.');
 		assert.strictEqual(error(part(BOX, '{ "name": "all", "mode": "cut", "do": "box", "from": [-1, -1, -1], "to": [11, 21, 31] }')), 'The engine could not take the solid out of the body: the solid takes the whole body away.');
-		assert.match(error(part(BOX, '{ "name": "round", "do": "fillet", "edges": { "along": "z" }, "radius": 8 }')), /^The engine could not round these edges: .*the radius may be too large for these edges.*\.$/);
+		assert.match(error(part(BOX, '{ "name": "round", "do": "fillet", "edges": { "along": "z" }, "radius": 8 }')), /^The engine could not round these 4 edges with the radius 8, though it can round each of them alone: a smaller radius builds, so 8 is too large where the edges come near each other \(.+\)\.$/);
 		assert.match(error(part(BOX, '{ "name": "hollow", "do": "shell", "wall": 6, "open": ["body.+z"] }')), /^The engine could not hollow the body: .*the wall may be too thick for the body.*\.$/);
 		// A body that failed keeps what built, and the kernel goes on working.
 		holds(part(BOX), 6000);
 	});
 
-	test('a solid that touches nothing of the body makes a body of two pieces, which is reported as not closed', () => {
-		const apart = part(BOX, '{ "name": "ball", "do": "sphere", "center": [100, 100, 100], "radius": 1 }');
-		assert.deepStrictEqual(apart.steps.map(step => step.state), ['built', 'built']);
-		assert.strictEqual(apart.faces.length, 7);
+	test('a solid that touches nothing of the body makes a body of two pieces, and the world is not right', () => {
+		const world = (post: string) => readBaseHalfWorld(`{ "world": 1, "objects": [ { "name": "part", "steps": [ ${BOX}, ${post} ] } ] }`).world!;
+		const apart = builder.build(world('{ "name": "post", "do": "cylinder", "from": [5, 10, 31], "to": [5, 10, 40], "radius": 2 }'));
+		assert.deepStrictEqual(apart.objects[0].steps.map(step => step.state), ['built', 'built']);
+		assert.strictEqual(apart.objects[0].faces.length, 9);
+		assert.strictEqual(apart.objects[0].bounds?.pieces, 2);
+		assert.strictEqual(apart.ok, false);
+		const standing = builder.build(world('{ "name": "post", "do": "cylinder", "from": [5, 10, 29], "to": [5, 10, 40], "radius": 2 }'));
+		assert.deepStrictEqual([standing.objects[0].bounds?.pieces, standing.objects[0].bounds?.closed, standing.ok], [1, true, true]);
+	});
+
+	test('a face that two steps made together has the names of both, and each of them means it', () => {
+		// An arm whose sides lie in the planes of a ring's ends.
+		const arm = '{ "name": "arm", "do": "box", "from": [0, -9, -5], "to": [55, 9, 5] }';
+		const ring = '{ "name": "ring", "do": "cylinder", "from": [55, -9, 0], "to": [55, 9, 0], "radius": 15.7 }';
+		const joined = built(part(arm, ring));
+		const shared = joined.faceNames.map(face => face.map(baseHalfWorldFaceNameText)).filter(face => face.length > 1);
+		assert.deepStrictEqual(shared.map(face => [...face].sort()).sort(), [['arm.+y', 'ring.to'], ['arm.-y', 'ring.from']]);
+		// The first name of a face is the one it had first.
+		assert.deepStrictEqual(shared.map(face => face[0]).sort(), ['arm.+y', 'arm.-y']);
+		// Either name finds the edges around the one face.
+		const rounded = (a: string, b: string) => built(part(arm, ring, `{ "name": "edge", "do": "chamfer", "edges": { "between": ["${a}", "${b}"] }, "distance": 0.5 }`));
+		const byRing = builder.measure(rounded('ring.to', 'ring.side'))?.volume;
+		const byArm = builder.measure(rounded('arm.+y', 'ring.side'))?.volume;
+		assert.ok(byRing !== undefined && byArm !== undefined && Math.abs(byRing - byArm) < 1e-6, `${byRing} and ${byArm}`);
+		// A later step keeps both names, and so does the inside of a hollowed body.
+		const drilled = built(part(arm, ring, '{ "name": "bore", "do": "cylinder", "mode": "cut", "from": [55, -10, 0], "to": [55, 10, 0], "radius": 11 }'));
+		assert.ok(drilled.faceNames.some(face => face.length === 2 && face.some(name => baseHalfWorldFaceNameText(name) === 'ring.to')));
+	});
+
+	test('a rounding the kernel refuses names the edges it refuses, and whether a smaller radius would build', () => {
+		const boss = '{ "name": "boss", "do": "box", "from": [4, 9, 30], "to": [6, 11, 31] }';
+		const refused = error(part(BOX, boss, '{ "name": "round", "do": "fillet", "edges": [{ "along": "z", "of": "body" }, { "along": "z", "of": "boss" }], "radius": 3 }'));
+		assert.match(refused, /^The engine could not round 4 of the 8 edges chosen, even alone: the edge between "boss\.[-+][xy]" and "boss\.[-+][xy]" at \[[46], (9|11), 30\.5\]; .+; a smaller radius builds there, so 3 is too large for them \(.+\)\.$/);
+		assert.ok(!refused.includes('"body.'), refused);
+		const one = error(part(BOX, boss, '{ "name": "round", "do": "fillet", "edges": { "near": [4, 9, 30.5] }, "radius": 3 }'));
+		assert.match(one, /^The engine could not round the edge between "boss\.-[xy]" and "boss\.-[xy]" at \[4, 9, 30\.5\]: a smaller radius builds there, so 3 is too large for it \(.+\)\.$/);
+	});
+
+	test('objects that come near each other are listed with the distance between them', () => {
+		const world = (gap: number) => readBaseHalfWorld(`{ "world": 1, "objects": [
+			{ "name": "left", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 10, 10] } ] },
+			{ "name": "right", "steps": [ { "name": "body", "do": "box", "from": [${10 + gap}, 0, 0], "to": [20, 10, 10] } ] },
+			{ "name": "far", "steps": [ { "name": "body", "do": "sphere", "center": [50, 5, 5], "radius": 2 } ] } ] }`).world!;
+		const apart = builder.build(world(0.2));
+		const near = builder.near(apart, 0.3);
+		assert.deepStrictEqual(near.map(pair => [pair.a, pair.b]), [['left', 'right']]);
+		assert.ok(Math.abs(near[0].distance - 0.2) < 1e-6, `${near[0].distance}`);
+		assert.deepStrictEqual(builder.near(apart, 0.1), []);
+		assert.strictEqual(apart.ok, true);
+		// Objects that touch are 0 apart, and objects that share space are not in this list.
+		assert.deepStrictEqual(builder.near(builder.build(world(0)), 0.3).map(pair => [pair.a, pair.b, pair.distance]), [['left', 'right', 0]]);
+		assert.deepStrictEqual(builder.near(builder.build(world(-1)), 0.3), []);
+		// A ball in a hollow is as far from it as the least gap between the two.
+		const inside = builder.build(readBaseHalfWorld(`{ "world": 1, "objects": [
+			{ "name": "cup", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 10, 10] }, { "name": "hollow", "do": "shell", "wall": 1, "open": ["body.+z"] } ] },
+			{ "name": "ball", "steps": [ { "name": "body", "do": "sphere", "center": [5, 5, 4.5], "radius": 3 } ] } ] }`).world!);
+		const held = builder.near(inside, 2);
+		assert.deepStrictEqual(held.map(pair => [pair.a, pair.b]), [['cup', 'ball']]);
+		assert.ok(Math.abs(held[0].distance - 0.5) < 1e-3, `${held[0].distance}`);
+	});
+
+	test('a body is cut open at a plane, and the faces the cut left are told from the others', () => {
+		const cup = built(part(BOX, '{ "name": "hollow", "do": "shell", "wall": 1, "open": ["body.+z"] }'));
+		const open = builder.sectionMesh(cup, 1, 10, -1)!;
+		// The cut at y = 10 leaves the wall's section: 10 by 30 less the hollow's 8 by 29.
+		let area = 0;
+		const corner = (index: number) => [0, 1, 2].map(axis => open.mesh.positions[index * 3 + axis]);
+		for (const triangle of open.cut) {
+			const [a, b, c] = [0, 1, 2].map(at => corner(open.mesh.triangles[triangle * 3 + at]));
+			assert.ok([a, b, c].every(point => Math.abs(point[1] - 10) < 1e-4));
+			area += Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2;
+		}
+		assert.ok(Math.abs(area - 68) < 1e-3, `${area}`);
+		// Nothing of the body is left before the plane.
+		assert.ok(open.mesh.positions.every((value, index) => index % 3 !== 1 || value >= 10 - 1e-4));
+		// A plane that misses the body leaves it whole, or takes it away.
+		assert.strictEqual(builder.sectionMesh(cup, 1, -5, -1)?.cut.length, 0);
+		assert.strictEqual(builder.sectionMesh(cup, 1, 25, -1), undefined);
 	});
 });

@@ -71,7 +71,7 @@ suite('BaseHalf worlds: the engine builds a world (D161)', function () {
 			ok: true,
 			objects: [{
 				name: 'shell', steps: ALL_BUILT.map(text => ({ name: text.split(':')[0], state: 'built' })),
-				volume: 0, area: 0, box: { min: [-50, -35, 0], max: [50, 35, 30] }, faces: 63, closed: true
+				volume: 0, area: 0, box: { min: [-50, -35, 0], max: [50, 35, 30] }, faces: 63, closed: true, pieces: 1
 			}],
 			interferences: []
 		});
@@ -124,7 +124,7 @@ suite('BaseHalf worlds: the engine builds a world (D161)', function () {
 		close(builder.measure(lid)?.volume, 14000, 0.02);
 		const feet = shell.steps[8];
 		assert.strictEqual(feet.state, 'failed');
-		assert.match(feet.error ?? '', /^The engine could not round these edges: .+\.$/);
+		assert.match(feet.error ?? '', /^The engine could not round 4 of the 4 edges chosen, even alone: the edge between "hollow\.inside\.body\.-z" and "post\.side" at \[36\.5, 25, 2\]; .+; a smaller radius builds there, so 30 is too large for them \(.+\)\.$/);
 		assert.deepStrictEqual(shell.steps.slice(0, 8).map(step => step.state), new Array(8).fill('built'));
 		// What built is the part before its feet were rounded.
 		close(builder.measure(shell)?.volume, 33984.4835, 0.05);

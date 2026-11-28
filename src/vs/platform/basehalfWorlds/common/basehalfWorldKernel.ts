@@ -41,6 +41,8 @@ export interface IBaseHalfWorldKernelEdge {
 	readonly faces: readonly [number, number];
 	readonly from: BaseHalfWorldVec3;
 	readonly to: BaseHalfWorldVec3;
+	/** The point half way along the edge. */
+	readonly middle: BaseHalfWorldVec3;
 	/** Whether the edge is a straight line. */
 	readonly straight: boolean;
 }
@@ -49,8 +51,17 @@ export interface IBaseHalfWorldBounds {
 	/** The least and the greatest corner of the box that holds the body. */
 	readonly min: BaseHalfWorldVec3;
 	readonly max: BaseHalfWorldVec3;
-	/** Whether the body is one closed solid. */
+	/** Whether the body is closed: a solid, in however many pieces. */
 	readonly closed: boolean;
+	/** How many pieces the body is in: the spaces it fills that do not touch. */
+	readonly pieces: number;
+}
+
+/** How two bodies lie to each other, and the least distance between their surfaces. */
+export interface IBaseHalfWorldDistance {
+	/** 0 for bodies that touch or share space; the least wall between them where one is inside the other. */
+	readonly distance: number;
+	readonly lies: 'apart' | 'touching' | 'sharing' | 'inside';
 }
 
 export interface IBaseHalfWorldMeasure {
@@ -90,6 +101,8 @@ export interface IBaseHalfWorldKernel {
 	measure(body: BaseHalfWorldBody, accuracy: number): IBaseHalfWorldMeasure;
 	/** The volume of the space two closed bodies both hold, to a relative accuracy; 0 when they share none. */
 	shared(body: BaseHalfWorldBody, other: BaseHalfWorldBody, accuracy: number): number;
+	/** The least distance between the surfaces of two bodies, and how they lie. */
+	distance(body: BaseHalfWorldBody, other: BaseHalfWorldBody): IBaseHalfWorldDistance;
 	/**
 	 * The bodies as the text of one STEP file, each a solid of its own with its
 	 * exact faces, in millimetres. `title` names the part; each body may have a

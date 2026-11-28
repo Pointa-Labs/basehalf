@@ -70,9 +70,10 @@ int bh_shell(int body, const int* faces, int count, double wall);
 // surface is: 1 a plane, 2 a cylinder, 3 a cone, 4 a sphere, 5 a torus, 0 anything
 // else. Returns their count.
 int bh_faces(int body);
-// The edges. Answers with 9 numbers for each: the places in bh_faces of the two
+// The edges. Answers with 12 numbers for each: the places in bh_faces of the two
 // faces it lies between (the same twice where a face meets itself), where it
-// begins and ends, and 1 for a straight line or 0. Returns their count.
+// begins, where it ends, the point half way along it, and 1 for a straight line
+// or 0. Returns their count.
 int bh_edges(int body);
 // The place in bh_faces of the face a point lies on (within a thousandth of a
 // micrometre, and inside the face's own outline), or -1 for none. -2 on failure.
@@ -80,8 +81,9 @@ int bh_face_at(int body, double x, double y, double z);
 // The place in bh_edges of the edge nearest to a point, among the edges that lie
 // between two faces. -1 on failure.
 int bh_edge_near(int body, double x, double y, double z);
-// Answers with 7 numbers: the least and the greatest corner of the box that holds
-// the body, and 1 for one closed solid or 0. This is cheap.
+// Answers with 8 numbers: the least and the greatest corner of the box that holds
+// the body, 1 for a closed solid or 0, and the count of pieces the body is in:
+// the spaces it fills that do not touch. This is cheap.
 int bh_bounds(int body);
 // Answers with 2 numbers: the volume and the surface area, each to the relative
 // accuracy asked for (such as 1e-8). The finer, the longer it takes: at 1e-9 the
@@ -91,6 +93,11 @@ int bh_measure(int body, double accuracy);
 // Answers with 1 number: the volume of the space two bodies both hold, to the
 // relative accuracy asked for, and 0 when they share none. Both bodies are closed solids.
 int bh_shared(int body, int other, double accuracy);
+// Answers with 2 numbers: the least distance between the surfaces of two bodies,
+// and how they lie: 0 apart, 1 touching, 2 sharing space, 3 the second inside the
+// first, 4 the first inside the second. The distance is 0 for bodies that touch or
+// share space, and the least wall between them where one is inside the other.
+int bh_distance(int body, int other);
 
 // Triangles within `tolerance` of the body, and its edges. Afterwards bh_buffer
 // and bh_buffer_count give:

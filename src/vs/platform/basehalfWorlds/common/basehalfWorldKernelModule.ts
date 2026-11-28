@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfWorldMode, BaseHalfWorldVec3, IBaseHalfWorldPlane } from './basehalfWorldFormat.js';
-import { BaseHalfWorldBody, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
+import { BaseHalfWorldBody, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 
 /**
@@ -15,7 +15,7 @@ import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
  */
 
 /** The version of the module's operations that this code calls. */
-export const BASEHALF_WORLD_KERNEL_VERSION = 1;
+export const BASEHALF_WORLD_KERNEL_VERSION = 2;
 
 /** The operations the module exports, by the names of the header without `bh_`'s underscore before them. */
 interface IKernelExports {
@@ -43,6 +43,7 @@ interface IKernelExports {
 	bh_bounds(body: number): number;
 	bh_measure(body: number, accuracy: number): number;
 	bh_shared(body: number, other: number, accuracy: number): number;
+	bh_distance(body: number, other: number): number;
 	bh_step(bodies: number, count: number, title: number, names: number, colours: number): number;
 	bh_text(): number;
 	bh_mesh(body: number, tolerance: number): number;
@@ -263,15 +264,16 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 		if (count < 0) {
 			this.fail();
 		}
-		const values = this.doubles(count * 9);
+		const values = this.doubles(count * 12);
 		const edges: IBaseHalfWorldKernelEdge[] = [];
 		for (let i = 0; i < count; i++) {
-			const at = i * 9;
+			const at = i * 12;
 			edges.push({
 				faces: [values[at], values[at + 1]],
 				from: [values[at + 2], values[at + 3], values[at + 4]],
 				to: [values[at + 5], values[at + 6], values[at + 7]],
-				straight: values[at + 8] === 1
+				middle: [values[at + 8], values[at + 9], values[at + 10]],
+				straight: values[at + 11] === 1
 			});
 		}
 		return edges;
@@ -291,8 +293,8 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 		if (this.module.bh_bounds(body) < 0) {
 			this.fail();
 		}
-		const values = this.doubles(7);
-		return { min: [values[0], values[1], values[2]], max: [values[3], values[4], values[5]], closed: values[6] === 1 };
+		const values = this.doubles(8);
+		return { min: [values[0], values[1], values[2]], max: [values[3], values[4], values[5]], closed: values[6] === 1, pieces: values[7] };
 	}
 
 	measure(body: BaseHalfWorldBody, accuracy: number): IBaseHalfWorldMeasure {
@@ -308,6 +310,15 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 			this.fail();
 		}
 		return this.doubles(1)[0];
+	}
+
+	distance(body: BaseHalfWorldBody, other: BaseHalfWorldBody): IBaseHalfWorldDistance {
+		if (this.module.bh_distance(body, other) < 0) {
+			this.fail();
+		}
+		const values = this.doubles(2);
+		const lies = ['apart', 'touching', 'sharing', 'inside', 'inside'] as const;
+		return { distance: values[0], lies: lies[values[1]] ?? 'apart' };
 	}
 
 	step(bodies: readonly { readonly body: BaseHalfWorldBody; readonly name: string; readonly color: string | undefined }[], title: string): string {

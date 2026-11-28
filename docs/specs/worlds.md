@@ -191,17 +191,30 @@ mode but `add`.
   face that is not flat takes no profile, and the step fails in words.
 - A `profile` is one closed outline: `{ "rect": [w, h] }`,
   `{ "circle": r }`, `{ "slot": [length, width] }` (a rectangle with round
-  ends, long in `u`), or `{ "polygon": [[u, v], ...] }`. `center` moves it
-  in the plane, `round` rounds the corners of a `rect` or a `polygon`. Its
-  sides are named `side.1`, `side.2`, and so on in the order they are
-  given (a `rect`: `-v`, `+u`, `+v`, `-u`; a `circle`: `side`).
+  ends, long in `u`), `{ "polygon": [[u, v], ...] }`, or
+  `{ "regular": n, "across": d }`, the polygon of `n` equal sides that is
+  `d` wide from one side to the side opposite, as a nut is measured, or
+  with `"radius": r` in place of `across`, `r` from its middle to a
+  corner; its first side is the lowest and lies along `u`. `center` moves
+  a profile in the plane, `round` rounds the corners of a `rect`, a
+  `polygon`, or a `regular`. Its sides are named `side.1`, `side.2`, and
+  so on in the order they are given (a `rect`: `-v`, `+u`, `+v`, `-u`; a
+  `circle`: `side`; a `regular`: from the lowest side, counter to the
+  clock).
 - `span` is `[a, b]`: the solid lies between the distances `a` and `b` from
   the plane, along its normal.
 - `axis` of a `revolve` is `u` or `v`, the line of the plane through `at`
   that the profile turns about; the profile lies on one side of it.
-- `copies` makes the same solid again, moved by each offset in the list,
-  and joins every one by the step's mode. The faces of a copy have the names
-  of the first with the copy's number after the step's name: `post#2.side`.
+- `copies` makes the same solid again and joins every one by the step's
+  mode. It is a list of offsets, each of which moves one copy; or a row,
+  `{ "count": 4, "step": [10, 0, 0] }`, `count` solids in all, each moved
+  by `step` from the one before; or a ring,
+  `{ "count": 12, "around": "z", "at": [0, 0, 0] }`, `count` solids in all,
+  turned evenly about the line through `at` (by default the origin) along
+  `around` (`x`, `y`, `z`, or a direction). A ring fills a whole turn, or
+  with `"angle": 90` only that much, its last solid turned by the whole
+  angle. The faces of a copy have the names of the first with the copy's
+  number after the step's name: `post#2.side`.
 
 ### Steps that change the body
 
@@ -220,6 +233,14 @@ mode but `add`.
 - A face that a later step cuts into pieces keeps its name on every piece.
   A face that a later step removes is gone, and a step that names it fails
   with "no face `body.+z` is left".
+- Where a step lays a face into the plane of a face that was there, or
+  onto its round surface, so that the two are one face of the body, that
+  face has both names, and each of them means it: an arm whose side is
+  flush with the end of a ring makes one face that is `arm.+y` and
+  `ring.to`. The edges around it are then the edges of the whole face, so
+  `{ "between": ["arm", "ring.side"] }` finds the rim of the ring's end
+  too. To choose less, name the face that is not shared (`arm.+z`), or
+  choose the edge by a point with `near`.
 - `edges` is one choice or a list of choices, whose edges are taken
   together:
   - `{ "between": ["a", "b"] }`: the edges where a face named `a` meets a
@@ -232,6 +253,12 @@ mode but `add`.
 - The line where a round face meets itself, such as the seam of a
   cylinder's side, is no edge of the shape: no choice finds it.
 - A choice that finds no edge fails its step and says which choice.
+- When the kernel cannot round or cut the chosen edges, the step's error
+  names the edges it refuses, each by the two faces it lies between and
+  the point half way along it, and says whether a smaller radius would
+  build there or the shape at the edge is one the kernel cannot do at any
+  radius. Where it can do every edge alone and not all together, it says
+  so.
 
 ## Building
 
@@ -247,13 +274,17 @@ mode but `add`.
 4. The engine keeps the body after each step. When the file changes, it
    builds an object again from its first changed step, and an object none
    of whose steps and parameters changed is not built again.
-5. A body is checked after its last step: it is one closed solid. A body
-   that is not is reported as such and still shown.
+5. A body is checked after its last step: it is one closed solid, in one
+   piece. A body that is open, or that is in several pieces which do not
+   touch, such as a post that stops short of the floor it was meant to
+   stand on, is reported as such and still shown. Things that are apart
+   are objects of their own.
 
 The report of a built world has, for each object: its steps, each `built`,
 `failed` with its error, or `not tried`; the body's volume and surface area,
 each true to a millionth of itself and written with seven figures; the box
-that holds it; the number of faces; and whether it is one closed solid. The
+that holds it; the number of faces; whether it is closed; and the number
+of `pieces` it is in. The
 volume and the area take about as long to work out as the body took to
 build, so they are worked out when a report is asked for, and not for a
 card or a view.
@@ -330,6 +361,23 @@ a post goes through a board, a lid sits in a wall.
   draws the edges of its two bodies in the colour of a warning
   ([the card](#the-card), [the world view](#the-world-view)).
 
+## How near objects come
+
+Parts that fit have a gap between them that was meant: a lid that slides
+into a shell, a board that clears a wall. That two objects share no space
+does not say the gap is there.
+
+- A report asked for with `"near": d` lists `near`: each pair of objects
+  that share no space and whose surfaces come nearer than `d`
+  millimetres, with the names of the two, `a` and `b` in the order of the
+  file, and the least `distance` between them, true to a thousandth of a
+  millimetre. Objects that touch are 0 apart.
+- A pair in this list does not make a world not `ok`: how near two parts
+  may come is for whoever designs them to say.
+- Where one object lies inside a hollow of another without touching it,
+  the distance is the least between the two surfaces.
+- Only pairs whose boxes come nearer than `d` are measured.
+
 ## The command for agents
 
 An agent runs the engine without the window, on the files of the folder it
@@ -338,25 +386,47 @@ for agents do, and paths in it are taken from the folder the command runs
 in:
 
 - `basehalf --world '{"check": "enclosure.world.json"}'` builds the world
-  and prints the report as JSON. It exits with 0 when every step built and
-  every body is a closed solid, and with 1 otherwise, so that an agent can
-  use it as it uses a test. An error of the file is printed in the same
+  and prints the report as JSON. It exits with 0 when the world is `ok`:
+  every step built, every body is one closed solid in one piece, and no
+  two objects share space; and with 1 otherwise, so that an agent can use
+  it as it uses a test. An error of the file is printed in the same
   place, as `errors`, each with its `path`, `line`, and `message`.
+  With `"near": 0.3` the report lists the pairs of objects that come
+  nearer than that ([how near objects come](#how-near-objects-come)).
+  With `"faces": "shell"` the report gives that object its `faceList`:
+  for each face of its body the `names` it has, what its surface is
+  (`plane`, `cylinder`, `cone`, `sphere`, `torus`, or `other`), and a
+  point `at` it, so that an agent sees what a step can name.
 - `basehalf --world '{"picture": "enclosure.world.json", "out": "enclosure.png"}'`
   writes a picture of the built world, so that an agent can look at what it
   made. `view` is `iso` (the default: from the front, the right, and above),
   `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is
   `[width, height]`, by default `[1200, 900]`, each from 64 to 4096. Edges
-  are drawn. The command prints the report too.
+  are drawn. `"objects": ["lid", "board"]` draws only those objects, and
+  `"hide": ["lid"]` every object but those. `"section": { "y": 0 }` draws
+  the world cut open at the plane `y = 0` (`x`, `y`, or `z`): of each body,
+  the part on the viewer's side of the plane is taken away, and the faces
+  the cut leaves are drawn in a darker tone of the body's colour, so that
+  what is solid is told from what is seen behind it. A view that looks
+  along the plane is refused. A world with a failed step is drawn as far
+  as it built.
 - `basehalf --world '{"export": "enclosure.world.json", "out": "enclosure.step"}'`
   writes the bodies in the format the end of `out`'s name says. `.step` or
   `.stp` is a STEP file (ISO 10303-21, protocol 214) of the exact solids,
   for machining and for other programs: each object is a solid of its own
   with its name and its colour, a plane is written as a plane, a cylinder,
   a cone, a sphere, and a torus as what they are, and every other surface
-  as a B-spline; lengths are millimetres. `.stl` is a mesh, for printing.
+  as a B-spline; lengths are millimetres. `.stl` is a mesh, for printing:
+  one closed mesh for each object, all in the one file, whose triangles lie
+  within `tolerance` millimetres of the body (by default 0.05, or coarser
+  for a body larger than 2 m; from 0.001 to 1). `"objects"` and `"hide"`
+  choose the objects that are written, as they do for a picture.
   The same world gives the same bytes: the file says nothing of when it was
-  written. The command prints the report too.
+  written.
+- `picture` and `export` print `{ "ok": true, "written": "<file>" }` for
+  a world that is `ok`, and for one that is not the report that `check`
+  prints, with `written`: they write what built all the same, and exit
+  with 1.
 
 The command reads the world file and writes only the file named by `out`,
 and it does not need a window of BaseHalf to be open. It refuses an `out`
@@ -653,6 +723,25 @@ that share space, the strip of errors) is BaseHalf's and follows
     is as it was.
 20. Where a lid's lip sits in a shell's wall, the shared space is drawn in
     the colour of a problem, and nowhere else.
+21. A rib that runs into a ring so that its sides lie in the planes of the
+    ring's ends builds, and its report with `faces` gives one face the two
+    names `rib.+y` and `ring.to`; `{ "between": ["rib.+y", "ring.side"] }`
+    finds an edge.
+22. A step that rounds four edges of which the kernel refuses one fails
+    with an error that names that one edge by its two faces and a point,
+    and not the other three.
+23. A body of a box and a post that stops 1 mm above it reports 2 pieces
+    and is not `ok`; with the post lowered into the box it reports 1 and
+    is `ok`.
+24. Two boxes 0.2 mm apart: `check` with `"near": 0.3` lists the pair with
+    the distance 0.2, and with `"near": 0.1` lists none; the world is `ok`
+    both times.
+25. A ring of 12 copies about `z` makes 12 solids whose faces are named
+    `flute`, `flute#2` to `flute#12`; the body's volume is that of the
+    same step written with 11 offsets.
+26. A picture with `"section": { "y": 0 }` of a hollow box shows the wall's
+    cut faces in the darker tone and the inner floor behind them; the same
+    picture from `front` with `"section": { "x": 0 }` is refused in words.
 
 ## Verification
 

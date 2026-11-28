@@ -27,6 +27,10 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		folder = await fs.mkdtemp(join(tmpdir(), 'basehalf-world-'));
 		await fs.writeFile(join(folder, 'enclosure.world.json'), enclosureWorld());
 		await fs.writeFile(join(folder, 'failing.world.json'), enclosureWorld({ feet: 30 }));
+		// A cup and a round red lid that hangs 0.3 above it.
+		await fs.writeFile(join(folder, 'pair.world.json'), `{ "world": 1, "objects": [
+		{ "name": "cup", "color": "#40a060", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 20, 30] }, { "name": "hollow", "do": "shell", "wall": 1, "open": ["body.+z"] } ] },
+		{ "name": "lid", "color": "#d02020", "steps": [ { "name": "plate", "do": "cylinder", "from": [5, 10, 30.3], "to": [5, 10, 32], "radius": 16 } ] } ] }`);
 		await fs.writeFile(join(folder, 'broken.world.json'), '{ "world": 1, "objects": [ { "name": "part", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [1, 1, "tall"] } ] } ] }');
 	});
 
@@ -144,6 +148,83 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		await fs.rm(join(folder, 'enclosure.step'));
 	});
 
+	test('picture and export say a right world in a word, and a wrong one as check does', async () => {
+		const right = await run({ picture: 'enclosure.world.json', out: 'word.png', size: [64, 64] });
+		assert.deepStrictEqual([right.exitCode, right.output], [0, { ok: true, written: 'word.png' }]);
+		const wrong = await run({ export: 'failing.world.json', out: 'wrong.stl' });
+		const report = wrong.output as IReport;
+		assert.deepStrictEqual([wrong.exitCode, report.ok, report.written, report.objects?.[0].steps[8].state], [1, false, 'wrong.stl', 'failed']);
+		await fs.rm(join(folder, 'word.png'));
+		await fs.rm(join(folder, 'wrong.stl'));
+	});
+
+	test('check lists the faces of an object, and the objects that come near each other', async () => {
+		const faces = (await run({ check: 'pair.world.json', faces: 'cup' })).output as { objects: { name: string; faceList?: { names: string[]; kind: string; at: number[] }[] }[] };
+		const [cup, lid] = faces.objects;
+		assert.strictEqual(lid.faceList, undefined);
+		assert.strictEqual(cup.faceList?.length, 11);
+		const floor = cup.faceList?.find(face => face.names[0] === 'hollow.inside.body.-z');
+		assert.deepStrictEqual([floor?.names, floor?.kind, floor?.at[2]], [['hollow.inside.body.-z'], 'plane', 1]);
+		const near = await run({ check: 'pair.world.json', near: 0.5 });
+		assert.deepStrictEqual([near.exitCode, (near.output as { near?: object[] }).near], [0, [{ a: 'cup', b: 'lid', distance: 0.3 }]]);
+		assert.deepStrictEqual(((await run({ check: 'pair.world.json', near: 0.2 })).output as { near?: object[] }).near, []);
+		assert.strictEqual(((await run({ check: 'pair.world.json' })).output as { near?: object[] }).near, undefined);
+	});
+
+	test('a picture is drawn of some objects, or cut open at a plane', async () => {
+		/** The colours of a written picture's points, each counted. */
+		const colours = async (request: object) => {
+			const result = await run({ ...request, out: 'cut.png', size: [200, 150] });
+			assert.strictEqual(result.exitCode, 0, JSON.stringify(result.output));
+			const png = await fs.readFile(join(folder, 'cut.png'));
+			const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+			const counted = new Map<string, number>();
+			for (let y = 0; y < 150; y++) {
+				for (let x = 0; x < 200; x++) {
+					const at = y * (200 * 4 + 1) + 1 + x * 4;
+					const colour = `${raw[at]},${raw[at + 1]},${raw[at + 2]}`;
+					counted.set(colour, (counted.get(colour) ?? 0) + 1);
+				}
+			}
+			await fs.rm(join(folder, 'cut.png'));
+			return counted;
+		};
+		// The lid is red. From the top it hides the cup, and without it nothing red is drawn.
+		const red = (counted: Map<string, number>) => [...counted].filter(([colour]) => { const [r, g, b] = colour.split(',').map(Number); return r > 1.6 * g && r > 1.6 * b; }).reduce((sum, [, times]) => sum + times, 0);
+		assert.ok(red(await colours({ picture: 'pair.world.json', view: 'top' })) > 5000);
+		assert.strictEqual(red(await colours({ picture: 'pair.world.json', view: 'top', hide: ['lid'] })), 0);
+		assert.strictEqual(red(await colours({ picture: 'pair.world.json', view: 'top', objects: ['cup'] })), 0);
+		// Cut open at y = 10 and seen from the front, the cup's wall is drawn in the darker tone of its green.
+		const whole = await colours({ picture: 'pair.world.json', view: 'front', objects: ['cup'] });
+		const open = await colours({ picture: 'pair.world.json', view: 'front', objects: ['cup'], section: { y: 10 } });
+		const tone = [0x40, 0xa0, 0x60].map(value => Math.round(value * 0.62));
+		const dark = (counted: Map<string, number>) => [...counted].filter(([colour]) => colour.split(',').map(Number).every((value, index) => Math.abs(value - tone[index]) <= 40 && value < [0x40, 0xa0, 0x60][index] * 0.8)).reduce((sum, [, times]) => sum + times, 0);
+		assert.ok(dark(open) > 300 && dark(open) > 4 * dark(whole), `${dark(open)} and ${dark(whole)}`);
+		const refused = await run({ picture: 'pair.world.json', out: 'cut.png', view: 'front', section: { x: 5 } });
+		assert.deepStrictEqual([refused.exitCode, (refused.output as IReport).error], [1, 'The view "front" looks along the plane x = 5, so the cut would not be seen. Take a view that looks at it, such as "iso".']);
+		const none = await run({ picture: 'pair.world.json', out: 'cut.png', hide: ['knob'] });
+		assert.deepStrictEqual([none.exitCode, (none.output as IReport).error], [1, 'The world has no object named "knob"; it has "cup", "lid".']);
+	});
+
+	test('an STL is written of the objects that are meant, as fine as asked', async () => {
+		const triangles = async (request: object) => {
+			const result = await run({ export: 'pair.world.json', out: 'pair.stl', ...request });
+			assert.strictEqual(result.exitCode, 0, JSON.stringify(result.output));
+			const count = (await fs.readFile(join(folder, 'pair.stl'))).readUInt32LE(80);
+			await fs.rm(join(folder, 'pair.stl'));
+			return count;
+		};
+		const both = await triangles({});
+		const lid = await triangles({ objects: ['lid'] });
+		assert.ok(lid > 0 && lid < both, `${lid} of ${both}`);
+		assert.ok(await triangles({ objects: ['lid'], tolerance: 0.002 }) > 2 * lid);
+		const step = await run({ export: 'pair.world.json', out: 'pair.step', hide: ['cup'] });
+		assert.strictEqual(step.exitCode, 0);
+		const text = await fs.readFile(join(folder, 'pair.step'), 'utf8');
+		assert.deepStrictEqual([text.includes(`MANIFOLD_SOLID_BREP('lid'`), text.includes(`MANIFOLD_SOLID_BREP('cup'`)], [true, false]);
+		await fs.rm(join(folder, 'pair.step'));
+	});
+
 	test('what is asked wrongly is answered in words, and nothing is written', async () => {
 		const error = async (request: object | string) => {
 			const result = await run(request);
@@ -155,13 +236,13 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(await error({}), usage);
 		assert.strictEqual(await error({ check: 'a.world.json', export: 'a.world.json' }), usage);
 		assert.strictEqual(await error({ check: 'enclosure.json' }), '"check" names a world file, whose name ends in .world.json.');
-		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check".');
+		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check", "near", "faces".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'copy.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "front", "back", "left", "right", "top", "bottom".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', size: [10, 10] }), '"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
 		assert.strictEqual(await error({ export: 'enclosure.world.json', out: 'a.obj' }), '"out" names the file to write; its name ends in .step for the exact solids, or in .stl for a mesh.');
 		assert.strictEqual(await error({ check: 'missing.world.json' }), 'The world file missing.world.json cannot be read: there is no such file.');
-		assert.deepStrictEqual((await fs.readdir(folder)).sort(), ['broken.world.json', 'enclosure.png', 'enclosure.stl', 'enclosure.world.json', 'failing.world.json']);
+		assert.deepStrictEqual((await fs.readdir(folder)).sort(), ['broken.world.json', 'enclosure.png', 'enclosure.stl', 'enclosure.world.json', 'failing.world.json', 'pair.world.json']);
 	});
 });
