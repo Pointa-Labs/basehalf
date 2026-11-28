@@ -41,6 +41,7 @@ import {
 	baseHalfCanvasPosition,
 	baseHalfCanvasRowSpan,
 	baseHalfCanvasShowsDocument,
+	baseHalfCanvasShowsBoard,
 	baseHalfCanvasShowsWorld,
 	baseHalfCanvasTransferPlaces,
 	baseHalfCanvasTransferPosition,
@@ -157,8 +158,12 @@ suite('BaseHalfCanvasModel', () => {
 			baseHalfCanvasItemsShareFileVersion(item('enclosure.json'), item('enclosure.world.json')),
 			baseHalfCanvasItemsShareFileVersion(item('enclosure.world.json'), item('enclosure.json')),
 			baseHalfCanvasItemsShareFileVersion(item('enclosure.world.json'), item('lid.world.json')),
+			// A board file is another kind of card than a world file and than any other JSON file.
+			baseHalfCanvasItemsShareFileVersion(item('main.json'), item('main.board.json')),
+			baseHalfCanvasItemsShareFileVersion(item('main.world.json'), item('main.board.json')),
+			baseHalfCanvasItemsShareFileVersion(item('main.board.json'), item('spare.board.json')),
 			baseHalfCanvasItemsShareFileVersion(item('enclosure.json'), item('lid.json'))
-		], [false, false, true, true]);
+		], [false, false, true, false, false, true, true]);
 	});
 
 	test('returns stable grid positions', () => {
@@ -890,6 +895,18 @@ suite('BaseHalfCanvasModel', () => {
 				[false, true, undefined, { width: 300, height: 220 }],
 				[false, true, undefined, { width: 248, height: 188 }],
 				[false, false, BASEHALF_CANVAS_DOCUMENT_CARD_RATIO, { width: 300, height: 400 }]
+			]
+		);
+		// The card of a board has the shape of a world's card, and a board file is one by the end of its name too.
+		assert.deepStrictEqual(
+			[item('main.board.json'), item('Main.BOARD.JSON'), item('board.json'), item('main.board.json', 'folder'), item('enclosure.world.json')]
+				.map(entry => [baseHalfCanvasShowsBoard(entry), baseHalfCanvasShowsWorld(entry), baseHalfCanvasCardResizes(entry), baseHalfCanvasKindCardRatio(entry), baseHalfCanvasNewCardSize(entry)]),
+			[
+				[true, false, false, 4 / 3, { width: 400, height: 300 }],
+				[true, false, false, 4 / 3, { width: 400, height: 300 }],
+				[false, false, true, undefined, { width: 300, height: 220 }],
+				[false, false, true, undefined, { width: 248, height: 188 }],
+				[false, true, false, 4 / 3, { width: 400, height: 300 }]
 			]
 		);
 		// A world is no picture to measure, and no document.

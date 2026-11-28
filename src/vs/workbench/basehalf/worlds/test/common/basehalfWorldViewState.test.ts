@@ -139,6 +139,18 @@ suite('BaseHalf: what the world view holds of a built world', () => {
 		assert.deepStrictEqual(baseHalfWorldProblems(objects), []);
 	});
 
+	test('a body that is closed and in several pieces is one line that says how many', () => {
+		// A step left a post that touches nothing of the rest: the body is closed, and it is not one solid.
+		const pieced: IBaseHalfWorldViewObject = { name: 'lid', faces: [], steps: [built('plate'), built('post')], closed: true, pieces: 4 };
+		const whole: IBaseHalfWorldViewObject = { name: 'shell', faces: [], steps: [built('body')], closed: true, pieces: 1 };
+		// A body that is not closed says so, however many pieces it is in.
+		const open: IBaseHalfWorldViewObject = { name: 'skin', faces: [], steps: [built('sheet')], closed: false, pieces: 2 };
+		assert.deepStrictEqual(baseHalfWorldProblems([pieced, whole, open]).map(problem => [problem.object, problem.text]), [
+			['lid', 'lid: The body is in 4 pieces that do not touch.'],
+			['skin', 'skin: The body is not one closed solid.']
+		]);
+	});
+
 	test('an object that could not be taken from its file is one line with the error\'s words', () => {
 		const missing: IBaseHalfWorldViewObject = { name: 'lid', faces: [], steps: [], closed: undefined, error: 'The file lid.world.json is not there or cannot be read.' };
 		// A part whose own file has a step that failed is listed by that step, as an object of the world is.

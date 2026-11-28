@@ -60,6 +60,7 @@
 		"--vscode-banner-background",
 		"--vscode-banner-foreground",
 		"--vscode-banner-iconForeground",
+		"--vscode-basehalf-boardSelected",
 		"--vscode-basehalf-canvasBackground",
 		"--vscode-basehalf-cardBackground",
 		"--vscode-basehalf-cardBorder",

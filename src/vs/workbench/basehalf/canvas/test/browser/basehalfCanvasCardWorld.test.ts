@@ -49,7 +49,7 @@ async function picture(shade: number, state: Partial<IBaseHalfWorldCardPicture> 
 	}
 	canvas.getContext('2d')!.putImageData(new ImageData(pixels, 4, 3), 0, 0);
 	const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
-	return { picture: { resource: URI.parse(`data:image/png;base64,${encodeBase64(VSBuffer.wrap(bytes))}`), width: 4, height: 3 }, ok: true, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, ...state };
+	return { picture: { resource: URI.parse(`data:image/png;base64,${encodeBase64(VSBuffer.wrap(bytes))}`), width: 4, height: 3 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, ...state };
 }
 
 async function until(condition: () => boolean): Promise<void> {
@@ -106,7 +106,7 @@ suite('BaseHalfCanvasCardWorld', () => {
 
 	test('a world with an error of its file shows the grey face with the first error\'s words, place, and line', () => {
 		const pictures = new StandInPictures();
-		pictures.known.set('10-200', { ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: 'no parameter is named "wide"', path: 'objects[0].steps[1].radius', line: 6 } });
+		pictures.known.set('10-200', { ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: 'no parameter is named "wide"', path: 'objects[0].steps[1].radius', line: 6 } });
 		const card = draw(pictures);
 		assert.deepStrictEqual({ state: card.state(), words: card.words(), images: card.images().length, mark: card.mark().hidden, asked: pictures.asked.length }, {
 			state: 'face',
@@ -175,7 +175,7 @@ suite('BaseHalfCanvasCardWorld', () => {
 
 		// A file that is changed into one with an error shows the words, and no picture of what it was.
 		card.face.setVersion('13-200');
-		void pictures.asked[2].answer.complete({ ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: 'The file is not JSON.', line: 1 } });
+		void pictures.asked[2].answer.complete({ ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: 'The file is not JSON.', line: 1 } });
 		await until(() => card.state() === 'face');
 		assert.deepStrictEqual({ words: card.words(), images: card.images().length }, { words: ['The file is not JSON.', 'Line 1'], images: 0 });
 	});

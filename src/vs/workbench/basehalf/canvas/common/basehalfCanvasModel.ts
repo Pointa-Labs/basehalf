@@ -9,6 +9,7 @@ import { IFileStat } from '../../../../platform/files/common/files.js';
 import { baseHalfRenderableContentKind } from '../../workspace/common/basehalfContentRendering.js';
 import type { BaseHalfGenerationKind } from '../../generation/common/basehalfGenerationInfo.js';
 import { BASEHALF_ITEM_RULES_WITHOUT_SETTINGS, baseHalfShownEntries, IBaseHalfItemRules } from '../../workspace/common/basehalfItemRules.js';
+import { BASEHALF_BOARD_CARD_RATIO, isBaseHalfBoardResource } from '../../boards/common/basehalfBoards.js';
 import { BASEHALF_WORLD_CARD_RATIO, isBaseHalfWorldResource } from '../../worlds/common/basehalfWorlds.js';
 
 export const BASEHALF_CANVAS_CHILD_LIMIT = 300;
@@ -173,8 +174,8 @@ export function baseHalfCanvasItemsSharePreviewVersion(
  * Whether `current` is the file `previous` was, at the version it had, under
  * any name: a rename keeps a file's version, and its card shows what it
  * showed (canvas card name, "After the rename"). The kind of the face is
- * the same only for the same extension, and a world file is one by more of
- * its name than its extension.
+ * the same only for the same extension, and a world file and a board file
+ * are each one by more of its name than its extension.
  */
 export function baseHalfCanvasItemsShareFileVersion(
 	previous: IBaseHalfCanvasItem,
@@ -184,6 +185,7 @@ export function baseHalfCanvasItemsShareFileVersion(
 		|| !!previous.generation?.draft !== !!current.generation?.draft
 		|| extname(previous.stat.resource).toLowerCase() !== extname(current.stat.resource).toLowerCase()
 		|| isBaseHalfWorldResource(previous.stat.resource) !== isBaseHalfWorldResource(current.stat.resource)
+		|| isBaseHalfBoardResource(previous.stat.resource) !== isBaseHalfBoardResource(current.stat.resource)
 		|| previous.stat.isFile !== current.stat.isFile
 		|| previous.stat.isDirectory !== current.stat.isDirectory
 		|| previous.stat.isSymbolicLink !== current.stat.isSymbolicLink) {
@@ -1032,8 +1034,17 @@ export function baseHalfCanvasShowsWorld(item: BaseHalfCanvasShapedItem): boolea
 }
 
 /**
+ * Whether the card of an item is the card of a board, which shows the picture
+ * of the board (boards, "The card"). A board file is one by the end of its
+ * name, `.board.json`, which its extension alone does not tell.
+ */
+export function baseHalfCanvasShowsBoard(item: BaseHalfCanvasShapedItem): boolean {
+	return item.kind === 'file' && !item.generation && isBaseHalfBoardResource(item.stat.resource);
+}
+
+/**
  * The ratio, width to height, of a card whose kind alone gives it its shape,
- * with nothing to measure: 3:4 for a PDF or a book, and 4:3 for a world. Such
+ * with nothing to measure: 3:4 for a PDF or a book, and 4:3 for a world or a board. Such
  * a card is a card of a picture of that ratio (canvas card placement, "The
  * card of an image or a video has its picture's shape"). Nothing for every
  * other card.
@@ -1042,13 +1053,16 @@ export function baseHalfCanvasKindCardRatio(item: BaseHalfCanvasShapedItem): num
 	if (baseHalfCanvasShowsWorld(item)) {
 		return BASEHALF_WORLD_CARD_RATIO;
 	}
+	if (baseHalfCanvasShowsBoard(item)) {
+		return BASEHALF_BOARD_CARD_RATIO;
+	}
 	return baseHalfCanvasShowsDocument(item) ? BASEHALF_CANVAS_DOCUMENT_CARD_RATIO : undefined;
 }
 
 /**
  * Whether the user resizes the card of an item: the card of a note, of
  * another text or code file, of another file, and of a folder. The card of
- * an image, a video, a sound, a PDF, a book, or a world keeps its shape
+ * an image, a video, a sound, a PDF, a book, a world, or a board keeps its shape
  * (canvas card resize, "Which cards resize").
  */
 export function baseHalfCanvasCardResizes(item: BaseHalfCanvasShapedItem): boolean {
@@ -1060,7 +1074,7 @@ export function baseHalfCanvasCardResizes(item: BaseHalfCanvasShapedItem): boole
 /**
  * The size at which the card of an item is drawn when it appears and the
  * shape of its picture is not known: the ratio of its kind for a picture,
- * 300 × 400 for a PDF or a book, and 400 × 300 for a world.
+ * 300 × 400 for a PDF or a book, and 400 × 300 for a world or a board.
  */
 export function baseHalfCanvasNewCardSize(item: BaseHalfCanvasShapedItem): IBaseHalfCanvasSize {
 	const picture = baseHalfCanvasPictureKind(item);

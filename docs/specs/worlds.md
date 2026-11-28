@@ -453,9 +453,9 @@ against what is around it.
 - A report gives such an object its `board`, and the steps as `built`.
   Shared space and nearness are found for it as for any object: a part
   that stands in a wall is an interference.
-- The command for agents reads the board as it reads the world. The card
-  and the view of a world with a board come with
-  [the card of a board](boards.md#non-goals).
+- The command for agents reads the board as it reads the world, and so do
+  the card and the view of a world: both show the board where it sits,
+  and follow the board file as they follow the files a world uses.
 
 What the solid is, where the list above leaves it open (decided
 2026-11-29, with the engine):
@@ -508,12 +508,20 @@ What the solid is, where the list above leaves it open (decided
   libraries are missing, in a checkout of the source that has not built
   them, the object fails alone with a sentence that names the command
   that builds them.
-- Until the card of a board is there, the card and the view of a world do
-  not read boards. An object that is a board is there an object that
-  could not be built: `The board main.board.json was not read: a world
-  with a board is built by the command for agents, and not yet for a card
-  or a view.` The other objects are drawn, and a change of the board file
-  is not followed.
+- In the window, the board file is read as its text with the files a
+  world uses, and the engine's worker reads the text into the board's
+  solid: the library of footprints is in the bundle of the board engine's
+  libraries, which the worker of worlds loads for the first world that
+  names a board, and not before. A world without a board loads nothing of
+  boards. Where the bundle cannot be loaded, the board fails alone, in
+  words that say so, and the other objects are drawn.
+- The card and the view follow the board file: a change of it, and a
+  board file that appears or goes, builds the world again, and the kept
+  picture of a world records the board file with the files the world
+  uses. A selected face of a board is told to agents as a face of any
+  object is, with its step, the part or the hole of the board it is
+  (`U1.end`); the panel of numbers shows where the board stands, and no
+  step, since a board's steps are in no world file.
 
 ## How near objects come
 
@@ -604,15 +612,17 @@ this command.
 - A world with an error of the file shows the grey face with the first
   error's words, and under them its place and line.
 - A world with an error of a step shows what built, and a mark at its lower
-  left corner. The mark's hover says how many steps failed, and how many
-  bodies are not one closed solid.
+  left corner. The mark's hover says how many steps failed, how many
+  bodies are not closed solids, and how many bodies are closed and in
+  several pieces that do not touch: "1 body is in several pieces".
 - An object that could not be taken from its file
   ([objects from other files](#objects-from-other-files)) is counted in
   the mark as a failed step is, in words of its own: "1 object could not
   be built". Two objects that share space
   ([objects that share space](#objects-that-share-space)) mark the card
   too: "1 pair of objects shares space". The hover says each count that is
-  not zero, in this order: steps, objects, bodies, pairs.
+  not zero, in this order: steps, objects, bodies that are not closed,
+  bodies in several pieces, pairs.
 - A world of which nothing built shows the grey face with the error of the
   first step that failed and its place; a world without an object says "No
   objects". When the first thing that failed is an object that could not
@@ -696,8 +706,11 @@ besides Source.
   place and line, and Source is one click away; the look is kept for the
   file put right, and nothing is selected. Errors of steps are listed in a
   strip at the top of the view, one line each (`shell: feet:` and the
-  error), with a line for a body that is not one closed solid, and a click
-  on one selects its object, whose edges are drawn stronger. An object
+  error), with a line for a body that is not one closed solid (`lid: The
+  body is not one closed solid.`) and for a body that is closed and in
+  several pieces, which says how many (`lid: The body is in 4 pieces that
+  do not touch.`), and a click on one selects its object, whose edges are
+  drawn stronger. An object
   that could not be taken from its file is a line of the strip too, its
   name and the error (`lid: The file lid.world.json is not there or cannot
   be read.`), and the other objects are drawn. After these lines the strip
@@ -1078,6 +1091,14 @@ theme's colour of an error, as the strip's words have.
   records (the lines of objects and pairs, the `file` of a part), and the
   view with what draws it replaced (a change of a part builds again and
   keeps the look).
+- Unit tests of a board in a world in the window: the board file read as
+  text with the files a world uses, once, from the folder of the file that
+  names it, through a world file too, and a board that is not there; the
+  view and the picture service, with the engine replaced, give the engine
+  the text, follow the board file, and keep it among the files of the
+  kept picture. The smoke suite `boards` builds a tray with the measured
+  board on the card of the world, with the engine's libraries loaded by
+  the worker of worlds, changes the board, and takes the board away.
 - The smoke suite `worlds` in a fixture workspace: criteria 7 to 9, with
   the picture read back from the window; and, with a world of two files,
   criterion 14 for the open view and for the card, each within two

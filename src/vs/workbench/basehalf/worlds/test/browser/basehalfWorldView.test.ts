@@ -6,6 +6,9 @@
 import assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
+import { VSBuffer } from '../../../../../base/common/buffer.js';
+import { Schemas } from '../../../../../base/common/network.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BASEHALF_HOVER_ATTRIBUTE } from '../../../ui/common/basehalfHover.js';
 import { baseHalfWorldOpeningDirection, fitBaseHalfWorldLook } from '../../common/basehalfWorldLook.js';
@@ -172,6 +175,45 @@ suite('BaseHalf: the world view of Card Detail', () => {
 		await opened;
 		await until(() => root.getAttribute('data-world-state') === 'built', 'the world of the build that ran');
 		assert.deepStrictEqual([engine.builds.length, scene.bodies.length, root.getAttribute('data-world-builds')], [1, 2, '1']);
+	});
+
+	test('a world that names a board gives the engine the board\'s text, draws the board, and follows the board file as it follows a part', async () => {
+		const world = JSON.stringify({ world: 1, objects: [{ name: 'tray', steps: [{ name: 'floor', do: 'box', from: [-30, -20, 0], to: [30, 20, 2] }] }, { name: 'pcb', board: 'boards/main.board.json', at: [-23, -15, 3] }] });
+		const board = URI.from({ scheme: Schemas.inMemory, path: '/device/boards/main.board.json' });
+		const { view, root, scene, engine, state, until, fileService } = await createView(world);
+		await fileService.writeFile(board, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [46, 30] } }'));
+		await view.open(state);
+		const strip = root.querySelector<HTMLElement>('.basehalf-world-view-problems')!;
+		assert.deepStrictEqual({
+			state: root.getAttribute('data-world-state'),
+			// The window read the board as text, by its path from the world's folder: the engine reads it as a board.
+			boards: [...engine.wanted[0].boards ?? []],
+			bodies: scene.bodies.map(body => !!body),
+			wide: scene.bodies[1]!.mesh.positions.includes(23),
+			strip: strip.classList.contains('hidden')
+		}, {
+			state: 'built',
+			boards: [['/device/boards/main.board.json', '{ "board": 1, "outline": { "rect": [46, 30] } }']],
+			bodies: [true, true],
+			wide: true,
+			strip: true
+		});
+		view.zoomBy(2);
+		await new Promise<void>(resolve => mainWindow.requestAnimationFrame(() => resolve()));
+		const look = scene.look!;
+
+		// An agent makes the board wider: the world file is as it was, and the world is built again from where it is seen.
+		await fileService.writeFile(board, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [50, 30] } }'));
+		await until(() => root.getAttribute('data-world-builds') === '2', 'the build after the board changed');
+		assert.deepStrictEqual([scene.bodies[1]!.mesh.positions.includes(27), scene.look], [true, look]);
+
+		// The board file goes: the board alone is not built, and the strip says why.
+		await fileService.del(board);
+		await until(() => root.getAttribute('data-world-builds') === '3', 'the build after the board went');
+		assert.deepStrictEqual({ lines: [...strip.children].map(line => line.textContent), bodies: scene.bodies.map(body => !!body) }, {
+			lines: ['pcb: The file boards/main.board.json is not there or cannot be read.'],
+			bodies: [true, false]
+		});
 	});
 
 	test('a world that uses another file builds with it, and a change of that file builds again and keeps the look', async () => {

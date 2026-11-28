@@ -170,8 +170,8 @@ suite('BaseHalfWorldPictureService', () => {
 				height: 30
 			}],
 			forgotten: [],
-			made: { picture: { resource: PICTURE.with({ query: 'basehalfWorldPicture=2%3A10-200' }).toString(), width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0 },
-			entry: { version: '2:10-200', picture: { width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0 },
+			made: { picture: { resource: PICTURE.with({ query: 'basehalfWorldPicture=3%3A10-200' }).toString(), width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
+			entry: { version: '3:10-200', picture: { width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
 			known: [true, undefined, true]
 		});
 
@@ -201,11 +201,11 @@ suite('BaseHalfWorldPictureService', () => {
 
 		const made = await service.picture(WORLD, '10-200');
 		assert.deepStrictEqual({ made, where: [first.path, first.line], builds: engine.builds.length, entry: await entry(), picture: await fileService.exists(PICTURE) }, {
-			made: { ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: first.message, path: 'objects[0].steps[1].radius', line: 6 } },
+			made: { ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: first.message, path: 'objects[0].steps[1].radius', line: 6 } },
 			where: ['objects[0].steps[1].radius', 6],
 			builds: 0,
 			// The words are kept: the next window says them without reading the file.
-			entry: { version: '2:10-200', ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: first.message, path: 'objects[0].steps[1].radius', line: 6 } },
+			entry: { version: '3:10-200', ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: first.message, path: 'objects[0].steps[1].radius', line: 6 } },
 			picture: false
 		});
 
@@ -234,7 +234,7 @@ suite('BaseHalfWorldPictureService', () => {
 			picture: true,
 			problem: undefined,
 			ok: true,
-			kept: '2:10-200'
+			kept: '3:10-200'
 		});
 	});
 
@@ -262,9 +262,9 @@ suite('BaseHalfWorldPictureService', () => {
 		}, {
 			same: true,
 			heights: [30, 45],
-			version: 'basehalfWorldPicture=2%3A11-200',
+			version: 'basehalfWorldPicture=3%3A11-200',
 			known: [undefined, true, true],
-			kept: '2:11-200'
+			kept: '3:11-200'
 		});
 	});
 
@@ -299,9 +299,9 @@ suite('BaseHalfWorldPictureService', () => {
 			kept: (await entry())?.version
 		}, {
 			heights: [45],
-			version: 'basehalfWorldPicture=2%3A11-200',
+			version: 'basehalfWorldPicture=3%3A11-200',
 			known: [undefined, true, true],
-			kept: '2:11-200'
+			kept: '3:11-200'
 		});
 
 		// An entry whose picture is gone is made again.
@@ -326,22 +326,62 @@ suite('BaseHalfWorldPictureService', () => {
 		engine.answers = () => ({ ok: false, objects: [builtObject([{ name: 'body', state: 'built' }, { name: 'corners', state: 'built' }], false)], interferences: [], picture: drawnPicture(), took: 1 });
 		const open = await service.picture(WORLD, '12-200');
 
+		// A body that is closed and in several pieces is drawn, and counted apart from one that is not closed.
+		engine.answers = () => ({ ok: false, objects: [{ ...builtObject([{ name: 'body', state: 'built' }, { name: 'corners', state: 'built' }]), bounds: { min: [0, 0, 0], max: [40, 20, 30], closed: true, pieces: 4 } }], interferences: [], picture: drawnPicture(), took: 1 });
+		const pieced = await service.picture(WORLD, '12-201');
+
 		// A world without objects builds, and has nothing to draw.
 		await write('{ "world": 1, "objects": [] }');
 		engine.answers = () => ({ ok: true, objects: [], interferences: [], picture: undefined, took: 1 });
 		const empty = await service.picture(WORLD, '13-29');
 
 		assert.deepStrictEqual({
-			marked: { picture: !!marked.picture, ok: marked.ok, failedSteps: marked.failedSteps, openBodies: marked.openBodies, problem: marked.problem },
+			marked: { picture: !!marked.picture, ok: marked.ok, failedSteps: marked.failedSteps, openBodies: marked.openBodies, piecedBodies: marked.piecedBodies, problem: marked.problem },
 			nothing,
-			open: { picture: !!open.picture, ok: open.ok, failedSteps: open.failedSteps, openBodies: open.openBodies },
+			open: { picture: !!open.picture, ok: open.ok, failedSteps: open.failedSteps, openBodies: open.openBodies, piecedBodies: open.piecedBodies },
+			pieced: { picture: !!pieced.picture, ok: pieced.ok, openBodies: pieced.openBodies, piecedBodies: pieced.piecedBodies },
 			empty
 		}, {
-			marked: { picture: true, ok: false, failedSteps: 1, openBodies: 0, problem: undefined },
-			nothing: { ok: false, failedSteps: 1, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'nothingBuilt', message: 'A box has three sides longer than nothing.', path: 'objects[0].steps[0]', line: 5 } },
-			open: { picture: true, ok: false, failedSteps: 0, openBodies: 1 },
-			empty: { ok: true, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'noObjects', message: '' } }
+			marked: { picture: true, ok: false, failedSteps: 1, openBodies: 0, piecedBodies: 0, problem: undefined },
+			nothing: { ok: false, failedSteps: 1, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'nothingBuilt', message: 'A box has three sides longer than nothing.', path: 'objects[0].steps[0]', line: 5 } },
+			open: { picture: true, ok: false, failedSteps: 0, openBodies: 1, piecedBodies: 0 },
+			pieced: { picture: true, ok: false, openBodies: 0, piecedBodies: 1 },
+			empty: { ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'noObjects', message: '' } }
 		});
+	});
+
+	test('a world that names a board gives the engine the board\'s text, and a board that changes is told as a part is', async () => {
+		const BOARD = URI.file('/workspace/parts/main.board.json');
+		await write('{ "world": 1, "objects": [ { "name": "pcb", "board": "main.board.json" } ] }');
+		await fileService.writeFile(BOARD, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [46, 30] } }'));
+		const { service, engine } = openWindow();
+		const changes: string[] = [];
+		store.add(service.onDidChangeWorld(world => changes.push(world.path)));
+		await service.picture(WORLD, '10-200');
+		const kept = await entry();
+		assert.deepStrictEqual({
+			boards: [...engine.builds[0].wanted.boards ?? []],
+			// The board file is among the files the kept picture is of.
+			used: kept?.used?.map(file => [file.path, file.version !== undefined])
+		}, {
+			boards: [[BOARD.path, '{ "board": 1, "outline": { "rect": [46, 30] } }']],
+			used: [[BOARD.path, true]]
+		});
+
+		// An agent changes the board: who draws the world's card is told, and the next picture is built with the board as it is now.
+		await fileService.writeFile(BOARD, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [50, 30] } }'));
+		await until(() => changes.length === 1);
+		await service.picture(WORLD, '10-200');
+		assert.deepStrictEqual([changes, engine.builds.length, engine.builds[1].wanted.boards?.get(BOARD.path)], [[WORLD.path], 2, '{ "board": 1, "outline": { "rect": [50, 30] } }']);
+
+		// The next window does not hold the picture made before the board changed for the world's.
+		const next = openWindow();
+		await next.service.picture(WORLD, '10-200');
+		assert.strictEqual(next.engine.builds.length, 0);
+		await fileService.writeFile(BOARD, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [52, 30] } }'));
+		const later = openWindow();
+		await later.service.picture(WORLD, '10-200');
+		assert.strictEqual(later.engine.builds.length, 1);
 	});
 
 	test('a picture is of the world and of the files it uses: a part that changes is told, and the next picture is built with what it holds then', async () => {
@@ -385,7 +425,7 @@ suite('BaseHalfWorldPictureService', () => {
 		}, {
 			lids: [2, 12],
 			used: [{ path: LID.path, version: second }],
-			version: '2:10-200',
+			version: '3:10-200',
 			address: true,
 			known: [true, true],
 			told: 1,
@@ -462,11 +502,11 @@ suite('BaseHalfWorldPictureService', () => {
 			kept: { ...kept, used: kept?.used?.length },
 			nothing
 		}, {
-			marked: { picture: true, ok: false, failedSteps: 0, openBodies: 0, failedObjects: 1, interferences: 1 },
+			marked: { picture: true, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 1 },
 			// The counts are kept, so that the next window marks the card without building.
-			kept: { version: '2:10-200', used: 1, picture: { width: 8, height: 6 }, ok: false, failedSteps: 0, openBodies: 0, failedObjects: 1, interferences: 1 },
+			kept: { version: '3:10-200', used: 1, picture: { width: 8, height: 6 }, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 1 },
 			// The error names the file, and its place is where the world names the object.
-			nothing: { ok: false, failedSteps: 0, openBodies: 0, failedObjects: 1, interferences: 0, problem: { kind: 'nothingBuilt', message: missing, path: 'objects[0]', line: 4 } }
+			nothing: { ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 0, problem: { kind: 'nothingBuilt', message: missing, path: 'objects[0]', line: 4 } }
 		});
 	});
 
@@ -478,7 +518,7 @@ suite('BaseHalfWorldPictureService', () => {
 		// This window does not try again for the same version of the file.
 		const again = await first.service.picture(WORLD, '10-200');
 		assert.deepStrictEqual({ made, again: again === made, builds: first.engine.builds.length, kept: [await fileService.exists(ENTRY), await fileService.exists(PICTURE)] }, {
-			made: { ok: false, failedSteps: 0, openBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'engine', message: 'The engine did not start: its module is missing.' } },
+			made: { ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'engine', message: 'The engine did not start: its module is missing.' } },
 			again: true,
 			builds: 1,
 			kept: [false, false]
@@ -492,6 +532,6 @@ suite('BaseHalfWorldPictureService', () => {
 		// A file that is gone is not read: the card says so, and nothing is built.
 		await fileService.del(WORLD);
 		const gone = await second.service.picture(WORLD, '11-0');
-		assert.deepStrictEqual([gone.problem?.kind, gone.picture, second.engine.builds.length, (await entry())?.version], ['unreadable', undefined, 1, '2:10-200']);
+		assert.deepStrictEqual([gone.problem?.kind, gone.picture, second.engine.builds.length, (await entry())?.version], ['unreadable', undefined, 1, '3:10-200']);
 	});
 });

@@ -284,7 +284,7 @@ suite('BaseHalfAgentSkill', () => {
 			exampleParts: reading.board?.parts.map(part => part.name),
 			exampleNets: reading.board?.nets.map(net => net.name),
 			// What a board file holds, what the check finds, and the three forms of the command.
-			untold: ['`outline`', '`rules`', '`holes`', '`footprint`', '`pins`', '"pads"', '"check"', '"picture"', '"export"', '`connected`', '`clear`', '`wide`', '`inside`', '`parts`', '`findings`', 'parts.csv', 'positions.csv']
+			untold: ['`outline`', '`rules`', '`holes`', '`footprint`', '`pins`', '"pads"', '"check"', '"picture"', '"export"', '`connected`', '`clear`', '`wide`', '`inside`', '`parts`', '`findings`', 'parts.csv', 'positions.csv', 'selected: "board"', '`part`', '`net`', '`pin`']
 				.filter(word => !section.includes(word)),
 			inDescription: BASEHALF_AGENT_SKILL_DESCRIPTION.includes('`.board.json`')
 		}, {

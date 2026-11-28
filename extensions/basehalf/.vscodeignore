@@ -10,6 +10,8 @@ world-engine-src/**
 esbuild.worldEngine.mts
 board-engine-src/**
 esbuild.boardEngine.mts
+board-worker-src/**
+esbuild.boardWorker.mts
 world-view-vendor-src/**
 esbuild.worldViewVendor.mts
 test/**

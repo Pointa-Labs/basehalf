@@ -15,6 +15,7 @@ import {
 	baseHalfCanvasGenerationCardSize,
 	baseHalfCanvasNewCardSize,
 	baseHalfCanvasPictureKind,
+	baseHalfCanvasShowsBoard,
 	baseHalfCanvasShowsWorld,
 	IBaseHalfCanvasItem
 } from '../../common/basehalfCanvasModel.js';
@@ -36,6 +37,7 @@ import { TokenizationRegistry } from '../../../../../editor/common/languages.js'
 import { PLAINTEXT_LANGUAGE_ID } from '../../../../../editor/common/languages/modesRegistry.js';
 import { BASEHALF_ITEM_RULES_WITHOUT_SETTINGS, baseHalfShownEntries } from '../../../workspace/common/basehalfItemRules.js';
 import { isBaseHalfMarkdownResource } from '../../../workspace/common/basehalfItems.js';
+import { baseHalfBoardFaceLabel } from '../../../boards/common/basehalfBoardCardText.js';
 import { baseHalfWorldFaceLabel } from '../../../worlds/common/basehalfWorldCardText.js';
 
 /**
@@ -228,8 +230,8 @@ export class BaseHalfCanvasPreviews {
 			if (!baseHalfCanvasItemsShareFileVersion(face.movedFrom, item)) {
 				return undefined;
 			}
-			// A picture, a video, a sound, a PDF, a book, or a world names its file: its face is the file's at its new name, which reads nothing.
-			return face.preview.kind === 'media' || face.preview.kind === 'world' ? this.mediaPreview(item) : face.preview;
+			// A picture, a video, a sound, a PDF, a book, a world, or a board names its file: its face is the file's at its new name, which reads nothing.
+			return face.preview.kind === 'media' || face.preview.kind === 'world' || face.preview.kind === 'board' ? this.mediaPreview(item) : face.preview;
 		}
 		return item.kind === 'file' && face.written && sameFileVersion(face.written, item.stat) ? face.preview : undefined;
 	}
@@ -250,14 +252,19 @@ export class BaseHalfCanvasPreviews {
 	}
 
 	/**
-	 * The face of a picture, a video, a sound, a PDF, a book, or a world, which
-	 * reads nothing of the file: it names the file at its version, and a world
-	 * its file alone. Nothing for another kind of file.
+	 * The face of a picture, a video, a sound, a PDF, a book, a world, or a
+	 * board, which reads nothing of the file: it names the file at its
+	 * version, and a world or a board its file alone. Nothing for another
+	 * kind of file.
 	 */
 	mediaPreview(item: IBaseHalfCanvasItem): BaseHalfCanvasCardPreview | undefined {
 		// A world file is text by its extension: it is asked for first (worlds, "The card").
 		if (baseHalfCanvasShowsWorld(item)) {
 			return { kind: 'world', text: baseHalfWorldFaceLabel(), resource: item.stat.resource };
+		}
+		// A board file is text by its extension too (boards, "The card").
+		if (baseHalfCanvasShowsBoard(item)) {
+			return { kind: 'board', text: baseHalfBoardFaceLabel(), resource: item.stat.resource };
 		}
 		// The canvas shows the files that Card Detail shows (architecture invariants, "Product shell").
 		const mediaKind = item.kind === 'file' ? baseHalfRenderableContentKind(item.stat.resource) : undefined;

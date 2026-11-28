@@ -31,6 +31,7 @@ per feature:
 | `cardDetail/` | Card Detail and its projections | Roadmap tracks 2 and 5, [formats of a note](../specs/note-formats.md) |
 | `documents/` | PDFs and books: which files they are, their covers and the cache that keeps them, the readers of covers, and the book reader's page | [PDFs and books](../specs/documents-and-books.md) |
 | `worlds/` | Worlds: which files are worlds, the engine in the window (its worker and the service that builds through it), the picture of a world for its card, and the world view of Card Detail with the parts by which a hand changes a world: the panel of numbers, the arrows that move an object, and the writing of each change. The engine itself, which the command for agents runs too, is `platform/basehalfWorlds/` | [Worlds](../specs/worlds.md) |
+| `boards/` | Boards in the window: which files are boards, the engine's worker and the service that builds through it, the picture of a board for its card, and the board view of Card Detail with its look, what a click meets, and what it draws. The engine itself, which the command for agents runs too, is `platform/basehalfBoards/` | [Boards](../specs/boards.md) |
 | `changes/` | What git says about a file as BaseHalf's surfaces read it, the Changes view of Card Detail with a picture's two versions, and what the rows of Source Control open | [The changes of a file](../specs/changes-of-a-file.md) |
 | `agentArea/` | The Agent Area, its terminal, the agent skill, the selection agents can see, and the registry of the capabilities agents read | [Agent Area terminal](../specs/agent-area-terminal.md), [agent skill](../specs/agent-skill.md), [selection for agents](../specs/selection-for-agents.md) |
 | `generation/` | Generation cards of images, videos, and sounds: their drafts and generation information, the task records, the model catalog as the window receives it, the providers' settings, and the Providers page | [Generation cards](../specs/generation-cards.md), [providers and the model catalog](../specs/providers.md) |
@@ -89,7 +90,14 @@ history still finds its file.
   a world reaches it as the steps of a solid, which
   `basehalfBoards/common/basehalfBoardSolid.ts` makes, among the files a
   world uses. Only the command of worlds, in `node/`, imports the loader
-  of the libraries, and loads them when a world names a board. The
+  of the libraries, and loads them when a world names a board; in a
+  window, the worker of worlds (`extensions/basehalf/world-engine-src/`)
+  reads the text of a board with what makes its solid, and loads the
+  bundle of the libraries for the first world that names one. The window's
+  worker that builds boards is `extensions/basehalf/board-worker-src/`,
+  built into `extensions/basehalf/board-worker-out/boardWorker.js`: it
+  holds BaseHalf's own part of the engine and loads the same bundle of the
+  libraries, so that nothing of the window's own code holds them. The
   libraries are reached through one module,
   `extensions/basehalf/board-engine-src/`, which is built into the bundle
   `extensions/basehalf/board-engine-out/boardEngine.js`; no file under `src/`
@@ -112,8 +120,8 @@ BaseHalf's folders are in an order, from the bottom:
 
 | Layer | The order of its folders |
 | --- | --- |
-| `common/` | `workspace`, `ui`, `comments`, `playback`, `cardDetail`, `navigation`, `mediaEdit`, `markdown`, `agentArea`, `generation`, `references`, `documents`, `worlds`, `canvas`, `canvasContrib/*`, `changes`, `clipboard`, `sequence`, `shell`, `upkeep` |
-| `browser/` and `electron-browser/` | `workspace`, `ui`, `comments`, `playback`, `navigation`, `clipboard`, `documents`, `markdown`, `mediaEdit`, `cardDetail`, `worlds`, `changes`, `references`, `upkeep`, `generation`, `canvas`, `canvasContrib/*`, `sequence`, `agentArea`, `shell` |
+| `common/` | `workspace`, `ui`, `comments`, `playback`, `cardDetail`, `navigation`, `mediaEdit`, `markdown`, `agentArea`, `generation`, `references`, `documents`, `worlds`, `boards`, `canvas`, `canvasContrib/*`, `changes`, `clipboard`, `sequence`, `shell`, `upkeep` |
+| `browser/` and `electron-browser/` | `workspace`, `ui`, `comments`, `playback`, `navigation`, `clipboard`, `documents`, `markdown`, `mediaEdit`, `cardDetail`, `worlds`, `boards`, `changes`, `references`, `upkeep`, `generation`, `canvas`, `canvasContrib/*`, `sequence`, `agentArea`, `shell` |
 
 - In its own layer, a module of a folder imports only folders that come
   before its folder in that layer's order.

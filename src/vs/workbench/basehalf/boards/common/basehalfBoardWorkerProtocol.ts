@@ -1,0 +1,110 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import type { IBaseHalfBoardCheck } from '../../../../platform/basehalfBoards/common/basehalfBoardCheck.js';
+import type { IBaseHalfBoardCopper } from '../../../../platform/basehalfBoards/common/basehalfBoardCopper.js';
+import type { BaseHalfBoardSide, IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import type { IBaseHalfBoardLayout } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
+
+/**
+ * What the window and its worker that builds boards say to each other
+ * (docs/specs/boards.md, "The card": the picture is made in a worker that
+ * holds the engine). The worker's bundle imports this module, so it imports
+ * nothing but the types of the engine, which leave no code behind.
+ */
+
+/** The worker says this once, when its own code is loaded and it can hear the window. The window then sends the start. */
+export const BASEHALF_BOARD_WORKER_LOADED = 'basehalf.board.loaded';
+/** The worker says this once, when the engine's libraries are loaded. */
+export const BASEHALF_BOARD_WORKER_READY = 'basehalf.board.ready';
+/** The worker says this when it could not start, with `message`. */
+export const BASEHALF_BOARD_WORKER_FAILED = 'basehalf.board.failed';
+
+/** The first message to the worker: where the bundle of the engine's libraries is. */
+export interface IBaseHalfBoardWorkerStart {
+	readonly type: 'basehalf.board.start';
+	readonly engineUrl: string;
+}
+
+export interface IBaseHalfBoardPictureRequest {
+	readonly width: number;
+	readonly height: number;
+	/** The side the board is seen from. */
+	readonly side: BaseHalfBoardSide;
+	/** Whether the ground the engine draws on is taken out, so that the picture is clear around the board, as a card shows it. */
+	readonly clear: boolean;
+}
+
+export interface IBaseHalfBoardBuildRequest {
+	readonly type: 'basehalf.board.build';
+	readonly id: number;
+	/** The text of the board file. The same text gives the same copper, so the worker keeps what it built of a text. */
+	readonly text: string;
+	/** Asks for a picture of the built board. */
+	readonly picture: IBaseHalfBoardPictureRequest | undefined;
+	/** Asks for the board as it was built: where everything lies, the copper, and what the check found. */
+	readonly board: boolean;
+}
+
+export type BaseHalfBoardWorkerRequest = IBaseHalfBoardWorkerStart | IBaseHalfBoardBuildRequest;
+
+/** What the view says of a part beside its place: what its file gives it. */
+export interface IBaseHalfBoardPartData {
+	readonly name: string;
+	/** What is printed in the list of parts: `10uF`. */
+	readonly value: string | undefined;
+	/** The name of its footprint, or nothing for a footprint whose pads the file gives. */
+	readonly footprint: string | undefined;
+}
+
+/** A board as the engine built it: what the board view draws and points in. */
+export interface IBaseHalfBoardBuiltData {
+	readonly layout: IBaseHalfBoardLayout;
+	/** The copper that was checked. */
+	readonly copper: IBaseHalfBoardCopper;
+	readonly check: IBaseHalfBoardCheck;
+	/** Each part of the file, in its order, which is the order of the layout's parts. */
+	readonly parts: readonly IBaseHalfBoardPartData[];
+}
+
+export interface IBaseHalfBoardPictureData {
+	readonly width: number;
+	readonly height: number;
+	/** Red, green, blue, and opacity for each point, row by row from the top. */
+	readonly pixels: Uint8ClampedArray;
+	/** The width and the height of what the picture frames, the board with its parts, in millimetres. */
+	readonly frame: readonly [number, number];
+}
+
+export type BaseHalfBoardBuildReply =
+	| {
+		readonly type: 'basehalf.board.built';
+		readonly id: number;
+		/** What is wrong with the file, for a file that is no board: nothing was built then. */
+		readonly errors: readonly IBaseHalfBoardFileError[] | undefined;
+		/** Whether every net is connected and the check found nothing. */
+		readonly ok: boolean;
+		/** How many nets are not connected. */
+		readonly unconnected: number;
+		/** How many findings the check has beside those that say a net is not connected. */
+		readonly findings: number;
+		/** For a board whose copper was not drawn to the end: why. */
+		readonly routing: string | undefined;
+		readonly board: IBaseHalfBoardBuiltData | undefined;
+		readonly picture: IBaseHalfBoardPictureData | undefined;
+		/** How long the worker took, in milliseconds: nearly nothing for a text it had built before. */
+		readonly took: number;
+	}
+	| {
+		/** The engine itself failed, which no file should bring about. */
+		readonly type: 'basehalf.board.broke';
+		readonly id: number;
+		readonly message: string;
+	};
+
+export function isBaseHalfBoardBuildReply(value: unknown): value is BaseHalfBoardBuildReply {
+	const type = (value as { readonly type?: unknown } | undefined)?.type;
+	return type === 'basehalf.board.built' || type === 'basehalf.board.broke';
+}

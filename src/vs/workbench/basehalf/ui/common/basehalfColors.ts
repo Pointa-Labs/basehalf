@@ -204,6 +204,11 @@ export const BASEHALF_WORLD_AXIS_Y = register('worldAxisY', '#2fa84f', '#2fa84f'
 export const BASEHALF_WORLD_AXIS_Z = register('worldAxisZ', '#2f7de1', '#2f7de1', localize('basehalf.color.worldAxisZ', "The arrow that moves an object along z in the view of a world."));
 export const BASEHALF_WORLD_AXIS_RIM = register('worldAxisRim', '#ffffff', '#ffffff', localize('basehalf.color.worldAxisRim', "The rim around an arrow that moves an object in the view of a world, which keeps it apart from a body of its own colour."));
 
+// The view of a board (boards, "The board view"). The board, its copper, and its pads have the board's own colours
+// under every kind of theme, so the rim BaseHalf draws around what is selected lies on the user's material and is
+// the same under every kind: a white that the dark board, the red and the blue copper, and the pads all stand off from.
+export const BASEHALF_BOARD_SELECTED = register('boardSelected', '#ffffff', '#ffffff', localize('basehalf.color.boardSelected', "The rim around a selected part or net in the view of a board."));
+
 // The button that ends an edit of a picture, a video, or a sound.
 export const BASEHALF_EDIT_MODE_BACKGROUND = register('editModeBackground', '#ffd60a', '#f5c400', localize('basehalf.color.editModeBackground', "The button that ends an edit of a picture, a video, or a sound, and the frame of what is kept."));
 export const BASEHALF_EDIT_MODE_FOREGROUND = register('editModeForeground', '#1c1c1e', '#1c1c1e', localize('basehalf.color.editModeForeground', "The words on the button that ends an edit."));

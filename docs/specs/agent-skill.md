@@ -260,7 +260,9 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     holes, what a part and a net hold, footprints by name and as pads, and
     how a pin is written; that the agent places the parts; and the three
     forms of `basehalf --board` with what the report holds and the kinds of
-    finding. It holds whether or not the folder has `.bh/`. Its example is
+    finding; and that the record of what the user selected names a part,
+    or a net and the pin of a pad, of an open board (`selected: "board"`).
+    It holds whether or not the folder has `.bh/`. Its example is
     read by BaseHalf's own reader of board files in a test.
 
 The body describes where things are and what they mean. Following D36, it

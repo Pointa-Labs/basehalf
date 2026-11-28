@@ -17,9 +17,12 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * Changes when pictures are made differently, by this code or by the engine,
  * or when an entry records something else, so that every picture is made
  * again. 2: an entry records the files a world uses, and counts the objects
- * that could not be built and the pairs that share space.
+ * that could not be built and the pairs that share space. 3: a world with a
+ * board is built, with the board file among the files it uses, and an entry
+ * counts the bodies that are in several pieces apart from those that are not
+ * closed.
  */
-const PICTURE_FORMAT = 2;
+const PICTURE_FORMAT = 3;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the
@@ -62,8 +65,10 @@ export interface IBaseHalfWorldPictureEntry {
 	readonly ok: boolean;
 	/** How many steps failed. The steps after a failed one are not tried, and are not counted. */
 	readonly failedSteps: number;
-	/** How many bodies are not one closed solid. */
+	/** How many bodies are not closed solids. */
 	readonly openBodies: number;
+	/** How many bodies are closed and in several pieces that do not touch. */
+	readonly piecedBodies: number;
 	/** How many objects could not be taken from their file. */
 	readonly failedObjects: number;
 	/** How many pairs of objects share space, so that a card counts them without building again. */
@@ -132,7 +137,7 @@ export function parseBaseHalfWorldPictureEntry(raw: string): IBaseHalfWorldPictu
 	}
 	const entry = value as Partial<Record<keyof IBaseHalfWorldPictureEntry, unknown>> | null;
 	if (!entry || typeof entry !== 'object' || typeof entry.version !== 'string' || typeof entry.ok !== 'boolean'
-		|| !isCount(entry.failedSteps) || !isCount(entry.openBodies) || !isCount(entry.failedObjects) || !isCount(entry.interferences)) {
+		|| !isCount(entry.failedSteps) || !isCount(entry.openBodies) || !isCount(entry.piecedBodies) || !isCount(entry.failedObjects) || !isCount(entry.interferences)) {
 		return undefined;
 	}
 	const used = entry.used as readonly Partial<Record<keyof IBaseHalfWorldPictureUsedFile, unknown>>[] | undefined;
@@ -163,6 +168,7 @@ export function parseBaseHalfWorldPictureEntry(raw: string): IBaseHalfWorldPictu
 		ok: entry.ok,
 		failedSteps: entry.failedSteps,
 		openBodies: entry.openBodies,
+		piecedBodies: entry.piecedBodies,
 		failedObjects: entry.failedObjects,
 		interferences: entry.interferences,
 		...(problem ? {

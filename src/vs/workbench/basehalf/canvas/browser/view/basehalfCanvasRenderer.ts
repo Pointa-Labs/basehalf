@@ -113,7 +113,7 @@ export class BaseHalfCanvasRenderer {
 	 * ratio is known: a file's, which the window measures, and the one a
 	 * draft's settings choose, its kind's when they choose none (canvas card
 	 * placement, "The card of an image or a video has its picture's shape").
-	 * A PDF or a book has the ratio of its card, 3:4, and a world 4:3, without
+	 * A PDF or a book has the ratio of its card, 3:4, and a world or a board 4:3, without
 	 * measuring. It waits for the pictures of cards that appear, at most
 	 * {@link PICTURES_APPEAR_WAIT_MS}, so that their places are chosen with
 	 * their shape, and for a new version of the picture a card shows, so that
@@ -929,14 +929,14 @@ export class BaseHalfCanvasRenderer {
 
 	/**
 	 * A new version of a file that its card showed as a picture, a video, a
-	 * sound, or a world: the face of the new version at once, which reads
+	 * sound, a world, or a board: the face of the new version at once, which reads
 	 * nothing, so that the card changes from the old picture to the new one in
 	 * one drawing, without a loading face between them (canvas card placement,
 	 * "The size follows").
 	 */
 	private replacedMediaPreview(item: IBaseHalfCanvasItem): BaseHalfCanvasCardPreview | undefined {
 		const cached = this.view.renderedCardPreviewsByPath.get(item.path);
-		return cached?.preview.kind === 'media' || cached?.preview.kind === 'world' ? this.view.previews.mediaPreview(item) : undefined;
+		return cached?.preview.kind === 'media' || cached?.preview.kind === 'world' || cached?.preview.kind === 'board' ? this.view.previews.mediaPreview(item) : undefined;
 	}
 
 	cardVisualKey(item: IBaseHalfCanvasItem): string {
@@ -1037,6 +1037,18 @@ export class BaseHalfCanvasRenderer {
 			&& preview?.kind === 'world'
 			&& this.view.uriIdentityService.extUri.isEqual(cached.preview.resource, preview.resource)
 			&& this.view.cardRenderer.updateWorldFace(cached.element, item)) {
+			return true;
+		}
+		// A board card keeps its face while its file changes, as a world card does (boards, "The card").
+		if (cached
+			&& cached.sceneKey === sceneKey
+			&& cached.visualKey === visualKey
+			&& renameKeepsElement
+			&& !this.view.openBadgeFaces.has(item.path)
+			&& cached.preview?.kind === 'board'
+			&& preview?.kind === 'board'
+			&& this.view.uriIdentityService.extUri.isEqual(cached.preview.resource, preview.resource)
+			&& this.view.cardRenderer.updateBoardFace(cached.element, item)) {
 			return true;
 		}
 		const retainedNote = cached ? this.view.canvasNotePreviewMounts.get(cached.element) : undefined;

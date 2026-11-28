@@ -57,5 +57,7 @@ export const BASEHALF_AGENT_BOARDS_SECTION: readonly string[] = [
 	'',
 	'- `basehalf --board \'{"check": "main.board.json"}\'` routes the board, prints a report, and exits with 0 only when the board is `ok`: every net is one piece of copper and the check has no finding. `connected` says it for each net, with the pins left apart for one that is not. Each of the `findings` has a `kind` (`connected`, `clear`, `wide`, `inside`, or `parts`), the `nets` or `parts` it is about, where it is (`at`), and a `message` with the distance measured and the distance asked. Move parts apart, turn one, or widen the board, and check again.',
 	'- `basehalf --board \'{"picture": "main.board.json", "out": "main.png"}\'` writes a picture seen from the top, the copper of the two sides in two colours; `"side": "bottom"` shows the other side.',
-	'- `basehalf --board \'{"export": "main.board.json", "out": "fab"}\'` writes into the folder `fab` the Gerber and drill files, `parts.csv` (what to buy), and `positions.csv` (where each part is put), only for a board that is `ok`.'
+	'- `basehalf --board \'{"export": "main.board.json", "out": "fab"}\'` writes into the folder `fab` the Gerber and drill files, `parts.csv` (what to buy), and `positions.csv` (where each part is put), only for a board that is `ok`.',
+	'',
+	'When the user points at something on an open board, `.bh/cache/selection.yaml` has `selected: "board"` with the file\'s `path`, and for what is selected a `part` (the part\'s name), or a `net` and, for a pad, its `pin` (`U1.VIN`), with the `point` that was clicked in the board\'s millimetres. "This resistor" is that part, and "this trace" is that net.'
 ];

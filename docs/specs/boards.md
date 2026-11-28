@@ -1,7 +1,9 @@
 # Boards
 
 Status: Draft (2026-11-29; the first part: the board file, the engine that
-routes and checks it, and the command for agents)
+routes and checks it, and the command for agents; the second part, the same
+day: the card of a board, the board view, and a board on the card and in
+the view of a world)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
@@ -63,12 +65,6 @@ well-formed.
 
 Meant, each with its own part of this specification first:
 
-- The card of a board and the view it opens into are specified below
-  ([the card](#the-card), [the board view](#the-board-view)) and not built
-  yet.
-- A board as an object of a world, on the card and in the view (the
-  engine and the command have it:
-  [a board in a world](worlds.md#a-board-in-a-world)).
 - Moving a part by hand, and traces a person fixes in place.
 - More than two layers, copper areas, pairs of traces of matched length.
 - A drawing of the circuit (a schematic) made from the nets.
@@ -365,6 +361,39 @@ window:
 - When the engine itself fails, or the file cannot be read, the grey face
   says so in words. That is not kept.
 
+What the card is, where the list above leaves it open (decided 2026-11-29,
+with the card):
+
+- The picture is the engine's own, the one the command writes, at 960 by
+  720. The engine draws it on a light ground of its own, for an agent that
+  looks at a file. For a card that ground is taken away: a point of the
+  ground's colour becomes clear, and a point beside one whose colour is a
+  mix of the ground and one colour of the board, as the points at the rim
+  of the board and of a hole are, becomes that colour with its share of
+  the point. So the card's surface shows around the board and through its
+  holes under every theme, and the rim is smooth on a dark card. Every
+  other point is as the engine drew it.
+- The version of the engine, in the cache, is told from its two files in
+  the application: the time each was written and its size. A BaseHalf with
+  another engine makes every picture again, and one with the same engine
+  makes none.
+- The counts of the mark are the nets that are not connected and the
+  findings of the check beside those that say a net is not connected: such
+  a net is counted once. A board that is not `ok` with neither is one
+  whose copper was not drawn to the end, and its mark says that.
+- The sign of work stands at the lower right corner of the card. It shows
+  once a card has waited a second for its picture, also while the engine
+  is at another board, and it stands still with reduced motion.
+- The window builds one board at a time. The worker keeps what it built
+  of the six texts it was given last, so the card and the open view of one
+  file share one build, and a file written again with what it held costs
+  nothing. The worker ends after five minutes without work.
+- What is kept with a picture also records the width and the height of
+  what the picture frames, the board with its parts, by which the board
+  view lays the picture where it will draw the board.
+- A card that shows a kept picture asks nothing of the engine: the worker
+  is started by the first board that has to be built.
+
 ## The board view
 
 A board file opens in Card Detail in the board view, its only projection
@@ -417,8 +446,66 @@ besides Source.
   place and line; Source is one click away.
 - **The keyboard.** As the world view.
 
-Moving a part by hand, and a board in a world on the card and in the world
-view, come after this part.
+What the view is, where the list above leaves it open (decided 2026-11-29,
+with the view):
+
+- *What is drawn.* The order is the picture's, and over it the view draws
+  the outline of the place each part takes, a line of one pixel in the
+  colour of the lines printed beside parts, and the part's name on the
+  middle of its place, white on a dark plate, 0.75 mm high and never
+  smaller than 9 or larger than 14 pixels. The lines printed beside the
+  parts are not drawn: the outline of the place stands for them. A part
+  of the other side has a dashed outline and a fainter name. Nothing is
+  drawn behind the board, so Card Detail's background shows around it and
+  through its holes.
+- *Looking.* The zoom reads as a share of the size at which the board
+  last fitted the view, from 5% to 20,000%, and a press of Zoom In or
+  Zoom Out is a quarter. Top and Bottom turn the board over about the
+  line through the middle of the view: the place in the middle and the
+  zoom stay. The arrow keys move the board by 40 pixels. A drag with the
+  main button moves nothing and selects nothing: it is kept for moving a
+  part. The controls stand on a ground of the theme's, since the board
+  under them has the same colours under a light theme and a dark one.
+- *What a click meets.* First the copper of the side that is looked at,
+  with the vias and the pads that go through the board; then the part of
+  that side whose place holds the click; then the copper of the other
+  side, which shows where nothing of this side lies over it; then the
+  part of the other side. Among copper, what lies under the click is met,
+  a via before a pad and a pad before a trace, and else the nearest piece
+  within three pixels, so that a thin trace can be pointed at.
+- *A pad that no net names* selects its pin alone: the view says the pin
+  and "in no net", and the record has `pin` without `net`.
+- *Drawn stronger.* What is selected has a white rim of a pixel and a
+  half, the same under every theme, as the tint of a world's selected
+  face is. The copper and the pads of a selected net are drawn again over
+  all other copper, both sides of it, each piece with the rim; a selected
+  part has its outline two pixels wide in that white.
+- *The strip.* A net that is not connected is the finding that says so,
+  one line. When the copper was not drawn to the end, the reason is the
+  first line, and has no place to show. A click on a line that has a
+  place puts the ring there and turns the view to the side the finding is
+  on when it shows the other. The ring stays until another line is
+  clicked, a click in the board, Escape, or a build in which the finding
+  is gone. Escape clears the selection and the ring together. The marks
+  of findings, of both sides, and the ring are drawn last. A finding is
+  often on the middle of a part, where its name is: a name that a mark
+  would lie on stands under the mark, so that both can be read.
+- *While building.* The words "Drawing the copper" stand at the bottom
+  right. During the first build the card's picture stands where the board
+  will be drawn, at the size at which its board is the size of the fitted
+  board, when the window has that picture; Card Detail fades in with the
+  board when it is built within half a second, and with that picture
+  otherwise.
+- *The keys* that zoom are the commands Zoom Board In, Zoom Board Out,
+  and Fit Board to View, which act while the view has the keyboard
+  ([each part zooms by itself](zoom.md)).
+- *The status bar* names what is selected as the view does: the part, the
+  net, or the net and the pin of a pad (`GND: U1.GND`); with nothing
+  selected, the board's name.
+
+Moving a part by hand comes after this part. A board in a world is on the
+world's card and in the world view
+([a board in a world](worlds.md#a-board-in-a-world)).
 
 ## The engine and what ships
 
@@ -437,6 +524,14 @@ view, come after this part.
   [what the package holds](what-the-package-holds.md). The command loads it
   from the application; the rest of the engine is
   `src/vs/platform/basehalfBoards/`.
+- The window's worker that builds boards is a bundle of its own,
+  `extensions/basehalf/board-worker-src/`, built into
+  `extensions/basehalf/board-worker-out/boardWorker.js` (48 KiB). It holds
+  BaseHalf's own part of the engine, the reader, the layout, the check,
+  and the picture, and loads the bundle of the libraries when the window
+  starts it. The worker of worlds loads the same bundle of libraries for
+  the first world that names a board. The window's side is
+  `src/vs/workbench/basehalf/boards/`.
 - The build of the bundle fails when the bundle holds one of the router's
   two pipelines that ask a server, their hosts, or a call of the network.
 - The router's package for debug pictures is left out of the bundle: the
@@ -471,6 +566,10 @@ view, come after this part.
   until a larger one was measured.
 - Routing a board is given 60 seconds; a board that takes longer is reported
   with the nets that were not finished.
+- One window builds one board at a time, in a worker, and the newest change
+  of a file replaces a build that has not begun. A board that the router
+  works long at holds up the cards behind it, which show their sign of
+  work.
 
 ## Acceptance criteria
 
@@ -516,6 +615,35 @@ view, come after this part.
   ([worlds](worlds.md#verification)).
 - A test of the command in a folder of its own, which reads the Gerber and
   drill files back with a reader of its own: criterion 5.
+- Unit tests of the window's side without the engine's libraries, on a
+  board whose copper is written by hand: the look (fitting gives the
+  picture's framing, the bottom keeps `x` to the right, a zoom keeps the
+  place under the pointer), what a click meets on both sides, what is
+  drawn and in which order, what the view records for agents and keeps
+  through a build, the lines of the strip, the words of the card, what is
+  kept of a picture, the ground taken out of the engine's picture, and
+  the service that starts the worker with the first build and builds one
+  board at a time (criterion 10); the picture service with the engine
+  replaced; the card's face; and the view with what draws it replaced:
+  opening, a click on a part, a pad, a trace, and nothing, Escape, Top and
+  Bottom, the controls and the keys, a change of the file, the strip and
+  the ring, an error of the file, a failure of the engine, and the first
+  build.
+- The smoke suite `boards` in a fixture workspace, with the engine's
+  libraries: criterion 10, by the marks the window sets when the worker
+  starts and when the libraries are loaded, and by the count of the
+  window's workers; criterion 7, with the picture read back from the card;
+  criterion 8, with the record read from the workspace, the trace of GND
+  found by clicking the traces of the top, and the pad J2.GND met from
+  both sides; criterion 9; and a world that names a board, on its card.
+- Measured on 2026-11-29 on one machine, in the window: the card of the
+  measured board showed its changed picture 666 and 679 ms after the file
+  was rewritten; the first card of a window showed its picture 0.9 to 3 s
+  after its folder was opened, with the worker and the libraries started
+  for it; a kept picture showed without a worker after 89 ms; the board
+  view was open and built after 52 to 90 ms with the board in the
+  worker's keeping, and after 1.3 s in a window whose worker had not
+  started.
 - The bundle is not kept in the repository. `node
   extensions/basehalf/esbuild.boardEngine.mts` builds it, GitHub's CI
   builds it before the Node tests, and without it those tests fail with a

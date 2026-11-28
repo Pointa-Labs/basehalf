@@ -18,7 +18,7 @@ import { mainWindow } from '../../../../../base/browser/window.js';
 import { baseHalfCanvasChildPath, IBaseHalfCanvasItem } from '../../common/basehalfCanvasModel.js';
 import { IBaseHalfCanvasFolderState } from '../../../navigation/common/basehalfCanvasNavigation.js';
 import { BASEHALF_CANVAS_CARD_IS_DRAFT, IBaseHalfCanvasActionContext } from '../../common/basehalfCanvasActionContext.js';
-import { baseHalfAgentSelectionOfDetail, IBaseHalfAgentSelectionCaption, IBaseHalfAgentSelectionComment, IBaseHalfAgentSelectionDocumentText, IBaseHalfAgentSelectionText, IBaseHalfAgentSelectionWorld } from '../../../agentArea/common/basehalfAgentSelection.js';
+import { baseHalfAgentSelectionOfDetail, IBaseHalfAgentSelectionBoard, IBaseHalfAgentSelectionCaption, IBaseHalfAgentSelectionComment, IBaseHalfAgentSelectionDocumentText, IBaseHalfAgentSelectionText, IBaseHalfAgentSelectionWorld } from '../../../agentArea/common/basehalfAgentSelection.js';
 import { BaseHalfCanvasSceneContextMenuRequest, BaseHalfCanvasSceneSelectionAction } from '../../common/basehalfCanvasScene.js';
 import { IBaseHalfCanvasCardPick, IBaseHalfCanvasCardPickCard } from '../../common/basehalfCanvasCardPick.js';
 import { BASEHALF_CANVAS_CARD_CONTEXT_MENU, BASEHALF_CANVAS_PANE_CONTEXT_MENU } from '../basehalfCanvasContextMenu.js';
@@ -730,13 +730,15 @@ export class BaseHalfCanvasSelectionActions {
 			// A draft is recorded by the path its file will have, and says it is one.
 			.map(({ path, isFolder, caption, draft }) => ({ path, isFolder, caption, ...(draft ? { draft: true as const } : {}) }));
 		// Text in a note on its card, or what the view of Card Detail that is shown tells: text in the note, the PDF, or
-		// the book, an open comment (comments, "Agents"), or the world and what is selected in it (worlds, "The world view").
+		// the book, an open comment (comments, "Agents"), the world and what is selected in it (worlds, "The world view"),
+		// or the board and what is selected on it (boards, "The board view").
 		let text: IBaseHalfAgentSelectionText | IBaseHalfAgentSelectionDocumentText | undefined;
 		let comment: IBaseHalfAgentSelectionComment | undefined;
 		let world: IBaseHalfAgentSelectionWorld | undefined;
+		let board: IBaseHalfAgentSelectionBoard | undefined;
 		if (detail) {
 			const told = this.view.activeDetailProjection ? this.view.agentSelectionDetailText.get(this.view.activeDetailProjection) : undefined;
-			({ text, comment, world } = baseHalfAgentSelectionOfDetail(told, detail.relativePath));
+			({ text, comment, world, board } = baseHalfAgentSelectionOfDetail(told, detail.relativePath));
 		} else {
 			const cardText = this.view.agentSelectionCardText;
 			text = cardText && (this.view.activeCanvasNoteEditor?.path === cardText.path || this.view.codeCards?.isEditing(cardText.path)) ? cardText : undefined;
@@ -750,7 +752,8 @@ export class BaseHalfCanvasSelectionActions {
 			detail: detail && this.view.uriIdentityService.extUri.isEqual(detail.workspaceFolder, folder.workspaceFolder) ? { path: detail.relativePath, isFolder: false, caption: this.agentSelectionCaption(detail.relativePath) } : undefined,
 			text,
 			comment,
-			world
+			world,
+			board
 		});
 	}
 

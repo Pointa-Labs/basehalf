@@ -60,7 +60,52 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 
 	test('a world whose objects have steps of their own uses no file, and nothing is read', async () => {
 		const read = await readBaseHalfWorldUsedFiles(reader, at('/work/device/foot.world.json'), world(part('foot')));
-		assert.deepStrictEqual({ read, reads }, { read: { used: undefined, files: [] }, reads: [] });
+		assert.deepStrictEqual({ read, reads }, { read: { used: undefined, files: [], boards: undefined }, reads: [] });
+	});
+
+	test('a board that a world names is read as its text, once, from the folder of the file that names it, and is followed as a world file is', async () => {
+		// The device has the board twice, and a tray from a folder of parts that has a board of its own beside it.
+		const device = JSON.stringify({ world: 1, objects: [{ name: 'pcb', board: 'main.board.json' }, { name: 'spare', board: 'main.board.json', at: [0, 0, 9] }, { name: 'tray', file: 'parts/tray.world.json' }, { name: 'lost', board: 'gone.board.json' }] });
+		const tray = JSON.stringify({ world: 1, objects: [{ name: 'tray', steps: [{ name: 'floor', do: 'box', from: [0, 0, 0], to: [8, 8, 1] }] }, { name: 'daughter', board: 'small.board.json' }] });
+		await write({
+			'/work/device/device.world.json': device,
+			'/work/device/main.board.json': '\uFEFF{ "board": 1, "outline": { "rect": [46, 30] } }',
+			'/work/device/parts/tray.world.json': tray,
+			'/work/device/parts/small.board.json': '{ "board": 1, "outline": { "rect": [10, 10] } }'
+		});
+		const read = await readBaseHalfWorldUsedFiles(reader, at('/work/device/device.world.json'), world(device));
+		assert.deepStrictEqual({
+			reads: [...reads].sort(),
+			files: read.files.map(file => [file.resource.path, file.version]).sort(),
+			// The texts of the boards that are there, without the mark of the byte order; the engine's worker reads them.
+			texts: [...read.boards ?? []],
+			// Until then the board is in the world's files as one that was not read as a board, and one that is not there as not there.
+			boards: [...read.used?.boards ?? []],
+			worlds: [...read.used?.files.keys() ?? []]
+		}, {
+			reads: ['/work/device/gone.board.json', '/work/device/main.board.json', '/work/device/parts/small.board.json', '/work/device/parts/tray.world.json'],
+			files: [
+				['/work/device/gone.board.json', undefined],
+				['/work/device/main.board.json', await versionOf('/work/device/main.board.json')],
+				['/work/device/parts/small.board.json', await versionOf('/work/device/parts/small.board.json')],
+				['/work/device/parts/tray.world.json', await versionOf('/work/device/parts/tray.world.json')]
+			],
+			texts: [
+				['/work/device/main.board.json', '{ "board": 1, "outline": { "rect": [46, 30] } }'],
+				['/work/device/parts/small.board.json', '{ "board": 1, "outline": { "rect": [10, 10] } }']
+			],
+			boards: [
+				['/work/device/main.board.json', { problem: 'was read as text, and the engine did not read it as a board' }],
+				['/work/device/gone.board.json', { problem: 'is not there or cannot be read' }],
+				['/work/device/parts/small.board.json', { problem: 'was read as text, and the engine did not read it as a board' }]
+			],
+			worlds: ['/work/device/parts/tray.world.json']
+		});
+		// A change of the board is another reading of the world.
+		const before = baseHalfWorldReadVersion('1-2', read.files);
+		await write({ '/work/device/main.board.json': '{ "board": 1, "outline": { "rect": [48, 30] } }' });
+		const again = await readBaseHalfWorldUsedFiles(reader, at('/work/device/device.world.json'), world(device));
+		assert.notStrictEqual(baseHalfWorldReadVersion('1-2', again.files), before);
 	});
 
 	test('each file is read once, from the folder of the file that names it, with the version of what was read', async () => {
