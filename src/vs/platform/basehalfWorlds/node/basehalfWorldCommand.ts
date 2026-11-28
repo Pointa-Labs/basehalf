@@ -360,7 +360,18 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				for (const object of objects) {
 					const color = baseHalfWorldColor(object.color);
 					if (!section) {
-						bodies.push({ mesh: builder.mesh(object)!, color });
+						const mesh = builder.mesh(object)!;
+						const own = object.faceColors;
+						if (!own || own.every(each => each === undefined)) {
+							bodies.push({ mesh, color });
+							continue;
+						}
+						// The faces with a colour of their own are drawn in it, the others in the object's; the edges are drawn once.
+						const colours = [...new Set(own)];
+						colours.forEach((written, index) => bodies.push({
+							mesh: partOf(mesh, triangle => own[mesh.triangleFaces[triangle]] === written, index === 0),
+							color: written === undefined ? color : baseHalfWorldColor(written)
+						}));
 						continue;
 					}
 					const open = builder.sectionMesh(object, section.axis, section.at, side);

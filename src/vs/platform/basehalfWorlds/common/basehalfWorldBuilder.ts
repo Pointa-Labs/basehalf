@@ -40,6 +40,8 @@ export interface IBaseHalfWorldBuiltObject {
 	readonly faces: readonly IBaseHalfWorldFaceName[];
 	/** Every name of each face of the body. A face that two steps made together has the names of both. */
 	readonly faceNames: readonly BaseHalfWorldFaceNames[];
+	/** The colour of each face that has one of its own, `#rrggbb`; nothing for an object whose faces all have the object's colour. */
+	readonly faceColors?: readonly (string | undefined)[];
 	/** The box that holds the body, whether it is closed, and how many pieces it is in. */
 	readonly bounds: IBaseHalfWorldBounds | undefined;
 }
@@ -598,7 +600,10 @@ export class BaseHalfWorldBuilder {
 			placed = this.place(key, placements, last);
 			this.placed.set(name, placed);
 		}
-		return { name, color: resolved.color, ...from, steps, body: placed.body, faces: placed.names.map(names => names[0]), faceNames: placed.names, bounds: placed.bounds };
+		// A face that a step with a colour of its own made has that colour: the parts on a board.
+		const tinted = new Map(resolved.steps.flatMap(step => isBaseHalfWorldMaker(step) && step.color ? [[step.name, step.color] as const] : []));
+		const faceColors = tinted.size > 0 ? { faceColors: placed.names.map(names => tinted.get(names[0].step)) } : {};
+		return { name, color: resolved.color, ...from, steps, body: placed.body, faces: placed.names.map(names => names[0]), faceNames: placed.names, bounds: placed.bounds, ...faceColors };
 	}
 
 	/** The body where the object stands: the last stage's own when the object is neither turned nor moved. */

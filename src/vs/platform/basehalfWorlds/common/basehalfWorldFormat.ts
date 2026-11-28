@@ -101,6 +101,13 @@ interface IMakerBase extends IStepBase {
 	readonly mode: BaseHalfWorldMode;
 	/** Where the same solid is made again, each copy from where the step makes the first. */
 	readonly copies: readonly IBaseHalfWorldCopy[];
+	/**
+	 * The colour of the faces the step makes, `#rrggbb`, where they are not the
+	 * object's own colour. No file writes it: the steps that are made of a
+	 * board give its parts a colour of their own, so that they are told from
+	 * the board they stand on.
+	 */
+	readonly color?: string;
 }
 
 export interface IBaseHalfWorldBoxStep extends IMakerBase { readonly do: 'box'; readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3 }
@@ -134,6 +141,9 @@ export interface IBaseHalfWorldHoleStep extends IMakerBase {
 
 /** How far before `from` the solid that a hole takes out begins, so that no face of it lies in the face the hole starts on. */
 export const BASEHALF_WORLD_HOLE_REACH = 0.01;
+
+/** The colour of the parts on a board that is an object of a world, where the board has the object's colour. */
+export const BASEHALF_WORLD_BOARD_PART_COLOR = '#2b2f36';
 
 export type BaseHalfWorldMakerStep =
 	| IBaseHalfWorldBoxStep | IBaseHalfWorldCylinderStep | IBaseHalfWorldConeStep | IBaseHalfWorldSphereStep

@@ -517,7 +517,13 @@ against what is around it.
   height 0, has no body: what is to be checked against a shell is given
   one.
 - The body is then turned and moved by the object's `rotate` and `at`, and
-  has the object's `color`, or else the green of a board, `#1f6f43`.
+  has the object's `color`, or else the green of a board, `#1f6f43`. The
+  parts on it are drawn dark in the command's pictures, so that they are
+  told from the board; a section draws the whole object in its one colour.
+- A part's block is the place its footprint takes on the board, pads and
+  all, and not the part's own body, which is often smaller: a header's
+  pads are wider than its plastic. What is checked against it errs to the
+  safe side.
 - Its faces are named as if steps had made it: the board is `board`
   (`board.start` its bottom, `board.end` its top, `board.side` its edge);
   a hole is its name, or the name of its part and `hole` with its number
@@ -651,7 +657,8 @@ in:
 - `basehalf --world '{"picture": "enclosure.world.json", "out": "enclosure.png"}'`
   writes a picture of the built world, so that an agent can look at what it
   made. `view` is `iso` (the default: from the front, the right, and above),
-  `front`, `back`, `left`, `right`, `top`, or `bottom`; `size` is
+  `below` (from the front, the right, and below), `front`, `back`, `left`,
+  `right`, `top`, or `bottom`; `size` is
   `[width, height]`, by default `[1200, 900]`, each from 64 to 4096. Edges
   are drawn. The picture says its size and its directions: at the lower
   right a bar of a round length with its millimetres, and at the lower

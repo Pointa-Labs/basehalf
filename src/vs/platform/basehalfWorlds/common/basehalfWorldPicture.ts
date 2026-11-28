@@ -35,7 +35,7 @@ export interface IBaseHalfWorldPictureBody {
 	readonly color: BaseHalfWorldColor;
 }
 
-export const BASEHALF_WORLD_VIEWS = ['iso', 'front', 'back', 'left', 'right', 'top', 'bottom'] as const;
+export const BASEHALF_WORLD_VIEWS = ['iso', 'below', 'front', 'back', 'left', 'right', 'top', 'bottom'] as const;
 export type BaseHalfWorldView = typeof BASEHALF_WORLD_VIEWS[number];
 
 export interface IBaseHalfWorldPictureOptions {
@@ -77,6 +77,8 @@ type Vec3 = readonly [number, number, number];
  */
 const VIEWS: Readonly<Record<BaseHalfWorldView, { readonly eye: Vec3; readonly up: Vec3 }>> = {
 	iso: { eye: [1, -1, 1], up: [0, 0, 1] },
+	// As `iso`, from under the world: what stands on the ground is seen from below.
+	below: { eye: [1, -1, -1], up: [0, 0, 1] },
 	front: { eye: [0, -1, 0], up: [0, 0, 1] },
 	back: { eye: [0, 1, 0], up: [0, 0, 1] },
 	left: { eye: [-1, 0, 0], up: [0, 0, 1] },

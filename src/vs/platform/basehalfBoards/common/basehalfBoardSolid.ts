@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfWorldUsedBoard } from '../../basehalfWorlds/common/basehalfWorldFiles.js';
-import { BaseHalfWorldStep, BaseHalfWorldVec2, IBaseHalfWorldPlane } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_BOARD_PART_COLOR, BaseHalfWorldStep, BaseHalfWorldVec2, IBaseHalfWorldPlane } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
 import { BaseHalfBoardFootprintLibrary, BaseHalfBoardVec2, IBaseHalfBoard } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout.js';
 import { readBaseHalfBoard } from './basehalfBoardReader.js';
@@ -119,7 +119,7 @@ export function baseHalfBoardSolidSteps(board: IBaseHalfBoard, layout: IBaseHalf
 		}
 		steps.push({
 			name: part.name, line: part.line, path: part.path,
-			do: 'extrude', mode: 'add', copies: [], plane: bottom ? FROM_BELOW : FROM_TOP, on: undefined,
+			do: 'extrude', mode: 'add', copies: [], color: BASEHALF_WORLD_BOARD_PART_COLOR, plane: bottom ? FROM_BELOW : FROM_TOP, on: undefined,
 			profile: { kind: 'polygon', points, round: 0 },
 			span: bottom ? [0, part.height] : [thickness, thickness + part.height]
 		});

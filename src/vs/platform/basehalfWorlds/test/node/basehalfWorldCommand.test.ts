@@ -315,6 +315,31 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		await fs.rm(join(folder, 'hinge.world.json'));
 	});
 
+	test('a world is pictured from below as it is from above', async () => {
+		const below = await run({ picture: 'pair.world.json', out: 'below.png', view: 'below', size: [200, 150] });
+		assert.deepStrictEqual([below.exitCode, below.output], [0, { ok: true, written: 'below.png' }]);
+		// From below the cup's green bottom is seen, and from above the red lid that covers it.
+		const greenAndRed = async (file: string) => {
+			const png = await fs.readFile(join(folder, file));
+			const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+			let green = 0, red = 0;
+			for (let y = 0; y < 150; y++) {
+				for (let x = 0; x < 200; x++) {
+					const at = y * (200 * 4 + 1) + 1 + x * 4;
+					green += raw[at + 1] > 1.5 * raw[at] && raw[at + 1] > 1.3 * raw[at + 2] ? 1 : 0;
+					red += raw[at] > 4 * raw[at + 1] ? 1 : 0;
+				}
+			}
+			return [green, red];
+		};
+		const [greenBelow, redBelow] = await greenAndRed('below.png');
+		await run({ picture: 'pair.world.json', out: 'above.png', view: 'iso', size: [200, 150] });
+		const [, redAbove] = await greenAndRed('above.png');
+		assert.ok(greenBelow > 1000 && redAbove > 2 * redBelow, `${greenBelow}, ${redBelow}, ${redAbove}`);
+		await fs.rm(join(folder, 'below.png'));
+		await fs.rm(join(folder, 'above.png'));
+	});
+
 	test('a picture says its size and its directions: a bar with its millimetres and the three axes', async () => {
 		const result = await run({ picture: 'pair.world.json', out: 'legend.png', view: 'front', size: [400, 300] });
 		assert.strictEqual(result.exitCode, 0);
@@ -357,7 +382,7 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check", "near", "faces", "gaps", "set", "vary".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'copy.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
-		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "front", "back", "left", "right", "top", "bottom".');
+		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "below", "front", "back", "left", "right", "top", "bottom".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', size: [10, 10] }), '"size" is the width and the height of the picture, each a whole number from 64 to 4096.');
 		assert.strictEqual(await error({ export: 'enclosure.world.json', out: 'a.obj' }), '"out" names the file to write; its name ends in .step for the exact solids, in .stl for a mesh, or in .usda for a scene.');
 		assert.strictEqual(await error({ check: 'missing.world.json' }), 'The world file missing.world.json cannot be read: there is no such file.');
