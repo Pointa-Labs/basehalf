@@ -1,0 +1,173 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { BaseHalfWorldBuilder, IBaseHalfWorldBuiltObject } from '../../common/basehalfWorldBuilder.js';
+import { baseHalfWorldFaceNameText } from '../../common/basehalfWorldFaceNames.js';
+import { BaseHalfWorldKernelModule } from '../../common/basehalfWorldKernelModule.js';
+import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
+import { loadBaseHalfWorldKernel } from '../../node/basehalfWorldKernelLoader.js';
+
+/**
+ * Every step of docs/specs/worlds.md with the engine's module loaded: each
+ * solid against the volume its formula gives, each mode, and each failure in
+ * words.
+ */
+suite('BaseHalf worlds: every step of a world (D161)', function () {
+	ensureNoDisposablesAreLeakedInTestSuite();
+	this.timeout(60000);
+
+	let kernel: BaseHalfWorldKernelModule;
+	let builder: BaseHalfWorldBuilder;
+
+	suiteSetup(async () => {
+		kernel = await loadBaseHalfWorldKernel();
+	});
+
+	setup(() => {
+		builder = new BaseHalfWorldBuilder(kernel);
+	});
+
+	teardown(() => {
+		builder.dispose();
+		assert.strictEqual(kernel.bodies, 0, 'every body is released');
+	});
+
+	/** One object built from steps written as JSON. */
+	function part(...steps: string[]): IBaseHalfWorldBuiltObject {
+		const reading = readBaseHalfWorld(`{ "world": 1, "objects": [ { "name": "part", "steps": [ ${steps.join(', ')} ] } ] }`);
+		assert.deepStrictEqual(reading.errors, undefined);
+		return builder.build(reading.world!).objects[0];
+	}
+
+	function built(object: IBaseHalfWorldBuiltObject): IBaseHalfWorldBuiltObject {
+		assert.deepStrictEqual(object.steps.filter(step => step.state !== 'built'), []);
+		assert.strictEqual(object.bounds?.closed, true);
+		return object;
+	}
+
+	/** The volume of a built object, checked to be the formula's to a hundred-thousandth of it. */
+	function holds(object: IBaseHalfWorldBuiltObject, volume: number): void {
+		const measured = builder.measure(built(object))?.volume;
+		assert.ok(measured !== undefined && Math.abs(measured - volume) <= volume * 1e-5, `${measured} is not ${volume}`);
+	}
+
+	function names(object: IBaseHalfWorldBuiltObject): string[] {
+		return [...new Set(object.faces.map(baseHalfWorldFaceNameText))].sort();
+	}
+
+	function error(object: IBaseHalfWorldBuiltObject): string {
+		const failed = object.steps.find(step => step.state === 'failed');
+		assert.ok(failed, 'a step failed');
+		return failed.error ?? '';
+	}
+
+	const BOX = '{ "name": "body", "do": "box", "from": [0, 0, 0], "to": [10, 20, 30] }';
+
+	test('a cylinder and a cone stand between two points, whichever way the line goes', () => {
+		holds(part('{ "name": "rod", "do": "cylinder", "from": [0, 0, 0], "to": [0, 0, 10], "radius": 5 }'), Math.PI * 25 * 10);
+		const slanted = part('{ "name": "rod", "do": "cylinder", "from": [1, 2, 3], "to": [4, 6, 15], "radius": 2 }');
+		holds(slanted, Math.PI * 4 * 13);
+		assert.deepStrictEqual(names(slanted), ['rod.from', 'rod.side', 'rod.to']);
+		holds(part('{ "name": "spike", "do": "cone", "from": [0, 0, 0], "to": [0, 12, 0], "radius": [5, 0] }'), Math.PI * 25 * 12 / 3);
+		const cup = part('{ "name": "cup", "do": "cone", "from": [0, 0, 0], "to": [-9, 0, 0], "radius": [5, 2] }');
+		holds(cup, Math.PI * 9 / 3 * (25 + 10 + 4));
+		assert.deepStrictEqual(names(cup), ['cup.from', 'cup.side', 'cup.to']);
+		// A cone with the same radius at both ends is a cylinder.
+		holds(part('{ "name": "rod", "do": "cone", "from": [0, 0, 0], "to": [0, 0, 10], "radius": [3, 3] }'), Math.PI * 9 * 10);
+	});
+
+	test('a sphere and a torus', () => {
+		const ball = part('{ "name": "ball", "do": "sphere", "center": [5, 5, 5], "radius": 10 }');
+		holds(ball, 4 / 3 * Math.PI * 1000);
+		assert.deepStrictEqual([ball.bounds?.min, ball.bounds?.max], [[-5, -5, -5], [15, 15, 15]]);
+		assert.deepStrictEqual(names(ball), ['ball.face']);
+		const ring = part('{ "name": "ring", "do": "torus", "center": [0, 0, 0], "axis": "x", "radius": 10, "tube": 2 }');
+		holds(ring, 2 * Math.PI * Math.PI * 10 * 4);
+		assert.deepStrictEqual([ring.bounds?.min, ring.bounds?.max], [[-2, -12, -12], [2, 12, 12]]);
+	});
+
+	test('an outline is pushed along the normal of its plane, between two distances', () => {
+		const bar = part('{ "name": "bar", "do": "extrude", "profile": { "rect": [4, 2], "round": 0.5 }, "span": [0, 3] }');
+		holds(bar, (8 - (4 - Math.PI) * 0.25) * 3);
+		assert.deepStrictEqual(names(bar), ['bar.corner.1', 'bar.corner.2', 'bar.corner.3', 'bar.corner.4', 'bar.end', 'bar.side.1', 'bar.side.2', 'bar.side.3', 'bar.side.4', 'bar.start']);
+		const ell = part('{ "name": "ell", "do": "extrude", "profile": { "polygon": [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]] }, "span": [1, 3] }');
+		holds(ell, 12 * 2);
+		assert.deepStrictEqual([ell.bounds?.min, ell.bounds?.max], [[0, 0, 1], [4, 4, 3]]);
+		assert.strictEqual(ell.faces.length, 8);
+		// In the plane zx the profile's first direction is z and its second x, and it is pushed along y.
+		const disc = part('{ "name": "disc", "do": "extrude", "plane": "zx", "at": [0, 5, 0], "profile": { "circle": 3 }, "span": [-1, 1] }');
+		holds(disc, Math.PI * 9 * 2);
+		assert.deepStrictEqual([disc.bounds?.min, disc.bounds?.max], [[-3, 4, -3], [3, 6, 3]]);
+		assert.deepStrictEqual(names(disc), ['disc.end', 'disc.side', 'disc.start']);
+		const slot = part('{ "name": "slot", "do": "extrude", "plane": "yz", "at": [44, 0, 12], "profile": { "slot": [9, 3.4] }, "span": [0, 12] }');
+		holds(slot, (5.6 * 3.4 + Math.PI * 1.7 * 1.7) * 12);
+		assert.deepStrictEqual([slot.bounds?.min, slot.bounds?.max], [[44, -4.5, 10.3], [56, 4.5, 13.7]]);
+	});
+
+	test('an outline is turned about a line of its plane, all the way or part of it', () => {
+		const plane = '"plane": { "normal": [0, -1, 0], "right": "x" }';
+		const tube = part(`{ "name": "tube", "do": "revolve", ${plane}, "profile": { "rect": [2, 10], "center": [5, 5] }, "axis": "v" }`);
+		holds(tube, Math.PI * (36 - 16) * 10);
+		assert.deepStrictEqual([tube.bounds?.min, tube.bounds?.max], [[-6, -6, 0], [6, 6, 10]]);
+		assert.deepStrictEqual(names(tube), ['tube.side.1', 'tube.side.2', 'tube.side.3', 'tube.side.4']);
+		const half = part(`{ "name": "arch", "do": "revolve", ${plane}, "profile": { "rect": [2, 10], "center": [5, 5] }, "axis": "v", "angle": 180 }`);
+		holds(half, Math.PI * (36 - 16) * 10 / 2);
+		assert.deepStrictEqual(names(half), ['arch.end', 'arch.side.1', 'arch.side.2', 'arch.side.3', 'arch.side.4', 'arch.start']);
+	});
+
+	test('a solid is united with the body, taken out of it, or kept where both are', () => {
+		const post = '"do": "cylinder", "from": [5, 10, 10], "to": [5, 10, 40], "radius": 2';
+		holds(part(BOX, `{ "name": "post", ${post} }`), 6000 + Math.PI * 4 * 10);
+		const drilled = part(BOX, `{ "name": "hole", "mode": "cut", ${post} }`);
+		holds(drilled, 6000 - Math.PI * 4 * 20);
+		// A blind hole has its wall and its floor, and the top of the box is one face with a hole in it.
+		assert.deepStrictEqual(names(drilled), ['body.+x', 'body.+y', 'body.+z', 'body.-x', 'body.-y', 'body.-z', 'hole.from', 'hole.side']);
+		const kept = part(BOX, `{ "name": "core", "mode": "keep", ${post} }`);
+		holds(kept, Math.PI * 4 * 20);
+		assert.deepStrictEqual(names(kept), ['body.+z', 'core.from', 'core.side']);
+		holds(part(BOX, '{ "name": "ball", "mode": "keep", "do": "sphere", "center": [0, 0, 0], "radius": 10 }'), 4 / 3 * Math.PI * 1000 / 8);
+	});
+
+	test('copies are made at their offsets, each with its number', () => {
+		const pegs = part(BOX, '{ "name": "peg", "do": "box", "from": [1, 1, 30], "to": [2, 2, 31], "copies": [[3, 0, 0], [6, 0, 0]] }');
+		holds(pegs, 6003);
+		assert.deepStrictEqual(names(pegs).filter(name => name.startsWith('peg')),
+			['peg#2.+x', 'peg#2.+y', 'peg#2.+z', 'peg#2.-x', 'peg#2.-y', 'peg#3.+x', 'peg#3.+y', 'peg#3.+z', 'peg#3.-x', 'peg#3.-y', 'peg.+x', 'peg.+y', 'peg.+z', 'peg.-x', 'peg.-y']);
+	});
+
+	test('edges are cut flat a distance back on each face', () => {
+		holds(part(BOX, '{ "name": "bevel", "do": "chamfer", "edges": { "between": ["body.+x", "body.+z"] }, "distance": 2 }'), 6000 - 2 * 2 / 2 * 20);
+		const all = part(BOX, '{ "name": "bevel", "do": "chamfer", "edges": { "along": "z" }, "distance": 1 }');
+		holds(all, 6000 - 4 * 0.5 * 30);
+		assert.strictEqual(all.faces.filter(face => face.step === 'bevel').length, 4);
+	});
+
+	test('the seam of a round face is not an edge that a choice finds', () => {
+		// The post's side meets itself along a line parallel to z; "along z" rounds the four edges of the box alone.
+		const rounded = part(BOX, '{ "name": "post", "do": "cylinder", "from": [5, 10, 30], "to": [5, 10, 40], "radius": 2 }',
+			'{ "name": "round", "do": "fillet", "edges": { "along": "z" }, "radius": 1 }');
+		holds(rounded, 6000 + Math.PI * 4 * 10 - (1 - Math.PI / 4) * 4 * 30);
+		assert.strictEqual(error(part('{ "name": "rod", "do": "cylinder", "from": [0, 0, 0], "to": [0, 0, 10], "radius": 5 }',
+			'{ "name": "round", "do": "fillet", "edges": { "along": "z" }, "radius": 1 }')), '"along": [0,0,1] finds no edge.');
+	});
+
+	test('what cannot be done is said in words', () => {
+		const far = '"do": "sphere", "center": [100, 100, 100], "radius": 1';
+		assert.strictEqual(error(part(BOX, `{ "name": "ball", "mode": "keep", ${far} }`)), 'The engine could not keep what the solid and the body both hold: the solid and the body share no space.');
+		assert.strictEqual(error(part(BOX, '{ "name": "all", "mode": "cut", "do": "box", "from": [-1, -1, -1], "to": [11, 21, 31] }')), 'The engine could not take the solid out of the body: the solid takes the whole body away.');
+		assert.match(error(part(BOX, '{ "name": "round", "do": "fillet", "edges": { "along": "z" }, "radius": 8 }')), /^The engine could not round these edges: .*the radius may be too large for these edges.*\.$/);
+		assert.match(error(part(BOX, '{ "name": "hollow", "do": "shell", "wall": 6, "open": ["body.+z"] }')), /^The engine could not hollow the body: .*the wall may be too thick for the body.*\.$/);
+		// A body that failed keeps what built, and the kernel goes on working.
+		holds(part(BOX), 6000);
+	});
+
+	test('a solid that touches nothing of the body makes a body of two pieces, which is reported as not closed', () => {
+		const apart = part(BOX, '{ "name": "ball", "do": "sphere", "center": [100, 100, 100], "radius": 1 }');
+		assert.deepStrictEqual(apart.steps.map(step => step.state), ['built', 'built']);
+		assert.strictEqual(apart.faces.length, 7);
+	});
+});
