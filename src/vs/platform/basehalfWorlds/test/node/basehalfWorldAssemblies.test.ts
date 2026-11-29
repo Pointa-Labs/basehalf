@@ -182,8 +182,8 @@ suite('BaseHalf worlds: objects from other files (D161)', function () {
 	test('an object names steps of its own or a file, and a file by a path from its folder', () => {
 		const errors = (object: string) => readBaseHalfWorld(`{ "world": 1, "objects": [ ${object} ] }`).errors?.map(error => [error.path, error.message]);
 		const box = '"steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [1, 1, 1] } ]';
-		assert.deepStrictEqual(errors(`{ "name": "part", "file": "a.world.json", ${box} }`), [['objects[0].file', 'An object has "steps" of its own, or is taken from a "file", or is a "board": one of the three.']]);
-		assert.deepStrictEqual(errors('{ "name": "part" }'), [['objects[0].steps', 'An object has "steps", or a "file" it is taken from, or a "board" it is.']]);
+		assert.deepStrictEqual(errors(`{ "name": "part", "file": "a.world.json", ${box} }`), [['objects[0].file', 'An object has "steps" of its own, or is taken from a "file", or is a "board", or is a "fastener": one of the four.']]);
+		assert.deepStrictEqual(errors('{ "name": "part" }'), [['objects[0].steps', 'An object has "steps", or a "file" it is taken from, or a "board" or a "fastener" it is.']]);
 		assert.deepStrictEqual(errors(`{ "name": "part", "object": "a", ${box} }`), [['objects[0].object', '"object" goes with "file".']]);
 		assert.deepStrictEqual(errors('{ "name": "part", "file": "a.json" }'), [['objects[0].file', '"file" is the path of a world file, whose name ends in .world.json.']]);
 		assert.deepStrictEqual(errors('{ "name": "part", "file": "/Users/someone/a.world.json" }'), [['objects[0].file', '"file" is a path from the folder of this file, with forward slashes, such as "parts/foot.world.json" or "../lid.world.json".']]);

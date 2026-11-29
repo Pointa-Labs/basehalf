@@ -18,7 +18,7 @@ const MAY_WRITE_A_COLOR: Readonly<Record<string, string>> = {
 	'src/vs/workbench/basehalf/markdown/common/basehalfNotePalette.ts': 'the values a note stores for its colors: a format of the file, read and written as it is',
 	'src/vs/workbench/basehalf/agentArea/common/basehalfAgentSkill.ts': 'the same stored values, as the skill tells them to an agent',
 	'src/vs/workbench/basehalf/agentArea/common/basehalfAgentWorldsSection.ts': 'the colour of an object in the example of a world file: a value of the file, as the skill shows it to an agent',
-	'src/vs/platform/basehalfWorlds/common/basehalfWorldFormat.ts': 'the green of a board whose object in a world gives no colour: a value of the format, written as a world file writes a colour',
+	'src/vs/platform/basehalfWorlds/common/basehalfWorldFormat.ts': 'the green of a board and the grey of a fastener whose object in a world gives no colour: values of the format, written as a world file writes a colour',
 	'src/vs/workbench/basehalf/generation/browser/basehalfGenerationInputReading.ts': 'the white a picture is flattened on before it goes to a provider: a part of the picture sent, not of a look'
 };
 

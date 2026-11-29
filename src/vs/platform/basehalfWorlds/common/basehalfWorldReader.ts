@@ -6,7 +6,8 @@
 import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, IBaseHalfWorldTurn, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, IBaseHalfWorldTurn, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 
 /**
  * Reads the text of a world file (docs/specs/worlds.md, "The world file" and
@@ -247,7 +248,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board']);
+		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener']);
 		if (!fields) {
 			return undefined;
 		}
@@ -291,16 +292,18 @@ class WorldReader extends BaseHalfWorldFileReader {
 		const steps: BaseHalfWorldStep[] = [];
 		let source: IBaseHalfWorldSource | undefined;
 		let board: string | undefined;
+		let fastener: BaseHalfWorldFastener | undefined;
 		const stepsNode = fields.get('steps');
 		const fileNode = fields.get('file');
 		const objectNode = fields.get('object');
 		const boardNode = fields.get('board');
+		const fastenerNode = fields.get('fastener');
 		// A path of another file is taken from the folder of this one.
 		const isPathFromHere = (value: string) => !(value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value));
 		const lastOfPath = (value: string) => value.slice(value.lastIndexOf('/') + 1);
-		if ((stepsNode ? 1 : 0) + (fileNode ? 1 : 0) + (boardNode ? 1 : 0) > 1) {
-			const second = stepsNode && fileNode ? 'file' : 'board';
-			this.fail(`${path}.${second}`, fields.get(second)!, 'An object has "steps" of its own, or is taken from a "file", or is a "board": one of the three.');
+		const what = (['steps', 'file', 'board', 'fastener'] as const).filter(field => fields.has(field));
+		if (what.length > 1) {
+			this.fail(`${path}.${what[1]}`, fields.get(what[1])!, 'An object has "steps" of its own, or is taken from a "file", or is a "board", or is a "fastener": one of the four.');
 		} else if (objectNode && !fileNode) {
 			this.fail(`${path}.object`, objectNode, '"object" goes with "file".');
 		} else if (fileNode) {
@@ -327,8 +330,16 @@ class WorldReader extends BaseHalfWorldFileReader {
 			} else {
 				board = boardNode.value;
 			}
+		} else if (fastenerNode) {
+			// A fastener by its standard (docs/specs/worlds.md, "Fasteners").
+			const read = fastenerNode.type === 'string' ? readBaseHalfWorldFastener(fastenerNode.value) : undefined;
+			if (!read?.fastener) {
+				this.fail(`${path}.fastener`, fastenerNode, read?.problem ?? '"fastener" is the name of a fastener in quotes, such as "M3x10 ISO 4762".');
+			} else {
+				fastener = read.fastener;
+			}
 		} else if (!stepsNode) {
-			this.fail(`${path}.steps`, node, 'An object has "steps", or a "file" it is taken from, or a "board" it is.');
+			this.fail(`${path}.steps`, node, 'An object has "steps", or a "file" it is taken from, or a "board" or a "fastener" it is.');
 		} else if (stepsNode.type !== 'array' || (stepsNode.children ?? []).length === 0) {
 			this.fail(`${path}.steps`, stepsNode, '"steps" is a list with at least one step.');
 		} else {
@@ -345,7 +356,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		}
 		// What a cubic centimetre of it weighs, in grams: 1.24 for a printed part, 2.7 for aluminium.
 		const density = fields.has('density') ? this.positive(fields, 'density', path, node) : undefined;
-		return { name, line: this.lineAt(node.offset), path, color, ...density !== undefined ? { density } : {}, at, rotate, turns, steps, source, board };
+		return { name, line: this.lineAt(node.offset), path, color, ...density !== undefined ? { density } : {}, at, rotate, turns, steps, source, board, ...fastener ? { fastener } : {} };
 	}
 
 	// --- steps
@@ -375,7 +386,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			torus: ['center', 'axis', 'radius', 'tube'],
 			extrude: ['plane', 'at', 'profile', 'span'],
 			revolve: ['plane', 'at', 'profile', 'axis', 'angle'],
-			hole: ['from', 'to', 'radius', 'through', 'sink', 'counterbore'],
+			hole: ['from', 'to', 'radius', ...BASEHALF_WORLD_HOLE_KINDS, 'series', 'through', 'sink', 'counterbore'],
 			fillet: ['edges', 'radius'],
 			chamfer: ['edges', 'distance'],
 			shell: ['wall', 'open']
@@ -461,7 +472,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			case 'hole': {
 				const from = this.requiredVec3(fields, 'from', path, node);
 				const to = this.requiredVec3(fields, 'to', path, node);
-				const radius = this.positive(fields, 'radius', path, node);
+				const size = this.holeSize(fields, path, node);
 				if (from && to && from.every((value, index) => value === to[index])) {
 					this.fail(`${path}.to`, fields.get('to')!, '"from" is where the hole begins and "to" where it ends, so they differ.');
 					break;
@@ -477,10 +488,18 @@ class WorldReader extends BaseHalfWorldFileReader {
 					this.fail(`${path}.counterbore`, boreNode, 'A hole has a "sink" or a "counterbore" at its mouth, or neither.');
 					break;
 				}
-				if (!from || !to || radius === undefined) {
+				if (!from || !to || !size) {
 					break;
 				}
+				const radius = size.radius;
+				let named = size.named;
 				const deep = length([to[0] - from[0], to[1] - from[1], to[2] - from[2]]);
+				const shown = (value: number) => Number(value.toFixed(4));
+				// The hole of an insert holds the whole insert.
+				if (named?.length !== undefined && named.length > deep + 1e-9) {
+					this.fail(`${path}.to`, fields.get('to')!, `The hole of an ${named.thread} insert ${named.length} long is at least ${named.length} deep, and this one is ${shown(deep)}: make it deeper, or name the insert by its length, as "${named.thread}x${shown(deep)}".`);
+					break;
+				}
 				let sink: { radius: number; angle: number } | undefined;
 				let counterbore: { radius: number; depth: number } | undefined;
 				// The mouth is wider than the hole and ends before the hole does.
@@ -491,29 +510,65 @@ class WorldReader extends BaseHalfWorldFileReader {
 					}
 					return wide;
 				};
+				// A mouth for a head by its standard is that of a clearance hole: the head sits on the part the screw passes through.
+				const forHead = (mouthNode: Node, mouth: 'sink' | 'counterbore', standard: 'ISO 10642' | 'ISO 4762'): IBaseHalfWorldHoleNamed | undefined => {
+					const sizes = mouth === 'sink' ? '{ "radius": 4.5, "angle": 90 }' : '{ "radius": 4, "depth": 3 }';
+					if (mouthNode.value !== standard) {
+						return this.fail(`${path}.${mouth}`, mouthNode, `"${mouth}" is its sizes, ${sizes}, or the head it is for by its standard, "${standard}".`);
+					}
+					if (named?.kind !== 'clearance') {
+						return this.fail(`${path}.${mouth}`, mouthNode, `"${mouth}": "${standard}" goes with "clearance", the hole a screw passes through, since the head sits on that part. A ${mouth} of another hole is given its sizes, ${sizes}.`);
+					}
+					return { ...named, head: standard };
+				};
 				if (sinkNode) {
-					const sinkFields = this.fields(sinkNode, `${path}.sink`, ['radius', 'angle']);
-					if (!sinkFields) {
+					let angleNode: Node | undefined;
+					if (sinkNode.type === 'string') {
+						const head = forHead(sinkNode, 'sink', 'ISO 10642');
+						const countersink = head && baseHalfWorldCountersink(head.thread);
+						if (head && !countersink) {
+							this.fail(`${path}.sink`, sinkNode, `ISO 10642 has countersunk screws of ${baseHalfWorldListed(BASEHALF_WORLD_COUNTERSUNK_THREADS, true)}, and none of ${head.thread}: give the sink its sizes from the drawing of the screw's head, { "radius": 2.5, "angle": 90 }.`);
+						}
+						if (!head || !countersink) {
+							break;
+						}
+						named = head;
+						sink = countersink;
+					} else {
+						const sinkFields = this.fields(sinkNode, `${path}.sink`, ['radius', 'angle']);
+						if (!sinkFields) {
+							break;
+						}
+						const wide = wider(sinkNode, `${path}.sink`, sinkFields);
+						angleNode = sinkFields.get('angle');
+						const angle = angleNode ? this.number(angleNode, `${path}.sink.angle`) : 90;
+						if (wide === undefined || angle === undefined) {
+							break;
+						}
+						sink = { radius: wide, angle };
+					}
+					if (!(sink.angle >= 30 && sink.angle <= 150)) {
+						this.fail(`${path}.sink.angle`, angleNode!, `"angle" is the angle between the two sides of the cone, from 30 to 150 degrees; it is ${sink.angle}.`);
 						break;
 					}
-					const wide = wider(sinkNode, `${path}.sink`, sinkFields);
-					const angleNode = sinkFields.get('angle');
-					const angle = angleNode ? this.number(angleNode, `${path}.sink.angle`) : 90;
-					if (wide === undefined || angle === undefined) {
-						break;
-					}
-					if (!(angle >= 30 && angle <= 150)) {
-						this.fail(`${path}.sink.angle`, angleNode!, `"angle" is the angle between the two sides of the cone, from 30 to 150 degrees; it is ${angle}.`);
-						break;
-					}
-					const depth = (wide - radius) / Math.tan(angle * Math.PI / 360);
+					const depth = (sink.radius - radius) / Math.tan(sink.angle * Math.PI / 360);
 					if (!(depth < deep)) {
-						this.fail(`${path}.sink`, sinkNode, `The cone of this sink is ${Number(depth.toFixed(4))} deep, and the hole ${Number(deep.toFixed(4))}: the sink ends before the hole does.`);
+						this.fail(`${path}.sink`, sinkNode, `The cone of this sink is ${shown(depth)} deep, and the hole ${shown(deep)}: the sink ends before the hole does.`);
 						break;
 					}
-					sink = { radius: wide, angle };
 				}
-				if (boreNode) {
+				if (boreNode && boreNode.type === 'string') {
+					const head = forHead(boreNode, 'counterbore', 'ISO 4762');
+					if (!head) {
+						break;
+					}
+					named = head;
+					counterbore = baseHalfWorldCounterbore(head.thread);
+					if (!(counterbore.depth < deep)) {
+						this.fail(`${path}.counterbore`, boreNode, `The counterbore for the head of an ${head.thread} screw of ISO 4762 is ${counterbore.depth} deep, and the hole ${shown(deep)}: the hole goes on below its counterbore.`);
+						break;
+					}
+				} else if (boreNode) {
 					const boreFields = this.fields(boreNode, `${path}.counterbore`, ['radius', 'depth']);
 					if (!boreFields) {
 						break;
@@ -524,12 +579,12 @@ class WorldReader extends BaseHalfWorldFileReader {
 						break;
 					}
 					if (!(depth < deep)) {
-						this.fail(`${path}.counterbore.depth`, boreFields.get('depth')!, `"depth" is how deep the wide part is, less than the hole's own depth, ${Number(deep.toFixed(4))}; it is ${depth}.`);
+						this.fail(`${path}.counterbore.depth`, boreFields.get('depth')!, `"depth" is how deep the wide part is, less than the hole's own depth, ${shown(deep)}; it is ${depth}.`);
 						break;
 					}
 					counterbore = { radius: wide, depth };
 				}
-				step = { ...base, do: 'hole', mode, copies, from, to, radius, through: throughNode?.value === true, sink, counterbore };
+				step = { ...base, do: 'hole', mode, copies, from, to, radius, through: throughNode?.value === true, sink, counterbore, ...named ? { named } : {} };
 				break;
 			}
 			case 'sphere': {
@@ -628,6 +683,56 @@ class WorldReader extends BaseHalfWorldFileReader {
 			}
 		}
 		return this.errors.length > before || name === undefined ? undefined : step;
+	}
+
+	/**
+	 * The size of a hole: its radius, or what goes in it by a thread, whose
+	 * size is then the table's (docs/specs/worlds.md, "Holes by what goes in
+	 * them").
+	 */
+	private holeSize(fields: Fields, path: string, owner: Node): { readonly radius: number; readonly named?: IBaseHalfWorldHoleNamed } | undefined {
+		const given = (['radius', ...BASEHALF_WORLD_HOLE_KINDS] as const).filter(field => fields.has(field));
+		if (given.length !== 1) {
+			return this.fail(given.length > 1 ? `${path}.${given[1]}` : `${path}.radius`, given.length > 1 ? fields.get(given[1])! : owner,
+				'A hole has one size: its "radius", or what goes in it, one of "clearance", "tap", "pilot", and "insert", with a thread such as "M3".');
+		}
+		const kind = given[0];
+		const seriesNode = fields.get('series');
+		if (seriesNode && kind !== 'clearance') {
+			return this.fail(`${path}.series`, seriesNode, '"series" goes with "clearance": it is the series of ISO 273 that the hole is of.');
+		}
+		if (kind === 'radius') {
+			const radius = this.positive(fields, 'radius', path, owner);
+			return radius === undefined ? undefined : { radius };
+		}
+		const node = fields.get(kind)!;
+		const written = node.type === 'string' ? /^(M\d+(?:\.\d+)?)(?:x(\d+(?:\.\d+)?))?$/.exec(node.value) : null;
+		const thread = written?.[1] ?? '';
+		if (!written || !isBaseHalfWorldThread(thread) || (written[2] !== undefined && kind !== 'insert')) {
+			return this.fail(`${path}.${kind}`, node, `"${kind}" is a thread of the coarse pitch, ${baseHalfWorldListed(BASEHALF_WORLD_THREADS, true)}${kind === 'insert' ? ', or a thread and the length of the insert, as "M3x4"' : ''}; it is ${JSON.stringify(node.value)}.`);
+		}
+		if (kind === 'clearance') {
+			const series = seriesNode?.value ?? 'medium';
+			if (!BASEHALF_WORLD_CLEARANCE_SERIES.includes(series)) {
+				return this.fail(`${path}.series`, seriesNode!, '"series" is "fine", "medium", or "coarse", the series of ISO 273, and "medium" where it is left out.');
+			}
+			const named: IBaseHalfWorldHoleNamed = { kind, thread, series };
+			return { radius: baseHalfWorldNamedHoleRadius(named), named };
+		}
+		if (kind === 'insert') {
+			const usual = baseHalfWorldInsertLength(thread);
+			if (usual === undefined) {
+				return this.fail(`${path}.insert`, node, `No heat-set insert of ${thread} is in BaseHalf's table, which has inserts of ${baseHalfWorldListed(BASEHALF_WORLD_INSERT_THREADS, true)}: give the hole the "radius" of the insert's own drawing.`);
+			}
+			const length = written[2] === undefined ? usual : Number(written[2]);
+			if (!(length > 0)) {
+				return this.fail(`${path}.insert`, node, `The length of an insert, after its thread, is larger than 0; it is ${length}.`);
+			}
+			const named: IBaseHalfWorldHoleNamed = { kind, thread, length };
+			return { radius: baseHalfWorldNamedHoleRadius(named), named };
+		}
+		const named: IBaseHalfWorldHoleNamed = { kind, thread };
+		return { radius: baseHalfWorldNamedHoleRadius(named), named };
 	}
 
 	/**

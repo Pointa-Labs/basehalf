@@ -145,8 +145,10 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 				name: object.name,
 				...(object.from ? { file: object.from.file, object: object.from.object } : {}),
 				...(object.board !== undefined ? { board: object.board } : {}),
+				...(object.fastener !== undefined ? { fastener: object.fastener } : {}),
 				...(object.error ? { error: object.error } : {}),
-				steps: object.steps.map(step => step.state === 'failed' ? { name: step.name, state: step.state, error: step.error } : { name: step.name, state: step.state }),
+				// A hole made by what goes in it says the sizes it got.
+				steps: object.steps.map(step => ({ name: step.name, state: step.state, ...(step.state === 'failed' ? { error: step.error } : {}), ...(step.hole ? { hole: step.hole } : {}) })),
 				...(object.bounds && measure ? {
 					volume: measured(measure.volume),
 					area: measured(measure.area),

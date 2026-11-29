@@ -60,8 +60,10 @@ most current, `junction`, `ambient`, and `ccDetects`, D175: what an
 agent who built a battery sensor from the text alone had to guess, among
 them how each kind of footprint is numbered, a pin on several pads, one
 table of every model with what it draws, what `clock` and `hours` are,
-and what the span of a frequency is, and D176: for worlds what an agent
-who built a sensor in a hinged case from the text alone had to guess)
+and what the span of a frequency is, D176: for worlds what an agent
+who built a sensor in a hinged case from the text alone had to guess, and
+D178: holes by what goes in them, and screws, nuts, washers, and
+standoffs by their standards)
 
 ## Problem
 
@@ -281,7 +283,15 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    among them faces two steps made together, how to name one face, and how
    to list them; that `thin` is a list at the top of the report, at most
    20 walls of an object with `thinWalls` the count of them all; and the
-   direction of a turn, in one sentence with an example.
+   direction of a turn, in one sentence with an example. Since D178 it also
+   says: how to make a hole by what goes in it, a clearance hole with its
+   series, a tap drill, a pilot hole, and the hole of an insert, with a
+   counterbore or a countersink for a head, and that the report gives the
+   sizes the hole got; how to put a screw, a nut, a washer, or a standoff in
+   a world by its name, where its `z = 0` is, and that it weighs as steel;
+   that a screw in a thread of its own is no interference, and one that
+   goes past the floor of its hole is; and the two forms of the command
+   that say what a fastener and the holes of a thread are.
 10. **Boards.** A file whose name ends in `.board.json` is a circuit board
     ([boards](boards.md)): that the file holds parts, where they stand, and
     nets, and no trace, and that the engine draws the copper and checks it;

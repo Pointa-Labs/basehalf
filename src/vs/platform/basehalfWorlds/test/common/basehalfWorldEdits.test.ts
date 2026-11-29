@@ -208,6 +208,10 @@ suite('BaseHalf worlds: the changes a hand makes to a world file (D161)', () => 
 		// The file's own line ends are kept.
 		const windows = ANNOTATED.replace(/\n/g, '\r\n');
 		assert.strictEqual(setBaseHalfWorldValue(windows, 'objects[0].at[0]', 5), windows.replace('\t\t\t"steps": [', '\t\t\t"at": [5, 0, 0],\r\n\t\t\t"steps": ['));
+		// Before the board or the fastener that an object is (D178).
+		const parts = '{ "world": 1, "objects": [\n\t{ "name": "pcb", "board": "main.board.json" },\n\t{ "name": "screw", "color": "#8a8f96", "fastener": "M3x10 ISO 4762" }\n] }';
+		assert.strictEqual(setBaseHalfWorldValue(parts, 'objects[0].at[2]', 4.6), parts.replace('"pcb", "board"', '"pcb", "at": [0, 0, 4.6], "board"'));
+		assert.strictEqual(setBaseHalfWorldValue(parts, 'objects[1].at[0]', 12), parts.replace('"#8a8f96", "fastener"', '"#8a8f96", "at": [12, 0, 0], "fastener"'));
 	});
 
 	test('an object is removed with its comma and its own lines, and its neighbours keep their comments', () => {
