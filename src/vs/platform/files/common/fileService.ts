@@ -915,7 +915,7 @@ export class FileService extends Disposable implements IFileService {
 		const targetProvider = this.throwIfFileSystemIsReadonly(await this.withWriteProvider(target), target);
 
 		// move
-		const mode = await this.doMoveCopy(sourceProvider, source, targetProvider, target, 'move', !!overwrite);
+		const mode = await this.doMoveCopy(sourceProvider, source, targetProvider, target, 'move', !!overwrite, told === FileOperation.WRITE);
 
 		// resolve and send events
 		const fileStat = await this.resolve(target, { resolveMetadata: true });
@@ -948,7 +948,7 @@ export class FileService extends Disposable implements IFileService {
 		return fileStat;
 	}
 
-	private async doMoveCopy(sourceProvider: IFileSystemProvider, source: URI, targetProvider: IFileSystemProvider, target: URI, mode: 'move' | 'copy', overwrite: boolean): Promise<'move' | 'copy'> {
+	private async doMoveCopy(sourceProvider: IFileSystemProvider, source: URI, targetProvider: IFileSystemProvider, target: URI, mode: 'move' | 'copy', overwrite: boolean, replacing = false): Promise<'move' | 'copy'> {
 		if (source.toString() === target.toString()) {
 			return mode; // simulate node.js behaviour here and do a no-op if paths match
 		}
@@ -956,8 +956,14 @@ export class FileService extends Disposable implements IFileService {
 		// validation
 		const { exists, isSameResourceWithDifferentPathCase } = await this.doValidateMoveCopy(sourceProvider, source, targetProvider, target, mode, overwrite);
 
+		// BaseHalf: a move told as a write of its target puts a file over a file of the same
+		// provider by a rename over it, which replaces it at once: deleting it first would leave
+		// no file at its path between the two (`FileMoveTold`; exact undo, "Changing files in place").
+		const replacesFile = replacing && exists && mode === 'move' && sourceProvider === targetProvider
+			&& (await this.stat(source)).isFile && (await this.stat(target)).isFile;
+
 		// delete as needed (unless target is same resurce with different path case)
-		if (exists && !isSameResourceWithDifferentPathCase && overwrite) {
+		if (exists && !isSameResourceWithDifferentPathCase && overwrite && !replacesFile) {
 			await this.del(target, { recursive: true });
 		}
 

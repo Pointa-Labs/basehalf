@@ -97,6 +97,32 @@ suite('InMemory File Service', () => {
 		]);
 	});
 
+	// BaseHalf: a version moved into the place of a file replaces it at once.
+	test('move: told as a write of a file over a file, renames it over the file and deletes nothing first', async () => {
+		const file = fixture.smallTxt;
+		const next = joinPath(fixture.otherDeepDir, 'next.txt');
+		await service.writeFile(next, VSBuffer.fromString('the new version'));
+		const deleted: string[] = [];
+		const deleteOf = provider.delete.bind(provider);
+		provider.delete = async (resource, opts) => {
+			deleted.push(resource.path);
+			return deleteOf(resource, opts);
+		};
+		const told: FileOperation[] = [];
+		disposables.add(service.onDidRunOperation(e => told.push(e.operation)));
+
+		await service.move(next, file, true, FileOperation.WRITE);
+		const replaced = { deleted: [...deleted], text: (await service.readFile(file)).value.toString(), next: await service.exists(next), told: [...told] };
+		// A move with overwrite that is not told as a write still deletes the target first, as VS Code's does.
+		await service.writeFile(next, VSBuffer.fromString('a third version'));
+		await service.move(next, file, true);
+
+		assert.deepStrictEqual({ replaced, deletedAfter: deleted }, {
+			replaced: { deleted: [], text: 'the new version', next: false, told: [FileOperation.WRITE] },
+			deletedAfter: [file.path]
+		});
+	});
+
 	test('createFolder: creating multiple folders at once', async () => {
 		let event: FileOperationEvent | undefined;
 		disposables.add(service.onDidRunOperation(e => event = e));

@@ -994,7 +994,10 @@ export const enum FileOperation {
  * the target); a version moved into the place of a file is a write of that
  * file (`FileOperation.WRITE`, of the target); and a move within such storage
  * is told to no one (`'nothing'`). A delete to the system's Trash, a move into a
- * hidden folder too, is told as a delete in the same way.
+ * hidden folder too, is told as a delete in the same way. A move told as a
+ * write of a file over a file of the same provider renames it over the file,
+ * which replaces it at once, and deletes nothing first: the file's path never
+ * holds no file.
  */
 export type FileMoveTold = FileOperation.DELETE | FileOperation.CREATE | FileOperation.WRITE | 'nothing';
 

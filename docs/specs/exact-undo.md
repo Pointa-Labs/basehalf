@@ -1,7 +1,8 @@
 # Exact undo
 
 Status: Active (2026-10-25; editing media, 2026-10-26; a drop into a folder
-and Command+Z in an editor of text, 2026-10-27)
+and Command+Z in an editor of text, 2026-10-27; a file changed in place is
+never gone from its path, 2026-11-30)
 Decision: [D82](../decisions.md#d82--a-delete-on-the-canvas-asks-nothing-and-undo-brings-back-exactly-what-a-step-took-new-2026-10-25);
 editing media, [D85](../decisions.md#d85--editing-media-is-direct-a-change-is-saved-as-it-is-made-with-no-edit-mode-new-2026-10-26);
 a drop into a folder, [D88](../decisions.md#d88--cards-let-go-on-a-folder-go-into-it-new-2026-10-27);
@@ -233,9 +234,11 @@ Not in scope, and unchanged:
   when the item is deleted for good.
 - What a step that changed files in place kept is deleted for good when the
   window closes, also with the Trash on, when the step's feature keeps
-  elsewhere what the user may want of it. In the Trash it would be files
-  under BaseHalf's own names, whose Put Back place is a folder of the kept
-  versions that is gone.
+  elsewhere what the user may want of it, and, for a file it changed in
+  place, while the file is at its path. In the Trash it would be files under
+  BaseHalf's own names, whose Put Back place is a folder of the kept
+  versions that is gone. A version of a file changed in place whose file is
+  gone goes to the Trash all the same: it may be the last one there is.
 
 ### What the canvas made
 
@@ -271,6 +274,22 @@ Not in scope, and unchanged:
   bytes take its place. Undo swaps them back, and redo again. Several files
   can change in one step. Editing media does not use them: its steps put back
   choices ([Editing media](#editing-media)).
+- The path of a file that a step changes is never without a whole version
+  of it, the one before or the new one, at any moment: the version before is
+  copied into the kept versions, and the new bytes, ready beside it there,
+  are renamed over the file, which replaces it at once. Undo and redo swap
+  the two the same way: the version at the path is copied aside, the other
+  is renamed over it, and the copy takes the other's place in the kept
+  versions. So a program that reads the file meanwhile, a window that is
+  closed or stopped, and a step that fails half way never find the file
+  gone. A copy costs the time and the room of the file's bytes, which is
+  nothing for the text files that change in place (a world's or a board's
+  numbers); a feature that changes large files keeps its originals itself,
+  as editing media does. On 2026-11-30 a step moved the file into the kept
+  versions, wrote the new bytes, and moved them into place: on every Write
+  of a joint in the world view, the file was gone from its path for about
+  50 ms, and once, in a window of a busy machine, it stayed gone, with its
+  version before in the kept versions and no new version anywhere.
 - A step can also create a file where none is, and remove one: no file is
   then one of its two versions, and undo and redo swap it as they swap
   bytes. The window is told the file's creation or its delete, as for an
@@ -291,6 +310,12 @@ Not in scope, and unchanged:
   what a text file says and the file is still there, as a change of a
   [world by hand](worlds.md#changing-a-world-by-hand) does
   ([When the kept versions go to the Trash](#when-the-kept-versions-go-to-the-trash)).
+  The version kept so of a file that the step changed in place, both of its
+  versions being files, records the path of the file, from its workspace
+  folder: when the window closes and no file is at that path, the version
+  goes to the Trash as other kept versions do, and is not deleted for good.
+  A file that the step created or removed is not at its path by what the
+  step, its undo, or its redo did.
 - A version that the step, its undo, or its redo moves into the place of a
   file takes the time of then as its modification time, as a save would.
   Its bytes are those it had. A move keeps the time a version had, and the
@@ -380,6 +405,10 @@ Not in scope, and unchanged:
 
 - A move into the kept versions that fails changes nothing that was not
   changed back, and BaseHalf says why.
+- A change of a file in place that fails at any point leaves the file as it
+  was, and takes out of the kept versions what it put there. A rename over
+  the file that the disk did although it answered with a failure is a change
+  that was made: the step is kept, so that undo takes it back.
 - A layout that cannot be read stays where it is, as the mirror cascade
   leaves it ([mirror file resilience](mirror-file-resilience.md)). The item
   is kept all the same, with its card information byte for byte, and its
@@ -445,6 +474,13 @@ leave by the same rule.
 20. Shift+Cmd+Z pressed at once after Cmd+Z on the canvas undid a drop into
     a folder, before the card is drawn again, redoes the drop, and the next
     Cmd+Z undoes it again.
+21. A change of a world's number in place, its undo, and its redo: after
+    every operation on the disk the world's file is at its path with a whole
+    version, in a window and in the unit test that looks after each
+    operation; a rename over the file that fails leaves it as it was and the
+    kept versions without the step's copy; and when the window closes, a
+    kept version whose file is gone from its path is in the Trash, and one
+    whose file is there is deleted for good.
 
 ## Verification
 
@@ -452,10 +488,15 @@ leave by the same rule.
   file, a folder, and card information; the refusals; the marks and the
   sweep of old ones; a change of files in place, each version moved into
   place with the time of then; and what the window is told of each step
-  (criterion 17).
+  (criterion 17); the file's path holding a whole version after every
+  operation on the disk of a change in place, its undo, and its redo, a
+  rename that fails and one that was done although it failed, and what a
+  window's close does with a kept version whose file is gone (criterion 21).
 - Unit test of VS Code's file service: a move told as a delete, a creation,
   or a write sends that operation and no move, a move told as nothing sends
-  nothing, and a move told as nothing else is still a move.
+  nothing, and a move told as nothing else is still a move; a move told as a
+  write of a file over a file renames it over the file and deletes nothing
+  first.
 - Unit test of the service that sets file times: a file takes the time of
   now and keeps its bytes.
 - Unit test of VS Code's undo service: one undo of a source takes back a

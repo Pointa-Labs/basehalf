@@ -14,7 +14,7 @@ import { IBaseHalfFileTimesService } from '../../../../../platform/basehalfFiles
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { TestDialogService } from '../../../../../platform/dialogs/test/common/testDialogService.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
-import { FileOperation, FileSystemProviderCapabilities, IFileDeleteOptions, IFileService } from '../../../../../platform/files/common/files.js';
+import { FileOperation, FileSystemProviderCapabilities, IFileDeleteOptions, IFileOverwriteOptions, IFileService, IFileWriteOptions } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { TestNotificationService } from '../../../../../platform/notification/test/common/testNotificationService.js';
@@ -31,9 +31,19 @@ import { BaseHalfWorkspaceMutationCoordinator } from '../../../workspace/common/
 
 const folder = URI.file('/work');
 
-/** A disk with a Trash: what goes there is listed, and leaves the disk. */
+/**
+ * A disk with a Trash: what goes there is listed, and leaves the disk. It can
+ * also look, after each operation that changes it, whether a file is at its
+ * path, and fail the next rename onto a path, before or after doing it.
+ */
 class TrashingFileSystemProvider extends InMemoryFileSystemProvider {
 	readonly trashed: string[] = [];
+	/** The file looked for, and each operation after which it was not at its path. */
+	watched: URI | undefined;
+	readonly gone: string[] = [];
+	looked = 0;
+	/** The next rename onto this path fails: before it is done, or after. */
+	failRename: { readonly to: URI; readonly done: boolean } | undefined;
 
 	override get capabilities(): FileSystemProviderCapabilities {
 		return super.capabilities | FileSystemProviderCapabilities.Trash;
@@ -43,7 +53,36 @@ class TrashingFileSystemProvider extends InMemoryFileSystemProvider {
 		if (opts.useTrash) {
 			this.trashed.push(resource.path.slice(folder.path.length + 1));
 		}
-		return super.delete(resource, { ...opts, useTrash: false });
+		await super.delete(resource, { ...opts, useTrash: false });
+		await this.look(`delete ${resource.path}`);
+	}
+
+	override async rename(from: URI, to: URI, opts: IFileOverwriteOptions): Promise<void> {
+		const failure = this.failRename?.to.path === to.path ? this.failRename : undefined;
+		if (failure) {
+			this.failRename = undefined;
+			if (failure.done) {
+				await super.rename(from, to, opts);
+			}
+			throw new Error('The disk said no.');
+		}
+		await super.rename(from, to, opts);
+		await this.look(`rename ${from.path} -> ${to.path}`);
+	}
+
+	override async writeFile(resource: URI, content: Uint8Array, opts: IFileWriteOptions): Promise<void> {
+		await super.writeFile(resource, content, opts);
+		await this.look(`write ${resource.path}`);
+	}
+
+	private async look(operation: string): Promise<void> {
+		if (!this.watched) {
+			return;
+		}
+		this.looked++;
+		if (!await this.stat(this.watched).then(() => true, () => false)) {
+			this.gone.push(operation);
+		}
 	}
 }
 
@@ -433,5 +472,66 @@ suite('BaseHalfKeptVersions', () => {
 		harness.lifecycleService.fireShutdown();
 		await Promise.all(harness.lifecycleService.shutdownJoiners);
 		assert.deepStrictEqual({ trashed: harness.provider.trashed, files: Object.keys(await harness.files()) }, { trashed: [], files: ['.bh/.gitignore'] });
+	});
+
+	/** The versions in the kept versions, without the marks and the places of the keeps. */
+	const keptVersions = async (harness: Awaited<ReturnType<typeof open>>) => Object.keys(await harness.files())
+		.filter(path => path.startsWith('.bh/cache/kept/') && !path.endsWith('/owner.json') && !path.endsWith('/place.json'));
+
+	test('a file changed in place, its undo, and its redo leave the file at its path with a whole version after every operation on the disk (criterion 21)', async () => {
+		const harness = await open({ 'case.world.json': '{ "open": 0 }\n' });
+		harness.provider.watched = resource('case.world.json');
+		const text = async () => (await harness.shown())['case.world.json'];
+
+		await harness.service.replaceFiles([{ resource: resource('case.world.json'), contents: VSBuffer.fromString('{ "open": 60 }\n') }], { label: 'Change open', whenClosed: 'delete' });
+		const changed = await text();
+		await harness.undo();
+		const undone = await text();
+		await harness.redo();
+		assert.deepStrictEqual({ gone: harness.provider.gone, looked: harness.provider.looked > 6, changed, undone, redone: await text() }, {
+			gone: [],
+			looked: true,
+			changed: '{ "open": 60 }\n',
+			undone: '{ "open": 0 }\n',
+			redone: '{ "open": 60 }\n'
+		});
+	});
+
+	test('a rename over a file that fails leaves the file as it was and takes the copy out of the keep; one the disk did although it failed is a step that undo takes back (criterion 21)', async () => {
+		const harness = await open({ 'a.world.json': 'a 0\n', 'b.world.json': 'b 0\n' });
+		harness.provider.failRename = { to: resource('a.world.json'), done: false };
+		const refused = await harness.service.replaceFiles([{ resource: resource('a.world.json'), contents: VSBuffer.fromString('a 1\n') }], { label: 'Change a', whenClosed: 'delete' })
+			.then(() => undefined, (error: Error) => error.message);
+		const failed = { shown: await harness.shown(), kept: await keptVersions(harness) };
+		harness.provider.failRename = { to: resource('b.world.json'), done: true };
+		await harness.service.replaceFiles([{ resource: resource('b.world.json'), contents: VSBuffer.fromString('b 1\n') }], { label: 'Change b', whenClosed: 'delete' });
+		const done = await harness.shown();
+		await harness.undo();
+
+		assert.deepStrictEqual({ refused, failed, done, undone: await harness.shown() }, {
+			refused: 'The disk said no.',
+			failed: { shown: { 'a.world.json': 'a 0\n', 'b.world.json': 'b 0\n' }, kept: [] },
+			done: { 'a.world.json': 'a 0\n', 'b.world.json': 'b 1\n' },
+			undone: { 'a.world.json': 'a 0\n', 'b.world.json': 'b 0\n' }
+		});
+	});
+
+	test('deletes for good, when the window closes, the kept version of a file changed in place while the file is at its path, and sends one whose file is gone to the Trash (criterion 21)', async () => {
+		const harness = await open({ 'a.world.json': 'a 0\n', 'b.world.json': 'b 0\n' });
+		await harness.service.replaceFiles([{ resource: resource('a.world.json'), contents: VSBuffer.fromString('a 1\n') }], { label: 'Change a', whenClosed: 'delete' });
+		await harness.service.replaceFiles([{ resource: resource('b.world.json'), contents: VSBuffer.fromString('b 1\n') }], { label: 'Change b', whenClosed: 'delete' });
+		await harness.fileService.del(resource('b.world.json'));
+
+		harness.lifecycleService.fireShutdown();
+		await Promise.all(harness.lifecycleService.shutdownJoiners);
+		assert.deepStrictEqual({
+			trashed: harness.provider.trashed.map(path => path.replace(/kept\/[^/]+\/[^/]+\//, 'kept/<keep>/')),
+			kept: Object.keys(await harness.files()).filter(path => path.startsWith('.bh/cache/kept/')),
+			shown: await harness.shown()
+		}, {
+			trashed: ['.bh/cache/kept/<keep>/b.world.json'],
+			kept: [],
+			shown: { 'a.world.json': 'a 1\n' }
+		});
 	});
 });

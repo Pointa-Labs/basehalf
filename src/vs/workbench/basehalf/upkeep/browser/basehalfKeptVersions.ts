@@ -137,6 +137,19 @@ interface IBaseHalfKeptFile {
 	absent?: 'resource' | 'kept';
 }
 
+/**
+ * What `place.json` of a keep says. The keep of an item has its path. The
+ * keep of a step that changed files in place and is deleted for good when the
+ * window closes has `trash: false`; for a file changed in place, its two
+ * versions being files, also the path of the file from the workspace folder:
+ * it is deleted for good only while a file is at that path.
+ */
+interface IBaseHalfKeptPlace {
+	readonly path?: string;
+	readonly trash?: boolean;
+	readonly file?: string;
+}
+
 interface IBaseHalfItemLocation {
 	readonly resource: URI;
 	readonly workspaceFolder: URI;
@@ -209,7 +222,10 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 			}
 			const slot = await this.newSlot(workspaceFolder);
 			if (options.whenClosed === 'delete') {
-				await this.fileService.writeFile(joinPath(slot, KEPT_PLACE_FILE), VSBuffer.fromString(JSON.stringify({ trash: false })));
+				// The keep of a file changed in place names its file: the window's close deletes it for good only while
+				// that file is at its path. What a step created or removed is absent there by what the step did.
+				const place: IBaseHalfKeptPlace = { trash: false, ...stat && change.contents !== null ? { file: getRelativePath(workspaceFolder, change.resource) } : {} };
+				await this.fileService.writeFile(joinPath(slot, KEPT_PLACE_FILE), VSBuffer.fromString(JSON.stringify(place)));
 			}
 			files.push({ workspaceFolder, resource: change.resource, kept: joinPath(slot, basename(change.resource)) });
 			present.push(!!stat);
@@ -219,39 +235,44 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 			for (const [index, file] of files.entries()) {
 				const contents = changes[index].contents;
 				const was = present[index];
+				// The window is told one write of the file, its creation, or its delete, and nothing of the moves that carry it out.
 				await this.workspaceMutationCoordinator.runExclusive(file.workspaceFolder, async () => {
-					// The version before goes first, so that a failure leaves the file as it was. The window is
-					// told one write of the file, its creation, or its delete, and nothing of the moves that carry it out.
-					if (was) {
-						await this.fileService.move(file.resource, file.kept, false, contents === null ? FileOperation.DELETE : 'nothing');
-					}
 					if (contents === null) {
+						await this.fileService.move(file.resource, file.kept, false, FileOperation.DELETE);
 						file.absent = 'resource';
 						return;
 					}
-					// New bytes are written beside the version before and moved into place, as a new version from elsewhere is.
+					// New bytes are written beside where the version before is kept, as a new version from elsewhere is.
 					const next = URI.isUri(contents) ? contents : joinPath(dirname(file.kept), `${generateUuid()}-${basename(file.resource)}`);
-					try {
-						if (!URI.isUri(contents)) {
-							await this.fileService.writeFile(next, contents);
-						}
-						if (!was) {
-							await this.fileService.createFolder(dirname(file.resource));
-						}
-						await this.fileService.move(next, file.resource, false, was ? FileOperation.WRITE : FileOperation.CREATE);
-						await this.touch(file.resource);
-					} catch (error) {
-						if (!URI.isUri(contents)) {
-							await this.fileService.del(next).catch(() => undefined);
-						}
-						if (was) {
-							await this.fileService.move(file.kept, file.resource, true, FileOperation.WRITE);
-						}
-						throw error;
+					const dropNext = () => URI.isUri(contents) ? Promise.resolve() : this.fileService.del(next).catch(() => undefined);
+					if (!URI.isUri(contents)) {
+						await this.fileService.writeFile(next, contents);
 					}
 					if (!was) {
+						try {
+							await this.fileService.createFolder(dirname(file.resource));
+							await this.fileService.move(next, file.resource, false, FileOperation.CREATE);
+						} catch (error) {
+							await dropNext();
+							throw error;
+						}
+						await this.touch(file.resource);
 						file.absent = 'kept';
+						return;
 					}
+					// The version before is copied into the keep and the new one renamed over the file, which replaces
+					// it at once: the file's path holds one whole version at every moment (exact undo, "Changing files in place").
+					try {
+						await this.fileService.cloneFile(file.resource, file.kept);
+					} catch (error) {
+						await dropNext();
+						throw error;
+					}
+					await this.renameOver(next, file.resource, async () => {
+						await dropNext();
+						await this.fileService.del(file.kept).catch(() => undefined);
+					});
+					await this.touch(file.resource);
 				});
 				done.push(file);
 			}
@@ -361,12 +382,33 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 				}
 				return;
 			}
+			// The version at the path is copied aside, the other renamed over it, and the copy takes the other's place
+			// in the keep: the file's path holds one whole version at every moment.
 			const aside = joinPath(dirname(file.kept), `${generateUuid()}-${basename(file.resource)}`);
-			await this.fileService.move(file.resource, aside, false, 'nothing');
-			await this.fileService.move(file.kept, file.resource, false, FileOperation.WRITE);
+			await this.fileService.cloneFile(file.resource, aside);
+			await this.renameOver(file.kept, file.resource, () => this.fileService.del(aside).catch(() => undefined));
 			await this.touch(file.resource);
 			await this.fileService.move(aside, file.kept, false, 'nothing');
 		});
+	}
+
+	/**
+	 * Renames a version over a file, which replaces it at once, told as a
+	 * write of the file. A rename that failed leaves the file as it was: what
+	 * `undo` takes back of the step is undone, and the failure is thrown. A
+	 * rename that the disk did although it answered with a failure, its
+	 * version gone from where it was, is a change that was made.
+	 */
+	private async renameOver(version: URI, resource: URI, undo: () => Promise<unknown>): Promise<void> {
+		try {
+			await this.fileService.move(version, resource, true, FileOperation.WRITE);
+		} catch (error) {
+			if (await this.fileService.exists(version)) {
+				await undo();
+				throw error;
+			}
+			this.logService.warn(`[BaseHalf] ${resource.toString()} has its new version although the rename answered with a failure`, error);
+		}
 	}
 
 	/**
@@ -602,15 +644,18 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 		const items = await this.fileService.resolve(joinPath(slot, KEPT_ITEM_FOLDER)).catch(() => undefined);
 		let path: string | undefined;
 		let toTrash = true;
+		let file: string | undefined;
 		try {
-			const place = JSON.parse((await this.fileService.readFile(joinPath(slot, KEPT_PLACE_FILE))).value.toString()) as { readonly path?: unknown; readonly trash?: unknown };
+			const place = JSON.parse((await this.fileService.readFile(joinPath(slot, KEPT_PLACE_FILE))).value.toString()) as { readonly [K in keyof IBaseHalfKeptPlace]?: unknown };
 			path = typeof place.path === 'string' ? place.path : undefined;
+			file = typeof place.file === 'string' ? place.file : undefined;
 			toTrash = place.trash !== false;
 		} catch {
 			// A keep of a file changed in place has no place: it is its other version.
 		}
-		if (!toTrash) {
-			// Its feature keeps elsewhere what the user may want of the version.
+		// Its feature keeps elsewhere what the user may want of the version, and a file changed in place is at its
+		// path. A version whose file is gone goes to the Trash all the same: it may be the last one there is.
+		if (!toTrash && (file === undefined || await this.fileService.exists(joinPath(workspaceFolder, file)))) {
 			await this.fileService.del(slot, { recursive: true });
 			return;
 		}
