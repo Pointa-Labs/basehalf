@@ -5,7 +5,7 @@
 
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
-import { BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_WATTS, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 
 /**
  * The currents of a run (docs/specs/board-running.md, "The currents of a
@@ -117,6 +117,16 @@ function voltsText(value: number): string {
 	return `${figure(value)} V`;
 }
 
+/** A voltage that may be small, as a drop: in millivolts below a tenth of a volt. */
+function dropText(value: number): string {
+	return Math.abs(value) >= 0.1 || value === 0 ? voltsText(value) : `${figure(value * 1000)} mV`;
+}
+
+/** A temperature in degrees Celsius. */
+function celsius(value: number): string {
+	return `${figure(value)} \u00b0C`;
+}
+
 /** A resistance rounded up to two figures, as a fix says it: "at least". */
 function upToTwoFigures(value: number): number {
 	if (!(value > 0)) {
@@ -191,12 +201,16 @@ export class BaseHalfBoardCurrents {
 	/** The places already found or said, so that a part is found and said once. */
 	private readonly said = new Set<string>();
 
+	/** The temperature of the air around the board, in degrees Celsius, at which a regulator's heat is rated. */
+	private readonly ambient: number;
+
 	constructor(
 		private readonly circuit: IBaseHalfBoardCircuit,
 		private readonly electrical: IBaseHalfBoardElectrical,
-		/** The microcontroller and whether it has power; and the clocks whose edges change no current. */
-		private readonly setup: { readonly chip: IBaseHalfBoardCircuitPart | undefined; readonly chipPowered: boolean; readonly quiet: ReadonlySet<string> }
+		/** The microcontroller and whether it has power; the clocks whose edges change no current; and the air around the board, 25 degrees Celsius unless given. */
+		private readonly setup: { readonly chip: IBaseHalfBoardCircuitPart | undefined; readonly chipPowered: boolean; readonly quiet: ReadonlySet<string>; readonly ambient?: number }
 	) {
+		this.ambient = setup.ambient ?? BASEHALF_BOARD_AMBIENT;
 		this.worked = electrical.unknown.length === 0;
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 		for (const part of circuit.parts) {
@@ -217,7 +231,8 @@ export class BaseHalfBoardCurrents {
 				case 'regulator':
 					if (figures?.is === 'regulator') {
 						const enable = figures.enable && { node: nodeOf(part, figures.enable.pin), volts: figures.enable.volts };
-						this.fixed.push({ element: { is: 'regulator', vin: nodeOf(part, 'VIN'), gnd: nodeOf(part, 'GND'), vout: nodeOf(part, 'VOUT'), volts: model.volts, dropout: figures.dropout, quiescent: figures.quiescent, ...enable ? { enable } : {} }, tag: { part: part.name, role: 'regulator' } });
+						// Its dropout is at its most current, and in proportion to its current: a resistance from its input to its output.
+						this.fixed.push({ element: { is: 'regulator', vin: nodeOf(part, 'VIN'), gnd: nodeOf(part, 'GND'), vout: nodeOf(part, 'VOUT'), volts: model.volts, dropoutOhms: figures.dropout / figures.amps, quiescent: figures.quiescent, ...enable ? { enable } : {} }, tag: { part: part.name, role: 'regulator' } });
 					}
 					break;
 				case 'resistor':
@@ -241,7 +256,7 @@ export class BaseHalfBoardCurrents {
 					const nominal = baseHalfBoardSupplyVolts(circuit, nodeOf(part, 'VCC')) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN;
 					if (model.is === 'chip') {
 						const chipFigures = BASEHALF_BOARD_CHIP_FIGURES[model.chip];
-						this.drivers.push({ part, chip: { kind: model.chip, figures: chipFigures }, ownOhms: 1 / (chipFigures.ampsPerHertzVolt * model.clock), outputOhms: baseHalfBoardAtSupply(chipFigures.outputOhms, nominal), nominal });
+						this.drivers.push({ part, chip: { kind: model.chip, figures: chipFigures }, ownOhms: baseHalfBoardOwnOhms(chipFigures, model.clock), outputOhms: baseHalfBoardAtSupply(chipFigures.outputOhms, nominal), nominal });
 						this.kept.add(nodeOf(part, 'VCC'));
 						this.kept.add(nodeOf(part, 'GND'));
 						for (const node of part.nodes.values()) {
@@ -440,14 +455,15 @@ export class BaseHalfBoardCurrents {
 					if (element.is === 'regulator') {
 						const vin = volt(element.vin) ?? 0, vout = volt(element.vout) ?? 0, gnd = volt(element.gnd) ?? 0;
 						const giving = solution.modes[index] !== 'off';
+						const figures = this.electrical.parts.get(tag.part);
 						carried.set(tag.part, { amps, watts: giving ? (vin - vout) * amps + (vin - gnd) * element.quiescent : 0 });
-						if (solution.modes[index] === 'dropout') {
-							this.say(tag.part, 'dropout', `In dropout from ${seconds(at)} s: its input of ${voltsText(vin - gnd)} is less than its ${voltsText(element.volts)} and its ${voltsText(element.dropout)} of dropout, and it gives ${voltsText(vout - gnd)}.`, !fought);
+						if (solution.modes[index] === 'dropout' && figures?.is === 'regulator') {
+							this.say(tag.part, 'dropout', `In dropout from ${seconds(at)} s: its input of ${voltsText(vin - gnd)} is less than its ${voltsText(element.volts)} and the ${dropText(vin - vout)} it drops at ${ampsText(amps)} (${dropText(figures.dropout)} at ${ampsText(figures.amps)}), and it gives ${voltsText(vout - gnd)}.`, !fought);
 						}
 						// Held off by its enable, where its input would let it give.
-						const enable = element.enable, figures = this.electrical.parts.get(tag.part);
+						const enable = element.enable;
 						const enabled = enable ? volt(enable.node) : undefined;
-						if (!giving && enable && figures?.is === 'regulator' && figures.enable && vin - gnd > element.dropout && (enabled === undefined || enabled - gnd < enable.volts)) {
+						if (!giving && enable && figures?.is === 'regulator' && figures.enable && vin - gnd > 0 && (enabled === undefined || enabled - gnd < enable.volts)) {
 							this.say(tag.part, 'enable', `From ${seconds(at)} s it gives nothing: its enable ${tag.part}.${figures.enable.pin} is ${enabled === undefined ? 'held by nothing' : `at ${voltsText(enabled - gnd)}`}, below the ${voltsText(enable.volts)} from which it gives.`, !fought);
 						}
 					}
@@ -552,15 +568,19 @@ export class BaseHalfBoardCurrents {
 			} else if (tag.role === 'regulator' && element.is === 'regulator' && figures?.is === 'regulator' && !this.said.has(`over|${tag.part}`)) {
 				const over: string[] = [];
 				const fixes: string[] = [];
-				if (figures.amps !== undefined && now.amps > figures.amps * OVER) {
+				if (now.amps > figures.amps * OVER) {
 					over.push(`gives ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}`);
 					fixes.push(`A regulator made for ${ampsText(now.amps)} or more, or less on its output, keeps it in its rating.`);
 				}
-				if (figures.watts !== undefined && (now.watts ?? 0) > figures.watts * OVER) {
+				// The heat it takes in the air of this run: what lets its inside rise from the air to its most.
+				const rated = baseHalfBoardRegulatorWatts(figures, this.ambient);
+				if (rated !== undefined && (now.watts ?? 0) > rated * OVER) {
 					const drop = (volt(element.vin) ?? 0) - (volt(element.vout) ?? 0);
-					const larger = [...BASEHALF_BOARD_PACKAGE_WATTS].filter(([, , watts]) => watts >= now.watts!).sort((a, b) => a[2] - b[2])[0];
-					over.push(`turns ${wattsText(now.watts!)} into heat, its ${voltsText(drop)} from its input to its output at ${ampsText(now.amps)}, above the ${wattsText(figures.watts)} ${figures.package === undefined ? 'of its "watts"' : `a ${figures.package} takes`}`);
-					fixes.push(`A lower input, less current, ${larger ? `a package that takes the heat (a ${larger[0]} takes ${wattsText(larger[2])}), ` : ''}or a regulator that switches keeps it cool.`);
+					const air = `with ${celsius(this.ambient)} around it and ${celsius(figures.junction)} at most inside`;
+					const takes = (thermal: number) => Math.max(0, figures.junction - this.ambient) / thermal;
+					const larger = BASEHALF_BOARD_PACKAGE_THERMAL.map(([name, thermal]) => [name, takes(thermal)] as const).filter(([, watts]) => watts >= now.watts!).sort((a, b) => a[1] - b[1])[0];
+					over.push(`turns ${wattsText(now.watts!)} into heat, its ${voltsText(drop)} from its input to its output at ${ampsText(now.amps)}, above the ${wattsText(rated)} ${figures.package === undefined ? 'its "watts" give' : `a ${figures.package} takes`} ${air}`);
+					fixes.push(`A lower input, less current, ${larger ? `a package that takes the heat (a ${larger[0]} takes ${wattsText(larger[1])}), ` : ''}or a regulator that switches keeps it cool.`);
 				}
 				if (over.length > 0) {
 					this.find(findings, 'over rating', tag.part, [], `${tag.part} ${over.join(', and ')}. ${fixes.join(' ')}`);
@@ -600,6 +620,10 @@ export class BaseHalfBoardCurrents {
 			}
 			if (atVcc.length > 0) {
 				this.find(findings, 'over rating', `${part.name}.VCC`, [`${part.name}.VCC`], `${part.name}.VCC ${atVcc.join('. It ')}.`);
+			}
+			if (supply !== undefined && supply > figures.supplyVoltsRun * OVER && !(supply > figures.supplyVoltsMost * OVER)) {
+				// Above the supply its data sheet runs it at, and within its absolute maximum: said beside it, and no finding.
+				this.say(part.name, 'supply', `From ${seconds(at)} s its supply of ${voltsText(supply)} is above the ${voltsText(figures.supplyVoltsRun)} at which its data sheet runs it, and within its absolute maximum of ${voltsText(figures.supplyVoltsMost)}: the data sheet promises its figures only up to ${voltsText(figures.supplyVoltsRun)}.`, true);
 			}
 			if (Math.abs(sums.gnd) > figures.supplyAmpsMost * OVER) {
 				this.find(findings, 'over rating', `${part.name}.GND`, [`${part.name}.GND`], `${part.name}.GND carries ${ampsText(Math.abs(sums.gnd))}, above its absolute maximum of ${ampsText(figures.supplyAmpsMost)}: its own current and what its pins take to it. Less into its pins keeps it in its rating.`);

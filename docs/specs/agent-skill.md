@@ -52,8 +52,11 @@ running a board, D165: the buses of a board that is run, D166:
 footprints from KiCad files and a board written out for KiCad, D167:
 pours, D168: the currents of a run, D169: `holeGap`, the least gap
 between two holes, D170: what an agent who built a night light from
-the text alone could not find in it, and D171: `silkWidth`, printed lines
-cut where nothing is printed, and a light's cathode as its pad 1)
+the text alone could not find in it, D171: `silkWidth`, printed lines
+cut where nothing is printed, and a light's cathode as its pad 1, and
+D173: the figures of parts as their makers' data sheets give them, a
+regulator's dropout at its most current, `junction`, `ambient`, and
+`ccDetects`)
 
 ## Problem
 

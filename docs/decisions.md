@@ -8365,6 +8365,14 @@ engine to its author on 2026-11-29; this part, and the details below, are the au
 > where the currents are worked out it is lit while it carries 1 mA or more.
 > The note beside a light that its levels light and that carries no current
 > is the finding `dim`. The rest of D168 stands.
+>
+> **Revised by D173 (2026-11-29).** The figures were read from the makers'
+> data sheets, and each has its place in the specification. A pin is 35 Ω at
+> 3 V; the ATmega328P draws 9.6 mA at 16 MHz; a regulator's `dropout` is what
+> it drops at its most current, 600 mA unless given, in proportion to its
+> current; and the heat it takes is by its package's resistance to the air,
+> its most temperature inside, and the air around the board, which a run may
+> give.
 
 **Decision.** In each state a run of a board passes through, BaseHalf works out the board's circuit at rest: the voltage
 of every net and the current of every part, by modified nodal analysis of its own, with each light and each regulator
@@ -8479,6 +8487,12 @@ author's, and the owner gave none of them.
 - A board file that gives `holeGap` holds its holes to that number in the router, in the check, and in KiCad's check.
 
 ## D170 — A light is lit by its current along its curve, a run takes `set`, and it finds a regulator held off, a chip below the supply its clock needs, and a USB-C sink without its resistors (NEW, 2026-11-29)
+
+> **Revised by D173 (2026-11-29).** A light of indium gallium nitride follows
+> 0.18 V a decade and 26 Ω, fitted to a maker's data sheet, and blue and white
+> are 3.3 V at 20 mA; a USB-C sink's Rd is the whole resistance from a CC pin
+> to the ground, within 20%, or within 10% for a sink that says `ccDetects`.
+> The rest of D170 stands.
 
 **Decision.** Where the currents of a run are worked out, a light is lit while it carries 1 mA or more, and a light that
 its levels light and that carries less is the finding `dim`, which says its current, the voltage that drives its way,
@@ -8663,3 +8677,123 @@ the owner gave none of them.
 - `parts.csv` of a board with footprint files names their footprints.
 - A light of `"model": "led"` on `0603` whose anode is pad 1 has a note in the report. The boards of the tests of
   running a board have such lights, and no test holds their report whole, so no expectation of theirs changed.
+
+## D173 — The figures of the parts a board runs with are their makers', each with its place: a pin of 35 Ω at 3 V, the curve of a light of indium gallium nitride, a regulator's dropout in proportion to its current and its heat by its package and the air, and a USB-C sink's Rd as its whole resistance (NEW, 2026-11-29)
+
+**Decision.** The figures that D168 and D170 wrote without the data sheets at hand were read on 2026-11-29 from the makers'
+documents, and each figure of the specification now names the document and the place it is from, or says that none was
+read for it. Where a figure differed, the run follows the document:
+- A pin that drives is 35 Ω at 3 V on both microcontrollers, in place of 40, and 25 Ω at 5 V as before, in proportion
+  between.
+- A light of indium gallium nitride (blue, white, ultraviolet, a true green) follows a curve of 0.18 V a decade and 26 Ω,
+  fitted to the three typical points of a blue light of 0603, in place of 0.2 V and 12 Ω; blue and white are 3.3 V at
+  20 mA, in place of 3.2.
+- A regulator's `dropout` is what it drops at its most current, `amps`, and it drops in proportion to its current: a
+  resistance from its input to its output. Unless given, the two are the AP2112K-3.3's 0.25 V and 600 mA, 0.42 Ω, so a
+  regulator at a light load holds its output from a supply just above it, and the default regulator is held to 600 mA.
+- The heat a regulator takes is what lets its inside rise from the air around the board to its most, `junction` (125 °C
+  unless given), through its package's resistance to the air (a SOT25's 184 °C/W, by the AP2112's data sheet). The air is
+  25 °C unless the command's request gives `ambient`. A model's `watts` is the heat at 25 °C, and less in the same
+  proportion in warmer air.
+- A USB-C sink's Rd is the whole resistance from a CC pin to the ground through the board's resistors, within 20% of
+  5.1 kΩ, or within 10% where the supply's model says `"ccDetects": true`.
+- The ATmega328P draws 9.6 mA at 16 MHz and 5 V, on its data sheet's curve, where its line gave 10.4; a chip's supply above
+  5.5 V and within its absolute maximum of 6 V is a note beside it; below a supply of 2.4 V an input reads low up to 0.2 and
+  high from 0.7 of it.
+- The ATtiny85's temperature channel reads 300 against its own 1.1 V, as its data sheet has it at 25 °C, where the
+  emulator's own figure read 352.
+
+[Running a board, "The currents of a run"](specs/board-running.md#the-currents-of-a-run) is the specification.
+
+**Why.** D168 and D170 set the figures as their author knew them, and said that each would be held against the published
+data sheet before a release relied on it. They were read on 2026-11-29 from: Microchip's DS40002061B Rev. B (08/2020),
+the data sheet of the ATmega48A/PA/88A/PA/168A/PA/328/P; Atmel's 2586Q–AVR–08/2013, of the ATtiny25/45/85; Diodes
+Incorporated's DS39724 Rev. 2-2 (June 2017), of the AP2112; Kingbright's DSAD0926 V.22A, of the APT1608SURCK, a red
+light of 0603, and DSAD9944 V.20B, of the APT1608QBC/D, a blue one; Vishay's 82437 Rev. 1.6, of the VLMx1300; Yageo's
+RC_L specification V.14 (Nov 2025); and the USB Type-C Cable and Connector Specification, Release 2.5 (March 2026). Most
+figures agreed: the chips' own currents at 8 MHz and 5 V, their drop at 5 V, the ATmega328P's pull-up, the absolute
+maxima, recommended currents, input levels from 2.4 V, and speed grades; the ATtiny85's references; the AP2112's own
+current, its 600 mA, and its enable's levels; the red light's curve, within 0.05 V; and the resistors' heat at 70 °C.
+Five did not: a pin's resistance at 3 V was the figure at 85 °C; a nitride light's curve put it 0.30 V below its forward
+voltage at 5 mA where the data sheet has 0.50 V, and its 3.2 V was a tenth low; a regulator's dropout was fixed at its
+figure for 600 mA, so a regulator at 20 mA from one lithium cell of 3.5 V was in dropout, where the AP2112 drops some
+8 mV and holds its 3.3 V; a package's heat was a round figure, with no temperature of its inside or of the air; and a
+sink's Rd was held to 20% whatever the sink does, one resistor at a time. Held against the engine, one more did not: its
+ATtiny85 read its temperature as 352 where the data sheet has 300 at 25 °C. The owner left the professional details of
+the engine to its author; this decision and the details below are the author's.
+
+**How the details were set.**
+- **One resistance of a pin for both chips.** At 10 mA and 3 V the ATmega328P's pin drops 0.32 V sinking and 0.37 V
+  sourcing (DS40002061B Figs 31-352 and 31-354), 32 and 37 Ω, and at 20 mA and 5 V 0.47 and 0.52 V (Figs 31-353 and
+  31-355), 23.5 and 26 Ω; the run takes the means, 35 and 25 Ω (34.5 and 24.75, to the ohm), all typical at 25 °C. The
+  ATtiny85's are 0.29 and 0.35 V at 3 V (2586Q Figs 22-19 and 22-21), 32 Ω, and 0.43 and 0.49 V at 5 V, 23 Ω: within 3 Ω of
+  the ATmega328P's, which is less than one resistance for sinking and sourcing already leaves out (5 Ω at 3 V), so one rule
+  serves both chips and stays the one an agent works a resistor out by.
+- **The nitride curve.** The APT1608QBC/D is at 2.57, 2.80, and 3.30 V at 1, 5, and 20 mA (its table 3.3, typical). With
+  D170's law, *v*(*i*) = *v*F + *s* × log10(*i* / 20 mA) + *r* × (*i* − 20 mA), the two lower points give *s* = 0.1795 V a
+  decade and *r* = 26.1 Ω; rounded to 0.18 V and 26 Ω the law is at 2.572 and 2.802 V there, within 2 mV of them. The
+  VLMx1300's blue is 3.42 V at 20 mA: lights of one colour differ by a tenth of a volt from maker to maker, which `volts`
+  gives. A white light is a blue chip under its phosphor and takes the blue figure; no white light's data sheet was read.
+  The ultraviolet's 3.4 V does not follow from the family, which gives the shape of a curve from its forward voltage and
+  not that voltage; none was read for an ultraviolet light, so it stays, said to be not read, on the family's new curve.
+- **The field of the dropout.** `dropout` keeps its unit and what a data sheet calls it: the volts it gives at the
+  current it gives them at, the regulator's most, `amps`; the run takes the resistance of the two. So the night light's
+  model of D170, `"amps": 0.6, "dropout": 0.25`, which an agent wrote from the AP2112's data sheet, says what it meant.
+  The AP2112's 0.25 V at 600 mA is 0.42 Ω, which its 0.125 V at 300 mA and 5 mV at 10 mA bear out (at most 0.4 V and
+  0.2 V, 0.67 Ω, and 8 mV at 10 mA, 0.8 Ω). `amps` has a default for that reason, the AP2112's 600 mA, which the default regulator is
+  now held to. In dropout a regulator is that resistance from its input to its output; it gives nothing while its input is
+  not above its ground, or where its current would run back from its output, which takes the place of D168's "not more
+  than its dropout above its ground".
+- **The heat by the package and the air.** The SOT25's 184 °C/W is the AP2112's, whose data sheet gives no power. No data
+  sheet was read for the other packages: their round figures of D168 stay, each said to be not read, and where one was
+  checked the round figure (250 °C/W for the SOT25) was the higher. The inside is held to 125 °C, the most temperature of
+  the junction that regulators are made to run at; a part whose data sheet allows more gives `junction`, as the AP2112's
+  150 °C, which the default does not take, since a regulator of the default is also one in another package, and 125 °C
+  keeps a margin below the AP2112's most. The air is 25 °C, at which data sheets give their figures and every other figure
+  of the run is typical. It is set in the command's request with `ambient`, from −40 to 125 °C, beside `set`: the air
+  is a condition of a run, as the light on a sensor is, where `rules` are what the router, the check, and a factory hold
+  a board to. The board view runs at 25 °C.
+- **Rd as a whole.** The specification's Table 4-28 holds a sink's Rd to 5.1 kΩ within 20% for a sink that does not
+  detect the current a source advertises and within 10% for one that does (its note 2), and Rd is the whole resistance into
+  CC. So the run holds the resistance of every resistor from the pin's net to the ground together, as the solve gives it
+  with 1 V on the pin and nothing else: two of 10 kΩ side by side are an Rd, and 5.1 kΩ beside 5.1 kΩ is none. `cc` stays
+  the list of the two pins, and `ccDetects` goes beside it, as `enableVolts` goes beside `enable`.
+- **The chip's own current at 16 MHz** is a second piece of its line: in proportion to the clock up to 8 MHz, 5.2 mA at
+  5 V (Table 29-8), then on the line to 9.6 mA at 16 MHz (Fig. 31-333), and on beyond it. A supply above the 5.5 V of its
+  speed grades (section 29.3, Fig. 29-1) and within its absolute maximum is a note, as a pin above its recommended
+  current is. The ATtiny85's pull-up and input levels were not read, and are taken as the ATmega328P's.
+- **The temperature.** The ATtiny85's sensor reads 300 at 25 °C against its 1.1 V (2586Q Table 17-2); the emulator's own
+  figure, 0.378125 V, read 352, which by that table is some 77 °C. The engine's table gives the ATtiny85 its own. The
+  ATmega328P keeps the emulator's figure, which was not held against its data sheet.
+- **The open enable.** The AP2112's EN is held low inside through 3 MΩ (DS39724, p. 8): left open it is off, not on or off
+  by chance. The finding `floating` stays, since the board does not run, and its message says so; the pull-down is not
+  in the solve.
+
+**Considered.**
+- `dropout` in ohms. It is what the solve takes, but a data sheet gives volts at a current, and the night light's agent
+  wrote 0.25 for 0.25 V: read as ohms it would have been 0.25 Ω, and wrong without a word.
+- A dropout of a fixed part and a resistance, for a regulator whose pass transistor is bipolar and drops near a volt at
+  any current. It needs a second figure that data sheets give less plainly, for parts a small board seldom has; it is a
+  limit until a board needs it.
+- A resistance of a pin for each chip, 35 and 25 Ω and 32 and 23 Ω, or for sinking and sourcing apart. Each is closer by
+  a few ohms, and each doubles what an agent works a resistor out by; one resistance is within what the run already leaves
+  out.
+- The AP2112's 150 °C for every regulator, and the air in the board's `rules`, for the reasons above.
+- Refitting the phosphides to the APT1608SURCK. They agree within 0.05 V, and a refit would change every red light's
+  current by less than lights of one colour differ.
+- Holding the not-read packages to a figure of more resistance. No document gives the number; the round figures stay,
+  marked, until one is read.
+
+**Consequences.**
+- Currents change where these figures act: a light on a pin at 3 V or 3.3 V carries a little more (a red one from 3.3 V
+  through 330 Ω 4.07 mA where it carried 4.03); a white light from 3 V through 39 Ω 3.56 mA where it carried 2.46, from 3.3 V
+  6.22 mA where 5.16, at 2.4 V 0.133 mA, `dim` as before, and through 330 Ω from 3 V 1.14 mA, lit where it was `dim`;
+  an ATmega328P at 16 MHz and 5 V 9.6 mA where 10.4.
+- A regulator from one lithium cell of 3.5 V at 20 mA holds its 3.3 V, where it was in dropout at 3.25 V; a regulator
+  asked for more than 600 mA without its own `amps` is `over rating`; a sot23_5 takes 0.543 W with 25 °C around it, where
+  it took 0.4 W, and 0.353 W with 60 °C.
+- `notModelled` of a run whose currents are worked out says "the figures of parts away from 25 °C" in place of
+  "temperature".
+- The figures of the specification have their places, and those that no document was read for say so: the packages
+  other than the SOT25, the ultraviolet and infrared lights, yellow, orange, amber, and the yellowish green, the resistors
+  of 01005, 0201, 1210, and 2010 and through the board, and the button.

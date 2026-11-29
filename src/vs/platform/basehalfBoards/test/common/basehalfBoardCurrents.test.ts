@@ -216,9 +216,20 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 		assert.deepStrictEqual(over.findings.map(finding => [finding.kind, finding.where, finding.message]), [
 			['over rating', 'U1.PC1', 'U1.PC1 is at 5 V, above its absolute maximum of 3.8 V, its supply of 3.3 V and 0.5 V. A divider, or a part that shifts the level, keeps it at its supply or below.']
 		]);
-		// From 3.4 V the regulator gives 3.15 V.
-		const low = run(board(text => regulated(text).replace('"volts": { "VCC": 5, "GND": 0 }', '"volts": { "VCC": 3.4, "GND": 0 }')), [{ at: 0, pins: { PB5: 'low' } }]);
-		assert.deepStrictEqual([low.findings, low.currents?.parts?.U2.note], [[], 'In dropout from 0 s: its input of 3.4 V is less than its 3.3 V and its 0.25 V of dropout, and it gives 3.15 V.']);
+		// From 3.4 V, with the chip's 961.5 ohms and the divider's 20 k on its output, it drops 0.416667 ohms times 3.6 mA and holds 3.3 V (D173).
+		const supplied = (volts: number) => run(board(text => regulated(text).replace('"volts": { "VCC": 5, "GND": 0 }', `"volts": { "VCC": ${volts}, "GND": 0 }`)), [{ at: 0, pins: { PB5: 'low' } }]);
+		// It gives the chip's 3.432 mA and the divider's 0.165 mA, and turns 0.1 V times that and 3.4 V times its own 0.055 mA into heat.
+		assert.deepStrictEqual([supplied(3.4).findings, supplied(3.4).currents?.parts?.U2], [[], { amps: 0.0036, watts: 0.000547, at: 0 }]);
+		// From 3.2 V it is in dropout: 917.431 ohms of load after its 0.416667 give 3.2 * 917.431 / 917.848 = 3.19855 V and 3.48642 mA.
+		const low = supplied(3.2);
+		assert.deepStrictEqual([low.findings, low.currents?.parts?.U2.note], [[], 'In dropout from 0 s: its input of 3.2 V is less than its 3.3 V and the 1.45 mV it drops at 3.49 mA (0.25 V at 600 mA), and it gives 3.2 V.']);
+	});
+
+	test('a chip whose supply is above the 5.5 V its data sheet runs it at and within its absolute maximum has a note beside it, and no finding (D173)', () => {
+		const at = (volts: number) => run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', `"volts": { "VCC": ${volts}, "GND": 0 }`)), [{ at: 0, pins: { PB5: 'low' } }]);
+		const high = at(5.8);
+		assert.deepStrictEqual([high.ok, high.findings, high.currents?.parts?.U1.note], [true, [], 'From 0 s its supply of 5.8 V is above the 5.5 V at which its data sheet runs it, and within its absolute maximum of 6 V: the data sheet promises its figures only up to 5.5 V.']);
+		assert.deepStrictEqual([at(5.5).currents?.parts?.U1.note, at(6.5).findings.map(finding => finding.kind), at(6.5).currents?.parts?.U1.note], [undefined, ['over rating'], undefined]);
 	});
 
 	test('in a state where two drivers fight over a net, the conflict is found and nothing over its rating; two supplies at two voltages are a conflict', () => {
@@ -258,23 +269,25 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 	});
 
 	test('a light is lit by its current, and one that its levels light and that carries less than 1 mA is dim, with what drives it and the fix (D170)', () => {
-		// A blue light from 3 V through the pin's 40 ohms and 330: on its curve's piece from 0.7 mA (2.67721 V) to 1 mA (2.71179 V),
-		// 115.27 ohms, 3 - 370 i = 2.67721 + 115.27 (i - 0.7 mA), so i = 0.403475 / 485.27 = 0.831446 mA. What drives its way is 3 V,
-		// more than its 2.71 V at 1 mA, so the resistance keeps it below: its way has (3 - 2.69237) / 0.831446 mA = 370 ohms, 1 mA
-		// leaves (3 - 2.71179) / 1 mA = 288.2 of them, and R1 may have 330 - (370 - 288.2) = 248.2: 240 ohms or less.
-		const blue = (volts: number) => run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', `"volts": { "VCC": ${volts}, "GND": 0 }`).replace('"value": "red"', '"value": "blue"')));
-		const resisted = blue(3);
-		assert.deepStrictEqual([resisted.ok, resisted.lights.D1, resisted.currents?.parts?.D1, resisted.findings], [false, { times: 0, on: [] }, { amps: 0.000831, watts: 0.00224, at: 0.25 }, [
-			{ kind: 'dim', where: 'D1', at: 0.25, message: 'D1 carries 0.831 mA while its levels light it, less than the 1 mA at which a light is seen: the 3 V that drives its way is more than the 2.71 V it takes at 1 mA (its forward voltage is 3.2 V at 20 mA), and the resistance on its way keeps it below. R1 is 330 ohms: at 240 ohms or less D1 carries 1 mA.' }
+		// A blue light from 3 V through the pin's 35 ohms and 470 (D173): on its curve's piece from 0.7 mA (2.53613 V) to 1 mA
+		// (2.57181 V), 118.941 ohms, 3 - 505 i = 2.53613 + 118.941 (i - 0.7 mA), so i = 0.547127 / 623.941 = 0.876889 mA. What drives
+		// its way is 3 V, more than its 2.57 V at 1 mA, so the resistance keeps it below: its way has (3 - 2.55717) / 0.876889 mA = 505
+		// ohms, 1 mA leaves (3 - 2.57181) / 1 mA = 428.19 of them, and R1 may have 470 - (505 - 428.19) = 393.19: 390 ohms or less.
+		const blue = (volts: number, ohms = '330') => run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', `"volts": { "VCC": ${volts}, "GND": 0 }`).replace('"value": "red"', '"value": "blue"').replace('"value": "330"', `"value": "${ohms}"`)));
+		const resisted = blue(3, '470');
+		assert.deepStrictEqual([resisted.ok, resisted.lights.D1, resisted.currents?.parts?.D1, resisted.findings], [false, { times: 0, on: [] }, { amps: 0.000877, watts: 0.00224, at: 0.25 }, [
+			{ kind: 'dim', where: 'D1', at: 0.25, message: 'D1 carries 0.877 mA while its levels light it, less than the 1 mA at which a light is seen: the 3 V that drives its way is more than the 2.57 V it takes at 1 mA (its forward voltage is 3.3 V at 20 mA), and the resistance on its way keeps it below. R1 is 470 ohms: at 390 ohms or less D1 carries 1 mA.' }
 		]]);
-		// From 2.6 V what drives its way is below its 2.71 V at 1 mA: it carries 0.158719 mA, and a lower forward voltage, a higher supply, or a
-		// transistor lights it.
-		assert.deepStrictEqual(blue(2.6).findings, [
-			{ kind: 'dim', where: 'D1', at: 0.25, message: 'D1 carries 0.159 mA while its levels light it, less than the 1 mA at which a light is seen: the 2.6 V that drives its way is below the 2.71 V it takes at 1 mA (its forward voltage is 3.2 V at 20 mA). A light of a lower forward voltage, a higher supply, or a transistor that drives it from a higher supply lights it.' }
+		// From 2.5 V through 365 ohms what drives its way is below its 2.57 V at 1 mA: it carries 0.202543 mA, and a lower forward voltage,
+		// a higher supply, or a transistor lights it.
+		assert.deepStrictEqual(blue(2.5).findings, [
+			{ kind: 'dim', where: 'D1', at: 0.25, message: 'D1 carries 0.203 mA while its levels light it, less than the 1 mA at which a light is seen: the 2.5 V that drives its way is below the 2.57 V it takes at 1 mA (its forward voltage is 3.3 V at 20 mA). A light of a lower forward voltage, a higher supply, or a transistor that drives it from a higher supply lights it.' }
 		]);
-		// With 220 ohms it carries more than 1 mA, and is lit as its levels say, with no finding.
-		const lit = run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', '"volts": { "VCC": 3, "GND": 0 }').replace('"value": "red"', '"value": "blue"').replace('"value": "330"', '"value": "220"')));
-		assert.deepStrictEqual([lit.findings, lit.lights.D1.times, lit.currents!.parts!.D1.amps > 0.001], [[], 2, true]);
+		// With 330 ohms, or 390, from 3 V it carries more than 1 mA (1.14 and 1.01 mA), and is lit as its levels say, with no finding.
+		for (const ohms of ['330', '390']) {
+			const lit = blue(3, ohms);
+			assert.deepStrictEqual([lit.findings, lit.lights.D1.times, lit.currents!.parts!.D1.amps > 0.001], [[], 2, true]);
+		}
 	});
 
 	test('a chip whose supply is below what its clock needs is low supply, with both figures and the fix (D170)', () => {

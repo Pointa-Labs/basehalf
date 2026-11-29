@@ -14,7 +14,7 @@ import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST, IBaseHalfBoardRunReport, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
 import { runBaseHalfBoardCommand } from '../../node/basehalfBoardCommand.js';
 import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
-import { I2C_SERIAL_FIRMWARE, SPI_ANALOG_FIRMWARE, TINY_ANALOG_FIRMWARE } from '../common/basehalfBoardTestFirmware.js';
+import { I2C_SERIAL_FIRMWARE, SPI_ANALOG_FIRMWARE, TINY_ANALOG_FIRMWARE, tinyTemperatureFirmware } from '../common/basehalfBoardTestFirmware.js';
 import { COUNTER_NETLIST } from '../common/basehalfBoardTestNetlists.js';
 
 /**
@@ -163,9 +163,9 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 			// The board has a supply and its resistors their ohms, so its currents are worked out (D168). The lines of the bus are
 			// not moved bit by bit: no current flows in their resistors.
 			currents: {
-				supplies: { J1: { amps: 0.0202, at: 0.000775, average: 0.0125 } },
+				supplies: { J1: { amps: 0.0194, at: 0.000775, average: 0.0117 } },
 				parts: {
-					U1: { amps: 0.0192, at: 0.000775, pins: { PB5: { amps: 0.00877, at: 0.000775 } } },
+					U1: { amps: 0.0184, at: 0.000775, pins: { PB5: { amps: 0.00877, at: 0.000775 } } },
 					R1: { amps: 0.00877, watts: 0.0254, at: 0.000775 },
 					D1: { amps: 0.00877, watts: 0.0165, at: 0.000775, note: 'Its colour is not named in its "value", so it is taken as red, at 2 V at 20 mA: name its colour, as "value": "green", or give its "volts".' },
 					U3: { amps: 0.001, at: 0 },
@@ -236,8 +236,8 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 				bytes: [{ at: 0.000002, out: 0x9f, in: 255 }, { at: 0.00001, out: 0xa5, in: 255 }, { at: 0.000019, out: 255, in: 255 }]
 			},
 			analog: { 'U1.PC0': { volts: 1.65, against: 5, times: 1, reads: 337 } },
-			// The chip's own current at 16 MHz and 5 V; MISO reads, so its resistor carries nothing (D168).
-			currents: { supplies: { J1: { amps: 0.0104, at: 0, average: 0.0104 } }, parts: { U1: { amps: 0.0104, at: 0 }, R1: { amps: 0 } } },
+			// The chip's own current at 16 MHz and 5 V, 9.6 mA on its data sheet's curve (D173); MISO reads, so its resistor carries nothing (D168).
+			currents: { supplies: { J1: { amps: 0.0096, at: 0, average: 0.0096 } }, parts: { U1: { amps: 0.0096, at: 0 }, R1: { amps: 0 } } },
 			findings: [],
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST
 		}]);
@@ -263,6 +263,14 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 		const sensed = await run({ run: 'tiny-sensor.board.json', for: 0.01, analog: { 'U2.PB4': 2 } });
 		assert.deepStrictEqual([sensed.exitCode, sensed.report.findings, sensed.report.i2c, sensed.report.devices], [0, [], undefined,
 			{ U3: { address: 72, addressed: 0, writes: 0, written: [], note: 'An attiny85 is run without I2C hardware of its own, so "U3" is never addressed: a bus that firmware makes by toggling pins is not decoded.' } }]);
+	});
+
+	test('an ATtiny85 reads its temperature as its data sheet has it at 25 degrees: 300 against its own 1.1 V (D173)', async () => {
+		// The light is on while the upper eight bits of the reading are 75 or more, and dark while they are below 76: 300 to 303.
+		await fs.writeFile(join(folder, 'tiny-temperature-75.hex'), tinyTemperatureFirmware(75));
+		await fs.writeFile(join(folder, 'tiny-temperature-76.hex'), tinyTemperatureFirmware(76));
+		const at = async (least: number) => (await run({ run: 'tiny.board.json', for: 0.01, firmware: `tiny-temperature-${least}.hex` })).report.lights.D1.times;
+		assert.deepStrictEqual([await at(75), await at(76)], [1, 0]);
 	});
 
 	test('a runner with the engine\'s microcontroller, advanced in step and sent text between, does what the command reports', async () => {

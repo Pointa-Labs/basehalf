@@ -32,16 +32,17 @@ export type BaseHalfBoardDcElement =
 	 */
 	| { readonly is: 'light'; readonly a: string; readonly k: string; readonly curve: readonly (readonly [number, number])[] }
 	/**
-	 * Holds `vout` at `volts` above `gnd` while `vin` is at least `volts` and
-	 * `dropout` above `gnd`; below that `vout` is `vin` less `dropout`; with
-	 * `vin` not more than `dropout` above `gnd` it gives nothing. What it
-	 * gives comes in at `vin`, and while it gives, its own `quiescent`
-	 * current flows from `vin` to `gnd`. Its current is what it gives at
-	 * `vout`. With `enable`, it gives nothing while the voltage of that node
-	 * over `gnd` is below the enable's `volts`, or no source reaches it; the
-	 * enable carries no current.
+	 * Holds `vout` at `volts` above `gnd` while `vin` less what it drops at
+	 * its current, its current times `dropoutOhms`, is at least `volts` above
+	 * `gnd`; below that it is in dropout, `dropoutOhms` from `vin` to `vout`;
+	 * with `vin` not above `gnd`, or a current that would run back from
+	 * `vout` to `vin`, it gives nothing. What it gives comes in at `vin`, and
+	 * while it gives, its own `quiescent` current flows from `vin` to `gnd`.
+	 * Its current is what it gives at `vout`. With `enable`, it gives nothing
+	 * while the voltage of that node over `gnd` is below the enable's
+	 * `volts`, or no source reaches it; the enable carries no current.
 	 */
-	| { readonly is: 'regulator'; readonly vin: string; readonly gnd: string; readonly vout: string; readonly volts: number; readonly dropout: number; readonly quiescent: number; readonly enable?: { readonly node: string; readonly volts: number } };
+	| { readonly is: 'regulator'; readonly vin: string; readonly gnd: string; readonly vout: string; readonly volts: number; readonly dropoutOhms: number; readonly quiescent: number; readonly enable?: { readonly node: string; readonly volts: number } };
 
 /**
  * What a light or a regulator does in a guess: a light is off or on a piece
@@ -257,21 +258,36 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 		return undefined;
 	}
 	const usable = worked.usable[index];
-	const vin = worked.volts.get(element.vin), gnd = worked.volts.get(element.gnd);
-	// How far its input is above what it drops: what it would give, at most.
-	const head = usable && vin !== undefined && gnd !== undefined ? vin - gnd - element.dropout : -Infinity;
+	const vin = worked.volts.get(element.vin), gnd = worked.volts.get(element.gnd), vout = worked.volts.get(element.vout);
+	const amps = worked.amps[index];
+	// How far its input is above its ground: with nothing drawn from it, what it would give at most.
+	const input = usable && vin !== undefined && gnd !== undefined ? vin - gnd : -Infinity;
 	// An enable below its level, or that no source reaches, holds it off: by how far below, in volts.
 	const enable = element.enable;
 	const enabled = enable ? worked.volts.get(enable.node) : undefined;
 	const below = !enable ? 0 : enabled === undefined || gnd === undefined ? enable.volts : Math.max(0, enable.volts - (enabled - gnd));
 	const held = below > VOLTS_STEP;
 	switch (mode) {
-		case 'regulating':
+		case 'regulating': {
+			// Its input less what it drops at the current it gives: it holds its output while that is not below it.
+			const head = input - element.dropoutOhms * Math.max(0, amps);
 			return !usable || held ? { by: held ? below : 1, to: 'off' } : head < element.volts - VOLTS_STEP ? { by: element.volts - head, to: 'dropout' } : undefined;
-		case 'dropout':
-			return !usable || held || head <= 0 ? { by: held ? below : Math.max(1e-6, -head), to: 'off' } : head > element.volts + VOLTS_STEP ? { by: head - element.volts, to: 'regulating' } : undefined;
-		default:
-			return !held && head > VOLTS_STEP ? { by: head, to: head >= element.volts ? 'regulating' : 'dropout' } : undefined;
+		}
+		case 'dropout': {
+			// Its output is its input less its drop: above what it holds, it holds it; with no input, or a current that runs back
+			// from its output, it gives nothing.
+			if (!usable || held || input <= VOLTS_STEP || amps < -AMPS_LEAST) {
+				return { by: held ? below : Math.max(1e-6, -input, -amps * element.dropoutOhms), to: 'off' };
+			}
+			const out = vout !== undefined && gnd !== undefined ? vout - gnd : -Infinity;
+			return out > element.volts + VOLTS_STEP ? { by: out - element.volts, to: 'regulating' } : undefined;
+		}
+		default: {
+			// It gives once its input is above its ground, but not into an output that something holds at its input or above,
+			// below what it holds, where its current would run back.
+			const back = vin !== undefined && vout !== undefined && vout - vin >= -VOLTS_STEP && input < element.volts;
+			return !held && !back && input > VOLTS_STEP ? { by: input, to: input >= element.volts ? 'regulating' : 'dropout' } : undefined;
+		}
 	}
 }
 
@@ -332,8 +348,13 @@ function work(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseH
 			[plus, minus, volts] = [element.plus, element.minus, element.volts];
 		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'regulating') {
 			[plus, minus, volts] = [element.vout, element.gnd, element.volts];
+		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'dropout' && element.dropoutOhms === 0) {
+			[plus, minus, volts] = [element.vin, element.vout, 0];
 		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'dropout') {
-			[plus, minus, volts] = [element.vin, element.vout, element.dropout];
+			// In dropout it is a resistance from its input to its output, which holds no voltage of its own: its current is an
+			// unknown all the same.
+			branch[index] = branches++;
+			continue;
 		} else {
 			continue;
 		}
@@ -442,9 +463,10 @@ function work(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseH
 							stamp(row, at(element.gnd), -1);
 							right[row] = element.volts;
 						} else {
+							// In dropout its input less its output is its resistance times what it gives, -J.
 							stamp(row, at(element.vin), 1);
 							stamp(row, at(element.vout), -1);
-							right[row] = element.dropout;
+							stamp(row, row, element.dropoutOhms);
 						}
 					}
 				}

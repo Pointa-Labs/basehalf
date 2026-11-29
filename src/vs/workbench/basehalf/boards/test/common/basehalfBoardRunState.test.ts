@@ -165,7 +165,7 @@ suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => 
 	test('the findings of D170 are lines like the others: a dim light at its middle, a low supply, a CC pin without its resistor, and an enable left open at their pads', () => {
 		// A USB-C receptacle at 2.4 V with a resistor on CC1 alone, a regulator whose enable is in no net, the ATtiny85 at 2.4 V, and a red light
 		// from PB4 through 1 M: on the first piece of its curve, from 1.39468 V at no current to 1.42990 V at 1 uA, 35225 ohms,
-		// 2.4 = 1.39468 + (35225 + 1000000 + 40) i, so i = 0.971 uA.
+		// 2.4 = 1.39468 + (35225 + 1000000 + 35) i, so i = 0.971 uA, the pin's 35 ohms at 3 V and below (D173).
 		const text = `{
 			"board": 1,
 			"outline": { "rect": [40, 24] },

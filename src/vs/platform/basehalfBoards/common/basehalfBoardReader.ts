@@ -590,7 +590,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'enable', 'enableVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
 				button: ['between'], clock: ['hertz'], reset: ['seconds'], logic: ['netlist', 'top'], i2c: ['address', 'registers'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware']
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
@@ -706,7 +706,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
-				const given = figures(['amps', 'dropout', 'quiescent', 'watts', 'enableVolts'], ['dropout', 'quiescent']);
+				const given = figures(['amps', 'dropout', 'quiescent', 'watts', 'junction', 'enableVolts'], ['dropout', 'quiescent']);
+				// The most temperature of its inside is above the 25 degrees at which its "watts" are the heat it takes.
+				if (given.junction !== undefined && !(given.junction > 25)) {
+					return this.fail(`${path}.junction`, fields!.get('junction')!, `"junction" is the most temperature of the regulator's inside, in degrees Celsius, above 25: 150 for a part whose data sheet gives that; it is ${given.junction}.`);
+				}
 				// Its enable pin, which holds it off while it is low (docs/specs/board-running.md, "A regulator's enable").
 				const enableNode = fields?.get('enable');
 				const enable = enableNode ? pinOf(enableNode) : undefined;
@@ -745,8 +749,15 @@ class BoardReader extends BaseHalfWorldFileReader {
 				if (ccNode && (!cc || cc[0] === undefined || cc[1] === undefined || cc[0] === cc[1] || volts.has(cc[0]) || volts.has(cc[1]))) {
 					return this.fail(`${path}.cc`, ccNode, '"cc" is the two CC pins of a USB-C receptacle, by their names in "pins" or their pads\' numbers, and neither of them in "volts": ["CC1", "CC2"].');
 				}
+				// Whether the sink detects the current a source advertises on CC, which holds its Rd to 10%.
+				const detectsNode = fields?.get('ccDetects');
+				if (detectsNode && (detectsNode.type !== 'boolean' || !ccNode)) {
+					return this.fail(`${path}.ccDetects`, detectsNode, detectsNode.type !== 'boolean'
+						? '"ccDetects" is true for a sink that detects the current a USB-C source advertises on its CC pins, and false or left out for one that does not.'
+						: '"ccDetects" says how the sink holds its CC pins: give the pins with "cc" too, as "cc": ["CC1", "CC2"].');
+				}
 				const pins = cc ? [...volts.keys(), cc[0]!, cc[1]!] : [...volts.keys()];
-				return needs(pins, 'This supply') && !wrong ? { is, volts, ...rated, ...cc ? { cc: [cc[0]!, cc[1]!] as const } : {} } : undefined;
+				return needs(pins, 'This supply') && !wrong ? { is, volts, ...rated, ...cc ? { cc: [cc[0]!, cc[1]!] as const } : {}, ...detectsNode?.value === true ? { ccDetects: true } : {} } : undefined;
 			}
 			default: {
 				const clock = fields ? this.positive(fields, 'clock', path, node) : this.fail(path, node, `A microcontroller says its clock in hertz: { "is": "${is}", "clock": 8000000 }.`);

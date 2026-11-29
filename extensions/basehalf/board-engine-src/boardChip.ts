@@ -38,6 +38,8 @@ interface IChipTable {
 	 * outside the chip is taken as.
 	 */
 	readonly reference: (admux: number) => number | undefined;
+	/** The voltage its temperature sensor gives the measuring, as a room of 25 degrees has it. */
+	readonly temperature: number;
 }
 
 // The ATtiny85's port B, by its data sheet: the registers at 0x36 to 0x38, the pin
@@ -100,7 +102,9 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 			return { usart: new AVRUSART(cpu, usart0Config, clock), twi: new AVRTWI(cpu, twiConfig, clock), spi: new AVRSPI(cpu, spiConfig, clock), adc: { adc: new AVRADC(cpu, adcConfig), config: adcConfig } };
 		},
 		// The two upper bits of ADMUX: 3 is the 1.1 V inside the chip; 1 is the supply, and 0 a reference from outside.
-		reference: admux => admux >> 6 === 3 ? 1.1 : undefined
+		reference: admux => admux >> 6 === 3 ? 1.1 : undefined,
+		// avr8js's own figure for 25 degrees, which reads 352 against the 1.1 V: not held against the data sheet.
+		temperature: 0.378125
 	},
 	attiny85: {
 		flash: 0x2000,
@@ -113,7 +117,9 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 			return { adc: { adc: new AVRADC(cpu, attinyAdc), config: attinyAdc } };
 		},
 		// The two upper bits of ADMUX and its bit 4: 2 with that bit clear is 1.1 V, 2 or 3 with it set is 2.56 V, and the rest the supply or a reference from outside.
-		reference: admux => admux >> 6 === 2 ? (admux & 0x10 ? 2.56 : 1.1) : admux >> 6 === 3 && admux & 0x10 ? 2.56 : undefined
+		reference: admux => admux >> 6 === 2 ? (admux & 0x10 ? 2.56 : 1.1) : admux >> 6 === 3 && admux & 0x10 ? 2.56 : undefined,
+		// Its sensor reads 300 at 25 degrees against the 1.1 V, by its data sheet's Table 17-2.
+		temperature: 300 / 1024 * 1.1
 	}
 };
 
@@ -223,7 +229,7 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			// A pin is measured by its name; what is inside the chip by its voltage; a difference of two pins reads 0.
 			const reading = input.type === ADCMuxInputType.SingleEnded ? events.measure(on.analog[input.channel], reference, steps)
 				: input.type === ADCMuxInputType.Constant ? events.measure(input.voltage, reference, steps)
-					: input.type === ADCMuxInputType.Temperature ? events.measure(0.378125, reference, steps)
+					: input.type === ADCMuxInputType.Temperature ? events.measure(table.temperature, reference, steps)
 						: 0;
 			cpu.addClockEvent(() => adc.adc.completeADCRead(reading), adc.adc.sampleCycles);
 		};

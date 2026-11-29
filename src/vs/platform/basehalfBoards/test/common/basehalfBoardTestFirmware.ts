@@ -219,3 +219,33 @@ export const TINY_ANALOG_FIRMWARE = [
 	':0C001000103810F0C09AF7CFC098F5CF60',
 	':00000001FF'
 ].join('\n');
+
+/**
+ * For an ATtiny85 at 8 MHz, 28 bytes: the firmware above, measuring the
+ * chip's temperature against its own 1.1 V in place of PB4 against the
+ * supply, and holding PB0 high while the upper eight bits of the reading
+ * are `least` or more. Its two changed instructions:
+ *
+ * - `ldi r16, 0xaf; out ADMUX, r16`: against the 1.1 V inside the chip
+ *   (REFS1 set, REFS0 and REFS2 clear), the upper eight bits of the
+ *   reading in ADCH, channel 15, which is its temperature.
+ * - `in r17, ADCH; cpi r17, least; brcs low`: below `least`.
+ *
+ * By the chip's data sheet, 2586Q Table 17-2, it reads 300 at 25 degrees,
+ * whose upper eight bits are 75.
+ */
+export function tinyTemperatureFirmware(least: number): string {
+	// A line of an Intel HEX file: its count, its address, its type 0, its bytes, and the sum that makes them all 0.
+	const line = (address: number, bytes: readonly number[]) => {
+		const all = [bytes.length, address >> 8, address & 0xff, 0, ...bytes];
+		const sum = (0x100 - all.reduce((total, byte) => total + byte, 0) % 0x100) % 0x100;
+		return `:${[...all, sum].map(byte => byte.toString(16).toUpperCase().padStart(2, '0')).join('')}`;
+	};
+	return [
+		// sbi DDRB, 0; ldi r16, 0xaf; out ADMUX, r16; ldi r16, 0xc6; out ADCSRA, r16; sbic ADCSRA, 6; rjmp back; in r17, ADCH
+		line(0x00, [0xb8, 0x9a, 0x0f, 0xea, 0x07, 0xb9, 0x06, 0xec, 0x06, 0xb9, 0x36, 0x99, 0xfe, 0xcf, 0x15, 0xb1]),
+		// cpi r17, least; brcs low; sbi PORTB, 0; rjmp again; low: cbi PORTB, 0; rjmp again
+		line(0x10, [0x10 | (least & 0x0f), 0x30 | (least >> 4), 0x10, 0xf0, 0xc0, 0x9a, 0xf7, 0xcf, 0xc0, 0x98, 0xf5, 0xcf]),
+		':00000001FF'
+	].join('\n');
+}
