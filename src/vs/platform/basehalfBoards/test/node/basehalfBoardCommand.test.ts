@@ -138,6 +138,9 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		const result = await run({ export: 'measured.board.json', out: 'fab' });
 		const report = result.output as IReport;
 		assert.deepStrictEqual([result.exitCode, report.ok, report.written], [0, true, 'fab']);
+		// A board that is right says only what was written; the check says what the board has.
+		assert.deepStrictEqual(Object.keys(report), ['ok', 'written', 'files']);
+		const checked = (await run({ check: 'measured.board.json' })).output as IReport;
 		assert.deepStrictEqual(report.files, ['B_Cu.gbr', 'B_Mask.gbr', 'B_Paste.gbr', 'B_SilkScreen.gbr', 'Edge_Cuts.gbr', 'F_Cu.gbr', 'F_Mask.gbr', 'F_Paste.gbr', 'F_SilkScreen.gbr', 'drill-L1-L2.drl', 'drill_npth.drl', 'parts.csv', 'positions.csv']);
 		assert.deepStrictEqual((await fs.readdir(join(folder, 'fab'))).sort(), [...report.files!].sort());
 		const text = (name: string) => fs.readFile(join(folder, 'fab', name), 'utf8');
@@ -153,7 +156,7 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		// The drill files: every via, the 12 pads with holes (4 of them slots), the 4 holes of the board, and the 2 of the socket.
 		const plated = readDrill(await text('drill-L1-L2.drl'));
 		assert.deepStrictEqual(plated.problems, []);
-		assert.deepStrictEqual(plated.tools.map(tool => [tool.diameter, tool.holes.length, tool.slots]), [[0.6, 4, 4], [1, 8, 0], [0.3, report.vias, 0]]);
+		assert.deepStrictEqual(plated.tools.map(tool => [tool.diameter, tool.holes.length, tool.slots]), [[0.6, 4, 4], [1, 8, 0], [0.3, checked.vias, 0]]);
 		const bare = readDrill(await text('drill_npth.drl'));
 		assert.deepStrictEqual([bare.problems, bare.tools.map(tool => [tool.diameter, tool.holes.length])], [[], [[2.7, 4], [0.7, 2]]]);
 		// The two lists, with a line for each part after the line of the names.
@@ -172,7 +175,8 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 
 	test('criterion 14: pins said to be left open are not listed, and a part that is not placed has copper, no paste, and no line in either list', async () => {
 		const result = await run({ export: 'testpad.board.json', out: 'fab-testpad' });
-		const report = result.output as IReport;
+		// What the board has is the check's to say; the export says what it wrote.
+		const report = (await run({ check: 'testpad.board.json' })).output as IReport;
 		assert.deepStrictEqual([result.exitCode, report.ok, report.parts, report.nets], [0, true, 14, 11]);
 		assert.deepStrictEqual(report.unconnected, ['U2.RESET']);
 		assert.deepStrictEqual(report.places![13], { part: 'TP1', side: 'top', box: [2.5, 8.5, 3.5, 9.5], placed: false });

@@ -520,8 +520,9 @@ read no board file.
 - `{"check": "main.board.json"}` builds the board and prints the report. It
   exits with 0 when the board is `ok` and with 1 otherwise.
 - `{"picture": "main.board.json", "out": "main.png"}` writes a picture of
-  the board seen from the top, and prints the report with `written`. A
-  board that is not `ok` is pictured all the same.
+  the board seen from the top, and prints `{ "ok": true, "written":
+  "main.png" }`, as the command for worlds does. A board that is not `ok`
+  is pictured all the same, and the report is printed with `written`.
   [The picture of a board](#the-picture-of-a-board) says what it shows. Its
   options:
   - `side` is `top` (the default) or `bottom`, the board seen from below,

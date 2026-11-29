@@ -216,7 +216,7 @@ suite('BaseHalf boards: the engine builds a board (D162)', function () {
 		assert.deepStrictEqual(kinds(report), ['connected']);
 	});
 
-	test('criterion 6: the engine loads and builds with the network off, in Node and in what a worker of a window has', async () => {
+	test('criterion 6: the engine loads and builds with the network off, in Node and in what a worker of a window has', async function () {
 		const asked: string[] = [];
 		const refuse = (what: string) => function (...args: unknown[]): never {
 			asked.push(`${what} ${String(args[0])}`);
@@ -240,6 +240,12 @@ suite('BaseHalf boards: the engine builds a board (D162)', function () {
 			Object.assign(global, kept);
 		}
 		assert.deepStrictEqual(asked, []);
+
+		// The second half makes a thread of Node, which the test runner of Node has and a window's own process has not:
+		// where these tests are run in a window, a real worker of a window is the smoke suite's to start.
+		if (process.versions['electron'] && (process as { type?: string }).type === 'renderer') {
+			this.skip();
+		}
 
 		// A worker of a window has no process, no Buffer, no require, and no window. A thread of Node takes its
 		// own away before it runs the bundle. The bundle is one module whose last statement exports the engine;

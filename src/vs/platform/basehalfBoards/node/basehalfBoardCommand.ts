@@ -345,7 +345,8 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		} catch (error) {
 			return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
 		}
-		return { exitCode: report.ok ? 0 : 1, output: { ...report, written: request.out, ...(picture.unwritten.length > 0 ? { unwritten: picture.unwritten } : {}) } };
+		// A board that is right says only what was written, as a world does; one that is not says the report too.
+		return { exitCode: report.ok ? 0 : 1, output: { ...(report.ok ? { ok: true } : report), written: request.out, ...(picture.unwritten.length > 0 ? { unwritten: picture.unwritten } : {}) } };
 	}
 	if (!report.ok) {
 		// A factory is given only a board that the check passed.
@@ -370,5 +371,5 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	} catch (error) {
 		return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written into: ${(error as Error).message}.` } };
 	}
-	return { exitCode: 0, output: { ...report, written: request.out, files: files.map(file => file.name) } };
+	return { exitCode: 0, output: { ok: true, written: request.out, files: files.map(file => file.name) } };
 }
