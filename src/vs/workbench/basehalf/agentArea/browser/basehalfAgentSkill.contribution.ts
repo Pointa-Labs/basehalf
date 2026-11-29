@@ -17,7 +17,7 @@ import { Action2, registerAction2 } from '../../../../platform/actions/common/ac
 import { IBaseHalfFileLinksService } from '../../../../platform/basehalfFiles/common/basehalfFileLinks.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { FileOperationResult, IFileService, toFileOperationResult } from '../../../../platform/files/common/files.js';
+import { FileOperationResult, IFileService, IFileStat, toFileOperationResult } from '../../../../platform/files/common/files.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { BASEHALF_INSTALL_AGENT_SKILL_COMMAND_ID } from '../../../../platform/launch/common/basehalfLaunchCommands.js';
@@ -32,14 +32,17 @@ import { IRemoteAgentService } from '../../../services/remote/common/remoteAgent
 import {
 	BASEHALF_AGENT_SKILL_COPY_SEGMENTS,
 	BASEHALF_AGENT_SKILL_FILE_NAME,
-	BASEHALF_AGENT_SKILL_MARKDOWN,
 	BASEHALF_AGENT_SKILL_TARGETS,
+	BASEHALF_AGENT_SKILL_TEMPORARY_POSTFIX,
 	BaseHalfAgentSkillAgent,
-	baseHalfAgentSkillCopyTakesBundledText,
+	baseHalfAgentSkillCopyChanges,
+	baseHalfAgentSkillCopyLeaves,
+	baseHalfAgentSkillNamedFiles,
 	BaseHalfAgentSkillOffer,
 	baseHalfAgentSkillOffer,
 	BaseHalfAgentSkillState,
 	baseHalfAgentSkillState,
+	baseHalfIsAgentSkillFolder,
 	baseHalfIsAgentSkillText,
 	IBaseHalfAgentSkillInstallResult,
 	IBaseHalfAgentSkillLocation,
@@ -167,7 +170,7 @@ export class BaseHalfAgentSkillService extends Disposable implements IBaseHalfAg
 					if (entry.kind === 'link' && isEqual(entry.target, copy)) {
 						removed = await this.linksService.unlink(resource) || removed;
 					} else if (entry.kind === 'folder') {
-						removed = await this.removeEarlierSkillFile(resource) || removed;
+						removed = await this.removeEarlierSkillFiles(resource) || removed;
 					}
 				}
 				// BaseHalf's own copy goes whole, after the links that point at it.
@@ -192,44 +195,93 @@ export class BaseHalfAgentSkillService extends Disposable implements IBaseHalfAg
 		return smokeHome ? URI.file(smokeHome) : this.pathService.userHome({ preferLocal: true });
 	}
 
-	/** Writes the bundled text into BaseHalf's own copy, unless the copy holds it or a higher version. */
+	/**
+	 * Brings BaseHalf's own copy to the bundled skill, unless it holds it or
+	 * its `SKILL.md` states a higher version: each file that is missing or
+	 * holds other bytes, `SKILL.md` last, and then the removal of a file that
+	 * the skill no longer has.
+	 */
 	private async writeCopy(copy: URI): Promise<void> {
-		const resource = joinPath(copy, BASEHALF_AGENT_SKILL_FILE_NAME);
-		if (!baseHalfAgentSkillCopyTakesBundledText(await this.read(resource))) {
-			return;
+		const changes = baseHalfAgentSkillCopyChanges(await this.readCopy(copy));
+		if (changes.write.length > 0) {
+			await this.fileService.createFolder(copy);
 		}
-		await this.fileService.createFolder(copy);
-		// Written whole through a temporary file of its own, so that an agent
-		// never reads half of it, also while another BaseHalf writes it.
-		await this.fileService.writeFile(resource, VSBuffer.fromString(BASEHALF_AGENT_SKILL_MARKDOWN), { atomic: { postfix: `.basehalf-tmp-${generateUuid()}` } });
+		for (const file of changes.write) {
+			// Each is written whole through a temporary file of its own, so that
+			// an agent never reads half of it, also while another BaseHalf
+			// writes it.
+			await this.fileService.writeFile(joinPath(copy, file.name), VSBuffer.fromString(file.text), { atomic: { postfix: `${BASEHALF_AGENT_SKILL_TEMPORARY_POSTFIX}${generateUuid()}` } });
+		}
+		for (const name of changes.remove) {
+			await this.fileService.del(joinPath(copy, name));
+		}
 	}
 
 	/**
-	 * A copy that an earlier release left in an agent's folder goes only when
-	 * it holds nothing but its `SKILL.md`, and that file is BaseHalf's skill.
+	 * The text of each file of BaseHalf's own copy by name, `''` for one that
+	 * cannot be read, but the files the copy leaves; none when there is no
+	 * copy.
+	 */
+	private async readCopy(copy: URI): Promise<Map<string, string>> {
+		const files = new Map<string, string>();
+		let children: readonly IFileStat[];
+		try {
+			children = (await this.fileService.resolve(copy)).children ?? [];
+		} catch (error) {
+			if (error instanceof Error && toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND) {
+				return files;
+			}
+			throw error;
+		}
+		for (const child of children) {
+			if (child.isFile && !baseHalfAgentSkillCopyLeaves(child.name)) {
+				const text = await this.read(child.resource);
+				if (text !== undefined) {
+					files.set(child.name, text);
+				}
+			}
+		}
+		return files;
+	}
+
+	/**
+	 * A copy of BaseHalf's skill in an agent's folder, which an earlier
+	 * release or an installer of skills left there, goes only when it holds
+	 * nothing but its `SKILL.md`, which is BaseHalf's skill, and the files
+	 * that this `SKILL.md` names.
 	 */
 	private async removeEarlierCopy(folder: URI): Promise<void> {
 		const children = (await this.fileService.resolve(folder)).children ?? [];
 		const text = await this.read(joinPath(folder, BASEHALF_AGENT_SKILL_FILE_NAME));
-		if (children.some(child => child.name !== BASEHALF_AGENT_SKILL_FILE_NAME) || text === undefined || !baseHalfIsAgentSkillText(text)) {
+		if (text === undefined || !baseHalfIsAgentSkillFolder(text, children)) {
 			throw new BaseHalfAgentSkillInTheWay(localize('basehalf.agentSkill.folderInTheWay', "a folder of that name holds files of your own"));
 		}
 		await this.fileService.del(folder, { recursive: true });
 	}
 
 	/**
-	 * Deletes the `SKILL.md` that an earlier release left in an agent's folder,
-	 * and the folder when it is then empty. A file of another skill stays.
-	 * Resolves whether there was one.
+	 * Deletes a copy of BaseHalf's skill that an earlier release or an
+	 * installer of skills left in an agent's folder: the files its `SKILL.md`
+	 * names, then that `SKILL.md`, and the folder when it is then empty. A
+	 * file of the user's own stays, and so does a skill of another. Resolves
+	 * whether there was one.
 	 */
-	private async removeEarlierSkillFile(folder: URI): Promise<boolean> {
+	private async removeEarlierSkillFiles(folder: URI): Promise<boolean> {
 		const resource = joinPath(folder, BASEHALF_AGENT_SKILL_FILE_NAME);
 		const text = await this.read(resource);
 		if (text === undefined || !baseHalfIsAgentSkillText(text)) {
 			return false;
 		}
+		// The files it names first: a removal that stops halfway leaves the
+		// `SKILL.md` that names what is left.
+		for (const name of baseHalfAgentSkillNamedFiles(text)) {
+			const file = joinPath(folder, name);
+			if (await this.fileService.exists(file) && (await this.fileService.stat(file)).isFile) {
+				await this.fileService.del(file);
+			}
+		}
 		await this.fileService.del(resource);
-		// The folder goes with it, unless the user put something else there.
+		// The folder goes with them, unless the user put something else there.
 		await this.removeIfEmpty(folder);
 		return true;
 	}

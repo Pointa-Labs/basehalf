@@ -77,8 +77,16 @@ export const BASEHALF_AGENT_BOARDS_SECTION: readonly string[] = [
 	'- `basehalf --board \'{"footprints": true}\'` lists the families of footprints, each with an example name and the `pieces` a name may change after `_`, with the value the example has: a length is written with `mm` (`_w7mm`), a count bare (`_rows2`), a yes as the name alone.',
 	'',
 	'When the user points at something on an open board, `.bh/cache/selection.yaml` has `selected: "board"` with the file\'s `path`, and for what is selected a `part` (the part\'s name), or a `net` and, for a pad, its `pin` (`U1.VIN`), with the `point` that was clicked in the board\'s millimetres. "This resistor" is that part, and "this trace" is that net.',
-	'',
-	'### Running a board',
+];
+
+/**
+ * How a board is run (docs/specs/board-running.md), with its currents, its
+ * buses, and logic of one's own. The skill holds it in `running.md`, before
+ * the run of a world, which is made of the runs of its boards (agent skill,
+ * "The files of the hardware", D186).
+ */
+export const BASEHALF_AGENT_RUNNING_BOARD_SECTION: readonly string[] = [
+	'## Running a board',
 	'',
 	'A board with a microcontroller can be run: BaseHalf runs the firmware a compiler wrote in a model of the chip, against the circuit the nets make, and reports what the board did. Run it as you run a test, after every change of the firmware or of the nets. For that, parts say what they do with `model`; a part without one (a connector, a capacitor, a test point) is not in the circuit.',
 	'',

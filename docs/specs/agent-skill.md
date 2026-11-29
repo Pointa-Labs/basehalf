@@ -24,7 +24,8 @@ that installs it, 2026-11-26, D156, with no change of the text; version 18,
 2026-11-26, D157: what the skill is where BaseHalf is not installed and where
 BaseHalf is, and the repository publishes the same text for installers and
 directories of skills)
-Decisions: [D157](../decisions.md#d157--the-repository-publishes-the-agent-skill-as-the-application-ships-it-new-2026-11-26),
+Decisions: [D186](../decisions.md#d186--the-agent-skill-holds-worlds-boards-and-running-in-files-beside-its-core-new-2026-11-30),
+[D157](../decisions.md#d157--the-repository-publishes-the-agent-skill-as-the-application-ships-it-new-2026-11-26),
 [D156](../decisions.md#d156--one-command-installs-basehalf-opens-the-folder-and-installs-the-skill-new-2026-11-26),
 [D135](../decisions.md#d135--comments-mark-passages-of-pdfs-books-and-notes-and-the-reader-of-a-pdf-is-basehalfs-own-new-2026-11-16),
 [D43](../decisions.md#d43--agents-learn-a-basehalf-workspace-from-a-skill-the-user-installs-new-2026-10-11),
@@ -68,7 +69,11 @@ a world in its view, D182: running a world, its drives, senses, and
 controls, and the models of the actuators, and D183: the ATmega2560 with its
 pins on its TQFP of
 100 pins, its serial ports, and firmware above 128 KB, and how firmware is
-built with the Arduino command line)
+built with the Arduino command line; version 22, 2026-11-30, D186: the skill
+is a folder of four files, `SKILL.md` with what every task needs and a short
+section that names `worlds.md`, `boards.md`, and `running.md`, which hold the
+hardware, each written into BaseHalf's own copy, installed, and published
+whole)
 
 ## Problem
 
@@ -119,11 +124,15 @@ skill, which the user installs and the agent loads when a task calls for it.
 
 ## The skill
 
-The skill is one folder named `basehalf` that holds one file, `SKILL.md`. Its
-text is part of the application bundle. BaseHalf writes it into a folder of
-its own, which the agents' folders link to
+The skill is one folder named `basehalf` that holds four files: `SKILL.md`,
+the entry of the skill, and beside it `worlds.md`, `boards.md`, and
+`running.md`, which hold the hardware
+([the files of the hardware](#the-files-of-the-hardware)). Their text is part
+of the application bundle. BaseHalf writes every file into a folder of its
+own, which the agents' folders link to
 ([where it is installed](#where-it-is-installed)). The repository holds the
 same folder with the same bytes ([the published copy](#the-published-copy)).
+The rest of this section is about `SKILL.md`.
 
 **Front matter.** The opening `---` is the first line of the file.
 
@@ -248,153 +257,207 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    replies only when the user asks; that the file stays YAML; and that
    BaseHalf shows a change at once. The record of what the user selected can
    name a comment or a highlight (`selected: "comment"`).
-9. **Worlds.** A file whose name ends in `.world.json` is a world, a card
-   that shows a 3D model and opens into it ([worlds](worlds.md)): that an
-   agent makes or changes a shape by writing this file, and that the card
-   and the open world follow it; one example of a world file; the units and
-   the directions; expressions and parameters; what an object and a step
-   hold, and that an object may be an object of another world file; each
-   step that makes a solid with its fields and the names of its
-   faces, the modes, and copies; planes and profiles; the steps that change
-   the body; how a face is named and how a name means every face that
-   continues it; the choices of edges; that the order of steps matters and
-   that their names are kept when a world changes; the three forms of
-   `basehalf --world`, which need no window, with what the report holds,
-   the objects that share space among it; and
+9. **Worlds, boards, and machines**, last: in a few lines, what a world, a
+   board, and a world that runs are. A file whose name ends in
+   `.world.json` is a world, a 3D part or product as a list of steps from
+   which BaseHalf's engine builds exact solids; a file whose name ends in
+   `.board.json` is a circuit board, its parts, where they stand, and which
+   pins are connected, from which the engine draws the copper and writes the
+   files a factory takes; a board with a microcontroller can be run with its
+   firmware against its circuit, and a world that holds boards runs them,
+   the motors on its boards moving its joints and its joints closing the
+   boards' switches; and the `basehalf` command checks, pictures, exports,
+   and runs them without a window of BaseHalf. Then which file beside
+   `SKILL.md` holds each in full, named by
+   a Markdown link whose target is the file's name, with what it holds, and
    that the record of what the user selected names a face of an open world
-   (`selected: "world"`). This section holds whether or not the folder has
-   `.bh/`. The example it shows is read by BaseHalf's own reader of world
-   files in a test, so the skill never teaches a file that BaseHalf refuses.
-   Since version 20 it also says: that a parameter may use the parameters
-   before it, that files share sizes by `shared`, and that an object is
-   turned before it is moved; that an
-   object is one thing in one piece; copies in a row and in a ring; which
-   end of an `extrude` is `start`; where `u` and `v` point on the plane of
-   a face; the regular polygon; that a face two steps made together has
-   both names; what the error of a refused rounding says; `near` and
-   `faces` of `check`; the directions of the views, `objects`, `hide`, and
-   `section` of `picture`, and that a failed world is drawn as far as it
-   built; `tolerance` of an `.stl`; the flat outline at a section as a
-   `.dxf`; `thin` of `check`, the walls thinner than a part's process
-   makes; what `picture` and `export` print; and how to ask how far a part
-   moves before it touches another and how near it passes, by `vary` with
-   `gaps` or `near`, and what the report then says: `limits` with
-   `okUntil` and `okFrom`, `least`, and `refined` with `within`. Since
-   D176 it also says: that a `vary` searches every pair that moves
-   between its poses whether or not it is named, and what `refined` says
-   where the search stopped short; that a report names the part of a
-   board that meets another object (`pcb.J2`); the leads under a board
-   and `leads`; how a name in `gaps` reaches the faces that carry it,
-   among them faces two steps made together, how to name one face, and how
-   to list them; that `thin` is a list at the top of the report, at most
-   20 walls of an object with `thinWalls` the count of them all; and the
-   direction of a turn, in one sentence with an example. Since D178 it also
-   says: how to make a hole by what goes in it, a clearance hole with its
-   series, a tap drill, a pilot hole, and the hole of an insert, with a
-   counterbore or a countersink for a head, and that the report gives the
-   sizes the hole got; how to put a screw, a nut, a washer, or a standoff in
-   a world by its name, where its `z = 0` is, and that it weighs as steel;
-   that a screw in a thread of its own is no interference, and one that
-   goes past the floor of its hole is; and the two forms of the command
-   that say what a fastener and the holes of a thread are. Since D181 it
-   also says: that a parameter that moves parts is a joint, written with
-   its `range`, and that `"vary"` with the joint's name alone checks the
-   range; and that in the open world a person moves a joint with its
-   slider, which writes the file only when they press Write, sees on it
-   what the check of the range found, hides objects or sees through them,
-   and cuts a section, none of which changes the agent's file.
-10. **Boards.** A file whose name ends in `.board.json` is a circuit board
-    ([boards](boards.md)): that the file holds parts, where they stand, and
-    nets, and no trace, and that the engine draws the copper and checks it;
-    one example; the outline, the rules with what they are when left out,
-    among them `holeGap`, the least gap between two holes, and the holes it
-    does not hold, and `silkWidth`, the least width of a printed line, with
-    the lines that are cut where a factory prints nothing, holes, what a
-    part and a net hold, footprints by name, as pads, and as a KiCad
-    footprint file the agent gets from the maker or a library, keeps in the
-    workspace, and names by its path, and how a pin is written; that the
-    outline lies about the origin, that a part of the bottom is mirrored,
-    where pin 1 is, that a light's cathode is the pad its footprint marks,
-    pad 1 on `0603`, and why, pins left open and parts not placed; that a
-    footprint is looked at and held against the
-    part's datasheet before it is connected; that the agent places the
-    parts; how a ground plane is poured, `GND` on both sides being the
-    usual, with what a pour keeps and leaves where it says nothing, the
-    order of several pours on one side, and that nets are still routed;
-    and the five forms of `basehalf --board` with what the report
-    holds, with `pours` and the pads a pour does not reach, which are no
-    finding, `notes` with the note of a light whose mark is beside its
-    anode, which is no finding either, what each kind of finding means, the
-    options of a picture, the files of an export with the name of a
-    footprint file's footprint in `parts.csv`, the `footprint` form for a
-    footprint file with what it says is `left`, and the export to a
-    `.kicad_pcb` with its
-    project, for a board that a person or a professional program of boards
-    goes on with. It holds whether or not the folder has `.bh/`.
-    Its example is read by BaseHalf's own reader of board files in a test.
-    It says that the record of what the user selected names a part, or a
-    net and the pin of a pad, of an open board (`selected: "board"`).
-    It also says how a board is run ([running a board](board-running.md)):
-    `model` with what each model needs and does, the three microcontrollers
-    with their pins by the chip's own names, the ATmega2560's pins on its
-    TQFP of 100 pins as `pins` to copy, its four serial ports and `pin` of
-    a text sent to one, and that firmware above 128 KB runs, that BaseHalf
-    has no compiler and runs the file one wrote, with a recipe for the
-    Arduino command line (its names of a board for the ATmega328P and the
-    ATmega2560, a core the agent installs for the ATtiny85, the
-    `.ino.hex` without the bootloader, and timing scaled by the ratio of
-    the clock built for to the board's `clock`), the `run` form with
-    `for`, `firmware`, and `press`, what the report holds, the kinds of
-    findings, and that the report says what happened and the reader
-    judges it; and logic of one's
-    own: the `clock` and `logic` models, that BaseHalf has no synthesizer
-    and the command that writes the netlist it runs, how ports are pins,
-    that a register is unknown until it is reset, what is refused, the
-    `reset` part, what a register sees of two changes at one moment,
-    `watch`, and that a fast clock falls behind real time in the view;
-    and the buses: the `i2c` model with its address and its registers
-    and how a part answers by them, that a display is that part and its
-    traffic is read from the report, which pins the chip's own bus
-    hardware is on and that a bus made by toggling pins is not decoded,
-    the pull-ups, `i2c`, `spi`, and `devices` in the report, the three
-    findings of a bus, `serial` in the request with `serialIn`, and
-    `analog` with what a pin reads and the note for a pin that was given
-    no voltage; and the currents: the ohms and colours read from `value`
-    or given in a model, the figures a part takes, `currents` in the
-    report, `over rating`, and a battery's hours, with what D170 added:
-    that a light is lit by its current, the table of a light's voltage at
-    1, 5, and 20 mA by its colour, `dim`, the rule for a pin's output
-    resistance between 3 V and 5 V, the ATtiny85's own current, a sensor
-    as a resistor with `ohms` and `set` in a run, a regulator's `enable`,
-    `low supply`, a USB-C receptacle's `cc` with `no pull-down`, and that
-    BaseHalf never holds `pins` against a datasheet, which the agent
-    does.
-11. **Running a world.** A world that holds boards runs
-    ([running a world](world-running.md)): that the machine does what its
-    firmware does and BaseHalf adds no behaviour of a product; one small
-    example, a board's parts and the world they move, of a button that
-    starts a motor through a bridge, the motor moving a belt and a parcel
-    on it, and a switch at the belt's end, whose world is read by
-    BaseHalf's own reader of world files and whose parts by its reader of
-    board files in a test; that a joint is a parameter with a `range`, and
-    a parameter without one that a drive moves has no ends; that a part off
-    the board is its connector with the model of what is at the other end,
-    a stepper's model being on its driver, and that a switch is a
-    `button`; the table of the models `motor`, `bridge`, `stepper`,
-    `servo`, `mosfet`, `potentiometer`, and `encoder`, with their pins and
-    the figures they take where none are given, which were read from no
-    datasheet; what each does, the bridge's truth table and the A4988's
-    table of microsteps among it; `drives` with `per` and `slips`, what
-    happens at a joint's end, and the findings `stalled` and `lost steps`;
-    `senses` (`closed`, `wiper`, `cycles`) and `controls`; the `run` form
-    of `basehalf --world` with `for`, `press`, `serial`, `set`, `every`,
-    and `ambient`; what the report holds, `joints`, `senses`, `presses`,
-    `boards` with `actuators`, and `findings`; and what is not modelled.
-    It came with version 21 of the text (2026-11-30, D182).
+   (`selected: "world"`) and a part or a net of an open board (`selected:
+   "board"`), as `worlds.md` and `boards.md` say.
 
 The body describes where things are and what they mean. Following D36, it
-does not tell an agent what to read or in what order. It stays under 500
-lines.
+does not tell an agent what to read or in what order: the name of the file
+that holds a part of the skill says where that part is. An agent reads
+`SKILL.md` whole whenever it uses the skill, for a note as for a circuit
+board, so `SKILL.md` holds what every task in a workspace needs and names
+the rest: it stays under 500 lines and under 20,000 bytes, which a test
+holds. The files of the hardware are read when a task needs them.
+
+## The files of the hardware
+
+| File | Title | Its sections, which `SKILL.md` held until version 21 |
+| --- | --- | --- |
+| `worlds.md` | Worlds | "Worlds: 3D parts" |
+| `boards.md` | Boards | "Boards: circuit boards", without the run of a board |
+| `running.md` | Running boards and worlds | "Running a board" with "Logic of your own", and "Running a world: a machine that works" |
+
+- Each file begins with its title, a blank line, one line that says what it
+  covers and where the rest of the skill is, a blank line, and its
+  sections. It has no front matter: `SKILL.md` is the entry of the skill,
+  and an installer of skills looks for that name.
+- A file of the skill names another file of the skill by a Markdown link
+  whose target is the file's name alone, as `[boards.md](boards.md)`.
+  `SKILL.md` names each of the three, and no file names a file that the
+  skill does not have. A link inside code, as the link of a note that "The
+  formats a note keeps" spells out, is text and names nothing.
+- The text of each section is written once, in its source
+  (`basehalfAgentWorldsSection.ts`, `basehalfAgentBoardsSection.ts`, and
+  `basehalfAgentRunningWorldSection.ts`), and the files only put the
+  sections together. Each section is the one `SKILL.md` held until version
+  21, word for word, but for two changes that a reader of one file needs:
+  in `worlds.md`, "(see Boards)" names `boards.md`; and in `running.md`,
+  "Running a board" is a heading of the second level beside "Running a
+  world", since it is no longer a part of "Boards".
+- **Running a board is in `running.md`.** A board is laid out from
+  `boards.md` alone: its file, footprints, nets, rules, and pours, its
+  check, and its files for a factory and for KiCad need nothing of a run.
+  A run needs all of "Running a board", whether the board runs alone or in
+  a world, and the run of a world is made of the runs of its boards: its
+  report holds each board's run report, its actuators are models of the
+  board file beside the others, and their currents are their board's. In
+  one file, "as `run` of a board does" stands beside the run of a board
+  (D186).
+- What a file says holds whether or not the folder has `.bh/`, as section 1
+  of `SKILL.md` says.
+
+### `worlds.md`
+
+A file whose name ends in `.world.json` is a world, a card that shows a 3D
+model and opens into it ([worlds](worlds.md)): that an agent makes or
+changes a shape by writing this file, and that the card and the open world
+follow it; one example of a world file; the units and the directions;
+expressions and parameters; what an object and a step hold, and that an
+object may be an object of another world file; each step that makes a solid
+with its fields and the names of its faces, the modes, and copies; planes
+and profiles; the steps that change the body; how a face is named and how a
+name means every face that continues it; the choices of edges; that the
+order of steps matters and that their names are kept when a world changes;
+the three forms of `basehalf --world`, which need no window, with what the
+report holds, the objects that share space among it; and that the record of
+what the user selected names a face of an open world (`selected: "world"`).
+The example it shows is read by BaseHalf's own reader of world files in a
+test, so the skill never teaches a file that BaseHalf refuses. Since version
+20 it also says: that a parameter may use the parameters before it, that
+files share sizes by `shared`, and that an object is turned before it is
+moved; that an object is one thing in one piece; copies in a row and in a
+ring; which end of an `extrude` is `start`; where `u` and `v` point on the
+plane of a face; the regular polygon; that a face two steps made together
+has both names; what the error of a refused rounding says; `near` and
+`faces` of `check`; the directions of the views, `objects`, `hide`, and
+`section` of `picture`, and that a failed world is drawn as far as it built;
+`tolerance` of an `.stl`; the flat outline at a section as a `.dxf`; `thin`
+of `check`, the walls thinner than a part's process makes; what `picture`
+and `export` print; and how to ask how far a part moves before it touches
+another and how near it passes, by `vary` with `gaps` or `near`, and what
+the report then says: `limits` with `okUntil` and `okFrom`, `least`, and
+`refined` with `within`. Since D176 it also says: that a `vary` searches
+every pair that moves between its poses whether or not it is named, and
+what `refined` says where the search stopped short; that a report names the
+part of a board that meets another object (`pcb.J2`); the leads under a
+board and `leads`; how a name in `gaps` reaches the faces that carry it,
+among them faces two steps made together, how to name one face, and how to
+list them; that `thin` is a list at the top of the report, at most 20 walls
+of an object with `thinWalls` the count of them all; and the direction of a
+turn, in one sentence with an example. Since D178 it also says: how to make
+a hole by what goes in it, a clearance hole with its series, a tap drill, a
+pilot hole, and the hole of an insert, with a counterbore or a countersink
+for a head, and that the report gives the sizes the hole got; how to put a
+screw, a nut, a washer, or a standoff in a world by its name, where its
+`z = 0` is, and that it weighs as steel; that a screw in a thread of its own
+is no interference, and one that goes past the floor of its hole is; and
+the two forms of the command that say what a fastener and the holes of a
+thread are. Since D181 it also says: that a parameter that moves parts is a
+joint, written with its `range`, and that `"vary"` with the joint's name
+alone checks the range; and that in the open world a person moves a joint
+with its slider, which writes the file only when they press Write, sees on
+it what the check of the range found, hides objects or sees through them,
+and cuts a section, none of which changes the agent's file.
+
+### `boards.md`
+
+A file whose name ends in `.board.json` is a circuit board
+([boards](boards.md)): that the file holds parts, where they stand, and
+nets, and no trace, and that the engine draws the copper and checks it; one
+example; the outline, the rules with what they are when left out, among them
+`holeGap`, the least gap between two holes, and the holes it does not hold,
+and `silkWidth`, the least width of a printed line, with the lines that are
+cut where a factory prints nothing, holes, what a part and a net hold,
+footprints by name, as pads, and as a KiCad footprint file the agent gets
+from the maker or a library, keeps in the workspace, and names by its path,
+and how a pin is written; that the outline lies about the origin, that a
+part of the bottom is mirrored, where pin 1 is, that a light's cathode is
+the pad its footprint marks, pad 1 on `0603`, and why, pins left open and
+parts not placed; that a footprint is looked at and held against the part's
+datasheet before it is connected; that the agent places the parts; how a
+ground plane is poured, `GND` on both sides being the usual, with what a
+pour keeps and leaves where it says nothing, the order of several pours on
+one side, and that nets are still routed; and the five forms of `basehalf
+--board` with what the report holds, with `pours` and the pads a pour does
+not reach, which are no finding, `notes` with the note of a light whose mark
+is beside its anode, which is no finding either, what each kind of finding
+means, the options of a picture, the files of an export with the name of a
+footprint file's footprint in `parts.csv`, the `footprint` form for a
+footprint file with what it says is `left`, and the export to a `.kicad_pcb`
+with its project, for a board that a person or a professional program of
+boards goes on with. Its example is read by BaseHalf's own reader of board
+files in a test. It says that the record of what the user selected names a
+part, or a net and the pin of a pad, of an open board (`selected: "board"`).
+
+### `running.md`
+
+"Running a board" says how a board is run
+([running a board](board-running.md)): `model` with what each model needs
+and does, the three microcontrollers with their pins by the chip's own
+names, the ATmega2560's pins on its TQFP of 100 pins as `pins` to copy, its
+four serial ports and `pin` of a text sent to one, and that firmware above
+128 KB runs, that BaseHalf has no compiler and runs the file one wrote, with
+a recipe for the Arduino command line (its names of a board for the
+ATmega328P and the ATmega2560, a core the agent installs for the ATtiny85,
+the `.ino.hex` without the bootloader, and timing scaled by the ratio of the
+clock built for to the board's `clock`), the `run` form with `for`,
+`firmware`, and `press`, what the report holds, the kinds of findings, and
+that the report says what happened and the reader judges it; and logic of
+one's own: the `clock` and `logic` models, that BaseHalf has no synthesizer
+and the command that writes the netlist it runs, how ports are pins, that a
+register is unknown until it is reset, what is refused, the `reset` part,
+what a register sees of two changes at one moment, `watch`, and that a fast
+clock falls behind real time in the view; and the buses: the `i2c` model
+with its address and its registers and how a part answers by them, that a
+display is that part and its traffic is read from the report, which pins the
+chip's own bus hardware is on and that a bus made by toggling pins is not
+decoded, the pull-ups, `i2c`, `spi`, and `devices` in the report, the three
+findings of a bus, `serial` in the request with `serialIn`, and `analog`
+with what a pin reads and the note for a pin that was given no voltage; and
+the currents: the ohms and colours read from `value` or given in a model,
+the figures a part takes, `currents` in the report, `over rating`, and a
+battery's hours, with what D170 added: that a light is lit by its current,
+the table of a light's voltage at 1, 5, and 20 mA by its colour, `dim`, the
+rule for a pin's output resistance between 3 V and 5 V, the ATtiny85's own
+current, a sensor as a resistor with `ohms` and `set` in a run, a
+regulator's `enable`, `low supply`, a USB-C receptacle's `cc` with `no
+pull-down`, and that BaseHalf never holds `pins` against a datasheet, which
+the agent does.
+
+"Running a world: a machine that works" says that a world that holds boards
+runs ([running a world](world-running.md)): that the machine does what its
+firmware does and BaseHalf adds no behaviour of a product; one small
+example, a board's parts and the world they move, of a button that starts a
+motor through a bridge, the motor moving a belt and a parcel on it, and a
+switch at the belt's end, whose world is read by BaseHalf's own reader of
+world files and whose parts by its reader of board files in a test; that a
+joint is a parameter with a `range`, and a parameter without one that a
+drive moves has no ends; that a part off the board is its connector with
+the model of what is at the other end, a stepper's model being on its
+driver, and that a switch is a `button`; the table of the models `motor`,
+`bridge`, `stepper`, `servo`, `mosfet`, `potentiometer`, and `encoder`, with
+their pins and the figures they take where none are given, which were read
+from no datasheet; what each does, the bridge's truth table and the A4988's
+table of microsteps among it; `drives` with `per` and `slips`, what happens
+at a joint's end, and the findings `stalled` and `lost steps`; `senses`
+(`closed`, `wiper`, `cycles`) and `controls`; the `run` form of
+`basehalf --world` with `for`, `press`, `serial`, `set`, `every`, and
+`ambient`; what the report holds, `joints`, `senses`, `presses`, `boards`
+with `actuators`, and `findings`; and what is not modelled. It came with
+version 21 of the text (2026-11-30, D182).
 
 ## The sign of a workspace
 
@@ -431,10 +494,12 @@ nothing else that BaseHalf writes.
 
 `<home>` is the user's home folder on this machine. Each entry is a symbolic
 link to BaseHalf's own copy of the skill, the folder
-`<home>/.basehalf/agent-skill/basehalf/`, which holds `SKILL.md`. Claude
-Code and Codex both read a skill folder through a link: their documentation
-says so, and the [recorded trials](#recorded-trials) show it. Installing
-writes the copy and the two links. Nothing is written into a workspace.
+`<home>/.basehalf/agent-skill/basehalf/`, which holds the files of the
+skill. Claude Code and Codex both read a skill folder through a link: their
+documentation says so, and the [recorded trials](#recorded-trials) show it.
+An agent reaches the files beside `SKILL.md` through the same link, as files
+of the folder it read `SKILL.md` from. Installing writes the copy and the
+two links. Nothing is written into a workspace.
 
 The copy is not inside the application bundle: macOS may run an application
 from a temporary path, and a development build's bundle is somewhere else.
@@ -457,21 +522,33 @@ other entry. The skill is **installed** while at least one entry is linked.
 only when the user installs or removes the skill.
 
 - When a window starts, and whenever it gains focus, BaseHalf writes the
-  bundled text into its own copy if at least one entry is linked and the
-  copy holds neither this text nor a higher version. A copy that is missing
-  is written again: the link is the user's choice, and the copy is
-  BaseHalf's.
-- A copy of a higher version is left as it is. The copy therefore holds the
-  text of the newest BaseHalf that ran on this machine, and an older
-  BaseHalf beside a newer one, such as a release beside a development build,
-  never writes an older text over it. A copy of the same version with other
-  bytes takes the bundled text.
-- The copy is written whole through a temporary file of the write's own, so
+  bundled skill into its own copy if at least one entry is linked, unless
+  the copy holds it already or its `SKILL.md` states a higher version. The
+  copy holds the bundled skill when each file of the skill is there with the
+  bundled bytes and no file of an earlier text is. A copy that is missing,
+  or a file of it, is written again: the link is the user's choice, and the
+  copy is BaseHalf's.
+- The version is the one `SKILL.md` states, and it decides for the whole
+  copy. A copy whose `SKILL.md` states a higher version is left as it is,
+  every file of it, also a file this text does not have. The copy therefore
+  holds the skill of the newest BaseHalf that ran on this machine, and an
+  older BaseHalf beside a newer one, such as a release beside a development
+  build, never writes an older text over it or takes away a file of the
+  newer one. A copy of the same version with other bytes in any of its
+  files takes the bundled skill.
+- Writing the skill writes each file of the skill that is missing or holds
+  other bytes, the files beside `SKILL.md` first and `SKILL.md` last, so that
+  `SKILL.md` never names a file that is not there yet. Then it removes each
+  other file of the copy: a file of an earlier text that this one no longer
+  has. It leaves a file whose name begins with a dot, which is the system's,
+  and the temporary file of a write, which can be another BaseHalf's write
+  that has not ended.
+- Each file is written whole through a temporary file of the write's own, so
   that an agent never reads half of it, also while another BaseHalf writes
   it.
-- An agent reads the new text the next time it loads the skill. Claude Code
-  notices a changed skill within a session. Codex notices it too, and
-  otherwise after a restart.
+- An agent reads the new text the next time it loads the skill or opens a
+  file of it. Claude Code notices a changed skill within a session. Codex
+  notices it too, and otherwise after a restart.
 
 ## Offer
 
@@ -565,16 +642,22 @@ format, and no hidden folder.
 
 ## Installing and removing
 
-- Installing writes BaseHalf's own copy first, unless it holds a higher
-  version, and then makes each link on its own: missing folders are created,
-  and a link to anywhere else is replaced.
-- A copy that an earlier release left in an agent's folder is replaced by the
-  link: BaseHalf deletes its `SKILL.md` and the folder. It is such a copy only
-  when the folder holds nothing but a `SKILL.md` whose front matter names
-  `basehalf` and states a version. Otherwise, such as for a skill of the
-  user's own with that name, BaseHalf changes nothing there and reports that
-  location with the reason "a folder of that name holds files of your own".
-  A file at the entry is reported with "a file of that name is in the way".
+- Installing writes BaseHalf's own copy first, as
+  [keeping it current](#keeping-it-current) writes it, unless its
+  `SKILL.md` states a higher version, and then makes each link on its own:
+  missing folders are created, and a link to anywhere else is replaced.
+- A copy of BaseHalf's skill that is a folder in an agent's own folder, one
+  that an earlier release or an installer of skills left there, is replaced
+  by the link: BaseHalf deletes its files and the folder. It is such a copy
+  only when the folder holds a `SKILL.md` whose front matter names
+  `basehalf` and states a version, and nothing else but files that this
+  `SKILL.md` names ([the files of the hardware](#the-files-of-the-hardware)),
+  whatever its version: a copy of the published skill holds its four
+  files, and a copy of an earlier text one. Otherwise, such as for a skill of
+  the user's own with that name, or BaseHalf's skill beside a file of the
+  user's own, BaseHalf changes nothing there and reports that location with
+  the reason "a folder of that name holds files of your own". A file at the
+  entry is reported with "a file of that name is in the way".
 - A location that cannot be made does not stop the other. BaseHalf then says
   "The BaseHalf skill could not be installed for <agent>: <reason>", with a
   plain reason from
@@ -585,8 +668,9 @@ format, and no hidden folder.
   and Codex, and BaseHalf keeps it up to date. Agent sessions you start from
   now on can use it. To take it away, use Remove Agent Skill in the Command
   Palette."
-- Removing deletes the links, never what they point at, then an earlier
-  release's copy where one is (its `SKILL.md` when it is BaseHalf's text, and
+- Removing deletes the links, never what they point at, then a copy of
+  BaseHalf's skill in an agent's folder where one is (the files its
+  `SKILL.md` names and then that `SKILL.md`, when it is BaseHalf's text, and
   the folder when it is then empty), then BaseHalf's own copy, whole, and
   its parent folder when that is then empty. A link to anywhere else and a
   skill of the user's own are left. Removing a skill that is not
@@ -612,7 +696,7 @@ through no installer, directory, or marketplace.
 
 | Path | What it is |
 | --- | --- |
-| `skills/basehalf/SKILL.md` | The skill. The only file of its folder. |
+| `skills/basehalf/` | The skill: `SKILL.md`, `worlds.md`, `boards.md`, and `running.md`, and nothing else. |
 | `skills/.claude-plugin/plugin.json` | Makes the folder `skills/` a Claude Code plugin named `basehalf`, whose one skill is `./basehalf`. |
 | `skills/README.md` | What the skill is for, that it does nothing without a BaseHalf workspace, where BaseHalf is, and the commands that install it. At least 40 words. |
 | `skills/LICENSE` | The repository's license, the same bytes. |
@@ -621,9 +705,10 @@ through no installer, directory, or marketplace.
 - `skills/` is the plugin folder and not the repository's root, because an
   agent copies the whole plugin folder when it installs a plugin: the folder
   holds these files and nothing else, no link and no file of the system's.
-- The folder `skills/basehalf/` holds `SKILL.md` and nothing else. An
-  installer copies the folder whole, and the application takes over a copy
-  only when it holds nothing but BaseHalf's `SKILL.md`
+- The folder `skills/basehalf/` holds the files of the skill and nothing
+  else. An installer copies the folder whole, and the application takes over
+  a copy only when it holds nothing but BaseHalf's `SKILL.md` and the files
+  that `SKILL.md` names
   ([installing and removing](#installing-and-removing)).
 - The front matter's `name` is the folder's name, `basehalf`, which the
   installers require.
@@ -631,16 +716,19 @@ through no installer, directory, or marketplace.
   and `skills/` is not a workspace: it has no `.bh/`.
 
 **One text.** The text of the skill is written once, in the source that the
-application bundles (`BASEHALF_AGENT_SKILL_MARKDOWN`).
+application bundles (`BASEHALF_AGENT_SKILL_FILES`, each file by its name;
+the text of `SKILL.md` is `BASEHALF_AGENT_SKILL_MARKDOWN`).
 
-- `skills/basehalf/SKILL.md` holds exactly those bytes.
+- Each file of `skills/basehalf/` holds exactly the bytes of the file of the
+  skill of its name.
 - The plugin's `version` is the skill's version followed by `.0.0`, so
   version 18 of the text is plugin version `18.0.0`. An agent takes a new
   copy of a plugin when its version changes, and the version of the text
-  changes whenever the text does.
-- `npm run basehalf:publish-agent-skill` writes the
-  three derived things from the compiled source: `SKILL.md`, the `version`
-  of `plugin.json`, and `skills/LICENSE`.
+  changes whenever the text of any of its files does.
+- `npm run basehalf:publish-agent-skill` writes the derived things from the
+  compiled source: every file of the skill into `skills/basehalf/`, where it
+  also removes a file that the skill no longer has, the `version` of
+  `plugin.json`, and `skills/LICENSE`.
 - A unit test reads the files of the repository and fails when one of them
   differs from what that command writes, and names the command.
 - The published copy is therefore the text of the source at that commit. It
@@ -675,7 +763,8 @@ that BaseHalf did not link, and nothing is added for it:
   otherwise.
 - Install or Update replaces a link to another place by the link to
   BaseHalf's own copy, and a folder that holds nothing but BaseHalf's
-  `SKILL.md` too. From then on the skill follows each release.
+  `SKILL.md` and the files it names too, as the installer of skills copied
+  them. From then on the skill follows each release.
 - The plugin is among Claude Code's own plugins, where BaseHalf never looks.
   A person who has both has the skill twice in Claude Code, as `basehalf`
   and as `basehalf:basehalf`, with the same text or a release apart; removing
@@ -720,29 +809,39 @@ the user's home folder.
    moved with ordinary tools, says where an image or a sound the agent made
    itself goes,
    contains every line of the launch instruction's shared sections, and has
-   fewer than 500 lines. It names no `.bhnode` and no `--run-node`. It gives
-   the forms of section 6, each spelled as the writer of formats of a note
-   writes it, and section 8 on comments, last. Its first section says that
-   only BaseHalf makes `.bh/`, that having the skill makes no folder a
-   workspace, and where BaseHalf is, and tells the agent to recommend
-   nothing. Its version is `18`. Unit test.
-2. Installing writes BaseHalf's own copy with exactly the bundled bytes and
-   links both entries to its folder, creating missing folders. The states
-   are missing before and linked after. An earlier copy of BaseHalf's text
-   that holds only `SKILL.md` becomes the link; one that holds other files,
-   and a skill of the user's own with that name, are left as they are and
-   reported, and the other location is still linked. A link to anywhere else
-   is replaced. Reasons are plain words. An entry that cannot be read counts
-   as other and leaves the other location linked. Removing deletes both
-   links, the earlier copies, and the whole own copy, also with a temporary
-   file left in it, and leaves a link to anywhere else and a skill of the
-   user's own; removing again reports that the skill is not installed. Unit
-   test on an in-memory file system, with the link service faked.
+   fewer than 500 lines and fewer than 20,000 bytes. It names no `.bhnode`
+   and no `--run-node`. It gives the forms of section 6, each spelled as the
+   writer of formats of a note writes it, then section 8 on comments, and
+   section 9 last, with what a world, a board, and a world that runs are and
+   a link to each file of the hardware. Its first section says that only
+   BaseHalf makes `.bh/`, that having the skill makes no folder a workspace,
+   and where BaseHalf is, and tells the agent to recommend nothing. Its
+   version is `22`. Unit test.
+2. Installing writes BaseHalf's own copy with every file of the skill in
+   exactly the bundled bytes and links both entries to its folder, creating
+   missing folders. The states are missing before and linked after. A copy
+   of BaseHalf's skill in an agent's folder that holds only its `SKILL.md`,
+   or its `SKILL.md` and the files it names, as the published copy does,
+   becomes the link; one that holds another file too, and a skill of the
+   user's own with that name, are left as they are and reported, and the
+   other location is still linked. A link to anywhere else is replaced.
+   Reasons are plain words. An entry that cannot be read counts as other and
+   leaves the other location linked. Removing deletes both links, the copies
+   of BaseHalf's skill in the agents' folders with the files their `SKILL.md`
+   names, and the whole own copy, also with a temporary file left in it, and
+   leaves a link to anywhere else, a skill of the user's own, and a file of
+   the user's own; removing again reports that the skill is not installed.
+   Unit test on an in-memory file system, with the link service faked.
 3. Keeping it current: while an entry is linked, the copy takes the bundled
-   text when it is missing, of a lower version, or of the same version with
-   other bytes, and keeps a higher version. Without a link nothing is
-   written. The window does this when it starts and when it gains focus, not
-   when it loses focus. Unit test.
+   skill when it is missing, when its `SKILL.md` is missing, of a lower
+   version, or of the same version with other bytes, when a file beside
+   `SKILL.md` is missing or holds other bytes, and when it holds a file of
+   an earlier text, which is removed; it writes only the files that differ,
+   `SKILL.md` last, and leaves a file whose name begins with a dot and the
+   temporary file of a write. A copy whose `SKILL.md` states a higher
+   version keeps every file it has, also one the bundled skill does not have.
+   Without a link nothing is written. The window does this when it starts and
+   when it gains focus, not when it loses focus. Unit test.
 4. The link service, on the disk: it tells a missing entry, a link with its
    target, and a file or a folder apart; it makes a link and its parent
    folders, replaces a link, refuses a file or a folder, and changes nothing
@@ -777,8 +876,9 @@ the user's home folder.
 10. Checked in the real window, not automated, because the smoke's driver
     shows no notification over the window: the offer is still there 30
     seconds after it appeared, with the window in front.
-11. The published copy. `skills/basehalf/SKILL.md` of the repository holds
-    exactly the bundled bytes and is the only entry of its folder.
+11. The published copy. Each file of the skill is in `skills/basehalf/` of
+    the repository with exactly the bundled bytes, and the folder holds no
+    other entry.
     `skills/.claude-plugin/plugin.json` names the plugin `basehalf`, gives
     the version of the text followed by `.0.0`, and lists `./basehalf` as
     its skill. `.claude-plugin/marketplace.json` has a `name`, an `owner`,
@@ -810,6 +910,18 @@ the user's home folder.
     is open and the links are removed, links them again; and so does a
     launch that loads another folder in that window
     ([recorded trials](#recorded-trials)).
+15. The files of the hardware. `worlds.md`, `boards.md`, and `running.md`
+    each begin with a title, a blank line, a line that says what the file
+    covers, a blank line, and its first section, with no front matter, and
+    end with one line break. Each holds the text of its sections whole, and
+    neither `SKILL.md` nor another file holds them. The words that each
+    section must have are held against that section in the file that holds
+    it: the format of a world, of a board, the run of a board with its
+    currents, buses, and logic, and the run of a world, as criterion 1 holds
+    the core, and the examples are read by BaseHalf's own readers. Every file
+    that a file of the skill names by a link is a file of the skill,
+    `SKILL.md` names every file beside it, and a link inside code names
+    nothing. Unit test.
 
 ## Recorded trials
 
@@ -862,6 +974,19 @@ was sent to a directory.
 - The catalog runs a safety scan and a review that the command does not.
 - An install itself was not run, by either tool: it writes into the agents'
   folders of the machine.
+
+**The published layout of version 22, 2026-11-30 (criterion 12).** On the
+files of the working tree, with `skills/basehalf/` holding the four files
+(D186), the updater and other traffic of Claude Code turned off. Nothing was
+installed and nothing was sent to a directory; the agents' folders of the
+machine were unchanged afterwards.
+
+| Check | Result |
+| --- | --- |
+| Claude Code 2.1.332, `claude plugin validate ./skills --strict` | Passed. The plugin provides one skill, `basehalf:basehalf`, with the warning that it has no icon. |
+| The same with `--profile directory` | Passed with the same one warning. |
+| `claude plugin validate . --strict`, the marketplace file at the root | Passed. |
+| The open installer of skills 1.9.0, `skills add <the working tree> --list`, run from its cached copy with its telemetry turned off | Found 1 skill, `basehalf`, with the bundled description: the files beside `SKILL.md`, which have no front matter, are not taken for skills. |
 
 The trials below are of version 1 of the skill text, which told agents to
 move files through `basehalf.workspace.move`. Version 2 says that ordinary

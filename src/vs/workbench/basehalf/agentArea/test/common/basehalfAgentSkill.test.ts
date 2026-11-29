@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
+import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { parse as parseYaml } from '../../../../../base/common/yaml.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
@@ -11,26 +12,33 @@ import { readBaseHalfBoard } from '../../../../../platform/basehalfBoards/common
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { writeBaseHalfNoteBlock } from '../../../markdown/common/basehalfNoteWriter.js';
-import { BASEHALF_AGENT_BOARD_EXAMPLE, BASEHALF_AGENT_BOARDS_SECTION } from '../../common/basehalfAgentBoardsSection.js';
+import { BASEHALF_AGENT_BOARD_EXAMPLE, BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION } from '../../common/basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from '../../common/basehalfAgentLaunchInstructions.js';
 import { BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION } from '../../common/basehalfAgentRunningWorldSection.js';
 import {
 	BASEHALF_AGENT_COMMENTS_SECTION,
+	BASEHALF_AGENT_HARDWARE_SECTION,
 	BASEHALF_AGENT_NOTE_FILES_SECTION,
 	BASEHALF_AGENT_NOTE_FORMATS_SECTION,
 	BASEHALF_AGENT_OWN_IMAGE_SECTION,
+	BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN,
 	BASEHALF_AGENT_SKILL_COPY_SEGMENTS,
 	BASEHALF_AGENT_SKILL_DESCRIPTION,
+	BASEHALF_AGENT_SKILL_FILES,
 	BASEHALF_AGENT_SKILL_HOME_PAGE,
 	BASEHALF_AGENT_SKILL_MARKDOWN,
 	BASEHALF_AGENT_SKILL_REPOSITORY,
+	BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN,
 	BASEHALF_AGENT_SKILL_TARGETS,
 	BASEHALF_AGENT_SKILL_VERSION,
 	BASEHALF_AGENT_SKILL_WITHOUT_BASEHALF,
-	baseHalfAgentSkillCopyTakesBundledText,
+	BASEHALF_AGENT_SKILL_WORLDS_MARKDOWN,
+	baseHalfAgentSkillCopyChanges,
+	baseHalfAgentSkillNamedFiles,
 	baseHalfAgentSkillOffer,
 	baseHalfAgentSkillState,
 	baseHalfAgentSkillVersion,
+	baseHalfIsAgentSkillFolder,
 	baseHalfIsAgentSkillText
 } from '../../common/basehalfAgentSkill.js';
 import { BASEHALF_AGENT_WORLD_EXAMPLE, BASEHALF_AGENT_WORLDS_SECTION } from '../../common/basehalfAgentWorldsSection.js';
@@ -60,7 +68,10 @@ suite('BaseHalfAgentSkill', () => {
 			// The sign comes first, with the instruction to look for it in the working folder only.
 			leadsWithTheSign: BASEHALF_AGENT_SKILL_DESCRIPTION.startsWith('A folder that contains a hidden `.bh/` directory is a BaseHalf workspace.') && BASEHALF_AGENT_SKILL_DESCRIPTION.includes('check whether your working folder has `.bh/`') && !/above/.test(BASEHALF_AGENT_SKILL_DESCRIPTION),
 			version: version?.type === 'scalar' ? version.value : undefined,
-			underLineLimit: lines.length < 500
+			underLineLimit: lines.length < 500,
+			// An agent reads `SKILL.md` whole whenever it uses the skill: 15,825 bytes in version 22, where
+			// version 21, with the hardware in it, was 101,845 (D186). The hardware is in the files beside it.
+			underSizeLimit: VSBuffer.fromString(BASEHALF_AGENT_SKILL_MARKDOWN).byteLength < 20_000
 		}, {
 			opensWithFence: '---',
 			name: 'basehalf',
@@ -69,7 +80,8 @@ suite('BaseHalfAgentSkill', () => {
 			recognizableBy: [],
 			leadsWithTheSign: true,
 			version: BASEHALF_AGENT_SKILL_VERSION,
-			underLineLimit: true
+			underLineLimit: true,
+			underSizeLimit: true
 		});
 	});
 
@@ -123,7 +135,7 @@ suite('BaseHalfAgentSkill', () => {
 			inDescription: /basehalf\.com|github\.com/.test(BASEHALF_AGENT_SKILL_DESCRIPTION),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes(BASEHALF_AGENT_SKILL_HOME_PAGE)
 		}, {
-			version: '21',
+			version: '22',
 			inFirstSection: true,
 			missing: [],
 			where: ['https://basehalf.com', 'https://github.com/Pointa-Labs/basehalf'],
@@ -143,7 +155,7 @@ suite('BaseHalfAgentSkill', () => {
 			beforeTheFormats: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_NOTE_FORMATS_SECTION.join('\n')),
 			missing: ['a tool of your own', 'the folder of the canvas the user works on', '`.bh/cache/selection.yaml`', '`folder`', 'ask the user'].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('image you make')
-		}, { version: '21', inBody: true, afterShared: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
+		}, { version: '22', inBody: true, afterShared: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('describes the record of what the user selected, and names the request it answers', () => {
@@ -169,7 +181,7 @@ suite('BaseHalfAgentSkill', () => {
 				'The workspace folder itself is `.`.'
 			].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('selection.yaml')
-		}, { version: '21', namesTheRequest: true, afterTheBadge: true, missing: [], inLaunchInstruction: false });
+		}, { version: '22', namesTheRequest: true, afterTheBadge: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('tells agents where comments are, that highlights are entries apart, how to quote a passage, and that they write with their name and never change the user\'s unasked, after the formats (comments, "Agents")', () => {
@@ -194,7 +206,7 @@ suite('BaseHalfAgentSkill', () => {
 			].filter(phrase => !section.includes(phrase)),
 			selectionNamesComments: body.includes('- `comment`: the comment whose note, or the highlight whose tools, the user has open'),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('comments.yaml')
-		}, { version: '21', inBody: true, last: true, missing: [], selectionNamesComments: true, inLaunchInstruction: false });
+		}, { version: '22', inBody: true, last: true, missing: [], selectionNamesComments: true, inLaunchInstruction: false });
 	});
 
 	test('tells agents where a note\'s files are, how to put one in and take one out, before the formats and outside the launch instruction (files in notes, rule 47)', () => {
@@ -215,7 +227,7 @@ suite('BaseHalfAgentSkill', () => {
 				'A selected file under `.bh/attachments/` belongs to the note whose links name its folder.',
 			].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('attachments')
-		}, { version: '21', inBody: true, afterOwnImage: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
+		}, { version: '22', inBody: true, afterOwnImage: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('tells agents the formats a note keeps, each spelled as BaseHalf\'s writer writes it, before the comments and outside the launch instruction (note formats, rule 86)', () => {
@@ -237,22 +249,107 @@ suite('BaseHalfAgentSkill', () => {
 		const toggle = writeBaseHalfNoteBlock({ type: 'toggleListItem', props: {}, content: [text('Title')], children: [paragraph(text('The blocks it holds.'))] });
 		assert.deepStrictEqual({
 			version: BASEHALF_AGENT_SKILL_VERSION,
-			last: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')) && body.trimEnd().endsWith(BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n')),
+			last: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')) && body.trimEnd().endsWith(BASEHALF_AGENT_HARDWARE_SECTION.join('\n')),
 			notWritten: forms.filter(form => !section.includes(form)),
 			toggle: section.includes(`\`\`\`\n${toggle}\n\`\`\``),
 			palette: ['gray `#9b9a97` and `#3f3e3b`', 'pink `#e36aaf` and `#62294b`'].filter(color => !section.includes(color)),
 			keepsOthers: section.includes('keeps any other spelling as written'),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('<u>')
-		}, { version: '21', last: true, notWritten: [], toggle: true, palette: [], keepsOthers: true, inLaunchInstruction: false });
+		}, { version: '22', last: true, notWritten: [], toggle: true, palette: [], keepsOthers: true, inLaunchInstruction: false });
 	});
 
-	test('tells agents how a world is written and built, with an example BaseHalf\'s own reader reads, after the comments and outside the launch instruction (worlds, "The command for agents")', () => {
-		const body = BASEHALF_AGENT_SKILL_MARKDOWN;
+	test('ends with what a world, a board, and a world that runs are, and names the file beside it that holds each in full (agent skill, "The skill", item 9, D186)', () => {
+		const body = BASEHALF_AGENT_SKILL_MARKDOWN.slice(BASEHALF_AGENT_SKILL_MARKDOWN.indexOf('\n---\n') + 5);
+		const section = BASEHALF_AGENT_HARDWARE_SECTION.join('\n');
+		assert.deepStrictEqual({
+			version: BASEHALF_AGENT_SKILL_VERSION,
+			last: body.trimEnd().endsWith(section) && body.indexOf(section) > body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')),
+			fewLines: section.split('\n').length <= 10,
+			missing: [
+				'## Worlds, boards, and machines', '`.world.json` is a world: a 3D part or product', '`.board.json` is a circuit board', 'with its firmware against its circuit',
+				'a world that holds boards runs them', 'without a window of BaseHalf', 'Each is in full in a file beside this one:',
+				'- [worlds.md](worlds.md): ', '- [boards.md](boards.md): ', '- [running.md](running.md): ', 'selected: "world"', 'selected: "board"'
+			].filter(phrase => !section.includes(phrase)),
+			// It says where things are, not what to read or when (D36).
+			tellsWhatToRead: /\b(?:read|load|consult|first|before you)\b/i.test(section),
+			// The hardware is beside `SKILL.md`, not in it.
+			hardwareInSkill: [BASEHALF_AGENT_WORLDS_SECTION, BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION, BASEHALF_AGENT_RUNNING_WORLD_SECTION]
+				.filter(hardware => BASEHALF_AGENT_SKILL_MARKDOWN.includes(hardware[0])).map(hardware => hardware[0])
+		}, { version: '22', last: true, fewLines: true, missing: [], tellsWhatToRead: false, hardwareInSkill: [] });
+	});
+
+	test('is a folder of `SKILL.md` and the three files of the hardware, each begun by its title and a line of what it covers, and each section in one file (agent skill, "The files of the hardware")', () => {
+		const shape = (text: string) => {
+			const lines = text.split('\n');
+			return {
+				title: lines[0],
+				// A title, a blank line, the line of what it covers, a blank line, and its first section; no front matter.
+				begun: lines[1] === '' && lines[2].length > 0 && !lines[2].startsWith('#') && lines[3] === '' && lines[4].startsWith('## '),
+				endsWithOneLineBreak: text.endsWith('\n') && !text.endsWith('\n\n')
+			};
+		};
+		const holders = (section: readonly string[]) => BASEHALF_AGENT_SKILL_FILES.filter(file => file.text.includes(section.join('\n'))).map(file => file.name);
+		assert.deepStrictEqual({
+			names: BASEHALF_AGENT_SKILL_FILES.map(file => file.name),
+			texts: BASEHALF_AGENT_SKILL_FILES.map(file => file.text === [BASEHALF_AGENT_SKILL_MARKDOWN, BASEHALF_AGENT_SKILL_WORLDS_MARKDOWN, BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN, BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN][BASEHALF_AGENT_SKILL_FILES.indexOf(file)]),
+			shapes: BASEHALF_AGENT_SKILL_FILES.slice(1).map(file => shape(file.text)),
+			holders: {
+				worlds: holders(BASEHALF_AGENT_WORLDS_SECTION),
+				boards: holders(BASEHALF_AGENT_BOARDS_SECTION),
+				runningBoard: holders(BASEHALF_AGENT_RUNNING_BOARD_SECTION),
+				runningWorld: holders(BASEHALF_AGENT_RUNNING_WORLD_SECTION)
+			},
+			// The run of a world is made of the runs of its boards, which come first; both are headings of the second level.
+			runningOrder: BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN.indexOf(BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n')) < BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN.indexOf(BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n')),
+			runningHeadings: BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN.split('\n').filter(line => /^#{1,3} /.test(line))
+		}, {
+			names: ['SKILL.md', 'worlds.md', 'boards.md', 'running.md'],
+			texts: [true, true, true, true],
+			shapes: [
+				{ title: '# Worlds', begun: true, endsWithOneLineBreak: true },
+				{ title: '# Boards', begun: true, endsWithOneLineBreak: true },
+				{ title: '# Running boards and worlds', begun: true, endsWithOneLineBreak: true }
+			],
+			holders: { worlds: ['worlds.md'], boards: ['boards.md'], runningBoard: ['running.md'], runningWorld: ['running.md'] },
+			runningOrder: true,
+			runningHeadings: ['# Running boards and worlds', '## Running a board', '### Logic of your own', '## Running a world: a machine that works']
+		});
+	});
+
+	test('names each file beside `SKILL.md` by a link, and no file of the skill names a file the skill does not have (agent skill, "The files of the hardware")', () => {
+		const names = BASEHALF_AGENT_SKILL_FILES.map(file => file.name);
+		assert.deepStrictEqual({
+			namedBySkill: baseHalfAgentSkillNamedFiles(BASEHALF_AGENT_SKILL_MARKDOWN),
+			// Every file a file names is there.
+			namedAndMissing: Object.fromEntries(BASEHALF_AGENT_SKILL_FILES.map(file => [file.name, baseHalfAgentSkillNamedFiles(file.text).filter(name => !names.includes(name))])),
+			// Each file names `SKILL.md`, where the rest of the skill is.
+			nameTheEntry: BASEHALF_AGENT_SKILL_FILES.slice(1).map(file => baseHalfAgentSkillNamedFiles(file.text).includes('SKILL.md')),
+			// A link inside code is text, and a path, an address, or a name with a space, a fragment, or a leading dot names no file of the folder.
+			named: baseHalfAgentSkillNamedFiles([
+				'A [note](a.md) and a link of a note: `[my file](my%20file.md)`.',
+				'',
+				'```',
+				'[b](b.md)',
+				'```',
+				'',
+				'[c](../c.md), [d](https://d.md), [e](e%20f.md), [g](.g.md), [h](h.md#part), ![i](i.png), [a again](a.md)'
+			].join('\n'))
+		}, {
+			namedBySkill: ['worlds.md', 'boards.md', 'running.md'],
+			namedAndMissing: { 'SKILL.md': [], 'worlds.md': [], 'boards.md': [], 'running.md': [] },
+			nameTheEntry: [true, true, true],
+			named: ['a.md', 'i.png']
+		});
+	});
+
+	test('tells agents how a world is written and built in `worlds.md`, with an example BaseHalf\'s own reader reads, outside `SKILL.md` and the launch instruction (worlds, "The command for agents")', () => {
 		const section = BASEHALF_AGENT_WORLDS_SECTION.join('\n');
 		const reading = readBaseHalfWorld(BASEHALF_AGENT_WORLD_EXAMPLE);
 		assert.deepStrictEqual({
-			held: body.includes(section),
-			afterTheComments: body.indexOf(section) > body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')),
+			held: BASEHALF_AGENT_SKILL_WORLDS_MARKDOWN.includes(section),
+			inSkill: BASEHALF_AGENT_SKILL_MARKDOWN.includes(section),
+			// A reader of this file alone learns where a board is.
+			namesTheFileOfBoards: section.includes('An object may also be a circuit board (see Boards, in [boards.md](boards.md))'),
 			inTheLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('.world.json'),
 			exampleErrors: reading.errors,
 			exampleSteps: reading.world?.objects[0].steps.map(step => step.do),
@@ -280,10 +377,11 @@ suite('BaseHalfAgentSkill', () => {
 				// What a person sees of a world in its view, and the joint a parameter with a range is (D181).
 				'is a joint', '"open": { "value": 0, "range": [0, 110] }', 'moves a joint with its slider', 'Write', 'hide an object or see through it', 'a section', '`"vary": "open"`, the name alone']
 				.filter(word => !section.includes(word)),
-			holdsWithoutAWorkspace: body.includes('a note\'s `upstream` list and about worlds and boards applies')
+			holdsWithoutAWorkspace: BASEHALF_AGENT_SKILL_MARKDOWN.includes('a note\'s `upstream` list and about worlds and boards applies')
 		}, {
 			held: true,
-			afterTheComments: true,
+			inSkill: false,
+			namesTheFileOfBoards: true,
 			inTheLaunchInstruction: false,
 			exampleErrors: undefined,
 			exampleSteps: ['box', 'fillet', 'fillet', 'shell', 'cylinder', 'extrude', 'fillet'],
@@ -293,7 +391,7 @@ suite('BaseHalfAgentSkill', () => {
 	});
 
 	test('gives the ATmega2560\'s pins on its TQFP of 100 pins, each pad once, as its datasheet\'s pinout numbers them (board running, "The ATmega2560", D183)', () => {
-		const section = BASEHALF_AGENT_BOARDS_SECTION.join('\n');
+		const section = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
 		const start = section.indexOf('"pins": { "PG5": 1');
 		const pins: Record<string, number | number[]> = JSON.parse(`{${section.slice(start, section.indexOf('}', start) + 1)}}`).pins;
 		const pads = Object.values(pins).flat().sort((a, b) => a - b);
@@ -307,13 +405,14 @@ suite('BaseHalfAgentSkill', () => {
 		assert.deepStrictEqual([pads, named], [Array.from({ length: 100 }, (_, index) => index + 1), byPad]);
 	});
 
-	test('tells agents how a board is written, routed, and checked, with an example BaseHalf\'s own reader reads, after the worlds (boards, "The command for agents")', () => {
-		const body = BASEHALF_AGENT_SKILL_MARKDOWN;
+	test('tells agents how a board is written, routed, and checked in `boards.md`, with an example BaseHalf\'s own reader reads, outside `SKILL.md` and the launch instruction (boards, "The command for agents")', () => {
 		const section = BASEHALF_AGENT_BOARDS_SECTION.join('\n');
 		const reading = readBaseHalfBoard(BASEHALF_AGENT_BOARD_EXAMPLE, testFootprints);
 		assert.deepStrictEqual({
-			held: body.includes(section),
-			afterTheWorlds: body.indexOf(section) > body.indexOf(BASEHALF_AGENT_WORLDS_SECTION.join('\n')),
+			held: BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN.includes(section),
+			inSkill: BASEHALF_AGENT_SKILL_MARKDOWN.includes(section),
+			// How a board is run is in `running.md`.
+			runInIt: BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN.includes(BASEHALF_AGENT_RUNNING_BOARD_SECTION[0]),
 			inTheLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('.board.json'),
 			exampleErrors: reading.errors,
 			exampleParts: reading.board?.parts.map(part => part.name),
@@ -330,9 +429,66 @@ suite('BaseHalfAgentSkill', () => {
 				'`shared`', '`body`', '"footprint": "soic8"', '`pin1`', '`pitch`', '`padBox`', '`read`', '"footprints": true', '`pieces`',
 				// What of an open board agents see selected (boards, "What agents see selected").
 				'selected: "board"', '`part`', '`net`', '`pin`',
+				// Where the board file says its thickness, how the pieces of a footprint's name follow one another, and two pads of one pin.
+				'Two pads may have one `pin`', 'pieces follow one another', 'a field of its own beside `outline`',
+				// Footprints from KiCad files and a board written out for KiCad (boards, "Footprints from KiCad files" and "A KiCad board").
+				'KiCad footprint file', '`.kicad_mod`', 'from its maker, a library site, or KiCad\'s own library', 'keep it in the workspace', '"footprint": "parts/usb_c.kicad_mod"',
+				'{ "file": "parts/usb_c.kicad_mod", "overEdge": true }', 'KiCad 5 to 10', 'a pad without a number is in no net', 'the line of the footprint file', 'Do not change a maker\'s file',
+				'{"footprint": "parts/usb_c.kicad_mod"}', '`left`', 'the drawing in the maker\'s datasheet', 'before you connect the part',
+				'"out": "kicad/main.kicad_pcb"', '`.kicad_pcb`', '`main.kicad_pro`', 'KiCad 8, 9, and 10 open it', 'more than two layers', 'not `ok` too', 'connections to make', 'fabrication layer',
+				// Pours (boards, "Pours").
+				'`pours`', '"pours": [{ "net": "GND", "side": "both" }]', 'ground plane', 'the usual is the bottom as a plane that carries ground', '`clearance`', 'four spokes', '`"thermal": false`', '`width` (0.25)', 'island', '`outline`', 'in the order of the list',
+				'adds copper and replaces no trace', '`unreached`', 'Such a pad is no finding', '`area`', '`islands`', '`removed`', 'under the traces', 'the pours with it', 'KiCad\'s zones',
+				// A net carried by its pour (boards, "A net carried by its pour", D177): when and how ground is carried, and what the report says then.
+				'"pours": [{ "net": "GND", "side": "bottom", "carries": true }, { "net": "GND", "side": "top" }]', '`"carries": true`', 'the router leaves that net out', 'a via beside it',
+				'the nearest place that keeps every rule', 'gets its via after the pours', 'Carry ground whenever the board has a ground plane', 'a net is carried by one pour, and a side carries one net',
+				'`carried`', '`byPour`', '`byVias`', 'not in the report\'s `vias` and `copperLength`', '`noRoom`', '`alone`', '`apart`', 'a `region` to picture',
+				'no connection to the zones of that side',
+				// The lines printed beside the parts, a light's mark, and the name of a footprint file's footprint in the list of parts (boards, "Printed lines", D171).
+				'`silkWidth` (the least width of a line printed beside a part, 0.15', 'as a factory prints them', 'nearer than 0.1 mm to a pad or a hole without copper', 'or lie off the board', 'an outline may come out in pieces',
+				'A light\'s cathode is the pad its footprint\'s printed lines mark', 'reads that mark as the cathode', '"pins": { "K": 1, "A": 2 }', '`led0603`', 'mark pad 2', 'The same holds for a diode',
+				'`notes`', 'marks its anode\'s pad', 'puts the light in the wrong way round', 'the name a footprint file gives its footprint',
+				// What an agent who built a battery sensor had to guess of the board (boards, D175): the TQFP of the ATmega328P, a piece
+				// beside the others, how each kind of footprint is numbered, a pin on several pads, two spokes, the net classes of the
+				// KiCad project, and the folder of a picture.
+				'`tqfp32` (the TQFP of 7 by 7 mm that the ATmega328P comes in)', 'changes nothing beside the name\'s other pieces', '`w` or `h` alone sets both',
+				'How the pads are numbered', 'A package with pads on four sides', 'A header of two rows (`pinrow6_rows2`) is numbered across', '`"rotate": -90`',
+				'"pins": { "MISO": 1, "VCC": 2, "SCK": 3, "MOSI": 4, "RST": 5, "GND": 6 }', '"GND": [3, 5, 21]', 'It is one pin', 'which `unconnected` lists',
+				'four spokes where they have room and at least two, or none',
+				'KiCad\'s check asks two', 'a net class for each width a net asks', '`main.kicad_dru`', 'The folder of `out` is made where it is not there',
+				'an answer with an `error` is never `ok`'
+			].filter(word => !section.includes(word)),
+			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
+			misleading: [BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN, BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN].some(text => text.includes('soic8_w5.3mm')),
+			// No light of the board's text or of its run has its anode on pad 1, which its footprint marks as the cathode (D171).
+			anodeOnPadOne: [BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN, BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN].some(text => text.includes('"A": 1, "K": 2')),
+			inDescription: BASEHALF_AGENT_SKILL_DESCRIPTION.includes('`.board.json`')
+		}, {
+			held: true,
+			inSkill: false,
+			runInIt: false,
+			inTheLaunchInstruction: false,
+			exampleErrors: undefined,
+			exampleParts: ['U1', 'C1', 'R1', 'D1'],
+			exampleNets: ['5V', 'GND', 'LED'],
+			untold: [],
+			misleading: false,
+			anodeOnPadOne: false,
+			inDescription: true
+		});
+	});
+
+	test('tells agents how a board is run in `running.md`, before the run of a world: its models, its chips and their firmware, the report, the currents, the buses, and logic of one\'s own (board running, "The command for agents")', () => {
+		const section = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		assert.deepStrictEqual({
+			held: BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN.includes(section),
+			inSkill: BASEHALF_AGENT_SKILL_MARKDOWN.includes(section),
+			beforeTheWorld: BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN.indexOf(section) < BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN.indexOf(BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n')),
+			inTheLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('`firmware`'),
+			untold: [
 				// Running a board (board running, "The command for agents").
 				'`model`', '"supply"', '`regulator`', '`resistor`', '`button`', '`led`', '`atmega328p`', '`attiny85`', '`clock`', '`firmware`', 'no compiler',
-				'"between": [1, 3]', '"volts": 3.3', 'Two pads may have one `pin`', 'pieces follow one another', 'a field of its own beside `outline`', '"run"', '"for": 2', '"press"', '`serial`', '`lights`', '`nets`', '`conflict`', '`floating`', '`no power`', '`unknown`', '`no resistor`', 'not whether that is what was wanted', '"rises": 0', '`presses`', '`unsettled`',
+				'"between": [1, 3]', '"volts": 3.3', '"run"', '"for": 2', '"press"', '`serial`', '`lights`', '`nets`', '`conflict`', '`floating`', '`no power`', '`unknown`', '`no resistor`', 'not whether that is what was wanted', '"rises": 0', '`presses`', '`unsettled`',
 				// The buses, the serial input, and what the chip measures (board running, "The buses").
 				'"is": "i2c"', '"address": 72', '`registers`', '"0x48"', 'halve it', 'sets a pointer to a register', 'A display on I2C is the same part', '`devices`', '`written`', '`transfers`', '`acknowledged`', '`acks`', '`spi`', '`no pull-up`', '`not on the bus`', '`same address`', 'toggling pins is not decoded', '"serial": [{ "at": 0.2, "text": "on\\n" }]', '`serialIn`', '`taken`', '"analog": { "U1.PC0": 1.65 }', 'reads 337 of 1024', '`note`', 'that is no finding',
 				// Logic of one's own (board running, "Logic of one's own").
@@ -353,37 +509,14 @@ suite('BaseHalfAgentSkill', () => {
 				'35 ohms at 3 V and below', '9.6 mA at 16 MHz', '0.18 V for blue', 'carries 3.6 mA', 'from the dropout line of its datasheet', 'it drops in proportion to its current',
 				'from one lithium cell of 3.5 V it holds 3.3 V', '`junction`', '150 for the AP2112', 'with 25 °C around it', '"ambient": 60', 'the whole resistance from the pin to the ground', '"ccDetects": true',
 				'a chip\'s supply above 5.5 V and within 6 V',
-				// Footprints from KiCad files and a board written out for KiCad (boards, "Footprints from KiCad files" and "A KiCad board").
-				'KiCad footprint file', '`.kicad_mod`', 'from its maker, a library site, or KiCad\'s own library', 'keep it in the workspace', '"footprint": "parts/usb_c.kicad_mod"',
-				'{ "file": "parts/usb_c.kicad_mod", "overEdge": true }', 'KiCad 5 to 10', 'a pad without a number is in no net', 'the line of the footprint file', 'Do not change a maker\'s file',
-				'{"footprint": "parts/usb_c.kicad_mod"}', '`left`', 'the drawing in the maker\'s datasheet', 'before you connect the part',
-				'"out": "kicad/main.kicad_pcb"', '`.kicad_pcb`', '`main.kicad_pro`', 'KiCad 8, 9, and 10 open it', 'more than two layers', 'not `ok` too', 'connections to make', 'fabrication layer',
-				// Pours (boards, "Pours").
-				'`pours`', '"pours": [{ "net": "GND", "side": "both" }]', 'ground plane', 'the usual is the bottom as a plane that carries ground', '`clearance`', 'four spokes', '`"thermal": false`', '`width` (0.25)', 'island', '`outline`', 'in the order of the list',
-				'adds copper and replaces no trace', '`unreached`', 'Such a pad is no finding', '`area`', '`islands`', '`removed`', 'under the traces', 'the pours with it', 'KiCad\'s zones',
-				// A net carried by its pour (boards, "A net carried by its pour", D177): when and how ground is carried, and what the report says then.
-				'"pours": [{ "net": "GND", "side": "bottom", "carries": true }, { "net": "GND", "side": "top" }]', '`"carries": true`', 'the router leaves that net out', 'a via beside it',
-				'the nearest place that keeps every rule', 'gets its via after the pours', 'Carry ground whenever the board has a ground plane', 'a net is carried by one pour, and a side carries one net',
-				'`carried`', '`byPour`', '`byVias`', 'not in the report\'s `vias` and `copperLength`', '`noRoom`', '`alone`', '`apart`', 'a `region` to picture',
-				'no connection to the zones of that side',
-				// The lines printed beside the parts, a light's mark, and the name of a footprint file's footprint in the list of parts (boards, "Printed lines", D171).
-				'`silkWidth` (the least width of a line printed beside a part, 0.15', 'as a factory prints them', 'nearer than 0.1 mm to a pad or a hole without copper', 'or lie off the board', 'an outline may come out in pieces',
-				'A light\'s cathode is the pad its footprint\'s printed lines mark', 'reads that mark as the cathode', '"pins": { "K": 1, "A": 2 }', '`led0603`', 'mark pad 2', 'The same holds for a diode',
-				'`notes`', 'marks its anode\'s pad', 'puts the light in the wrong way round', 'the name a footprint file gives its footprint',
-				// What an agent who built a battery sensor had to guess (boards and board running, D175): the TQFP of the ATmega328P, a piece
-				// beside the others, how each kind of footprint is numbered, a pin on several pads, every model with what it draws, what
-				// `clock` and `hours` are, the span of a frequency, bytes of the chip's hardware, the time of a finding before the run, the
-				// serial receiver, two spokes, the net classes of the KiCad project, and the folder of a picture.
-				'`tqfp32` (the TQFP of 7 by 7 mm that the ATmega328P comes in)', 'changes nothing beside the name\'s other pieces', '`w` or `h` alone sets both',
-				'How the pads are numbered', 'A package with pads on four sides', 'A header of two rows (`pinrow6_rows2`) is numbered across', '`"rotate": -90`',
-				'"pins": { "MISO": 1, "VCC": 2, "SCK": 3, "MOSI": 4, "RST": 5, "GND": 6 }', '"GND": [3, 5, 21]', 'It is one pin', 'which `unconnected` lists',
+				// What an agent who built a battery sensor had to guess of its run (board running, D175): every model with what it
+				// draws, what `clock` and `hours` are, the span of a frequency, bytes of the chip's hardware, the time of a finding
+				// before the run, and the serial receiver.
 				'Every model, the pins it needs, what it takes, and the current it draws', '| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`, `registers`, `amps` | 1 mA |',
 				'| `logic` | `VCC`, `GND`, and the ports of its netlist you name | `netlist`, `top`, `amps` | 1 mA |', '"amps": 0.0001', 'errs toward a battery that lasts less',
 				'the frequency the chip runs at on the board', 'runs with all of its timing scaled by the ratio', 'sends at half its baud (4807 for 9600)',
 				'`from` and `to`', 'reported as bytes', 'with a `note` that says how many bytes went out on it', '0 for what is so before the run begins',
-				'the serial receiver is on and its pin, `PD0`', 'not what is left of the battery after the run', 'four spokes where they have room and at least two, or none',
-				'KiCad\'s check asks two', 'a net class for each width a net asks', '`main.kicad_dru`', 'The folder of `out` is made where it is not there',
-				'an answer with an `error` is never `ok`',
+				'the serial receiver is on and its pin, `PD0`', 'not what is left of the battery after the run',
 				// The ATmega2560 (board running, "The ATmega2560", D183): the chip, its pins on its TQFP of 100 pins to copy, its
 				// serial ports and `pin` of a text, firmware above 128 KB, its figures, and how firmware is built.
 				'| `atmega328p`, `attiny85`, `atmega2560` |', '`atmega328p`, `attiny85`, and `atmega2560`, one on a board', 'firmware larger than 128 KB runs', '`tqfp100`',
@@ -393,28 +526,12 @@ suite('BaseHalfAgentSkill', () => {
 				'an `atmega2560` 4.5 V at any clock up to 16 MHz', 'a group of an `atmega2560`\'s pins that sinks or sources more',
 				'`arduino-cli compile --fqbn arduino:avr:uno --output-dir build sketch`', '`--fqbn arduino:avr:mega` for the `atmega2560`', '`build/sketch.ino.hex`, not `sketch.ino.with_bootloader.hex`',
 				'An `attiny85` needs a core of the command line for it, which you install yourself', '`arduino:avr:uno` and `arduino:avr:mega` build for 16 MHz', 'above 200 mA (800 mA on an `atmega2560`)'
-			].filter(word => !section.includes(word)),
-			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
-			misleading: section.includes('soic8_w5.3mm'),
-			// No light of the section has its anode on pad 1, which its footprint marks as the cathode (D171).
-			anodeOnPadOne: section.includes('"A": 1, "K": 2'),
-			inDescription: BASEHALF_AGENT_SKILL_DESCRIPTION.includes('`.board.json`')
-		}, {
-			held: true,
-			afterTheWorlds: true,
-			inTheLaunchInstruction: false,
-			exampleErrors: undefined,
-			exampleParts: ['U1', 'C1', 'R1', 'D1'],
-			exampleNets: ['5V', 'GND', 'LED'],
-			untold: [],
-			misleading: false,
-			anodeOnPadOne: false,
-			inDescription: true
-		});
+			].filter(word => !section.includes(word))
+		}, { held: true, inSkill: false, beforeTheWorld: true, inTheLaunchInstruction: false, untold: [] });
 	});
 
-	test('tells agents how a world runs: its joints, the actuators of its boards, drives, senses, controls, and the command\'s run, with examples the readers read, after the boards (world running, D182)', () => {
-		const body = BASEHALF_AGENT_SKILL_MARKDOWN;
+	test('tells agents how a world runs in `running.md`, after the run of a board: its joints, the actuators of its boards, drives, senses, controls, and the command\'s run, with examples the readers read (world running, D182)', () => {
+		const body = BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN;
 		const section = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
 		const world = readBaseHalfWorld(BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE);
 		// The example's parts on a board of their own, with the headers of the library as rows of pads.
@@ -425,7 +542,8 @@ suite('BaseHalfAgentSkill', () => {
 		const board = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [70, 44] }, "parts": [${BASEHALF_AGENT_RUNNING_BOARD_PARTS}] }`, headers);
 		assert.deepStrictEqual({
 			held: body.includes(section),
-			afterTheBoards: body.indexOf(section) > body.indexOf(BASEHALF_AGENT_BOARDS_SECTION.join('\n')),
+			inSkill: BASEHALF_AGENT_SKILL_MARKDOWN.includes(section),
+			afterTheBoardRun: body.indexOf(section) > body.indexOf(BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n')),
 			inTheLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('"drives"'),
 			worldErrors: world.errors,
 			drives: world.world?.drives?.map(drive => [drive.joint, drive.per, drive.slips]),
@@ -451,7 +569,8 @@ suite('BaseHalfAgentSkill', () => {
 			inDescription: BASEHALF_AGENT_SKILL_DESCRIPTION.includes('a machine whose firmware moves its parts')
 		}, {
 			held: true,
-			afterTheBoards: true,
+			inSkill: false,
+			afterTheBoardRun: true,
 			inTheLaunchInstruction: false,
 			worldErrors: undefined,
 			drives: [['belt', 40, false], ['travel', 40, true]],
@@ -493,20 +612,36 @@ suite('BaseHalfAgentSkill', () => {
 		});
 	});
 
-	test('keeps BaseHalf\'s own copy at the bundled text, never over a higher version', () => {
+	test('keeps BaseHalf\'s own copy at the bundled skill: each file that differs, `SKILL.md` last, a file of an earlier text removed, and nothing over a higher version (agent skill, "Keeping it current")', () => {
 		const withVersion = (version: string) => BASEHALF_AGENT_SKILL_MARKDOWN.replace(`version: "${BASEHALF_AGENT_SKILL_VERSION}"`, `version: "${version}"`);
 		const ours = Number(BASEHALF_AGENT_SKILL_VERSION);
+		const bundled: Record<string, string> = Object.fromEntries(BASEHALF_AGENT_SKILL_FILES.map(file => [file.name, file.text]));
+		const withoutWorlds = Object.fromEntries(Object.entries(bundled).filter(([name]) => name !== 'worlds.md'));
+		const changes = (copy: Record<string, string>) => {
+			const { write, remove } = baseHalfAgentSkillCopyChanges(new Map(Object.entries(copy)));
+			return { write: write.map(file => file.name), remove };
+		};
+		const nothing = { write: [], remove: [] };
 		assert.deepStrictEqual({
 			version: baseHalfAgentSkillVersion(BASEHALF_AGENT_SKILL_MARKDOWN),
 			lower: baseHalfAgentSkillVersion(withVersion(String(ours - 1))),
 			none: baseHalfAgentSkillVersion('# no front matter\n'),
-			takes: {
-				missing: baseHalfAgentSkillCopyTakesBundledText(undefined),
-				unreadable: baseHalfAgentSkillCopyTakesBundledText(''),
-				lower: baseHalfAgentSkillCopyTakesBundledText(withVersion(String(ours - 1))),
-				sameOtherBytes: baseHalfAgentSkillCopyTakesBundledText(`${BASEHALF_AGENT_SKILL_MARKDOWN}edited\n`),
-				same: baseHalfAgentSkillCopyTakesBundledText(BASEHALF_AGENT_SKILL_MARKDOWN),
-				higher: baseHalfAgentSkillCopyTakesBundledText(withVersion(String(ours + 1)))
+			changes: {
+				missing: changes({}),
+				same: changes(bundled),
+				unreadable: changes({ ...bundled, 'SKILL.md': '' }),
+				// The single file of an earlier text, which names no file beside it.
+				lower: changes({ 'SKILL.md': withVersion(String(ours - 1)) }),
+				sameOtherBytes: changes({ ...bundled, 'SKILL.md': `${BASEHALF_AGENT_SKILL_MARKDOWN}edited\n` }),
+				// A file added: one beside `SKILL.md` that the copy does not have yet, or that was changed.
+				besideMissing: changes(withoutWorlds),
+				besideEdited: changes({ ...bundled, 'boards.md': 'edited' }),
+				// A file taken away: one of an earlier text that this one no longer has.
+				earlierFile: changes({ ...bundled, 'heat.md': 'of an earlier text' }),
+				// The system's file and another BaseHalf's write that has not ended are left.
+				left: changes({ ...bundled, '.DS_Store': '', 'SKILL.md.basehalf-tmp-1f2e': 'half' }),
+				// A newer BaseHalf's copy keeps every file it has, also one this text does not know.
+				higher: changes({ 'SKILL.md': withVersion(String(ours + 1)), 'boards.md': 'newer', 'heat.md': 'newer' })
 			},
 			// Only BaseHalf's own text, of any version, is BaseHalf's to replace.
 			isBaseHalfs: {
@@ -520,8 +655,39 @@ suite('BaseHalfAgentSkill', () => {
 			version: ours,
 			lower: ours - 1,
 			none: undefined,
-			takes: { missing: true, unreadable: true, lower: true, sameOtherBytes: true, same: false, higher: false },
+			changes: {
+				missing: { write: ['worlds.md', 'boards.md', 'running.md', 'SKILL.md'], remove: [] },
+				same: nothing,
+				unreadable: { write: ['SKILL.md'], remove: [] },
+				lower: { write: ['worlds.md', 'boards.md', 'running.md', 'SKILL.md'], remove: [] },
+				sameOtherBytes: { write: ['SKILL.md'], remove: [] },
+				besideMissing: { write: ['worlds.md'], remove: [] },
+				besideEdited: { write: ['boards.md'], remove: [] },
+				earlierFile: { write: [], remove: ['heat.md'] },
+				left: nothing,
+				higher: nothing
+			},
 			isBaseHalfs: { bundled: true, earlier: true, anotherSkill: false, noVersion: false, noFrontMatter: false }
 		});
+	});
+
+	test('takes a folder in an agent\'s folder for BaseHalf\'s skill when it holds nothing but its `SKILL.md` and the files that `SKILL.md` names, of any version (agent skill, "Installing and removing")', () => {
+		const file = (name: string) => ({ name, isFile: true });
+		const published = BASEHALF_AGENT_SKILL_FILES.map(entry => file(entry.name));
+		const earlier = BASEHALF_AGENT_SKILL_MARKDOWN.replace(`version: "${BASEHALF_AGENT_SKILL_VERSION}"`, 'version: "8"');
+		const ownSkill = '---\nname: basehalf-notes\nmetadata:\n  version: "1"\n---\n\n[notes.md](notes.md)\n';
+		assert.deepStrictEqual({
+			// As an installer of skills copies the published folder.
+			published: baseHalfIsAgentSkillFolder(BASEHALF_AGENT_SKILL_MARKDOWN, published),
+			// As an earlier release wrote it, whose `SKILL.md` names the files of its own text.
+			onlySkill: baseHalfIsAgentSkillFolder(earlier, [file('SKILL.md')]),
+			someOfItsFiles: baseHalfIsAgentSkillFolder(earlier, [file('SKILL.md'), file('boards.md')]),
+			withAFileOfTheUser: baseHalfIsAgentSkillFolder(BASEHALF_AGENT_SKILL_MARKDOWN, [...published, file('notes.txt')]),
+			withAFolder: baseHalfIsAgentSkillFolder(BASEHALF_AGENT_SKILL_MARKDOWN, [...published, { name: 'worlds', isFile: false }]),
+			// A file this text does not name, which a copy of a later text names, is the later copy's.
+			ofALaterText: baseHalfIsAgentSkillFolder(`${BASEHALF_AGENT_SKILL_MARKDOWN}\n[heat.md](heat.md)\n`, [...published, file('heat.md')]),
+			namedByThisTextOnly: baseHalfIsAgentSkillFolder(earlier.replace('[running.md](running.md)', '`running.md`'), published),
+			ownSkill: baseHalfIsAgentSkillFolder(ownSkill, [file('SKILL.md'), file('notes.md')])
+		}, { published: true, onlySkill: true, someOfItsFiles: true, withAFileOfTheUser: false, withAFolder: false, ofALaterText: true, namedByThisTextOnly: false, ownSkill: false });
 	});
 });

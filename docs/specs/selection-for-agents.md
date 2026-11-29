@@ -545,7 +545,8 @@ entry of the offer are each added anew when the one replaces the other.
      entry with a pointer of a button; its click puts the offer in the
      notification center, and the offer's **Install** makes both entries
      links to BaseHalf's own copy, through which `SKILL.md` reads as the
-     bundled text;
+     bundled text and each file it names as the copy holds it, the copy
+     holding those files and nothing else;
    - then nothing selected records the folder `.` and shows the workspace
      folder's name;
    - the entry is in the status bar and has no label of its own; with the
