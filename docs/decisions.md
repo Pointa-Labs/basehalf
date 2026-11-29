@@ -10090,3 +10090,129 @@ leaves the professional details to the author; this decision and its reasons are
 - The rounds that add to the hardware merge into the same sources, and what they add goes to the file of its section.
   A word that a test held against the section of boards is now held against the section of the run of a board where it
   is a word of the run.
+
+## D188 — The router is held to the board's rules: it is asked the board's own distances, draws each net at its width, and what breaks a rule is drawn again or is a finding of its own (NEW, 2026-11-30)
+
+**Decision.** The engine asks the router for the distances of the board's rules and nothing more, draws the nets in
+turns by the widths they ask, the widest first and each turn with its width as the router's least, and holds every
+trace and via the router gives to the rules before it is drawn, measured as the check measures copper. A net whose
+copper breaks a rule is drawn again in a turn of its own, with each thing it broke a rule at given to the router larger
+by what was missing and 0.01 mm more, three times at most; of a net that still breaks one, each of the router's ways
+that breaks it is not drawn. Such a net, and a net the router found no path for, is a finding of a new kind, `routed`,
+before the check's findings: which net, between which pins, where it was stopped, what its copper came too near, and
+how much more room it needs, with what would make it. The router's store of what it worked out is emptied before each
+turn. After the pours, a via of a carried net that lies in an island of the plane cut off from the rest of the net is
+laid again in the plane. [Boards, "Drawing the copper"](specs/boards.md#drawing-the-copper) is the specification.
+
+**Why.** An agent built the board of a conveyor's controller from the skill's text alone on 2026-11-30: 90 by 60 mm, an
+ATmega328P in its TQFP of 32 pins, a motor driver, a regulator, eleven connectors, 29 nets, of which four ask 0.8 mm,
+one 0.6, and one 0.3, ground carried by a plane of the bottom. About ten of its checks, each 12 to 58 s, refused copper
+the router drew: traces 0.023 to 0.12 mm from other copper where the rules ask 0.15 or 0.2, and in one check traces
+through the ground pads of its four-pad crystal of 3225 and through the pad of a capacitor. It gave up the crystal for an
+HC-49 and its 2×3 header for six pads to test at; moving parts, turning them, and a wider board did not help, since an
+agent cannot move a trace. The check was right to refuse the copper. The owner leaves the professional details to the
+author; this decision and its reasons are the author's.
+
+What each failure came from, found by building the agent's boards as the log of its checks had them (the first board
+and the one of its fourth check as it saved them, those of lines 23 to 31 rebuilt from the places their reports gave,
+each built to the vias and length its check had, and the probe of line 62), and by holding the router's routes to the
+rules after each stage of the router:
+- **The distances asked.** From D162 every distance was asked larger by what the widest net is wider than the least
+  width, so that a trace the router drew narrower and the engine widened would keep its gap. With nets of 0.8 mm that
+  asked 0.76 mm from every pad and every other copper, where the pins of the TQFP are 0.25 mm apart, those of the crystal
+  0.5 and 0.8, and those of the header 1.04. The router cannot keep 0.76 mm there, so its own check of its routes held
+  nearly every trace beside a pin for an error. Its repairs (three stages that move routes until its check passes) then
+  could not tell the routes that were inside the board's real clearance from the others, gave up with some of them, and
+  took most of the time: on the first board 45 s of its 56 s in the last repair alone, 6 s in another. Asked the board's
+  own distances, the router's copper broke no rule on any of the twelve boards, in 1.4 to 4.5 s each. Every gap and every
+  short of the log came from this.
+- **The widths.** The router routes every net at the least width it is given and widens a net that asks for more only
+  where it finds the room, down to the width of a pad it ends on. The engine then widened every narrower stretch to its
+  net's width, which closes gaps: with the board's own distances and the widening, the twelve boards had 2 to 35 findings
+  each. The larger distances of D162 were the guard against this, and they caused the failures above.
+- **The pads, the vias, and what is done after.** The pads are given as the boxes around them, which hold every shape
+  and turn, so copper that keeps its distance from the box keeps it from the pad: no failure came from them. Pads of
+  other nets and pads of no net are kept clear of by the distance asked, vias by the same distance from pads and by
+  `holeGap` from each other. The engine does nothing to the router's routes but cut them into stretches by side and
+  width, drop repeated points, round every number to a millionth of a millimetre, and widen them: no smoothing, merging,
+  or cut corners.
+- **The same copper.** The router keeps what it worked out in a store for the whole process and takes it up again: the
+  measured board had 17 vias and 259.959 mm after another board, where it has 20 and 256.587 alone. The command builds one
+  board in a process, the window's worker many, and the tests run many boards in one; the copper the tests held of
+  boards whose nets ask several widths was that of boards routed after others. No failure of the trial came from it,
+  since each of its checks was a process of its own.
+- **A via cut off.** With the copper of the new turns, the board of line 24 had a via beside a ground pad of the crystal
+  in an island of the plane that traces of the bottom cut off, and its ground in two pieces; the fanout after the pours
+  laid a via again only where the pour did not reach it at all.
+
+**How the details were set.**
+- **Turns by width, the widest first.** The router has one least width for all it draws, so a net is drawn no narrower
+  than it asks only in a turn whose least width is its own. The widest nets are the fewest, carry the current, and need
+  the most room; the narrow ones route around them, as boards are laid out by hand. A board of one width is one turn, as
+  before, and its copper is the same, byte for byte. Each turn after the first costs the router's fixed work, about 0.4 s
+  on the conveyor's board: four turns there take 2.7 s, where one turn took 1.4 to 4.5 s with copper that the widening
+  broke. Routing the nets together and drawing again those whose widened copper breaks a rule was considered: the trial's
+  boards needed it for their power nets nearly every time, and a wide net drawn alone among copper kept as it is has the
+  least room.
+- **The hold is the check's measure.** Each trace and via of a turn is held, with the check's shapes, distances, and
+  tenth of a micrometre, against every pad of another net or of none, the copper kept from before and the fanout of a
+  carried net, the other nets of the turn, the board's edge, and the holes without copper, and the hole of each via
+  against every other drilled hole. A test draws 300 boards of copper at random and finds that copper the hold passes is
+  copper of which the check finds nothing, and the other way round. It is measured with a grid of 2 mm, a few
+  milliseconds for a turn of the conveyor's board.
+- **Drawn again, three times, larger by what was missing.** Making larger what a net broke a rule at is the one thing
+  the engine can tell the router about a place; what was missing and 0.01 mm more, added each time, makes the router keep
+  more room there than it did. Three times is enough for what a router's rounding misses, and each time costs a turn.
+  Of two nets of a turn that are too near each other, the one with the most broken rules is drawn again, the later in the
+  file of two with as many, so that one of the two keeps its copper.
+- **Leaving out a way, not the net.** A way of the router joins two pins of its net; the ways of a net that break
+  nothing stay, so that what is missing is where the net could not be routed, and the finding names those two pins.
+- **No second try for a net without a path.** The router says that it found no path after it moved the ways of the
+  other nets to make room; alone among their copper kept as it is, the net has less room. A try alone of the trapped net
+  of the tests took 18 s more and found none.
+- **`routed`, before the check's findings, and only for a net that is not connected.** The check stays what it was, the
+  judge that does not know how copper was drawn, and still says which pins are apart. The new finding says why and what
+  to do, in numbers: the room that is missing at the place, the parts there, and, for a net that asks a width of its own,
+  a smaller width. A net that a pour joins all the same has none. The card counts such a net once, as a net that is not
+  connected. A net without a path is no longer said in the report's `routing`, which is now only for copper not drawn to
+  the end.
+- **The store emptied.** It is the router's own and holds nothing a file says; emptying it before each turn makes a
+  turn's copper what its input gives, whatever the process routed before.
+- **A cut-off via laid again.** Which islands of the plane are apart is what the check says of the carried net
+  (`apart`), read from the copper of the carried nets and the pours, about 0.2 s on the conveyor's board. Where the
+  largest piece of the net holds no island, as a pad alone, the plane is the island of the piece with the most pads. A
+  via in an island apart is taken away for a new one in the plane, and stays where the plane has no place for one within
+  the reach of its pad, so that `apart` still says where the plane is cut.
+
+**Considered.**
+- Larger distances only where wide nets run. The router takes one set of distances for all it draws.
+- Giving the router the true shapes of round and turned pads, which it takes as circles and turned rectangles. It would
+  have more room beside them, and every board with a round pad would have other copper; no failure came from the boxes.
+  It is in the specification's list of what is unresolved.
+- Leaving the widths as the router draws them, narrower at a pad than the net asks. A net's width is a rule of the board,
+  which the check holds; a net that cannot reach a pad at its width is told so.
+- Moving or cutting the router's traces after it drew them. The engine would be a second router, without the router's
+  knowledge of the board; the router is asked again instead, with more room where it failed.
+
+**Consequences.** Measured on 2026-11-30 on one machine that other tasks kept busy (a load of 6 to 22), each board in a
+process of its own, as the command builds it:
+- The conveyor's boards, as the log had them: the first board (line 19) had 13 findings, all of the router's copper,
+  and took 58.3 s, and now has none and 48 vias where 59, in 9.0 s; the boards of lines 22 to 31 had 1 to 5 findings of
+  the router's copper each and took 12 to 34 s, and now have none, in 4.7 to 5.9 s, but for the parts the agent had put on
+  each other in three of them, which the check finds as before. The board the agent left was `ok` in 12.3 s and is `ok`
+  in 6.0 s; with its crystal of four pads and its 2×3 header put back it had a short and a gap and took 35.5 s, and is
+  `ok` in 7.7 s. The probe of line 62 is `ok` in 4.4 s where it had a gap.
+- Of a check now, on the board the agent left: the routing 2.7 s in four turns, the pours 1.4 s each time they are made,
+  twice where the fanout changed after them, the fanout 0.3 s, the check 0.2 s, and the hold a few milliseconds a turn.
+- KiCad 10.0.7's check of the KiCad boards of the twelve boards, exported before and after: before, `clearance` on every
+  board the check refused (91 on the first board, piece by piece, 1 to 6 on the others) and `shorting_items` on the two
+  whose traces crossed pads; after, neither, and no other finding of the copper but one `starved_thermal` on two boards,
+  a pad whose two spokes reach two islands of the pour of the top, which the board as left had before too.
+- Every board of the earlier trials and of the tests that was `ok` is `ok`, with no finding. A board whose nets ask one
+  width has the copper it had, byte for byte; a board whose nets ask several widths has other copper (the sensor of D175
+  25 vias and 461.159 mm where 31 and 474.723). The trial board of D166 moved at random 16 times, with ground carried and
+  with ground routed: 10 and 9 of 16 were `ok` before, the others for the router's vias at the fine pins of its socket,
+  which D177 had left open, and all 32 are `ok`.
+- The tests that held the copper of a board whose nets ask several widths hold the copper of its file alone.
+- The skill says that the router's copper is held to the rules, so that a gap of a trace is no finding to chase, and what
+  a finding of `routed` says and what to do.

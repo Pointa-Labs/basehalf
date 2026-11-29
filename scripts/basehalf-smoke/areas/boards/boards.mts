@@ -658,12 +658,18 @@ export async function assertBoardViewListsWhatIsNotRight(page) {
 	if (wrong.selected.join(' | ') !== 'GND | J2.GND') {
 		throw new Error(`A selected pad stays selected while the board has it: ${JSON.stringify(wrong)}`);
 	}
-	const line = view(page).locator('button.basehalf-board-view-problem').first();
-	await line.click();
+	// The line that says the two resistors stand in each other's place: the lines of the nets that could not be routed for
+	// it, and of their pieces, come before it (D188).
+	const lines = view(page).locator('button.basehalf-board-view-problem');
+	const said = (await lines.allTextContents()).findIndex(text => text.includes('"R1" and "R2" stand in each other\'s place'));
+	if (said < 0) {
+		throw new Error(`The strip has a line that says the two resistors stand in each other's place: ${JSON.stringify(wrong)}`);
+	}
+	await lines.nth(said).click();
 	const ringed = await waitForReading(() => readView(page), read => read.ring !== null, 'a click on a line of the strip to ring its place', 10_000);
 	const [x, y] = ringed.ring.split(' ').map(Number);
 	// The two resistors stand at [-12.5, -6]: the place of what they share is on them.
-	if (!(Math.abs(x + 12.5) < 2 && Math.abs(y + 6) < 2) || ringed.pressed[0] !== 'true') {
+	if (!(Math.abs(x + 12.5) < 2 && Math.abs(y + 6) < 2) || ringed.pressed[said] !== 'true') {
 		throw new Error(`The ring is around the place of the finding, and its line says so: ${JSON.stringify(ringed)}`);
 	}
 	if (!(await page.evaluate(() => document.activeElement?.classList.contains('basehalf-board-view-stage')))) {

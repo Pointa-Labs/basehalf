@@ -4,13 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IBaseHalfBoardCheck, checkBaseHalfBoard } from './basehalfBoardCheck.js';
-import { IBaseHalfBoardCopper, IBaseHalfBoardRouteObstacle, widenBaseHalfBoardCopper } from './basehalfBoardCopper.js';
+import { IBaseHalfBoardCopper, IBaseHalfBoardRouteObstacle } from './basehalfBoardCopper.js';
 import { IBaseHalfBoardFanout, baseHalfBoardCarriers, baseHalfBoardFanoutObstacles, layBaseHalfBoardFanout, layBaseHalfBoardFanoutAfterPours, withBaseHalfBoardFanout } from './basehalfBoardFanout.js';
 import { BASEHALF_BOARD_ROUTING_TIME, IBaseHalfBoard, IBaseHalfBoardFootprint } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout.js';
 import { IBaseHalfBoardPolygonOperations } from './basehalfBoardPolygons.js';
 import { pourBaseHalfBoard } from './basehalfBoardPours.js';
 import { IBaseHalfBoardNote, baseHalfBoardNotes } from './basehalfBoardPrintedLines.js';
+import { IBaseHalfBoardUnrouted, baseHalfBoardUnroutedFindings, routeBaseHalfBoard } from './basehalfBoardRouting.js';
 import { BaseHalfBoardChipMaker } from './basehalfBoardRun.js';
 
 /**
@@ -76,10 +77,40 @@ export interface IBaseHalfBoardRouteOptions {
 	/**
 	 * Copper that lies on the board before routing, beyond the pads, which
 	 * the router keeps clear of as of a pad: the fanout of a carried net
-	 * (Boards, "A net carried by its pour", D177). Nothing for a board
-	 * without one.
+	 * (Boards, "A net carried by its pour", D177), and the copper of the
+	 * nets drawn in the turns before (Boards, "Drawing the copper", D188).
+	 * Nothing for a board without either.
 	 */
 	readonly obstacles?: readonly IBaseHalfBoardRouteObstacle[];
+	/** How much farther than the rules the router keeps from some of what is on the board: what a net broke a rule at in its turn before (D188). */
+	readonly farther?: IBaseHalfBoardRouteFarther;
+}
+
+/**
+ * The distances the router keeps beyond the rules from what a net came too
+ * near when it was drawn before, in millimetres (Boards, "Drawing the
+ * copper", D188): a pad and a hole without copper by their places in the
+ * layout, the board's edge, and the holes of two vias.
+ */
+export interface IBaseHalfBoardRouteFarther {
+	readonly pads?: Readonly<Record<number, number>>;
+	readonly holes?: Readonly<Record<number, number>>;
+	readonly edge?: number;
+	readonly holeGap?: number;
+}
+
+/**
+ * One way the router drew: it joins two pads of its net, and is made of
+ * some of the net's traces and vias in the copper (Boards, "Drawing the
+ * copper", D188).
+ */
+export interface IBaseHalfBoardRoutePath {
+	readonly net: string;
+	/** The pads it joins, by their places in the layout's `pads`: two, or none where the router did not say. */
+	readonly pads: readonly number[];
+	/** Its traces and its vias, by their places in its net's `traces` and `vias` in the copper. */
+	readonly traces: readonly number[];
+	readonly vias: readonly number[];
 }
 
 export interface IBaseHalfBoardRouting {
@@ -96,6 +127,10 @@ export interface IBaseHalfBoardRouting {
 	 * router gave up for a reason that is the board's.
 	 */
 	readonly late?: boolean;
+	/** The nets the router found no path for, which were left out of the copper: there only where there are some. */
+	readonly left?: readonly string[];
+	/** The router's ways, of a drawing by the module: there only where the router drew some. */
+	readonly paths?: readonly IBaseHalfBoardRoutePath[];
 }
 
 export interface IBaseHalfBoardFile {
@@ -108,8 +143,12 @@ export interface IBaseHalfBoardBuild {
 	readonly layout: IBaseHalfBoardLayout;
 	/** The copper that was checked: what the engine drew, with every trace as wide as its net asks. */
 	readonly copper: IBaseHalfBoardCopper;
+	/** The drawing of the copper: what was drawn, held to the rules, without the pours. */
 	readonly routing: IBaseHalfBoardRouting;
+	/** What the check found, with the findings of the nets that could not be routed (`routed`) before its own. */
 	readonly check: IBaseHalfBoardCheck;
+	/** The nets that were not drawn, or not all of them (Boards, "Drawing the copper", D188): there only where there are some. */
+	readonly unrouted?: readonly IBaseHalfBoardUnrouted[];
 	/** How long the drawing of the copper took, in milliseconds. */
 	readonly routingTime: number;
 	/** How long the pours took, in milliseconds: there only for a board with pours. */
@@ -141,19 +180,26 @@ export function buildBaseHalfBoard(board: IBaseHalfBoard, engine: IBaseHalfBoard
 	const carried = new Set(carriers.map(carrier => carrier.net));
 	const nets = carried.size > 0 ? layout.nets.filter(net => !carried.has(net.name)) : layout.nets;
 	const started = options.now();
-	// A board without a net to route has no copper to draw.
-	const routing: IBaseHalfBoardRouting = nets.length === 0
-		? { copper: { nets: [] }, finished: true, reason: undefined }
-		: engine.route(nets === layout.nets ? layout : { ...layout, nets }, {
-			time: options.time ?? BASEHALF_BOARD_ROUTING_TIME, now: options.now, progress: options.progress,
-			...(fanout.length > 0 ? { obstacles: baseHalfBoardFanoutObstacles(fanout) } : {})
-		});
+	// The nets are drawn by their widths, and what the router gives is held to the rules before it is drawn (Boards, "Drawing
+	// the copper", D188). A board without a net to route has no copper to draw.
+	const drawing = routeBaseHalfBoard(layout, nets, engine, {
+		time: options.time ?? BASEHALF_BOARD_ROUTING_TIME, now: options.now, started, progress: options.progress,
+		...(fanout.length > 0 ? { laid: baseHalfBoardFanoutObstacles(fanout) } : {})
+	});
+	const routing = drawing.routing;
 	const routingTime = options.now() - started;
-	const widthOfNet = new Map(layout.nets.map(net => [net.name, net.width]));
-	const widened = widenBaseHalfBoardCopper(routing.copper, net => widthOfNet.get(net));
+	const unrouted = drawing.unrouted.length > 0 ? { unrouted: drawing.unrouted } : {};
+	// The copper is as wide as its nets ask.
+	const widened = routing.copper;
+	// The findings of the nets that could not be routed go before the check's own, each for a net the check finds not connected.
+	const checked = (copper: IBaseHalfBoardCopper): IBaseHalfBoardCheck => {
+		const check = checkBaseHalfBoard(layout, copper);
+		const findings = baseHalfBoardUnroutedFindings(layout, drawing.unrouted, check);
+		return findings.length > 0 ? { ...check, findings: [...findings, ...check.findings] } : check;
+	};
 	// A board with a carried net has a pour.
 	if (!layout.pours) {
-		return { layout, copper: widened, routing, check: checkBaseHalfBoard(layout, widened), routingTime, ...noted };
+		return { layout, copper: widened, routing, check: checked(widened), routingTime, ...unrouted, ...noted };
 	}
 	// The pours are made from the routed copper, as wide as its nets ask, and from the fanout (Boards, "Pours").
 	const poured = options.now();
@@ -161,7 +207,7 @@ export function buildBaseHalfBoard(board: IBaseHalfBoard, engine: IBaseHalfBoard
 	let copper: IBaseHalfBoardCopper = { ...routed, pours: pourBaseHalfBoard(layout, routed, engine.polygons) };
 	let pourTime = options.now() - poured;
 	if (carriers.length === 0) {
-		return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime, pourTime, ...noted };
+		return { layout, copper, routing, check: checked(copper), routingTime, pourTime, ...unrouted, ...noted };
 	}
 	// A pad of a carried net that the pour joins neither by its copper nor through its via gets a via now, in the pour, and
 	// where the fanout changed the pours are made again.
@@ -177,5 +223,5 @@ export function buildBaseHalfBoard(board: IBaseHalfBoard, engine: IBaseHalfBoard
 		copper = { ...routed, pours: pourBaseHalfBoard(layout, routed, engine.polygons) };
 		pourTime += options.now() - again;
 	}
-	return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime, pourTime, fanout, fanoutTime, ...noted };
+	return { layout, copper, routing, check: checked(copper), routingTime, pourTime, fanout, fanoutTime, ...unrouted, ...noted };
 }

@@ -69,9 +69,10 @@ suite('BaseHalf boards: the build and its report (D162)', () => {
 		});
 	});
 
-	test('a trace the router drew narrower than its net asks is widened before the check, and what was drawn is kept beside it', () => {
+	test('a trace the router drew narrower than its net asks is widened before it is held to the rules and drawn', () => {
 		const build = buildBaseHalfBoard(board('{ "name": "A", "pins": ["R1.2", "R2.1"], "width": 0.4 }'), engine({ copper: joined, finished: true, reason: undefined }), { now });
-		assert.deepStrictEqual([build.routing.copper.nets[0].traces[0].width, build.copper.nets[0].traces[0].width], [0.1, 0.4]);
+		// What is drawn is as wide as its net asks (Boards, "Drawing the copper", D188).
+		assert.deepStrictEqual([build.routing.copper.nets[0].traces[0].width, build.copper.nets[0].traces[0].width], [0.4, 0.4]);
 		assert.deepStrictEqual(build.check.findings, []);
 		// The copper of the top as it was checked: the pads, and the trace 0.4 wide.
 		assert.deepStrictEqual(build.check.extents.top, { min: [-6.225, -0.475], max: [6.225, 0.475] });

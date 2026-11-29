@@ -95,8 +95,9 @@ export class BaseHalfBoardBuilds {
 			reply: {
 				type: 'basehalf.board.built', id: request.id, errors: undefined, ok: board.ok,
 				unconnected,
-				// A net that is not connected has a finding that says so: it is counted once, as a net.
-				findings: check.findings.filter(finding => finding.kind !== 'connected').length,
+				// A net that is not connected has a finding that says so, and one that could not be routed another that says why:
+				// it is counted once, as a net (D188).
+				findings: check.findings.filter(finding => finding.kind !== 'connected' && finding.kind !== 'routed').length,
 				routing: board.routing,
 				holds,
 				board: request.board ? { layout, copper, check, parts: board.parts } : undefined,

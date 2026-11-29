@@ -316,7 +316,8 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		const result = await run({ export: 'trapped.board.json', out: 'fab-trapped' });
 		const report = result.output as IReport;
 		assert.deepStrictEqual([result.exitCode, report.ok, report.written], [1, false, null]);
-		assert.strictEqual(report.error, 'Nothing was written, because the board is not ok: The router found no path for the net "TRAP"; the other nets were drawn without it; 1 of its 11 nets is not connected; the check has 1 finding.');
+		// The net without a path is a finding of `routed`, beside the check's finding of `connected` (D188).
+		assert.strictEqual(report.error, 'Nothing was written, because the board is not ok: 1 of its 11 nets is not connected; the report has 2 findings.');
 		await assert.rejects(fs.stat(join(folder, 'fab-trapped')));
 	});
 

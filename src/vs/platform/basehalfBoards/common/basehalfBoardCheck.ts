@@ -16,8 +16,12 @@ import { BaseHalfBoardPolygonSides } from './basehalfBoardPolygons.js';
  * touch, and every distance is measured.
  */
 
-/** What a finding is about, as the specification names the five parts of the check. */
-export type BaseHalfBoardFindingKind = 'connected' | 'clear' | 'wide' | 'inside' | 'parts';
+/**
+ * What a finding is about, as the specification names the five parts of the
+ * check, and `routed`, a net that the drawing of the copper could not route
+ * within the rules (Boards, "Drawing the copper", D188).
+ */
+export type BaseHalfBoardFindingKind = 'routed' | 'connected' | 'clear' | 'wide' | 'inside' | 'parts';
 
 export interface IBaseHalfBoardFinding {
 	readonly kind: BaseHalfBoardFindingKind;

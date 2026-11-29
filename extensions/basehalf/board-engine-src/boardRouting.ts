@@ -3,18 +3,21 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-// Drawing the copper (Boards, "Building", step 2): the router
-// `@tscircuit/capacity-autorouter` is given the pads, the holes, the outline,
-// and the nets, and gives back traces and vias.
+// Drawing the copper (Boards, "Building", step 2, and "Drawing the copper"):
+// the router `@tscircuit/capacity-autorouter` is given the pads, the holes,
+// the outline, the nets of one turn, and the copper laid before, and gives
+// back traces and vias, and the ways they make. What it gives is held to the
+// rules by BaseHalf's own code, which decides what is drawn again
+// (src/vs/platform/basehalfBoards/common/basehalfBoardRouting.ts).
 //
 // Only the router's default pipeline is taken, which works within this
 // process. The two pipelines of the package that ask a server for cached
 // routes are never named here, and the build fails if they or their hosts
 // reach the bundle (esbuild.boardEngine.mts).
 
-import { AutoroutingPipelineSolver } from '@tscircuit/capacity-autorouter';
+import { AutoroutingPipelineSolver, getGlobalInMemoryCache } from '@tscircuit/capacity-autorouter';
 import type { IBaseHalfBoardCopper, IBaseHalfBoardNetCopper, IBaseHalfBoardRouteObstacle, IBaseHalfBoardTrace, IBaseHalfBoardVia } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCopper.js';
-import type { IBaseHalfBoardRouteOptions, IBaseHalfBoardRouting } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
+import type { IBaseHalfBoardRouteFarther, IBaseHalfBoardRouteOptions, IBaseHalfBoardRoutePath, IBaseHalfBoardRouting } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
 import type { BaseHalfBoardSide, BaseHalfBoardVec2 } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { baseHalfBoardShapeBox, roundBaseHalfBoardNumber } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardGeometry.js';
 import { type IBaseHalfBoardLayout, baseHalfBoardPadShape } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardLayout.js';
@@ -39,6 +42,8 @@ interface IRoutePoint {
 
 interface IRoutedTrace {
 	readonly connection_name: string;
+	/** The two points of its connection that the trace joins: the pads, as `pad_<place>`. */
+	readonly connectsTo?: readonly string[];
 	readonly route: readonly IRoutePoint[];
 }
 
@@ -78,18 +83,20 @@ function obstaclesOf(laid: readonly IBaseHalfBoardRouteObstacle[]): RouterInput[
 	});
 }
 
-function routerInput(layout: IBaseHalfBoardLayout, laid: readonly IBaseHalfBoardRouteObstacle[] = []): RouterInput {
+function routerInput(layout: IBaseHalfBoardLayout, laid: readonly IBaseHalfBoardRouteObstacle[] = [], farther: IBaseHalfBoardRouteFarther = {}): RouterInput {
 	const { clearance, edge, via, holeGap } = layout.rules;
 	const obstacles = layout.pads.map((pad, index) => {
-		// The router takes a pad as the box around it, whatever its shape and however it is turned.
+		// The router takes a pad as the box around it, whatever its shape and however it is turned: copper that keeps
+		// its distance from the box keeps it from the pad. A pad that a net came too near is given larger (D188).
 		const box = baseHalfBoardShapeBox(baseHalfBoardPadShape(pad));
+		const more = 2 * (farther.pads?.[index] ?? 0);
 		return {
 			type: 'rect' as const,
 			obstacleId: `pad_${index}`,
 			layers: [...pad.sides],
 			center: { x: (box.min[0] + box.max[0]) / 2, y: (box.min[1] + box.max[1]) / 2 },
-			width: box.max[0] - box.min[0],
-			height: box.max[1] - box.min[1],
+			width: box.max[0] - box.min[0] + more,
+			height: box.max[1] - box.min[1] + more,
 			// The router was seen to keep its distance only from a pad that is in some net: past a row of pads
 			// that no net names it drew a trace 0.018 mm from them where 0.15 was asked, and it drew a trace
 			// across the unused pad of a part that lay in its way. So a pad without a net is given to it in a
@@ -112,34 +119,35 @@ function routerInput(layout: IBaseHalfBoardLayout, laid: readonly IBaseHalfBoard
 		shape: 'circle' as const,
 		layers: ['top', 'bottom'],
 		center: { x: hole.at[0], y: hole.at[1] },
-		width: hole.diameter + grown,
-		height: hole.diameter + grown,
+		width: hole.diameter + grown + 2 * (farther.holes?.[index] ?? 0),
+		height: hole.diameter + grown + 2 * (farther.holes?.[index] ?? 0),
 		connectedTo: []
 	}));
 	const xs = layout.outline.map(point => point[0]), ys = layout.outline.map(point => point[1]);
-	const widths = layout.nets.map(net => net.width);
-	const least = Math.min(layout.rules.width, ...widths);
-	// The router keeps its distances for a trace of the least width, and draws a net that asks for more as wide
-	// as it asks along the same path. So it is asked for distances that are larger by what the widest net is
-	// wider: two traces of that net side by side then still leave the gap of the rules.
-	const spare = Math.max(layout.rules.width, ...widths) - least;
+	const connected = layout.nets.filter(net => net.pads.length >= 2);
+	// The router draws every net at the least width it is given, and a net that asks for more as wide as it asks only
+	// where it finds the room, down to the width of a pad it ends on. So the engine gives it the nets of one width at a
+	// time, and that width is the least (Boards, "Drawing the copper", D188). Its distances are the rules', with the
+	// hair: from D162 to D188 they were asked larger by what the widest net is wider than the least, which near pins
+	// closer than that the router could not keep, and its repairs then left copper inside the rules' own distances.
+	const least = Math.min(...(connected.length > 0 ? connected : layout.nets).map(net => net.width), ...(layout.nets.length === 0 ? [layout.rules.width] : []));
 	return {
 		layerCount: 2,
 		minTraceWidth: least,
-		nominalTraceWidth: layout.rules.width,
+		nominalTraceWidth: least,
 		minViaPadDiameter: via[0],
 		minViaHoleDiameter: via[1],
-		defaultObstacleMargin: clearance + spare + HAIR,
-		minTraceToPadEdgeClearance: clearance + spare + HAIR,
+		defaultObstacleMargin: clearance + HAIR,
+		minTraceToPadEdgeClearance: clearance + HAIR,
 		minViaEdgeToPadEdgeClearance: clearance + HAIR,
 		// The router keeps the holes of two vias 0.1 mm apart unless it is told: on the measured board it put two
 		// vias of one net with 0.2 mm between their holes, which KiCad's check found (D169).
-		minViaHoleEdgeToViaHoleEdgeClearance: holeGap + HAIR,
+		minViaHoleEdgeToViaHoleEdgeClearance: holeGap + HAIR + (farther.holeGap ?? 0),
 		minPadEdgeToPadEdgeClearance: clearance,
-		minTraceToHoleEdgeClearance: edge + spare / 2 + HAIR,
-		minBoardEdgeClearance: edge + spare / 2 + HAIR,
+		minTraceToHoleEdgeClearance: edge + HAIR,
+		minBoardEdgeClearance: edge + HAIR + (farther.edge ?? 0),
 		obstacles: [...obstacles, ...holes, ...obstaclesOf(laid)],
-		connections: layout.nets.filter(net => net.pads.length >= 2).map(net => ({
+		connections: connected.map(net => ({
 			name: net.name,
 			// Each net says its own width. A net that says none gets some of its traces 0.1 mm wide from the
 			// router, whatever least width the board asks for.
@@ -161,25 +169,33 @@ function sideOf(layer: string | undefined): BaseHalfBoardSide | undefined {
 
 /**
  * The router's traces as the copper BaseHalf keeps. A trace of the router is
- * one path that may change sides at vias; here each stretch on one side and
- * of one width is a trace, and the via lies at the end of the one and the
- * start of the next.
+ * one way between two pads of its net that may change sides at vias; here
+ * each stretch on one side and of one width is a trace, and the via lies at
+ * the end of the one and the start of the next. Each way is said with the
+ * pads it joins and the traces and vias it was made into, so that the engine
+ * can leave out a way that breaks a rule by itself (D188).
  */
-function copperOf(traces: readonly IRoutedTrace[], layout: IBaseHalfBoardLayout): IBaseHalfBoardCopper {
-	const byNet = new Map<string, { traces: IBaseHalfBoardTrace[]; vias: IBaseHalfBoardVia[]; viaPlaces: Set<string> }>();
+function copperOf(traces: readonly IRoutedTrace[], layout: IBaseHalfBoardLayout): { readonly copper: IBaseHalfBoardCopper; readonly paths: readonly IBaseHalfBoardRoutePath[] } {
+	const byNet = new Map<string, { traces: IBaseHalfBoardTrace[]; vias: IBaseHalfBoardVia[]; viaPlaces: Map<string, number> }>();
 	const at = (point: IRoutePoint): BaseHalfBoardVec2 => [roundBaseHalfBoardNumber(point.x), roundBaseHalfBoardNumber(point.y)];
 	const same = (a: BaseHalfBoardVec2, b: BaseHalfBoardVec2) => a[0] === b[0] && a[1] === b[1];
+	const paths: { net: string; pads: number[]; traces: number[]; vias: number[] }[] = [];
 	for (const routed of traces) {
 		let net = byNet.get(routed.connection_name);
 		if (!net) {
-			net = { traces: [], vias: [], viaPlaces: new Set() };
+			net = { traces: [], vias: [], viaPlaces: new Map() };
 			byNet.set(routed.connection_name, net);
 		}
+		// The pads the way joins: the router says the points it was given, which are the pads by their places.
+		const pads = (routed.connectsTo ?? []).flatMap(id => /^pad_(\d+)$/.exec(id) ? [Number(id.slice('pad_'.length))] : []);
+		const path = { net: routed.connection_name, pads, traces: [] as number[], vias: [] as number[] };
+		paths.push(path);
 		let current: { side: BaseHalfBoardSide; width: number; points: BaseHalfBoardVec2[] } | undefined;
 		// Where the path was last, so that the stretch after a via starts at the via.
 		let last: BaseHalfBoardVec2 | undefined;
 		const close = () => {
 			if (current && current.points.length >= 2) {
+				path.traces.push(net.traces.length);
 				net.traces.push(current);
 			}
 			current = undefined;
@@ -192,9 +208,15 @@ function copperOf(traces: readonly IRoutedTrace[], layout: IBaseHalfBoardLayout)
 				}
 				close();
 				const key = `${place[0]},${place[1]}`;
-				if (!net.viaPlaces.has(key)) {
-					net.viaPlaces.add(key);
+				let via = net.viaPlaces.get(key);
+				if (via === undefined) {
+					via = net.vias.length;
+					net.viaPlaces.set(key, via);
 					net.vias.push({ at: place, pad: roundBaseHalfBoardNumber(point.via_diameter ?? layout.rules.via[0]), drill: roundBaseHalfBoardNumber(point.via_hole_diameter ?? layout.rules.via[1]) });
+				}
+				// Two ways of a net may share a via; it is the copper of each.
+				if (!path.vias.includes(via)) {
+					path.vias.push(via);
 				}
 				last = place;
 				continue;
@@ -231,18 +253,22 @@ function copperOf(traces: readonly IRoutedTrace[], layout: IBaseHalfBoardLayout)
 	for (const name of [...byNet.keys()].sort()) {
 		nets.push({ net: name, traces: byNet.get(name)!.traces, vias: byNet.get(name)!.vias });
 	}
-	return { nets };
+	return { copper: { nets }, paths };
 }
 
 /** One run of the router over the nets of a layout: the copper, or why there is none. */
 type Attempt =
-	| { readonly kind: 'drawn'; readonly copper: IBaseHalfBoardCopper }
+	| { readonly kind: 'drawn'; readonly copper: IBaseHalfBoardCopper; readonly paths: readonly IBaseHalfBoardRoutePath[] }
 	| { readonly kind: 'late' }
 	| { readonly kind: 'failed'; readonly failure: string };
 
 function attempt(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptions, started: number): Attempt {
 	try {
-		const solver = new AutoroutingPipelineSolver(routerInput(layout, options.obstacles));
+		// The router keeps what it worked out for the whole process and takes it up again in a later run, which gave the
+		// measured board 17 vias where it has 20 when it was routed after another board. A run starts from nothing, so
+		// that the copper of a board is what its file gives, whatever was routed before it (D188).
+		getGlobalInMemoryCache().clearCache();
+		const solver = new AutoroutingPipelineSolver(routerInput(layout, options.obstacles, options.farther));
 		let stage = '';
 		while (!solver.solved && !solver.failed) {
 			solver.step();
@@ -262,7 +288,8 @@ function attempt(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptio
 			return { kind: 'failed', failure: String(solver.error) };
 		}
 		const output = solver.getOutputSimpleRouteJson() as { readonly traces?: readonly IRoutedTrace[] };
-		return { kind: 'drawn', copper: copperOf(output.traces ?? [], layout) };
+		const { copper, paths } = copperOf(output.traces ?? [], layout);
+		return { kind: 'drawn', copper, paths };
 	} catch (error) {
 		return { kind: 'failed', failure: error instanceof Error ? error.message : String(error) };
 	}
@@ -273,32 +300,36 @@ function attempt(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptio
  * none: when it finds no path for a net it stops, and names the net in what
  * it says. The engine then has the board drawn again without that net, so
  * that one net without a path does not leave every other net without copper;
- * the check finds the net that was left out, as it finds every net that is
- * not joined.
+ * the nets left out are said in `left`, and the engine's own code tries them
+ * again and says each that is still left (Boards, "Drawing the copper").
  */
 export function routeBoard(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptions): IBaseHalfBoardRouting {
 	const started = options.now();
 	const nothing: IBaseHalfBoardCopper = { nets: [] };
 	const left: string[] = [];
+	const noPath = () => `The router found no path for the ${left.length === 1 ? 'net' : 'nets'} ${left.map(name => `"${name}"`).join(', ')}; the other nets were drawn without ${left.length === 1 ? 'it' : 'them'}.`;
 	let nets = layout.nets;
 	for (; ;) {
 		const result = attempt({ ...layout, nets }, options, started);
 		if (result.kind === 'drawn') {
 			if (left.length === 0) {
-				return { copper: result.copper, finished: true, reason: undefined };
+				return { copper: result.copper, finished: true, reason: undefined, paths: result.paths };
 			}
-			const names = left.map(name => `"${name}"`).join(', ');
-			return { copper: result.copper, finished: false, reason: `The router found no path for the ${left.length === 1 ? 'net' : 'nets'} ${names}; the other nets were drawn without ${left.length === 1 ? 'it' : 'them'}.` };
+			return { copper: result.copper, finished: false, reason: noPath(), left, paths: result.paths };
 		}
 		if (result.kind === 'late') {
 			return { copper: nothing, finished: false, reason: `The copper was not drawn within ${Math.round(options.time / 1000)} seconds.`, late: true };
 		}
 		// The router names the net it found no path for in parentheses.
 		const named = nets.find(net => result.failure.includes(`(${net.name})`));
-		if (!named || nets.length === 1) {
+		if (!named) {
 			return { copper: nothing, finished: false, reason: `The router could not draw the copper: ${result.failure.replace(/\.$/, '')}.` };
 		}
 		left.push(named.name);
 		nets = nets.filter(net => net !== named);
+		if (!nets.some(net => net.pads.length >= 2)) {
+			// No net is left to draw: what the router was asked had no path at all.
+			return { copper: nothing, finished: false, reason: noPath(), left, paths: [] };
+		}
 	}
 }

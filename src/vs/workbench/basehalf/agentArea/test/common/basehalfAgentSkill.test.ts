@@ -424,6 +424,10 @@ suite('BaseHalfAgentSkill', () => {
 				'`holeGap` (the least gap between the walls of two drilled holes, 0.25', 'two holes of one footprint are not held to it', 'two holes are nearer than `holeGap`',
 				'datasheet', 'pin 1 is the upper pad of the left row', 'changes nothing of the footprint',
 				'"check"', '`connected`', '`clear`', '`wide`', '`inside`', '`parts`', '`findings`', '`box`', '`places`', '`unconnected`',
+				// A net that could not be routed within the rules, and that the router's copper is held to them (boards, "Drawing the copper", D188).
+				'`routed`', 'You cannot move a trace', 'holds every trace and via the router draws to the board\'s rules', 'is not one to chase',
+				'the pins it could not join', 'where it was stopped', 'It needs 0.052 mm more room there', 'by at least that much', 'a smaller width',
+				'the router found no way between the pins it names',
 				'"picture"', '"side": "bottom"', '"size"', '"region"', '"nets": true', 'scale bar',
 				'"export"', 'F_Cu.gbr', 'F_Mask.gbr', 'F_Paste.gbr', 'F_SilkScreen.gbr', 'Edge_Cuts.gbr', 'drill-L1-L2.drl', 'drill_npth.drl', 'parts.csv', 'positions.csv', '`Rotate`',
 				'`shared`', '`body`', '"footprint": "soic8"', '`pin1`', '`pitch`', '`padBox`', '`read`', '"footprints": true', '`pieces`',
