@@ -9553,4 +9553,112 @@ owner gave none of them.
   interference and one past the floor of its hole is, and the two forms of the command; version 20 of its text, published.
 - Not done here: the figures were not held against the documents of the standards and the makers, a board's hole is not
   yet made by what goes in it, and the kernel's intersection of two cylinders with parallel axes that cross is not
-  patched.
+  patched (D179 patches it).
+
+## D179 — The kernel keeps the lines along which two cylinders with parallel axes cross, where a face ends before its surface does (NEW, 2026-11-29)
+
+**Decision.** BaseHalf patches the kernel's intersection of two cylinders whose axes are parallel: of the two lines along
+which they cross, a line is kept where any of its length lies within the parameters of both faces, and not only where its
+first point does (patch 0004 under `build/basehalf/world-kernel/patches`). D178's test of an answer that no two bodies can
+give stays. The version of the module's operations stays 7. The kept picture's format is 10.
+[Worlds, "Building"](specs/worlds.md#building) and ["Objects that share space"](specs/worlds.md#objects-that-share-space)
+are the specification, and the kernel's [README](../build/basehalf/world-kernel/README.md) the record of the patch.
+
+**Why.** D178 found a rod beside the axis of a bore breaking the kernel's intersection: refused through a plate, and the
+whole plate in a blind bore. The cause is one test in `SmCone::IntersectWithCone` (`SMLib/src/SmCone.cpp`), in its branch
+for two cylinders whose axes are parallel and apart.
+- That branch lays the two lines along the length the two cylinders' surfaces share, worked out from the surfaces' own
+  extents, and kept a line only where its first point lay within the parameters of both faces it was asked about. A face
+  can end before its surface does. A hole step cuts its bore with a cylinder a hundredth of a millimetre longer than the
+  part at each end (`BASEHALF_WORLD_HOLE_REACH`), and the face the cut leaves is on that cylinder's surface, so the bore's
+  face ends 0.01 mm inside its surface at both ends. Wherever the shared length began beyond the bore's face, both lines
+  were dropped, though they cross the face from end to end. Which end the length begins at depends on which body comes
+  first: for a rod through a plate it lay beyond the face both ways round, for a rod through one face of the plate one
+  way, and for a hole cut beside another always.
+- With no curve where the two cylinders meet, the kernel took the rod's side for one that does not meet the bore. Through
+  a plate the faces it kept did not close, and it refused; in a blind bore it kept the whole plate as what both hold; a hole
+  cut into the side of another took the whole body away, which fails the step; and a screw put through its clearance hole
+  0.5 off its axis, its head on the plate, shared nothing with the plate by the kernel's intersection, though the kernel's
+  test of how the two lie said that they share space. The check then said nothing of the 2.88 mm³ the screw cuts into the
+  wall, and D178's test could not see it, since nothing is an answer two bodies can give.
+- Two solid cylinders, and a rod that ends at the plate's faces, were right, since there each face is as long as its
+  surface or the shared length begins on it; and the rod turned by a ten-thousandth of a degree was right, since the kernel
+  then intersects the two by its general method, which trims by the faces.
+
+The owner left the professional details of the engine to its author on 2026-11-29; this decision and its reasons are the
+author's, and the owner gave none of them.
+
+**How the details were set.**
+- **What is true.** Every result is held to the closed form: the area two discs share times the length the two cylinders
+  share, and for a bore, the rod's disc less that area. The kernel's ways agreeing is no test: D174 found three of them
+  agreeing on one wrong volume.
+- **The patch** keeps the line as the branch makes it, over the length both surfaces share, and changes only which lines
+  are kept. On each cylinder a line keeps one angle, and its parameters run straight from those of its first point to those
+  of its last, so it meets a face's parameters where that segment meets them; the classification of the line against each
+  face, which follows, trims it to the face, as it trimmed every line whose first point was inside. A line shorter than the
+  tolerance is tested as before, and the last point takes the first point's angle, so that a line on a seam stays on its
+  side of it.
+- **Measured** on 2026-11-29 with the kernel built for this computer from the same sources, without fused multiply-adds as
+  the module is, before and after the patch, against the closed form, a result being right where it is one closed solid
+  within a millionth of the volume:
+  - a rod of radius 1.5 beside a bore of radius 1.7, 1.51, 1.25, or 1.5 through a plate 3 thick, ending in a blind bore,
+    and ending below its floor, two solid cylinders of those radii, and a second hole cut beside a first, at offsets from
+    coaxial to beyond touching in sixtieths of the sum of the radii, with a thousandth and a hundred-thousandth on either
+    side of each touch, in two directions: of the 1235 placements that cross by more than a hundred-thousandth of a
+    millimetre, each of the seven results (what both hold and the union, either way round, both differences, and
+    `bh_shared`) is right, within 0.000000001 mm³, where 5280 of the 8645 were wrong or refused; the 1050 results of the
+    placements coaxial and apart are right before and after;
+  - 1500 random placements of those kinds, with radii from 0.5 to 4.5, half of them turned in space: of the 991 that cross,
+    every result of a bore and of two holes is right, where 4410 were not; one of two solid cylinders is a millionth off,
+    before and after;
+  - D174's 7500 random plates with up to three holes and a box whose side touches one of them, and 1500 without the touch:
+    a hole that crossed an earlier one failed in 1897 of the 7500 plates, 2071 holes in all, and now every hole is cut and
+    7499 plates hold the closed form of the area their discs cover to a millionth. The one left is open where three walls
+    of its holes meet within 0.0015 mm of one point, closer than the 0.01 mm within which the kernel's booleans take points
+    for one. Of the cases whose two bodies are the same before and after, 5603 and 1228, the four results are the same to
+    the last figure;
+  - every measurement of patches 0001 and 0002 is the same to the last figure. A first run of the kernel without the patch
+    differed from its later runs in one rounding by 0.00008 mm³: the kernel seeds a sampling of points inside a face by the
+    clock (`SmFace::GetPointsInFace`). Three runs of each since are the same as each other and as D174's record.
+- **Within the kernel's tolerance.** Where the walls stand within a hundred-thousandth of a millimetre of touching, the
+  kernel cannot tell well whether they cross, with the patch or without it. Of the 665 results of the 95 placements there,
+  54 in one direction and 41 in the other are closed solids of another volume, some of them the whole of one body, where 62
+  and 57 were, and D178's test of an answer keeps such answers out of what the builder measures. Results that were right
+  only because the lines were dropped can now be refused or come out open, 19 and 20, where 28 and 35 that were wrong are
+  now right. Over 1192 placements of a rod beside a bore and of a hole beside a hole that a world builds, the builder's
+  share is right in 1174 where it was in 692; of the rest, all within a hundred-thousandth of touching, 7 are off by at most
+  0.00009 mm³, a sliver a hundred-thousandth wide taken for nothing, before and after, and 11 have no volume or no closed
+  body, where 493 had. Two holes whose walls touch exactly leave a wall of no thickness along the line where they touch; the
+  kernel now holds it as it is, an edge of four faces, and the body is no manifold solid, which the report gives as not
+  closed. The kernel as published kept it closed by leaving the line out.
+- **The version** stays 7: an operation answers right where it answered wrong, in the same form. The kept picture's format
+  is raised, as for D174, since a world whose cylinders cross is built otherwise.
+
+**Considered.**
+- Clipping each line to the part of it within both faces' parameters, as the kernel's intersection of a cylinder with a
+  plane trims its lines by the plane: it would change every line kept today, and the plate whose three walls meet near a
+  point stayed as open as before.
+- Testing a line of tangency, where the two cylinders touch, by its first point as before: that line is as true an
+  intersection as the two that cross, and leaving it out is what made two exactly touching holes look closed.
+- Checking a share of nothing against the kernel's test of how the two bodies lie, which would have caught the screw: that
+  test takes 6.6 to 9.9 ms a pair here where the intersection takes 1.5, and every pair whose boxes overlap and that only
+  touches shares nothing. The kernel is the place to put it right.
+- Leaving the kernel as published, with D178's test: through a plate such a pair has no volume, a screw that cuts into the
+  wall of its clearance hole is not seen, and a hole beside a hole does not build.
+
+**Consequences.**
+- A screw off the axis of its hole is an interference with what it cuts into the wall: an M3 screw 0.3 and 0.5 off the axis
+  of a clearance hole through a plate 4 thick and of the tapped hole under it shares 0.7067 and 2.8778 mm³ with the plate
+  and 5.1284 and 8.7064 mm³ with the block, each its closed form (criterion 52). A rod 0.5 off the axis of a bore of radius
+  1.7 through a plate 3 thick shares 2.158 mm³ with it, where D178 gave `null` (criterion 50).
+- A hole may be cut beside another or across it, where the step failed in words (criterion 51).
+- D174's product is the same: the space its lid and stop share at every degree from 0 to 150, closed at all 151 and within
+  0.000108 mm³ of the volume worked out by integration, and their four results at the 501 tenths of a degree from 95 to
+  145, are the same bytes as before. The case of D178's seventh trial reports what it did, with its four screws and without.
+- Measured on 2026-11-29 on one machine while it was busy, the median of several runs in one process, before and after in
+  turn: the product's base, lid, and case at 110 degrees build in 157, 64, and 365 ms before and 158, 64, and 364 after; the
+  trial case's `check` takes 575 and 703 ms without and with its four screws, and 577 and 705; with `"near": 0.3`, 817 and
+  1119, and 812 and 1121; its `vary` over 13 poses 2.00 and 2.87 s, and 2.00 and 2.88 s. The screw 0.5 off its holes is
+  checked in 42 ms where it took 47. The module is 497 bytes larger, and a build of it from nothing took 29 s on the busy
+  machine.
+- The skill's text stays: it says that a screw off its hole's axis is an interference, which is now measured.

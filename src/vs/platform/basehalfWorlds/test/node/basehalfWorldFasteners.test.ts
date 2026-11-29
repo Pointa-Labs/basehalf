@@ -9,11 +9,14 @@ import { tmpdir } from 'os';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { BaseHalfWorldBuilder, IBaseHalfWorldBuild, IBaseHalfWorldBuiltObject, IBaseHalfWorldListedFace } from '../../common/basehalfWorldBuilder.js';
+import { BaseHalfWorldMode } from '../../common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_KERNEL_ALL_TAKEN, BaseHalfWorldBody, BaseHalfWorldKernelError, IBaseHalfWorldKernel } from '../../common/basehalfWorldKernel.js';
 import { BaseHalfWorldKernelModule } from '../../common/basehalfWorldKernelModule.js';
 import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
 import { baseHalfWorldReport } from '../../common/basehalfWorldReport.js';
 import { runBaseHalfWorldCommand } from '../../node/basehalfWorldCommand.js';
 import { loadBaseHalfWorldKernel } from '../../node/basehalfWorldKernelLoader.js';
+import { baseHalfWorldLensArea } from './basehalfWorldLens.js';
 import { BASEHALF_WORLD_TRIAL_CASE } from './basehalfWorldTrialCase.js';
 
 /**
@@ -225,23 +228,58 @@ suite('BaseHalf worlds: holes, screws, nuts, washers, and standoffs (D178)', fun
 	});
 
 	test('an answer of the kernel that no two bodies can give is not taken (criterion 50)', () => {
-		// A rod 0.5 off the axis of a blind bore of radius 1.7: the kernel's intersection of the two is the whole plate.
-		const blind = world(`{ "name": "plate", "steps": [ { "name": "body", "do": "box", "from": [-5, -5, 0], "to": [5, 5, 3] },
-				{ "name": "bore", "do": "hole", "from": [0, 0, 3], "to": [0, 0, 1], "radius": 1.7 } ] },
-			{ "name": "rod", "steps": [ { "name": "body", "do": "cylinder", "from": [0.5, 0, 1.5], "to": [0.5, 0, 6], "radius": 1.5 } ] }`);
-		// What the rod holds outside the bore: its disc less the lens it shares with the bore's, 1.5 deep.
-		const [e, r1, r2] = [0.5, 1.7, 1.5];
-		const lens = r1 * r1 * Math.acos((e * e + r1 * r1 - r2 * r2) / (2 * e * r1)) + r2 * r2 * Math.acos((e * e + r2 * r2 - r1 * r1) / (2 * e * r2))
-			- Math.sqrt((-e + r1 + r2) * (e + r1 - r2) * (e - r1 + r2) * (e + r1 + r2)) / 2;
-		const pairs = builder.interferences(blind);
-		assert.deepStrictEqual(pairs.map(pair => [pair.a, pair.b]), [['plate', 'rod']]);
-		near(pairs[0].volume, (Math.PI * r2 * r2 - lens) * 1.5, 1e-4, 'the crescent');
-		// Through the plate the kernel refuses the intersection and the differences, and the union leaves the rod out: no way is left.
-		const through = world(`{ "name": "plate", "steps": [ { "name": "body", "do": "box", "from": [-5, -5, 0], "to": [5, 5, 3] },
-				{ "name": "bore", "do": "hole", "from": [0, 0, 3], "to": [0, 0, 0], "through": true, "radius": 1.7 } ] },
-			{ "name": "rod", "steps": [ { "name": "body", "do": "cylinder", "from": [0.5, 0, -2], "to": [0.5, 0, 6], "radius": 1.5 } ] }`);
-		const refused = builder.interferences(through);
-		assert.deepStrictEqual(refused.map(pair => [pair.a, pair.b, pair.volume]), [['plate', 'rod', NaN]]);
+		// The answers the kernel gave before D179 for a rod 0.5 off the axis of a bore of radius 1.7, put in its place: the
+		// space the two share is the whole plate; in a blind bore the plate less the rod takes it away whole; through the
+		// plate the plate less the rod is refused, the rod less the plate takes it away whole, and the union leaves the rod out.
+		let wrong = false;
+		let through = false;
+		const replaced = new Proxy(kernel, {
+			get: (target, name) => {
+				if (name === 'shared' && wrong) {
+					return (body: BaseHalfWorldBody) => target.measure(body, 1e-6).volume;
+				}
+				if (name === 'combine' && wrong) {
+					return (body: BaseHalfWorldBody, tool: BaseHalfWorldBody, mode: BaseHalfWorldMode) => {
+						if (mode === 'cut' && kernel.bounds(body).max[2] < 4) {
+							throw new BaseHalfWorldKernelError(through ? 'the kernel refused (SM_ERR in SmApiBooleanDifference)' : BASEHALF_WORLD_KERNEL_ALL_TAKEN);
+						}
+						if (mode === 'cut' && through) {
+							throw new BaseHalfWorldKernelError(BASEHALF_WORLD_KERNEL_ALL_TAKEN);
+						}
+						return mode === 'add' && through ? target.placed(body, [0, 0, 0], [0, 0, 0]) : target.combine(body, tool, mode);
+					};
+				}
+				return Reflect.get(target, name, target);
+			}
+		});
+		const guarded = new BaseHalfWorldBuilder(replaced as IBaseHalfWorldKernel);
+		try {
+			// What the rod holds outside the bore: its disc less the lens it shares with the bore's.
+			const crescent = Math.PI * 1.5 * 1.5 - baseHalfWorldLensArea(0.5, 1.7, 1.5);
+			// A blind bore: the whole plate is not what the two share, and what the rod loses to the plate is.
+			const blind = guarded.build(readBaseHalfWorld(`{ "world": 1, "objects": [ { "name": "plate", "steps": [ { "name": "body", "do": "box", "from": [-5, -5, 0], "to": [5, 5, 3] },
+					{ "name": "bore", "do": "hole", "from": [0, 0, 3], "to": [0, 0, 1], "radius": 1.7 } ] },
+				{ "name": "rod", "steps": [ { "name": "body", "do": "cylinder", "from": [0.5, 0, 1.5], "to": [0.5, 0, 6], "radius": 1.5 } ] } ] }`).world!);
+			wrong = true;
+			const pairs = guarded.interferences(blind);
+			assert.deepStrictEqual(pairs.map(pair => [pair.a, pair.b]), [['plate', 'rod']]);
+			near(pairs[0].volume, crescent * 1.5, 1e-4, 'the crescent');
+			// Through the plate no way is left that two such bodies can give: the pair shares space with no volume.
+			wrong = false;
+			const passing = guarded.build(readBaseHalfWorld(`{ "world": 1, "objects": [ { "name": "plate", "steps": [ { "name": "body", "do": "box", "from": [-5, -5, 0], "to": [5, 5, 3] },
+					{ "name": "bore", "do": "hole", "from": [0, 0, 3], "to": [0, 0, 0], "through": true, "radius": 1.7 } ] },
+				{ "name": "rod", "steps": [ { "name": "body", "do": "cylinder", "from": [0.5, 0, -2], "to": [0.5, 0, 6], "radius": 1.5 } ] } ] }`).world!);
+			[wrong, through] = [true, true];
+			assert.deepStrictEqual(guarded.interferences(passing).map(pair => [pair.a, pair.b, pair.volume]), [['plate', 'rod', NaN]]);
+			// The kernel's own intersection measures it, 3 deep (D179).
+			const measured = builder.interferences(world(`{ "name": "plate", "steps": [ { "name": "body", "do": "box", "from": [-5, -5, 0], "to": [5, 5, 3] },
+					{ "name": "bore", "do": "hole", "from": [0, 0, 3], "to": [0, 0, 0], "through": true, "radius": 1.7 } ] },
+				{ "name": "rod", "steps": [ { "name": "body", "do": "cylinder", "from": [0.5, 0, -2], "to": [0.5, 0, 6], "radius": 1.5 } ] }`));
+			assert.deepStrictEqual(measured.map(pair => [pair.a, pair.b]), [['plate', 'rod']]);
+			near(measured[0].volume, crescent * 3, 1e-5, 'the kernel\'s own intersection');
+		} finally {
+			guarded.dispose();
+		}
 	});
 
 	/** A fixture folder of the trial's case, its base's pilot holes by `"pilot": "M2.5"`, and four screws of `screw` from the top of its board. */

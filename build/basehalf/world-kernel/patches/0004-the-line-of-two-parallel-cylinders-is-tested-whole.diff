@@ -1,0 +1,49 @@
+--- a/source/SMLib/src/SmCone.cpp
++++ b/source/SMLib/src/SmCone.cpp
+@@ -2967,9 +2967,43 @@
+               ConvertUVFromSTEPToNURBS(sThisStepUV,  sThisNurbUV) ; 
+               crOtherCone.ConvertUVFromSTEPToNURBS(sOtherStepUV, sOtherNurbUV) ;
+ 
+-              // skip Points whose NurbUV values are outside of their surface UVDomains
+-              if(   !crUVDomain.ContainsPoint2d     (sThisNurbUV,  SM_EFF_ZERO)
+-                 || !crOtherUVDomain.ContainsPoint2d(sOtherNurbUV, SM_EFF_ZERO))
++              // The line runs from sLinePt over the length the two surfaces share, and a face
++              // can end before its surface does: a hole cut by a cylinder longer than the part
++              // is thick has a bore that ends at the part's faces, within the cylinder's length.
++              // So it is the whole line, and not its start alone, that must meet each face's
++              // domain.  The line keeps one angle on each cylinder, and its parameters there
++              // run from those of its start to those of its end.  (Tested at its start alone,
++              // both lines of a rod beside the axis of such a bore were dropped wherever the
++              // shared length began beyond the bore's face, though they cross it, and the
++              // boolean had no curve where the two cylinders meet.)
++              SmExtent2d sThisLineUV ( sThisNurbUV  ) ;
++              SmExtent2d sOtherLineUV( sOtherNurbUV ) ;
++              if (dMax-dMin >= dTol)
++                {
++                  SmPoint3d      sLineEnd = sLinePt + (dMax-dMin) * sConeAxis;
++                  SmPoint2d      sThisEndStepUV, sOtherEndStepUV ;
++                  SmPoint2d      sThisEndNurbUV, sOtherEndNurbUV ;
++                  SmLocationType eThisEndLoc, eOtherEndLoc ;
++                  STEPInversion(m_vAnalUVDomain, sLineEnd, dScaledZero,
++                                sThisEndStepUV, eThisEndLoc) ;
++                  crOtherCone.STEPInversion(crOtherCone.m_vAnalUVDomain, sLineEnd, dScaledZero,
++                                            sOtherEndStepUV, eOtherEndLoc) ;
++                  if(   eThisEndLoc  != SM_LT_EXTERIOR
++                     && eOtherEndLoc != SM_LT_EXTERIOR)
++                    {
++                      // the angle of the start, so that a line on a seam stays on its side of it
++                      sThisEndStepUV.x  = sThisStepUV.x ;
++                      sOtherEndStepUV.x = sOtherStepUV.x ;
++                      ConvertUVFromSTEPToNURBS(sThisEndStepUV, sThisEndNurbUV) ;
++                      crOtherCone.ConvertUVFromSTEPToNURBS(sOtherEndStepUV, sOtherEndNurbUV) ;
++                      sThisLineUV.AddPoint2d ( sThisEndNurbUV  ) ;
++                      sOtherLineUV.AddPoint2d( sOtherEndNurbUV ) ;
++                    }
++                }
++
++              // skip lines whose NurbUV values are outside of their surface UVDomains
++              if(   sThisLineUV.AreDisjoint (crUVDomain,      SM_EFF_ZERO)
++                 || sOtherLineUV.AreDisjoint(crOtherUVDomain, SM_EFF_ZERO))
+                  { continue ; }  
+                   
+               // when cones only overlap at a point
