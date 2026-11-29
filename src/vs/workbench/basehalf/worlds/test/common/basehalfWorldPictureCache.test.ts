@@ -31,7 +31,7 @@ suite('BaseHalfWorldPictureCache', () => {
 			other: key === baseHalfWorldPictureKey(URI.file('/workspace/parts/lid.world.json')),
 			name: /^[0-9a-f]{40}$/.test(key),
 			version: baseHalfWorldPictureVersion(baseHalfWorldVersion({ mtime: 1729800000000, size: 1842 }))
-		}, { stable: true, other: false, name: true, version: '5:1729800000000-1842' });
+		}, { stable: true, other: false, name: true, version: '6:1729800000000-1842' });
 	});
 
 	test('reads back what it writes: a picture with whether every step built, or the words in its place', () => {
@@ -173,6 +173,6 @@ suite('BaseHalfWorldPictureCache', () => {
 			alone: baseHalfWorldPictureStamp({ version: '5:1-2', picture: { width: 960, height: 720 }, ...built }),
 			// An installed BaseHalf tells its entries from another's by its commit; one run from its source has none.
 			versions: [baseHalfWorldPictureVersion('1-2'), baseHalfWorldPictureVersion('1-2', 'abc123')]
-		}, { differ: 3, stable: true, shape: true, alone: '5:1-2', versions: ['5:1-2', '5:abc123:1-2'] });
+		}, { differ: 3, stable: true, shape: true, alone: '5:1-2', versions: ['6:1-2', '6:abc123:1-2'] });
 	});
 });

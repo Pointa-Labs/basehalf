@@ -338,7 +338,7 @@ the other half of the screen writes files; BaseHalf's own engines build,
 check, picture, and run them from a command; and a person sees the same on a
 card and in its view. A part is a solid, a board is a board with its copper,
 and a board with a microcontroller runs its firmware.
-The owning specifications are [worlds](specs/worlds.md) (D161),
+The owning specifications are [worlds](specs/worlds.md) (D161, D172),
 [boards](specs/boards.md) (D162, D166), and
 [running a board](specs/board-running.md) (D163, D164, D165, D168, D170).
 
@@ -380,6 +380,10 @@ light is lit by its current along the curve of its material, a run takes
 `set` and a resistor its `ohms`, and a run finds a light too dim to be
 seen, a chip whose supply is below what its clock needs, a regulator's
 enable left open, and a USB-C receptacle without its CC resistors (D170).
+A `vary` of a world works out what lies between its poses: where the world
+stops being `ok` and two parts touch, and the least gap of a pair along
+the way, which finds a part that passes through another between two poses
+(D172).
 Not started, each with its own part of a specification first: the lines
 of a bus moved bit by bit and a part on the SPI bus, the traffic of a bus
 and text and voltages given in the board view, the currents of a run in

@@ -52,8 +52,9 @@ running a board, D165: the buses of a board that is run, D166:
 footprints from KiCad files and a board written out for KiCad, D167:
 pours, D168: the currents of a run, D169: `holeGap`, the least gap
 between two holes, D170: what an agent who built a night light from
-the text alone could not find in it, and D171: `silkWidth`, printed lines
-cut where nothing is printed, and a light's cathode as its pad 1)
+the text alone could not find in it, D171: `silkWidth`, printed lines
+cut where nothing is printed, and a light's cathode as its pad 1, and
+D172: what a `vary` finds between its poses)
 
 ## Problem
 
@@ -261,7 +262,10 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    `section` of `picture`, and that a failed world is drawn as far as it
    built; `tolerance` of an `.stl`; the flat outline at a section as a
    `.dxf`; `thin` of `check`, the walls thinner than a part's process
-   makes; and what `picture` and `export` print.
+   makes; what `picture` and `export` print; and how to ask how far a part
+   moves before it touches another and how near it passes, by `vary` with
+   `gaps` or `near`, and what the report then says: `limits` with
+   `okUntil` and `okFrom`, `least`, and `refined` with `within`.
 10. **Boards.** A file whose name ends in `.board.json` is a circuit board
     ([boards](boards.md)): that the file holds parts, where they stand, and
     nets, and no trace, and that the engine draws the copper and checks it;

@@ -171,6 +171,8 @@ suite('BaseHalf: what the world view holds of a built world', () => {
 		]);
 		// Three figures that count, whatever the size.
 		assert.deepStrictEqual([85.3492, 200.00004, 12345.6, 0.0012349, 1.5, 0.000002].map(baseHalfWorldSharedVolumeText), ['85.3', '200', '12300', '0.00123', '1.5', '0.000002']);
+		// A pair whose volume the kernel could not measure shares space all the same (D172).
+		assert.deepStrictEqual(baseHalfWorldProblems([shell, lid], [{ a: 'shell', b: 'lid', volume: NaN }]).map(problem => [problem.object, problem.text]), [['shell', 'shell and lid share space']]);
 	});
 
 	test('an error of the file reads with its place and its line', () => {
