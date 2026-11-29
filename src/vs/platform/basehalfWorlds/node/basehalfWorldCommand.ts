@@ -10,6 +10,7 @@ import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/bas
 import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { BaseHalfWorldBuilder, BaseHalfWorldGapError, IBaseHalfWorldBuild, IBaseHalfWorldNear } from '../common/basehalfWorldBuilder.js';
+import { BASEHALF_WORLD_THREADS, baseHalfWorldListed, describeBaseHalfWorldFastener, describeBaseHalfWorldHoles, isBaseHalfWorldThread, readBaseHalfWorldFastener } from '../common/basehalfWorldFasteners.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, IBaseHalfWorld, IBaseHalfWorldFileError, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
@@ -69,6 +70,9 @@ type Request = ISet & (
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly view: BaseHalfWorldView; readonly size: readonly [number, number]; readonly chosen: IChosen; readonly section: ISection | undefined }
 	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined; readonly section: ISection | undefined });
 
+/** What reads no world: a fastener by its name, or the holes of a thread (docs/specs/worlds.md, "The command for agents"). */
+type NamedRequest = { readonly kind: 'fastener'; readonly name: string } | { readonly kind: 'hole'; readonly name: string };
+
 class RequestError extends Error { }
 
 /** The plane a request names: the axis it stands on, and where along it. */
@@ -82,7 +86,7 @@ function sectionOf(cut: unknown): ISection {
 	return { axis: axis as 0 | 1 | 2, at };
 }
 
-const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, or {"export": "<file>", "out": "<file>.step"}.';
+const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<file>.step"}, {"fastener": "M3x10 ISO 4762"}, or {"hole": "M3"}.';
 
 /** How much darker the faces a section cuts are drawn than the body they are of. */
 const SECTION_TONE = 0.62;
@@ -107,7 +111,7 @@ function chosenOf(fields: Record<string, unknown>): IChosen {
 	return { objects, hide };
 }
 
-function parseRequest(argument: string): Request {
+function parseRequest(argument: string): Request | NamedRequest {
 	let value: unknown;
 	try {
 		value = JSON.parse(argument);
@@ -118,7 +122,7 @@ function parseRequest(argument: string): Request {
 		throw new RequestError(USAGE);
 	}
 	const fields = value as Record<string, unknown>;
-	const kinds = (['check', 'picture', 'export'] as const).filter(kind => Object.hasOwn(fields, kind));
+	const kinds = (['check', 'picture', 'export', 'fastener', 'hole'] as const).filter(kind => Object.hasOwn(fields, kind));
 	if (kinds.length !== 1) {
 		throw new RequestError(USAGE);
 	}
@@ -126,11 +130,20 @@ function parseRequest(argument: string): Request {
 	const allowed: Record<typeof kind, readonly string[]> = {
 		check: ['check', 'near', 'thin', 'faces', 'gaps', 'set', 'vary'],
 		picture: ['picture', 'out', 'view', 'size', 'objects', 'hide', 'section', 'set'],
-		export: ['export', 'out', 'objects', 'hide', 'tolerance', 'section', 'set']
+		export: ['export', 'out', 'objects', 'hide', 'tolerance', 'section', 'set'],
+		fastener: ['fastener'],
+		hole: ['hole']
 	};
 	const unknown = Object.keys(fields).find(key => !allowed[kind].includes(key));
 	if (unknown !== undefined) {
 		throw new RequestError(`"${unknown}" does not go with "${kind}". Its fields are ${allowed[kind].map(key => `"${key}"`).join(', ')}.`);
+	}
+	if (kind === 'fastener' || kind === 'hole') {
+		const name = fields[kind];
+		if (typeof name !== 'string') {
+			throw new RequestError(kind === 'fastener' ? '"fastener" is the name of a fastener in quotes, such as "M3x10 ISO 4762".' : '"hole" is a thread in quotes, such as "M3": its holes are said.');
+		}
+		return { kind, name };
 	}
 	const file = fields[kind];
 	if (typeof file !== 'string' || !isBaseHalfWorldFileName(file)) {
@@ -259,15 +272,26 @@ function chosenNames(build: IBaseHalfWorldBuild, chosen: IChosen): ReadonlySet<s
  * names.
  */
 export async function runBaseHalfWorldCommand(argument: string, cwd: string): Promise<IBaseHalfWorldCommandResult> {
-	let request: Request;
+	let parsed: Request | NamedRequest;
 	try {
-		request = parseRequest(argument);
+		parsed = parseRequest(argument);
 	} catch (error) {
 		if (error instanceof RequestError) {
 			return { exitCode: 1, output: { ok: false, error: error.message } };
 		}
 		throw error;
 	}
+	// What a fastener is and what the holes of a thread are, without a world.
+	if (parsed.kind === 'fastener') {
+		const read = readBaseHalfWorldFastener(parsed.name);
+		return read.fastener ? { exitCode: 0, output: { ok: true, ...describeBaseHalfWorldFastener(read.fastener) } } : { exitCode: 1, output: { ok: false, error: read.problem } };
+	}
+	if (parsed.kind === 'hole') {
+		return isBaseHalfWorldThread(parsed.name)
+			? { exitCode: 0, output: { ok: true, ...describeBaseHalfWorldHoles(parsed.name) } }
+			: { exitCode: 1, output: { ok: false, error: `"${parsed.name}" is no thread here: the threads are ${baseHalfWorldListed(BASEHALF_WORLD_THREADS, true)}, of the coarse pitch.` } };
+	}
+	const request = parsed;
 	const path = (name: string) => isAbsolute(name) ? name : resolve(cwd, name);
 	let text: string;
 	try {

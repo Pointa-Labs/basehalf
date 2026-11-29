@@ -5,12 +5,15 @@
 
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
-import { BASEHALF_WORLD_BOARD_COLOR, BASEHALF_WORLD_HOLE_REACH, BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldHoleStep, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_STEEL_DENSITY, baseHalfWorldFastenerSteps, baseHalfWorldHoleSizes, baseHalfWorldHoleThread, baseHalfWorldScrewThread } from './basehalfWorldFasteners.js';
+import { BASEHALF_WORLD_BOARD_COLOR, BASEHALF_WORLD_FASTENER_COLOR, BASEHALF_WORLD_HOLE_REACH, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldThread, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldHoleStep, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { BASEHALF_WORLD_KERNEL_ALL_TAKEN, BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
 import { IBaseHalfWorldMotionStanding } from './basehalfWorldMotion.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
+import { IRigid, placementOf, rigidOf } from './basehalfWorldPlacements.js';
 import { baseHalfWorldThinWalls } from './basehalfWorldThin.js';
+import { baseHalfWorldPossibleShare, baseHalfWorldThreadSolid } from './basehalfWorldThreads.js';
 
 /**
  * Builds the bodies of a world from its steps with the kernel
@@ -23,6 +26,8 @@ export interface IBaseHalfWorldStepResult {
 	/** `built`, `failed` with its error, or `not tried` after a step that failed. */
 	readonly state: 'built' | 'failed' | 'not tried';
 	readonly error?: string;
+	/** Of a hole made by what goes in it: the sizes it got, as the report gives them (docs/specs/worlds.md, "Holes by what goes in them"). */
+	readonly hole?: object;
 }
 
 export interface IBaseHalfWorldBuiltObject {
@@ -34,6 +39,10 @@ export interface IBaseHalfWorldBuiltObject {
 	readonly from?: { readonly file: string; readonly object: string };
 	/** The board file this object is, for one that is a board (docs/specs/worlds.md, "A board in a world"). */
 	readonly board?: string;
+	/** The name of the fastener this object is, for one that is a fastener (docs/specs/worlds.md, "Fasteners"). */
+	readonly fastener?: string;
+	/** Of a screw: its thread, in which it is no interference (docs/specs/worlds.md, "A screw in its thread"). */
+	readonly thread?: BaseHalfWorldThread;
 	/** Why the object could not be taken from its file, in words. */
 	readonly error?: string;
 	/** The steps that make the body: the object's own, those of the object it was taken from, or those that make a board's solid. */
@@ -104,12 +113,16 @@ interface IPlaced {
 	mesh?: IBaseHalfWorldMesh;
 	/** The pieces of a board's solid by the steps that made them, where the board stands, once they are asked for. */
 	pieces?: readonly IBaseHalfWorldPiece[];
+	/** The body less the threads of its holes of a thread, by the thread, once a screw of it is met; nothing where it has none. */
+	threadFree?: Map<BaseHalfWorldThread, { readonly body: BaseHalfWorldBody; volume?: number } | undefined>;
 }
 
 /** The steps a body was built by: the key of their kept bodies, the steps, and how many of them built. */
 interface IMade {
 	readonly shape: string;
 	readonly steps: readonly BaseHalfWorldStep[];
+	/** How many of the steps built. */
+	readonly built: number;
 	/** The shape and the steps that built, as one text: two bodies with the same text are the same body before they are placed. */
 	readonly key: string;
 }
@@ -134,6 +147,8 @@ interface IResolved {
 	readonly from: { readonly file: string; readonly object: string } | undefined;
 	/** The board file whose solid the steps make, or nothing. */
 	readonly board: string | undefined;
+	/** The fastener whose body the steps make, or nothing. */
+	readonly fastener?: BaseHalfWorldFastener;
 }
 
 /** Two bodies that share less than this, in cubic millimetres, only touch. */
@@ -701,13 +716,21 @@ export class BaseHalfWorldBuilder {
 	 * a body is, so that the ways agree.
 	 */
 	private sharedVolume(first: IBaseHalfWorldBuiltObject, second: IBaseHalfWorldBuiltObject): number {
-		return this.sharedOf(first.body!, second.body!, body => this.measure(body === first.body ? first : second)?.volume ?? NaN);
+		// A screw shares its thread with an object that has a thread of its own (docs/specs/worlds.md, "A screw in its thread").
+		const one = this.meetsScrew(first, second.thread), other = this.meetsScrew(second, first.thread);
+		return this.sharedOf(one.body, other.body, body => body === one.body ? one.volume() : other.volume());
 	}
 
 	/** The volume two closed bodies share, as `sharedVolume` works it out; `whole` is the volume of either of the two. */
 	private sharedOf(a: BaseHalfWorldBody, b: BaseHalfWorldBody, whole: (body: BaseHalfWorldBody) => number): number {
+		// An answer no two bodies can give is not taken (D178): where two cylinders whose axes are parallel cross, the kernel's
+		// intersection may be the whole of one of them, and a difference or a union may leave one out whole.
+		const possible = (volume: number) => baseHalfWorldPossibleShare(this.kernel, a, b, volume, whole, BASEHALF_WORLD_SHARED_LEAST);
 		try {
-			return this.kernel.shared(a, b, BASEHALF_WORLD_MEASURE_ACCURACY);
+			const volume = this.kernel.shared(a, b, BASEHALF_WORLD_MEASURE_ACCURACY);
+			if (possible(volume)) {
+				return volume;
+			}
 		} catch (error) {
 			// Faces that close no space (BASEHALF_WORLD_KERNEL_SHARED_OPEN) are an open intersection, or what two
 			// bodies that only touch leave, and how the two lie tells which; as it does where the kernel refused the intersection.
@@ -738,15 +761,81 @@ export class BaseHalfWorldBuilder {
 			}
 		};
 		const firstLeft = left(a, b, 'cut');
-		if (firstLeft !== undefined) {
+		if (firstLeft !== undefined && possible(whole(a) - firstLeft)) {
 			return whole(a) - firstLeft;
 		}
 		const secondLeft = left(b, a, 'cut');
-		if (secondLeft !== undefined) {
+		if (secondLeft !== undefined && possible(whole(b) - secondLeft)) {
 			return whole(b) - secondLeft;
 		}
 		const united = left(a, b, 'add');
-		return united !== undefined ? whole(a) + whole(b) - united : NaN;
+		return united !== undefined && possible(whole(a) + whole(b) - united) ? whole(a) + whole(b) - united : NaN;
+	}
+
+	/**
+	 * An object's body as a screw of a thread meets it (docs/specs/worlds.md,
+	 * "A screw in its thread"): less the thread of each of its holes of that
+	 * thread, by `tap` or by `pilot`, which a nut and a standoff have too. The
+	 * object's own body where no screw is asked of or the object has no such
+	 * hole. What is made is kept with the body, for each thread.
+	 */
+	private meetsScrew(object: IBaseHalfWorldBuiltObject, thread: BaseHalfWorldThread | undefined): { readonly body: BaseHalfWorldBody; readonly volume: () => number } {
+		const own = { body: object.body!, volume: () => this.measure(object)?.volume ?? NaN };
+		const placed = this.placed.get(object.name);
+		if (thread === undefined || !placed || placed.body !== object.body) {
+			return own;
+		}
+		placed.threadFree ??= new Map();
+		if (!placed.threadFree.has(thread)) {
+			placed.threadFree.set(thread, this.withoutThreads(placed, thread));
+		}
+		const free = placed.threadFree.get(thread);
+		return free ? { body: free.body, volume: () => free.volume ??= this.kernel.measure(free.body, BASEHALF_WORLD_MEASURE_ACCURACY).volume } : own;
+	}
+
+	/** A placed body less the threads of those of its holes that built and have the thread; nothing where none has, or the kernel cannot take them out. */
+	private withoutThreads(placed: IPlaced, thread: BaseHalfWorldThread): { readonly body: BaseHalfWorldBody } | undefined {
+		const holes = placed.made.steps.slice(0, placed.made.built).filter((step): step is IBaseHalfWorldHoleStep => step.do === 'hole' && baseHalfWorldHoleThread(step) === thread);
+		if (holes.length === 0) {
+			return undefined;
+		}
+		let body = placed.body;
+		const made: BaseHalfWorldBody[] = [];
+		try {
+			for (const hole of holes) {
+				const first = baseHalfWorldThreadSolid(this.kernel, hole, thread);
+				made.push(first);
+				for (const copy of hole.copies.map(rigidOf)) {
+					made.push(this.copyOf(first, copy));
+				}
+			}
+			for (const each of made) {
+				const where = placed.placements.length > 0 ? this.placedBody(each, placed.placements) : each;
+				try {
+					const next = this.kernel.combine(body, where, 'cut');
+					if (body !== placed.body) {
+						this.kernel.release(body);
+					}
+					body = next;
+				} finally {
+					if (where !== each) {
+						this.kernel.release(where);
+					}
+				}
+			}
+			return { body };
+		} catch (error) {
+			if (!(error instanceof BaseHalfWorldKernelError)) {
+				throw error;
+			}
+			// Where the threads cannot be taken out, the screw meets the whole body, and what it shares there is counted.
+			if (body !== placed.body) {
+				this.kernel.release(body);
+			}
+			return undefined;
+		} finally {
+			made.forEach(each => this.kernel.release(each));
+		}
 	}
 
 	/**
@@ -766,14 +855,16 @@ export class BaseHalfWorldBuilder {
 	 * sees where they meet; nothing for objects that share none.
 	 */
 	sharedMesh(build: IBaseHalfWorldBuild, pair: IBaseHalfWorldInterference): IBaseHalfWorldMesh | undefined {
-		const body = (name: string) => {
+		const objectOf = (name: string) => {
 			const object = build.objects.find(candidate => candidate.name === name);
-			return object?.body !== undefined && this.placed.get(name)?.body === object.body ? object.body : undefined;
+			return object?.body !== undefined && this.placed.get(name)?.body === object.body ? object : undefined;
 		};
-		const a = body(pair.a), b = body(pair.b);
-		if (a === undefined || b === undefined) {
+		const first = objectOf(pair.a), second = objectOf(pair.b);
+		if (first === undefined || second === undefined) {
 			return undefined;
 		}
+		// What a screw shares with its thread is not drawn (docs/specs/worlds.md, "A screw in its thread").
+		const a = this.meetsScrew(first, second.thread).body, b = this.meetsScrew(second, first.thread).body;
 		let shared: BaseHalfWorldBody;
 		try {
 			shared = this.kernel.combine(a, b, 'keep');
@@ -784,6 +875,11 @@ export class BaseHalfWorldBuilder {
 			throw error;
 		}
 		try {
+			// What the kernel keeps of two bodies it measured another way may be no part of what they share (D178): a closed
+			// solid is drawn only where it holds what was measured.
+			if (Number.isFinite(pair.volume) && this.kernel.bounds(shared).closed && !(Math.abs(this.kernel.measure(shared, 1e-4).volume - pair.volume) <= pair.volume * 0.01 + BASEHALF_WORLD_SHARED_LEAST)) {
+				return undefined;
+			}
 			return this.kernel.mesh(shared, 0.05);
 		} finally {
 			this.kernel.release(shared);
@@ -809,7 +905,7 @@ export class BaseHalfWorldBuilder {
 		}
 	}
 
-	/** Releases the body of an object where it stands, and the pieces made of it. */
+	/** Releases the body of an object where it stands, and the pieces and the bodies without threads made of it. */
 	private release(name: string): void {
 		const placed = this.placed.get(name);
 		if (placed?.own) {
@@ -817,6 +913,11 @@ export class BaseHalfWorldBuilder {
 		}
 		for (const piece of placed?.pieces ?? []) {
 			piece.bodies.forEach(body => this.kernel.release(body));
+		}
+		for (const free of placed?.threadFree?.values() ?? []) {
+			if (free) {
+				this.kernel.release(free.body);
+			}
 		}
 		this.placed.delete(name);
 	}
@@ -847,6 +948,14 @@ export class BaseHalfWorldBuilder {
 			// The bodies are kept by the board file, so that every object that is this board shares them.
 			return { shape: `${file}\n board`, steps: found.steps, placements: placement, color: object.color ?? BASEHALF_WORLD_BOARD_COLOR, density: object.density, from: undefined, board: file };
 		}
+		if (object.fastener) {
+			// A fastener is the steps its standard's sizes make, kept by its name, so that every object that is that fastener shares them.
+			const steps = baseHalfWorldFastenerSteps(object.fastener, object.line, `${object.path}.fastener`);
+			return {
+				shape: `fastener\n${object.fastener.name}`, steps, placements: placement, color: object.color ?? BASEHALF_WORLD_FASTENER_COLOR,
+				density: object.density ?? BASEHALF_WORLD_STEEL_DENSITY, from: undefined, board: undefined, fastener: object.fastener
+			};
+		}
 		if (!object.source) {
 			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: placement, color: object.color, density: object.density, from: undefined, board: undefined };
 		}
@@ -876,7 +985,8 @@ export class BaseHalfWorldBuilder {
 			// A part weighs what its own file says, unless the world that uses it says otherwise.
 			density: object.density ?? inner.density,
 			from: inner.from ?? { file, object: taken.name },
-			board: inner.board
+			board: inner.board,
+			...(inner.fastener ? { fastener: inner.fastener } : {})
 		};
 	}
 
@@ -921,7 +1031,19 @@ export class BaseHalfWorldBuilder {
 			}
 		}
 
-		const from = { ...(resolved.from ? { from: resolved.from } : {}), ...(resolved.board !== undefined ? { board: resolved.board } : {}) };
+		// A hole made by what goes in it says the sizes it got.
+		steps.forEach((result, index) => {
+			const step = resolved.steps[index];
+			const hole = step.do === 'hole' ? baseHalfWorldHoleSizes(step) : undefined;
+			if (hole) {
+				steps[index] = { ...result, hole };
+			}
+		});
+		const thread = resolved.fastener && baseHalfWorldScrewThread(resolved.fastener);
+		const from = {
+			...(resolved.from ? { from: resolved.from } : {}), ...(resolved.board !== undefined ? { board: resolved.board } : {}),
+			...(resolved.fastener ? { fastener: resolved.fastener.name } : {}), ...(thread ? { thread } : {})
+		};
 		const weighs = resolved.density !== undefined ? { density: resolved.density } : {};
 		const last = shape.stages[shape.stages.length - 1];
 		if (!last) {
@@ -929,7 +1051,7 @@ export class BaseHalfWorldBuilder {
 			return { name, color: resolved.color, ...weighs, ...from, steps, body: undefined, faces: [], faceNames: [], bounds: undefined };
 		}
 		const placements = resolved.placements.filter(stands);
-		const made: IMade = { shape: resolved.shape, steps: resolved.steps, key: JSON.stringify([resolved.shape, keys.slice(0, shape.stages.length)]) };
+		const made: IMade = { shape: resolved.shape, steps: resolved.steps, built: shape.stages.length, key: JSON.stringify([resolved.shape, keys.slice(0, shape.stages.length)]) };
 		const key = JSON.stringify([made.key, placements]);
 		let placed = this.placed.get(name);
 		if (placed?.key !== key) {
@@ -1369,63 +1491,4 @@ function describeChoice(choice: BaseHalfWorldEdgeChoice): string {
 		case 'along': return `"along": ${JSON.stringify(choice.direction)}${choice.of ? `, "of": "${choice.of}"` : ''}`;
 		case 'near': return `"near": ${JSON.stringify(choice.point)}`;
 	}
-}
-
-/** A copy's turn and move as the kernel takes them, and the way back from the copy to the solid it is a copy of. */
-interface IRigid {
-	/** The turns about x, then y, then z, about the origin, in degrees. */
-	readonly rotate: BaseHalfWorldVec3;
-	readonly move: BaseHalfWorldVec3;
-	/** Where a point of the copy is in the first solid. */
-	readonly back: (point: BaseHalfWorldVec3) => BaseHalfWorldVec3;
-	/** A direction of the copy as it is in the first solid. */
-	readonly backDirection: (direction: BaseHalfWorldVec3) => BaseHalfWorldVec3;
-	/** The mirrors the copy is made in, in place of a turn and a move. */
-	readonly mirror?: IBaseHalfWorldCopy['mirror'];
-}
-
-function rigidOf(copy: IBaseHalfWorldCopy): IRigid {
-	if (copy.mirror) {
-		// A mirror is its own way back: a point across each mirror's plane, a direction turned over across each axis.
-		const { at, axes } = copy.mirror;
-		const flipped = (value: BaseHalfWorldVec3, about: BaseHalfWorldVec3): BaseHalfWorldVec3 => [0, 1, 2].map(axis => (axes as readonly number[]).includes(axis) ? 2 * about[axis] - value[axis] : value[axis]) as [number, number, number];
-		return { rotate: [0, 0, 0], move: [0, 0, 0], mirror: copy.mirror, back: point => flipped(point, at), backDirection: direction => flipped(direction, [0, 0, 0]) };
-	}
-	if (!copy.turn) {
-		const move = copy.move;
-		return { rotate: [0, 0, 0], move, back: point => [point[0] - move[0], point[1] - move[1], point[2] - move[2]], backDirection: direction => direction };
-	}
-	// The turn as a matrix, by rows.
-	const [x, y, z] = copy.turn.axis;
-	const c = Math.cos(copy.turn.angle * Math.PI / 180), s = Math.sin(copy.turn.angle * Math.PI / 180), k = 1 - c;
-	const r = [
-		[c + x * x * k, x * y * k - z * s, x * z * k + y * s],
-		[y * x * k + z * s, c + y * y * k, y * z * k - x * s],
-		[z * x * k - y * s, z * y * k + x * s, c + z * z * k]
-	];
-	const turned = (point: BaseHalfWorldVec3): BaseHalfWorldVec3 => [0, 1, 2].map(row => r[row][0] * point[0] + r[row][1] * point[1] + r[row][2] * point[2]) as [number, number, number];
-	const backDirection = (direction: BaseHalfWorldVec3): BaseHalfWorldVec3 => [0, 1, 2].map(column => r[0][column] * direction[0] + r[1][column] * direction[1] + r[2][column] * direction[2]) as [number, number, number];
-	// A turn about a line through `at` is the turn about the origin and a move.
-	const at = copy.turn.at;
-	const atTurned = turned(at);
-	const move: BaseHalfWorldVec3 = [at[0] - atTurned[0] + copy.move[0], at[1] - atTurned[1] + copy.move[1], at[2] - atTurned[2] + copy.move[2]];
-	// The same turn as turns about x, then y, then z.
-	const degrees = (angle: number) => angle * 180 / Math.PI;
-	const sy = Math.max(-1, Math.min(1, -r[2][0]));
-	const rotate: BaseHalfWorldVec3 = Math.abs(sy) < 1 - 1e-12
-		? [degrees(Math.atan2(r[2][1], r[2][2])), degrees(Math.asin(sy)), degrees(Math.atan2(r[1][0], r[0][0]))]
-		: [degrees(Math.atan2(-r[1][2], r[1][1])), degrees(Math.asin(sy)), 0];
-	return { rotate, move, back: point => backDirection([point[0] - move[0], point[1] - move[1], point[2] - move[2]]), backDirection };
-}
-
-/** Where a point goes when its object is turned about x, then y, then z, and then moved. */
-function placementOf(rotate: BaseHalfWorldVec3, move: BaseHalfWorldVec3): (point: BaseHalfWorldVec3) => BaseHalfWorldVec3 {
-	const [cx, cy, cz] = rotate.map(angle => Math.cos(angle * Math.PI / 180));
-	const [sx, sy, sz] = rotate.map(angle => Math.sin(angle * Math.PI / 180));
-	return ([x, y, z]) => {
-		const y1 = y * cx - z * sx, z1 = y * sx + z * cx;
-		const x2 = x * cy + z1 * sy, z2 = -x * sy + z1 * cy;
-		const x3 = x2 * cz - y1 * sz, y3 = x2 * sz + y1 * cz;
-		return [x3 + move[0], y3 + move[1], z2 + move[2]];
-	};
 }

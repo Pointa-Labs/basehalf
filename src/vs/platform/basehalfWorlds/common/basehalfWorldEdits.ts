@@ -178,12 +178,13 @@ export function setBaseHalfWorldValue(text: string, place: string, value: BaseHa
 }
 
 /**
- * Adds a field to an object of the file, as the last one before `steps` or
- * `file`: on a line of its own with that field's indentation where that one
- * has a line of its own, and before it on its line otherwise.
+ * Adds a field to an object of the file, as the last one before `steps`,
+ * `file`, `board`, or `fastener`, the field that says what the object is: on
+ * a line of its own with that field's indentation where that one has a line
+ * of its own, and before it on its line otherwise.
  */
 function addField(text: string, object: Node, written: string): string {
-	const before = (object.children ?? []).find(property => property.children?.[0]?.value === 'steps' || property.children?.[0]?.value === 'file');
+	const before = (object.children ?? []).find(property => ['steps', 'file', 'board', 'fastener'].includes(String(property.children?.[0]?.value)));
 	if (before) {
 		const lineStart = text.lastIndexOf('\n', before.offset - 1) + 1;
 		const indentation = text.slice(lineStart, before.offset);

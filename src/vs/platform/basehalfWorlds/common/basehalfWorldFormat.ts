@@ -35,6 +35,9 @@ export function isBaseHalfWorldBoardFileName(name: string): boolean {
 /** The colour of a board whose object gives none: the green of a board. */
 export const BASEHALF_WORLD_BOARD_COLOR = '#1f6f43';
 
+/** The colour of a fastener whose object gives none: the grey of steel (docs/specs/worlds.md, "Fasteners"). */
+export const BASEHALF_WORLD_FASTENER_COLOR = '#8a8f96';
+
 export type BaseHalfWorldVec2 = readonly [number, number];
 export type BaseHalfWorldVec3 = readonly [number, number, number];
 
@@ -137,7 +140,35 @@ export interface IBaseHalfWorldHoleStep extends IMakerBase {
 	readonly through: boolean;
 	readonly sink: { readonly radius: number; readonly angle: number } | undefined;
 	readonly counterbore: { readonly radius: number; readonly depth: number } | undefined;
+	/** What goes in the hole, where the file says it in place of the sizes, which are then the table's. */
+	readonly named?: IBaseHalfWorldHoleNamed;
 }
+
+/** A metric thread of the coarse pitch, as a file names it (docs/specs/worlds.md, "Holes by what goes in them"). */
+export type BaseHalfWorldThread = 'M1.6' | 'M2' | 'M2.5' | 'M3' | 'M4' | 'M5' | 'M6' | 'M8';
+
+/** What goes in a hole that is made by it: a screw that passes, a thread that is cut, a screw that forms its thread, an insert. */
+export type BaseHalfWorldHoleKind = 'clearance' | 'tap' | 'pilot' | 'insert';
+
+/** The series of a clearance hole of ISO 273. */
+export type BaseHalfWorldClearanceSeries = 'fine' | 'medium' | 'coarse';
+
+/** A hole made by what goes in it, as its file says it. */
+export interface IBaseHalfWorldHoleNamed {
+	readonly kind: BaseHalfWorldHoleKind;
+	readonly thread: BaseHalfWorldThread;
+	/** Of a clearance hole: its series. */
+	readonly series?: BaseHalfWorldClearanceSeries;
+	/** Of the hole of an insert: the insert's length. */
+	readonly length?: number;
+	/** Of a clearance hole: the head its mouth is made for, by its standard. */
+	readonly head?: 'ISO 4762' | 'ISO 10642';
+}
+
+/** A fastener by its standard (docs/specs/worlds.md, "Fasteners"): its `name` as the file writes it, with the length as a number would be written. */
+export type BaseHalfWorldFastener =
+	| { readonly kind: 'ISO 4762' | 'ISO 10642' | 'standoff'; readonly name: string; readonly thread: BaseHalfWorldThread; readonly length: number }
+	| { readonly kind: 'ISO 4032' | 'ISO 7089'; readonly name: string; readonly thread: BaseHalfWorldThread; readonly length?: undefined };
 
 /** How far before `from` the solid that a hole takes out begins, so that no face of it lies in the face the hole starts on. */
 export const BASEHALF_WORLD_HOLE_REACH = 0.01;
@@ -183,6 +214,8 @@ export interface IBaseHalfWorldObject {
 	readonly source: IBaseHalfWorldSource | undefined;
 	/** The board file that this object is, as its path from the folder of the file that names it, with forward slashes; or nothing. */
 	readonly board: string | undefined;
+	/** The fastener that this object is, by its standard, or nothing. */
+	readonly fastener?: BaseHalfWorldFastener;
 }
 
 /** A turn about the line through `at` along `axis` (of length 1) by `angle` degrees. */

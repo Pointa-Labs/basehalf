@@ -9,10 +9,12 @@ engine and the command, 2026-11-29; what lies between the poses of a
 `vary`, and the space two bodies share where the kernel's intersection of
 them is open, 2026-11-29; every pair that moves searched between the poses,
 the part of a board named where it meets another object, and the leads of
-a part under the board, 2026-11-29)
+a part under the board, 2026-11-29; holes by what goes in them, and screws,
+nuts, washers, and standoffs by their standards, 2026-11-29)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
-[D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29)
+[D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
+[D178](../decisions.md#d178--a-hole-is-made-by-what-goes-in-it-and-a-screw-nut-washer-or-standoff-is-an-object-by-its-standard-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -188,7 +190,7 @@ mode but `add`.
 | `torus` | `center`, `axis`, `radius` of the ring, `tube` | `face` |
 | `extrude` | `plane`, `at`, `profile`, `span` | `start`, `end`, and the profile's sides |
 | `revolve` | `plane`, `at`, `profile`, `axis`, `angle` (by default 360) | `start`, `end` (when less than 360), and the profile's sides |
-| `hole` | `from`, `to`: where it begins and where it ends; `radius`; and may have `through`, `sink`, `counterbore` | `side`, `floor`, `sink`, `counterbore`, `shoulder` |
+| `hole` | `from`, `to`: where it begins and where it ends; `radius`, or what goes in it ([holes by what goes in them](#holes-by-what-goes-in-them)); and may have `through`, `sink`, `counterbore` | `side`, `floor`, `sink`, `counterbore`, `shoulder` |
 
 - A `hole` is taken out of the body, so it has no `mode` and is not an
   object's first step. It is round about the line from `from`, a point of
@@ -258,6 +260,87 @@ mode but `add`.
   number after the step's name: `post#2.side`; in a mirrored copy a name
   means the face that is the mirror image of the first's.
 
+### Holes by what goes in them
+
+A hole is made for a screw, a thread, or an insert, and a standard gives
+its size. A hole may say what goes in it in place of its radius, and it gets
+the size.
+
+```json
+{ "name": "mount", "do": "hole", "from": [12, 8, 6], "to": [12, 8, 0], "through": true,
+  "clearance": "M3", "counterbore": "ISO 4762" }
+```
+
+- A hole has its size as `radius`, or by one of these four, each a metric
+  thread of the coarse pitch: `M1.6`, `M2`, `M2.5`, `M3`, `M4`, `M5`, `M6`,
+  or `M8`.
+  - `clearance`: the hole a screw of that thread passes through, of ISO 273,
+    in the series that `series` names: `fine`, `medium`, or `coarse`, and
+    `medium` where it is left out.
+  - `tap`: the hole a thread is cut in with a tap: the usual tap drill, the
+    thread's diameter less its pitch to a drill of the usual sizes, so 6.8
+    for M8.
+  - `pilot`: the hole in plastic in which a screw forms its own thread, a
+    thread-forming screw for plastics or a metric screw driven into a
+    printed part: 0.8 of the thread's diameter, a maker's recommendation for
+    a stiff plastic.
+  - `insert`: the hole of a heat-set insert of that thread, by a maker's
+    recommendation. `"insert": "M3x4"` says the insert's length; `"M3"`
+    takes the length of the table. The hole is at least as deep as its
+    insert, from `from` to `to`: a shallower one is an error of the file at
+    its `to` that says both depths.
+- With `clearance`, `"counterbore": "ISO 4762"` is the wide bore for the
+  head of a socket head cap screw of that thread, and `"sink": "ISO 10642"`
+  the cone for the head of a countersunk screw, of the sizes of the table
+  below. A head by its standard goes with `clearance` alone, since the head
+  sits on the part the screw passes through, and a `sink` and a
+  `counterbore` by their sizes go with every hole as before. ISO 10642 has
+  no countersunk screw below M3: an M2.5 hole with `"sink": "ISO 10642"` is
+  an error that says so and how to give a sink its sizes.
+- `series` goes with `clearance` alone. A hole has one size: `radius`
+  beside one of the four, two of the four, and a hole with none of them are
+  errors of the file, and so is a thread that the table does not have.
+- A hole by what goes in it is the same solid as a hole of those sizes,
+  with the same faces.
+- The report gives such a hole, in its step, the sizes it got, in diameters
+  as the standards give them:
+  `{ "name": "mount", "state": "built", "hole": { "clearance": "M3", "series": "medium", "diameter": 3.4, "counterbore": { "for": "ISO 4762", "diameter": 6.5, "depth": 3.4 } } }`.
+  An insert's hole has its `length`, and a sink its `diameter` at the face
+  and its `angle`.
+- A hole by `tap` or by `pilot` has a thread, and a screw of its thread in
+  it is no interference ([a screw in its thread](#a-screw-in-its-thread)).
+  A hole by `clearance`, `insert`, or `radius` has none: the screw passes
+  through it, or lies in the insert, which is no object.
+
+The figures, in millimetres, and where each is from (D178). The documents
+of the standards and of the makers were not at hand when they were written:
+each is from what the author knows of the standard or the maker's table, as
+D168 wrote the figures of parts without their data sheets, and each is to be
+held against its document ([unresolved](#unresolved)).
+
+| Thread | M1.6 | M2 | M2.5 | M3 | M4 | M5 | M6 | M8 | From |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Pitch, coarse | 0.35 | 0.4 | 0.45 | 0.5 | 0.7 | 0.8 | 1 | 1.25 | ISO 261, the coarse series |
+| `clearance`, `fine` | 1.7 | 2.2 | 2.7 | 3.2 | 4.3 | 5.3 | 6.4 | 8.4 | ISO 273 |
+| `clearance`, `medium` | 1.8 | 2.4 | 2.9 | 3.4 | 4.5 | 5.5 | 6.6 | 9 | ISO 273 |
+| `clearance`, `coarse` | 2 | 2.6 | 3.1 | 3.6 | 4.8 | 5.8 | 7 | 10 | ISO 273 |
+| `tap` | 1.25 | 1.6 | 2.05 | 2.5 | 3.3 | 4.2 | 5 | 6.8 | the diameter less the pitch, to a drill of the usual sizes (6.75 is 6.8): the drill ISO 2306 gives for a thread of class 6H |
+| `pilot` | 1.28 | 1.6 | 2 | 2.4 | 3.2 | 4 | 4.8 | 6.4 | 0.8 of the diameter, a maker's recommendation for thread-forming screws in a stiff plastic such as ABS |
+| `insert`, the hole | | 3.2 | 3.6 | 4 | 5.6 | 6.4 | 8 | 9.7 | a maker's recommendation for its heat-set inserts for printed parts |
+| `insert`, its length | | 3 | 4 | 5.7 | 8.1 | 9.5 | 12.7 | 12.7 | the same maker's inserts |
+| `"counterbore": "ISO 4762"`, its diameter | 3.5 | 4.4 | 5.5 | 6.5 | 8 | 10 | 11 | 15 | DIN 974-1, row 1, the heads of ISO 4762 without a washer |
+| `"counterbore": "ISO 4762"`, its depth | 2 | 2.4 | 2.9 | 3.4 | 4.4 | 5.4 | 6.4 | 8.6 | the head's height, `k` of ISO 4762, and 0.4, or 0.6 for M8, as the usual tables beside DIN 974-1 give it |
+| `"sink": "ISO 10642"`, its diameter at the face | | | | 6.72 | 8.96 | 11.2 | 13.44 | 17.92 | the head's theoretical diameter, `dk` of ISO 10642, at 90 degrees |
+
+- No insert of M1.6 is in the table: such a hole is an error of the file
+  that says so and says to give the hole the `radius` of the insert's own
+  drawing.
+- The counterbore's depth leaves the head of a screw 0.4 mm (0.6 mm for
+  M8) below the face, and the countersink's diameter leaves the head flush
+  with the face, its top at most at the face: the head of ISO 10642 is its
+  theoretical cone, and the head of every screw of the standard lies inside
+  it.
+
 ### Steps that change the body
 
 | `do` | Fields | Faces |
@@ -323,7 +406,9 @@ mode but `add`.
    are objects of their own.
 
 The report of a built world has, for each object: its steps, each `built`,
-`failed` with its error, or `not tried`; the body's volume and surface area,
+`failed` with its error, or `not tried`, and a hole made by what goes in it
+with the sizes it got ([holes by what goes in them](#holes-by-what-goes-in-them));
+the body's volume and surface area,
 each written with seven figures; the box
 that holds it; the number of faces; whether it is closed; and the number
 of `pieces` it is in. The
@@ -390,7 +475,8 @@ here.
 ```
 
 - An object has `steps`, or it has `file`, and never both (or it is a
-  board: [a board in a world](#a-board-in-a-world)). `file` is the
+  board: [a board in a world](#a-board-in-a-world); or a fastener:
+  [fasteners](#fasteners)). `file` is the
   path of a world file from the folder of the file that names it, with
   forward slashes; it may begin with `../`.
 - `object` names the object of that file whose body is taken. It may be
@@ -477,6 +563,24 @@ a post goes through a board, a lid sits in a wall.
   only touch leave no space that both hold, or faces that close none, and
   the kernel's test tells the second from an intersection that came out
   open.
+- An answer that no two such bodies can give is not taken, whichever of
+  these ways gave it: a space larger than the smaller of the two bodies,
+  and the whole of one body where the box of that body does not lie within
+  the box of the other. The next way is asked, and where none is left, the
+  pair shares space with the `volume` `null`. So it is where two cylinders
+  whose axes are parallel cross, the one off the other's axis, and the
+  lines they cross along end on a flat face, as a screw does that stands
+  off the axis of its hole (D178): measured on 2026-11-29, a rod of radius
+  1.5 that stands from 0.011 to 0.5 mm off the axis of a bore of radius
+  1.51 or 1.7 in a plate is refused by the kernel's intersection where it
+  passes through the plate, and where it stops in a blind bore the
+  intersection is the whole plate. There what the rod loses to the plate is
+  the space they share, and through the plate the pair has the `volume`
+  `null`. The same rod turned by a ten-thousandth of a degree is measured by
+  each of the four ways alike.
+- Where a screw named by a standard shares space with an object that has a
+  thread of the screw's own, what lies within that thread is not counted
+  ([a screw in its thread](#a-screw-in-its-thread)).
 - The card of a world and its open view ask for them with every build:
   the card counts the pairs in its mark, and the view lists each pair and
   draws the space the two share in the colour of a problem
@@ -761,7 +865,8 @@ against what is around it.
 { "name": "pcb", "board": "main.board.json", "at": [0, 0, 4.6], "color": "#1f6f43" }
 ```
 
-- An object has `steps`, or `file`, or `board`, and one of them only.
+- An object has `steps`, or `file`, or `board`, or `fastener`
+  ([fasteners](#fasteners)), and one of them only.
   `board` is the path of a board file, from the folder of the file that
   names it, as `file` is. `object` goes with `file` and not with `board`: a
   board file holds one board.
@@ -904,6 +1009,141 @@ What the solid is, where the list above leaves it open (decided
   (`U1.end`); the panel of numbers shows where the board stands, and no
   step, since a board's steps are in no world file.
 
+## Fasteners
+
+A product is held together by screws, nuts, washers, and standoffs, and a
+standard gives each its sizes. An object of a world may be one of them by
+its name, as a part of a board is a footprint by its name, so that the
+screw that goes into a hole is in the world and is checked with it.
+
+```json
+{ "name": "screw1", "fastener": "M2.5x6 ISO 4762", "at": [30.5, 16.5, 11.1] }
+```
+
+- An object has `steps`, or `file`, or `board`, or `fastener`, and one of
+  them only. `fastener` is one of these names, here of M3:
+  - `"M3x10 ISO 4762"`: a socket head cap screw, 10 long under its head;
+  - `"M3x10 ISO 10642"`: a countersunk screw with a hexagon socket, 10 long
+    with its head;
+  - `"M3 ISO 4032"`: a hex nut;
+  - `"M3 ISO 7089"`: a plain washer;
+  - `"M3x10 standoff"`: a hex standoff 10 long with a thread inside it from
+    end to end, for a screw at each end.
+- The thread is one of those of [holes by what goes in
+  them](#holes-by-what-goes-in-them) that the standard has: ISO 10642 has M3
+  and above. A screw's length is one that its standard gives that thread,
+  from the lengths 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45,
+  50, 55, 60, 65, 70, and 80 (the table below); a standoff is from 1 to 100
+  long, as no standard fixes its length. A name that is none of these is an
+  error of the file at `fastener`, in words that say what is written: the
+  lengths of that thread, the threads of that standard, or the five forms.
+- Its body is built from the standard's sizes in its own directions, its
+  axis along `z`, and then turned and moved by `rotate`, `at`, and `turn` as
+  any object's. `z = 0` is the face of the part it stands on or in, and the
+  screw goes into `−z`:
+  - a socket head cap screw stands on `z = 0`: its head is a cylinder of
+    the head's diameter from `z = 0` up to the head's height, with a hexagon
+    socket in its top, and its shank goes down to `−l`;
+  - a countersunk screw lies in the face: the top of its head is at
+    `z = 0`, the head a cone of 90 degrees below it down to the shank, and
+    the shank goes to `−l`, since its length is with its head;
+  - a nut, a washer, and a standoff lie below `z = 0`, which is their face
+    towards the head of the screw. So a screw put in from above, a washer
+    under its head, and a nut under the part have the same direction, with
+    no turn: the nut stands at the face it bears on under the part, and the
+    washer and the screw stand at one point a washer's thickness above the
+    face the screw goes in from, the washer lying down to that face.
+- A screw's thread is its major diameter, a plain cylinder: no helix, no
+  chamfer at its end, and no rounding under its head. A socket is a
+  hexagon of the standard's size across its flats, as deep as the
+  standard's least depth, flat at its bottom. A nut's and a standoff's
+  hexagon has sharp corners and no chamfers; two of its flats face `−y`
+  and `+y`, and two of its corners lie on `x`. The thread in a nut and a
+  standoff is the hole of its tap drill, as a tapped hole is. A washer's
+  hole is the standard's.
+- Its faces are named as if steps had made it: a screw's `head`
+  (`head.side`; `head.from`, the face of a cap screw's head it bears with,
+  and the top of a countersunk head; `head.to`, the top of a cap screw's
+  head), `socket`, and `shank` (`shank.side`, and `shank.to` its end); a
+  nut's `nut` (`nut.end` the face towards the head, `nut.start` the other,
+  `nut.side.1` to `nut.side.6`) and `thread`; a washer's `washer` and
+  `hole`; a standoff's `standoff` and `thread`.
+- Its colour is the grey of steel, `#8a8f96`, unless `color` says another,
+  and it weighs as steel, 7.85 g a cubic centimetre, unless `density` says:
+  a standoff of nylon is 1.14, one of brass 8.5.
+- It takes part in shared space, nearness, gaps, motion, and mass as every
+  object does. A report gives it `fastener`, the name, and its steps as
+  `built`. Its steps are in no file: the panel of numbers shows where it
+  stands and no step, as for a board, and a selected face of it is told to
+  agents as a face of any object is. An object taken from a world file whose
+  object there is a fastener has `file`, `object`, and `fastener`.
+- A fastener is one of those of the table, or it is written with steps as
+  any part: an insert, a pin, a rivet, a screw of another head or of a fine
+  pitch, and a part bought from a maker are objects of their own.
+
+### A screw in its thread
+
+A screw goes into a thread: the thread of a hole by `tap` or by `pilot`, of
+a nut, or of a standoff. Its major diameter fills that thread, so where a
+screw by ISO 4762 or ISO 10642 shares space with an object that has a hole
+of the screw's own thread, the space they share within the thread of that
+hole is the thread, and no interference.
+
+- The thread of a hole is the space about the hole's axis from a hundredth
+  of a millimetre inside its wall out to a hundredth beyond the thread's
+  major diameter, from two hundredths before `from` to the floor at `to`,
+  or on to two hundredths beyond `to` for a hole that goes through. A
+  hole's copies have their threads, and a hole of an object from a file
+  has its thread where the object stands.
+- So a screw on the axis of a hole of its own thread is no interference,
+  and the world stays `ok`. A screw that goes past the floor of its hole
+  strikes what is below it: what it holds there is an interference of the
+  screw and the object, `π (d/2)²` times how far it goes past. A screw of
+  another thread, a screw off the hole's axis by more than a hundredth of a
+  millimetre, and a screw in a hole by `clearance`, `insert`, or `radius`
+  that is narrower than it share space with that object, which is an
+  interference.
+- The rule is between a screw and an object with a hole of its thread, and
+  for that thread only: a nut and a washer share nothing with each other,
+  and two screws that meet inside a standoff are an interference.
+- A screw and the object of its thread share space all the same, the
+  thread: the pair is not among those `near` lists, and a gap between the
+  two is 0. A gap from a face of the screw, as `screw1.head`, is measured
+  as any gap is.
+- Material that a later step puts back into a hole is not in its thread,
+  whose inner side is the hole's own wall: a screw in it strikes it.
+- What a screw and its object share is measured with the thread taken out
+  of the object, as the volume of any pair is
+  ([objects that share space](#objects-that-share-space)), and the space
+  drawn in the view and in a picture is what is left of it.
+
+The sizes of the fasteners, in millimetres, and where each is from (D178;
+from what the author knows of each standard, to be held against its
+document, [unresolved](#unresolved)):
+
+| Thread | M1.6 | M2 | M2.5 | M3 | M4 | M5 | M6 | M8 | From |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cap screw: head diameter | 3 | 3.8 | 4.5 | 5.5 | 7 | 8.5 | 10 | 13 | ISO 4762, `dk` max of a plain head |
+| Cap screw: head height | 1.6 | 2 | 2.5 | 3 | 4 | 5 | 6 | 8 | ISO 4762, `k` max |
+| Cap screw: socket across | 1.5 | 1.5 | 2 | 2.5 | 3 | 4 | 5 | 6 | ISO 4762, `s` |
+| Cap screw: socket depth | 0.7 | 1 | 1.1 | 1.3 | 2 | 2.5 | 3 | 4 | ISO 4762, `t` min |
+| Cap screw: lengths | 2.5 to 16 | 3 to 20 | 4 to 25 | 5 to 30 | 6 to 40 | 8 to 50 | 10 to 60 | 12 to 80 | ISO 4762, the lengths of each thread |
+| Countersunk: head diameter | | | | 6.72 | 8.96 | 11.2 | 13.44 | 17.92 | ISO 10642, `dk` theoretical max |
+| Countersunk: head height | | | | 1.86 | 2.48 | 3.1 | 3.72 | 4.96 | ISO 10642, `k` max, which is `(dk − d) / 2` |
+| Countersunk: socket across | | | | 2 | 2.5 | 3 | 4 | 5 | ISO 10642, `s` |
+| Countersunk: socket depth | | | | 1.1 | 1.5 | 1.9 | 2.2 | 3 | ISO 10642, `t` min |
+| Countersunk: lengths | | | | 8 to 30 | 8 to 40 | 8 to 50 | 8 to 60 | 10 to 80 | ISO 10642 |
+| Nut: across flats | 3.2 | 4 | 5 | 5.5 | 7 | 8 | 10 | 13 | ISO 4032, `s` |
+| Nut: height | 1.3 | 1.6 | 2 | 2.4 | 3.2 | 4.7 | 5.2 | 6.8 | ISO 4032, `m` max |
+| Washer: hole | 1.7 | 2.2 | 2.7 | 3.2 | 4.3 | 5.3 | 6.4 | 8.4 | ISO 7089, `d1` min |
+| Washer: outside | 4 | 5 | 6 | 7 | 9 | 10 | 12 | 16 | ISO 7089, `d2` max |
+| Washer: thickness | 0.3 | 0.3 | 0.5 | 0.5 | 0.8 | 1 | 1.6 | 1.6 | ISO 7089, `h` |
+| Standoff: across flats | 3.2 | 4 | 5 | 5.5 | 7 | 8 | 10 | 13 | no standard: the nut's of ISO 4032, as makers commonly make them |
+
+A screw's lengths are those of the series above between the two of its
+thread, both with them. The thread inside a nut and a standoff is the
+tap drill of [holes by what goes in them](#holes-by-what-goes-in-them).
+
 ## How near objects come
 
 Parts that fit have a gap between them that was meant: a lid that slides
@@ -945,7 +1185,8 @@ does not say the gap is there.
   grams: 1.24 for a printed part of the usual plastic, 2.7 for aluminium,
   7.85 for steel, 1.85 for a bare board. An object taken from a file
   weighs what that file says, unless the world that uses it says
-  otherwise.
+  otherwise. A fastener weighs as steel, 7.85, unless its object says
+  otherwise ([fasteners](#fasteners)).
 - The report of a check gives each object that is a closed solid its
   `centre`, the middle of its mass for a body of one stuff, where the
   object stands in the world, and, with a density, its `mass` in grams.
@@ -996,6 +1237,10 @@ in:
   place, as `errors`, each with its `path`, `line`, and `message`.
   With `"near": 0.3` the report lists the pairs of objects that come
   nearer than that ([how near objects come](#how-near-objects-come)).
+  A hole by what goes in it has the sizes it got in its step, `hole`, and a
+  fastener its name, `fastener`
+  ([holes by what goes in them](#holes-by-what-goes-in-them),
+  [fasteners](#fasteners)).
   With `"faces": "shell"` the report gives that object its `faceList`:
   for each face of its body the `names` it has, what its surface is
   (`plane`, `cylinder`, `cone`, `sphere`, `torus`, or `other`), and a
@@ -1061,6 +1306,43 @@ in:
   a world that is `ok`, and for one that is not the report that `check`
   prints, with `written`: they write what built all the same, and exit
   with 1.
+- `basehalf --world '{"fastener": "M2.5x8 ISO 4762"}'` says what a
+  fastener is, without a world, as `basehalf --board '{"footprint":
+  "soic8"}'` says what a footprint is ([fasteners](#fasteners)):
+
+  ```json
+  {
+    "ok": true,
+    "fastener": "M2.5x8 ISO 4762",
+    "is": "a socket head cap screw",
+    "standard": "ISO 4762",
+    "thread": "M2.5",
+    "pitch": 0.45,
+    "head": { "diameter": 4.5, "height": 2.5 },
+    "socket": { "across": 2, "depth": 1.1 },
+    "length": 8,
+    "lengths": [4, 5, 6, 8, 10, 12, 16, 20, 25],
+    "box": { "min": [-2.25, -2.25, -8], "max": [2.25, 2.25, 2.5] }
+  }
+  ```
+
+  A countersunk screw has the same fields, its `head` a cone whose
+  `diameter` is at its top; a nut has `across` and `height`, a washer
+  `hole`, `outside`, and `thickness`, and a standoff `across` and
+  `length`; a nut and a standoff have `bore`, the diameter of the hole of
+  their thread. `box` holds the fastener in its own directions, and so says
+  where its `z = 0` is. `standard` says, for a standoff, that no standard
+  fixes its sizes and whose they are. A name that is not read is answered
+  with its error, in the words of the reader of a world file, and exits
+  with 1.
+- `basehalf --world '{"hole": "M2.5"}'` says the holes of a thread
+  ([holes by what goes in them](#holes-by-what-goes-in-them)): its
+  `diameter` and `pitch` with the `standard` they are from, and in
+  diameters `clearance` in each series, `tap`, `pilot`, `insert` with its
+  `length`, and the `counterbore` and the `sink` for the heads of that
+  thread that the standards have, each with the `standard` it is from; a
+  figure that is a maker's says so there. A thread the table does not have
+  is answered with its error and exits with 1.
 
 The command reads the world file and writes only the file named by `out`,
 and it does not need a window of BaseHalf to be open. It refuses an `out`
@@ -1341,8 +1623,8 @@ file, as after any change of it: there is no second state beside the file.
     as a number with at most six decimals. The other two stay as they are
     written, an expression too; an expression in the coordinate that moved
     gives way to the number. An object without `at` is given the list, as
-    the last field before its `steps` or its `file`, on a line of its own
-    where that field has one.
+    the last field before its `steps`, its `file`, its `board`, or its
+    `fastener`, on a line of its own where that field has one.
   - The body stays where the hand left it until the world is built from
     the file. A build that comes while an arrow is dragged ends the drag
     and shows what the file has.
@@ -1459,6 +1741,12 @@ theme's colour of an error, as the strip's words have.
 - The format has no curves drawn freely, no text, and no surface that is
   not one of the solids above or made by rounding, cutting, and hollowing
   them. They come with the steps that need them.
+- The kernel cannot intersect two cylinders whose axes are parallel and
+  that cross, where the lines they cross along end on a flat face: a screw
+  off the axis of its hole, a pin off the axis of a hole it goes through.
+  The space such a pair shares is then measured another way, or is `null`
+  ([objects that share space](#objects-that-share-space)); the pair is an
+  interference all the same.
 
 ## Acceptance criteria
 
@@ -1668,6 +1956,52 @@ theme's colour of an error, as the strip's words have.
     400 builds are spent and `refined` counts in `unrefined` the places
     that were left. In both the report is `ok` and has `refined`, though
     nothing else was found.
+45. Holes by what goes in them for M2, M2.5, and M3: a `clearance` of each
+    series, a `tap`, a `pilot`, and an `insert` have the radius of the
+    table, and what each takes out of a plate is a cylinder of that radius,
+    to a hundred-thousandth of its volume; `"counterbore": "ISO 4762"` has
+    the table's diameter and depth, and `"sink": "ISO 10642"` on M3 the
+    table's diameter at 90 degrees; the report gives each hole its sizes.
+    `"sink": "ISO 10642"` on M2.5, a head by its standard on a `tap`, a
+    `radius` beside a `clearance`, `series` without `clearance`, a thread
+    the table does not have, an insert of M1.6, and an insert's hole less
+    deep than its insert are each an error of the file at its place.
+46. The body of each fastener holds the sizes of its standard: of M2,
+    M2.5, and M3 a cap screw's head is a cylinder of the head's radius from
+    `z = 0` to its height, its socket six flats as far apart as the
+    standard's `s` and its floor the standard's `t` below the top, and its
+    shank a cylinder of the thread's radius down to `−l`; of M3 a
+    countersunk screw's head is a cone from the radius `dk/2` at `z = 0`
+    that narrows by 1 for each millimetre, with its socket, and its shank
+    ends at `−l`; a nut is six flats 5.5 apart from 0 to −2.4 about a bore
+    of 2.5; a washer is between radii 1.6 and 3.5, from 0 to −0.5; a
+    standoff M3x10 is six flats 5.5 apart from 0 to −10 about a bore of
+    2.5. Each has the volume of its sizes and weighs as steel. A name with a
+    length its standard does not give that thread, a nut with a length, and
+    a screw of ISO 10642 below M3 are errors of the file that say what is
+    written.
+47. An M3x10 cap screw put in from the top of a plate 4 thick, through a
+    hole by `clearance`, into a hole by `tap` of a block under the plate, 8
+    deep: no interference, and the world is `ok`. An M3x16 goes 4 past the
+    floor and is an interference of the screw and the block of π × 1.5² × 4
+    = 28.27 mm³, and the world is not `ok`. A nut of M3 under a plate on
+    the screw, and a washer under its head, share nothing with it, and an
+    M3 screw in a tapped hole of M2.5 is an interference.
+48. The case of the seventh trial of an agent, its files as the agent wrote
+    them, with the pilot holes of its four posts made by `"pilot": "M2.5"`
+    and four M2.5x6 cap screws put in from the top of its board into them:
+    `check` is `ok`, with the four screws, none of them in an
+    interference, and the mass of the world larger by theirs; with M2.5x8
+    screws, each strikes its post 1.4 below the floor of its hole, four
+    interferences of the base and a screw of π × 1.25² × 1.4 = 6.872 mm³.
+49. `basehalf --world '{"fastener": "M2.5x8 ISO 4762"}'` and
+    `{"hole": "M2.5"}` answer the sizes and the standards with no world;
+    a fastener or a thread that is not read is answered in words and exits
+    with 1.
+50. An answer of the kernel that no two bodies can give is not taken: a rod
+    that stands 0.5 off the axis of a blind bore, whose intersection with
+    the plate the kernel gives as the whole plate, shares what it loses to
+    the plate.
 
 ## Verification
 
@@ -1836,6 +2170,14 @@ theme's colour of an error, as the strip's words have.
   poses, and with its hinge moved through the header over 3 poses, and
   criterion 30, each before and after the search of every pair that
   moves.
+- Unit tests of holes by what goes in them and of fasteners without the
+  engine (D178): each figure of the two tables as the code holds it, the
+  names of fasteners read and refused, and the reader's errors of
+  criteria 45 and 46 with their places.
+- Tests with the engine's module loaded (D178): criteria 45 (the solid of
+  each hole against its radius), 46, 47, and 50; and of the command in a
+  fixture folder, criterion 48 on the trial's own files with the libraries
+  of boards loaded, and criterion 49.
 
 ## Unresolved
 
@@ -1844,3 +2186,24 @@ None that blocks the first part. The parts named under
 
 - The parameters of a part's file can be changed only in that file's own
   world view, or in Source.
+- The figures of holes by what goes in them and of fasteners (D178) were
+  written from what the author knows, without the documents. Each is to be
+  held against its document before a release relies on it, as D173 held
+  the figures of D168: the coarse pitches against ISO 261; the clearance
+  holes against ISO 273; the tap drills against ISO 2306; the counterbores
+  against DIN 974-1 and the depths beside it; the cap screws, their
+  lengths among them, against ISO 4762; the countersunk screws, their
+  threads from M3 and their lengths, against ISO 10642; the nuts against
+  ISO 4032; the washers against ISO 7089; the pilot holes against a
+  maker's table of thread-forming screws for plastics; and the holes and
+  lengths of inserts, and the across flats of standoffs, against the
+  tables of makers of them.
+- The kernel's intersection of two cylinders whose axes are parallel and
+  that cross (D178): a patch of the kernel, as D174's is, would measure the
+  space a screw off the axis of its hole shares with the part, where it is
+  now `null` through a plate.
+- A hole of a board by what goes in it, as `"clearance": "M2.5"` for a
+  board's mounting hole, belongs to the board file and is not in it.
+- Other fasteners (a button head, a pan head, a fine pitch, a thin nut, a
+  heat-set insert as an object, a standoff with a male end) and threads
+  above M8 come with a product that needs them.

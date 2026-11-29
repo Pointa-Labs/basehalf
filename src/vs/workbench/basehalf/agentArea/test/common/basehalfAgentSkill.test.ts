@@ -268,7 +268,14 @@ suite('BaseHalfAgentSkill', () => {
 				'`pcb.J2`', '`pcb.J2-leads`', '`pcb.board`', 'such a name is one `gaps` takes', '"leads": 3', '"leads": 0', '1.5 mm long', 'IPC J-STD-001', '`J2-leads.end`',
 				'a face that two steps made together has the names of both', '`base.stop.side.3`', '"faces": "base"',
 				'one list at its top and not under each object', 'At most 20 walls of an object', '`thinWalls`',
-				'A positive angle about `x` takes `+y` towards `+z`', '"around": "-x"']
+				'A positive angle about `x` takes `+y` towards `+z`', '"around": "-x"',
+				// What an agent who wrote "M2.5 self-tapping screws, 2.1 mm pilot holes" by hand could not ask for (D178): holes by
+				// what goes in them, the sizes the report gives them, fasteners by their standards and where they stand, the thread
+				// that is no interference, and the two forms of the command that say what they are.
+				'"clearance": "M3"', '"series": "fine"', '"tap": "M3"', '"pilot": "M2.5"', '"insert": "M3"', '"M3x4"', 'ISO 273', '"counterbore": "ISO 4762"', '"sink": "ISO 10642"',
+				'"hole": { "clearance": "M3"', '{"hole": "M3"}', '"fastener": "M3x10 ISO 4762"', '"M3x10 ISO 10642"', '"M3 ISO 4032"', '"M3 ISO 7089"', '"M3x10 standoff"',
+				'`z = 0` is the face of the part it goes in from', '`at` the `from` of its hole', 'weighs as steel', 'which is no interference', 'past the floor of its hole',
+				'{"fastener": "M3x10 ISO 4762"}']
 				.filter(word => !section.includes(word)),
 			holdsWithoutAWorkspace: body.includes('a note\'s `upstream` list and about worlds and boards applies')
 		}, {
