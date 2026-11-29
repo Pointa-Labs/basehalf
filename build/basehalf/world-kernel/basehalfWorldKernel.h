@@ -95,7 +95,12 @@ int bh_bounds(int body);
 int bh_measure(int body, double accuracy);
 
 // Answers with 1 number: the volume of the space two bodies both hold, to the
-// relative accuracy asked for, and 0 when they share none. Both bodies are closed solids.
+// relative accuracy asked for, and 0 when they share none. Both bodies are closed
+// solids. That space may be in pieces that meet along an edge, as where a round
+// hole of one is tangent to a flat face of the other, and is measured all the same.
+// Where the kernel leaves faces that close no space, which an open result does, and
+// which two bodies that only touch can leave, it fails with "what the two hold is
+// not a closed solid": how the two lie (bh_distance) tells which.
 int bh_shared(int body, int other, double accuracy);
 // The plain surface of each face, in the order of bh_faces. Answers with 9 numbers
 // for each: what it is as bh_faces says it, and for a plain surface a point of its

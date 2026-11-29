@@ -8897,3 +8897,91 @@ the engine to its author; this decision and the details below are the author's.
 - The figures of the specification have their places, and those that no document was read for say so: the packages
   other than the SOT25, the ultraviolet and infrared lights, yellow, orange, amber, and the yellowish green, the resistors
   of 01005, 0201, 1210, and 2010 and through the board, and the button.
+
+## D174 — The space two bodies share is measured where it is in pieces that meet along an edge, and the kernel keeps the piece beside a hole that a face touches (NEW, 2026-11-29)
+
+**Decision.** BaseHalf patches the boolean of the kernel: where a curve of an intersection leaves the edge of a hole in
+a face from a point where it touches that edge, the test of a point of the curve against the hole's loop takes a point
+outside that loop for the face's side of it, as the kernel's classification of a point does (patch 0003 under
+`build/basehalf/world-kernel/patches`). The operation layer's `bh_shared` measures the space two bodies share also
+where that space is in pieces that meet along an edge, and fails in words where the kernel's intersection has faces that
+close no space, so that no caller takes an open result for nothing shared. The builder measures shared space by it,
+as finely as a body, and by D172's other ways where it fails. The version of the module's operations is 7.
+[Worlds, "Objects that share space"](specs/worlds.md#objects-that-share-space) is the specification, and the kernel's
+[README](../build/basehalf/world-kernel/README.md) the record of the patch.
+
+**Why.** D172 found the kernel's intersection of the lid of a hinged case and a stop behind it open from 105 to 130
+degrees, and measured the space they share other ways there. The cause was two things, and the second made the other
+ways wrong too.
+- The intersection was not open. The side of the lid's round opening, from x = −8 to 0, is tangent to the stop's side
+  x = −8, so that where the opening crosses the stop the space the two share narrows to nothing along the line where
+  they touch. The kernel holds that space as one body of two pieces that have the line as an edge of both: closed,
+  though it is no manifold solid, which is what that space is. The layer took a body for closed only where the kernel
+  calls it a manifold solid, and the kernel's call for mass properties refuses any other; its sum over the faces of the
+  solid measures it, within 0.0001 mm³ of the difference at every degree.
+- The boolean lost a piece beside that line. Where an end of the line lies within about 0.16 mm of a face of the stop,
+  the curve where the stop's side meets a face of the lid leaves the opening's edge from the point of touch and ends
+  before `SmFace::SectorClassifyCurveOn` (`SMLib/src/SmFace.cpp`) can tell by stepping along the two which side of the
+  edge it goes. Its fallback then tests a point of the curve against the opening's loop as if that loop bounded the face
+  from outside, and took a point outside the opening for outside the face. That piece of the intersection was dropped,
+  and with it the space beside it: at 112.3 degrees the intersection and both differences agreed on 107.24 mm³ where the
+  two share 108.19, so D172's agreement of the ways did not show it; at 126 the lid less the stop came out open with 4
+  faces, and the union was refused at 27 of 501 tenths of a degree. The case's `check` said 72.24 mm³ at 126 degrees,
+  where the lid and the stop share 72.42.
+
+The owner left the professional details of the engine to its author on 2026-11-29; this decision and its reasons are
+the author's, and the owner gave none of them.
+
+**How the details were set.**
+- **What is true.** The volume is held against one worked out without the kernel: across the lid's thickness, its
+  material inside the stop less the chord of the opening, whose integral along the lid is in closed form. The kernel's
+  ways agreeing is no test where they lose the same piece.
+- **Closed.** A body is closed where every face has solid on one side and empty space on the other: a missing face lets
+  the solid out into the space around the body, which is then on both sides of the faces beside the gap. The kernel's
+  `SmApiBrepComputeVolume` sums over the faces of the solid and needs no manifold solid.
+- **The patch** takes the rule of `SmFace::PointClassify`, the kernel's own test of a point: inside the outer loop, and
+  outside every inner one. It is two lines of logic in the fallback of one function, which runs only where stepping
+  could not tell. Built for this computer from the same sources, without fused multiply-adds as the module is, 1500
+  booleans without such a touch are the same to the last figure, and so is every measurement of patches 0001 and 0002;
+  the counts of the random cases below and of what was considered were measured the same way.
+- **Where `bh_shared` fails.** An open intersection and two bodies that only touch both leave faces that close no space,
+  and the kernel's test of how the two lie tells them apart, as in D172; so does it where the kernel refuses the
+  intersection. A difference that leaves nothing counts only where one body is inside the other: of two that cross,
+  the kernel's saying that one takes the other away whole is wrong, and it says so of the stop less the lid at 5 of 501
+  angles.
+- **How finely.** D172 measured the intersection to a thousandth of itself; the space is now measured to a millionth,
+  as a body is, so that the ways agree to 0.001 mm³ as criterion 39 asks. It costs 1.8 ms a pair here, 7.4 where it
+  was 5.6.
+- **The version** is raised: `bh_shared` fails where it answered 0, and answers a volume where it answered 0.
+
+**Considered.**
+- Leaving the kernel as published and measuring by a difference, as D172 does: a difference loses the same piece.
+- Splitting the space along the line of touch into two manifold solids: the line is an edge of both pieces, and the
+  kernel's body of two pieces with an edge between them is that space as it is.
+- Trusting a point of the fallback only once it is clear of the hole's edge by the kernel's tolerance: it moved the near
+  cases that fail more than it removed them, two fewer of the stop less the lid where the opening touches the stop's
+  side, and one more intersection and one more difference refused where the opening is 0.0000001 mm smaller.
+- A smaller distance within which the boolean gathers points of intersection: the piece lost at 126 degrees stayed lost
+  at half a micrometre, and the failures of the stop less the lid stayed at a tenth of one.
+
+**Consequences.**
+- At every degree from 0 to 150 the space the case's lid and stop share is measured, a closed solid at each, within
+  0.0002 mm³ of the volume worked out by integration. At every tenth of a degree from 95 to 145, the intersection, the
+  lid less the stop, and the union are each a closed solid within 0.0003 mm³ of it; before, 5, 5, and none were wrong
+  by up to 0.99 mm³, and 9, 9, and 27 were no closed solid.
+- The stop less the lid is right wherever it is a closed solid, where it was wrong at 14 of those 501 angles, and is
+  not one at 8, where an edge of the stop meets a face of the lid within 0.0003 mm of the opening's edge: 3 are open,
+  and at 5 the kernel says that nothing is left. Over 7500 plates with holes that the side of a box touches, the four
+  results agree in 7484 where they did in 7413, and the box less the plate is wrong in 4 where it was in 11. Those
+  near cases are the kernel's, not fixed in this round.
+- Where a round face crosses a flat one by less than about a hundred-thousandth of a millimetre, within the kernel's
+  tolerance, one or two of the four results often fail, and the space shared is then measured by another. With the
+  stop's side placed anywhere from 0.001 mm clear of the opening to 0.001 mm into it, seven placements, the space
+  shared is within 0.0003 mm³ of the volume worked out by integration at each of the 501 angles.
+- D172's results stand: the hinge's limit 53.13 with the touch at 53.1301, the case's limit 97.07 within 0.01 (97
+  within 0.1), and the lip's least gap 0.1081 mm at 3.19 degrees (3.2 within 0.1).
+- Measured on 2026-11-29 on one machine while it was busy, the median of several runs in one process: building the
+  case's base, lid, and the case at 110 degrees takes 158, 65, and 350 ms as before, and its report 80 ms where it took
+  108, since the intersection is measured as it is. The case over 16 poses with two gaps and `near` of 0.5 takes 1.30 s
+  for the poses where it took 1.39, and with one gap 0.56 s where it took 0.65; the work between the poses is as
+  before. The module is 1118 bytes larger, and a build of it from nothing takes 16 s.

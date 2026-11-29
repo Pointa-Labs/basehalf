@@ -15,7 +15,7 @@ import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
  */
 
 /** The version of the module's operations that this code calls. */
-export const BASEHALF_WORLD_KERNEL_VERSION = 6;
+export const BASEHALF_WORLD_KERNEL_VERSION = 7;
 
 /** The operations the module exports, by the names of the header without `bh_`'s underscore before them. */
 interface IKernelExports {

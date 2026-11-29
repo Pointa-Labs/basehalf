@@ -6,7 +6,7 @@
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
 import { BASEHALF_WORLD_BOARD_COLOR, BASEHALF_WORLD_HOLE_REACH, BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldHoleStep, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
-import { BASEHALF_WORLD_KERNEL_ALL_TAKEN, BASEHALF_WORLD_KERNEL_NOTHING_SHARED, BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
+import { BASEHALF_WORLD_KERNEL_ALL_TAKEN, BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 import { baseHalfWorldThinWalls } from './basehalfWorldThin.js';
@@ -522,43 +522,41 @@ export class BaseHalfWorldBuilder {
 	}
 
 	/**
-	 * The volume of the space two closed bodies both hold. Where the kernel's
-	 * intersection of them comes out open, and its own test of how two bodies
-	 * lie says they share space, it is what the first loses when the second is
-	 * taken out of it, or what the second loses, or what the two lose when they
-	 * are united: the first of these that is a closed solid. NaN where none is.
+	 * The volume of the space two closed bodies both hold, as the kernel's
+	 * intersection of them holds it, also where that space is in pieces that
+	 * meet along an edge. Where the intersection is no closed solid, or the
+	 * kernel cannot make it, and the kernel's own test of how two bodies lie
+	 * says they share space or that one is inside the other, it is what the
+	 * first loses when the second is taken out of it, or what the second
+	 * loses, or what the two lose when they are united: the first of these
+	 * that is a closed solid. NaN where none is. Each is measured as finely as
+	 * a body is, so that the ways agree.
 	 */
 	private sharedVolume(first: IBaseHalfWorldBuiltObject, second: IBaseHalfWorldBuiltObject): number {
 		const a = first.body!, b = second.body!;
-		let both: BaseHalfWorldBody;
 		try {
-			both = this.kernel.combine(a, b, 'keep');
+			return this.kernel.shared(a, b, BASEHALF_WORLD_MEASURE_ACCURACY);
 		} catch (error) {
-			// Two bodies that only touch, or are apart, leave nothing that both hold.
-			if (error instanceof BaseHalfWorldKernelError && error.message === BASEHALF_WORLD_KERNEL_NOTHING_SHARED) {
-				return 0;
+			// Faces that close no space (BASEHALF_WORLD_KERNEL_SHARED_OPEN) are an open intersection, or what two
+			// bodies that only touch leave, and how the two lie tells which; as it does where the kernel refused the intersection.
+			if (!(error instanceof BaseHalfWorldKernelError)) {
+				throw error;
 			}
-			throw error;
 		}
-		try {
-			if (this.kernel.bounds(both).closed) {
-				return this.kernel.measure(both, 1e-3).volume;
-			}
-		} finally {
-			this.kernel.release(both);
-		}
-		if (this.kernel.distance(a, b).lies !== 'sharing') {
+		const lies = this.kernel.distance(a, b).lies;
+		if (lies === 'apart' || lies === 'touching') {
 			return 0;
 		}
 		const whole = (object: IBaseHalfWorldBuiltObject) => this.measure(object)?.volume ?? NaN;
-		// What is left of a body when another is taken out of or added to it, where that is a closed solid; 0 where nothing is left.
+		// What is left of a body when another is taken out of or added to it, where that is a closed solid; 0 where nothing
+		// is left. Of two bodies that cross each other, neither takes the other away whole: the kernel saying so is wrong.
 		const left = (one: BaseHalfWorldBody, other: BaseHalfWorldBody, mode: 'cut' | 'add'): number | undefined => {
 			let rest: BaseHalfWorldBody;
 			try {
 				rest = this.kernel.combine(one, other, mode);
 			} catch (error) {
 				if (error instanceof BaseHalfWorldKernelError) {
-					return error.message === BASEHALF_WORLD_KERNEL_ALL_TAKEN ? 0 : undefined;
+					return error.message === BASEHALF_WORLD_KERNEL_ALL_TAKEN && lies === 'inside' ? 0 : undefined;
 				}
 				throw error;
 			}

@@ -19,12 +19,17 @@ export type BaseHalfWorldBody = number;
 export class BaseHalfWorldKernelError extends Error { }
 
 /**
- * The reasons of the module's `bh_combine` for a result with nothing in it
- * (`build/basehalf/world-kernel/basehalfWorldKernelChanges.cpp`): two bodies
- * that share no space, and a body that the other takes away whole.
+ * The reason of the module's `bh_combine` for a difference with nothing in it
+ * (`build/basehalf/world-kernel/basehalfWorldKernelChanges.cpp`): a body that
+ * the other takes away whole.
  */
-export const BASEHALF_WORLD_KERNEL_NOTHING_SHARED = 'the solid and the body share no space';
 export const BASEHALF_WORLD_KERNEL_ALL_TAKEN = 'the solid takes the whole body away';
+/**
+ * The reason of the module's `bh_shared` where the kernel's intersection of two
+ * bodies has faces that close no space: an open result, or what two bodies that
+ * only touch can leave. It is never taken for nothing shared.
+ */
+export const BASEHALF_WORLD_KERNEL_SHARED_OPEN = 'what the two hold is not a closed solid';
 
 /** One piece of a profile's outline, in the two directions of its plane. */
 export type BaseHalfWorldOutlinePiece =
@@ -133,7 +138,12 @@ export interface IBaseHalfWorldKernel {
 	bounds(body: BaseHalfWorldBody): IBaseHalfWorldBounds;
 	/** The volume and the area to a relative accuracy; the finer, the longer it takes. */
 	measure(body: BaseHalfWorldBody, accuracy: number): IBaseHalfWorldMeasure;
-	/** The volume of the space two closed bodies both hold, to a relative accuracy; 0 when they share none. */
+	/**
+	 * The volume of the space two closed bodies both hold, to a relative accuracy;
+	 * 0 when they share none. That space may be in pieces that meet along an edge.
+	 * Fails with {@link BASEHALF_WORLD_KERNEL_SHARED_OPEN} where the kernel's
+	 * intersection of the two has faces that close no space.
+	 */
 	shared(body: BaseHalfWorldBody, other: BaseHalfWorldBody, accuracy: number): number;
 	/** The least distance between faces of one body and faces of another, by their places in `faces`; no place means every face of that body. */
 	gap(body: BaseHalfWorldBody, faces: readonly number[], other: BaseHalfWorldBody, otherFaces: readonly number[]): IBaseHalfWorldGap;

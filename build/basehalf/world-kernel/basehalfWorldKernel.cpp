@@ -304,7 +304,7 @@ extern "C"
 
 int bh_version(void)
 {
-	return 6;
+	return 7;
 }
 
 void bh_release(int body)
