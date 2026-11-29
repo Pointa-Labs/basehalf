@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_MODEL_OPTIONAL_PINS, BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoard } from './basehalfBoardFormat.js';
 import { baseHalfBoardElectricalOf } from './basehalfBoardRatings.js';
 
@@ -35,7 +35,9 @@ export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCir
 		// enable, and for a microcontroller every pin the part names.
 		const known = model.is === 'supply' ? [...model.volts.keys(), ...model.cc ?? []]
 			: model.is === 'regulator' && model.enable !== undefined ? [...BASEHALF_BOARD_MODEL_PINS.regulator, model.enable]
-				: model.is === 'chip' || model.is === 'logic' ? [...part.pins.keys()] : BASEHALF_BOARD_MODEL_PINS[model.is];
+				: model.is === 'chip' || model.is === 'logic' ? [...part.pins.keys()]
+					// A bridge's enable and a step driver's enable and pins of microsteps are known where the part names them.
+					: [...BASEHALF_BOARD_MODEL_PINS[model.is], ...(BASEHALF_BOARD_MODEL_OPTIONAL_PINS[model.is] ?? []).filter(pin => part.pins.has(pin))];
 		const nodes = new Map<string, string>();
 		// A button that says which two pins it joins has those where the model knows pads 1 and 2.
 		const meant = model.is === 'button' && model.between ? new Map([['1', model.between[0]], ['2', model.between[1]]]) : undefined;

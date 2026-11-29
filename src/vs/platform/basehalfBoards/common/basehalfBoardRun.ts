@@ -3,11 +3,13 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { BaseHalfBoardActuators, IBaseHalfBoardActuatorNow, IBaseHalfBoardRunActuator, IBaseHalfBoardRunWorld, baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer, IBaseHalfBoardRunDevice, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
-import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
+import { BaseHalfBoardTrace } from './basehalfBoardTrace.js';
 
 /**
  * A run of a board (docs/specs/board-running.md): the microcontroller's
@@ -20,8 +22,13 @@ import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoar
 
 /** What the circuit hears from the microcontroller while it runs. */
 export interface IBaseHalfBoardChipEvents {
-	/** A pin began to drive, stopped, or changed what it drives or how it reads. */
-	pinsChanged(): void;
+	/**
+	 * A pin began to drive, stopped, or changed what it drives or how it
+	 * reads. `pins` are the pins that changed where the chip knows them: an
+	 * output that went from one level to the other, as a step driver's STEP
+	 * does many thousand times a second; without them, anything may have.
+	 */
+	pinsChanged(pins?: readonly string[]): void;
 	/** The firmware read these pins. */
 	read(pins: readonly string[]): void;
 	/** The chip's serial port sent a byte. */
@@ -224,9 +231,26 @@ export interface IBaseHalfBoardRunReport {
 	readonly analog?: Readonly<Record<string, IBaseHalfBoardRunAnalog>>;
 	/** The currents of the run, for a board with a supply. */
 	readonly currents?: IBaseHalfBoardRunCurrents;
+	/** The actuators by their parts' names, for a board that has some (docs/specs/world-running.md, "In a board's report"). */
+	readonly actuators?: Readonly<Record<string, IBaseHalfBoardRunActuator>>;
 	readonly findings: readonly IBaseHalfBoardRunFinding[];
 	readonly notModelled: string;
 }
+
+/**
+ * What a world sets of an input part of a board (docs/specs/world-running.md,
+ * "Senses"): a button closed or open, where a potentiometer's wiper stands,
+ * and how many cycles an encoder has made.
+ */
+export type BaseHalfBoardSensed =
+	| { readonly is: 'closed'; readonly closed: boolean }
+	| { readonly is: 'wiper'; readonly wiper: number }
+	| { readonly is: 'cycles'; readonly cycles: number };
+
+/** The steps in a second, by which the end of a step is worked out from its count without adding up a millisecond's error. */
+const STEPS_A_SECOND = 1000;
+/** The steps of a run in which what follows time is followed when nothing else changes, in seconds: a millisecond (docs/specs/world-running.md, "The run"). */
+export const BASEHALF_BOARD_RUN_STEP = 1 / STEPS_A_SECOND;
 
 /** A finding while a run goes, with where a view shows it. The report of a run leaves the pins out. */
 export interface IBaseHalfBoardRunnerFinding extends IBaseHalfBoardRunFinding {
@@ -275,6 +299,12 @@ export interface IBaseHalfBoardRunnerOptions {
 	readonly analog?: ReadonlyMap<string, number>;
 	/** The temperature of the air around the board, in degrees Celsius, at which the heat a regulator takes is rated: 25 unless given. */
 	readonly ambient?: number;
+	/**
+	 * The world the board runs in (docs/specs/world-running.md, "The run"),
+	 * which hears each move of an actuator and answers how far it goes. A
+	 * board that runs alone has none, and its actuators are free.
+	 */
+	readonly world?: IBaseHalfBoardRunWorld;
 }
 
 /** What a watched net or signal did: how many times it changed, and the first of its changes, each with its time in seconds. */
@@ -333,6 +363,17 @@ export interface IBaseHalfBoardRunner {
 	 * ends there.
 	 */
 	readonly unknown: readonly IBaseHalfBoardRunUnknown[];
+	/** The actuators of the board, by their parts' names, in the order of the file: its motors, steppers, and servos. */
+	readonly actuators: readonly string[];
+	/** What an actuator does now, with the current a motor carries from its pin 1 to its pin 2 where the currents are worked out. */
+	actuator(part: string): (IBaseHalfBoardActuatorNow & { readonly amps?: number }) | undefined;
+	/**
+	 * Sets an input part from the world it runs in (docs/specs/world-running.md,
+	 * "Senses"), at a time in seconds: at once where the time is now or past,
+	 * or while the board itself runs, and at that time where it is to come. A
+	 * part that the sense is not for is not set.
+	 */
+	sense(part: string, value: BaseHalfBoardSensed, at: number): void;
 	/** Ends the run where it is, and says what the board did. A runner that has reported runs no further. */
 	report(): IBaseHalfBoardRunReport;
 }
@@ -349,92 +390,6 @@ function seconds(value: number): number {
 /** How often something happens in a second, with four figures. */
 function hertz(value: number): number {
 	return Number(value.toPrecision(4));
-}
-
-/**
- * What a thing that is on and off did: the times it came on, and for a
- * regular one how often and how much of the time, both over the span from
- * its first coming on to its last (D175).
- */
-class Trace {
-	private readonly spans: [number, number][] = [];
-	private count = 0;
-	private since: number | undefined;
-	private total = 0;
-	private first: number | undefined;
-	private last: number | undefined;
-	/** How long it had been on when it first came on, and when it last came on: what lies between is its time on within the span. */
-	private totalAtFirst = 0;
-	private totalAtLast = 0;
-	/** The longest and the shortest time from one coming on to the next. */
-	private longest = 0;
-	private shortest = Infinity;
-	private started = false;
-
-	/** @param countsFirst Whether being on from the start counts as coming on: it does for a light, and not for a net, which rises only from low. */
-	constructor(private readonly countsFirst: boolean) { }
-
-	set(on: boolean, at: number): void {
-		const first = !this.started;
-		this.started = true;
-		if (on === (this.since !== undefined)) {
-			return;
-		}
-		if (on && first && !this.countsFirst) {
-			this.since = at;
-			return;
-		}
-		if (on) {
-			this.since = at;
-			this.count++;
-			if (this.last !== undefined) {
-				this.longest = Math.max(this.longest, at - this.last);
-				this.shortest = Math.min(this.shortest, at - this.last);
-			}
-			if (this.first === undefined) {
-				this.first = at;
-				this.totalAtFirst = this.total;
-			}
-			this.last = at;
-			this.totalAtLast = this.total;
-		} else {
-			this.total += at - this.since!;
-			if (this.spans.length < BASEHALF_BOARD_RUN_LIST_MOST) {
-				this.spans.push([seconds(this.since!), seconds(at)]);
-			}
-			this.since = undefined;
-		}
-	}
-
-	get times(): number {
-		return this.count;
-	}
-
-	/** Whether it is on now. */
-	get on(): boolean {
-		return this.since !== undefined;
-	}
-
-	/** How long it was on up to a time, in seconds. */
-	onFor(at: number): number {
-		return this.total + (this.since !== undefined ? Math.max(0, at - this.since) : 0);
-	}
-
-	/**
-	 * Ends the trace at the end of the run: its spans, and over the span from
-	 * its first coming on to its last its frequency and its duty, the share
-	 * of that span it was on.
-	 */
-	end(at: number): { readonly spans: readonly (readonly [number, number])[]; readonly frequency: number | undefined; readonly duty: number | undefined; readonly from: number | undefined; readonly to: number | undefined; readonly regular: boolean } {
-		this.set(false, at);
-		const span = this.last !== undefined && this.first !== undefined ? this.last - this.first : 0;
-		const frequency = this.count >= 3 && span > 0 ? (this.count - 1) / span : undefined;
-		// Regular: no gap between two comings-on differs from another by more than a hundredth.
-		const regular = frequency !== undefined && this.longest - this.shortest <= this.longest * 0.01;
-		// It is off just before it comes on, so what it was on between its first and its last coming on is the difference.
-		const duty = frequency !== undefined ? (this.totalAtLast - this.totalAtFirst) / span : undefined;
-		return { spans: this.spans, frequency, duty, from: this.first, to: this.last, regular };
-	}
 }
 
 /** A clock of the board while it runs. */
@@ -633,6 +588,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const currents = circuit.electrical && circuit.parts.some(part => part.model.is === 'supply')
 		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, chipPowered: powered, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)), ambient: options.ambient })
 		: undefined;
+	// The actuators, which a world the board runs in hears and holds (docs/specs/world-running.md). A board without one has
+	// nothing of them: it runs as before.
+	const actuators = new BaseHalfBoardActuators(circuit, options.world, currents?.worked === true, (kind, where, at, message, pins) => found({ kind, where, at: seconds(at), message }, pins));
 
 	// The parts on the I2C bus: all of them for the report, and on the bus those that can answer.
 	const chipPins = chipPart ? BASEHALF_BOARD_CHIP_PINS[chipPart.model.chip] : undefined;
@@ -698,15 +656,37 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const sent: { readonly at: number; readonly text: string; taken: number }[] = [];
 	const arriving: { taken: number }[] = [];
 
-	const lights = new Map<string, Trace>(circuit.parts.filter(part => part.model.is === 'led').map(part => [part.name, new Trace(true)]));
+	const lights = new Map<string, BaseHalfBoardTrace>(circuit.parts.filter(part => part.model.is === 'led').map(part => [part.name, new BaseHalfBoardTrace(true, BASEHALF_BOARD_RUN_LIST_MOST)]));
 	const serial = new Map<string, { baud: number; text: string; sent: number }>();
 	const pressed = new Set<string>();
+	// What a person holds down, and what a world closes, a button or a contact of an encoder (docs/specs/world-running.md,
+	// "Controls" and "Senses"): a button is pressed while either holds it.
+	const heldDown = new Set<string>();
+	const closedBySense = new Set<string>();
+	const repress = () => {
+		pressed.clear();
+		heldDown.forEach(part => pressed.add(part));
+		closedBySense.forEach(part => pressed.add(part));
+	};
+	/** What a world set of an input part while the board ran, applied when what it was doing has been worked out; and what it set for a time to come, in the order of the times. */
+	const pending: (() => boolean)[] = [];
+	const scheduled: { readonly at: number; readonly apply: () => boolean }[] = [];
+	/** Whether the board is running now: what a world sets meanwhile waits for the moment to be worked out. */
+	let busy = 0;
+	/** The next step of following what follows time, as a count of steps. */
+	let step = 1;
+	/** The pins of the chip on a net that nothing but the inputs of actuators read, on which a change of level changes no current. */
+	let quietPins = new Set<string>();
+	/** What each pin of the chip did when the circuit was last worked out, or since on a quiet net. */
+	let pinStates = new Map<string, BaseHalfBoardPinState>();
+	/** The levels of the nets of quiet pins that changed since the circuit was last worked out, which it does not have. */
+	const quietLevels = new Map<string, BaseHalfBoardLevel>();
 	// The nets a pin of the chip or an output of logic is on, each with what it did.
-	const nets = new Map<string, Trace>();
+	const nets = new Map<string, BaseHalfBoardTrace>();
 	const traceOf = (node: string) => {
 		let trace = nets.get(node);
 		if (!trace) {
-			trace = new Trace(false);
+			trace = new BaseHalfBoardTrace(false, BASEHALF_BOARD_RUN_LIST_MOST);
 			nets.set(node, trace);
 		}
 		return trace;
@@ -799,15 +779,25 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		return changed;
 	};
 
-	const solve = () => {
+	/** The logic and the bridges take the levels of their inputs: answers whether an output of either changed what it does. */
+	const settleParts = (): boolean => {
+		const logicChanged = logics.length > 0 && runLogic();
+		const bridgesChanged = actuators.drive(node => state.level(node), others);
+		return logicChanged || bridgesChanged;
+	};
+
+	const solveOnce = () => {
 		behind = false;
+		quietLevels.clear();
 		const states = new Map<string, BaseHalfBoardPinState>();
 		for (const pin of chip?.pins ?? []) {
 			states.set(pin, chip!.pin(pin));
 		}
-		// The circuit and the logic change each other until both rest: an output of logic may be an input of logic.
+		pinStates = states;
+		// The circuit and the logic change each other until both rest: an output of logic may be an input of logic, and so
+		// is a bridge's.
 		state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
-		for (let round = 0; logics.length > 0 && runLogic(); round++) {
+		for (let round = 0; settleParts(); round++) {
 			if (round === ROUNDS) {
 				for (const each of logics) {
 					if (!each.stopped) {
@@ -818,14 +808,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 			}
 			state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
+			if (round > ROUNDS) {
+				break;
+			}
 		}
 		const at = now();
 		for (const { pins, ...finding } of state.findings) {
 			found({ ...finding, at: seconds(at) }, pins ?? []);
 		}
 		// The run is in this state of its currents from now on: a state that is new is worked out, once. Its lights are lit
-		// by their currents where those are worked out, and by the levels where they are not.
-		for (const { pins, ...finding } of currents?.enter(at, states, others, pressed, state) ?? []) {
+		// by their currents where those are worked out, and by the levels where they are not. What follows time, as a
+		// motor's turning, is a state's too.
+		for (const { pins, ...finding } of currents?.enter(at, states, others, pressed, state, actuators.any ? actuators.variables() : undefined) ?? []) {
 			found({ ...finding, at: seconds(at) }, pins);
 		}
 		litNow = currents?.lit() ?? state.lit;
@@ -880,6 +874,37 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		for (const net of watchedNets) {
 			watch(net, state.level(net), at);
 		}
+		// What the steppers and the servos read now: a step moves its joints at once, and what a world senses of them waits in
+		// `pending` for this moment to be worked out again, as does a servo that begins to move, which draws.
+		return actuators.read(node => state.level(node), at);
+	};
+
+	/**
+	 * Works the circuit out at the moment the run is at, after a change. At a
+	 * moment that is the run's own (a change of the circuit, the end of a
+	 * step), what follows time is first followed to it, with the circuit as it
+	 * was; one where the circuit is only asked again is not such a moment, so
+	 * that a run is the same however often it is asked. What a world sets
+	 * meanwhile is applied at the same moment.
+	 */
+	const solve = (natural = true) => {
+		busy++;
+		try {
+			if (natural && actuators.follows) {
+				actuators.follow(now(), part => currents?.motor(part));
+			}
+			for (let round = 0; ; round++) {
+				for (const apply of pending.splice(0)) {
+					apply();
+				}
+				const again = solveOnce();
+				if ((pending.length === 0 && !again) || round > ROUNDS) {
+					break;
+				}
+			}
+		} finally {
+			busy--;
+		}
 	};
 
 	/** The output of logic that is not known on the net of a pin, if there is one. */
@@ -918,7 +943,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 
 	if (powered && chipPart) {
 		chip = makeChip(chipPart.model.chip, clock, firmware ?? new Uint8Array(0), {
-			pinsChanged: solve,
+			pinsChanged: pins => {
+				if (!quietChange(pins)) {
+					solve();
+				}
+			},
 			read: pins => {
 				for (const pin of pins) {
 					// A pin that the chip itself has taken since, as its serial port takes its sending pin, reads nothing of the net.
@@ -997,6 +1026,20 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 			}
 		});
+		// The pins on a net that nothing but the inputs of actuators read (a step driver's STEP and DIR, a servo's SIG), or
+		// nothing at all: a change of their level changes no current (docs/specs/world-running.md, "A stepper").
+		const readers = actuators.readers;
+		const onNode = new Map<string, string[]>();
+		for (const part of circuit.parts) {
+			for (const [pin, node] of part.nodes) {
+				onNode.set(node, [...onNode.get(node) ?? [], `${part.name}.${pin}`]);
+			}
+		}
+		const watchedNodes = new Set(options.watch ?? []);
+		quietPins = new Set(chip.pins.filter(pin => {
+			const node = nodeOfChipPin(pin), own = `${chipPart.name}.${pin}`;
+			return !watchedNodes.has(node) && (onNode.get(node) ?? []).every(on => on === own || (readers.get(node) ?? []).includes(on));
+		}));
 	}
 	if (powered) {
 		solve();
@@ -1050,12 +1093,83 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			behind = true;
 		}
 	};
-	/** The circuit as it is now, worked out again where a quiet clock has gone on since. */
+	/** The circuit as it is now, worked out again where a quiet clock, or a pin on a quiet net, has gone on since. That is no moment of the run's own. */
 	const current = () => {
 		if (behind) {
-			solve();
+			solve(false);
 		}
 		return state;
+	};
+
+	/**
+	 * A change of pins that are all on quiet nets, each from one level to the
+	 * other, as a step driver's STEP: the circuit's currents and every other
+	 * level stay as they are, so only the nets' rises and the actuators that
+	 * read them are told. Answers whether the change was such.
+	 */
+	const quietChange = (pins: readonly string[] | undefined): boolean => {
+		if (!pins || pins.length === 0 || quietPins.size === 0) {
+			return false;
+		}
+		for (const pin of pins) {
+			const before = pinStates.get(pin), after = chip!.pin(pin);
+			if (!quietPins.has(pin) || (before !== 'high' && before !== 'low') || (after !== 'high' && after !== 'low')) {
+				return false;
+			}
+		}
+		const at = now();
+		for (const pin of pins) {
+			const after = chip!.pin(pin) as 'high' | 'low';
+			pinStates.set(pin, after);
+			const node = nodeOfChipPin(pin);
+			quietLevels.set(node, after);
+			if (chipPart!.nodes.has(pin)) {
+				traceOf(node).set(after === 'high', at);
+			}
+		}
+		behind = true;
+		let changed: boolean;
+		busy++;
+		try {
+			changed = actuators.read(node => quietLevels.get(node) ?? state.level(node), at);
+		} finally {
+			busy--;
+		}
+		// What a world sensed of a step, and a servo that begins to move, are worked out at this moment.
+		if (pending.length > 0 || changed) {
+			solve();
+		}
+		return true;
+	};
+
+	/** Sets an input part as a world says. Answers whether it changed. */
+	const applySensed = (part: string, value: BaseHalfBoardSensed): boolean => {
+		const model = circuit.parts.find(each => each.name === part)?.model;
+		const close = (name: string, closed: boolean) => {
+			if (closedBySense.has(name) === closed) {
+				return false;
+			}
+			if (closed) {
+				closedBySense.add(name);
+			} else {
+				closedBySense.delete(name);
+			}
+			return true;
+		};
+		let changed = false;
+		if (value.is === 'closed' && model?.is === 'button') {
+			changed = close(part, value.closed);
+		} else if (value.is === 'cycles' && model?.is === 'encoder') {
+			const [a, b] = baseHalfBoardEncoderContacts(value.cycles);
+			changed = close(baseHalfBoardContact(part, 'A'), a);
+			changed = close(baseHalfBoardContact(part, 'B'), b) || changed;
+		} else if (value.is === 'wiper' && model?.is === 'potentiometer') {
+			return actuators.setWiper(part, value.wiper);
+		}
+		if (changed) {
+			repress();
+		}
+		return changed;
 	};
 
 	/** The logic parts with outputs that are not known now: which outputs, since when, and why as far as the logic says it of itself. */
@@ -1087,6 +1201,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const report = (): IBaseHalfBoardRunReport => {
 		const ran = time;
 		moment = ran;
+		// What follows time is followed to the end, which is the run's own moment.
+		if (powered && actuators.follows) {
+			solve();
+		}
 		current();
 		// An output of logic that is still not known when the run ends: since when, and by what the logic says of itself.
 		for (const each of unknown()) {
@@ -1096,7 +1214,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 		}
 		// A frequency and its duty are of one span, from the first rise to the last, which is said with them (D175).
-		const regularly = (ended: ReturnType<Trace['end']>) => ({ frequency: hertz(ended.frequency!), duty: Number((ended.duty ?? 0).toFixed(3)), from: seconds(ended.from!), to: seconds(ended.to!) });
+		const regularly = (ended: ReturnType<BaseHalfBoardTrace['end']>) => ({ frequency: hertz(ended.frequency!), duty: Number((ended.duty ?? 0).toFixed(3)), from: seconds(ended.from!), to: seconds(ended.to!) });
 		const lightReport: Record<string, IBaseHalfBoardRunLight> = {};
 		for (const [name, trace] of lights) {
 			const times = trace.times;
@@ -1157,22 +1275,24 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			...analog.size > 0 ? { analog: Object.fromEntries([...analog].map(([pin, of]) => [pin, { ...of.given !== undefined ? { volts: of.given } : of.read !== undefined ? { volts: Number(of.read.toPrecision(3)) } : {}, ...of.times > 0 && of.against !== undefined ? { against: of.against } : {}, times: of.times, ...of.reads !== undefined ? { reads: of.reads } : {}, ...of.note !== undefined ? { note: of.note } : {} }])) } : {},
 			...watched.size > 0 ? { watched: Object.fromEntries([...watched].map(([name, of]) => [name, { changes: of.changes, at: of.at }])) } : {},
 			...currents ? { currents: currents.report(ran) } : {},
+			...actuators.names.length > 0 ? { actuators: actuators.report(ran) } : {},
 			findings: findings.map(found => found.finding),
 			notModelled: currents?.worked ? BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST : BASEHALF_BOARD_RUN_NOT_MODELLED
 		};
 	};
 
 	const change = (part: string, down: boolean): boolean => {
-		if (!powered || reported || !buttons.includes(part) || pressed.has(part) === down) {
+		if (!powered || reported || !buttons.includes(part) || heldDown.has(part) === down) {
 			return false;
 		}
 		const before = current();
 		const levels = circuit.nets.map(net => before.level(net));
 		if (down) {
-			pressed.add(part);
+			heldDown.add(part);
 		} else {
-			pressed.delete(part);
+			heldDown.delete(part);
 		}
+		repress();
 		moment = Math.max(time, chip ? chip.cycles / clock : 0);
 		solve();
 		return circuit.nets.some((net, index) => state.level(net) !== levels[index]);
@@ -1208,6 +1328,26 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					moment = reset.until;
 					reset.released = true;
 					others.get(reset.part.name)!.set('OUT', 'high');
+					solve();
+					continue;
+				}
+				// What a world set for a time to come is applied at its time; then the end of a step of following what follows
+				// time (docs/specs/world-running.md, "The run"); both before a clock's edge at the same time.
+				const sensed = scheduled[0];
+				if (sensed && sensed.at <= at && sensed.at <= to) {
+					scheduled.shift();
+					runChip(sensed.at);
+					moment = sensed.at;
+					if (sensed.apply()) {
+						solve();
+					}
+					continue;
+				}
+				const stepEnds = actuators.follows ? step / STEPS_A_SECOND : Infinity;
+				if (stepEnds <= at && stepEnds <= to) {
+					step++;
+					runChip(stepEnds);
+					moment = stepEnds;
 					solve();
 					continue;
 				}
@@ -1256,6 +1396,35 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		},
 		get unknown() {
 			return unknown();
+		},
+		actuators: actuators.names,
+		actuator: part => {
+			const now = actuators.now(part);
+			const amps = now?.is === 'motor' ? currents?.motorAmps(part) : undefined;
+			return now && (amps !== undefined ? { ...now, amps } : now);
+		},
+		sense: (part, value, at) => {
+			if (reported) {
+				return;
+			}
+			const apply = () => applySensed(part, value);
+			// While the board runs, what is set waits for the moment to be worked out; one for a time to come waits for it.
+			if (busy > 0 || inChip) {
+				pending.push(apply);
+				return;
+			}
+			if (at > time) {
+				let index = scheduled.length;
+				while (index > 0 && scheduled[index - 1].at > at) {
+					index--;
+				}
+				scheduled.splice(index, 0, { at, apply });
+				return;
+			}
+			if (apply() && powered) {
+				moment = Math.max(time, chip ? chip.cycles / clock : 0);
+				solve();
+			}
 		},
 		report: () => reported ??= report()
 	};

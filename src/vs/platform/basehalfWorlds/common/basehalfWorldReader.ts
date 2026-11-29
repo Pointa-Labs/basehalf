@@ -7,7 +7,8 @@ import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
 import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorldCopy, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSource, IBaseHalfWorldTurn, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTurn, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 
 /**
  * Reads the text of a world file (docs/specs/worlds.md, "The world file" and
@@ -15,7 +16,10 @@ import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORM
  * with an error gives no world.
  */
 export function readBaseHalfWorld(text: string, options?: IBaseHalfWorldReadOptions): BaseHalfWorldReading {
-	return new WorldReader(text, options?.set, options?.shared).read();
+	const reader = new WorldReader(text, options?.set, options?.shared);
+	const reading = reader.read();
+	// What runs the world is read with the rest of it, and given beside it (docs/specs/world-running.md).
+	return reading.world && reader.run ? { world: { ...reading.world, ...reader.run } } : reading;
 }
 
 /** How a world file is read other than as it stands. */
@@ -64,8 +68,11 @@ type Fields = BaseHalfWorldFileFields;
 /** The reading of a world file; what it shares with a board file is in the class it extends. */
 class WorldReader extends BaseHalfWorldFileReader {
 
-	constructor(text: string, set?: ReadonlyMap<string, number>, shared?: IBaseHalfWorldSharedFiles) {
-		super(text, 'A world file', set, shared);
+	/** What runs the world, where the file has drives, senses, or controls (docs/specs/world-running.md). */
+	run: Pick<IBaseHalfWorld, 'drives' | 'senses' | 'controls' | 'expressions'> | undefined;
+
+	constructor(text: string, private readonly setFromOutside?: ReadonlyMap<string, number>, shared?: IBaseHalfWorldSharedFiles) {
+		super(text, 'A world file', setFromOutside, shared);
 	}
 
 	read(): BaseHalfWorldReading {
@@ -73,7 +80,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects']);
+		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -109,10 +116,11 @@ class WorldReader extends BaseHalfWorldFileReader {
 				}
 			});
 		}
+		this.readRun(top, parameters, objects);
 		if (this.errors.length > 0) {
 			return { errors: this.errors };
 		}
-		return { world: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, objects } };
+		return { world: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, ...this.ranges.size > 0 ? { ranges: this.ranges } : {}, objects } };
 	}
 
 	private vec3(node: Node, path: string): BaseHalfWorldVec3 | undefined {
@@ -865,5 +873,167 @@ class WorldReader extends BaseHalfWorldFileReader {
 			return this.fail(path, node, `No step named "${head[1]}" comes before this one${steps.size > 0 ? `; the steps before it are ${[...steps].map(step => `"${step}"`).join(', ')}` : ''}.`);
 		}
 		return node.value;
+	}
+
+	// --- what runs the world
+
+	/**
+	 * The drives, the senses, and the controls of the file
+	 * (docs/specs/world-running.md): what names a part of a board is held to
+	 * the world's own objects that are boards, and what names a joint to the
+	 * file's own parameters. Which parts a board has is not known here: the
+	 * run says so of a part that is not what its entry asks.
+	 */
+	private readRun(top: Fields, parametersNode: Node | undefined, objects: readonly IBaseHalfWorldObject[]): void {
+		const boards = new Set(objects.filter(object => object.board !== undefined).map(object => object.name));
+		const own = new Set([...this.parameters.keys()].filter(name => !this.sharedParameters.has(name)));
+		const list = (name: 'drives' | 'senses' | 'controls', example: string): readonly Node[] => {
+			const node = top.get(name);
+			if (node && node.type !== 'array') {
+				this.fail(name, node, `"${name}" is a list, such as [${example}].`);
+				return [];
+			}
+			return node?.children ?? [];
+		};
+		const partOf = (node: Node | undefined, path: string, owner: Node): IBaseHalfWorldBoardPart | undefined => {
+			if (!node) {
+				return this.fail(`${path}.part`, owner, '"part" is missing: a part of a board of the world, written as the board\'s object, a dot, and the part, as "pcb.M1".');
+			}
+			const text = node.type === 'string' ? node.value as string : '';
+			const dot = text.indexOf('.');
+			const object = text.slice(0, dot), part = text.slice(dot + 1);
+			if (dot <= 0 || !BASEHALF_WORLD_NAME.test(object) || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(part)) {
+				return this.fail(`${path}.part`, node, '"part" is a part of a board of the world, written as the board\'s object, a dot, and the part, as "pcb.M1".');
+			}
+			if (!boards.has(object)) {
+				return this.fail(`${path}.part`, node, boards.size > 0
+					? `"${object}" is no object of the world that is a board; ${boards.size === 1 ? 'the one that is is' : 'those that are are'} ${[...boards].map(name => `"${name}"`).join(', ')}.`
+					: `"${object}" is no object of the world that is a board, and the world has none: an object that is a board is written with "board".`);
+			}
+			return { object, part };
+		};
+		const evaluate = (text: string) => evaluateBaseHalfWorldExpression(text, name => this.parameters.get(name));
+
+		const drives: IBaseHalfWorldDrive[] = [];
+		const driven = new Set<string>();
+		list('drives', '{ "part": "pcb.M1", "joint": "belt", "per": 40 }').forEach((node, index) => {
+			const path = `drives[${index}]`;
+			const fields = node.type === 'object' ? this.fields(node, path, ['part', 'joint', 'per', 'slips']) : this.fail(path, node, 'A drive is an object in braces: { "part": "pcb.M1", "joint": "belt", "per": 40 }.');
+			if (!fields) {
+				return;
+			}
+			const part = partOf(fields.get('part'), path, node);
+			const jointNode = this.required(fields, 'joint', path, node);
+			let joint: string | undefined;
+			if (jointNode && (jointNode.type !== 'string' || !own.has(jointNode.value))) {
+				this.fail(`${path}.joint`, jointNode, `"joint" names a parameter of this file that the drive moves${own.size > 0 ? `: ${[...own].map(name => `"${name}"`).join(', ')}` : ', and the file has none'}.`);
+			} else if (jointNode && driven.has(jointNode.value)) {
+				this.fail(`${path}.joint`, jointNode, `"${jointNode.value}" is driven by a drive before this one: a joint is moved by one drive at most.`);
+			} else if (jointNode) {
+				joint = jointNode.value as string;
+				driven.add(joint);
+			}
+			const perNode = this.required(fields, 'per', path, node);
+			let per = perNode ? this.number(perNode, `${path}.per`) : undefined;
+			if (perNode && per === 0) {
+				per = this.fail(`${path}.per`, perNode, '"per" is how far the joint moves for each turn of the actuator, in the joint\'s own unit, and not 0: the lead of a screw, or the teeth of a pulley times their pitch.');
+			}
+			const slipsNode = fields.get('slips');
+			if (slipsNode && slipsNode.type !== 'boolean') {
+				this.fail(`${path}.slips`, slipsNode, '"slips" is true for a drive that slips at the joint\'s ends, as a belt under a box against its end plate, and false or left out for one that holds.');
+			}
+			if (part && joint !== undefined && per !== undefined) {
+				drives.push({ line: this.lineAt(node.offset), path, part, joint, per, slips: slipsNode?.value === true });
+			}
+		});
+
+		const senses: IBaseHalfWorldSense[] = [];
+		const sensed = new Set<string>();
+		list('senses', '{ "part": "pcb.XMIN", "closed": "x <= 0.2" }').forEach((node, index) => {
+			const path = `senses[${index}]`;
+			const fields = node.type === 'object' ? this.fields(node, path, ['part', 'closed', 'wiper', 'cycles']) : this.fail(path, node, 'A sense is an object in braces: { "part": "pcb.XMIN", "closed": "x <= 0.2" }.');
+			if (!fields) {
+				return;
+			}
+			const part = partOf(fields.get('part'), path, node);
+			const forms = (['closed', 'wiper', 'cycles'] as const).filter(form => fields.has(form));
+			if (forms.length !== 1) {
+				this.fail(forms.length === 0 ? path : `${path}.${forms[1]}`, forms.length === 0 ? node : fields.get(forms[1])!, 'A sense has one of "closed", a condition of the joints for a button, "wiper", where a potentiometer\'s wiper stands, and "cycles", how far an encoder has turned.');
+				return;
+			}
+			const is = forms[0];
+			const textNode = fields.get(is)!;
+			if (textNode.type !== 'string') {
+				this.fail(`${path}.${is}`, textNode, is === 'closed' ? '"closed" is a condition in quotes, such as "x <= 0.2".' : `"${is}" is an expression of the joints in quotes, such as "${is === 'wiper' ? 'knob / 270' : 'roller / 360 * 20'}".`);
+				return;
+			}
+			try {
+				if (is === 'closed') {
+					evaluateBaseHalfWorldCondition(textNode.value, name => this.parameters.get(name));
+				} else {
+					evaluate(textNode.value);
+				}
+			} catch (error) {
+				if (!(error instanceof BaseHalfWorldExpressionError)) {
+					throw error;
+				}
+				this.fail(`${path}.${is}`, textNode, `"${textNode.value}" cannot be worked out: ${error.message}.`);
+				return;
+			}
+			if (part && sensed.has(`${part.object}.${part.part}`)) {
+				this.fail(`${path}.part`, fields.get('part')!, `"${part.object}.${part.part}" is sensed by a sense before this one: a part is sensed once.`);
+				return;
+			}
+			if (part) {
+				sensed.add(`${part.object}.${part.part}`);
+				senses.push({ line: this.lineAt(node.offset), path, part, is, text: textNode.value });
+			}
+		});
+
+		const controls: IBaseHalfWorldControl[] = [];
+		const named = new Set(objects.map(object => object.name));
+		const controlling = new Set<string>();
+		list('controls', '{ "object": "startButton", "part": "pcb.SW1" }').forEach((node, index) => {
+			const path = `controls[${index}]`;
+			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'part']) : this.fail(path, node, 'A control is an object in braces: { "object": "startButton", "part": "pcb.SW1" }.');
+			if (!fields) {
+				return;
+			}
+			const objectNode = this.required(fields, 'object', path, node);
+			let object: string | undefined;
+			if (objectNode && (objectNode.type !== 'string' || !named.has(objectNode.value))) {
+				this.fail(`${path}.object`, objectNode, '"object" names the object of the world that is pressed: a button\'s cap, a key.');
+			} else if (objectNode && controlling.has(objectNode.value)) {
+				this.fail(`${path}.object`, objectNode, `"${objectNode.value}" is a control before this one: an object is a control of one part at most.`);
+			} else if (objectNode) {
+				object = objectNode.value as string;
+				controlling.add(object);
+			}
+			const part = partOf(fields.get('part'), path, node);
+			if (object !== undefined && part) {
+				controls.push({ line: this.lineAt(node.offset), path, object, part });
+			}
+		});
+
+		if (drives.length === 0 && senses.length === 0 && controls.length === 0) {
+			return;
+		}
+		// The parameters a run works out again when a joint changes: those of the file's own written as expressions, and
+		// not those set from outside, which keep their number.
+		const expressions = new Map<string, string>();
+		for (const property of parametersNode?.type === 'object' ? parametersNode.children ?? [] : []) {
+			const name = String(property.children?.[0]?.value);
+			const value = property.children?.[1];
+			const written = value?.type === 'object' ? propertyOf(value, 'value') : value;
+			if (written?.type === 'string' && own.has(name) && !this.setFromOutside?.has(name)) {
+				expressions.set(name, written.value);
+			}
+		}
+		this.run = {
+			...drives.length > 0 ? { drives } : {},
+			...senses.length > 0 ? { senses } : {},
+			...controls.length > 0 ? { controls } : {},
+			...expressions.size > 0 ? { expressions } : {}
+		};
 	}
 }

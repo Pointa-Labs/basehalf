@@ -60,7 +60,27 @@ export type BaseHalfBoardModel =
 	/** Logic of the product's own: runs the netlist of gates a synthesizer wrote, by the ports its part names as pins. */
 	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined; readonly amps?: number }
 	/** A part on the I2C bus, as its address and a map of registers: a sensor, a memory, a display. `registers` gives what the file says each holds at the start. */
-	| { readonly is: 'i2c'; readonly address: number; readonly registers: ReadonlyMap<number, number>; readonly amps?: number };
+	| { readonly is: 'i2c'; readonly address: number; readonly registers: ReadonlyMap<number, number>; readonly amps?: number }
+	/**
+	 * The actuators and the parts a world senses (docs/specs/world-running.md,
+	 * "Actuators on a board"), each with the figures the file gives it; the
+	 * others are those of basehalfBoardActuators.ts. A DC motor between pads 1
+	 * and 2: its rated `volts`, its `rpm` there with nothing on its shaft, its
+	 * `stall` and `noLoad` currents there, and its time constant, `seconds`.
+	 */
+	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number }
+	/** A motor driver of the H-bridge kind: `ohms` of each of its switches, `amps` the most current of an output. */
+	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number }
+	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, and the `amps` it draws while enabled. */
+	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number }
+	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
+	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number }
+	/** An N-channel MOSFET: the `volts` of its gate over its source from which it conducts, its `ohms` then, and its most `amps`. */
+	| { readonly is: 'mosfet'; readonly volts?: number; readonly ohms?: number; readonly amps?: number }
+	/** A potentiometer, its wiper on pad 2: its whole `ohms` where it gives them, and where its `wiper` stands while no sense moves it. */
+	| { readonly is: 'potentiometer'; readonly ohms?: number; readonly wiper?: number }
+	/** An encoder: two contacts, from `A` and from `B` to `C`. */
+	| { readonly is: 'encoder' };
 
 /** The microcontrollers that are run. */
 export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85'] as const;
@@ -98,8 +118,27 @@ export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardMod
 	regulator: ['VIN', 'GND', 'VOUT'],
 	resistor: ['1', '2'],
 	led: ['A', 'K'],
-	button: ['1', '2']
+	button: ['1', '2'],
+	// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
+	motor: ['1', '2'],
+	bridge: ['IN1', 'IN2', 'OUT1', 'OUT2', 'VM', 'GND'],
+	stepper: ['STEP', 'DIR', 'VM', 'GND'],
+	servo: ['SIG', 'VCC', 'GND'],
+	mosfet: ['G', 'D', 'S'],
+	potentiometer: ['1', '2', '3'],
+	encoder: ['A', 'B', 'C']
 };
+
+/** The pins a model takes where its part names them, and does without where it does not: a bridge's enable, a step driver's enable and its pins of microsteps. */
+export const BASEHALF_BOARD_MODEL_OPTIONAL_PINS: Readonly<Partial<Record<BaseHalfBoardModel['is'], readonly string[]>>> = {
+	bridge: ['EN'],
+	stepper: ['EN', 'MS1', 'MS2', 'MS3']
+};
+
+/** The name in a set of pressed parts by which a contact of an encoder is closed: `ENC1.A`. */
+export function baseHalfBoardContact(part: string, contact: 'A' | 'B'): string {
+	return `${part}.${contact}`;
+}
 
 /** A part of the circuit: its model, and the node each of its pins is on. */
 export interface IBaseHalfBoardCircuitPart {
@@ -141,7 +180,9 @@ export type BaseHalfBoardPartFigures =
 	 * voltage from which it gives.
 	 */
 	| { readonly is: 'regulator'; readonly dropout: number; readonly amps: number; readonly quiescent: number; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
-	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined };
+	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined }
+	/** The whole resistance of a potentiometer, from pad 1 to pad 3 (docs/specs/world-running.md, "Actuators on a board"). */
+	| { readonly is: 'potentiometer'; readonly ohms: number };
 
 /** The figures of a board's parts, by their names, and the resistors whose ohms are not known for want of a `value`. */
 export interface IBaseHalfBoardElectrical {
@@ -196,9 +237,27 @@ interface IDrive {
  * pin that is not among them drives nothing.
  */
 export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>): IBaseHalfBoardCircuitState {
+	// A MOSFET conducts while its gate reaches a high, which the levels it joins may change: the circuit is worked out
+	// again until the MOSFETs that conduct are those whose gates the levels hold high (docs/specs/world-running.md).
+	const mosfets = circuit.parts.filter(part => part.model.is === 'mosfet');
+	let conducting: ReadonlySet<string> = new Set();
+	let state = solveWithSwitches(circuit, pinStates, pressed, conducting, others);
+	for (let round = 0; round <= mosfets.length && mosfets.length > 0; round++) {
+		const next = new Set(mosfets.filter(part => state.level(part.nodes.get('G') ?? baseHalfBoardLoneNode(part.name, 'G')) === 'high').map(part => part.name));
+		if (next.size === conducting.size && [...next].every(name => conducting.has(name))) {
+			break;
+		}
+		conducting = next;
+		state = solveWithSwitches(circuit, pinStates, pressed, conducting, others);
+	}
+	return state;
+}
+
+/** The circuit with these buttons pressed and these MOSFETs conducting. */
+function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, conducting: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>): IBaseHalfBoardCircuitState {
 	const findings: IBaseHalfBoardCircuitFinding[] = [];
 
-	// A pressed button makes its two nodes one.
+	// A pressed button makes its two nodes one, and so does a closed contact of an encoder and a MOSFET that conducts.
 	const joined = new Map<string, string>();
 	const root = (node: string): string => {
 		let at = node;
@@ -208,12 +267,23 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 		return at;
 	};
 	const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => root(part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin));
+	const join = (part: IBaseHalfBoardCircuitPart, one: string, other: string) => {
+		const a = nodeOf(part, one), b = nodeOf(part, other);
+		if (a !== b) {
+			joined.set(a, b);
+		}
+	};
 	for (const part of circuit.parts) {
 		if (part.model.is === 'button' && pressed.has(part.name)) {
-			const a = nodeOf(part, '1'), b = nodeOf(part, '2');
-			if (a !== b) {
-				joined.set(a, b);
+			join(part, '1', '2');
+		} else if (part.model.is === 'encoder') {
+			for (const contact of ['A', 'B'] as const) {
+				if (pressed.has(baseHalfBoardContact(part.name, contact))) {
+					join(part, contact, 'C');
+				}
 			}
+		} else if (part.model.is === 'mosfet' && conducting.has(part.name)) {
+			join(part, 'D', 'S');
 		}
 	}
 
@@ -232,11 +302,15 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 			for (const [pin, volts] of model.volts) {
 				drive(nodeOf(part, pin), volts > 0, `${part.name}.${pin}`);
 			}
-		} else if (model.is === 'resistor') {
-			const a = nodeOf(part, '1'), b = nodeOf(part, '2');
-			through.set(a, [...through.get(a) ?? [], b]);
-			through.set(b, [...through.get(b) ?? [], a]);
-		} else if (model.is === 'clock' || model.is === 'reset' || model.is === 'logic') {
+		} else if (model.is === 'resistor' || model.is === 'motor' || model.is === 'potentiometer') {
+			// A motor's winding and the two halves of a potentiometer carry a level weakly, as a resistor does.
+			const ways = model.is === 'potentiometer' ? [['1', '2'], ['2', '3']] : [['1', '2']];
+			for (const [one, other] of ways) {
+				const a = nodeOf(part, one), b = nodeOf(part, other);
+				through.set(a, [...through.get(a) ?? [], b]);
+				through.set(b, [...through.get(b) ?? [], a]);
+			}
+		} else if (model.is === 'clock' || model.is === 'reset' || model.is === 'logic' || model.is === 'bridge') {
 			for (const [pin, state] of others?.get(part.name) ?? []) {
 				if (state === 'high' || state === 'low') {
 					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`);

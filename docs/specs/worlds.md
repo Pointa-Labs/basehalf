@@ -23,7 +23,8 @@ Related: [the items a canvas shows](canvas-items.md),
 [each part zooms by itself](zoom.md), [light and dark](light-and-dark.md),
 [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md),
-[code organization](../harness/code-organization.md)
+[code organization](../harness/code-organization.md),
+[running a world](world-running.md)
 
 ## The rule
 
@@ -99,7 +100,9 @@ it is built. Until then the engine does not have them:
   and not built.
 - Checks between objects beyond [shared space](#objects-that-share-space)
   and [how near they come](#how-near-objects-come): wall thickness.
-- Firmware that runs, and signals (the digital twin). The board itself is
+- Firmware that runs in the world view. A world's run of its boards'
+  firmware, from the command, is [running a world](world-running.md)
+  (D182), with its own non-goals; the board itself is
   [a board in a world](#a-board-in-a-world).
 
 Never meant:
@@ -173,6 +176,11 @@ it means to change.
   before the move; a turn is counter to the clock for an eye at the axis's
   own end that looks back to the origin, so a turn of 90 about `x` takes
   `y` to `z`).
+- `drives`, `senses`, and `controls` are the run of the boards a world
+  holds: which motor, stepper, or servo moves which joint, which switch,
+  potentiometer, or encoder the joints set, and which object is a button
+  that presses a board's button ([running a world](world-running.md#drives)).
+  `check`, `picture`, and `export` read them and leave them out.
 
 ### Steps that make a shape
 
@@ -920,6 +928,10 @@ against what is around it.
 - The command for agents reads the board as it reads the world, and so do
   the card and the view of a world: both show the board where it sits,
   and follow the board file as they follow the files a world uses.
+- A world that holds boards runs them, each with its firmware: a motor, a
+  stepper, or a servo on a board moves a joint of the world, and a switch,
+  a potentiometer, or an encoder on it senses the joints back
+  ([running a world](world-running.md), D182).
 
 What the solid is, where the list above leaves it open (decided
 2026-11-29, with the engine):

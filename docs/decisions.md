@@ -9554,3 +9554,141 @@ owner gave none of them.
 - Not done here: the figures were not held against the documents of the standards and the makers, a board's hole is not
   yet made by what goes in it, and the kernel's intersection of two cylinders with parallel axes that cross is not
   patched.
+
+## D182 — A world runs its boards' firmware, and the actuators on them move its joints, which the boards sense back (NEW, 2026-11-30)
+
+**Decision.** A world that holds boards runs. Every board in it runs its firmware, as its board run does (D163), and
+the world links the boards to its joints by three lists of its file: `drives` link a board's motor, stepper, or servo to
+a joint, with `per`, how far the joint moves for each turn, and `"slips": true` where the drive slips at the joint's
+ends; `senses` set a board's switch from a condition of the joints (`closed`), a potentiometer's wiper (`wiper`), or an
+encoder's contacts (`cycles`); and `controls` make an object of the world a button that presses a board's button. A
+joint is a parameter with a `range` (D181); a parameter without one that a drive moves is a joint without ends. A board
+file has seven more models, each with its rated figures and their defaults: `motor` (a DC motor), `bridge` (a motor
+driver of the H-bridge kind), `stepper` (a step driver with its motor), `servo`, `mosfet`, `potentiometer`, and
+`encoder`; a part off the board is the connector its wires plug into, with the model of what is at the other end. The
+run of a world is a runner in common code, `startBaseHalfWorldRun`, in steps of a millisecond of the boards' own time,
+with one place where a part's state follows time; `basehalf --world '{"run": …}'` runs it in a batch and reports each
+joint, sense, and press, each board's report with its `actuators`, and the world's findings, `stalled` and `lost steps`.
+[Running a world](specs/world-running.md) is the specification.
+
+**Why.** The owner, 2026-11-30: "我们的目的是让用户在我们这个产品里面，就能拥有一个数字孪生的硬件原型，并且可以正常交互。比如说用户设计了几个按钮：一个按钮对应电机运转，一个按钮对应灯光亮起，还有的按钮用来控制整个控制系统；然后有控制算法、电机、传送带、电源等等，这些东西都能整合在一起，让用户能看到系统在实际工作。再比如用户想造一台低成本的 3D 打印机，那么 3D 打印机的全部零件都要能在我们这里运行起来，并且运行逻辑是跟着芯片走的，并不是我们预设了什么逻辑。" And: "你现在要做的事情是造这个引擎的东西，并不是说拿代码搓出来一个可以交互的原型就可以了。你的目的是为了做一个工具，方便其他 AI 去创造这样的硬件原型。"
+
+These two passages are the owner's words in this decision; the design and every reason below are the author's. Before
+it, a board ran alone, lighting lights and reading buttons, and a world was a shape whose parameters moved only where a
+check set them: nothing of a board could turn a motor, and nothing in a world could press a switch. A machine is the two
+together, and what it does must be its firmware's, so the engine gives an agent the parts a machine is made of and the
+links between them, and no behaviour of its own: a conveyor or a printer is files an agent writes and firmware a
+compiler wrote, run by the same engine as any other.
+
+**How the details were set.**
+- **A joint is a parameter.** D181 made a parameter with a range a joint, and the parts follow it through `at` and
+  `turn`, which they take already; the run changes the value, and nothing else of a joint is written. A joint without
+  ends is a parameter without a range that a drive names, not one with `"wraps": true`: a range says where the ends
+  are, so a thing that has none has none, and its value keeps how far it went, which a value that came round to its
+  start would lose (the filament fed, the turns of a roller an encoder counts). No field was added to a joint; the
+  reader of world files reads `drives`, `senses`, and `controls` in lines of their own beside D181's.
+- **`slips` is the drive's.** Whether an end stops the actuator belongs to the link between the actuator and the joint:
+  one motor drives a belt, whose carriage would stop it, and the box on the belt, which slips under it. A field on the
+  joint or the motor could not say both.
+- **What happens at an end.** A drive that does not slip stops its actuator, and every joint the actuator drives stops
+  with it, as a carriage on a lead screw stops the screw: a DC motor stands and draws its stall current through what
+  drives it, which the currents of its board hold to their ratings; a stepper loses the steps beyond the end; a servo
+  holds there. A motor that only coasts into an end, or is held below what its friction asks, is not stalled.
+- **The findings.** `stalled` and `lost steps` are findings even where a design stops at an end on purpose: a stepper
+  that lost steps no longer stands where its firmware counts it, and a stalled motor heats and strains what it drives.
+  A joint at its end through a drive that slips is no finding, since the file says it slips. Pushes of a stall less
+  than 10 ms apart are one stall, so that a motor that a wave drives against an end, pushing in each pulse and coasting
+  between them, has one stall and not one in each millisecond.
+- **Actuators are models of the board file.** The board file is the one place that says what each pad is, and the run
+  of a board has the circuit with its levels and its currents. A motor on the frame is written as the connector its
+  wires plug into, with the model of what is at the other end: the connector is the copper a factory makes, and the run
+  knows what is on its wires. A stepper's model is on its driver, the part with `STEP` and `DIR`, because the steps are
+  what the firmware makes; a driver that steps by its own phases needs a model of coils, which is not made here.
+- **The DC motor** is its winding, `volts` over `stall` ohms, in series with the voltage its turning makes, in the DC
+  solve of its board, and a first-order lag of its speed: it draws its stall current held and its no-load current at
+  its own speed, and on a voltage *v* comes to (*v* less `noLoad` times its winding) over what it makes for each turn
+  a second. Those are the four figures a motor's sheet gives, and the model needs no mass or load, which come with the
+  bodies. Its speed follows the circuit as it was over each stretch of time between two changes, exactly, so a wave
+  of 976 Hz on a bridge's input drives it by each of its edges.
+- **The bridge** follows the table of the common small bridges, as the DRV8833's: both inputs low coast, both high
+  brake, one high drives that way; with `EN` named, its outputs are open while `EN` is low. A bridge of another table
+  (a phase and an enable) is another model, made when one is needed.
+- **The stepper** moves a microstep at each rising edge of `STEP` while it is enabled, forward while `DIR` is high,
+  `EN` low enabling it as on the common carriers, and its microsteps are a field or the levels of `MS1` to `MS3` by the
+  A4988's table. The run sees every edge at the moment the chip makes it: an edge on a net that only a driver's `STEP`,
+  `DIR`, or `MS` pins or a servo's `SIG` read changes no level another part reads and leaves the currents as they are,
+  so it is followed without working the circuit out again, which keeps a stepper at 10 kHz to a few per cent of the
+  chip's own time.
+- **The servo** goes to the angle its pulse asks, by `pulse` [544, 2400] microseconds for its two ends, the widths that
+  most firmware sends for 0 and 180 degrees, at 60 degrees for each `speed` seconds, starting from the middle of its
+  travel. A command less than 4 microseconds from the last moves nothing: the widths a chip makes fall on its
+  instructions and differ by a microsecond or two, and without that band a servo held still dithered in the trials.
+- **The figures** of the table are round figures typical of each kind as the author knows them, read from no data
+  sheet for this decision; the specification says so, and the skill tells an agent to give the part's own.
+- **Senses** are conditions and expressions of the joints, worked out again whenever a joint they name moves: at the
+  step of a stepper, and at each moment a motor's or a servo's motion is followed. Senses by two bodies that touch need
+  the kernel at each moment, and are left for a later part.
+- **Time.** A motor's speed and a servo's angle are followed at each change of their board's circuit and at the end of
+  each step of a millisecond, and not when the circuit is only asked again: that would make the run depend on how it
+  was cut into pieces. This is the one place where a part's state follows time, and the heat of a body that a
+  thermistor reads is to be added there. In each step the boards run in the order of the world's objects; what a
+  board moves reaches a board after it at that moment and one before it at the end of the step, so the run is the same
+  however it is advanced. A joint's value is kept to a thousand-millionth of its unit, so that 784 steps of 0.0125 mm
+  from 10 come to 0.2, where a switch at 0.2 closes; without it, the switch closed a step late.
+- **Where the runner is.** The engine of worlds imports nothing of boards (code organization), so the run of a world
+  is `platform/basehalfBoards/common/basehalfWorldRun.ts`, beside the run of a board, and takes the world as the reader
+  of worlds gives it. It imports nothing of Node or of the window; the board worker's bundle builds with it, so the
+  next part can run it there as `BaseHalfBoardRuns` runs a board.
+- **The report** gives each joint's start, end, least, most, and travel, its moves with their times, its ends, and its
+  samples every `every` seconds, 201 at most: what an agent reads to judge a machine, without a sample of every step.
+
+**Considered.**
+- `"wraps": true` on a joint without ends: a field that says what a missing range already says, and a value that
+  forgets how far it went.
+- Actuators as objects of the world wired to a board's pins: a second list of wires beside the board's nets, and a
+  board file that no longer says what its pads are joined to.
+- A file of its own for a machine, naming its world and its boards: the world already holds its boards as objects.
+- Masses, forces, and friction now: a motor that slows under its load, a belt that slips by its friction, a stepper
+  that loses steps when stepped too hard. They need the bodies' masses and the motor's torque, and change nothing of
+  the format; the electrical side and the ends come first.
+- Running the world at every event of every chip in one queue: as deterministic, but steps of a millisecond let each
+  board run in slices as the board view runs it, and the time a board's sense of another is late is bounded and said.
+- Following a motor's speed only at the steps' ends: a wave of 1 kHz would be averaged by the step and not by its
+  edges.
+
+**Consequences.**
+- Through the command, with firmware that `arduino-cli` 1.5.1 compiled with the AVR core 1.8.8 for an ATmega328P at
+  16 MHz, kept in the tests as the lines of its HEX files with the sources beside them:
+  - A conveyor whose start button, pressed at 0.5 s, runs its motor through a bridge by a wave of 80% at 976 Hz
+    (`IN1` rose 2272 times in 4 s): the belt and the parcel move from 0.501 s, the motor reaches 192.7 rpm and draws
+    0.943 A at its start, the switch at 290 mm closes at 2.825305 s, the firmware brakes, and the parcel stands at
+    294.992416 mm, short of its end plate at 300; the serial text is `start` and `end` at 9615 baud, the light is lit
+    from 0.500064 to 2.825327 s, and nothing is found.
+  - With that switch where the parcel never comes, the parcel stops at its end plate at 2.903 s and stays there, while
+    the belt runs on to 569.344744 mm at 5 s: the drive slips, and nothing is found. With a belt of 200 mm of travel
+    and a drive that does not slip, the motor stalls at 2.124681 s: `stalled`, drawing 0.943 A there, one stall to
+    the end of the run under the wave.
+  - A printer's axis homed by a stepper at a sixteenth step, its `STEP` at 10,010 Hz at its fastest: 9560 steps back
+    from 120 mm to its switch at 0.5 mm, which closes at 0.956076 s, then 4000 steps to 50.5 mm; `homed` and `done`,
+    no step lost, the driver drawing 0.5 A. With the switch where the carriage never comes, it reaches the end at 0 at
+    0.960076 s and loses 5399 steps: `lost steps`, and the command exits with 1.
+  - A servo that a knob's potentiometer turns: at 135 degrees of the knob the wiper gives 2.5 V, read as 512, the
+    firmware sends 1472 microseconds, and the arm stays at 90; at 270 it reads 1023 and the arm goes to 179.951509;
+    at 0 it reaches 0 at 0.171 s.
+- With a chip played by a script, in the unit tests: a press runs a belt; a box against its end plate slips; a carriage
+  driven into its end stalls its motor, which draws 0.943 A there; a stepper homed at 10 kHz closes its switch at the
+  step that reaches it; a stepper stepped into its end loses steps; two boards meet through the world in both orders;
+  a run advanced in pieces reports the same, byte for byte, as one advanced at once.
+- Speed, measured on 2026-11-30 in Node, the median of five runs of 10 s of the run's time with other work on the
+  machine: a board whose chip steps a stepper at 10 kHz with its currents worked out takes 0.46 of real time, and as
+  much in its world; two boards in one world 0.67; the table is in
+  [running a world, "Speed"](specs/world-running.md#speed). The board
+  worker's bundle is 218,077 bytes where it was 198,866, and 228,044 with the runner of a world in it too.
+- Worlds and boards without the new fields check, picture, export, and run as before: the tests from before pass, with
+  three expectations that list what there is (the models of a part, the fields of a world file, the forms of the
+  command) now naming the new ones.
+- The skill has a section "Running a world: a machine that works", with a worked example of a button that starts a
+  motor that moves a belt, which a test reads with BaseHalf's own readers; version 21 of its text, published.
+- Not done here: the world view does not play a run yet; touching bodies are no sense; heat, masses, and wires between
+  boards are not modelled; the figures of the actuators are not held against data sheets; and the firmware of the
+  servo makes its pulses with a timer, since the Servo library is not among the AVR core's own libraries.

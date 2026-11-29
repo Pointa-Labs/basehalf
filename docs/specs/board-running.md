@@ -177,6 +177,13 @@ takes:
   runs as if it were right, while the copper joins the supply to its
   output. Which pad is which pin is the agent's to hold against the
   pinout in the data sheet, as the [footprint](boards.md) is.
+- **Actuators.** A part may also be a `motor`, a `bridge` (a motor driver),
+  a `stepper` (a step driver with its motor), a `servo`, a `mosfet`, a
+  `potentiometer`, or an `encoder`, each with its rated figures
+  ([running a world, "Actuators on a board"](world-running.md#actuators-on-a-board)).
+  A board with them runs alone as it runs in a world, its actuators free,
+  and its report has `actuators`
+  ([running a world, "In a board's report"](world-running.md#in-a-boards-report)).
 
 ## The circuit
 

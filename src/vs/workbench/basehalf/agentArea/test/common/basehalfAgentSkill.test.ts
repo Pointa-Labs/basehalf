@@ -13,6 +13,7 @@ import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common
 import { writeBaseHalfNoteBlock } from '../../../markdown/common/basehalfNoteWriter.js';
 import { BASEHALF_AGENT_BOARD_EXAMPLE, BASEHALF_AGENT_BOARDS_SECTION } from '../../common/basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from '../../common/basehalfAgentLaunchInstructions.js';
+import { BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION } from '../../common/basehalfAgentRunningWorldSection.js';
 import {
 	BASEHALF_AGENT_COMMENTS_SECTION,
 	BASEHALF_AGENT_NOTE_FILES_SECTION,
@@ -122,7 +123,7 @@ suite('BaseHalfAgentSkill', () => {
 			inDescription: /basehalf\.com|github\.com/.test(BASEHALF_AGENT_SKILL_DESCRIPTION),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes(BASEHALF_AGENT_SKILL_HOME_PAGE)
 		}, {
-			version: '20',
+			version: '21',
 			inFirstSection: true,
 			missing: [],
 			where: ['https://basehalf.com', 'https://github.com/Pointa-Labs/basehalf'],
@@ -142,7 +143,7 @@ suite('BaseHalfAgentSkill', () => {
 			beforeTheFormats: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_NOTE_FORMATS_SECTION.join('\n')),
 			missing: ['a tool of your own', 'the folder of the canvas the user works on', '`.bh/cache/selection.yaml`', '`folder`', 'ask the user'].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('image you make')
-		}, { version: '20', inBody: true, afterShared: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
+		}, { version: '21', inBody: true, afterShared: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('describes the record of what the user selected, and names the request it answers', () => {
@@ -168,7 +169,7 @@ suite('BaseHalfAgentSkill', () => {
 				'The workspace folder itself is `.`.'
 			].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('selection.yaml')
-		}, { version: '20', namesTheRequest: true, afterTheBadge: true, missing: [], inLaunchInstruction: false });
+		}, { version: '21', namesTheRequest: true, afterTheBadge: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('tells agents where comments are, that highlights are entries apart, how to quote a passage, and that they write with their name and never change the user\'s unasked, after the formats (comments, "Agents")', () => {
@@ -193,7 +194,7 @@ suite('BaseHalfAgentSkill', () => {
 			].filter(phrase => !section.includes(phrase)),
 			selectionNamesComments: body.includes('- `comment`: the comment whose note, or the highlight whose tools, the user has open'),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('comments.yaml')
-		}, { version: '20', inBody: true, last: true, missing: [], selectionNamesComments: true, inLaunchInstruction: false });
+		}, { version: '21', inBody: true, last: true, missing: [], selectionNamesComments: true, inLaunchInstruction: false });
 	});
 
 	test('tells agents where a note\'s files are, how to put one in and take one out, before the formats and outside the launch instruction (files in notes, rule 47)', () => {
@@ -214,7 +215,7 @@ suite('BaseHalfAgentSkill', () => {
 				'A selected file under `.bh/attachments/` belongs to the note whose links name its folder.',
 			].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('attachments')
-		}, { version: '20', inBody: true, afterOwnImage: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
+		}, { version: '21', inBody: true, afterOwnImage: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('tells agents the formats a note keeps, each spelled as BaseHalf\'s writer writes it, before the comments and outside the launch instruction (note formats, rule 86)', () => {
@@ -236,13 +237,13 @@ suite('BaseHalfAgentSkill', () => {
 		const toggle = writeBaseHalfNoteBlock({ type: 'toggleListItem', props: {}, content: [text('Title')], children: [paragraph(text('The blocks it holds.'))] });
 		assert.deepStrictEqual({
 			version: BASEHALF_AGENT_SKILL_VERSION,
-			last: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')) && body.trimEnd().endsWith(BASEHALF_AGENT_BOARDS_SECTION.join('\n')),
+			last: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_COMMENTS_SECTION.join('\n')) && body.trimEnd().endsWith(BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n')),
 			notWritten: forms.filter(form => !section.includes(form)),
 			toggle: section.includes(`\`\`\`\n${toggle}\n\`\`\``),
 			palette: ['gray `#9b9a97` and `#3f3e3b`', 'pink `#e36aaf` and `#62294b`'].filter(color => !section.includes(color)),
 			keepsOthers: section.includes('keeps any other spelling as written'),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('<u>')
-		}, { version: '20', last: true, notWritten: [], toggle: true, palette: [], keepsOthers: true, inLaunchInstruction: false });
+		}, { version: '21', last: true, notWritten: [], toggle: true, palette: [], keepsOthers: true, inLaunchInstruction: false });
 	});
 
 	test('tells agents how a world is written and built, with an example BaseHalf\'s own reader reads, after the comments and outside the launch instruction (worlds, "The command for agents")', () => {
@@ -382,6 +383,57 @@ suite('BaseHalfAgentSkill', () => {
 			untold: [],
 			misleading: false,
 			anodeOnPadOne: false,
+			inDescription: true
+		});
+	});
+
+	test('tells agents how a world runs: its joints, the actuators of its boards, drives, senses, controls, and the command\'s run, with examples the readers read, after the boards (world running, D182)', () => {
+		const body = BASEHALF_AGENT_SKILL_MARKDOWN;
+		const section = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
+		const world = readBaseHalfWorld(BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE);
+		// The example's parts on a board of their own, with the headers of the library as rows of pads.
+		const headers = (name: string) => {
+			const row = /^pinrow(\d+)$/.exec(name);
+			return row ? { pads: Array.from({ length: Number(row[1]) }, (_, index) => ({ pin: String(index + 1), at: [index * 2.54, 0] as const, size: [1.5, 1.5] as const, round: 0.75, rotate: 0, drill: [1, 1] as const, corners: undefined })), holes: [], lines: [], body: undefined, overEdge: false } : testFootprints(name);
+		};
+		const board = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [70, 44] }, "parts": [${BASEHALF_AGENT_RUNNING_BOARD_PARTS}] }`, headers);
+		assert.deepStrictEqual({
+			held: body.includes(section),
+			afterTheBoards: body.indexOf(section) > body.indexOf(BASEHALF_AGENT_BOARDS_SECTION.join('\n')),
+			inTheLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('"drives"'),
+			worldErrors: world.errors,
+			drives: world.world?.drives?.map(drive => [drive.joint, drive.per, drive.slips]),
+			senses: world.world?.senses?.map(sense => [sense.part.part, sense.is, sense.text]),
+			controls: world.world?.controls?.map(control => control.object),
+			boardErrors: board.errors,
+			models: board.board?.parts.map(part => part.model?.is),
+			// Joints, the models with their fields and defaults, drives, what an end does, senses, controls, the command, and its report.
+			untold: [
+				'"range"', 'has no ends', '720 for two turns', '"carriage": "x + 12"', 'connector its wires plug into', 'the connector of its coils has no model', '`between`',
+				'`motor`', '`bridge`', '`stepper`', '`servo`', '`mosfet`', '`potentiometer`', '`encoder`', '`volts` 6', '`rpm` 200', '`stall` 1', '`noLoad` 0.1', '`seconds` 0.05',
+				'`ohms` 0.18', '`amps` 1.5', '`steps` 200', '`microsteps`', '`amps` 0.5', '`pulse` [544, 2400]', '`angle` 180', '`speed` 0.1', '`volts` 2.5', '`wiper` 0.5',
+				'none of these was read from one', 'the board needs a `supply`', 'as the DRV8833 does', 'both high brake', 'by the A4988\'s table', 'EN` low, as on the common carriers',
+				'1472 microseconds', 'set the timer\'s mode before its compare value', 'with a `note` beside it in `currents`',
+				'teeth times their pitch (20 x 2 = 40 mm)', 'by its lead (8 mm)', 'by 360 degrees', 'a joint is driven by one drive', '`stalled`', '`lost steps`', '`"slips": true`',
+				'home a stepper to a switch, not to the frame', '"10 <= x <= 12"', '"x > 0.5"', '`A` leads `B` going forward', 'at the very step of a stepper', 'Bodies that touch are not a sense yet',
+				'"controls"', 'by the object or by the part', 'its actuators are free',
+				'"run": "conveyor.world.json"', '`for`', '`press`', '"serial": [{ "board": "pcb"', '"set": { "x": 100 }', '"every": 0.05', '`"ambient"`', 'It builds no solid',
+				'`joints`', '`travel`', '`moves`', 'stands still for 10 ms', '`ends`', '`left`', '`samples`', '`senses`', '`times`', '`edges`', '`presses`', '`actuators`',
+				'`turning`', '`stalls`', '`fastest`', '`ignored`', '`lost`', '`no power`', 'exits with 0 only when neither the world nor a board found anything', 'the same files and request give the same report',
+				'Not modelled', 'at the end of the millisecond'
+			].filter(word => !section.includes(word)),
+			inDescription: BASEHALF_AGENT_SKILL_DESCRIPTION.includes('a machine whose firmware moves its parts')
+		}, {
+			held: true,
+			afterTheBoards: true,
+			inTheLaunchInstruction: false,
+			worldErrors: undefined,
+			drives: [['belt', 40, false], ['travel', 40, true]],
+			senses: [['J4', 'closed', 'travel >= 290']],
+			controls: ['startButton'],
+			boardErrors: undefined,
+			models: ['bridge', 'motor', 'button', 'button'],
+			untold: [],
 			inDescription: true
 		});
 	});

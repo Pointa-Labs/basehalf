@@ -1,0 +1,696 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { BaseHalfBoardLevel, BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_ZERO_OHMS } from './basehalfBoardRatings.js';
+
+/**
+ * The actuators of a board and the parts a world senses
+ * (docs/specs/world-running.md, "Actuators on a board"): their figures with
+ * the defaults of the specification, what each does as a model alone (a DC
+ * motor's speed from the voltage across it, a bridge's truth table, a step
+ * driver's microsteps, a servo's angle from a pulse, an encoder's
+ * contacts), and the state a run keeps of them. This is the one place where
+ * a part's state follows time: a motor's speed and a servo's angle are
+ * followed here from one moment to the next, and a heated body's
+ * temperature is added here. Nothing here knows a world: a world hears each
+ * move of an actuator through `IBaseHalfBoardRunWorld`, and answers how far
+ * it goes.
+ */
+
+/** The models of this part, as `is` names them. */
+export const BASEHALF_BOARD_ACTUATOR_MODELS = ['motor', 'bridge', 'stepper', 'servo', 'mosfet', 'potentiometer', 'encoder'] as const;
+
+/** The fields of each, beside `is`. */
+export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOARD_ACTUATOR_MODELS[number], readonly string[]>> = {
+	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds'],
+	bridge: ['ohms', 'amps'],
+	stepper: ['steps', 'microsteps', 'amps'],
+	servo: ['pulse', 'angle', 'speed', 'amps'],
+	mosfet: ['volts', 'ohms', 'amps'],
+	potentiometer: ['ohms', 'wiper'],
+	encoder: []
+};
+
+/**
+ * The figures a part takes where its model gives none. None was read from a
+ * maker's document: each is a round figure typical of its kind as the
+ * author knew them, to be held against a data sheet before a release relies
+ * on it (docs/specs/world-running.md, "Unresolved"). A small DC gear motor of
+ * 6 V; a bridge of the DRV8833's class; a stepper of 200 steps whose driver
+ * and motor draw half an ampere; a hobby servo of the SG90's class, at the
+ * widths most firmware sends for 0 and 180 degrees; a small logic-level
+ * MOSFET.
+ */
+export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05 } as const;
+export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, amps: 1.5 } as const;
+export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5 } as const;
+export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25 } as const;
+export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05, amps: 3 } as const;
+export const BASEHALF_BOARD_POTENTIOMETER_WIPER = 0.5;
+
+/** The microsteps a step driver takes. */
+export const BASEHALF_BOARD_MICROSTEPS: readonly number[] = [1, 2, 4, 8, 16, 32, 64, 128, 256];
+
+/**
+ * The two halves of a potentiometer of `ohms` whose wiper stands at `wiper`,
+ * from 0 at pad 1 to 1 at pad 3: from pad 1 to the wiper, and from the wiper
+ * to pad 3. At an end, the half of no length is as a resistor of 0 ohms.
+ */
+export function baseHalfBoardPotentiometerHalves(ohms: number, wiper: number): readonly [number, number] {
+	return [Math.max(BASEHALF_BOARD_ZERO_OHMS, wiper * ohms), Math.max(BASEHALF_BOARD_ZERO_OHMS, (1 - wiper) * ohms)];
+}
+
+/** The shortest and the longest high pulse a servo takes as a command, in microseconds: one beyond them is none. */
+export const BASEHALF_BOARD_SERVO_PULSE_LEAST = 300;
+export const BASEHALF_BOARD_SERVO_PULSE_MOST = 3000;
+/**
+ * A servo's dead band, in microseconds of its pulse: a command that differs
+ * from the one it follows by less moves nothing, so that a servo held still
+ * does not dither (the SG90's class gives some 10; not read).
+ */
+export const BASEHALF_BOARD_SERVO_DEAD_BAND = 4;
+
+/** A motor turns, for a report, while it is faster than this share of its own speed. */
+const TURNING = 0.01;
+/** The most entries a list of a run's report has, as basehalfBoardRun.ts holds them. */
+const LIST_MOST = 200;
+/**
+ * A stall that stops for less than this, in seconds, and starts again is one
+ * stall: a motor that a wave drives against an end pushes in each pulse of
+ * the wave, and rests between them.
+ */
+const STALL_JOIN = 0.01;
+
+/** A DC motor's figures with the defaults, and what follows from them. */
+export interface IBaseHalfBoardMotorFigures {
+	readonly volts: number;
+	readonly rpm: number;
+	readonly stall: number;
+	readonly noLoad: number;
+	readonly seconds: number;
+	/** Its winding: its rated volts over its stall current. */
+	readonly ohms: number;
+	/** The volts its turning makes for each turn a second: its rated volts, less what its no-load current drops in its winding, over its speed. */
+	readonly perTurn: number;
+}
+
+export function baseHalfBoardMotorFigures(model: Extract<BaseHalfBoardModel, { is: 'motor' }>): IBaseHalfBoardMotorFigures {
+	const volts = model.volts ?? BASEHALF_BOARD_MOTOR.volts, rpm = model.rpm ?? BASEHALF_BOARD_MOTOR.rpm;
+	const stall = model.stall ?? BASEHALF_BOARD_MOTOR.stall, noLoad = model.noLoad ?? BASEHALF_BOARD_MOTOR.noLoad;
+	const ohms = volts / stall;
+	return { volts, rpm, stall, noLoad, seconds: model.seconds ?? BASEHALF_BOARD_MOTOR.seconds, ohms, perTurn: (volts - noLoad * ohms) / (rpm / 60) };
+}
+
+/**
+ * How a DC motor turns for a time, in seconds (docs/specs/world-running.md,
+ * "A DC motor"): from its speed, in turns a second, and the voltage across
+ * it, which is taken to hold for that time, or nothing for a motor that
+ * carries no current. The current above its no-load current speeds it up by
+ * its time constant, and below it slows it down: on a voltage *v* it comes
+ * to (*v* less its no-load current times its winding) over what its turning
+ * makes for a turn a second; carrying nothing it slows by its no-load
+ * current alone, and stops. A voltage below what its no-load current asks
+ * does not start it. `held` is a way it cannot turn, the way of a joint's end
+ * that does not slip: it stands there while it is driven that way, and
+ * `pushing` says that it is.
+ */
+export function followBaseHalfBoardMotor(figures: IBaseHalfBoardMotorFigures, speed: number, across: number | undefined, time: number, held: -1 | 0 | 1 = 0): { readonly speed: number; readonly turns: number; readonly pushing: boolean } {
+	const { perTurn, seconds: tau } = figures;
+	const friction = figures.noLoad * figures.ohms;
+	let turns = 0, turning = speed, left = time;
+	for (let piece = 0; piece < 3 && left > 0; piece++) {
+		if (across === undefined) {
+			// Carrying nothing, its friction alone slows it, at the same rate until it stands.
+			const slowing = friction / (perTurn * tau);
+			if (turning === 0) {
+				break;
+			}
+			const way = Math.sign(turning);
+			const stops = slowing > 0 ? Math.abs(turning) / slowing : Infinity;
+			if (stops >= left) {
+				const after = turning - way * slowing * left;
+				turns += (turning + after) / 2 * left;
+				turning = after;
+			} else {
+				turns += turning / 2 * stops;
+				turning = 0;
+			}
+			break;
+		}
+		const way = turning > 0 ? 1 : turning < 0 ? -1 : Math.abs(across) > friction ? Math.sign(across) : 0;
+		if (way === 0 || (held !== 0 && turning === 0 && way === held)) {
+			// It stands: what drives it is less than its friction, or it pushes against an end that holds it.
+			return { speed: 0, turns, pushing: way !== 0 };
+		}
+		const toward = (across - way * friction) / perTurn;
+		// It comes to rest on the other side of 0 only by passing 0, where its friction turns round.
+		const crosses = toward !== 0 && Math.sign(toward) !== way;
+		const at = crosses ? tau * Math.log((turning - toward) / -toward) : Infinity;
+		const span = Math.min(at, left);
+		const decay = Math.exp(-span / tau);
+		turns += toward * span + (turning - toward) * tau * (1 - decay);
+		turning = span === at ? 0 : toward + (turning - toward) * decay;
+		left -= span;
+	}
+	if (held !== 0 && Math.sign(turns) === held) {
+		return { speed: 0, turns: 0, pushing: true };
+	}
+	return { speed: turning, turns, pushing: false };
+}
+
+/** What the two outputs of a bridge do (docs/specs/world-running.md, "A motor driver"): open while it is not enabled or has no power, and by its inputs, as the DRV8833's: both low coast, both high brake. */
+export function baseHalfBoardBridgeOutputs(in1: boolean, in2: boolean, enabled: boolean): readonly [BaseHalfBoardPinState, BaseHalfBoardPinState] {
+	if (!enabled || (!in1 && !in2)) {
+		return ['input', 'input'];
+	}
+	return in1 && in2 ? ['low', 'low'] : in1 ? ['high', 'low'] : ['low', 'high'];
+}
+
+/**
+ * The microsteps of a full step by the levels of a step driver's pins
+ * MS1, MS2, and MS3, by the table of the A4988: low, low, low a full step;
+ * high, low, low a half; low, high, low a quarter; high, high, low an
+ * eighth; high, high, high a sixteenth, and so are the three others.
+ */
+export function baseHalfBoardMicrostepsOf(ms1: boolean, ms2: boolean, ms3: boolean): number {
+	if (!ms3) {
+		return (ms1 ? 2 : 1) * (ms2 ? 4 : 1);
+	}
+	return 16;
+}
+
+/** Where a servo goes for a pulse of a width in microseconds (docs/specs/world-running.md, "A servo"), in degrees of its travel: nothing for a pulse that is no command. */
+export function baseHalfBoardServoAngle(pulse: readonly [number, number], angle: number, width: number): number | undefined {
+	if (width < BASEHALF_BOARD_SERVO_PULSE_LEAST || width > BASEHALF_BOARD_SERVO_PULSE_MOST) {
+		return undefined;
+	}
+	return Math.min(1, Math.max(0, (width - pulse[0]) / (pulse[1] - pulse[0]))) * angle;
+}
+
+/** Which contacts of an encoder are closed after so many cycles (docs/specs/world-running.md, "Senses"): `A` closes first, then `B`, each a quarter of a cycle apart. */
+export function baseHalfBoardEncoderContacts(cycles: number): readonly [boolean, boolean] {
+	const quarter = ((Math.floor(cycles * 4 + 1e-9) % 4) + 4) % 4;
+	return [quarter === 1 || quarter === 2, quarter === 2 || quarter === 3];
+}
+
+/**
+ * The world a board runs in, as the board's run hears it
+ * (docs/specs/world-running.md, "The run"). `move` is told each time an
+ * actuator would turn, by how far in turns (a servo's turn is 360 degrees of
+ * its travel), at a time in seconds, and answers how far it turns: as far,
+ * where nothing holds it, less where a joint it drives meets an end that
+ * does not slip, and 0 where it stands there.
+ */
+export interface IBaseHalfBoardRunWorld {
+	move(part: string, by: number, at: number): number;
+}
+
+/** What an actuator does at a moment of a run, for a world and for a view. */
+export interface IBaseHalfBoardActuatorNow {
+	readonly is: 'motor' | 'stepper' | 'servo';
+	/** How far it has turned from the start, forward less back, in turns. */
+	readonly turns: number;
+	/** A motor's speed, in turns a second; a servo's angle, in degrees. */
+	readonly speed?: number;
+	readonly angle?: number;
+	/** Whether it stands against an end while it is driven toward it, and since when: pushes less than 10 ms apart, as a wave's pulses, are one stall. */
+	readonly held: boolean;
+	readonly heldSince?: number;
+}
+
+/** What a run's report says of an actuator (docs/specs/world-running.md, "In a board's report"). */
+export type IBaseHalfBoardRunActuator =
+	| { readonly is: 'motor'; readonly turns: number; readonly rpm: number; readonly most?: { readonly rpm: number; readonly at: number }; readonly turning: readonly (readonly [number, number])[]; readonly stalls?: readonly (readonly [number, number])[]; readonly note?: string }
+	| { readonly is: 'stepper'; readonly microsteps: number; readonly steps: { readonly forward: number; readonly back: number }; readonly turns: number; readonly fastest?: { readonly hertz: number; readonly at: number }; readonly ignored: number; readonly lost?: number }
+	| { readonly is: 'servo'; readonly angle: number; readonly pulses: number; readonly width?: number; readonly stalls?: readonly (readonly [number, number])[] };
+
+/** Spans of time a thing was so, the last perhaps open, at most as many as a list of a report holds. */
+class Spans {
+	readonly spans: [number, number | undefined][] = [];
+
+	/** `join`: a span that begins less than this after the last one ended goes on with it. */
+	constructor(private readonly join = 0) { }
+
+	set(on: boolean, at: number): void {
+		const last = this.spans[this.spans.length - 1];
+		const open = last !== undefined && last[1] === undefined;
+		if (on && !open) {
+			if (last !== undefined && at - last[1]! < this.join) {
+				last[1] = undefined;
+			} else if (this.spans.length < LIST_MOST) {
+				this.spans.push([at, undefined]);
+			}
+		} else if (!on && open) {
+			last[1] = at;
+		}
+	}
+
+	/** Where the span that is open now began. */
+	get since(): number | undefined {
+		const last = this.spans[this.spans.length - 1];
+		return last !== undefined && last[1] === undefined ? last[0] : undefined;
+	}
+
+	end(at: number): (readonly [number, number])[] {
+		return this.spans.map(([from, to]) => [seconds(from), seconds(to ?? at)] as const);
+	}
+}
+
+function seconds(value: number): number {
+	return Math.round(value * 1e6) / 1e6;
+}
+
+interface IMotor {
+	readonly part: IBaseHalfBoardCircuitPart;
+	readonly figures: IBaseHalfBoardMotorFigures;
+	speed: number;
+	turns: number;
+	held: -1 | 0 | 1;
+	pushing: boolean;
+	pushingSince: number | undefined;
+	most: { rpm: number; at: number } | undefined;
+	readonly turning: Spans;
+	readonly stalls: Spans;
+}
+
+interface IStepper {
+	readonly part: IBaseHalfBoardCircuitPart;
+	readonly steps: number;
+	readonly microsteps: number | undefined;
+	/** The level of STEP when it was last read, by which a rising edge is told. */
+	high: boolean;
+	last: number;
+	turns: number;
+	forward: number;
+	back: number;
+	ignored: number;
+	lost: number;
+	/** The microsteps of the last step, and the shortest time between two steps with when it was. */
+	stepping: number;
+	previous: number | undefined;
+	shortest: { seconds: number; at: number } | undefined;
+}
+
+interface IServo {
+	readonly part: IBaseHalfBoardCircuitPart;
+	readonly pulse: readonly [number, number];
+	readonly travel: number;
+	/** Degrees a second. */
+	readonly rate: number;
+	angle: number;
+	target: number | undefined;
+	turns: number;
+	high: boolean;
+	rose: number | undefined;
+	pulses: number;
+	width: number | undefined;
+	held: -1 | 0 | 1;
+	pushing: boolean;
+	pushingSince: number | undefined;
+	readonly stalls: Spans;
+	/** The last moment it was followed to: a servo is followed apart from the motors, at each command too. */
+	followed: number;
+}
+
+/** What a finding of an actuator says, without the time, which is given. */
+type Found = (kind: 'no power', where: string, at: number, message: string, pins: readonly string[]) => void;
+
+/**
+ * The actuators of a board while it runs: what their inputs read, how far
+ * each has moved, and what the currents take of them. The run tells it the
+ * levels after each change of the circuit, and the voltage across each
+ * motor where it follows time.
+ */
+export class BaseHalfBoardActuators {
+
+	private readonly motors: IMotor[] = [];
+	private readonly steppers: IStepper[] = [];
+	private readonly servos: IServo[] = [];
+	private readonly bridges: IBaseHalfBoardCircuitPart[] = [];
+	/** Where each potentiometer's wiper stands, by its part. */
+	private readonly wipers = new Map<string, number>();
+	/** The actuators by their parts' names, in the order of the file. */
+	readonly names: readonly string[];
+	/** Whether a part of the board follows time: a motor, or a servo. */
+	readonly follows: boolean;
+	/** The last moment the motors and the servos were followed to. */
+	private followed = 0;
+
+	constructor(
+		circuit: IBaseHalfBoardCircuit,
+		private readonly world: IBaseHalfBoardRunWorld | undefined,
+		/** Whether the currents of the board are worked out: a motor turns only by the voltage they put across it. */
+		private readonly worked: boolean,
+		private readonly found: Found
+	) {
+		for (const part of circuit.parts) {
+			const model = part.model;
+			if (model.is === 'motor') {
+				this.motors.push({ part, figures: baseHalfBoardMotorFigures(model), speed: 0, turns: 0, held: 0, pushing: false, pushingSince: undefined, most: undefined, turning: new Spans(), stalls: new Spans(STALL_JOIN) });
+			} else if (model.is === 'stepper') {
+				this.steppers.push({ part, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, microsteps: model.microsteps, high: false, last: 0, turns: 0, forward: 0, back: 0, ignored: 0, lost: 0, stepping: model.microsteps ?? 1, previous: undefined, shortest: undefined });
+			} else if (model.is === 'servo') {
+				const travel = model.angle ?? BASEHALF_BOARD_SERVO.angle;
+				this.servos.push({ part, pulse: model.pulse ?? BASEHALF_BOARD_SERVO.pulse, travel, rate: 60 / (model.speed ?? BASEHALF_BOARD_SERVO.speed), angle: travel / 2, target: undefined, turns: 0, high: false, rose: undefined, pulses: 0, width: undefined, held: 0, pushing: false, pushingSince: undefined, stalls: new Spans(STALL_JOIN), followed: 0 });
+			} else if (model.is === 'bridge') {
+				this.bridges.push(part);
+			} else if (model.is === 'potentiometer') {
+				this.wipers.set(part.name, model.wiper ?? BASEHALF_BOARD_POTENTIOMETER_WIPER);
+			}
+		}
+		this.names = circuit.parts.filter(part => part.model.is === 'motor' || part.model.is === 'stepper' || part.model.is === 'servo').map(part => part.name);
+		this.follows = this.motors.length > 0 || this.servos.length > 0;
+	}
+
+	/** Whether the board has a part that the run of the circuit reads or follows: what has none needs nothing of this. */
+	get any(): boolean {
+		return this.names.length > 0 || this.bridges.length > 0 || this.wipers.size > 0;
+	}
+
+	/** The nets the inputs of the steppers and the servos are on, by which a run tells a net that only they read. */
+	get readers(): ReadonlyMap<string, readonly string[]> {
+		const on = new Map<string, string[]>();
+		const add = (part: IBaseHalfBoardCircuitPart, pins: readonly string[]) => {
+			for (const pin of pins) {
+				const node = part.nodes.get(pin);
+				if (node !== undefined) {
+					on.set(node, [...on.get(node) ?? [], `${part.name}.${pin}`]);
+				}
+			}
+		};
+		for (const stepper of this.steppers) {
+			// Its enable changes what it draws, and is not among them.
+			add(stepper.part, ['STEP', 'DIR', 'MS1', 'MS2', 'MS3']);
+		}
+		for (const servo of this.servos) {
+			add(servo.part, ['SIG']);
+		}
+		return on;
+	}
+
+	/**
+	 * What the outputs of the bridges do with the levels as they are, into
+	 * `others` by the bridge's name. Answers whether an output changed what
+	 * it does.
+	 */
+	drive(level: (node: string) => BaseHalfBoardLevel, others: Map<string, Map<string, BaseHalfBoardPinState>>): boolean {
+		let changed = false;
+		for (const bridge of this.bridges) {
+			const high = (pin: string) => level(nodeOf(bridge, pin)) === 'high';
+			const powered = high('VM') && level(nodeOf(bridge, 'GND')) === 'low';
+			const enabled = powered && (!bridge.nodes.has('EN') || high('EN'));
+			const [out1, out2] = baseHalfBoardBridgeOutputs(high('IN1'), high('IN2'), enabled);
+			const does = others.get(bridge.name) ?? new Map<string, BaseHalfBoardPinState>();
+			if (does.get('OUT1') !== out1 || does.get('OUT2') !== out2) {
+				does.set('OUT1', out1);
+				does.set('OUT2', out2);
+				others.set(bridge.name, does);
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	/**
+	 * What the inputs of the steppers and the servos read at a moment, after
+	 * a change of the circuit: a stepper steps at each rising edge of `STEP`,
+	 * and a servo takes a command at each fall of `SIG`. Answers whether what
+	 * the currents take of them changed: a servo that begins to move.
+	 */
+	read(level: (node: string) => BaseHalfBoardLevel, at: number): boolean {
+		let changed = false;
+		for (const stepper of this.steppers) {
+			const high = level(nodeOf(stepper.part, 'STEP')) === 'high';
+			if (high === stepper.high) {
+				continue;
+			}
+			stepper.high = high;
+			if (high) {
+				this.step(stepper, level, at);
+			}
+		}
+		for (const servo of this.servos) {
+			const high = level(nodeOf(servo.part, 'SIG')) === 'high';
+			if (high === servo.high) {
+				continue;
+			}
+			servo.high = high;
+			if (high) {
+				servo.rose = at;
+				continue;
+			}
+			if (servo.rose === undefined) {
+				continue;
+			}
+			const width = (at - servo.rose) * 1e6;
+			servo.rose = undefined;
+			const target = baseHalfBoardServoAngle(servo.pulse, servo.travel, width);
+			if (target === undefined) {
+				continue;
+			}
+			if (!this.powered(servo.part, 'VCC', level, at, 'the servo')) {
+				continue;
+			}
+			// What it moved toward the last command is followed before it turns toward the new one.
+			this.followServo(servo, at);
+			servo.pulses++;
+			servo.width = Math.round(width);
+			// A command within its dead band of the one it follows, or of where it stands, moves nothing.
+			const band = BASEHALF_BOARD_SERVO_DEAD_BAND / (servo.pulse[1] - servo.pulse[0]) * servo.travel;
+			if (Math.abs(target - (servo.target ?? servo.angle)) < band) {
+				continue;
+			}
+			const resting = servo.target === undefined || servo.target === servo.angle;
+			servo.target = target;
+			changed = changed || (resting && target !== servo.angle);
+		}
+		return changed;
+	}
+
+	/** Whether a part has its supply now: one that has none is the finding `no power` at its supply pin, once. */
+	private powered(part: IBaseHalfBoardCircuitPart, supply: 'VM' | 'VCC', level: (node: string) => BaseHalfBoardLevel, at: number, what: string): boolean {
+		for (const [pin, wanted] of [[supply, 'high'], ['GND', 'low']] as const) {
+			if (level(nodeOf(part, pin)) !== wanted) {
+				const where = `${part.name}.${pin}`;
+				this.found('no power', where, at, `${where} does not reach a ${wanted} level, so ${what} "${part.name}" has no power and does not move.`, [where]);
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private step(stepper: IStepper, level: (node: string) => BaseHalfBoardLevel, at: number): void {
+		const part = stepper.part;
+		// EN enables the driver while it is low, as on the common carriers; a driver whose part names none is always enabled.
+		const enabled = !part.nodes.has('EN') || level(nodeOf(part, 'EN')) !== 'high';
+		if (!enabled || !this.powered(part, 'VM', level, at, 'the stepper')) {
+			stepper.ignored++;
+			return;
+		}
+		const high = (pin: string) => part.nodes.has(pin) && level(nodeOf(part, pin)) === 'high';
+		const microsteps = stepper.microsteps ?? baseHalfBoardMicrostepsOf(high('MS1'), high('MS2'), high('MS3'));
+		const forward = high('DIR');
+		const by = (forward ? 1 : -1) / (stepper.steps * microsteps);
+		const moved = this.world ? this.world.move(part.name, by, at) : by;
+		stepper.turns += moved;
+		stepper.stepping = microsteps;
+		if (forward) {
+			stepper.forward++;
+		} else {
+			stepper.back++;
+		}
+		if (Math.abs(moved) < Math.abs(by) * (1 - 1e-9)) {
+			stepper.lost++;
+		}
+		if (stepper.previous !== undefined && (!stepper.shortest || at - stepper.previous < stepper.shortest.seconds * (1 - 1e-9))) {
+			stepper.shortest = { seconds: at - stepper.previous, at: stepper.previous };
+		}
+		stepper.previous = at;
+	}
+
+	/**
+	 * Follows the motors and the servos from the last moment they were
+	 * followed to `at`, with what the circuit put across each motor in that
+	 * time: its voltage, or nothing where it carried no current or the
+	 * currents are not known. Answers whether what the currents take of them
+	 * changed.
+	 */
+	follow(at: number, across: (part: string) => number | undefined): boolean {
+		let changed = false;
+		for (const servo of this.servos) {
+			changed = this.followServo(servo, at) || changed;
+		}
+		const time = at - this.followed;
+		if (!(time > 0)) {
+			return changed;
+		}
+		// The circuit was as it is from `from` to `at`: what the motor did in that time began at `from`, but that it met an end, at `at`.
+		const from = this.followed;
+		this.followed = at;
+		for (const motor of this.motors) {
+			const before = motor.speed;
+			const volts = this.worked ? across(motor.part.name) : undefined;
+			if (volts === undefined && motor.speed === 0) {
+				// Nothing drives it, and it stands: it pushes against nothing.
+				motor.pushing = false;
+				motor.pushingSince = undefined;
+				motor.stalls.set(false, from);
+				continue;
+			}
+			const went = followBaseHalfBoardMotor(motor.figures, motor.speed, volts, time, motor.held);
+			motor.speed = went.speed;
+			motor.pushing = went.pushing;
+			let since = from;
+			if (went.turns !== 0) {
+				const moved = this.world ? this.world.move(motor.part.name, went.turns, at) : went.turns;
+				motor.turns += moved;
+				motor.held = 0;
+				if (Math.abs(moved) < Math.abs(went.turns) * (1 - 1e-9)) {
+					// A joint it drives met an end that holds: it stands there, and pushes while it is driven that way, which a
+					// motor that coasts into the end is not.
+					motor.speed = 0;
+					motor.held = went.turns > 0 ? 1 : -1;
+					motor.pushing = volts !== undefined && motor.held * volts > motor.figures.noLoad * motor.figures.ohms;
+					since = at;
+				}
+			}
+			if (motor.pushing && motor.pushingSince === undefined) {
+				motor.pushingSince = since;
+			} else if (!motor.pushing) {
+				motor.pushingSince = undefined;
+			}
+			const rpm = Math.abs(motor.speed) * 60;
+			if (!motor.most || rpm > motor.most.rpm) {
+				motor.most = { rpm, at };
+			}
+			motor.turning.set(rpm > motor.figures.rpm * TURNING, at);
+			motor.stalls.set(motor.pushing, since);
+			changed = changed || motor.speed !== before;
+		}
+		return changed;
+	}
+
+	/** Follows a servo to `at`: it moves toward where its last command sends it at its speed, and holds against an end it meets. Answers whether it moved or began or ended to push. */
+	private followServo(servo: IServo, at: number): boolean {
+		const time = at - servo.followed;
+		if (!(time > 0)) {
+			return false;
+		}
+		// Its command was the same from `from` to `at`, as a motor's circuit is.
+		const from = servo.followed;
+		servo.followed = at;
+		const wanted = servo.target === undefined ? 0 : servo.target - servo.angle;
+		const push = (pushing: boolean, since: number) => {
+			const was = servo.pushing;
+			servo.pushing = pushing;
+			servo.pushingSince = pushing ? servo.pushingSince ?? since : undefined;
+			servo.stalls.set(pushing, since);
+			return was !== pushing;
+		};
+		if (wanted === 0) {
+			return push(false, from);
+		}
+		if (servo.held !== 0 && Math.sign(wanted) === servo.held) {
+			return push(true, from);
+		}
+		const by = Math.sign(wanted) * Math.min(Math.abs(wanted), servo.rate * time);
+		const moved = this.world ? this.world.move(servo.part.name, by / 360, at) * 360 : by;
+		servo.angle = Math.abs(moved - wanted) < 1e-9 ? servo.target! : servo.angle + moved;
+		servo.turns += moved / 360;
+		servo.held = 0;
+		const held = Math.abs(moved) < Math.abs(by) * (1 - 1e-9);
+		if (held) {
+			servo.held = by > 0 ? 1 : -1;
+		}
+		push(held, held ? at : from);
+		return true;
+	}
+
+	/**
+	 * What the solve of the currents takes of these parts now, by their
+	 * names: a motor's voltage of its turning against what drives it, a
+	 * potentiometer's wiper, and 1 for a servo that moves or pushes against
+	 * an end, 0 for one at rest.
+	 */
+	variables(): ReadonlyMap<string, number> {
+		const values = new Map<string, number>();
+		for (const motor of this.motors) {
+			values.set(motor.part.name, motor.speed * motor.figures.perTurn);
+		}
+		for (const [part, wiper] of this.wipers) {
+			values.set(part, wiper);
+		}
+		for (const servo of this.servos) {
+			values.set(servo.part.name, servo.pushing || (servo.target !== undefined && servo.target !== servo.angle) ? 1 : 0);
+		}
+		return values;
+	}
+
+	/** Sets where a potentiometer's wiper stands, from 0 to 1. Answers whether it moved. */
+	setWiper(part: string, wiper: number): boolean {
+		const before = this.wipers.get(part);
+		if (before === undefined) {
+			return false;
+		}
+		const value = Math.min(1, Math.max(0, wiper));
+		this.wipers.set(part, value);
+		return value !== before;
+	}
+
+	/** What an actuator does now. */
+	now(part: string): IBaseHalfBoardActuatorNow | undefined {
+		const motor = this.motors.find(each => each.part.name === part);
+		if (motor) {
+			const since = motor.pushing ? motor.stalls.since ?? motor.pushingSince : undefined;
+			return { is: 'motor', turns: motor.turns, speed: motor.speed, held: motor.pushing, ...since !== undefined ? { heldSince: since } : {} };
+		}
+		const stepper = this.steppers.find(each => each.part.name === part);
+		if (stepper) {
+			return { is: 'stepper', turns: stepper.turns, held: false };
+		}
+		const servo = this.servos.find(each => each.part.name === part);
+		const since = servo?.pushing ? servo.stalls.since ?? servo.pushingSince : undefined;
+		return servo && { is: 'servo', turns: servo.turns, angle: servo.angle, held: servo.pushing, ...since !== undefined ? { heldSince: since } : {} };
+	}
+
+	/** What the report says of each actuator, in the order of the file, at the end of a run. */
+	report(at: number): Record<string, IBaseHalfBoardRunActuator> {
+		const said: Record<string, IBaseHalfBoardRunActuator> = {};
+		const round = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
+		for (const name of this.names) {
+			const motor = this.motors.find(each => each.part.name === name);
+			if (motor) {
+				const stalls = motor.stalls.end(at);
+				said[name] = {
+					is: 'motor', turns: round(motor.turns), rpm: Number((motor.speed * 60).toPrecision(4)) + 0,
+					...motor.most && motor.most.rpm > 0 ? { most: { rpm: Number(motor.most.rpm.toPrecision(4)), at: seconds(motor.most.at) } } : {},
+					turning: motor.turning.end(at),
+					...stalls.length > 0 ? { stalls } : {},
+					...!this.worked ? { note: 'The currents of the board are not worked out, so nothing puts a voltage across the motor, and it stood still: the currents need a supply, and every resistor its ohms.' } : {}
+				};
+				continue;
+			}
+			const stepper = this.steppers.find(each => each.part.name === name);
+			if (stepper) {
+				said[name] = {
+					is: 'stepper', microsteps: stepper.stepping, steps: { forward: stepper.forward, back: stepper.back }, turns: round(stepper.turns),
+					...stepper.shortest ? { fastest: { hertz: Number((1 / stepper.shortest.seconds).toPrecision(4)), at: seconds(stepper.shortest.at) } } : {},
+					ignored: stepper.ignored,
+					...this.world ? { lost: stepper.lost } : {}
+				};
+				continue;
+			}
+			const servo = this.servos.find(each => each.part.name === name)!;
+			const stalls = servo.stalls.end(at);
+			said[name] = { is: 'servo', angle: round(servo.angle), pulses: servo.pulses, ...servo.width !== undefined ? { width: servo.width } : {}, ...stalls.length > 0 ? { stalls } : {} };
+		}
+		return said;
+	}
+}
+
+function nodeOf(part: IBaseHalfBoardCircuitPart, pin: string): string {
+	return part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+}

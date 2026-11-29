@@ -3,7 +3,8 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves } from './basehalfBoardActuators.js';
+import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 
@@ -62,11 +63,29 @@ const MOST_STATES = 100_000;
 /** A figure is over its rating by more than this share of it, which is no rounding. */
 const OVER = 1 + 1e-9;
 
-/** What an element of a solve stands for: a part, and for some a pin of it. */
+/**
+ * What an element of a solve stands for: a part, and for some a pin of it.
+ * The roles after `pull-up` are the actuators' and the parts a world senses
+ * (docs/specs/world-running.md, "Actuators on a board"): a motor's winding
+ * and its turning, a switch of a bridge, what a stepper or a servo draws, a
+ * MOSFET that conducts, a half of a potentiometer, and a closed contact of
+ * an encoder.
+ */
 interface ITag {
 	readonly part: string;
 	readonly pin?: string;
-	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up';
+	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact';
+}
+
+/** The actuators and the sensed parts of a board, as the currents take them, each with its figures. */
+interface IActuated {
+	readonly motors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number }[];
+	readonly bridges: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly amps: number }[];
+	/** A stepper and a servo draw what they draw from their supply, as a resistance that draws it at the supply that holds it. */
+	readonly draws: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly supply: 'VM' | 'VCC'; readonly ohms: number }[];
+	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number }[];
+	readonly potentiometers: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number }[];
+	readonly encoders: readonly IBaseHalfBoardCircuitPart[];
 }
 
 /** A part whose pins drive: the microcontroller, or a clock, a reset, logic, or a part on the I2C bus. */
@@ -86,6 +105,8 @@ interface IState {
 	readonly supplies: readonly number[] | undefined;
 	readonly volts: ReadonlyMap<string, number>;
 	readonly lit: ReadonlySet<string>;
+	/** Each motor that carries a current: the voltage across it, from its pin 1 to its pin 2, and the current it carries that way. */
+	readonly motors?: ReadonlyMap<string, { readonly volts: number; readonly amps: number }>;
 }
 
 /** The most a part or a pin carried, with its power then, and the time of the state. */
@@ -183,6 +204,14 @@ export class BaseHalfBoardCurrents {
 
 	private readonly states = new Map<string, IState>();
 	private key: string | undefined;
+	/**
+	 * The values of the parts whose figures change with time, as a motor's
+	 * turning, written as one text: a state of a board that has them is worked
+	 * out anew whenever they change, and kept only while they stay as they are.
+	 */
+	private values = '';
+	private readonly withValues = new Map<string, IState>();
+	private readonly actuated: IActuated;
 	private current: IState | undefined;
 	private since = 0;
 	/** What each supply gave over the time of the states that are worked out, and that time, and the time of those that are not. */
@@ -213,6 +242,8 @@ export class BaseHalfBoardCurrents {
 		this.ambient = setup.ambient ?? BASEHALF_BOARD_AMBIENT;
 		this.worked = electrical.unknown.length === 0;
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+		const actuated: { [K in keyof IActuated]: IActuated[K][number][] } = { motors: [], bridges: [], draws: [], mosfets: [], potentiometers: [], encoders: [] };
+		this.actuated = actuated;
 		for (const part of circuit.parts) {
 			for (const [pin, node] of part.nodes) {
 				this.onNode.set(node, [...this.onNode.get(node) ?? [], `${part.name}.${pin}`]);
@@ -220,6 +251,33 @@ export class BaseHalfBoardCurrents {
 			const model = part.model;
 			const figures = electrical.parts.get(part.name);
 			switch (model.is) {
+				// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
+				case 'motor':
+					actuated.motors.push({ part, ohms: baseHalfBoardMotorFigures(model).ohms });
+					break;
+				case 'bridge':
+					actuated.bridges.push({ part, ohms: model.ohms ?? BASEHALF_BOARD_BRIDGE.ohms, amps: model.amps ?? BASEHALF_BOARD_BRIDGE.amps });
+					// What its outputs do is a state's.
+					this.others.push(part);
+					break;
+				case 'stepper':
+				case 'servo': {
+					const supply = model.is === 'stepper' ? 'VM' : 'VCC';
+					const amps = model.is === 'stepper' ? model.amps ?? BASEHALF_BOARD_STEPPER.amps : model.amps ?? BASEHALF_BOARD_SERVO.amps;
+					actuated.draws.push({ part, supply, ohms: (baseHalfBoardSupplyVolts(circuit, nodeOf(part, supply)) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN) / amps });
+					break;
+				}
+				case 'mosfet':
+					actuated.mosfets.push({ part, volts: model.volts ?? BASEHALF_BOARD_MOSFET.volts, ohms: model.ohms ?? BASEHALF_BOARD_MOSFET.ohms, amps: model.amps ?? BASEHALF_BOARD_MOSFET.amps });
+					break;
+				case 'potentiometer':
+					if (figures?.is === 'potentiometer') {
+						actuated.potentiometers.push({ part, ohms: figures.ohms });
+					}
+					break;
+				case 'encoder':
+					actuated.encoders.push(part);
+					break;
 				case 'supply': {
 					this.supplies.push(part);
 					const ohms = figures?.is === 'supply' ? figures.ohms : 0;
@@ -289,7 +347,7 @@ export class BaseHalfBoardCurrents {
 	 * and the levels of the circuit. A state that is new is worked out, and
 	 * what it found is answered.
 	 */
-	enter(at: number, pins: ReadonlyMap<string, BaseHalfBoardPinState>, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState): IBaseHalfBoardCurrentsFinding[] {
+	enter(at: number, pins: ReadonlyMap<string, BaseHalfBoardPinState>, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState, variables?: ReadonlyMap<string, number>): IBaseHalfBoardCurrentsFinding[] {
 		if (!this.worked) {
 			return [];
 		}
@@ -309,22 +367,46 @@ export class BaseHalfBoardCurrents {
 		for (const button of this.buttons) {
 			key += pressed.has(button.name) ? '1' : '0';
 		}
-		if (key === this.key) {
+		for (const encoder of this.actuated.encoders) {
+			key += (pressed.has(baseHalfBoardContact(encoder.name, 'A')) ? '1' : '0') + (pressed.has(baseHalfBoardContact(encoder.name, 'B')) ? '1' : '0');
+		}
+		// What follows time, as a motor's turning, is a state's too; such states are kept only while it stays as it is.
+		let values = '';
+		for (const value of variables?.values() ?? []) {
+			values += `${value};`;
+		}
+		if (key === this.key && values === this.values) {
 			return [];
 		}
 		this.leave(at);
 		this.key = key;
+		if (values !== this.values) {
+			this.withValues.clear();
+			this.values = values;
+		}
+		const kept = values === '' ? this.states : this.withValues;
 		const findings: IBaseHalfBoardCurrentsFinding[] = [];
-		let state = this.states.get(key);
+		let state = kept.get(key);
 		if (!state) {
-			state = this.work(at, pins, others, pressed, levels, findings);
-			if (this.states.size < MOST_STATES) {
-				this.states.set(key, state);
+			state = this.work(at, pins, others, pressed, levels, findings, variables);
+			if (kept.size < MOST_STATES) {
+				kept.set(key, state);
 			}
 		}
 		this.current = state;
 		this.since = at;
 		return findings;
+	}
+
+	/** The voltage across a motor in the state the run is in, from its pin 1 to its pin 2: nothing where it carries no current, or the state is not worked out. */
+	motor(part: string): number | undefined {
+		const motor = this.current?.motors?.get(part);
+		return motor && Math.abs(motor.amps) >= 1e-9 ? motor.volts : undefined;
+	}
+
+	/** The current a motor carries in the state the run is in, from its pin 1 to its pin 2. */
+	motorAmps(part: string): number | undefined {
+		return this.current?.motors?.get(part)?.amps;
 	}
 
 	/** How many states were worked out so far. */
@@ -374,12 +456,54 @@ export class BaseHalfBoardCurrents {
 	}
 
 	/** The elements of a state: those of every state, the pressed buttons, and what the drivers with power do. */
-	private elementsOf(pins: ReadonlyMap<string, BaseHalfBoardPinState>, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState): { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[] {
+	private elementsOf(pins: ReadonlyMap<string, BaseHalfBoardPinState>, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState, variables: ReadonlyMap<string, number> | undefined, conducting: ReadonlySet<string>): { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[] {
 		const all = [...this.fixed];
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 		for (const button of this.buttons) {
 			if (pressed.has(button.name)) {
 				all.push({ element: { is: 'resistor', a: nodeOf(button, '1'), b: nodeOf(button, '2'), ohms: BASEHALF_BOARD_BUTTON_OHMS }, tag: { part: button.name, role: 'button' } });
+			}
+		}
+		// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
+		const { motors, bridges, draws, mosfets, potentiometers, encoders } = this.actuated;
+		for (const { part, ohms } of motors) {
+			// Its winding, in series with the voltage its turning makes against what drives it: its current out of pin 1 into the
+			// circuit is what this element gives.
+			all.push({ element: { is: 'source', plus: nodeOf(part, '1'), minus: nodeOf(part, '2'), volts: variables?.get(part.name) ?? 0, ohms }, tag: { part: part.name, role: 'motor' } });
+		}
+		for (const { part, ohms } of bridges) {
+			for (const [pin, state] of others.get(part.name) ?? []) {
+				if (state === 'high') {
+					all.push({ element: { is: 'resistor', a: nodeOf(part, 'VM'), b: nodeOf(part, pin), ohms }, tag: { part: part.name, pin, role: 'bridge' } });
+				} else if (state === 'low') {
+					all.push({ element: { is: 'resistor', a: nodeOf(part, pin), b: nodeOf(part, 'GND'), ohms }, tag: { part: part.name, pin, role: 'bridge' } });
+				}
+			}
+		}
+		for (const { part, supply, ohms } of draws) {
+			const powered = levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low';
+			// A stepper draws while its driver is enabled, its EN not high; a servo while it moves or pushes.
+			const drawing = part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : variables?.get(part.name) === 1;
+			if (powered && drawing) {
+				all.push({ element: { is: 'resistor', a: nodeOf(part, supply), b: nodeOf(part, 'GND'), ohms }, tag: { part: part.name, role: 'draw' } });
+			}
+		}
+		for (const { part, ohms } of mosfets) {
+			if (conducting.has(part.name)) {
+				all.push({ element: { is: 'resistor', a: nodeOf(part, 'D'), b: nodeOf(part, 'S'), ohms }, tag: { part: part.name, role: 'mosfet' } });
+			}
+		}
+		for (const { part, ohms } of potentiometers) {
+			// Two resistors that meet at the wiper.
+			const [toWiper, fromWiper] = baseHalfBoardPotentiometerHalves(ohms, variables?.get(part.name) ?? 0.5);
+			all.push({ element: { is: 'resistor', a: nodeOf(part, '1'), b: nodeOf(part, '2'), ohms: toWiper }, tag: { part: part.name, role: 'potentiometer' } });
+			all.push({ element: { is: 'resistor', a: nodeOf(part, '2'), b: nodeOf(part, '3'), ohms: fromWiper }, tag: { part: part.name, role: 'potentiometer' } });
+		}
+		for (const part of encoders) {
+			for (const contact of ['A', 'B'] as const) {
+				if (pressed.has(baseHalfBoardContact(part.name, contact))) {
+					all.push({ element: { is: 'resistor', a: nodeOf(part, contact), b: nodeOf(part, 'C'), ohms: BASEHALF_BOARD_BUTTON_OHMS }, tag: { part: part.name, pin: contact, role: 'contact' } });
+				}
 			}
 		}
 		for (const driver of this.drivers) {
@@ -408,11 +532,29 @@ export class BaseHalfBoardCurrents {
 	}
 
 	/** Works out a state that is new: its currents, the most of each part, what is over a rating, and what is said beside a part. */
-	private work(at: number, pins: ReadonlyMap<string, BaseHalfBoardPinState>, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState, findings: IBaseHalfBoardCurrentsFinding[]): IState {
+	private work(at: number, pins: ReadonlyMap<string, BaseHalfBoardPinState>, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState, findings: IBaseHalfBoardCurrentsFinding[], variables?: ReadonlyMap<string, number>): IState {
 		this.workedStates++;
-		const placed = this.elementsOf(pins, others, pressed, levels);
-		const elements = placed.map(each => each.element);
-		const result = solveBaseHalfBoardDc(elements, { guess: this.guess });
+		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+		// A MOSFET conducts while its gate is at its volts or more over its source (docs/specs/world-running.md): the levels
+		// guess which do, and the circuit is worked out again until the voltages agree with every guess.
+		const mosfets = this.actuated.mosfets;
+		const byLevels = new Set(mosfets.filter(({ part }) => levels.level(nodeOf(part, 'G')) === 'high').map(({ part }) => part.name));
+		let conducting: ReadonlySet<string> = byLevels;
+		let placed = this.elementsOf(pins, others, pressed, levels, variables, conducting);
+		let result = solveBaseHalfBoardDc(placed.map(each => each.element), { guess: this.guess });
+		for (let round = 0; round <= mosfets.length && result.solution; round++) {
+			const solved = result.solution;
+			const next = new Set(mosfets.filter(({ part, volts }) => {
+				const gate = solved.volts.get(nodeOf(part, 'G')), source = solved.volts.get(nodeOf(part, 'S'));
+				return gate !== undefined && source !== undefined && gate - source >= volts - 1e-9;
+			}).map(({ part }) => part.name));
+			if (next.size === conducting.size && [...next].every(name => conducting.has(name))) {
+				break;
+			}
+			conducting = next;
+			placed = this.elementsOf(pins, others, pressed, levels, variables, conducting);
+			result = solveBaseHalfBoardDc(placed.map(each => each.element), { guess: this.guess });
+		}
 		const who = (index: number) => placed[index].tag.pin !== undefined ? `${placed[index].tag.part}.${placed[index].tag.pin}` : placed[index].tag.part;
 		if (!result.solution) {
 			const problem = result.problem;
@@ -442,6 +584,15 @@ export class BaseHalfBoardCurrents {
 		// The lights this state lights by their current, and those its levels light that carry too little to be seen.
 		const lit = new Set<string>();
 		const dim: number[] = [];
+		// What the run asks of each motor: the voltage across it and its current.
+		const motors = new Map<string, { volts: number; amps: number }>();
+		// A MOSFET whose levels would have it conduct and whose gate is below what it conducts from is said beside it.
+		for (const { part, volts } of mosfets) {
+			if (byLevels.has(part.name) && !conducting.has(part.name)) {
+				const gate = volt(nodeOf(part, 'G')), source = volt(nodeOf(part, 'S'));
+				this.say(part.name, 'gate', `From ${seconds(at)} s its gate is ${gate !== undefined && source !== undefined ? `at ${voltsText(gate - source)} over its source` : 'held by nothing'}, below the ${voltsText(volts)} from which it conducts, so it is off where its levels would have it on: a MOSFET of a lower gate threshold ("volts"), or a driver for its gate, turns it on.`, !fought);
+			}
+		}
 		placed.forEach(({ element, tag }, index) => {
 			const amps = solution.amps[index];
 			switch (tag.role) {
@@ -488,6 +639,35 @@ export class BaseHalfBoardCurrents {
 				}
 				case 'button':
 					carried.set(tag.part, { amps: Math.abs(amps), watts: undefined });
+					break;
+				case 'motor': {
+					// The element gives its current out of pin 1: the motor carries it from pin 1 to pin 2 the other way.
+					const through = -amps;
+					carried.set(tag.part, { amps: Math.abs(through), watts: undefined });
+					const one = element.is === 'source' ? volt(element.plus) : undefined, two = element.is === 'source' ? volt(element.minus) : undefined;
+					if (one !== undefined && two !== undefined) {
+						motors.set(tag.part, { volts: one - two, amps: through });
+					}
+					break;
+				}
+				case 'bridge': {
+					// The current of each output, and what the bridge takes from its VM: what its switches from VM give.
+					const of = pinCarried.get(tag.part) ?? new Map<string, number>();
+					pinCarried.set(tag.part, of);
+					of.set(tag.pin!, Math.abs(amps));
+					const bridge = this.actuated.bridges.find(each => each.part.name === tag.part)!;
+					const fromVm = element.is === 'resistor' && element.a === nodeOf(bridge.part, 'VM') ? amps : 0;
+					carried.set(tag.part, { amps: (carried.get(tag.part)?.amps ?? 0) + Math.abs(fromVm), watts: undefined });
+					break;
+				}
+				case 'draw':
+				case 'mosfet':
+					carried.set(tag.part, { amps: Math.abs(amps), watts: undefined });
+					break;
+				case 'potentiometer':
+				case 'contact':
+					// Two halves, or two contacts: the more of the two.
+					carried.set(tag.part, { amps: Math.max(carried.get(tag.part)?.amps ?? 0, Math.abs(amps)), watts: undefined });
 					break;
 				default: {
 					// A driver's own current, and its pins': what comes in at its VCC and goes out at its GND.
@@ -549,7 +729,7 @@ export class BaseHalfBoardCurrents {
 				volts.set(node, value);
 			}
 		}
-		return { supplies: supplied, volts, lit };
+		return { supplies: supplied, volts, lit, ...motors.size > 0 ? { motors } : {} };
 	}
 
 	/** Holds each part of a state to its ratings. */
@@ -588,8 +768,21 @@ export class BaseHalfBoardCurrents {
 				}
 			} else if (tag.role === 'supply' && figures?.is === 'supply' && figures.amps !== undefined && now.amps > figures.amps * OVER && !this.said.has(`over|${tag.part}`)) {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} gives ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}. A supply that gives more, or less on it, keeps it in its rating.`);
+			} else if (tag.role === 'mosfet' && !this.said.has(`over|${tag.part}`)) {
+				const mosfet = this.actuated.mosfets.find(each => each.part.name === tag.part)!;
+				if (now.amps > mosfet.amps * OVER) {
+					this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(now.amps)}, above its most current of ${ampsText(mosfet.amps)}. A MOSFET made for more, or less on it, keeps it in its rating.`);
+				}
 			}
 		});
+		// An output of a bridge above its most current: a motor that is held draws most.
+		for (const { part, amps } of this.actuated.bridges) {
+			for (const [pin, carries] of pinCarried.get(part.name) ?? []) {
+				if (carries > amps * OVER && !this.said.has(`over|${part.name}`)) {
+					this.find(findings, 'over rating', part.name, [], `${part.name}.${pin} carries ${ampsText(carries)}, above the most current of an output of the bridge, ${ampsText(amps)}. A bridge made for more, or a motor that draws less, keeps it in its rating: a motor draws most while its shaft is held.`);
+				}
+			}
+		}
 
 		for (const driver of this.drivers) {
 			const chip = driver.chip;

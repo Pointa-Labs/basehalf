@@ -1,0 +1,92 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition } from '../../common/basehalfWorldExpressions.js';
+import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
+
+suite('BaseHalf worlds: the drives, senses, and controls of a world that runs (D182)', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	/** A world of a board and a button's cap, with a joint, a joint without ends, and the run's fields given. */
+	function file(run: Record<string, unknown>, parameters: Record<string, unknown> = { belt: { value: 0, range: [0, 300] }, roller: 0, pitch: 2, offset: 'belt + 12' }): string {
+		return JSON.stringify({
+			world: 1,
+			parameters,
+			objects: [
+				{ name: 'pcb', board: 'main.board.json' },
+				{ name: 'startButton', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [10, 10, 5] }] }
+			],
+			...run
+		}, undefined, '\t');
+	}
+
+	function errors(run: Record<string, unknown>): string[] {
+		const reading = readBaseHalfWorld(file(run));
+		assert.strictEqual(reading.world, undefined);
+		return reading.errors.map(error => `${error.path}: ${error.message}`);
+	}
+
+	test('a condition is two expressions with a comparison between them, or three with two', () => {
+		const at = (x: number) => (name: string) => name === 'x' ? x : name === 'end' ? 0.2 : undefined;
+		assert.strictEqual(evaluateBaseHalfWorldCondition('x <= 0.2', at(0.2)), true);
+		assert.strictEqual(evaluateBaseHalfWorldCondition('x <= end', at(0.3)), false);
+		assert.strictEqual(evaluateBaseHalfWorldCondition('x > 0.2', at(0.3)), true);
+		assert.strictEqual(evaluateBaseHalfWorldCondition('10 <= x <= 12', at(11)), true);
+		assert.strictEqual(evaluateBaseHalfWorldCondition('10 <= x <= 12', at(12.5)), false);
+		assert.strictEqual(evaluateBaseHalfWorldCondition('cos(x) >= 0.5', at(60)), true);
+		assert.throws(() => evaluateBaseHalfWorldCondition('x', at(0)), /compares two values/);
+		assert.throws(() => evaluateBaseHalfWorldCondition('1 < x < 2 < 3', at(0)), /and no more/);
+		assert.throws(() => evaluateBaseHalfWorldCondition('y < 1', at(0)), /no parameter is named "y"/);
+		assert.deepStrictEqual(baseHalfWorldExpressionNames('roller / 360 * 20 + sin(x) - 1e5 + pi + x2'), ['roller', 'x', 'x2']);
+	});
+
+	test('drives, senses, and controls are read beside the world, with the expressions a run works out again', () => {
+		const reading = readBaseHalfWorld(file({
+			drives: [{ part: 'pcb.M1', joint: 'belt', per: 'pitch * 20' }, { part: 'pcb.M1', joint: 'roller', per: 360, slips: false }],
+			senses: [{ part: 'pcb.SW2', closed: 'offset >= 300' }, { part: 'pcb.RV1', wiper: 'belt / 300' }, { part: 'pcb.ENC1', cycles: 'roller / 360 * 20' }],
+			controls: [{ object: 'startButton', part: 'pcb.SW1' }]
+		}));
+		const world = reading.world!;
+		assert.deepStrictEqual(reading.errors, undefined);
+		assert.deepStrictEqual(world.drives!.map(drive => [drive.path, drive.part, drive.joint, drive.per, drive.slips]), [
+			['drives[0]', { object: 'pcb', part: 'M1' }, 'belt', 40, false],
+			['drives[1]', { object: 'pcb', part: 'M1' }, 'roller', 360, false]
+		]);
+		assert.deepStrictEqual(world.senses!.map(sense => [sense.part.part, sense.is, sense.text]), [['SW2', 'closed', 'offset >= 300'], ['RV1', 'wiper', 'belt / 300'], ['ENC1', 'cycles', 'roller / 360 * 20']]);
+		assert.deepStrictEqual(world.controls!.map(control => [control.object, control.part]), [['startButton', { object: 'pcb', part: 'SW1' }]]);
+		assert.deepStrictEqual([...world.expressions!], [['offset', 'belt + 12']]);
+		assert.deepStrictEqual([...world.ranges!], [['belt', [0, 300]]]);
+		// A parameter set from outside keeps its number, and is not worked out again.
+		assert.strictEqual(readBaseHalfWorld(file({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40 }] }), { set: new Map([['offset', 5]]) }).world!.expressions, undefined);
+	});
+
+	test('a world without them reads as before, with none of their fields', () => {
+		const world = readBaseHalfWorld(file({})).world!;
+		assert.deepStrictEqual(Object.keys(world), ['parameters', 'ranges', 'objects']);
+	});
+
+	test('each error of a drive, a sense, and a control is at its place, in words that say what is written there', () => {
+		assert.deepStrictEqual(errors({ drives: { part: 'pcb.M1' } }), ['drives: "drives" is a list, such as [{ "part": "pcb.M1", "joint": "belt", "per": 40 }].']);
+		assert.deepStrictEqual(errors({ drives: [{ part: 'M1', joint: 'belt', per: 40 }] }), ['drives[0].part: "part" is a part of a board of the world, written as the board\'s object, a dot, and the part, as "pcb.M1".']);
+		assert.deepStrictEqual(errors({ drives: [{ part: 'startButton.M1', joint: 'belt', per: 40 }] }), ['drives[0].part: "startButton" is no object of the world that is a board; the one that is is "pcb".']);
+		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'width', per: 40 }] }), ['drives[0].joint: "joint" names a parameter of this file that the drive moves: "belt", "roller", "pitch", "offset".']);
+		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40 }, { part: 'pcb.M2', joint: 'belt', per: 8 }] }), ['drives[1].joint: "belt" is driven by a drive before this one: a joint is moved by one drive at most.']);
+		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 'pitch - 2' }] }), ['drives[0].per: "per" is how far the joint moves for each turn of the actuator, in the joint\'s own unit, and not 0: the lead of a screw, or the teeth of a pulley times their pitch.']);
+		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40, slips: 'yes' }] }), ['drives[0].slips: "slips" is true for a drive that slips at the joint\'s ends, as a belt under a box against its end plate, and false or left out for one that holds.']);
+		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40, ratio: 2 }] }).map(error => error.split(':')[0]), ['drives[0].ratio']);
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2' }] }), ['senses[0]: A sense has one of "closed", a condition of the joints for a button, "wiper", where a potentiometer\'s wiper stands, and "cycles", how far an encoder has turned.']);
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt > 1', wiper: 'belt' }] }), ['senses[0].wiper: A sense has one of "closed", a condition of the joints for a button, "wiper", where a potentiometer\'s wiper stands, and "cycles", how far an encoder has turned.']);
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt' }] }), ['senses[0].closed: "belt" cannot be worked out: a condition compares two values, as "x <= 0.2", or three, as "10 <= x <= 12".']);
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'x <= 0.2' }] }), ['senses[0].closed: "x <= 0.2" cannot be worked out: no parameter is named "x".']);
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.RV1', wiper: 3 }] }), ['senses[0].wiper: "wiper" is an expression of the joints in quotes, such as "knob / 270".']);
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt > 1' }, { part: 'pcb.SW2', closed: 'belt < 1' }] }), ['senses[1].part: "pcb.SW2" is sensed by a sense before this one: a part is sensed once.']);
+		assert.deepStrictEqual(errors({ controls: [{ object: 'lid', part: 'pcb.SW1' }] }), ['controls[0].object: "object" names the object of the world that is pressed: a button\'s cap, a key.']);
+		assert.deepStrictEqual(errors({ controls: [{ object: 'startButton', part: 'pcb.SW1' }, { object: 'startButton', part: 'pcb.SW3' }] }), ['controls[1].object: "startButton" is a control before this one: an object is a control of one part at most.']);
+		// Each has its line.
+		assert.strictEqual(readBaseHalfWorld(file({ drives: [{ part: 'M1', joint: 'belt', per: 40 }] })).errors![0].line > 1, true);
+	});
+});

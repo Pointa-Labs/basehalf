@@ -180,3 +180,41 @@ export function evaluateBaseHalfWorldExpression(text: string, parameter: (name: 
 	}
 	return value;
 }
+
+/** The comparisons a condition is made of (docs/specs/world-running.md, "Senses"). */
+const COMPARISON = /(<=|>=|<|>)/;
+
+/**
+ * Works out a condition: two expressions with `<`, `<=`, `>`, or `>=`
+ * between them, or three with two of them, as `10 <= x <= 12`, each of
+ * which must hold. `parameter` gives the value of a parameter, as for an
+ * expression.
+ */
+export function evaluateBaseHalfWorldCondition(text: string, parameter: (name: string) => number | undefined): boolean {
+	const pieces = text.split(COMPARISON);
+	if (pieces.length !== 3 && pieces.length !== 5) {
+		throw new BaseHalfWorldExpressionError(pieces.length === 1
+			? 'a condition compares two values, as "x <= 0.2", or three, as "10 <= x <= 12"'
+			: 'a condition compares two values, or three with two comparisons, and no more');
+	}
+	const values = pieces.filter((_, index) => index % 2 === 0).map(piece => evaluateBaseHalfWorldExpression(piece, parameter));
+	for (let at = 1; at < pieces.length; at += 2) {
+		const a = values[(at - 1) / 2], b = values[(at + 1) / 2];
+		const holds = pieces[at] === '<' ? a < b : pieces[at] === '<=' ? a <= b : pieces[at] === '>' ? a > b : a >= b;
+		if (!holds) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/** The names an expression or a condition reads: its parameters, without the functions and `pi`. A name in a number's power of ten is none. */
+export function baseHalfWorldExpressionNames(text: string): readonly string[] {
+	const names = new Set<string>();
+	for (const found of text.matchAll(/(?<![0-9.A-Za-z_])[A-Za-z_][A-Za-z0-9_]*/g)) {
+		if (!BASEHALF_WORLD_RESERVED_NAMES.includes(found[0])) {
+			names.add(found[0]);
+		}
+	}
+	return [...names];
+}

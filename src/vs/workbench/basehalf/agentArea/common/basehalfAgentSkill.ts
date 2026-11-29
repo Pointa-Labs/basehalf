@@ -11,6 +11,7 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 import { BASEHALF_NOTE_PALETTE, BASEHALF_NOTE_PALETTE_COLORS } from '../../markdown/common/basehalfNotePalette.js';
 import { BASEHALF_AGENT_BOARDS_SECTION } from './basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from './basehalfAgentLaunchInstructions.js';
+import { BASEHALF_AGENT_RUNNING_WORLD_SECTION } from './basehalfAgentRunningWorldSection.js';
 import { BASEHALF_AGENT_WORLDS_SECTION } from './basehalfAgentWorldsSection.js';
 
 /** The name of the agent skill, and of its folder. */
@@ -21,11 +22,12 @@ export const BASEHALF_AGENT_SKILL_FILE_NAME = 'SKILL.md';
  * current"). Development builds wrote texts numbered 14 and 15 into that copy, and
  * release 0.7.1 wrote 16, which had not the comments yet, so 17 holds both.
  * Version 19 adds worlds (D161). Version 20 adds boards (D162) and what the
- * engine of worlds learned from agents that used it.
+ * engine of worlds learned from agents that used it. Version 21 adds a world
+ * that runs (D182).
  * The repository publishes this text too, and the plugin's version there is
  * this number (agent skill, "The published copy"): after a change, run
  * `npm run basehalf:publish-agent-skill`. */
-export const BASEHALF_AGENT_SKILL_VERSION = '20';
+export const BASEHALF_AGENT_SKILL_VERSION = '21';
 
 /**
  * The version of the Claude Code plugin that the repository publishes the
@@ -53,7 +55,7 @@ export const BASEHALF_AGENT_SKILL_WITHOUT_BASEHALF = `Only BaseHalf makes \`.bh/
  * the working folder: every session on the machine reads this text, and a
  * look above the working folder is one the agent has to ask the user for.
  */
-export const BASEHALF_AGENT_SKILL_DESCRIPTION = 'A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, when asked what a file is for, what it builds on (upstream), or what uses it (downstream), and to make or change a 3D part or a circuit board, which are files whose names end in `.world.json` and `.board.json`. In such a workspace, also use it when a request does not say which file or text it is about, such as "this", "here", or "improve it": BaseHalf can record what the user selected.';
+export const BASEHALF_AGENT_SKILL_DESCRIPTION = 'A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, when asked what a file is for, what it builds on (upstream), or what uses it (downstream), and to make or change a 3D part, a circuit board, or a machine whose firmware moves its parts, which are files whose names end in `.world.json` and `.board.json`. In such a workspace, also use it when a request does not say which file or text it is about, such as "this", "here", or "improve it": BaseHalf can record what the user selected.';
 
 /**
  * What the record of the user's selection is (the selection agents can see,
@@ -224,6 +226,8 @@ export const BASEHALF_AGENT_SKILL_MARKDOWN = [
 	...BASEHALF_AGENT_WORLDS_SECTION,
 	'',
 	...BASEHALF_AGENT_BOARDS_SECTION,
+	'',
+	...BASEHALF_AGENT_RUNNING_WORLD_SECTION,
 	''
 ].join('\n');
 
