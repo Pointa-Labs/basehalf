@@ -5,7 +5,7 @@
 
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
-import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 
 /**
  * The currents of a run (docs/specs/board-running.md, "The currents of a
@@ -640,6 +640,26 @@ export class BaseHalfBoardCurrents {
 					const notes = this.pinNotes.get(part.name) ?? new Map<string, string>();
 					this.pinNotes.set(part.name, notes);
 					notes.set(pin, `Above its recommended ${ampsText(recommended)} at ${voltsText(driver.nominal)} from ${seconds(at)} s, and within its absolute maximum of ${ampsText(figures.pinAmpsMost)}: the data sheet gives the pin's levels only up to its recommended current.`);
+				}
+			}
+			// Each group of its pins whose currents its data sheet sums: what they sink together, and what they source.
+			for (const [index, group] of (figures.groups ?? []).entries()) {
+				const pins = new Set(baseHalfBoardGroupPins(group.of));
+				const sums = { sink: 0, source: 0 };
+				placed.forEach(({ tag }, element) => {
+					if (tag.part === part.name && tag.pin !== undefined && pins.has(tag.pin)) {
+						const amps = Math.max(0, solution.amps[element]);
+						if (tag.role === 'low') {
+							sums.sink += amps;
+						} else if (tag.role === 'high' || tag.role === 'pull-up') {
+							sums.source += amps;
+						}
+					}
+				});
+				for (const way of ['sink', 'source'] as const) {
+					if (sums[way] > group.amps * OVER) {
+						this.say(part.name, `group|${index}|${way}`, `From ${seconds(at)} s its pins ${baseHalfBoardGroupWords(group.of)} ${way} ${ampsText(sums[way])} together, above the ${ampsText(group.amps)} its data sheet gives that group: the data sheet gives the levels of those pins only within it.`, true);
+					}
 				}
 			}
 			if (supply === undefined || gnd === undefined) {

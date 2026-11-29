@@ -51,6 +51,11 @@ type Request =
 
 class RequestError extends Error { }
 
+/** Names in words: "a", "a and b", "a, b, and c". */
+function listed(names: readonly string[]): string {
+	return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
+}
+
 const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, {"footprints": true}, or {"run": "<file>"}.';
 
 /** The names of the two lists that `export` writes beside the factory's files. */
@@ -143,7 +148,7 @@ function parseRequest(argument: string): Request {
 			throw new RequestError('"watch" is what is watched as it changes, 32 names at most: nets by their names, and signals of logic as "PART.signal": ["LED", "U3.count"].');
 		}
 		const serial = fields['serial'] ?? [];
-		const sends = (one: unknown): one is { at: number; text: string } => typeof one === 'object' && one !== null
+		const sends = (one: unknown): one is { at: number; text: string; pin?: unknown } => typeof one === 'object' && one !== null
 			&& typeof (one as { at?: unknown }).at === 'number' && (one as { at: number }).at >= 0
 			&& typeof (one as { text?: unknown }).text === 'string' && (one as { text: string }).text.length > 0;
 		if (!Array.isArray(serial) || !serial.every(sends)) {
@@ -153,6 +158,10 @@ function parseRequest(argument: string): Request {
 			const wide = [...one.text].find(letter => letter.charCodeAt(0) > 0xff || letter.length > 1);
 			if (wide !== undefined) {
 				throw new RequestError(`"serial" sends each character as one byte, by its code, and "${wide}" in ${JSON.stringify(one.text)} has a code above 255.`);
+			}
+			// The receiving pin of the port a text arrives at, on a chip of several serial ports.
+			if (one.pin !== undefined && (typeof one.pin !== 'string' || one.pin.indexOf('.') <= 0)) {
+				throw new RequestError('"pin" of a text of "serial" is the receiving pin of one of the microcontroller\'s serial ports, as "PART.PIN": {"at": 0.2, "text": "on\\n", "pin": "U1.PJ0"}.');
 			}
 		}
 		const analog = fields['analog'] ?? {};
@@ -174,7 +183,7 @@ function parseRequest(argument: string): Request {
 		if (ambient !== undefined && (typeof ambient !== 'number' || !(ambient >= BASEHALF_BOARD_AMBIENT_LEAST && ambient <= BASEHALF_BOARD_AMBIENT_MOST))) {
 			throw new RequestError(`"ambient" is the temperature of the air around the board in degrees Celsius, from ${BASEHALF_BOARD_AMBIENT_LEAST} to ${BASEHALF_BOARD_AMBIENT_MOST}, such as 40; it is ${BASEHALF_BOARD_AMBIENT} unless given.`);
 		}
-		const sent = serial.map(one => ({ at: one.at, text: one.text }));
+		const sent = serial.map(one => ({ at: one.at, text: one.text, ...typeof one.pin === 'string' ? { pin: one.pin } : {} }));
 		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient };
 	}
 	const out = fields['out'];
@@ -378,12 +387,20 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		// Text is sent to a chip that has a serial port, and a voltage is given to a pin the chip measures.
 		const chipKind = chip?.model?.is === 'chip' ? chip.model.chip : undefined;
 		if (request.serial.length > 0 && (!chipKind || !BASEHALF_BOARD_CHIP_PINS[chipKind].serial)) {
-			const have = BASEHALF_BOARD_CHIPS.filter(kind => BASEHALF_BOARD_CHIP_PINS[kind].serial);
+			const have = BASEHALF_BOARD_CHIPS.filter(kind => BASEHALF_BOARD_CHIP_PINS[kind].serial).map(kind => `an ${kind}`);
 			const error = chipKind
-				? `"serial" sends text to the serial input of the microcontroller, and an ${chipKind} has no serial port of its own: ${have.join(', ')} ${have.length === 1 ? 'has' : 'have'} one.`
+				? `"serial" sends text to the serial input of the microcontroller, and an ${chipKind} has no serial port of its own, which ${listed(have)} ${have.length === 1 ? 'has' : 'have'}.`
 				: '"serial" sends text to the serial input of the microcontroller, and the board has no microcontroller.';
 			return { exitCode: 1, output: { ok: false, error } };
 		}
+		// A text that names its pin arrives at the port whose receiving pin that is, by the chip's own name.
+		const receiving = chip && chipKind ? (BASEHALF_BOARD_CHIP_PINS[chipKind].serial ?? []).map(port => `${chip.name}.${port.in}`) : [];
+		for (const send of request.serial) {
+			if (send.pin !== undefined && !receiving.includes(send.pin)) {
+				return { exitCode: 1, output: { ok: false, error: `"serial" sends text to "${send.pin}", which is no receiving pin of a serial port of "${chip!.name}": an ${chipKind} receives on ${listed(receiving)}.` } };
+			}
+		}
+		const serial = request.serial.map(send => send.pin === undefined ? send : { ...send, pin: send.pin.slice(send.pin.indexOf('.') + 1) });
 		for (const pin of request.analog.keys()) {
 			const measured = chipKind ? BASEHALF_BOARD_CHIP_PINS[chipKind].analog : [];
 			const dot = pin.indexOf('.');
@@ -446,7 +463,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			firmware = read.bytes;
 		}
 		try {
-			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial: request.serial, analog: request.analog }, { netlists, watch: request.watch, ambient: request.ambient });
+			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial, analog: request.analog }, { netlists, watch: request.watch, ambient: request.ambient });
 			return { exitCode: ran.ok ? 0 : 1, output: ran };
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };

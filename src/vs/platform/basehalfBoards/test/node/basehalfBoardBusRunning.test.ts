@@ -327,7 +327,8 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 
 	test('a request that cannot be run is refused in words that say what there is', async () => {
 		const error = async (request: object) => (await run(request)).report.error;
-		assert.strictEqual(await error({ run: 'tiny.board.json', serial: said }), '"serial" sends text to the serial input of the microcontroller, and an attiny85 has no serial port of its own: atmega328p has one.');
+		// The chips that have a serial port are named: the ATmega2560 too (D183).
+		assert.strictEqual(await error({ run: 'tiny.board.json', serial: said }), '"serial" sends text to the serial input of the microcontroller, and an attiny85 has no serial port of its own, which an atmega328p and an atmega2560 have.');
 		assert.strictEqual(await error({ run: 'sensor.board.json', serial: [{ at: 0, text: 'café €' }] }), '"serial" sends each character as one byte, by its code, and "€" in "café €" has a code above 255.');
 		assert.strictEqual(await error({ run: 'sensor.board.json', serial: 'on' }), '"serial" is a list of texts sent to the microcontroller\'s serial input, each with when, in seconds: [{"at": 0.2, "text": "on\\n"}].');
 		assert.strictEqual(await error({ run: 'sensor.board.json', serial: [{ at: -1, text: 'on' }] }), '"serial" is a list of texts sent to the microcontroller\'s serial input, each with when, in seconds: [{"at": 0.2, "text": "on\\n"}].');

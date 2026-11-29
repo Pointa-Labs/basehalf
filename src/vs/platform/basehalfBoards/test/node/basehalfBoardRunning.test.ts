@@ -244,7 +244,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		assert.deepStrictEqual(await errorsOf('{ "name": "U1", "footprint": "soic8", "at": [0, 0], "pins": { "VCC": 8, "GND": 4 }, "model": { "is": "attiny85" } }'),
 			[['parts[0].model.clock', '"clock" is missing.']]);
 		assert.deepStrictEqual(await errorsOf('{ "name": "U1", "footprint": "soic8", "at": [0, 0], "model": "esp32" }'),
-			[['parts[0].model', '"model" is what the part does in the circuit: one of "supply", "regulator", "resistor", "led", "button", "clock", "reset", "logic", "i2c", "atmega328p", "attiny85", or an object with "is" and what that model takes.']]);
+			[['parts[0].model', '"model" is what the part does in the circuit: one of "supply", "regulator", "resistor", "led", "button", "clock", "reset", "logic", "i2c", "atmega328p", "attiny85", "atmega2560", or an object with "is" and what that model takes.']]);
 		const two = '{ "name": "U1", "footprint": "soic8", "at": [-5, 0], "pins": { "VCC": 8, "GND": 4 }, "model": { "is": "attiny85", "clock": 8000000 } }, { "name": "U2", "footprint": "soic8", "at": [5, 0], "pins": { "VCC": 8, "GND": 4 }, "model": { "is": "attiny85", "clock": 8000000 } }';
 		assert.deepStrictEqual(await errorsOf(two), [['parts[1].model', 'A board is run with one microcontroller, and "U1" is one already.']]);
 	});

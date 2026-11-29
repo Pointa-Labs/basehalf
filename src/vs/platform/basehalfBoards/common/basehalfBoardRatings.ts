@@ -55,6 +55,24 @@ export interface IBaseHalfBoardChipFigures {
 	 * proportion, and above the last no supply runs it.
 	 */
 	readonly speed: readonly (readonly [number, number])[];
+	/**
+	 * The groups of its pins whose currents its data sheet sums: what the
+	 * pins of a group sink together, and what they source together, each at
+	 * most `amps`. A group is its ports by their letters, all of whose pins
+	 * it has, and single pins: `['J', 'A', 'PG2']`.
+	 */
+	readonly groups?: readonly { readonly of: readonly string[]; readonly amps: number }[];
+}
+
+/** The pins of a group of a chip: of each port by its letter, `PA0` to `PA7`, and each single pin. */
+export function baseHalfBoardGroupPins(of: readonly string[]): readonly string[] {
+	return of.flatMap(each => each.length === 1 ? Array.from({ length: 8 }, (_, bit) => `P${each}${bit}`) : [each]);
+}
+
+/** The pins of a group of a chip in words: `PJ0 to PJ7, PA0 to PA7, and PG2`. */
+export function baseHalfBoardGroupWords(of: readonly string[]): string {
+	const words = of.map(each => each.length === 1 ? `P${each}0 to P${each}7` : each);
+	return words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')}, and ${words[words.length - 1]}`;
 }
 
 /**
@@ -72,6 +90,17 @@ export interface IBaseHalfBoardChipFigures {
  * speed grades (section 29.3, Fig. 29-1; the ATtiny85 in its grade without
  * the V, from 2.7 V). The ATtiny85's pull-up and input voltages were not
  * read, and are taken as the ATmega328P's.
+ *
+ * The ATmega2560 by Microchip's DS40002211A, the data sheet of the
+ * ATmega640/1280/1281/2560/2561, read on 2026-11-30 (D183): the supply
+ * current while active (section 31.1 at 8 MHz, Fig. 32-2 at 16 MHz); the
+ * drop of a pin (Figs 32-22 to 32-25), whose means are within 2 ohms of
+ * the ATmega328P's, which the run takes; the pull-up on its curves (Figs
+ * 32-17 and 32-18); the absolute maxima (section 31), of which 200 mA is of
+ * each of its four VCC pins; the currents its output voltages are given at,
+ * the sums of its groups of pins (section 31.1, notes 3 and 4), and its
+ * input voltages; and its speed grade (Fig. 31-4), the ATmega2560V not
+ * told apart.
  */
 export const BASEHALF_BOARD_CHIP_FIGURES: Readonly<Record<BaseHalfBoardChipKind, IBaseHalfBoardChipFigures>> = {
 	atmega328p: {
@@ -81,6 +110,17 @@ export const BASEHALF_BOARD_CHIP_FIGURES: Readonly<Record<BaseHalfBoardChipKind,
 	attiny85: {
 		own: [[8e6, 5e-3]], outputOhms: [35, 25], pullUpOhms: 35000, pinAmpsMost: 0.04, supplyAmpsMost: 0.2, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, supplyVoltsRun: 5.5,
 		pinAmpsRecommended: [0.005, 0.01], input: [{ below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }], speed: [[10e6, 2.7], [20e6, 4.5]]
+	},
+	atmega2560: {
+		own: [[8e6, 10e-3], [16e6, 20.3e-3]], outputOhms: [35, 25], pullUpOhms: 36000, pinAmpsMost: 0.04, supplyAmpsMost: 0.8, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, supplyVoltsRun: 5.5,
+		pinAmpsRecommended: [0.01, 0.02], input: [{ below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }], speed: [[16e6, 4.5]],
+		groups: [
+			{ of: ['J', 'A', 'PG2'], amps: 0.2 },
+			{ of: ['C', 'PG0', 'PG1', 'D', 'L'], amps: 0.2 },
+			{ of: ['PG3', 'PG4', 'B', 'H'], amps: 0.2 },
+			{ of: ['E', 'PG5'], amps: 0.1 },
+			{ of: ['F', 'K'], amps: 0.1 }
+		]
 	}
 };
 

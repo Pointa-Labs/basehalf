@@ -729,7 +729,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
 				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
-				button: ['between'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware']
+				button: ['between'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware']
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {

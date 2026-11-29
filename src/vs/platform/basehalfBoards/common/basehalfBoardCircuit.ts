@@ -63,27 +63,41 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'i2c'; readonly address: number; readonly registers: ReadonlyMap<number, number>; readonly amps?: number };
 
 /** The microcontrollers that are run. */
-export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85'] as const;
+export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85', 'atmega2560'] as const;
 export type BaseHalfBoardChipKind = typeof BASEHALF_BOARD_CHIPS[number];
+
+/** The two pins of a serial port: the one it sends on and the one its receiver reads. */
+export interface IBaseHalfBoardSerialPins {
+	readonly out: string;
+	readonly in: string;
+}
 
 /**
  * Which pins of a chip its own hardware is on, by the chip's own names, from
- * its data sheet: its I2C bus, its SPI bus, its serial port, and the pins it
- * measures, in the order of its channels. A chip has only what is run of it
- * (docs/specs/board-running.md, "The buses").
+ * its data sheet: its I2C bus, its SPI bus, its serial ports in the order of
+ * their numbers, and the pins it measures, in the order of its channels. A
+ * chip has only what is run of it (docs/specs/board-running.md, "The
+ * buses").
  */
 export interface IBaseHalfBoardChipPins {
 	readonly i2c?: { readonly sda: string; readonly scl: string };
 	readonly spi?: { readonly mosi: string; readonly miso: string; readonly sck: string };
-	readonly serial?: { readonly out: string; readonly in: string };
+	readonly serial?: readonly IBaseHalfBoardSerialPins[];
 	readonly analog: readonly string[];
 }
 
 export const BASEHALF_BOARD_CHIP_PINS: Readonly<Record<BaseHalfBoardChipKind, IBaseHalfBoardChipPins>> = {
 	// ADC6 and ADC7 are pins of the packages with 32 pins, and of no port.
-	atmega328p: { i2c: { sda: 'PC4', scl: 'PC5' }, spi: { mosi: 'PB3', miso: 'PB4', sck: 'PB5' }, serial: { out: 'PD1', in: 'PD0' }, analog: ['PC0', 'PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'ADC6', 'ADC7'] },
+	atmega328p: { i2c: { sda: 'PC4', scl: 'PC5' }, spi: { mosi: 'PB3', miso: 'PB4', sck: 'PB5' }, serial: [{ out: 'PD1', in: 'PD0' }], analog: ['PC0', 'PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'ADC6', 'ADC7'] },
 	// The ATtiny85's two buses are its one shift register, which the firmware clocks itself: not run as a bus.
-	attiny85: { analog: ['PB5', 'PB2', 'PB4', 'PB3'] }
+	attiny85: { analog: ['PB5', 'PB2', 'PB4', 'PB3'] },
+	// By Microchip's DS40002211A, Figure 1-1 (docs/specs/board-running.md, "The ATmega2560"): USART0 to USART3, and the
+	// channels 0 to 7 on port F and 8 to 15 on port K.
+	atmega2560: {
+		i2c: { sda: 'PD1', scl: 'PD0' }, spi: { mosi: 'PB2', miso: 'PB3', sck: 'PB1' },
+		serial: [{ out: 'PE1', in: 'PE0' }, { out: 'PD3', in: 'PD2' }, { out: 'PH1', in: 'PH0' }, { out: 'PJ1', in: 'PJ0' }],
+		analog: ['PF0', 'PF1', 'PF2', 'PF3', 'PF4', 'PF5', 'PF6', 'PF7', 'PK0', 'PK1', 'PK2', 'PK3', 'PK4', 'PK5', 'PK6', 'PK7']
+	}
 };
 
 /** The addresses a part on an I2C bus may have: the seven bits, without those the standard keeps for itself. */

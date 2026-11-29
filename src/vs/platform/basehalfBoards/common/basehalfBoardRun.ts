@@ -49,8 +49,12 @@ export interface IBaseHalfBoardChipEvents {
 	 * reading: a whole number from 0 up to one less than the steps.
 	 */
 	measure(of: string | number, reference: number | undefined, steps: number): number;
-	/** A byte that was sent to the chip's serial input has arrived. Its receiver took it, or was off and lost it. */
-	received(byte: number, taken: boolean): void;
+	/**
+	 * A byte that was sent to the chip's serial input has arrived. Its
+	 * receiver took it, or was off and lost it. `port` is the serial port's
+	 * place in the chip's list of its ports: the first where it is left out.
+	 */
+	received(byte: number, taken: boolean, port?: number): void;
 }
 
 /** A microcontroller that runs its firmware: the emulator behind the adapter, or a script in a test. */
@@ -66,12 +70,13 @@ export interface IBaseHalfBoardChip {
 	/** Runs up to a count of cycles, telling the events as they happen. */
 	run(untilCycle: number): void;
 	/**
-	 * For a chip with a serial port of its own: bytes arrive at its serial
-	 * input from now on, one after the other, each in the time of a
-	 * character at the speed the firmware has set. It tells of each as it
-	 * has arrived.
+	 * For a chip with a serial port of its own: bytes arrive at the serial
+	 * input of the port at `port` in its list (the first where it is left
+	 * out) from now on, one after the other, each in the time of a character
+	 * at the speed the firmware has set for that port. It tells of each as
+	 * it has arrived.
 	 */
-	receive?(bytes: readonly number[]): void;
+	receive?(bytes: readonly number[], port?: number): void;
 	/**
 	 * The pins the chip's own hardware reads at every moment now, without the
 	 * firmware reading a port: its serial input while its receiver is on
@@ -90,10 +95,15 @@ export interface IBaseHalfBoardPress {
 	readonly for: number;
 }
 
-/** Text sent to the chip's serial input at a time, in seconds. */
+/**
+ * Text sent to the chip's serial input at a time, in seconds: at the port
+ * whose receiving pin `pin` names by the chip's own name (`PJ0`), or at the
+ * chip's first port where it names none.
+ */
 export interface IBaseHalfBoardSend {
 	readonly at: number;
 	readonly text: string;
+	readonly pin?: string;
 }
 
 export interface IBaseHalfBoardRunRequest {
@@ -308,11 +318,13 @@ export interface IBaseHalfBoardRunner {
 	press(part: string): boolean;
 	release(part: string): boolean;
 	/**
-	 * Sends text to the chip's serial input from now on, a character a byte.
-	 * Answers whether the chip has a serial port to take it; one that has
-	 * none, a chip without power, and a board without a chip take nothing.
+	 * Sends text to the chip's serial input from now on, a character a byte:
+	 * at the port whose receiving pin `pin` names by the chip's own name, or
+	 * at its first port. Answers whether the chip has such a serial port to
+	 * take it; one that has none, a chip without power, and a board without
+	 * a chip take nothing.
 	 */
-	send(text: string): boolean;
+	send(text: string, pin?: string): boolean;
 	/** Whether a light is on now: while it carries 1 mA or more where the currents are worked out, and by its levels where they are not. */
 	lit(light: string): boolean;
 	/** How long a light was on from the start up to `time`, in seconds: the share of a span it was on is the difference over the span. */
@@ -694,9 +706,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	for (const [pin, volts] of options.analog ?? []) {
 		analog.set(pin, { given: volts, read: undefined, against: undefined, times: 0, reads: undefined, note: undefined });
 	}
-	// The texts sent to the chip's serial input, and for each byte that has not arrived yet the text it is of.
-	const sent: { readonly at: number; readonly text: string; taken: number }[] = [];
-	const arriving: { taken: number }[] = [];
+	// The texts sent to the chip's serial inputs, each with the pin it arrives on, and for each byte of a port that has not
+	// arrived yet the text it is of, by the port's place in the chip's list of its ports.
+	const sent: { readonly at: number; readonly text: string; readonly pin: string; taken: number }[] = [];
+	const arriving: { taken: number }[][] = (chipPins?.serial ?? []).map(() => []);
 
 	const lights = new Map<string, Trace>(circuit.parts.filter(part => part.model.is === 'led').map(part => [part.name, new Trace(true)]));
 	const serial = new Map<string, { baud: number; text: string; sent: number }>();
@@ -990,8 +1003,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 						: undefined;
 				return of.reads;
 			},
-			received: (_byte, taken) => {
-				const of = arriving.shift();
+			received: (_byte, taken, port = 0) => {
+				const of = arriving[port]?.shift();
 				if (of && taken) {
 					of.taken++;
 				}
@@ -1148,7 +1161,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock } } : {},
 			...logics.length > 0 ? { logic: Object.fromEntries(logics.map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges }])) } : {},
 			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text })),
-			...sent.length > 0 ? { serialIn: sent.map(each => ({ pin: chipPin(chipPins!.serial!.in), at: each.at, text: each.text, taken: each.taken })) } : {},
+			...sent.length > 0 ? { serialIn: sent.map(each => ({ pin: chipPin(each.pin), at: each.at, text: each.text, taken: each.taken })) } : {},
 			lights: lightReport,
 			nets: netReport,
 			...i2c.used && chipPins?.i2c ? { i2c: { sda: chipPin(chipPins.i2c.sda), scl: chipPin(chipPins.i2c.scl), ...i2c.report() } } : {},
@@ -1224,15 +1237,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		},
 		press: part => change(part, true),
 		release: part => change(part, false),
-		send: text => {
-			if (!chip?.receive || !chipPins?.serial || reported) {
+		send: (text, pin) => {
+			// The port whose receiving pin it names, or the first.
+			const port = pin === undefined ? 0 : chipPins?.serial?.findIndex(each => each.in === pin) ?? -1;
+			const of = chipPins?.serial?.[port];
+			if (!chip?.receive || !of || reported) {
 				return false;
 			}
 			const bytes = [...text].map(letter => letter.charCodeAt(0) & 0xff);
-			const of = { at: seconds(Math.max(time, chip.cycles / clock)), text, taken: 0 };
-			sent.push(of);
-			arriving.push(...bytes.map(() => of));
-			chip.receive(bytes);
+			const sending = { at: seconds(Math.max(time, chip.cycles / clock)), text, pin: of.in, taken: 0 };
+			sent.push(sending);
+			arriving[port].push(...bytes.map(() => sending));
+			chip.receive(bytes, port);
 			return true;
 		},
 		lit: light => {
@@ -1270,9 +1286,9 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, request.analog ? { ...options, analog: request.analog } : options);
 	const presses: { part: string; at: number; changed: boolean }[] = [];
 	// The moments a button changes or text is sent, in order; the chip runs from one to the next. At one moment a button is let go before one is pressed, and text is sent last.
-	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly text?: string }[] = [
+	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly text?: string; readonly pin?: string }[] = [
 		...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
-		...(request.serial ?? []).map(send => ({ at: send.at, text: send.text }))
+		...(request.serial ?? []).map(send => ({ at: send.at, text: send.text, pin: send.pin }))
 	].filter(moment => moment.at < request.for);
 	const order = (moment: typeof moments[number]) => moment.text !== undefined ? 2 : Number(moment.down);
 	// The sort keeps the order of the request for what is equal.
@@ -1280,7 +1296,7 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 	for (const moment of moments) {
 		runner.advance(moment.at);
 		if (moment.text !== undefined) {
-			runner.send(moment.text);
+			runner.send(moment.text, moment.pin);
 		} else if (moment.down) {
 			presses.push({ part: moment.part!, at: moment.at, changed: runner.press(moment.part!) });
 		} else {
