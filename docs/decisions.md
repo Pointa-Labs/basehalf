@@ -9994,3 +9994,136 @@ the rest of this decision and the details below are the author's.
 - A request that sends text to an ATtiny85 is refused in words that name both chips that have a serial port, and the
   error of a model the engine does not have names the third chip.
 - A third chip in the skill's table of models, its pins, and its figures; the skill grows by some lines.
+
+## D184 — The world view plays a running world: its bodies posed from the joints in each frame, its controls pressed with the pointer, and its boards' lights lit and serial text read and answered (NEW, 2026-11-30)
+
+**Decision.** The world view runs the world it shows, as the board view runs a board (D163): a world whose own file
+holds a board, with a drive or a board that has a microcontroller or logic of its own, has Run after Fit, which is Stop
+while it runs, with the world's time beside it. The run is D182's runner, advanced in the window's worker that builds
+and runs boards, in step with real time, in the slices of a board's run. The window hands the worker the world as it
+read it for the world it shows, and the text, the firmware, and the netlists of each board. At most 60 times a second
+the worker tells the window what changed: the joints a drive moves, the lights, the serial text, the findings, and the
+numbers of the run. The view sets the joints into D181's values of the joints all at once, and the bodies are posed by
+their placements in the next frame. An object that the world's `controls` name is pressed with the pointer on its body
+and let go when the button comes up, wherever the pointer is; a held control is drawn at 0.7 of its colour. A light of
+a board is drawn lit on the faces of its part's body, in the board view's warm white at the board view's strength, with
+a glow around it, and an object that the world's `lights` names, `"lights": [{ "object": "runLamp", "part": "pcb.D3" }]`,
+is drawn lit with the light it shows, in its own colour. The serial text of each board stands in the strip with a
+field that sends a line to the board. The
+findings of the world and of each board are lines of the strip, and what the run says beyond joints and lights (each
+sense, each joint without ends, each motor's speed) is one list at the top of the panel. A change of a file of the run
+starts it again. [Running a world, "A run in the world view"](specs/world-running.md#a-run-in-the-world-view) is the
+specification.
+
+**Why.** The owner, 2026-11-30: "我们的目的是让用户在我们这个产品里面，就能拥有一个数字孪生的硬件原型，并且可以正常交互。比如说用户设计了几个按钮：一个按钮对应电机运转，一个按钮对应灯光亮起，还有的按钮用来控制整个控制系统；然后有控制算法、电机、传送带、电源等等，这些东西都能整合在一起，让用户能看到系统在实际工作。"
+And: "你的目的是为了做一个工具，方便其他 AI 去创造这样的硬件原型。"
+
+These two passages are the owner's words in this decision; the design and every reason below are the author's. D182
+made a world run, and only an agent could see it, in a report of numbers. A twin that a person can try is the same run
+played where the person looks: the parts move as the firmware moves them, a press on a button in 3D presses the board's
+switch, and the board's lights and text answer. So the view plays the command's own runner, and an agent that builds a
+machine from the skill's text and a person who tries it see one model.
+
+**How the details were set.**
+- **Where the world is read: in the window.** D182 left it open: the window could hand the worker the world as read,
+  or the worker could read it, with the reader of world files in its bundle (some 31 KB). The window reads the world
+  and every file it uses for the build it shows, and the world that runs must be that world, not a second reading of a
+  file that may have changed since. A world as read is a structure the window already sends to the worker of worlds,
+  so it goes to the worker of boards the same way, and that worker's bundle holds no reader of world files. The boards
+  are read in the worker, which has the library of footprints, from the texts the window read for the build, with
+  what makes the words of what is wrong in one module that the command takes too.
+- **Where the joints start: where the view has them.** D182 left this open too. A machine keeps the place of its parts
+  when its board is reset or flashed, and its twin keeps them likewise: a person who turned a knob or moved a carriage
+  with a slider sees the firmware start from there, and Reset or Escape gives the file's set-up first. After Stop the
+  world stands where the run left it, and Run goes on from there. A new start on a change of a file puts the joints
+  that a drive moves back where they stood at Run, and leaves the others where the person left them: an agent's next
+  firmware runs the machine from the same set-up, and the knob the person set stays set. The command starts where the
+  file and `set` have the joints, so a view's run from the file's values, with presses at the same times, is the
+  command's run.
+- **Who moves which joint.** A joint that a drive moves is the run's: its slider shows the run's value and takes no
+  drag, and Write and Reset are not offered. A joint that no drive moves is the person's hand, as without a run: a knob
+  that a potentiometer reads, or a lid. Its slider sets it in the run at once, by a new method of the runner, `set`,
+  which moves the joint where it is told, within its range, and works out again what senses it. The worker never tells
+  the window such a joint, so a value that a drag set is not overtaken by an older one coming back.
+- **A pose that needs a build is posed by its placements while the world runs.** A build of a changed object takes the
+  worker of worlds tens of milliseconds and more, and the joints change many times a second, so built poses would show
+  later and later; and nothing of a run depends on a body, since a sense is a condition of joints. While the world runs
+  such an object keeps the body it was built with, moved by its placement, and the strip says so in one quiet line;
+  after Stop the preview is built as any. What shares space is asked of the worker of worlds for a pose that has stood
+  still for a tenth of a second: while the joints move, the answer for a pose always came when another was shown.
+- **60 frames a second for what moves.** A board's run tells the window at most 30 times a second, for lights. A move
+  told 30 times a second steps visibly on a screen of 60 or 120 frames, so a world's run tells its joints at most 60
+  times a second, and its lights by the board view's rule, looked at at most 30 times a second, so that a light has
+  the same strength in both views. The view draws once a frame however often it is told.
+- **A control is held until the button comes up.** In the board view a pointer that leaves a button lets it go; a
+  control in a world may stand on a part that moves, which would slip from under a pointer that stands still and end
+  the press. A held control is drawn darker, at 0.7 of its colour: the file does not say which way a control moves
+  when pressed, a move along the line of sight shows nothing in the view's parallel projection, and a tint of
+  BaseHalf's own on the user's material would say "selected", which a control pressed while the world runs is not.
+- **A light is its part's faces.** The body of a board in a world has the name of each part among the names of its
+  faces (D162, "A board in a world"), so the faces of a light's part are drawn in the board view's warm white, not
+  shaded since they give light, at the board view's strength; and since a small light is a few pixels in a view of a
+  machine, a glow of twice its reach and at least 12 pixels stands around it, as the board view's has. In the real
+  window the glow, drawn among the bodies, was cut in a straight line by the top of the carriage its lamp stands on; it
+  is now drawn over what stands around the light while the middle of the light is seen, as a glow spreads in an eye or
+  a camera, and not at all while something hides it, which the view's own pointing finds. It is asked again when the
+  lights, the look, or what is hidden, seen through, or cut change, and while the bodies only move at most ten times a
+  second: a pick for each light at each picture would cost a large world its pictures. A light whose part has no
+  `height` has no body: the strip says so, and the skill tells agents to give a light a height.
+- **A lamp of the world shows a board's light.** In a trial the same day, an agent that built a conveyor from the skill's
+  text alone wired the two lamps of its control panel, objects of the world, to its board through a connector, and the
+  world had no way to say that they were the board's lights: they stayed unlit while the board's run lit them. A lamp
+  off the board is wired as a motor is, by its connector, and the world adds which of its objects gives that light, in
+  the form of `controls`. The object is drawn lit over all its faces as the part is, with its strength, in its own
+  colour at its full brightness: a green lamp lit is green. The board's own lights are the board view's warm white,
+  since a part's `value` is free text and no colour is read from it; an object has the colour its author gave it. A
+  part that is no light is refused when the world is run, as a control's part that is no button is, since the world
+  file is read without its boards.
+- **The serial text answers.** The board view only reads what a board sends; a printer's twin is driven by its G-code,
+  so the world view's entry of each port has a field under it: Enter sends the line and a line feed, as a printer's
+  host and most firmware expect, and the arrow keys recall the lines sent before, as a terminal does. A field stands
+  for each board's first port from the start, since a firmware that waits for a command has sent nothing yet; another
+  port has its field once it has sent.
+- **One list for what the run says beyond joints and lights.** Each row is a name, a kind, and a value, told when it
+  changes: the senses, the joints without ends, which have no slider, and the speed of each DC motor. The next part of
+  the run, heat, adds a body's temperature as rows of the same list, without another mechanism.
+- **The strip is drawn only when its lines change.** The world view drew its strip anew at every pose; at 60 poses a
+  second a line under the pointer would be a new element between a press and its release, and the click would be
+  lost, as on a card drawn again ([canvas card interaction continuity](specs/canvas-card-interaction-continuity.md)).
+
+**Considered.**
+- Reading the world in the worker: a second reading, 31 KB more in the bundle, and a run of what the file holds rather
+  than of what is drawn.
+- Starting every run from the file's values: a knob set before Run, and a carriage moved to see a homing from
+  elsewhere, would jump back, and the sliders would set up nothing a run uses.
+- Building the poses whose steps change while the world runs: they came late and fell further behind, and the world
+  worker was kept busy with poses that were never shown.
+- Moving a held control along the normal of the face that was pressed: in the parallel view a move toward the eye shows
+  nothing, and a press on a side would push a button sideways.
+- A field that sends to every port of a chip from the start: four fields for an ATmega2560 of which most firmware uses
+  one.
+- A colour of its own in an entry of `lights`: the object has its colour already, and a second one would say the
+  same twice.
+- Showing in the serial text what the person sent: it is what the board sends, as on the board view and in most
+  monitors of a serial port; a firmware that echoes shows it.
+
+**Consequences.**
+- The worker that builds and runs boards runs worlds too; its bundle holds the runner of a world and what that worker
+  does with it, and no reader of world files: 236,263 bytes, where it was 219,728.
+- The runner has `set`. Its run of a world is unchanged, and the command's reports are as before, byte for byte.
+- The board view keeps its own time and serial text, whose words the world view shares: they moved below both views,
+  to `worlds/common/`.
+- The skill says, in a few lines of its section on running a world, that a person runs a world in its view, watches it
+  move, presses its controls, and sends text to its boards; that an object is pressable when `controls` names it, and
+  a lamp of a board's light when `lights` names it; and that a light needs a `height` to be seen lit. The version of
+  its text is set where this round meets the skill's split into files (D186).
+- Measured in a real window on 2026-11-30, on a screen of 120 frames a second and one machine while other work ran on
+  it (a load average of 8 to 14): a conveyor of an ATmega328P, a bridge, a DC motor, and an end switch drew 53.9
+  pictures a second while its belt moved, at most 0.006 s behind real time; a printer's axis homed by a stepper at
+  10 kHz 47.2, at most 0.012 s behind; and an axis on an ATmega2560 that took its G-code from the field 46.0, at most
+  0.005 s behind. A pose took the window 0.2 to 0.5 ms, and the screen drew every one of its frames. Resting a
+  board's 8 ms, the conveyor drew 43.2 pictures a second; resting until its next look, 49.4, under a load of 19 to 22
+  and with each light asked at each picture whether it is seen.
+  [Running a world, "Speed"](specs/world-running.md#in-the-window) has the table.
+- Not done here: a control pressed by the keyboard; a control drawn moving in as it is pressed; the body of an object
+  whose steps change, while the world runs; text sent to a port of a chip before it has sent.

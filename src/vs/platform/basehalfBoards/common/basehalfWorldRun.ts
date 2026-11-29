@@ -115,6 +115,14 @@ export interface IBaseHalfWorldRunner {
 	release(target: string): boolean;
 	/** Sends text to a board's serial input, by the board's object. Answers whether the board took it. */
 	send(object: string, text: string): boolean;
+	/**
+	 * Sets joints that no drive moves now, as a hand turns a knob or opens a
+	 * lid (docs/specs/world-running.md, "The runner"): each stands at its
+	 * value at once, within its range, and every sense that reads it is
+	 * worked out again. A joint that a drive moves, and a name that is no
+	 * joint, are not set. Answers whether a joint moved.
+	 */
+	set(values: ReadonlyMap<string, number>): boolean;
 	/** Whether each sense holds now: a switch closed, a wiper where it stands, an encoder's cycles, by its part as `pcb.XMIN`. */
 	readonly senses: ReadonlyMap<string, boolean | number>;
 	/** What the world found so far, in the order it was found: its own; a board's are its runner's. */
@@ -230,6 +238,11 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	for (const control of world.controls ?? []) {
 		partOf(control.part, ['button'], 'a control presses a button', control.path);
 	}
+	for (const light of world.lights ?? []) {
+		partOf(light.part, ['led'], 'a light of the world shows a part whose model is "led"', light.path);
+	}
+	/** The joints a drive moves, which nothing but the run sets. */
+	const driven = new Set([...drives.values()].flatMap(list => list.map(drive => drive.joint.name)));
 
 	// The parameters worked out from a joint, which a sense that names them reads at the joint's value.
 	const expressions = world.expressions ?? new Map<string, string>();
@@ -611,6 +624,18 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		send: (object, text) => {
 			const index = indexOf.get(object);
 			return index !== undefined && boards[index].runner.send(text);
+		},
+		set: values => {
+			let moved = false;
+			for (const [name, to] of values) {
+				const joint = joints.get(name);
+				// A joint that a drive moves is the run's own.
+				if (!joint || !Number.isFinite(to) || driven.has(name) || reportedRun) {
+					continue;
+				}
+				moved = moveJoint(joint, to - joint.value, time) !== 0 || moved;
+			}
+			return moved;
 		},
 		get senses() {
 			return new Map(senses.map(entry => [partText(entry.sense.part), entry.sense.is === 'cycles' ? entry.last as number : entry.last as boolean | number]));

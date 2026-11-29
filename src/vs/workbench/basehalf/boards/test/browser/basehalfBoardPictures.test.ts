@@ -65,6 +65,7 @@ class StandInEngine implements IBaseHalfBoardEngineService {
 	forget(): void { }
 
 	run(): never { throw new Error('a card runs no board'); }
+	runWorld(): never { throw new Error('a card runs no world'); }
 }
 
 async function until(condition: () => boolean): Promise<void> {

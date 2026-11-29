@@ -9,13 +9,14 @@ import { isInBaseHalfBoardPolygon } from '../../../../platform/basehalfBoards/co
 import { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { baseHalfBoardPlaceMiddle } from './basehalfBoardDrawing.js';
 import { IBaseHalfBoardProblem } from './basehalfBoardViewState.js';
-import { IBaseHalfBoardBuiltData, IBaseHalfBoardRunSerialData, IBaseHalfBoardRunUnknownData } from './basehalfBoardWorkerProtocol.js';
+import { IBaseHalfBoardBuiltData, IBaseHalfBoardRunUnknownData } from './basehalfBoardWorkerProtocol.js';
 
 /**
  * What the board view holds of a run (docs/specs/board-running.md, "A run in
  * the board view"): whether its board can be run, which button a pointer is
- * on, where a finding of the run is, the text the board sent, and the words
- * of its time.
+ * on, and where a finding of the run is. What a run says in words, its time
+ * and the text of a serial line, is basehalfRunText.ts of the world view's
+ * folder, which both views show.
  */
 
 /**
@@ -110,64 +111,4 @@ export function baseHalfBoardRunUnknownLines(board: IBaseHalfBoardBuiltData | un
 		const part = board?.layout.parts.find(candidate => candidate.name === each.part);
 		return part ? { ...line, at: baseHalfBoardPlaceMiddle(part.body), side: part.side } : line;
 	});
-}
-
-/** What a serial line of a running board sent, as far as the view keeps it. */
-export interface IBaseHalfBoardSerialLine {
-	/** The pin it leaves on: `U1.PD1`. */
-	readonly pin: string;
-	readonly baud: number;
-	/** What was sent, as it was sent: the newest of it. */
-	readonly text: string;
-}
-
-/** The view keeps this many characters of what a serial line sent, the newest. */
-export const BASEHALF_BOARD_SERIAL_KEPT = 8000;
-
-/** The kept lines with what was sent since: each line by its pin, in the order the pins first sent. */
-export function addBaseHalfBoardSerial(lines: readonly IBaseHalfBoardSerialLine[], more: readonly IBaseHalfBoardRunSerialData[]): IBaseHalfBoardSerialLine[] {
-	const next = [...lines];
-	for (const sent of more) {
-		const index = next.findIndex(line => line.pin === sent.pin);
-		const text = ((index >= 0 ? next[index].text : '') + sent.text).slice(-BASEHALF_BOARD_SERIAL_KEPT);
-		if (index >= 0) {
-			next[index] = { pin: sent.pin, baud: sent.baud, text };
-		} else {
-			next.push({ pin: sent.pin, baud: sent.baud, text });
-		}
-	}
-	return next;
-}
-
-/**
- * The text of a serial line as the view draws it: a new line where the board
- * sent a line feed, no carriage return, and a middle dot for every other
- * character that cannot be drawn.
- */
-export function baseHalfBoardSerialShown(text: string): string {
-	return text.replace(/\r/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '·');
-}
-
-/** What the view says above the text of a serial line: its pin and its speed. */
-export function baseHalfBoardSerialLabel(line: IBaseHalfBoardSerialLine): string {
-	return localize('basehalf.board.run.serialLabel', "{0}, {1} baud", line.pin, line.baud);
-}
-
-/**
- * The words of a running board's time: seconds to a tenth, and from a minute
- * on minutes, seconds, and tenths; and, while the board is a tenth of a
- * second or more behind real time, how far.
- */
-export function baseHalfBoardRunTimeText(time: number, behind: number): string {
-	// A tenth that has not passed is not shown.
-	const tenths = Math.floor(time * 10 + 1e-6);
-	const shown = tenths < 600
-		? localize('basehalf.board.run.seconds', "{0} s", (tenths / 10).toFixed(1))
-		: localize('basehalf.board.run.minutes', "{0}:{1}", Math.floor(tenths / 600), ((tenths % 600) / 10).toFixed(1).padStart(4, '0'));
-	return behind >= 0.1 ? localize('basehalf.board.run.behind', "{0}, {1} s behind", shown, behind.toFixed(1)) : shown;
-}
-
-/** What stands in place of the time for a board whose microcontroller has no supply. */
-export function baseHalfBoardNoPowerText(): string {
-	return localize('basehalf.board.run.noPower', "No power");
 }

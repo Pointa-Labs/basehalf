@@ -386,7 +386,13 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     datasheet; what each does, the bridge's truth table and the A4988's
     table of microsteps among it; `drives` with `per` and `slips`, what
     happens at a joint's end, and the findings `stalled` and `lost steps`;
-    `senses` (`closed`, `wiper`, `cycles`) and `controls`; the `run` form
+    `senses` (`closed`, `wiper`, `cycles`), `controls`, and `lights`, an
+    object of the world that a board's light lights; that a person
+    runs the world in its view from where its joints stand, presses its
+    controls with the pointer, sees a board's lights lit on their parts,
+    which a light needs a `height` for, turns a joint that no drive moves
+    by its slider, and sends a board a line from the field under its
+    serial text (D184); the `run` form
     of `basehalf --world` with `for`, `press`, `serial`, `set`, `every`,
     and `ambient`; what the report holds, `joints`, `senses`, `presses`,
     `boards` with `actuators`, and `findings`; and what is not modelled.

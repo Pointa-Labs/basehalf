@@ -9,18 +9,8 @@ import { baseHalfBoardCircuitOf } from '../../../../../platform/basehalfBoards/c
 import { readBaseHalfBoard } from '../../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { IBaseHalfBoardRunnerFinding, startBaseHalfBoardRun } from '../../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
-import {
-	addBaseHalfBoardSerial,
-	BASEHALF_BOARD_SERIAL_KEPT,
-	baseHalfBoardButtonAt,
-	baseHalfBoardNoPowerText,
-	baseHalfBoardRunnable,
-	baseHalfBoardRunProblems,
-	baseHalfBoardRunTimeText,
-	baseHalfBoardRunUnknownLines,
-	baseHalfBoardSerialLabel,
-	baseHalfBoardSerialShown
-} from '../../common/basehalfBoardRunState.js';
+import { addBaseHalfBoardSerial, BASEHALF_BOARD_SERIAL_KEPT, baseHalfBoardNoPowerText, baseHalfBoardRunTimeText, baseHalfBoardSerialLabel, baseHalfBoardSerialShown } from '../../../worlds/common/basehalfRunText.js';
+import { baseHalfBoardButtonAt, baseHalfBoardRunnable, baseHalfBoardRunProblems, baseHalfBoardRunUnknownLines } from '../../common/basehalfBoardRunState.js';
 import { TEST_BOTH_BOARD_TEXT, TEST_LOGIC_BOARD_TEXT, TEST_RUN_BOARD_TEXT, scriptedTestChip, testBoard } from './basehalfBoardTestData.js';
 
 suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => {

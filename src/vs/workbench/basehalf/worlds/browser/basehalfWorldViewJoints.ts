@@ -4,13 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { $, addDisposableListener, append, clearNode, getWindow } from '../../../../base/browser/dom.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { BaseHalfWorldVec3, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { IBaseHalfWorldInterferenceData, IBaseHalfWorldJointCheck } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
-import { BaseHalfWorldJointValues, BaseHalfWorldMatrix, baseHalfWorldJoints, baseHalfWorldPose, formatBaseHalfWorldJointValue, IBaseHalfWorldJoint, snapBaseHalfWorldJointValue } from '../common/basehalfWorldJoints.js';
+import { baseHalfWorldFreeJoints, BaseHalfWorldJointValues, BaseHalfWorldMatrix, baseHalfWorldJoints, baseHalfWorldPlacedPose, baseHalfWorldPose, formatBaseHalfWorldJointValue, IBaseHalfWorldJoint, IBaseHalfWorldPose, snapBaseHalfWorldJointValue } from '../common/basehalfWorldJoints.js';
 import { baseHalfWorldPointInView } from '../common/basehalfWorldLook.js';
 import { IBaseHalfWorldFileRead } from '../common/basehalfWorldUsedFiles.js';
 import { IBaseHalfWorldViewObject } from '../common/basehalfWorldViewState.js';
@@ -33,6 +34,14 @@ interface IJointElements {
 	readonly foundListeners: DisposableStore;
 	joint: IBaseHalfWorldJoint;
 }
+
+/**
+ * While the world runs, what shares space is asked for a pose that has stood
+ * still for this long, in milliseconds (docs/specs/world-running.md, "A run in
+ * the world view"): the answer for a pose that moves on came when another was
+ * shown, and was never drawn.
+ */
+const SPACES_WHILE_RUNNING_MS = 100;
 
 /** A pose that was built in the worker, where a value changes the steps of an object. */
 interface IBuiltPose {
@@ -81,6 +90,13 @@ export class BaseHalfWorldViewJoints extends Disposable {
 	private reason: string | undefined;
 	private frame = false;
 	private poses = 0;
+	/** While the world runs: the joints that a drive moves, which the run alone sets; nothing while it does not. */
+	private runDriven: ReadonlySet<string> | undefined;
+	/** While the world runs: the objects whose steps the joints change, which are moved by their placement alone. */
+	remade: readonly string[] = [];
+	/** The pose whose shared space is asked once it has stood still, while the world runs. */
+	private spacesWanted: { readonly key: string; readonly world: IBaseHalfWorld } | undefined;
+	private readonly spacesLater = this._register(new RunOnceScheduler(() => this.askStoodSpaces(), SPACES_WHILE_RUNNING_MS));
 	private readonly gapLabel: HTMLElement;
 	/** How long the newest pose took to be worked out in the window, in milliseconds, for a check of the window. */
 	lastPoseMs = 0;
@@ -141,7 +157,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		this.world = world;
 		this.text = text;
 		this.read = read;
-		this.values.setJoints(baseHalfWorldJoints(world));
+		this.values.setJoints(baseHalfWorldJoints(world), baseHalfWorldFreeJoints(world));
 		this.showElements();
 		this.found.clear();
 		this.startCheck();
@@ -166,6 +182,40 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		this.poseSpaces = undefined;
 		this.showElements();
 		this.showGap();
+	}
+
+	/**
+	 * A run of the world begins, with the joints that a drive moves, or ends
+	 * (docs/specs/world-running.md, "A run in the world view"): the slider of
+	 * such a joint shows the run's value and takes no hand while it runs, and
+	 * has no Write and no Reset.
+	 */
+	setRun(driven: ReadonlySet<string> | undefined): void {
+		this.runDriven = driven;
+		if (!driven) {
+			this.spacesLater.cancel();
+			this.spacesWanted = undefined;
+		}
+		for (const shown of this.elements.values()) {
+			this.showValue(shown);
+		}
+		// The pose is worked out again, by its placements alone or built, as the world runs or not.
+		this.schedulePose();
+	}
+
+	/** Whether a joint is the run's to move now. */
+	private runMoves(name: string): boolean {
+		return !!this.runDriven?.has(name);
+	}
+
+	/** A hand moves joints: in the view, and in the run while the world runs. */
+	private moveByHand(values: ReadonlyMap<string, number>): void {
+		const own = new Map([...values].filter(([name]) => !this.runMoves(name)));
+		if (own.size === 0) {
+			return;
+		}
+		this.values.set(own);
+		this.view.jointsSetByHand(own);
 	}
 
 	/** Puts the world back as the file has it. Answers whether a joint was moved. */
@@ -217,7 +267,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 			snap: value => snapBaseHalfWorldJointValue(this.elements.get(name)?.joint ?? joint, value),
 			moved: value => {
 				this.view.host.noteUserInteraction();
-				this.values.set(new Map([[name, value]]));
+				this.moveByHand(new Map([[name, value]]));
 			}
 		}));
 		slider.element.setAttribute('data-testid', 'world-joint-slider');
@@ -240,7 +290,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 			this.view.host.noteUserInteraction();
 			const values = this.values.movedValues();
 			if (values.has(name)) {
-				this.values.set(new Map([[name, this.values.all.find(each => each.name === name)?.value ?? 0]]));
+				this.moveByHand(new Map([[name, this.values.all.find(each => each.name === name)?.value ?? 0]]));
 			}
 		}));
 		const reason = append(element, $('.basehalf-world-view-joint-reason.hidden'));
@@ -260,8 +310,13 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		}
 		shown.value.textContent = formatBaseHalfWorldJointValue(joint, value);
 		shown.element.classList.toggle('moved', moved);
-		shown.write.disabled = !moved;
-		shown.reset.disabled = !moved;
+		// The slider of a joint that a run moves shows the run's value: it takes no hand, and has no Write and no Reset.
+		const run = this.runMoves(joint.name);
+		shown.slider.setEnabled(!run);
+		shown.element.classList.toggle('run-moves', run);
+		shown.write.hidden = shown.reset.hidden = run;
+		shown.write.disabled = !moved || run;
+		shown.reset.disabled = !moved || run;
 		const reason = moved ? this.reason : undefined;
 		shown.reason.textContent = reason ?? '';
 		shown.reason.classList.toggle('hidden', reason === undefined);
@@ -317,7 +372,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		shown.foundListeners.add(addDisposableListener(button, 'mousedown', event => event.preventDefault()));
 		shown.foundListeners.add(addDisposableListener(button, 'click', () => {
 			this.view.host.noteUserInteraction();
-			this.values.set(new Map([[name, value]]));
+			this.moveByHand(new Map([[name, value]]));
 		}));
 	}
 
@@ -325,7 +380,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 	private write(name: string): void {
 		const shown = this.elements.get(name);
 		const value = this.values.value(name);
-		if (!shown || value === undefined || !this.values.isMoved(name)) {
+		if (!shown || value === undefined || !this.values.isMoved(name) || this.runMoves(name)) {
 			return;
 		}
 		this.view.host.noteUserInteraction();
@@ -392,6 +447,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 			this.builtPose = undefined;
 			this.poseSpaces = undefined;
 			this.reason = undefined;
+			this.setRemade([]);
 			if (wasShown) {
 				this.view.poseChanged(wasBuilt);
 			}
@@ -407,7 +463,18 @@ export class BaseHalfWorldViewJoints extends Disposable {
 			return;
 		}
 		this.reason = undefined;
-		const pose = baseHalfWorldPose(world, posed.world);
+		let pose: IBaseHalfWorldPose = baseHalfWorldPose(world, posed.world);
+		let remade: readonly string[] = [];
+		if (pose.built && this.runDriven) {
+			// While the world runs, an object whose steps change keeps the body it was built with, moved by its placement:
+			// a build of each pose would come later and later.
+			const placed = baseHalfWorldPlacedPose(world, posed.world);
+			if (placed) {
+				pose = { moves: placed.moves, built: false };
+				remade = placed.remade;
+			}
+		}
+		this.setRemade(remade);
 		if (pose.built) {
 			this.askBuild(key, posed.world);
 			this.afterPose();
@@ -438,8 +505,37 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		this.showGap();
 	}
 
-	/** Asks the worker what shares space at the newest pose: its answer is shown only while that pose is. */
+	/** The objects moved by their placement alone, while the world runs: the strip says each in a line. */
+	private setRemade(remade: readonly string[]): void {
+		if (remade.join('\n') !== this.remade.join('\n')) {
+			this.remade = remade;
+			this.view.runLinesChanged();
+		}
+	}
+
+	/**
+	 * Asks the worker what shares space at the newest pose: its answer is
+	 * shown only while that pose is. While the world runs, it is asked once
+	 * the pose has stood still for a while.
+	 */
 	private askSpaces(key: string, world: IBaseHalfWorld): void {
+		if (this.runDriven) {
+			this.spacesWanted = { key, world };
+			this.spacesLater.schedule();
+			return;
+		}
+		this.askSpacesNow(key, world);
+	}
+
+	private askStoodSpaces(): void {
+		const wanted = this.spacesWanted;
+		this.spacesWanted = undefined;
+		if (wanted && wanted.key === this.shownKey) {
+			this.askSpacesNow(wanted.key, wanted.world);
+		}
+	}
+
+	private askSpacesNow(key: string, world: IBaseHalfWorld): void {
 		const read = this.read;
 		const asked = ++this.poses;
 		void this.view.buildPose(world, read, false).then(built => {

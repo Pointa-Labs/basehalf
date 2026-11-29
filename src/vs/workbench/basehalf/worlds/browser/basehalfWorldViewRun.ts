@@ -1,0 +1,892 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import './media/basehalfWorldViewRun.css';
+import { $, addDisposableListener, append, clearNode } from '../../../../base/browser/dom.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
+import { getErrorMessage } from '../../../../base/common/errors.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { dirname, isEqual, resolvePath } from '../../../../base/common/resources.js';
+import { URI } from '../../../../base/common/uri.js';
+import { localize } from '../../../../nls.js';
+import { readBaseHalfBoardFirmware } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
+import { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
+import { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
+import { FileOperationResult, toFileOperationResult } from '../../../../platform/files/common/files.js';
+import { addBaseHalfBoardSerial, baseHalfBoardRunTimeText, baseHalfBoardSerialShown, IBaseHalfBoardSerialLine } from '../common/basehalfRunText.js';
+import { IBaseHalfWorldRunBoardData, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFindingData, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunNumber, IBaseHalfWorldRunStartedData } from '../common/basehalfWorldRunData.js';
+import { IBaseHalfWorldRun, IBaseHalfWorldRunService } from '../common/basehalfWorldRunService.js';
+import {
+	baseHalfWorldBodilessLightsLine,
+	baseHalfWorldControls,
+	baseHalfWorldDrivenJoints,
+	baseHalfWorldFacesBox,
+	baseHalfWorldLamps,
+	baseHalfWorldPartFaces,
+	baseHalfWorldPlacedLine,
+	baseHalfWorldRunFindingLine,
+	baseHalfWorldRunnable,
+	baseHalfWorldRunNumberText,
+	baseHalfWorldSendProblem,
+	baseHalfWorldSerialLabel,
+	baseHalfWorldSerialPorts,
+	IBaseHalfWorldRunnableBoard,
+	IBaseHalfWorldSerialPort
+} from '../common/basehalfWorldRunState.js';
+import { IBaseHalfWorldFileRead } from '../common/basehalfWorldUsedFiles.js';
+import { applyBaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
+import { baseHalfWorldPointInView, IBaseHalfWorldLook, IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
+import type { BaseHalfWorldView } from './basehalfWorldView.js';
+import { IBaseHalfWorldViewGrab } from './basehalfWorldViewGestures.js';
+import { IBaseHalfWorldSceneLight } from './basehalfWorldViewScene.js';
+
+/** How long the view waits for more changes of a firmware or a netlist before the run starts again with it. */
+const RUN_FILE_CHANGE_DELAY_MS = 100;
+/** A firmware file is text that a compiler wrote: a larger one is not read. */
+const FIRMWARE_MAX_BYTES = 4 * 1024 * 1024;
+/** A netlist file is text that a synthesizer wrote: a larger one is not read. */
+const NETLIST_MAX_BYTES = 16 * 1024 * 1024;
+/** Whether a light is seen is asked again at most this often while the same lights are lit, in milliseconds: a pick for each light at every picture would cost a large world its frames. */
+const GLOWS_SEEN_MS = 100;
+
+/**
+ * Where a run of the view's world stands: no run is wanted; one is wanted and
+ * has not begun, or cannot begin until a file changes; or the world runs.
+ */
+export type BaseHalfWorldRunState = 'off' | 'waiting' | 'running';
+
+/** A line of the strip that a run adds: the words, the object a click selects, and whether it is shown whole or is quiet. */
+export interface IBaseHalfWorldRunLine {
+	readonly text: string;
+	readonly object?: string;
+	readonly whole?: boolean;
+	readonly quiet?: boolean;
+}
+
+/** The entry of a serial port of a board in the strip: its label, its text, and the field that sends to it. */
+interface IPortEntry {
+	readonly board: string;
+	/** The pin it sends on as the run names it, `U1.PD1`, and the chip's own name of the pin its receiver reads, `PD0`. */
+	readonly out: string;
+	readonly in: string;
+	readonly element: HTMLElement;
+	readonly label: HTMLElement;
+	readonly text: HTMLElement;
+	readonly field: HTMLInputElement;
+	readonly problem: HTMLElement;
+	readonly store: DisposableStore;
+	baud: number | undefined;
+	/** What it sent, the newest of it as the view keeps it. */
+	kept: string;
+	/** Which of the lines sent before the arrow keys have put in the field, from the newest, and what was typed before. */
+	recalled: number;
+	typed: string;
+}
+
+/**
+ * A run of the world in its view (docs/specs/world-running.md, "A run in the
+ * world view", D184): Run and Stop with the world's time, the files of the
+ * run read and followed, the run started in the worker of boards with the
+ * world as the view read it, the joints the worker tells set into the view's
+ * values of the joints, the lights of the boards drawn on their bodies, a
+ * control pressed with the pointer, the serial text of each board with a
+ * field that sends to it, the findings in the strip, the numbers of the run
+ * at the top of the panel, and a new start when a file of the run changes.
+ *
+ * A part of the world view: it keeps the run, and reaches the files, the
+ * joints, the scene, the controls, the strip, and the panel through `view`.
+ */
+export class BaseHalfWorldViewRun extends Disposable {
+
+	/** Whether the world is to run: from Run until Stop, through every change of its files. */
+	private wanted = false;
+	state: BaseHalfWorldRunState = 'off';
+	private run: IBaseHalfWorldRun | undefined;
+	/** Counts the starts of a run, so that what a start before this one reads or hears is let go. */
+	private starts = 0;
+	/** The world as the file has it, its text, and what was read with it, as it was shown last. */
+	private world: IBaseHalfWorld | undefined;
+	private text = '';
+	private read: IBaseHalfWorldFileRead | undefined;
+	/** The boards the world runs, when it can run. */
+	private runnable: readonly IBaseHalfWorldRunnableBoard[] | undefined;
+	/** Where the joints stood when Run was pressed: a new start puts those a drive moves back there. */
+	private setUp: ReadonlyMap<string, number> | undefined;
+	private controls: ReadonlyMap<string, string> = new Map();
+	/** The objects of the world that show a light of a board, by the light as `pcb.D3` (docs/specs/world-running.md, "Lights"). */
+	private lamps: ReadonlyMap<string, readonly string[]> = new Map();
+	/** The boards of the run as it began, the lights that are lit by board and part, and the control the pointer holds. */
+	private boards: readonly IBaseHalfWorldRunBoardData[] = [];
+	readonly lights = new Map<string, Map<string, number>>();
+	pressed: string | undefined;
+	private findings: IBaseHalfWorldRunFindingData[] = [];
+	/** Why a run cannot begin, or ended by itself. */
+	private line: string | undefined;
+	private numbers: IBaseHalfWorldRunNumber[] = [];
+	/** The lines sent to the boards in this run, the newest last, which the arrow keys of a field put back. */
+	private readonly sentLines: string[] = [];
+	/** The files of the run beside the world, the firmware and the netlists of its boards, which are followed while a run is wanted. */
+	private files: readonly URI[] = [];
+	private readonly fileWatches = this._register(new DisposableMap<string>());
+	private readonly fileChanged = this._register(new RunOnceScheduler(() => this.startAgain(), RUN_FILE_CHANGE_DELAY_MS));
+	/** The lights as the scene draws them now, and whether each was seen when that was last asked. */
+	private drawn: readonly IBaseHalfWorldSceneLight[] = [];
+	private seen: { readonly at: number; readonly of: readonly IBaseHalfWorldSceneLight[]; readonly look: IBaseHalfWorldLook; readonly looking: string; readonly seen: boolean[] } | undefined;
+	/** Where the lights are on their boards' bodies, worked out once for each build. */
+	private lightPlaces = new Map<string, { readonly body: number; readonly faces: readonly number[]; readonly middle: [number, number, number]; readonly reach: number } | undefined>();
+
+	private readonly panel: HTMLElement;
+	private readonly rows: HTMLElement;
+	/** The entries of the serial ports, after the lines of the strip. */
+	readonly serialBox: HTMLElement;
+	private readonly ports: IPortEntry[] = [];
+
+	constructor(private readonly view: BaseHalfWorldView, head: HTMLElement, strip: HTMLElement, @IBaseHalfWorldRunService private readonly runService: IBaseHalfWorldRunService) {
+		super();
+		// The numbers of the run stand at the top of the panel, while the world runs.
+		this.panel = $('.basehalf-world-view-panel-part.basehalf-world-view-run-numbers.hidden');
+		this.panel.setAttribute('data-testid', 'world-run-numbers');
+		head.parentElement?.insertBefore(this.panel, head);
+		const heading = append(this.panel, $('.basehalf-world-view-numbers-heading'));
+		heading.setAttribute('role', 'heading');
+		heading.setAttribute('aria-level', '3');
+		append(heading, $('span.basehalf-world-view-numbers-heading-name')).textContent = localize('basehalf.world.run.numbers', "Run");
+		this.rows = append(this.panel, $('.basehalf-world-view-run-rows'));
+		this.rows.setAttribute('role', 'list');
+		this.serialBox = append(strip, $('.basehalf-world-view-serial-ports.hidden'));
+		this.serialBox.setAttribute('role', 'group');
+		this.serialBox.setAttribute('aria-label', localize('basehalf.world.run.serial', "What the boards send"));
+		// The firmware files and the netlist files of a run are followed as the world file is.
+		this._register(this.view.fileService.onDidFilesChange(event => {
+			if (this.files.some(file => event.contains(file))) {
+				this.fileChanged.schedule();
+			}
+		}));
+		this._register(this.view.fileService.onDidRunOperation(event => {
+			if (this.files.some(file => isEqual(event.resource, file) || (event.target && isEqual(event.target.resource, file)))) {
+				this.fileChanged.schedule();
+			}
+		}));
+		this._register(toDisposable(() => {
+			// Closing the view ends the run.
+			this.wanted = false;
+			this.dropRun();
+			for (const port of this.ports) {
+				port.store.dispose();
+			}
+		}));
+	}
+
+	/** Whether a run is wanted: from Run until Stop. While it is, Escape does not put the joints back, and the run holds them. */
+	get holds(): boolean {
+		return this.wanted;
+	}
+
+	/** Whether a field of a serial port has the keyboard. */
+	get hasKeyboard(): boolean {
+		const active = this.serialBox.ownerDocument.activeElement;
+		return !!active && this.serialBox.contains(active);
+	}
+
+	// --- the control
+
+	/** Run, and Stop while the world runs. */
+	toggle(): void {
+		this.view.host.noteUserInteraction();
+		if (this.wanted) {
+			this.stop();
+			status(localize('basehalf.world.run.stoppedStatus', "The world stopped"));
+		} else if (this.runnable) {
+			this.wanted = true;
+			this.view.controls.setRunning(true);
+			status(localize('basehalf.world.run.runsStatus', "The world runs"));
+			void this.begin(false);
+		}
+	}
+
+	/**
+	 * Ends the run: a held control is let go, the lights go out, and the time
+	 * and the numbers of the run go. The world stays where the run left it, as
+	 * a preview; what the run sent and found stays in the strip until the next
+	 * Run, or until the world is built again.
+	 */
+	stop(): void {
+		if (!this.wanted && this.state === 'off') {
+			return;
+		}
+		this.wanted = false;
+		this.starts++;
+		this.dropRun();
+		this.follow([]);
+		this.fileChanged.cancel();
+		this.view.controls.setRunning(false);
+		this.setState('off');
+		this.view.joints.setRun(undefined);
+		this.showPorts();
+	}
+
+	private setState(state: BaseHalfWorldRunState): void {
+		this.state = state;
+		this.view.root.setAttribute('data-world-run', state);
+		if (state !== 'running') {
+			this.view.controls.setRunTime(undefined);
+			this.view.root.removeAttribute('data-world-run-time');
+		}
+	}
+
+	// --- the builds of the view
+
+	/** A build of the file was shown: the world can run or not, and a run that is wanted starts again with the files as they are now. */
+	built(world: IBaseHalfWorld, text: string, read: IBaseHalfWorldFileRead): void {
+		this.world = world;
+		this.text = text;
+		this.read = read;
+		const resource = this.view.resource;
+		this.runnable = resource ? baseHalfWorldRunnable(world, resource.path, read.boards) : undefined;
+		this.controls = baseHalfWorldControls(world);
+		this.lamps = baseHalfWorldLamps(world);
+		this.lightPlaces.clear();
+		this.view.controls.setRunnable(!!this.runnable);
+		// What a run before this build left in the strip goes: a run that is wanted starts again below.
+		this.forgetLeft();
+		if (!this.runnable && this.wanted) {
+			// The world has nothing to run any more.
+			this.stop();
+			return;
+		}
+		if (this.wanted) {
+			void this.begin(true);
+		}
+	}
+
+	/** No world is in view to run. A run that is wanted starts again with the file that builds. */
+	forgotten(): void {
+		this.world = undefined;
+		this.read = undefined;
+		this.runnable = undefined;
+		this.lightPlaces.clear();
+		this.starts++;
+		this.dropRun();
+		this.forgetLeft();
+		if (this.wanted) {
+			this.setState('waiting');
+		}
+	}
+
+	// --- a run
+
+	/** A change of a firmware file or of a netlist file starts the run again with what the files hold now. */
+	private startAgain(): void {
+		if (this.wanted) {
+			void this.begin(true);
+		}
+	}
+
+	/** Follows the files of the run, in place of those of the run before. A file may not be there yet. */
+	private follow(files: readonly URI[]): void {
+		const next = new Map(files.map(file => [file.toString(), file]));
+		for (const id of [...this.fileWatches.keys()]) {
+			if (!next.has(id)) {
+				this.fileWatches.deleteAndDispose(id);
+			}
+		}
+		for (const [id, file] of next) {
+			if (!this.fileWatches.has(id)) {
+				this.fileWatches.set(id, this.view.fileService.watch(file));
+			}
+		}
+		this.files = [...next.values()];
+	}
+
+	/**
+	 * Starts the run with what its files hold now, from 0, in place of a run
+	 * that goes. At Run, the joints start where the view has them; at a new
+	 * start, those a drive moves go back where they stood at Run. A board file
+	 * that is not there, and a firmware that cannot be read, are said in a
+	 * line of the strip, and the run starts with the next change of a file.
+	 */
+	private async begin(again: boolean): Promise<void> {
+		const start = ++this.starts;
+		this.dropRun();
+		this.forgetLeft();
+		const world = this.world;
+		const read = this.read;
+		const boards = this.runnable;
+		const resource = this.view.resource;
+		if (!this.wanted || !world || !read || !boards || !resource) {
+			this.view.showProblems();
+			return;
+		}
+		this.setState('waiting');
+		const driven = baseHalfWorldDrivenJoints(world);
+		this.view.joints.setRun(driven);
+		this.view.showProblems();
+		const replaced = () => this.view.isDisposed || start !== this.starts || !this.wanted;
+		const refuse = (line: string) => {
+			this.line = line;
+			this.view.showProblems();
+		};
+		// The joints: what the view shows at Run is the set-up, to which a new start puts the joints a drive moves back.
+		const values = this.view.joints.values;
+		if (!again || !this.setUp) {
+			this.setUp = values.movedValues();
+		} else {
+			const back = new Map<string, number>();
+			for (const name of driven) {
+				const file = values.fileValue(name);
+				if (file !== undefined) {
+					back.set(name, this.setUp.get(name) ?? file);
+				}
+			}
+			values.set(back);
+		}
+		// The world as it starts: read at the values of the joints that stand elsewhere than the file has them.
+		const startValues = new Map([...values.movedValues()].filter(([name]) => world.parameters.has(name)));
+		const posed = startValues.size > 0 ? readBaseHalfWorld(this.text, { set: startValues, shared: read.shared }) : read.reading;
+		if (!posed.world) {
+			refuse(posed.errors[0]?.message ?? '');
+			return;
+		}
+		// The files of each board, named from the board file's folder, and followed from here on.
+		const folderOf = (board: IBaseHalfWorldRunnableBoard) => dirname(resource.with({ path: board.path }));
+		const named = boards.map(board => ({
+			board,
+			firmware: board.names.chip?.firmware !== undefined ? resolvePath(folderOf(board), board.names.chip.firmware) : undefined,
+			netlists: board.names.netlists.map(netlist => ({ netlist, file: resolvePath(folderOf(board), netlist) }))
+		}));
+		this.follow(named.flatMap(each => [...(each.firmware ? [each.firmware] : []), ...each.netlists.map(netlist => netlist.file)]));
+		const given: IBaseHalfWorldRunBoardFiles[] = [];
+		for (const { board, firmware, netlists } of named) {
+			if (board.text === undefined) {
+				refuse(localize('basehalf.world.run.boardMissing', "The board file {0} of \"{1}\" is not there or cannot be read.", board.file, board.object));
+				return;
+			}
+			const chip = board.names.chip;
+			let bytes: Uint8Array | undefined;
+			if (firmware && chip?.firmware !== undefined) {
+				try {
+					const content = await this.view.fileService.readFile(firmware, { limits: { size: FIRMWARE_MAX_BYTES } });
+					if (replaced()) {
+						return;
+					}
+					const program = readBaseHalfBoardFirmware(content.value.toString());
+					if (!program.bytes) {
+						refuse(localize('basehalf.world.run.firmwareWrong', "The firmware {0} of \"{1}.{2}\" {3}.", chip.firmware, board.object, chip.part, program.problem));
+						return;
+					}
+					bytes = program.bytes;
+				} catch (error) {
+					if (!replaced()) {
+						refuse(toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND
+							? localize('basehalf.world.run.firmwareMissing', "The firmware {0} of \"{1}.{2}\" cannot be read: there is no such file.", chip.firmware, board.object, chip.part)
+							: localize('basehalf.world.run.firmwareUnreadable', "The firmware {0} of \"{1}.{2}\" cannot be read: {3}", chip.firmware, board.object, chip.part, getErrorMessage(error)));
+					}
+					return;
+				}
+			}
+			// The netlists go to the worker as the text of their files; it says of one that is not there, or cannot be run, what the command says.
+			const texts: Record<string, BaseHalfBoardNetlistFile> = {};
+			for (const { netlist, file } of netlists) {
+				try {
+					texts[netlist] = { text: (await this.view.fileService.readFile(file, { limits: { size: NETLIST_MAX_BYTES } })).value.toString() };
+				} catch (error) {
+					texts[netlist] = toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND ? {} : { why: getErrorMessage(error).replace(/\.$/, '') };
+				}
+				if (replaced()) {
+					return;
+				}
+			}
+			const shared = read.boardShared?.get(board.path);
+			given.push({ object: board.object, file: board.file, text: board.text, ...(shared ? { shared } : {}), ...(bytes ? { firmware: bytes } : {}), ...(netlists.length > 0 ? { netlists: texts } : {}) });
+		}
+		if (replaced()) {
+			return;
+		}
+		let began = false;
+		this.run = this.runService.run({ world: posed.world, boards: given }, {
+			started: run => {
+				if (!replaced()) {
+					began = true;
+					this.started(run);
+				}
+			},
+			frame: frame => {
+				if (!replaced()) {
+					this.frame(frame);
+				}
+			},
+			ended: message => {
+				if (replaced()) {
+					return;
+				}
+				this.run = undefined;
+				if (began) {
+					// The worker ended or the engine failed: nothing runs any more, and the control is Run again.
+					this.stop();
+					this.line = localize('basehalf.world.run.ended', "The run ended: {0}", message);
+				} else {
+					// The run cannot begin with these files: it starts with the next change of one of them.
+					this.line = message;
+				}
+				this.view.showProblems();
+			}
+		});
+	}
+
+	/** Takes the run out of the worker, with what the view shows of a world that runs: a held control is let go, and the lights go out. */
+	private dropRun(): void {
+		this.run?.dispose();
+		this.run = undefined;
+		if (this.pressed !== undefined) {
+			this.pressed = undefined;
+			this.view.scene?.setPressed(undefined);
+			this.view.root.removeAttribute('data-world-pressed');
+		}
+		this.view.stageElement.classList.remove('over-control');
+		if (this.lights.size > 0) {
+			this.lights.clear();
+			this.showLights();
+		}
+		this.numbers = [];
+		this.showNumbers();
+		if (this.state === 'running') {
+			this.setState(this.wanted ? 'waiting' : 'off');
+		}
+		this.showPorts();
+	}
+
+	/** What a run left in the strip goes: its findings, its line, and what the boards sent. */
+	private forgetLeft(): void {
+		this.findings = [];
+		this.line = undefined;
+		this.sentLines.length = 0;
+		for (const port of this.ports.splice(0)) {
+			port.store.dispose();
+			port.element.remove();
+		}
+		this.showPorts();
+	}
+
+	private started(run: IBaseHalfWorldRunStartedData): void {
+		this.boards = run.boards;
+		this.setState('running');
+		this.view.controls.setRunTime(baseHalfBoardRunTimeText(0, 0));
+		this.view.root.setAttribute('data-world-run-time', '0 0');
+		this.findings.push(...run.findings);
+		this.numbers = [...run.numbers];
+		this.showNumbers();
+		// The first port of each board's microcontroller has its field from the start: a firmware that waits for a command has sent nothing yet.
+		for (const board of run.boards) {
+			const first = board.chip ? baseHalfWorldSerialPorts(board.chip.is)[0] : undefined;
+			if (board.chip && first) {
+				this.portOf(board.object, board.chip.part, first);
+			}
+		}
+		this.showPorts();
+		this.view.showProblems();
+	}
+
+	private frame(frame: IBaseHalfWorldRunFrameData): void {
+		this.view.controls.setRunTime(baseHalfBoardRunTimeText(frame.time, frame.behind));
+		// What a check of the window reads: the world's time, and how far it is behind.
+		this.view.root.setAttribute('data-world-run-time', `${frame.time} ${frame.behind}`);
+		const joints = Object.entries(frame.joints);
+		if (joints.length > 0) {
+			// All at once: the pose is worked out once for the next frame.
+			this.view.joints.values.set(new Map(joints));
+		}
+		let lit = false;
+		for (const [board, lights] of Object.entries(frame.lights)) {
+			for (const [part, strength] of Object.entries(lights)) {
+				lit = true;
+				let ofBoard = this.lights.get(board);
+				if (strength > 0) {
+					if (!ofBoard) {
+						this.lights.set(board, ofBoard = new Map());
+					}
+					ofBoard.set(part, strength);
+				} else {
+					ofBoard?.delete(part);
+					if (ofBoard?.size === 0) {
+						this.lights.delete(board);
+					}
+				}
+			}
+		}
+		if (lit) {
+			this.showLights();
+		}
+		for (const sent of frame.serial) {
+			const board = this.boards.find(each => each.object === sent.board);
+			const chip = board?.chip;
+			const port = chip ? baseHalfWorldSerialPorts(chip.is).find(each => `${chip.part}.${each.out}` === sent.pin) : undefined;
+			if (chip && port) {
+				const entry = this.portOf(sent.board, chip.part, port);
+				entry.baud = sent.baud;
+				this.addText(entry, sent);
+			}
+		}
+		if (frame.serial.length > 0) {
+			this.showPorts();
+		}
+		if (frame.findings.length > 0) {
+			this.findings.push(...frame.findings);
+			this.view.showProblems();
+		}
+		if (frame.numbers.length > 0) {
+			this.numbers = this.numbers.map(number => frame.numbers.find(each => each.of === number.of && each.kind === number.kind) ?? number);
+			this.showNumbers();
+		}
+	}
+
+	/** A hand set joints that no drive moves: while the world runs, the run takes them at once. */
+	setByHand(values: ReadonlyMap<string, number>): void {
+		if (this.state === 'running') {
+			this.run?.set(values);
+		}
+	}
+
+	// --- the lines of the strip
+
+	/**
+	 * What a run adds to the strip, after the lines of what did not build and
+	 * of shared space: why a run cannot begin, whole; a line for each finding,
+	 * which selects its board; and, while the world runs, a quiet line for each
+	 * board whose lights have no body, and for each object moved by its
+	 * placement alone.
+	 */
+	lines(): IBaseHalfWorldRunLine[] {
+		const lines: IBaseHalfWorldRunLine[] = [];
+		if (this.line !== undefined) {
+			lines.push({ text: this.line, whole: true });
+		}
+		for (const finding of this.findings) {
+			lines.push(baseHalfWorldRunFindingLine(finding));
+		}
+		if (this.state === 'running') {
+			for (const board of this.boards) {
+				// A light that a lamp of the world shows is drawn there.
+				const bodiless = board.lights.filter(light => !this.lightPlace(board.object, light) && !this.lamps.has(`${board.object}.${light}`));
+				if (bodiless.length > 0) {
+					lines.push({ text: baseHalfWorldBodilessLightsLine(board.object, bodiless), object: board.object, quiet: true });
+				}
+			}
+			for (const object of this.view.joints.remade) {
+				lines.push({ text: baseHalfWorldPlacedLine(object), object, quiet: true });
+			}
+		}
+		return lines;
+	}
+
+	// --- the lights
+
+	/**
+	 * Where a light is drawn: the faces of a light's part on its board's body,
+	 * or, with `part` left out, the whole body of a lamp of the world; with the
+	 * middle and the reach of what gives light. Nothing for a part or an
+	 * object that has no body.
+	 */
+	private lightPlace(object: string, part?: string): { readonly body: number; readonly faces: readonly number[]; readonly middle: [number, number, number]; readonly reach: number } | undefined {
+		const key = `${object}\n${part ?? ''}`;
+		if (!this.lightPlaces.has(key)) {
+			const body = this.view.objects.findIndex(candidate => candidate.name === object);
+			const shown = this.view.objects[body];
+			const mesh = this.view.meshes[body];
+			const faces = !shown ? [] : part !== undefined ? baseHalfWorldPartFaces(shown, part) : shown.faces.map((_, index) => index);
+			const box = mesh && faces.length > 0 ? baseHalfWorldFacesBox(mesh, faces) : undefined;
+			this.lightPlaces.set(key, box ? { body, faces, middle: [...box.middle], reach: box.reach } : undefined);
+		}
+		return this.lightPlaces.get(key);
+	}
+
+	/** The lights that are lit, drawn on their bodies, and what a check of the window reads of them. */
+	private showLights(): void {
+		const drawn: IBaseHalfWorldSceneLight[] = [];
+		const told: string[] = [];
+		for (const [board, lights] of this.lights) {
+			for (const [part, strength] of lights) {
+				told.push(`${board}.${part}:${strength}`);
+				const place = this.lightPlace(board, part);
+				if (place) {
+					drawn.push({ ...place, strength });
+				}
+				// Each lamp of the world that shows the light is lit with it, in its own colour.
+				for (const lamp of this.lamps.get(`${board}.${part}`) ?? []) {
+					const shown = this.lightPlace(lamp);
+					if (shown) {
+						drawn.push({ ...shown, strength, own: true });
+					}
+				}
+			}
+		}
+		this.drawn = drawn;
+		this.view.scene?.setLights(drawn);
+		if (told.length > 0) {
+			this.view.root.setAttribute('data-world-lights', told.join(' '));
+		} else {
+			this.view.root.removeAttribute('data-world-lights');
+		}
+		this.view.requestDraw();
+	}
+
+	/** Whether a light is drawn now, whose glow the view asks to be seen at each picture. */
+	get glowing(): boolean {
+		return this.drawn.length > 0;
+	}
+
+	/**
+	 * Whether the middle of each light that is drawn is seen from the eye, as
+	 * the view's own pointing finds it: what a click there would meet is a face
+	 * of the light. So a glow is not drawn through what hides its light. It is
+	 * asked again when the lights, the look, or what is hidden, seen through,
+	 * or cut change (`looking` says the last three), and while the bodies only
+	 * move, at most every tenth of a second.
+	 */
+	glowsSeen(now: number, looking: string): boolean[] {
+		const look = this.view.look;
+		if (!look) {
+			return [];
+		}
+		if (this.seen && this.seen.of === this.drawn && this.seen.look === look && this.seen.looking === looking && now - this.seen.at < GLOWS_SEEN_MS) {
+			return this.seen.seen;
+		}
+		const moves = this.view.shownMoves();
+		const seen = this.drawn.map(light => {
+			const move = moves[light.body];
+			const middle = move ? applyBaseHalfWorldMatrix(move, light.middle) : light.middle;
+			const hit = this.view.pick(baseHalfWorldPointInView(look, this.view.size, middle));
+			return !!hit && hit.body === light.body && light.faces.includes(hit.face);
+		});
+		this.seen = { at: now, of: this.drawn, look, looking, seen };
+		return seen;
+	}
+
+	// --- a control
+
+	/** The control whose body lies under a place of the view, while the world runs. */
+	private controlAt(at: IBaseHalfWorldViewPoint): { readonly object: string; readonly body: number } | undefined {
+		if (this.state !== 'running' || !this.run || this.controls.size === 0) {
+			return undefined;
+		}
+		const hit = this.view.pick(at);
+		const object = hit ? this.view.shownObjects()[hit.body]?.name : undefined;
+		return hit && object !== undefined && this.controls.has(object) ? { object, body: hit.body } : undefined;
+	}
+
+	/** The pointer moved over the view: a hand over a control while the world runs. */
+	hover(at: IBaseHalfWorldViewPoint): void {
+		this.view.stageElement.classList.toggle('over-control', this.controlAt(at) !== undefined);
+	}
+
+	/**
+	 * The main button went down: on the body of a control of a world that
+	 * runs, it presses the control's part and selects nothing. Letting go of
+	 * the button, wherever the pointer is, lets it go; a pointer that leaves
+	 * the body holds it still, as the body may move from under the pointer.
+	 */
+	press(at: IBaseHalfWorldViewPoint): IBaseHalfWorldViewGrab | undefined {
+		const control = this.controlAt(at);
+		const run = this.run;
+		if (!control || !run) {
+			return undefined;
+		}
+		this.view.host.noteUserInteraction();
+		const set = (down: boolean) => {
+			// A run that started again meanwhile has no control down.
+			if (this.run !== run || (this.pressed === control.object) === down) {
+				return;
+			}
+			run.press(control.object, down);
+			this.pressed = down ? control.object : undefined;
+			this.view.scene?.setPressed(down ? control.body : undefined);
+			if (down) {
+				this.view.root.setAttribute('data-world-pressed', control.object);
+			} else {
+				this.view.root.removeAttribute('data-world-pressed');
+			}
+			this.view.requestDraw();
+		};
+		set(true);
+		return {
+			move: () => undefined,
+			end: () => set(false)
+		};
+	}
+
+	// --- the numbers of the run
+
+	/** The rows of the numbers of the run at the top of the panel, while the world runs. */
+	private showNumbers(): void {
+		const shown = this.state === 'running' && this.numbers.length > 0;
+		this.panel.classList.toggle('hidden', !shown);
+		if (!shown) {
+			clearNode(this.rows);
+			return;
+		}
+		const rows = [...this.rows.children] as HTMLElement[];
+		this.numbers.forEach((number, index) => {
+			let row = rows[index];
+			if (!row || row.getAttribute('data-of') !== `${number.kind} ${number.of}`) {
+				row = $('.basehalf-world-view-run-row');
+				row.setAttribute('role', 'listitem');
+				row.setAttribute('data-of', `${number.kind} ${number.of}`);
+				append(row, $('span.basehalf-world-view-run-name')).textContent = number.of;
+				append(row, $('span.basehalf-world-view-run-value'));
+				this.rows.insertBefore(row, rows[index] ?? null);
+				rows.splice(index, 0, row);
+			}
+			const value = row.lastElementChild as HTMLElement;
+			const text = baseHalfWorldRunNumberText(number);
+			if (value.textContent !== text) {
+				value.textContent = text;
+			}
+		});
+		while (this.rows.children.length > this.numbers.length) {
+			this.rows.lastElementChild?.remove();
+		}
+	}
+
+	// --- the serial ports
+
+	/** The entry of a port of a board, made where there is none: in the order of the boards and of the ports first sending. */
+	private portOf(board: string, chip: string, port: IBaseHalfWorldSerialPort): IPortEntry {
+		const out = `${chip}.${port.out}`;
+		const found = this.ports.find(entry => entry.board === board && entry.out === out);
+		if (found) {
+			return found;
+		}
+		const store = new DisposableStore();
+		const element = $('.basehalf-world-view-serial');
+		element.setAttribute('data-board', board);
+		element.setAttribute('data-pin', out);
+		const label = append(element, $('.basehalf-world-view-serial-label'));
+		const text = append(element, $('pre.basehalf-world-view-serial-text.hidden'));
+		text.tabIndex = 0;
+		const field = append(element, $<HTMLInputElement>('input.basehalf-world-view-serial-field'));
+		field.type = 'text';
+		field.spellcheck = false;
+		field.autocomplete = 'off';
+		field.placeholder = localize('basehalf.world.run.sendTo', "Send to {0}.{1}", chip, port.in);
+		field.setAttribute('aria-label', localize('basehalf.world.run.sendToBoard', "Send text to {0} at {1}.{2}", board, chip, port.in));
+		field.setAttribute('data-testid', 'world-serial-field');
+		const problem = append(element, $('.basehalf-world-view-serial-problem.hidden'));
+		problem.setAttribute('role', 'alert');
+		const entry: IPortEntry = { board, out, in: port.in, element, label, text, field, problem, store, baud: undefined, kept: '', recalled: -1, typed: '' };
+		store.add(addDisposableListener(field, 'keydown', (event: KeyboardEvent) => this.onFieldKey(entry, event)));
+		store.add(addDisposableListener(field, 'input', () => {
+			entry.recalled = -1;
+			this.setProblem(entry, undefined);
+		}));
+		// The lines are the boards' in their order, and the ports of a board in the order they first sent.
+		const order = this.boards.findIndex(each => each.object === board);
+		const before = this.ports.findIndex(other => this.boards.findIndex(each => each.object === other.board) > order);
+		if (before < 0) {
+			this.ports.push(entry);
+			this.serialBox.appendChild(element);
+		} else {
+			this.ports.splice(before, 0, entry);
+			this.serialBox.insertBefore(element, this.ports[before + 1].element);
+		}
+		return entry;
+	}
+
+	/** What a port sent since: the text stays at its end as it grows, unless it was scrolled up. */
+	private addText(entry: IPortEntry, sent: IBaseHalfBoardSerialLine): void {
+		entry.kept = addBaseHalfBoardSerial([{ pin: entry.out, baud: sent.baud, text: entry.kept }], [{ pin: entry.out, baud: sent.baud, text: sent.text }])[0].text;
+		const shown = baseHalfBoardSerialShown(entry.kept);
+		if (entry.text.textContent !== shown) {
+			const atEnd = entry.text.scrollTop + entry.text.clientHeight >= entry.text.scrollHeight - 4;
+			entry.text.textContent = shown;
+			entry.text.classList.remove('hidden');
+			if (atEnd) {
+				entry.text.scrollTop = entry.text.scrollHeight;
+			}
+		}
+	}
+
+	/** The entries of the ports: each with its label, and its field while the world runs. */
+	private showPorts(): void {
+		for (const entry of this.ports) {
+			const label = baseHalfWorldSerialLabel(entry.board, entry.out, entry.baud);
+			if (entry.label.textContent !== label) {
+				entry.label.textContent = label;
+			}
+			const sending = this.state === 'running';
+			if (!sending && this.hasKeyboard && entry.element.contains(entry.field.ownerDocument.activeElement)) {
+				// The field goes with the run: the world takes the keyboard.
+				this.view.focus();
+			}
+			entry.field.classList.toggle('hidden', !sending);
+			if (!sending) {
+				this.setProblem(entry, undefined);
+			}
+			// A port that has neither text nor a field shows nothing.
+			entry.element.classList.toggle('hidden', !sending && entry.text.classList.contains('hidden'));
+		}
+		this.serialBox.classList.toggle('hidden', !this.ports.some(entry => !entry.element.classList.contains('hidden')));
+		this.view.showStrip();
+	}
+
+	private setProblem(entry: IPortEntry, problem: string | undefined): void {
+		entry.problem.textContent = problem ?? '';
+		entry.problem.classList.toggle('hidden', problem === undefined);
+		entry.field.classList.toggle('refused', problem !== undefined);
+		entry.field.setAttribute('aria-invalid', String(problem !== undefined));
+	}
+
+	/**
+	 * The keys of a field of a port: Enter sends what it holds and a line
+	 * feed, the arrow keys up and down put the lines sent before back in it,
+	 * and Escape gives the keyboard to the world.
+	 */
+	private onFieldKey(entry: IPortEntry, event: KeyboardEvent): void {
+		if (event.isComposing) {
+			return;
+		}
+		const keep = () => {
+			event.preventDefault();
+			event.stopPropagation();
+		};
+		if (event.key === 'Enter') {
+			keep();
+			const text = entry.field.value;
+			const problem = baseHalfWorldSendProblem(text);
+			if (problem !== undefined) {
+				this.setProblem(entry, problem);
+				return;
+			}
+			if (this.state !== 'running' || !this.run) {
+				return;
+			}
+			this.view.host.noteUserInteraction();
+			this.run.send(entry.board, `${text}\n`, entry.in);
+			if (text.length > 0 && this.sentLines.at(-1) !== text) {
+				this.sentLines.push(text);
+			}
+			entry.field.value = '';
+			entry.recalled = -1;
+			entry.typed = '';
+			this.setProblem(entry, undefined);
+		} else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+			const lines = this.sentLines;
+			if (lines.length === 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+				return;
+			}
+			keep();
+			if (entry.recalled < 0) {
+				entry.typed = entry.field.value;
+			}
+			const next = event.key === 'ArrowUp' ? Math.min(lines.length - 1, entry.recalled + 1) : entry.recalled - 1;
+			entry.recalled = Math.max(-1, next);
+			entry.field.value = entry.recalled < 0 ? entry.typed : lines[lines.length - 1 - entry.recalled];
+			this.setProblem(entry, undefined);
+		} else if (event.key === 'Escape') {
+			keep();
+			this.view.focus();
+		}
+	}
+}

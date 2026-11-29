@@ -40,15 +40,29 @@
 	outline: none;
 }
 
-/* What did not build, in a strip at the top: one line each. */
-.monaco-workbench .basehalf-world-view-problems {
+/* What did not build, and what a run says, in a strip at the top: one line
+ * each, and last what the boards of a running world send. The strip takes no
+ * pointer where it has nothing: the world under it is turned and pressed. */
+.monaco-workbench .basehalf-world-view-strip {
 	position: absolute;
 	top: 12px;
 	right: 16px;
 	left: 16px;
 	z-index: 1;
 	display: flex;
-	max-height: 30%;
+	max-height: 40%;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	pointer-events: none;
+}
+
+/* The lines scroll among themselves, so that the text the boards send keeps its room under many of them. */
+.monaco-workbench .basehalf-world-view-problems {
+	display: flex;
+	min-height: 0;
+	max-width: 100%;
+	flex: 0 1 auto;
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 2px;
@@ -56,6 +70,7 @@
 }
 
 .monaco-workbench .basehalf-world-view-problem {
+	flex: none;
 	max-width: 100%;
 	box-sizing: border-box;
 	margin: 0;
@@ -71,6 +86,18 @@
 	text-align: left;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	pointer-events: auto;
+}
+
+/* Why a run cannot begin is shown whole, on as many rows as it needs. */
+.monaco-workbench .basehalf-world-view-problem.whole {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+/* What a run says that is no finding: in the colour of text, as what the boards send, and not in the colour of a problem. */
+.monaco-workbench .basehalf-world-view-problem.quiet {
+	color: var(--vscode-foreground);
 }
 
 .monaco-workbench .basehalf-world-view button.basehalf-world-view-problem {
@@ -187,8 +214,27 @@
 	width: 28px;
 }
 
-.monaco-workbench .basehalf-canvas-chrome-button.basehalf-world-view-fit {
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-world-view-fit,
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-world-view-run {
 	padding: 0 var(--vscode-spacing-size80);
+}
+
+/* Run and Stop: a small sign, and the word after it. */
+.monaco-workbench .basehalf-canvas-chrome-button.basehalf-world-view-run {
+	gap: 4px;
+}
+
+.monaco-workbench .basehalf-world-view-controls-gap {
+	width: 8px;
+}
+
+/* The world's time beside the control. Its figures are as wide as each other, so that it does not shake as it counts. */
+.monaco-workbench .basehalf-world-view-run-time {
+	padding: 0 var(--vscode-spacing-size80) 0 4px;
+	color: var(--vscode-foreground);
+	font-size: var(--vscode-bodyFontSize-small);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 .monaco-workbench .basehalf-world-view-controls .codicon {
@@ -244,7 +290,7 @@
 
 /* While the panel is shown, what stands at the top and at the bottom of the
  * view keeps to the part of the world that the panel leaves free. */
-.monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-problems {
+.monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-strip {
 	right: 304px;
 }
 

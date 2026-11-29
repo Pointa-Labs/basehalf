@@ -43,6 +43,8 @@ export class BaseHalfWorldViewSlider extends Disposable {
 	private max = 1;
 	private value = 0;
 	private dragging: number | undefined;
+	/** Whether the pointer and the keys move it: a slider that something else moves only shows where it stands. */
+	private enabled = true;
 
 	constructor(parent: HTMLElement, private readonly options: IBaseHalfWorldViewSliderOptions) {
 		super();
@@ -56,7 +58,7 @@ export class BaseHalfWorldViewSlider extends Disposable {
 		// The press does not take the keyboard: it stays on the world, or in a field.
 		this._register(addDisposableListener(this.element, 'mousedown', event => event.preventDefault()));
 		this._register(addDisposableListener(this.element, 'pointerdown', (event: PointerEvent) => {
-			if (event.button !== 0 || this.dragging !== undefined) {
+			if (event.button !== 0 || this.dragging !== undefined || !this.enabled) {
 				return;
 			}
 			event.preventDefault();
@@ -92,6 +94,32 @@ export class BaseHalfWorldViewSlider extends Disposable {
 	/** Whether the slider is being dragged. */
 	get isDragging(): boolean {
 		return this.dragging !== undefined;
+	}
+
+	/**
+	 * Whether the pointer and the keys move the slider. One that does not
+	 * shows where what moves it has its value, as the slider of a joint that a
+	 * run moves (docs/specs/world-running.md, "A run in the world view").
+	 */
+	setEnabled(enabled: boolean): void {
+		if (this.enabled === enabled) {
+			return;
+		}
+		this.enabled = enabled;
+		this.element.classList.toggle('disabled', !enabled);
+		if (enabled) {
+			this.element.removeAttribute('aria-disabled');
+		} else {
+			this.element.setAttribute('aria-disabled', 'true');
+		}
+		if (!enabled && this.dragging !== undefined) {
+			const pointer = this.dragging;
+			this.dragging = undefined;
+			this.element.classList.remove('dragging');
+			if (this.element.hasPointerCapture(pointer)) {
+				this.element.releasePointerCapture(pointer);
+			}
+		}
 	}
 
 	setRange(min: number, max: number): void {
@@ -149,7 +177,7 @@ export class BaseHalfWorldViewSlider extends Disposable {
 	}
 
 	private onKeyDown(event: KeyboardEvent): void {
-		if (event.altKey || event.ctrlKey || event.metaKey) {
+		if (event.altKey || event.ctrlKey || event.metaKey || !this.enabled) {
 			return;
 		}
 		const length = this.max - this.min;

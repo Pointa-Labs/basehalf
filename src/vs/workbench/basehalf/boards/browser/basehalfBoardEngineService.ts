@@ -15,7 +15,9 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { createBlobWorker } from '../../../../platform/webWorker/browser/webWorkerServiceImpl.js';
-import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, BaseHalfBoardBuildReply, BaseHalfBoardRunFrame, BaseHalfBoardRunReply, BaseHalfBoardRunStarted, BaseHalfBoardWorkerRequest, IBaseHalfBoardBuildRequest, IBaseHalfBoardBuiltData, IBaseHalfBoardPictureData, IBaseHalfBoardPictureRequest, IBaseHalfBoardWorkerStart, isBaseHalfBoardBuildReply, isBaseHalfBoardRunReply } from '../common/basehalfBoardWorkerProtocol.js';
+import { IBaseHalfWorldRunFiles } from '../../worlds/common/basehalfWorldRunData.js';
+import { IBaseHalfWorldRun, IBaseHalfWorldRunEvents } from '../../worlds/common/basehalfWorldRunService.js';
+import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, BaseHalfBoardBuildReply, BaseHalfBoardRunFrame, BaseHalfBoardRunReply, BaseHalfBoardRunStarted, BaseHalfBoardWorkerRequest, BaseHalfBoardWorldRunReply, IBaseHalfBoardBuildRequest, IBaseHalfBoardBuiltData, IBaseHalfBoardPictureData, IBaseHalfBoardPictureRequest, IBaseHalfBoardWorkerStart, isBaseHalfBoardBuildReply, isBaseHalfBoardRunReply, isBaseHalfBoardWorldRunReply } from '../common/basehalfBoardWorkerProtocol.js';
 
 export const IBaseHalfBoardEngineService = createDecorator<IBaseHalfBoardEngineService>('baseHalfBoardEngineService');
 
@@ -86,7 +88,9 @@ export interface IBaseHalfBoardRun extends IDisposable {
  * card"). The worker and the engine's libraries are loaded with the first
  * build, and not before. One board is built at a time, and a newer build of
  * the same key takes the place of one that has not begun. A board runs in
- * the same worker (docs/specs/board-running.md, "A run in the board view").
+ * the same worker (docs/specs/board-running.md, "A run in the board view"),
+ * and so does a world (docs/specs/world-running.md, "A run in the world
+ * view").
  */
 export interface IBaseHalfBoardEngineService {
 	readonly _serviceBrand: undefined;
@@ -108,6 +112,13 @@ export interface IBaseHalfBoardEngineService {
 	 * fails, or when the worker ends, and says so.
 	 */
 	run(files: IBaseHalfBoardRunFiles, events: IBaseHalfBoardRunEvents): IBaseHalfBoardRun;
+	/**
+	 * Runs a world in the worker, in step with real time, until what it
+	 * answers is disposed (docs/specs/world-running.md, "A run in the world
+	 * view"): the world as the window read it, with the files of each board
+	 * it holds. It ends by itself as a run of a board does, and says so.
+	 */
+	runWorld(files: IBaseHalfWorldRunFiles, events: IBaseHalfWorldRunEvents): IBaseHalfWorldRun;
 }
 
 /** The marks the window sets as the engine starts, by which a check tells that a window without a board never loaded it. */
@@ -136,6 +147,12 @@ interface IRunning {
 	worker: Worker | undefined;
 }
 
+/** A run of a world that the service holds. */
+interface IWorldRunning {
+	readonly events: IBaseHalfWorldRunEvents;
+	worker: Worker | undefined;
+}
+
 /** What starts the worker. Tests give one that needs no thread. */
 export type BaseHalfBoardWorkerFactory = (bootstrap: string) => Worker;
 
@@ -148,8 +165,9 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 	private readonly waiting: IWaiting[] = [];
 	/** The build the worker is at. */
 	private running: IWaiting | undefined;
-	/** The boards that run, by the number of each run. */
+	/** The boards that run, and the worlds, by the number of each run. */
 	private readonly runs = new Map<number, IRunning>();
+	private readonly worldRuns = new Map<number, IWorldRunning>();
 	private readonly idle = this._register(new MutableDisposable());
 	private createWorker: BaseHalfBoardWorkerFactory = bootstrap => createBlobWorker(bootstrap, { name: 'BaseHalfBoardEngine' });
 
@@ -231,6 +249,88 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 		};
 	}
 
+	runWorld(files: IBaseHalfWorldRunFiles, events: IBaseHalfWorldRunEvents): IBaseHalfWorldRun {
+		this.idle.clear();
+		const id = this.nextId++;
+		const entry: IWorldRunning = { events, worker: undefined };
+		this.worldRuns.set(id, entry);
+		const say = (request: BaseHalfBoardWorkerRequest) => entry.worker?.postMessage(request);
+		const live = () => this.worldRuns.get(id) === entry && !!entry.worker;
+		// When each control that is down went down: its release says how long it was held.
+		const downAt = new Map<string, number>();
+		this.start().then(
+			worker => {
+				// A run that was disposed, or that ended with a worker before this one, is not started.
+				if (this.worldRuns.get(id) === entry) {
+					entry.worker = worker;
+					say({ type: 'basehalf.board.world.run', id, files });
+				}
+			},
+			error => this.endWorldRun(id, `The engine did not start: ${getErrorMessage(error)}`)
+		);
+		return {
+			press: (object, down) => {
+				if (live()) {
+					const now = Date.now();
+					const held = down ? undefined : Math.max(0, now - (downAt.get(object) ?? now));
+					if (down) {
+						downAt.set(object, now);
+					} else {
+						downAt.delete(object);
+					}
+					say({ type: 'basehalf.board.world.press', id, object, down, ...(held !== undefined ? { held } : {}) });
+				}
+			},
+			send: (board, text, pin) => {
+				if (live()) {
+					say({ type: 'basehalf.board.world.send', id, board, text, ...(pin !== undefined ? { pin } : {}) });
+				}
+			},
+			set: values => {
+				if (live() && values.size > 0) {
+					say({ type: 'basehalf.board.world.set', id, values: Object.fromEntries(values) });
+				}
+			},
+			dispose: () => {
+				if (this.worldRuns.get(id) !== entry) {
+					return;
+				}
+				this.worldRuns.delete(id);
+				say({ type: 'basehalf.board.world.stop', id });
+				this.rest();
+			}
+		};
+	}
+
+	/** A run of a world ended by itself: the one who started it is told, once, and the service holds nothing of it. */
+	private endWorldRun(id: number, message: string): void {
+		const entry = this.worldRuns.get(id);
+		if (entry) {
+			this.worldRuns.delete(id);
+			this.rest();
+			entry.events.ended(message);
+		}
+	}
+
+	private worldRunAnswer(reply: BaseHalfBoardWorldRunReply): void {
+		// What a worker says of a run that was stopped meanwhile is not heard.
+		const entry = this.worldRuns.get(reply.id);
+		if (!entry) {
+			return;
+		}
+		switch (reply.type) {
+			case 'basehalf.board.world.started':
+				entry.events.started(reply);
+				return;
+			case 'basehalf.board.world.frame':
+				entry.events.frame(reply);
+				return;
+			case 'basehalf.board.world.ended':
+				this.endWorldRun(reply.id, reply.message);
+				return;
+		}
+	}
+
 	/** A run ended by itself: the one who started it is told, once, and the service holds nothing of it. */
 	private endRun(id: number, message: string): void {
 		const entry = this.runs.get(id);
@@ -262,7 +362,7 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 
 	/** With no build to do and no board that runs, the worker ends after its time without work. */
 	private rest(): void {
-		if (this.running || this.waiting.length > 0 || this.runs.size > 0) {
+		if (this.running || this.waiting.length > 0 || this.runs.size > 0 || this.worldRuns.size > 0) {
 			return;
 		}
 		const timer = mainWindow.setTimeout(() => this.stop(), WORKER_IDLE_MS);
@@ -341,6 +441,8 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 					this.answer(data);
 				} else if (isBaseHalfBoardRunReply(data)) {
 					this.runAnswer(data);
+				} else if (isBaseHalfBoardWorldRunReply(data)) {
+					this.worldRunAnswer(data);
 				}
 			};
 			worker.onerror = event => {
@@ -368,9 +470,12 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 			this.running = undefined;
 			running.reject(new Error(reason));
 		}
-		// The boards that ran in the worker ended with it.
+		// The boards and the worlds that ran in the worker ended with it.
 		for (const id of [...this.runs.keys()]) {
 			this.endRun(id, reason);
+		}
+		for (const id of [...this.worldRuns.keys()]) {
+			this.endWorldRun(id, reason);
 		}
 	}
 }

@@ -14,14 +14,16 @@ nuts, washers, and standoffs by their standards, 2026-11-29; the kernel's
 booleans of two cylinders with parallel axes that cross, 2026-11-29; looking
 inside a world, joints moved in the view without writing the file, and what
 the checks found along a joint, 2026-11-30; the drives, senses, and controls
-of a world that runs, 2026-11-30)
+of a world that runs, 2026-11-30; a run of the world played in the view, and
+the lights of a world, 2026-11-30)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
 [D178](../decisions.md#d178--a-hole-is-made-by-what-goes-in-it-and-a-screw-nut-washer-or-standoff-is-an-object-by-its-standard-new-2026-11-29),
 [D179](../decisions.md#d179--the-kernel-keeps-the-lines-along-which-two-cylinders-with-parallel-axes-cross-where-a-face-ends-before-its-surface-does-new-2026-11-29),
 [D181](../decisions.md#d181--a-person-looks-inside-a-world-moves-its-joints-without-writing-the-file-and-sees-on-the-joint-what-the-checks-found-along-the-way-new-2026-11-30),
-[D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30)
+[D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
+[D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -107,10 +109,11 @@ it is built. Until then the engine does not have them:
   and not built.
 - Checks between objects beyond [shared space](#objects-that-share-space)
   and [how near they come](#how-near-objects-come): wall thickness.
-- Firmware that runs in the world view. A world's run of its boards'
-  firmware, from the command, is [running a world](world-running.md)
-  (D182), with its own non-goals; the board itself is
-  [a board in a world](#a-board-in-a-world).
+- What a world's run does beyond [running a world](world-running.md)
+  (D182), which has its own non-goals. The world view plays a run of the
+  boards a world holds ([running a world, "A run in the world
+  view"](world-running.md#a-run-in-the-world-view), D184); the board itself
+  is [a board in a world](#a-board-in-a-world).
 
 Never meant:
 
@@ -194,11 +197,12 @@ it means to change.
   before the move; a turn is counter to the clock for an eye at the axis's
   own end that looks back to the origin, so a turn of 90 about `x` takes
   `y` to `z`).
-- `drives`, `senses`, and `controls` are the run of the boards a world
-  holds: which motor, stepper, or servo moves which joint, which switch,
-  potentiometer, or encoder the joints set, and which object is a button
-  that presses a board's button ([running a world](world-running.md#drives)).
-  `check`, `picture`, and `export` read them and leave them out.
+- `drives`, `senses`, `controls`, and `lights` are the run of the boards a
+  world holds: which motor, stepper, or servo moves which joint, which
+  switch, potentiometer, or encoder the joints set, which object is a button
+  that presses a board's button, and which object is a lamp that a board's
+  light lights ([running a world](world-running.md#drives)). `check`,
+  `picture`, and `export` read them and leave them out.
 
 ### Steps that make a shape
 
@@ -1499,7 +1503,9 @@ besides Source.
   quarter larger or smaller at each press, and the key of the canvas's Zoom
   to 100% fits the world ([each part zooms by itself](zoom.md)). The arrow
   keys turn the world by 15 degrees. At the bottom left, where the canvas
-  has its zoom, the view has Zoom Out, the zoom, Zoom In, and Fit. The zoom
+  has its zoom, the view has Zoom Out, the zoom, Zoom In, and Fit, and for a
+  world that can run, Run after them with the world's time
+  ([running a world, "A run in the world view"](world-running.md#a-run-in-the-world-view)). The zoom
   reads as a share of the size at which the world last fitted the view,
   from 5% to 20,000%. Fit fits the world from the direction it is seen
   from: the objects that are not hidden, where they are shown, in the room
@@ -1522,7 +1528,8 @@ besides Source.
   the window, from the triangles the view draws, where the view draws them.
   A click passes what is hidden, what is seen through, and what a section
   takes away, and a click on the face a section cut selects its object
-  ([looking inside](#looking-inside)).
+  ([looking inside](#looking-inside)). While the world runs, a press on the
+  body of a control presses its board's button and selects nothing.
 - **What agents see.** The selection is recorded for agents as a part of a
   world ([the selection agents can see](selection-for-agents.md)):
   `selected: "world"` with the file's `path`, and, while a face is selected,
@@ -1563,7 +1570,11 @@ besides Source.
   the world ([where objects share space](#where-objects-share-space)). When
   the engine itself fails, the strip says so in one line with the engine's
   message, what was built before stays in view, and the next change of the
-  file is built again.
+  file is built again. The lines of a run stand after these, and the text
+  each board of a running world sends, with its field, after the lines
+  ([running a world, "A run in the world view"](world-running.md#a-run-in-the-world-view)).
+  The strip is drawn again only when its lines change, so that a line under
+  the pointer stays the element a click began on while the world runs.
 - **While building.** The world of the last build stays in view until the
   next is ready. The first build of a file shows the card's picture until
   then: Card Detail fades in with the world when it is built within its
@@ -1584,8 +1595,10 @@ file, as after any change of it: there is no second state beside the file.
 
 - **The numbers.** The world view has a panel at its right, which a button
   of Card Detail's header shows and hides; the view remembers which for the
-  window. The panel shows, from the top, the objects of the world and the
-  section ([looking inside](#looking-inside)), and then its numbers:
+  window. The panel shows, from the top, while the world runs the numbers of
+  the run ([running a world, "A run in the world view"](world-running.md#a-run-in-the-world-view)),
+  the objects of the world and the section ([looking inside](#looking-inside)),
+  and then its numbers:
   - the parameters the world takes from the files it shares sizes with
     ([sizes that files share](#sizes-that-files-share)), each with its
     name: those of one file together, under the path of that file from
@@ -1878,7 +1891,13 @@ nothing (D181).
   parameter's name. The slider sets one; what moves the world takes them
   all together, so that more than a slider may set them, several at once
   and many times a second. However often they change in the time of one
-  frame, the pose is worked out once, for the frame.
+  frame, the pose is worked out once, for the frame. A run of the world
+  sets them as it moves the joints, and the joints without ends that a drive
+  moves among them, which have no slider
+  ([running a world, "A run in the world view"](world-running.md#a-run-in-the-world-view)):
+  while it runs, the slider of a joint that a drive moves shows the run's
+  value and takes no drag, and has no Write and no Reset, and the slider of
+  another sets its joint in the run too.
 - **What moves.** The world is read at the values of the joints, in the
   window. Where each object is made by the same steps at those values as in
   the world that is drawn, each body is moved by the change of its
@@ -1886,11 +1905,13 @@ nothing (D181).
   nothing is built. Where a value changes the steps of an object, as a size
   does, the worker builds the world at the values, keeping every body that
   did not change, and the pose that is shown stays until the new one comes;
-  while the slider moves, only the newest value is built. At a value at
-  which the file is no world, nothing new is shown, and the reason stands
-  under the slider.
+  while the slider moves, only the newest value is built. While the world
+  runs, such an object is moved by its placement alone, and the strip says
+  so. At a value at which the file is no world, nothing new is shown, and
+  the reason stands under the slider.
 - **What shares space at a pose.** The worker checks the world at the pose
-  for objects that share space, the newest pose only. The space each pair
+  for objects that share space, the newest pose only, and while the world
+  runs a pose that has stood still for a tenth of a second. The space each pair
   shares is drawn in the colour of a problem once the answer is of the pose
   that is shown, and the strip says the pair
   ([where objects share space](#where-objects-share-space)). The space the

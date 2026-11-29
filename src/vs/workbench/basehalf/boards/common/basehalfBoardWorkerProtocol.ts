@@ -11,13 +11,16 @@ import type { IBaseHalfBoardLayout } from '../../../../platform/basehalfBoards/c
 import type { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import type { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
+import type { IBaseHalfWorldRunFiles, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunStartedData } from '../../worlds/common/basehalfWorldRunData.js';
 
 /**
  * What the window and its worker that builds boards say to each other
  * (docs/specs/boards.md, "The card": the picture is made in a worker that
  * holds the engine; docs/specs/board-running.md, "A run in the board view":
- * a board runs there too). The worker's bundle imports this module, so it
- * imports nothing but the types of the engine, which leave no code behind.
+ * a board runs there too; docs/specs/world-running.md, "A run in the world
+ * view": and a world). The worker's bundle imports this module, so it
+ * imports nothing but the types of the engine and of a world's run, which
+ * leave no code behind.
  */
 
 /** The worker says this once, when its own code is loaded and it can hear the window. The window then sends the start. */
@@ -100,7 +103,48 @@ export interface IBaseHalfBoardRunStopRequest {
 	readonly id: number;
 }
 
-export type BaseHalfBoardWorkerRequest = IBaseHalfBoardWorkerStart | IBaseHalfBoardBuildRequest | IBaseHalfBoardRunRequest | IBaseHalfBoardRunPressRequest | IBaseHalfBoardRunStopRequest;
+/** Starts a run of a world (docs/specs/world-running.md, "A run in the world view"). The worker answers with `started` or with `ended`. */
+export interface IBaseHalfBoardWorldRunRequest {
+	readonly type: 'basehalf.board.world.run';
+	/** What tells this run from the others of the window, the runs of boards among them. */
+	readonly id: number;
+	readonly files: IBaseHalfWorldRunFiles;
+}
+
+/** A control of a running world goes down, or is let go, by its object; `held` is as a board's button's. */
+export interface IBaseHalfBoardWorldPressRequest {
+	readonly type: 'basehalf.board.world.press';
+	readonly id: number;
+	readonly object: string;
+	readonly down: boolean;
+	readonly held?: number;
+}
+
+/** Text for the serial input of a board of a running world, at the port whose receiving pin `pin` names by the chip's own name, or at its first. */
+export interface IBaseHalfBoardWorldSendRequest {
+	readonly type: 'basehalf.board.world.send';
+	readonly id: number;
+	readonly board: string;
+	readonly text: string;
+	readonly pin?: string;
+}
+
+/** Joints of a running world that no drive moves, set by a hand, by name. */
+export interface IBaseHalfBoardWorldSetRequest {
+	readonly type: 'basehalf.board.world.set';
+	readonly id: number;
+	readonly values: Readonly<Record<string, number>>;
+}
+
+/** Ends a run of a world. The worker says nothing of it afterwards. */
+export interface IBaseHalfBoardWorldStopRequest {
+	readonly type: 'basehalf.board.world.stop';
+	readonly id: number;
+}
+
+export type BaseHalfBoardWorldRequest = IBaseHalfBoardWorldRunRequest | IBaseHalfBoardWorldPressRequest | IBaseHalfBoardWorldSendRequest | IBaseHalfBoardWorldSetRequest | IBaseHalfBoardWorldStopRequest;
+
+export type BaseHalfBoardWorkerRequest = IBaseHalfBoardWorkerStart | IBaseHalfBoardBuildRequest | IBaseHalfBoardRunRequest | IBaseHalfBoardRunPressRequest | IBaseHalfBoardRunStopRequest | BaseHalfBoardWorldRequest;
 
 /** What the view says of a part beside its place: what its file gives it. */
 export interface IBaseHalfBoardPartData {
@@ -250,4 +294,20 @@ export type BaseHalfBoardRunFrame = Extract<BaseHalfBoardRunReply, { readonly ty
 export function isBaseHalfBoardRunReply(value: unknown): value is BaseHalfBoardRunReply {
 	const type = (value as { readonly type?: unknown } | undefined)?.type;
 	return type === 'basehalf.board.run.started' || type === 'basehalf.board.run.frame' || type === 'basehalf.board.run.ended';
+}
+
+/** What the worker says of a run of a world. */
+export type BaseHalfBoardWorldRunReply =
+	| ({ readonly type: 'basehalf.board.world.started'; readonly id: number } & IBaseHalfWorldRunStartedData)
+	| ({ readonly type: 'basehalf.board.world.frame'; readonly id: number } & IBaseHalfWorldRunFrameData)
+	| {
+		/** The run could not begin, or ended by itself: the engine failed. The worker holds nothing of it any more. */
+		readonly type: 'basehalf.board.world.ended';
+		readonly id: number;
+		readonly message: string;
+	};
+
+export function isBaseHalfBoardWorldRunReply(value: unknown): value is BaseHalfBoardWorldRunReply {
+	const type = (value as { readonly type?: unknown } | undefined)?.type;
+	return type === 'basehalf.board.world.started' || type === 'basehalf.board.world.frame' || type === 'basehalf.board.world.ended';
 }

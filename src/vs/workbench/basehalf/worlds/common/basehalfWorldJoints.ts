@@ -42,6 +42,16 @@ export function baseHalfWorldJoints(world: IBaseHalfWorld): IBaseHalfWorldJoint[
 }
 
 /**
+ * The joints without ends of a world (docs/specs/world-running.md, "Joints"),
+ * in the order of its file: its own parameters without a range that a drive
+ * moves, as a roller or a belt. A run moves them; they have no slider.
+ */
+export function baseHalfWorldFreeJoints(world: IBaseHalfWorld): { readonly name: string; readonly value: number }[] {
+	const driven = new Set((world.drives ?? []).map(drive => drive.joint));
+	return [...world.parameters].filter(([name]) => driven.has(name) && !world.ranges?.has(name) && !world.sharedParameters?.has(name)).map(([name, value]) => ({ name, value }));
+}
+
+/**
  * How finely a joint is moved in the view: the grid its check finds the
  * places of the way on (docs/specs/worlds.md, "Between the poses"), so that
  * a value the slider stands at is one that a press on a line of the check
@@ -162,6 +172,29 @@ function madeOf(object: IBaseHalfWorldObject): string {
 }
 
 /**
+ * The pose of a world by the change of each object's placement alone,
+ * whatever else the values change (docs/specs/world-running.md, "A run in the
+ * world view", "The pose"): while a world runs, an object whose steps change
+ * keeps the body it was built with. `remade` names the objects made by other
+ * steps at the values. A world with other objects has no such pose.
+ */
+export function baseHalfWorldPlacedPose(shown: IBaseHalfWorld, posed: IBaseHalfWorld): { readonly moves: readonly (BaseHalfWorldMatrix | undefined)[]; readonly remade: readonly string[] } | undefined {
+	if (shown.objects.length !== posed.objects.length || shown.objects.some((object, index) => object.name !== posed.objects[index].name)) {
+		return undefined;
+	}
+	const remade: string[] = [];
+	const moves = shown.objects.map((before, index) => {
+		const after = posed.objects[index];
+		if (madeOf(before) !== madeOf(after)) {
+			remade.push(before.name);
+		}
+		const move = baseHalfWorldMatrixBetween(baseHalfWorldPlacementMatrix(before), baseHalfWorldPlacementMatrix(after));
+		return isBaseHalfWorldMatrixIdentity(move) ? undefined : move;
+	});
+	return { moves, remade };
+}
+
+/**
  * The pose of a world read at other values of its joints, against the world
  * that is drawn, both read from the same text: where each object is made the
  * same, its body moves by the change of its placement alone.
@@ -188,8 +221,8 @@ export function baseHalfWorldPose(shown: IBaseHalfWorld, posed: IBaseHalfWorld):
  * The values the joints of a view stand at (docs/specs/worlds.md, "Joints in
  * the view"): the file's, except for the joints that were moved, which are
  * held here by name, apart from the file. A slider sets one; a run of the
- * world may set several at once, many times a second. A joint whose value is
- * the file's is no longer moved.
+ * world sets several at once, many times a second, the joints without ends
+ * it moves among them. A joint whose value is the file's is no longer moved.
  */
 export class BaseHalfWorldJointValues extends Disposable {
 
@@ -198,6 +231,8 @@ export class BaseHalfWorldJointValues extends Disposable {
 	readonly onDidChange = this._onDidChange.event;
 
 	private joints: readonly IBaseHalfWorldJoint[] = [];
+	/** The joints without ends that a run moves, which have no slider, with the file's values. */
+	private free: readonly { readonly name: string; readonly value: number }[] = [];
 	/** The joints that stand at another value than the file's, by name. */
 	private readonly moved = new Map<string, number>();
 
@@ -211,15 +246,25 @@ export class BaseHalfWorldJointValues extends Disposable {
 		return this.moved.size > 0;
 	}
 
-	/** The joints of a new build. A moved joint stays moved while the file has it and another value for it. */
-	setJoints(joints: readonly IBaseHalfWorldJoint[]): void {
+	/**
+	 * The joints of a new build, and the joints without ends that a run of it
+	 * moves. A moved joint stays moved while the file has it and another value
+	 * for it.
+	 */
+	setJoints(joints: readonly IBaseHalfWorldJoint[], free: readonly { readonly name: string; readonly value: number }[] = []): void {
 		this.joints = joints;
+		this.free = free;
 		for (const [name, value] of [...this.moved]) {
-			const joint = joints.find(each => each.name === name);
-			if (!joint || joint.value === value) {
+			const file = this.fileValue(name);
+			if (file === undefined || file === value) {
 				this.moved.delete(name);
 			}
 		}
+	}
+
+	/** The value the file gives a joint, of either kind; nothing for a name that is no joint. */
+	fileValue(name: string): number | undefined {
+		return this.joints.find(joint => joint.name === name)?.value ?? this.free.find(joint => joint.name === name)?.value;
 	}
 
 	/** Whether a joint stands at another value than the file's. */
@@ -229,7 +274,7 @@ export class BaseHalfWorldJointValues extends Disposable {
 
 	/** The value a joint stands at: the file's, or where it was moved to. */
 	value(name: string): number | undefined {
-		return this.moved.get(name) ?? this.joints.find(joint => joint.name === name)?.value;
+		return this.moved.get(name) ?? this.fileValue(name);
 	}
 
 	/** The joints that stand at another value than the file's, by name. */
@@ -241,12 +286,12 @@ export class BaseHalfWorldJointValues extends Disposable {
 	set(values: ReadonlyMap<string, number>): void {
 		let changed = false;
 		for (const [name, value] of values) {
-			const joint = this.joints.find(each => each.name === name);
-			if (!joint || !Number.isFinite(value)) {
+			const file = this.fileValue(name);
+			if (file === undefined || !Number.isFinite(value)) {
 				continue;
 			}
 			const before = this.moved.get(name);
-			if (value === joint.value) {
+			if (value === file) {
 				changed = this.moved.delete(name) || changed;
 			} else if (before !== value) {
 				this.moved.set(name, value);

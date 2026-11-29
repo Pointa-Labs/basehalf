@@ -248,12 +248,14 @@ export interface IBaseHalfWorld {
 	/**
 	 * What runs the world (docs/specs/world-running.md): the drives that link
 	 * the actuators of its boards to its joints, the senses that set the
-	 * input parts of its boards from them, and the objects that are buttons a
-	 * person presses. Nothing while the file has none of them.
+	 * input parts of its boards from them, the objects that are buttons a
+	 * person presses, and the objects that show a board's light. Nothing
+	 * while the file has none of them.
 	 */
 	readonly drives?: readonly IBaseHalfWorldDrive[];
 	readonly senses?: readonly IBaseHalfWorldSense[];
 	readonly controls?: readonly IBaseHalfWorldControl[];
+	readonly lights?: readonly IBaseHalfWorldLight[];
 	/**
 	 * The file's own parameters that are written as expressions, by name, in
 	 * the order of the file, each as its text: those a run works out again
@@ -305,6 +307,12 @@ export interface IBaseHalfWorldSense extends IBaseHalfWorldRunEntry {
 
 /** A control (docs/specs/world-running.md, "Controls"): an object of the world that presses a button of a board while it is held. */
 export interface IBaseHalfWorldControl extends IBaseHalfWorldRunEntry {
+	readonly object: string;
+	readonly part: IBaseHalfWorldBoardPart;
+}
+
+/** A light of the world (docs/specs/world-running.md, "Lights"): an object of the world, a lamp, that is lit while a light of a board is. */
+export interface IBaseHalfWorldLight extends IBaseHalfWorldRunEntry {
 	readonly object: string;
 	readonly part: IBaseHalfWorldBoardPart;
 }

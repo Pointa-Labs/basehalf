@@ -16,6 +16,8 @@ import { IBaseHalfCardProjectionRegistryService } from '../../cardDetail/common/
 import { BASEHALF_BOARD_PROJECTION_ID } from '../common/basehalfBoards.js';
 import { BaseHalfBoardView, BaseHalfBoardViewFocusContext } from './basehalfBoardView.js';
 import { BASEHALF_BOARD_FIT_COMMAND_ID, BASEHALF_BOARD_ZOOM_IN_COMMAND_ID, BASEHALF_BOARD_ZOOM_OUT_COMMAND_ID } from './basehalfBoardViewControls.js';
+// The world view runs its worlds through the worker of boards: the service it reaches is registered here.
+import './basehalfWorldRunService.js';
 
 /**
  * The board view of Card Detail (docs/specs/boards.md, "The board view"): a
