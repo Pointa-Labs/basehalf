@@ -8194,3 +8194,49 @@ million clock cycles a second.
 - A machine without a synthesizer has nothing to run, as one without a compiler has no firmware.
 - The gates a netlist may hold are the ones the synthesizer's own library of gates has; a netlist of a maker's
   cells is refused in words that say how to write the other.
+
+## D165 — A run knows the buses at the level of bytes: what the chip's bus hardware sent, a part on the I2C bus, serial input, and what the chip measures (NEW, 2026-11-29)
+
+**Decision.** A run of a board reports what the microcontroller's own bus hardware did, byte by byte: each transfer
+on its I2C bus with its time, the address, the bytes, and what was acknowledged, and each byte its SPI bus sent with
+the byte that came in. A part of a board file may be a part on the I2C bus (`"is": "i2c"`): an address and a map of
+registers, which answers the chip as a sensor or a memory does, keeps what is written to it, and is reported with
+what it holds at the end. The request of a run may send text to the chip's serial input and give voltages to the
+pins the chip measures. What cannot be right on a bus is a finding: a line of the bus that nothing holds high, a
+part that is not on the lines of the chip's bus, two parts with one address.
+[Running a board](specs/board-running.md) is the specification.
+
+**Why.** The direction of D163, set 2026-11-29: the board in BaseHalf is the twin of the hardware. An agent writes
+firmware and must see it talk to the things on the board; until now a run knew lights, buttons, a serial line out,
+and logic, and firmware that reads a sensor stood still at its first transfer, waiting for a bus that was not
+there. Most of what a first firmware does with a sensor, a memory, or a display is bytes to an address and bytes
+back, and most of what goes wrong there is seen at that level: the wrong address, no answer, the wrong register,
+lines that are swapped or not pulled up. The emulator already has the chip's bus hardware, so the bytes are there
+to be read and answered.
+
+**Considered.**
+- A model for each sensor and each display by its maker's number. No library of such models exists under a licence
+  the policy allows, and each is a part of its own to write and to keep right. An address with registers covers the
+  bring-up of most of them; a display is the same part, and what was written to it is read from the report.
+- The lines of a bus moved bit by bit, with a part that reads them. It is what a bus made by toggling pins needs,
+  and what logic of one's own on a bus needs; the chip's own hardware gives whole bytes, and bytes are what is
+  read in a report. It follows when a board needs it.
+- The ATtiny85's buses. Its one shift register is clocked by the firmware itself, pin by pin, and gives no
+  transfer with an address; it waits for the lines moved bit by bit.
+- A transfer that nobody answers as a finding. Firmware scans a bus on purpose: it is in the traffic as not
+  acknowledged, and the reader judges it.
+- A measured pin with no voltage given as a finding. Nothing in the circuit is wrong then: the request gave no
+  voltage. The report says so beside the pin, the pin reads 0, and the run is `ok`.
+- Working a voltage out from the circuit. That is the analog circuit, which D163 left out; a voltage is what the
+  request gives, read against the chip's supply voltage as the board's `supply` and `regulator` give it.
+
+**Consequences.**
+- The chip, as the runner knows it, tells its transfers and is answered: the emulator behind the adapter, and a
+  script in a test, play a bus the same way.
+- A bus whose line is not held high carries nothing in a run: no part answers until it has its pull-up, so the
+  fault is seen in what the firmware then does, as on the desk.
+- A part on the I2C bus answers only the chip's own bus hardware. A bus the firmware makes by toggling pins is not
+  decoded, and a part on such pins is never addressed.
+- The lines of a bus stay as the port leaves them: `nets` does not count the clock of a bus, and logic of one's own
+  on those lines sees nothing of a transfer.
+- In the board view the new findings are lines of the strip; the view sends no text and gives no voltage yet.

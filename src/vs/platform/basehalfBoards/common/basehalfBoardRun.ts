@@ -3,7 +3,8 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardLoneNode, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer, IBaseHalfBoardRunDevice, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
+import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 
 /**
@@ -23,6 +24,31 @@ export interface IBaseHalfBoardChipEvents {
 	read(pins: readonly string[]): void;
 	/** The chip's serial port sent a byte. */
 	serial(pin: string, baud: number, byte: number): void;
+	/**
+	 * The chip's own I2C hardware, as the master of its bus
+	 * (docs/specs/board-running.md, "The buses"): a start, at the speed of
+	 * the bus's clock in hertz; then an address, to write or to read, which
+	 * answers whether a part acknowledged it; then bytes, each of which
+	 * answers what the bus gave: whether a byte written was acknowledged,
+	 * and the byte that was read, which the chip acknowledges or not; and
+	 * the stop.
+	 */
+	i2cStart(hertz: number): void;
+	i2cAddress(address: number, read: boolean): boolean;
+	i2cWrite(byte: number): boolean;
+	i2cRead(acknowledged: boolean): number;
+	i2cStop(): void;
+	/** The chip's own SPI hardware, as the master, sends a byte at a speed in hertz. Answers the byte that comes in. */
+	spi(out: number, hertz: number): number;
+	/**
+	 * The chip measures a voltage against a reference in volts, or against
+	 * its supply when it gives none, in so many steps: the voltage of a pin,
+	 * by the pin's name, or one inside the chip, in volts. Answers the
+	 * reading: a whole number from 0 up to one less than the steps.
+	 */
+	measure(of: string | number, reference: number | undefined, steps: number): number;
+	/** A byte that was sent to the chip's serial input has arrived. Its receiver took it, or was off and lost it. */
+	received(byte: number, taken: boolean): void;
 }
 
 /** A microcontroller that runs its firmware: the emulator behind the adapter, or a script in a test. */
@@ -37,6 +63,13 @@ export interface IBaseHalfBoardChip {
 	setInput(name: string, high: boolean): void;
 	/** Runs up to a count of cycles, telling the events as they happen. */
 	run(untilCycle: number): void;
+	/**
+	 * For a chip with a serial port of its own: bytes arrive at its serial
+	 * input from now on, one after the other, each in the time of a
+	 * character at the speed the firmware has set. It tells of each as it
+	 * has arrived.
+	 */
+	receive?(bytes: readonly number[]): void;
 }
 
 /** Makes the chip of a board, with its firmware loaded, to tell these events. */
@@ -49,10 +82,20 @@ export interface IBaseHalfBoardPress {
 	readonly for: number;
 }
 
+/** Text sent to the chip's serial input at a time, in seconds. */
+export interface IBaseHalfBoardSend {
+	readonly at: number;
+	readonly text: string;
+}
+
 export interface IBaseHalfBoardRunRequest {
 	/** How long the board runs, in seconds of the chip's time. */
 	readonly for: number;
 	readonly presses: readonly IBaseHalfBoardPress[];
+	/** What is sent to the chip's serial input, and when. */
+	readonly serial?: readonly IBaseHalfBoardSend[];
+	/** The voltage given to each pin the chip measures, by the pin as `PART.PIN`. */
+	readonly analog?: ReadonlyMap<string, number>;
 }
 
 /** The longest run, in seconds of the chip's time. */
@@ -91,6 +134,38 @@ export interface IBaseHalfBoardRunNet {
 	readonly duty?: number;
 }
 
+/** The traffic of the chip's I2C bus: its pins, the speed the firmware set, how many transfers there were, and the first of them. */
+export interface IBaseHalfBoardRunI2c {
+	readonly sda: string;
+	readonly scl: string;
+	readonly hertz: number;
+	readonly count: number;
+	readonly transfers: readonly IBaseHalfBoardI2cTransfer[];
+}
+
+/** The traffic of the chip's SPI bus: its pins, the speed, how many bytes it sent, and the first of them, each with the byte that came in. */
+export interface IBaseHalfBoardRunSpi {
+	readonly mosi: string;
+	readonly miso: string;
+	readonly sck: string;
+	readonly hertz: number;
+	readonly count: number;
+	readonly bytes: readonly { readonly at: number; readonly out: number; readonly in: number }[];
+}
+
+/** A pin the chip measures: what it was given, and what the chip read of it. */
+export interface IBaseHalfBoardRunAnalog {
+	/** The voltage the request gave it. */
+	readonly volts?: number;
+	/** The reference it was last read against, in volts. */
+	readonly against?: number;
+	/** How many times it was measured, and what it last read. */
+	readonly times: number;
+	readonly reads?: number;
+	/** That it read 0 for want of a voltage, and how one is given. */
+	readonly note?: string;
+}
+
 /** What a logic part is and did: its gates and registers, and the edges of clocks its registers took. */
 export interface IBaseHalfBoardRunLogic {
 	readonly gates: number;
@@ -111,8 +186,17 @@ export interface IBaseHalfBoardRunReport {
 	/** Each press of the request, and whether a net changed its level at the moment of it: a press that changes nothing joins nothing new. */
 	readonly presses?: readonly { readonly part: string; readonly at: number; readonly changed: boolean }[];
 	readonly serial: readonly { readonly pin: string; readonly baud: number; readonly text: string }[];
+	/** Each text that was sent to the chip's serial input, with how many of its bytes the receiver took. */
+	readonly serialIn?: readonly { readonly pin: string; readonly at: number; readonly text: string; readonly taken: number }[];
 	readonly lights: Readonly<Record<string, IBaseHalfBoardRunLight>>;
 	readonly nets: Readonly<Record<string, IBaseHalfBoardRunNet>>;
+	/** What the chip's own bus hardware sent, once it sent something. */
+	readonly i2c?: IBaseHalfBoardRunI2c;
+	readonly spi?: IBaseHalfBoardRunSpi;
+	/** The parts on the I2C bus by their names, for a board that has some. */
+	readonly devices?: Readonly<Record<string, IBaseHalfBoardRunDevice>>;
+	/** The pins that were given a voltage or were measured, each as `PART.PIN`. */
+	readonly analog?: Readonly<Record<string, IBaseHalfBoardRunAnalog>>;
 	readonly findings: readonly IBaseHalfBoardRunFinding[];
 	readonly notModelled: string;
 }
@@ -160,6 +244,8 @@ export interface IBaseHalfBoardRunnerOptions {
 	readonly netlists?: ReadonlyMap<string, IBaseHalfBoardNetlist>;
 	/** What is watched: nets by their names, and signals of logic as `PART.signal`. Each change of one is kept with its time. */
 	readonly watch?: readonly string[];
+	/** The voltage given to each pin the chip measures, by the pin as `PART.PIN`. A pin that is measured and has none reads 0. */
+	readonly analog?: ReadonlyMap<string, number>;
 }
 
 /** What a watched net or signal did: how many times it changed, and the first of its changes, each with its time in seconds. */
@@ -192,6 +278,12 @@ export interface IBaseHalfBoardRunner {
 	/** Presses a button now, and lets it go. A part that is no button of the circuit is not pressed. Answers whether a net changed its level at that moment. */
 	press(part: string): boolean;
 	release(part: string): boolean;
+	/**
+	 * Sends text to the chip's serial input from now on, a character a byte.
+	 * Answers whether the chip has a serial port to take it; one that has
+	 * none, a chip without power, and a board without a chip take nothing.
+	 */
+	send(text: string): boolean;
 	/** Whether a light is on now. */
 	lit(light: string): boolean;
 	/** How long a light was on from the start up to `time`, in seconds: the share of a span it was on is the difference over the span. */
@@ -429,6 +521,70 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		}
 	}
 
+	// The parts on the I2C bus: all of them for the report, and on the bus those that can answer.
+	const chipPins = chipPart ? BASEHALF_BOARD_CHIP_PINS[chipPart.model.chip] : undefined;
+	const chipPin = (pin: string) => `${chipPart!.name}.${pin}`;
+	const said = (node: string) => node.startsWith('~') ? 'in no net' : `on the net "${node}"`;
+	const devices: BaseHalfBoardI2cDevice[] = [];
+	const onBus: BaseHalfBoardI2cDevice[] = [];
+	const answering: BaseHalfBoardI2cDevice[] = [];
+	for (const part of circuit.parts) {
+		if (part.model.is !== 'i2c') {
+			continue;
+		}
+		const lines = chipPins?.i2c;
+		if (!chipPart || !lines) {
+			// No fault of the board: nothing that is run addresses the part.
+			devices.push(new BaseHalfBoardI2cDevice(part.name, part.model.address, part.model.registers, chipPart
+				? `An ${chipPart.model.chip} is run without I2C hardware of its own, so "${part.name}" is never addressed: a bus that firmware makes by toggling pins is not decoded.`
+				: `The board has no microcontroller, so "${part.name}" is never addressed.`));
+			continue;
+		}
+		const device = new BaseHalfBoardI2cDevice(part.name, part.model.address, part.model.registers);
+		devices.push(device);
+		if (!powered) {
+			continue;
+		}
+		const has = hasPower(part, 'the part on the I2C bus');
+		const sda = nodeOf(part, 'SDA'), scl = nodeOf(part, 'SCL');
+		const busSda = nodeOfChipPin(lines.sda), busScl = nodeOfChipPin(lines.scl);
+		const never = `"${part.name}" is not on the bus and never answers.`;
+		if (sda === busScl && scl === busSda && sda !== scl) {
+			found({ kind: 'not on the bus', where: `${part.name}.SDA`, message: `The two lines of "${part.name}" are swapped: its SDA is ${said(sda)}, where ${chipPin(lines.scl)}, the SCL of the bus, is, and its SCL is ${said(scl)}, where ${chipPin(lines.sda)}, the SDA of the bus, is. ${never}` }, [`${part.name}.SDA`, `${part.name}.SCL`]);
+			continue;
+		}
+		let on = true;
+		for (const [pin, node, bus, busNode] of [['SDA', sda, lines.sda, busSda], ['SCL', scl, lines.scl, busScl]] as const) {
+			if (node !== busNode) {
+				on = false;
+				found({ kind: 'not on the bus', where: `${part.name}.${pin}`, message: `${part.name}.${pin} is ${said(node)}, and ${chipPin(bus)}, the ${pin} of the bus, is ${said(busNode)}. ${never}` }, [`${part.name}.${pin}`]);
+			}
+		}
+		if (!on) {
+			continue;
+		}
+		const same = onBus.find(other => other.address === device.address);
+		onBus.push(device);
+		if (same) {
+			found({ kind: 'same address', where: part.name, message: `"${part.name}" and "${same.name}" both have the address ${baseHalfBoardI2cAddressText(device.address)} on the bus of "${chipPart.name}": both answer at once, and what the chip reads is the two mixed.` }, []);
+		}
+		// A part without power is on the bus and answers nothing.
+		if (has) {
+			answering.push(device);
+		}
+	}
+	const i2c = new BaseHalfBoardI2cBus(answering);
+	const spi: { count: number; hertz: number; readonly bytes: { readonly at: number; readonly out: number; readonly in: number }[] } = { count: 0, hertz: 0, bytes: [] };
+	// What the chip measures: the voltage each pin was given, and what was read of it.
+	const supplyVolts = chipPart ? baseHalfBoardSupplyVolts(circuit, nodeOfChipPin('VCC')) : undefined;
+	const analog = new Map<string, { readonly volts: number | undefined; against: number | undefined; times: number; reads: number | undefined; note: string | undefined }>();
+	for (const [pin, volts] of options.analog ?? []) {
+		analog.set(pin, { volts, against: undefined, times: 0, reads: undefined, note: undefined });
+	}
+	// The texts sent to the chip's serial input, and for each byte that has not arrived yet the text it is of.
+	const sent: { readonly at: number; readonly text: string; taken: number }[] = [];
+	const arriving: { taken: number }[] = [];
+
 	const lights = new Map<string, Trace>(circuit.parts.filter(part => part.model.is === 'led').map(part => [part.name, new Trace(true)]));
 	const serial = new Map<string, { baud: number; text: string; sent: number }>();
 	const pressed = new Set<string>();
@@ -594,6 +750,29 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		return undefined;
 	};
 
+	/**
+	 * Whether the chip's I2C bus carries anything now: both of its lines are
+	 * held high, by a resistor or by the pin's own pull-up. A line that is
+	 * not is a finding. A line with no other part of the circuit on its net
+	 * leads off the board, and what holds it there is not the circuit's.
+	 */
+	const carries = (): boolean => {
+		const lines = chipPins?.i2c;
+		if (!lines) {
+			return false;
+		}
+		const circuitNow = current();
+		let all = true;
+		for (const [pin, line] of [[lines.sda, 'SDA'], [lines.scl, 'SCL']] as const) {
+			const node = nodeOfChipPin(pin);
+			if (held.has(node) && circuitNow.level(node) !== 'high') {
+				all = false;
+				found({ kind: 'no pull-up', where: chipPin(pin), at: seconds(now()), message: `${chipPin(pin)}, the ${line} of the I2C bus, is ${said(node)}, which nothing holds high: a line of this bus is only ever pulled low, so it needs a resistor from its net to a high level. No part answers on the bus until it has one.` }, [chipPin(pin)]);
+			}
+		}
+		return all;
+	};
+
 	if (powered && chipPart) {
 		chip = makeChip(chipPart.model.chip, clock, firmware ?? new Uint8Array(0), {
 			pinsChanged: solve,
@@ -620,6 +799,48 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 					line.text = line.text.slice(-serialMost);
 				}
 				serial.set(where, line);
+			},
+			i2cStart: hertz => i2c.start(Math.round(hertz)),
+			i2cAddress: (address, read) => i2c.address(address, read, seconds(now()), carries()),
+			i2cWrite: byte => i2c.write(byte),
+			i2cRead: acknowledged => i2c.read(acknowledged),
+			i2cStop: () => i2c.stop(),
+			spi: (out, hertz) => {
+				const lines = chipPins!.spi;
+				const miso = lines ? nodeOfChipPin(lines.miso) : undefined;
+				// No part on this bus is run: what comes in is what the net of MISO gives.
+				const came = miso === undefined ? 0 : chipPart.nodes.has(lines!.miso) && miso === nodeOfChipPin(lines!.mosi) ? out : current().level(miso) === 'high' ? 0xff : 0;
+				spi.count++;
+				spi.hertz = Math.round(hertz);
+				if (spi.bytes.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+					spi.bytes.push({ at: seconds(now()), out, in: came });
+				}
+				return came;
+			},
+			measure: (what, reference, steps) => {
+				const against = reference ?? supplyVolts;
+				// A voltage that is a whole count of steps is that count, whatever its last binary digits say.
+				const reading = (volts: number) => against === undefined ? 0 : Math.min(steps - 1, Math.max(0, Math.floor(volts / against * steps + 1e-9)));
+				if (typeof what === 'number') {
+					// A voltage inside the chip is no pin of the board, and is not in the report.
+					return reading(what);
+				}
+				const at = chipPin(what);
+				const of = analog.get(at) ?? { volts: undefined, against: undefined, times: 0, reads: undefined, note: undefined };
+				analog.set(at, of);
+				of.against = against;
+				of.times++;
+				of.reads = of.volts === undefined ? 0 : reading(of.volts);
+				of.note = of.volts === undefined ? `No voltage was given for ${at}, so it reads 0: give one with "analog" in the request, as { "${at}": 1.65 }.`
+					: against === undefined ? `The supply voltage of "${chipPart.name}" is not known, since no supply and no regulator holds its VCC, so ${at} reads 0.`
+						: undefined;
+				return of.reads;
+			},
+			received: (_byte, taken) => {
+				const of = arriving.shift();
+				if (of && taken) {
+					of.taken++;
+				}
 			}
 		});
 	}
@@ -739,8 +960,13 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock } } : {},
 			...logics.length > 0 ? { logic: Object.fromEntries(logics.map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges }])) } : {},
 			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text })),
+			...sent.length > 0 ? { serialIn: sent.map(each => ({ pin: chipPin(chipPins!.serial!.in), at: each.at, text: each.text, taken: each.taken })) } : {},
 			lights: lightReport,
 			nets: netReport,
+			...i2c.used && chipPins?.i2c ? { i2c: { sda: chipPin(chipPins.i2c.sda), scl: chipPin(chipPins.i2c.scl), ...i2c.report() } } : {},
+			...spi.count > 0 && chipPins?.spi ? { spi: { mosi: chipPin(chipPins.spi.mosi), miso: chipPin(chipPins.spi.miso), sck: chipPin(chipPins.spi.sck), hertz: spi.hertz, count: spi.count, bytes: spi.bytes } } : {},
+			...devices.length > 0 ? { devices: Object.fromEntries(devices.map(device => [device.name, device.report()])) } : {},
+			...analog.size > 0 ? { analog: Object.fromEntries([...analog].map(([pin, of]) => [pin, { ...of.volts !== undefined ? { volts: of.volts } : {}, ...of.times > 0 && of.against !== undefined ? { against: of.against } : {}, times: of.times, ...of.reads !== undefined ? { reads: of.reads } : {}, ...of.note !== undefined ? { note: of.note } : {} }])) } : {},
 			...watched.size > 0 ? { watched: Object.fromEntries([...watched].map(([name, of]) => [name, { changes: of.changes, at: of.at }])) } : {},
 			findings: findings.map(found => found.finding),
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
@@ -809,6 +1035,17 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		},
 		press: part => change(part, true),
 		release: part => change(part, false),
+		send: text => {
+			if (!chip?.receive || !chipPins?.serial || reported) {
+				return false;
+			}
+			const bytes = [...text].map(letter => letter.charCodeAt(0) & 0xff);
+			const of = { at: seconds(Math.max(time, chip.cycles / clock)), text, taken: 0 };
+			sent.push(of);
+			arriving.push(...bytes.map(() => of));
+			chip.receive(bytes);
+			return true;
+		},
 		lit: light => current().lit.has(light),
 		litFor: light => {
 			current();
@@ -838,18 +1075,24 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
  * reported without a run.
  */
 export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, request: IBaseHalfBoardRunRequest, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunReport {
-	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, options);
+	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, request.analog ? { ...options, analog: request.analog } : options);
 	const presses: { part: string; at: number; changed: boolean }[] = [];
-	// The moments a button changes, in order; the chip runs from one to the next.
-	const moments = request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }])
-		.filter(moment => moment.at < request.for)
-		.sort((a, b) => a.at - b.at || Number(a.down) - Number(b.down));
+	// The moments a button changes or text is sent, in order; the chip runs from one to the next. At one moment a button is let go before one is pressed, and text is sent last.
+	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly text?: string }[] = [
+		...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
+		...(request.serial ?? []).map(send => ({ at: send.at, text: send.text }))
+	].filter(moment => moment.at < request.for);
+	const order = (moment: typeof moments[number]) => moment.text !== undefined ? 2 : Number(moment.down);
+	// The sort keeps the order of the request for what is equal.
+	moments.sort((a, b) => a.at - b.at || order(a) - order(b));
 	for (const moment of moments) {
 		runner.advance(moment.at);
-		if (moment.down) {
-			presses.push({ part: moment.part, at: moment.at, changed: runner.press(moment.part) });
+		if (moment.text !== undefined) {
+			runner.send(moment.text);
+		} else if (moment.down) {
+			presses.push({ part: moment.part!, at: moment.at, changed: runner.press(moment.part!) });
 		} else {
-			runner.release(moment.part);
+			runner.release(moment.part!);
 		}
 	}
 	runner.advance(request.for);

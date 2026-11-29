@@ -29,14 +29,41 @@ export type BaseHalfBoardModel =
 	/** While it has power, holds `OUT` low for so many seconds from the start, and high after: what resets a board when it is switched on. */
 	| { readonly is: 'reset'; readonly seconds: number }
 	/** Logic of the product's own: runs the netlist of gates a synthesizer wrote, by the ports its part names as pins. */
-	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined };
+	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined }
+	/** A part on the I2C bus, as its address and a map of registers: a sensor, a memory, a display. `registers` gives what the file says each holds at the start. */
+	| { readonly is: 'i2c'; readonly address: number; readonly registers: ReadonlyMap<number, number> };
 
 /** The microcontrollers that are run. */
 export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85'] as const;
 export type BaseHalfBoardChipKind = typeof BASEHALF_BOARD_CHIPS[number];
 
+/**
+ * Which pins of a chip its own hardware is on, by the chip's own names, from
+ * its data sheet: its I2C bus, its SPI bus, its serial port, and the pins it
+ * measures, in the order of its channels. A chip has only what is run of it
+ * (docs/specs/board-running.md, "The buses").
+ */
+export interface IBaseHalfBoardChipPins {
+	readonly i2c?: { readonly sda: string; readonly scl: string };
+	readonly spi?: { readonly mosi: string; readonly miso: string; readonly sck: string };
+	readonly serial?: { readonly out: string; readonly in: string };
+	readonly analog: readonly string[];
+}
+
+export const BASEHALF_BOARD_CHIP_PINS: Readonly<Record<BaseHalfBoardChipKind, IBaseHalfBoardChipPins>> = {
+	// ADC6 and ADC7 are pins of the packages with 32 pins, and of no port.
+	atmega328p: { i2c: { sda: 'PC4', scl: 'PC5' }, spi: { mosi: 'PB3', miso: 'PB4', sck: 'PB5' }, serial: { out: 'PD1', in: 'PD0' }, analog: ['PC0', 'PC1', 'PC2', 'PC3', 'PC4', 'PC5', 'ADC6', 'ADC7'] },
+	// The ATtiny85's two buses are its one shift register, which the firmware clocks itself: not run as a bus.
+	attiny85: { analog: ['PB5', 'PB2', 'PB4', 'PB3'] }
+};
+
+/** The addresses a part on an I2C bus may have: the seven bits, without those the standard keeps for itself. */
+export const BASEHALF_BOARD_I2C_ADDRESS_LEAST = 0x08;
+export const BASEHALF_BOARD_I2C_ADDRESS_MOST = 0x77;
+
 /** The pins a model needs its part to have, by the names the model knows them by. A supply needs those it names, and a chip its supply pins. */
 export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardModel['is'], 'supply' | 'chip' | 'logic'>, readonly string[]>> = {
+	i2c: ['SDA', 'SCL', 'VCC', 'GND'],
 	clock: ['OUT', 'VCC', 'GND'],
 	reset: ['OUT', 'VCC', 'GND'],
 	regulator: ['VIN', 'GND', 'VOUT'],
@@ -70,7 +97,7 @@ export type BaseHalfBoardPinState = 'high' | 'low' | 'input' | 'pullup';
 /** What a net is at: high, low, held by nothing, or held both ways weakly. */
 export type BaseHalfBoardLevel = 'high' | 'low' | 'none' | 'unknown';
 
-export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled';
+export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address';
 
 /** What a solving of the circuit found wrong, without the time, which the run adds. */
 export interface IBaseHalfBoardCircuitFinding {
@@ -245,4 +272,43 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 		return !!drivers && drivers.some(driver => driver.high) && drivers.some(driver => !driver.high);
 	};
 	return { level, conflicted, lit, findings };
+}
+
+/**
+ * The voltage of the supply that holds a node high: that of a supply's pin or
+ * of a regulator's output on the node, or of the first found behind
+ * resistors. Nothing when no supply and no regulator leads there. The
+ * circuit works with levels; this is for what a chip measures against its
+ * own supply (docs/specs/board-running.md, "What the chip measures").
+ */
+export function baseHalfBoardSupplyVolts(circuit: IBaseHalfBoardCircuit, node: string): number | undefined {
+	const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+	const seen = new Set([node]);
+	const queue = [node];
+	for (let at = queue.shift(); at !== undefined; at = queue.shift()) {
+		for (const part of circuit.parts) {
+			const model = part.model;
+			if (model.is === 'supply') {
+				for (const [pin, volts] of model.volts) {
+					if (volts > 0 && nodeOf(part, pin) === at) {
+						return volts;
+					}
+				}
+			} else if (model.is === 'regulator' && nodeOf(part, 'VOUT') === at) {
+				return model.volts;
+			}
+		}
+		for (const part of circuit.parts) {
+			if (part.model.is !== 'resistor') {
+				continue;
+			}
+			const a = nodeOf(part, '1'), b = nodeOf(part, '2');
+			const other = a === at ? b : b === at ? a : undefined;
+			if (other !== undefined && !seen.has(other)) {
+				seen.add(other);
+				queue.push(other);
+			}
+		}
+	}
+	return undefined;
 }
