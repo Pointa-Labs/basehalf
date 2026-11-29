@@ -14,6 +14,7 @@ import {
 	baseHalfBoardRunnable,
 	baseHalfBoardRunProblems,
 	baseHalfBoardRunTimeText,
+	baseHalfBoardRunUnknownLines,
 	baseHalfBoardSerialLabel,
 	baseHalfBoardSerialShown
 } from '../../common/basehalfBoardRunState.js';
@@ -97,6 +98,17 @@ suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => 
 		]);
 		// Without a board in view the lines have no places.
 		assert.deepStrictEqual(baseHalfBoardRunProblems(undefined, 'U1', [finding('floating', 'U1.PB3', ['U1.PB3'])]), [{ id: 'run|floating|U1.PB3', text: 'floating at U1.PB3' }]);
+	});
+
+	test('what is not known of a logic part is a line that says how many of its outputs, and why in the runner\'s sentence, with the middle of the part as its place', () => {
+		const logic = testBoard({ nets: [] }, TEST_LOGIC_BOARD_TEXT);
+		const why = 'The registers "count[0]" (counter.v:3), and 3 more hold no known value: they were never reset or written with a known value.';
+		assert.deepStrictEqual(baseHalfBoardRunUnknownLines(logic, [{ part: 'U1', outputs: 2, why }, { part: 'U9', outputs: 1, why: 'Of the logic\'s inputs, "rst" (the net "RST") is not known: nothing holds its net to a level.' }]), [
+			{ id: 'run|not known|U1', text: `2 outputs of "U1" are not known. ${why}`, at: [2, 0], side: 'top' },
+			// One output is said as one, and a part the board does not have is a line without a place.
+			{ id: 'run|not known|U9', text: '1 output of "U9" is not known. Of the logic\'s inputs, "rst" (the net "RST") is not known: nothing holds its net to a level.' }
+		]);
+		assert.deepStrictEqual([baseHalfBoardRunUnknownLines(logic, []), baseHalfBoardRunUnknownLines(undefined, [{ part: 'U1', outputs: 2, why }]).map(line => line.at)], [[], [undefined]]);
 	});
 
 	test('the view keeps the newest of what a serial line sent, and draws line feeds as new lines', () => {

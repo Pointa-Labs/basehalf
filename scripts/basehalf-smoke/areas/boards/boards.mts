@@ -655,7 +655,10 @@ const readRun = page => view(page).evaluate(element => {
 		pressed: element.getAttribute('data-board-pressed'),
 		control: element.querySelector('[data-testid="board-run"]:not(.hidden)')?.textContent ?? null,
 		shownTime: element.querySelector('[data-testid="board-run-time"]:not(.hidden)')?.textContent ?? null,
-		problems: [...element.querySelectorAll('.basehalf-board-view-problems:not(.hidden) .basehalf-board-view-problem')].map(line => line.textContent),
+		// The lines of what is not right, and the quiet lines of what a run says that is no finding.
+		problems: [...element.querySelectorAll('.basehalf-board-view-problems:not(.hidden) .basehalf-board-view-problem:not(.quiet)')].map(line => line.textContent),
+		said: [...element.querySelectorAll('.basehalf-board-view-problems:not(.hidden) .basehalf-board-view-problem.quiet')].map(line => line.textContent),
+		ring: element.getAttribute('data-board-ring'),
 		selected: [...element.querySelectorAll('.basehalf-board-view-selected:not(.hidden) > span')].map(part => part.textContent)
 	};
 });
@@ -783,11 +786,12 @@ export async function assertBoardRunsInItsView(page) {
 }
 
 /**
- * Running a board, criteria 17 and 19: the view of a board with logic of its own and no microcontroller has Run; the
- * board's time goes on, and no light is lit before the logic is reset; after the pointer pressed the button, the light on
- * the counter's highest bit is drawn at half its strength and the light of the full count at a sixteenth; a netlist with a
- * latch is said in the strip while the control stays Stop, and the run starts again with the netlist that is right. The
- * engine's own simulator runs the gates, in the window's worker.
+ * Running a board, criteria 18, 20, and 22: the view of a board with logic of its own and no microcontroller has Run; the
+ * board's time goes on, and no light is lit before the logic is reset, which a quiet line of the strip says with the
+ * registers that hold no value, and a click on it rings the part; after the pointer pressed the button the line is gone, the
+ * light on the counter's highest bit is drawn at half its strength and the light of the full count at a sixteenth; a netlist
+ * with a latch is said in the strip while the control stays Stop, and the run starts again with the netlist that is right,
+ * with the line again. The engine's own simulator runs the gates, in the window's worker.
  */
 export async function assertBoardRunsLogicInItsView(page) {
 	fs.writeFileSync(path.join(workspacePath, NETLIST_PATH), COUNTER_NETLIST, 'utf8');
@@ -811,6 +815,23 @@ export async function assertBoardRunsLogicInItsView(page) {
 	if (going.lights.length > 0 || going.problems.length > 0 || !/^\d+\.\d s/.test(going.shownTime ?? '')) {
 		throw new Error(`Before the logic is reset its lights are dark, nothing is found, and the board's time is shown: ${JSON.stringify(going)}`);
 	}
+	// Half a second of the board's time after Run, the strip says why nothing shows: which part, how many of its outputs, and
+	// the registers that hold no value, in the words of the command's finding. The line is quiet, and no finding.
+	const notKnown = /^2 outputs of "U1" are not known\. The registers "count\[0\]" \(counter\.v:3\), .* hold no known value: they were never reset or written with a known value\.$/;
+	const quiet = await waitForReading(() => readRun(page), read => read.said.length > 0, 'the line that says the counter\'s outputs are not known', 10_000).catch(async error => {
+		throw new Error(`A board whose logic was never reset says so in a line of the strip: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	});
+	if (quiet.said.length !== 1 || !notKnown.test(quiet.said[0]) || quiet.problems.length > 0 || !(quiet.time > 0.5) || quiet.lights.length > 0) {
+		throw new Error(`The line names the part, the count of its outputs, and the registers, half a second after Run, and is no finding: ${JSON.stringify(quiet)}`);
+	}
+	// A click on the line rings the part, at its middle.
+	await view(page).locator('.basehalf-board-view-problem.quiet').click();
+	const ringed = await waitForReading(() => readRun(page), read => read.ring !== null, 'the ring around the part whose outputs are not known', 10_000);
+	// The part stands at [2, 0].
+	const [ringX, ringY] = ringed.ring.split(' ').map(Number);
+	if (!(Math.abs(ringX - 2) < 0.001 && Math.abs(ringY) < 0.001) || ringed.selected.length > 0) {
+		throw new Error(`A click on the line rings the logic part and selects nothing: ${JSON.stringify(ringed)}`);
+	}
 
 	// The button is pressed with the pointer: it holds the reset, and selects nothing.
 	await page.mouse.move(...await placeInWindow(page, -8, -10));
@@ -832,25 +853,36 @@ export async function assertBoardRunsLogicInItsView(page) {
 	if (counting.problems.length > 0 || counting.pressed !== null) {
 		throw new Error(`A counter that counts has no finding, and its button is let go: ${JSON.stringify(counting)}`);
 	}
+	// Its outputs are known now: the line is gone, and the ring around the part with it.
+	const known = await waitForReading(() => readRun(page), read => read.said.length === 0 && read.ring === null, 'the line to go when the logic was reset', 10_000).catch(async error => {
+		throw new Error(`The line goes when the outputs are known: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	});
+	if (known.lights.length !== 2) {
+		throw new Error(`The lights run when the line is gone: ${JSON.stringify(known)}`);
+	}
 	console.log(`[basehalf-smoke] the board of logic and a clock ran ${counting.time} s, and said it was ${counting.behind} s behind; its lights: ${counting.lights.join(' ')}`);
 
 	// The netlist is written again with a latch in it: the strip says so in the command's words, nothing runs, and the control stays Stop.
 	fs.writeFileSync(path.join(workspacePath, NETLIST_PATH), LATCH_NETLIST, 'utf8');
 	const refused = await waitForReading(() => readRun(page), read => read.run === 'waiting' && read.problems.length > 0, 'the netlist with a latch to be said in the strip', 15_000);
-	if (refused.problems.length !== 1 || !refused.problems[0].startsWith('The netlist counter.json of "U1" has the cell "$auto$ff.cc:337:slice$87" of the kind $_DLATCH_P_ (latch.v:3.2-5.5), a latch:') || refused.control !== 'Stop' || refused.lights.length > 0 || refused.shownTime !== null) {
+	if (refused.problems.length !== 1 || !refused.problems[0].startsWith('The netlist counter.json of "U1" has the cell "$auto$ff.cc:337:slice$87" of the kind $_DLATCH_P_ (latch.v:3.2-5.5), a latch:') || refused.control !== 'Stop' || refused.lights.length > 0 || refused.shownTime !== null || refused.said.length > 0) {
 		throw new Error(`A netlist that cannot be run is said in a line of the strip, and Run stays a state: ${JSON.stringify(refused)}`);
 	}
-	// The right netlist is back: the run starts by itself, from 0, and the line goes.
+	// The right netlist is back: the run starts by itself, from 0, and the line of the refusal goes. Nothing was reset in the
+	// new run: half a second on, the strip says again what is not known.
 	fs.writeFileSync(path.join(workspacePath, NETLIST_PATH), COUNTER_NETLIST, 'utf8');
-	await waitForReading(() => readRun(page), read => read.run === 'running' && read.problems.length === 0 && read.time !== null && read.time > 0.2 && read.time < counting.time, 'the run to start again with the netlist that is right', 15_000).catch(async error => {
-		throw new Error(`The run starts by itself when the netlist is right again: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	const again = await waitForReading(() => readRun(page), read => read.run === 'running' && read.problems.length === 0 && read.said.length === 1, 'the run to start again with the netlist that is right, and to say what is not known', 15_000).catch(async error => {
+		throw new Error(`The run starts by itself when the netlist is right again, and says what is not known in it: ${JSON.stringify(await readRun(page))}`, { cause: error });
 	});
+	if (!notKnown.test(again.said[0]) || again.lights.length > 0) {
+		throw new Error(`A run that started again has nothing reset: ${JSON.stringify(again)}`);
+	}
 
 	// Stop: the lights are dark, the time is gone, and the control is Run again.
 	await control.click();
 	const stopped = await waitForReading(() => readRun(page), read => read.run === 'off', 'Stop to end the run of logic', 10_000);
-	if (stopped.control !== 'Run' || stopped.lights.length > 0 || stopped.shownTime !== null) {
-		throw new Error(`Stop ends the run: ${JSON.stringify(stopped)}`);
+	if (stopped.control !== 'Run' || stopped.lights.length > 0 || stopped.shownTime !== null || stopped.said.length > 0) {
+		throw new Error(`Stop ends the run, and what it said is not known goes with it: ${JSON.stringify(stopped)}`);
 	}
 	await page.keyboard.press('Escape');
 	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });

@@ -212,8 +212,11 @@ firmware, and the run runs it.
   known, and says why as far as the logic knows: the inputs that are not
   known, each with its net, or else the registers that hold no known
   value, by the names the description gives them and the lines they are
-  written on. A logic part whose input comes from a net that nothing
-  holds reads unknown.
+  written on. A run in the board view has no end: it says the same of a
+  logic part while the part's outputs are not known, with the same cause
+  in the same sentence, in a line that is no finding
+  ([what is not known](#a-run-in-the-board-view)). A logic part whose
+  input comes from a net that nothing holds reads unknown.
 - A value the description gives a register to begin with counts as known.
   A programmable part keeps such values and silicon does not, so logic
   that is to go further has a reset all the same.
@@ -381,14 +384,31 @@ What a run in the view is, where the list above leaves it open (decided
   starts when the file is put right. A logic part or a clock without its
   supply is a finding at its supply pin and drives nothing; the rest of
   the board runs on, and the time is shown.
-- *What is not known yet.* The command says of each output of logic that
-  is still unknown when its run ends that it is. A run in the view has no
-  end, so that finding has no moment in it, and the view says nothing in
-  its place: an output that is unknown drives nothing, the lights it
-  would light are dark, and they light when the logic is reset. The
-  findings a run can have at a moment are shown as they come: `unknown`
-  when the firmware reads such a pin, `unsettled`, `no power`, and a
-  `conflict` between logic and another driver.
+- *What is not known.* A board with logic shows nothing before its
+  reset: an output that is unknown drives nothing, and the lights it
+  would light are dark. The view says why. For each logic part that has
+  had an output unknown for longer than half a second of the board's
+  time, the strip has one line: how many of the part's outputs are not
+  known, and the cause in the sentence the command's finding ends with
+  ("10 outputs of "U1" are not known. The registers "down" (bar.v:16),
+  "pos[0]" (bar.v:16), "pos[1]" (bar.v:16), and 7 more hold no known
+  value: they were never reset or written with a known value."). The
+  outputs that are counted are those unknown for that long, so one that
+  is unknown for a moment between two edges is not said. The line is no
+  finding, since before its reset every design is so. It has the shape
+  of a line of the strip and the colour of text, as what the board sends
+  has, where a finding has the colour of a warning; it is shown whole, on
+  as many rows as it needs; and the part has no mark on the board. A
+  click on the line rings the middle of the part, as a click on a
+  finding's line rings its place, and the line then has its rim in the
+  colour of text. The line stands after the findings of
+  the run and before what the board sends. It changes when the count or
+  the cause does, and goes when the outputs are known, with Stop, and
+  with a new start. Logic that was stopped, and logic without power, has
+  no such line: its finding says what is with it. The findings a run can
+  have at a moment are shown as they come: `unknown` when the firmware
+  reads such a pin, `unsettled`, `no power`, and a `conflict` between
+  logic and another driver.
 - *A new start.* A change of the board file starts the run again once the
   board is built, and a change of the firmware file or of a netlist a
   tenth of a second after the last change. The board's time starts at 0, and the text and
@@ -436,7 +456,9 @@ What a run in the view is, where the list above leaves it open (decided
   itself, since a timer of no time waits 4 ms once timers follow each
   other, a quarter of the time of a board that is behind. The worker
   tells the window what changed at most 30 times a second, and the time
-  at least 10 times a second. It does not end for want of work while a
+  at least 10 times a second. What is not known is asked of the runner
+  when the worker looks at what changed, and told with that frame only
+  when it differs from what was told last. It does not end for want of work while a
   board runs. A view has one run at a time; two views, should the window
   have them, each have their own.
 - *What ends a run.* Stop, closing the view, another view shown in its
@@ -516,7 +538,9 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   reads the time of day.
 - A run is a **runner**: it is advanced to a time, a button is pressed and
   let go at any moment, and it says what the lights, the nets, the serial
-  lines, and the findings are now. The command advances one to the end and
+  lines, and the findings are now, and, when it is asked, which outputs
+  of logic are not known, since when, and why. The command advances one
+  to the end and
   prints its report. The board view advances one in step with real time,
   which only the window's worker reads; what the board does at a time of
   its own is the same in both.
@@ -604,27 +628,35 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
     ports, or the time that can be run. Logic whose supply pin is in no
     net is `no power`, and what it would drive stays dark.
 
-17. In the view, the board of criterion 14 has Run and runs with no
+18. In the view, the board of criterion 14 has Run and runs with no
     microcontroller: the board's time is shown and goes on, and no light
     is lit before the button is pressed. After the pointer pressed the
     button, the light on the highest bit is drawn at half its strength
     and the light of the full count at a sixteenth. With a clock of 8 Hz
     in place of the one of 1 kHz, the first light is lit and dark by
     turns, a second each.
-18. In the view, the board of criterion 15 shows its light dark before
+19. In the view, the board of criterion 15 shows its light dark before
     the button is pressed, lit while the pointer holds it, and at half
     its strength after it is let go.
-19. During a run, a netlist file written again starts the run again from
+20. During a run, a netlist file written again starts the run again from
     0. A netlist that is taken away, one with a latch, and a part that
     names a pin its module has not are each said in a line of the strip
-    in the words of criterion 16, the control stays Stop, and the run
+    in the words of criterion 17, the control stays Stop, and the run
     starts when the file is right again.
-20. While a board runs that takes the machine ten times as long as its
+21. While a board runs that takes the machine ten times as long as its
     own time, no slice of the worker is longer than 12 ms and one piece
     of 2 ms, so a press, Stop, and a build are heard within that time,
     and the board's time is two seconds behind and no more. A button
     whose press and release the worker hears together is down on the
     board for as long as it was held.
+22. In the view, the board of criterion 14 has, half a second of its
+    time after Run, one line in the strip that is no finding: that 2
+    outputs of "U1" are not known, with the registers that hold no known
+    value by their names and their lines, in the sentence the command's
+    finding ends with. The line has no mark on the board, and a click on
+    it rings the part. It goes when the pointer has pressed the button,
+    and it is there again half a second after a netlist written again
+    started the run again.
 
 ## Verification
 
@@ -641,7 +673,7 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   the descriptions they came from: counting, a reset with the clock and at
   any time, a register clocked by another, values that are unknown until
   they are written, what is refused, and logic that does not settle. A
-  test of the command with those netlists: criteria 14 to 16.
+  test of the command with those netlists: criteria 14 to 17.
 - Unit tests of the runner with a microcontroller played by a script: it
   is advanced in pieces, pressed and let go between them, and asked for
   its lights, levels, text, and findings at each; advanced in one piece or
@@ -654,15 +686,21 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   refused, and pieces that grow shorter for a board that takes the
   machine long); the service that owns a run's life; what the view makes
   of a run (which boards can run, the places of findings, the kept text,
-  the words of the time); and the view with the engine replaced: criteria
-  8 to 13 and 17 to 19 as far as they need no emulator.
+  the words of the time, the line of what is not known); and the view
+  with the engine replaced: criteria 8 to 13, 18 to 20, and 22 as far as
+  they need no emulator.
 - A unit test of the words of the refusals, which the command and the
-  worker share: criteria 16 and 19.
+  worker share: criteria 17 and 20.
+- A unit test of the runner with the counter and no microcontroller:
+  which outputs are not known, since when, and why, before the reset,
+  after it, and after the reset's net is lost; and that a report ends its
+  finding with the same sentence: criterion 22.
 - The smoke suite `boards` runs the ATtiny85 board in the window, with the
   engine's libraries: the control, the light that blinks, the button held
   with the pointer, and Stop. It runs the counter of criterion 14 with no
-  microcontroller: Run, the time, the lights dark before the reset and
-  at their strengths after the button is pressed with the pointer, a
+  microcontroller: Run, the time, the lights dark before the reset with
+  the line that says what is not known, the line gone and the lights at
+  their strengths after the button is pressed with the pointer, a
   netlist with a latch said in the strip, and the run that starts again
   with the netlist that is right.
 - Measured on 2026-11-29 on one machine, in the window, with the engine's
@@ -710,6 +748,15 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   that was gone was there again. With the next slice of a board that is
   behind started by a timer of no time, the board at 1 MHz ran at 0.93
   of real time and fell behind, and the one at 10 MHz at 0.094.
+- Measured on 2026-11-29 on the same machine, in the window, with a bar
+  of ten lights that an agent wrote in a trial (a clock of 1 kHz, logic
+  of 46 gates and 10 registers, a button on its reset, no
+  microcontroller): the line that says its ten outputs are not known
+  stood in the strip at 0.52 to 0.55 s of the board's time, as long
+  after Run, on two rows; it was gone 25 to 29 ms after the pointer went
+  down on the reset, and the lights ran; a netlist written again ran
+  from 0 after 0.2 s, and the line was there again at 0.51 to 0.53 s of
+  that run.
 
 ## Unresolved
 

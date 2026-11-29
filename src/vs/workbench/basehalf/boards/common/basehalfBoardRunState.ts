@@ -9,7 +9,7 @@ import { isInBaseHalfBoardPolygon } from '../../../../platform/basehalfBoards/co
 import { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { baseHalfBoardPlaceMiddle } from './basehalfBoardDrawing.js';
 import { IBaseHalfBoardProblem } from './basehalfBoardViewState.js';
-import { IBaseHalfBoardBuiltData, IBaseHalfBoardRunSerialData } from './basehalfBoardWorkerProtocol.js';
+import { IBaseHalfBoardBuiltData, IBaseHalfBoardRunSerialData, IBaseHalfBoardRunUnknownData } from './basehalfBoardWorkerProtocol.js';
 
 /**
  * What the board view holds of a run (docs/specs/board-running.md, "A run in
@@ -89,6 +89,26 @@ export function baseHalfBoardRunProblems(board: IBaseHalfBoardBuiltData | undefi
 			}
 		}
 		return problem;
+	});
+}
+
+/**
+ * What a run says of the logic parts whose outputs are not known, as lines
+ * of the view's strip that are no findings: how many of a part's outputs
+ * are not known, and why in the runner's sentence, with the middle of the
+ * part as the place a click shows. A part the board does not have is a line
+ * without a place.
+ */
+export function baseHalfBoardRunUnknownLines(board: IBaseHalfBoardBuiltData | undefined, unknown: readonly IBaseHalfBoardRunUnknownData[]): IBaseHalfBoardProblem[] {
+	return unknown.map(each => {
+		const line = {
+			id: `run|not known|${each.part}`,
+			text: each.outputs === 1
+				? localize('basehalf.board.run.unknownOutput', "1 output of \"{0}\" is not known. {1}", each.part, each.why)
+				: localize('basehalf.board.run.unknownOutputs', "{0} outputs of \"{1}\" are not known. {2}", each.outputs, each.part, each.why)
+		};
+		const part = board?.layout.parts.find(candidate => candidate.name === each.part);
+		return part ? { ...line, at: baseHalfBoardPlaceMiddle(part.body), side: part.side } : line;
 	});
 }
 

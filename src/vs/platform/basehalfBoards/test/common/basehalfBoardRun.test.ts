@@ -7,7 +7,9 @@ import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, solveBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
 import { readBaseHalfBoardFirmware } from '../../common/basehalfBoardFirmware.js';
+import { readBaseHalfBoardNetlist } from '../../common/basehalfBoardLogic.js';
 import { BASEHALF_BOARD_RUN_NOT_MODELLED, IBaseHalfBoardChip, IBaseHalfBoardChipEvents, runBaseHalfBoard, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
+import { COUNTER_NETLIST } from './basehalfBoardTestNetlists.js';
 
 suite('BaseHalf boards: the circuit of a board that is run, and its report (D163)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -292,5 +294,59 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 		// A record that moves the base: the bytes land 0x10000 further on.
 		const far = readBaseHalfBoardFirmware(':020000040001F9\n:0100000042BD\n:00000001FF\n');
 		assert.deepStrictEqual([far.bytes?.length, far.bytes?.[0x10000]], [0x10001, 0x42]);
+	});
+
+	test('a runner says at any moment which outputs of logic are not known, since when, and why, in the sentence its report ends with', () => {
+		// A clock of 1 kHz and the counter of four bits, with no microcontroller: its reset is held low by a resistor, and high while the button is down.
+		const logic = (changes: Record<string, [BaseHalfBoardModel, Record<string, string>]> = {}) => circuit({
+			J1: [{ is: 'supply', volts: new Map([['V', 3.3], ['G', 0]]) }, { V: '3V3', G: 'GND' }],
+			X1: [{ is: 'clock', hertz: 1000 }, { VCC: '3V3', GND: 'GND', OUT: 'CLK' }],
+			U1: [{ is: 'logic', netlist: 'counter.json', top: undefined }, { VCC: '3V3', GND: 'GND', clk: 'CLK', rst: 'RST', en: '3V3', count_3: 'HIGH', full: 'FULL' }],
+			R1: [{ is: 'resistor' }, { 1: 'RST', 2: 'GND' }],
+			SW1: [{ is: 'button' }, { 1: '3V3', 2: 'RST' }],
+			...changes
+		});
+		const netlists = new Map([['U1', readBaseHalfBoardNetlist(COUNTER_NETLIST).netlist!]]);
+		const start = (changes?: Parameters<typeof logic>[0]) => startBaseHalfBoardRun(logic(changes), undefined, () => assert.fail('the board has no chip'), { netlists });
+		const registers = 'The registers "count[0]" (counter.v:3), "count[1]" (counter.v:3), "count[2]" (counter.v:3), and 1 more hold no known value: they were never reset or written with a known value.';
+
+		// Before its reset nothing of the counter is known, from the start: no finding, and said when it is asked for.
+		const runner = start();
+		const before = [{ part: 'U1', outputs: [{ pin: 'count_3', since: 0 }, { pin: 'full', since: 0 }], why: registers }];
+		assert.deepStrictEqual([runner.unknown, runner.findings], [before, []]);
+		runner.advance(0.7);
+		assert.deepStrictEqual([runner.unknown, runner.findings], [before, []]);
+		// A run that ends here reports each of them as a finding, in the same sentence.
+		const ended = start();
+		ended.advance(0.7);
+		assert.deepStrictEqual(ended.report().findings.map(finding => [finding.kind, finding.where, finding.at, finding.message]), [
+			['unknown', 'U1.count_3', 0, `U1.count_3 is not known from the start to the end of the run. ${registers}`],
+			['unknown', 'U1.full', 0, `U1.full is not known from the start to the end of the run. ${registers}`]
+		]);
+		// The reset is pressed: at the next edge of the clock everything is known, and nothing is said any more.
+		runner.press('SW1');
+		runner.advance(0.701);
+		assert.deepStrictEqual(runner.unknown, []);
+		runner.release('SW1');
+		runner.advance(1);
+		assert.deepStrictEqual([runner.unknown, runner.report().findings], [[], []]);
+
+		// Without the resistor the reset's net is held by nothing once the button is let go: the count is lost again, at the edge
+		// from which its highest bit can no longer be known, and the cause is the input.
+		const lost = start({ R1: [{ is: 'resistor' }, { 1: 'SPARE', 2: 'GND' }] });
+		lost.advance(0.01);
+		lost.press('SW1');
+		lost.advance(0.0123);
+		assert.deepStrictEqual(lost.unknown, []);
+		lost.release('SW1');
+		lost.advance(0.02);
+		const input = 'Of the logic\'s inputs, "rst" (the net "RST") is not known: nothing holds its net to a level.';
+		assert.deepStrictEqual(lost.unknown, [{ part: 'U1', outputs: [{ pin: 'count_3', since: 0.0155 }, { pin: 'full', since: 0.0155 }], why: input }]);
+		assert.deepStrictEqual(lost.report().findings.map(finding => [finding.where, finding.at, finding.message]), [
+			['U1.count_3', 0.0155, `U1.count_3 is not known from 0.0155 s to the end of the run. ${input}`],
+			['U1.full', 0.0155, `U1.full is not known from 0.0155 s to the end of the run. ${input}`]
+		]);
+		// A board without logic has nothing of the kind.
+		assert.deepStrictEqual(startBaseHalfBoardRun(board(), new Uint8Array(4), scripted([])).unknown, []);
 	});
 });

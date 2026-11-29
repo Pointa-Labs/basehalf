@@ -60,6 +60,7 @@ import {
 	baseHalfBoardRunnable,
 	baseHalfBoardRunProblems,
 	baseHalfBoardRunTimeText,
+	baseHalfBoardRunUnknownLines,
 	baseHalfBoardSerialLabel,
 	baseHalfBoardSerialShown,
 	IBaseHalfBoardSerialLine
@@ -74,7 +75,7 @@ import {
 	IBaseHalfBoardSelection,
 	keepBaseHalfBoardSelection
 } from '../common/basehalfBoardViewState.js';
-import { BaseHalfBoardRunFrame, BaseHalfBoardRunStarted, IBaseHalfBoardBuiltData } from '../common/basehalfBoardWorkerProtocol.js';
+import { BaseHalfBoardRunFrame, BaseHalfBoardRunStarted, IBaseHalfBoardBuiltData, IBaseHalfBoardRunUnknownData } from '../common/basehalfBoardWorkerProtocol.js';
 import { baseHalfBoardFileText, baseHalfBoardVersion } from '../common/basehalfBoards.js';
 import { IBaseHalfBoardBuilt, IBaseHalfBoardEngineService, IBaseHalfBoardRun } from './basehalfBoardEngineService.js';
 import { IBaseHalfBoardCardPicture, IBaseHalfBoardPictureService } from './basehalfBoardPictures.js';
@@ -196,6 +197,8 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	pressed: string | undefined;
 	private runFindings: IBaseHalfBoardRunnerFinding[] = [];
 	runProblems: readonly IBaseHalfBoardProblem[] = [];
+	/** What the run says that is no finding: the logic parts whose outputs are not known, each a line with the part as its place. */
+	runNotes: readonly IBaseHalfBoardProblem[] = [];
 	/** Why a run cannot begin, or ended by itself. */
 	private runLine: string | undefined;
 	serial: readonly IBaseHalfBoardSerialLine[] = [];
@@ -665,7 +668,8 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	/**
 	 * The strip at the top: a failure of the engine, a line for each finding
 	 * of the check, among which each net that is not connected, why a run
-	 * cannot begin, shown whole, and a line for each finding of a run. A click on a line
+	 * cannot begin, shown whole, a line for each finding of a run, and last
+	 * what a run says that is no finding, quiet and whole. A click on a line
 	 * that has a place puts the ring around it. What a running board sends
 	 * stands under the lines.
 	 */
@@ -676,16 +680,20 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 			const line = append(this.problemLines, $('.basehalf-board-view-problem'));
 			line.textContent = text;
 			line.classList.toggle('whole', whole);
+			return line;
 		};
-		const lines = (problems: readonly IBaseHalfBoardProblem[]) => {
+		// A line that is no finding is quiet, in the colour of text, and read to its end.
+		const lines = (problems: readonly IBaseHalfBoardProblem[], quiet = false) => {
 			for (const problem of problems) {
 				if (!problem.at) {
-					words(problem.text);
+					words(problem.text, quiet).classList.toggle('quiet', quiet);
 					continue;
 				}
 				const line = append(this.problemLines, $('button.basehalf-board-view-problem')) as HTMLButtonElement;
 				line.type = 'button';
 				line.textContent = problem.text;
+				line.classList.toggle('quiet', quiet);
+				line.classList.toggle('whole', quiet);
 				line.setAttribute('aria-pressed', String(this.ring?.id === problem.id));
 				// The press leaves the keyboard with the board.
 				this.problemListeners.add(addDisposableListener(line, 'mousedown', event => event.preventDefault()));
@@ -701,6 +709,7 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 			words(this.runLine, true);
 		}
 		lines(this.runProblems);
+		lines(this.runNotes, true);
 		this.showStrip();
 	}
 
@@ -914,6 +923,10 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.pressed = undefined;
 		this.root.removeAttribute('data-board-pressed');
 		this.stage.classList.remove('over-button');
+		// What the run said is not known was of the run that goes: with it the lines go.
+		if (this.runNotes.length > 0) {
+			this.showRunUnknown([]);
+		}
 		if (this.lights.size > 0) {
 			this.lights.clear();
 			this.showLights();
@@ -1088,6 +1101,27 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 			this.showSerial();
 		}
 		this.addRunFindings(frame.findings);
+		if (frame.unknown) {
+			this.showRunUnknown(frame.unknown);
+		}
+	}
+
+	/**
+	 * The logic parts whose outputs are not known, as the worker says them
+	 * now: a quiet line of the strip for each, in place of those before. A
+	 * ring around a part whose line is gone goes with it.
+	 */
+	private showRunUnknown(unknown: readonly IBaseHalfBoardRunUnknownData[]): void {
+		this.runNotes = baseHalfBoardRunUnknownLines(this.board, unknown);
+		if (this.ring?.id.startsWith('run|not known|')) {
+			this.ring = this.runNotes.find(note => note.id === this.ring!.id && note.at);
+		}
+		// What a check of the window reads: each such part with the count of its outputs.
+		this.root.setAttribute('data-board-run-unknown', unknown.map(each => `${each.part}:${each.outputs}`).join(' '));
+		if (!this.disposed) {
+			this.showProblems();
+			this.requestDraw();
+		}
 	}
 
 	private addRunFindings(findings: readonly IBaseHalfBoardRunnerFinding[]): void {
