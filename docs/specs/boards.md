@@ -7,8 +7,10 @@ be looked at, the plain names fitted to the standard parts, names read whole,
 a report of what is there, and pictures that show pins, places, and scale;
 and the second part: the card of a board, the board view, and a board on
 the card and in the view of a world; and what is not the file's answer is
-kept nowhere)
-Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29)
+kept nowhere; and the third part, D166: footprints from KiCad files, and a
+board written out as a KiCad board with its project)
+Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
+[D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -174,7 +176,10 @@ and written strictly, as a world file is.
   part is. `rotate` is any angle.
 - A `footprint` is the name of a standard one with its sizes in it, as the
   engine's library of footprints reads it (`0603`, `sot223`, `soic8`,
-  `pinrow4`; see [footprints by name](#footprints-by-name)), or
+  `pinrow4`; see [footprints by name](#footprints-by-name)), the path of a
+  KiCad footprint file from the folder of the board file, a name that ends
+  in `.kicad_mod` (`parts/usb_c.kicad_mod`; see
+  [footprints from KiCad files](#footprints-from-kicad-files)), or
   `{ "pads": [...] }`, the pads themselves, each with `pin`, `at`, `size`,
   and for a pad with a hole `drill`.
 - A pad written in the file is a rectangle of `size`, its width and
@@ -186,6 +191,8 @@ and written strictly, as a world file is.
   number, or letters and digits in quotes; several pads may have one
   number and are then one pin. Beside `pads` such a footprint may say
   `"overEdge": true`: its part is made to hang over the board's edge.
+  `{ "file": "parts/usb_c.kicad_mod", "overEdge": true }` says the same
+  of a footprint file, whose own format has no word for it.
 - A net has `name` and `pins`, and may have `width` for its traces. A pin is
   in at most one net.
 - Names are as in a world file; a part's name is unique among parts and
@@ -202,10 +209,12 @@ and written strictly, as a world file is.
 Errors of the file are as a world file's: what is not JSON, a field the
 format does not have, a value of the wrong kind, a name used twice, a pin
 that names no part or no pad of its part, a pin in two nets, a pin in a net
-and in `open`, a net of one pin, a footprint the library does not have, and
-a name of a footprint that is not read whole
-([footprints by name](#footprints-by-name)). Each names its place and its
-line, and nothing is built. A board of more parts or nets than the
+and in `open`, a net of one pin, a footprint the library does not have, a
+name of a footprint that is not read whole
+([footprints by name](#footprints-by-name)), and a footprint file that is
+not there, cannot be read, or holds what a board of this version does not
+([footprints from KiCad files](#footprints-from-kicad-files)). Each names
+its place and its line, and nothing is built. A board of more parts or nets than the
 [limits](#limits) allow is such an error, at `parts` or at `nets`.
 
 ### Footprints by name
@@ -415,6 +424,141 @@ Sources, each read on 2026-11-29:
 - Harwin, drawing M20-999; Samtec, "Recommended PCB Layout" of HTSW
   (revision B) and the catalogue page F-226 of TSW and HTSW.
 
+### Footprints from KiCad files
+
+BaseHalf keeps no library of parts. A part whose footprint is no standard
+package, a socket, a switch, a module, has the pads its maker drew, and
+makers, library sites, KiCad's own library, and the converters of parts
+catalogues publish them as KiCad footprint files. The agent gets the file,
+keeps it in the workspace, and the board names it by its path. (Decided
+2026-11-29, D166.)
+
+- `"footprint": "parts/usb_c.kicad_mod"` is the path of the file from the
+  folder of the board file, with forward slashes; it may begin with `../`.
+  A name that ends in `.kicad_mod`, in any capitals, is such a path, and
+  every other name is the library's. A name with a `/` that the library
+  does not read is told that a footprint file's name ends in `.kicad_mod`.
+- The file is read with the board as a file the board shares sizes with
+  is ([sizes that files share](worlds.md#sizes-that-files-share)): the
+  command and the window read it, once for a build, from the folder of
+  the board file, before the board, and give its text to the reader. The
+  card, the board view, a run in the view, and a world that names the
+  board follow it, and build again when it changes, appears, or goes; a
+  kept picture records its version.
+- The format is KiCad's footprint file, its S-expressions as KiCad writes
+  them from KiCad 5 (`module`) to KiCad 10 (version 20260206, which the
+  libraries publish now), and of a later version as far as it holds what
+  this reader knows. Tokens are read by name, strings quoted or bare, and
+  `(hide yes)`, a bare `hide`, `(width)`, and `(stroke)` alike.
+- What is taken: the pads with copper, with their numbers, places, shapes,
+  angles, and holes; the holes without copper; which side each pad's
+  copper is on; the lines printed on the part's own side; and the
+  courtyard as the place the part takes. Nothing else of the file changes
+  the board.
+
+What a footprint file is in BaseHalf's terms, where KiCad's own
+documentation says nothing (established from KiCad's source and held
+against KiCad 10.0.7's own reading of each footprint the tests are written
+with, as [a KiCad board](#a-kicad-board) says at its end):
+
+- **Directions.** KiCad's `y` points down and BaseHalf's up: a point
+  `(X Y)` of the file is `[X, -Y]`. Angles are degrees counter to the
+  clock seen from the top in both: KiCad turns `(1, 0)` by 90° into
+  `(0, -1)`, which with `y` down is up.
+- **A pad's angle** in KiCad's files is the pad's angle on the board, its
+  footprint's own angle included; its place is about the footprint's
+  origin before the footprint is turned. The angle BaseHalf keeps for a
+  pad is the file's less the footprint's own `(at X Y angle)`, which a
+  footprint file leaves out.
+- **A footprint on the bottom** (`(layer "B.Cu")`) is held as KiCad turns
+  a part over: every point mirrored in `y` about the footprint's origin,
+  every pad's angle in the footprint taken negative, and the footprint
+  then turned by half a turn more than its angle. Such a file is read
+  back to the footprint as it stands on the top, so it is the same part.
+- **Shapes.** `rect`, `circle` (the first size is the diameter), `oval`
+  (a rounded slot), and `roundrect`, whose corners have the radius
+  `roundrect_rratio` times the shorter side, are BaseHalf's rectangle with
+  rounded corners. A `trapezoid` is a polygon: with half sizes `w` and
+  `h` and half the `rect_delta` `(dx dy)`, its corners in KiCad's
+  directions are `(-w-dy, h+dx)`, `(w+dy, h-dx)`, `(w-dy, -h+dx)`, and
+  `(-w+dy, -h-dx)`. A `roundrect` with `chamfer` corners and no rounding
+  (`roundrect_rratio` 0) is a polygon, each named corner cut by
+  `chamfer_ratio` times the shorter side; `top` is KiCad's `-Y`. A
+  `custom` pad is its `anchor` (a rectangle or a circle of the pad's
+  `size`) joined with its `primitives`; it is taken when that is one
+  polygon: the anchor alone, or one `gr_poly` or `gr_rect` that is filled
+  and drawn with width 0 and holds the anchor.
+- **Holes.** `(drill D)` is a round hole and `(drill oval W H)` a slot,
+  turned with its pad. A `thru_hole` pad has copper on both sides, and its
+  shape is a rectangle with or without rounded corners, a circle, or an
+  oval. `(offset X Y)` moves a pad's copper away from its place, turned
+  with the pad: the copper of a pad without a hole is taken where it lies.
+  An `np_thru_hole` pad is a hole without copper when it is round and no
+  larger than its drill; KiCad puts copper around one that is larger.
+- **Numbers.** A pad's number is its pin (`"1"`, `"A1"`, `"EP"`), and
+  pads of one number are one pin. A pad with copper and no number (`""`)
+  is a copper pad left out of every net: no net can name it, no name of
+  `pins` is given to it, it is not in the report's `unconnected`, which
+  lists pins, and a finding names it after its part (`J1 (no number)`).
+  A number other than letters, digits, `-`, and `_` is an error.
+- **Lines and the place.** Lines, rectangles, polygons, circles, arcs, and
+  curves on `F.SilkS` are the lines printed beside the part, an arc or a
+  curve as short lines that keep within 0.002 mm of it and a filled shape
+  as its outline; a line of no width is printed 0.1 mm wide. The shapes on
+  `F.CrtYd` are the place the part takes: one closed outline, also one
+  that lines and arcs close, or the box around several. A file without a
+  courtyard takes the box around its pads and holes, as a footprint by
+  name does. An arc of a file of KiCad 5 is its centre, the point it
+  starts at, and an angle that goes with the clock seen from the top.
+- **A clearance of its own**, of the footprint or of a pad, is held
+  against the board's `clearance`: no larger, the board's holds it; larger,
+  it is an error of the file at the part's `footprint`, with both numbers.
+
+What the file has that is not taken, which the
+[`footprint` command](#the-command-for-agents) says in `left` so that it is
+seen before the part is connected: paste and mask of the file's own (a pad
+on the paste or the mask alone, a pad whose layers have no paste or no
+mask, margins of the paste or the mask, and `tenting`), which BaseHalf
+makes from the pads as for every footprint; lines printed on the other
+side; and filled printing, which is printed as its outline. Taken by no
+part of BaseHalf and not said: text, which no board of this part prints;
+the drawings of `F.Fab`, `B.Fab`, and the user layers; 3D models;
+properties, attributes, pin functions, and the properties of pads
+(fiducial, test point, castellated); zone connections, thermal relief,
+and teardrops, since a board of this part has no copper area.
+
+An error of a footprint file is an error of the board file at the part's
+`footprint`, and its words name what it is and the line of the footprint
+file: "The footprint file "parts/usb_c.kicad_mod" cannot be used: the pad
+"A1" has its hole away from the middle of its copper, on line 41 of the
+file." These are errors:
+
+- A file that is not there or cannot be read; one that is not
+  S-expressions, or is no `footprint` or `module`; a footprint without a
+  pad.
+- A pad without a hole whose copper is on the other side of its part, on
+  both sides, or on inner layers; a pad with a hole without copper on
+  both sides, or with copper on inner layers alone.
+- A hole away from the middle of its pad's copper, a hole no smaller than
+  its pad, a hole without copper that is a slot, and copper around a hole
+  without plating.
+- `remove_unused_layers` without `keep_end_layers`, which takes a pad's
+  copper off a side where nothing joins it.
+- A shape that is none of the above: a `custom` pad of several shapes,
+  of a shape drawn with a width or hatched, or whose shape does not hold
+  its anchor; a chamfered pad with rounded corners; a pad with a hole of
+  another shape; a `padstack`, whose layers differ; a hole drilled again
+  or machined (`backdrill`, `tertiary_drill`, a counterbore or a
+  countersink).
+- Copper that is no pad (a line, a shape, or text on a copper layer), a
+  zone of copper, an area that keeps copper out, a shape on `Edge.Cuts`,
+  which cuts the board, and a net tie, whose pads join two nets on
+  purpose: the router draws copper where the board's rules allow it, and
+  the check holds every net apart.
+- A token the reader does not know at the top of the footprint or in a
+  pad, and a kind of item it does not know: what it would change is not
+  known.
+
 ## Building
 
 1. The engine reads the file and lays out each part's pads where the part
@@ -557,6 +701,21 @@ read no board file.
   file's `rotate` for a part of the bottom too: counter to the clock seen
   from the top, of the footprint mirrored from left to right. The report
   says the folder as `written` and the names as `files`.
+- `{"export": "main.board.json", "out": "main.kicad_pcb"}`, an `out` whose
+  name ends in `.kicad_pcb`, writes [a KiCad board](#a-kicad-board) and
+  beside it a KiCad project of the same name, `main.kicad_pro`, which
+  holds the board's rules. It is the board for a person, or a
+  professional program of boards, to go on with where BaseHalf stops:
+  copper areas, more layers, a hand at the copper. It is written for a
+  board that builds, `ok` or not: a net the router found no path for, or
+  one that is not connected, goes out with the copper that was drawn, and
+  KiCad shows what is left as connections to make. A board file with an
+  error writes nothing. It prints `{ "ok": true, "written":
+  "main.kicad_pcb", "files": ["main.kicad_pcb", "main.kicad_pro"] }` for
+  a board that is right, and the report with `written` and `files` for
+  one that is not, and exits as `check` does; the folder of `out` is made
+  when it is not there. An `out` that ends in `.kicad_pro` is refused in
+  words that say the project is written beside the board.
 - `{"footprint": "soic8"}` prints what a footprint is, without a board:
 
   ```json
@@ -607,6 +766,18 @@ read no board file.
     not read whole is answered with its error and exits with 1.
   - `{"footprint": {"pads": [...]}}` says the same of pads written out, as
     a board file writes them, without `read`, `sizes`, and `standard`.
+  - `{"footprint": "parts/usb_c.kicad_mod"}` says the same of a
+    [KiCad footprint file](#footprints-from-kicad-files), from the folder
+    the command runs in, and so does `{"footprint": {"file": ...,
+    "overEdge": true}}`. In place of `read`, `sizes`, and `standard` it
+    has `name`, the name the file gives the footprint; `clearance`, where
+    the file gives a clearance of its own, which a board holds against its
+    rules; and, when the file has what is not taken, `left`: a sentence
+    for each kind, with the lines of the file ("Paste of the file's own, on
+    lines 88 and 96: BaseHalf puts paste on each pad without a hole, as its
+    copper is."). A file that cannot be used is answered with its error and
+    exits with 1. The agent looks at what it got, and holds it against the
+    maker's drawing, before it connects the part.
   - With `"out": "soic8.png"` it also writes
     [a picture of the footprint](#the-picture-of-a-footprint), and says it
     as `written`; `size` is as for a board. `unwritten` is there for a
@@ -713,6 +884,110 @@ no pad and no other pin's text, at three points a dot down to one. A pin
 that finds no room there either is not written, and the command lists it;
 the printed `pads` say every pin.
 
+### A KiCad board
+
+KiCad's board format is open and documented, and the professional programs
+of boards import it. An `export` to a `.kicad_pcb` writes the board as
+BaseHalf built and checked it, so that what is made from KiCad's file is
+the board the check passed. (Decided 2026-11-29, D166.)
+
+- **The version** is KiCad 8's format, `(version 20240108)`: the oldest
+  that KiCad 8, 9, and 10 all open without converting anything that
+  matters, and one that importers of KiCad files which stop below KiCad
+  10 take. KiCad 8 holds everything such a board has, so no later version
+  is needed. The generator is `basehalf`; the file has no
+  `generator_version`, so that a later BaseHalf writes the same bytes for
+  the same board.
+- **Layers.** The two copper layers and the layers a KiCad 8 board has,
+  with KiCad 8's numbers: `F.Cu` 0 and `B.Cu` 31, then `B.Adhes` 32 to
+  `F.Fab` 49 with their names for people (`F.Silkscreen`). KiCad 8, 9,
+  and 10 take the copper layers by their place in the list and the others
+  by their names, so the numbers KiCad 9 gave anew do not matter to them.
+- **Where everything is.** KiCad's coordinates are BaseHalf's with `y`
+  pointing down, moved so that BaseHalf's origin is the middle of the A4
+  page, `(148.5, 105)`: a point `[x, y]` is `(x + 148.5, 105 - y)`. That
+  point is also the file's origin of drill and place files and its grid
+  origin, so that what KiCad writes from that origin is in BaseHalf's
+  numbers.
+- **The nets** are numbered in the order of the file from 1, with KiCad's
+  net 0 of no name; each pad of a net and every piece of copper carries
+  its number.
+- **A footprint for each part**, in the order of the file: the part's name
+  as its reference, its `value`, and its `part` as the property `Part`;
+  `F.Cu` or `B.Cu` for its side; its place; its angle, `rotate` for a
+  part on the top and `rotate + 180` for one on the bottom, as KiCad turns
+  a part over (see [footprints from KiCad files](#footprints-from-kicad-files)),
+  from 0 up to 360; its pads with their numbers and nets, each as BaseHalf
+  laid it out, a pad that is no rectangle as a `custom` pad of one
+  polygon; its printed lines on the silk screen of its side; and the
+  place it takes as its courtyard, a closed line on the courtyard layer
+  of its side. Its name is the footprint's: the name the library reads,
+  the name of the footprint file without `.kicad_mod`, or `pads in the
+  board file`. `smd` or `through_hole` says whether it has a pad with a
+  hole.
+- **Paste and mask** are as in the factory files: the mask is open on
+  every pad, and every pad without a hole of a part that is placed has
+  paste. A part with `"place": false` has no paste, and its footprint is
+  left out of KiCad's lists of parts and positions
+  (`exclude_from_pos_files`, `exclude_from_bom`).
+- **The names of the parts are not printed**: the reference stands on the
+  fabrication layer of the part's side (`F.Fab`, `B.Fab`), which no
+  factory takes, so that KiCad shows it and makes nothing of it; the value
+  and the part number are there too, hidden.
+- **The board's holes** are footprints of one hole without copper each,
+  named by the hole's name, which are in no list of parts
+  (`board_only`, `exclude_from_pos_files`, `exclude_from_bom`). The holes
+  of a part's footprint are holes without copper in its footprint.
+- **The outline** is the polygon the check holds copper against and the
+  factory's `Edge_Cuts.gbr` draws, as lines on `Edge.Cuts`: a round corner
+  is the same short lines, within 0.002 mm of the arc.
+- **The copper**: each trace as segments of its width on its side, and
+  each via with its pad and drill through both sides.
+- **The same board gives the same bytes**: no time is written, each
+  identifier is made from the name of what it identifies (the part, the
+  pad, the piece of copper), every number is given to the millionth of a
+  millimetre, and the file is laid out as KiCad lays out its own, a list
+  that holds lists on lines of its own, indented by tabs.
+
+The project file, `main.kicad_pro` beside the board, is KiCad 8's too
+(project version 1, its net classes version 3, its rules version 2), which
+KiCad 9 and 10 take and bring forward themselves. It holds the board's rules
+so that KiCad's own check holds the board to them:
+
+- its default net class `Default` with `clearance`, the trace width
+  (`width`), and the via's pad and drill (`via`);
+- KiCad's design rules: `min_clearance` the board's `clearance`,
+  `min_track_width` the least width a net of the board asks,
+  `min_via_diameter` and `min_through_hole_diameter` the via's pad and
+  drill, `min_via_annular_width` half their difference, and
+  `min_copper_edge_clearance` and `min_hole_clearance` the board's `edge`.
+  Every other rule is KiCad's own, so KiCad checks what BaseHalf does not
+  (the silk screen, holes near holes, the courtyards), and says so as its
+  own findings.
+
+A net's own `width` is in its traces and not in a rule: KiCad's check holds
+every trace to the least width, and draws a new trace of any net at the
+width of `Default`.
+
+How the format was established, since KiCad's documentation of its formats
+is the one of KiCad 6 and 7: from KiCad's source (`pcbnew/pcb_io/kicad_sexpr/`
+for the writer and the reader on the branches 8.0, 9.0, and 10.0, and the
+history of versions in its `pcb_io_kicad_sexpr.h`; `pcbnew/pad.cpp` and
+`pcbnew/footprint.cpp` for angles, offsets, shapes, and turning a part
+over; `libs/kimath/src/trigo.cpp` for the sense of angles;
+`include/layer_ids.h` of 8.0 for the numbers of layers; and
+`common/project/` with `pcbnew/board_design_settings.cpp` for the project
+file), read and not copied; and held against KiCad 10.0.7: its `pcbnew`
+module of Python, which loads a footprint or a board as KiCad does and
+says where each pad is and what copper it has, and `kicad-cli`, whose
+`fp export svg` reads a footprint file, `pcb export gerbers` draws a
+board, and `pcb drc` checks a board with the rules of the project beside
+it. Each footprint written for the tests gave, in KiCad and in BaseHalf's
+reader, the same pads: the same box and area of each pad's copper (to
+0.006 mm, KiCad drawing round corners as polygons), the same corners of
+each polygon, holes, and sides, and the same box of the printed lines
+but for a filled shape of no width, which BaseHalf prints as its outline.
+
 ## The card
 
 - A board file is a card of the canvas like every item. Its card shows the
@@ -726,10 +1001,12 @@ the printed `pads` say every pin.
   engine. The worker and the engine are loaded when the first board card
   shows, and not before.
 - The card follows the files the board shares sizes with
-  ([sizes that files share](worlds.md#sizes-that-files-share)) as the card
-  of a world follows the files the world uses: when one of them changes,
-  appears, or goes, the picture is made again, and the card shows the one
-  it has until then.
+  ([sizes that files share](worlds.md#sizes-that-files-share)) and the
+  footprint files its parts name
+  ([footprints from KiCad files](#footprints-from-kicad-files)) as the
+  card of a world follows the files the world uses: when one of them
+  changes, appears, or goes, the picture is made again, and the card shows
+  the one it has until then.
 - Until its first picture is made, the card shows the grey face of a file
   card with the glyph of a board and the word Board. When the file
   changes, the picture that is there stays until the next is made.
@@ -844,9 +1121,10 @@ besides Source.
 - **Changes of the file.** When the file changes on disk, the view builds
   again and keeps the place, the zoom, and the side. A selected part or
   net stays selected while the board has one of its name. A change of a
-  file the board shares sizes with, and such a file that appears or goes,
-  is followed in the same way, after the same short wait, and the view
-  builds only when what it read differs from what it shows.
+  file the board shares sizes with or of a footprint file its parts name,
+  and such a file that appears or goes, is followed in the same way, after
+  the same short wait, and the view builds only when what it read differs
+  from what it shows.
 - **While building.** The board of the last build stays in view until the
   next is ready, and after a second of work the view says that it is
   drawing the copper. The first build shows the card's picture until
@@ -937,7 +1215,12 @@ world's card and in the world view
   module holds the microcontroller of a board that is run
   ([running a board](board-running.md)), which is avr8js (MIT).
 - The check, the list of parts, the positions, the pictures, and what is
-  said of a footprint are BaseHalf's own. The sizes BaseHalf gives a plain
+  said of a footprint are BaseHalf's own, and so are the reader of KiCad
+  footprint files and the writer of a KiCad board and its project, which
+  ask no library and are in `platform/basehalfBoards/common/`: the
+  S-expressions in `basehalfBoardSexp.ts`, the footprint file in
+  `basehalfBoardKicadFootprint.ts`, and the board and the project in
+  `basehalfBoardKicadBoard.ts`. The sizes BaseHalf gives a plain
   name, and the two tests of a name that is read whole
   ([footprints by name](#footprints-by-name)), are in the one module that
   names the library, because they are written in the library's grammar.
@@ -951,8 +1234,9 @@ world's card and in the world view
   `src/vs/platform/basehalfBoards/`.
 - The window's worker that builds boards is a bundle of its own,
   `extensions/basehalf/board-worker-src/`, built into
-  `extensions/basehalf/board-worker-out/boardWorker.js` (70 KiB). It holds
-  BaseHalf's own part of the engine, the reader, the layout, the check,
+  `extensions/basehalf/board-worker-out/boardWorker.js` (124 KiB on
+  2026-11-29). It holds BaseHalf's own part of the engine, the reader with
+  the reader of KiCad footprint files, the layout, the check,
   the picture, and the circuit and the runner of a board that is run, and
   loads the bundle of the libraries when the window starts it. What it
   does with a build and with a run is in
@@ -1001,6 +1285,7 @@ world's card and in the world view
   of a file replaces a build that has not begun. A board that the router
   works long at holds up the cards behind it, which show their sign of
   work.
+- A footprint file is read up to 16 MiB in the window, as a world file is.
 
 ## Acceptance criteria
 
@@ -1055,6 +1340,27 @@ world's card and in the world view
     place and a scale bar are drawn, the pad of pin 1 has its ring, and
     the copper of the other side is dimmer. `region` pictures a part of
     the board at the full size, and `nets` writes each net's name once.
+16. A board whose parts name KiCad footprint files, with rounded and oval
+    pads, a through-hole part with a slot, a pad that is a polygon, a part
+    turned by any angle, and a part on the bottom, builds, is checked, and
+    is pictured with those pads; `footprint` of each file prints its pads,
+    pin 1, and the two boxes, and says in `left` what is not taken. A file
+    of KiCad 8, of 9, and of 10 is read alike.
+17. Each kind of error of a footprint file is an error of the board file at
+    the part's `footprint`, with the line of the footprint file in its
+    words, and nothing is built.
+18. `export` to a `.kicad_pcb` writes the board and the project. Read back,
+    the board has every pad where the layout has it, with its size, its
+    angle, and its net, every segment and via of the copper, and the
+    outline; the project has the board's rules. The same board writes the
+    same bytes twice. A board that is not `ok` is written with the copper
+    that was drawn; a board file with an error writes nothing.
+19. KiCad 10 opens the written board without an error and puts each pad
+    where BaseHalf's layout has it, and its own check, with the project's
+    rules, finds no copper nearer than the board's rules allow on a board
+    that is `ok`.
+20. The card of a board that names a footprint file shows the changed
+    picture after the footprint file changes, and the view builds again.
 
 ## Verification
 
@@ -1104,7 +1410,10 @@ world's card and in the world view
   window's workers; criterion 7, with the picture read back from the card;
   criterion 8, with the record read from the workspace, the trace of GND
   found by clicking the traces of the top, and the pad J2.GND met from
-  both sides; criterion 9; and a world that names a board, on its card.
+  both sides; criterion 9; a world that names a board, on its card; and
+  criterion 20, a card that shows the changed picture after its footprint
+  file changes (263 ms on 2026-11-29), says when the file is gone, and
+  shows the board again when it is back.
 - Measured on 2026-11-29 on one machine, in the window: the card of the
   measured board showed its changed picture 666 and 679 ms after the file
   was rewritten; the first card of a window showed its picture 0.9 to 3 s
@@ -1113,6 +1422,38 @@ world's card and in the world view
   view was open and built after 52 to 90 ms with the board in the
   worker's keeping, and after 1.3 s in a window whose worker had not
   started.
+- Unit tests of the S-expressions, of the reader of footprint files on
+  footprints written by hand in KiCad's format as KiCad 5, 8, 9, and 10
+  write it (none is taken from KiCad's library, whose licence is not
+  BaseHalf's), of every error with its line, and of a board that names
+  footprint files through its shared texts: criteria 16 and 17.
+- A test of the command in a folder of its own: a board with footprint
+  files builds, is checked, and exports to factory files and to KiCad; the
+  KiCad board is read back with the same reader of S-expressions, each of
+  its footprints with the reader of footprint files, and held against the
+  layout and the copper; the project is read as JSON: criterion 18.
+- Unit tests of the window: the footprint files of a board are read with
+  its text, the picture service follows them and makes the picture again
+  when one changes, and the board view builds again: criterion 20.
+- By hand, with KiCad 10.0.7 on 2026-11-29 (KiCad is not needed by any
+  test): `kicad-cli fp export svg` reads each footprint written for the
+  tests; KiCad's `pcbnew` module loads each, and the pads it gives are
+  those the reader gives; it loads the KiCad board of the hand trial with
+  each pad where the layout has it; and `kicad-cli pcb drc` checks it with
+  the project's rules: criterion 19. On the board of the hand trial, a
+  USB-C socket from a footprint file, a regulator, a chip, and two lights,
+  one on the bottom: KiCad put each of its 46 pads with copper where the
+  layout has it, with its size, angle, and net (the largest difference of
+  a pad's copper 0.004 mm, KiCad's polygon of a round corner), and every
+  segment, via, and line of the edge; its own Gerber files, from the
+  drill and place origin, flashed every pad at the layout's place; it
+  opened the file and saved it as KiCad 10's own (`kicad-cli pcb
+  upgrade`); and its check found no error and five warnings of the silk
+  screen of the socket's file, over a pad and at the board's edge, which
+  BaseHalf does not check. On the board of the files of the tests it also
+  found a pad of the socket 0.29 mm from the socket's own hole where
+  `min_hole_clearance` is 0.3: KiCad holds a footprint's pads against its
+  own holes, and BaseHalf does not.
 - The bundle is not kept in the repository. `node
   extensions/basehalf/esbuild.boardEngine.mts` builds it, GitHub's CI
   builds it before the Node tests, and without it those tests fail with a
@@ -1131,3 +1472,18 @@ world's card and in the world view
 - Whether "on any machine" of [building](#building), step 4, holds between
   kinds of processor: the tests hold the copper of the measured board
   against its numbers, and were run on one machine.
+- A KiCad project packed as KiCad's own archive of a project, a zip of its
+  files, which some importers take in place of the two files: an `out`
+  whose name ends in `.zip`.
+- Paste and mask of a footprint file's own (paste windows on a large pad,
+  pads the mask covers), which are now not taken and said in `left`: a
+  board would hold them with its pads, and the factory files and the
+  KiCad board would write them.
+- A `custom` pad drawn with lines and arcs of a width, as KiCad's own
+  library draws many: BaseHalf's pads would need a polygon with rounded
+  sides.
+- An area of a footprint that keeps copper out, as under the antenna of a
+  module: the router and the check would need such areas.
+- A net's own width as a rule KiCad checks, by a net class for each width
+  and a rule of KiCad's own for each.
+- Reading a KiCad board back as a board file, which this part does not do.

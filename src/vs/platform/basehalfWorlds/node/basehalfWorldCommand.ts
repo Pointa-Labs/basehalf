@@ -6,6 +6,7 @@
 import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { isAbsolute, resolve } from '../../../base/common/path.js';
+import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
 import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { BaseHalfWorldBuilder, BaseHalfWorldGapError, baseHalfWorldMass, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
@@ -279,7 +280,8 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			// first board a world names, so that a world without a board never loads it.
 			try {
 				const engine = await loadBaseHalfBoardEngine();
-				return readBaseHalfBoardForWorld(board, name => engine.footprint(name), { ...await gatherBaseHalfWorldShared(board, usedPath, readText), set: sharedSet });
+				// A board is read with the files it shares sizes with and the footprint files its parts name.
+				return readBaseHalfBoardForWorld(board, name => engine.footprint(name), { ...await gatherBaseHalfWorldShared(board, usedPath, readText, baseHalfBoardFootprintFileNames(board)), set: sharedSet });
 			} catch (error) {
 				if (error instanceof BaseHalfBoardEngineMissingError) {
 					return { problem: `cannot be read as a board: ${error.message}` };

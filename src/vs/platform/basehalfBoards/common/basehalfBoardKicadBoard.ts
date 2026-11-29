@@ -1,0 +1,413 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { StringSHA1 } from '../../../base/common/hash.js';
+import { IBaseHalfBoardCopper } from './basehalfBoardCopper.js';
+import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoard, IBaseHalfBoardFootprintPad, IBaseHalfBoardPart } from './basehalfBoardFormat.js';
+import { roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
+import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, isBaseHalfBoardKicadFootprintName } from './basehalfBoardKicadFootprint.js';
+import { baseHalfBoardFootprintPadBox, IBaseHalfBoardLayout } from './basehalfBoardLayout.js';
+import { BASEHALF_BOARD_OWN_FOOTPRINT } from './basehalfBoardLists.js';
+import { BaseHalfBoardSexpValue, baseHalfBoardSexpString, writeBaseHalfBoardSexp } from './basehalfBoardSexp.js';
+
+/**
+ * A board written out as a KiCad board and its project (docs/specs/boards.md,
+ * "A KiCad board"): the board as BaseHalf built and checked it, in KiCad 8's
+ * format, so that KiCad 8, 9, and 10 open it, and the project with the
+ * board's rules as KiCad's design rules and its default net class. The same
+ * board gives the same bytes.
+ */
+
+/** The end of the name of a KiCad board file, and of its project. */
+export const BASEHALF_BOARD_KICAD_BOARD_SUFFIX = '.kicad_pcb';
+export const BASEHALF_BOARD_KICAD_PROJECT_SUFFIX = '.kicad_pro';
+
+/** KiCad 8's version of the board format: the oldest that KiCad 8, 9, and 10 all open. */
+export const BASEHALF_BOARD_KICAD_VERSION = 20240108;
+
+/** Where BaseHalf's origin is in KiCad's coordinates: the middle of the A4 page. */
+export const BASEHALF_BOARD_KICAD_ORIGIN: BaseHalfBoardVec2 = [148.5, 105];
+
+/** Whether an `out` of `export` names a KiCad board. */
+export function isBaseHalfBoardKicadBoardName(name: string): boolean {
+	return name.length > BASEHALF_BOARD_KICAD_BOARD_SUFFIX.length && name.toLowerCase().endsWith(BASEHALF_BOARD_KICAD_BOARD_SUFFIX);
+}
+
+/** A point of the board in KiCad's coordinates: `y` down, BaseHalf's origin in the middle of the page. */
+export function baseHalfBoardKicadPoint(point: BaseHalfBoardVec2): BaseHalfBoardVec2 {
+	return [roundBaseHalfBoardNumber(point[0] + BASEHALF_BOARD_KICAD_ORIGIN[0]), roundBaseHalfBoardNumber(BASEHALF_BOARD_KICAD_ORIGIN[1] - point[1])];
+}
+
+/** The layers of a board of two layers, with KiCad 8's numbers, its type of each, and its name for people. */
+const LAYERS: readonly (readonly [number, string, string, string?])[] = [
+	[0, 'F.Cu', 'signal'],
+	[31, 'B.Cu', 'signal'],
+	[32, 'B.Adhes', 'user', 'B.Adhesive'],
+	[33, 'F.Adhes', 'user', 'F.Adhesive'],
+	[34, 'B.Paste', 'user'],
+	[35, 'F.Paste', 'user'],
+	[36, 'B.SilkS', 'user', 'B.Silkscreen'],
+	[37, 'F.SilkS', 'user', 'F.Silkscreen'],
+	[38, 'B.Mask', 'user'],
+	[39, 'F.Mask', 'user'],
+	[40, 'Dwgs.User', 'user', 'User.Drawings'],
+	[41, 'Cmts.User', 'user', 'User.Comments'],
+	[42, 'Eco1.User', 'user', 'User.Eco1'],
+	[43, 'Eco2.User', 'user', 'User.Eco2'],
+	[44, 'Edge.Cuts', 'user'],
+	[45, 'Margin', 'user'],
+	[46, 'B.CrtYd', 'user', 'B.Courtyard'],
+	[47, 'F.CrtYd', 'user', 'F.Courtyard'],
+	[48, 'B.Fab', 'user'],
+	[49, 'F.Fab', 'user']
+];
+
+/** The width of the lines of the board's edge and of a courtyard, as KiCad draws them. */
+const EDGE_WIDTH = 0.05;
+const COURTYARD_WIDTH = 0.05;
+
+const q = baseHalfBoardSexpString;
+
+/** An identifier made from the name of what it identifies, so that the same board gives the same identifiers. */
+function uuidOf(identity: string): BaseHalfBoardSexpValue[] {
+	const sha = new StringSHA1();
+	sha.update(`basehalf kicad ${identity}`);
+	const hex = sha.digest();
+	// Shaped as an identifier made from a name (version 5), as KiCad reads any.
+	const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+	return ['uuid', q(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`)];
+}
+
+/** An angle from 0 up to, and not with, 360. */
+function angleOf(degrees: number): number {
+	const angle = roundBaseHalfBoardNumber(((degrees % 360) + 360) % 360);
+	return angle === 360 ? 0 : angle;
+}
+
+/** `(at x y)`, with the angle where it is not 0, as KiCad writes it. */
+function at(point: BaseHalfBoardVec2, angle = 0): BaseHalfBoardSexpValue[] {
+	const turned = angleOf(angle);
+	return turned === 0 ? ['at', point[0], point[1]] : ['at', point[0], point[1], turned];
+}
+
+function stroke(width: number): BaseHalfBoardSexpValue[] {
+	return ['stroke', ['width', roundBaseHalfBoardNumber(width)], ['type', 'solid']];
+}
+
+/** The name KiCad gives a footprint: the library's name, the footprint file's name, or what the list of parts says for pads in the board file. */
+function footprintNameOf(part: IBaseHalfBoardPart): string {
+	const name = part.footprintName;
+	if (name === undefined) {
+		return BASEHALF_BOARD_OWN_FOOTPRINT;
+	}
+	if (isBaseHalfBoardKicadFootprintName(name)) {
+		const file = name.slice(name.lastIndexOf('/') + 1);
+		return file.slice(0, file.length - BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX.length);
+	}
+	return name;
+}
+
+/**
+ * The places of a part's footprint in KiCad's coordinates about its origin,
+ * and the angles of it and of its pads, as KiCad keeps a part (Boards, "A
+ * KiCad board"): a part on the top is its footprint with `y` turned down; a
+ * part on the bottom is mirrored in `y` by KiCad and turned by half a turn
+ * more, which leaves the numbers of its points as BaseHalf has them in the
+ * footprint, and every pad's angle in the footprint negative.
+ */
+class PartFrame {
+
+	/** The footprint's angle in KiCad's file. */
+	readonly angle: number;
+
+	constructor(private readonly side: BaseHalfBoardSide, rotate: number) {
+		this.angle = angleOf(side === 'top' ? rotate : rotate + 180);
+	}
+
+	local(point: BaseHalfBoardVec2): BaseHalfBoardVec2 {
+		return this.side === 'top'
+			? [roundBaseHalfBoardNumber(point[0]), roundBaseHalfBoardNumber(-point[1])]
+			: [roundBaseHalfBoardNumber(point[0]), roundBaseHalfBoardNumber(point[1])];
+	}
+
+	/** A pad's angle on the board, which is what KiCad's file gives a pad: its footprint's angle with its own. */
+	padAngle(pad: IBaseHalfBoardFootprintPad): number {
+		return angleOf(this.side === 'top' ? this.angle + pad.rotate : this.angle - pad.rotate);
+	}
+
+	layer(front: string): string {
+		return this.side === 'top' ? `F.${front}` : `B.${front}`;
+	}
+}
+
+/** The distance from a point to the nearest side of a polygon. */
+function distanceToSides(point: BaseHalfBoardVec2, polygon: readonly BaseHalfBoardVec2[]): number {
+	let least = Infinity;
+	for (let i = 0; i < polygon.length; i++) {
+		const a = polygon[i], b = polygon[(i + 1) % polygon.length];
+		const dx = b[0] - a[0], dy = b[1] - a[1];
+		const length = dx * dx + dy * dy;
+		const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length));
+		least = Math.min(least, Math.hypot(point[0] - a[0] - t * dx, point[1] - a[1] - t * dy));
+	}
+	return least;
+}
+
+function insidePolygon(point: BaseHalfBoardVec2, polygon: readonly BaseHalfBoardVec2[]): boolean {
+	let inside = false;
+	for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+		const [xi, yi] = polygon[i], [xj, yj] = polygon[j];
+		if ((yi > point[1]) !== (yj > point[1]) && point[0] < (xj - xi) * (point[1] - yi) / (yj - yi) + xi) {
+			inside = !inside;
+		}
+	}
+	return inside;
+}
+
+/**
+ * A point well inside a polygon, for the anchor of a custom pad, which is
+ * copper too: the pad's place where it lies inside, and else the middle of
+ * the corners or the middle of a diagonal, whichever is furthest from the
+ * sides.
+ */
+function anchorOf(at: BaseHalfBoardVec2, polygon: readonly BaseHalfBoardVec2[]): { readonly point: BaseHalfBoardVec2; readonly room: number } {
+	const middle: BaseHalfBoardVec2 = [polygon.reduce((sum, point) => sum + point[0], 0) / polygon.length, polygon.reduce((sum, point) => sum + point[1], 0) / polygon.length];
+	const candidates: BaseHalfBoardVec2[] = [at, middle];
+	for (let i = 0; i < polygon.length; i++) {
+		const a = polygon[i], b = polygon[(i + 2) % polygon.length];
+		candidates.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+	}
+	let best: { point: BaseHalfBoardVec2; room: number } | undefined;
+	for (const point of candidates) {
+		if (!insidePolygon(point, polygon)) {
+			continue;
+		}
+		const room = distanceToSides(point, polygon);
+		if (point === at && room > 1e-3) {
+			return { point, room };
+		}
+		if (!best || room > best.room) {
+			best = { point, room };
+		}
+	}
+	return best ?? { point: middle, room: 0 };
+}
+
+function footprintText(name: string, value: string, frame: PartFrame, size: number, hidden: boolean, identity: string, mirrored: boolean): BaseHalfBoardSexpValue[] {
+	return [
+		'property', q(name), q(value),
+		at([0, 0], frame.angle),
+		['layer', q(frame.layer('Fab'))],
+		...(hidden ? [['hide', 'yes']] : []),
+		uuidOf(identity),
+		['effects', ['font', ['size', size, size], ['thickness', roundBaseHalfBoardNumber(size * 0.15)]], ...(mirrored ? [['justify', 'mirror']] : [])]
+	];
+}
+
+/** The pad of a footprint, its place and angle in KiCad's terms, its shape, and its net. */
+function padOf(pad: IBaseHalfBoardFootprintPad, frame: PartFrame, part: IBaseHalfBoardPart, net: { readonly number: number; readonly name: string } | undefined, identity: string): BaseHalfBoardSexpValue[] {
+	const layers = pad.drill
+		? [q('*.Cu'), q('*.Mask')]
+		: [q(frame.layer('Cu')), ...(part.placed ? [q(frame.layer('Paste'))] : []), q(frame.layer('Mask'))];
+	const netList: BaseHalfBoardSexpValue[] = net ? [['net', net.number, q(net.name)]] : [];
+	if (pad.corners) {
+		// A pad that is no rectangle is KiCad's custom pad: an anchor inside it and the polygon, which hold the same copper.
+		const corners = pad.corners.map(corner => [pad.at[0] + corner[0], pad.at[1] + corner[1]] as const);
+		const anchor = anchorOf(pad.at, corners);
+		const place = frame.local(anchor.point);
+		const diameter = roundBaseHalfBoardNumber(Math.max(0.001, Math.min(anchor.room, Math.min(pad.size[0], pad.size[1]) / 2)));
+		return [
+			'pad', q(pad.pin), 'smd', 'custom',
+			at(place, frame.angle),
+			['size', diameter, diameter],
+			['layers', ...layers],
+			...netList,
+			['options', ['clearance', 'outline'], ['anchor', 'circle']],
+			['primitives', ['gr_poly', ['pts', ...corners.map(corner => {
+				const local = frame.local(corner);
+				return ['xy', roundBaseHalfBoardNumber(local[0] - place[0]), roundBaseHalfBoardNumber(local[1] - place[1])];
+			})], ['width', 0], ['fill', 'yes']]],
+			uuidOf(identity)
+		];
+	}
+	const [w, h] = pad.size;
+	const round = Math.min(pad.round, w / 2, h / 2);
+	const full = round > 0 && Math.abs(round * 2 - Math.min(w, h)) < 1e-9;
+	const shape = round <= 0 ? 'rect' : full ? (Math.abs(w - h) < 1e-9 ? 'circle' : 'oval') : 'roundrect';
+	const drill: BaseHalfBoardSexpValue[] = !pad.drill ? [] : Math.abs(pad.drill[0] - pad.drill[1]) < 1e-9
+		? [['drill', pad.drill[0]]]
+		: [['drill', 'oval', pad.drill[0], pad.drill[1]]];
+	return [
+		'pad', q(pad.pin), pad.drill ? 'thru_hole' : 'smd', shape,
+		at(frame.local(pad.at), frame.padAngle(pad)),
+		['size', w, h],
+		...drill,
+		['layers', ...layers],
+		...(shape === 'roundrect' ? [['roundrect_rratio', roundBaseHalfBoardNumber(round / Math.min(w, h))]] : []),
+		...netList,
+		uuidOf(identity)
+	];
+}
+
+function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfBoardLayout, numberOfNet: ReadonlyMap<string, number>): BaseHalfBoardSexpValue[] {
+	const frame = new PartFrame(part.side, part.rotate);
+	const laid = layout.parts[index];
+	const identity = `part ${part.name}`;
+	const footprint = part.footprint;
+	const place = footprint.body ?? baseHalfBoardFootprintPadBox(footprint);
+	const xs = place.map(point => point[0]), ys = place.map(point => point[1]);
+	// The name stands on the fabrication layer, as large as the part's place allows.
+	const textSize = roundBaseHalfBoardNumber(Math.max(0.25, Math.min(1, 0.3 * Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)))));
+	const mirrored = part.side === 'bottom';
+	const children: BaseHalfBoardSexpValue[][] = [
+		footprintText('Reference', part.name, frame, textSize, false, `${identity} reference`, mirrored),
+		footprintText('Value', part.value ?? '', frame, textSize, true, `${identity} value`, mirrored)
+	];
+	if (part.part !== undefined) {
+		children.push(footprintText('Part', part.part, frame, textSize, true, `${identity} part`, mirrored));
+	}
+	children.push(['attr', footprint.pads.some(pad => pad.drill) ? 'through_hole' : 'smd', ...(part.placed ? [] : ['exclude_from_pos_files', 'exclude_from_bom'])]);
+	footprint.lines.forEach((line, lineIndex) => {
+		for (let k = 1; k < line.points.length; k++) {
+			const start = frame.local(line.points[k - 1]), end = frame.local(line.points[k]);
+			if (start[0] !== end[0] || start[1] !== end[1]) {
+				children.push(['fp_line', ['start', ...start], ['end', ...end], stroke(line.width), ['layer', q(frame.layer('SilkS'))], uuidOf(`${identity} line ${lineIndex} ${k}`)]);
+			}
+		}
+	});
+	place.forEach((corner, k) => {
+		const start = frame.local(corner), end = frame.local(place[(k + 1) % place.length]);
+		if (start[0] !== end[0] || start[1] !== end[1]) {
+			children.push(['fp_line', ['start', ...start], ['end', ...end], stroke(COURTYARD_WIDTH), ['layer', q(frame.layer('CrtYd'))], uuidOf(`${identity} courtyard ${k}`)]);
+		}
+	});
+	footprint.pads.forEach((pad, padIndex) => {
+		const net = layout.pads[laid.pads[padIndex]].net;
+		children.push(padOf(pad, frame, part, net === undefined ? undefined : { number: numberOfNet.get(net) ?? 0, name: net }, `${identity} pad ${padIndex}`));
+	});
+	footprint.holes.forEach((hole, holeIndex) => {
+		children.push(['pad', q(''), 'np_thru_hole', 'circle', at(frame.local(hole.at)), ['size', hole.diameter, hole.diameter], ['drill', hole.diameter], ['layers', q('*.Cu'), q('*.Mask')], uuidOf(`${identity} hole ${holeIndex}`)]);
+	});
+	return ['footprint', q(footprintNameOf(part)), ['layer', q(part.side === 'top' ? 'F.Cu' : 'B.Cu')], uuidOf(identity), at(baseHalfBoardKicadPoint(part.at), frame.angle), ...children];
+}
+
+/** The KiCad board of a board BaseHalf built: its layers, nets, parts, holes, outline, and copper. */
+export function writeBaseHalfBoardKicadBoard(board: IBaseHalfBoard, layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper): string {
+	const numberOfNet = new Map(layout.nets.map((net, index) => [net.name, index + 1]));
+	const items: BaseHalfBoardSexpValue[] = [
+		'kicad_pcb',
+		['version', BASEHALF_BOARD_KICAD_VERSION],
+		['generator', q('basehalf')],
+		['general', ['thickness', board.thickness], ['legacy_teardrops', 'no']],
+		['paper', q('A4')],
+		['layers', ...LAYERS.map(([number, name, type, user]) => user ? [number, q(name), type, q(user)] : [number, q(name), type])],
+		['setup',
+			['pad_to_mask_clearance', 0],
+			['allow_soldermask_bridges_in_footprints', 'no'],
+			['aux_axis_origin', ...BASEHALF_BOARD_KICAD_ORIGIN],
+			['grid_origin', ...BASEHALF_BOARD_KICAD_ORIGIN]
+		],
+		['net', 0, q('')],
+		...layout.nets.map((net, index) => ['net', index + 1, q(net.name)])
+	];
+	board.parts.forEach((part, index) => items.push(footprintOf(part, index, layout, numberOfNet)));
+	// The board's holes, each a footprint of one hole without copper that is in no list of parts.
+	for (const hole of board.holes) {
+		const identity = `hole ${hole.name}`;
+		const frame = new PartFrame('top', 0);
+		items.push([
+			'footprint', q('hole'), ['layer', q('F.Cu')], uuidOf(identity), at(baseHalfBoardKicadPoint(hole.at)),
+			footprintText('Reference', hole.name, frame, 1, false, `${identity} reference`, false),
+			footprintText('Value', '', frame, 1, true, `${identity} value`, false),
+			['attr', 'board_only', 'exclude_from_pos_files', 'exclude_from_bom'],
+			['pad', q(''), 'np_thru_hole', 'circle', at([0, 0]), ['size', hole.diameter, hole.diameter], ['drill', hole.diameter], ['layers', q('*.Cu'), q('*.Mask')], uuidOf(`${identity} pad`)]
+		]);
+	}
+	// The outline the check held copper against, as lines on the board's edge.
+	layout.outline.forEach((point, index) => {
+		const start = baseHalfBoardKicadPoint(point), end = baseHalfBoardKicadPoint(layout.outline[(index + 1) % layout.outline.length]);
+		if (start[0] !== end[0] || start[1] !== end[1]) {
+			items.push(['gr_line', ['start', ...start], ['end', ...end], stroke(EDGE_WIDTH), ['layer', q('Edge.Cuts')], uuidOf(`edge ${index}`)]);
+		}
+	});
+	for (const net of copper.nets) {
+		// Copper the router said is of no net of the board is copper of KiCad's net 0.
+		const number = numberOfNet.get(net.net) ?? 0;
+		net.traces.forEach((trace, traceIndex) => {
+			for (let k = 1; k < trace.points.length; k++) {
+				const start = baseHalfBoardKicadPoint(trace.points[k - 1]), end = baseHalfBoardKicadPoint(trace.points[k]);
+				if (start[0] !== end[0] || start[1] !== end[1]) {
+					items.push(['segment', ['start', ...start], ['end', ...end], ['width', roundBaseHalfBoardNumber(trace.width)], ['layer', q(trace.side === 'top' ? 'F.Cu' : 'B.Cu')], ['net', number], uuidOf(`net ${net.net} trace ${traceIndex} ${k}`)]);
+				}
+			}
+		});
+		net.vias.forEach((via, viaIndex) => {
+			items.push(['via', at(baseHalfBoardKicadPoint(via.at)), ['size', roundBaseHalfBoardNumber(via.pad)], ['drill', roundBaseHalfBoardNumber(via.drill)], ['layers', q('F.Cu'), q('B.Cu')], ['net', number], uuidOf(`net ${net.net} via ${viaIndex}`)]);
+		});
+	}
+	return `${writeBaseHalfBoardSexp(items)}\n`;
+}
+
+/** A value of JSON with the keys of every object in order, as KiCad writes its files of settings. */
+function sorted(value: unknown): unknown {
+	if (Array.isArray(value)) {
+		return value.map(sorted);
+	}
+	if (value && typeof value === 'object') {
+		return Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted((value as Record<string, unknown>)[key])]));
+	}
+	return value;
+}
+
+/**
+ * The KiCad project beside the board (Boards, "A KiCad board"): KiCad 8's
+ * project with the board's rules as its design rules and its default net
+ * class, so that KiCad's own check holds the board to them. `name` is the
+ * name of the board file without its end.
+ */
+export function writeBaseHalfBoardKicadProject(board: IBaseHalfBoard, name: string): string {
+	const { clearance, width, via, edge } = board.rules;
+	const least = board.nets.reduce((smallest, net) => Math.min(smallest, net.width), width);
+	const mm = roundBaseHalfBoardNumber;
+	const project = {
+		board: {
+			design_settings: {
+				defaults: {},
+				diff_pair_dimensions: [],
+				drc_exclusions: [],
+				meta: { filename: 'board_design_settings.json', version: 2 },
+				rules: {
+					min_clearance: mm(clearance),
+					min_copper_edge_clearance: mm(edge),
+					min_hole_clearance: mm(edge),
+					min_through_hole_diameter: mm(via[1]),
+					min_track_width: mm(least),
+					min_via_annular_width: mm((via[0] - via[1]) / 2),
+					min_via_diameter: mm(via[0])
+				},
+				track_widths: [],
+				via_dimensions: []
+			}
+		},
+		boards: [],
+		libraries: { pinned_footprint_libs: [], pinned_symbol_libs: [] },
+		meta: { filename: `${name}${BASEHALF_BOARD_KICAD_PROJECT_SUFFIX}`, version: 1 },
+		net_settings: {
+			// The default net class with the board's rules and KiCad's own sizes of the rest; KiCad gives it the colours it gives any class.
+			classes: [{
+				bus_width: 12, clearance: mm(clearance), diff_pair_gap: 0.25, diff_pair_via_gap: 0.25, diff_pair_width: 0.2, line_style: 0,
+				microvia_diameter: 0.3, microvia_drill: 0.1, name: 'Default', track_width: mm(width), via_diameter: mm(via[0]), via_drill: mm(via[1]), wire_width: 6
+			}],
+			meta: { version: 3 },
+			net_colors: null,
+			netclass_assignments: null,
+			netclass_patterns: []
+		},
+		pcbnew: { page_layout_descr_file: '' },
+		sheets: [],
+		text_variables: {}
+	};
+	return `${JSON.stringify(sorted(project), undefined, 2)}\n`;
+}

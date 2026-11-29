@@ -299,7 +299,12 @@ suite('BaseHalfAgentSkill', () => {
 				// The buses, the serial input, and what the chip measures (board running, "The buses").
 				'"is": "i2c"', '"address": 72', '`registers`', '"0x48"', 'halve it', 'sets a pointer to a register', 'A display on I2C is the same part', '`devices`', '`written`', '`transfers`', '`acknowledged`', '`acks`', '`spi`', '`no pull-up`', '`not on the bus`', '`same address`', 'toggling pins is not decoded', '"serial": [{ "at": 0.2, "text": "on\\n" }]', '`serialIn`', '`taken`', '"analog": { "U1.PC0": 1.65 }', 'reads 337 of 1024', '`note`', 'that is no finding',
 				// Logic of one's own (board running, "Logic of one's own").
-				'"is": "clock"', '"is": "logic"', '`netlist`', 'write_json', '@yowasp/yosys', 'runYosys', '`led_i`', 'no synthesizer', 'unknown until it is reset', 'A latch', '"watch": ["LED", "U3.count"]', '`watched`', '"seconds": 0.01', 'first rises after half a period', 'sees the old level'
+				'"is": "clock"', '"is": "logic"', '`netlist`', 'write_json', '@yowasp/yosys', 'runYosys', '`led_i`', 'no synthesizer', 'unknown until it is reset', 'A latch', '"watch": ["LED", "U3.count"]', '`watched`', '"seconds": 0.01', 'first rises after half a period', 'sees the old level',
+				// Footprints from KiCad files and a board written out for KiCad (boards, "Footprints from KiCad files" and "A KiCad board").
+				'KiCad footprint file', '`.kicad_mod`', 'from its maker, a library site, or KiCad\'s own library', 'keep it in the workspace', '"footprint": "parts/usb_c.kicad_mod"',
+				'{ "file": "parts/usb_c.kicad_mod", "overEdge": true }', 'KiCad 5 to 10', 'a pad without a number is in no net', 'the line of the footprint file', 'Do not change a maker\'s file',
+				'{"footprint": "parts/usb_c.kicad_mod"}', '`left`', 'the drawing in the maker\'s datasheet', 'before you connect the part',
+				'"out": "kicad/main.kicad_pcb"', '`.kicad_pcb`', '`main.kicad_pro`', 'KiCad 8, 9, and 10 open it', 'copper areas, more than two layers', 'not `ok` too', 'connections to make', 'fabrication layer'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: section.includes('soic8_w5.3mm'),

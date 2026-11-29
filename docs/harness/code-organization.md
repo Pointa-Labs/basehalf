@@ -82,8 +82,9 @@ history still finds its file.
   `extensions/basehalf/world-kernel/`, and the worker's bundle is
   `extensions/basehalf/world-engine-src/`. The engine of boards is
   `platform/basehalfBoards/` in the same way: the format of a board file and
-  its reader, the layout, the copper, the check, the report, the picture, and
-  the two lists in `common/`, which import only each other and what a board
+  its reader, the layout, the copper, the check, the report, the picture, the
+  two lists, and KiCad's files (the reader of footprint files and the writer
+  of a board and its project, D166) in `common/`, which import only each other and what a board
   file shares with a world file from `platform/basehalfWorlds/common/`, and
   the command with its loader of the libraries in `node/` (D162). The
   engine of worlds imports nothing of boards: a board that is an object of

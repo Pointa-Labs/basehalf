@@ -8,14 +8,15 @@
 // is not right; the board view records the part and the net a click meets, turns the board over, and lists what is
 // not right with a ring at its place; a world that names a board has the board on its card; the cards of a
 // board and of a world follow the file they share their sizes with (docs/specs/worlds.md, "Sizes that files share");
-// a board with a microcontroller and its firmware runs in its view (docs/specs/board-running.md, "A run in the
-// board view"); and so does a board with logic of its own and no microcontroller.
+// the card of a board follows the KiCad footprint file its part names (docs/specs/boards.md, "Footprints from KiCad
+// files"); a board with a microcontroller and its firmware runs in its view (docs/specs/board-running.md, "A run in
+// the board view"); and so does a board with logic of its own and no microcontroller.
 
 import fs from 'fs';
 import path from 'path';
 import { workspacePath } from '../../context.mts';
 import { installAgentSkill, readSelectionRecord, SELECTION_RECORD_HEADER, selectionStatusText } from '../../lib/agentSkill.mts';
-import { assertCanvasFolder, zoomCanvas } from '../../lib/canvas.mts';
+import { assertCanvasFolder, panCanvasCardTo, zoomCanvas } from '../../lib/canvas.mts';
 import { assertCardDetail } from '../../lib/cardDetail.mts';
 import { waitForReading, waitUntil } from '../../lib/steps.mts';
 
@@ -424,6 +425,50 @@ export async function assertCardsFollowTheSizesTheirFilesShare(page) {
 		fs.rmSync(path.join(workspacePath, cardPath));
 		await cardOf(page, cardPath).waitFor({ state: 'detached', timeout: 20_000 });
 	}
+}
+
+const FOOTPRINT_BOARD_PATH = `${FOLDER}/pads.board.json`;
+const FOOTPRINT_PATH = `${FOLDER}/parts/pads.kicad_mod`;
+/** A footprint file as KiCad writes one, of two rounded pads of a size. */
+const padsFootprint = size => `(footprint "pads"\n\t(version 20240108)\n\t(generator "pcbnew")\n\t(layer "F.Cu")\n${[-2, 2].map((x, index) => `\t(pad "${index + 1}" smd roundrect\n\t\t(at ${x} 0)\n\t\t(size ${size} ${size})\n\t\t(layers "F.Cu" "F.Paste" "F.Mask")\n\t\t(roundrect_rratio 0.25)\n\t)\n`).join('')})\n`;
+const FOOTPRINT_BOARD = JSON.stringify({ board: 1, outline: { rect: [12, 8] }, parts: [{ name: 'J1', footprint: 'parts/pads.kicad_mod', at: [0, 0] }], nets: [] }, undefined, '\t');
+
+/**
+ * Footprints from KiCad files (boards, criterion 20): the card of a board follows the footprint file its part
+ * names as it follows a file it shares sizes with. Larger pads in the file show on the card within the time of
+ * criterion 7, a file that goes is said in words that name it, and one that is back shows the board again.
+ */
+export async function assertBoardCardFollowsItsFootprintFile(page) {
+	fs.mkdirSync(path.join(workspacePath, FOLDER, 'parts'), { recursive: true });
+	fs.writeFileSync(path.join(workspacePath, FOOTPRINT_PATH), padsFootprint(1), 'utf8');
+	fs.writeFileSync(path.join(workspacePath, FOOTPRINT_BOARD_PATH), FOOTPRINT_BOARD, 'utf8');
+	// The card is placed after the cards of the steps before, and the canvas is moved so that it is in view.
+	await cardOf(page, FOOTPRINT_BOARD_PATH).waitFor({ state: 'visible', timeout: 20_000 });
+	const canvasBox = await page.locator('.basehalf-canvas-cards').boundingBox();
+	await panCanvasCardTo(page, cardOf(page, FOOTPRINT_BOARD_PATH), { x: canvasBox.x + 60, y: canvasBox.y + 60 });
+	const pictured = () => waitForReading(() => readCard(page, FOOTPRINT_BOARD_PATH), read => read.state === 'picture' && read.source !== null && !read.marked, 'the card of the board of a footprint file to show its picture', 60_000);
+	const shown = await pictured();
+
+	// An agent makes the pads larger in the footprint file: the board file is as it was, and the card shows another picture.
+	const started = Date.now();
+	fs.writeFileSync(path.join(workspacePath, FOOTPRINT_PATH), padsFootprint(2), 'utf8');
+	const took = await waitForNewPicture(page, FOOTPRINT_BOARD_PATH, 'board', shown.source, started);
+	if (took > FOLLOW_LIMIT_MS) {
+		throw new Error(`The card must show the changed footprint file within ${FOLLOW_LIMIT_MS} ms: it took ${took} ms`);
+	}
+	console.log(`[basehalf-smoke] the card of the board showed the changed footprint file after ${took} ms`);
+
+	// The footprint file goes: the board file is refused at the part's footprint, in words that name the file from the board's folder.
+	fs.rmSync(path.join(workspacePath, FOOTPRINT_PATH));
+	const missing = 'The footprint file "parts/pads.kicad_mod" is not there or cannot be read.';
+	await waitForReading(() => readCard(page, FOOTPRINT_BOARD_PATH), read => read.state === 'face' && read.words === missing, 'the card of the board to say that its footprint file is not there', 30_000);
+	// It is back: the card shows the board again without a change of the board file.
+	fs.writeFileSync(path.join(workspacePath, FOOTPRINT_PATH), padsFootprint(1), 'utf8');
+	await pictured();
+
+	fs.rmSync(path.join(workspacePath, FOOTPRINT_BOARD_PATH));
+	fs.rmSync(path.join(workspacePath, FOLDER, 'parts'), { recursive: true });
+	await cardOf(page, FOOTPRINT_BOARD_PATH).waitFor({ state: 'detached', timeout: 20_000 });
 }
 
 const view = page => page.locator('.basehalf-card-detail-surface.active .basehalf-board-view');

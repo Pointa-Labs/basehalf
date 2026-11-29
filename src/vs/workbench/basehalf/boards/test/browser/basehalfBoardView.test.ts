@@ -231,6 +231,30 @@ suite('BaseHalf boards: the board view of Card Detail (D162)', () => {
 		assert.deepStrictEqual({ width: width(), look: view.look === look }, { width: 30, look: true });
 	});
 
+	test('a board is built with the footprint files its parts name, and a change of one builds it again with the file\'s new pads and keeps the look (D166)', async () => {
+		const FOOTPRINT = BOARD_RESOURCE.with({ path: '/device/parts/pad.kicad_mod' });
+		const footprint = (x: number) => `(footprint "pad"\n\t(layer "F.Cu")\n\t(pad "1" smd rect (at ${x} 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask"))\n\t(pad "2" smd rect (at ${-x} 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask"))\n)\n`;
+		const text = RIGHT_BOARD.replace(/("name": "R1", "footprint": )"0603"/, '$1"parts/pad.kicad_mod"');
+		assert.notStrictEqual(text, RIGHT_BOARD);
+		const { view, state, engine, shown, until, root, fileService } = await createBoardView(store, text);
+		await fileService.writeFile(FOOTPRINT, VSBuffer.fromString(footprint(1)));
+		await view.open(state);
+		const padsOfR1 = () => view.board!.layout.pads.filter(pad => pad.part === 'R1').map(pad => pad.at[0] - view.board!.layout.parts[0].at[0]);
+		assert.deepStrictEqual({ state: shown().state, given: [...engine.wanted[0].shared?.texts.keys() ?? []], pads: padsOfR1() }, { state: 'built', given: ['parts/pad.kicad_mod'], pads: [1, -1] });
+		view.zoomBy(1);
+		const look = view.look;
+
+		// The footprint file changes: the board file is as it was, and the board is built again with the file's pads, seen from where it was.
+		await fileService.writeFile(FOOTPRINT, VSBuffer.fromString(footprint(1.5)));
+		await until(() => root.getAttribute('data-board-builds') === '2', 'the board of the changed footprint');
+		assert.deepStrictEqual({ pads: padsOfR1(), look: view.look === look, texts: engine.texts[1] === engine.texts[0] }, { pads: [1.5, -1.5], look: true, texts: true });
+
+		// The footprint file goes: the part is refused in the reader's words.
+		await fileService.del(FOOTPRINT);
+		await until(() => shown().state === 'fileErrors', 'the board without its footprint file');
+		assert.strictEqual([...root.querySelectorAll('.basehalf-board-view-file-errors li')][0]?.textContent?.includes('The footprint file "parts/pad.kicad_mod" is not there or cannot be read.'), true);
+	});
+
 	test('a board that is not right lists each finding in the strip; a click on a line rings its place on its side, and moves the view only when the place is outside it', async () => {
 		const { view, state, engine, painter, shown, root, write, until, key } = await createBoardView(store, TEST_BOARD_TEXT);
 		// The net C gets a trace of the top that crosses the trace of A.

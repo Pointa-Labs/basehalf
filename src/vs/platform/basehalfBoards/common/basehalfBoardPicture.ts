@@ -402,6 +402,10 @@ export function drawBaseHalfBoardPicture(layout: IBaseHalfBoardLayout, copper: I
 			continue;
 		}
 		padBoxes.push(canvas.box(baseHalfBoardPadShape(pad)));
+		// A pad without a number carries nothing.
+		if (pad.pin === '') {
+			continue;
+		}
 		const text = pad.name.slice(pad.part.length + 1);
 		const held = canvas.onPad(pad, text, 3, LEAST_PIN_DOT);
 		if (held) {
@@ -564,6 +568,10 @@ export function drawBaseHalfBoardFootprintPicture(footprint: IBaseHalfBoardFootp
 		return undefined;
 	};
 	pads.forEach((pad, index) => {
+		// A pad without a number has no pin to write.
+		if (pad.pin === '') {
+			return;
+		}
 		const held = canvas.onPad(pad, pad.pin, 5, LEAST_PIN_DOT);
 		if (held) {
 			raster.drawText(pad.pin, held.box.x0, held.box.y0, held.dot, BASEHALF_BOARD_PICTURE_PIN);

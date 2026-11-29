@@ -507,7 +507,11 @@ in the window. What the window does, where the list above leaves it open
   files that file shares first, from the folder of the file that names
   them, and gives them to the reader: for the file of a card or a view,
   for each world file a world uses, and for each board a world names. A
-  file is read once for a build, however many files share it.
+  file is read once for a build, however many files share it. The
+  footprint files a board's parts name
+  ([boards](boards.md#footprints-from-kicad-files)) are read with them,
+  from the folder of the board file, and given to the reader among the
+  same texts; everything below holds for them as for a shared file.
 - The card and the open view of a world, and those of a board, follow
   each shared file as a world follows the files it uses: a change of it, a
   deletion, a rename, and a shared file that appears build again what

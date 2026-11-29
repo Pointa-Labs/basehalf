@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
-import { dirname, isAbsolute, join, resolve } from '../../../base/common/path.js';
+import { basename, dirname, isAbsolute, join, resolve } from '../../../base/common/path.js';
 import { encodeBaseHalfWorldPng } from '../../basehalfWorlds/common/basehalfWorldPng.js';
 import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIPS } from '../common/basehalfBoardCircuit.js';
 import { baseHalfBoardCircuitOf } from '../common/basehalfBoardCircuitOf.js';
@@ -13,6 +13,8 @@ import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoar
 import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
 import { BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
+import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject } from '../common/basehalfBoardKicadBoard.js';
+import { baseHalfBoardFootprintFileNames, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from '../common/basehalfBoardKicadFootprint.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
@@ -164,6 +166,9 @@ function parseRequest(argument: string): Request {
 		if (typeof out !== 'string' || out.length === 0) {
 			throw new RequestError('"out" names the folder to write into.');
 		}
+		if (out.toLowerCase().endsWith(BASEHALF_BOARD_KICAD_PROJECT_SUFFIX)) {
+			throw new RequestError(`"out" names the KiCad board to write, whose name ends in ${BASEHALF_BOARD_KICAD_BOARD_SUFFIX}: its project is written beside it.`);
+		}
 		return { kind, file, out };
 	}
 	const side = fields['side'] ?? 'top';
@@ -179,6 +184,31 @@ function parseRequest(argument: string): Request {
 		throw new RequestError('"nets" is true to write each net\'s name on its copper, or false.');
 	}
 	return { kind, file, out: pictureName(out), side, size: pictureSize(fields['size']), region: region === undefined ? undefined : [region[0], region[1], region[2], region[3]], nets };
+}
+
+/** The footprint file a footprint object of the request names, as a board file names one with what its format has no word for. */
+function fileOf(value: object): string | undefined {
+	const file = (value as { file?: unknown }).file;
+	return typeof file === 'string' ? file : undefined;
+}
+
+/** What is wrong with a footprint object of the request that names a file, at its place, or nothing. */
+function footprintFileObjectError(value: object, file: string): { readonly path: string; readonly message: string } | undefined {
+	const unknown = Object.keys(value).find(field => field !== 'file' && field !== 'overEdge');
+	const overEdge = (value as { overEdge?: unknown }).overEdge;
+	if (unknown === 'pads') {
+		return { path: 'file', message: 'A footprint has its "pads" or its "file", and not both.' };
+	}
+	if (unknown !== undefined) {
+		return { path: unknown, message: `"${unknown}" is not a field here. The fields are "file", "overEdge".` };
+	}
+	if (overEdge !== undefined && typeof overEdge !== 'boolean') {
+		return { path: 'overEdge', message: '"overEdge" is true for a part that is made to hang over the board\'s edge, or false.' };
+	}
+	if (!isBaseHalfBoardKicadFootprintName(file)) {
+		return { path: 'file', message: '"file" is the path of a KiCad footprint file, whose name ends in .kicad_mod.' };
+	}
+	return undefined;
 }
 
 /** A footprint whose pads the request gives: read as a board file reads the footprint of a part. */
@@ -206,7 +236,34 @@ async function runFootprintRequest(request: Request & { kind: 'footprint' | 'foo
 	}
 	let footprint: IBaseHalfBoardFootprint;
 	let said: object;
-	if (typeof request.footprint === 'string') {
+	const file = typeof request.footprint === 'string' ? request.footprint : fileOf(request.footprint);
+	if (typeof request.footprint === 'object' && file !== undefined) {
+		// A footprint file with what its own format has no word for, as a board file names one.
+		const refused = footprintFileObjectError(request.footprint, file);
+		if (refused) {
+			return { exitCode: 1, output: { ok: false, errors: [refused] } };
+		}
+	}
+	if (file !== undefined && isBaseHalfBoardKicadFootprintName(file)) {
+		// A KiCad footprint file, from the folder the command runs in.
+		let text: string;
+		try {
+			text = await fs.readFile(path(file), 'utf8');
+		} catch (error) {
+			return { exitCode: 1, output: { ok: false, error: `The footprint file ${file} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
+		}
+		const reading = readBaseHalfBoardKicadFootprint(text);
+		if (!reading.kicad) {
+			return { exitCode: 1, output: { ok: false, error: `The footprint file "${file}" cannot be used: ${reading.problem}, on line ${reading.line} of the file.` } };
+		}
+		const overEdge = typeof request.footprint === 'object' && (request.footprint as { overEdge?: unknown }).overEdge === true;
+		footprint = { ...reading.kicad.footprint, overEdge };
+		said = {
+			footprint: file, name: reading.kicad.name,
+			...(reading.kicad.clearance ? { clearance: reading.kicad.clearance.value } : {}),
+			...(reading.kicad.left.length > 0 ? { left: reading.kicad.left } : {})
+		};
+	} else if (typeof request.footprint === 'string') {
 		const named = engine.namedFootprint(request.footprint);
 		if (typeof named === 'string') {
 			return { exitCode: 1, output: { ok: false, error: named } };
@@ -270,14 +327,14 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	if (request.kind === 'footprint' || request.kind === 'footprints') {
 		return runFootprintRequest(request, engine, path);
 	}
-	// The files the board shares sizes with are read before it, from the folder of the file that names them.
+	// The files the board shares sizes with, and the footprint files its parts name, are read before it, from the folder of the file that names them.
 	const shared = await gatherBaseHalfWorldShared(text, request.file.replace(/\\/g, '/'), async name => {
 		try {
 			return await fs.readFile(path(name), 'utf8');
 		} catch {
 			return undefined;
 		}
-	});
+	}, baseHalfBoardFootprintFileNames(text));
 	const reading = readBaseHalfBoard(text, name => engine.footprint(name), shared);
 	if (!reading.board) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
@@ -385,6 +442,25 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		}
 		// A board that is right says only what was written, as a world does; one that is not says the report too.
 		return { exitCode: report.ok ? 0 : 1, output: { ...(report.ok ? { ok: true } : report), written: request.out, ...(picture.unwritten.length > 0 ? { unwritten: picture.unwritten } : {}) } };
+	}
+	if (isBaseHalfBoardKicadBoardName(request.out)) {
+		// A KiCad board is written for a board that builds, ok or not: what was not drawn is left for KiCad to show as connections to make.
+		const name = basename(request.out).slice(0, -BASEHALF_BOARD_KICAD_BOARD_SUFFIX.length);
+		const files = [
+			{ name: basename(request.out), text: writeBaseHalfBoardKicadBoard(reading.board, build.layout, build.copper) },
+			{ name: `${name}${BASEHALF_BOARD_KICAD_PROJECT_SUFFIX}`, text: writeBaseHalfBoardKicadProject(reading.board, name) }
+		];
+		const folder = dirname(path(request.out));
+		try {
+			await fs.mkdir(folder, { recursive: true });
+			for (const file of files) {
+				await fs.writeFile(join(folder, file.name), file.text);
+			}
+		} catch (error) {
+			return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
+		}
+		const written = { written: request.out, files: files.map(file => file.name) };
+		return { exitCode: report.ok ? 0 : 1, output: report.ok ? { ok: true, ...written } : { ...report, ...written } };
 	}
 	if (!report.ok) {
 		// A factory is given only a board that the check passed.
