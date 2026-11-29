@@ -69,11 +69,13 @@ a world in its view, D182: running a world, its drives, senses, and
 controls, and the models of the actuators, and D183: the ATmega2560 with its
 pins on its TQFP of
 100 pins, its serial ports, and firmware above 128 KB, and how firmware is
-built with the Arduino command line; version 22, 2026-11-30, D186: the skill
-is a folder of four files, `SKILL.md` with what every task needs and a short
-section that names `worlds.md`, `boards.md`, and `running.md`, which hold the
-hardware, each written into BaseHalf's own copy, installed, and published
-whole)
+built with the Arduino command line; D185: heat, with the bodies of a
+board, its heaters and thermistors, and fans that cool, and the trail a
+point of an object leaves while a joint feeds; version 22, 2026-11-30,
+D186: the skill is a folder of four files, `SKILL.md` with what every task
+needs and a short section that names `worlds.md`, `boards.md`, and
+`running.md`, which hold the hardware, each written into BaseHalf's own
+copy, installed, and published whole)
 
 ## Problem
 
@@ -458,6 +460,17 @@ at a joint's end, and the findings `stalled` and `lost steps`; `senses`
 `ambient`; what the report holds, `joints`, `senses`, `presses`, `boards`
 with `actuators`, and `findings`; and what is not modelled. It came with
 version 21 of the text (2026-11-30, D182).
+Since D185 it also says: the `bodies` of a board file with `capacity`,
+`loss`, `most`, and `start`, and that none has a figure of its own; a
+`heater` by its `watts` at its `volts`, a `thermistor` by its `ohms` and
+`beta` or its `table`, read through its divider (978 of 1024 at 25 °C under
+4.7 kΩ), and one without `body` reading the air; a fan, a `motor` that
+`cools` a body by its `loss`; the closed form a body follows, with the
+figures of a hot end, a bed, and a fan of a low-cost printer as examples
+worked out from their masses; the report's `heat` and `too hot`, and that
+holding a temperature is the firmware's; `trails` with `while` as a joint
+that feeds or a condition, and the report's `trails`; and the run's limit of
+600 s. Its fragments of JSON are read by BaseHalf's readers in a test.
 
 ## The sign of a workspace
 

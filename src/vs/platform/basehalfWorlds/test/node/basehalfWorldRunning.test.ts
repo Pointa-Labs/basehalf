@@ -281,7 +281,7 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		assert.strictEqual(await refused({ run: 'conveyor.world.json', press: [{ part: 'lid', at: 0, for: 1 }] }), '"lid" is neither a control of the world nor a button of a board it holds, written as "pcb.SW1"; the controls are "startButton".');
 		assert.strictEqual(await refused({ run: 'conveyor.world.json', press: [{ part: 'pcb.J2', at: 0, for: 1 }] }), '"pcb.J2" is neither a control of the world nor a button of a board it holds, written as "pcb.SW1"; the controls are "startButton".');
 		assert.strictEqual(await refused({ run: 'conveyor.world.json', serial: [{ board: 'frame', at: 0, text: 'go' }] }), '"serial" sends text to "frame", which is no board of the world; "pcb" has one.');
-		assert.strictEqual(await refused({ run: 'conveyor.world.json', for: 61 }), '"for" is how long the world runs, in seconds of its own time: more than 0 and at most 60.');
+		assert.strictEqual(await refused({ run: 'conveyor.world.json', for: 601 }), '"for" is how long the world runs, in seconds of its own time: more than 0 and at most 600.');
 		assert.strictEqual(await refused({ run: 'conveyor.world.json', every: 0.0015 }), '"every" is the time between two samples of a joint in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; it is 0.1 unless given.');
 		assert.strictEqual(await refused({ run: 'conveyor.world.json', watch: ['IN1'] }), '"watch" does not go with "run". Its fields are "run", "for", "press", "serial", "set", "ambient", "every".');
 		await fs.writeFile(join(folder, 'wrong.world.json'), JSON.stringify({ ...conveyor, drives: [{ part: 'pcb.J4', joint: 'belt', per: 40 }] }));

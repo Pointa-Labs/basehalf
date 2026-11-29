@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BASEHALF_WORLD_BOARD_FILE_SUFFIX, BaseHalfWorldProfile, IBaseHalfWorldFileError, isBaseHalfWorldBoardFileName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
-import { BaseHalfBoardModel } from './basehalfBoardCircuit.js';
+import { BaseHalfBoardModel, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
 
 /**
  * A board as its file gives it, after reading: every number worked out, every
@@ -252,6 +252,8 @@ export interface IBaseHalfBoard {
 	readonly open: readonly IBaseHalfBoardNetPin[];
 	/** The copper areas, in the order of the file: there only for a file that has some. */
 	readonly pours?: readonly IBaseHalfBoardPour[];
+	/** The bodies its heaters heat and its thermistors read, by their names (docs/specs/world-running.md, "Bodies"): there only for a file that has some. */
+	readonly bodies?: ReadonlyMap<string, IBaseHalfBoardBody>;
 }
 
 /** What is wrong with a board file, at one place of it: as a world file's errors are. */

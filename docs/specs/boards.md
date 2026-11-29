@@ -284,6 +284,11 @@ cathode ([a light's mark](#a-lights-mark)).
   `"pours": [{ "net": "GND", "side": "bottom", "carries": true }]` a plane
   of the bottom that carries `GND` in place of its traces
   ([a net carried by its pour](#a-net-carried-by-its-pour)).
+- `bodies` are the bodies that the board's heaters heat and its thermistors
+  read, each with its heat capacity, its loss to the air, and the highest
+  temperature it takes, by its name
+  ([running a world, "Heat"](world-running.md#heat), D185). `check`,
+  `picture`, and `export` read them and leave them out.
 
 Errors of the file are as a world file's: what is not JSON, a field the
 format does not have, a value of the wrong kind, a name used twice, a pin

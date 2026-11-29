@@ -5,6 +5,7 @@
 
 import { BaseHalfBoardActuators, IBaseHalfBoardActuatorNow, IBaseHalfBoardRunActuator, IBaseHalfBoardRunWorld, baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer, IBaseHalfBoardRunDevice, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
+import { IBaseHalfBoardBodyNow, IBaseHalfBoardRunHeat } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
@@ -123,8 +124,14 @@ export interface IBaseHalfBoardRunRequest {
 	readonly analog?: ReadonlyMap<string, number>;
 }
 
-/** The longest run, in seconds of the chip's time. */
-export const BASEHALF_BOARD_RUN_LONGEST = 60;
+/**
+ * The longest run of a command, in seconds of the chip's time: ten minutes,
+ * in which a hot end and a bed come to their temperatures and a small print
+ * is made (docs/specs/world-running.md, "Limits", D185).
+ */
+export const BASEHALF_BOARD_RUN_LONGEST = 600;
+/** The characters of a serial line that the report of a command keeps, the newest: a line that sent more says how many it sent. */
+export const BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST = 100_000;
 /** The most entries a list of the report has; beyond it the report gives the count. */
 export const BASEHALF_BOARD_RUN_LIST_MOST = 200;
 /** A light or a net that changes more often than this in a second is given by its frequency. */
@@ -227,7 +234,8 @@ export interface IBaseHalfBoardRunReport {
 	readonly watched?: Readonly<Record<string, IBaseHalfBoardRunWatched>>;
 	/** Each press of the request, and whether a net changed its level at the moment of it: a press that changes nothing joins nothing new. */
 	readonly presses?: readonly { readonly part: string; readonly at: number; readonly changed: boolean }[];
-	readonly serial: readonly { readonly pin: string; readonly baud: number; readonly text: string }[];
+	/** What each serial line sent, by the pin it leaves on: all of it, or the newest of it and how many characters it `sent`, for a run that keeps only so much. */
+	readonly serial: readonly { readonly pin: string; readonly baud: number; readonly text: string; readonly sent?: number }[];
 	/** Each text that was sent to the chip's serial input, with how many of its bytes the receiver took. */
 	readonly serialIn?: readonly { readonly pin: string; readonly at: number; readonly text: string; readonly taken: number }[];
 	readonly lights: Readonly<Record<string, IBaseHalfBoardRunLight>>;
@@ -243,6 +251,8 @@ export interface IBaseHalfBoardRunReport {
 	readonly currents?: IBaseHalfBoardRunCurrents;
 	/** The actuators by their parts' names, for a board that has some (docs/specs/world-running.md, "In a board's report"). */
 	readonly actuators?: Readonly<Record<string, IBaseHalfBoardRunActuator>>;
+	/** The bodies and the heaters, for a board with bodies (docs/specs/world-running.md, "In a board's report: heat"). */
+	readonly heat?: IBaseHalfBoardRunHeat;
 	readonly findings: readonly IBaseHalfBoardRunFinding[];
 	readonly notModelled: string;
 }
@@ -315,6 +325,8 @@ export interface IBaseHalfBoardRunnerOptions {
 	 * board that runs alone has none, and its actuators are free.
 	 */
 	readonly world?: IBaseHalfBoardRunWorld;
+	/** The time between two samples of a body's temperature, in seconds: a whole number of milliseconds, 0.1 unless given. */
+	readonly every?: number;
 }
 
 /** What a watched net or signal did: how many times it changed, and the first of its changes, each with its time in seconds. */
@@ -379,6 +391,10 @@ export interface IBaseHalfBoardRunner {
 	readonly actuators: readonly string[];
 	/** What an actuator does now, with the current a motor carries from its pin 1 to its pin 2 where the currents are worked out. */
 	actuator(part: string): (IBaseHalfBoardActuatorNow & { readonly amps?: number }) | undefined;
+	/** The bodies of the board, by their names, in the order of the file (docs/specs/world-running.md, "Heat"). */
+	readonly bodies: readonly string[];
+	/** What a body is now: its temperature, as it was last followed, and the power its heaters gave it then. */
+	body(name: string): IBaseHalfBoardBodyNow | undefined;
 	/**
 	 * Sets an input part from the world it runs in (docs/specs/world-running.md,
 	 * "Senses"), at a time in seconds: at once where the time is now or past,
@@ -393,6 +409,12 @@ export interface IBaseHalfBoardRunner {
 export const BASEHALF_BOARD_RUN_NOT_MODELLED = 'Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 /** What a run whose currents are worked out does not model: what a solve at rest leaves out. */
 export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes in time within a state (a capacitor that charges, the rush of current when the power comes on), signals that alternate, the figures of parts away from 25 \u00b0C, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
+/** What a run of a board with bodies does not model of their heat, after what it says of the rest (docs/specs/world-running.md, "In a board's report: heat"). */
+export const BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT = 'A body has one temperature through all of it, which its thermistors read at once, and it gives its heat to the air alone.';
+/** The time between two samples of a body's temperature in a report, in seconds, unless a request gives another. */
+export const BASEHALF_BOARD_RUN_EVERY = 0.1;
+/** The samples of a body in a report, at most, the first with them: a run that would take more takes them further apart. */
+export const BASEHALF_BOARD_RUN_SAMPLES_MOST = 201;
 
 /** A time in seconds as a report writes it: to a millionth. */
 function seconds(value: number): number {
@@ -602,7 +624,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		: undefined;
 	// The actuators, which a world the board runs in hears and holds (docs/specs/world-running.md). A board without one has
 	// nothing of them: it runs as before.
-	const actuators = new BaseHalfBoardActuators(circuit, options.world, currents?.worked === true, (kind, where, at, message, pins) => found({ kind, where, at: seconds(at), message }, pins));
+	const actuators = new BaseHalfBoardActuators(circuit, options.world, currents?.worked === true, (kind, where, at, message, pins) => found({ kind, where, at: seconds(at), message }, pins), options.ambient);
+	// The bodies are sampled at 0 and at each whole number of `every` from the start, at the end of a step of following time.
+	const heat = actuators.heat;
+	const everySteps = Math.max(1, Math.round((options.every ?? BASEHALF_BOARD_RUN_EVERY) * STEPS_A_SECOND));
+	heat?.sample();
 
 	// The parts on the I2C bus: all of them for the report, and on the bus those that can answer.
 	const chipPins = chipPart ? BASEHALF_BOARD_CHIP_PINS[chipPart.model.chip] : undefined;
@@ -799,6 +825,25 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		return logicChanged || bridgesChanged;
 	};
 
+	/** What the levels of the circuit were last worked out from, as one text: the chip's pins, what the other parts drive, and what is pressed. */
+	let levelsFrom: string | undefined;
+	const levelsKey = (states: ReadonlyMap<string, BaseHalfBoardPinState>): string => {
+		let key = '';
+		for (const does of states.values()) {
+			key += does[0];
+		}
+		for (const [part, does] of others) {
+			key += `|${part}`;
+			for (const [pin, what] of does) {
+				key += `,${pin}${what[0]}`;
+			}
+		}
+		key += '|';
+		for (const part of pressed) {
+			key += `${part},`;
+		}
+		return key;
+	};
 	const solveOnce = () => {
 		behind = false;
 		quietLevels.clear();
@@ -807,23 +852,29 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			states.set(pin, chip!.pin(pin));
 		}
 		pinStates = states;
-		// The circuit and the logic change each other until both rest: an output of logic may be an input of logic, and so
-		// is a bridge's.
-		state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
-		for (let round = 0; settleParts(); round++) {
-			if (round === ROUNDS) {
-				for (const each of logics) {
-					if (!each.stopped) {
-						each.stopped = true;
-						each.does.clear();
-						found({ kind: 'unsettled', where: each.part.name, at: seconds(now()), message: `The logic of "${each.part.name}" and the circuit around it do not come to rest: an output changes an input that changes it back, without a register between. It is stopped, and its outputs drive nothing.` }, []);
+		// The levels are worked out from what the chip's pins do, what the other parts drive, and what is pressed: a moment that
+		// changed none of it, as the end of a step where only time went on (D185), keeps them as they were.
+		const levels = levelsKey(states);
+		if (levels !== levelsFrom) {
+			// The circuit and the logic change each other until both rest: an output of logic may be an input of logic, and so
+			// is a bridge's.
+			state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
+			for (let round = 0; settleParts(); round++) {
+				if (round === ROUNDS) {
+					for (const each of logics) {
+						if (!each.stopped) {
+							each.stopped = true;
+							each.does.clear();
+							found({ kind: 'unsettled', where: each.part.name, at: seconds(now()), message: `The logic of "${each.part.name}" and the circuit around it do not come to rest: an output changes an input that changes it back, without a register between. It is stopped, and its outputs drive nothing.` }, []);
+						}
 					}
 				}
+				state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
+				if (round > ROUNDS) {
+					break;
+				}
 			}
-			state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
-			if (round > ROUNDS) {
-				break;
-			}
+			levelsFrom = levelsKey(states);
 		}
 		const at = now();
 		for (const { pins, ...finding } of state.findings) {
@@ -904,7 +955,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		busy++;
 		try {
 			if (natural && actuators.follows) {
-				actuators.follow(now(), part => currents?.motor(part));
+				actuators.follow(now(), part => currents?.motor(part), part => currents?.heater(part));
 			}
 			for (let round = 0; ; round++) {
 				for (const apply of pending.splice(0)) {
@@ -1278,7 +1329,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			ran,
 			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock } } : {},
 			...logics.length > 0 ? { logic: Object.fromEntries(logics.map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges }])) } : {},
-			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text })),
+			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text, ...line.sent > serialMost ? { sent: line.sent } : {} })),
 			...sent.length > 0 ? { serialIn: sent.map(each => ({ pin: chipPin(each.pin), at: each.at, text: each.text, taken: each.taken })) } : {},
 			lights: lightReport,
 			nets: netReport,
@@ -1289,8 +1340,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			...watched.size > 0 ? { watched: Object.fromEntries([...watched].map(([name, of]) => [name, { changes: of.changes, at: of.at }])) } : {},
 			...currents ? { currents: currents.report(ran) } : {},
 			...actuators.names.length > 0 ? { actuators: actuators.report(ran) } : {},
+			...heat ? { heat: heat.report(ran, everySteps / STEPS_A_SECOND, currents?.worked === true) } : {},
 			findings: findings.map(found => found.finding),
-			notModelled: currents?.worked ? BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST : BASEHALF_BOARD_RUN_NOT_MODELLED
+			notModelled: `${currents?.worked ? BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST : BASEHALF_BOARD_RUN_NOT_MODELLED}${heat ? ` ${BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT}` : ''}`
 		};
 	};
 
@@ -1362,6 +1414,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					runChip(stepEnds);
 					moment = stepEnds;
 					solve();
+					if (heat && (step - 1) % everySteps === 0) {
+						heat.sample();
+					}
 					continue;
 				}
 				if (!next || at > to) {
@@ -1419,6 +1474,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			const amps = now?.is === 'motor' ? currents?.motorAmps(part) : undefined;
 			return now && (amps !== undefined ? { ...now, amps } : now);
 		},
+		bodies: heat?.bodies ?? [],
+		body: name => heat?.now(name),
 		sense: (part, value, at) => {
 			if (reported) {
 				return;
@@ -1452,7 +1509,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
  * reported without a run.
  */
 export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, request: IBaseHalfBoardRunRequest, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunReport {
-	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, request.analog ? { ...options, analog: request.analog } : options);
+	// A body has 201 samples at most: a longer run takes them further apart, as a world's joints (docs/specs/world-running.md, "In a board's report: heat").
+	const every = Math.max(options.every ?? BASEHALF_BOARD_RUN_EVERY, Math.ceil(request.for / (BASEHALF_BOARD_RUN_SAMPLES_MOST - 1) * STEPS_A_SECOND) / STEPS_A_SECOND);
+	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, { ...options, every, ...request.analog ? { analog: request.analog } : {} });
 	const presses: { part: string; at: number; changed: boolean }[] = [];
 	// The moments a button changes or text is sent, in order; the chip runs from one to the next. At one moment a button is let go before one is pressed, and text is sent last.
 	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly text?: string; readonly pin?: string }[] = [

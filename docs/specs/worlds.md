@@ -198,6 +198,8 @@ it means to change.
   holds: which motor, stepper, or servo moves which joint, which switch,
   potentiometer, or encoder the joints set, and which object is a button
   that presses a board's button ([running a world](world-running.md#drives)).
+  `trails` say which point of which object leaves a trail while the world
+  runs, and while what ([running a world](world-running.md#trails), D185).
   `check`, `picture`, and `export` read them and leave them out.
 
 ### Steps that make a shape

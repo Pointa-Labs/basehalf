@@ -5,14 +5,15 @@
 
 import { Node } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE } from '../../basehalfWorlds/common/basehalfWorldFiles.js';
-import { BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalfWorlds/common/basehalfWorldFileReader.js';
+import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalfWorlds/common/basehalfWorldFileReader.js';
 import { BaseHalfWorldProfile } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
 import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
-import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
+import { BASEHALF_BOARD_BODY_FIELDS, BASEHALF_BOARD_HEAT_FIELDS, BASEHALF_BOARD_HEAT_MODELS, BASEHALF_BOARD_KELVIN } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
 
 /**
@@ -81,6 +82,9 @@ class BoardReader extends BaseHalfWorldFileReader {
 	private readonly files = new Map<string, BaseHalfBoardKicadFootprintReading>();
 	/** The board's rules, which a footprint file's own clearance is held against. */
 	private rules: IBaseHalfBoardRules = BASEHALF_BOARD_DEFAULT_RULES;
+	/** The bodies of the board by name, which a heater, a thermistor, and a fan name (docs/specs/world-running.md, "Bodies"), with the node of each. */
+	private readonly bodies = new Map<string, IBaseHalfBoardBody>();
+	private readonly bodyNodes = new Map<string, Node>();
 
 	constructor(text: string, private readonly footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles, set?: ReadonlyMap<string, number>) {
 		super(text, 'A board file', set, shared);
@@ -96,7 +100,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['board', 'shared', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets', 'open', 'pours']);
+		const top = this.fields(root, '', ['board', 'shared', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets', 'open', 'pours', 'bodies']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -149,6 +153,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 		const rulesNode = top.get('rules');
 		const rules = rulesNode ? this.readRules(rulesNode) : BASEHALF_BOARD_DEFAULT_RULES;
 		this.rules = rules ?? BASEHALF_BOARD_DEFAULT_RULES;
+		// The bodies before the parts, whose models name them.
+		const bodiesNode = top.get('bodies');
+		if (bodiesNode) {
+			this.readBodies(bodiesNode);
+		}
 
 		// A part's name is unique among parts and holes.
 		const names = new Set<string>();
@@ -260,10 +269,118 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 		}
 
+		// A body's name is no part's or hole's, so that what is found at it is told from what is found at a part.
+		for (const [name, node] of this.bodyNodes) {
+			if (names.has(name)) {
+				this.fail(`bodies.${name}`, node, `"${name}" is the name of a part or a hole of the board too: give the body a name of its own.`);
+			}
+		}
+
 		if (this.errors.length > 0 || !outline || !rules) {
 			return { errors: this.errors };
 		}
-		return { board: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, outline, thickness, rules, holes, parts, nets, open, ...pours ? { pours } : {} } };
+		return { board: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, outline, thickness, rules, holes, parts, nets, open, ...pours ? { pours } : {}, ...this.bodies.size > 0 ? { bodies: this.bodies } : {} } };
+	}
+
+	/**
+	 * The bodies of the board (docs/specs/world-running.md, "Bodies"): each by
+	 * its name, with its heat capacity and its loss to the air, both larger
+	 * than 0, and the highest temperature it takes and the one it starts at,
+	 * where the file gives them.
+	 */
+	private readBodies(node: Node): void {
+		const example = '{ "hotend": { "capacity": 13, "loss": 0.065, "most": 285 } }';
+		if (node.type !== 'object') {
+			this.fail('bodies', node, `"bodies" are the bodies the board's heaters heat and its thermistors read, each by its name: ${example}.`);
+			return;
+		}
+		for (const property of node.children ?? []) {
+			const key = property.children?.[0];
+			const value = property.children?.[1];
+			const name = String(key?.value);
+			const path = `bodies.${name}`;
+			if (!BASEHALF_WORLD_NAME.test(name)) {
+				this.fail(path, key ?? property, 'The name of a body is letters, digits, "-", and "_", and starts with a letter.');
+				continue;
+			}
+			if (this.bodies.has(name) || this.bodyNodes.has(name)) {
+				this.fail(path, key ?? property, `The body "${name}" is given twice.`);
+				continue;
+			}
+			this.bodyNodes.set(name, key ?? property);
+			if (!value || value.type !== 'object') {
+				this.fail(path, value ?? property, `A body is its figures in braces: ${example}.`);
+				continue;
+			}
+			const fields = this.fields(value, path, BASEHALF_BOARD_BODY_FIELDS);
+			if (!fields) {
+				continue;
+			}
+			const capacity = this.positive(fields, 'capacity', path, value);
+			const loss = this.positive(fields, 'loss', path, value);
+			// A temperature is above the absolute zero.
+			const temperature = (field: 'most' | 'start'): number | undefined | false => {
+				const valueNode = fields.get(field);
+				if (!valueNode) {
+					return undefined;
+				}
+				const degrees = this.number(valueNode, `${path}.${field}`);
+				if (degrees !== undefined && !(degrees > -BASEHALF_BOARD_KELVIN)) {
+					this.fail(`${path}.${field}`, valueNode, `"${field}" is a temperature in degrees Celsius, above ${-BASEHALF_BOARD_KELVIN}; it is ${degrees}.`);
+					return false;
+				}
+				return degrees ?? false;
+			};
+			const most = temperature('most'), start = temperature('start');
+			if (capacity !== undefined && loss !== undefined && most !== false && start !== false) {
+				this.bodies.set(name, { capacity, loss, ...most !== undefined ? { most } : {}, ...start !== undefined ? { start } : {} });
+			}
+		}
+	}
+
+	/** The body a heater heats, a thermistor reads, or a fan cools, by its name, which is one of the board's bodies. */
+	private bodyOf(node: Node, path: string): string | undefined {
+		if (node.type === 'string' && this.bodies.has(node.value)) {
+			return node.value;
+		}
+		const named = [...this.bodyNodes.keys()];
+		return this.fail(path, node, `"${path.slice(path.lastIndexOf('.') + 1)}" names a body of the board's "bodies", in quotes${named.length > 0 ? `; its bodies are ${quoted(named)}` : ', and the board has none: give it "bodies", as "bodies": { "hotend": { "capacity": 13, "loss": 0.065 } }'}.`);
+	}
+
+	/**
+	 * A thermistor's table, as its maker gives it (docs/specs/world-running.md,
+	 * "Heaters, thermistors, and fans"): at least two points, each a
+	 * temperature in degrees Celsius and the resistance there, the
+	 * temperatures rising and the resistances falling.
+	 */
+	private readThermistorTable(node: Node, path: string): readonly (readonly [number, number])[] | undefined {
+		if (node.type !== 'array' || (node.children ?? []).length < 2) {
+			return this.fail(path, node, '"table" is the maker\'s list of temperatures in degrees Celsius and the resistances there, at least two, the temperatures rising: [[25, 100000], [100, 6975], [200, 745]].');
+		}
+		const points: (readonly [number, number])[] = [];
+		for (const [index, child] of (node.children ?? []).entries()) {
+			const at = `${path}[${index}]`;
+			const pair = this.numbers(child, at, 2);
+			if (!pair) {
+				return undefined;
+			}
+			const [celsius, ohms] = pair;
+			const before = points[points.length - 1];
+			if (!(celsius > -BASEHALF_BOARD_KELVIN)) {
+				return this.fail(at, child, `A temperature of the table is in degrees Celsius, above ${-BASEHALF_BOARD_KELVIN}; it is ${celsius}.`);
+			}
+			if (!(ohms > 0)) {
+				return this.fail(at, child, `A resistance of the table is larger than 0; it is ${ohms}.`);
+			}
+			if (before && !(celsius > before[0])) {
+				return this.fail(at, child, `The temperatures of the table rise from point to point: ${celsius} comes after ${before[0]}.`);
+			}
+			if (before && !(ohms < before[1])) {
+				return this.fail(at, child, `The resistance of an NTC thermistor falls as it warms: ${ohms} ohms at ${celsius} \u00b0C is not below the ${before[1]} ohms at ${before[0]} \u00b0C.`);
+			}
+			points.push([celsius, ohms]);
+		}
+		return points;
 	}
 
 	/**
@@ -719,7 +836,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS];
+		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, ...BASEHALF_BOARD_HEAT_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -730,7 +847,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
 				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
-				button: ['between'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware']
+				button: ['between'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
+				...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
@@ -850,12 +968,49 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'motor': {
 				// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
-				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds'], ['noLoad']);
+				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'loss'], ['noLoad']);
 				const stall = given.stall ?? BASEHALF_BOARD_MOTOR.stall;
 				if (!wrong && (given.noLoad ?? BASEHALF_BOARD_MOTOR.noLoad) >= stall) {
 					return this.fail(`${path}.${given.noLoad !== undefined ? 'noLoad' : 'stall'}`, fields!.get(given.noLoad !== undefined ? 'noLoad' : 'stall')!, `A motor draws less turning free than held: "noLoad", its current with nothing on its shaft, is below "stall", its current with its shaft held, which is ${stall}.`);
 				}
-				return needs(BASEHALF_BOARD_MODEL_PINS.motor, 'A motor') && !wrong ? { is, ...given } : undefined;
+				// A fan names the body it cools and what it adds to its loss (docs/specs/world-running.md, "Heat").
+				const coolsNode = fields?.get('cools');
+				const cools = coolsNode ? this.bodyOf(coolsNode, `${path}.cools`) : undefined;
+				if (!wrong && coolsNode && given.loss === undefined) {
+					return this.fail(`${path}.cools`, coolsNode, 'A fan that cools a body gives the "loss" it adds to the body\'s at its "rpm", in watts for a kelvin: "cools": "hotend", "loss": 0.05.');
+				}
+				if (!wrong && !coolsNode && given.loss !== undefined) {
+					return this.fail(`${path}.loss`, fields!.get('loss')!, '"loss" is what a fan adds to the loss of the body it cools: give the body with "cools" too, as "cools": "hotend".');
+				}
+				return needs(BASEHALF_BOARD_MODEL_PINS.motor, 'A motor') && !wrong && (!coolsNode || cools !== undefined) ? { is, ...given, ...cools !== undefined ? { cools } : {} } : undefined;
+			}
+			case 'heater': {
+				// Heat (docs/specs/world-running.md, "Heaters, thermistors, and fans"): its resistance, its rating, and its body.
+				const given = figures(['ohms', 'watts', 'volts']);
+				const bodyNode = fields?.get('body');
+				const body = bodyNode ? this.bodyOf(bodyNode, `${path}.body`) : this.fail(path, node, 'A heater names the body it heats: { "is": "heater", "watts": 40, "volts": 12, "body": "hotend" }.');
+				if (!wrong && given.ohms !== undefined && given.watts !== undefined && given.volts !== undefined) {
+					return this.fail(path, node, 'A heater gives its "ohms", or the "watts" it is made for at its "volts": all three say its resistance twice. Give its "watts" beside its "ohms" for its rating.');
+				}
+				if (!wrong && given.ohms === undefined && (given.watts === undefined || given.volts === undefined)) {
+					return this.fail(path, node, 'A heater gives its resistance: its "ohms", or the "watts" it is made for at the "volts" it is made for, as { "is": "heater", "watts": 40, "volts": 12, "body": "hotend" }.');
+				}
+				return body !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.heater, 'A heater') && !wrong ? { is, body, ...given } : undefined;
+			}
+			case 'thermistor': {
+				const given = figures(['ohms', 'beta']);
+				const bodyNode = fields?.get('body');
+				const body = bodyNode ? this.bodyOf(bodyNode, `${path}.body`) : undefined;
+				const tableNode = fields?.get('table');
+				const table = tableNode ? this.readThermistorTable(tableNode, `${path}.table`) : undefined;
+				if (!wrong && tableNode && (given.ohms !== undefined || given.beta !== undefined)) {
+					return this.fail(`${path}.table`, tableNode, '"table" takes the place of "ohms" and "beta": give the maker\'s table, or its resistance at 25 \u00b0C and its beta.');
+				}
+				if (!wrong && !tableNode && (given.ohms === undefined || given.beta === undefined)) {
+					return this.fail(path, node, 'A thermistor gives its "ohms" at 25 \u00b0C and its "beta", or its maker\'s "table" of temperatures and resistances: { "is": "thermistor", "ohms": 100000, "beta": 3950, "body": "hotend" }.');
+				}
+				return needs(BASEHALF_BOARD_MODEL_PINS.thermistor, 'A thermistor') && !wrong && (!bodyNode || body !== undefined) && (!tableNode || table !== undefined)
+					? { is, ...body !== undefined ? { body } : {}, ...given, ...table ? { table } : {} } : undefined;
 			}
 			case 'bridge': {
 				const given = figures(['ohms', 'amps']);

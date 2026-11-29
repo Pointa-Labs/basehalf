@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
+import { BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardBody, IBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
 import { BaseHalfBoardChipMaker, IBaseHalfBoardChip } from '../../common/basehalfBoardRun.js';
 
 /**
@@ -64,8 +64,8 @@ export function playedChip(pins: readonly string[], every: number, play: (cycle:
 	};
 }
 
-/** A circuit from parts written as their model and the net of each pin, with the figures of a supply where it has one. */
-export function circuitOf(parts: Record<string, [BaseHalfBoardModel, Record<string, string>]>, figures: Record<string, { readonly ohms: number }> = {}): IBaseHalfBoardCircuit {
+/** A circuit from parts written as their model and the net of each pin, with the figures of a supply where it has one, and the bodies its heaters heat. */
+export function circuitOf(parts: Record<string, [BaseHalfBoardModel, Record<string, string>]>, figures: Record<string, { readonly ohms: number }> = {}, bodies?: Record<string, IBaseHalfBoardBody>): IBaseHalfBoardCircuit {
 	const nets = new Set<string>();
 	const built = Object.entries(parts).map(([name, [model, pins]]) => {
 		Object.values(pins).forEach(net => nets.add(net));
@@ -81,5 +81,5 @@ export function circuitOf(parts: Record<string, [BaseHalfBoardModel, Record<stri
 			default: return [];
 		}
 	}));
-	return { parts: built, nets: [...nets], ...built.some(part => part.model.is === 'supply') ? { electrical: { parts: electrical, unknown: [] } } : {} };
+	return { parts: built, nets: [...nets], ...built.some(part => part.model.is === 'supply') ? { electrical: { parts: electrical, unknown: [] } } : {}, ...bodies ? { bodies: new Map(Object.entries(bodies)) } : {} };
 }

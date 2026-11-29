@@ -4,8 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves } from './basehalfBoardActuators.js';
-import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
+import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 
 /**
@@ -69,12 +70,12 @@ const OVER = 1 + 1e-9;
  * (docs/specs/world-running.md, "Actuators on a board"): a motor's winding
  * and its turning, a switch of a bridge, what a stepper or a servo draws, a
  * MOSFET that conducts, a half of a potentiometer, and a closed contact of
- * an encoder.
+ * an encoder; and the parts of heat ("Heat"): a heater and a thermistor.
  */
 interface ITag {
 	readonly part: string;
 	readonly pin?: string;
-	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact';
+	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact' | 'heater' | 'thermistor';
 }
 
 /** The actuators and the sensed parts of a board, as the currents take them, each with its figures. */
@@ -86,6 +87,9 @@ interface IActuated {
 	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number }[];
 	readonly potentiometers: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number }[];
 	readonly encoders: readonly IBaseHalfBoardCircuitPart[];
+	/** A heater, with its ohms and its rating where it has one; a thermistor, whose ohms follow its body (docs/specs/world-running.md, "Heat"). */
+	readonly heaters: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly rating: number | undefined }[];
+	readonly thermistors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number }[];
 }
 
 /** A part whose pins drive: the microcontroller, or a clock, a reset, logic, or a part on the I2C bus. */
@@ -107,6 +111,8 @@ interface IState {
 	readonly lit: ReadonlySet<string>;
 	/** Each motor that carries a current: the voltage across it, from its pin 1 to its pin 2, and the current it carries that way. */
 	readonly motors?: ReadonlyMap<string, { readonly volts: number; readonly amps: number }>;
+	/** Each heater's power, in watts, which heats its body for the time the run is in the state. */
+	readonly heaters?: ReadonlyMap<string, number>;
 }
 
 /** The most a part or a pin carried, with its power then, and the time of the state. */
@@ -242,7 +248,7 @@ export class BaseHalfBoardCurrents {
 		this.ambient = setup.ambient ?? BASEHALF_BOARD_AMBIENT;
 		this.worked = electrical.unknown.length === 0;
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
-		const actuated: { [K in keyof IActuated]: IActuated[K][number][] } = { motors: [], bridges: [], draws: [], mosfets: [], potentiometers: [], encoders: [] };
+		const actuated: { [K in keyof IActuated]: IActuated[K][number][] } = { motors: [], bridges: [], draws: [], mosfets: [], potentiometers: [], encoders: [], heaters: [], thermistors: [] };
 		this.actuated = actuated;
 		for (const part of circuit.parts) {
 			for (const [pin, node] of part.nodes) {
@@ -277,6 +283,20 @@ export class BaseHalfBoardCurrents {
 					break;
 				case 'encoder':
 					actuated.encoders.push(part);
+					break;
+				// The parts of heat (docs/specs/world-running.md, "Heat"): a heater is its resistance, and a thermistor the one its
+				// body's temperature gives it, which the actuators keep as a variable of the state.
+				case 'heater': {
+					const heater = baseHalfBoardHeaterFigures(model);
+					actuated.heaters.push({ part, ...heater });
+					if (heater.rating === undefined) {
+						this.notes.set(part.name, ['Its rating is not known, so it is held to none: give the "watts" it is made for, or the "volts" beside its "ohms".']);
+					}
+					break;
+				}
+				case 'thermistor':
+					// Its resistance in the air of the run, where nothing gives the state its own.
+					actuated.thermistors.push({ part, ohms: baseHalfBoardThermistorOhms(model, setup.ambient ?? BASEHALF_BOARD_AMBIENT) });
 					break;
 				case 'supply': {
 					this.supplies.push(part);
@@ -409,6 +429,11 @@ export class BaseHalfBoardCurrents {
 		return this.current?.motors?.get(part)?.amps;
 	}
 
+	/** The power of a heater in the state the run is in, in watts: nothing where the state is not worked out. */
+	heater(part: string): number | undefined {
+		return this.current?.heaters?.get(part);
+	}
+
 	/** How many states were worked out so far. */
 	get solved(): number {
 		return this.workedStates;
@@ -506,6 +531,12 @@ export class BaseHalfBoardCurrents {
 				}
 			}
 		}
+		for (const { part, ohms } of this.actuated.heaters) {
+			all.push({ element: { is: 'resistor', a: nodeOf(part, '1'), b: nodeOf(part, '2'), ohms }, tag: { part: part.name, role: 'heater' } });
+		}
+		for (const { part, ohms } of this.actuated.thermistors) {
+			all.push({ element: { is: 'resistor', a: nodeOf(part, '1'), b: nodeOf(part, '2'), ohms: variables?.get(part.name) ?? ohms }, tag: { part: part.name, role: 'thermistor' } });
+		}
 		for (const driver of this.drivers) {
 			const part = driver.part;
 			const vcc = nodeOf(part, 'VCC'), gnd = nodeOf(part, 'GND');
@@ -584,8 +615,9 @@ export class BaseHalfBoardCurrents {
 		// The lights this state lights by their current, and those its levels light that carry too little to be seen.
 		const lit = new Set<string>();
 		const dim: number[] = [];
-		// What the run asks of each motor: the voltage across it and its current.
+		// What the run asks of each motor: the voltage across it and its current; and the power of each heater.
 		const motors = new Map<string, { volts: number; amps: number }>();
+		const heaters = new Map<string, number>();
 		// A MOSFET whose levels would have it conduct and whose gate is below what it conducts from is said beside it.
 		for (const { part, volts } of mosfets) {
 			if (byLevels.has(part.name) && !conducting.has(part.name)) {
@@ -664,6 +696,16 @@ export class BaseHalfBoardCurrents {
 				case 'mosfet':
 					carried.set(tag.part, { amps: Math.abs(amps), watts: undefined });
 					break;
+				case 'heater':
+				case 'thermistor': {
+					// What it turns into heat, as a resistor does: a heater's heats its body.
+					const watts = element.is === 'resistor' ? amps * amps * element.ohms : 0;
+					carried.set(tag.part, { amps: Math.abs(amps), watts });
+					if (tag.role === 'heater') {
+						heaters.set(tag.part, watts);
+					}
+					break;
+				}
 				case 'potentiometer':
 				case 'contact':
 					// Two halves, or two contacts: the more of the two.
@@ -729,7 +771,7 @@ export class BaseHalfBoardCurrents {
 				volts.set(node, value);
 			}
 		}
-		return { supplies: supplied, volts, lit, ...motors.size > 0 ? { motors } : {} };
+		return { supplies: supplied, volts, lit, ...motors.size > 0 ? { motors } : {}, ...heaters.size > 0 ? { heaters } : {} };
 	}
 
 	/** Holds each part of a state to its ratings. */
@@ -772,6 +814,15 @@ export class BaseHalfBoardCurrents {
 				const mosfet = this.actuated.mosfets.find(each => each.part.name === tag.part)!;
 				if (now.amps > mosfet.amps * OVER) {
 					this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(now.amps)}, above its most current of ${ampsText(mosfet.amps)}. A MOSFET made for more, or less on it, keeps it in its rating.`);
+				}
+			} else if (tag.role === 'heater' && !this.said.has(`over|${tag.part}`)) {
+				// A heater above the power it is made for (docs/specs/world-running.md, "What is found").
+				const heater = this.actuated.heaters.find(each => each.part.name === tag.part)!;
+				if (heater.rating !== undefined && (now.watts ?? 0) > heater.rating * OVER) {
+					const model = heater.part.model as Extract<BaseHalfBoardModel, { is: 'heater' }>;
+					const made = model.watts !== undefined && model.volts !== undefined ? `, made for ${wattsText(model.watts)} at ${voltsText(model.volts)}` : model.watts === undefined ? `, the power of its ${voltsText(model.volts!)} across its ${figure(heater.ohms)} ohms` : '';
+					const across = element.is === 'resistor' ? (volt(element.a) ?? 0) - (volt(element.b) ?? 0) : 0;
+					this.find(findings, 'over rating', tag.part, [], `${tag.part} turns ${wattsText(now.watts!)} into heat with ${voltsText(Math.abs(across))} across it, above its rating of ${wattsText(heater.rating)}${made}. A heater made for the voltage it is given, or a lower supply, keeps it in its rating.`);
 				}
 			}
 		});
@@ -991,7 +1042,7 @@ export class BaseHalfBoardCurrents {
 				continue;
 			}
 			const most = this.most.get(part.name) ?? { amps: 0, watts: undefined, at: undefined };
-			const heats = part.model.is === 'resistor' || part.model.is === 'led' || part.model.is === 'regulator';
+			const heats = part.model.is === 'resistor' || part.model.is === 'led' || part.model.is === 'regulator' || part.model.is === 'heater' || part.model.is === 'thermistor';
 			const pins: Record<string, IBaseHalfBoardRunPinCurrent> = {};
 			for (const [pin, of] of this.pinsMost.get(part.name) ?? []) {
 				const note = this.pinNotes.get(part.name)?.get(pin);

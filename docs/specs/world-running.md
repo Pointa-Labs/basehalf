@@ -1,9 +1,13 @@
 # Running a world
 
 Status: Draft (2026-11-30; the first part: joints, actuators on a board,
-drives, senses, controls, the run of a world as a runner, and the command.
-The world view plays a run in a later part.)
-Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30)
+drives, senses, controls, the run of a world as a runner, and the command;
+the same day, the second part, D185: heat, with a heater, a thermistor, and
+the body they are in, and a fan that cools it, and the trail a point of an
+object leaves while a joint feeds. The world view plays a run in a later
+part.)
+Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
+[D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30)
 Related: [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -34,6 +38,13 @@ parameters, and a board ran alone: its firmware lit lights and read buttons,
 and nothing of the board could turn a motor, and nothing in the world could
 press a switch. A machine is the two together.
 
+A low-cost 3D printer needs one thing more than motors and switches: heat.
+Its hot end and its bed are heated through a MOSFET, read back by
+thermistors on pins the chip measures, and cooled by fans, and its firmware
+holds a temperature. And what it made is the path of its nozzle while it fed
+filament, which a person and an agent need to see. Before D185 a run had no
+temperature that a part could follow, and a world kept no path of a point.
+
 ## Goals
 
 - A world file says which actuator of which board moves which joint, and how
@@ -48,6 +59,14 @@ press a switch. A machine is the two together.
 - The same files and request give the same report.
 - The run is a runner that the window will advance in step with real time,
   as it advances a board's.
+- A board file says what a heater and a thermistor are and which body each
+  is in, with the body's heat capacity, its loss to the air, and the highest
+  temperature it takes, and which fan cools it; an agent reads each body's
+  temperature over the run, each heater's share of time on and the energy
+  it used, and what was too hot ([heat](#heat)).
+- A world file says which point of which object leaves a trail, and while
+  what; an agent reads each trail's length, its box, its layers by height,
+  and its path ([trails](#trails)).
 
 ## Non-goals
 
@@ -55,14 +74,17 @@ Meant, each with its own part of this specification first:
 
 - The world view playing a run: Run and Stop in the world view, the bodies
   posed from the joints' values in each frame, a control pressed with the
-  pointer, the lights of a board drawn lit in the world, and the findings in
-  the strip ([what the view does next](#what-the-view-does-next)).
+  pointer, the lights of a board drawn lit in the world, the trails drawn as
+  they grow, and the findings in the strip
+  ([what the view does next](#what-the-view-does-next)).
 - Senses by two bodies that touch: a part that presses a switch where it
   meets it, a light barrier that a body breaks. They need the kernel at each
   moment; a sense here is a condition of joints.
-- Heat: a heater that a transistor switches, the temperature of a body, and a
-  thermistor that reads it. It is added at the one place where a part's
-  state follows time ([the run](#the-run)), without a second mechanism.
+- Heat that flows from one body to another (a heat break between a hot end
+  and its heat sink, a bed that warms the air of an enclosure), a body
+  heated or read by two boards, and the heat of a motor or a driver.
+- What a trail lays: the width and the height of the filament, its volume,
+  and the solid it makes.
 - Masses, forces, and friction of what moves: a motor that slows under a
   load, a belt that slips by its friction, a stepper that loses steps because
   it is stepped faster than its torque allows.
@@ -271,6 +293,220 @@ two outputs.
   report's currents say so beside it, from when.
 - Above `amps` it is the finding `over rating`, as a bridge's output is.
 
+## Heat
+
+A board may heat a body and read its temperature back: a heater that a
+MOSFET switches, the body the heater is in, a thermistor in the same body
+on a pin the chip measures, and a fan that cools the body. The firmware
+holds the temperature, as it holds anything: the run gives the body the
+heat the circuit puts into it and takes what it loses, and the chip reads
+the divider of the thermistor as it reads any voltage
+([running a board, "What the chip measures"](board-running.md#what-the-chip-measures)).
+
+### Bodies
+
+A board file may have `bodies`: each a body that the board's heaters heat,
+its thermistors read, and its fans cool, by its name.
+
+```json
+"bodies": {
+  "hotend": { "capacity": 13, "loss": 0.065, "most": 285 },
+  "bed": { "capacity": 350, "loss": 1, "most": 110, "start": 55 }
+}
+```
+
+- `capacity` is the heat that warms the body by a degree, in joules for a
+  kelvin: its mass in grams times the heat of its material, 0.9 for
+  aluminium, 0.38 for brass, 0.84 for glass. It is larger than 0.
+- `loss` is the heat the body gives to the air for each degree it is warmer
+  than the air, in watts for a kelvin: the power it needs to stay at a
+  temperature, over that temperature less the air's. It is larger than 0.
+- `most` is the highest temperature the body takes, in degrees Celsius,
+  above which a part of it fails: a liner of PTFE, a glue, a plastic. A body
+  without `most` is held to no temperature.
+- `start` is the body's temperature at the start of a run, in degrees
+  Celsius: the air's unless given. A run that is not about the heat-up
+  starts a bed, which takes minutes to heat, where it is warm.
+- The air is the run's, `ambient`: 25 °C unless the request gives another
+  ([running a board, "The command for agents"](board-running.md#the-command-for-agents)).
+- Each figure is a number or an expression of the file's parameters, as a
+  resistor's `ohms` is, so `set` runs one file with another body. `most` and
+  `start` are above −273.15. A body's name is a name as a part's is, and no
+  part or hole of the board has it. A field a body does not have, a figure
+  that is out of its range, and a body that is not an object are errors of
+  the file at their place.
+- None of these has a figure of its own: a block of a hot end and a bed
+  differ by tens of times in each, and a typical figure would hide one the
+  file forgot.
+- **Where a body is.** A body is its board's: the board's heaters,
+  thermistors, and fans name it, and a board runs its heat alone, with
+  `basehalf --board`, as it does in a world. The object of a world that is
+  the hot end is its shape; its heat is in the board file, beside the parts
+  on the wires that lead to it, as a motor's model is.
+
+### Heaters, thermistors, and fans
+
+| `is` | Pins it needs | Fields | What it does |
+| --- | --- | --- | --- |
+| `heater` | pads 1 and 2 | `body`, the body it heats; its resistance, `ohms`, or `watts` at `volts`, the power it is made for at the voltage it is made for; its rating, `watts`, or the power `ohms` give at `volts` | a resistance that turns its power into the heat of its body: a heater cartridge, a bed |
+| `thermistor` | pads 1 and 2 | `body`, the body it reads, or none for the air; `ohms`, its resistance at 25 °C, with `beta`, its B constant in kelvin; or `table`, its maker's resistances at temperatures | an NTC thermistor: a resistance that falls as its body warms |
+
+- **A heater** is a resistance in the circuit, between its pads 1 and 2,
+  and carries a level weakly in the levels of the circuit, as a resistor
+  does. Where the currents are worked out
+  ([running a board, "The currents of a run"](board-running.md#the-currents-of-a-run)),
+  its power in a state is its current squared times its ohms, and that
+  power heats its body for the time the run is in that state. So a MOSFET
+  that the firmware switches heats the body while it conducts, and a wave
+  on its gate heats it by the time of each of its states. On a board whose
+  currents are not worked out, a heater gives no heat, and the report says
+  why.
+- A heater gives `ohms`, or `watts` and `volts`, the way a maker gives a
+  cartridge: "12 V 40 W" is `"watts": 40, "volts": 12`, 3.6 ohms. Its
+  rating is `watts`, or with `ohms` and `volts` the power of `volts` across
+  `ohms`; with `ohms` alone it has none, and `currents` says so beside it.
+  A heater that gives all three, or `watts` or `volts` alone, is an error
+  of the file at the model. Its resistance does not change with its
+  temperature.
+- **A thermistor** is a resistance between its pads 1 and 2 that follows the
+  temperature of the body it reads. By its beta, at *T* kelvin (*t* °C is
+  *t* + 273.15 K) its resistance is `ohms` × e^(`beta` × (1/*T* − 1/298.15)):
+  a thermistor of 100 kΩ and a beta of 3950 is 100 kΩ at 25 °C, 6.98 kΩ at
+  100 °C, 2.00 kΩ at 150 °C, and 745 Ω at 200 °C. A beta that a maker
+  gives between 25 °C and 50 °C, or 85 °C, is taken as the beta at every
+  temperature. A `table` is the maker's list of temperatures and the
+  resistances there, in the form `[[25, 100000], [100, 6975], [200, 745]]`:
+  between two of its temperatures the logarithm of the resistance is a
+  straight line
+  against 1/*T*, which is the beta of those two points, and beyond its ends
+  the line of its two last points goes on. A table has at least two points,
+  its temperatures rising and its resistances falling; with `table`,
+  neither `ohms` nor `beta` is given, and without it both are.
+- A thermistor without `body` reads the air of the run: one that has come
+  off its body, or one that measures the air.
+- A thermistor carries a level weakly, as a resistor does. A pin the chip
+  measures on its divider reads the voltage the currents put there
+  ([what the chip measures](board-running.md#what-the-chip-measures)): with
+  a pull-up of 4.7 kΩ from 5 V, the thermistor of 100 kΩ and 3950 above
+  reads 978 of 1024 at 25 °C, 611 at 100 °C, and 140 at 200 °C.
+- **The cost of a temperature that moves.** The circuit is worked out again
+  where a thermistor's resistance has changed by more than a thousandth of
+  what the circuit was last worked out with. On a divider that the chip
+  reads against its own supply, a thousandth of the thermistor's resistance
+  moves the reading by a quarter of a step at most: the reading *N* of
+  1024 steps of a divider of a pull-up *R*p and a thermistor *R* moves by
+  1024 × *R* × *R*p / (*R* + *R*p)² for each change of the logarithm of
+  *R*, at most 256 where *R* is *R*p, and a thousandth of that is 0.26 of a
+  step. Read against 1.1 V from a divider of 5 V, where it reads below 1023,
+  it is 0.8 of a step at most. A thermistor of 100 kΩ and a beta of 3950
+  that warms from 25 °C to 200 °C is worked out again 4,902 times at most on
+  the way, the logarithm of its resistance falling by 4.9 and by more than
+  a thousandth between two workings out: in a hot end of 13 J/K heated by
+  38.9 W, 4,714 times, a solve of the circuit for each.
+- **A fan that cools.** A `motor` may cool a body: `cools` names the body,
+  and `loss` is what the fan adds to the body's loss at its `rpm`, in watts
+  for a kelvin. It adds that in proportion to its speed, half of it at half
+  its speed and none while it stands: `"cools": "hotend", "loss": 0.05`. A
+  fan is a motor of the table above with its own figures: a fan of 12 V
+  draws a tenth of an ampere or so and comes to its speed in about a
+  second, which its `seconds` say. It is switched by a MOSFET, and its
+  speed follows a wave on the gate as any motor's does. `loss` without `cools`, `cools` without
+  `loss`, and a body that is none of the board's are errors of the file.
+- A heater or a fan whose body is none of the board's, and a thermistor's
+  `body` that is none, are errors of the file at the model's `body` or
+  `cools`, with the bodies there are.
+
+### How a body follows time
+
+At each moment that a motor's speed is followed, at each change of the
+board's circuit and at the end of each step of a millisecond
+([the run](#the-run)), each body is followed from the moment before. Over
+that time its heaters gave the power *P* of the state the circuit was in,
+and it lost *G*, its `loss` and that of its fans at their speed over that
+time; with both as they were, it goes from *T*0 the way of the closed form
+
+*T*(*t*) = *T*∞ + (*T*0 − *T*∞) × e^(−*t* × *G* / *C*), with *T*∞ = *T*air + *P* / *G*,
+
+where *C* is its `capacity`: it comes 63% of the way to *T*∞ in *C* / *G*
+seconds. That is exact for each span, so a wave on a heater's gate heats
+it by each of its states, and a run is the same however it is advanced.
+
+- Worked by hand: a body of 13 J/K and 0.065 W/K, heated from 25 °C by a
+  cartridge of 12 V and 40 W through a MOSFET of 0.05 ohms, has 38.9 W:
+  it would come to 623.6 °C, with a time constant of 200 s, and reaches
+  200 °C after 69.2 s. Holding 200 °C takes 11.4 W, 29% of the time on.
+- After its body is followed, each thermistor of it takes its resistance at
+  the new temperature, which the circuit is worked out with when it has
+  changed by more than a thousandth ([above](#heaters-thermistors-and-fans)).
+- A body's temperature is one, the same through all of it, and a
+  thermistor reads it at once, with no lag of its own and no heat of its
+  own current.
+
+### What is found
+
+- **`too hot`**, at the body: its temperature passed its `most`, at the
+  moment worked out within the span it passed it in, by the closed form.
+  The message gives the body, its `most`, the time, the power its heaters
+  gave it then and the temperature that would hold it at, and what reads
+  it: the thermistors of the body, or that none does, and the fix. The hot
+  end of the worked example above, its heater left on, says: "hotend is
+  above 285 °C, the most it takes, from 113.944502 s: its heater J5 gives
+  it 38.9 W, which would hold it at 624 °C. The thermistor J6 reads it.
+  Firmware that switches the heater off below 285 °C keeps it there." A
+  body that no thermistor reads says so in place of the thermistor: "No
+  thermistor reads it, so the firmware cannot tell its temperature: a
+  thermistor whose "body" is "hotend", on a pin the chip measures, lets
+  it." It is found once at each body, as every finding is at its place,
+  and a body that starts above its `most` is found at 0.
+- **`over rating`**, at a heater: a state in which it turns into heat more
+  than its rating, as a resistor above its `watts` is: a cartridge of 12 V
+  and 40 W on 24 V turns 160 W into heat while it is on. The fix is a heater
+  made for its supply, or a lower supply.
+- **What is not a finding.** A heater left on while its thermistor reads
+  the air, as one that has come off its body, or another body: the run
+  does not know what temperature a firmware means to hold, and finding that
+  a thermistor does not follow its heater is the firmware's (what the
+  firmware of printers calls the protection from thermal runaway). What the
+  run finds is the body above its `most` when it gets there, and nothing of
+  a body without `most`. A body that does not reach the temperature its
+  firmware asks, for want of power, and a heater that is on all the time,
+  are no findings: the report says how hot the body came and how long the
+  heater was on.
+
+### In a board's report: heat
+
+A board with bodies, run by `basehalf --board` with `run` or in a world, has
+`heat` in its report. The hot end of the tests, a block of 2 J/K held at
+150 °C by its firmware for 12 s:
+
+```json
+"heat": {
+  "every": 0.1,
+  "bodies": { "hotend": { "start": 25, "end": 150.83, "least": 25, "most": 150.97, "at": 8.626713, "samples": [25, 26.93, 28.87, "…"] } },
+  "heaters": { "J5": { "body": "hotend", "on": 0.687, "joules": 321 } }
+}
+```
+
+- `every` is the time between two samples, in seconds: the world's, in a
+  world, and in a run of a board alone the request's `every`, 0.1 unless
+  given, further apart for a run of more than 20 s, so that a body has 201
+  samples at most, as a joint has.
+- `bodies` has each body by its name, in the order of the file: its `start`
+  and `end`, the `least` and the `most` it was, with the time `at` it was
+  `most` first, and `samples`, its temperature at 0, `every`, twice `every`,
+  and so on. A temperature is given to a hundredth of a degree.
+- `heaters` has each heater by its part: its `body`, `on`, the share of the
+  run's time it carried a current, to a thousandth, and `joules`, the energy
+  it turned into heat, to three figures. A heater's most current and power
+  are in `currents`, as every part's are.
+- A board whose currents are not worked out has a `note` in `heat`: "The
+  currents of the board are not worked out, so its heaters gave no heat, and
+  a pin on a thermistor read what the request gave it: the currents need a
+  supply, and every resistor its ohms."
+- The `notModelled` of a board with bodies ends with one more sentence: "A
+  body has one temperature through all of it, which its thermistors read at
+  once, and it gives its heat to the air alone."
+
 ## Drives
 
 A drive links an actuator of a board the world holds to a joint, with how
@@ -396,6 +632,70 @@ world view, which presses a `button` of a board while it is held.
 - A part that a person presses and a sense closes is pressed while either
   holds it.
 
+## Trails
+
+A point of an object may leave a trail while the world runs: the tip of a
+nozzle while its extruder feeds filament, a pen while it is down, a glue
+gun, a cutter. The run records the path of the point where the world's
+placements put it at the joints' values, and the report says what the
+trail is.
+
+```json
+"trails": [{ "object": "nozzle", "point": [0, 0, 0], "while": "e" }]
+```
+
+- `object` names an object of the world's own file. An object makes one
+  trail at most.
+- `point` is the point of the object, in its own coordinates: those its
+  `at`, `rotate`, and `turn` move, `[0, 0, 0]` unless given. A nozzle whose
+  tip is 30 mm below its origin is `[0, 0, -30]`. The point goes where the
+  object's placement puts it at the joints' values, as the view poses the
+  object for a joint's slider (D181): its `at`, `rotate`, and `turn` worked
+  out again from the joints and from the parameters worked out from them.
+- `while` says when the trail is made:
+  - the name of a joint, for while it moves forward, the way its value
+    grows: the filament an extruder feeds, a spindle that turns. The way of
+    the point from one forward move of the joint to the next is the trail
+    where the two are 10 ms apart or less; a pause of more than 10 ms, or a
+    move back, as a retraction, ends a stretch of it, as a joint's `moves`
+    end ([the report](#the-command-for-agents)). The way after the last
+    forward move of a stretch is not the trail: it is the travel to where
+    the next begins.
+  - a condition of the joints, written as a sense's `closed` is, for while
+    it holds: a pen that is down on the paper at 0, `"pen <= 0"`. A stretch
+    begins where it begins to hold and ends where it last held; the point
+    is followed wherever the joints take it while it holds, so a pen lifted
+    through a band of `"pen <= 1"` draws a piece of 1 mm up and down.
+- **Each stretch is a polyline** of the path. The path keeps a point where
+  the way turns, and every point of the way is within 0.05 mm of the
+  polyline that is kept: the rule of Douglas and Peucker, on pieces of
+  4,096 points of a long stretch, with a point where two pieces meet left
+  out where it lies on the line between its neighbours. So the steps of a
+  stepper finer than that are smoothed out of the path, as the mechanics
+  smooth them (a sixteenth step of an axis on a belt of 40 mm a turn is
+  0.0125 mm), and a straight line is two points: a diagonal of 20 mm each
+  way, its steps of x and y in turn, is 28.284 mm, where the steps' own way
+  is 40 mm. A stretch in which the point does not move, as filament fed
+  while the nozzle stands, is a polyline of one point.
+- The trail's length is the length of the polylines kept; its box is that
+  of every point of its way.
+- **Layers.** A layer is the trail at one height: the pieces of its
+  polylines whose two ends are at one height `z` to a thousandth of a
+  millimetre, by that height. A piece that rises or falls is in none, as a
+  path that climbs while it is made.
+- The runner keeps the first 100,000 points of a trail's path, which the
+  view draws; the length, the box, and the layers hold all of it.
+- A trail is worked out again whenever a joint it reads moves: a joint of
+  its object's placement, or one a parameter of the placement is worked out
+  from, and the joint or the joints of its `while`. When one actuator moves
+  several joints, the trail takes the point once, after all of them moved.
+- An error of the file, each at its place: an object that is none of the
+  file's, two trails of one object, a `point` that is no list of three
+  numbers, a `while` that is neither a parameter of the file's own nor a
+  condition, a condition that cannot be worked out, and a field the trail
+  does not have. A trail whose joint no drive moves is never made, which is
+  no error: its length is 0.
+
 ## The run
 
 A world runs every board it holds, each with its firmware, its own logic,
@@ -416,13 +716,17 @@ joints, on one time base.
   step changes at the end of the step: two boards meet only through the
   world, and what a later board does reaches an earlier one a step late at
   most.
-- **What follows time.** A DC motor's speed and a servo's angle are followed
-  at each change of their board's circuit and at the end of each step: from
-  one such moment to the next, the motor's speed follows the circuit as it was
-  in that time, so a wave on a bridge's input drives a motor by each of its
-  edges. This is the one place where a part's state follows time: a heated
-  body's temperature is added here, read by a thermistor as a sense's wiper
-  is read.
+- **What follows time.** A DC motor's speed, a servo's angle, and a body's
+  temperature are followed at each change of their board's circuit and at
+  the end of each step: from one such moment to the next, the motor's speed
+  follows the circuit as it was in that time, so a wave on a bridge's input
+  drives a motor by each of its edges, and a body takes the heat of the
+  state its heaters were in, with the loss of its fans at their speed then
+  ([how a body follows time](#how-a-body-follows-time)). This is the one
+  place where a part's state follows time; a thermistor takes its body's
+  temperature there, as a sense's wiper is taken where its joint moves.
+- **Trails.** A trail takes its point at the moment a joint it reads moves,
+  after the senses of that moment ([trails](#trails)).
 - **The start.** At 0 every sense is worked out from the joints as the file
   has them, before anything runs: a switch whose carriage stands at its end is
   closed from the start.
@@ -445,6 +749,10 @@ The run is a runner, as a board's is
 - At any moment it says the joints' values, by their names, together, which
   is what poses the world's bodies; each board's lights, serial text, and
   runner; each actuator's motion; each sense's state; and the findings.
+- At any moment it says each trail's path so far, the polylines kept with
+  the stretch that is being made, its length, and whether it is being made
+  now, which is what the view draws; and each board's runner says the
+  temperature of each of its bodies now.
 - `report()` ends it and says what the run did.
 
 ### What the view does next
@@ -455,7 +763,8 @@ window's worker in step with real time, as a board's run is
 Run and Stop in the view; in each frame, the bodies posed from the joints'
 values, as the view poses them for a joint's slider (D181), without a build
 where the joints only move them; a control pressed and held with the pointer;
-the lights of a board in the world drawn lit; the time, how far it is behind,
+the lights of a board in the world drawn lit; each trail drawn as it grows,
+from the runner's path so far; the time, how far it is behind,
 the serial text, and the findings in the strip; and a new start when a file
 of the run changes. The worker's bundle can hold the runner
 ([the engine and where it is](#the-engine-and-where-it-is)).
@@ -470,7 +779,7 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
 ```
 
 - `run` reads the world and the boards it holds, runs it for `for` seconds of
-  its own time (1 when left out, at most 60), and prints the report.
+  its own time (1 when left out, at most 600), and prints the report.
 - `press` presses controls: each with `part`, a board's button as `pcb.SW1`
   or a control's object, `at`, and `for`, in seconds.
 - `serial` sends text to a board's serial input: `[{ "board": "pcb", "at":
@@ -479,9 +788,10 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
 - `set` gives parameters of the world other numbers for this run, a joint's
   start among them, as it does for `check`; `ambient` is the air around every
   board, as for a board's run.
-- `every` is the time between two samples of a joint in the report, in
-  seconds: a whole number of milliseconds, 0.1 unless given. A run of more
-  than 200 samples takes them further apart, so that a joint has 201 at most.
+- `every` is the time between two samples of a joint in the report, and of a
+  body's temperature in the `heat` of a board's, in seconds: a whole number
+  of milliseconds, 0.1 unless given. A run of more than 200 samples takes
+  them further apart, so that a joint and a body have 201 at most.
 - The command reads each board file from the folder of the world file, its
   firmware and netlists from the board file's folder, and the files they
   share sizes with and their footprint files, as the other forms do. It
@@ -533,6 +843,31 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   closed and how many `times` it closed; a `wiper` with its `start`, `end`,
   `least`, and `most`; an encoder's `cycles` with its value at the `end` and
   how many `edges` its two contacts made.
+- `trails` has each trail by its object, for a world with trails
+  ([trails](#trails)):
+
+  ```json
+  "trails": { "nozzle": {
+    "length": 160, "box": [[10, 10, 0.2], [30, 30, 0.4]],
+    "layers": [{ "z": 0.2, "length": 80, "box": [[10, 10], [30, 30]] }, { "z": 0.4, "length": 80, "box": [[10, 10], [30, 30]] }],
+    "path": { "within": 0.05, "polylines": [[[10, 10, 0.2], [30, 10, 0.2], [30, 30, 0.2], [10, 30, 0.2], [10, 10, 0.2]], [[10, 10, 0.4], "…"]] } } }
+  ```
+
+  - `length`, in the unit of the world, and `box`, its least and its most
+    corner, which a trail that was never made has none of;
+  - `layers`, by their height, the lowest first: each with its `z`, its
+    `length`, and the `box` of its pieces in `x` and `y`; more than 200 are
+    given as their count, as `moves` are;
+  - `path`, its polylines, each a list of points, with no more than 1,000
+    points in all: the path kept, `within` 0.05 mm of its way, where that
+    fits, and otherwise the path drawn again by the same rule to the least
+    of 0.1, 0.2, 0.4, 0.8, and 1.6 mm at which it fits, which `within` says.
+    Where it does not fit at 1.6 mm, the first polylines that fit are given,
+    and `more` says how many are left out.
+  - a `note` where the runner kept only the first 100,000 points of the
+    path.
+  A length, a corner, a height, and a point are given to a thousandth of
+  the world's unit.
 - `presses` has each press of the request by its board's part, and whether a
   net of that board changed its level at the moment of it.
 - `boards` has each board's report by the name of its object, as `basehalf
@@ -547,6 +882,8 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   ends, and a drive slips only where it says so. A sense is a condition of
   joints, not of bodies that touch. The heat of motors and drivers, a
   stepper's coils and its torque, and wires between boards are not modelled."
+  A world with trails adds: "A trail is the path of a point: what it lays,
+  its width, its height, and the solid it makes, are not modelled."
 - No list is longer than 200 entries; beyond that the report gives the
   count, as a board's does.
 
@@ -574,15 +911,22 @@ actuators are free: no joint holds them.
   it stood still for want of them.
 - A bridge, a stepper, a servo, a MOSFET, a potentiometer, a motor, and an
   encoder are parts of `currents` as every part with a model is: the most
-  current each carried, with its time.
+  current each carried, with its time. So are a heater and a thermistor,
+  with their power then, as a resistor's.
+- A board with bodies has `heat` ([in a board's report: heat](#in-a-boards-report-heat));
+  a fan is a motor of `actuators`.
 
 ## What does not change
 
-- A world without `drives`, `senses`, and `controls` checks, pictures,
-  exports, and builds as before, byte for byte, and so does one with them:
-  `check`, `picture`, and `export` read them and leave them out.
+- A world without `drives`, `senses`, `controls`, and `trails` checks,
+  pictures, exports, and builds as before, byte for byte, and so does one
+  with them: `check`, `picture`, and `export` read them and leave them out.
 - A board without the new models checks, pictures, exports, and runs as
-  before, byte for byte.
+  before, byte for byte, and so does a board with `bodies`: `check`,
+  `picture`, and `export` read them and leave them out.
+- A run of a world without trails, and of a board without bodies, heaters,
+  and thermistors, reports as before, byte for byte. A board command whose
+  request has no `every` reports as before.
 
 ## The engine and where it is
 
@@ -591,8 +935,15 @@ actuators are free: no joint holds them.
   `platform/basehalfBoards/common/`, beside the run of a board: the engine of
   worlds imports nothing of boards
   ([code organization](../harness/code-organization.md)), and a world runs
-  through its boards. The world file's drives, senses, and controls are read
-  by the reader of worlds, which knows no board.
+  through its boards. The world file's drives, senses, controls, and trails
+  are read by the reader of worlds, which knows no board.
+- The models of heat, the following of a body by its closed form, and what
+  a run reports of it are BaseHalf's own code, with no library, in
+  `platform/basehalfBoards/common/basehalfBoardHeat.ts`, which the
+  actuators' one place of following time calls. The path a trail keeps, its
+  layers, and its report know no board, and are the engine of worlds', in
+  `platform/basehalfWorlds/common/basehalfWorldTrails.ts`, which the run of
+  a world calls.
 - The runner imports nothing of Node and nothing of the window. The board
   worker's bundle can hold it: built with it, the bundle is the
   [size measured](#speed), and nothing in it needs Node.
@@ -630,9 +981,52 @@ other work ran on the machine (a load of 3 to 4):
   139,532 bytes, where it was 136,895: its reader reads drives, senses, and
   controls.
 
+Heat and trails (D185), measured on 2026-11-30 on the same machine, in Node,
+through the runner and the engine's chip, each the median of five, while
+other worktrees' agents kept the machine busy (a load of 16 to 30):
+
+| What runs | The run's time | The machine's | Share of real time |
+| --- | --- | --- | --- |
+| The hot end of the tests held at 150 °C by its firmware, its heater, thermistor, and fan turning | 10 s | 2.24 s | 0.22 |
+| The same with a resistor in place of its fan | 10 s | 2.18 s | 0.22 |
+| The same chip and firmware with resistors in place of its heater, thermistor, and fan: no heat | 10 s | 2.03 s | 0.20 |
+| The printer's square of the tests, four steppers at 9 kHz, with its trail | 2 s | 0.327 s | 0.16 |
+| The same world without its trail | 2 s | 0.308 s | 0.15 |
+| The hot end through the command, its report with it | 600 s | 122.5 s | 0.20 |
+| D182's axis, a stepper at 10 kHz, alone, and in its world | 10 s | 4.41 s and 4.84 s | 0.44 and 0.48 |
+| D182's conveyor, a motor by a wave of 976 Hz, in its world | 10 s | 1.90 s | 0.19 |
+
+- The chip is nine tenths of a run with heat: a profile of the hot end's run
+  gave 90% of the time to the engine's chip and 6% to the board's own code,
+  of which the following of the bodies, the thermistor's 4,714 workings out
+  of the circuit on the way to 150 °C, and the levels at each step are most.
+  Heat costs 7 to 10% beyond the same chip and firmware, the fan's motor 2
+  to 3% more; a trail of four steppers 6%.
+- A step of a millisecond where only time went on keeps the levels of the
+  circuit as they were, and a state works each net's level out once, when it
+  is first asked (D185): without them, the following of time at each step
+  worked the levels out again, and the hot end took 2.27 s and 2.39 s with
+  its fan.
+- D182's runs measured on this code are as D182 measured them, within what
+  the load of the machine moves them.
+- The board worker's bundle is 231,588 bytes, where it was 219,728 before
+  D185: it holds the models of heat. The world worker's bundle is 191,010
+  bytes, where it was 183,993: its readers read trails, bodies, heaters,
+  thermistors, and fans. The bundle of the engine's libraries is as before.
+
 ## Limits
 
-- 60 seconds of a run in the command, as for a board.
+- 600 seconds of a run in the command, as for a board: ten minutes, in
+  which a hot end comes to 200 °C, a bed to 60 °C, and a small print is
+  made. It was 60 before D185, which no heat-up of a bed fits in. A run of
+  600 s takes some 2 to 7 minutes of the machine's, by what its chips do
+  ([speed](#speed)); a run that is to begin with its bodies hot gives them
+  their `start`, and its joints their place with `set`. The report of a
+  long run stays as compact as that of a short one: a joint and a body have
+  201 samples at most, every list 200 entries, a trail's path 1,000
+  points, and a serial line its newest 100,000 characters, with `sent`,
+  how many it sent, where it sent more
+  ([running a board, "The command for agents"](board-running.md#the-command-for-agents)).
 - A sense is a condition of joints. A joint's motion has no mass and no force:
   a DC motor is unloaded but at the end of a joint that does not slip.
 - A stepper follows every step and loses steps only at an end. A servo moves
@@ -648,6 +1042,18 @@ other work ran on the machine (a load of 3 to 4):
 - The drives and senses are those of the world that is run, and the boards
   those of its own file: a board in a world that the world uses as an object
   does not run.
+- A body has one temperature through all of it, and loses its heat to the
+  air alone, by its `loss` and its fans': heat does not flow from one body to
+  another, the air does not warm, and a body is one board's. A body's loss
+  is in proportion to how much warmer than the air it is, which radiation,
+  growing as the fourth power of its temperature, is not, so a figure of
+  `loss` holds best near the temperature it was worked out at. A fan adds
+  its loss in proportion to its speed.
+- A thermistor reads its body at once: its own lag behind its body, a
+  second or so for a bead in a block, and the heat its own current makes are
+  not modelled. A heater's resistance does not change with its temperature.
+- A trail's path is kept to 0.05 mm, its first 100,000 points; a layer is
+  told by a height to a thousandth of a millimetre.
 
 ## Acceptance criteria
 
@@ -690,6 +1096,47 @@ other work ran on the machine (a load of 3 to 4):
 8. A board with a stepper stepped at 10 kHz, its currents worked out, runs
    faster than real time in Node, and so does a world of two boards.
 
+9. A board file with `bodies`, heaters, thermistors, and a fan that cools
+   reads, and each error of them is an error of the file at its place: a
+   body's `capacity` or `loss` of 0, a field a body does not have, a body
+   with the name of a part, a heater without `body`, with all three of
+   `ohms`, `watts`, and `volts` or with `watts` alone, a thermistor with
+   `table` and `beta`, without either, or with a table whose temperatures do
+   not rise or whose resistances do not fall, a `body` or a `cools` that is
+   no body of the board, `loss` without `cools` and `cools` without `loss`.
+10. A body heated from the air by a heater of a constant power, worked by
+    hand: its temperature at each sample is the closed form's to a hundredth
+    of a degree, it comes 63% of the way to *T*air + *P* / *G* in *C* / *G*,
+    and with its heater off it falls back by the same law; a heater by a
+    wave of a share *d* heats it as a heater of *d* times its power does,
+    within the ripple of the wave; the energy is *P* times the time on.
+11. A thermistor's reading against its divider worked by hand: 978 at
+    25 °C, and at the temperatures its body passes through, within one step,
+    by its beta and by a table; the circuit is worked out again where its
+    resistance moved by more than a thousandth, and not where it moved
+    less.
+12. Firmware a compiler wrote for an ATmega328P holds the hot end at a
+    temperature by a simple rule, a MOSFET on its heater switched by what
+    its thermistor reads: the body comes to the temperature and stays within
+    a few degrees of it, the heater's share of time on is what holding it
+    takes, and nothing is found. With its fan on, the share of time on is
+    larger and the temperature holds; with the thermistor off its body, the
+    body runs on past its `most`, which is `too hot`, and the firmware sees
+    the air. A heater of 12 V on 24 V is `over rating`.
+13. A trail of a nozzle on three steppers whose firmware draws a square of
+    20 mm at two heights, 0.2 mm apart, feeding while it draws: its length
+    is 160 mm, its box the square from 0.2 to 0.4, and its two layers 80 mm
+    each; the travel between them, which feeds nothing, is no part of it.
+    A trail of a pen while a condition holds is made while it holds.
+14. The same request with heat and trails gives the same report, byte for
+    byte, and a runner advanced in one piece or in many reports the same.
+15. A world without `trails` and a board without bodies run as before, byte
+    for byte; a board with bodies checks, pictures, and exports as before.
+16. A board that holds a temperature by its firmware, its currents worked
+    out, runs faster than real time in Node, and costs a tenth more at most
+    than the same chip and firmware without its heat; a trail costs a
+    tenth at most of its world's run.
+
 ## Verification
 
 - Unit tests of the readers: criteria 1 and 2.
@@ -707,6 +1154,26 @@ other work ran on the machine (a load of 3 to 4):
   board's part may have, the fields of a world file, and the forms of
   `basehalf --world`), which now name the new ones: criterion 7.
 - A measure of the runner: criterion 8, with the numbers in D182.
+- Unit tests of the reader of boards and of worlds: criterion 9, and the
+  trails' errors.
+- Unit tests of heat with a microcontroller played by a script: the closed
+  form, a heater by a wave, a fan that cools, the thermistor's reading by
+  its beta and by a table against the divider by hand, how often the
+  circuit is worked out again, `too hot` with its time, a heater
+  `over rating`, and a board without its currents: criteria 10 and 11.
+- A test of the command with firmware that `arduino-cli` 1.5.1 compiled
+  with the AVR core 1.8.8 from a small sketch, kept as the lines of its HEX
+  file with its source and the compiler's version beside it: criterion 12.
+- Unit tests of the trails with steppers played by a script, a square at
+  two heights, a pen, and a trail of a point turned about a hinge; and a
+  test of the command with a sketch that draws the square: criterion 13.
+- A runner advanced in pieces, and the same request twice: criterion 14.
+- The tests of worlds and of boards from before, which pass with no
+  expectation changed but those that list what there is (the models a
+  board's part may have, the fields of a board file, of a world file, and
+  of the run of `basehalf --board`): criterion 15.
+- A measure of the runner: criterion 16, with the numbers in
+  [speed](#speed).
 
 ## Unresolved
 
@@ -724,3 +1191,15 @@ other work ran on the machine (a load of 3 to 4):
 - Whether a run in the view starts its joints where the view's sliders hold
   them (D181) or where the file has them; this part starts them where the
   file or the request's `set` has them.
+- The figures of heat in the skill's examples (a hot end's block of 13 J/K
+  and 0.065 W/K, a bed of 350 J/K and 1 W/K, a fan's 0.05 W/K) were worked
+  out from the masses of their metal and the power that holds such parts
+  at a temperature, as their author knew them, and read from no maker's
+  document; a part's own figures are worked out from its masses, or from a
+  run of the real part: the time it takes to heat, and the power that
+  holds it.
+- Whether a fan's loss grows as its speed does or more slowly (forced air
+  takes heat about as the speed to the power 0.8); and a thermistor's lag,
+  which firmware that tunes its control by a step of its heater would see.
+- Heat between two bodies, and a body heated by one board and read by
+  another, which needs the world to follow a body as it follows a joint.

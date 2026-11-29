@@ -14,7 +14,7 @@ import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common
 import { writeBaseHalfNoteBlock } from '../../../markdown/common/basehalfNoteWriter.js';
 import { BASEHALF_AGENT_BOARD_EXAMPLE, BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION } from '../../common/basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from '../../common/basehalfAgentLaunchInstructions.js';
-import { BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION } from '../../common/basehalfAgentRunningWorldSection.js';
+import { BASEHALF_AGENT_HEAT_BODIES, BASEHALF_AGENT_HEAT_FAN, BASEHALF_AGENT_HEAT_HEATER, BASEHALF_AGENT_HEAT_THERMISTOR, BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION, BASEHALF_AGENT_TRAIL } from '../../common/basehalfAgentRunningWorldSection.js';
 import {
 	BASEHALF_AGENT_COMMENTS_SECTION,
 	BASEHALF_AGENT_HARDWARE_SECTION,
@@ -580,6 +580,43 @@ suite('BaseHalfAgentSkill', () => {
 			models: ['bridge', 'motor', 'button', 'button'],
 			untold: [],
 			inDescription: true
+		});
+	});
+
+	test('tells agents how a board heats a body that a thermistor reads and a fan cools, and the trail a point leaves, with fragments the readers read (world running, D185)', () => {
+		const section = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
+		const headers = (name: string) => {
+			const row = /^pinrow(\d+)$/.exec(name);
+			return row ? { pads: Array.from({ length: Number(row[1]) }, (_, index) => ({ pin: String(index + 1), at: [index * 2.54, 0] as const, size: [1.5, 1.5] as const, round: 0.75, rotate: 0, drill: [1, 1] as const, corners: undefined })), holes: [], lines: [], body: undefined, overEdge: false } : testFootprints(name);
+		};
+		const board = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [70, 44] }, ${BASEHALF_AGENT_HEAT_BODIES}, "parts": [
+			{ "name": "J5", "footprint": "pinrow2", "at": [0, 0], "model": ${BASEHALF_AGENT_HEAT_HEATER} },
+			{ "name": "J6", "footprint": "pinrow2", "at": [0, 10], "model": ${BASEHALF_AGENT_HEAT_THERMISTOR} },
+			{ "name": "J7", "footprint": "pinrow2", "at": [0, 20], "model": ${BASEHALF_AGENT_HEAT_FAN} }] }`, headers);
+		const world = readBaseHalfWorld(`{ "world": 1, "parameters": { "e": 0 }, "objects": [{ "name": "nozzle", "steps": [{ "name": "tip", "do": "box", "from": [0, 0, 0], "to": [1, 1, 1] }] }], ${BASEHALF_AGENT_TRAIL} }`);
+		assert.deepStrictEqual({
+			held: BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN.includes(section),
+			boardErrors: board.errors,
+			models: board.board?.parts.map(part => part.model?.is),
+			bodies: [...board.board?.bodies?.keys() ?? []],
+			worldErrors: world.errors,
+			trails: world.world?.trails?.map(trail => [trail.object, trail.point, trail.while]),
+			// Bodies, heaters, thermistors, fans, what follows, what is found, the report's heat, trails, and the run's limit.
+			untold: [
+				'"capacity"', '"loss"', '`most`', '`start`', 'start a bed warm', 'None has a figure of its own', 'T∞ + (T0 − T∞)', 'reaches 200 °C in 69 s',
+				'"is": "heater"', '3.6 ohms', 'give the MOSFET its own `amps`', '`over rating`', '"is": "thermistor"', '"beta": 3950', '"table"', '4.7 kΩ', '978 of 1024', 'Without `body` it reads the air',
+				'`cools`', 'in proportion to its speed', '`heat`', '`samples`', '`joules`', '`too hot`', 'is your firmware\'s',
+				'"trails"', '"while": "e"', '"while": "pen <= 0"', 'a move back (a retraction) ends a stretch', '`layers`', '`path`', '`within`',
+				'600 at most', 'heat between two bodies', 'what a trail lays'
+			].filter(word => !section.includes(word))
+		}, {
+			held: true,
+			boardErrors: undefined,
+			models: ['heater', 'thermistor', 'motor'],
+			bodies: ['hotend', 'bed'],
+			worldErrors: undefined,
+			trails: [['nozzle', [0, 0, -30], { is: 'joint', joint: 'e' }]],
+			untold: []
 		});
 	});
 

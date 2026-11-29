@@ -9995,6 +9995,125 @@ the rest of this decision and the details below are the author's.
   error of a model the engine does not have names the third chip.
 - A third chip in the skill's table of models, its pins, and its figures; the skill grows by some lines.
 
+## D185 — A board heats a body that its thermistor reads and its fan cools, and a world records the trail a point leaves while a joint feeds (NEW, 2026-11-30)
+
+**Decision.** A board file may have `bodies`, each with its heat capacity (`capacity`, J/K), its loss to the air (`loss`,
+W/K), the highest temperature it takes (`most`), and the one it starts at (`start`, the air's unless given). A part may
+be a `heater`, a resistance of `ohms`, or of `watts` at `volts`, that turns the power the circuit gives it into the heat
+of its `body`, and a `thermistor`, an NTC resistance of `ohms` at 25 °C with its `beta`, or of its maker's `table`, that
+follows the temperature of the body it reads; a `motor` that `cools` a body adds its `loss` to the body's at its `rpm`,
+in proportion to its speed. A body follows the closed form of a body heated in still air from each moment of the run to
+the next, in the one place where a part's state follows time (D182), and the circuit is worked out again where a
+thermistor's resistance has moved by more than a thousandth. The report of a board with bodies has `heat`, each body's
+temperature over the run and each heater's share of time on and its energy; a body above its `most` is the finding
+`too hot`, and a heater above its rating is `over rating`. A world may have `trails`: a point of an object whose path the
+run records where the world's placements put it, while a joint moves forward or while a condition of the joints holds,
+kept to 0.05 mm of its way; the report gives each trail's length, its box, its layers by height, and its path as
+polylines of 1,000 points at most, and the runner gives the path so far. A run of the command may last 600 s, where it
+was 60. [Running a world, "Heat" and "Trails"](specs/world-running.md#heat) is the specification.
+
+**Why.** The owner, 2026-11-30: "再比如用户想造一台低成本的 3D 打印机，那么 3D 打印机的全部零件都要能在我们这里运行起来，并且运行逻辑是跟着芯片走的，并不是我们预设了什么逻辑。"
+And: "你的目的是为了做一个工具，方便其他 AI 去创造这样的硬件原型。" These two passages are the owner's words in this decision;
+the design and every reason below are the author's. After D182 a world's boards could move its joints, and D183 gave
+boards the chip of a printer's board; what a printer needs beyond that is heat, a hot end and a bed heated through a
+MOSFET, read back by thermistors on the chip's measured pins, and cooled by fans, with its firmware holding a
+temperature; and a person and an agent need to see what it made. So the engine gives a body, a heater, a thermistor, and
+a fan, each a general part with the figures its file gives, and the path of a point while a joint feeds, which serves a
+pen, a cutter, and a glue gun as it serves a nozzle; what holds a temperature and what draws a layer is the firmware.
+
+**How the details were set.**
+- **A body is its board's.** The heater and the thermistor are parts on the board's wires, as a motor is (D182), and a
+  body's temperature follows time where a motor's speed does, in the board's run. So a body is written in the board
+  file beside them, and a board runs its heat alone, with `basehalf --board`, as it does in a world: an agent tests a
+  hot end's control on its board before the printer exists. The object of a world that is the hot end is its shape.
+- **No figure of its own.** A hot end's block and a bed differ by tens of times in their capacity and their loss, and a
+  cartridge of 30 W and a bed of 200 W in their power, so a typical figure would hide one the file forgot: a heater gives
+  its resistance, a thermistor its curve, a body its two figures. The skill's examples (a block of 13 J/K and 0.065 W/K,
+  a bed of 350 J/K and 1 W/K, a fan's 0.05 W/K) were worked out from the masses of their metal and the power that holds
+  such parts at a temperature, and the skill says to give one's own.
+- **`start`.** A run lasts ten minutes at most; a bed takes minutes to reach 60 °C. A body that starts where it is warm
+  runs the part of a print an agent wants without the wait.
+- **The closed form.** Over each span between two moments of the run the power of the heaters and the loss are as they
+  were, so the body goes the way of *T*∞ + (*T*0 − *T*∞) e^(−*t* *G* / *C*) exactly, *T*∞ = *T*air + *P* / *G*, and a run is
+  the same however it is advanced. A fan's loss over the span is at its speed over it, its turns over the time. The time
+  a body passes its `most` is worked out within its span by the same form, so `too hot` has its moment to a millionth of
+  a second, whatever the moments the run followed it at.
+- **The thermistor's share.** A divider of a pull-up *R*p and a thermistor *R* read in 1024 steps moves by 1024 *R* *R*p /
+  (*R* + *R*p)² for each change of ln *R*, at most 256 where *R* = *R*p; a thousandth of the resistance moves the reading
+  by 0.26 of a step at most against the chip's supply, and by 0.8 of a step at most against 1.1 V from a divider of 5 V.
+  So the circuit is worked out again where the resistance moved by more than a thousandth, 4,902 times at most from 25 °C
+  to 200 °C for a thermistor of 100 kΩ and a beta of 3950, and 4,714 times for a hot end heated by 38.9 W.
+- **A heater's rating** is its `watts`, or the power of its `volts` across its `ohms`, held in each state as a resistor's
+  `watts` are: a cartridge of 12 V on 24 V turns 156 W into heat while it is on, which is `over rating` whatever its duty,
+  as its maker rates it at its voltage.
+- **What is found.** `too hot` is a kind of its own, at the body, since its fix is a firmware's or a cooler's and not a
+  part's: the message names the heaters, the temperature they would hold the body at, and the thermistors that read it,
+  or that none does. A heater left on while its thermistor reads the air is not found as such: the run does not know what
+  temperature a firmware means to hold, and a thermistor that does not follow its heater is what firmware's protection
+  from thermal runaway finds. A thermistor without `body` reads the air, so that such a fault is written in the file.
+- **A trail's `while`.** The joint whose forward motion makes it (the filament fed, a spindle that turns), or a
+  condition of the joints, as a sense's `closed` is written (a pen that is down): a pen is down while nothing feeds, and
+  a feed moves forward while it is made, so neither form alone serves both. A feed that pauses for more than 10 ms, the
+  rest that ends a joint's move (D182), or that moves back, as a retraction, ends a stretch; the way after its last
+  forward move is travel, and is kept aside until the feed moves forward again within 10 ms.
+- **The path kept.** Every point of the way is within 0.05 mm of the polyline kept, by the rule of Douglas and Peucker
+  on pieces of 4,096 points, and a point kept where two pieces meet is left out where it lies on the line between its
+  neighbours. So the steps of a stepper are smoothed out as the mechanics smooth them: a diagonal of microsteps in turn
+  of x and y is its straight line, 28.284 mm for 20 mm each way, where the steps' own way is 40 mm. The runner keeps
+  100,000 points of a path, which the view draws; the report draws the path again to the least of 0.05 to 1.6 mm at which
+  it fits in 1,000 points, and a layer is the trail at one height, to a thousandth of a millimetre.
+- **The limit of a run.** A hot end reaches 200 °C in about a minute and a bed 60 °C in two to four, and a small print
+  takes tens of seconds after: the command's 60 s fitted none of it, so a run of either command may last 600 s, which
+  takes some 2 to 7 minutes of the machine's by what its chips do; the thermostat's board of the tests ran 600 s in
+  122.5 s. Its report stays compact: 201 samples of a joint or a body, spaced by the run's length where the request gives
+  no `every`, lists of 200, a path of 1,000 points, and a serial line's newest 100,000 characters with `sent`, how many it
+  sent, where it sent more. A longer run, and `start` and `set` to begin from a hot machine where the heat-up is not what
+  is tested, serve better than a faster clock of the run's own, which would no longer be the chip's.
+
+**Considered.**
+- Bodies in the world file, linked to the boards' parts as drives are. A body's temperature would then be followed by
+  the world between the steps of its boards, a second place where a state follows time, and a board alone would not heat.
+  Heat that crosses two boards is a limit, said in the specification.
+- A body followed by small steps of its equation. It is not exact, and depends on the steps; the closed form of a span is
+  exact, and costs one exponential.
+- Working the circuit out again at every millisecond for a thermistor, or at every degree. The first costs a solve each
+  millisecond of a run with nothing else changing; the second is no bound on what the chip reads, which the share is.
+- A heater of a typical power and a thermistor of 100 kΩ and 3950 where the file gives none: the reasons above.
+- `over rating` for a body above its `most`: the body is no part with a rating, and its fix is not a part's.
+- A trail taken only at the forward moves of its feed: a feed that steps slowly cuts the corners of the path by the way
+  between two of its steps.
+- A trail kept at every step: a print of minutes would keep millions of points of microsteps.
+- Capping a serial line at the 8,000 characters the board view keeps: an agent reads the whole text of a normal run, and
+  100,000 characters hold ten minutes of a firmware that reports its temperatures every second.
+
+**Consequences.**
+- Through the command, with a sketch that `arduino-cli` 1.5.1 compiled with the AVR core 1.8.8 for an ATmega328P at
+  16 MHz, kept in the tests as the lines of its HEX file with its source beside it: a hot end of 2 J/K and 0.065 W/K with
+  a cartridge of 12 V and 40 W through a MOSFET, read by a thermistor of 100 kΩ and 3950 under 4.7 kΩ, and a firmware
+  that switches the heater on below 149 °C and off above 151 °C, heats to 150 °C in 7.3 s along its closed form and holds
+  149 to 151 °C, the heater on 0.687 of 12 s and 321 J, its serial text the temperature it reads every half second
+  (`35.0 on` at 0.5 s); nothing is found. With its fan turned on by the serial input, the heater is on 0.792 of the time
+  and the temperature holds. With the thermistor off its body and the block left at 200 °C, the firmware reads 25.0 °C
+  and heats on, and the block is `too hot` past 285 °C at 6.891542 s. On 24 V the heater is `over rating` at 156 W.
+- A world whose firmware steps a nozzle through a square of 20 mm at 0.2 and 0.4 mm while it feeds, and draws the
+  filament back and lifts between the layers: a trail of 160 mm, its box from (10, 10, 0.2) to (30, 30, 0.4), two layers of
+  80 mm, and a path of two polylines of five points; with the hot end's board beside it in the same world.
+- A board without bodies, heaters, and thermistors, and a world without trails, run and report as before, byte for byte;
+  check, picture, and export read `bodies` and `trails` and leave them out. The tests from before pass with no expectation
+  changed but those that list what there is (the models, the fields of a board file and of a world file), the limit of
+  a run, 600 s where it was 60, and the report of a runner that keeps only the newest of its serial text, which now says
+  how many characters it `sent`.
+- Speed, measured on 2026-11-30 in Node, the median of five with other work on the machine (a load of 16 to 30): the hot
+  end held at 150 °C by its firmware, its fan turning, runs at 0.22 of real time, 7 to 10% beyond the same chip and firmware
+  with resistors in their place; a square drawn by four steppers at 9 kHz with its trail at 0.16, 6% beyond the world
+  without it; D182's runs as D182 measured them. A step where only time went on keeps the circuit's levels, and a state
+  works each net's level out once (both exact, for every board that follows time); without them the hot end took 4 to 8%
+  more. The board worker's bundle is 231,588 bytes, where it was 219,728, and the world worker's 191,010, where it was
+  183,993. The table is in [running a world, "Speed"](specs/world-running.md#speed).
+- The skill says how to write heat and a trail, with the figures of a low-cost printer's parts as examples.
+- Not done: the world view does not draw a trail or a body's temperature yet (the next part); heat between two bodies, a
+  body of two boards, a thermistor's own lag, and the volume a trail lays are not modelled.
+
 ## D186 — The agent skill holds worlds, boards, and running in files beside its core (NEW, 2026-11-30)
 
 **Decision.** The agent skill is a folder of four files. `SKILL.md` keeps what every task in a BaseHalf workspace needs,

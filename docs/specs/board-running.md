@@ -28,7 +28,11 @@ senses (a DC motor, a motor driver, a stepper, a servo, a MOSFET, a
 potentiometer, and an encoder), and D183: the ATmega2560, a chip of 256 KB
 with its 22-bit program counter, eleven ports, six timers, four serial
 ports, and sixteen channels, with the figures of its data sheet, its pins on
-its TQFP of 100 pins, and text sent to any of its serial ports)
+its TQFP of 100 pins, and text sent to any of its serial ports; and D185:
+a heater, a thermistor, and the bodies of a board they are in, with a fan
+that cools a body, a body's temperature followed in time and reported
+with `heat`, the findings `too hot` and a heater `over rating`, and `every`
+for the samples of a body)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -37,7 +41,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D173](../decisions.md#d173--the-figures-of-the-parts-a-board-runs-with-are-their-makers-each-with-its-place-a-pin-of-35-ω-at-3-v-the-curve-of-a-light-of-indium-gallium-nitride-a-regulators-dropout-in-proportion-to-its-current-and-its-heat-by-its-package-and-the-air-and-a-usb-c-sinks-rd-as-its-whole-resistance-new-2026-11-29),
 [D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29),
 [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
-[D183](../decisions.md#d183--a-board-may-run-an-atmega2560-its-256-kb-with-the-22-bit-program-counter-eleven-ports-six-timers-four-serial-ports-and-sixteen-channels-by-its-data-sheet-new-2026-11-30)
+[D183](../decisions.md#d183--a-board-may-run-an-atmega2560-its-256-kb-with-the-22-bit-program-counter-eleven-ports-six-timers-four-serial-ports-and-sixteen-channels-by-its-data-sheet-new-2026-11-30),
+[D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -108,9 +113,10 @@ Meant, each with its own part of this specification first:
   a capacitor that charges, the rush of current when the power comes on,
   a signal of a frequency, and brightness. They are a simulator's, a tool
   the user's machine has, as the synthesizer is. The figures of parts
-  away from 25 °C (the air of a run rates only the heat a regulator
-  takes), and the ratings of a part by its maker's number from a
-  catalogue.
+  away from 25 °C (the air of a run rates the heat a regulator takes and
+  is what a body loses its heat to, and a thermistor follows its body,
+  D185; no other figure follows a temperature), and the ratings of a part
+  by its maker's number from a catalogue.
 - More than one microcontroller on a board.
 
 Never meant:
@@ -196,6 +202,11 @@ takes:
   A board with them runs alone as it runs in a world, its actuators free,
   and its report has `actuators`
   ([running a world, "In a board's report"](world-running.md#in-a-boards-report)).
+- **Heat.** A part may also be a `heater` or a `thermistor`, and a board
+  file may have `bodies`, which its heaters heat, its thermistors read, and
+  its motors with `cools` cool
+  ([running a world, "Heat"](world-running.md#heat), D185). A board runs
+  its heat alone as it does in a world, and its report has `heat`.
 
 ## The circuit
 
@@ -254,7 +265,9 @@ What the engine finds wrong, each a **finding** with its kind, where it is
 
 Where the currents are worked out, three more: `over rating`
 ([what is too much](#what-is-too-much)), `dim` and `low supply`
-([what is too little](#what-is-too-little)).
+([what is too little](#what-is-too-little)). On a board with bodies, one
+more: `too hot`, a body above the highest temperature it takes
+([running a world, "Heat"](world-running.md#what-is-found)).
 
 The time of a finding, its `at`, is the time it was first so, in seconds of
 the run. A finding that is so before the run begins, as `no power`, `not on
@@ -620,9 +633,11 @@ than its rating is a finding.
   nothing else of the currents yet.
 - **The air** around the board, 25 °C unless the request gives another,
   is what the heat a regulator takes is rated in
-  ([what a part is in the solve](#what-a-part-is-in-the-solve)). Every
-  other figure is typical at 25 °C, whatever the air: warmth does not
-  change a figure of the run.
+  ([what a part is in the solve](#what-a-part-is-in-the-solve)), and what
+  a body of the board loses its heat to
+  ([running a world, "Heat"](world-running.md#heat)). Every other figure is
+  typical at 25 °C, whatever the air: warmth does not change a figure of
+  the run, but a thermistor's, which follows the temperature of its body.
 
 ### The solve
 
@@ -1078,6 +1093,8 @@ rating, and ends with the plain fix where there is one.
   its output, a lower input, a package that takes the heat (the smallest
   of the table that does, in that air), or a regulator that switches.
 - A supply above its `amps`.
+- A heater that turns more into heat than its rating, as a resistor above
+  its `watts` is ([running a world, "Heat"](world-running.md#what-is-found)).
 
 What is not a finding:
 
@@ -1527,7 +1544,9 @@ What a run in the view is, where the list above leaves it open (decided
   a `conflict` at
   the pad of the pin of the microcontroller among the pins that hold the
   net, and at the first of them when the microcontroller is none of them,
-  as on a board that has none. A finding whose pad the
+  as on a board that has none. `over rating` of a heater is on the middle
+  of its part, and `too hot` is at a body, which is no part of the board: a
+  line that shows no place. A finding whose pad the
   board does not have is a line that shows no place. The places carry the
   mark of what is not right, as those of the check do. The lines of a run
   stand after those of the check. With a new start they go, and with them
@@ -1634,7 +1653,7 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 ```
 
 - `run` builds the circuit, runs the board for `for` seconds of its own
-  time (1 when left out, at most 60), and prints the report. `firmware`
+  time (1 when left out, at most 600), and prints the report. `firmware`
   names the file to run in place of the one the board file names. `press`
   presses buttons: each at a time, for a time.
 - `serial` sends text to the chip's [serial input](#serial-input): each
@@ -1663,6 +1682,12 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   words. It is the run's, as `set` is: the air is where the board is used,
   not a rule of how it is made, which the board's `rules` hold for the
   router, the check, and a factory. The board view runs in air of 25 °C.
+- `"every": 0.05` is the time between two samples of a body's temperature
+  in the report's `heat` ([running a world, "Heat"](world-running.md#in-a-boards-report-heat)),
+  as for the joints of a world: a whole number of milliseconds, 0.1 unless
+  given, and further apart for a run of more than 20 s, so that a body has
+  201 samples at most. A board without bodies takes it and reports as
+  without it.
 - A request that cannot be run is refused in words that name what is
   wrong and what there is: text for a board without a microcontroller or
   for a chip without a serial port; text for a pin that is no receiving
@@ -1693,7 +1718,9 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 - `serial` is what the chip's serial port sent, by the pin it left on, with
   the speed it was sent at. A chip without a serial port of its own has
   none: a line that firmware makes by toggling a pin shows as that net's
-  rises.
+  rises. A line that sent more than 100,000 characters has its newest
+  100,000, and `sent`, how many it sent (D185), so that the report of a
+  long run stays compact.
 - `lights` gives each LED the spans of time it was on, in seconds to a
   millionth, and how many times it came on. A light that changes more than 50 times a second
   is given as `frequency` and `duty` in place of its spans, with `from`
@@ -1735,6 +1762,10 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   of a solve at rest where they are worked out:
   [what the report says of the currents](#what-the-report-says-of-the-currents).
   The report above is that of a board whose currents are not worked out.
+- A run of a board with bodies has `heat`: each body's temperature over the
+  run, and each heater's share of time on and its energy
+  ([running a world, "In a board's report: heat"](world-running.md#in-a-boards-report-heat)),
+  and its `notModelled` says what of heat is not modelled.
 
 A run with a bus, text sent, or a pin measured has more in its report.
 Each of these is there only when there is something to say, so the
@@ -1833,11 +1864,13 @@ report of a board without them is as above.
   two seconds behind for as long as it runs: a counter of four bits keeps
   up with a clock of 1 MHz and not with one of 10 MHz
   ([measured](#verification)).
-- 60 seconds of the chip's time in one run of the command; a run of 60
+- 600 seconds of the chip's time in one run of the command, where it was
+  60 before D185: a hot end and a bed come to their temperatures within it
+  ([running a world, "Limits"](world-running.md#limits)). A run of 60
   seconds takes about 22 seconds of the machine's, and of an ATmega2560
   whose six timers all count, 16 to 33 seconds
-  ([measured](#verification)). A run in the board view
-  has no end of its own.
+  ([measured](#verification)), so one of 600 seconds takes some 4 to
+  6 minutes. A run in the board view has no end of its own.
 - Firmware as Intel HEX.
 - On a bus: the chip's own I2C and SPI hardware of the ATmega328P and the
   ATmega2560, as the master; one kind of part, on I2C, with an address of seven bits and
@@ -1863,9 +1896,10 @@ report of a board without them is as above.
   and a state beyond them is worked out again each time it is reached. The
   solve adds a few hundredths at most to a run's time on the machine
   ([measured](#verification)).
-- The air of a run rates only the heat a regulator takes. A resistor is
-  held to its rating at 70 °C in any air, though a resistor takes less
-  above 70 °C, and no other figure follows the air.
+- The air of a run rates the heat a regulator takes, and is what a body
+  loses its heat to (D185). A resistor is held to its rating at 70 °C in any
+  air, though a resistor takes less above 70 °C, and no other figure follows
+  the air.
 - A light's curve is its family's, from its forward voltage at 20 mA: the
   curve of a light of its maker is not read, and the brightness of a light
   is not modelled beyond whether it is seen.

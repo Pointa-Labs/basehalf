@@ -7,7 +7,7 @@ import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
 import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTurn, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName } from './basehalfWorldFormat.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 
 /**
@@ -68,8 +68,8 @@ type Fields = BaseHalfWorldFileFields;
 /** The reading of a world file; what it shares with a board file is in the class it extends. */
 class WorldReader extends BaseHalfWorldFileReader {
 
-	/** What runs the world, where the file has drives, senses, or controls (docs/specs/world-running.md). */
-	run: Pick<IBaseHalfWorld, 'drives' | 'senses' | 'controls' | 'expressions'> | undefined;
+	/** What runs the world, where the file has drives, senses, controls, or trails (docs/specs/world-running.md). */
+	run: Pick<IBaseHalfWorld, 'drives' | 'senses' | 'controls' | 'trails' | 'expressions'> | undefined;
 
 	constructor(text: string, private readonly setFromOutside?: ReadonlyMap<string, number>, shared?: IBaseHalfWorldSharedFiles) {
 		super(text, 'A world file', setFromOutside, shared);
@@ -80,7 +80,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls']);
+		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -887,7 +887,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 	private readRun(top: Fields, parametersNode: Node | undefined, objects: readonly IBaseHalfWorldObject[]): void {
 		const boards = new Set(objects.filter(object => object.board !== undefined).map(object => object.name));
 		const own = new Set([...this.parameters.keys()].filter(name => !this.sharedParameters.has(name)));
-		const list = (name: 'drives' | 'senses' | 'controls', example: string): readonly Node[] => {
+		const list = (name: 'drives' | 'senses' | 'controls' | 'trails', example: string): readonly Node[] => {
 			const node = top.get(name);
 			if (node && node.type !== 'array') {
 				this.fail(name, node, `"${name}" is a list, such as [${example}].`);
@@ -1015,7 +1015,53 @@ class WorldReader extends BaseHalfWorldFileReader {
 			}
 		});
 
-		if (drives.length === 0 && senses.length === 0 && controls.length === 0) {
+		// The trails (docs/specs/world-running.md, "Trails"): a point of an object of the file, while a joint of the file moves
+		// forward or a condition of the joints holds, with where the object stands as the file writes it.
+		const trails: IBaseHalfWorldTrail[] = [];
+		const trailing = new Set<string>();
+		const objectNodes = top.get('objects')?.children ?? [];
+		list('trails', '{ "object": "nozzle", "point": [0, 0, -30], "while": "e" }').forEach((node, index) => {
+			const path = `trails[${index}]`;
+			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'point', 'while']) : this.fail(path, node, 'A trail is an object in braces: { "object": "nozzle", "point": [0, 0, -30], "while": "e" }.');
+			if (!fields) {
+				return;
+			}
+			const objectNode = this.required(fields, 'object', path, node);
+			let object: string | undefined;
+			if (objectNode && (objectNode.type !== 'string' || !named.has(objectNode.value))) {
+				this.fail(`${path}.object`, objectNode, '"object" names the object of the world whose point leaves the trail: a nozzle, a pen.');
+			} else if (objectNode && trailing.has(objectNode.value)) {
+				this.fail(`${path}.object`, objectNode, `"${objectNode.value}" makes a trail before this one: an object makes one trail at most.`);
+			} else if (objectNode) {
+				object = objectNode.value as string;
+				trailing.add(object);
+			}
+			const pointNode = fields.get('point');
+			const point = pointNode ? this.vec3(pointNode, `${path}.point`) : [0, 0, 0] as const;
+			const whileNode = this.required(fields, 'while', path, node);
+			let made: IBaseHalfWorldTrail['while'] | undefined;
+			if (whileNode && whileNode.type === 'string' && own.has(whileNode.value)) {
+				made = { is: 'joint', joint: whileNode.value };
+			} else if (whileNode && whileNode.type === 'string' && /[<>]/.test(whileNode.value)) {
+				try {
+					evaluateBaseHalfWorldCondition(whileNode.value, name => this.parameters.get(name));
+					made = { is: 'condition', condition: whileNode.value };
+				} catch (error) {
+					if (!(error instanceof BaseHalfWorldExpressionError)) {
+						throw error;
+					}
+					this.fail(`${path}.while`, whileNode, `"${whileNode.value}" cannot be worked out: ${error.message}.`);
+				}
+			} else if (whileNode) {
+				this.fail(`${path}.while`, whileNode, `"while" names a joint of this file, for a trail made while it moves forward, as "e", or is a condition of the joints, for one made while it holds, as "pen <= 1"${own.size > 0 ? `; the file's parameters are ${[...own].map(name => `"${name}"`).join(', ')}` : ''}.`);
+			}
+			const objectFile = object === undefined ? undefined : objectNodes.find(child => child.type === 'object' && propertyOf(child, 'name')?.value === object);
+			if (object !== undefined && point && made && objectFile) {
+				trails.push({ line: this.lineAt(node.offset), path, object, point, while: made, placement: this.writtenPlacement(objectFile) });
+			}
+		});
+
+		if (drives.length === 0 && senses.length === 0 && controls.length === 0 && trails.length === 0) {
 			return;
 		}
 		// The parameters a run works out again when a joint changes: those of the file's own written as expressions, and
@@ -1033,7 +1079,35 @@ class WorldReader extends BaseHalfWorldFileReader {
 			...drives.length > 0 ? { drives } : {},
 			...senses.length > 0 ? { senses } : {},
 			...controls.length > 0 ? { controls } : {},
+			...trails.length > 0 ? { trails } : {},
 			...expressions.size > 0 ? { expressions } : {}
+		};
+	}
+
+	/**
+	 * Where an object stands as its file writes it, every number as it is
+	 * written (docs/specs/world-running.md, "Trails"): a run works it out
+	 * again at the joints' values. The object was read already, so what is
+	 * written is right; an axis written as `"x"` is its direction.
+	 */
+	private writtenPlacement(object: Node): IBaseHalfWorldWrittenPlacement {
+		const three = (node: Node | undefined): BaseHalfWorldWritten3 => node?.type === 'array' && (node.children ?? []).length === 3
+			? (node.children ?? []).map(child => child.type === 'number' ? child.value as number : String(child.value)) as unknown as BaseHalfWorldWritten3
+			: [0, 0, 0];
+		const turnNode = propertyOf(object, 'turn');
+		const turns = turnNode === undefined ? [] : turnNode.type === 'array' ? turnNode.children ?? [] : [turnNode];
+		return {
+			at: three(propertyOf(object, 'at')),
+			rotate: three(propertyOf(object, 'rotate')),
+			turns: turns.map(turn => {
+				const around = propertyOf(turn, 'around');
+				const angle = propertyOf(turn, 'angle');
+				return {
+					at: three(propertyOf(turn, 'at')),
+					axis: around?.type === 'string' ? AXES[around.value as string] : three(around),
+					angle: angle?.type === 'number' ? angle.value as number : String(angle?.value)
+				};
+			})
 		};
 	}
 }
