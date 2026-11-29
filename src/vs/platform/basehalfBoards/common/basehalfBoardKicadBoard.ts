@@ -431,7 +431,7 @@ function sorted(value: unknown): unknown {
  * name of the board file without its end.
  */
 export function writeBaseHalfBoardKicadProject(board: IBaseHalfBoard, name: string): string {
-	const { clearance, width, via, edge } = board.rules;
+	const { clearance, width, via, edge, holeGap } = board.rules;
 	const least = board.nets.reduce((smallest, net) => Math.min(smallest, net.width), width);
 	const mm = roundBaseHalfBoardNumber;
 	const project = {
@@ -445,6 +445,8 @@ export function writeBaseHalfBoardKicadProject(board: IBaseHalfBoard, name: stri
 					min_clearance: mm(clearance),
 					min_copper_edge_clearance: mm(edge),
 					min_hole_clearance: mm(edge),
+					// KiCad's own rule for the distance between the walls of two holes, which its check holds (D169).
+					min_hole_to_hole: mm(holeGap),
 					min_through_hole_diameter: mm(via[1]),
 					min_track_width: mm(least),
 					min_via_annular_width: mm((via[0] - via[1]) / 2),

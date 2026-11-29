@@ -11,6 +11,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { writeBaseHalfBoardCopper } from '../../common/basehalfBoardCopper.js';
 import { IBaseHalfBoardBuild, IBaseHalfBoardEngine, IBaseHalfBoardFile, IBaseHalfBoardRouting, buildBaseHalfBoard } from '../../common/basehalfBoardEngine.js';
 import { IBaseHalfBoard, IBaseHalfBoardFootprint } from '../../common/basehalfBoardFormat.js';
+import { IBaseHalfBoardShape, baseHalfBoardRoundedRect, baseHalfBoardShapeGap } from '../../common/basehalfBoardGeometry.js';
 import { layOutBaseHalfBoard } from '../../common/basehalfBoardLayout.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { IBaseHalfBoardReport, baseHalfBoardReport } from '../../common/basehalfBoardReport.js';
@@ -122,7 +123,17 @@ suite('BaseHalf boards: the engine builds a board (D162)', function () {
 		assert.deepStrictEqual([report.ok, report.parts, report.nets, report.routing], [true, 13, 10, undefined]);
 		// The router's version is fixed, so its copper is: these are its numbers for this board. They were 13 vias and 246.422 mm
 		// while `soic8` had the library's pads; with the pads of the standard part, 0.55 mm further out, the nets of U2 take other ways.
-		assert.deepStrictEqual([report.vias, report.copperLength], [19, 256.406]);
+		// They were 19 vias and 256.406 mm while the router held the holes of two vias only 0.1 mm apart: two vias of VBUS had
+		// 0.2 mm between their holes, and keeping them 0.25 apart takes a via more (D169).
+		assert.deepStrictEqual([report.vias, report.copperLength], [20, 256.587]);
+		// No two holes of the board are nearer than 0.25 mm, wall to wall, but two of one footprint: the socket's slots among them.
+		const holes: { readonly shape: IBaseHalfBoardShape; readonly part: string | undefined }[] = [
+			...built.copper.nets.flatMap(net => net.vias.map(via => ({ shape: { points: [via.at], radius: via.drill / 2 }, part: undefined }))),
+			...built.layout.pads.flatMap(pad => pad.drill ? [{ shape: baseHalfBoardRoundedRect(pad.at, pad.drill, Math.min(...pad.drill) / 2, pad.rotate), part: pad.part }] : []),
+			...built.layout.holes.map(hole => ({ shape: { points: [hole.at], radius: hole.diameter / 2 }, part: hole.part }))
+		];
+		const nearest = Math.min(...holes.flatMap((one, a) => holes.slice(a + 1).filter(other => one.part === undefined || one.part !== other.part).map(other => baseHalfBoardShapeGap(one.shape, other.shape).gap)));
+		assert.ok(nearest >= 0.25, `${nearest} mm`);
 		// Every trace is as wide as the rules ask, as the router drew it.
 		assert.deepStrictEqual([...new Set(built.routing.copper.nets.flatMap(net => net.traces.map(trace => trace.width)))], [0.2]);
 		assert.deepStrictEqual(built.check.extents, { top: { min: [-22.025, -11.75], max: [20, 8.975] }, bottom: { min: [-22.025, -11.75], max: [20, 5.201] } });

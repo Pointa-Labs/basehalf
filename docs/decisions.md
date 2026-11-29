@@ -8402,3 +8402,71 @@ solve costs a run little. The owner left the professional details of the engine 
   warmth, and a finding is at the figure. A chip is taken as running all the time, since the emulator does not tell a
   chip that sleeps, so a battery lasts longer than the hours of firmware that sleeps.
 - The board view shows the findings of the currents as lines of its strip, and nothing else of them yet.
+
+## D169 — Two holes of a board keep a least distance between their walls (NEW, 2026-11-29)
+
+**Decision.** A board's `rules` have `holeGap`, the least gap between the walls of two drilled holes, 0.25 mm unless
+given, which is KiCad's default. It holds between every two holes drilled through the board: the holes of vias and of
+pads, and the holes without copper, the board's own and those of its footprints, from the library or from KiCad files.
+Two holes of one footprint are exempt. The router is asked to keep it; the check finds two holes nearer than it as a
+finding of `inside` that names both and the distance; and the KiCad project carries it as KiCad's own rule for the
+distance between holes, so that KiCad's check holds the same number.
+[Boards](specs/boards.md#the-board-file) is the specification.
+
+**Why.** KiCad 10.0.7's check of the measured board, as BaseHalf exported it (D166), warned `hole_to_hole`: the router
+had put two vias of `VBUS` with 0.2 mm of board between their holes, where KiCad asks 0.25. A factory drills every hole,
+and where two holes lie too near, the board between them breaks out or the drill wanders, so factories state a least
+distance between holes. BaseHalf's rules had no such number: its router held the holes of two vias only 0.1 mm apart,
+its own default, its check did not measure the distance, and its KiCad project left it to KiCad's default. The owner
+left the professional details of the engine to its author on 2026-11-29; this decision and its reasons are the
+author's, and the owner gave none of them.
+
+**How the details were set.**
+- The default is KiCad's for a board, 0.25 mm. KiCad 10.0.7's check held the exported board to it, and the project's
+  `rules.min_hole_to_hole` is what KiCad reads for it: a project that says 0.15 took the warning away.
+- The distance is between the walls of the two holes, as KiCad measures it: a round hole is a circle, and a slot a
+  rounded slot turned with its pad.
+- Two holes of one footprint are where its maker drew them, and no agent moves one of them: they are not held against
+  each other, as a footprint's pads are not held against its own holes. KiCad holds them: on a footprint with two holes
+  0.2 mm apart its check warned `hole_to_hole`, and BaseHalf's check passes them.
+- The finding is of `inside`, which holds what lies near where the board is not, its edge and its holes: two holes that
+  are too near leave too little board between them. `clear` is about the copper of two nets, and the two vias KiCad
+  found are of one net.
+- The router has a rule of its own for the holes of two vias, which is given `holeGap` and 0.01 mm more, as every
+  distance it is asked is. A hole without copper is given to it larger, as it is for `edge`, wherever a via's copper
+  kept `edge` from the hole and the via's ring would leave less than `holeGap` between the two holes; with the default
+  rules they leave 0.45 mm, and nothing changes. A pad is copper to the router, which is not told of its hole: a via of
+  another net keeps `clearance` from the pad, which leaves `clearance` and the two rings between the holes, 0.3 mm or
+  more with the default rules; a via of the pad's own net may touch the pad, which leaves the two rings. The check holds
+  every pair, whatever the router did.
+
+**Considered.**
+- A kind of finding of its own. The five kinds say what a board must be, and a hole too near another is the board too
+  thin between two places where it is not, which `inside` already holds for copper; an agent does with it what it does
+  with any finding of `inside`.
+- Holding two holes of one footprint against each other, as KiCad does. The finding would ask the agent to change what
+  the part's maker drew, and only another footprint file would take it away.
+- Leaving the distance to KiCad's check. An agent that does not export to KiCad would not see it, and the factory files
+  would go out without it.
+- Moving or joining two vias that are too near after the router laid them. That changes copper the router laid around
+  them; asked for the rule, the router lays its paths with it.
+- Giving the router the hole of each pad as an obstacle of its own. The traces of the pad's net would then keep away
+  from the middle of the pad they join.
+- A larger default, as some factories state for their cheapest boards. A factory's number is the board's to state;
+  KiCad's is the one KiCad's check holds a board to when nothing is stated.
+- `holes` as the name of the field, as it was first written. A board file has `holes` already, the list of its holes
+  without copper, and an agent that reads `"rules": { "holes": 0.25 }` beside `"holes": [...]` mixes the two up.
+  Changed in review the same day to `holeGap`, which says what it is and is written in two words as `overEdge` is;
+  `holes` in `rules` is an error of the file, as every field is that the rules do not have.
+
+**Consequences.**
+- The measured board has other copper: 20 vias and 256.587 mm where it had 19 and 256.406, because the router takes one
+  via more to keep the two of `VBUS` apart; with `GND` poured on both sides its pour of the top has four islands where
+  it had three. The router places vias by the distance it is given also where no two come near: on the trial board of
+  D166, whose holes were all 0.5 mm apart or more, one via of `VBUS` lies 0.175 mm from where it lay, with the same
+  count of vias and the same length, and it lay 0.1 mm further for each 0.1 mm more the router was given in a trial of
+  the distance from 0.1 to 0.3 mm. Seven other boards of the tests have the same copper, byte for byte: two parts on
+  each other, a net that cannot be joined, a pad to test at, copper asked through a hole, parts turned by any angle,
+  pads that no net names, and the board of the footprint files of D166.
+- KiCad's check of the measured board and of the trial board, each exported with its project, finds no `hole_to_hole`.
+- A board file that gives `holeGap` holds its holes to that number in the router, in the check, and in KiCad's check.

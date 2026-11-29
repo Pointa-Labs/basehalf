@@ -9,10 +9,12 @@ and the second part: the card of a board, the board view, and a board on
 the card and in the view of a world; and what is not the file's answer is
 kept nowhere; and the third part, D166: footprints from KiCad files, and a
 board written out as a KiCad board with its project; and the fourth part,
-D167: copper areas, poured after routing)
+D167: copper areas, poured after routing; and D169: the least gap between
+two holes, `holeGap`)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
-[D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29)
+[D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
+[D169](../decisions.md#d169--two-holes-of-a-board-keep-a-least-distance-between-their-walls-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -154,8 +156,18 @@ and written strictly, as a world file is.
   number of this part; a file may leave it out.
 - `rules` gives the least gap between copper of two nets (`clearance`, 0.15
   by default), the width of a trace (`width`, 0.2), the pad and the drill of
-  a via (`via`: `[0.6, 0.3]`), and the least distance of copper from the
-  board's edge and from a hole (`edge`, 0.3).
+  a via (`via`: `[0.6, 0.3]`), the least distance of copper from the
+  board's edge and from a hole (`edge`, 0.3), and the least gap between
+  the walls of two drilled holes (`holeGap`, 0.25, which is KiCad's default
+  for a board; D169). `edge` and `holeGap` may be 0, and neither is less.
+  `holes` is no field of the rules: it is the list of the board's holes,
+  below. `holeGap` holds between every two holes drilled through the
+  board: the holes of vias, the holes of pads, and the holes without
+  copper, the board's own and those of footprints, by name or from KiCad
+  files. Two holes of one footprint are not held against each other: they
+  are where the footprint's maker drew them, as a footprint's pads are not
+  held against its own holes. KiCad holds them
+  ([a KiCad board](#a-kicad-board)).
 - `holes` are holes through the board that carry no copper, each with a
   `name`, `at`, and `diameter`.
 - A part has `name`, `footprint`, and `at`, and may have `rotate` (counter
@@ -579,12 +591,15 @@ file." These are errors:
 1. The engine reads the file and lays out each part's pads where the part
    stands.
 2. It draws the copper for the nets, on the two sides of the board, with
-   vias between them. Every trace is as wide as its net asks: a trace the
-   router drew narrower is widened before the check, so that a gap the
-   widening closes is a finding. When the router finds no path for a net,
-   the board is drawn again without that net, so that the other nets have
-   their copper; the report says which net was left out, and the check
-   finds it not connected.
+   vias between them. The router is asked to keep the rules, `holeGap`
+   between the hole of a via and every other hole among them
+   ([the engine and what ships](#the-engine-and-what-ships) says how), and
+   the check holds what it drew to them. Every trace is as wide as its net
+   asks: a trace the router drew narrower is widened before the check, so
+   that a gap the widening closes is a finding. When the router finds no
+   path for a net, the board is drawn again without that net, so that the
+   other nets have their copper; the report says which net was left out,
+   and the check finds it not connected.
 3. It pours the copper areas the file asks for, from the routed copper
    ([pours](#pours)). A board without pours has none, and nothing of this
    step.
@@ -597,7 +612,8 @@ file." These are errors:
    - **wide**: no trace is narrower than its width;
    - **inside**: no copper is closer than `edge` to the board's outline or
      to a hole, and none outside, and the copper of a pour no closer to
-     them than the larger of `edge` and its own `clearance`;
+     them than the larger of `edge` and its own `clearance`; and no two
+     drilled holes are closer to each other than `holeGap`, wall to wall;
    - **parts**: no two parts on one side stand in each other's place, and
      none stands outside the board unless its footprint says it hangs over
      the edge.
@@ -616,6 +632,16 @@ file." These are errors:
    - A pad is copper for **inside**, except a pad of a part whose
      footprint says it hangs over the edge. A pad and a hole of one
      footprint are not held against each other.
+   - The drilled holes are the hole of each via, the hole of each pad that
+     has one, and each hole without copper: the board's, and those of the
+     footprints. A round hole is a circle and a slot a rounded slot, turned
+     with its pad, and two holes are measured from wall to wall, whatever
+     nets and sides they are of. Two holes of one footprint, of its pads or
+     without copper, are not held against each other; a via's hole and a
+     hole of the board are held against every other. A finding of two
+     holes names both, the nets of those that are of a net, and the parts
+     of those that are of a part, and the distance; it is on no side, and
+     two holes that reach into each other are said to overlap.
    - The place a part takes is the outline its footprint gives, and the box
      around its pads and holes where it gives none. Two parts side by side,
      whose places share a side, are not in each other's place.
@@ -815,17 +841,19 @@ bottom.
 
 ```json
 "pours": [
-  { "net": "GND", "side": "top", "area": 982.408, "islands": 3, "removed": 1,
+  { "net": "GND", "side": "top", "area": 982.484, "islands": 4, "removed": 1,
     "unreached": ["J1.GND_A", "J1.GND_B"] },
-  { "net": "GND", "side": "bottom", "area": 1151.028, "islands": 1, "removed": 0 }
+  { "net": "GND", "side": "bottom", "area": 1146.866, "islands": 1, "removed": 0 }
 ]
 ```
 
 (The measured board with `"pours": [{ "net": "GND", "side": "both" }]`,
-which is `ok`: on the top its traces cut the pour into three islands that
-each touch copper of `GND`, and a fourth that touches none is taken away;
+which is `ok`: on the top its traces cut the pour into four islands that
+each touch copper of `GND`, and a fifth that touches none is taken away;
 the two pins of ground of its socket, among the fine pins, lie in the pour
-and are reached by none of its spokes, and their traces join them.)
+and are reached by none of its spokes, and their traces join them. Before
+D169 it had three islands on the top, of 982.408 mm², and 1151.028 mm² on
+the bottom.)
 
 - `area` is the copper of the pour on that side in square millimetres, to
   the thousandth; `islands` the count of its islands that were kept, and
@@ -1174,11 +1202,15 @@ so that KiCad's own check holds the board to them:
 - KiCad's design rules: `min_clearance` the board's `clearance`,
   `min_track_width` the least width a net of the board asks,
   `min_via_diameter` and `min_through_hole_diameter` the via's pad and
-  drill, `min_via_annular_width` half their difference, and
-  `min_copper_edge_clearance` and `min_hole_clearance` the board's `edge`.
+  drill, `min_via_annular_width` half their difference,
+  `min_copper_edge_clearance` and `min_hole_clearance` the board's `edge`,
+  and `min_hole_to_hole` the board's `holeGap`, KiCad's own rule for the
+  distance between the walls of two holes (D169).
   Every other rule is KiCad's own, so KiCad checks what BaseHalf does not
-  (the silk screen, holes near holes, the courtyards), and says so as its
-  own findings.
+  (the silk screen, the courtyards), and says so as its own findings. KiCad
+  also holds two holes of one footprint against each other, and a
+  footprint's pads against its own holes, which BaseHalf does not: what it
+  finds of those is of the footprint's file.
 
 A net's own `width` is in its traces and not in a rule: KiCad's check holds
 every trace to the least width, and draws a new trace of any net at the
@@ -1489,15 +1521,38 @@ world's card and in the world view
   larger by what the widest net is wider than the least width (the router
   keeps its distances for the least width); a hole is given larger by
   what `edge` is more than `clearance` (the router kept the distance of a
-  pad from a hole); and a pad that no net names is given in a net of its
+  pad from a hole); a pad that no net names is given in a net of its
   own, which no net of a file can be called (the router kept its distance
   only from a pad that is in some net: past a row of unused pads it drew
   a trace 0.018 mm from them where 0.15 was asked, and it drew a trace
-  across the unused pad of a part that lay in its way). With this the
-  measured board had the copper it had before: 13 vias and 246.422 mm.
-  Since `soic8` has the pads of the standard part
-  ([footprints by name](#footprints-by-name)), it has 19 vias and
-  258.983 mm.
+  across the unused pad of a part that lay in its way); and every
+  distance is asked 0.01 mm larger than the rules say (the router works on
+  a grid and rounds: it drew a trace a thousandth of a millimetre inside
+  a rule). With this the measured board had the copper it had before: 13
+  vias and 246.422 mm. Since `soic8` has the pads of the standard part
+  ([footprints by name](#footprints-by-name)), it had 19 vias and
+  258.983 mm, and 256.406 mm with the distances asked 0.01 mm larger.
+- What the engine asks of the router for `holeGap` (D169). The router has a
+  rule of its own for the distance between the holes of two vias, which is
+  0.1 mm when it is not given, and is given `holeGap` and 0.01 mm: on the
+  measured board it had put two vias of `VBUS` with 0.2 mm between their
+  holes, which KiCad's check found; with the rule the board has 20 vias
+  and 256.587 mm. The router places vias by that distance also where no
+  two come near: on the trial board of D166, whose holes were 0.5 mm apart
+  and more, one via of `VBUS` lies 0.175 mm from where it lay, with the
+  same count of vias and length; seven other boards of the tests have the
+  same copper. A hole without copper is given larger still
+  where a via's copper kept `edge` from it and the via's ring, half the
+  difference of the via's pad and drill, would leave less than `holeGap`
+  between the two holes: by what `holeGap` less the ring is more than
+  `clearance`, and a trace then keeps that distance from the hole too.
+  With the default rules `edge` and the ring leave 0.45 mm, and a hole is
+  given as before. A pad is copper to the router, which is not told of its
+  hole: a via of another net keeps `clearance` from the pad's copper,
+  which leaves `clearance` and the two rings between the holes, 0.3 mm or
+  more with the default rules; a via of the pad's own net may touch the
+  pad, which leaves the two rings. Where that is less than `holeGap`, the
+  check finds the via.
 - A board as a solid for a world
   ([a board in a world](worlds.md#a-board-in-a-world)) is made in
   `platform/basehalfBoards/common/basehalfBoardSolid.ts`, as the steps of
@@ -1615,6 +1670,17 @@ world's card and in the world view
     its own fill.
 24. The picture, the card, and the view draw pours under the traces of their
     side, and a click on a pour in the view selects its net.
+25. Two vias, a via and the hole of a pad, a via and a hole without copper,
+    a pad's slot and a hole of another part, and two holes of the board,
+    each nearer than `holeGap`, give each a finding of `inside` that names
+    both holes and the distance, and the board is not `ok`; two holes of
+    one footprint give none, and a board whose holes keep the distance has
+    the findings it had before. `rules` without `holeGap` has 0.25; a
+    `holeGap` less than 0, and `holes` in `rules`, are errors of the file.
+    The measured board builds `ok`, its router keeping the holes of its
+    vias 0.25 mm from every other hole. The KiCad project has `holeGap` as
+    `min_hole_to_hole`, and KiCad 10's check of the measured board and of
+    the trial board of D166 finds no `hole_to_hole`.
 
 ## Verification
 
@@ -1753,16 +1819,18 @@ world's card and in the world view
 - By hand, with KiCad 10.0.7 on 2026-11-29, on the trial board and the
   measured board with `GND` poured on both sides, with spokes and joined
   solid, exported to KiCad: KiCad read BaseHalf's fill with the area
-  BaseHalf reports (1383.707 and 1499.974 mm² on the trial board), and its
+  BaseHalf reports (1383.707 and 1499.974 mm² on the trial board, on its
+  copper before D169 moved one of its vias), and its
   check (`pcb drc`, the zones not filled again) found nothing of the pours:
   what it found is what it finds of the boards without pours (the silk
   screen of the socket's file, and on the measured board the pads of its
   socket 0.17 and 0.21 mm from the socket's own holes, and two vias whose
-  holes are 0.2 mm apart, which BaseHalf does not check). With KiCad
-  filling the zones again (`--refill-zones`), its check found the same, and
-  on the measured board with spokes one more: a pad of the socket's ground
-  among the fine pins to which KiCad's own fill gives one spoke, cut short
-  by the clearance of a via, where KiCad asks two. BaseHalf makes no spoke
+  holes are 0.2 mm apart, which BaseHalf did not check before D169). With
+  KiCad filling the zones again (`--refill-zones`), its check found the
+  same, and on the measured board with spokes one more: a pad of the
+  socket's ground among the fine pins to which KiCad's own fill gives one
+  spoke, cut short by the clearance of a via, where KiCad asks two.
+  BaseHalf makes no spoke
   there, since a spoke that would be cut is not made, and names the pad in
   `unreached`. KiCad's fill was 2.7 to 4.9 percent larger
   than BaseHalf's: KiCad keeps the board's `edge` (0.3 mm) from the board's
@@ -1778,6 +1846,31 @@ world's card and in the world view
   spokes of polygon pads, written as `thermal_bridge_angle`, KiCad read and
   filled by: on the board of the footprint files of the tests, with pours
   of the nets of its polygon pads, its check found nothing of the pours.
+- Unit tests of the check on copper written by hand, of the reader, and of
+  the KiCad project: two vias, a via and the hole of a pad, a via and a
+  hole without copper, a pad's slot and a hole of another part, two holes
+  of the board, holes that overlap, and two holes of one footprint, which
+  are no finding; the default of `holeGap`, a number given, one less than
+  0, and `holes` in `rules`, which is no field there; and
+  `min_hole_to_hole` in the project. The tests of the engine hold
+  the measured board's copper, 20 vias and 256.587 mm, with no finding, and
+  that no hole of it is nearer another than 0.25 mm: criterion 25.
+- By hand, with KiCad 10.0.7 on 2026-11-29 (`kicad-cli pcb drc
+  --severity-all`), criterion 25. The measured board as exported before
+  D169 had one `hole_to_hole`, its two vias of `VBUS` at [-15.275, -1.237]
+  and [-15.275, -1.737] with 0.2 mm between their holes where KiCad asks
+  0.25, and BaseHalf's new check found that pair in that copper and no
+  other; exported after D169, with `min_hole_to_hole` 0.25 in its project,
+  it has none, and the rest of KiCad's check is as it was (four pads of the
+  socket near the socket's own holes, and four lines of the button's silk
+  screen over its pads). The trial board of D166 had none before and has
+  none after, and the rest of its check is as it was. With `GND` poured on
+  both sides, each board's check found no more. On a board with two holes
+  of the board 0.2 mm apart and a footprint file of two holes 0.2 mm
+  apart, KiCad warned `hole_to_hole` of both pairs and BaseHalf's check
+  found the board's pair alone; with the project's `min_hole_to_hole`
+  changed to 0.15, KiCad warned of neither, so it takes the rule from the
+  project.
 - The bundle is not kept in the repository. `node
   extensions/basehalf/esbuild.boardEngine.mts` builds it, GitHub's CI
   builds it before the Node tests, and without it those tests fail with a
@@ -1826,3 +1919,11 @@ world's card and in the world view
 - Whether a pad that one spoke joins is right: KiCad's own check asks two
   spokes of each pad by default, and BaseHalf says a pad unreached only when
   it has none.
+- The holes of pads in the router: it takes a pad as copper and is not told
+  of its hole, so a via of the pad's own net that it lays against the pad
+  has only the two rings between the holes, and a via of another net
+  `clearance` and the two rings. The check finds such a via; on the boards
+  of the tests no via's hole came nearer a pad's hole than 0.68 mm.
+  Whether the router is given the holes of pads, which it has no rule for.
+- Whether two holes of one footprint are held against each other, as KiCad
+  holds them.

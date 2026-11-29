@@ -7,7 +7,7 @@ import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IBaseHalfBoardCheck, checkBaseHalfBoard } from '../../common/basehalfBoardCheck.js';
 import { IBaseHalfBoardNetCopper, IBaseHalfBoardTrace, baseHalfBoardCopperLength, widenBaseHalfBoardCopper, writeBaseHalfBoardCopper } from '../../common/basehalfBoardCopper.js';
-import { BaseHalfBoardSide } from '../../common/basehalfBoardFormat.js';
+import { BaseHalfBoardFootprintLibrary, BaseHalfBoardSide, IBaseHalfBoardFootprint } from '../../common/basehalfBoardFormat.js';
 import { baseHalfBoardInsideGap, baseHalfBoardOutlinePolygon, baseHalfBoardRoundedRect, baseHalfBoardShapeGap } from '../../common/basehalfBoardGeometry.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from '../../common/basehalfBoardLayout.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
@@ -25,7 +25,7 @@ import { testFootprints } from './basehalfBoardTestFootprints.js';
 suite('BaseHalf boards: the check of a board (D162)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	function layout(more: { readonly top?: string; readonly parts?: string; readonly nets?: string } = {}): IBaseHalfBoardLayout {
+	function layout(more: { readonly top?: string; readonly parts?: string; readonly nets?: string } = {}, footprints: BaseHalfBoardFootprintLibrary = testFootprints): IBaseHalfBoardLayout {
 		const reading = readBaseHalfBoard(`{
 			"board": 1,
 			"outline": { "rect": [20, 10] },
@@ -38,7 +38,7 @@ suite('BaseHalf boards: the check of a board (D162)', () => {
 			"nets": [
 				${more.nets ?? '{ "name": "A", "pins": ["R1.2", "R2.1"] }, { "name": "B", "pins": ["R1.1", "R2.2"] }'}
 			]
-		}`, testFootprints);
+		}`, footprints);
 		assert.deepStrictEqual(reading.errors, undefined);
 		return layOutBaseHalfBoard(reading.board!);
 	}
@@ -179,6 +179,47 @@ suite('BaseHalf boards: the check of a board (D162)', () => {
 		// A via is on both sides, so its finding names neither.
 		assert.deepStrictEqual(findings(check([{ ...A, vias: [{ at: [0, 0], pad: 0.6, drill: 0.3 }, { at: [0, -1.5], pad: 0.6, drill: 0.3 }], traces: [...A.traces, trace('bottom', [[0, 0], [0, -1.5]])] }, B], holed)), [
 			['inside', ['A'], [], [0, -1.9], undefined, 'A via of the net "A" is 0.2 mm from the hole "m1"; the least distance is 0.3 mm.']
+		]);
+	});
+
+	test('inside: two drilled holes nearer each other than `holeGap`, wall to wall, are a finding that names both, and two holes of one footprint are not (D169)', () => {
+		const via = (x: number, y: number) => ({ at: [x, y] as const, pad: 0.6, drill: 0.3 });
+		// Two vias of A on its trace, their middles 0.5 apart: 0.2 between their holes of 0.3.
+		const twoVias = [{ ...A, vias: [via(-1, 0), via(-0.5, 0)] }, B];
+		assert.deepStrictEqual(findings(check(twoVias)), [
+			['inside', ['A'], [], [-0.75, 0], undefined, 'The hole of a via of the net "A" is 0.2 mm from the hole of another via of the net "A"; the least distance between holes is 0.25 mm.']
+		]);
+		// 0.25 between them is the distance asked, and a board that asks less has no finding.
+		assert.deepStrictEqual(check([{ ...A, vias: [via(-1, 0), via(-0.45, 0)] }, B]).findings, []);
+		assert.deepStrictEqual(check(twoVias, layout({ top: '"rules": { "holeGap": 0.15 },' })).findings, []);
+
+		// A via of A against the pad J1.1 of A, whose hole of 1 is 0.85 from the via's middle: the via's copper joins the pad.
+		const header = layout({ parts: ', { "name": "J1", "footprint": "pinrow2", "at": [0, -2.5] }', nets: '{ "name": "A", "pins": ["R1.2", "R2.1", "J1.1"] }, { "name": "B", "pins": ["R1.1", "R2.2"] }' });
+		assert.deepStrictEqual(findings(check([{ ...A, traces: [...A.traces, trace('top', [[-1.27, 0], [-1.27, -2.5]])], vias: [via(-0.42, -2.5)] }, B], header)), [
+			['inside', ['A'], ['J1'], [-0.67, -2.5], undefined, 'The hole of the pad J1.1 is 0.2 mm from the hole of a via of the net "A"; the least distance between holes is 0.25 mm.']
+		]);
+
+		// A via beside the hole "m1" of 2, its copper 0.05 from the hole, as far as the board's `edge` asks: its own hole is 0.2 from it.
+		const near = layout({ top: '"rules": { "edge": 0.05 }, "holes": [ { "name": "m1", "at": [0, -3], "diameter": 2 } ],' });
+		assert.deepStrictEqual(findings(check([{ ...A, vias: [via(0, -1.65)] }, B], near)), [
+			['inside', ['A'], [], [0, -1.9], undefined, 'The hole of a via of the net "A" is 0.2 mm from the hole "m1"; the least distance between holes is 0.25 mm.']
+		]);
+
+		// A pad with a slot of 0.6 by 1.8, turned to lie along x, and a part whose own two holes without copper are 0.2 apart, the
+		// first of them 0.2 from the end of the slot: the slot and the hole are held against each other, the part's two holes not.
+		const slotted: IBaseHalfBoardFootprint = { pads: [{ pin: '1', at: [0, 0], size: [0.8, 2], round: 0.4, rotate: 0, drill: [0.6, 1.8], corners: undefined }], holes: [], lines: [], body: undefined, overEdge: false };
+		const holed: IBaseHalfBoardFootprint = { pads: [{ pin: '1', at: [0.6, 1.5], size: [0.5, 0.5], round: 0, rotate: 0, drill: undefined, corners: undefined }], holes: [{ at: [0, 0], diameter: 1 }, { at: [1.2, 0], diameter: 1 }], lines: [], body: undefined, overEdge: false };
+		const library = (name: string) => name === 'slotted' ? slotted : name === 'holed' ? holed : testFootprints(name);
+		const parts = layout({ top: '"rules": { "edge": 0 },', parts: ', { "name": "S1", "footprint": "slotted", "at": [-6, -3], "rotate": 90 }, { "name": "H", "footprint": "holed", "at": [-4.4, -3] }' }, library);
+		assert.deepStrictEqual(findings(check([A, B], parts)), [
+			['inside', [], ['S1', 'H'], [-5, -3], undefined, 'The hole of the pad S1.1 is 0.2 mm from a hole of "H"; the least distance between holes is 0.25 mm.']
+		]);
+
+		// Two holes of the board 0.2 apart, and a third that reaches 0.2 into the first.
+		const board = layout({ top: '"holes": [ { "name": "m1", "at": [6, -3], "diameter": 1 }, { "name": "m2", "at": [7.2, -3], "diameter": 1 }, { "name": "m3", "at": [6, -3.8], "diameter": 1 } ],' });
+		assert.deepStrictEqual(findings(check([A, B], board)), [
+			['inside', [], [], [6.6, -3], undefined, 'The hole "m1" is 0.2 mm from the hole "m2"; the least distance between holes is 0.25 mm.'],
+			['inside', [], [], [6, -3.4], undefined, 'The hole "m1" overlaps the hole "m3".']
 		]);
 	});
 

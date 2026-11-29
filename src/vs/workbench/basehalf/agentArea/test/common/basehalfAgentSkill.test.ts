@@ -286,6 +286,8 @@ suite('BaseHalfAgentSkill', () => {
 			// What a board file holds, what the check finds and what the report says is there, and the forms of the command with their options.
 			untold: [
 				'`outline`', '`rules`', '`holes`', '`footprint`', '`pins`', '"pads"', '`open`', '"place": false', 'about the origin', '(its radius)', 'mirrored from left to right',
+				// The least gap between two holes (boards, "The board file", D169).
+				'`holeGap` (the least gap between the walls of two drilled holes, 0.25', 'two holes of one footprint are not held to it', 'two holes are nearer than `holeGap`',
 				'datasheet', 'pin 1 is the upper pad of the left row', 'changes nothing of the footprint',
 				'"check"', '`connected`', '`clear`', '`wide`', '`inside`', '`parts`', '`findings`', '`box`', '`places`', '`unconnected`',
 				'"picture"', '"side": "bottom"', '"size"', '"region"', '"nets": true', 'scale bar',

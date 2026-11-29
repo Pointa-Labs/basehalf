@@ -52,7 +52,7 @@ function netOfUnusedPad(index: number): string {
 }
 
 function routerInput(layout: IBaseHalfBoardLayout): RouterInput {
-	const { clearance, edge, via } = layout.rules;
+	const { clearance, edge, via, holeGap } = layout.rules;
 	const obstacles = layout.pads.map((pad, index) => {
 		// The router takes a pad as the box around it, whatever its shape and however it is turned.
 		const box = baseHalfBoardShapeBox(baseHalfBoardPadShape(pad));
@@ -72,8 +72,12 @@ function routerInput(layout: IBaseHalfBoardLayout): RouterInput {
 	});
 	// The router was seen to keep the distance it keeps from a pad, not the one asked for holes, from a hole
 	// without copper: 0.241 and 0.281 mm where 0.3 was asked. So a hole is given to it larger by what the
-	// distance from a hole is more than the distance from a pad.
-	const grown = Math.max(0, edge - clearance) * 2;
+	// distance from a hole is more than the distance from a pad. A via's hole lies its ring further from the
+	// hole than its copper does; where `edge` and the ring leave less than `holeGap` between the holes, the
+	// hole is given larger by what `holeGap` less the ring is more than the distance from a pad (D169).
+	// With the default rules they leave 0.45 mm against 0.25, and the hole is given as before.
+	const ring = (via[0] - via[1]) / 2;
+	const grown = Math.max(0, Math.max(edge, holeGap - ring) - clearance) * 2;
 	const holes = layout.holes.map((hole, index) => ({
 		type: 'rect' as const,
 		obstacleId: `hole_${index}`,
@@ -101,6 +105,9 @@ function routerInput(layout: IBaseHalfBoardLayout): RouterInput {
 		defaultObstacleMargin: clearance + spare + HAIR,
 		minTraceToPadEdgeClearance: clearance + spare + HAIR,
 		minViaEdgeToPadEdgeClearance: clearance + HAIR,
+		// The router keeps the holes of two vias 0.1 mm apart unless it is told: on the measured board it put two
+		// vias of one net with 0.2 mm between their holes, which KiCad's check found (D169).
+		minViaHoleEdgeToViaHoleEdgeClearance: holeGap + HAIR,
 		minPadEdgeToPadEdgeClearance: clearance,
 		minTraceToHoleEdgeClearance: edge + spare / 2 + HAIR,
 		minBoardEdgeClearance: edge + spare / 2 + HAIR,
