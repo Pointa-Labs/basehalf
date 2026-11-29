@@ -6,9 +6,10 @@
 import { BASEHALF_WORLD_PICTURE_FILL } from '../../basehalfWorlds/common/basehalfWorldPicture.js';
 import { IBaseHalfBoardCopper } from './basehalfBoardCopper.js';
 import { baseHalfBoardPinOne } from './basehalfBoardFootprintDescription.js';
-import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint } from './basehalfBoardFormat.js';
+import { BASEHALF_BOARD_DEFAULT_RULES, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardBox, IBaseHalfBoardShape, baseHalfBoardRoundedRect, baseHalfBoardShapeBox, isInBaseHalfBoardPolygon } from './basehalfBoardGeometry.js';
 import { IBaseHalfBoardLayout, IBaseHalfBoardPad, baseHalfBoardFootprintPadBox, baseHalfBoardPadShape } from './basehalfBoardLayout.js';
+import { printBaseHalfBoardFootprintLines } from './basehalfBoardPrintedLines.js';
 import { BaseHalfBoardColor, BaseHalfBoardRaster, baseHalfBoardTextSize } from './basehalfBoardRaster.js';
 
 /**
@@ -400,6 +401,7 @@ export function drawBaseHalfBoardPicture(layout: IBaseHalfBoardLayout, copper: I
 		if (part.side !== seen) {
 			continue;
 		}
+		// The lines as they are printed: as wide as the factory's files have them, and cut where they are (Boards, "Printed lines").
 		for (const line of part.lines) {
 			for (let i = 1; i < line.points.length; i++) {
 				raster.fillShape({ points: [project(line.points[i - 1]), project(line.points[i])], radius: Math.max(0.5, line.width * scale / 2) }, BASEHALF_BOARD_PICTURE_LINE);
@@ -532,12 +534,14 @@ export function drawBaseHalfBoardFootprintPicture(footprint: IBaseHalfBoardFootp
 	}));
 	const padBox = baseHalfBoardFootprintPadBox(footprint);
 	const body = footprint.body ?? padBox;
-	const canvas = new Canvas(width, height, boxAround([...body, ...padBox, ...footprint.lines.flatMap(line => line.points), [0, 0]]), 0.78, -1);
+	// The lines as a board of the default rules prints them: cut at the footprint's own pads and holes, and at least its least width (Boards, "Printed lines").
+	const lines = printBaseHalfBoardFootprintLines(footprint, BASEHALF_BOARD_DEFAULT_RULES.silkWidth);
+	const canvas = new Canvas(width, height, boxAround([...body, ...padBox, ...lines.flatMap(line => line.points), [0, 0]]), 0.78, -1);
 	const { raster, project } = canvas;
 	const scale = canvas.frame.scale;
 
 	raster.fillRect(canvas.area.x0, canvas.area.y0, canvas.area.x1 - canvas.area.x0, canvas.area.y1 - canvas.area.y0, BASEHALF_BOARD_PICTURE_BOARD);
-	for (const line of footprint.lines) {
+	for (const line of lines) {
 		for (let i = 1; i < line.points.length; i++) {
 			raster.fillShape({ points: [project(line.points[i - 1]), project(line.points[i])], radius: Math.max(0.5, line.width * scale / 2) }, BASEHALF_BOARD_PICTURE_LINE);
 		}

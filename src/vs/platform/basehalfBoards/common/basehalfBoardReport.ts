@@ -8,13 +8,14 @@ import { baseHalfBoardCopperLength, countBaseHalfBoardVias } from './basehalfBoa
 import { IBaseHalfBoardBuild } from './basehalfBoardEngine.js';
 import { BaseHalfBoardSide } from './basehalfBoardFormat.js';
 import { BaseHalfBoardReportBox, baseHalfBoardReportBox } from './basehalfBoardGeometry.js';
+import { IBaseHalfBoardNote } from './basehalfBoardPrintedLines.js';
 
 /**
  * The report of a built board (docs/specs/boards.md, "Building"): the counts,
  * the board's box, each net with whether it is connected, the pins no net
  * names, the place each part takes, each pour with its area, its islands, and
- * the pads it does not reach, every finding of the check, and whether the
- * board is `ok`.
+ * the pads it does not reach, every finding of the check, the notes of what
+ * will be read wrongly, and whether the board is `ok`.
  */
 
 /** What a build says, as the command for agents prints it. */
@@ -43,6 +44,13 @@ export interface IBaseHalfBoardReport {
 	 */
 	readonly pours?: readonly { readonly net: string; readonly side: BaseHalfBoardSide; readonly area: number; readonly islands: number; readonly removed: number; readonly unreached?: readonly string[] }[];
 	readonly findings: readonly IBaseHalfBoardFinding[];
+	/**
+	 * What is not wrong and will be read wrongly, each with the part it is
+	 * about and a sentence that says what to change: a light whose printed mark
+	 * is beside its anode. There only for a board that has some; it changes
+	 * neither `ok` nor the findings.
+	 */
+	readonly notes?: readonly IBaseHalfBoardNote[];
 }
 
 export function baseHalfBoardReport(build: IBaseHalfBoardBuild): IBaseHalfBoardReport {
@@ -66,6 +74,7 @@ export function baseHalfBoardReport(build: IBaseHalfBoardBuild): IBaseHalfBoardR
 				return { net: pour.net, side: pour.side, area: pour.area, islands: pour.islands.length, removed: pour.removed, ...(unreached.length > 0 ? { unreached } : {}) };
 			})
 		} : {}),
-		findings: check.findings
+		findings: check.findings,
+		...(build.notes && build.notes.length > 0 ? { notes: build.notes } : {})
 	};
 }

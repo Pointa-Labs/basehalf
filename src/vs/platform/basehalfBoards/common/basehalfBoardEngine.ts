@@ -9,6 +9,7 @@ import { BASEHALF_BOARD_ROUTING_TIME, IBaseHalfBoard, IBaseHalfBoardFootprint } 
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout.js';
 import { IBaseHalfBoardPolygonOperations } from './basehalfBoardPolygons.js';
 import { pourBaseHalfBoard } from './basehalfBoardPours.js';
+import { IBaseHalfBoardNote, baseHalfBoardNotes } from './basehalfBoardPrintedLines.js';
 import { BaseHalfBoardChipMaker } from './basehalfBoardRun.js';
 
 /**
@@ -105,11 +106,16 @@ export interface IBaseHalfBoardBuild {
 	readonly routingTime: number;
 	/** How long the pours took, in milliseconds: there only for a board with pours. */
 	readonly pourTime?: number;
+	/** What the report says of the board that is no finding (Boards, "A light's mark"): there only where there is some. */
+	readonly notes?: readonly IBaseHalfBoardNote[];
 }
 
 /** Lays a board out, has its copper drawn and its pours poured, and checks what was drawn. It changes nothing it is given. */
 export function buildBaseHalfBoard(board: IBaseHalfBoard, engine: IBaseHalfBoardEngine, options: { readonly now: () => number; readonly time?: number; readonly progress?: (stage: string, elapsed: number) => void }): IBaseHalfBoardBuild {
 	const layout = layOutBaseHalfBoard(board);
+	// A light whose printed mark is beside its anode is said, and is no finding (Boards, "A light's mark").
+	const notes = baseHalfBoardNotes(board);
+	const noted = notes.length > 0 ? { notes } : {};
 	const started = options.now();
 	// A board without a net has no copper to draw.
 	const routing: IBaseHalfBoardRouting = layout.nets.length === 0
@@ -119,11 +125,11 @@ export function buildBaseHalfBoard(board: IBaseHalfBoard, engine: IBaseHalfBoard
 	const widthOfNet = new Map(layout.nets.map(net => [net.name, net.width]));
 	const routed = widenBaseHalfBoardCopper(routing.copper, net => widthOfNet.get(net));
 	if (!layout.pours) {
-		return { layout, copper: routed, routing, check: checkBaseHalfBoard(layout, routed), routingTime };
+		return { layout, copper: routed, routing, check: checkBaseHalfBoard(layout, routed), routingTime, ...noted };
 	}
 	// The pours are made from the routed copper, as wide as its nets ask (Boards, "Pours").
 	const poured = options.now();
 	const copper: IBaseHalfBoardCopper = { ...routed, pours: pourBaseHalfBoard(layout, routed, engine.polygons) };
 	const pourTime = options.now() - poured;
-	return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime, pourTime };
+	return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime, pourTime, ...noted };
 }

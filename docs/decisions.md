@@ -8585,3 +8585,81 @@ author's.
 - A battery's voltage over its life is not followed: a run at its end is a run with `set` of the supply's `volts`.
 - The ATtiny85V, the chip's grade from 1.8 V, is not told apart from the ATtiny85: below 2.7 V it is `low supply` by the
   figures of the grade without the V.
+
+## D171 — The lines printed on a board are what a factory prints, and a light's cathode is its pad 1 (NEW, 2026-11-29)
+
+**Decision.** The lines printed beside the parts are written into the factory files and the KiCad board, and drawn in
+the pictures, as a factory prints them. A board's `rules` have `silkWidth`, the least width of a printed line, 0.15 mm
+unless given: a thinner line is printed that wide. A printed line is cut away where it would come nearer than 0.1 mm
+to a pad or a hole without copper, where the mask is open, or to the board's edge, and where it would lie outside the
+board: each straight piece of it is cut into the pieces that remain, which stay lines. `parts.csv` names the footprint
+of a KiCad footprint file by the name the file gives it, not by the file's path. The examples of the specification and
+of the skill number a light's cathode 1, `{ "K": 1, "A": 2 }`, and a part whose model is `led` and whose footprint's
+printed lines mark its anode's pad gets a note in the report, which is no finding.
+[Boards, "Printed lines"](specs/boards.md#printed-lines) is the specification.
+
+**Why.** An agent that had only the skill's text designed a night light on 2026-11-29; it and KiCad 10.0.7's check of
+every board exported so far showed four things. The factory files carried printed lines 0.05 mm wide
+(the library's `sot23_5`) and 0.1 and 0.12 mm wide (the library's other footprints and the footprint files), where
+factories print nothing thinner than about 0.15 mm. KiCad's check warned `silk_over_copper`, a printed line over a pad
+whose mask is open (the lines of the measured board's button run through its pads, and those of the socket of the
+trial board of D166 and of the night light through a pad of its shield), and `silk_edge_clearance`, a printed line
+of a part that hangs over the edge running off the board: a factory cuts such lines away itself, so the files were
+not what it makes. `parts.csv` named a footprint file by its path (`parts/usb_c_receptacle.kicad_mod`) where a factory
+expects the footprint's name. And the examples named a light's pins `{ "A": 1, "K": 2 }` on `0603`, whose printed
+lines close on the side of pad 1: whoever assembles or inspects a board reads that mark as the cathode, makers mark
+the cathode, and KiCad's own lights number the cathode 1, so a light of the examples would be soldered the wrong way
+round; the night light's agent numbered the cathode 1 for that reason, against the document. The owner left the
+professional details of the engine to its author on 2026-11-29; this decision and its reasons are the author's, and
+the owner gave none of them.
+
+**How the details were set.**
+- `silkWidth` is a rule of the board, written as `width` and `holeGap` are, since the least width a factory prints is
+  the board's to state, as its least gap is. Its default is 0.15 mm, the least width of a printed line that factories
+  state; KiCad has no rule of that width, and draws a new line 0.1 mm wide. A wider line of a footprint keeps its
+  width: it is drawn so on purpose. 0 prints every line at the width its footprint gives it.
+- 0.1 mm from a pad, a hole, and the edge. BaseHalf opens the mask as large as each pad, as KiCad does by default; a
+  factory opens it a little wider and prints a little off the place it is asked to, and ink on a pad keeps solder off
+  it. 0.1 mm keeps whole the outlines the library prints beside its chips, which lie 0.125 mm from their pads once they
+  are 0.15 mm wide, and cuts the sides of the outline of `soic8`, which lie 0.025 mm from its pads at that width, into
+  the pieces between them. The edge, and a hole without copper, are held to the same distance: each is where the mask
+  is open or the board is not, and one distance is one rule to read.
+- A line is cut where its middle comes nearer than half its width and 0.1 mm, worked out exactly against the shapes the
+  check holds the pads as, so a piece that remains keeps the distance at its round end too. The pieces stay lines: a
+  line is cut, not moved or shortened as a whole, and what is left of it is where its footprint drew it. A line that
+  nothing cuts is the same line, so a board whose lines are wide and clear writes the same files.
+- KiCad's own check holds printed lines to its `min_silk_clearance`, which is 0 unless a project says otherwise: on
+  KiCad 10.0.7 a line 0.005 mm over a pad or past the edge was warned, and one that touched or kept any distance was
+  not. The project keeps that default: KiCad holds the lines of two parts to each other by the same rule, which
+  BaseHalf does not.
+- Which pad a footprint marks: of its own printed lines, as it draws them, the length that lies nearer to the copper of
+  the cathode's pads or of the anode's, by a tenth of a millimetre or more. An outline around both pads lies as much
+  beside each and marks neither. The library's lights of chip sizes (`led0603`) close their outline on the side of pad
+  2, and its chips and diodes on the side of pad 1: the rule follows the mark, so a light on `led0603` has its cathode
+  on pad 2.
+- The note, not a finding: the board is right as drawn, and would be soldered wrong by whoever reads the mark. A
+  finding would make the board not `ok`, and an agent would change what is not wrong.
+
+**Considered.**
+- Cutting the lines in the factory files alone, as a factory does. The KiCad board would keep lines that are not
+  printed, KiCad's check would keep warning, and the pictures would show them.
+- Leaving out a line that anything cuts. It loses outlines that are mostly printable, as the sides of a chip's outline
+  beside its pads.
+- A finding for a line that is too thin or that lies on a pad. The board is right, and an agent could do nothing with
+  such a finding but change a maker's file.
+- Writing `min_silk_clearance` of 0.1 mm into the KiCad project, so that KiCad holds BaseHalf's distance: it would hold
+  the lines of two parts to each other too, and warn of what BaseHalf does not check.
+- Holding a light's mark only where it is beside pad 1. On `led0603`, which marks pad 2, a cathode given pad 1 would be
+  read wrongly and not be said.
+- Making the library's lights mark pad 1. Its footprints are its own, and a light whose cathode is pad 2 there is
+  right.
+
+**Consequences.**
+- Every board of the library's footprints writes other printed lines: 0.15 mm wide, and cut where they ran through a
+  pad (the measured board's button), lay off the board (the front of its socket), or came within 0.1 mm of a pad (the
+  sides of `soic8`, the mark of pin 1 of `sot23_5`). The copper, the check, and the report are as they were.
+- KiCad's check of the measured board, the trial board of D166, and the night light finds no `silk_over_copper` and no
+  `silk_edge_clearance`, where it found 4, 5, and 4 of them, and nothing new.
+- `parts.csv` of a board with footprint files names their footprints.
+- A light of `"model": "led"` on `0603` whose anode is pad 1 has a note in the report. The boards of the tests of
+  running a board have such lights, and no test holds their report whole, so no expectation of theirs changed.

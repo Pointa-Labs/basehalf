@@ -9,6 +9,7 @@ import { tmpdir } from 'os';
 import { inflateSync } from 'zlib';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { baseHalfBoardInsideGap, baseHalfBoardShapeGap } from '../../common/basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_PICTURE_BEHIND, BASEHALF_BOARD_PICTURE_BOARD, BASEHALF_BOARD_PICTURE_BOTTOM, BASEHALF_BOARD_PICTURE_NAME, BASEHALF_BOARD_PICTURE_PAD, BASEHALF_BOARD_PICTURE_TOP } from '../../common/basehalfBoardPicture.js';
 import { countBaseHalfBoardTextDots } from '../../common/basehalfBoardRaster.js';
 import { runBaseHalfBoardCommand } from '../../node/basehalfBoardCommand.js';
@@ -171,6 +172,57 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		for (const name of report.files!) {
 			assert.strictEqual(await fs.readFile(join(folder, 'fab-again', name), 'utf8'), await text(name), name);
 		}
+	});
+
+	test('criterion 26: every line of the printed files is at least 0.15 mm wide, and keeps 0.1 mm from each open mask of its side and from the edge (D171)', async () => {
+		const result = await run({ export: 'measured.board.json', out: 'fab-printed' });
+		assert.strictEqual(result.exitCode, 0);
+		const read = async (name: string) => readGerber(await fs.readFile(join(folder, 'fab-printed', name), 'utf8'));
+		// The outline as the edge's file draws it, one line from each corner.
+		const outline = (await read('Edge_Cuts.gbr')).lines.map(line => line.from);
+		const held: Record<string, { readonly lines: number; readonly thinnest: number; readonly fromMask: number; readonly fromEdge: number }> = {};
+		for (const side of ['F', 'B']) {
+			const printed = await read(`${side}_SilkScreen.gbr`), mask = await read(`${side}_Mask.gbr`);
+			// What the mask leaves open: each flash, and each region.
+			const open = [...mask.shapes, ...mask.areas.filter(area => !area.clear).flatMap(area => area.contours.map(contour => ({ points: contour.slice(0, -1), radius: 0 })))];
+			let thinnest = Infinity, fromMask = Infinity, fromEdge = Infinity;
+			for (const line of printed.lines) {
+				const shape = { points: [line.from, line.to], radius: line.width / 2 };
+				thinnest = Math.min(thinnest, line.width);
+				fromMask = Math.min(fromMask, ...open.map(one => baseHalfBoardShapeGap(shape, one).gap));
+				fromEdge = Math.min(fromEdge, baseHalfBoardInsideGap(shape, outline).gap);
+			}
+			held[side] = { lines: printed.lines.length, thinnest, fromMask: Number(fromMask.toFixed(6)), fromEdge: Number(fromEdge.toFixed(6)) };
+		}
+		// The measured board's lines of the button ran through its pads, a line of its socket lay outside the board, and those of its chips were 0.1 wide:
+		// now the lines that were cut keep 0.1 mm from a pad, to the millionth of a millimetre the files are written to, and none keeps less.
+		assert.ok(held.F.lines > 40 && held.F.fromEdge >= 0.1 && Math.abs(held.F.fromMask - 0.1) <= 2e-6, JSON.stringify(held));
+		assert.deepStrictEqual([held.F.thinnest, held.B.lines], [0.15, 0]);
+	});
+
+	test('criterion 28: a light whose footprint marks its anode\'s pad has a note in the report, on `0603` with its anode on pad 1 and on `led0603` with it on pad 2, and the board is ok (D171)', async () => {
+		const light = (name: string, footprint: string, y: number, pins: string) => `{ "name": "${name}", "footprint": "${footprint}", "at": [4, ${y}], "pins": ${pins}, "model": "led" }`;
+		await fs.writeFile(join(folder, 'lights.board.json'), `{
+			"board": 1,
+			"outline": { "rect": [30, 16] },
+			"parts": [
+				{ "name": "J1", "footprint": "pinrow2", "at": [-11, 0], "pins": { "VBUS": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 } } },
+				{ "name": "R1", "footprint": "0603", "at": [-2, 4], "value": "330" }, { "name": "R2", "footprint": "0603", "at": [-2, -4], "value": "330" }, { "name": "R3", "footprint": "0603", "at": [-2, 0], "value": "330" },
+				${light('D1', '0603', 4, '{ "A": 1, "K": 2 }')}, ${light('D2', 'led0603', -4, '{ "K": 1, "A": 2 }')}, ${light('D3', '0603', 0, '{ "K": 1, "A": 2 }')}
+			],
+			"nets": [
+				{ "name": "VBUS", "pins": ["J1.VBUS", "R1.1", "R2.1", "R3.1"] },
+				{ "name": "A1", "pins": ["R1.2", "D1.A"] }, { "name": "A2", "pins": ["R2.2", "D2.A"] }, { "name": "A3", "pins": ["R3.2", "D3.A"] },
+				{ "name": "GND", "pins": ["J1.GND", "D1.K", "D2.K", "D3.K"] }
+			]
+		}`);
+		const result = await run({ check: 'lights.board.json' });
+		const report = result.output as IReport & { readonly notes?: readonly { readonly part: string; readonly message: string }[] };
+		assert.deepStrictEqual([result.exitCode, report.ok, report.findings, report.notes?.map(note => note.part)], [0, true, [], ['D1', 'D2']]);
+		assert.deepStrictEqual(report.notes?.map(note => note.message.split('. ').slice(1).join('. ')), [
+			'Give the cathode the marked pad, "pins": { "K": 1, "A": 2 }, or take a footprint that marks pad 2.',
+			'Give the cathode the marked pad, "pins": { "K": 2, "A": 1 }, or take a footprint that marks pad 1.'
+		]);
 	});
 
 	test('criterion 14: pins said to be left open are not listed, and a part that is not placed has copper, no paste, and no line in either list', async () => {

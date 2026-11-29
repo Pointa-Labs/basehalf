@@ -9,7 +9,7 @@ import { encodeBaseHalfWorldPng } from '../../../basehalfWorlds/common/basehalfW
 import { IBaseHalfBoardCopper } from '../../common/basehalfBoardCopper.js';
 import { BaseHalfBoardSide, IBaseHalfBoardFootprint } from '../../common/basehalfBoardFormat.js';
 import { layOutBaseHalfBoard } from '../../common/basehalfBoardLayout.js';
-import { BASEHALF_BOARD_PICTURE_BACKGROUND, BASEHALF_BOARD_PICTURE_BEHIND, BASEHALF_BOARD_PICTURE_BOARD, BASEHALF_BOARD_PICTURE_BOTTOM, BASEHALF_BOARD_PICTURE_NAME, BASEHALF_BOARD_PICTURE_NAME_BEHIND, BASEHALF_BOARD_PICTURE_NET, BASEHALF_BOARD_PICTURE_ORIGIN, BASEHALF_BOARD_PICTURE_PAD, BASEHALF_BOARD_PICTURE_PIN, BASEHALF_BOARD_PICTURE_PIN_ONE, BASEHALF_BOARD_PICTURE_PLACE, BASEHALF_BOARD_PICTURE_SCALE, BASEHALF_BOARD_PICTURE_TOP, BASEHALF_BOARD_PICTURE_VIA, IBaseHalfBoardPicture, IBaseHalfBoardPictureFrame, drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../../common/basehalfBoardPicture.js';
+import { BASEHALF_BOARD_PICTURE_BACKGROUND, BASEHALF_BOARD_PICTURE_BEHIND, BASEHALF_BOARD_PICTURE_BOARD, BASEHALF_BOARD_PICTURE_BOTTOM, BASEHALF_BOARD_PICTURE_LINE, BASEHALF_BOARD_PICTURE_NAME, BASEHALF_BOARD_PICTURE_NAME_BEHIND, BASEHALF_BOARD_PICTURE_NET, BASEHALF_BOARD_PICTURE_ORIGIN, BASEHALF_BOARD_PICTURE_PAD, BASEHALF_BOARD_PICTURE_PIN, BASEHALF_BOARD_PICTURE_PIN_ONE, BASEHALF_BOARD_PICTURE_PLACE, BASEHALF_BOARD_PICTURE_SCALE, BASEHALF_BOARD_PICTURE_TOP, BASEHALF_BOARD_PICTURE_VIA, IBaseHalfBoardPicture, IBaseHalfBoardPictureFrame, drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../../common/basehalfBoardPicture.js';
 import { BaseHalfBoardRaster, baseHalfBoardTextSize, countBaseHalfBoardTextDots } from '../../common/basehalfBoardRaster.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { testFootprints } from './basehalfBoardTestFootprints.js';
@@ -262,6 +262,17 @@ suite('BaseHalf boards: the picture of a board (D162)', () => {
 		assert.deepStrictEqual([beside.pins.map(pin => [pin.pin, pin.on, pin.dot]), beside.unwritten], [[['1', false, 3], ['2', false, 3], ['3', false, 3]], []]);
 		const first = point(beside, -5, 0), second = point(beside, 0, 0), third = point(beside, 5, 0);
 		assert.ok(beside.pins[0].at[0] + 15 < first[0] && beside.pins[1].at[0] > second[0] && beside.pins[2].at[0] > third[0], JSON.stringify(beside.pins));
+	});
+
+	test('the lines beside a footprint are drawn as they are printed: cut 0.1 mm and half their width from its pads, and at least 0.15 mm wide (D171)', () => {
+		const chip = testFootprints('0603') as IBaseHalfBoardFootprint;
+		// A line 0.05 mm wide across both pads, which reach from 0.425 to 1.225 each side of the middle.
+		const picture = drawBaseHalfBoardFootprintPicture({ ...chip, lines: [{ points: [[-2, 0], [2, 0]], width: 0.05 }] }, { width: 400, height: 300 });
+		const color = (x: number, y: number) => { const [px, py] = point(picture, x, y); return [...picture.pixels.subarray((py * 400 + px) * 4, (py * 400 + px) * 4 + 3)]; };
+		// What is left of the line reaches from -2 to -1.4 and from 1.4 to 2, 0.15 mm wide: 78 points to a millimetre.
+		assert.deepStrictEqual([Number(picture.frame.scale.toFixed(3)), color(-1.3, 0), color(1.3, 0), color(-1.8, 0.05), color(1.8, -0.05), color(-1.8, 0.11)], [
+			78, [...BASEHALF_BOARD_PICTURE_BOARD], [...BASEHALF_BOARD_PICTURE_BOARD], [...BASEHALF_BOARD_PICTURE_LINE], [...BASEHALF_BOARD_PICTURE_LINE], [...BASEHALF_BOARD_PICTURE_BOARD]
+		]);
 	});
 
 	test('letters are five dots wide and seven high, and a lower-case letter is drawn as its capital', () => {

@@ -57,10 +57,16 @@ export interface IBaseHalfBoardRules {
 	 * and without copper. Two holes of one footprint are not held to it.
 	 */
 	readonly holeGap: number;
+	/** The least width of a line printed beside a part: a thinner line is printed this wide (D171). */
+	readonly silkWidth: number;
 }
 
-/** The rules of a board whose file gives none. `holeGap` is KiCad's default for a board (D169). */
-export const BASEHALF_BOARD_DEFAULT_RULES: IBaseHalfBoardRules = { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3, holeGap: 0.25 };
+/**
+ * The rules of a board whose file gives none. `holeGap` is KiCad's default
+ * for a board (D169); `silkWidth` the least width of a printed line that
+ * factories state (D171).
+ */
+export const BASEHALF_BOARD_DEFAULT_RULES: IBaseHalfBoardRules = { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3, holeGap: 0.25, silkWidth: 0.15 };
 
 /** The thickness of a board whose file gives none. */
 export const BASEHALF_BOARD_DEFAULT_THICKNESS = 1.6;
@@ -101,6 +107,11 @@ export interface IBaseHalfBoardFootprint {
 	readonly body: readonly BaseHalfBoardVec2[] | undefined;
 	/** Whether the part is made to hang over the board's edge. */
 	readonly overEdge: boolean;
+	/**
+	 * The name a KiCad footprint file gives its footprint, for a footprint
+	 * read from one: the list of parts names the footprint by it (D171).
+	 */
+	readonly name?: string;
 }
 
 /**

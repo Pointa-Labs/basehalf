@@ -293,7 +293,8 @@ function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfB
 		children.push(footprintText('Part', part.part, frame, textSize, true, `${identity} part`, mirrored));
 	}
 	children.push(['attr', footprint.pads.some(pad => pad.drill) ? 'through_hole' : 'smd', ...(part.placed ? [] : ['exclude_from_pos_files', 'exclude_from_bom'])]);
-	footprint.lines.forEach((line, lineIndex) => {
+	// The printed lines as they are printed, each piece that remains of a cut a line of its own (Boards, "Printed lines").
+	laid.footprintLines.forEach((line, lineIndex) => {
 		for (let k = 1; k < line.points.length; k++) {
 			const start = frame.local(line.points[k - 1]), end = frame.local(line.points[k]);
 			if (start[0] !== end[0] || start[1] !== end[1]) {
