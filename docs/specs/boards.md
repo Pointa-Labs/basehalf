@@ -520,7 +520,7 @@ diode, of the two pads).
 | `tqfp48`, `lqfp48` | 1.475 × 0.3 | 8.325 | 0.5 | 1.475 × 0.3 at 9.275 and 1.5 × 0.3 at 9.3 | worked out for 7 × 7 mm at 0.5 (MS-026 ABC and BBC); KiCad's TQFP-48_7x7mm_P0.5mm and LQFP-48_7x7mm_P0.5mm the same | BaseHalf's |
 | `tqfp64`, `lqfp64` | 1.475 × 0.3 and 1.5 × 0.3 | 11.275 and 11.3 | 0.5 | the same | worked out for 10 × 10 mm (MS-026 ACD): 1.475 × 0.3 at 11.325, KiCad's TQFP-64_10x10mm_P0.5mm | the library's |
 | `tqfp80`, `lqfp80` | 1.475 × 0.3 and 1.5 × 0.3 | 13.275 and 13.3 | 0.5 | the same | worked out for 12 × 12 mm (MS-026 ADD): 1.475 × 0.3 at 13.325, KiCad's TQFP-80_12x12mm_P0.5mm | the library's |
-| `tqfp100`, `lqfp100` | 1.475 × 0.3 | 15.325 | 0.5 | 1.475 × 0.3 at 15.775 and 1.5 × 0.3 at 15.8 | worked out for 14 × 14 mm (MS-026 AED and BED); KiCad's TQFP-100_14x14mm_P0.5mm the same (its LQFP-100_14x14mm_P0.5mm, from NXP SOT407-1, 1.6 × 0.3 at 15.35) | BaseHalf's |
+| `tqfp100`, `lqfp100` | 1.475 × 0.3 | 15.325 | 0.5 | 1.475 × 0.3 at 15.775 and 1.5 × 0.3 at 15.8 | worked out for 14 × 14 mm (MS-026 AED and BED), the package 100A of the ATmega2560 (Microchip DS40002211A, p. 412: MS-026 AED); KiCad's TQFP-100_14x14mm_P0.5mm the same (its LQFP-100_14x14mm_P0.5mm, from NXP SOT407-1, 1.6 × 0.3 at 15.35) | BaseHalf's |
 | `tqfp144` | 1.475 × 0.3 | 21.325 | 0.5 | 1.6 × 0.25 at 21.4 | worked out for 20 × 20 mm (MS-026 AFB); KiCad's TQFP-144_20x20mm_P0.5mm the same | BaseHalf's |
 | `lqfp144` | 1.5 × 0.3 | 21.3 | 0.5 | the same | as `tqfp144` (MS-026 BFB), KiCad's LQFP-144_20x20mm_P0.5mm | the library's |
 | `sod123` | 0.9 × 1.2 | 3.3 | | the same | onsemi 425 0.91 × 1.22 at 3.27 (Diodes SOD123 0.9 × 0.95 at 3.15) | the library's |

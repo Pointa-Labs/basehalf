@@ -61,9 +61,11 @@ agent who built a battery sensor from the text alone had to guess, among
 them how each kind of footprint is numbered, a pin on several pads, one
 table of every model with what it draws, what `clock` and `hours` are,
 and what the span of a frequency is, D176: for worlds what an agent
-who built a sensor in a hinged case from the text alone had to guess, and
+who built a sensor in a hinged case from the text alone had to guess,
 D178: holes by what goes in them, and screws, nuts, washers, and
-standoffs by their standards)
+standoffs by their standards, and D183: the ATmega2560 with its pins on its
+TQFP of 100 pins, its serial ports, and firmware above 128 KB, and how
+firmware is built with the Arduino command line)
 
 ## Problem
 
@@ -324,11 +326,18 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     It says that the record of what the user selected names a part, or a
     net and the pin of a pad, of an open board (`selected: "board"`).
     It also says how a board is run ([running a board](board-running.md)):
-    `model` with what each model needs and does, the two microcontrollers
-    with their pins by the chip's own names, that BaseHalf has no compiler
-    and runs the file one wrote, the `run` form with `for`, `firmware`,
-    and `press`, what the report holds, the kinds of findings, and that the
-    report says what happened and the reader judges it; and logic of one's
+    `model` with what each model needs and does, the three microcontrollers
+    with their pins by the chip's own names, the ATmega2560's pins on its
+    TQFP of 100 pins as `pins` to copy, its four serial ports and `pin` of
+    a text sent to one, and that firmware above 128 KB runs, that BaseHalf
+    has no compiler and runs the file one wrote, with a recipe for the
+    Arduino command line (its names of a board for the ATmega328P and the
+    ATmega2560, a core the agent installs for the ATtiny85, the
+    `.ino.hex` without the bootloader, and timing scaled by the ratio of
+    the clock built for to the board's `clock`), the `run` form with
+    `for`, `firmware`, and `press`, what the report holds, the kinds of
+    findings, and that the report says what happened and the reader
+    judges it; and logic of one's
     own: the `clock` and `logic` models, that BaseHalf has no synthesizer
     and the command that writes the netlist it runs, how ports are pins,
     that a register is unknown until it is reset, what is refused, the

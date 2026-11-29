@@ -22,14 +22,19 @@ skill's text alone: the current a small part draws, `amps`, a pin on
 several pads as one pin, a serial input that floats while its receiver is
 on, a frequency and its duty over the span of the rises, with `from` and
 `to`, the bytes of a line of the chip's serial and bus hardware said beside
-its rises, a finding before the run at 0, and what `clock` is)
+its rises, a finding before the run at 0, and what `clock` is; and on
+2026-11-30, D183: the ATmega2560, a chip of 256 KB with its 22-bit program
+counter, eleven ports, six timers, four serial ports, and sixteen channels,
+with the figures of its data sheet, its pins on its TQFP of 100 pins, and
+text sent to any of its serial ports)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
 [D168](../decisions.md#d168--a-run-works-out-the-currents-of-its-board-at-rest-holds-each-part-to-its-ratings-and-says-how-long-a-battery-lasts-new-2026-11-29),
 [D170](../decisions.md#d170--a-light-is-lit-by-its-current-along-its-curve-a-run-takes-set-and-it-finds-a-regulator-held-off-a-chip-below-the-supply-its-clock-needs-and-a-usb-c-sink-without-its-resistors-new-2026-11-29),
 [D173](../decisions.md#d173--the-figures-of-the-parts-a-board-runs-with-are-their-makers-each-with-its-place-a-pin-of-35-ω-at-3-v-the-curve-of-a-light-of-indium-gallium-nitride-a-regulators-dropout-in-proportion-to-its-current-and-its-heat-by-its-package-and-the-air-and-a-usb-c-sinks-rd-as-its-whole-resistance-new-2026-11-29),
-[D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29)
+[D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29),
+[D183](../decisions.md#d183--a-board-may-run-an-atmega2560-its-256-kb-with-the-22-bit-program-counter-eleven-ports-six-timers-four-serial-ports-and-sixteen-channels-by-its-data-sheet-new-2026-11-30)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -140,7 +145,7 @@ takes:
 | `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value` or as `ohms`, and `watts` | joins its two nets weakly |
 | `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]` | joins its two nets while it is pressed |
-| `atmega328p`, `attiny85` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware |
+| `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware ([the ATmega2560](#the-atmega2560) for the third) |
 | `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
 
 - The pin names of a microcontroller in `pins` are the chip's own port
@@ -150,6 +155,10 @@ takes:
   ground of an ATmega328P on pads 3, 5, and 21 of its TQFP, is given its
   pads as a list, `"GND": [3, 5, 21]`, and is one pin of the model: its
   pads are one node, the net that names it (D175).
+- `firmware` is the program alone, as a compiler wrote it: with the Arduino
+  command line, the file `<sketch>.ino.hex` and not the one
+  `_with_bootloader`. The run starts the chip at address 0, where the
+  program begins, as a chip without a bootloader starts.
 - `clock` is the frequency the chip runs at on the board: its crystal's,
   its resonator's, or its own oscillator's. The run runs the firmware at
   that frequency and knows nothing of the frequency the firmware was built
@@ -258,10 +267,11 @@ happens, and a part on the I2C bus answers it.
 
 What of a chip is run, and on which of its pins:
 
-| Chip | I2C | SPI | Serial port | Measures |
+| Chip | I2C | SPI | Serial ports | Measures |
 | --- | --- | --- | --- | --- |
-| `atmega328p` | `PC4` (SDA), `PC5` (SCL) | `PB3` (MOSI), `PB4` (MISO), `PB5` (SCK) | sends on `PD1`, receives on `PD0` | `PC0` to `PC5`, and `ADC6`, `ADC7` |
+| `atmega328p` | `PC4` (SDA), `PC5` (SCL) | `PB3` (MOSI), `PB4` (MISO), `PB5` (SCK) | one: sends on `PD1`, receives on `PD0` | `PC0` to `PC5`, and `ADC6`, `ADC7` |
 | `attiny85` | not run | not run | has none | `PB5`, `PB2`, `PB4`, `PB3`, its channels 0 to 3 |
+| `atmega2560` | `PD1` (SDA), `PD0` (SCL) | `PB2` (MOSI), `PB3` (MISO), `PB1` (SCK) | four, each sending on the first pin and receiving on the second: USART0 `PE1`, `PE0`; USART1 `PD3`, `PD2`; USART2 `PH1`, `PH0`; USART3 `PJ1`, `PJ0` | `PF0` to `PF7` and `PK0` to `PK7`, its channels 0 to 15 |
 
 - **Only the chip's own bus hardware is read.** A transfer is what the
   chip's I2C or SPI hardware does as the master of its bus. A bus that
@@ -370,6 +380,13 @@ command gives it, each text at a time.
   the receiver took.
 - A chip without a serial port of its own takes no text, and a request
   that sends some is refused in words.
+- A chip with several serial ports, as the ATmega2560's four, takes a
+  text at the port whose receiving pin the request names with it, as
+  `PART.PIN` (`"pin": "U1.PJ0"` for its USART3), and at its first port,
+  USART0, where the request names none. Each port takes its texts in their
+  turn, apart from the others, and the report says beside each text the
+  pin it arrived on. A pin that is no receiving pin of the chip is refused
+  in words that name those that are.
 - In the board view nothing is sent yet.
 - While the receiver is on, the receiving pin is an input whatever its
   port's direction says, with the port's pull-up where its bit is set, as
@@ -392,8 +409,8 @@ no source reaches, and every pin of a run whose currents are not worked
 out, reads only what the request gives (D165).
 
 - The reference is the chip's supply voltage, unless the firmware
-  chooses a reference inside the chip: 1.1 V, and on the ATtiny85 also
-  2.56 V (T Table 21-8; the documents are named in
+  chooses a reference inside the chip: 1.1 V, and on the ATtiny85 and the
+  ATmega2560 also 2.56 V (T Table 21-8, M Table 26-3; the documents are named in
   [what a part is in the solve](#what-a-part-is-in-the-solve)). Where the
   currents are worked out, the supply voltage is that
   of the chip's `VCC` over its `GND` in the state the run is in.
@@ -413,10 +430,149 @@ out, reads only what the request gives (D165).
   ATtiny85's temperature reads 300 against its 1.1 V, as T Table 17-2 has
   it at 25 °C (D173; the emulator's own figure read 352); the
   ATmega328P's is the emulator's own, 0.378125 V, 352 against its 1.1 V,
-  which was not held against A. A difference of two pins, which the
-  ATtiny85 can measure, reads 0.
+  which was not held against A. The ATmega2560 has no temperature sensor
+  (M Table 26-4). A difference of two pins, which the ATtiny85 and the
+  ATmega2560 can measure, the latter with a gain of 1, 10, or 200, reads 0.
 - In the board view no voltage is given yet, so a measured pin reads the
   circuit's voltage there, or 0.
+
+## The ATmega2560
+
+A board may run an ATmega2560, `"is": "atmega2560"`
+([D183](../decisions.md#d183--a-board-may-run-an-atmega2560-its-256-kb-with-the-22-bit-program-counter-eleven-ports-six-timers-four-serial-ports-and-sixteen-channels-by-its-data-sheet-new-2026-11-30)):
+the chip that the boards of small machines, a 3D printer among them, are
+built around, with the pins for four stepper drivers, their end stops,
+heaters, thermistors, and fans, and room for firmware larger than 128 KB.
+Its table is written from M, Microchip's data sheet of the
+ATmega640/1280/1281/2560/2561 ([the documents](#what-a-part-is-in-the-solve)):
+each address from its register summary (§33, pp. 399–403) and each
+interrupt's place from its table of vectors (Table 14-1, pp. 101–102),
+where a vector is two words.
+
+- **Memory.** 256 KB of program memory, 262,144 bytes, which the firmware
+  fills from address 0; 8 KB of working memory, at 0x0200 to 0x21FF, with
+  the stack at its top; and 4 KB of EEPROM, all 0xFF at the start of every
+  run and kept by no run: a byte written takes 3.4 ms, erasing and writing
+  at once (Table 9-1, p. 35). A firmware larger than the program memory is
+  refused in words.
+- **The 22-bit program counter.** Above 128 KB an address of the program
+  needs more than 16 bits, and avr8js takes a program memory larger than
+  128 KB as the data sheet's instruction set does (§34): CALL, RCALL,
+  ICALL, EICALL, and an interrupt put three bytes of the return address on
+  the stack, and RET and RETI take three; JMP and CALL carry an address of
+  22 bits; EIJMP and EICALL go to the address that EIND (0x5C) and Z make;
+  ELPM reads the byte that RAMPZ (0x5B) and Z make; and each takes the
+  cycles of the instruction set summary, CALL, RET, and RETI 5, RCALL,
+  ICALL, and EICALL 4. One return avr8js gets wrong: a RET or a RETI to an
+  address whose lower 16 bits are 0 and whose upper bits are not, on this
+  chip 0x10000 in words, the first instruction above 128 KB, takes the chip
+  to address 0, its reset, since avr8js takes one from the lower 16 bits
+  before it puts the upper ones beside them. BaseHalf's adapter makes such
+  a return itself, so that a call whose next instruction is there and an
+  interrupt taken there return there; every other instruction is run as
+  avr8js runs it.
+- **Ports.** A to L, without I: `PA0` to `PA7`, `PB0` to `PB7`, `PC0` to
+  `PC7`, `PD0` to `PD7`, `PE0` to `PE7`, `PF0` to `PF7`, `PG0` to `PG5`,
+  `PH0` to `PH7`, `PJ0` to `PJ7`, `PK0` to `PK7`, and `PL0` to `PL7`, 86
+  pins, each port at its three registers. `RESET`, `XTAL1`, `XTAL2`, `AREF`,
+  and `AVCC` are pins a board names and joins, and the model does nothing
+  with.
+- **Timers.** Six: 0 and 2 of 8 bits, and 1, 3, 4, and 5 of 16 bits, each
+  with its modes, its compare and overflow interrupts, and its outputs on
+  their pins: `OC0A` on `PB7` and `OC0B` on `PG5`; `OC1A`, `OC1B`, `OC1C`
+  on `PB5`, `PB6`, `PB7`; `OC2A` on `PB4` and `OC2B` on `PH6`; `OC3A`,
+  `OC3B`, `OC3C` on `PE3`, `PE4`, `PE5`; `OC4A`, `OC4B`, `OC4C` on `PH3`,
+  `PH4`, `PH5`; and `OC5A`, `OC5B`, `OC5C` on `PL3`, `PL4`, `PL5`. A clock
+  from outside counts timers 0, 1, 3, 4, and 5 on `PD7`, `PD6`, `PE6`,
+  `PH7`, and `PL2`. In fast PWM avr8js sets or clears the first two
+  outputs of a timer at the bottom of its count and not the third; the
+  adapter does it for the third as for the others, so `OC1C`, `OC3C`,
+  `OC4C`, and `OC5C` give their waves in fast PWM.
+- **Serial ports.** Four, each as the ATmega328P's one: it sends, its
+  receiver takes text a run sends it ([serial input](#serial-input)), and
+  while its receiver is on, its receiving pin reads its net at every
+  moment. The pins are in [the table of the buses](#the-buses).
+- **Measuring.** Sixteen channels of pins, 0 to 7 on `PF0` to `PF7` and 8
+  to 15 on `PK0` to `PK7`, those above 7 chosen with the bit MUX5 of
+  ADCSRB (Table 26-4, pp. 282–284), and its own 1.1 V and its ground;
+  against its supply, against 1.1 V, or against 2.56 V (Table 26-3, p. 281).
+- **Buses.** Its I2C hardware on `PD1` (SDA) and `PD0` (SCL), and its SPI
+  hardware on `PB2` (MOSI), `PB3` (MISO), and `PB1` (SCK), with `PB0` its
+  SS, run as the ATmega328P's are.
+- **Interrupts.** The outside interrupts INT0 to INT3 on `PD0` to `PD3` and
+  INT4 to INT7 on `PE4` to `PE7`, at an edge or at a low level as EICRA and
+  EICRB choose; and the interrupts of a pin's change: of `PB0` to `PB7`
+  (PCINT0 to PCINT7), of `PE0` and `PJ0` to `PJ6` (PCINT8 to PCINT15), and
+  of `PK0` to `PK7` (PCINT16 to PCINT23).
+
+Its pins on its TQFP of 100 pins, `tqfp100`, which is the data sheet's
+package 100A (p. 412: a body of 14 by 14 mm, leads 0.5 mm apart, JEDEC
+MS-026 variation AED), by the data sheet's Figure 1-1 (p. 2). Pin 1 is
+the upper end of the left side, and the numbers go counter to the clock,
+as the footprint numbers its pads ([boards](boards.md)):
+
+| Pads | Pins |
+| --- | --- |
+| 1 to 9 | `PG5`, then `PE0` to `PE7` |
+| 10, 11 | `VCC`, `GND` |
+| 12 to 18 | `PH0` to `PH6` |
+| 19 to 26 | `PB0` to `PB7` |
+| 27 to 30 | `PH7`, `PG3`, `PG4`, `RESET` |
+| 31 to 34 | `VCC`, `GND`, `XTAL2`, `XTAL1` |
+| 35 to 42 | `PL0` to `PL7` |
+| 43 to 50 | `PD0` to `PD7` |
+| 51, 52 | `PG0`, `PG1` |
+| 53 to 60 | `PC0` to `PC7` |
+| 61, 62 | `VCC`, `GND` |
+| 63 to 70 | `PJ0` to `PJ6`, then `PG2` |
+| 71 to 78 | `PA7` down to `PA0` |
+| 79 to 81 | `PJ7`, `VCC`, `GND` |
+| 82 to 89 | `PK7` down to `PK0` |
+| 90 to 97 | `PF7` down to `PF0` |
+| 98 to 100 | `AREF`, `GND`, `AVCC` |
+
+- Its supply is `"VCC": [10, 31, 61, 80]` and `"GND": [11, 32, 62, 81,
+  99]`, each one pin of the model on its pads (D175). The data sheet asks
+  `AVCC` to be joined to the supply, through a filter where the chip
+  measures; a board names it and puts it on the supply's net.
+- The skill gives the whole table as `pins`, which an agent copies and
+  holds against the data sheet, as every `pins` is
+  ([what a part is](#what-a-part-is)).
+
+What avr8js does not do of this chip, and so a run does not:
+
+- **Input capture.** A timer of 16 bits takes no time from its pin
+  (`PD4`, `PE7`, `PL0`, `PL1`): its ICR is only the top of its count, and
+  its capture flag and interrupt never come.
+- **Timer 2 from its own crystal.** Its asynchronous clock on `PG3` and
+  `PG4` is not run; it counts the chip's clock.
+- **The modulator of `PB7`.** Where `OC0A` and `OC1C` both drive `PB7`,
+  the timer that changed last sets the pin, where the chip combines the
+  two (§19, its Output Compare Modulator).
+- **The third compare's flag and mask.** Writing a one to OCFnC does not
+  clear it, and setting OCIEnC after its flag was set does not raise its
+  interrupt; its interrupt comes when its compare happens while its mask is
+  set.
+- **A pin change's control register.** Setting a group's PCIE bit after a
+  pin of it changed raises no interrupt, and a write to a PCMSK register is
+  taken by avr8js also as a write to PCICR, which can drop a pin change
+  interrupt of another group that waits. The ATmega328P's pin change
+  interrupts have the same.
+- **The measuring's auto trigger.** A measurement starts when the firmware
+  sets ADSC; one that a timer or the end of the last one would start is
+  not. Differences of two pins read 0 (above).
+- **The watchdog, sleep, the external memory, the analog comparator,
+  JTAG, and writing the program memory**: none is run. Firmware that waits
+  for the watchdog to reset the chip waits for good; SLEEP goes on to the
+  next instruction.
+- **An interrupt's time.** avr8js takes an interrupt in two cycles, where
+  the data sheet takes five (§7.8.1), so firmware interrupted often runs
+  a little early: a timer's interrupt at 1 kHz moves its firmware 3,000
+  cycles a second ahead, 0.02% at 16 MHz.
+- **A compare's moment.** avr8js changes a timer's output when the count
+  reaches the compare, a count before the chip does, so in fast PWM an
+  output is high one count less than on the chip: 0.2495 of the time for
+  a quarter of a count of 2,000. The ATmega328P's timers do the same.
 
 ## The currents of a run
 
@@ -542,6 +698,7 @@ below use:
 | --- | --- |
 | A | Microchip DS40002061B Rev. B (08/2020), the data sheet of the ATmega48A/PA/88A/PA/168A/PA/328/P |
 | T | Atmel 2586Q–AVR–08/2013, the data sheet of the ATtiny25/45/85 |
+| M | Microchip DS40002211A (05/2020), the data sheet of the ATmega640/V-1280/V-1281/V-2560/V-2561/V, read on 2026-11-30 (D183) |
 | D | Diodes Incorporated DS39724 Rev. 2-2 (June 2017), the data sheet of the AP2112 |
 | K1 | Kingbright DSAD0926 V.22A, the APT1608SURCK: a red light of 0603, of aluminium gallium indium phosphide |
 | K2 | Kingbright DSAD9944 V.20B, the APT1608QBC/D: a blue light of 0603, of indium gallium nitride |
@@ -609,11 +766,11 @@ below use:
 - `button`: pressed, a resistance of 0.1 Ω, the most contact resistance
   that the data sheets of small tactile switches give (the B3F series:
   100 mΩ), which was not read in D173's check; let go, nothing.
-- `atmega328p`, `attiny85`, while it has power: its own current between
-  `VCC` and `GND`; a pin that drives, as its output resistance from `VCC`
-  (high) or to `GND` (low); a pin with its pull-up on, as the pull-up from
-  `VCC`; a pin that reads, as nothing. The figures are in the table
-  below.
+- `atmega328p`, `attiny85`, `atmega2560`, while it has power: its own
+  current between `VCC` and `GND`; a pin that drives, as its output
+  resistance from `VCC` (high) or to `GND` (low); a pin with its pull-up
+  on, as the pull-up from `VCC`; a pin that reads, as nothing. The figures
+  are in the tables below.
 - `clock`, `reset`, `logic`, `i2c`, while it has power: its own current
   between `VCC` and `GND`, the model's `amps`, the current its data sheet
   says it draws from its supply, or 1 mA where the model gives none, as a
@@ -663,6 +820,34 @@ table says so.
 - A pin's current is the current through its resistance. The current of
   `VCC` is the chip's own and what its pins give from `VCC`; the current
   of `GND` is the chip's own and what its pins take to `GND`.
+
+**The ATmega2560**, by M, each figure with its place
+([D183](../decisions.md#d183--a-board-may-run-an-atmega2560-its-256-kb-with-the-22-bit-program-counter-eleven-ports-six-timers-four-serial-ports-and-sixteen-channels-by-its-data-sheet-new-2026-11-30)).
+A figure read from a curve of M is read from its picture to the width of
+its line, some 1% of the curve's range.
+
+| Figure | ATmega2560 | Where |
+| --- | --- | --- |
+| Its own current while it runs, typical | 10 mA at 8 MHz and 5 V, and 20.3 mA at 16 MHz and 5 V | M §31.1, p. 356: the supply current while active, at 8 MHz and 5 V 10 mA typical and 14 mA at most; M Fig. 32-2, p. 374, the supply current while active against the clock: 20.3 mA on the curve of 5 V at 16 MHz |
+| The same as the solve takes it | in proportion to the clock up to 8 MHz, 0.25 mA a megahertz and a volt; from there on the line to 20.3 mA at 16 MHz, 1.29 mA a megahertz at 5 V; in proportion to the supply voltage | from the figures above, within 7% of M's other points: 3 mA at 4 MHz and 3 V, where §31.1 gives 3.2 mA; 0.5 mA at 1 MHz and 2 V, as §31.1 gives; 6.6 mA at 8 MHz and 3.3 V and 18.3 mA at 16 MHz and 4.5 V, where Fig. 32-2 has 7.0 and 17.8 mA. M takes its curves with every module of the chip turned off by its power reduction registers (§32), and its table with those of PRR1 off (§31.1, note 5): with all of them on it draws some 2.9 mA more at 8 MHz and 5 V (Table 32-1, p. 378), which the run does not add, as it adds none to the ATmega328P's |
+| Output resistance of a pin that drives, high or low, typical at 25 °C | 35 Ω at 3 V and 25 Ω at 5 V, the other chips' | M Figs 32-22 and 32-24, pp. 385–386: at 3 V and 10 mA a pin drops 0.33 V sinking and 0.41 V sourcing, 33 and 41 Ω; Figs 32-23 and 32-25, pp. 386–387: at 5 V and 20 mA 0.465 and 0.53 V, 23 and 26.5 Ω. Their means, 37 and 25 Ω, are within 2 Ω of the ATmega328P's, which the run takes for every chip, as it does for the ATtiny85 |
+| Pull-up | 36 kΩ | M §31.1: from 20 to 50 kΩ; Figs 32-17 and 32-18, p. 383: with the pin at 0 V, 74.5 µA at 2.7 V and 137 µA at 5 V on the middle of the three curves, 36.2 and 36.5 kΩ |
+| Current of a pin, absolute maximum | 40 mA | M §31, Absolute Maximum Ratings, p. 355 |
+| Current of `VCC` and of `GND`, absolute maximum | 800 mA | M §31: 200 mA for each VCC and GND pin. The chip has four VCC pins, and the run knows its `VCC` and its `GND` as one pin each on their pads: it holds each to four times 200 mA, since it does not know how the current divides over the pins, which errs toward no finding; the groups below say where it goes |
+| Voltage of a pin, absolute maximum | from −0.5 V to its supply and 0.5 V | M §31, voltage on any pin but RESET |
+| Supply voltage, absolute maximum | 6 V | M §31, the most operating voltage |
+| The most supply its data sheet runs it at | 5.5 V | M §31.2, Fig. 31-4, p. 358. Above it and within the absolute maximum is a note beside the chip, and no finding |
+| Recommended current of a pin | 20 mA at 5 V and 10 mA at 3 V | M §31.1: the currents at which VOL and VOH are given |
+| The sums of a group of pins | 200 mA sinking and 200 mA sourcing for each of three groups: `PJ0` to `PJ7`, `PA0` to `PA7`, and `PG2`; `PC0` to `PC7`, `PG0`, `PG1`, `PD0` to `PD7`, and `PL0` to `PL7`; `PG3`, `PG4`, `PB0` to `PB7`, and `PH0` to `PH7`. 100 mA each for two: `PE0` to `PE7` and `PG5`; `PF0` to `PF7` and `PK0` to `PK7` | M §31.1, notes 3 and 4, p. 356: above them the levels of the pins are not promised. A group above its sum is a note beside the chip from the time it was first so, as a pin above its recommended current is, and no finding |
+| What an input reads low at most, and high at least | 0.3 and 0.6 of its supply from 2.4 to 5.5 V, and 0.2 and 0.7 below 2.4 V | M §31.1: VIL and VIH |
+| The least supply for its clock | 4.5 V at any clock up to 16 MHz, and none above 16 MHz | M §31.2, Fig. 31-4, p. 358: the ATmega2560 from 4.5 to 5.5 V up to 16 MHz. The ATmega2560V runs up to 2 MHz from 1.8 V and up to 8 MHz from 2.7 V (Figs 31-1 and 31-2, p. 357); the run does not tell it apart, as it does not tell the ATtiny85V apart |
+
+- So an ATmega2560 at 16 MHz draws 20.3 mA at 5 V and 18.3 mA at 4.5 V,
+  its pins drive as the other chips' do, and on 3.3 V it is `low supply`
+  at any clock.
+- A sum of a group is of the currents its pins give from `VCC` while they
+  drive high or hold their pull-ups, and of those they take to `GND`
+  while they drive low, each held to the group's figure.
 
 **Ohms and colours.**
 
@@ -872,8 +1057,8 @@ rating, and ends with the plain fix where there is one.
   more resistance in what it drives; or a voltage beyond its supply and
   0.5 V, or below −0.5 V, with the fix of a divider or a part that shifts
   the level.
-- A microcontroller's `VCC` or `GND` above 200 mA, and its supply above
-  6 V, at its `VCC`.
+- A microcontroller's `VCC` or `GND` above its absolute maximum, 200 mA
+  (800 mA on an ATmega2560), and its supply above 6 V, at its `VCC`.
 - A regulator above its `amps`, 600 mA unless given, or turning into heat
   more than its package or its `watts` takes in the air of the run, with
   what it gives and what it drops, and the air and its `junction`: "U1
@@ -889,6 +1074,10 @@ What is not a finding:
 - A pin above its recommended current and not above its absolute maximum.
   The report says it beside the pin: the data sheet gives the pin's levels
   only up to that current.
+- A group of an ATmega2560's pins that sinks or sources more than the sum
+  its data sheet gives the group. The report says it beside the chip, with
+  the pins of the group, from the time it was first so: the data sheet
+  gives the levels of those pins only within it.
 - A microcontroller's supply above the 5.5 V its data sheet runs it at and
   not above its absolute maximum of 6 V. The report says it beside the
   chip, from the time it was first so: the data sheet promises its figures
@@ -931,8 +1120,9 @@ drivers hold a net to different levels.
 - **`low supply`**, at the microcontroller's `VCC`: a state in which the
   chip's supply, its `VCC` over its `GND`, is below the least its clock
   needs (the table of [the microcontrollers](#what-a-part-is-in-the-solve)):
-  an ATmega328P needs 3.78 V at 16 MHz and 2.4 V at 8 MHz, and an ATtiny85
-  2.7 V at any clock up to 10 MHz. Outside that area a chip may run, run
+  an ATmega328P needs 3.78 V at 16 MHz and 2.4 V at 8 MHz, an ATtiny85
+  2.7 V at any clock up to 10 MHz, and an ATmega2560 4.5 V at any clock up
+  to 16 MHz. Outside that area a chip may run, run
   wrong, or not start, and its data sheet promises nothing. The message
   gives the clock, the supply, and the least supply, and the fix: a clock
   the supply allows, where one does, or a supply of the least or more:
@@ -941,8 +1131,8 @@ drivers hold a net to different levels.
   keeps it within its data sheet." and "U2 runs at 8 MHz on 2.4 V, below
   the 2.7 V its data sheet asks at that clock. No clock of it runs on
   2.4 V: a supply of 2.7 V or more keeps it within its data sheet." A
-  clock above 20 MHz is found at any supply, since no grade of either
-  chip runs there. A battery runs down: two AA cells are 3 V new and
+  clock above 20 MHz, or above 16 MHz on an ATmega2560, is found at any
+  supply, since no grade of the chip runs there. A battery runs down: two AA cells are 3 V new and
   below 2.7 V for much of their life, so the board is run at its end with
   the supply's `volts` written as a parameter and given another number by
   `set` ([the command](#the-command-for-agents)).
@@ -1067,7 +1257,8 @@ run as there:
 - A `note` stands beside a part or a pin where the solve took something
   the reader is to know: a pin above its recommended current, a
   microcontroller whose supply is above the 5.5 V its data sheet runs it
-  at, a light whose colour is not named, a part held to no heat, a
+  at, a group of an ATmega2560's pins above its sum, a light whose colour
+  is not named, a part held to no heat, a
   regulator in dropout (with its input, what it drops at its current, its
   `dropout` at its `amps`, and what it gives), a regulator that its enable
   holds off, each with the time it was first so. A light that its levels light and that carries less than
@@ -1312,7 +1503,8 @@ What a run in the view is, where the list above leaves it open (decided
   The text stays at its end as it grows, unless it was scrolled up. It can
   be selected and copied, and the Tab key reaches it, so that it scrolls
   by the keyboard. A chip without a serial port of its own has no such
-  entry.
+  entry, and a chip of several, as the ATmega2560, has one for each port
+  that sent, in the order they first sent.
 - *Where a finding is.* A finding at a pin (`floating`, also of a
   regulator's enable, `unknown`, `no power`, `no pull-up` at the chip's pin
   of the bus, `not on the bus` at the pin of the part, `over rating` of a
@@ -1436,7 +1628,10 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   names the file to run in place of the one the board file names. `press`
   presses buttons: each at a time, for a time.
 - `serial` sends text to the chip's [serial input](#serial-input): each
-  text at a time, in seconds. `analog` gives voltages to pins
+  text at a time, in seconds, and on a chip of several serial ports at
+  the port whose receiving pin it names, `{ "at": 0.2, "text": "on\n",
+  "pin": "U1.PJ0" }`; without `pin`, at the chip's first port. `analog`
+  gives voltages to pins
   [the chip measures](#what-the-chip-measures), each pin as `PART.PIN`
   with its volts, 0 or more, for the whole run.
 - `"set": { "ldr": 200000 }` gives parameters of the board file other
@@ -1460,7 +1655,8 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   router, the check, and a factory. The board view runs in air of 25 °C.
 - A request that cannot be run is refused in words that name what is
   wrong and what there is: text for a board without a microcontroller or
-  for a chip without a serial port; a voltage for a part that is not the
+  for a chip without a serial port; text for a pin that is no receiving
+  pin of the chip, with those that are; a voltage for a part that is not the
   microcontroller, or for a pin the chip does not measure, with the pins
   it does.
 - It exits with 0 when the board ran and nothing was found, and with 1 for
@@ -1584,11 +1780,14 @@ report of a board without them is as above.
 
 - The microcontroller is run by avr8js (MIT), at one exact version, behind
   the adapter of the board engine. It gives the instruction set and the
-  chip's timers, ports, serial port, I2C and SPI hardware, and its
-  measuring of voltages; which of them a chip has, and at which
-  addresses, is BaseHalf's own table for each chip. Which pins they are
-  on is a table of the runner's, so that a run knows a chip's bus without
-  the emulator.
+  chip's timers, ports, serial ports, I2C and SPI hardware, its measuring
+  of voltages, and the ATmega2560's EEPROM; which of them a chip has, and
+  at which addresses, is BaseHalf's own table for each chip. Which pins
+  they are on is a table of the runner's, so that a run knows a chip's
+  bus without the emulator. Where avr8js gets the ATmega2560 wrong, the
+  adapter puts it right: a return to an address whose lower 16 bits are
+  0, and the third output of a timer of 16 bits in fast PWM
+  ([the ATmega2560](#the-atmega2560)).
 - The chip tells the runner what its bus hardware does and is answered:
   a start, an address, a byte written, a byte read, a stop; a byte on
   SPI; a pin it measures; and a byte its receiver took or lost. The
@@ -1615,7 +1814,7 @@ report of a board without them is as above.
 
 ## Limits
 
-- One microcontroller, of the two named, and any number of logic parts
+- One microcontroller, of the three named, and any number of logic parts
   and clocks. A design of some hundred gates runs at more than half a
   million clock cycles a second; one of thousands is slower in
   proportion.
@@ -1625,17 +1824,30 @@ report of a board without them is as above.
   up with a clock of 1 MHz and not with one of 10 MHz
   ([measured](#verification)).
 - 60 seconds of the chip's time in one run of the command; a run of 60
-  seconds takes about 22 seconds of the machine's. A run in the board view
+  seconds takes about 22 seconds of the machine's, and of an ATmega2560
+  whose six timers all count, 16 to 33 seconds
+  ([measured](#verification)). A run in the board view
   has no end of its own.
 - Firmware as Intel HEX.
-- On a bus: the chip's own I2C and SPI hardware of the ATmega328P, as the
-  master; one kind of part, on I2C, with an address of seven bits and
+- On a bus: the chip's own I2C and SPI hardware of the ATmega328P and the
+  ATmega2560, as the master; one kind of part, on I2C, with an address of seven bits and
   registers of one byte; no part on SPI; no bus of the ATtiny85; no bus
   made by toggling pins. What the emulator's bus hardware does not do is
   not done: a second master, and the chip as a part that is addressed.
 - The serial input takes bytes one at a time: a byte that arrives before
   the firmware read the one before takes its place, where the chip keeps
-  two.
+  two. So does each of the ATmega2560's four.
+- The EEPROM is the ATmega2560's alone: it is empty at the start of each
+  run and keeps nothing after it. The ATmega328P's and the ATtiny85's are
+  not run, so firmware that waits for one of their writes to end waits for
+  good.
+- Of the ATmega2560, what avr8js does not do
+  ([the ATmega2560](#the-atmega2560)): input capture, timer 2 from its own
+  crystal, the modulator of `PB7`, the flag and the mask of a timer's third
+  compare, a pin change's control register, the measuring's auto trigger,
+  the watchdog, sleep, the external memory, the analog comparator, an
+  interrupt's five cycles, and the count at which a compare changes its
+  output.
 - The currents are those at rest in each state, with the typical figures
   of the parts at 25 °C. A run keeps the figures of 100,000 states at most,
   and a state beyond them is worked out again each time it is reached. The
@@ -1661,14 +1873,16 @@ report of a board without them is as above.
 - The ATtiny85 is held to its grade from 2.7 V. Its low-voltage grade, the
   ATtiny85V, runs from 1.8 V at 4 MHz and is not told apart: on such a
   part below 2.7 V, `low supply` is a finding that its own data sheet does
-  not make.
+  not make. So is the ATmega2560 held to its grade from 4.5 V, and the
+  ATmega2560V, which runs from 2.7 V up to 8 MHz, is not told apart.
 - A battery's voltage is a number of the supply: how it falls over the
   battery's life is not followed, and a run at its end is a run with
   `set`.
 - Not found: a supply too low for a part other than the microcontroller,
-  the sum of the currents of a group of pins that the data sheets limit
-  below the chip's own 200 mA (A: 100 mA sinking and 150 mA sourcing over
-  a group; T: 60 mA of each), a light's reverse voltage, the heat of a
+  the sum of the currents of a group of pins of the ATmega328P and the
+  ATtiny85, which their data sheets limit below the chip's own 200 mA (A:
+  100 mA sinking and 150 mA sourcing over a group; T: 60 mA of each; the
+  ATmega2560's groups are said in a note), a light's reverse voltage, the heat of a
   part other than a resistor and a regulator, an enable between the levels
   a regulator's data sheet promises, the current a USB-C source offers, and
   a part's `pins` that differ from its data sheet: BaseHalf never holds
@@ -1996,6 +2210,62 @@ report of a board without them is as above.
 59. Criteria 1 to 53 hold but for the duties, which are over the span of
     the rises, and the `from`, `to`, notes, and times of 0 these add.
 
+60. A board with an ATmega2560 at 16 MHz on its TQFP of 100 pins, with its
+    supply on its four `VCC` pads and five `GND` pads, run for 2 s with
+    firmware the Arduino command line built from a sketch, with 2.5 V
+    given to `PK2`, a button on `PK0` pressed at 0.5 s for 0.1 s and one on
+    `PE4` at 1 s for 0.1 s, and text sent to USART3 and to USART0: the
+    light on `PL1`, which timer 3's compare interrupt toggles, is on four
+    times for a quarter of a second; `PH3`, `PH4`, and `PH5`, the three
+    outputs of timer 4 in fast PWM, rise at 1000 Hz with a duty of 0.25,
+    0.5, and 0.75; `PL3`, the output of timer 5, at 500 Hz with a duty of
+    0.5; USART1 on `PD3` sends `hello on usart1`, `A10 512` (channel 10,
+    which needs MUX5), `eeprom 255 42` (the EEPROM erased, then written),
+    `far 5 9` (a function above 128 KB, called by its address and through
+    a pointer), and then `D` and `U` from the pin change interrupt of the
+    first button and `I` from the outside interrupt INT4 of the second; the
+    light on `PL0` is lit while the first button is held; USART2 on `PH1`
+    sends `two`; what USART3 takes on `PJ0` comes back on `PJ1` in upper
+    case, and what USART0 takes on `PE0` comes back on `PE1`; `serialIn`
+    names each text's pin; no finding; exit 0. The same request gives the
+    same report, byte for byte, and a runner advanced in step says what the
+    command reports.
+61. A firmware written by hand for 256 KB: from 0 a jump to an address
+    above 128 KB; text read there by ELPM above 192 KB; a call and its
+    return above 128 KB; a call by EIND and Z, and a jump by them; a call
+    whose next instruction is the first above 128 KB, 0x10000 in words,
+    where the chip then waits while a timer's interrupt is taken there and
+    toggles a light on `PL1`. The report has the text `far` and `CEJB`
+    once, and the light on four times in 2 s; avr8js alone, without the
+    adapter's return, said its text again and again.
+62. The currents of the board of criterion 60, with its resistors given
+    their ohms: the chip's own 20.3 mA at 16 MHz and 5 V; a light on its
+    pin as on the ATmega328P, from a pin of 25 Ω at 5 V; and a pull-up of
+    36 kΩ. A group of its pins above its sum is a note beside the chip and
+    no finding; its `VCC` above 800 mA is `over rating`; at 16 MHz on
+    3.3 V it is `low supply`, below the 4.5 V its data sheet asks, with
+    the fix of a supply of 4.5 V or more; at 20 MHz it is `low supply` at
+    any supply.
+63. Text for a pin that is no receiving pin of the chip, and a voltage for
+    a pin it does not measure, are refused in words that name its four
+    receiving pins and its sixteen measured pins; a firmware larger than
+    its 256 KB is refused in words; `atmega2560` with no `VCC` or `GND`
+    in `pins` is an error of the file, as for the other chips.
+64. Criteria 1 to 59 hold with no word changed, but for the words of a
+    refusal of text to an ATtiny85, which name the chips that have a
+    serial port, and of the error of a model the engine does not have,
+    which name the models.
+65. The firmware of criteria 23 and 26, written for the ATmega328P and
+    using only what the two chips have at the same addresses, runs on an
+    ATmega2560: the three transfers of criterion 23 to the part at 72 on
+    `PD1` and `PD0`, its light three times, and its text on `PE1` from what
+    `PE0` took, each a millionth of a second or two later, where the
+    firmware's calls and returns take a cycle more each with return
+    addresses of three bytes; and the bytes of criterion 26 on `PB2`,
+    `PB3`, and `PB1`, with 0 coming in where its DDRB, written for the
+    other chip, holds `PB3` low, and `PF0`, its channel 0, read as 337 of
+    1.65 V.
+
 ## Verification
 
 - Unit tests of the circuit with a microcontroller played by a script:
@@ -2094,6 +2364,19 @@ report of a board without them is as above.
   expectations only where a duty is now over the span of the rises, where
   `from` and `to` and a net's note are added, and where a finding before
   the run has its `at`.
+- The ATmega2560 (D183): unit tests of the runner with a chip played by a
+  script that has several serial ports, text sent to each by its pin and
+  taken apart, and of the currents with a chip whose groups of pins are
+  above their sums; unit tests of its figures (its own current at its
+  clocks, its least supply, its pull-up) and of the reading of its model.
+  A test of the command with the engine's microcontroller and two
+  firmwares kept as the lines of their HEX files: one the Arduino command
+  line built from a sketch, kept beside it with the versions of the
+  command line, its AVR core, and its compiler, so that the test needs no
+  compiler; and one written by hand, instruction by instruction, where
+  the place of each instruction is what is tested, with the assembler's
+  lines beside it; and the firmware of criteria 23 and 26 on the
+  ATmega2560. Criteria 60 to 65.
 - Unit tests of the window's side: what the worker does with a run, with
   its clock and its timers played by the test (slices, catching up, the
   two seconds, what it tells and how often, each way a run ends; a board
@@ -2246,12 +2529,36 @@ report of a board without them is as above.
   battery is above it, so it has no state at rest, and the run says
   `unsettled`: the cause is the enable, not the dropout. Without enables, 3,000 of
   3,000 came to rest, in at most 0.438 of their bound, each to one answer.
+- Measured on 2026-11-30 on the same machine while other worktrees' agents
+  kept it busy (a load of 13 to 26), the ATmega2560 at 16 MHz (D183): the
+  runner alone in Node, the median of five, with its currents and without.
+  The board of criterion 60 with its firmware, whose timer 4 counts every
+  eighth cycle, ran 10 s of its time in 5.5 s of the machine's, 1.8 times
+  real time, and 5.45 s without its currents; a sketch that blinks a light
+  every half second, 1,536 bytes, 10 s in 2.7 s, 3.7 times real time,
+  either way. Most of the time is avr8js's timers, each of which counts by
+  a step of the processor at every tick of its prescaler, and the Arduino
+  core starts all six: a profile of the first board gave about a fifth
+  of the time to their counting, a quarter to the instructions, and a
+  fifth to the circuit worked out at each change of a pin. The firmware written by
+  hand of criterion 61, run through the command, said its text once and
+  blinked; a model of the same chip on avr8js without the adapter's
+  return, run for 2 s, sent its text 213 times over, starting at 0 at each
+  return to 0x10000. Its timer 4's third output in fast PWM rose 1,000
+  times a second, high 0.749 of the time, where avr8js alone left it low.
 
 ## Unresolved
 
 - What an agent builds firmware with on a machine that has no compiler for
   the chip. This specification gives it nothing; the agent skill names the
-  compiler to look for and has the agent tell the user when there is none.
+  compiler to look for, the Arduino command line with its names of a
+  board for the ATmega328P and the ATmega2560, and has the agent tell the
+  user when there is none. An ATtiny85 needs a core of the command line
+  that the agent installs itself.
+- The ATmega2560's figures read from its curves are read from the
+  pictures of the data sheet, to some 1% of a curve's range, and its
+  middle curve is taken as that of 25 °C, which its legend does not say
+  plainly.
 - The figures that no data sheet was read for in D173's check: the
   resistance to the air of every package but the SOT25, the colours but
   red, blue, and white, the arsenides' curve, the resistors of 01005,

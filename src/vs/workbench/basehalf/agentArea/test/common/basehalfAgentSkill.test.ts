@@ -289,6 +289,21 @@ suite('BaseHalfAgentSkill', () => {
 		});
 	});
 
+	test('gives the ATmega2560\'s pins on its TQFP of 100 pins, each pad once, as its datasheet\'s pinout numbers them (board running, "The ATmega2560", D183)', () => {
+		const section = BASEHALF_AGENT_BOARDS_SECTION.join('\n');
+		const start = section.indexOf('"pins": { "PG5": 1');
+		const pins: Record<string, number | number[]> = JSON.parse(`{${section.slice(start, section.indexOf('}', start) + 1)}}`).pins;
+		const pads = Object.values(pins).flat().sort((a, b) => a - b);
+		// Figure 1-1 of the data sheet, side by side: pads 1 to 25 down the left, 26 to 50 along the bottom, 51 to 75 up the
+		// right, and 76 to 100 along the top.
+		const run = (letter: string, from: number, to: number) => Array.from({ length: Math.abs(to - from) + 1 }, (_, index) => `P${letter}${from < to ? from + index : from - index}`);
+		const byPad = ['PG5', ...run('E', 0, 7), 'VCC', 'GND', ...run('H', 0, 6), ...run('B', 0, 7), 'PH7', 'PG3', 'PG4', 'RESET', 'VCC', 'GND', 'XTAL2', 'XTAL1',
+			...run('L', 0, 7), ...run('D', 0, 7), 'PG0', 'PG1', ...run('C', 0, 7), 'VCC', 'GND', ...run('J', 0, 6), 'PG2', ...run('A', 7, 0), 'PJ7', 'VCC', 'GND',
+			...run('K', 7, 0), ...run('F', 7, 0), 'AREF', 'GND', 'AVCC'];
+		const named = Array.from({ length: 100 }, (_, index) => Object.entries(pins).find(([, pad]) => pad === index + 1 || (Array.isArray(pad) && pad.includes(index + 1)))?.[0]);
+		assert.deepStrictEqual([pads, named], [Array.from({ length: 100 }, (_, index) => index + 1), byPad]);
+	});
+
 	test('tells agents how a board is written, routed, and checked, with an example BaseHalf\'s own reader reads, after the worlds (boards, "The command for agents")', () => {
 		const body = BASEHALF_AGENT_SKILL_MARKDOWN;
 		const section = BASEHALF_AGENT_BOARDS_SECTION.join('\n');
@@ -365,7 +380,16 @@ suite('BaseHalfAgentSkill', () => {
 				'`from` and `to`', 'reported as bytes', 'with a `note` that says how many bytes went out on it', '0 for what is so before the run begins',
 				'the serial receiver is on and its pin, `PD0`', 'not what is left of the battery after the run', 'four spokes where they have room and at least two, or none',
 				'KiCad\'s check asks two', 'a net class for each width a net asks', '`main.kicad_dru`', 'The folder of `out` is made where it is not there',
-				'an answer with an `error` is never `ok`'
+				'an answer with an `error` is never `ok`',
+				// The ATmega2560 (board running, "The ATmega2560", D183): the chip, its pins on its TQFP of 100 pins to copy, its
+				// serial ports and `pin` of a text, firmware above 128 KB, its figures, and how firmware is built.
+				'| `atmega328p`, `attiny85`, `atmega2560` |', '`atmega328p`, `attiny85`, and `atmega2560`, one on a board', 'firmware larger than 128 KB runs', '`tqfp100`',
+				'"VCC": [10, 31, 61, 80], "GND": [11, 32, 62, 81, 99]', '"PK0": 89, "PF7": 90', '"AREF": 98, "AVCC": 100', 'put `AVCC` on the supply\'s net',
+				'USART3 `PJ0`, `PJ1`', '`OC4C` `PH3`, `PH4`, `PH5`', '"pin": "U1.PJ0"', 'by its sending pin', '`PF0` to `PF7` and `PK0` to `PK7` (its channels 0 to 15)',
+				'on an `atmega2560` I2C is `PD1` (SDA) and `PD0` (SCL)', '20.3 mA at 16 MHz at 5 V', '36 on an `atmega2560`', '800 mA on an `atmega2560`',
+				'an `atmega2560` 4.5 V at any clock up to 16 MHz', 'a group of an `atmega2560`\'s pins that sinks or sources more',
+				'`arduino-cli compile --fqbn arduino:avr:uno --output-dir build sketch`', '`--fqbn arduino:avr:mega` for the `atmega2560`', '`build/sketch.ino.hex`, not `sketch.ino.with_bootloader.hex`',
+				'An `attiny85` needs a core of the command line for it, which you install yourself', '`arduino:avr:uno` and `arduino:avr:mega` build for 16 MHz', 'above 200 mA (800 mA on an `atmega2560`)'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: section.includes('soic8_w5.3mm'),

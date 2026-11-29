@@ -9662,3 +9662,90 @@ author's, and the owner gave none of them.
   checked in 42 ms where it took 47. The module is 497 bytes larger, and a build of it from nothing took 29 s on the busy
   machine.
 - The skill's text stays: it says that a screw off its hole's axis is an interference, which is now measured.
+
+## D183 — A board may run an ATmega2560: its 256 KB with the 22-bit program counter, eleven ports, six timers, four serial ports, and sixteen channels, by its data sheet (NEW, 2026-11-30)
+
+**Decision.** `"is": "atmega2560"` is a microcontroller of a board that is run, beside the ATmega328P and the ATtiny85,
+with `clock` and `firmware` as they have. Its table is written from Microchip's DS40002211A, the data sheet of the
+ATmega640/1280/1281/2560/2561, each address from its register summary and each interrupt's place from its table of
+vectors: 256 KB of program memory, which above 128 KB needs the 22-bit program counter; 8 KB of working memory and 4 KB
+of EEPROM; the ports A to L with the 86 pins of its 100-pin package; timers 0 to 5 with their outputs on their pins;
+USART0 to USART3, each sending and receiving as the ATmega328P's one does; the measuring of sixteen channels, those above
+7 by the bit MUX5; its I2C and SPI hardware; and its outside and pin change interrupts. A run sends text to any of its
+serial ports, by the port's receiving pin. Its figures for the currents are read from the data sheet, each with its
+place. Where avr8js gets the chip wrong, BaseHalf's adapter puts it right: a return to an address whose lower 16 bits
+are 0, and the third output of a timer of 16 bits in fast PWM. What avr8js does not do of the chip is said in the
+specification. The skill lists the chip, its pins on its TQFP of 100 pins as `pins` to copy, its serial ports, and how
+firmware is built with the Arduino command line. [Running a board, "The ATmega2560"](specs/board-running.md#the-atmega2560)
+is the specification.
+
+**Why.** The owner, 2026-11-30: "再比如用户想造一台低成本的 3D 打印机，那么 3D 打印机的全部零件都要能在我们这里运行起来，并且运行逻辑是跟着芯片走的，并不是我们预设了什么逻辑",
+and "你的目的是为了做一个工具，方便其他 AI 去创造这样的硬件原型". The common boards of such printers and of small machines
+run an ATmega2560: it has the pins for four stepper drivers, their end stops, heaters, thermistors, and fans, and their
+firmware is larger than the 32 KB of an ATmega328P, often larger than 128 KB. Another round adds motors, drivers, and the
+run of a world; this one gives boards the chip. The owner left the professional details of the engine to its author;
+the rest of this decision and the details below are the author's.
+
+**How the details were set.**
+- **The program counter.** avr8js takes a program memory larger than 128 KB as one whose addresses need 22 bits: three
+  bytes of return address on the stack for every call and interrupt, JMP and CALL of 22 bits, EIJMP and EICALL by EIND
+  and Z, ELPM by RAMPZ and Z, each in the cycles of the data sheet's instruction set summary. One return it gets wrong:
+  it takes one from the lower 16 bits of the address before it puts the upper ones beside them, so a RET or a RETI to an
+  address whose lower 16 bits are 0 goes to address 0, the reset. Measured on 2026-11-30 with a firmware written by hand
+  whose call returns to 0x10000 in words, where an interrupt is then taken: on avr8js alone it sent its text 213 times
+  over in 2 s, starting at 0 at each such return; with the adapter making such a return itself, the firmware said its
+  text once and its timer's light blinked four times. The adapter looks at each instruction for RET and RETI, one
+  comparison, and makes the return itself only where the address's lower 16 bits are 0.
+- **The third output in fast PWM.** avr8js sets or clears the first two outputs of a timer at the bottom of its count in
+  fast PWM, and not the third, so `OC4C` of a sketch stayed low where it is high three quarters of the time. The adapter
+  sets or clears it as avr8js does the first two, after avr8js counts: then it rose 1,000 times a second, high 0.749
+  of the time. Timers 1, 3, 4, and 5 have a third output, and a board of a printer drives a heater or a fan from one.
+- **Several serial ports.** `serial` of the run's request names the receiving pin of a text, `"pin": "U1.PJ0"`, as
+  `analog` names a pin and as `serialIn` reports one; a text that names none goes to the first port, so every request
+  written for one port means what it meant. Each port takes its texts in turn, apart from the others. A port by its
+  number was set aside: the report names the pins, not the ports.
+- **The figures.** Read on 2026-11-30 from the data sheet, its tables and the pictures of its curves: its own current
+  10 mA at 8 MHz and 5 V (§31.1) and 20.3 mA at 16 MHz (Fig. 32-2), in proportion to the clock and to the supply as the
+  other chips' are, within 7% of the data sheet's other points; a pin's drop at 3 V and 5 V (Figs 32-22 to 32-25), whose
+  means, 37 and 25 Ω, are within 2 Ω of the ATmega328P's 35 and 25 Ω, which the run keeps for every chip so that an
+  agent works a resistor out by one rule, as D173 kept them for the ATtiny85; its pull-up, 36 kΩ on its curves at 2.7 and
+  5 V (Figs 32-17 and 32-18); 40 mA a pin, 6 V, and −0.5 V to its supply and 0.5 V as absolute maxima; 20 mA and 10 mA
+  a pin at 5 V and 3 V as the currents of its output levels; its input levels, the ATmega328P's; and its speed grade,
+  4.5 V at any clock up to 16 MHz (Fig. 31-4). Its modules draw some 2.9 mA more at 8 MHz with all of them on (Table
+  32-1), which the run does not add, as it adds none to the ATmega328P.
+- **Its supply pins.** The data sheet gives 200 mA for each VCC and GND pin, and the chip has four VCC pins; the run
+  knows its `VCC` and its `GND` as one pin each and holds each to 800 mA, four of 200 mA, since it does not know how the
+  current divides over the pins. Holding the chip to one pin's 200 mA, as the ATmega328P is held, would find a board
+  whose ports give 300 mA together over a rating its data sheet does not make.
+- **The groups of ports.** The data sheet's notes to its DC characteristics give sums of the currents that groups of
+  pins sink and source: 200 mA for three groups and 100 mA for two. They are the conditions of the pins' output levels,
+  as a pin's 20 mA is, so a group above its sum is a note beside the chip, from the time it was first so, as a pin above
+  its recommended current is a note beside the pin.
+- **The grade.** The ATmega2560 runs from 4.5 V up to 16 MHz, and the ATmega2560V from 2.7 V up to 8 MHz and from 1.8 V
+  up to 2 MHz. The run does not tell them apart, as it does not tell the ATtiny85V apart, and holds every ATmega2560 to
+  the grade without the V: the boards it is for run at 5 V and 16 MHz.
+- **The EEPROM.** Firmware of a printer keeps its settings there; without it, a firmware that writes a second byte waits
+  for good for the first to end. It is empty at the start of each run and kept by none, so a run stays the same for the
+  same request. A write takes the data sheet's 3.4 ms (Table 9-1). The EEPROM of the ATmega328P and the ATtiny85 is left
+  for a round of theirs.
+- **Firmware for the tests.** A sketch built by the Arduino command line 1.5.1 with its AVR core 1.8.8 (avr-gcc 7.3.0),
+  kept beside its HEX with those versions, so that the tests need no compiler; and a firmware written by hand where the
+  place of each instruction is what is tested. The Arduino command line builds for the ATmega328P with
+  `arduino:avr:uno` and for the ATmega2560 with `arduino:avr:mega`, and the file a board takes is `<sketch>.ino.hex`,
+  without the bootloader, which the skill now says.
+
+**Considered.**
+- `atmega2560v` as a chip of its own, for its grade from 1.8 V. The boards the chip is for run at 5 V; a model of the
+  same chip for its grade alone, and not for the ATtiny85V, would be a second way to say one thing.
+- Putting right what avr8js does not do of the pin change interrupts, and an interrupt's two cycles where the data
+  sheet has five. The first is the same on the ATmega328P, which runs firmware that sets its masks before it enables
+  them; the second moves firmware interrupted 1,000 times a second 0.02% ahead. Each is said, and left.
+- The EEPROM of all three chips at once. Each is one line of the adapter; the other chips' runs stay as they were in a
+  round that is the ATmega2560's.
+
+**Consequences.**
+- A board of a small machine runs its firmware, built for the chip by the common command line, and an agent reads in
+  the report what its timers, serial ports, buttons, and measured pins did.
+- A request that sends text to an ATtiny85 is refused in words that name both chips that have a serial port, and the
+  error of a model the engine does not have names the third chip.
+- A third chip in the skill's table of models, its pins, and its figures; the skill grows by some lines.

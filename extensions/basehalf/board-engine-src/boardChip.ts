@@ -5,19 +5,24 @@
 
 // The microcontroller of a board that is run (docs/specs/board-running.md, "The
 // engine and what ships"). avr8js gives the instruction set and the parts of a chip:
-// ports, timers, a serial port, the hardware of the I2C and the SPI bus, and the
-// measuring of voltages. Which of them a chip has, and at which addresses, is the
-// table of each chip here, written from the chip's data sheet; which pins they are on
-// is the runner's table.
+// ports, timers, serial ports, the hardware of the I2C and the SPI bus, the measuring
+// of voltages, and the EEPROM. Which of them a chip has, and at which addresses, is
+// the table of each chip here, written from the chip's data sheet; which pins they
+// are on is the runner's table. Where avr8js gets the ATmega2560 wrong, the adapter
+// puts it right (docs/specs/board-running.md, "The ATmega2560").
 
-import { type ADCConfig, ADCMuxInputType, ADCReference, ATtinyTimer1, AVRADC, AVRIOPort, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, PinState, adcConfig, attinyTimer1Config, avrInstruction, portBConfig, portCConfig, portDConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
+import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, ADCReference, ATtinyTimer1, AVRADC, AVREEPROM, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, EEPROMMemoryBackend, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, avrInstruction, eepromConfig, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
 import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardChipKind, type BaseHalfBoardPinState } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
 
+/** The registers of a serial port, as avr8js has them for the first. */
+type USARTConfig = typeof usart0Config;
+
 /** What is built on a chip's processor beside its ports and timers. */
 interface IChipParts {
-	readonly usart?: AVRUSART;
-	readonly twi?: AVRTWI;
+	/** Its serial ports, in the order of the runner's table of their pins, each with the registers it is at. */
+	readonly usarts?: readonly { readonly usart: AVRUSART; readonly config: USARTConfig }[];
+	readonly twi?: { readonly twi: AVRTWI; readonly config: TWIConfig };
 	readonly spi?: AVRSPI;
 	/** The measuring of voltages, with the registers it is at. */
 	readonly adc?: { readonly adc: AVRADC; readonly config: ADCConfig };
@@ -27,7 +32,11 @@ interface IChipParts {
 interface IChipTable {
 	/** The bytes of its program memory. */
 	readonly flash: number;
-	/** The bytes of its working memory. */
+	/**
+	 * The bytes of working memory avr8js gives it, after the 256 bytes it
+	 * keeps for the registers and the I/O: the top of these is where the
+	 * stack begins.
+	 */
 	readonly memory: number;
 	readonly ports: Readonly<Record<string, { readonly config: AVRPortConfig; readonly pins: number }>>;
 	/** Builds the timers and what else the chip has. */
@@ -38,8 +47,8 @@ interface IChipTable {
 	 * outside the chip is taken as.
 	 */
 	readonly reference: (admux: number) => number | undefined;
-	/** The voltage its temperature sensor gives the measuring, as a room of 25 degrees has it. */
-	readonly temperature: number;
+	/** The voltage its temperature sensor gives the measuring, as a room of 25 degrees has it; nothing for a chip without one. */
+	readonly temperature?: number;
 }
 
 // The ATtiny85's port B, by its data sheet: the registers at 0x36 to 0x38, the pin
@@ -86,9 +95,143 @@ const attinyAdc: ADCConfig = {
 	adcReferences: [ADCReference.AVCC, ADCReference.AREF, ADCReference.Internal1V1, ADCReference.Reserved]
 };
 
-/** The bit of the I2C hardware's control register that turns it on, and the bit of the serial port's that doubles its speed. */
-const TWEN = 0x04;
-const U2X = 0x02;
+// The ATmega2560, by Microchip's DS40002211A: each address from its register summary
+// (section 33) and each vector from its Table 14-1, where a vector is two words.
+
+/** The data addresses of the ports its timers drive and are clocked from. */
+const PORTB = portBConfig.PORT, PORTD = portDConfig.PORT, PORTE = portEConfig.PORT, PORTG = portGConfig.PORT, PORTH = portHConfig.PORT, PORTL = portLConfig.PORT;
+
+/** A port of the ATmega2560 at the registers avr8js has for it, with its interrupts: none of those avr8js gives the ATmega328P's ports. */
+function megaPort(at: AVRPortConfig, interrupts: Partial<AVRPortConfig> = {}): AVRPortConfig {
+	return { PIN: at.PIN, DDR: at.DDR, PORT: at.PORT, externalInterrupts: [], ...interrupts };
+}
+
+/**
+ * Its outside interrupt INTn: INT0 to INT3 on PD0 to PD3 with their sense in
+ * EICRA (0x69), INT4 to INT7 on PE4 to PE7 with theirs in EICRB (0x6A), two
+ * bits each; bit n of EIMSK (0x3D) and of EIFR (0x3C); the vector 2 + 2n.
+ */
+function megaInterrupt(n: number): AVRExternalInterrupt {
+	return { EICR: n < 4 ? 0x69 : 0x6a, EIMSK: 0x3d, EIFR: 0x3c, index: n, iscOffset: (n % 4) * 2, interrupt: 2 + 2 * n };
+}
+
+/**
+ * The interrupt of a pin's change of a group: bit `group` of PCICR (0x68) and
+ * of PCIFR (0x3B), its mask PCMSK0 to PCMSK2 (0x6B to 0x6D), and its vector
+ * 0x12, 0x14, or 0x16. `mask` says which pins of the port are in it, and
+ * `offset` where the port's first pin is in the mask register.
+ */
+function megaPinChange(group: number, mask: number, offset: number): AVRPinChangeInterrupt {
+	return { PCIE: group, PCICR: 0x68, PCIFR: 0x3b, PCMSK: 0x6b + group, pinChangeInterrupt: 0x12 + 2 * group, mask, offset };
+}
+
+// Its ports A to L, without I, with the pins of its package of 100 pins: port G has six. PCINT0 to 7 are port B,
+// PCINT8 is PE0 and PCINT9 to 15 are PJ0 to PJ6, and PCINT16 to 23 are port K.
+const megaPorts: IChipTable['ports'] = {
+	A: { config: megaPort(portAConfig), pins: 8 },
+	B: { config: megaPort(portBConfig, { pinChange: megaPinChange(0, 0xff, 0) }), pins: 8 },
+	C: { config: megaPort(portCConfig), pins: 8 },
+	D: { config: megaPort(portDConfig, { externalInterrupts: [0, 1, 2, 3].map(megaInterrupt) }), pins: 8 },
+	E: { config: megaPort(portEConfig, { pinChange: megaPinChange(1, 0x01, 0), externalInterrupts: [null, null, null, null, ...[4, 5, 6, 7].map(megaInterrupt)] }), pins: 8 },
+	F: { config: megaPort(portFConfig), pins: 8 },
+	G: { config: megaPort(portGConfig), pins: 6 },
+	H: { config: megaPort(portHConfig), pins: 8 },
+	J: { config: megaPort(portJConfig, { pinChange: megaPinChange(1, 0x7f, 1) }), pins: 8 },
+	K: { config: megaPort(portKConfig, { pinChange: megaPinChange(2, 0xff, 0) }), pins: 8 },
+	L: { config: megaPort(portLConfig), pins: 8 }
+};
+
+/** The flags and masks of a timer of 16 bits: the overflow and the compares A, B, and C at bits 0 to 3 of its TIFR and its TIMSK. */
+const megaTimerBits = { TOV: 1, OCFA: 2, OCFB: 4, OCFC: 8, TOIE: 1, OCIEA: 2, OCIEB: 4, OCIEC: 8 };
+
+/**
+ * A timer of 16 bits of the ATmega2560: its registers from TCCRnA at `at`
+ * (TCCRnA, B, C, TCNTn at 4, ICRn at 6, OCRnA, B, C at 8, 10, 12), its TIFR and
+ * TIMSK, its vectors from that of its capture, each output's port and pin,
+ * and the pin of its outside clock.
+ */
+function megaTimer16(at: number, TIFR: number, TIMSK: number, vector: number, outputs: readonly (readonly [number, number])[], clockPin: readonly [number, number]): AVRTimerConfig {
+	const [[compPortA, compPinA], [compPortB, compPinB], [compPortC, compPinC]] = outputs;
+	return {
+		bits: 16, dividers: timer1Config.dividers,
+		captureInterrupt: vector, compAInterrupt: vector + 2, compBInterrupt: vector + 4, compCInterrupt: vector + 6, ovfInterrupt: vector + 8,
+		TCCRA: at, TCCRB: at + 1, TCCRC: at + 2, TCNT: at + 4, ICR: at + 6, OCRA: at + 8, OCRB: at + 10, OCRC: at + 12, TIFR, TIMSK,
+		compPortA, compPinA, compPortB, compPinB, compPortC, compPinC, externalClockPort: clockPin[0], externalClockPin: clockPin[1],
+		...megaTimerBits
+	};
+}
+
+// Its timers: 0 and 2 of 8 bits at the ATmega328P's registers with their own vectors and outputs, and 1, 3, 4, and 5
+// of 16 bits. OC0A and OC1C are both on PB7. Timer 2's clock from its own crystal on PG3 and PG4 is not run.
+const megaTimers: readonly AVRTimerConfig[] = [
+	{ ...timer0Config, compAInterrupt: 0x2a, compBInterrupt: 0x2c, ovfInterrupt: 0x2e, compPortA: PORTB, compPinA: 7, compPortB: PORTG, compPinB: 5, externalClockPort: PORTD, externalClockPin: 7 },
+	megaTimer16(0x80, 0x36, 0x6f, 0x20, [[PORTB, 5], [PORTB, 6], [PORTB, 7]], [PORTD, 6]),
+	{ ...timer2Config, compAInterrupt: 0x1a, compBInterrupt: 0x1c, ovfInterrupt: 0x1e, compPortA: PORTB, compPinA: 4, compPortB: PORTH, compPinB: 6 },
+	megaTimer16(0x90, 0x38, 0x71, 0x3e, [[PORTE, 3], [PORTE, 4], [PORTE, 5]], [PORTE, 6]),
+	megaTimer16(0xa0, 0x39, 0x72, 0x52, [[PORTH, 3], [PORTH, 4], [PORTH, 5]], [PORTH, 7]),
+	megaTimer16(0x120, 0x3a, 0x73, 0x5c, [[PORTL, 3], [PORTL, 4], [PORTL, 5]], [PORTL, 2])
+];
+
+/** A serial port of the ATmega2560: UCSRnA, B, C from `at`, UBRRnL and H at 4 and 5, UDRn at 6, and its three vectors from that of its receiver. */
+function megaUsart(at: number, vector: number): USARTConfig {
+	return { rxCompleteInterrupt: vector, dataRegisterEmptyInterrupt: vector + 2, txCompleteInterrupt: vector + 4, UCSRA: at, UCSRB: at + 1, UCSRC: at + 2, UBRRL: at + 4, UBRRH: at + 5, UDR: at + 6 };
+}
+
+// USART0 to USART3, in the order of the runner's table of their pins.
+const megaUsarts: readonly USARTConfig[] = [megaUsart(0xc0, 0x32), megaUsart(0xc8, 0x48), megaUsart(0xd0, 0x66), megaUsart(0x130, 0x6c)];
+
+// Its measuring of voltages (section 26): the ATmega328P's registers, its vector at 0x3A, and sixteen pins. Of the six
+// bits of MUX5:0, 0 to 7 are the channels 0 to 7, 0x20 to 0x27 the channels 8 to 15, 0x1E its 1.1 V, and 0x1F its
+// ground (Table 26-4); the differences of two pins read 0. ADMUX's two upper bits choose AREF, AVCC, 1.1 V, or 2.56 V.
+const megaChannels: ADCMuxConfiguration = { 0x1e: { type: ADCMuxInputType.Constant, voltage: 1.1 }, 0x1f: { type: ADCMuxInputType.Constant, voltage: 0 } };
+for (let channel = 0; channel < 8; channel++) {
+	megaChannels[channel] = { type: ADCMuxInputType.SingleEnded, channel };
+	megaChannels[0x20 + channel] = { type: ADCMuxInputType.SingleEnded, channel: 8 + channel };
+}
+const megaAdc: ADCConfig = {
+	...adcConfig, adcInterrupt: 0x3a, numChannels: 16, muxInputMask: 0x3f, muxChannels: megaChannels,
+	adcReferences: [ADCReference.AREF, ADCReference.AVCC, ADCReference.Internal1V1, ADCReference.Internal2V56]
+};
+
+/** Its SPI hardware at the ATmega328P's registers with its own vector, and its I2C hardware the same. */
+const megaSpi: SPIConfig = { ...spiConfig, spiInterrupt: 0x30 };
+const megaTwi: TWIConfig = { ...twiConfig, twiInterrupt: 0x4e };
+
+/** A write of its EEPROM that erases and writes at once takes 3.4 ms (Table 9-1): half of it each. */
+const MEGA_EEPROM_SECONDS = 0.0017;
+
+/** The modes of a timer of 16 bits that are fast PWM: up to 0xFF, 0x1FF, 0x3FF, ICR, or OCRA. */
+const FAST_PWM = new Set([5, 6, 7, 14, 15]);
+/** avr8js's PinOverrideMode.Set and .Clear, which its package does not export. */
+const OVERRIDE_SET = 2, OVERRIDE_CLEAR = 3;
+
+/**
+ * Gives a timer of 16 bits the bottom of its third output in fast PWM, which
+ * avr8js gives the first two and not the third: at the bottom of the count
+ * a non-inverting output is set and an inverting one cleared. The timer
+ * counts by `count`, which it hands the processor as what to run at its next
+ * step; it is wrapped before anything runs, so each step runs the wrap. A
+ * count that the firmware wrote lower is no bottom.
+ */
+function giveThirdOutput(cpu: CPU, timer: AVRTimer, config: AVRTimerConfig): void {
+	const count = timer.count;
+	let written = false;
+	const write = cpu.writeHooks[config.TCNT];
+	cpu.writeHooks[config.TCNT] = (value, old, address, mask) => {
+		written = true;
+		return write(value, old, address, mask);
+	};
+	timer.count = (reschedule, external) => {
+		const before = timer.debugTCNT;
+		const wrote = written;
+		written = false;
+		count(reschedule, external);
+		const mode = (timer.TCCRA >> 2) & 3;
+		if (!wrote && (mode === 2 || mode === 3) && FAST_PWM.has(timer.WGM) && timer.debugTCNT < before) {
+			cpu.gpioByPort[config.compPortC]?.timerOverridePin(config.compPinC, mode === 2 ? OVERRIDE_SET : OVERRIDE_CLEAR);
+		}
+	};
+}
 
 const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 	atmega328p: {
@@ -99,7 +242,7 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 			new AVRTimer(cpu, timer0Config);
 			new AVRTimer(cpu, timer1Config);
 			new AVRTimer(cpu, timer2Config);
-			return { usart: new AVRUSART(cpu, usart0Config, clock), twi: new AVRTWI(cpu, twiConfig, clock), spi: new AVRSPI(cpu, spiConfig, clock), adc: { adc: new AVRADC(cpu, adcConfig), config: adcConfig } };
+			return { usarts: [{ usart: new AVRUSART(cpu, usart0Config, clock), config: usart0Config }], twi: { twi: new AVRTWI(cpu, twiConfig, clock), config: twiConfig }, spi: new AVRSPI(cpu, spiConfig, clock), adc: { adc: new AVRADC(cpu, adcConfig), config: adcConfig } };
 		},
 		// The two upper bits of ADMUX: 3 is the 1.1 V inside the chip; 1 is the supply, and 0 a reference from outside.
 		reference: admux => admux >> 6 === 3 ? 1.1 : undefined,
@@ -120,8 +263,43 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 		reference: admux => admux >> 6 === 2 ? (admux & 0x10 ? 2.56 : 1.1) : admux >> 6 === 3 && admux & 0x10 ? 2.56 : undefined,
 		// Its sensor reads 300 at 25 degrees against the 1.1 V, by its data sheet's Table 17-2.
 		temperature: 300 / 1024 * 1.1
+	},
+	atmega2560: {
+		// 256 KB, which avr8js runs with the 22-bit program counter, as it does every program memory above 128 KB.
+		flash: 0x40000,
+		// 8 KB at 0x0200 to 0x21FF, after its 512 bytes of registers and I/O: avr8js keeps 256 of those before what it is
+		// given, so it is given 256 more, and the stack begins at 0x21FF, the chip's RAMEND.
+		memory: 0x2100,
+		ports: megaPorts,
+		build: (cpu, clock) => {
+			for (const config of megaTimers) {
+				const timer = new AVRTimer(cpu, config);
+				if (config.OCRC) {
+					giveThirdOutput(cpu, timer, config);
+				}
+			}
+			// Its EEPROM of 4 KB, erased at the start: its vector is 0x3C.
+			const cycles = Math.round(MEGA_EEPROM_SECONDS * clock);
+			new AVREEPROM(cpu, new EEPROMMemoryBackend(4096), { ...eepromConfig, eepromReadyInterrupt: 0x3c, eraseCycles: cycles, writeCycles: cycles });
+			return {
+				usarts: megaUsarts.map(config => ({ usart: new AVRUSART(cpu, config, clock), config })),
+				twi: { twi: new AVRTWI(cpu, megaTwi, clock), config: megaTwi },
+				spi: new AVRSPI(cpu, megaSpi, clock),
+				adc: { adc: new AVRADC(cpu, megaAdc), config: megaAdc }
+			};
+		},
+		// The two upper bits of ADMUX (Table 26-3): 2 is the 1.1 V inside the chip, 3 its 2.56 V, 1 the supply, 0 a reference from outside.
+		reference: admux => admux >> 6 === 2 ? 1.1 : admux >> 6 === 3 ? 2.56 : undefined
 	}
 };
+
+/** The bit of the I2C hardware's control register that turns it on, and the bit of the serial port's that doubles its speed. */
+const TWEN = 0x04;
+const U2X = 0x02;
+/** RET and RETI, which differ in their bit 4 alone, and RETI itself. */
+const RETURN_MASK = 0xffef, RETURN = 0x9508, RETI = 0x9518;
+/** The status register in the data space, and its bit that lets interrupts be taken. */
+const SREG = 0x5f, INTERRUPTS = 0x80;
 
 /** The chip of a board with its firmware loaded, which tells the circuit what its pins do. */
 export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents): IBaseHalfBoardChip {
@@ -149,60 +327,63 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			return cpu.data[address];
 		};
 	}
-	const { usart, twi, spi, adc } = table.build(cpu, clock);
+	const { usarts = [], twi, spi, adc } = table.build(cpu, clock);
 	const on = BASEHALF_BOARD_CHIP_PINS[kind];
-	if (usart && on.serial) {
-		const sends = on.serial.out;
-		usart.onByteTransmit = byte => events.serial(sends, usart.baudRate, byte);
+	// Each serial port with its pins, and what was sent to its input and has not arrived: each byte takes the time of one
+	// character, at the speed and in the form the firmware has set for that port when it begins. A byte that arrives while
+	// the receiver is off is lost.
+	const ports = usarts.map(({ usart, config }, index) => ({ usart, config, index, pins: on.serial![index], arriving: [] as number[], receiving: false }));
+	const sending = new Map(ports.map(port => [port.pins.out, port]));
+	const listening = new Map(ports.map(port => [port.pins.in, port]));
+	for (const { usart, pins: { out } } of ports) {
+		usart.onByteTransmit = byte => events.serial(out, usart.baudRate, byte);
 		// Turning the transmitter or the receiver on or off changes what their pins do, which the port does not tell.
 		usart.onConfigurationChange = () => events.pinsChanged();
 	}
-	// What was sent to the serial input and has not arrived: each byte takes the time of one character, at the speed
-	// and in the form the firmware has set when it begins. A byte that arrives while the receiver is off is lost.
-	const arriving: number[] = [];
-	let receiving = false;
-	const receiveNext = () => {
-		receiving = arriving.length > 0;
-		if (!usart || !receiving) {
+	const receiveNext = (port: typeof ports[number]) => {
+		port.receiving = port.arriving.length > 0;
+		if (!port.receiving) {
 			return;
 		}
-		const divider = ((cpu.data[usart0Config.UBRRH] << 8) | cpu.data[usart0Config.UBRRL]) + 1;
+		const { usart, config } = port;
+		const divider = ((cpu.data[config.UBRRH] << 8) | cpu.data[config.UBRRL]) + 1;
 		const bits = 1 + usart.bitsPerChar + usart.stopBits + (usart.parityEnabled ? 1 : 0);
 		cpu.addClockEvent(() => {
-			const byte = arriving.shift()!;
+			const byte = port.arriving.shift()!;
 			const taken = usart.rxEnable && usart.writeByte(byte, true) !== false;
-			events.received(byte, taken);
-			receiveNext();
-		}, divider * (cpu.data[usart0Config.UCSRA] & U2X ? 8 : 16) * bits);
+			events.received(byte, taken, port.index);
+			receiveNext(port);
+		}, divider * (cpu.data[config.UCSRA] & U2X ? 8 : 16) * bits);
 	};
 	if (twi) {
+		const bus = twi.twi;
 		// A transfer takes its time on the bus: a start and a stop one period of its clock, an address and a byte nine.
-		const after = (periods: number, done: () => void) => cpu.addClockEvent(done, Math.round(periods * clock / twi.sclFrequency));
-		twi.eventHandler = {
+		const after = (periods: number, done: () => void) => cpu.addClockEvent(done, Math.round(periods * clock / bus.sclFrequency));
+		bus.eventHandler = {
 			start: () => {
-				events.i2cStart(twi.sclFrequency);
-				after(1, () => twi.completeStart());
+				events.i2cStart(bus.sclFrequency);
+				after(1, () => bus.completeStart());
 			},
 			stop: () => {
 				events.i2cStop();
-				after(1, () => twi.completeStop());
+				after(1, () => bus.completeStop());
 			},
 			connectToSlave: (address, write) => {
 				const acknowledged = events.i2cAddress(address, !write);
-				after(9, () => twi.completeConnect(acknowledged));
+				after(9, () => bus.completeConnect(acknowledged));
 			},
 			writeByte: value => {
 				const acknowledged = events.i2cWrite(value);
-				after(9, () => twi.completeWrite(acknowledged));
+				after(9, () => bus.completeWrite(acknowledged));
 			},
 			readByte: acknowledged => {
 				const value = events.i2cRead(acknowledged);
-				after(9, () => twi.completeRead(value));
+				after(9, () => bus.completeRead(value));
 			}
 		};
 		// Turning the bus hardware on or off changes what its two pins do, which the port does not tell.
-		const control = cpu.writeHooks[twiConfig.TWCR];
-		cpu.writeHooks[twiConfig.TWCR] = (value, old, address, mask) => {
+		const control = cpu.writeHooks[twi.config.TWCR];
+		cpu.writeHooks[twi.config.TWCR] = (value, old, address, mask) => {
 			const written = control(value, old, address, mask);
 			if ((value ^ old) & TWEN) {
 				if (!written) {
@@ -231,12 +412,48 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			// A pin is measured by its name; what is inside the chip by its voltage; a difference of two pins reads 0.
 			const reading = input.type === ADCMuxInputType.SingleEnded ? events.measure(on.analog[input.channel], reference, steps)
 				: input.type === ADCMuxInputType.Constant ? events.measure(input.voltage, reference, steps)
-					: input.type === ADCMuxInputType.Temperature ? events.measure(table.temperature, reference, steps)
+					: input.type === ADCMuxInputType.Temperature && table.temperature !== undefined ? events.measure(table.temperature, reference, steps)
 						: 0;
 			cpu.addClockEvent(() => adc.adc.completeADCRead(reading), adc.adc.sampleCycles);
 		};
 	}
 	const twiPins = twi && on.i2c ? [on.i2c.sda, on.i2c.scl] : [];
+
+	/**
+	 * Runs the firmware. A chip whose program needs 22 bits makes its own
+	 * returns to an address whose lower 16 bits are 0: avr8js takes one from
+	 * those bits before it puts the upper ones beside them, and goes to 0.
+	 */
+	const run = (untilCycle: number) => {
+		if (!cpu.pc22Bits) {
+			while (cpu.cycles < untilCycle) {
+				avrInstruction(cpu);
+				cpu.tick();
+			}
+			return;
+		}
+		const { progMem, data } = cpu;
+		while (cpu.cycles < untilCycle) {
+			const opcode = progMem[cpu.pc];
+			if ((opcode & RETURN_MASK) === RETURN) {
+				// The three bytes of the return address are above the stack pointer, the upper first.
+				const sp = cpu.SP;
+				if (data[sp + 2] === 0 && data[sp + 3] === 0) {
+					cpu.SP = sp + 3;
+					cpu.pc = data[sp + 1] << 16;
+					// A return takes five cycles with three bytes of address (the instruction set summary).
+					cpu.cycles += 5;
+					if (opcode === RETI) {
+						data[SREG] |= INTERRUPTS;
+					}
+					cpu.tick();
+					continue;
+				}
+			}
+			avrInstruction(cpu);
+			cpu.tick();
+		}
+	};
 
 	return {
 		get cycles() {
@@ -244,17 +461,17 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 		},
 		pins: [...pins.keys()],
 		pin(name: string): BaseHalfBoardPinState {
-			// The serial port holds its sending pin while it is on, which the port itself does not show.
-			if (usart && name === on.serial?.out && usart.txEnable) {
+			// A serial port holds its sending pin while it is on, which the port itself does not show.
+			if (sending.get(name)?.usart.txEnable) {
 				return 'high';
 			}
 			const pin = pins.get(name);
-			// While the receiver is on, its pin is an input whatever the port's direction says, with the port's pull-up where its bit is set.
-			if (pin && usart && name === on.serial?.in && usart.rxEnable) {
+			// While a receiver is on, its pin is an input whatever the port's direction says, with the port's pull-up where its bit is set.
+			if (pin && listening.get(name)?.usart.rxEnable) {
 				return cpu.data[pin.port.portConfig.PORT] & (1 << pin.bit) ? 'pullup' : 'input';
 			}
 			// While the I2C hardware is on, its two pins drive nothing: they read, with the pin's pull-up where the port's bit is set.
-			if (pin && twiPins.includes(name) && cpu.data[twiConfig.TWCR] & TWEN) {
+			if (pin && twi && twiPins.includes(name) && cpu.data[twi.config.TWCR] & TWEN) {
 				const state = pin.port.pinState(pin.bit);
 				return state === PinState.High || state === PinState.InputPullUp ? 'pullup' : 'input';
 			}
@@ -269,19 +486,18 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			const pin = pins.get(name);
 			pin?.port.setPin(pin.bit, high);
 		},
-		run(untilCycle: number): void {
-			while (cpu.cycles < untilCycle) {
-				avrInstruction(cpu);
-				cpu.tick();
-			}
-		},
-		// The serial receiver reads its pin at every moment while it is on (D175).
-		reading: () => usart && on.serial && usart.rxEnable ? [on.serial.in] : [],
-		...usart ? {
-			receive(bytes: readonly number[]): void {
-				arriving.push(...bytes);
-				if (!receiving) {
-					receiveNext();
+		run,
+		// A serial receiver reads its pin at every moment while it is on (D175).
+		reading: () => ports.filter(port => port.usart.rxEnable).map(port => port.pins.in),
+		...ports.length > 0 ? {
+			receive(bytes: readonly number[], index = 0): void {
+				const port = ports[index];
+				if (!port) {
+					return;
+				}
+				port.arriving.push(...bytes);
+				if (!port.receiving) {
+					receiveNext(port);
 				}
 			}
 		} : {}
