@@ -9,10 +9,11 @@ import { isAbsolute, resolve } from '../../../base/common/path.js';
 import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
 import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
-import { BaseHalfWorldBuilder, BaseHalfWorldGapError, baseHalfWorldMass, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
+import { BaseHalfWorldBuilder, BaseHalfWorldGapError, baseHalfWorldMass, baseHalfWorldReport, IBaseHalfWorldBuild, IBaseHalfWorldNear } from '../common/basehalfWorldBuilder.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
-import { BASEHALF_WORLD_FILE_SUFFIX, IBaseHalfWorld, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_FILE_SUFFIX, IBaseHalfWorld, IBaseHalfWorldFileError, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
+import { baseHalfWorldMotionWithin, findBaseHalfWorldMotion, IBaseHalfWorldMotionGap, IBaseHalfWorldMotionPair, IBaseHalfWorldMotionWrong } from '../common/basehalfWorldMotion.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, BASEHALF_WORLD_PICTURE_SHARED, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, baseHalfWorldMeshPart, baseHalfWorldPictureBodies, drawBaseHalfWorldPicture, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
@@ -53,6 +54,8 @@ interface IVary {
 	readonly from: number;
 	readonly to: number;
 	readonly steps: number;
+	/** How finely what lies between the poses is found, where the request says. */
+	readonly within: number | undefined;
 }
 
 /** What every form of the command may say: the numbers some parameters have for this run. */
@@ -147,14 +150,20 @@ function parseRequest(argument: string): Request {
 		if (varyField !== undefined) {
 			const what = '"vary" builds the world at several values of one parameter, from one to another: {"open": [0, 110], "steps": 12}; "steps" is from 2 to 200, and 11 when it is left out.';
 			const entries = typeof varyField === 'object' && varyField !== null && !Array.isArray(varyField) ? Object.entries(varyField) : [];
-			const named = entries.filter(([name]) => name !== 'steps');
+			const named = entries.filter(([name]) => name !== 'steps' && name !== 'within');
 			const steps = (varyField as Record<string, unknown> | null)?.['steps'] ?? 11;
 			const range = named.length === 1 ? named[0][1] : undefined;
 			if (!Array.isArray(range) || range.length !== 2 || !range.every(value => typeof value === 'number' && Number.isFinite(value)) || range[0] === range[1]
 				|| typeof steps !== 'number' || !Number.isInteger(steps) || steps < 2 || steps > 200) {
 				throw new RequestError(what);
 			}
-			vary = { name: named[0][0], from: range[0], to: range[1], steps };
+			// How finely the places between the poses are found: more than a millionth of the range, and at most the step between two poses.
+			const within = (varyField as Record<string, unknown>)['within'];
+			const step = Math.abs(range[1] - range[0]) / (steps - 1);
+			if (within !== undefined && !(typeof within === 'number' && within > Math.abs(range[1] - range[0]) * 1e-6 && within <= step * (1 + 1e-12))) {
+				throw new RequestError(`"within" in "vary" is how finely the places between the poses are found, in the parameter's own unit: more than a millionth of the range, and at most the step between two poses, here ${Number(step.toPrecision(6))}.`);
+			}
+			vary = { name: named[0][0], from: range[0], to: range[1], steps, within };
 		}
 		const near = fields['near'];
 		if (near !== undefined && !(typeof near === 'number' && near > 0 && near <= 1000)) {
@@ -216,6 +225,20 @@ function parseRequest(argument: string): Request {
 		throw new RequestError(`The view "${view}" looks along the plane ${'xyz'[section.axis]} = ${section.at}, so the cut would not be seen. Take a view that looks at it${view === 'iso' ? '' : ', such as "iso"'}.`);
 	}
 	return { kind, file, out, view: view as BaseHalfWorldView, size: [size[0], size[1]], chosen, section, set };
+}
+
+/**
+ * What is wrong with a built world besides the space objects share, in the
+ * words of the view's strip: the objects that could not be built, the steps
+ * that failed, and the bodies that are not one closed solid or are in pieces.
+ */
+function baseHalfWorldFailed(build: IBaseHalfWorldBuild): string[] {
+	return build.objects.flatMap(object => [
+		...(object.error ? [`${object.name}: ${object.error}`] : []),
+		...object.steps.filter(step => step.state === 'failed').map(step => `${object.name}: ${step.name}: ${step.error}`),
+		...(object.bounds && !object.bounds.closed ? [`${object.name}: The body is not one closed solid.`] : []),
+		...(object.bounds?.closed && object.bounds.pieces > 1 ? [`${object.name}: The body is in ${object.bounds.pieces} pieces that do not touch.`] : [])
+	]);
 }
 
 /** The names of the objects a request means, or the error of a name the world does not have. */
@@ -314,48 +337,134 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			if (!reading.world.parameters.has(vary.name)) {
 				return { exitCode: 1, output: { ok: false, error: `The file has no parameter named "${vary.name}" to vary${reading.world.parameters.size > 0 ? `; it has ${[...reading.world.parameters.keys()].map(each => `"${each}"`).join(', ')}` : ''}.` } };
 			}
-			// The world at each value of the parameter: what does not change between two of them is not built again.
+			// The world at one value of the parameter: what does not change between two values is not built again. A size
+			// the world shares is varied in the files it uses too, which are then read again for the value.
+			const buildAt = async (value: number): Promise<{ readonly pose: IBaseHalfWorldBuild; readonly errors?: undefined } | { readonly pose?: undefined; readonly errors: readonly IBaseHalfWorldFileError[] }> => {
+				const set = new Map([...(request.set ?? []), [vary.name, value]]);
+				const posed = readBaseHalfWorld(text, { set, shared });
+				if (!posed.world) {
+					return { errors: posed.errors };
+				}
+				return { pose: builder.build(posed.world, posed.world.sharedParameters?.has(vary.name) ? await gatherUsed(posed.world, set) : used) };
+			};
+			// A gap is measured where the world has both things; one that has not is not measured there.
+			const measured = (pose: IBaseHalfWorldBuild, a: string, b: string): IBaseHalfWorldMotionGap | undefined => {
+				try {
+					const found = builder.gap(pose, a, b);
+					return { distance: found.distance, from: found.from, to: found.to };
+				} catch (error) {
+					if (error instanceof BaseHalfWorldGapError) {
+						return undefined;
+					}
+					throw error;
+				}
+			};
 			const poses: object[] = [];
+			// What the search between the poses starts from: each pose as it was built.
+			const seen: { readonly value: number; readonly built: boolean; readonly ok: boolean; readonly wrong: IBaseHalfWorldMotionWrong; readonly gaps: readonly (IBaseHalfWorldMotionGap | undefined)[]; readonly near: readonly IBaseHalfWorldNear[] }[] = [];
+			// The body of each object at each pose: one that is the same body at every pose does not move.
+			const bodies = new Map<string, Set<number | undefined>>();
 			let everywhere = report.ok;
 			for (let index = 0; index < vary.steps; index++) {
 				const value = Number((vary.from + (vary.to - vary.from) * index / (vary.steps - 1)).toFixed(9));
-				const posed = readBaseHalfWorld(text, { set: new Map([...(request.set ?? []), [vary.name, value]]), shared });
-				if (!posed.world) {
+				const built = await buildAt(value);
+				if (!built.pose) {
 					everywhere = false;
-					poses.push({ [vary.name]: value, ok: false, errors: posed.errors });
+					poses.push({ [vary.name]: value, ok: false, errors: built.errors });
+					seen.push({ value, built: false, ok: false, wrong: { interferences: [], failed: built.errors.map(error => `${error.path}: ${error.message}`) }, gaps: [], near: [] });
 					continue;
 				}
-				// A size the world shares is varied in the files it uses too, which are then read again for the pose.
-				const pose = builder.build(posed.world, posed.world.sharedParameters?.has(vary.name) ? await gatherUsed(posed.world, new Map([...(request.set ?? []), [vary.name, value]])) : used);
-				const interferences = builder.interferences(pose).map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
-				const failed = pose.objects.flatMap(object => [
-					...(object.error ? [`${object.name}: ${object.error}`] : []),
-					...object.steps.filter(step => step.state === 'failed').map(step => `${object.name}: ${step.name}: ${step.error}`)
-				]);
+				const pose = built.pose;
+				for (const object of reading.world.objects) {
+					const body = pose.objects.find(each => each.name === object.name)?.body;
+					bodies.set(object.name, (bodies.get(object.name) ?? new Set()).add(body));
+				}
+				const found = builder.interferences(pose);
+				const interferences = found.map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
+				const failed = baseHalfWorldFailed(pose);
 				const ok = pose.ok && interferences.length === 0;
 				everywhere = everywhere && ok;
+				const near = request.near !== undefined ? builder.near(pose, request.near) : [];
+				const gaps = (request.gaps ?? []).map(([a, b]) => measured(pose, a, b));
+				seen.push({ value, built: true, ok, wrong: { interferences: found.map(({ a, b }) => ({ a, b })), failed }, gaps, near });
 				poses.push({
 					[vary.name]: value, ok, interferences,
 					// The middle of the world's mass moves with a part that moves.
 					...baseHalfWorldMass(pose, builder),
-					...(request.near !== undefined ? { near: builder.near(pose, request.near).map(pair => ({ a: pair.a, b: pair.b, distance: Math.round(pair.distance * 1e4) / 1e4 })) } : {}),
-					// A gap is measured where the pose has both things; one that has not is left out of that pose.
-					...(request.gaps ? {
-						gaps: request.gaps.flatMap(([a, b]) => {
-							try {
-								return [{ a, b, distance: Math.round(builder.gap(pose, a, b).distance * 1e4) / 1e4 }];
-							} catch (error) {
-								if (error instanceof BaseHalfWorldGapError) {
-									return [];
-								}
-								throw error;
-							}
-						})
-					} : {}),
+					...(request.near !== undefined ? { near: near.map(pair => ({ a: pair.a, b: pair.b, distance: Math.round(pair.distance * 1e4) / 1e4 })) } : {}),
+					// A gap that the pose has not both things for is left out of that pose.
+					...(request.gaps ? { gaps: request.gaps.flatMap(([a, b], at) => gaps[at] ? [{ a, b, distance: Math.round(gaps[at].distance * 1e4) / 1e4 }] : []) } : {}),
 					...(failed.length > 0 ? { failed } : {})
 				});
 			}
-			return { exitCode: everywhere ? 0 : 1, output: { ...report, ok: everywhere, poses } };
+			// What lies between the poses (docs/specs/worlds.md, "Between the poses"): the pairs whose least is asked are those
+			// of `gaps`, and the pairs of objects that a pose lists as near, in the order of the file, each once.
+			const order = reading.world.objects.map(object => object.name);
+			const listed = [...new Map(seen.flatMap(pose => pose.near).map(pair => [`${pair.a}\n${pair.b}`, pair])).values()]
+				.sort((one, other) => order.indexOf(one.a) - order.indexOf(other.a) || order.indexOf(one.b) - order.indexOf(other.b))
+				.filter(pair => !(request.gaps ?? []).some(([a, b]) => (a === pair.a && b === pair.b) || (a === pair.b && b === pair.a)));
+			const objectOf = (name: string) => name.split('.')[0];
+			const moves = (name: string) => (bodies.get(objectOf(name))?.size ?? 2) !== 1 || bodies.get(objectOf(name))!.has(undefined);
+			const gapsAt = (index: number) => seen.map(pose => pose.gaps[index]);
+			const pairs: IBaseHalfWorldMotionPair[] = [
+				...(request.gaps ?? []).map(([a, b], index) => ({
+					a, b,
+					// Two faces of one object are as far apart all the way where they are so at every pose: the object only moves.
+					still: (!moves(a) && !moves(b)) || (objectOf(a) === objectOf(b) && gapsAt(index).every(gap => gap !== undefined && Math.abs(gap.distance - gapsAt(index)[0]!.distance) <= 1e-6))
+				})),
+				...listed.map(pair => ({ a: pair.a, b: pair.b, still: !moves(pair.a) && !moves(pair.b) }))
+			];
+			const within = vary.within ?? baseHalfWorldMotionWithin(vary.from, vary.to);
+			const motion = await findBaseHalfWorldMotion({
+				within,
+				pairs,
+				poses: seen.map(pose => ({
+					value: pose.value, ok: pose.ok, wrong: pose.wrong,
+					gaps: [
+						...pose.gaps,
+						// A pair of objects that a pose does not list is at least as far apart as was asked, unless the two share
+						// space; at a value where the file cannot be read, nothing is known of it.
+						...listed.map(pair => !pose.built ? undefined : pose.near.find(each => each.a === pair.a && each.b === pair.b)?.distance
+							?? (pose.wrong.interferences.some(each => each.a === pair.a && each.b === pair.b) ? 0 : request.near!))
+					]
+				}))
+			}, async (value, ask) => {
+				const built = await buildAt(value);
+				if (!built.pose) {
+					return { ...(ask.ok ? { ok: false, wrong: { interferences: [], failed: built.errors.map(error => `${error.path}: ${error.message}`) } } : {}), gaps: ask.gaps.map(() => undefined) };
+				}
+				const pose = built.pose;
+				const interferences = ask.ok ? builder.interferences(pose) : [];
+				return {
+					...(ask.ok ? { ok: pose.ok && interferences.length === 0, wrong: { interferences: interferences.map(({ a, b }) => ({ a, b })), failed: baseHalfWorldFailed(pose) } } : {}),
+					gaps: ask.gaps.map(({ a, b }) => measured(pose, a, b))
+				};
+			});
+			const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
+			const ok = everywhere && motion.passes === 0;
+			return {
+				exitCode: ok ? 0 : 1,
+				output: {
+					...report, ok, poses,
+					...(motion.limits.length > 0 ? {
+						limits: motion.limits.map(limit => ({
+							[limit.ok === 'until' ? 'okUntil' : 'okFrom']: limit.value,
+							interferences: limit.wrong.interferences,
+							...(limit.wrong.failed.length > 0 ? { failed: limit.wrong.failed } : {})
+						}))
+					} : {}),
+					...(motion.least.length > 0 ? {
+						least: motion.least.map(least => ({
+							a: pairs[least.pair].a, b: pairs[least.pair].b, distance: round(least.distance), [vary.name]: least.value,
+							...(least.gap ? { from: least.gap.from.map(round), to: least.gap.to.map(round) } : {})
+						}))
+					} : {}),
+					// How finely and in how many builds, where anything lies between the poses to be said.
+					...(motion.limits.length > 0 || motion.least.length > 0 ? {
+						refined: { within, builds: motion.builds, ...(motion.unrefined > 0 ? { unrefined: motion.unrefined } : {}) }
+					} : {})
+				}
+			};
 		}
 		// A world that is right says so in a word; one that is not says what `check` says.
 		const interferences = builder.interferences(build);

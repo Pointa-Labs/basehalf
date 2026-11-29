@@ -8663,3 +8663,103 @@ the owner gave none of them.
 - `parts.csv` of a board with footprint files names their footprints.
 - A light of `"model": "led"` on `0603` whose anode is pad 1 has a note in the report. The boards of the tests of
   running a board have such lights, and no test holds their report whole, so no expectation of theirs changed.
+
+## D172 — A vary works out what lies between its poses: where the world stops being ok, and the least gap along the way (NEW, 2026-11-29)
+
+**Decision.** `check` with `vary` works out what lies between its poses. Where the world is `ok` at one pose and not at
+the next, or the other way, the value between them where it changes is found by halving, and where two objects come
+to share space, the value is where they touch: `limits`, each with `okUntil` or `okFrom` and what is wrong beyond it.
+For each pair that `gaps` names, and each pair that `near` lists at a pose, the least gap over the whole way is found
+between the poses by golden sections about each pose where the gap is least, and a pair that passes through another
+between two poses that are both `ok` makes the world not `ok`: `least`. `refined` says how finely, `within`, and in
+how many builds. A `vary` whose poses are all `ok` and that asks for no gaps reports as before. The space two bodies
+share is measured another way where the kernel's intersection of them comes out open, and a pose's `failed` names the
+bodies that are not one closed solid or are in pieces. [Worlds, "Between the poses"](specs/worlds.md#between-the-poses)
+is the specification.
+
+**Why.** A product with a part that moves, a lid on a hinge, a sliding cover, a button, was checked with `check` and
+`vary`: the world built at evenly spaced values of a parameter, and each pose checked. That answers "ok at 83.3, not
+ok at 91.7", where what is asked is how far the lid opens before it touches the stop, and how near it passes the plug.
+A part can also pass through another between two poses with both poses `ok`, and thin parts and long steps between
+poses are where that happens. The agent of the third trial, who built a hinged case from the skill's text alone, asked
+for a continuous or adaptive sweep. The engine builds a pose cheaply, since a body that does not change is not
+built again, and it measures gaps exactly, so the answers are worked out and not read off a coarse table. The owner
+left the professional details of the engine to its author on 2026-11-29; this decision and its reasons are the
+author's, and the owner gave none of them.
+
+**How the details were set.**
+- **Halving for a limit.** Whether a world is `ok` is a yes or a no, and halving the way between a pose that is `ok`
+  and one that is not finds where it changes in log2(step / within) builds, whatever the shape of the parts.
+- **Where they touch.** By the volume two bodies share, the lid of criterion 30 stops being `ok` at 53.1427 degrees,
+  0.0125 degrees after it touches its stop at 53.1301 (worked out by hand: 2 atan(1/2)), since a volume counts from a
+  millionth of a cubic millimetre and grows with the square of the angle from the touch. That is more than the default
+  `within`, and the question is where they touch. Where a pair that shares space beyond the change is apart at the pose
+  that is `ok`, the halving asks the gap between the two too, which is 4.1e-8 mm at 0.000002 degrees before the touch
+  and 0 after it. A pair that touches at that pose already, as a lid on its base, has a gap of 0 on both sides, and is
+  followed by whether the world is `ok`.
+- **Golden sections for a least.** The gap of two parts along a motion has corners: where the nearest points move from
+  one face to another, and where the two come to touch, where the gap falls straight to 0. A search by parabolas, alone
+  or as Brent's method mixes them with golden sections, takes fewer builds where the least is smooth and more at a
+  corner, and the number of its builds is not known before it starts. Golden sections need no smoothness and no slope,
+  the least they find is never more than the least of the poses they start from, and each build narrows the way to
+  0.618 of itself, so a search takes 1.44 log2(2 step / within) builds, known before it starts.
+- **Every valley of the samples.** A pair may come near at two places of the way, and a pass through a thin part
+  shows in the samples as a shallow valley beside a deeper one elsewhere: each pose where the gap is less than at the
+  poses on either side of it is searched, the least of them first.
+- **A pass between two poses.** A gap of 0 that a search finds between two poses that are `ok` is a touch or a pass.
+  The way on which the two touch is found by halving towards the two poses, and the world is checked at its middle,
+  where two parts that pass through each other share the most: not `ok` there is a pass, and its two ends are limits.
+- **`within`.** A power of ten between a thousandth and a ten-thousandth of the range: 0.01 degrees for a hinge of 90
+  degrees moves the tip of a lid 100 mm long by 0.017 mm, below what a printer or a mould holds, and 0.01 mm of a slide
+  of 50 mm likewise. A power of ten, and the values tried being its whole multiples, make each value of the report the
+  value that was built, written in few figures: `53.13`, not `53.130102`. It is settable, from a millionth of the range
+  to the step between two poses.
+- **400 builds at most.** A search takes at most about 14 builds for a limit and 21 for a least at the default, so 400
+  holds every place of a usual product and stops one that asks for every pair of fifty along a fine way; the places
+  left are counted, and the poses still say what they say.
+- **The space two bodies share, where the intersection is open.** Measured while this was built, on the case of a trial
+  with its lid hinged and a stop behind it: at every angle from 105 to 130 degrees the kernel's intersection of the lid
+  and the stop came out open, where the round opening of the lid crosses the face of the stop, and the operation layer
+  counts an open result as nothing shared, so those poses were `ok` with the lid in the stop. The kernel's own test of
+  how two bodies lie said `sharing` there, and the difference of the two bodies, either way round, and their union each
+  came out closed and agreed to 0.0002 mm³. Two bodies that only touch leave nothing at all, so the test, which costs
+  up to 120 ms a pair, is asked only where the intersection is open.
+- **A pose says which bodies are wrong.** A pose that was not `ok` because a body was open or in pieces said nothing of
+  why, and so would a limit: both now say it in the words of the view's strip.
+
+**Considered.**
+- More poses. A `vary` of 200 steps costs 200 checks of everything and still answers only to a step.
+- Holding every way between two poses to how far the parts move on it: a way is clear where the gaps at its two ends
+  add up to more than any point of a moving part travels on it, and else it is halved. That finds every pass, also
+  those the poses do not show, but where parts slide near each other the whole way, as a lid in its grooves 0.15 mm
+  apart, every way is halved until a part moves less than 0.3 mm on it: about 300 builds for a slide of 50 mm, to say
+  what the poses said.
+- Finding a limit by the volume shared alone: 0.0125 degrees after the touch for the lid of criterion 30, more than the
+  default `within`.
+- Checking every pair of objects between the poses without `gaps` or `near`: every `vary` would pay for the gap of
+  every pair that moves, also where nothing is asked, and its report would change where nothing was found.
+- Changing the operation of the kernel that measures shared space so that it falls back by itself: it is in the module,
+  which is rebuilt with its compiler; the builder does the same with operations the module has.
+- Searching the least by the samples' least alone: one pass among several valleys is missed.
+
+**Consequences.**
+- The report of criterion 30 has its limit, `okUntil` 53.13, beside its poses, and the lid's least gap to the stop.
+- The case of the trial with its lid hinged is not `ok` from 100 to 150 degrees, where it had been `ok` from 110 to
+  130.
+- A pair whose two bodies did not change since the last check is not measured again, for shared space and for `near`,
+  in the command and in the window: a pose costs the pairs of what moved.
+- Measured on 2026-11-29 on one machine while it was busy, the median of several runs in one process: the lid of
+  criterion 30 with its stop in `gaps`, over 7 poses, takes 11 builds between the poses in 12 ms beside 9 ms for the
+  poses, and the command 24 ms where it took 15. The case of the trial with its lid hinged and a stop behind it (a base
+  and a lid from files of their own, the trial's board, and the stop), over 16 poses with two gaps and `near` of 0.5:
+  the poses take 1.43 s, the work between them 19 builds in 0.31 s, and the command 2.14 s where it took 3.68 s, since
+  the base and the board are not measured again at each pose; with one gap and no `near`, 7 builds in 0.12 s, and
+  1.16 s where it took 1.19 s.
+- On that case the work found that the lip of the lid passes 0.1081 mm from the front wall at 3.2 degrees, where every
+  pose had 0.15 mm, the fit it was drawn with: its lower front edge swings forward before it rises (by hand, 27 −
+  sqrt(26.85² + 1.5²) = 0.1081 at atan(1.5 / 26.85) = 3.198 degrees). Hinged at the top of the lid in place of its
+  bottom, it passes 0.0246 mm from the wall.
+- A pass that the poses do not show as a valley of a pair's gap is still not found; the skill says to give `vary`
+  steps enough that each place where two parts come near is the nearest at a pose.
+- The skill says how to ask how far a part moves before it touches another and how near it passes, and what the report
+  then says.

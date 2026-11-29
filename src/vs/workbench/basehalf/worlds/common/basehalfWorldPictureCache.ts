@@ -24,14 +24,15 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * entry records with the files the world uses, also for an error of the
  * file; and an entry of a world that names a board records the version of
  * the libraries of boards. 5: a world file may hold sizes alone, without
- * objects, and says how many on its card.
+ * objects, and says how many on its card. 6: two bodies share space where
+ * the kernel's intersection of them comes out open (D172).
  *
  * A BaseHalf that is installed tells its entries from another's by its
  * commit, which is part of the version. One run from its source has no
  * commit: there this number is raised when the reader or the engine comes
  * to say something else of a file.
  */
-const PICTURE_FORMAT = 5;
+const PICTURE_FORMAT = 6;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the

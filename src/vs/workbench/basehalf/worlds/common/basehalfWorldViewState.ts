@@ -162,7 +162,12 @@ export function baseHalfWorldProblems(objects: readonly IBaseHalfWorldViewObject
 		}
 	}
 	for (const pair of interferences) {
-		problems.push({ object: pair.a, text: localize('basehalf.world.shareSpace', "{0} and {1} share {2} cubic mm", pair.a, pair.b, baseHalfWorldSharedVolumeText(pair.volume)) });
+		// A pair whose volume the kernel could not measure shares space all the same.
+		problems.push({
+			object: pair.a, text: Number.isFinite(pair.volume)
+				? localize('basehalf.world.shareSpace', "{0} and {1} share {2} cubic mm", pair.a, pair.b, baseHalfWorldSharedVolumeText(pair.volume))
+				: localize('basehalf.world.shareSpaceUnmeasured', "{0} and {1} share space", pair.a, pair.b)
+		});
 	}
 	return problems;
 }

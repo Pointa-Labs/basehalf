@@ -6,7 +6,7 @@
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
 import { BASEHALF_WORLD_BOARD_COLOR, BASEHALF_WORLD_HOLE_REACH, BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldHoleStep, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
-import { BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
+import { BASEHALF_WORLD_KERNEL_ALL_TAKEN, BASEHALF_WORLD_KERNEL_NOTHING_SHARED, BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 import { baseHalfWorldThinWalls } from './basehalfWorldThin.js';
@@ -119,7 +119,7 @@ export const BASEHALF_WORLD_SHARED_LEAST = 1e-6;
 export interface IBaseHalfWorldInterference {
 	readonly a: string;
 	readonly b: string;
-	/** The volume they share, in cubic millimetres, true to a thousandth of itself. */
+	/** The volume they share, in cubic millimetres, true to a thousandth of itself; NaN where no way of the kernel's measures it. */
 	readonly volume: number;
 }
 
@@ -204,6 +204,10 @@ export class BaseHalfWorldBuilder {
 	private readonly shapes = new Map<string, IShape>();
 	/** The body of each object of the world where it stands, by the object's name. */
 	private readonly placed = new Map<string, IPlaced>();
+	/** The volume each pair of bodies shared the last time the pairs were asked, by the numbers of the two bodies. */
+	private sharedKnown = new Map<string, number>();
+	/** How each pair of bodies lay the last time the near pairs were asked, by the numbers of the two bodies. */
+	private distanceKnown = new Map<string, IBaseHalfWorldDistance>();
 
 	constructor(private readonly kernel: IBaseHalfWorldKernel) { }
 
@@ -427,10 +431,12 @@ export class BaseHalfWorldBuilder {
 	/**
 	 * The pairs of objects that share no space and whose surfaces come nearer
 	 * than `within` (docs/specs/worlds.md, "How near objects come"). Only
-	 * objects whose boxes come that near are measured.
+	 * objects whose boxes come that near are measured, and a pair whose two
+	 * bodies are those of the last time is not measured again.
 	 */
 	near(build: IBaseHalfWorldBuild, within: number): IBaseHalfWorldNear[] {
 		const found: IBaseHalfWorldNear[] = [];
+		const known = new Map<string, IBaseHalfWorldDistance>();
 		const solids = build.objects.filter(object => object.body !== undefined && this.placed.get(object.name)?.body === object.body);
 		for (let i = 0; i < solids.length; i++) {
 			for (let j = i + 1; j < solids.length; j++) {
@@ -439,13 +445,17 @@ export class BaseHalfWorldBuilder {
 				if (Math.hypot(gaps[0], gaps[1], gaps[2]) >= within) {
 					continue;
 				}
-				const between = this.kernel.distance(a.body!, b.body!);
+				// Two bodies that were measured the last time are as far apart as they were.
+				const pair = `${a.body},${b.body}`;
+				const between = this.distanceKnown.get(pair) ?? this.kernel.distance(a.body!, b.body!);
+				known.set(pair, between);
 				// A distance that is the one asked, to the millionth of a millimetre, is not nearer than it.
 				if (between.lies !== 'sharing' && between.distance < within - 1e-9) {
 					found.push({ a: a.name, b: b.name, distance: between.distance });
 				}
 			}
 		}
+		this.distanceKnown = known;
 		return found;
 	}
 
@@ -483,10 +493,13 @@ export class BaseHalfWorldBuilder {
 	/**
 	 * The pairs of objects whose bodies share space, with the volume each pair
 	 * shares (docs/specs/worlds.md, "Objects that share space"). Only objects
-	 * whose boxes overlap are asked.
+	 * whose boxes overlap are asked, and a pair whose two bodies are those of
+	 * the last time is not worked out again. A volume that no way of the
+	 * kernel's measures is NaN.
 	 */
 	interferences(build: IBaseHalfWorldBuild): IBaseHalfWorldInterference[] {
 		const found: IBaseHalfWorldInterference[] = [];
+		const known = new Map<string, number>();
 		const solids = build.objects.filter(object => object.body !== undefined && object.bounds?.closed && this.placed.get(object.name)?.body === object.body);
 		for (let i = 0; i < solids.length; i++) {
 			for (let j = i + 1; j < solids.length; j++) {
@@ -495,13 +508,76 @@ export class BaseHalfWorldBuilder {
 				if (apart) {
 					continue;
 				}
-				const volume = this.kernel.shared(a.body!, b.body!, 1e-3);
-				if (volume > BASEHALF_WORLD_SHARED_LEAST) {
+				// The kernel never gives a number to a body twice, so the two numbers say the two bodies.
+				const pair = `${a.body},${b.body}`;
+				const volume = this.sharedKnown.get(pair) ?? this.sharedVolume(a, b);
+				known.set(pair, volume);
+				if (!(volume <= BASEHALF_WORLD_SHARED_LEAST)) {
 					found.push({ a: a.name, b: b.name, volume });
 				}
 			}
 		}
+		this.sharedKnown = known;
 		return found;
+	}
+
+	/**
+	 * The volume of the space two closed bodies both hold. Where the kernel's
+	 * intersection of them comes out open, and its own test of how two bodies
+	 * lie says they share space, it is what the first loses when the second is
+	 * taken out of it, or what the second loses, or what the two lose when they
+	 * are united: the first of these that is a closed solid. NaN where none is.
+	 */
+	private sharedVolume(first: IBaseHalfWorldBuiltObject, second: IBaseHalfWorldBuiltObject): number {
+		const a = first.body!, b = second.body!;
+		let both: BaseHalfWorldBody;
+		try {
+			both = this.kernel.combine(a, b, 'keep');
+		} catch (error) {
+			// Two bodies that only touch, or are apart, leave nothing that both hold.
+			if (error instanceof BaseHalfWorldKernelError && error.message === BASEHALF_WORLD_KERNEL_NOTHING_SHARED) {
+				return 0;
+			}
+			throw error;
+		}
+		try {
+			if (this.kernel.bounds(both).closed) {
+				return this.kernel.measure(both, 1e-3).volume;
+			}
+		} finally {
+			this.kernel.release(both);
+		}
+		if (this.kernel.distance(a, b).lies !== 'sharing') {
+			return 0;
+		}
+		const whole = (object: IBaseHalfWorldBuiltObject) => this.measure(object)?.volume ?? NaN;
+		// What is left of a body when another is taken out of or added to it, where that is a closed solid; 0 where nothing is left.
+		const left = (one: BaseHalfWorldBody, other: BaseHalfWorldBody, mode: 'cut' | 'add'): number | undefined => {
+			let rest: BaseHalfWorldBody;
+			try {
+				rest = this.kernel.combine(one, other, mode);
+			} catch (error) {
+				if (error instanceof BaseHalfWorldKernelError) {
+					return error.message === BASEHALF_WORLD_KERNEL_ALL_TAKEN ? 0 : undefined;
+				}
+				throw error;
+			}
+			try {
+				return this.kernel.bounds(rest).closed ? this.kernel.measure(rest, BASEHALF_WORLD_MEASURE_ACCURACY).volume : undefined;
+			} finally {
+				this.kernel.release(rest);
+			}
+		};
+		const firstLeft = left(a, b, 'cut');
+		if (firstLeft !== undefined) {
+			return whole(first) - firstLeft;
+		}
+		const secondLeft = left(b, a, 'cut');
+		if (secondLeft !== undefined) {
+			return whole(second) - secondLeft;
+		}
+		const united = left(a, b, 'add');
+		return united !== undefined ? whole(first) + whole(second) - united : NaN;
 	}
 
 	/**
@@ -546,6 +622,8 @@ export class BaseHalfWorldBuilder {
 	}
 
 	dispose(): void {
+		this.sharedKnown.clear();
+		this.distanceKnown.clear();
 		for (const name of [...this.placed.keys()]) {
 			this.release(name);
 		}

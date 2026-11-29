@@ -5,8 +5,11 @@ builds it, the command for agents, the card, and the view; objects that
 share space, 2026-11-29; objects from other files, 2026-11-29; both on the
 card and in the view, 2026-11-29; changing a world by hand and where
 objects share space, in the view, 2026-11-29; a board in a world, in the
-engine and the command, 2026-11-29)
-Decision: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
+engine and the command, 2026-11-29; what lies between the poses of a
+`vary`, and the space two bodies share where the kernel's intersection of
+them is open, 2026-11-29)
+Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
+[D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -409,7 +412,23 @@ a post goes through a board, a lid sits in a wall.
 - What is meant to sit inside something else is cut out of it, as it is in
   what is built: the hole a post stands in is a step of the board.
 - The interferences are worked out when a report is asked for, and only
-  between objects whose boxes overlap.
+  between objects whose boxes overlap. A pair whose two bodies are those of
+  the last time it was asked is not worked out again, so that a pose of a
+  `vary` costs the pairs of what moved.
+- The volume is that of the space the two bodies both hold, as the kernel
+  makes it. That space can come out open where the two cross each other:
+  measured on 2026-11-29, the lid of a case that turns through a stop
+  behind it, at every angle from 105 to 130 degrees, where the round
+  opening of the lid crosses the face of the stop. Where it is open, and
+  the kernel's own test of how two bodies lie says that they share space,
+  the volume is what the first body loses when the second is taken out of
+  it, true to a millionth of the first body's volume; or, where that is
+  open too, what the second loses, or what the two lose when they are
+  united. There the three agreed to 0.0002 mm³, and the pair had shared
+  nothing before: a world with it was `ok`. Where none of the three is a
+  closed solid, the pair shares space all the same, and its `volume` is
+  `null`. Two bodies that only touch leave no space that both hold, and
+  the kernel's test is not asked.
 - The card of a world and its open view ask for them with every build:
   the card counts the pairs in its mark, and the view lists each pair and
   draws the space the two share in the colour of a problem
@@ -456,14 +475,119 @@ has them stand.
     world is built at 12 values of `open` from 0 to 110, the ends with
     them, and the report has `poses`, one for each: the value, whether the
     world is `ok` there, the interferences, the pairs that come `near`
-    when that was asked, and the steps that failed. The report is `ok`
-    when the world is `ok` as the file has it and at every pose. `steps`
-    is from 2 to 200, and 11 when it is left out.
+    when that was asked, and in `failed` what else is wrong: the steps
+    that failed, the objects that could not be built, and the bodies that
+    are not one closed solid (`lid: The body is not one closed solid.`) or
+    are in several pieces (`lid: The body is in 2 pieces that do not
+    touch.`), in the words of the view's strip. The report is `ok` when
+    the world is `ok` as the file has it, at every pose, and between the
+    poses ([between the poses](#between-the-poses)). `steps` is from 2 to
+    200, and 11 when it is left out. A parameter named `steps` or `within`
+    is not varied: those are fields of `vary`.
 - A body that does not change between two poses is not built again: a
   pose costs what its placements and its checks cost.
 - The view and the card show the world as the file has it. Changing the
   parameter in the panel of numbers moves the part, as every change of a
   parameter does.
+
+### Between the poses
+
+The poses are samples, and what is asked of a motion is about the way
+between them: how far the lid opens before it touches the stop, and how
+near it passes the plug. A part can also pass through another between two
+poses that are both `ok`: a thin part, and a long way between two poses,
+are where that happens. So `check` with `vary` works out what lies between
+the poses, by building the world at values between them as it builds a
+pose.
+
+- **Limits.** Where the world is `ok` at one pose and not at the next, or
+  the other way, the value between them where it changes is found by
+  halving the way between the two. The report has `limits`, one for each
+  change, in the order of the poses: `okUntil`, the last value at which the
+  world is `ok` before the change, or `okFrom`, the first at which it is
+  `ok` after it; and what is wrong on the other side, within `within` of
+  that value: `interferences`, the pairs of objects that come to share
+  space there, each by its names `a` and `b`, and `failed`, as a pose has
+  it.
+- **Where two objects touch.** Where the world stops being `ok` because two
+  objects come to share space, and the two are apart at the pose where it
+  is `ok`, the halving follows the gap between the two, and the limit is
+  where they touch: where they come nearer than a millionth of a
+  millimetre. The volume two bodies share grows from nothing when they
+  touch, and counts from a millionth of a cubic millimetre
+  ([objects that share space](#objects-that-share-space)): the lid of
+  criterion 30 shares that much 0.0125 degrees after it touches its stop,
+  and the gap between the two is exact. Two objects that already touch at
+  the pose that is `ok`, as a lid that lies on its base, are followed by
+  whether the world is `ok`.
+- **The least gap.** For each pair that `gaps` names, and with `near` for
+  each pair of objects that a pose lists as near and `gaps` does not name,
+  `least` gives the least gap over the whole way: `a` and `b` as they are
+  named, the `distance`, the value it is least at, under the parameter's
+  name, and the points `from` and `to`, as `gaps` gives them. Wherever the
+  gap of a pair is less at a pose than at the poses before and after it, or
+  than at the one pose beside it at an end of the way, the least between
+  those poses is found by golden sections: each build narrows the way in
+  which the least lies to 0.618 of itself, and the least found is never more
+  than the least of the poses. Every such pose is searched, and not only the
+  least of them: a pair may come near at two places of the way. A pair whose
+  gap is 0 at a pose has the least 0, at the first value at which the two
+  touch, found by halving from the pose before. A pair of two objects that
+  do not move, and a pair of two faces of one object whose gap is the same
+  at every pose, has the gap it has at the first pose. A build of the search
+  measures that one gap and nothing else.
+- **A pass between two poses.** Where the search finds the gap of a pair 0
+  between two poses that are both `ok`, the way on which the two touch is
+  found by halving from there towards each of the two poses, and the world
+  is checked at the middle of that way. Where it is not `ok` there, the two
+  pass through each other between the poses: the two ends of the way are
+  limits, as above, the least of the pair is 0 at the first of them, and
+  the report is not `ok`, though every pose is. Where it is `ok`, the two
+  only touch, and the least is 0.
+- **How finely.** Each value of `limits` and `least` lies within `within`
+  of the place it stands for, and is a whole multiple of `within` or the
+  value of a pose, so that it is written as it was built. `vary` takes
+  `within`, as in `{"open": [0, 90], "steps": 7, "within": 0.001}`, in the
+  parameter's own unit: more than a millionth of the range and at most the
+  step between two poses. By default it is the largest power of ten that
+  is at most a thousandth of the range, so between a thousandth and a
+  ten-thousandth of it: 0.01 for a range of 90 degrees, 0.1 for 110, 0.01
+  for a slide of 50 mm.
+- **What it costs.** `refined` says `within` and how many `builds` the work
+  between the poses took. The poses are not among them, and none of those
+  values is added to `poses`. A limit takes about log2(step / within)
+  builds, each a check of the world at a value, 11 for 7 poses over 90
+  degrees; a search of a least about 1.44 log2(2 step / within), 17 there,
+  each a placement of what moved and the one gap. A value is built once
+  however many searches ask for it. The work between the poses takes at
+  most 400 builds: the places that are left when they are spent are
+  counted in `unrefined`, and for them the report says what the poses
+  say.
+- **What does not change.** A `vary` whose poses are all `ok` and that asks
+  for no gaps, by `gaps` or by `near`, has nothing between its poses to say
+  and reports exactly as before: no `limits`, no `least`, and no `refined`.
+- **What is not found.** A pass is found where the poses show the two
+  coming near: where the gap is least at a pose beside it. One that they do
+  not show is not found: a part that passes through a post between two
+  poses while it comes nearer, at both, to another part of the same object,
+  and a motion that repeats between two poses. Give `vary` steps enough
+  that each place where two parts come near is the nearest at a pose.
+
+```json
+{
+  "ok": false,
+  "poses": [
+    { "open": 45, "ok": true, "interferences": [], "gaps": [{ "a": "lid", "b": "stop", "distance": 0.1213 }] },
+    { "open": 60, "ok": false, "interferences": [{ "a": "lid", "b": "stop", "volume": 0.4145 }], "gaps": [{ "a": "lid", "b": "stop", "distance": 0 }] }
+  ],
+  "limits": [{ "okUntil": 53.13, "interferences": [{ "a": "lid", "b": "stop" }] }],
+  "least": [{ "a": "lid", "b": "stop", "distance": 0, "open": 53.14, "from": [10, 31.0002, 12], "to": [10, 31.0002, 12] }],
+  "refined": { "within": 0.01, "builds": 11 }
+}
+```
+
+(The poses of criterion 30, two of seven, with the limit and the least
+between them; the other fields of the report are left out.)
 
 ## Sizes that files share
 
@@ -677,7 +801,12 @@ does not say the gap is there.
   may come is for whoever designs them to say.
 - Where one object lies inside a hollow of another without touching it,
   the distance is the least between the two surfaces.
-- Only pairs whose boxes come nearer than `d` are measured.
+- Only pairs whose boxes come nearer than `d` are measured, and a pair
+  whose two bodies are those of the last time it was asked is not measured
+  again: in a case of a trial with its board and its lid hinged
+  (D172), the poses of a `vary` with `near` took 184 ms each where the base
+  and the board were measured again at each, and 89 ms where they were
+  not.
 - The least distance of a pair is one number, and parts that touch
   somewhere are 0 apart, though the gap that was meant is elsewhere: a
   board rests on its posts and must clear the wall. So a report asked for
@@ -689,7 +818,8 @@ does not say the gap is there.
   thing where they are that near, `from` and `to`. The two may be faces of
   one object: a wall's thickness is the gap between its two sides. A name
   that names nothing is refused in words. With `vary`, every pose has its
-  `gaps`.
+  `gaps`, and `least` the least of each over the whole way, between the
+  poses too ([between the poses](#between-the-poses)).
 
 ## What a world weighs
 
@@ -945,7 +1075,9 @@ besides Source.
   name and the error (`lid: The file lid.world.json is not there or cannot
   be read.`), and the other objects are drawn. After these lines the strip
   has one for each pair of objects that share space, the two names and the
-  volume with three figures: `shell and lid share 85.3 cubic mm`. A click
+  volume with three figures: `shell and lid share 85.3 cubic mm`, or
+  `shell and lid share space` for a pair whose volume could not be
+  measured ([objects that share space](#objects-that-share-space)). A click
   on it selects the first of the two. The space the two share is drawn in
   the world ([where objects share space](#where-objects-share-space)). When
   the engine itself fails, the strip says so in one line with the engine's
@@ -1342,6 +1474,39 @@ theme's colour of an error, as the strip's words have.
     slot, all on the layer of the object's name; the same world gives the
     same bytes. A `.dxf` without `"section"`, a plane that meets no body,
     and a cut of a cylinder at a slant are each refused in words.
+35. The lid and the stop of criterion 30, varied from 0 to 90 degrees in 7
+    steps: one limit, `okUntil` within 0.01 before 2 atan(1/2) = 53.1301
+    degrees, where the stop's lower front edge, 1 mm behind the hinge and
+    2 mm above it, meets the lid's top face (worked out by hand), with the
+    lid and the stop as its pair; with `"within": 0.001`, within that. The
+    same over 90 to 0 gives `okFrom` there. With `gaps` of the two, their
+    least is 0 at the first value at which they touch. The file is not
+    changed.
+36. A blade 0.5 mm thick and 30 long that turns about its hub, past a post
+    of radius 1.5 that stands 20 from the hub, between two poses that are
+    both `ok`, with `gaps` of the blade and the post: the report is not
+    `ok`, its limits are `okUntil` before the blade's face touches the post,
+    20 − asin(1.75 / 20) = 14.98 degrees, and `okFrom` after it leaves it,
+    25.02, each within `within`; and `least` of the pair is 0. With `near`
+    in place of `gaps`, the same.
+37. A lid that turns about its hinge past a plug, a rod of radius 2 parallel
+    to the hinge and 33 from it: `least` of the two is 33 − 2 −
+    sqrt(30² + 2²) = 0.9334 mm, to a ten-thousandth, at 50 − atan(2/30) =
+    46.19 degrees, within `within`, where the poses alone give 1.005 at 45;
+    and the world is `ok`.
+38. A `vary` whose poses are all `ok` and that asks for no gaps prints the
+    same bytes as before D172.
+39. The lid of a case, a plate 45 by 29 by 1.5 with the round opening of
+    its button, hinged along its back above a stop behind it, turned from 90
+    to 150 degrees: every pose from 100 on has the lid and the stop sharing
+    space, also those from 105 to 130 at which the kernel's intersection of
+    the two is open; the volume at 110 is what each of the other two ways
+    gives, to a thousandth of a cubic millimetre; and the one limit is
+    `okUntil` within 0.01 before 180 − asin(1.5 / sqrt(153)) − atan(12 / 3)
+    = 97.0708 degrees, where the stop's upper front edge meets the lid's top
+    face (worked out by hand). A pair that the kernel says shares space, and
+    none of whose three ways is a closed solid, shares space with the
+    `volume` `null`.
 
 ## Verification
 
@@ -1473,6 +1638,22 @@ theme's colour of an error, as the strip's words have.
   put right: the points of the colour of a problem, and every point that
   differs, lie on the shared space, and none shows with nothing shared.
 - The package layout check: criterion 11.
+- Unit tests of the search between poses, with the world replaced by
+  functions of the value: halving to `within` on its grid, in both
+  directions of a range; golden sections that end within `within` of a
+  smooth least and of a corner, and never above the least of the poses;
+  every valley of the samples searched, a touch that ends a search, a pass
+  whose middle is not `ok` and a touch whose middle is; a pair that does
+  not move; one build for each value; the bound of builds and `unrefined`;
+  the default `within`.
+- A test of the command in a fixture folder: criteria 35 to 39, the limit
+  of a size at which a step fails (a block 10 wide whose upright edges are
+  rounded is `ok` up to the radius 5), the refused `within`, a pair asked
+  twice with the same bodies, and a pair the three ways cannot measure,
+  with the kernel's answers replaced.
+- Measured on 2026-11-29 on one machine (see D172 for the numbers): the
+  time and the builds the work between the poses adds, for criterion 30
+  and for the case of criterion 39.
 
 ## Unresolved
 

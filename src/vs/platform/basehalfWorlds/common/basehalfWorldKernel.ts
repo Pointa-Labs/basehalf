@@ -18,6 +18,14 @@ export type BaseHalfWorldBody = number;
 /** An operation the kernel could not do, with its reason in plain words. */
 export class BaseHalfWorldKernelError extends Error { }
 
+/**
+ * The reasons of the module's `bh_combine` for a result with nothing in it
+ * (`build/basehalf/world-kernel/basehalfWorldKernelChanges.cpp`): two bodies
+ * that share no space, and a body that the other takes away whole.
+ */
+export const BASEHALF_WORLD_KERNEL_NOTHING_SHARED = 'the solid and the body share no space';
+export const BASEHALF_WORLD_KERNEL_ALL_TAKEN = 'the solid takes the whole body away';
+
 /** One piece of a profile's outline, in the two directions of its plane. */
 export type BaseHalfWorldOutlinePiece =
 	| { readonly kind: 'line'; readonly name: string; readonly from: readonly [number, number]; readonly to: readonly [number, number] }

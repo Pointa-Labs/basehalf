@@ -75,8 +75,9 @@ history still finds its file.
   `platform/basehalfClipboard/` (D104). The engine that builds worlds runs in a
   window's worker and in the command for agents alike, so it is
   `platform/basehalfWorlds/`: the format of a world file, the changes a
-  hand makes to its text, the builder, the
-  kernel's module as the engine calls it, and the picture in `common/`, and
+  hand makes to its text, the builder, the search between the poses of a
+  `vary` (D172), the kernel's module as the engine calls it, and the
+  picture in `common/`, and
   the command with its loader of the module in `node/` (D161). The kernel's
   module is built by `build/basehalf/world-kernel/` into
   `extensions/basehalf/world-kernel/`, and the worker's bundle is
