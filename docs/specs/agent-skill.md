@@ -477,6 +477,12 @@ worked out from their masses; the report's `heat` and `too hot`, and that
 holding a temperature is the firmware's; `trails` with `while` as a joint
 that feeds or a condition, and the report's `trails`; and the run's limit of
 600 s. Its fragments of JSON are read by BaseHalf's readers in a test.
+Since D189 it also says what a person sees of heat and trails in the view:
+each body's temperature among the numbers of the run, with whether a heater
+of it is on; an object drawn by its body's temperature, which `heats` names
+and which needs the body's `most`; each trail drawn as it grows, in its
+`color`, and kept after Stop; and a field for each serial port of a board's
+chip. Its fragment of `heats` is read by the reader of worlds in a test.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by

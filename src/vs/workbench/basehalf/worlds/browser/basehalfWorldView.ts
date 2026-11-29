@@ -902,8 +902,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			const looking = `${this.shownObjects().map((_, body) => this.looking.passes(body) ? 1 : 0).join('')} ${JSON.stringify(this.looking.section ?? null)}`;
 			this.scene.setGlowsSeen(this.run.glowsSeen(getWindow(this.root).performance.now(), looking));
 		}
-		// A body that a hand is moving is drawn away from its box: the eye stands before it too.
-		this.scene.draw(this.look, baseHalfWorldReach(this.look, this.bodyBoxes()) + this.move.reach);
+		// A body that a hand is moving is drawn away from its box, and a trail lies where its object went: the eye stands before both.
+		this.scene.draw(this.look, baseHalfWorldReach(this.look, [...this.bodyBoxes(), ...this.run.trailBoxes]) + this.move.reach);
 		const look = this.look;
 		const round = (value: number) => Math.round(value * 1e4) / 1e4;
 		// What a check of the window reads: from where the world is seen, and how large, and how many pictures were drawn.
@@ -1037,10 +1037,14 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			event.preventDefault();
 			return;
 		}
-		// Escape then puts the joints back where the file has them, before it clears a selection; while the world runs, the run holds them.
-		if (event.key === 'Escape' && !this.run.holds && this.joints.reset()) {
-			event.preventDefault();
-			return;
+		// Escape then puts the world back as the file has it, its joints and the trails a run drew, before it clears a selection;
+		// while the world runs, the run holds them.
+		if (event.key === 'Escape' && !this.run.holds) {
+			const joints = this.joints.reset();
+			if (this.run.clearTrails() || joints) {
+				event.preventDefault();
+				return;
+			}
 		}
 		// Escape clears a selection first; with none it goes on to Card Detail, which closes.
 		if (event.key === 'Escape' && this.selection) {
@@ -1089,6 +1093,11 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	/** A hand set joints that no drive moves: a run of the world takes them too. */
 	jointsSetByHand(values: ReadonlyMap<string, number>): void {
 		this.run.setByHand(values);
+	}
+
+	/** A hand put a joint back where the file has it by its Reset: a trail goes with the pose of the joints a drive moves (D189). */
+	jointReset(name: string): void {
+		this.run.jointReset(name);
 	}
 
 	/** What a run adds to the strip changed. */

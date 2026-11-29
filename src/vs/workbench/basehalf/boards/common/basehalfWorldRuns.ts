@@ -4,11 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import type { BaseHalfBoardChipMaker, IBaseHalfBoardRunner } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
-import type { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
-import { BASEHALF_WORLD_RUN_FRAME_MS, type IBaseHalfWorldRunFindingData, type IBaseHalfWorldRunNumber, type IBaseHalfWorldRunSerialData } from '../../worlds/common/basehalfWorldRunData.js';
+import type { BaseHalfWorldVec3, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_RUN_FRAME_MS, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST, type IBaseHalfWorldRunFindingData, type IBaseHalfWorldRunNumber, type IBaseHalfWorldRunSerialData, type IBaseHalfWorldRunTrailData } from '../../worlds/common/basehalfWorldRunData.js';
 import { BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_PIECE, BASEHALF_BOARD_RUN_REST_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfRunButtons, BaseHalfRunLight, baseHalfRunMessageOf, type IBaseHalfRunClock, type IBaseHalfRunSlicing, sliceBaseHalfRun } from './basehalfBoardRuns.js';
 import type { BaseHalfBoardWorldRunReply, IBaseHalfBoardWorldRunRequest } from './basehalfBoardWorkerProtocol.js';
 
@@ -19,8 +20,9 @@ import type { BaseHalfBoardWorldRunReply, IBaseHalfBoardWorldRunRequest } from '
  * command uses, advances it in step with real time in the slices of a
  * board's run, and tells the window what changed, at most 60 times a
  * second: the joints that a drive moves, the lights, the serial text, the
- * findings, and the numbers of the run. The worker's bundle takes this
- * module in; a test plays its clock and its timers.
+ * findings, the numbers of the run with the temperature of each body, and
+ * what each trail grew by. The worker's bundle takes this module in; a test
+ * plays its clock and its timers.
  */
 
 /** The clock, the timers, and the way to the window. */
@@ -55,9 +57,11 @@ interface IWorldRun extends IBaseHalfRunSlicing {
 	readonly sent: Map<string, number>;
 	/** How many of the world's own findings the window was told. */
 	findings: number;
-	/** The numbers of the run now, and the value of each the window was told, by what it is of and its kind. */
+	/** The numbers of the run now, and what of each the window was told, by what it is of and its kind. */
 	readonly numbersNow: () => IBaseHalfWorldRunNumber[];
-	readonly numbers: Map<string, number>;
+	readonly numbers: Map<string, string>;
+	/** Each trail by its object, with how many of its points kept for good the window was told, and the stretch being made as it was told last (D189). */
+	readonly trails: { readonly object: string; told: number; open: Float32Array }[];
 }
 
 /** A value of a number of the run to the figures the view shows. */
@@ -68,18 +72,28 @@ function figures(value: number, decimals: number): number {
 
 /**
  * The numbers of a run (docs/specs/world-running.md, "A run in the world
- * view", "The numbers of the run"): each sense by its part, each joint
- * without ends, and each DC motor's speed, in that order and each in the
- * order of the file.
+ * view", "The numbers of the run"): each body of a board with its
+ * temperature and whether a heater of it was on since the last look (D189),
+ * each sense by its part, each joint without ends, and each DC motor's
+ * speed, in that order and each in the order of the file. Each call is a
+ * look: what a heater did is told since the call before.
  */
 function numbersOf(world: IBaseHalfWorld, runner: IBaseHalfWorldRunner, driven: ReadonlySet<string>): () => IBaseHalfWorldRunNumber[] {
 	const senses = world.senses ?? [];
 	const free = runner.joints.filter(name => driven.has(name) && !world.ranges?.has(name));
 	const motors = runner.boards.flatMap(board => board.runner.actuators.filter(part => board.runner.actuator(part)?.is === 'motor').map(part => ({ board, part })));
+	const bodies = runner.boards.flatMap(board => board.runner.bodies.map(body => ({ board, body, heated: 0 })));
 	return () => {
 		const held = runner.senses;
 		const values = free.length > 0 ? runner.values() : undefined;
 		return [
+			...bodies.map((entry): IBaseHalfWorldRunNumber => {
+				const now = entry.board.runner.body(entry.body);
+				// A heater was on since the last look where the time it carried a current grew.
+				const on = (now?.heated ?? 0) > entry.heated;
+				entry.heated = now?.heated ?? 0;
+				return { of: `${entry.board.object}.${entry.body}`, kind: 'celsius', value: figures(now?.celsius ?? BASEHALF_BOARD_AMBIENT, 1), on };
+			}),
 			...senses.map((sense): IBaseHalfWorldRunNumber => {
 				const of = `${sense.part.object}.${sense.part.part}`;
 				const now = held.get(of);
@@ -93,6 +107,27 @@ function numbersOf(world: IBaseHalfWorld, runner: IBaseHalfWorldRunner, driven: 
 
 function numberKey(number: IBaseHalfWorldRunNumber): string {
 	return `${number.kind}\n${number.of}`;
+}
+
+/** What of a number the window is told, to tell it again only when that changes: its value, and a heater's flame. */
+function numberShown(number: IBaseHalfWorldRunNumber): string {
+	return number.on ? `${number.value} on` : String(number.value);
+}
+
+/** Points as a frame tells them: four numbers each, x, y, z, and 1 where the point begins a polyline. */
+function trailPoints(points: readonly BaseHalfWorldVec3[], begins: (index: number) => boolean): Float32Array {
+	const array = new Float32Array(points.length * 4);
+	points.forEach((point, index) => {
+		array[index * 4] = point[0];
+		array[index * 4 + 1] = point[1];
+		array[index * 4 + 2] = point[2];
+		array[index * 4 + 3] = begins(index) ? 1 : 0;
+	});
+	return array;
+}
+
+function samePoints(a: Float32Array, b: Float32Array): boolean {
+	return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 export class BaseHalfWorldRuns {
@@ -117,9 +152,9 @@ export class BaseHalfWorldRuns {
 		this.stop(request.id);
 		const { world } = request.files;
 		let runner: IBaseHalfWorldRunner;
+		const boards: IBaseHalfWorldRunBoard[] = [];
 		try {
 			// Each board is read from the texts the window read, and what is wrong is said in the command's words.
-			const boards: IBaseHalfWorldRunBoard[] = [];
 			for (const given of request.files.boards) {
 				const read = readBaseHalfWorldRunBoard(given.object, given.file, given.text, this.footprints, given.shared);
 				if (!read.board) {
@@ -143,6 +178,8 @@ export class BaseHalfWorldRuns {
 			ended(baseHalfRunMessageOf(error));
 			return;
 		}
+		// The bodies of the boards, with the most each takes, which the window draws an object that shows one against (D189).
+		const bodies = boards.flatMap(board => [...board.circuit.bodies ?? []].map(([name, body]) => ({ of: `${board.object}.${name}`, ...body.most !== undefined ? { most: body.most } : {} })));
 		const now = this.host.now();
 		const driven = new Set((world.drives ?? []).map(drive => drive.joint));
 		const values = runner.values();
@@ -155,11 +192,12 @@ export class BaseHalfWorldRuns {
 			joints: new Map([...values].filter(([name]) => driven.has(name))),
 			sent: new Map(), findings: runner.findings.length,
 			numbersNow: numbersOf(world, runner, driven),
-			numbers: new Map()
+			numbers: new Map(),
+			trails: runner.trails.map(object => ({ object, told: 0, open: new Float32Array(0) }))
 		};
 		const numbers = run.numbersNow();
 		for (const number of numbers) {
-			run.numbers.set(numberKey(number), number.value);
+			run.numbers.set(numberKey(number), numberShown(number));
 		}
 		this.runs.set(run.id, run);
 		this.host.post({
@@ -167,7 +205,9 @@ export class BaseHalfWorldRuns {
 			boards: runner.boards.map(({ object, runner: board }) => ({ object, ...(board.chip ? { chip: board.chip } : {}), powered: board.powered, lights: [...board.lights] })),
 			driven: run.driven,
 			numbers,
-			findings: [...this.worldFindings(runner.findings), ...run.boards.flatMap(board => this.boardFindings(board.object, board.runner.findings))]
+			findings: [...this.worldFindings(runner.findings), ...run.boards.flatMap(board => this.boardFindings(board.object, board.runner.findings))],
+			bodies,
+			air: BASEHALF_BOARD_AMBIENT
 		});
 		run.timer = this.host.setTimeout(() => this.step(run), 0);
 	}
@@ -325,13 +365,30 @@ export class BaseHalfWorldRuns {
 		}
 		const numbers = run.numbersNow().filter(number => {
 			const key = numberKey(number);
-			if (run.numbers.get(key) === number.value) {
+			const shown = numberShown(number);
+			if (run.numbers.get(key) === shown) {
 				return false;
 			}
-			run.numbers.set(key, number.value);
+			run.numbers.set(key, shown);
 			return true;
 		});
-		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+		// What each trail grew by: the points kept for good since the window was last told, so many at most in a frame, and
+		// the stretch being made as it stands where it differs from what was told of it (D189).
+		const trails: Record<string, IBaseHalfWorldRunTrailData> = {};
+		for (const trail of run.trails) {
+			const grown = runner.trailGrown(trail.object, trail.told, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST);
+			if (!grown) {
+				continue;
+			}
+			const open = trailPoints(grown.open, index => index === 0 && grown.opens);
+			if (grown.points.length === 0 && samePoints(open, trail.open)) {
+				continue;
+			}
+			trail.told += grown.points.length;
+			trail.open = open;
+			trails[trail.object] = { kept: trailPoints(grown.points, index => grown.begins[index]), open };
+		}
+		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
 			return;
 		}
 		run.toldAt = now;
@@ -339,7 +396,7 @@ export class BaseHalfWorldRuns {
 			type: 'basehalf.board.world.frame', id: run.id,
 			time: Math.round(runner.time * 1000) / 1000,
 			behind: Math.round(Math.max(0, (now - run.origin) / 1000 - runner.time) * 1000) / 1000,
-			joints, lights, serial, findings, numbers
+			joints, lights, serial, findings, numbers, trails
 		});
 	}
 }

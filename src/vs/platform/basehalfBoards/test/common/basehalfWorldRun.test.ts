@@ -320,6 +320,12 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		assert.strictEqual(refused({ world: 1, parameters: { x: 0 }, objects, senses: [{ part: 'pcb.SW2', wiper: 'x' }] }), 'senses[0]: "pcb.SW2" is a part whose model is "button", and a sense of "wiper" sets a potentiometer, whose wiper it moves.');
 		assert.strictEqual(refused({ world: 1, objects: [...objects, { name: 'cap', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }], controls: [{ object: 'cap', part: 'pcb.M1' }] }), 'controls[0]: "pcb.M1" is a part whose model is "motor", and a control presses a button.');
 		assert.strictEqual(refused({ world: 1, objects: [...objects, { name: 'lamp', steps: [{ name: 'lens', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }], lights: [{ object: 'lamp', part: 'pcb.SW1' }] }), 'lights[0]: "pcb.SW1" is a part whose model is "button", and a light of the world shows a part whose model is "led".');
+		// An object that shows a body shows one of its board's (D189).
+		const block = { world: 1, objects: [...objects, { name: 'block', steps: [{ name: 'body', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }] };
+		const heated: IBaseHalfBoardCircuit = { ...conveyorBoard(), bodies: new Map([['hotend', { capacity: 2, loss: 0.065, most: 285 }], ['bed', { capacity: 350, loss: 1 }]]) };
+		assert.strictEqual(refused({ ...block, heats: [{ object: 'block', body: 'pcb.hotend' }] }), 'heats[0]: "pcb.hotend" is no body of the board of "pcb", which has none: a board file names the bodies its heaters heat in "bodies".');
+		assert.strictEqual(refused({ ...block, heats: [{ object: 'block', body: 'pcb.nozzle' }] }, heated), 'heats[0]: "pcb.nozzle" is no body of the board of "pcb", whose bodies are "hotend", "bed".');
+		assert.strictEqual(refused({ ...block, heats: [{ object: 'block', body: 'pcb.bed' }] }, heated), undefined);
 	});
 
 	test('the runner gives the values of every joint together, the senses, and each board\'s runner, at any moment', () => {

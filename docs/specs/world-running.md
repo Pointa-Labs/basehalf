@@ -4,10 +4,14 @@ Status: Draft (2026-11-30; the first part: joints, actuators on a board,
 drives, senses, controls, the run of a world as a runner, and the command;
 the same day, the second part, D184: a run in the world view, and D185: heat,
 with a heater, a thermistor, and the body they are in, and a fan that cools
-it, and the trail a point of an object leaves while a joint feeds)
+it, and the trail a point of an object leaves while a joint feeds; and D189:
+the world view shows the temperature of each body of a running world's
+boards, draws an object by its body's temperature and each trail as it
+grows, and sends text to every serial port from the start)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
-[D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30)
+[D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
+[D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30)
 Related: [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -62,7 +66,9 @@ temperature that a part could follow, and a world kept no path of a point.
 - A person runs a world in its view, watches its parts move, presses its
   controls with the pointer, sees its boards' lights lit on their bodies,
   and reads and answers the text its boards send
-  ([a run in the world view](#a-run-in-the-world-view)).
+  ([a run in the world view](#a-run-in-the-world-view)); and sees how hot
+  each body of its boards is, an object drawn by its body's temperature,
+  and the path a nozzle prints as it grows (D189).
 - A board file says what a heater and a thermistor are and which body each
   is in, with the body's heat capacity, its loss to the air, and the highest
   temperature it takes, and which fan cools it; an agent reads each body's
@@ -76,9 +82,6 @@ temperature that a part could follow, and a world kept no path of a point.
 
 Meant, each with its own part of this specification first:
 
-- The world view drawing a trail as it grows, and the temperature of a body,
-  which the runner offers (D185)
-  ([a run in the world view](#a-run-in-the-world-view)).
 - Senses by two bodies that touch: a part that presses a switch where it
   meets it, a light barrier that a body breaks. They need the kernel at each
   moment; a sense here is a condition of joints.
@@ -663,6 +666,35 @@ light, the world view draws the object lit with it (D184).
   leave out drives, senses, and controls; the report of a run says the
   board's light as it always does, in the board's report.
 
+## Heats
+
+An object of the world may show how hot a body of a board is: the block of
+a hot end, a heated bed. While a run heats the body, the world view draws
+the object by the body's temperature (D189).
+
+```json
+"heats": [{ "object": "hotend", "body": "pcb.hotend" }]
+```
+
+- `object` names an object of the world; `body` a body of a board the world
+  holds ([bodies](#bodies)), written as the board's object, a dot, and the
+  body's name, as a drive's part is. An object shows one body at most, and
+  one body may be shown by several objects. An object may show a body and
+  a light both, and be a control.
+- The body is its board's, with the heaters, the thermistors, and the fans
+  of its board file; the object is its shape, where the world has it, as
+  the object of a lamp is the shape of a board's light
+  ([where a body is](#bodies)).
+- An error of the file, each at its place: an entry that is not an object;
+  an `object` that is no object of the world; a `body` that is not written
+  as an object, a dot, and a name, or whose object is none of the world's
+  boards; an object that shows a body twice; a field it does not have. A
+  body that its board does not have is said when the world is run, as a
+  light's part that is no light is, since the world file is read without
+  its boards.
+- `check`, `picture`, and `export` read `heats` and leave them out; the
+  report of a run says each body as it always does, in its board's `heat`.
+
 ## Trails
 
 A point of an object may leave a trail while the world runs: the tip of a
@@ -697,6 +729,10 @@ trail is.
     begins where it begins to hold and ends where it last held; the point
     is followed wherever the joints take it while it holds, so a pen lifted
     through a band of `"pen <= 1"` draws a piece of 1 mm up and down.
+- `color` is the colour the world view draws the trail in, `#rrggbb` as an
+  object's (D189): the colour of what it lays, a filament's or an ink's,
+  which is not the colour of the nozzle or the pen. A trail without it is
+  drawn in its object's colour.
 - **Each stretch is a polyline** of the path. The path keeps a point where
   the way turns, and every point of the way is within 0.05 mm of the
   polyline that is kept: the rule of Douglas and Peucker, on pieces of
@@ -723,9 +759,9 @@ trail is.
 - An error of the file, each at its place: an object that is none of the
   file's, two trails of one object, a `point` that is no list of three
   numbers, a `while` that is neither a parameter of the file's own nor a
-  condition, a condition that cannot be worked out, and a field the trail
-  does not have. A trail whose joint no drive moves is never made, which is
-  no error: its length is 0.
+  condition, a condition that cannot be worked out, a `color` that is not
+  written as `#rrggbb`, and a field the trail does not have. A trail whose
+  joint no drive moves is never made, which is no error: its length is 0.
 
 ## The run
 
@@ -786,8 +822,22 @@ The run is a runner, as a board's is
   runner; each actuator's motion; each sense's state; and the findings.
 - At any moment it says each trail's path so far, the polylines kept with
   the stretch that is being made, its length, and whether it is being made
-  now, which is what the view draws; and each board's runner says the
-  temperature of each of its bodies now.
+  now; and each board's runner says the temperature of each of its bodies
+  now, and how long a heater of it has carried a current since the start.
+- At any moment it says what a trail's path grew by from a point of it on,
+  which is what the view draws (D189): the points kept for good from that
+  point on, as many as it is asked for at most, each with whether it begins
+  a polyline; and once every point kept for good is given, the stretch
+  being made after them as it stands, which the points to come may change.
+  A point is kept for good when nothing changes it after: every point of a
+  stretch that ended, and every point but the last of the stretch being
+  made, whose last point the next point kept takes the place of where the
+  three lie on one line. The stretch as it stands is kept to the tolerance
+  piece by piece as it grows, from the last point it kept before where it
+  stood when last asked: every point of its way is within 0.05 mm of it, and
+  asking for it at each frame costs what it grew by: 0.35 ms a look of a
+  dense zigzag, measured in Node, where working it all out again took 4.3 ms.
+  What is kept for good is worked out as before.
 - `report()` ends it and says what the run did.
 
 ## A run in the world view
@@ -822,14 +872,22 @@ the files and the firmware, and a person watches the machine and tries it.
   pointer shows a hand over a control, and a held control is drawn darker.
 - **Lights.** A light of a board in the world is drawn lit on its body, at
   the strength the board view gives it.
+- **Heat.** How hot each body of the boards is stands in the numbers of the
+  run, with whether a heater of it is on, and an object that the world's
+  `heats` names is drawn by its body's temperature (D189): a person sees
+  the hot end and the bed heat as the firmware holds them.
+- **Trails.** Each trail is drawn in the world as it grows, as a thread of
+  printed plastic along its path, and stays after Stop: a person sees the
+  part a printer prints (D189).
 - **Serial text.** What each board sends stands in the strip at the top of
-  the view, with a field under it that sends text to the board: a person
-  sends a printer its G-code and reads its replies.
+  the view, with a field for each serial port of its microcontroller that
+  sends text to the board: a person sends a printer its G-code and reads its
+  replies.
 - **Findings.** Each finding of the run is a line of the strip, in the words
   of the report: the world's own and each board's.
 - **The numbers of the run.** What the run says that the bodies do not show,
-  each sense, each joint without ends, and each motor's speed, is a list at
-  the top of the panel while the world runs.
+  each body's temperature, each sense, each joint without ends, and each
+  motor's speed, is a list at the top of the panel while the world runs.
 - **Changes of the files.** When a file of the run changes on disk, the run
   starts again with the new files.
 - **Nothing is written.** A run in the view writes no file and keeps nothing
@@ -885,8 +943,8 @@ What a run in the view is, where the list above leaves it open (decided
   the lights whose strength changed, each board's looked at at most 30 times
   a second, so that a light has the strength the board view gives it; the
   text each serial line sent; the findings, the world's and each board's;
-  and the numbers of the run that changed. The time at least ten times a
-  second. The joints are what moves, and a move told 30 times a second
+  the numbers of the run that changed; and what each trail grew by (D189,
+  below). The time at least ten times a second. The joints are what moves, and a move told 30 times a second
   steps on a screen of 60 or 120 frames; the view draws at most once a
   frame, however often it is told.
 - *The start.* The run starts the joints where the view has them when Run is
@@ -971,14 +1029,17 @@ What a run in the view is, where the list above leaves it open (decided
   height`). A light of a hidden object is not drawn. Stop puts every light
   out.
 - *The serial text.* For each board of the world whose microcontroller has
-  a serial port, an entry of the strip, after its lines, for the first port
-  from the start of the run, and for each other port once it sent, in the
-  order of the boards and of the ports first sending: the board's object, the
+  a serial port, an entry of the strip, after its lines, for each port of
+  the microcontroller from the start of the run (D189), in the order of the
+  boards and of the chip's ports: the board's object, the
   pin it sends on, and its speed (`pcb: U1.PD1, 9615 baud`, without the speed
   before it sent); the text as the board view shows it, the newest 8,000
   characters in six lines of room, which scroll and stay at their end as the
   text grows unless they were scrolled up, and which can be selected; and
   under it a field, `Send to U1.PD0`, which names the port's receiving pin.
+  An entry whose port has sent nothing is one line, its label and its field
+  side by side, so that the four ports of an ATmega2560 take four lines
+  until they send.
   Enter sends what the field holds, with a line feed after it, to that port,
   and empties the field: a line of G-code and a command of most firmware end
   so. The arrow keys up and down put the lines sent before in this run back
@@ -998,14 +1059,14 @@ What a run in the view is, where the list above leaves it open (decided
   board view's alone. With a new start the lines of the run before go; after
   Stop they stay until the next Run, or until the world is built again.
 - *The numbers of the run.* At the top of the panel, while the world runs,
-  under the heading "Run": each sense by its part with what it holds
+  under the heading "Run": each body of a board with its temperature
+  (`150.3 °C`, D189, below), each sense by its part with what it holds
   (`closed` or `open`, a wiper's place from 0 to 1, an encoder's cycles),
   each joint without ends with its value, and each DC motor's speed
   (`192.7 rpm`), in that order and each in the order of the file. They are
   the rows of one list that the worker tells as each row changes, to the
   figures it shows: what a run says that has no other place in the view is a
-  row of it. A body's temperature is to be a row of it: the run knows heat
-  since D185, and the list does not show it yet. Stop takes the list away.
+  row of it. Stop takes the list away.
 - *The time.* As the board view's: in seconds to a tenth (`12.3 s`), from a
   minute on in minutes (`1:02.3`), with how far behind it is while that is a
   tenth of a second or more (`12.3 s, 0.4 s behind`), at most two seconds.
@@ -1026,9 +1087,80 @@ What a run in the view is, where the list above leaves it open (decided
 - *What agents see.* Nothing of a run is recorded for agents: the selection
   is what it is without a run, its point moved back with its object to where
   the file has it, as in any preview.
-- *What is not drawn yet.* A trail (D185) is not drawn as it grows: the
-  runner offers its path so far ([trails](#trails)), and a later part draws
-  it in the world.
+
+What heat and trails are in the view, where the list above leaves it open
+(decided 2026-11-30, D189):
+
+- *A body's row.* Each body of each board of the world, in the order of the
+  boards and of each board file's `bodies`, is a row of the numbers of the
+  run before the senses: the board's object and the body (`heater.hotend`)
+  and its temperature to a tenth of a degree (`150.3 °C`), with a flame
+  before the figure while a heater of the body is on. A heater is on in a
+  row when it carried a current at any moment since the worker last looked,
+  so that a heater switched by a wave of a few hundred hertz is on, and one
+  that a firmware switches on and off by a rule shows each switch; the
+  flame takes its room when it is not shown, so that the figure stands
+  still, and what reads the window aloud is told "heater on" after the
+  figure. The worker tells a row when its tenth or its flame changes, as it
+  tells every row.
+- *An object drawn by its body.* While the world runs, an object that
+  `heats` names is drawn in its own colour at the air's temperature, in the
+  colour of heat at its body's `most` and above, and in between in
+  proportion to the temperature: its colour mixed with the colour of heat
+  by the share of the way from the air to `most`, before the light of the
+  view shades it. The colour of heat is an orange red, `#ff4814`, the same
+  under every theme, as the world's own colours are ([worlds,
+  "Colours"](worlds.md#colours)): a person reads how near the body is to
+  the most it takes, and a body at its `most`, which is `too hot`, is drawn
+  in it whole. The air is the run's, 25 °C in the view. A body without
+  `most` has nothing to measure its heat against: an object that shows it is
+  drawn in its own colour, and the strip has one quiet line for it
+  (`hotend: heater.hotend has no "most", and is not drawn by its heat: give
+  it the most it takes`). A lamp of the world that is lit is drawn lit over
+  the colour of its heat, and a held control darker, as before. Stop draws
+  the object in its own colour, as it puts the lights out: the run's heat
+  goes with the run, and the next Run starts each body where its board file
+  has it.
+- *A trail.* While a world runs, each of its trails is drawn in the world as
+  its path grows: a tube 0.4 mm across, the bore of the common nozzle, along
+  each polyline of its path, round at its ends and where its pieces meet,
+  lit by the light of the view as the bodies are, so that its layers stand
+  out of one another; and never thinner than 2 pixels, so that a long trail
+  seen whole stays a line. A polyline of one point is a ball as wide. It is
+  drawn in the trail's `color`, or else its object's colour
+  ([trails](#trails)). It is no object: a click passes it, it is drawn
+  whatever is hidden or seen through, and a section cuts it as it cuts the
+  bodies, without a fill. The world's look does not fit it: Fit fits the
+  bodies, and a trail lies where its object went.
+- *What the worker tells of a trail.* In each frame that it grew: the points
+  its path kept for good since the window was last told, at most 10,000 of
+  a trail in one frame and the rest in the frames after; and, once those are
+  told, the stretch being made after them as it stands, in place of what was
+  told of it before ([the runner](#the-runner)). The window adds the points
+  to the trail's buffer, whose drawn range grows, and writes the stretch
+  being made after them: nothing told before is sent again or drawn anew,
+  so that a trail of 100,000 points costs a frame what a short one does.
+  The view draws the first 100,000 points of a trail since it was last
+  taken away, the runner's own limit; while the world runs, a trail that
+  came to them is one quiet line of the strip (`nozzle: its trail is drawn
+  to its first 100,000 points`), as the machine goes on and its trail is
+  drawn no further.
+- *A trail after Stop.* It stays, with the world where the run left it, the
+  stretch being made as it was last told. Run goes on from there, as the
+  joints do: the next run's trail is drawn on after it, as a printer's part
+  stays on its bed when the printer is started again. It goes when the joints
+  that a drive moves are put back by a hand: Escape, which puts the world
+  back as the file has it, its joints and its trails, before it clears a
+  selection; and the Reset of a joint that a drive moves. It goes too with an
+  error of the file that takes the place of the world, which forgets the
+  joints' preview. A new start, on a change of a file, puts the trail back as
+  it was at Run, as it puts back the joints a drive moves.
+- *Every serial port.* Each port of a board's microcontroller has its field
+  from the start of the run ([the serial text](#a-run-in-the-world-view)):
+  a firmware that reads a second port and sends nothing until it is sent to,
+  as one that takes a display's commands or a second board's, is reached
+  from the start, which it was not when a port had its field only once it
+  sent.
 
 ## The command for agents
 
@@ -1188,6 +1320,10 @@ actuators are free: no joint holds them.
 - A run of a world without trails, and of a board without bodies, heaters,
   and thermistors, reports as before, byte for byte. A board command whose
   request has no `every` reports as before.
+- A world with `heats`, and a trail with `color` (D189), check, picture,
+  export, build, and run as without them, byte for byte: `check`,
+  `picture`, and `export` read them and leave them out, and the report of a
+  run has nothing of them.
 
 ## The engine and where it is
 
@@ -1216,6 +1352,14 @@ actuators are free: no joint holds them.
 - The command is `platform/basehalfWorlds/node/`'s, beside the other forms;
   it loads the libraries of boards for the boards' footprints and their chip,
   and not the kernel.
+- What the world view draws of a run's heat and trails is the view's
+  (D189): the buffer of a trail that grows, its points four numbers each,
+  in `workbench/basehalf/worlds/common/basehalfWorldRunTrails.ts`, which a
+  test reads without a graphics context; and the scene, which draws each
+  piece of a trail as one instance of a square that faces the eye, in which
+  the tube is found where the eye's line meets it, its depth written there,
+  so that 100,000 pieces are 400,000 corners and the GPU draws no more of
+  the tube than is seen. It uses three.js (MIT), as the bodies do.
 
 ## Speed
 
@@ -1307,6 +1451,37 @@ panel beside the world, as the code of D184 stands:
   it was 219,728 at the start of D184, and holds no reader of world files.
   The world worker's bundle grew by 761 bytes, to 184,754, for `lights`.
 
+Heat and trails in the window (D189), measured on 2026-11-30 in a real
+window of 1440 by 900 points on a screen of 120 frames a second, on one
+machine while other worktrees' agents kept it busy (a load average of 13 to
+24), each over a stretch of 4 to 8 seconds, with the panel beside the world:
+
+| What runs | Pictures a second | Behind real time, most (middle) |
+| --- | --- | --- |
+| A printer of an ATmega328P heating its hot end of 2 J/K and its bed, by a simple rule, before it prints: nothing moves, and the block and the bed are drawn hotter | 7.7 | 0.006 s (0.004 s) |
+| The same printer printing a square of 20 mm in 24 layers, with four steppers at a sixteenth | 45.8 | 0.005 s (0.002 s) |
+| A nozzle that fills a patch with a zigzag, its trail growing by some 3,200 points a second, at 10,000 and at 60,000 points | 48.2 and 48.2 | 0.031 s (0.005 s) |
+| The same, its trail at 100,000 points, which it draws no further, while the nozzle goes on | 48.4 | 0.031 s (0.004 s) |
+| The same world with no trail | 46.4 and 47.1 | 0.003 s (0.002 s) |
+
+- The screen drew its 120 frames a second throughout, the longest frame
+  10.4 to 12.7 ms. A trail of 100,000 points costs the window no pictures:
+  48.4 a second against 47.1 with no trail, also with the world zoomed to
+  495%, where each piece of the patch is a square of some 8 by 9 pixels and
+  they overlap many times (47.9). The world with a trail is further behind
+  than the one without by the runner's own following of the trail (D185).
+- The first measure of the growing trail drew 40.5 and 40.7 pictures a
+  second: the worker worked the stretch being made out anew from all its
+  buffer at each look, 4.3 ms a look of the zigzag, measured in Node. Kept
+  piece by piece as it grows, a look takes 0.35 ms ([the runner](#the-runner)).
+- While a printer heats, a picture is drawn when the colour of a body's
+  object changes by a hundredth of the way, and at no other time.
+- The board worker's bundle is 257,348 bytes, where it was 254,953 before
+  D189: it tells the bodies and what each trail grew by. The world worker's
+  is 193,010, where it was 191,771: its reader reads `heats` and a trail's
+  `color`. The bundle of three.js is 560,469 bytes, where it was 560,341:
+  it gives the view the instanced buffers a trail is drawn with.
+
 ## Limits
 
 - 600 seconds of a run in the command, as for a board: ten minutes, in
@@ -1348,10 +1523,12 @@ panel beside the world, as the code of D184 stands:
 - A trail's path is kept to 0.05 mm, its first 100,000 points; a layer is
   told by a height to a thousandth of a millimetre.
 - In the world view: a control is pressed with the pointer, and the keyboard
-  presses none; a port of a microcontroller other than its first is sent to
-  once it has sent; a light whose part has no `height` is drawn nowhere; and
-  while the world runs, an object whose steps change with the joints is
-  moved by its placement alone.
+  presses none; a light whose part has no `height` is drawn nowhere; while
+  the world runs, an object whose steps change with the joints is moved by
+  its placement alone; an object is drawn by its body's temperature only
+  where the body has a `most`; and a trail is drawn as a tube of 0.4 mm,
+  whatever it lays, and as its first 100,000 points since it was last taken
+  away.
 
 ## Acceptance criteria
 
@@ -1466,6 +1643,44 @@ panel beside the world, as the code of D184 stands:
     out, runs faster than real time in Node, and costs a tenth more at most
     than the same chip and firmware without its heat; a trail costs a
     tenth at most of its world's run.
+22. A world file with `heats`, and a trail with `color`, reads (D189), and
+    each error is an error of the file at its place: an entry that is not
+    an object, an `object` that is no object of the world, a `body` not
+    written as a board's object and a name, or whose object is no board, an
+    object that shows a body twice, a field it does not have, and a `color`
+    that is not `#rrggbb`; a run refuses a body that its board does not have,
+    in words that name the bodies it has; and a world with them checks,
+    pictures, and runs as one without them.
+23. The trail's path, worked by hand: what it grew by from a point on is the
+    points kept for good, in their polylines, at most as many as asked, and
+    the stretch being made after them as it stands; the points given from
+    one telling to the next, with the last stretch, make the path the report
+    keeps at 0.05 mm; a point that a later point takes the place of is
+    never given as kept for good.
+24. The window's worker, with a microcontroller played by a script: a body
+    of a board is a row of the run's numbers with its temperature to a
+    tenth and whether a heater of it was on since the last look, told when
+    either changes; a trail's points are told as the path grows, each point
+    kept for good once, at most 10,000 of a trail in a frame and the rest in
+    the frames after, with the stretch being made; nothing is told of a
+    trail that did not grow.
+25. The view, without a graphics context: a body's row shows its
+    temperature with the flame of a heater that is on; an object that
+    `heats` names is drawn by its share of the way from the air to its
+    body's `most`, and in its own colour after Stop, and a body without
+    `most` is a quiet line; a trail's points are added to its buffer as they
+    are told, the stretch being made written after them in place of the
+    last, in the trail's `color` or its object's; the trail stays after Stop,
+    Run draws on after it, a new start puts it back as it was at Run, and
+    Escape and the Reset of a joint a drive moves take it away; and each
+    serial port of an ATmega2560 has its field from the start, one line each
+    until its port sends.
+26. In a window: a printer whose firmware the Arduino command line built
+    heats its hot end, whose temperature rises in the panel, its block drawn
+    toward the colour of heat, and then prints a square of 20 mm in two
+    layers, which is drawn as it grows and stays after Stop; and, measured,
+    the frames a second while it heats and prints, and with a trail of
+    100,000 points.
 
 ## Verification
 
@@ -1516,6 +1731,19 @@ panel beside the world, as the code of D184 stands:
   of the run of `basehalf --board`): criterion 20.
 - A measure of the runner: criterion 21, with the numbers in
   [speed](#speed).
+- D189: unit tests of the reader of `heats` and of a trail's `color` with
+  each error, and of the run's refusal of a body that is not there
+  (criterion 22); unit tests of what a trail's path grew by, against the
+  report's path (criterion 23); unit tests of the worker's side with its
+  clock played, a heater and a thermistor in the circuit of the conveyor's
+  board and steppers that draw a square played by a script (criterion 24,
+  `workbench/basehalf/boards/test/common/basehalfWorldRuns.test.ts`); tests
+  of the world view with a run service and a scene of the tests, and of the
+  buffer of a trail (criterion 25); a step of the smoke's suite `worlds`,
+  `world-printer-heats-and-its-trail-grows`, with a printer whose firmware
+  the Arduino command line built from the sketches of D185's tests
+  (criterion 26); and a hand check in a real window with screenshots and its
+  measures in [speed](#in-the-window).
 
 ## Unresolved
 
@@ -1543,3 +1771,9 @@ panel beside the world, as the code of D184 stands:
   pressed in, which the file would have to say.
 - While the world runs, the body of an object whose steps change with the
   joints, which is moved by its place alone.
+- A trail drawn as what it lays: the width of a nozzle's line and the
+  height of its layer, which the run does not model and the file would have
+  to say; the view draws every trail as a tube of 0.4 mm (D189).
+- The heat of a body drawn over its object by its own range: the view
+  measures it against the body's `most`, so that a body without `most` is
+  drawn in its own colour (D189).

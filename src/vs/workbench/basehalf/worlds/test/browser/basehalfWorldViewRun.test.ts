@@ -54,11 +54,13 @@ const STARTED: IBaseHalfWorldRunStartedData = {
 	boards: [{ object: 'pcb', chip: { part: 'U1', is: 'atmega328p', clock: 16000000 }, powered: true, lights: ['D1', 'D2'] }],
 	driven: ['belt', 'travel'],
 	numbers: [{ of: 'pcb.J4', kind: 'closed', value: 0 }, { of: 'pcb.RV1', kind: 'wiper', value: 0 }, { of: 'belt', kind: 'joint', value: 0 }, { of: 'pcb.J2', kind: 'rpm', value: 0 }],
-	findings: []
+	findings: [],
+	bodies: [],
+	air: 25
 };
 
 function frameOf(more: Partial<IBaseHalfWorldRunFrameData>): IBaseHalfWorldRunFrameData {
-	return { time: 0.5, behind: 0, joints: {}, lights: {}, serial: [], findings: [], numbers: [], ...more };
+	return { time: 0.5, behind: 0, joints: {}, lights: {}, serial: [], findings: [], numbers: [], trails: {}, ...more };
 }
 
 /** The next frame of the window, in which a pose of the joints is shown. */
@@ -272,6 +274,120 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		await fileService.writeFile(FIRMWARE_RESOURCE, VSBuffer.fromString(FIRMWARE));
 		await until(() => runs.runs.length === count + 1, 'the run started with the firmware');
 		assert.ok(!strip().some(line => line?.startsWith('The firmware')));
+	});
+
+	/** A printer (D189): a nozzle and its block on x and y, a bed, and a lid that no drive moves; the nozzle's trail in the colour of its filament; the block shows the hot end, and the bed a body without `most`. */
+	const PRINTER = `{
+		"world": 1,
+		"parameters": { "x": { "value": 10, "range": [0, 200] }, "y": { "value": 10, "range": [0, 200] }, "e": 0, "lid": { "value": 0, "range": [0, 90] } },
+		"objects": [
+			{ "name": "nozzle", "color": "#c8a050", "at": ["x", "y", 0], "steps": [{ "name": "tip", "do": "box", "from": [-1, -1, 0], "to": [1, 1, 5] }] },
+			{ "name": "block", "color": "#c0c4c8", "at": ["x", "y", 5], "steps": [{ "name": "body", "do": "box", "from": [-5, -5, 0], "to": [5, 5, 8] }] },
+			{ "name": "bed", "color": "#202020", "steps": [{ "name": "plate", "do": "box", "from": [0, 0, -3], "to": [100, 100, 0] }] },
+			{ "name": "pcb", "board": "conveyor.board.json", "at": [150, 0, 0] }
+		],
+		"drives": [{ "part": "pcb.UX", "joint": "x", "per": 40 }, { "part": "pcb.UY", "joint": "y", "per": 40 }, { "part": "pcb.UE", "joint": "e", "per": 40 }],
+		"trails": [{ "object": "nozzle", "while": "e", "color": "#ff8c1a" }],
+		"heats": [{ "object": "block", "body": "pcb.hotend" }, { "object": "bed", "body": "pcb.bed" }]
+	}`;
+	const PRINTER_STARTED: IBaseHalfWorldRunStartedData = {
+		boards: [{ object: 'pcb', chip: { part: 'U1', is: 'atmega2560', clock: 16000000 }, powered: true, lights: [] }],
+		driven: ['x', 'y', 'e'],
+		numbers: [{ of: 'pcb.hotend', kind: 'celsius', value: 25, on: false }, { of: 'pcb.bed', kind: 'celsius', value: 55, on: false }, { of: 'e', kind: 'joint', value: 0 }],
+		findings: [],
+		bodies: [{ of: 'pcb.hotend', most: 285 }, { of: 'pcb.bed' }],
+		air: 25
+	};
+	/** Points as a frame tells them: four numbers each, the last 1 where the point begins a polyline. */
+	const told = (...points: readonly (readonly number[])[]) => new Float32Array(points.flat());
+
+	test('a body\'s row shows its temperature, with a flame while a heater of it is on; an object that shows a body is drawn by its share of the way from the air to the body\'s most, and in its own colour after Stop; a body without most is a quiet line (D189)', async () => {
+		const { root, scene, begin, numbers, strip, run, until } = await open(PRINTER);
+		const started = await begin(PRINTER_STARTED);
+		const flame = (body: string) => root.querySelector(`.basehalf-world-view-run-row[data-of="celsius ${body}"] .basehalf-world-view-run-heater`)!;
+		assert.deepStrictEqual([numbers(), flame('pcb.hotend').classList.contains('on'), scene.heats, root.getAttribute('data-world-heats')], [['pcb.hotend25.0 °C', 'pcb.bed55.0 °C', 'e0'], false, [{ body: 1, share: 0 }], 'block:0']);
+		assert.ok(strip().includes('bed: pcb.bed has no "most", and is not drawn by its heat: give it the most it takes'), JSON.stringify(strip()));
+		started.events.frame(frameOf({ numbers: [{ of: 'pcb.hotend', kind: 'celsius', value: 155, on: true }] }));
+		// Half the way from the air to its most: the block is drawn half toward the colour of heat.
+		assert.deepStrictEqual([numbers()[0], flame('pcb.hotend').classList.contains('on'), flame('pcb.hotend').parentElement!.getAttribute('aria-label'), scene.heats, root.getAttribute('data-world-heats')],
+			['pcb.hotend155.0 °C', true, 'pcb.hotend 155.0 °C, heater on', [{ body: 1, share: 0.5 }], 'block:0.5']);
+		started.events.frame(frameOf({ numbers: [{ of: 'pcb.hotend', kind: 'celsius', value: 300.5, on: false }] }));
+		assert.deepStrictEqual([numbers()[0], flame('pcb.hotend').classList.contains('on'), scene.heats], ['pcb.hotend300.5 °C', false, [{ body: 1, share: 1 }]]);
+		// Stop: the block in its own colour, the rows and the line gone.
+		run().click();
+		await until(() => started.disposed, 'the run stopped');
+		await nextFrame();
+		assert.deepStrictEqual([scene.heats, root.getAttribute('data-world-heats'), numbers(), strip().some(line => line?.includes('has no "most"'))], [[], null, [], false]);
+	});
+
+	test('a trail\'s points are added to its buffer as they are told, in its colour; it stays after Stop, Run draws on after it, a new start puts it back as it was at Run, and the Reset of a joint a drive moves and Escape take it away (D189)', async () => {
+		const { root, scene, begin, run, until, view, key, fileService, runs, jointOf, sliderOf } = await open(PRINTER);
+		let started = await begin(PRINTER_STARTED);
+		started.events.frame(frameOf({ trails: { nozzle: { kept: told([10, 10, 0.25, 1]), open: told([30, 10, 0.25, 0], [30, 20, 0.25, 0]) } } }));
+		assert.deepStrictEqual([scene.trails.map(trail => [trail.count, trail.color]), scene.polylines(0), root.getAttribute('data-world-trails')], [[[3, [255, 140, 26]]], [[[10, 10, 0.25], [30, 10, 0.25], [30, 20, 0.25]]], 'nozzle 3 1 10,10,0.25 30,20,0.25']);
+		// The corner is kept and the side goes on: the scene takes again only the points from the corner on, and the one after the last.
+		const taken = scene.taken.length;
+		started.events.frame(frameOf({ joints: { x: 30, y: 30 }, trails: { nozzle: { kept: told([30, 10, 0.25, 0], [30, 30, 0.25, 0]), open: told() } } }));
+		assert.deepStrictEqual([scene.taken.slice(taken), scene.polylines(0)], [[{ trail: 0, from: 1, to: 4 }], [[[10, 10, 0.25], [30, 10, 0.25], [30, 30, 0.25]]]]);
+		// Stop: the trail stays with the world where the run left it.
+		run().click();
+		await until(() => started.disposed, 'the run stopped');
+		assert.deepStrictEqual([scene.trails[0].count, root.getAttribute('data-world-trails')], [3, 'nozzle 3 1 10,10,0.25 30,30,0.25']);
+		// Run again: the next run's trail is drawn after it.
+		started = await begin(PRINTER_STARTED);
+		started.events.frame(frameOf({ trails: { nozzle: { kept: told([10, 10, 0.5, 1], [30, 10, 0.5, 0]), open: told() } } }));
+		assert.deepStrictEqual(scene.polylines(0), [[[10, 10, 0.25], [30, 10, 0.25], [30, 30, 0.25]], [[10, 10, 0.5], [30, 10, 0.5]]]);
+		// A new start, on a change of the firmware: the trail as it was at Run.
+		await fileService.writeFile(FIRMWARE_RESOURCE, VSBuffer.fromString(`${FIRMWARE}\n`));
+		await until(() => runs.runs.length === 3, 'the run started again');
+		assert.deepStrictEqual(scene.polylines(0), [[[10, 10, 0.25], [30, 10, 0.25], [30, 30, 0.25]]]);
+		runs.last!.events.started(PRINTER_STARTED);
+		runs.last!.events.frame(frameOf({ joints: { x: 40 } }));
+		run().click();
+		await until(() => runs.last!.disposed, 'the run stopped');
+		// The Reset of a joint that no drive moves leaves the trail; that of a joint a drive moves takes it away.
+		sliderOf('lid').focus();
+		key('End', {}, sliderOf('lid'));
+		jointOf('lid').querySelector<HTMLButtonElement>('[data-testid="world-joint-reset"]')!.click();
+		await nextFrame();
+		assert.strictEqual(scene.trails[0].count, 3);
+		jointOf('x').querySelector<HTMLButtonElement>('[data-testid="world-joint-reset"]')!.click();
+		await nextFrame();
+		assert.deepStrictEqual([scene.trails[0].count, root.getAttribute('data-world-trails')], [0, null]);
+		// A trail drawn and nothing moved: Escape takes the trail away, and a second Escape goes on to the selection.
+		started = await begin(PRINTER_STARTED);
+		started.events.frame(frameOf({ trails: { nozzle: { kept: told([10, 10, 0.25, 1]), open: told([12, 10, 0.25, 0]) } } }));
+		run().click();
+		await until(() => started.disposed, 'the run stopped');
+		view.focus();
+		assert.deepStrictEqual([scene.trails[0].count, key('Escape').defaultPrevented, scene.trails[0].count], [2, true, 0]);
+	});
+
+	test('a trail that came to the 100,000 points a trail is drawn with is said in a quiet line while the world runs (D189)', async () => {
+		const { scene, begin, strip } = await open(PRINTER);
+		const started = await begin(PRINTER_STARTED);
+		const many = new Float32Array(100_000 * 4);
+		for (let point = 0; point < 100_000; point++) {
+			many.set([10 + point % 200 * 0.1, 10 + Math.floor(point / 200) * 0.1, 0.25, point === 0 ? 1 : 0], point * 4);
+		}
+		started.events.frame(frameOf({ trails: { nozzle: { kept: many, open: told([1, 1, 0.25, 0]) } } }));
+		assert.deepStrictEqual([scene.trails[0].count, strip().filter(line => line?.includes('its trail is drawn'))], [100_000, ['nozzle: its trail is drawn to its first 100,000 points']]);
+	});
+
+	test('each serial port of an ATmega2560 has its field from the start, one line each until its port sends, and Enter sends to its port (D189)', async () => {
+		const { root, begin, key } = await open(PRINTER);
+		const started = await begin(PRINTER_STARTED);
+		const entries = () => [...root.querySelectorAll<HTMLElement>('.basehalf-world-view-serial')];
+		assert.deepStrictEqual(entries().map(entry => [entry.querySelector('.basehalf-world-view-serial-label')?.textContent, entry.querySelector<HTMLInputElement>('[data-testid="world-serial-field"]')?.placeholder, entry.classList.contains('quiet')]), [
+			['pcb: U1.PE1', 'Send to U1.PE0', true], ['pcb: U1.PD3', 'Send to U1.PD2', true], ['pcb: U1.PH1', 'Send to U1.PH0', true], ['pcb: U1.PJ1', 'Send to U1.PJ0', true]
+		]);
+		started.events.frame(frameOf({ serial: [{ board: 'pcb', pin: 'U1.PH1', baud: 115200, text: 'ok\n' }] }));
+		assert.deepStrictEqual(entries().map(entry => entry.classList.contains('quiet')), [true, true, false, true]);
+		const field = entries()[3].querySelector<HTMLInputElement>('[data-testid="world-serial-field"]')!;
+		field.focus();
+		field.value = 'M115';
+		key('Enter', {}, field);
+		assert.deepStrictEqual(started.sent, [{ board: 'pcb', text: 'M115\n', pin: 'PJ0' }]);
 	});
 
 	test('a world without a board has no Run, and closing the view ends the run', async () => {

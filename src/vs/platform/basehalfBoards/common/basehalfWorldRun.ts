@@ -5,7 +5,7 @@
 
 import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldSense, IBaseHalfWorldTrail } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
-import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailNow, baseHalfWorldWrittenPlace } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
+import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldWrittenPlace } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
 import { baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
@@ -136,6 +136,8 @@ export interface IBaseHalfWorldRunner {
 	readonly trails: readonly string[];
 	/** A trail's path so far, by its object: the polylines kept with the stretch being made, its length, and whether it is being made now. */
 	trail(object: string): IBaseHalfWorldRunTrailNow | undefined;
+	/** What a trail's path grew by from its `from`th point kept for good on, by its object: at most `most` points kept for good, and the stretch being made after them (D189). */
+	trailGrown(object: string, from: number, most: number): IBaseHalfWorldRunTrailGrown | undefined;
 	report(): IBaseHalfWorldRunReport;
 }
 
@@ -261,6 +263,17 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	}
 	for (const light of world.lights ?? []) {
 		partOf(light.part, ['led'], 'a light of the world shows a part whose model is "led"', light.path);
+	}
+	// An object that shows a body shows one of its board's (D189).
+	for (const heat of world.heats ?? []) {
+		const index = indexOf.get(heat.body.object);
+		const bodies = index === undefined ? undefined : [...given[index].circuit.bodies?.keys() ?? []];
+		if (!bodies) {
+			throw new BaseHalfWorldRunError(`${heat.path}: the board of "${heat.body.object}" is not run.`);
+		}
+		if (!bodies.includes(heat.body.body)) {
+			throw new BaseHalfWorldRunError(`${heat.path}: "${heat.body.object}.${heat.body.body}" is no body of the board of "${heat.body.object}", ${bodies.length > 0 ? `whose bodies are ${bodies.map(name => `"${name}"`).join(', ')}` : 'which has none: a board file names the bodies its heaters heat in "bodies"'}.`);
+		}
 	}
 	/** The joints a drive moves, which nothing but the run sets. */
 	const driven = new Set([...drives.values()].flatMap(list => list.map(drive => drive.joint.name)));
@@ -771,6 +784,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			return [...findings];
 		},
 		trails: trails.map(entry => entry.trail.object),
+		trailGrown: (object, from, most) => trails.find(each => each.trail.object === object)?.path.grown(from, most),
 		trail: object => {
 			const entry = trails.find(each => each.trail.object === object);
 			const made = entry?.trail.while;

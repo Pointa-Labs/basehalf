@@ -259,6 +259,8 @@ export interface IBaseHalfWorld {
 	readonly trails?: readonly IBaseHalfWorldTrail[];
 	/** The objects that show a light of a board while the world runs (docs/specs/world-running.md, "Lights"). Nothing while the file has none. */
 	readonly lights?: readonly IBaseHalfWorldLight[];
+	/** The objects that show how hot a body of a board is while the world runs (docs/specs/world-running.md, "Heats", D189). Nothing while the file has none. */
+	readonly heats?: readonly IBaseHalfWorldHeat[];
 	/**
 	 * The file's own parameters that are written as expressions, by name, in
 	 * the order of the file, each as its text: those a run works out again
@@ -344,12 +346,26 @@ export interface IBaseHalfWorldTrail extends IBaseHalfWorldRunEntry {
 	/** While what it is made: a joint of the file that moves forward, or a condition of the joints that holds, as the file writes it. */
 	readonly while: { readonly is: 'joint'; readonly joint: string } | { readonly is: 'condition'; readonly condition: string };
 	readonly placement: IBaseHalfWorldWrittenPlacement;
+	/** The colour the world view draws it in, `#rrggbb` in lower case, or nothing for its object's (D189). */
+	readonly color?: string;
 }
 
 /** A light of the world (docs/specs/world-running.md, "Lights"): an object of the world, a lamp, that is lit while a light of a board is. */
 export interface IBaseHalfWorldLight extends IBaseHalfWorldRunEntry {
 	readonly object: string;
 	readonly part: IBaseHalfWorldBoardPart;
+}
+
+/** A body of a board the world holds, as `heats` names it: the board's object and the body's name in the board file. */
+export interface IBaseHalfWorldBoardBody {
+	readonly object: string;
+	readonly body: string;
+}
+
+/** An object of the world that shows how hot a body of a board is (docs/specs/world-running.md, "Heats", D189): the world view draws it by the body's temperature. */
+export interface IBaseHalfWorldHeat extends IBaseHalfWorldRunEntry {
+	readonly object: string;
+	readonly body: IBaseHalfWorldBoardBody;
 }
 
 /** What is wrong with a world file, at one place of it. */

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { FileAccess } from '../../../../base/common/network.js';
-import type { AlwaysStencilFunc, BufferAttribute, BufferGeometry, DoubleSide, InvertStencilOp, KeepStencilOp, Mesh, NotEqualStencilFunc, OrthographicCamera, Plane, ReplaceStencilOp, Scene, ShaderMaterial, Vector3, WebGLRenderer } from 'three';
+import type { AlwaysStencilFunc, BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, InvertStencilOp, KeepStencilOp, Mesh, NotEqualStencilFunc, OrthographicCamera, Plane, ReplaceStencilOp, Scene, ShaderMaterial, Vector3, WebGLRenderer } from 'three';
 import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import type { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -21,6 +21,10 @@ export interface IBaseHalfWorldViewVendor {
 	readonly BufferAttribute: typeof BufferAttribute;
 	readonly BufferGeometry: typeof BufferGeometry;
 	readonly DoubleSide: typeof DoubleSide;
+	readonly DynamicDrawUsage: typeof DynamicDrawUsage;
+	readonly InstancedBufferGeometry: typeof InstancedBufferGeometry;
+	readonly InstancedInterleavedBuffer: typeof InstancedInterleavedBuffer;
+	readonly InterleavedBufferAttribute: typeof InterleavedBufferAttribute;
 	readonly InvertStencilOp: typeof InvertStencilOp;
 	readonly KeepStencilOp: typeof KeepStencilOp;
 	readonly LineMaterial: typeof LineMaterial;

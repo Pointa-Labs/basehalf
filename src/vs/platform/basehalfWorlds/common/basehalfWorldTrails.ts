@@ -76,6 +76,25 @@ export interface IBaseHalfWorldRunTrailNow {
 	readonly length: number;
 }
 
+/**
+ * What a trail's path grew by from a point of it on (docs/specs/world-running.md,
+ * "The runner", D189): the points kept for good, in the order of the path,
+ * each with whether it begins a polyline; and the stretch being made after
+ * them, as it stands, which the points to come may change.
+ */
+export interface IBaseHalfWorldRunTrailGrown {
+	/** The points kept for good from the point asked from on, at most as many as asked. */
+	readonly points: readonly BaseHalfWorldVec3[];
+	/** For each of `points`, whether it begins a polyline. */
+	readonly begins: readonly boolean[];
+	/** How many points the path has kept for good in all. */
+	readonly kept: number;
+	/** The stretch being made after the points kept for good, as it stands: nothing while none is made, and while points kept for good are left to give. */
+	readonly open: readonly BaseHalfWorldVec3[];
+	/** Whether the first point of `open` begins a polyline: the stretch being made has no point kept for good yet. */
+	readonly opens: boolean;
+}
+
 function distance(a: BaseHalfWorldVec3, b: BaseHalfWorldVec3): number {
 	return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 }
@@ -160,6 +179,14 @@ export class BaseHalfWorldTrailPath {
 	private least: [number, number, number] | undefined;
 	private most: [number, number, number] | undefined;
 	private readonly layers = new Map<number, ILayer>();
+	/**
+	 * The stretch being made as it stands, by the places of its points in the
+	 * buffer: kept to the tolerance piece by piece as it grew, so that a view
+	 * that asks for it at each of its frames costs what it grew by since.
+	 * Nothing until it is first asked for, and again when the buffer begins
+	 * anew.
+	 */
+	private standingPlaces: number[] | undefined;
 
 	/** Whether a stretch is being made. */
 	get open(): boolean {
@@ -173,6 +200,7 @@ export class BaseHalfWorldTrailPath {
 		if (!this.making) {
 			this.making = true;
 			this.buffer = [point];
+			this.standingPlaces = undefined;
 			this.keep([], point, true);
 			return;
 		}
@@ -192,6 +220,7 @@ export class BaseHalfWorldTrailPath {
 			this.flush();
 			this.making = false;
 			this.buffer = [];
+			this.standingPlaces = undefined;
 		}
 	}
 
@@ -202,6 +231,7 @@ export class BaseHalfWorldTrailPath {
 			this.keep(this.buffer[places[index - 1]], this.buffer[places[index]], false);
 		}
 		this.buffer = [this.buffer[this.buffer.length - 1]];
+		this.standingPlaces = undefined;
 	}
 
 	/** A point that is kept, after the one before it, which is nothing where it begins a polyline: its piece is measured and put in its layer. */
@@ -255,6 +285,70 @@ export class BaseHalfWorldTrailPath {
 			}
 		}
 		return { making, polylines, length };
+	}
+
+	/**
+	 * What the path grew by from its `from`th point kept for good on
+	 * (docs/specs/world-running.md, "The runner", D189): those points, at most
+	 * `most`, each with whether it begins a polyline; and, once every point
+	 * kept for good is given, the stretch being made after them as it stands,
+	 * whose first point is the last kept of its polyline. A point is kept for
+	 * good when nothing changes it after: every point of a stretch that ended,
+	 * and every point but the last of the stretch being made, which the next
+	 * point kept takes the place of where the three lie on one line. A path
+	 * that kept as many points as it keeps changes no more.
+	 */
+	grown(from: number, most: number): IBaseHalfWorldRunTrailGrown {
+		const open = this.making && this.points < BASEHALF_WORLD_TRAIL_KEPT_MOST;
+		const final = open ? this.points - 1 : this.points;
+		const until = Math.min(final, from + Math.max(0, most));
+		const points: BaseHalfWorldVec3[] = [];
+		const begins: boolean[] = [];
+		if (from >= 0 && from < until) {
+			// The polyline that holds the point asked from, found from the end: what a view asks for is the newest.
+			let polyline = this.polylines.length - 1;
+			let first = this.points - this.polylines[polyline].length;
+			while (first > from) {
+				polyline--;
+				first -= this.polylines[polyline].length;
+			}
+			let index = from - first;
+			for (let at = from; at < until; at++) {
+				while (index >= this.polylines[polyline].length) {
+					polyline++;
+					index = 0;
+				}
+				points.push(this.polylines[polyline][index]);
+				begins.push(index === 0);
+				index++;
+			}
+		}
+		const standing = open && until === final ? this.standing() : [];
+		return { points, begins, kept: final, open: standing, opens: standing.length > 0 && this.polylines[this.polylines.length - 1].length === 1 };
+	}
+
+	/**
+	 * The points of the stretch being made, as it stands, each point of its way
+	 * within the tolerance of them: the first is the last point kept of its
+	 * polyline, and the last is where the stretch is now. From the last point
+	 * kept before where it stood when last asked, what came since is kept to
+	 * the tolerance again: a straight way stays two points, and the stretch
+	 * that a flush keeps for good is worked out from all of the buffer.
+	 */
+	private standing(): readonly BaseHalfWorldVec3[] {
+		const places = this.standingPlaces ??= [0];
+		const end = this.buffer.length - 1;
+		if (places[places.length - 1] !== end) {
+			if (places.length > 1) {
+				places.pop();
+			}
+			const from = places[places.length - 1];
+			const piece = kept(this.buffer.slice(from), BASEHALF_WORLD_TRAIL_WITHIN);
+			for (let index = 1; index < piece.length; index++) {
+				places.push(from + piece[index]);
+			}
+		}
+		return places.map(place => this.buffer[place]);
 	}
 
 	/** What the report says of the trail: its stretches end with the run. */

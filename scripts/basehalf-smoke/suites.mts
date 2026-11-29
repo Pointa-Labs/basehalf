@@ -127,6 +127,7 @@ import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertW
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
 import { assertWorldJointMovesInPreviewAndTheInsideIsSeen } from './areas/worlds/worldInside.mts';
 import { assertWorldRunsAndItsControlIsPressed } from './areas/worlds/worldRun.mts';
+import { assertWorldPrinterHeatsAndItsTrailGrows } from './areas/worlds/worldPrinter.mts';
 import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
 import { assertCanvasEdgeVisible, assertCanvasFolder } from './lib/canvas.mts';
 import { assertCardDetail, assertNativeBackOpensPreviousCanvas, assertNativeForwardOpensCardDetail, assertNoEditorTabFor } from './lib/cardDetail.mts';
@@ -443,7 +444,9 @@ async function runNavigationSuite(page) {
  * share space; then a world changed by hand: a number typed into the panel and undone, an arrow key in the field
  * of a step, the space two objects share drawn in the colour of a problem, an object moved by its arrow and
  * removed, and a size that the world shares with another file, changed by an agent and by a hand in that file;
- * and a conveyor that runs its firmware in the view, its start button pressed in 3D and its lamp lit (D184).
+ * and a conveyor that runs its firmware in the view, its start button pressed in 3D and its lamp lit (D184); and a
+ * printer that heats its hot end, whose temperature rises in the panel, and prints a square of two layers that is drawn
+ * as it grows (D189).
  */
 async function runWorldsSuite(page) {
 	await step('world-opens-in-its-view', () => assertWorldOpensInItsView(page));
@@ -460,6 +463,7 @@ async function runWorldsSuite(page) {
 	await step('world-numbers-change-a-shared-size', () => assertWorldNumbersChangeASharedSize(page));
 	await step('world-joint-moves-in-preview-and-the-inside-is-seen', () => assertWorldJointMovesInPreviewAndTheInsideIsSeen(page));
 	await step('world-runs-and-its-control-is-pressed', () => assertWorldRunsAndItsControlIsPressed(page));
+	await step('world-printer-heats-and-its-trail-grows', () => assertWorldPrinterHeatsAndItsTrailGrows(page));
 }
 
 /**

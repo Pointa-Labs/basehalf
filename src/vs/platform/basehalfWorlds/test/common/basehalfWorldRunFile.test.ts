@@ -103,4 +103,27 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		assert.deepStrictEqual(errors({ lights: [{ object: 'startButton', part: 'pcb.D3' }, { object: 'startButton', part: 'pcb.D4' }] }), ['lights[1].object: "startButton" shows a light before this one: an object shows one light at most.']);
 		assert.deepStrictEqual(errors({ lights: [{ object: 'startButton', part: 'pcb.D3', color: 'red' }] }).map(error => error.split(':')[0]), ['lights[0].color']);
 	});
+
+	test('an object of the world that shows a body of a board, and the colour of a trail, are read beside the world, and each error of them is at its place (D189)', () => {
+		const reading = readBaseHalfWorld(file({
+			heats: [{ object: 'startButton', body: 'pcb.hotend' }],
+			lights: [{ object: 'startButton', part: 'pcb.D3' }],
+			trails: [{ object: 'startButton', while: 'roller', color: '#FF8C1A' }]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		// An object may show a body and a light both; a colour is kept in lower case, as an object's is.
+		assert.deepStrictEqual([reading.world!.heats!.map(heat => [heat.path, heat.object, heat.body]), reading.world!.trails!.map(trail => trail.color)], [[['heats[0]', 'startButton', { object: 'pcb', body: 'hotend' }]], ['#ff8c1a']]);
+		assert.strictEqual(readBaseHalfWorld(file({ trails: [{ object: 'startButton', while: 'roller' }] })).world!.trails![0].color, undefined);
+		assert.deepStrictEqual(errors({ heats: { object: 'startButton' } }), ['heats: "heats" is a list, such as [{ "object": "hotend", "body": "pcb.hotend" }].']);
+		assert.deepStrictEqual(errors({ heats: ['startButton'] }), ['heats[0]: An object that shows a body is an object in braces: { "object": "hotend", "body": "pcb.hotend" }.']);
+		assert.deepStrictEqual(errors({ heats: [{ object: 'block', body: 'pcb.hotend' }] }), ['heats[0].object: "object" names the object of the world that shows how hot the body is: the block of a hot end, a bed.']);
+		assert.deepStrictEqual(errors({ heats: [{ object: 'startButton' }] }), ['heats[0].body: "body" is missing: a body of a board of the world, written as the board\'s object, a dot, and the body, as "pcb.hotend".']);
+		assert.deepStrictEqual(errors({ heats: [{ object: 'startButton', body: 'hotend' }] }), ['heats[0].body: "body" is a body of a board of the world, written as the board\'s object, a dot, and the body, as "pcb.hotend".']);
+		assert.deepStrictEqual(errors({ heats: [{ object: 'startButton', body: 'startButton.hotend' }] }), ['heats[0].body: "startButton" is no object of the world that is a board; the one that is is "pcb".']);
+		assert.deepStrictEqual(errors({ heats: [{ object: 'startButton', body: 'pcb.hotend' }, { object: 'startButton', body: 'pcb.bed' }] }), ['heats[1].object: "startButton" shows a body before this one: an object shows one body at most.']);
+		assert.deepStrictEqual(errors({ heats: [{ object: 'startButton', body: 'pcb.hotend', most: 285 }] }).map(error => error.split(':')[0]), ['heats[0].most']);
+		assert.deepStrictEqual(errors({ trails: [{ object: 'startButton', while: 'roller', color: 'orange' }] }), ['trails[0].color: "color" is the colour the view draws the trail in, the colour of what it lays, written as "#rrggbb".']);
+		// One body may be shown by several objects.
+		assert.deepStrictEqual(readBaseHalfWorld(file({ heats: [{ object: 'startButton', body: 'pcb.hotend' }, { object: 'pcb', body: 'pcb.hotend' }] })).errors, undefined);
+	});
 });

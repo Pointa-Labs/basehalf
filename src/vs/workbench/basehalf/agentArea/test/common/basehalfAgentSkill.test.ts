@@ -14,7 +14,7 @@ import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common
 import { writeBaseHalfNoteBlock } from '../../../markdown/common/basehalfNoteWriter.js';
 import { BASEHALF_AGENT_BOARD_EXAMPLE, BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION } from '../../common/basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from '../../common/basehalfAgentLaunchInstructions.js';
-import { BASEHALF_AGENT_HEAT_BODIES, BASEHALF_AGENT_HEAT_FAN, BASEHALF_AGENT_HEAT_HEATER, BASEHALF_AGENT_HEAT_THERMISTOR, BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION, BASEHALF_AGENT_TRAIL } from '../../common/basehalfAgentRunningWorldSection.js';
+import { BASEHALF_AGENT_HEAT_BODIES, BASEHALF_AGENT_HEAT_FAN, BASEHALF_AGENT_HEAT_HEATER, BASEHALF_AGENT_HEAT_THERMISTOR, BASEHALF_AGENT_HEATS, BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION, BASEHALF_AGENT_TRAIL, BASEHALF_AGENT_TRAIL_COLOR } from '../../common/basehalfAgentRunningWorldSection.js';
 import {
 	BASEHALF_AGENT_COMMENTS_SECTION,
 	BASEHALF_AGENT_HARDWARE_SECTION,
@@ -562,6 +562,8 @@ suite('BaseHalfAgentSkill', () => {
 				'home a stepper to a switch, not to the frame', '"10 <= x <= 12"', '"x > 0.5"', '`A` leads `B` going forward', 'at the very step of a stepper', 'Bodies that touch are not a sense yet',
 				'"controls"', 'by the object or by the part', 'its actuators are free',
 				'"lights": [{ "object": "runLamp", "part": "pcb.D3" }]', 'a lamp of a board\'s `led`', 'a button that lights up', 'runs the world in its view with Run', 'press each control with the pointer on its body', 'give a light a `height`', 'turn a joint that no drive moves by its slider', 'as G-code to a printer',
+				// What a person sees of heat and trails, and every serial port (D189).
+				'any serial port of a board\'s chip', 'each body\'s temperature at the top of the panel', 'a flame while a heater of it is on', 'each trail drawn as it grows', 'a thread 0.4 mm wide', 'stays after Stop until Escape',
 				'"run": "conveyor.world.json"', '`for`', '`press`', '"serial": [{ "board": "pcb"', '"set": { "x": 100 }', '"every": 0.05', '`"ambient"`', 'It builds no solid',
 				'`joints`', '`travel`', '`moves`', 'stands still for 10 ms', '`ends`', '`left`', '`samples`', '`senses`', '`times`', '`edges`', '`presses`', '`actuators`',
 				'`turning`', '`stalls`', '`fastest`', '`ignored`', '`lost`', '`no power`', 'exits with 0 only when neither the world nor a board found anything', 'the same files and request give the same report',
@@ -595,6 +597,10 @@ suite('BaseHalfAgentSkill', () => {
 			{ "name": "J6", "footprint": "pinrow2", "at": [0, 10], "model": ${BASEHALF_AGENT_HEAT_THERMISTOR} },
 			{ "name": "J7", "footprint": "pinrow2", "at": [0, 20], "model": ${BASEHALF_AGENT_HEAT_FAN} }] }`, headers);
 		const world = readBaseHalfWorld(`{ "world": 1, "parameters": { "e": 0 }, "objects": [{ "name": "nozzle", "steps": [{ "name": "tip", "do": "box", "from": [0, 0, 0], "to": [1, 1, 1] }] }], ${BASEHALF_AGENT_TRAIL} }`);
+		// The object that shows a body, and the colour of a trail, in a world with a board (D189).
+		const shown = readBaseHalfWorld(`{ "world": 1, "parameters": { "e": 0 }, "objects": [{ "name": "nozzle", "steps": [{ "name": "tip", "do": "box", "from": [0, 0, 0], "to": [1, 1, 1] }] },
+			{ "name": "hotend", "steps": [{ "name": "block", "do": "box", "from": [0, 0, 2], "to": [10, 10, 12] }] }, { "name": "pcb", "board": "printer.board.json" }],
+			"trails": [{ "object": "nozzle", "while": "e", ${BASEHALF_AGENT_TRAIL_COLOR} }], ${BASEHALF_AGENT_HEATS} }`);
 		assert.deepStrictEqual({
 			held: BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN.includes(section),
 			boardErrors: board.errors,
@@ -602,12 +608,16 @@ suite('BaseHalfAgentSkill', () => {
 			bodies: [...board.board?.bodies?.keys() ?? []],
 			worldErrors: world.errors,
 			trails: world.world?.trails?.map(trail => [trail.object, trail.point, trail.while]),
+			shownErrors: shown.errors,
+			heats: shown.world?.heats?.map(heat => [heat.object, heat.body.object, heat.body.body]),
+			trailColor: shown.world?.trails?.[0].color,
 			// Bodies, heaters, thermistors, fans, what follows, what is found, the report's heat, trails, and the run's limit.
 			untold: [
 				'"capacity"', '"loss"', '`most`', '`start`', 'start a bed warm', 'None has a figure of its own', 'T∞ + (T0 − T∞)', 'reaches 200 °C in 69 s',
 				'"is": "heater"', '3.6 ohms', 'give the MOSFET its own `amps`', '`over rating`', '"is": "thermistor"', '"beta": 3950', '"table"', '4.7 kΩ', '978 of 1024', 'Without `body` it reads the air',
 				'`cools`', 'in proportion to its speed', '`heat`', '`samples`', '`joules`', '`too hot`', 'is your firmware\'s',
 				'"trails"', '"while": "e"', '"while": "pen <= 0"', 'a move back (a retraction) ends a stretch', '`layers`', '`path`', '`within`',
+				'"heats": [{ "object": "hotend", "body": "pcb.hotend" }]', 'toward an orange red as the body heats', 'all of it at the body\'s `most`', '"color": "#ff8c1a"', 'the filament\'s or the ink\'s',
 				'600 at most', 'heat between two bodies', 'what a trail lays'
 			].filter(word => !section.includes(word))
 		}, {
@@ -617,6 +627,9 @@ suite('BaseHalfAgentSkill', () => {
 			bodies: ['hotend', 'bed'],
 			worldErrors: undefined,
 			trails: [['nozzle', [0, 0, -30], { is: 'joint', joint: 'e' }]],
+			shownErrors: undefined,
+			heats: [['hotend', 'pcb', 'hotend']],
+			trailColor: '#ff8c1a',
 			untold: []
 		});
 	});

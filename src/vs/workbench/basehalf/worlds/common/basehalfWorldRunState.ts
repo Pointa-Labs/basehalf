@@ -8,7 +8,8 @@ import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind } from '../../../../pla
 import { baseHalfBoardRunNames, IBaseHalfBoardRunNames } from '../../../../platform/basehalfBoards/common/basehalfBoardRunNames.js';
 import { baseHalfWorldUsedPath } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { BaseHalfWorldVec3, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
-import { IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
+import { baseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
+import { BaseHalfWorldColor, IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { IBaseHalfWorldRunFindingData, IBaseHalfWorldRunNumber } from './basehalfWorldRunData.js';
 import { baseHalfWorldStepOfFace, IBaseHalfWorldViewObject } from './basehalfWorldViewState.js';
 
@@ -64,6 +65,44 @@ export function baseHalfWorldControls(world: IBaseHalfWorld | undefined): Readon
 	return new Map((world?.controls ?? []).map(control => [control.object, `${control.part.object}.${control.part.part}`]));
 }
 
+/** The objects of a world that show a body of a board, each with the body as `pcb.hotend`: those that `heats` names, in the order of the file (docs/specs/world-running.md, "Heats", D189). */
+export function baseHalfWorldHeats(world: IBaseHalfWorld | undefined): ReadonlyMap<string, string> {
+	return new Map((world?.heats ?? []).map(heat => [heat.object, `${heat.body.object}.${heat.body.body}`]));
+}
+
+/**
+ * How far an object that shows a body is drawn toward the colour of heat
+ * (docs/specs/world-running.md, "A run in the world view", D189): the share
+ * of the way from the air to the body's `most` that its temperature has come,
+ * from 0 to 1. Nothing for a body without `most`, which has nothing to be
+ * measured against.
+ */
+export function baseHalfWorldHeatShare(celsius: number, air: number, most: number | undefined): number | undefined {
+	if (most === undefined) {
+		return undefined;
+	}
+	if (!(most > air)) {
+		return celsius > air ? 1 : 0;
+	}
+	return Math.min(1, Math.max(0, (celsius - air) / (most - air)));
+}
+
+/** The line of an object that shows a body without `most`, which is drawn in its own colour while the world runs. */
+export function baseHalfWorldUnmeasuredHeatLine(object: string, body: string): string {
+	return localize('basehalf.world.run.noMost', "{0}: {1} has no \"most\", and is not drawn by its heat: give it the most it takes", object, body);
+}
+
+/** The line of a trail that has as many points as a trail is drawn with, while the world runs: the run goes on, and its trail is not drawn further. */
+export function baseHalfWorldFullTrailLine(object: string, points: number): string {
+	return localize('basehalf.world.run.trailFull', "{0}: its trail is drawn to its first {1} points", object, points.toLocaleString('en-US'));
+}
+
+/** The colour a trail is drawn in (docs/specs/world-running.md, "Trails", D189): its `color`, or its object's, or the colour of a body that gives none. */
+export function baseHalfWorldTrailColor(world: IBaseHalfWorld, object: string): BaseHalfWorldColor {
+	const trail = world.trails?.find(each => each.object === object);
+	return baseHalfWorldColor(trail?.color ?? world.objects.find(each => each.name === object)?.color);
+}
+
 /** The lamps of a world, by the light of a board each shows, as `pcb.D3`: the objects that `lights` names, in the order of the file (docs/specs/world-running.md, "Lights"). */
 export function baseHalfWorldLamps(world: IBaseHalfWorld | undefined): ReadonlyMap<string, readonly string[]> {
 	const lamps = new Map<string, string[]>();
@@ -87,6 +126,7 @@ export function baseHalfWorldRunFindingLine(finding: IBaseHalfWorldRunFindingDat
 /** What a number of the run holds, in words, for its row in the panel. */
 export function baseHalfWorldRunNumberText(number: IBaseHalfWorldRunNumber): string {
 	switch (number.kind) {
+		case 'celsius': return localize('basehalf.world.run.celsius', "{0} \u00b0C", number.value.toFixed(1));
 		case 'closed': return number.value ? localize('basehalf.world.run.closed', "closed") : localize('basehalf.world.run.open', "open");
 		case 'wiper': return String(number.value);
 		case 'cycles': return localize('basehalf.world.run.cycles', "{0} cycles", String(number.value));

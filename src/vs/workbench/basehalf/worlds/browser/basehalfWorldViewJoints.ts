@@ -291,6 +291,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 			const values = this.values.movedValues();
 			if (values.has(name)) {
 				this.moveByHand(new Map([[name, this.values.all.find(each => each.name === name)?.value ?? 0]]));
+				this.view.jointReset(name);
 			}
 		}));
 		const reason = append(element, $('.basehalf-world-view-joint-reason.hidden'));

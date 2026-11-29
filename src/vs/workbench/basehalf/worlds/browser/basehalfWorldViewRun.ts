@@ -7,24 +7,33 @@ import './media/basehalfWorldViewRun.css';
 import { $, addDisposableListener, append, clearNode } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
+import { Codicon } from '../../../../base/common/codicons.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
+import { ThemeIcon } from '../../../../base/common/themables.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { dirname, isEqual, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { readBaseHalfBoardFirmware } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
+import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { baseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
+import { BaseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
+import { BASEHALF_WORLD_TRAIL_KEPT_MOST } from '../../../../platform/basehalfWorlds/common/basehalfWorldTrails.js';
 import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { FileOperationResult, toFileOperationResult } from '../../../../platform/files/common/files.js';
 import { addBaseHalfBoardSerial, baseHalfBoardRunTimeText, baseHalfBoardSerialShown, IBaseHalfBoardSerialLine } from '../common/basehalfRunText.js';
-import { IBaseHalfWorldRunBoardData, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFindingData, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunNumber, IBaseHalfWorldRunStartedData } from '../common/basehalfWorldRunData.js';
+import { IBaseHalfWorldRunBodyData, IBaseHalfWorldRunBoardData, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFindingData, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunNumber, IBaseHalfWorldRunStartedData } from '../common/basehalfWorldRunData.js';
 import { IBaseHalfWorldRun, IBaseHalfWorldRunService } from '../common/basehalfWorldRunService.js';
 import {
 	baseHalfWorldBodilessLightsLine,
 	baseHalfWorldControls,
 	baseHalfWorldDrivenJoints,
 	baseHalfWorldFacesBox,
+	baseHalfWorldFullTrailLine,
+	baseHalfWorldHeats,
+	baseHalfWorldHeatShare,
 	baseHalfWorldLamps,
 	baseHalfWorldPartFaces,
 	baseHalfWorldPlacedLine,
@@ -34,15 +43,18 @@ import {
 	baseHalfWorldSendProblem,
 	baseHalfWorldSerialLabel,
 	baseHalfWorldSerialPorts,
+	baseHalfWorldTrailColor,
+	baseHalfWorldUnmeasuredHeatLine,
 	IBaseHalfWorldRunnableBoard,
 	IBaseHalfWorldSerialPort
 } from '../common/basehalfWorldRunState.js';
+import { BaseHalfWorldDrawnTrail } from '../common/basehalfWorldRunTrails.js';
 import { IBaseHalfWorldFileRead } from '../common/basehalfWorldUsedFiles.js';
 import { applyBaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
 import { baseHalfWorldPointInView, IBaseHalfWorldLook, IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
 import type { BaseHalfWorldView } from './basehalfWorldView.js';
 import { IBaseHalfWorldViewGrab } from './basehalfWorldViewGestures.js';
-import { IBaseHalfWorldSceneLight } from './basehalfWorldViewScene.js';
+import { IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight } from './basehalfWorldViewScene.js';
 
 /** How long the view waits for more changes of a firmware or a netlist before the run starts again with it. */
 const RUN_FILE_CHANGE_DELAY_MS = 100;
@@ -94,8 +106,10 @@ interface IPortEntry {
  * world as the view read it, the joints the worker tells set into the view's
  * values of the joints, the lights of the boards drawn on their bodies, a
  * control pressed with the pointer, the serial text of each board with a
- * field that sends to it, the findings in the strip, the numbers of the run
- * at the top of the panel, and a new start when a file of the run changes.
+ * field that sends to each of its ports, the findings in the strip, the
+ * numbers of the run at the top of the panel with the temperature of each
+ * body, an object drawn by its body's temperature, each trail drawn as it
+ * grows (D189), and a new start when a file of the run changes.
  *
  * A part of the world view: it keeps the run, and reaches the files, the
  * joints, the scene, the controls, the strip, and the panel through `view`.
@@ -119,6 +133,16 @@ export class BaseHalfWorldViewRun extends Disposable {
 	private controls: ReadonlyMap<string, string> = new Map();
 	/** The objects of the world that show a light of a board, by the light as `pcb.D3` (docs/specs/world-running.md, "Lights"). */
 	private lamps: ReadonlyMap<string, readonly string[]> = new Map();
+	/** The objects of the world that show a body of a board, each with the body as `pcb.hotend` (docs/specs/world-running.md, "Heats"). */
+	private heats: ReadonlyMap<string, string> = new Map();
+	/** The bodies of the boards of the run as it began, with the most each takes, and the air of the run. */
+	private bodies: readonly IBaseHalfWorldRunBodyData[] = [];
+	private air = BASEHALF_BOARD_AMBIENT;
+	/** How far each object that shows a body is drawn toward the colour of heat now, as the scene was told it. */
+	private heatsShown = '';
+	/** The trails drawn, by their objects, with the colour of each (D189): they stay after Stop, and go with Escape, a Reset of a joint a drive moves, and an error of the file. */
+	private readonly trails = new Map<string, BaseHalfWorldDrawnTrail>();
+	private readonly trailColors = new Map<string, BaseHalfWorldColor>();
 	/** The boards of the run as it began, the lights that are lit by board and part, and the control the pointer holds. */
 	private boards: readonly IBaseHalfWorldRunBoardData[] = [];
 	readonly lights = new Map<string, Map<string, number>>();
@@ -141,6 +165,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 
 	private readonly panel: HTMLElement;
 	private readonly rows: HTMLElement;
+	/** The flame of each row of a body, by its row. */
+	private readonly flames = new WeakMap<HTMLElement, HTMLElement>();
 	/** The entries of the serial ports, after the lines of the strip. */
 	readonly serialBox: HTMLElement;
 	private readonly ports: IPortEntry[] = [];
@@ -220,6 +246,10 @@ export class BaseHalfWorldViewRun extends Disposable {
 		}
 		this.wanted = false;
 		this.starts++;
+		// What the trails were last told stays drawn, the stretch being made with it.
+		for (const trail of this.trails.values()) {
+			trail.settle();
+		}
 		this.dropRun();
 		this.follow([]);
 		this.fileChanged.cancel();
@@ -227,6 +257,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.setState('off');
 		this.view.joints.setRun(undefined);
 		this.showPorts();
+		// The quiet lines of a world that runs go; its findings stay.
+		this.view.showProblems();
 	}
 
 	private setState(state: BaseHalfWorldRunState): void {
@@ -249,7 +281,13 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.runnable = resource ? baseHalfWorldRunnable(world, resource.path, read.boards) : undefined;
 		this.controls = baseHalfWorldControls(world);
 		this.lamps = baseHalfWorldLamps(world);
+		this.heats = baseHalfWorldHeats(world);
+		// A trail keeps its colour while it is drawn, also where the file no longer has it.
+		for (const trail of world.trails ?? []) {
+			this.trailColors.set(trail.object, baseHalfWorldTrailColor(world, trail.object));
+		}
 		this.lightPlaces.clear();
+		this.showTrails();
 		this.view.controls.setRunnable(!!this.runnable);
 		// What a run before this build left in the strip goes: a run that is wanted starts again below.
 		this.forgetLeft();
@@ -272,6 +310,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.starts++;
 		this.dropRun();
 		this.forgetLeft();
+		// An error of the file forgets the joints' preview, and the trails go with it.
+		this.clearTrails();
 		if (this.wanted) {
 			this.setState('waiting');
 		}
@@ -313,6 +353,15 @@ export class BaseHalfWorldViewRun extends Disposable {
 		const start = ++this.starts;
 		this.dropRun();
 		this.forgetLeft();
+		// At Run the trails drawn stay, and the run's own follow them; a new start puts them back as they were at Run.
+		for (const trail of this.trails.values()) {
+			if (again) {
+				trail.back();
+			} else {
+				trail.begin();
+			}
+		}
+		this.showTrails();
 		const world = this.world;
 		const read = this.read;
 		const boards = this.runnable;
@@ -453,6 +502,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 		}
 		this.numbers = [];
 		this.showNumbers();
+		this.bodies = [];
+		this.showHeats();
 		if (this.state === 'running') {
 			this.setState(this.wanted ? 'waiting' : 'off');
 		}
@@ -473,17 +524,22 @@ export class BaseHalfWorldViewRun extends Disposable {
 
 	private started(run: IBaseHalfWorldRunStartedData): void {
 		this.boards = run.boards;
+		this.bodies = run.bodies;
+		this.air = run.air;
 		this.setState('running');
 		this.view.controls.setRunTime(baseHalfBoardRunTimeText(0, 0));
 		this.view.root.setAttribute('data-world-run-time', '0 0');
 		this.findings.push(...run.findings);
 		this.numbers = [...run.numbers];
 		this.showNumbers();
-		// The first port of each board's microcontroller has its field from the start: a firmware that waits for a command has sent nothing yet.
+		// Every port of each board's microcontroller has its field from the start (D189): a firmware that waits for a command has sent nothing yet, on any of them.
 		for (const board of run.boards) {
-			const first = board.chip ? baseHalfWorldSerialPorts(board.chip.is)[0] : undefined;
-			if (board.chip && first) {
-				this.portOf(board.object, board.chip.part, first);
+			const chip = board.chip;
+			if (!chip) {
+				continue;
+			}
+			for (const port of baseHalfWorldSerialPorts(chip.is)) {
+				this.portOf(board.object, chip.part, port);
 			}
 		}
 		this.showPorts();
@@ -541,6 +597,22 @@ export class BaseHalfWorldViewRun extends Disposable {
 			this.numbers = this.numbers.map(number => frame.numbers.find(each => each.of === number.of && each.kind === number.kind) ?? number);
 			this.showNumbers();
 		}
+		// What each trail grew by is added to what it has, and nothing told before is drawn anew.
+		const grown = Object.entries(frame.trails);
+		let filled = false;
+		for (const [object, trail] of grown) {
+			const drawn = this.trailOf(object);
+			const full = drawn.kept >= BASEHALF_WORLD_TRAIL_KEPT_MOST;
+			drawn.grow(trail.kept, trail.open);
+			filled ||= !full && drawn.kept >= BASEHALF_WORLD_TRAIL_KEPT_MOST;
+		}
+		if (grown.length > 0) {
+			this.showTrails();
+		}
+		// A trail that has as many points as a trail is drawn with is said in a quiet line: the run goes on without it.
+		if (filled) {
+			this.view.showProblems();
+		}
 	}
 
 	/** A hand set joints that no drive moves: while the world runs, the run takes them at once. */
@@ -578,8 +650,107 @@ export class BaseHalfWorldViewRun extends Disposable {
 			for (const object of this.view.joints.remade) {
 				lines.push({ text: baseHalfWorldPlacedLine(object), object, quiet: true });
 			}
+			for (const [object, trail] of this.trails) {
+				if (trail.kept >= BASEHALF_WORLD_TRAIL_KEPT_MOST) {
+					lines.push({ text: baseHalfWorldFullTrailLine(object, BASEHALF_WORLD_TRAIL_KEPT_MOST), object, quiet: true });
+				}
+			}
+			// An object that shows a body without `most` has nothing to draw its heat against (D189).
+			for (const [object, body] of this.heats) {
+				const known = this.bodies.find(each => each.of === body);
+				if (known && known.most === undefined) {
+					lines.push({ text: baseHalfWorldUnmeasuredHeatLine(object, body), object, quiet: true });
+				}
+			}
 		}
 		return lines;
+	}
+
+	// --- heat and trails (D189)
+
+	/**
+	 * The objects that show a body, drawn toward the colour of heat by the
+	 * share of the way from the air to the body's `most` that its temperature
+	 * has come, while the world runs; in their own colour otherwise.
+	 */
+	private showHeats(): void {
+		const heats: IBaseHalfWorldSceneHeat[] = [];
+		const told: string[] = [];
+		if (this.state === 'running') {
+			for (const [object, body] of this.heats) {
+				const celsius = this.numbers.find(number => number.kind === 'celsius' && number.of === body)?.value;
+				const share = celsius === undefined ? undefined : baseHalfWorldHeatShare(celsius, this.air, this.bodies.find(each => each.of === body)?.most);
+				const place = this.view.objects.findIndex(each => each.name === object);
+				if (share !== undefined && place >= 0) {
+					heats.push({ body: place, share });
+					told.push(`${object}:${Math.round(share * 100) / 100}`);
+				}
+			}
+		}
+		const shown = told.join(' ');
+		if (shown === this.heatsShown) {
+			return;
+		}
+		this.heatsShown = shown;
+		this.view.scene?.setHeats(heats);
+		if (shown) {
+			this.view.root.setAttribute('data-world-heats', shown);
+		} else {
+			this.view.root.removeAttribute('data-world-heats');
+		}
+		this.view.requestDraw();
+	}
+
+	/** The trail of an object, made where there is none. */
+	private trailOf(object: string): BaseHalfWorldDrawnTrail {
+		let trail = this.trails.get(object);
+		if (!trail) {
+			trail = new BaseHalfWorldDrawnTrail();
+			this.trails.set(object, trail);
+		}
+		return trail;
+	}
+
+	/** The trails as the scene draws them, which takes again only what changed of each, and what a check of the window reads of them. */
+	private showTrails(): void {
+		// Each trail in the colour the build that named it gave it.
+		this.view.scene?.setTrails([...this.trails].map(([object, trail]) => ({ points: trail.points, count: trail.count, changed: trail.changed, color: this.trailColors.get(object) ?? baseHalfWorldColor(undefined) })));
+		for (const trail of this.trails.values()) {
+			trail.taken();
+		}
+		const round = (value: number) => Math.round(value * 1000) / 1000;
+		const told = [...this.trails].flatMap(([object, trail]) => {
+			const box = trail.box;
+			return box ? [`${object} ${trail.count} ${trail.polylines} ${box.min.map(round).join(',')} ${box.max.map(round).join(',')}`] : [];
+		});
+		if (told.length > 0) {
+			this.view.root.setAttribute('data-world-trails', told.join(' '));
+		} else {
+			this.view.root.removeAttribute('data-world-trails');
+		}
+		this.view.requestDraw();
+	}
+
+	/** The boxes of the trails drawn, which the eye stands beyond, as it stands beyond the bodies. */
+	get trailBoxes(): readonly { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }[] {
+		return [...this.trails.values()].flatMap(trail => trail.box ? [trail.box] : []);
+	}
+
+	/** The trails go: the world is put back as the file has it. Answers whether one was drawn. */
+	clearTrails(): boolean {
+		const drawn = [...this.trails.values()].some(trail => trail.count > 0);
+		for (const trail of this.trails.values()) {
+			trail.clear();
+		}
+		this.showTrails();
+		return drawn;
+	}
+
+	/** A hand put a joint back where the file has it by its Reset: the trails go where a drive moves it, as the run's pose goes. */
+	jointReset(name: string): void {
+		if (baseHalfWorldDrivenJoints(this.world).has(name)) {
+			this.clearTrails();
+		}
 	}
 
 	// --- the lights
@@ -719,12 +890,13 @@ export class BaseHalfWorldViewRun extends Disposable {
 
 	// --- the numbers of the run
 
-	/** The rows of the numbers of the run at the top of the panel, while the world runs. */
+	/** The rows of the numbers of the run at the top of the panel, while the world runs; a body's has a flame while a heater of it is on. */
 	private showNumbers(): void {
 		const shown = this.state === 'running' && this.numbers.length > 0;
 		this.panel.classList.toggle('hidden', !shown);
 		if (!shown) {
 			clearNode(this.rows);
+			this.showHeats();
 			return;
 		}
 		const rows = [...this.rows.children] as HTMLElement[];
@@ -735,6 +907,12 @@ export class BaseHalfWorldViewRun extends Disposable {
 				row.setAttribute('role', 'listitem');
 				row.setAttribute('data-of', `${number.kind} ${number.of}`);
 				append(row, $('span.basehalf-world-view-run-name')).textContent = number.of;
+				if (number.kind === 'celsius') {
+					// The flame keeps its room while it is not shown, so that the figure stands still as a heater switches.
+					const flame = append(row, $(`span.basehalf-world-view-run-heater${ThemeIcon.asCSSSelector(Codicon.flame)}`));
+					flame.setAttribute('aria-hidden', 'true');
+					this.flames.set(row, flame);
+				}
 				append(row, $('span.basehalf-world-view-run-value'));
 				this.rows.insertBefore(row, rows[index] ?? null);
 				rows.splice(index, 0, row);
@@ -744,10 +922,19 @@ export class BaseHalfWorldViewRun extends Disposable {
 			if (value.textContent !== text) {
 				value.textContent = text;
 			}
+			if (number.kind === 'celsius') {
+				const on = number.on === true;
+				this.flames.get(row)?.classList.toggle('on', on);
+				const label = on ? localize('basehalf.world.run.heaterOn', "{0} {1}, heater on", number.of, text) : `${number.of} ${text}`;
+				if (row.getAttribute('aria-label') !== label) {
+					row.setAttribute('aria-label', label);
+				}
+			}
 		});
 		while (this.rows.children.length > this.numbers.length) {
 			this.rows.lastElementChild?.remove();
 		}
+		this.showHeats();
 	}
 
 	// --- the serial ports
@@ -763,6 +950,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 		const element = $('.basehalf-world-view-serial');
 		element.setAttribute('data-board', board);
 		element.setAttribute('data-pin', out);
+		// A port that has sent nothing stands on one line, its label and its field side by side.
+		element.classList.add('quiet');
 		const label = append(element, $('.basehalf-world-view-serial-label'));
 		const text = append(element, $('pre.basehalf-world-view-serial-text.hidden'));
 		text.tabIndex = 0;
@@ -802,6 +991,7 @@ export class BaseHalfWorldViewRun extends Disposable {
 			const atEnd = entry.text.scrollTop + entry.text.clientHeight >= entry.text.scrollHeight - 4;
 			entry.text.textContent = shown;
 			entry.text.classList.remove('hidden');
+			entry.element.classList.remove('quiet');
 			if (atEnd) {
 				entry.text.scrollTop = entry.text.scrollHeight;
 			}

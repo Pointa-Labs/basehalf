@@ -126,6 +126,8 @@ export interface IBaseHalfBoardBodyNow {
 	readonly celsius: number;
 	/** The power its heaters gave it over the last moment it was followed through, in watts. */
 	readonly watts: number;
+	/** How long a heater of it carried a current from the start, in seconds: a heater was on in a span where this grew over it (D189). */
+	readonly heated: number;
 }
 
 interface IBody {
@@ -137,6 +139,8 @@ interface IBody {
 	most: { celsius: number; at: number };
 	readonly samples: number[];
 	watts: number;
+	/** How long a heater of it carried a current, in seconds. */
+	heated: number;
 	/** Whether it was found above its `most`. */
 	hot: boolean;
 }
@@ -207,7 +211,7 @@ export class BaseHalfBoardHeat {
 	) {
 		for (const [name, figures] of circuit.bodies ?? []) {
 			const start = figures.start ?? air;
-			this.bodiesByName.set(name, { name, figures, celsius: start, start, least: start, most: { celsius: start, at: 0 }, samples: [], watts: 0, hot: false });
+			this.bodiesByName.set(name, { name, figures, celsius: start, start, least: start, most: { celsius: start, at: 0 }, samples: [], watts: 0, heated: 0, hot: false });
 		}
 		this.bodies = [...this.bodiesByName.keys()];
 		for (const part of circuit.parts) {
@@ -272,6 +276,9 @@ export class BaseHalfBoardHeat {
 			const before = body.celsius;
 			body.celsius = followBaseHalfBoardBody(before, this.air, body.figures.capacity, loss, power, time);
 			body.watts = power;
+			if (power > 0) {
+				body.heated += time;
+			}
 			body.least = Math.min(body.least, body.celsius);
 			if (body.celsius > body.most.celsius) {
 				body.most = { celsius: body.celsius, at };
@@ -329,7 +336,7 @@ export class BaseHalfBoardHeat {
 	/** What a body is now. */
 	now(name: string): IBaseHalfBoardBodyNow | undefined {
 		const body = this.bodiesByName.get(name);
-		return body && { celsius: body.celsius, watts: body.watts };
+		return body && { celsius: body.celsius, watts: body.watts, heated: body.heated };
 	}
 
 	/** What the report says of the heat of a run that ran so long, sampled so often; `worked` is whether the currents were worked out. */
