@@ -4,9 +4,12 @@ Status: Draft (2026-11-29; the first part is built: models of parts, one
 microcontroller of the AVR family run from its firmware, the circuit of
 digital nets, and the command; the same day, the second part: a run in
 the board view; and logic of one's own, which the command and the board
-view run beside the microcontroller or without one)
+view run beside the microcontroller or without one; and the buses: what
+the chip's bus hardware sent, a part on the I2C bus, serial input, and
+what the chip measures)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
-[D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29)
+[D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
+[D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -17,8 +20,8 @@ Related: [boards](boards.md), [worlds](worlds.md),
 is, the firmware is the file a compiler wrote, and BaseHalf's engine runs
 that firmware in a model of the microcontroller, against the circuit the
 nets make. It reports what the board did: which lights were on and when,
-what a serial line said, how often a net rose, and what in the circuit
-cannot be right. An agent runs it from a command as it runs a test, and a
+what a serial line said, how often a net rose, which bytes went over a
+bus and what answered them, and what in the circuit cannot be right. An agent runs it from a command as it runs a test, and a
 person sees it on the board.
 
 **The report is a fact, and the verdict is the reader's.** The engine does
@@ -61,16 +64,20 @@ read with nothing driving it.
 Meant, each with its own part of this specification first:
 
 - In the board view: pressing a button of the board with the keyboard, the
-  level of a net while the board runs, and text sent to the board's serial
-  port.
-- Parts on a bus: sensors, displays, memories.
+  level of a net while the board runs, text sent to the board's serial
+  port, a voltage given to a pin, and the traffic of a bus.
+- A part on the SPI bus, and a part by its maker's number that does more
+  than hold registers.
+- The lines of a bus moved bit by bit: a bus that firmware makes by
+  toggling pins, the two buses of the ATtiny85, and logic of one's own on
+  the lines of a bus.
 - Logic as a bit file for a programmable part, and as a layout for
   silicon: both begin with the logic this specification runs.
 - Other families of microcontrollers. The RP2040 needs a boot ROM whose
   licence does not allow shipping it; it follows a ROM of BaseHalf's own.
 - Voltages and currents: brightness, the time of a capacitor, a voltage
   that sags.
-- Serial input, analog inputs, more than one microcontroller on a board.
+- More than one microcontroller on a board.
 
 Never meant:
 
@@ -108,6 +115,7 @@ takes:
 | `led` | `A`, `K` | | is on while `A` reaches a high and `K` a low |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]` | joins its two nets while it is pressed |
 | `atmega328p`, `attiny85` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware |
+| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
 
 - The pin names of a microcontroller in `pins` are the chip's own port
   names, so that the board file is the one place that says which pad is
@@ -157,6 +165,153 @@ What the engine finds wrong, each a **finding** with its kind, where it is
 The report ends with what a run does not model, in one sentence: voltages
 and currents, timing of parts that are not the microcontroller, and
 whether the copper joins the nets.
+
+## The buses
+
+A run knows the buses of a board at the level of bytes
+([D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29)):
+what the microcontroller's own bus hardware sends is reported as it
+happens, and a part on the I2C bus answers it.
+
+What of a chip is run, and on which of its pins:
+
+| Chip | I2C | SPI | Serial port | Measures |
+| --- | --- | --- | --- | --- |
+| `atmega328p` | `PC4` (SDA), `PC5` (SCL) | `PB3` (MOSI), `PB4` (MISO), `PB5` (SCK) | sends on `PD1`, receives on `PD0` | `PC0` to `PC5`, and `ADC6`, `ADC7` |
+| `attiny85` | not run | not run | has none | `PB5`, `PB2`, `PB4`, `PB3`, its channels 0 to 3 |
+
+- **Only the chip's own bus hardware is read.** A transfer is what the
+  chip's I2C or SPI hardware does as the master of its bus. A bus that
+  firmware makes by toggling pins is not decoded: its lines show in `nets`
+  as any pins do, and no part answers it. The ATtiny85 has one shift
+  register for both buses, which its firmware clocks itself, pin by pin;
+  that gives no transfer with an address, so its buses are not run yet,
+  and a part on them is never addressed, which the report says beside the
+  part.
+- **The lines stay as the port leaves them.** The hardware's clock and
+  data are not moved on the nets, bit by bit: `nets` does not count them,
+  and logic of one's own on those lines sees nothing of a transfer. While
+  the chip's I2C hardware is on, its two pins drive nothing, as on the
+  chip: they read, with the pin's pull-up where the firmware turned it on.
+- **A transfer takes its time.** On I2C a start and a stop take one
+  period of the bus's clock and the address and each byte nine, at the
+  speed the firmware set; a byte on SPI takes its eight.
+
+**I2C traffic.** A transfer begins with a start and an address and ends
+with the next start or the stop. The report has each: the time its
+address went out, the address as the seven bits, whether it writes or
+reads, whether a part acknowledged the address, the bytes, and for each
+byte whether it was acknowledged: by the part for a byte written, by the
+chip for a byte read (the chip does not acknowledge the last byte it
+wants). A transfer to an address nobody answers is no finding, since
+firmware scans a bus on purpose: it is in the traffic as not
+acknowledged, and a byte read from nobody is 255.
+
+**SPI traffic.** Each byte the chip's SPI hardware sends as the master,
+with its time and the byte that came in. No part on the SPI bus is
+modelled, so what comes in is what the net of `MISO` gives: the byte that
+went out where `MOSI` and `MISO` are one net, 255 where that net is high,
+and 0 otherwise.
+
+**A part on the I2C bus** is a part with the model `i2c`: a sensor, a
+memory, a display, as far as bringing it up needs.
+
+```json
+{ "name": "U3", "footprint": "soic8", "at": [10, 0], "value": "temperature sensor",
+  "pins": { "SDA": 1, "SCL": 2, "GND": 4, "VCC": 8 },
+  "model": { "is": "i2c", "address": 72, "registers": { "0": 25, "1": 128 } } }
+```
+
+- `address` is the seven bits of the part's address, from 8 to 119, as a
+  number or as a text in sixteens (`"0x48"`). The eight bits that some
+  data sheets print, with the bit that says read or write, are not it,
+  and an address outside that span is an error of the file that says so.
+- `registers` gives what registers hold at the start, each by its number
+  from 0 to 255 with a value from 0 to 255; both may be written in
+  sixteens (`"0x0F": "0x33"`). A register the file does not give holds 0.
+  A bus with nobody on it reads 255, so the two are told apart.
+- A write's first byte sets the part's pointer to a register, and each
+  further byte is written to the register there, after which the pointer
+  goes on by one. A read gives the register at the pointer and goes on by
+  one for each byte, whether the chip acknowledged it or not. After 255
+  comes 0. The pointer stays where it is between transfers, so a write of
+  one byte and a read is how a register is read. A memory that takes two
+  bytes of address is not this part: its second byte is written as data.
+- It answers while it has power (`VCC` reaches a high and `GND` a low, as
+  for every part that needs power) and its `SDA` and `SCL` are on the nets
+  of the chip's own SDA and SCL pins, as the file gives the nets. A part
+  that does not answer is not addressed: it acknowledges nothing.
+- What is written to it is kept: for each transfer that wrote at least
+  one byte to a register, the time, the register it began at, and the
+  bytes. So a display is this part, and what the firmware sent to it is
+  read from the report; its `registers` then mean nothing.
+- Two parts with one address both answer. Both take what is written, and
+  what is read is the two bytes with only the bits that both have, as two
+  parts that pull one line low give it.
+
+What cannot be right on a bus, each a finding:
+
+- `no pull-up`: a line of the chip's I2C bus that nothing holds high,
+  when the chip begins a transfer: no resistor leads from the line's net
+  to a high level, and the firmware did not turn on the pin's own
+  pull-up, which is weak and counts. It is at the chip's pin, with the
+  time of the first such transfer. While a line is not held, the bus
+  carries nothing: no part answers. A line whose net has no other part of
+  the circuit on it leads off the board, as an
+  [input that is read](#the-circuit) does, and is not found so.
+- `not on the bus`: a part with the model `i2c` whose `SDA` or `SCL` is
+  not on the net of the chip's own pin of that name: the two swapped, or
+  one on another net or in none. It is found before the run, at the
+  part's pin, and says where each line is. The part never answers.
+- `same address`: two parts on the chip's bus with one address. It is
+  found before the run, at the second of them in the file.
+
+A part with the model `i2c` on a board whose microcontroller has no I2C
+hardware that is run, or on a board without a microcontroller, is never
+addressed. That is no fault of the board, so it is no finding: the
+report says it beside the part.
+
+## Serial input
+
+A run may send text to the chip's serial input: the request of the
+command gives it, each text at a time.
+
+- The text arrives at the chip's receiving pin from that time on, byte
+  after byte, each taking the time of one character at the speed and the
+  form the firmware has set at that moment. Text that is sent while
+  earlier text still arrives waits its turn.
+- A character is one byte, by its code: a character whose code is above
+  255 is refused.
+- A byte that arrives while the firmware has the receiver off is lost,
+  as on the chip. The report says for each text how many of its bytes
+  the receiver took.
+- A chip without a serial port of its own takes no text, and a request
+  that sends some is refused in words.
+- In the board view nothing is sent yet.
+
+## What the chip measures
+
+A chip measures the voltage of a pin against a reference. The circuit of
+a run has levels and no voltages, so a voltage is what the request gives
+to a pin: `"analog": { "U1.PC0": 1.65 }`.
+
+- The reference is the chip's supply voltage, unless the firmware
+  chooses a reference inside the chip: 1.1 V, and on the ATtiny85 also
+  2.56 V. The supply voltage is that of the `supply` pin or the
+  `regulator` that holds the chip's `VCC`, also through resistors. A
+  reference given to the chip from outside, on its reference pin, is
+  taken as the supply voltage.
+- The reading is the voltage over the reference times 1024, as a whole
+  number from 0 to 1023: a voltage at or above the reference reads 1023.
+  A measurement takes the time the chip's own takes.
+- A pin that is measured and was given no voltage reads 0. Nothing in
+  the circuit is wrong then, so it is no finding and the run stays `ok`:
+  the report says it once beside the pin, with how to give one.
+- The channels inside the chip are measured as the emulator gives them:
+  its own 1.1 V, its ground, and its temperature as that of a room. A
+  difference of two pins, which the ATtiny85 can measure, reads 0.
+- In the board view no voltage is given yet, so every measured pin reads
+  0 there.
 
 ## Logic of one's own
 
@@ -290,7 +445,9 @@ watches the board and tries it.
 - **Findings.** Each finding of the run is a line of the same strip, in
   the words of the report. A click on a line rings its place on the board,
   as a finding of the check is shown. `no power` means that nothing runs,
-  and the view says so.
+  and the view says so. The findings of [the buses](#the-buses) are lines
+  like the others. Nothing else of a bus is shown yet: the view shows no
+  traffic, sends no text to the serial input, and gives no voltage.
 - **Changes of the files.** When the board file, the firmware file, or
   the netlist of a logic part changes on disk during a run, the run
   starts again with the new files. A firmware file or a netlist that is
@@ -369,8 +526,10 @@ What a run in the view is, where the list above leaves it open (decided
   by the keyboard. A chip without a serial port of its own has no such
   entry.
 - *Where a finding is.* A finding at a pin (`floating`, `unknown`, `no
-  power`) is at the pad of that pin; one at a part (`no resistor`, and
-  `unsettled` of a logic part) on the middle of the part; a `conflict` at
+  power`, `no pull-up` at the chip's pin of the bus, `not on the bus` at
+  the pin of the part) is at the pad of that pin; one at a part (`no
+  resistor`, `unsettled` of a logic part, and `same address` at the
+  second of the two parts) on the middle of the part; a `conflict` at
   the pad of the pin of the microcontroller among the pins that hold the
   net, and at the first of them when the microcontroller is none of them,
   as on a board that has none. A finding whose pad the
@@ -475,16 +634,27 @@ What a run in the view is, where the list above leaves it open (decided
 
 ```
 basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.hex",
-                   "press": [{ "part": "SW1", "at": 0.5, "for": 0.1 }]}'
+                   "press": [{ "part": "SW1", "at": 0.5, "for": 0.1 }],
+                   "serial": [{ "at": 0.2, "text": "on\n" }], "analog": { "U1.PC0": 1.65 }}'
 ```
 
 - `run` builds the circuit, runs the board for `for` seconds of its own
   time (1 when left out, at most 60), and prints the report. `firmware`
   names the file to run in place of the one the board file names. `press`
   presses buttons: each at a time, for a time.
+- `serial` sends text to the chip's [serial input](#serial-input): each
+  text at a time, in seconds. `analog` gives voltages to pins
+  [the chip measures](#what-the-chip-measures), each pin as `PART.PIN`
+  with its volts, 0 or more, for the whole run.
+- A request that cannot be run is refused in words that name what is
+  wrong and what there is: text for a board without a microcontroller or
+  for a chip without a serial port; a voltage for a part that is not the
+  microcontroller, or for a pin the chip does not measure, with the pins
+  it does.
 - It exits with 0 when the board ran and nothing was found, and with 1 for
   a finding, an error of the file, a firmware or a netlist that cannot be
-  read or run, or a board with neither a microcontroller nor logic.
+  read or run, a request that is refused, or a board with neither a
+  microcontroller nor logic.
 
 ```json
 {
@@ -525,20 +695,77 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 - No list is longer than 200 entries; beyond that the report gives the
   count.
 
+A run with a bus, text sent, or a pin measured has more in its report.
+Each of these is there only when there is something to say, so the
+report of a board without them is as above.
+
+```json
+{
+  "serial": [{ "pin": "U1.PD1", "baud": 9615, "text": "ON\n" }],
+  "serialIn": [{ "pin": "U1.PD0", "at": 0.2, "text": "on\n", "taken": 3 }],
+  "i2c": { "sda": "U1.PC4", "scl": "U1.PC5", "hertz": 100000, "count": 3, "transfers": [
+    { "at": 0.000013, "address": 72, "is": "write", "acknowledged": true, "bytes": [0], "acks": [true] },
+    { "at": 0.000206, "address": 72, "is": "read", "acknowledged": true, "bytes": [3, 128], "acks": [true, false] },
+    { "at": 0.000491, "address": 72, "is": "write", "acknowledged": true, "bytes": [2, 129], "acks": [true, true] }] },
+  "spi": { "mosi": "U1.PB3", "miso": "U1.PB4", "sck": "U1.PB5", "hertz": 1000000, "count": 1, "bytes": [
+    { "at": 0.000002, "out": 159, "in": 255 }] },
+  "devices": { "U3": { "address": 72, "addressed": 3, "writes": 1,
+    "written": [{ "at": 0.000491, "register": 2, "bytes": [129] }], "registers": { "2": 129 } } },
+  "analog": { "U1.PC0": { "volts": 1.65, "against": 5, "times": 1, "reads": 337 } }
+}
+```
+
+- `serialIn` has each text of the request with the pin it arrived on and
+  `taken`, how many of its bytes the chip's receiver took: fewer than the
+  text has when the receiver was off, or when the run ended before the
+  text had arrived.
+- `i2c` is there once the chip's I2C hardware began a transfer: the pins
+  of the bus, the speed the firmware set, how many transfers there were
+  (`count`), and the first 200 of them. `is` is `write` or `read`;
+  `acknowledged` is whether a part answered the address; `acks` has, for
+  each byte of `bytes`, whether it was acknowledged. A transfer of more
+  than 200 bytes has its first 200 and `length`, how many it had.
+- `spi` is there once the chip's SPI hardware sent a byte: the pins, the
+  speed, how many bytes (`count`), and the first 200, each with its time,
+  the byte that went `out`, and the byte that came `in`.
+- `devices` has each part with the model `i2c`: its `address`, how many
+  transfers `addressed` it, how many of them wrote to a register
+  (`writes`), the first 200 of those in `written`, each with its time,
+  the `register` it began at, and its `bytes` (the first 200, then
+  `length`), and `registers`, what its registers hold at the end where
+  that differs from the start, when any does. A part that is never
+  addressed because the chip has no I2C hardware that is run, or because
+  the board has no microcontroller, has a `note` that says so.
+- `analog` has each pin that was given a voltage or was measured: the
+  `volts` it was given, the reference it was last read `against`, how
+  many `times` it was measured, and what it last `reads`. A pin that was
+  measured and given no voltage has `"reads": 0` and a `note`. A pin that
+  was given a voltage and never measured has `"times": 0`.
+- A time in these lists is in seconds to a millionth, as everywhere.
+
 ## The engine and what ships
 
 - The microcontroller is run by avr8js (MIT), at one exact version, behind
   the adapter of the board engine. It gives the instruction set and the
-  chip's timers, ports, and serial port; which of them a chip has, and at
-  which addresses, is BaseHalf's own table for each chip.
+  chip's timers, ports, serial port, I2C and SPI hardware, and its
+  measuring of voltages; which of them a chip has, and at which
+  addresses, is BaseHalf's own table for each chip. Which pins they are
+  on is a table of the runner's, so that a run knows a chip's bus without
+  the emulator.
+- The chip tells the runner what its bus hardware does and is answered:
+  a start, an address, a byte written, a byte read, a stop; a byte on
+  SPI; a pin it measures; and a byte its receiver took or lost. The
+  parts on the I2C bus, the traffic, and the findings of a bus are
+  BaseHalf's own, and run in tests with a chip that is played by a
+  script.
 - The circuit, the models of parts, the reading of firmware files, and the
   report are BaseHalf's own, in `platform/basehalfBoards`, and run without
   the adapter in tests, with a microcontroller that is played by a script.
 - Time is the microcontroller's own, counted in its clock's cycles. Nothing
   reads the time of day.
 - A run is a **runner**: it is advanced to a time, a button is pressed and
-  let go at any moment, and it says what the lights, the nets, the serial
-  lines, and the findings are now, and, when it is asked, which outputs
+  let go and text is sent at any moment, and it says what the lights, the
+  nets, the serial lines, and the findings are now, and, when it is asked, which outputs
   of logic are not known, since when, and why. The command advances one
   to the end and
   prints its report. The board view advances one in step with real time,
@@ -560,6 +787,14 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   seconds takes about 22 seconds of the machine's. A run in the board view
   has no end of its own.
 - Firmware as Intel HEX.
+- On a bus: the chip's own I2C and SPI hardware of the ATmega328P, as the
+  master; one kind of part, on I2C, with an address of seven bits and
+  registers of one byte; no part on SPI; no bus of the ATtiny85; no bus
+  made by toggling pins. What the emulator's bus hardware does not do is
+  not done: a second master, and the chip as a part that is addressed.
+- The serial input takes bytes one at a time: a byte that arrives before
+  the firmware read the one before takes its place, where the chip keeps
+  two.
 
 ## Acceptance criteria
 
@@ -658,6 +893,57 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
     and it is there again half a second after a netlist written again
     started the run again.
 
+23. A board with an ATmega328P at 16 MHz, a light, a part with the model
+    `i2c` at the address 72 whose registers 0 and 1 hold 3 and 128, and a
+    resistor from each line of the bus to the supply, run for 0.5 s with
+    firmware that reads the two registers, writes the second plus one to
+    register 2, blinks the light as often as the first says, and then
+    sends back what its serial input takes in upper case, with `on` and a
+    line feed sent at 0.3 s: the report has three transfers to 72 at
+    100 kHz, each acknowledged (a write of 0; a read of 3 and 128, the
+    last not acknowledged by the chip; a write of 2 and 129); the part
+    with one write, of 129 to register 2, and that register at the end;
+    the light on three times for 20 ms each; `serialIn` with 3 bytes
+    taken; the text `ON` and a line feed; no finding; exit 0. The same
+    request gives the same report, byte for byte.
+24. The same board with a fault planted, each with exit 1: with the two
+    resistors on no line of the bus, `no pull-up` at both pins of the chip
+    at the time of the first transfer, which is not acknowledged, and the
+    light never on; with the two lines of the part swapped, and with its
+    `SDA` in no net, `not on the bus` before the run, and the part never
+    addressed; with a second part at 72, `same address`, and both
+    answer; with the part's supply pin in no net, `no power`, and it
+    answers nothing.
+25. The same board with the address 73 in the file is no finding and
+    exits with 0: the transfer to 72 is in the traffic as not
+    acknowledged, the part was addressed 0 times, and the light is never
+    on.
+26. A board with an ATmega328P whose firmware sends three bytes on the SPI
+    bus, the third being what came in with the second, measures `PC0`,
+    and sends the reading as text: with `MISO` on a resistor to the supply
+    each byte has 255 coming in and the third going out is 255; with
+    `MOSI` and `MISO` as one net what goes out comes in; with 1.65 V
+    given to `PC0` at a supply of 5 V the text is `0337`; with no voltage
+    given it is `0000`, the report has the note beside the pin, no
+    finding, and exit 0.
+27. A board with an ATtiny85 behind a regulator of 3.3 V whose firmware
+    holds a light on while `PB4` is at half of the supply or more: with
+    2 V given the pin reads 620 and the light is on, with 1.6 V it reads
+    496 and the light is never on. A part with the model `i2c` on that
+    board is never addressed, the report says so beside it, and that is
+    no finding.
+28. Text sent to an ATtiny85, to a board without a microcontroller, text
+    with a character above 255, a voltage for a pin the chip does not
+    measure, for a part that is not the chip, and a voltage below 0 are
+    each refused in words that name what is wrong and what there is.
+29. A board without a part on a bus, whose firmware uses no bus hardware,
+    is sent no text, and measures nothing, has the report it had:
+    criteria 1 to 22 hold with no word changed.
+30. In the view, the findings of a bus are lines of the strip: `no
+    pull-up` with the pad of the chip's pin as its place, `not on the
+    bus` with the pad of the part's pin, and `same address` with the
+    middle of the second part.
+
 ## Verification
 
 - Unit tests of the circuit with a microcontroller played by a script:
@@ -679,6 +965,22 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   its lights, levels, text, and findings at each; advanced in one piece or
   in many, its report is the same. The same with the adapter and the
   firmware of both chips.
+- Unit tests of the buses with a microcontroller played by a script,
+  which tells its transfers and hears the answers: the traffic of I2C
+  and of SPI with its times and its lists of 200, a part's pointer, its
+  registers, and what it keeps of a write, each finding of a bus, a part
+  that is never addressed, what a measured pin reads against each
+  reference, text sent and taken, and the reader of the `i2c` model with
+  each error of it.
+- A test of the command with the adapter and three firmwares, written by
+  hand as the others are and kept as the lines of their HEX files with
+  each instruction said beside them: criteria 23 to 28, and a runner
+  advanced in step and sent text between, which reports what the command
+  reports. Criterion 29 is the tests of criteria 1 to 22, which pass
+  with no expectation of a report changed.
+- A unit test of the window's side for criterion 30: the findings of a
+  run of a board with three parts at one address, two lines without
+  their resistors, and one part swapped, as lines with their places.
 - Unit tests of the window's side: what the worker does with a run, with
   its clock and its timers played by the test (slices, catching up, the
   two seconds, what it tells and how often, each way a run ends; a board
@@ -702,7 +1004,11 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   the line that says what is not known, the line gone and the lights at
   their strengths after the button is pressed with the pointer, a
   netlist with a latch said in the strip, and the run that starts again
-  with the netlist that is right.
+  with the netlist that is right. It runs the board of criterion 23
+  without its two resistors: the two lines of `no pull-up` in the strip,
+  the ring at the pad of the chip's pin after a click on the first, and,
+  with the board file written again with the resistors on the lines, the
+  run that starts again and finds nothing.
 - Measured on 2026-11-29 on one machine, in the window, with the engine's
   own microcontroller. The ATmega328P at 16 MHz, over ten seconds: the
   board's time was at most 0.013 s behind real time, 0.011 s on average,
@@ -717,6 +1023,16 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   Run. A firmware file written again ran from 0 within 250 to 300 ms, and
   a board file written again with a planted fault listed the fault 0.8 s
   later, the copper drawn anew in between.
+- Measured on 2026-11-29 on the same machine, through the command, with
+  the engine's own microcontroller: the board of criterion 23 ran its
+  0.5 s in 0.19 s of the machine's, the board of criterion 26 its 0.1 s
+  in 0.13 s, of which 0.1 s is the engine being loaded. The first
+  transfer went out 13 millionths of a second after the start, a start
+  took 10 and an address or a byte 90, and the three transfers were over
+  after 0.775 thousandths. Of the text sent at 0.3 s, each character
+  arrived 1.04 thousandths of a second after the one before, at 9600
+  baud, and the chip began to send it back within the next hundredth of
+  a thousandth.
 - Measured on 2026-11-29 on the same machine, with logic. The runner
   alone, in Node, with pieces of a thousandth of a second: the counter of
   criterion 14 at 1 kHz ran 20 s of its time in 0.03 s; the board of

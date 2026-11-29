@@ -7,6 +7,7 @@ import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, join, resolve } from '../../../base/common/path.js';
 import { encodeBaseHalfWorldPng } from '../../basehalfWorlds/common/basehalfWorldPng.js';
+import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIPS } from '../common/basehalfBoardCircuit.js';
 import { baseHalfBoardCircuitOf } from '../common/basehalfBoardCircuitOf.js';
 import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoardEngine.js';
 import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
@@ -16,7 +17,7 @@ import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '..
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
-import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, baseHalfBoardClockEdges, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, baseHalfBoardClockEdges, IBaseHalfBoardPress, IBaseHalfBoardSend, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
 import { gatherBaseHalfWorldShared } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_NOTHING_TO_RUN, BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles, readBaseHalfBoardNetlists } from '../common/basehalfBoardRunFiles.js';
@@ -43,7 +44,7 @@ type Request =
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[] };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly IBaseHalfBoardSend[]; readonly analog: ReadonlyMap<string, number> };
 
 class RequestError extends Error { }
 
@@ -60,7 +61,7 @@ const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
-	run: ['run', 'for', 'firmware', 'press', 'watch']
+	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog']
 };
 
 function pictureName(out: unknown): string {
@@ -138,7 +139,25 @@ function parseRequest(argument: string): Request {
 		if (!Array.isArray(watch) || watch.length > 32 || !watch.every(one => typeof one === 'string' && one.length > 0)) {
 			throw new RequestError('"watch" is what is watched as it changes, 32 names at most: nets by their names, and signals of logic as "PART.signal": ["LED", "U3.count"].');
 		}
-		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[] };
+		const serial = fields['serial'] ?? [];
+		const sends = (one: unknown): one is { at: number; text: string } => typeof one === 'object' && one !== null
+			&& typeof (one as { at?: unknown }).at === 'number' && (one as { at: number }).at >= 0
+			&& typeof (one as { text?: unknown }).text === 'string' && (one as { text: string }).text.length > 0;
+		if (!Array.isArray(serial) || !serial.every(sends)) {
+			throw new RequestError('"serial" is a list of texts sent to the microcontroller\'s serial input, each with when, in seconds: [{"at": 0.2, "text": "on\\n"}].');
+		}
+		for (const one of serial) {
+			const wide = [...one.text].find(letter => letter.charCodeAt(0) > 0xff || letter.length > 1);
+			if (wide !== undefined) {
+				throw new RequestError(`"serial" sends each character as one byte, by its code, and "${wide}" in ${JSON.stringify(one.text)} has a code above 255.`);
+			}
+		}
+		const analog = fields['analog'] ?? {};
+		if (typeof analog !== 'object' || analog === null || Array.isArray(analog) || !Object.values(analog).every(volts => typeof volts === 'number' && volts >= 0 && Number.isFinite(volts))) {
+			throw new RequestError('"analog" gives voltages to pins the microcontroller measures, each as "PART.PIN" with its volts, 0 or more: {"U1.PC0": 1.65}.');
+		}
+		const sent = serial.map(one => ({ at: one.at, text: one.text }));
+		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)) };
 	}
 	const out = fields['out'];
 	if (kind === 'export') {
@@ -275,6 +294,25 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 				return { exitCode: 1, output: { ok: false, error: `"${press.part}" is no button of the board: a part that is pressed has the model "button".` } };
 			}
 		}
+		// Text is sent to a chip that has a serial port, and a voltage is given to a pin the chip measures.
+		const chipKind = chip?.model?.is === 'chip' ? chip.model.chip : undefined;
+		if (request.serial.length > 0 && (!chipKind || !BASEHALF_BOARD_CHIP_PINS[chipKind].serial)) {
+			const have = BASEHALF_BOARD_CHIPS.filter(kind => BASEHALF_BOARD_CHIP_PINS[kind].serial);
+			const error = chipKind
+				? `"serial" sends text to the serial input of the microcontroller, and an ${chipKind} has no serial port of its own: ${have.join(', ')} ${have.length === 1 ? 'has' : 'have'} one.`
+				: '"serial" sends text to the serial input of the microcontroller, and the board has no microcontroller.';
+			return { exitCode: 1, output: { ok: false, error } };
+		}
+		for (const pin of request.analog.keys()) {
+			const measured = chipKind ? BASEHALF_BOARD_CHIP_PINS[chipKind].analog : [];
+			const dot = pin.indexOf('.');
+			if (!chip || !chipKind) {
+				return { exitCode: 1, output: { ok: false, error: `"analog" gives "${pin}" a voltage, and the board has no microcontroller to measure it.` } };
+			}
+			if (dot <= 0 || pin.slice(0, dot) !== chip.name || !measured.includes(pin.slice(dot + 1))) {
+				return { exitCode: 1, output: { ok: false, error: `"analog" gives "${pin}" a voltage, and it is no pin that the microcontroller measures: "${chip.name}", an ${chipKind}, measures ${measured.map(name => `${chip.name}.${name}`).join(', ')}.` } };
+			}
+		}
 		// The netlist of each logic part is taken from the board's folder, as its firmware is: each file is read once.
 		const files = new Map<string, BaseHalfBoardNetlistFile>();
 		for (const netlist of baseHalfBoardNetlistFiles(reading.board)) {
@@ -327,7 +365,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			firmware = read.bytes;
 		}
 		try {
-			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses }, { netlists, watch: request.watch });
+			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial: request.serial, analog: request.analog }, { netlists, watch: request.watch });
 			return { exitCode: ran.ok ? 0 : 1, output: ran };
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };

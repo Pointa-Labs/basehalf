@@ -8,7 +8,7 @@ import { BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalf
 import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardRules } from './basehalfBoardFormat.js';
-import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel } from './basehalfBoardCircuit.js';
 import { baseHalfBoardOutlinePolygon } from './basehalfBoardGeometry.js';
 
 /**
@@ -30,6 +30,17 @@ type Fields = BaseHalfWorldFileFields;
 interface IPartPins {
 	readonly pads: ReadonlySet<string>;
 	readonly names: ReadonlyMap<string, string>;
+}
+
+/** A whole number that is not less than 0, as a number or as a text in tens or in sixteens (`"0x48"`): nothing for anything else. */
+function wholeOf(value: unknown): number | undefined {
+	if (typeof value === 'number') {
+		return Number.isInteger(value) && value >= 0 ? value : undefined;
+	}
+	if (typeof value === 'string' && /^(0[xX][0-9a-fA-F]+|[0-9]+)$/.test(value)) {
+		return Number(value);
+	}
+	return undefined;
 }
 
 function quoted(values: Iterable<string>): string {
@@ -417,7 +428,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'reset', 'logic', ...BASEHALF_BOARD_CHIPS];
+		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -426,7 +437,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		} else if (node.type === 'object') {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
-			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], button: ['between'], clock: ['hertz'], reset: ['seconds'], logic: ['netlist', 'top'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
+			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], button: ['between'], clock: ['hertz'], reset: ['seconds'], logic: ['netlist', 'top'], i2c: ['address', 'registers'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
 				return undefined;
@@ -481,6 +492,35 @@ class BoardReader extends BaseHalfWorldFileReader {
 					return this.fail(`${path}.top`, topNode, '"top" is the name of the module that is run, where the netlist has several.');
 				}
 				return needs(['VCC', 'GND'], 'Logic') ? { is, netlist: netlistNode.value, top: topNode?.value } : undefined;
+			}
+			case 'i2c': {
+				const example = '{ "is": "i2c", "address": 72, "registers": { "0": 25 } }';
+				const addressNode = fields?.get('address');
+				if (!addressNode) {
+					return this.fail(path, node, `A part on the I2C bus says its address: ${example}.`);
+				}
+				const address = wholeOf(addressNode.value);
+				if (address === undefined || address < BASEHALF_BOARD_I2C_ADDRESS_LEAST || address > BASEHALF_BOARD_I2C_ADDRESS_MOST) {
+					return this.fail(`${path}.address`, addressNode, `"address" is the seven bits of the part's address, from ${BASEHALF_BOARD_I2C_ADDRESS_LEAST} to ${BASEHALF_BOARD_I2C_ADDRESS_MOST}, as a number or as a text in sixteens ("0x48")${address !== undefined && address > BASEHALF_BOARD_I2C_ADDRESS_MOST && address <= 0xff ? `; ${address} may be the eight bits a data sheet prints, with the bit for read or write: the seven bits are ${address >> 1}` : ''}.`);
+				}
+				const registers = new Map<number, number>();
+				const registersNode = fields?.get('registers');
+				if (registersNode && registersNode.type !== 'object') {
+					return this.fail(`${path}.registers`, registersNode, `"registers" is what the part's registers hold at the start, each by its number: ${example}.`);
+				}
+				for (const property of registersNode?.children ?? []) {
+					const key = String(property.children?.[0]?.value);
+					const valueNode = property.children?.[1];
+					const register = wholeOf(key), value = wholeOf(valueNode?.value);
+					if (register === undefined || register > 0xff || registers.has(register)) {
+						return this.fail(`${path}.registers.${key}`, property, register !== undefined && registers.has(register) ? `The register ${register} is given twice.` : `A register is named by its number from 0 to 255, in tens or in sixteens ("0x0F"); "${key}" is neither.`);
+					}
+					if (value === undefined || value > 0xff) {
+						return this.fail(`${path}.registers.${key}`, valueNode ?? property, 'A register holds one byte: a whole number from 0 to 255, or a text in sixteens ("0x80").');
+					}
+					registers.set(register, value);
+				}
+				return needs(BASEHALF_BOARD_MODEL_PINS.i2c, 'A part on the I2C bus') ? { is, address, registers } : undefined;
 			}
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');

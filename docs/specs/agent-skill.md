@@ -47,8 +47,8 @@ Related: [agent launch context](agent-launch-context.md),
 version 19, 2026-11-29, D161: worlds, the format of a world file, and
 `basehalf --world`; version 20, 2026-11-29, D162: boards, the format of a
 board file, and `basehalf --board`, for worlds what two agents who
-built parts from the text alone had to guess or could not do, and D163:
-running a board)
+built parts from the text alone had to guess or could not do, D163:
+running a board, and D165: the buses of a board that is run)
 
 ## Problem
 
@@ -281,7 +281,15 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     and the command that writes the netlist it runs, how ports are pins,
     that a register is unknown until it is reset, what is refused, the
     `reset` part, what a register sees of two changes at one moment,
-    `watch`, and that a fast clock falls behind real time in the view.
+    `watch`, and that a fast clock falls behind real time in the view;
+    and the buses: the `i2c` model with its address and its registers
+    and how a part answers by them, that a display is that part and its
+    traffic is read from the report, which pins the chip's own bus
+    hardware is on and that a bus made by toggling pins is not decoded,
+    the pull-ups, `i2c`, `spi`, and `devices` in the report, the three
+    findings of a bus, `serial` in the request with `serialIn`, and
+    `analog` with what a pin reads and the note for a pin that was given
+    no voltage.
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500

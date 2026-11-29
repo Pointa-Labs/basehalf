@@ -296,6 +296,8 @@ suite('BaseHalfAgentSkill', () => {
 				// Running a board (board running, "The command for agents").
 				'`model`', '"supply"', '`regulator`', '`resistor`', '`button`', '`led`', '`atmega328p`', '`attiny85`', '`clock`', '`firmware`', 'no compiler',
 				'"between": [1, 3]', '"volts": 3.3', 'Two pads may have one `pin`', 'pieces follow one another', 'a field of its own beside `outline`', '"run"', '"for": 2', '"press"', '`serial`', '`lights`', '`nets`', '`conflict`', '`floating`', '`no power`', '`unknown`', '`no resistor`', 'not whether that is what was wanted', '"rises": 0', '`presses`', '`unsettled`',
+				// The buses, the serial input, and what the chip measures (board running, "The buses").
+				'"is": "i2c"', '"address": 72', '`registers`', '"0x48"', 'halve it', 'sets a pointer to a register', 'A display on I2C is the same part', '`devices`', '`written`', '`transfers`', '`acknowledged`', '`acks`', '`spi`', '`no pull-up`', '`not on the bus`', '`same address`', 'toggling pins is not decoded', '"serial": [{ "at": 0.2, "text": "on\\n" }]', '`serialIn`', '`taken`', '"analog": { "U1.PC0": 1.65 }', 'reads 337 of 1024', '`note`', 'that is no finding',
 				// Logic of one's own (board running, "Logic of one's own").
 				'"is": "clock"', '"is": "logic"', '`netlist`', 'write_json', '@yowasp/yosys', 'runYosys', '`led_i`', 'no synthesizer', 'unknown until it is reset', 'A latch', '"watch": ["LED", "U3.count"]', '`watched`', '"seconds": 0.01', 'first rises after half a period', 'sees the old level'
 			].filter(word => !section.includes(word)),

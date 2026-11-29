@@ -26,6 +26,8 @@ const TRAY_PATH = `${FOLDER}/tray.world.json`;
 const RUNNING_PATH = `${FOLDER}/running.board.json`;
 const FIRMWARE_PATH = `${FOLDER}/running.hex`;
 const COUNTER_PATH = `${FOLDER}/counter.board.json`;
+const SENSOR_PATH = `${FOLDER}/sensor.board.json`;
+const SENSOR_FIRMWARE_PATH = `${FOLDER}/sensor.hex`;
 const NETLIST_PATH = `${FOLDER}/counter.json`;
 /** Criterion 7: how long a change of the file may take to show on its card, in milliseconds. */
 const FOLLOW_LIMIT_MS = 3000;
@@ -781,6 +783,121 @@ export async function assertBoardRunsInItsView(page) {
 	await page.mouse.click(...await placeInWindow(page, -3, -7));
 	await waitForReading(() => readRun(page), read => read.selected.join(' | ') === 'SW1', 'a click on the button of a board that does not run to select it', 10_000);
 	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
+}
+
+/**
+ * A board with a part on a bus: an ATmega328P with a sensor at the address 72 on its I2C bus. It is the board of the
+ * engine's own test of the buses (platform/basehalfBoards/test/node/basehalfBoardBusRunning.test.ts). `pulled` says
+ * whether the two resistors lead from the lines of the bus to the supply, or from the supply to nothing.
+ */
+const sensorBoard = pulled => `{
+	"board": 1,
+	"outline": { "rect": [50, 34], "round": 2 },
+	"parts": [
+		{ "name": "J1", "footprint": "pinrow2", "at": [-21, 0], "rotate": 90, "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VCC": 5, "GND": 0 } } },
+		{ "name": "U1", "footprint": "tqfp32", "at": [0, 0], "value": "ATmega328P",
+			"pins": { "GND": 3, "VCC": 4, "PB5": 17, "PC4": 27, "PC5": 28, "PD0": 30, "PD1": 31 },
+			"model": { "is": "atmega328p", "clock": 16000000, "firmware": "sensor.hex" } },
+		{ "name": "R1", "footprint": "0603", "at": [12, 10], "value": "330", "model": "resistor" },
+		{ "name": "D1", "footprint": "0603", "at": [16, 10], "pins": { "A": 1, "K": 2 }, "model": "led" },
+		{ "name": "U3", "footprint": "soic8", "at": [14, -6], "value": "sensor",
+			"pins": { "SDA": 1, "SCL": 2, "GND": 4, "VCC": 8 },
+			"model": { "is": "i2c", "address": 72, "registers": { "0": 3, "1": "0x80" } } },
+		{ "name": "R4", "footprint": "0603", "at": [6, -12], "value": "4k7", "model": "resistor" },
+		{ "name": "R5", "footprint": "0603", "at": [10, -12], "value": "4k7", "model": "resistor" },
+		{ "name": "TP1", "footprint": "pinrow2", "at": [-12, 12], "value": "serial" }
+	],
+	"nets": [
+		{ "name": "5V", "pins": ["J1.VCC", "U1.VCC", "U3.VCC", "R4.1", "R5.1"] },
+		{ "name": "GND", "pins": ["J1.GND", "U1.GND", "D1.K", "U3.GND"] },
+		{ "name": "LED", "pins": ["U1.PB5", "R1.1"] },
+		{ "name": "LED_A", "pins": ["R1.2", "D1.A"] },
+		{ "name": "SDA", "pins": ["U1.PC4", "U3.SDA"${pulled ? ', "R4.2"' : ''}] },
+		{ "name": "SCL", "pins": ["U1.PC5", "U3.SCL"${pulled ? ', "R5.2"' : ''}] },
+		{ "name": "RX", "pins": ["U1.PD0", "TP1.1"] },
+		{ "name": "TX", "pins": ["U1.PD1", "TP1.2"] }
+	]
+}
+`;
+
+/**
+ * Its firmware, 214 bytes, as the file a compiler writes (platform/basehalfBoards/test/common/basehalfBoardTestFirmware.ts
+ * says what it does): it reads two registers of the part at 72 on the I2C bus, writes one back, and blinks PB5.
+ */
+const SENSOR_FIRMWARE = [
+	':100000000FEF0DBF08E00EBF259A00E00093C5007A',
+	':1000100007E60093C40008E10093C10006E00093E6',
+	':10002000C20008E40093B80040E03DD000E93DD0B4',
+	':100030002091B900287F283199F400E036D033D0E0',
+	':1000400001E933D014EC3BD0402F14E838D0502FC6',
+	':100050002AD000E92AD002E028D0052F039525D028',
+	':1000600004E90093BC002091BC0024FDFCCF40308B',
+	':1000700031F02D9A28D02D9826D04A95F8CF20918E',
+	':10008000C00027FFFCCF0091C600013618F00B37E7',
+	':1000900008F4005201D0F3CF2091C00025FFFCCF1F',
+	':1000A0000093C600089514EA03C00093BB0014E84F',
+	':1000B0001093BC002091BC0027FFFCCF0895F8DF0F',
+	':1000C0000091BB00089580E09AEFA0E0815090403D',
+	':0600D000A040E1F70895D5',
+	':00000001FF'
+].join('\n');
+
+/**
+ * Running a board, criteria 24 and 30: in the view of a board whose I2C bus has no resistor on its lines, the strip lists
+ * `no pull-up` for each line when the firmware begins its first transfer, and a click on a line rings the pad of the
+ * chip's pin. With the board file written again with the two resistors on the lines, the run starts again and nothing
+ * is found. The engine's own microcontroller runs the firmware with its bus hardware, in the window's worker.
+ */
+export async function assertBoardRunSaysWhatIsWrongOnItsBus(page) {
+	fs.writeFileSync(path.join(workspacePath, SENSOR_FIRMWARE_PATH), SENSOR_FIRMWARE, 'utf8');
+	fs.writeFileSync(path.join(workspacePath, SENSOR_PATH), sensorBoard(false), 'utf8');
+	await cardOf(page, SENSOR_PATH).waitFor({ state: 'visible', timeout: 20_000 });
+	await waitForReading(() => readCard(page, SENSOR_PATH), read => read.state === 'picture' && read.source !== null, 'the card of the board with a sensor to show its picture', 120_000);
+	await cardOf(page, SENSOR_PATH).locator('.basehalf-canvas-card-board').dblclick();
+	await assertCardDetail(page, 'sensor.board.json');
+	await view(page).waitFor({ state: 'visible', timeout: 20_000 });
+	const opened = await waitForReading(() => readRun(page), read => read.state === 'built', 'the board with a sensor to be built', 60_000);
+	if (opened.control !== 'Run' || opened.run !== null || opened.problems.length > 0) {
+		throw new Error(`A board with a part on its bus has Run, and nothing is found before it runs: ${JSON.stringify(opened)}`);
+	}
+
+	const control = view(page).locator('[data-testid="board-run"]');
+	await control.click();
+	// The firmware begins its first transfer 13 millionths of a second after the start: both lines are found then.
+	const found = await waitForReading(() => readRun(page), read => read.run === 'running' && read.problems.length === 2 && read.time !== null && read.time > 3, 'the strip to list the two lines of the bus that nothing holds high', 30_000).catch(async error => {
+		throw new Error(`A run lists a line of the I2C bus without its pull-up in the strip: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	});
+	const line = pin => new RegExp(`${pin}, the (SDA|SCL) of the I2C bus, is on the net "(SDA|SCL)", which nothing holds high`);
+	if (!line('U1\\.PC4').test(found.problems[0]) || !line('U1\\.PC5').test(found.problems[1]) || found.said.length > 0) {
+		throw new Error(`The lines are in the words of the command's findings, each at the chip's pin: ${JSON.stringify(found)}`);
+	}
+	// A click on the first line rings the pad of the chip's pin: U1 stands at [0, 0], and its pads are within 6 mm of that.
+	await view(page).locator('button.basehalf-board-view-problem').first().click();
+	const ringed = await waitForReading(() => readRun(page), read => read.ring !== null, 'a click on the line to ring the pad of the chip\'s pin', 10_000);
+	const [ringX, ringY] = ringed.ring.split(' ').map(Number);
+	if (!(Math.abs(ringX) < 6 && Math.abs(ringY) < 6) || (Math.abs(ringX) < 0.001 && Math.abs(ringY) < 0.001)) {
+		throw new Error(`The ring is around the pad of the pin of the bus, and not around the middle of the chip: ${JSON.stringify(ringed)}`);
+	}
+
+	// An agent puts the two resistors on the lines: the run starts again from 0, and nothing is found.
+	const before = await readRun(page);
+	fs.writeFileSync(path.join(workspacePath, SENSOR_PATH), sensorBoard(true), 'utf8');
+	const right = await waitForReading(() => readRun(page), read => read.run === 'running' && read.problems.length === 0 && read.time !== null && read.time < before.time - 0.5, 'the run to start again with the resistors on the lines, and to find nothing', 30_000).catch(async error => {
+		throw new Error(`A board file written again with its pull-ups starts the run again, with no finding: ${JSON.stringify({ before, now: await readRun(page) })}`, { cause: error });
+	});
+	if (right.ring !== null) {
+		throw new Error(`The ring of a finding goes with the new start: ${JSON.stringify(right)}`);
+	}
+	await page.waitForTimeout(500);
+	const still = await readRun(page);
+	if (still.problems.length > 0 || still.run !== 'running') {
+		throw new Error(`A bus with its pull-ups and its part has no finding while it runs: ${JSON.stringify(still)}`);
+	}
+
+	await control.click();
+	await waitForReading(() => readRun(page), read => read.run === 'off', 'Stop to end the run of the board with a sensor', 10_000);
 	await page.keyboard.press('Escape');
 	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
 }

@@ -5,7 +5,10 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { IBaseHalfBoardRunnerFinding } from '../../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import { baseHalfBoardCircuitOf } from '../../../../../platform/basehalfBoards/common/basehalfBoardCircuitOf.js';
+import { readBaseHalfBoard } from '../../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
+import { IBaseHalfBoardRunnerFinding, startBaseHalfBoardRun } from '../../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import {
 	addBaseHalfBoardSerial,
 	BASEHALF_BOARD_SERIAL_KEPT,
@@ -18,7 +21,7 @@ import {
 	baseHalfBoardSerialLabel,
 	baseHalfBoardSerialShown
 } from '../../common/basehalfBoardRunState.js';
-import { TEST_BOTH_BOARD_TEXT, TEST_LOGIC_BOARD_TEXT, TEST_RUN_BOARD_TEXT, testBoard } from './basehalfBoardTestData.js';
+import { TEST_BOTH_BOARD_TEXT, TEST_LOGIC_BOARD_TEXT, TEST_RUN_BOARD_TEXT, scriptedTestChip, testBoard } from './basehalfBoardTestData.js';
 
 suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -98,6 +101,49 @@ suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => 
 		]);
 		// Without a board in view the lines have no places.
 		assert.deepStrictEqual(baseHalfBoardRunProblems(undefined, 'U1', [finding('floating', 'U1.PB3', ['U1.PB3'])]), [{ id: 'run|floating|U1.PB3', text: 'floating at U1.PB3' }]);
+	});
+
+	test('the findings of a bus are lines like the others: a line without its pull-up at the chip\'s pin, a part that is not on the bus at its pin, and two parts with one address at the second (D165)', () => {
+		// An ATmega328P with three parts at one address on its I2C bus, no resistor on either line, and the two lines of U3 swapped.
+		const part = (name: string, x: number, y: number) => `{ "name": "${name}", "footprint": "sot223", "at": [${x}, ${y}], "pins": { "SDA": 1, "SCL": 2, "GND": 3, "VCC": 4 }, "model": { "is": "i2c", "address": 72 } }`;
+		const text = `{
+			"board": 1,
+			"outline": { "rect": [60, 40] },
+			"parts": [
+				{ "name": "J1", "footprint": "pinrow2", "at": [-25, 0], "rotate": 90, "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VCC": 5, "GND": 0 } } },
+				{ "name": "U1", "footprint": "sot223", "at": [-10, 0], "pins": { "GND": 1, "PC4": 2, "PC5": 3, "VCC": 4 }, "model": { "is": "atmega328p", "clock": 1000, "firmware": "build/main.hex" } },
+				${part('U3', 5, 12)}, ${part('U4', 5, 0)}, ${part('U5', 5, -12)}
+			],
+			"nets": [
+				{ "name": "5V", "pins": ["J1.VCC", "U1.VCC", "U3.VCC", "U4.VCC", "U5.VCC"] },
+				{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U3.GND", "U4.GND", "U5.GND"] },
+				{ "name": "SDA", "pins": ["U1.PC4", "U3.SCL", "U4.SDA", "U5.SDA"] },
+				{ "name": "SCL", "pins": ["U1.PC5", "U3.SDA", "U4.SCL", "U5.SCL"] }
+			]
+		}`;
+		const bus = testBoard({ nets: [] }, text);
+		const runner = startBaseHalfBoardRun(baseHalfBoardCircuitOf(readBaseHalfBoard(text, testFootprints).board!), new Uint8Array(4), scriptedTestChip([{
+			at: 100, does: events => {
+				events.i2cStart(100000);
+				events.i2cAddress(72, true);
+				events.i2cStop();
+			}
+		}]));
+		const pad = (name: string) => bus.layout.pads.find(candidate => candidate.name === name)!.at;
+		const lines = () => baseHalfBoardRunProblems(bus, 'U1', runner.findings).map(problem => [problem.id, problem.at, problem.side, problem.text.slice(0, 40)]);
+		// Before the board runs: what is wrong with the parts.
+		const before = [
+			['run|not on the bus|U3.SDA', pad('U3.SDA'), 'top', 'The two lines of "U3" are swapped: its S'],
+			['run|same address|U5', [5, -12], 'top', '"U5" and "U4" both have the address 72 (']
+		];
+		assert.deepStrictEqual(lines(), before);
+		// When the firmware begins its first transfer: the two lines, each at the chip's pin.
+		runner.advance(0.2);
+		assert.deepStrictEqual(lines(), [
+			...before,
+			['run|no pull-up|U1.PC4', pad('U1.PC4'), 'top', 'U1.PC4, the SDA of the I2C bus, is on th'],
+			['run|no pull-up|U1.PC5', pad('U1.PC5'), 'top', 'U1.PC5, the SCL of the I2C bus, is on th']
+		]);
 	});
 
 	test('what is not known of a logic part is a line that says how many of its outputs, and why in the runner\'s sentence, with the middle of the part as its place', () => {

@@ -10,7 +10,7 @@ import { layOutBaseHalfBoard } from '../../../../../platform/basehalfBoards/comm
 import { readBaseHalfBoard } from '../../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import { BaseHalfBoardPinState } from '../../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
-import { BaseHalfBoardChipMaker, IBaseHalfBoardChip } from '../../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import { BaseHalfBoardChipMaker, IBaseHalfBoardChip, IBaseHalfBoardChipEvents } from '../../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { IBaseHalfBoardBuiltData, baseHalfBoardPartData } from '../../common/basehalfBoardWorkerProtocol.js';
 
 /**
@@ -192,12 +192,13 @@ export const TEST_BOTH_BOARD_TEXT = `{
 	]
 }`;
 
-/** One step of a microcontroller that a test plays: at a cycle, what its pins do, which it reads, and what it sends. */
+/** One step of a microcontroller that a test plays: at a cycle, what its pins do, which it reads, what it sends, and what its bus hardware does, which is told the events. */
 export interface IScriptedChipStep {
 	readonly at: number;
 	readonly pins?: Readonly<Record<string, BaseHalfBoardPinState>>;
 	readonly read?: readonly string[];
 	readonly send?: string;
+	readonly does?: (events: IBaseHalfBoardChipEvents) => void;
 }
 
 /**
@@ -239,6 +240,7 @@ export function scriptedTestChip(script: readonly IScriptedChipStep[], more: { r
 					for (const letter of step.send ?? '') {
 						events.serial('PB1', 9600, letter.charCodeAt(0));
 					}
+					step.does?.(events);
 				}
 				if (more.mirror && more.every) {
 					for (looked = Math.max(looked, more.every); looked <= until; looked += more.every) {

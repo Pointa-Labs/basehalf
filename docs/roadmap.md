@@ -340,7 +340,7 @@ card and in its view. A part is a solid, a board is a board with its copper,
 and a board with a microcontroller runs its firmware.
 The owning specifications are [worlds](specs/worlds.md) (D161),
 [boards](specs/boards.md) (D162), and
-[running a board](specs/board-running.md) (D163, D164).
+[running a board](specs/board-running.md) (D163, D164, D165).
 
 Done means:
 
@@ -366,9 +366,15 @@ world view with changes by hand, and the board view are built; shared
 sizes are in the commands and in the window; a run is in the command and
 in the board view. Logic of one's own (D164), as the gates a synthesizer
 wrote, runs on a board in the command and in the board view, beside the
-microcontroller or without one.
-Not started, each with its own part of a specification first: parts on a
-bus and analog parts in a run, a second family of microcontrollers, logic
+microcontroller or without one. A run knows the buses at the level of
+bytes (D165): the traffic of the chip's I2C and SPI hardware, a part on
+the I2C bus as an address with registers, text sent to the serial input,
+and voltages given to the pins the chip measures, in the command; the
+board view shows the findings of a bus.
+Not started, each with its own part of a specification first: the lines
+of a bus moved bit by bit and a part on the SPI bus, the traffic of a bus
+and text and voltages given in the board view, voltages and currents in a
+run, a second family of microcontrollers, logic
 as a bit file and as silicon, joints and motion over time in a world, and
 files of other tools brought in.
 
