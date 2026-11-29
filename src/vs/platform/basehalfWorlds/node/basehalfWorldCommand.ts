@@ -60,7 +60,7 @@ interface ISet {
 }
 
 type Request = ISet & (
-	| { readonly kind: 'check'; readonly file: string; readonly near: number | undefined; readonly faces: string | undefined; readonly vary: IVary | undefined; readonly gaps: readonly (readonly [string, string])[] | undefined }
+	| { readonly kind: 'check'; readonly file: string; readonly near: number | undefined; readonly thin: number | undefined; readonly faces: string | undefined; readonly vary: IVary | undefined; readonly gaps: readonly (readonly [string, string])[] | undefined }
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly view: BaseHalfWorldView; readonly size: readonly [number, number]; readonly chosen: IChosen; readonly section: ISection | undefined }
 	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined; readonly section: ISection | undefined });
 
@@ -119,7 +119,7 @@ function parseRequest(argument: string): Request {
 	}
 	const kind = kinds[0];
 	const allowed: Record<typeof kind, readonly string[]> = {
-		check: ['check', 'near', 'faces', 'gaps', 'set', 'vary'],
+		check: ['check', 'near', 'thin', 'faces', 'gaps', 'set', 'vary'],
 		picture: ['picture', 'out', 'view', 'size', 'objects', 'hide', 'section', 'set'],
 		export: ['export', 'out', 'objects', 'hide', 'tolerance', 'section', 'set']
 	};
@@ -172,7 +172,11 @@ function parseRequest(argument: string): Request {
 			}
 			gaps = pairs as [string, string][];
 		}
-		return { kind, file, near, faces, set, vary, gaps };
+		const thin = fields['thin'];
+		if (thin !== undefined && !(typeof thin === 'number' && thin > 0 && thin <= 100)) {
+			throw new RequestError('"thin" is a thickness in millimetres, more than 0 and at most 100: the walls of each object that are thinner are listed.');
+		}
+		return { kind, file, near, thin, faces, set, vary, gaps };
 	}
 	const out = fields['out'];
 	const extensions = kind === 'picture' ? ['.png'] : ['.step', '.stp', '.stl', '.usda', '.dxf'];
@@ -294,7 +298,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			}
 			let report: ReturnType<typeof baseHalfWorldReport>;
 			try {
-				report = baseHalfWorldReport(build, builder, { near: request.near, faces: request.faces, gaps: request.gaps });
+				report = baseHalfWorldReport(build, builder, { near: request.near, thin: request.thin, faces: request.faces, gaps: request.gaps });
 			} catch (error) {
 				if (error instanceof BaseHalfWorldGapError) {
 					return { exitCode: 1, output: { ok: false, error: error.message } };

@@ -687,6 +687,28 @@ does not say the gap is there.
   that names nothing is refused in words. With `vary`, every pose has its
   `gaps`.
 
+## How thin a body is
+
+A part that is printed or moulded has walls that the process can make. A
+body that is one closed piece says nothing of that: a pocket may leave a
+floor of a tenth of a millimetre.
+
+- A report asked for with `"thin": d` lists `thin`: for each object, each
+  wall that is thinner than `d` millimetres, the thinnest first: the two
+  faces it lies between, by their names, its `thickness` at its thinnest,
+  and the point `at` the middle of the wall there. A wall is what lies
+  between a point of the body's surface and the point where a straight line
+  from it into the body, square to the surface, leaves the body again.
+- It is measured on the body's mesh, from several points of each triangle:
+  a flat wall is true to a thousandth of a millimetre, and a round one to
+  twice how near the mesh lies to the body, a tenth of a millimetre for a
+  usual part. A wedge is thin at its edge by this measure, and a rod
+  thinner than `d` is a wall between its own face and itself.
+- At most 20 walls of an object are listed, and `thinWalls` has their
+  count where there are more. `d` is more than 0 and at most 100.
+- A wall in this list does not make a world not `ok`: how thin a wall may
+  be is for whoever makes the part to say.
+
 ## The command for agents
 
 An agent runs the engine without the window, on the files of the folder it

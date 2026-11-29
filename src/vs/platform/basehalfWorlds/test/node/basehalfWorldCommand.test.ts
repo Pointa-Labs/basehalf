@@ -379,7 +379,7 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.strictEqual(await error({}), usage);
 		assert.strictEqual(await error({ check: 'a.world.json', export: 'a.world.json' }), usage);
 		assert.strictEqual(await error({ check: 'enclosure.json' }), '"check" names a world file, whose name ends in .world.json.');
-		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check", "near", "faces", "gaps", "set", "vary".');
+		assert.strictEqual(await error({ check: 'enclosure.world.json', out: 'a.png' }), '"out" does not go with "check". Its fields are "check", "near", "thin", "faces", "gaps", "set", "vary".');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'copy.world.json' }), '"out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await error({ picture: 'enclosure.world.json', out: 'a.png', view: 'under' }), '"view" is one of "iso", "below", "front", "back", "left", "right", "top", "bottom".');

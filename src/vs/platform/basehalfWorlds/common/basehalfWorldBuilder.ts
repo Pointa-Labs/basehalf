@@ -9,6 +9,7 @@ import { BASEHALF_WORLD_BOARD_COLOR, BASEHALF_WORLD_HOLE_REACH, BaseHalfWorldEdg
 import { BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
+import { baseHalfWorldThinWalls } from './basehalfWorldThin.js';
 
 /**
  * Builds the bodies of a world from its steps with the kernel
@@ -443,6 +444,23 @@ export class BaseHalfWorldBuilder {
 			}
 		}
 		return found;
+	}
+
+	/**
+	 * The walls of a built object that are thinner than `under`, the thinnest
+	 * first, each between two faces by their names (docs/specs/worlds.md,
+	 * "How thin a body is"). It is measured on a mesh that lies at least as
+	 * near to the body as a twentieth of what is asked.
+	 */
+	thin(object: IBaseHalfWorldBuiltObject, under: number): { readonly between: readonly [string, string]; readonly thickness: number; readonly at: BaseHalfWorldVec3 }[] {
+		const placed = this.placed.get(object.name);
+		if (!placed || placed.body !== object.body) {
+			return [];
+		}
+		const usual = usualTolerance(placed.bounds);
+		const mesh = under / 20 < usual ? this.kernel.mesh(placed.body, Math.max(0.001, under / 20)) : this.mesh(object)!;
+		const name = (face: number) => baseHalfWorldFaceNameText(placed.names[face][0]);
+		return baseHalfWorldThinWalls(mesh, under).map(wall => ({ between: [name(wall.faces[0]), name(wall.faces[1])], thickness: wall.thickness, at: [wall.at[0], wall.at[1], wall.at[2]] }));
 	}
 
 	/**
@@ -1159,6 +1177,8 @@ export interface IBaseHalfWorldReport {
 	readonly near?: readonly IBaseHalfWorldNear[];
 	/** The distances that were asked for, each with the two points it lies between. */
 	readonly gaps?: readonly IBaseHalfWorldGapFound[];
+	/** The walls thinner than was asked, object by object, when it was asked. */
+	readonly thin?: readonly { readonly object: string; readonly between: readonly [string, string]; readonly thickness: number; readonly at: BaseHalfWorldVec3; readonly thinWalls?: number }[];
 }
 
 /** What a report is asked to say beyond what it always says. */
@@ -1169,7 +1189,12 @@ export interface IBaseHalfWorldReportOptions {
 	readonly faces?: string;
 	/** Measures the least distance between each of these pairs of named things. */
 	readonly gaps?: readonly (readonly [string, string])[];
+	/** Lists the walls of each object that are thinner than this, in millimetres. */
+	readonly thin?: number;
 }
+
+/** The most thin walls of one object a report lists. */
+const THIN_MOST = 20;
 
 /** The report of a build, with the measures of each body and the objects that share space. */
 export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHalfWorldBuilder, options: IBaseHalfWorldReportOptions = {}): IBaseHalfWorldReport {
@@ -1211,6 +1236,15 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 			};
 		}),
 		interferences,
+		...(options.thin !== undefined ? {
+			thin: build.objects.flatMap(object => {
+				const walls = object.body !== undefined ? builder.thin(object, options.thin!) : [];
+				return walls.slice(0, THIN_MOST).map((wall, index) => ({
+					object: object.name, between: wall.between, thickness: round(wall.thickness), at: wall.at.map(round) as unknown as BaseHalfWorldVec3,
+					...(index === 0 && walls.length > THIN_MOST ? { thinWalls: walls.length } : {})
+				}));
+			})
+		} : {}),
 		...(options.near !== undefined ? { near: builder.near(build, options.near).map(pair => ({ a: pair.a, b: pair.b, distance: round(pair.distance) })) } : {}),
 		...(options.gaps ? { gaps: options.gaps.map(([a, b]) => { const found = builder.gap(build, a, b); return { a, b, distance: round(found.distance), from: found.from.map(round) as unknown as BaseHalfWorldVec3, to: found.to.map(round) as unknown as BaseHalfWorldVec3 }; }) } : {})
 	};

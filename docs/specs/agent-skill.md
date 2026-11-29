@@ -255,7 +255,8 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    `faces` of `check`; the directions of the views, `objects`, `hide`, and
    `section` of `picture`, and that a failed world is drawn as far as it
    built; `tolerance` of an `.stl`; the flat outline at a section as a
-   `.dxf`; and what `picture` and `export` print.
+   `.dxf`; `thin` of `check`, the walls thinner than a part's process
+   makes; and what `picture` and `export` print.
 10. **Boards.** A file whose name ends in `.board.json` is a circuit board
     ([boards](boards.md)): that the file holds parts, where they stand, and
     nets, and no trace, and that the engine draws the copper and checks it;
