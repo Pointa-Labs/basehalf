@@ -13,7 +13,7 @@ import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoar
 import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
 import { BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
-import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, BASEHALF_BOARD_KICAD_RULES_SUFFIX, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject, writeBaseHalfBoardKicadRules } from '../common/basehalfBoardKicadBoard.js';
+import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, BASEHALF_BOARD_KICAD_RULES_SUFFIX, baseHalfBoardKicadSideRules, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject, writeBaseHalfBoardKicadRules } from '../common/basehalfBoardKicadBoard.js';
 import { baseHalfBoardFootprintFileNames, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from '../common/basehalfBoardKicadFootprint.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
@@ -479,10 +479,11 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	if (isBaseHalfBoardKicadBoardName(request.out)) {
 		// A KiCad board is written for a board that builds, ok or not: what was not drawn is left for KiCad to show as connections to make.
 		const name = basename(request.out).slice(0, -BASEHALF_BOARD_KICAD_BOARD_SUFFIX.length);
-		// KiCad's own rules of the widths the nets ask, for a board whose nets ask some (D175).
-		const rules = writeBaseHalfBoardKicadRules(reading.board);
+		// KiCad's own rules of the widths the nets ask, for a board whose nets ask some (D175), and of the pads that a pour joins
+		// on one side and leaves on the other (D177).
+		const rules = writeBaseHalfBoardKicadRules(reading.board, baseHalfBoardKicadSideRules(build.layout, build.copper, build.check.joined ?? []));
 		const files = [
-			{ name: basename(request.out), text: writeBaseHalfBoardKicadBoard(reading.board, build.layout, build.copper, build.check.pours) },
+			{ name: basename(request.out), text: writeBaseHalfBoardKicadBoard(reading.board, build.layout, build.copper, build.check.joined) },
 			{ name: `${name}${BASEHALF_BOARD_KICAD_PROJECT_SUFFIX}`, text: writeBaseHalfBoardKicadProject(reading.board, name) },
 			...rules !== undefined ? [{ name: `${name}${BASEHALF_BOARD_KICAD_RULES_SUFFIX}`, text: rules }] : []
 		];

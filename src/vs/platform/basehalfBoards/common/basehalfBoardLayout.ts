@@ -93,6 +93,8 @@ export interface IBaseHalfBoardLaidPour {
 	readonly width: number;
 	/** The polygon the pour is poured within, or nothing for the whole board. */
 	readonly outline: readonly BaseHalfBoardVec2[] | undefined;
+	/** Whether it carries its net in place of traces (Boards, "A net carried by its pour", D177). */
+	readonly carries: boolean;
 }
 
 export interface IBaseHalfBoardLayout {
@@ -253,7 +255,7 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 		...board.pours && board.pours.length > 0 ? {
 			pours: board.pours.map(pour => ({
 				net: pour.net, sides: pour.sides, clearance: pour.clearance, thermal: pour.thermal, width: pour.width,
-				outline: pour.outline ? baseHalfBoardOutlinePolygon(pour.outline) : undefined
+				outline: pour.outline ? baseHalfBoardOutlinePolygon(pour.outline) : undefined, carries: pour.carries
 			}))
 		} : {}
 	};

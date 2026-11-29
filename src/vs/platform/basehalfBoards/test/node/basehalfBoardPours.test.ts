@@ -111,7 +111,7 @@ suite('BaseHalf boards: pours (D167)', function () {
 		const two = build(text, handCopper([fence([225, 315])]));
 		assert.deepStrictEqual([spokes(two), baseHalfBoardReport(two).pours?.[0].unreached], [[true, true, false, false], undefined]);
 		// The KiCad board gives the pad the pour leaves no connection to the zone, so that KiCad's own fill leaves it too, and no other pad.
-		const board = readBaseHalfBoardSexp(writeBaseHalfBoardKicadBoard(read(text), one.layout, one.copper, one.check.pours)).value!;
+		const board = readBaseHalfBoardSexp(writeBaseHalfBoardKicadBoard(read(text), one.layout, one.copper, one.check.joined)).value!;
 		const connections = baseHalfBoardSexpLists(board, 'footprint').flatMap(footprint => baseHalfBoardSexpLists(footprint, 'pad').map(pad => [
 			baseHalfBoardSexpAtoms(baseHalfBoardSexpLists(footprint, 'property').find(property => baseHalfBoardSexpAtoms(property)[0].atom === 'Reference')!)[1].atom,
 			baseHalfBoardSexpList(pad, 'zone_connect') ? baseHalfBoardSexpAtoms(baseHalfBoardSexpList(pad, 'zone_connect')!)[0].atom : undefined

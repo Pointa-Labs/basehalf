@@ -8,6 +8,7 @@ import { baseHalfBoardCopperLength, countBaseHalfBoardVias } from './basehalfBoa
 import { IBaseHalfBoardBuild } from './basehalfBoardEngine.js';
 import { BaseHalfBoardSide } from './basehalfBoardFormat.js';
 import { BaseHalfBoardReportBox, baseHalfBoardReportBox } from './basehalfBoardGeometry.js';
+import { baseHalfBoardPolygonArea } from './basehalfBoardPolygons.js';
 import { IBaseHalfBoardNote } from './basehalfBoardPrintedLines.js';
 
 /**
@@ -43,6 +44,11 @@ export interface IBaseHalfBoardReport {
 	 * board with pours.
 	 */
 	readonly pours?: readonly { readonly net: string; readonly side: BaseHalfBoardSide; readonly area: number; readonly islands: number; readonly removed: number; readonly unreached?: readonly string[] }[];
+	/**
+	 * Each pour that carries its net, with how the net's pads are joined to it, and the vias and the length of the
+	 * traces of its fanout: there only for a board with a carried net (Boards, "A net carried by its pour").
+	 */
+	readonly carried?: readonly IBaseHalfBoardCarriedReport[];
 	readonly findings: readonly IBaseHalfBoardFinding[];
 	/**
 	 * What is not wrong and will be read wrongly, each with the part it is
@@ -53,14 +59,38 @@ export interface IBaseHalfBoardReport {
 	readonly notes?: readonly IBaseHalfBoardNote[];
 }
 
+/** How a carried net is joined to the pour that carries it, as the report says it (Boards, "A net carried by its pour"). */
+export interface IBaseHalfBoardCarriedReport {
+	readonly net: string;
+	readonly side: BaseHalfBoardSide;
+	/** The count of the net's pads, of those the pour's copper touches, and of those joined to it through their vias. */
+	readonly pads: number;
+	readonly byPour: number;
+	readonly byVias: number;
+	/** The count of the fanout's vias, and the length of its traces in millimetres. */
+	readonly vias: number;
+	readonly length: number;
+	/** The pads that needed a via and found no place for one. */
+	readonly noRoom?: readonly string[];
+	/** The pads that no copper joins to the pour. */
+	readonly alone?: readonly string[];
+	/** The islands of the pour that are not one piece with the rest of the net, each with its box, its area, and the pads of its piece. */
+	readonly apart?: readonly { readonly box: BaseHalfBoardReportBox; readonly area: number; readonly pads: readonly string[] }[];
+}
+
 export function baseHalfBoardReport(build: IBaseHalfBoardBuild): IBaseHalfBoardReport {
 	const { check, copper, layout, routing } = build;
+	// The router's copper: that of every net that no pour carries. The fanout of a carried net is counted in `carried`.
+	const carriedNets = new Set((layout.pours ?? []).filter(pour => pour.carries).map(pour => pour.net));
+	const routed = carriedNets.size > 0 ? { ...copper, nets: copper.nets.filter(net => !carriedNets.has(net.net)) } : copper;
+	// Each pad once, by the name a finding gives it: two pads of one pin are one name.
+	const names = (pads: readonly number[]) => [...new Set(pads.map(pad => layout.pads[pad].name))];
 	return {
 		ok: routing.finished && check.findings.length === 0 && check.nets.every(net => net.connected),
 		parts: layout.parts.length,
 		nets: layout.nets.length,
-		vias: countBaseHalfBoardVias(copper),
-		copperLength: Number(baseHalfBoardCopperLength(copper).toFixed(3)),
+		vias: countBaseHalfBoardVias(routed),
+		copperLength: Number(baseHalfBoardCopperLength(routed).toFixed(3)),
 		box: baseHalfBoardReportBox(layout.outline),
 		...(routing.finished ? {} : { routing: routing.reason ?? 'The copper was not drawn to the end.' }),
 		connected: check.nets.map(net => net.connected ? { net: net.name, connected: true } : { net: net.name, connected: false, pieces: net.pieces }),
@@ -69,9 +99,30 @@ export function baseHalfBoardReport(build: IBaseHalfBoardBuild): IBaseHalfBoardR
 		places: layout.parts.map(part => ({ part: part.name, side: part.side, box: baseHalfBoardReportBox(part.body), ...(part.placed ? {} : { placed: false as const }) })),
 		...(copper.pours ? {
 			pours: copper.pours.map((pour, index) => {
-				// Each pad once, by the name a finding gives it: two pads of one pin are one name.
-				const unreached = [...new Set((check.pours?.[index] ?? []).map(pad => layout.pads[pad].name))];
+				const unreached = names(check.pours?.[index] ?? []);
 				return { net: pour.net, side: pour.side, area: pour.area, islands: pour.islands.length, removed: pour.removed, ...(unreached.length > 0 ? { unreached } : {}) };
+			})
+		} : {}),
+		...(check.carried && copper.pours ? {
+			carried: check.carried.map((one): IBaseHalfBoardCarriedReport => {
+				const pour = copper.pours![one.copper];
+				const own = copper.nets.find(net => net.net === pour.net);
+				const noRoom = names((build.fanout ?? []).filter(fanout => fanout.net === pour.net && !fanout.via).map(fanout => fanout.pad));
+				const alone = names(one.alone);
+				const apart = one.apart.map(island => ({
+					box: baseHalfBoardReportBox(pour.islands[island.island][0]),
+					area: Number(baseHalfBoardPolygonArea(pour.islands[island.island]).toFixed(3)),
+					pads: names(island.pads)
+				}));
+				return {
+					net: pour.net, side: pour.side,
+					pads: one.byPour.length + one.byVias.length + one.alone.length, byPour: one.byPour.length, byVias: one.byVias.length,
+					vias: own ? countBaseHalfBoardVias({ nets: [own] }) : 0,
+					length: own ? Number(baseHalfBoardCopperLength({ nets: [own] }).toFixed(3)) : 0,
+					...(noRoom.length > 0 ? { noRoom } : {}),
+					...(alone.length > 0 ? { alone } : {}),
+					...(apart.length > 0 ? { apart } : {})
+				};
 			})
 		} : {}),
 		findings: check.findings,

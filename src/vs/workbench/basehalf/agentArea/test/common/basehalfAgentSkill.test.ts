@@ -334,8 +334,13 @@ suite('BaseHalfAgentSkill', () => {
 				'{"footprint": "parts/usb_c.kicad_mod"}', '`left`', 'the drawing in the maker\'s datasheet', 'before you connect the part',
 				'"out": "kicad/main.kicad_pcb"', '`.kicad_pcb`', '`main.kicad_pro`', 'KiCad 8, 9, and 10 open it', 'more than two layers', 'not `ok` too', 'connections to make', 'fabrication layer',
 				// Pours (boards, "Pours").
-				'`pours`', '"pours": [{ "net": "GND", "side": "both" }]', 'ground plane', 'which is the usual', '`clearance`', 'four spokes', '`"thermal": false`', '`width` (0.25)', 'island', '`outline`', 'in the order of the list',
-				'Nets are still routed', '`unreached`', 'Such a pad is no finding', '`area`', '`islands`', '`removed`', 'under the traces', 'the pours with it', 'KiCad\'s zones',
+				'`pours`', '"pours": [{ "net": "GND", "side": "both" }]', 'ground plane', 'the usual is the bottom as a plane that carries ground', '`clearance`', 'four spokes', '`"thermal": false`', '`width` (0.25)', 'island', '`outline`', 'in the order of the list',
+				'adds copper and replaces no trace', '`unreached`', 'Such a pad is no finding', '`area`', '`islands`', '`removed`', 'under the traces', 'the pours with it', 'KiCad\'s zones',
+				// A net carried by its pour (boards, "A net carried by its pour", D177): when and how ground is carried, and what the report says then.
+				'"pours": [{ "net": "GND", "side": "bottom", "carries": true }, { "net": "GND", "side": "top" }]', '`"carries": true`', 'the router leaves that net out', 'a via beside it',
+				'the nearest place that keeps every rule', 'gets its via after the pours', 'Carry ground whenever the board has a ground plane', 'a net is carried by one pour, and a side carries one net',
+				'`carried`', '`byPour`', '`byVias`', 'not in the report\'s `vias` and `copperLength`', '`noRoom`', '`alone`', '`apart`', 'a `region` to picture',
+				'no connection to the zones of that side',
 				// The lines printed beside the parts, a light's mark, and the name of a footprint file's footprint in the list of parts (boards, "Printed lines", D171).
 				'`silkWidth` (the least width of a line printed beside a part, 0.15', 'as a factory prints them', 'nearer than 0.1 mm to a pad or a hole without copper', 'or lie off the board', 'an outline may come out in pieces',
 				'A light\'s cathode is the pad its footprint\'s printed lines mark', 'reads that mark as the cathode', '"pins": { "K": 1, "A": 2 }', '`led0603`', 'mark pad 2', 'The same holds for a diode',

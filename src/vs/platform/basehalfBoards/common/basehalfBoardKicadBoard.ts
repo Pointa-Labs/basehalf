@@ -8,8 +8,8 @@ import { IBaseHalfBoardCopper } from './basehalfBoardCopper.js';
 import { BASEHALF_BOARD_POUR_THERMAL, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoard, IBaseHalfBoardFootprintPad, IBaseHalfBoardPart } from './basehalfBoardFormat.js';
 import { roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, isBaseHalfBoardKicadFootprintName } from './basehalfBoardKicadFootprint.js';
-import { baseHalfBoardFootprintPadBox, IBaseHalfBoardLaidPour, IBaseHalfBoardLayout, IBaseHalfBoardPad } from './basehalfBoardLayout.js';
-import { baseHalfBoardJoinedRing } from './basehalfBoardPolygons.js';
+import { baseHalfBoardFootprintPadBox, baseHalfBoardPadShape, IBaseHalfBoardLaidPour, IBaseHalfBoardLayout, IBaseHalfBoardPad } from './basehalfBoardLayout.js';
+import { BaseHalfBoardPolygonSides, baseHalfBoardJoinedRing } from './basehalfBoardPolygons.js';
 import { baseHalfBoardSpokeAngle, isBaseHalfBoardPadRound } from './basehalfBoardPours.js';
 import { BASEHALF_BOARD_OWN_FOOTPRINT } from './basehalfBoardLists.js';
 import { BaseHalfBoardSexpValue, baseHalfBoardSexpString, writeBaseHalfBoardSexp } from './basehalfBoardSexp.js';
@@ -330,17 +330,83 @@ function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfB
 }
 
 /**
- * The KiCad board of a board BaseHalf built: its layers, nets, parts, holes,
- * outline, copper, and pours. `unreached` are the pads of each pour's copper
- * that lie in it and that it does not join, as the check found them, in the
- * order of the copper's pours: a pad that lies in pours of its net and that
- * none of them joins has no connection to the zones in KiCad (D175).
+ * The pads of the pours' nets that have copper on a pour's side and lie in
+ * its zone, within the pour's outline or the board's, and that none of the
+ * pours touches (Boards, "A KiCad board", D175, D177). `joined` are the pads
+ * each pour's copper touches, as the check found them, in the order of the
+ * copper's pours. A pad that one pour joins is not one of them, though
+ * another pour leaves it: KiCad's connection to a zone is one for all of a
+ * pad's sides.
  */
-export function writeBaseHalfBoardKicadBoard(board: IBaseHalfBoard, layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, unreached: readonly (readonly number[])[] = []): string {
+function unjoinedPads(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, joined: readonly (readonly number[])[]): Set<number> {
+	const touched = new Set(joined.flat());
+	const unjoined = new Set<number>();
+	for (const poured of copper.pours ?? []) {
+		const pour = layout.pours?.[poured.pour];
+		const zone = new BaseHalfBoardPolygonSides([pour?.outline ?? layout.outline]);
+		layout.pads.forEach((pad, index) => {
+			if (pad.net === poured.net && pad.sides.includes(poured.side) && !touched.has(index) && (zone.gap(baseHalfBoardPadShape(pad), 0)?.gap ?? Infinity) <= 0) {
+				unjoined.add(index);
+			}
+		});
+	}
+	return unjoined;
+}
+
+/** A pad, by its part's name and its number, that KiCad's rules give no connection to the zones of one side. */
+export interface IBaseHalfBoardKicadSideRule {
+	readonly part: string;
+	readonly pin: string;
+	readonly side: BaseHalfBoardSide;
+}
+
+/**
+ * The pads with a hole that a pour of their net joins on one side and that
+ * a pour of their net on the other side, whose zone they lie in, does not
+ * touch (Boards, "A KiCad board", D177). Such a pad keeps its connection to
+ * the zones, which is one for all of a pad's sides in KiCad; a rule of
+ * KiCad's own gives it none on the side BaseHalf's fill leaves it. A number
+ * that several pads of a part share is given the rule only where no pad of
+ * it is joined on that side.
+ */
+export function baseHalfBoardKicadSideRules(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, joined: readonly (readonly number[])[]): IBaseHalfBoardKicadSideRule[] {
+	const touched = new Set(joined.flat());
+	const touchedOn = (side: BaseHalfBoardSide) => new Set((copper.pours ?? []).flatMap((poured, index) => poured.side === side ? joined[index] ?? [] : []));
+	const on = { top: touchedOn('top'), bottom: touchedOn('bottom') };
+	const rules: IBaseHalfBoardKicadSideRule[] = [];
+	const key = (rule: IBaseHalfBoardKicadSideRule) => `${rule.part}\n${rule.pin}\n${rule.side}`;
+	const seen = new Set<string>();
+	for (const poured of copper.pours ?? []) {
+		const pour = layout.pours?.[poured.pour];
+		const zone = new BaseHalfBoardPolygonSides([pour?.outline ?? layout.outline]);
+		layout.pads.forEach((pad, index) => {
+			if (pad.net !== poured.net || !pad.drill || on[poured.side].has(index) || !touched.has(index) || (zone.gap(baseHalfBoardPadShape(pad), 0)?.gap ?? Infinity) > 0) {
+				return;
+			}
+			const rule = { part: pad.part, pin: pad.pin, side: poured.side };
+			// A rule names the pads of a number: none of them may be joined on that side.
+			const others = layout.pads.filter((other, otherIndex) => other.part === pad.part && other.pin === pad.pin && on[poured.side].has(otherIndex));
+			if (!seen.has(key(rule)) && others.length === 0) {
+				seen.add(key(rule));
+				rules.push(rule);
+			}
+		});
+	}
+	return rules;
+}
+
+/**
+ * The KiCad board of a board BaseHalf built: its layers, nets, parts, holes,
+ * outline, copper, and pours. `joined` are the pads that each pour's copper
+ * touches, as the check found them, in the order of the copper's pours: a
+ * pad of a pour's net in its zone that none of the pours joins has no
+ * connection to the zones in KiCad, so that KiCad's own fill leaves it as
+ * BaseHalf's does (D175, D177). Without `joined`, every pad keeps KiCad's
+ * connection to its zones.
+ */
+export function writeBaseHalfBoardKicadBoard(board: IBaseHalfBoard, layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, joined?: readonly (readonly number[])[]): string {
 	const numberOfNet = new Map(layout.nets.map((net, index) => [net.name, index + 1]));
-	// A pad that some pour joins is not one of them, though another pour leaves it.
-	const joined = new Set((copper.pours ?? []).flatMap((pour, index) => pour.pads.filter(pad => !(unreached[index] ?? []).includes(pad))));
-	const unjoined = new Set(unreached.flat().filter(pad => !joined.has(pad)));
+	const unjoined = joined ? unjoinedPads(layout, copper, joined) : new Set<number>();
 	const items: BaseHalfBoardSexpValue[] = [
 		'kicad_pcb',
 		['version', BASEHALF_BOARD_KICAD_VERSION],
@@ -526,16 +592,24 @@ export function baseHalfBoardKicadNetClasses(board: IBaseHalfBoard): { readonly 
 }
 
 /**
- * KiCad's own rules beside the project, for a board whose nets ask widths of
- * their own (D175): for each net class, a rule that holds a trace of it to
+ * KiCad's own rules beside the project: for a board whose nets ask widths of
+ * their own (D175), for each net class a rule that holds a trace of it to
  * the class's width, which KiCad's check does not hold a trace to by its
- * class alone. Nothing for a board without such a net.
+ * class alone; and for each pad of `sides` (D177), a rule that gives it no
+ * connection to the zones of that side's layer. Nothing for a board without
+ * either.
  */
-export function writeBaseHalfBoardKicadRules(board: IBaseHalfBoard): string | undefined {
+export function writeBaseHalfBoardKicadRules(board: IBaseHalfBoard, sides: readonly IBaseHalfBoardKicadSideRule[] = []): string | undefined {
 	const classes = baseHalfBoardKicadNetClasses(board);
-	if (classes.length === 0) {
+	if (classes.length === 0 && sides.length === 0) {
 		return undefined;
 	}
-	const rules = classes.map(one => `(rule "${one.name}"\n\t(condition "A.NetClass == '${one.name}'")\n\t(constraint track_width (min ${one.width}mm)))`);
+	const rules = [
+		...classes.map(one => `(rule "${one.name}"\n\t(condition "A.NetClass == '${one.name}'")\n\t(constraint track_width (min ${one.width}mm)))`),
+		...sides.map(one => {
+			const layer = one.side === 'top' ? 'F.Cu' : 'B.Cu';
+			return `(rule "No zone of ${layer} for ${one.part} ${one.pin}"\n\t(layer "${layer}")\n\t(condition "A.memberOfFootprint('${one.part}') && A.Pad_Number == '${one.pin}'")\n\t(constraint zone_connection none))`;
+		})
+	];
 	return `(version 1)\n${rules.join('\n')}\n`;
 }

@@ -13,7 +13,7 @@
 // reach the bundle (esbuild.boardEngine.mts).
 
 import { AutoroutingPipelineSolver } from '@tscircuit/capacity-autorouter';
-import type { IBaseHalfBoardCopper, IBaseHalfBoardNetCopper, IBaseHalfBoardTrace, IBaseHalfBoardVia } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCopper.js';
+import type { IBaseHalfBoardCopper, IBaseHalfBoardNetCopper, IBaseHalfBoardRouteObstacle, IBaseHalfBoardTrace, IBaseHalfBoardVia } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCopper.js';
 import type { IBaseHalfBoardRouteOptions, IBaseHalfBoardRouting } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
 import type { BaseHalfBoardSide, BaseHalfBoardVec2 } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { baseHalfBoardShapeBox, roundBaseHalfBoardNumber } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardGeometry.js';
@@ -51,7 +51,34 @@ function netOfUnusedPad(index: number): string {
 	return `no net ${index}`;
 }
 
-function routerInput(layout: IBaseHalfBoardLayout): RouterInput {
+/**
+ * The copper laid before routing as the router's obstacles (Boards, "The
+ * engine and what ships", D177): a circle as a circle of its diameter, and a
+ * line piece as a rectangle as long as the piece and its two round ends,
+ * as wide as the piece, turned with it. Each is of its net, which no
+ * connection names, so the router keeps from it the distances it keeps
+ * from a pad.
+ */
+function obstaclesOf(laid: readonly IBaseHalfBoardRouteObstacle[]): RouterInput['obstacles'] {
+	return laid.map((obstacle, index) => {
+		const layers = obstacle.side ? [obstacle.side] : ['top', 'bottom'];
+		const { points, radius } = obstacle.shape;
+		const [a, b] = [points[0], points[points.length - 1]];
+		if (points.length === 1 || (a[0] === b[0] && a[1] === b[1])) {
+			return { type: 'rect' as const, obstacleId: `laid_${index}`, shape: 'circle' as const, layers, center: { x: a[0], y: a[1] }, width: 2 * radius, height: 2 * radius, connectedTo: [obstacle.net] };
+		}
+		const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+		return {
+			type: 'rect' as const, obstacleId: `laid_${index}`, layers,
+			center: { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 },
+			width: length + 2 * radius, height: 2 * radius,
+			ccwRotationDegrees: Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI,
+			connectedTo: [obstacle.net]
+		};
+	});
+}
+
+function routerInput(layout: IBaseHalfBoardLayout, laid: readonly IBaseHalfBoardRouteObstacle[] = []): RouterInput {
 	const { clearance, edge, via, holeGap } = layout.rules;
 	const obstacles = layout.pads.map((pad, index) => {
 		// The router takes a pad as the box around it, whatever its shape and however it is turned.
@@ -111,7 +138,7 @@ function routerInput(layout: IBaseHalfBoardLayout): RouterInput {
 		minPadEdgeToPadEdgeClearance: clearance,
 		minTraceToHoleEdgeClearance: edge + spare / 2 + HAIR,
 		minBoardEdgeClearance: edge + spare / 2 + HAIR,
-		obstacles: [...obstacles, ...holes],
+		obstacles: [...obstacles, ...holes, ...obstaclesOf(laid)],
 		connections: layout.nets.filter(net => net.pads.length >= 2).map(net => ({
 			name: net.name,
 			// Each net says its own width. A net that says none gets some of its traces 0.1 mm wide from the
@@ -215,7 +242,7 @@ type Attempt =
 
 function attempt(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptions, started: number): Attempt {
 	try {
-		const solver = new AutoroutingPipelineSolver(routerInput(layout));
+		const solver = new AutoroutingPipelineSolver(routerInput(layout, options.obstacles));
 		let stage = '';
 		while (!solver.solved && !solver.failed) {
 			solver.step();
