@@ -30,6 +30,7 @@
 		"circuit-json-to-gerber": "0.0.126",
 		"foliate-js": "github:johnfactotum/foliate-js#78914aef4466eb960965702401634c2cb348e9b1",
 		"format-si-unit": "0.0.14",
+		"polygon-clipping": "0.15.7",
 		"three": "0.187.0",
 		"zod": "3.25.76"
 	}

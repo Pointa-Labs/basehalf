@@ -9,7 +9,8 @@
 // not right with a ring at its place; a world that names a board has the board on its card; the cards of a
 // board and of a world follow the file they share their sizes with (docs/specs/worlds.md, "Sizes that files share");
 // the card of a board follows the KiCad footprint file its part names (docs/specs/boards.md, "Footprints from KiCad
-// files"); a board with a microcontroller and its firmware runs in its view (docs/specs/board-running.md, "A run in
+// files"); a board's pours show on its card and a click on one in its view selects its net (docs/specs/boards.md,
+// "Pours"); a board with a microcontroller and its firmware runs in its view (docs/specs/board-running.md, "A run in
 // the board view"); and so does a board with logic of its own and no microcontroller.
 
 import fs from 'fs';
@@ -689,6 +690,70 @@ export async function assertBoardViewListsWhatIsNotRight(page) {
 	}
 	await page.keyboard.press('Escape');
 	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
+}
+
+/** The share of the points of a card's picture in a colour, to a few steps of each of its parts. */
+function shareOfColour(page, cardPath, colour) {
+	return cardOf(page, cardPath).evaluate((element, colour) => {
+		const image = element.querySelector('img.basehalf-canvas-card-board-picture');
+		if (!(image instanceof HTMLImageElement) || !image.complete || image.naturalWidth === 0) {
+			return 0;
+		}
+		const canvas = document.createElement('canvas');
+		canvas.width = image.naturalWidth;
+		canvas.height = image.naturalHeight;
+		const context = canvas.getContext('2d');
+		context.drawImage(image, 0, 0);
+		const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+		let found = 0;
+		for (let at = 0; at < pixels.length; at += 4) {
+			if (pixels[at + 3] === 255 && Math.abs(pixels[at] - colour[0]) <= 6 && Math.abs(pixels[at + 1] - colour[1]) <= 6 && Math.abs(pixels[at + 2] - colour[2]) <= 6) {
+				found++;
+			}
+		}
+		return found / (canvas.width * canvas.height);
+	}, colour);
+}
+
+/**
+ * Criteria 22 and 24 (D167): the measured board with GND poured on both sides with the defaults is right, and shows
+ * its pours on its card without a mark, the pour of the top over the dimmer one of the bottom, under the traces; in
+ * its view a click on the pour, where no other copper is, selects its net and draws every pad of GND stronger. The
+ * board goes back as it was.
+ */
+export async function assertBoardPoursShowOnTheCardAndInTheView(page) {
+	// The board's colour, the bottom's pour over it at a fifth of its strength, and the top's pour over that at half.
+	const mix = (under, over, strength) => under.map((value, index) => value + (over[index] - value) * strength);
+	const both = mix(mix([22, 58, 46], [64, 120, 214], 0.2), [206, 74, 58], 0.5);
+	const started = Date.now();
+	fs.writeFileSync(path.join(workspacePath, BOARD_PATH), measuredBoard().replace(/\n\t\]\n\}\n$/, '\n\t],\n\t"pours": [{ "net": "GND", "side": "both" }]\n}\n'), 'utf8');
+	const poured = await waitForReading(async () => ({ card: await readCard(page, BOARD_PATH), share: await shareOfColour(page, BOARD_PATH, both) }), read => read.card.state === 'picture' && read.share > 0.25, 'the card of the board to show its pours', 60_000);
+	console.log(`[basehalf-smoke] the card of the board showed its pours ${Date.now() - started} ms after the file was written, ${Math.round(poured.share * 100)} percent of its picture`);
+	if (poured.card.marked) {
+		throw new Error(`The card of a board with GND poured on both sides, which is right, has no mark: ${JSON.stringify(poured)}`);
+	}
+
+	await cardOf(page, BOARD_PATH).locator('.basehalf-canvas-card-board').dblclick();
+	await assertCardDetail(page, 'main.board.json');
+	await page.waitForFunction(() => document.querySelector('.basehalf-card-detail-surface.active .basehalf-board-view')?.getAttribute('data-board-state') === 'built', null, { timeout: 60_000 });
+	// Above the middle of the board's left half the top has its pour and no other copper.
+	await page.mouse.click(...await placeInWindow(page, -8, 12));
+	const recorded = /^selected: "board"\npath: "boards\/main\.board\.json"\nnet: "GND"\npoint: \[-[78](\.\d+)?, 1[12](\.\d+)?\]\n$/;
+	await waitUntil(() => recorded.test((readSelectionRecord() ?? '').slice(SELECTION_RECORD_HEADER.length)), 'the net of the clicked pour to be recorded', 10_000).catch(async error => {
+		throw new Error(`A click on a pour records its net: the record is ${JSON.stringify(readSelectionRecord())}, the view ${JSON.stringify(await readView(page))}`, { cause: error });
+	});
+	const selected = await waitForReading(() => readView(page), read => read.selected.join(' | ') === 'GND' && read.strongPads === 16, 'the net of the pour to be selected, with every pad of GND drawn stronger', 10_000);
+	if (selected.problems.length > 0) {
+		throw new Error(`The measured board with its pours is right: the pads its pour does not reach are no finding: ${JSON.stringify(selected)}`);
+	}
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
+
+	// The board as it was, for the steps after this one.
+	const pouredSource = (await readCard(page, BOARD_PATH)).source;
+	writeBoard();
+	await waitForNewPicture(page, BOARD_PATH, 'board', pouredSource, Date.now());
 }
 
 const readRun = page => view(page).evaluate(element => {

@@ -5,17 +5,20 @@
 
 import { StringSHA1 } from '../../../base/common/hash.js';
 import { IBaseHalfBoardCopper } from './basehalfBoardCopper.js';
-import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoard, IBaseHalfBoardFootprintPad, IBaseHalfBoardPart } from './basehalfBoardFormat.js';
+import { BASEHALF_BOARD_POUR_THERMAL, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoard, IBaseHalfBoardFootprintPad, IBaseHalfBoardPart } from './basehalfBoardFormat.js';
 import { roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, isBaseHalfBoardKicadFootprintName } from './basehalfBoardKicadFootprint.js';
-import { baseHalfBoardFootprintPadBox, IBaseHalfBoardLayout } from './basehalfBoardLayout.js';
+import { baseHalfBoardFootprintPadBox, IBaseHalfBoardLaidPour, IBaseHalfBoardLayout, IBaseHalfBoardPad } from './basehalfBoardLayout.js';
+import { baseHalfBoardJoinedRing } from './basehalfBoardPolygons.js';
+import { baseHalfBoardSpokeAngle, isBaseHalfBoardPadRound } from './basehalfBoardPours.js';
 import { BASEHALF_BOARD_OWN_FOOTPRINT } from './basehalfBoardLists.js';
 import { BaseHalfBoardSexpValue, baseHalfBoardSexpString, writeBaseHalfBoardSexp } from './basehalfBoardSexp.js';
 
 /**
  * A board written out as a KiCad board and its project (docs/specs/boards.md,
- * "A KiCad board"): the board as BaseHalf built and checked it, in KiCad 8's
- * format, so that KiCad 8, 9, and 10 open it, and the project with the
+ * "A KiCad board"): the board as BaseHalf built and checked it, its pours as
+ * zones with BaseHalf's fill, in KiCad 8's format, so that KiCad 8, 9, and
+ * 10 open it, and the project with the
  * board's rules as KiCad's design rules and its default net class. The same
  * board gives the same bytes.
  */
@@ -206,12 +209,31 @@ function footprintText(name: string, value: string, frame: PartFrame, size: numb
 	];
 }
 
+/**
+ * The angle of a pad's spokes as KiCad's file gives it, from the pad's own
+ * angle in the file, where KiCad would by default turn them otherwise than
+ * BaseHalf does (Boards, "A KiCad board"): KiCad's default is 45 degrees for
+ * a round pad and for a custom pad, whose anchor is a circle, and along the
+ * pad's sides for any other. Nothing where the two agree.
+ */
+function spokeAngleOf(laid: IBaseHalfBoardPad, kicadAngle: number, custom: boolean): number | undefined {
+	const turn = (degrees: number) => roundBaseHalfBoardNumber(((degrees % 90) + 90) % 90) % 90;
+	const wanted = turn(baseHalfBoardSpokeAngle(laid) - kicadAngle);
+	const usual = custom || isBaseHalfBoardPadRound(laid) ? 45 : 0;
+	return wanted === usual ? undefined : wanted;
+}
+
 /** The pad of a footprint, its place and angle in KiCad's terms, its shape, and its net. */
-function padOf(pad: IBaseHalfBoardFootprintPad, frame: PartFrame, part: IBaseHalfBoardPart, net: { readonly number: number; readonly name: string } | undefined, identity: string): BaseHalfBoardSexpValue[] {
+function padOf(pad: IBaseHalfBoardFootprintPad, frame: PartFrame, part: IBaseHalfBoardPart, net: { readonly number: number; readonly name: string } | undefined, identity: string, laid: IBaseHalfBoardPad, poured: boolean): BaseHalfBoardSexpValue[] {
 	const layers = pad.drill
 		? [q('*.Cu'), q('*.Mask')]
 		: [q(frame.layer('Cu')), ...(part.placed ? [q(frame.layer('Paste'))] : []), q(frame.layer('Mask'))];
 	const netList: BaseHalfBoardSexpValue[] = net ? [['net', net.number, q(net.name)]] : [];
+	// A pad of a net that a pour joins by spokes has their angle where KiCad would turn them otherwise.
+	const spokes = (kicadAngle: number, custom: boolean): BaseHalfBoardSexpValue[][] => {
+		const angle = poured ? spokeAngleOf(laid, kicadAngle, custom) : undefined;
+		return angle === undefined ? [] : [['thermal_bridge_angle', angle]];
+	};
 	if (pad.corners) {
 		// A pad that is no rectangle is KiCad's custom pad: an anchor inside it and the polygon, which hold the same copper.
 		const corners = pad.corners.map(corner => [pad.at[0] + corner[0], pad.at[1] + corner[1]] as const);
@@ -224,6 +246,7 @@ function padOf(pad: IBaseHalfBoardFootprintPad, frame: PartFrame, part: IBaseHal
 			['size', diameter, diameter],
 			['layers', ...layers],
 			...netList,
+			...spokes(frame.angle, true),
 			['options', ['clearance', 'outline'], ['anchor', 'circle']],
 			['primitives', ['gr_poly', ['pts', ...corners.map(corner => {
 				const local = frame.local(corner);
@@ -247,6 +270,7 @@ function padOf(pad: IBaseHalfBoardFootprintPad, frame: PartFrame, part: IBaseHal
 		['layers', ...layers],
 		...(shape === 'roundrect' ? [['roundrect_rratio', roundBaseHalfBoardNumber(round / Math.min(w, h))]] : []),
 		...netList,
+		...spokes(frame.padAngle(pad), false),
 		uuidOf(identity)
 	];
 }
@@ -284,8 +308,10 @@ function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfB
 		}
 	});
 	footprint.pads.forEach((pad, padIndex) => {
-		const net = layout.pads[laid.pads[padIndex]].net;
-		children.push(padOf(pad, frame, part, net === undefined ? undefined : { number: numberOfNet.get(net) ?? 0, name: net }, `${identity} pad ${padIndex}`));
+		const placed = layout.pads[laid.pads[padIndex]];
+		const net = placed.net;
+		const poured = net !== undefined && (layout.pours ?? []).some(pour => pour.net === net && pour.thermal !== undefined);
+		children.push(padOf(pad, frame, part, net === undefined ? undefined : { number: numberOfNet.get(net) ?? 0, name: net }, `${identity} pad ${padIndex}`, placed, poured));
 	});
 	footprint.holes.forEach((hole, holeIndex) => {
 		children.push(['pad', q(''), 'np_thru_hole', 'circle', at(frame.local(hole.at)), ['size', hole.diameter, hole.diameter], ['drill', hole.diameter], ['layers', q('*.Cu'), q('*.Mask')], uuidOf(`${identity} hole ${holeIndex}`)]);
@@ -293,7 +319,7 @@ function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfB
 	return ['footprint', q(footprintNameOf(part)), ['layer', q(part.side === 'top' ? 'F.Cu' : 'B.Cu')], uuidOf(identity), at(baseHalfBoardKicadPoint(part.at), frame.angle), ...children];
 }
 
-/** The KiCad board of a board BaseHalf built: its layers, nets, parts, holes, outline, and copper. */
+/** The KiCad board of a board BaseHalf built: its layers, nets, parts, holes, outline, copper, and pours. */
 export function writeBaseHalfBoardKicadBoard(board: IBaseHalfBoard, layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper): string {
 	const numberOfNet = new Map(layout.nets.map((net, index) => [net.name, index + 1]));
 	const items: BaseHalfBoardSexpValue[] = [
@@ -347,7 +373,44 @@ export function writeBaseHalfBoardKicadBoard(board: IBaseHalfBoard, layout: IBas
 			items.push(['via', at(baseHalfBoardKicadPoint(via.at)), ['size', roundBaseHalfBoardNumber(via.pad)], ['drill', roundBaseHalfBoardNumber(via.drill)], ['layers', q('F.Cu'), q('B.Cu')], ['net', number], uuidOf(`net ${net.net} via ${viaIndex}`)]);
 		});
 	}
+	(layout.pours ?? []).forEach((pour, index) => items.push(zoneOf(pour, index, layout, copper, numberOfNet)));
 	return `${writeBaseHalfBoardSexp(items)}\n`;
+}
+
+/**
+ * A pour as KiCad's zone (Boards, "A KiCad board"): its net, its layers, its
+ * settings, a priority by its place in the list, the first the highest, its
+ * outline, and BaseHalf's copper of it as the zone's fill, each island one
+ * ring with its holes joined to its outline, as KiCad keeps a fill.
+ */
+function zoneOf(pour: IBaseHalfBoardLaidPour, index: number, layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, numberOfNet: ReadonlyMap<string, number>): BaseHalfBoardSexpValue[] {
+	const layer = (side: BaseHalfBoardSide) => q(side === 'top' ? 'F.Cu' : 'B.Cu');
+	const thermal = pour.thermal ?? BASEHALF_BOARD_POUR_THERMAL;
+	const priority = (layout.pours?.length ?? 0) - 1 - index;
+	const points = (ring: readonly BaseHalfBoardVec2[]) => ['pts', ...ring.map(point => ['xy', ...baseHalfBoardKicadPoint(point)])];
+	const filled: BaseHalfBoardSexpValue[][] = [];
+	for (const poured of copper.pours ?? []) {
+		if (poured.pour === index) {
+			for (const island of poured.islands) {
+				filled.push(['filled_polygon', ['layer', layer(poured.side)], points(baseHalfBoardJoinedRing(island))]);
+			}
+		}
+	}
+	return [
+		'zone',
+		['net', numberOfNet.get(pour.net) ?? 0],
+		['net_name', q(pour.net)],
+		pour.sides.length > 1 ? ['layers', ...pour.sides.map(layer)] : ['layer', layer(pour.sides[0])],
+		uuidOf(`pour ${index}`),
+		['hatch', 'edge', 0.5],
+		...(priority > 0 ? [['priority', priority]] : []),
+		['connect_pads', ...(pour.thermal ? [] : ['yes']), ['clearance', roundBaseHalfBoardNumber(pour.clearance)]],
+		['min_thickness', roundBaseHalfBoardNumber(pour.width)],
+		['filled_areas_thickness', 'no'],
+		['fill', 'yes', ['thermal_gap', roundBaseHalfBoardNumber(thermal.gap)], ['thermal_bridge_width', roundBaseHalfBoardNumber(thermal.width)]],
+		['polygon', points(pour.outline ?? layout.outline)],
+		...filled
+	];
 }
 
 /** A value of JSON with the keys of every object in order, as KiCad writes its files of settings. */

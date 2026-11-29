@@ -304,7 +304,10 @@ suite('BaseHalfAgentSkill', () => {
 				'KiCad footprint file', '`.kicad_mod`', 'from its maker, a library site, or KiCad\'s own library', 'keep it in the workspace', '"footprint": "parts/usb_c.kicad_mod"',
 				'{ "file": "parts/usb_c.kicad_mod", "overEdge": true }', 'KiCad 5 to 10', 'a pad without a number is in no net', 'the line of the footprint file', 'Do not change a maker\'s file',
 				'{"footprint": "parts/usb_c.kicad_mod"}', '`left`', 'the drawing in the maker\'s datasheet', 'before you connect the part',
-				'"out": "kicad/main.kicad_pcb"', '`.kicad_pcb`', '`main.kicad_pro`', 'KiCad 8, 9, and 10 open it', 'copper areas, more than two layers', 'not `ok` too', 'connections to make', 'fabrication layer'
+				'"out": "kicad/main.kicad_pcb"', '`.kicad_pcb`', '`main.kicad_pro`', 'KiCad 8, 9, and 10 open it', 'more than two layers', 'not `ok` too', 'connections to make', 'fabrication layer',
+				// Pours (boards, "Pours").
+				'`pours`', '"pours": [{ "net": "GND", "side": "both" }]', 'ground plane', 'which is the usual', '`clearance`', 'four spokes', '`"thermal": false`', '`width` (0.25)', 'island', '`outline`', 'in the order of the list',
+				'Nets are still routed', '`unreached`', 'Such a pad is no finding', '`area`', '`islands`', '`removed`', 'under the traces', 'the pours with it', 'KiCad\'s zones'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: section.includes('soic8_w5.3mm'),

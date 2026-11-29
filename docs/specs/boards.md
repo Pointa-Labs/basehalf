@@ -8,9 +8,11 @@ a report of what is there, and pictures that show pins, places, and scale;
 and the second part: the card of a board, the board view, and a board on
 the card and in the view of a world; and what is not the file's answer is
 kept nowhere; and the third part, D166: footprints from KiCad files, and a
-board written out as a KiCad board with its project)
+board written out as a KiCad board with its project; and the fourth part,
+D167: copper areas, poured after routing)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
-[D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29)
+[D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
+[D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -29,7 +31,8 @@ window and in a command.
 
 **The copper is worked out, not written.** The file holds no trace. The same
 file gives the same copper, so a board can be made again from its file
-alone.
+alone. A copper area is written as what it is for, its net and its side, and
+its copper is worked out as the traces are.
 
 **The engine's answer is the judge.** A board is right when the engine's own
 check passes: every net is one piece of copper, no two nets come closer than
@@ -72,7 +75,8 @@ well-formed.
 Meant, each with its own part of this specification first:
 
 - Moving a part by hand, and traces a person fixes in place.
-- More than two layers, copper areas, pairs of traces of matched length.
+- More than two layers, pairs of traces of matched length. (Copper areas
+  are [pours](#pours), D167.)
 - A drawing of the circuit (a schematic) made from the nets.
 - Running the circuit: the program of its microcontroller against its nets is
   [running a board](board-running.md); its voltages are not meant yet.
@@ -94,7 +98,11 @@ Never meant:
   pin's number.
 - **Pin**: one connection of a part, named `PART.PIN`: `R1.1`, `U1.VIN`.
 - **Net**: pins that are connected.
-- **Copper**: the traces and vias the engine drew for the nets.
+- **Copper**: the traces and vias the engine drew for the nets, and the
+  copper of the pours.
+- **Pour**: a copper area of one net on a side of the board, which fills
+  what the other copper leaves: a ground plane is a pour of `GND`. Its
+  pieces of copper that lie apart are its **islands**.
 - **Rules**: the least distances and sizes the board is made with.
 
 Lengths are millimetres and angles degrees. `x` is to the right and `y` away
@@ -205,6 +213,10 @@ and written strictly, as a world file is.
   left without a connection on purpose. The report does not list them as
   `unconnected` ([building](#building)). A pin is in `open` once, and a pin
   of a net is not in `open`.
+- `pours` is a list of copper areas, each with `net` and `side`, and
+  [pours](#pours) says what each is and how it is made:
+  `"pours": [{ "net": "GND", "side": "both" }]` is a ground plane on both
+  sides.
 
 Errors of the file are as a world file's: what is not JSON, a field the
 format does not have, a value of the wrong kind, a name used twice, a pin
@@ -213,9 +225,12 @@ and in `open`, a net of one pin, a footprint the library does not have, a
 name of a footprint that is not read whole
 ([footprints by name](#footprints-by-name)), and a footprint file that is
 not there, cannot be read, or holds what a board of this version does not
-([footprints from KiCad files](#footprints-from-kicad-files)). Each names
-its place and its line, and nothing is built. A board of more parts or nets than the
-[limits](#limits) allow is such an error, at `parts` or at `nets`.
+([footprints from KiCad files](#footprints-from-kicad-files)), and of a
+pour, a net that is not a net of the board, a value of its own that the
+rules do not allow, and a pour of no copper ([pours](#pours)). Each names
+its place and its line, and nothing is built. A board of more parts, nets,
+or pours than the [limits](#limits) allow is such an error, at `parts`, at
+`nets`, or at `pours`.
 
 ### Footprints by name
 
@@ -570,17 +585,27 @@ file." These are errors:
    the board is drawn again without that net, so that the other nets have
    their copper; the report says which net was left out, and the check
    finds it not connected.
-3. It checks what it drew, as geometry and apart from how it was drawn:
+3. It pours the copper areas the file asks for, from the routed copper
+   ([pours](#pours)). A board without pours has none, and nothing of this
+   step.
+4. It checks what it drew, as geometry and apart from how it was drawn:
    - **connected**: the pads of each net are joined by copper into one
      piece; a net that is not is named with the pins left apart;
    - **clear**: copper of two nets, and copper and a pad of another net,
-     are no closer than `clearance`;
+     are no closer than `clearance`, and the copper of a pour no closer to
+     copper of another net than the pour's own `clearance`;
    - **wide**: no trace is narrower than its width;
    - **inside**: no copper is closer than `edge` to the board's outline or
-     to a hole, and none outside;
+     to a hole, and none outside, and the copper of a pour no closer to
+     them than the larger of `edge` and its own `clearance`;
    - **parts**: no two parts on one side stand in each other's place, and
      none stands outside the board unless its footprint says it hangs over
      the edge.
+
+   A pad of a pour's net that lies in the pour and that its copper does not
+   reach is no finding: its net's traces join it, and **connected** says
+   whether they do. The report says such pads of each pour as `unreached`
+   ([pours](#the-report)).
 
    What the check measures, where the list above leaves it open:
    - Which pads are joined is worked out from the shapes that touch on a
@@ -599,16 +624,22 @@ file." These are errors:
      gap that was asked.
    - The board's outline is checked as a polygon that is nowhere outside
      the outline and nowhere further inside it than 0.002 mm.
-4. The same file gives the same copper, byte for byte, on any machine.
-5. Building never changes the file.
+   - The copper of a pour is copper as a trace is: it joins what it
+     touches, and what of another net it touches or comes too near is a
+     finding of **clear**. Each of its islands is held as the area it is,
+     its holes with it, so that copper of another net that lies wholly
+     within it touches it.
+5. The same file gives the same copper, byte for byte, on any machine.
+6. Building never changes the file.
 
 The report of a built board has: the count of parts, nets, and vias and the
 length of the copper; the board's box; for each net whether it is connected;
-the pins that no net names; the place each part takes; every finding of the
-check with its kind, the nets or parts it is about, and where on the board
-it is; and whether the board is `ok`, which it is with every net connected
-and no finding. What the report says of the board beyond that does not
-change `ok`.
+the pins that no net names; the place each part takes; for a board with
+pours, each pour with its area and its islands; every finding of the check
+with its kind, the nets or parts it is about, and where on the board it is;
+and whether the board is `ok`, which it is with every net connected and no
+finding. What the report says of the board beyond that does not change
+`ok`.
 
 ```json
 {
@@ -654,6 +685,167 @@ change `ok`.
   the **parts** finding tests. Two parts on one side whose boxes do not
   overlap do not stand in each other's place. `placed` is there, as
   `false`, for a part the file says is not placed.
+- `pours` is there only for a board with pours, and [pours](#pours) says
+  what it holds.
+
+## Pours
+
+A board of a product has copper areas: a ground plane on the bottom, and
+ground filled around the signals on the top. They give every part a short
+way to ground, shield signals, and carry current. A pour says which net and
+which side; the engine fills with that net's copper what the other copper
+leaves, keeping its distance, and joins the net's pads to it. (Decided
+2026-11-29, D167.)
+
+```json
+"pours": [
+  { "net": "GND", "side": "both" },
+  { "net": "3V3", "side": "top", "outline": { "rect": [12, 8], "center": [14, 4] },
+    "clearance": 0.3, "thermal": { "gap": 0.3, "width": 0.3 }, "width": 0.2 }
+]
+```
+
+### The file
+
+- `net` is the name of a net of the board, and `side` is `top`, `bottom`,
+  or `both`. A pour of `both` is the same pour on each side.
+- `clearance` is the gap the pour keeps from copper of other nets: pads,
+  traces, vias, and the copper of other pours. From the board's edge and
+  from a hole it keeps the larger of its `clearance` and the board's `edge`.
+  It is 0.5 unless given, as KiCad 10.0.7 gives a new zone, or the board's
+  `clearance` where that is larger; a `clearance` less than the board's is
+  an error of the file.
+- `thermal` says how a pad of the pour's net is joined to it: `{ "gap":
+  0.5, "width": 0.5 }`, the gap the pour leaves around the pad and the
+  width of the spokes that cross it, or `false` for pads joined solid, the
+  copper of the pour running into them. Each of the two is 0.5 unless
+  given, as KiCad gives a new zone. The width of the spokes is not less
+  than the pour's `width`: such a thermal is an error of the file.
+- `width` is the least width of copper the pour leaves: what is thinner is
+  taken away. It is 0.25 unless given, as KiCad gives a new zone.
+- `outline` is a profile as the board's `outline` is, within which the pour
+  is poured: a pour of a part of the board. Without it the pour is poured
+  over the whole board, within its edge.
+- An outline that lies wholly outside the board is a pour of no copper, an
+  error of the file. A pour whose copper is all taken away, by the other
+  copper or for being thinner than its `width`, is no error: the report
+  says it has no area.
+- Several pours on one side are poured in the order of the list: the
+  earlier first, and the later fills only what is left. A later pour keeps
+  from the copper of an earlier pour of another net the larger of their two
+  clearances, and pours nothing within the outline of an earlier pour of its
+  own net, which joins the pads there as it says, as a zone of higher
+  priority does in KiCad. A ground plane after a smaller pour of another net
+  fills around it.
+- A board has 16 pours at most ([limits](#limits)).
+
+### How a pour is made
+
+A pour is made after routing, from the routed copper, on each of its sides,
+in the order of the list:
+
+1. **The area**: within the pour's `outline` and the board's outline, at its
+   distance from the board's edge (the larger of the pour's `clearance` and
+   `edge`).
+2. **What it keeps clear of**: the copper of every other net on its side
+   (pads, traces, and vias, and the copper of earlier pours) and every pad
+   that no net names, each grown by the pour's `clearance`, and every hole
+   that carries no copper, grown by its distance from a hole. The traces and
+   vias of its own net lie in it: the pour runs over them.
+3. **Its own pads**: for a thermal, the pour leaves the thermal's `gap`
+   around each pad of its net whose copper meets the area, on the pour's
+   side (a pad with a hole has copper on both); with `"thermal": false` the
+   pour runs into the pad. Such a pad **lies in the pour**, and is one the
+   pour joins, when the pour, kept clear of everything of the steps before,
+   would reach it with copper of its `width`: a circle of that width fits
+   in what it reaches and touches the pad. A pad whose neighbours of other
+   nets take all the room around it, as a pin among the fine pins of a
+   socket, or one within another net's pour, does not: no pour could join
+   it at its clearance.
+4. **Thin parts**: what is thinner than the pour's `width` is taken away,
+   and sharp corners are rounded with half of it: what is left is where a
+   circle of that width fits, to 0.01 mm.
+5. **Spokes**: for a thermal, four spokes cross the gap of each pad of its
+   net: from the pad's middle along the pad's own sides, and at 45
+   degrees to them for a round pad, as KiCad joins a pad. A spoke is as
+   wide as the thermal's `width`, or as the pad's shorter side where that is
+   less; a pad whose spokes would be narrower than the pour's `width` gets
+   none. A spoke reaches past the gap by half the pour's `width`, and is
+   made when nothing the pour keeps clear of lies in its way and its end
+   lies in the pour's copper, or in a spoke of another pad of the net whose
+   end lies in it in turn, as KiCad joins two pads whose gaps meet. A spoke
+   is made whole or not at all: one that something of another net would cut
+   is not made. It begins 0.01 mm within its pad, so that it joins the pad
+   by more than a touch, and is copper of the pour only outside that. The
+   pour has a hole where a pad of its net has one.
+6. **Islands**: a piece of the pour that touches no copper of its net on its
+   side (a pad, a trace, a via, or an earlier pour of the net) is taken
+   away. What is left are its islands.
+
+How the copper is worked out, where the list above leaves it open:
+
+- Every round thing is a polygon that lies outside it and within 0.002 mm of
+  it: the copper the pour keeps clear of is grown to such polygons, so that
+  the pour is at its distance from the round copper everywhere and no
+  nearer.
+- A grown polygon is the polygon with a capsule of the distance about each
+  of its sides, and a shrunk one the polygon less those capsules. Thin parts
+  are taken away by shrinking the pour by half its `width` less 0.004 mm and
+  growing what is left by half its `width`, within the pour as it was.
+- The unions, differences, and intersections of polygons are worked out by
+  the library polygon-clipping behind the engine's one module, with every
+  point on a grid of 2^-20 mm, about a nanometre, which keeps it from
+  failing where pieces of copper nearly meet ([the engine and what
+  ships](#the-engine-and-what-ships)); an operation that fails all the same
+  is done again on a grid of 2^-16 mm, and then of 2^-12 mm, and a pour
+  that cannot be worked out on any is a failure of the engine: the card
+  and the view say so as they say of any, and the command answers `ok`
+  false with the reason in `error`. The polygons
+  of round things have their corners at the same angles for every circle of
+  one radius, so that the arcs of two pieces of copper about one point are
+  the same arc.
+- The copper of a pour is kept, and written out, to the millionth of a
+  millimetre, as every number of a board is.
+
+### The report
+
+The report of a board with pours has `pours`: an entry for each pour of the
+file and each of its sides, in the order of the file, the top before the
+bottom.
+
+```json
+"pours": [
+  { "net": "GND", "side": "top", "area": 982.408, "islands": 3, "removed": 1,
+    "unreached": ["J1.GND_A", "J1.GND_B"] },
+  { "net": "GND", "side": "bottom", "area": 1151.028, "islands": 1, "removed": 0 }
+]
+```
+
+(The measured board with `"pours": [{ "net": "GND", "side": "both" }]`,
+which is `ok`: on the top its traces cut the pour into three islands that
+each touch copper of `GND`, and a fourth that touches none is taken away;
+the two pins of ground of its socket, among the fine pins, lie in the pour
+and are reached by none of its spokes, and their traces join them.)
+
+- `area` is the copper of the pour on that side in square millimetres, to
+  the thousandth; `islands` the count of its islands that were kept, and
+  `removed` the count that touched no copper of its net and were taken
+  away. The same file gives the same numbers, to the last digit.
+- `unreached` is there for a pour that does not reach every pad of its
+  net that lies in it: those pads, each once, written as a finding writes a
+  pin, in the order of the layout. Its copper does not touch them: no spoke
+  of theirs was made, or, for a pour that joins its pads solid, its copper
+  does not come to them. It is no finding and does not change `ok`: the
+  nets are routed as they are without pours, so such a pad is joined to
+  its net by its traces, and `connected` and `unconnected` say whether it
+  is. It says that the plane does not reach the pad. A pin among the fine
+  pins of a socket is often such a pad, where its gap and that of a pad of
+  its net beside it leave no room for a spoke: `"thermal": false`, or a
+  smaller `gap`, joins it. Neither the picture nor the view marks it.
+- The nets are routed as they are without pours: a pour adds copper and
+  replaces no trace.
+- A finding of the copper of a pour names it as "the pour of the net
+  "GND"", as other findings name a trace.
 
 ## The command for agents
 
@@ -690,7 +882,9 @@ read no board file.
   `F_Paste.gbr` and `B_Paste.gbr` (paste on every pad without a hole of a
   part that is placed), `F_SilkScreen.gbr` and `B_SilkScreen.gbr` (the
   lines printed beside the parts; the names of the parts are not printed on
-  the board in this part), and `Edge_Cuts.gbr` (the outline); the drill
+  the board in this part), and `Edge_Cuts.gbr` (the outline); the copper of
+  the pours is in the copper file of its side, each island a region with its
+  holes cut out of it, under the mask; the drill
   files are `drill-L1-L2.drl` (vias and pads with holes) and
   `drill_npth.drl` (holes without copper), which is left out when there is
   none. No file holds the time it was written at, so the same board gives
@@ -706,7 +900,8 @@ read no board file.
   beside it a KiCad project of the same name, `main.kicad_pro`, which
   holds the board's rules. It is the board for a person, or a
   professional program of boards, to go on with where BaseHalf stops:
-  copper areas, more layers, a hand at the copper. It is written for a
+  more layers, a hand at the copper. Its pours go with it as KiCad's zones.
+  It is written for a
   board that builds, `ok` or not: a net the router found no path for, or
   one that is not connected, goes out with the copper that was drawn, and
   KiCad shows what is left as connections to make. A board file with an
@@ -834,6 +1029,12 @@ command and a window make the same picture anywhere.
   pads and of the board, through which what is behind the board is seen.
   The lines printed beside the parts of the side that is looked at are
   drawn over the copper.
+- **The pours.** A pour is drawn under the traces of its side, in its
+  side's colour at half its strength, so that a trace over it is seen: the
+  pour of the side that is looked at over the board, and that of the other
+  side at half the strength of the other side's copper, under that copper.
+  The gaps a pour keeps are the board's colour, and its spokes are seen
+  where they cross the gap of a pad.
 - **The places.** The outline of the place each part of the side that is
   looked at takes is drawn as a line one point wide: the outline the
   **parts** finding tests.
@@ -943,6 +1144,20 @@ the board the check passed. (Decided 2026-11-29, D166.)
   is the same short lines, within 0.002 mm of the arc.
 - **The copper**: each trace as segments of its width on its side, and
   each via with its pad and drill through both sides.
+- **The pours** are KiCad's zones, one for each pour of the file, after the
+  copper: its net, its layer or both copper layers for `both`, its
+  `clearance` as the zone's, its thermal as the zone's gap and spoke width
+  (`connect_pads yes` for a pour that joins its pads solid), its `width` as
+  the zone's least width, islands always taken away (KiCad's default, which
+  the file states by leaving it out), and a priority by its place in the
+  list, the first the highest. The zone's outline is the pour's `outline`
+  as a polygon, or the board's outline. Its filled polygons are BaseHalf's
+  copper of the pour, each island one polygon with its holes joined to its
+  outline by cuts of no width, as KiCad keeps a fill, so that KiCad shows
+  BaseHalf's fill and its check holds it, and makes a fill of its own of the
+  same zone when it is asked to fill the zones again. A pad whose spokes
+  BaseHalf turns otherwise than KiCad would by default has their angle as
+  its `thermal_bridge_angle`.
 - **The same board gives the same bytes**: no time is written, each
   identifier is made from the name of what it identifies (the part, the
   pad, the piece of copper), every number is given to the millionth of a
@@ -1112,6 +1327,10 @@ besides Source.
   selected, `part` (a part's name), or `net` and for a pad `pin`
   (`U1.VIN`), and `point` (where the click hit, in the board's
   millimetres). "This resistor" is that part, and "this trace" that net.
+- **Pours.** The view draws a pour as the picture does, under the traces of
+  its side, and a click on a pour selects its net, as a click on a trace
+  does; the pour of a selected net is drawn stronger with the rest of its
+  copper.
 - **What is not right.** Each finding of the check, and each net that is
   not connected, is a line in a strip at the top of the view, in the
   words of the report. A click on a line shows where it is: a ring is
@@ -1162,8 +1381,10 @@ with the view):
   that side whose place holds the click; then the copper of the other
   side, which shows where nothing of this side lies over it; then the
   part of the other side. Among copper, what lies under the click is met,
-  a via before a pad and a pad before a trace, and else the nearest piece
-  within three pixels, so that a thin trace can be pointed at.
+  a via before a pad, a pad before a trace, and a trace before a pour, and
+  else the nearest piece within three pixels, so that a thin trace can be
+  pointed at. A click in a gap of a pour, where no copper is, meets the
+  pour only within those three pixels of its edge.
 - *A pad that no net names* selects its pin alone: the view says the pin
   and "in no net", and the record has `pin` without `net`.
 - *Drawn stronger.* What is selected has a white rim of a pixel and a
@@ -1213,14 +1434,22 @@ world's card and in the world view
   their answer into what BaseHalf keeps. Nothing else of BaseHalf names
   them. The router is used in its form that asks no network. The same
   module holds the microcontroller of a board that is run
-  ([running a board](board-running.md)), which is avr8js (MIT).
+  ([running a board](board-running.md)), which is avr8js (MIT), and the
+  unions, differences, and intersections of polygons that pours are made
+  with, which are polygon-clipping 0.15.7 (MIT, with splaytree and
+  robust-predicates), taken at that exact version; the Gerber library had
+  taken it into the bundle before, for its own use. The module puts every
+  point on the grid of the pours before each operation
+  ([pours](#how-a-pour-is-made)).
 - The check, the list of parts, the positions, the pictures, and what is
   said of a footprint are BaseHalf's own, and so are the reader of KiCad
   footprint files and the writer of a KiCad board and its project, which
   ask no library and are in `platform/basehalfBoards/common/`: the
   S-expressions in `basehalfBoardSexp.ts`, the footprint file in
   `basehalfBoardKicadFootprint.ts`, and the board and the project in
-  `basehalfBoardKicadBoard.ts`. The sizes BaseHalf gives a plain
+  `basehalfBoardKicadBoard.ts`. So is how a pour is made, in
+  `basehalfBoardPours.ts`, which asks the module only for the operations on
+  polygons; the check does not ask it at all. The sizes BaseHalf gives a plain
   name, and the two tests of a name that is read whole
   ([footprints by name](#footprints-by-name)), are in the one module that
   names the library, because they are written in the library's grammar.
@@ -1235,9 +1464,10 @@ world's card and in the world view
 - The window's worker that builds boards is a bundle of its own,
   `extensions/basehalf/board-worker-src/`, built into
   `extensions/basehalf/board-worker-out/boardWorker.js` (124 KiB on
-  2026-11-29). It holds BaseHalf's own part of the engine, the reader with
-  the reader of KiCad footprint files, the layout, the check,
-  the picture, and the circuit and the runner of a board that is run, and
+  2026-11-29, 137 KiB with the pours). It holds BaseHalf's own part of the
+  engine, the reader with the reader of KiCad footprint files, the layout,
+  how a pour is made, the check, the picture, and the circuit and the runner
+  of a board that is run, and
   loads the bundle of the libraries when the window starts it. What it
   does with a build and with a run is in
   `src/vs/workbench/basehalf/boards/common/`, so that it is tested without
@@ -1272,13 +1502,15 @@ world's card and in the world view
   ([a board in a world](worlds.md#a-board-in-a-world)) is made in
   `platform/basehalfBoards/common/basehalfBoardSolid.ts`, as the steps of
   a world file, from the file and its layout alone: no library is asked
-  but the one of footprints, and no copper is drawn.
+  but the one of footprints, and no copper is drawn, pours neither.
 
 ## Limits
 
-- Two layers; traces and vias only.
-- A board of more than 200 parts or 300 nets is refused with those numbers,
-  until a larger one was measured.
+- Two layers; traces, vias, and pours.
+- A board of more than 200 parts, 300 nets, or 16 pours is refused with
+  those numbers, until a larger one was measured.
+- A pour takes its time after routing, within the build: it is measured in
+  [verification](#verification).
 - Routing a board is given 60 seconds; a board that takes longer is reported
   with the nets that were not finished.
 - One window builds one board at a time, in a worker, and the newest change
@@ -1361,6 +1593,28 @@ world's card and in the world view
     that is `ok`.
 20. The card of a board that names a footprint file shows the changed
     picture after the footprint file changes, and the view builds again.
+21. A pour of a board with known copper has its area to a known value, a gap
+    of its `clearance` at every pad, trace, and via of another net, four
+    spokes at each pad of its net that has room for them, an island that
+    touches no copper of its net taken away, a neck thinner than its
+    `width` taken away, and copper only within its own `outline` where it
+    has one; of two pours on one side the later fills only what the earlier
+    left; a pour of `both` has copper on both sides; and the report says
+    each pour's area and islands.
+22. The check finds copper of a pour that comes nearer to copper of another
+    net than the pour's `clearance`, or nearer to the edge or to a hole than
+    the pour's distance from them. The report names in `unreached` the pads
+    of a pour's net that lie in the pour and that no spoke reaches, and they
+    are no finding: the trial board of D166 and the measured board, each
+    with `GND` poured on both sides with the defaults, are `ok`. A board
+    without pours is reported as it was before pours.
+23. `export` writes each pour into the copper file of its side with its holes
+    cut out, as a Gerber file read back shows, and as a KiCad zone with its
+    settings and BaseHalf's fill; KiCad 10's check finds no copper of the
+    fill nearer than the rules allow, and KiCad fills the zone again with
+    its own fill.
+24. The picture, the card, and the view draw pours under the traces of their
+    side, and a click on a pour in the view selects its net.
 
 ## Verification
 
@@ -1454,6 +1708,76 @@ world's card and in the world view
   found a pad of the socket 0.29 mm from the socket's own hole where
   `min_hole_clearance` is 0.3: KiCad holds a footprint's pads against its
   own holes, and BaseHalf does not.
+- Tests of pours with the engine's operations on polygons (the bundle
+  loaded), on a board written by hand whose copper is written by hand: the
+  area of a pour against its value worked out by hand, the gap at every pad
+  of another net, the spokes, an island taken away, a thin neck taken away,
+  a pour within its own outline, two pours on one side, and a board with a
+  pour on both sides; the check's findings on copper of a pour written by
+  hand; the Gerber files read back with a reader of the tests, which draws
+  regions and their holes; and the KiCad board read back with the reader of
+  S-expressions. Through the command, on the trial board of D166 and on the
+  measured board, each with `GND` poured on both sides with the defaults:
+  they are `ok`, with the pins of ground of their sockets in `unreached`,
+  and are pictured from both sides and exported to factory files and to
+  KiCad: criteria 21 to 24.
+- Unit tests of the window without the engine's libraries: the drawing of a
+  pour and a click on it; and in the smoke suite `boards`, the measured
+  board with `GND` poured on both sides with the defaults: it is right, its
+  card shows the pours without a mark (1.35 s after the file was written,
+  on 2026-11-29, where the same card showed a moved part after 0.67 s), and
+  in its view a click on the pour records `net: "GND"` and draws the
+  sixteen pads of `GND` stronger: criteria 22 and 24.
+- How robust the operations on polygons are was measured on 2026-11-29 on
+  the trial board of D166 and the measured board with `GND` poured on both
+  sides, turned by an angle and moved by an amount at random, with a
+  `clearance`, a `width`, and a thermal or none at random. Of the first
+  steps of a pour (its area, what it keeps clear of, and its thin parts),
+  with every point on the grid of 2^-20 mm none of 1,200 pours failed; on
+  coarser grids more did, 2 of 1,200 on 2^-16 mm and 4 on 2^-14 mm, so
+  these are tried only where the finer fails; with no grid 15 in 100
+  failed, and with a grid of a millionth of a millimetre, which a binary
+  number cannot hold, 6 in 100. Making the polygons of round things with their corners at
+  angles of their own for each piece, as was done first, made half the
+  pours of the two boards fail. The pours as they are made, every step,
+  of 600 such boards, both sides: none failed, and BaseHalf's check found
+  nothing of their own copper (no clearance, edge, or hole short of what
+  the pour keeps).
+- Measured on 2026-11-29 on one machine, the time `GND` poured on both
+  sides adds to a build: in Node, as the command builds, 0.47 to 0.53 s on
+  the trial board (whose routing takes 2.2 s) and 0.52 s on the measured
+  board (routing 0.37 s), and the check about 0.03 to 0.05 s more; in the
+  window's worker, its bundle run as a worker runs it, 0.4 s more for a
+  build of the trial board and 0.5 s more for one of the measured board,
+  and 0.6 s more with the card's picture, which fills the pours.
+- By hand, with KiCad 10.0.7 on 2026-11-29, on the trial board and the
+  measured board with `GND` poured on both sides, with spokes and joined
+  solid, exported to KiCad: KiCad read BaseHalf's fill with the area
+  BaseHalf reports (1383.707 and 1499.974 mm² on the trial board), and its
+  check (`pcb drc`, the zones not filled again) found nothing of the pours:
+  what it found is what it finds of the boards without pours (the silk
+  screen of the socket's file, and on the measured board the pads of its
+  socket 0.17 and 0.21 mm from the socket's own holes, and two vias whose
+  holes are 0.2 mm apart, which BaseHalf does not check). With KiCad
+  filling the zones again (`--refill-zones`), its check found the same, and
+  on the measured board with spokes one more: a pad of the socket's ground
+  among the fine pins to which KiCad's own fill gives one spoke, cut short
+  by the clearance of a via, where KiCad asks two. BaseHalf makes no spoke
+  there, since a spoke that would be cut is not made, and names the pad in
+  `unreached`. KiCad's fill was 2.7 to 4.9 percent larger
+  than BaseHalf's: KiCad keeps the board's `edge` (0.3 mm) from the board's
+  edge and from holes, where the pour keeps its `clearance` (0.5 mm), and
+  KiCad's fill runs over its pads along its spokes. With KiCad held to 0.5
+  mm from the edge and from holes too, and the pads of the pour's net
+  counted as the copper they are, the two fills differed by 0.006 to 0.036
+  percent (on the trial board 1401.225 against 1401.127 mm² on the top),
+  each piece where they differ less than 0.3 mm²: spokes KiCad keeps cut
+  short by the clearance of copper nearby, which BaseHalf does not make,
+  and KiCad's slightly larger distances, by its own margin of half a
+  micrometre. The angles of the
+  spokes of polygon pads, written as `thermal_bridge_angle`, KiCad read and
+  filled by: on the board of the footprint files of the tests, with pours
+  of the nets of its polygon pads, its check found nothing of the pours.
 - The bundle is not kept in the repository. `node
   extensions/basehalf/esbuild.boardEngine.mts` builds it, GitHub's CI
   builds it before the Node tests, and without it those tests fail with a
@@ -1469,7 +1793,7 @@ world's card and in the world view
 - Whether a pin of the picture is written upright on a pad that is higher
   than wide, so that the pads of a package with many pins carry their pins
   in the picture of the whole board.
-- Whether "on any machine" of [building](#building), step 4, holds between
+- Whether "on any machine" of [building](#building), step 5, holds between
   kinds of processor: the tests hold the copper of the measured board
   against its numbers, and were run on one machine.
 - A KiCad project packed as KiCad's own archive of a project, a zip of its
@@ -1487,3 +1811,18 @@ world's card and in the world view
 - A net's own width as a rule KiCad checks, by a net class for each width
   and a rule of KiCad's own for each.
 - Reading a KiCad board back as a board file, which this part does not do.
+- Leaving a net to its pour: a net whose pads a pour joins is still routed,
+  so a ground plane adds copper to the traces of `GND` and replaces none.
+  Whether the router leaves out a net, or the pins of a net, that a pour
+  will join, and how the check then tells a pad joined by the pour from one
+  left alone. A pad in `unreached` would then be joined by nothing, and
+  would be found as a net that is not connected; until then `unreached` is
+  what says that the plane does not reach a pad.
+- Vias that stitch the pours of two sides together, and vias the engine
+  puts down to join an island to the rest of its net.
+- A pour of hatched copper, an area that keeps copper out, and a pour of
+  another net inside a hole of an earlier pour that the earlier one does
+  not reach.
+- Whether a pad that one spoke joins is right: KiCad's own check asks two
+  spokes of each pad by default, and BaseHalf says a pad unreached only when
+  it has none.

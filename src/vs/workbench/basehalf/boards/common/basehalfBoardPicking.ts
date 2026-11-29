@@ -7,16 +7,17 @@ import { IBaseHalfBoardCopper } from '../../../../platform/basehalfBoards/common
 import { BaseHalfBoardSide, BaseHalfBoardVec2 } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { IBaseHalfBoardShape, baseHalfBoardShapeGap, isInBaseHalfBoardPolygon } from '../../../../platform/basehalfBoards/common/basehalfBoardGeometry.js';
 import { IBaseHalfBoardLayout, baseHalfBoardPadShape } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
+import { BaseHalfBoardPolygonSides } from '../../../../platform/basehalfBoards/common/basehalfBoardPolygons.js';
 
 /**
  * What lies under a place of a board (docs/specs/boards.md, "The board
- * view", "Pointing"): a pad, a trace or a via, a part, or nothing. It is
+ * view", "Pointing"): a pad, a trace, a via, or a pour, a part, or nothing. It is
  * worked out from the shapes the engine answered, the ones the view draws.
  */
 export type BaseHalfBoardHit =
 	/** A pad, by its place in the layout's `pads`. */
 	| { readonly kind: 'pad'; readonly pad: number }
-	/** A trace or a via of a net. */
+	/** A trace, a via, or a pour of a net. */
 	| { readonly kind: 'copper'; readonly net: string }
 	/** A part, by its place in the layout's `parts`. */
 	| { readonly kind: 'part'; readonly part: number };
@@ -37,7 +38,8 @@ function gapTo(point: BaseHalfBoardVec2, shape: IBaseHalfBoardShape): number {
 /**
  * The copper of one side that a place meets: the piece that lies under it,
  * or else the nearest within `slack`. Where several lie under it, a via is
- * before a pad and a pad before a trace, as they are drawn over each other.
+ * before a pad, a pad before a trace, and a trace before a pour, as they are
+ * drawn over each other.
  */
 function copperAt(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, side: BaseHalfBoardSide, point: BaseHalfBoardVec2, slack: number, onlyThisSide: boolean): BaseHalfBoardHit | undefined {
 	let best: { hit: BaseHalfBoardHit; gap: number; rank: number } | undefined;
@@ -68,6 +70,18 @@ function copperAt(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, si
 			}
 			for (const shape of baseHalfBoardTraceShapes(trace)) {
 				offer({ kind: 'copper', net: net.net }, gapTo(point, shape), 2);
+			}
+		}
+	}
+	// A pour is met under a trace: a click in it, or near its edge, is a click on its net.
+	for (const poured of copper.pours ?? []) {
+		if (poured.side !== side) {
+			continue;
+		}
+		for (const island of poured.islands) {
+			const gap = new BaseHalfBoardPolygonSides(island).gap({ points: [point], radius: 0 }, slack);
+			if (gap) {
+				offer({ kind: 'copper', net: poured.net }, gap.gap, 3);
 			}
 		}
 	}

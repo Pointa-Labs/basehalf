@@ -5,7 +5,8 @@
 
 // The one module of BaseHalf that the libraries of the board engine are
 // reached through (Boards, "The engine and what ships"): footprints by name,
-// the copper of a board that is laid out, and the files a factory takes. It
+// the copper of a board that is laid out, the files a factory takes, and the
+// operations on polygons that pours are made with. It
 // is built into one file that runs in Node and in a worker of a window alike,
 // and that asks no network.
 
@@ -13,6 +14,7 @@ import type { IBaseHalfBoardEngine } from '../../../src/vs/platform/basehalfBoar
 import { fabricationFiles } from './boardFabrication.js';
 import { makeChip } from './boardChip.js';
 import { footprintList, footprintOfName, namedFootprint } from './boardFootprints.js';
+import { boardPolygons } from './boardPolygons.js';
 import { routeBoard } from './boardRouting.js';
 
 export const boardEngine: IBaseHalfBoardEngine = {
@@ -21,5 +23,6 @@ export const boardEngine: IBaseHalfBoardEngine = {
 	chip: makeChip,
 	footprints: footprintList,
 	route: routeBoard,
-	fabricate: fabricationFiles
+	fabricate: fabricationFiles,
+	polygons: boardPolygons
 };

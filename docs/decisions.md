@@ -8283,3 +8283,73 @@ of its formats is the one of KiCad 6 and 7, and was not the authority.
 - The footprints of most makers and libraries are read. Paste windows and pads the mask covers are not yet held, custom
   pads drawn with lines of a width and areas that keep copper out are refused, and each is in the specification's list
   of what is unresolved.
+
+## D167 — A board has copper areas, poured after routing from the routed copper (NEW, 2026-11-29)
+
+**Decision.** A board file may have `pours`: copper areas, each of a net on a side of the board (`top`, `bottom`, or
+`both`), within the board's edge or within an outline of its own. The engine makes them after routing, from the routed
+copper: the area less the copper of every other net and every hole, each grown by the pour's clearance, the traces and
+vias of its own net in it, its pads joined by four spokes across a gap or joined solid, what is thinner than its least
+width taken away, and its islands that touch no copper of its net taken away. The check holds the copper of a pour to
+the rules as it holds a trace. The report says each pour's area and islands, and the pads of its net that it does not
+reach, which are no finding; the picture, the card, and the view draw pours; the factory files have them on their copper
+layers, and the KiCad board as KiCad's zones with BaseHalf's fill. [Boards, "Pours"](specs/boards.md#pours) is the
+specification. How a pour is made is BaseHalf's own; the unions, differences, and intersections of polygons are
+polygon-clipping (MIT), behind the board engine's one module.
+
+**Why.** A board of a real product has copper areas, a ground plane on the bottom and ground filled around the
+signals on the top. They give every part a short way to ground, shield signals, and carry current; without them most
+boards of products are not right, and BaseHalf had traces and vias only. The owner left the professional details of the
+engine to its author on 2026-11-29; this part, and the details below, are the author's.
+
+**How the details were set.**
+- The defaults are KiCad's for a new zone, read from KiCad 10.0.7's own `pcbnew` module: a clearance of 0.5 mm, a
+  thermal gap and spokes of 0.5 mm, a least width of 0.25 mm, isolated islands always taken away. The clearance is
+  never less than the board's own, and from the board's edge and from a hole the pour keeps the larger of it and the
+  board's `edge`, so that the one number of a pour holds for all three and the board's rules hold too. KiCad's own fill keeps only `edge` from the board's edge, so its fill of the same zone reaches nearer the edge
+  where the pour's clearance is larger; that is a difference of rules, and the check of KiCad passes both.
+- Spokes are KiCad's: four, from the pad's middle along its own sides and at 45 degrees for a round pad, as wide as the
+  thermal asks or as the pad's shorter side, none for a pad whose spokes would be narrower than the least width; a spoke
+  is made only when its end lies in the pour and nothing of another net is in its way. Several pours on one side are
+  poured in the order of the file, the earlier with KiCad's higher priority.
+- A pad of the pour's net that lies in the pour and that no spoke reaches is said in the report, in the pour's
+  `unreached`, and is no finding. Every net is still routed, so such a pad is joined to its net by its traces, and
+  `connected` and `unconnected` are what would say if it were not; a pour that cannot reach a pad among the fine pins of
+  a socket is no fault of the board, and KiCad's check does not flag a pad its zone gives no spoke. KiCad does flag a
+  pad with fewer than two spokes, which BaseHalf does not; that difference is in the specification's list of what is
+  unresolved.
+- Nets are still routed as they are: a pour adds copper and replaces no trace. Leaving a net to its pour is for a later
+  part.
+
+**Considered.**
+- A library of polygons on whole-number coordinates with offsetting of its own, which most programs of boards use: it
+  would have to be downloaded, which needs the owner's consent, and polygon-clipping was already in the bundle, taken in
+  by the Gerber library. It has no
+  offsetting, so a polygon is grown and shrunk as a Minkowski sum: with a capsule about each of its sides.
+- polygon-clipping as it is. On the two boards of the tests with `GND` poured on both sides, about half of the pours
+  failed with its known errors ("Unable to complete output ring", "Unable to find segment in SweepLine tree"). Two
+  changes made it hold: the polygons of round things have their corners at the same angles for every circle of one
+  radius, so that two arcs about one point are one arc and not two that cross at small angles, and every point is put
+  on a grid of 2^-20 mm before each operation, which a binary number holds exactly. With both, none of 1,200 pours of
+  those boards turned and moved at random failed; with the first and a grid of a millionth of a millimetre, 6 in 100
+  did, and on coarser binary grids 2 and 4 in 1,200, which are tried in turn where the finer fails. Every step of the
+  pours of 600 such boards held, and BaseHalf's own check found nothing of their copper.
+- Taking away thin parts by growing and shrinking the whole fill by booleans: what was shrunk is worked out from the
+  shapes the pour keeps clear of, grown further, which costs little; growing it back is the one large operation.
+- A pour that replaces the traces of its net. It needs the router to leave out what a pour will join, and the check to
+  tell copper the pour joins from copper it does not; it follows in its own part, and a pad the pour does not reach is
+  then a net that is not connected.
+- A pad that no spoke reaches as a finding of its own kind, as the first form of this decision had it. With the
+  defaults it made the trial board of D166 and the measured board not `ok`, for the pins of ground of their sockets
+  among the fine pins, which their traces join: an agent would have chased a fault that is not there, or turned the
+  thermals off. Changed in review the same day: such a pad is a line of the report.
+- KiCad's hatched fill and its other connection modes (pads with holes only, no connection): a board of this part pours
+  solid copper, joined by spokes or solid.
+
+**Consequences.**
+- A board's build takes longer by its pours: about a quarter of a second for each side of the measured board and of
+  the trial board of D166, and half a second for the two in the window's worker.
+- The Gerber library draws the holes of a pour in clear polarity, which clears what was drawn before it on the layer, so
+  the islands of a layer are drawn in the order of how deep each lies in the holes of others.
+- The KiCad board's zones carry BaseHalf's fill, and KiCad fills them again with its own when asked: the two are
+  compared in the specification's verification.

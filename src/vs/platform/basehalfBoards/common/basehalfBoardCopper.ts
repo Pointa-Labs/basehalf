@@ -5,6 +5,7 @@
 
 import { BaseHalfBoardSide, BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
 import { roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
+import { BaseHalfBoardRegion } from './basehalfBoardPolygons.js';
 
 /**
  * The copper the engine drew for the nets of a board, as BaseHalf keeps it
@@ -35,9 +36,27 @@ export interface IBaseHalfBoardNetCopper {
 	readonly vias: readonly IBaseHalfBoardVia[];
 }
 
+/** The copper of a pour on one side (Boards, "Pours"). */
+export interface IBaseHalfBoardPourCopper {
+	/** The pour's place in the board's list of pours. */
+	readonly pour: number;
+	readonly net: string;
+	readonly side: BaseHalfBoardSide;
+	/** Its islands: the pieces of copper that were kept, each its outline and its holes. */
+	readonly islands: BaseHalfBoardRegion;
+	/** The area of its copper, in square millimetres, to the thousandth. */
+	readonly area: number;
+	/** How many pieces touched no copper of its net and were taken away. */
+	readonly removed: number;
+	/** The pads of its net that lie in it, by their place in the layout's pads: the ones it is to join. */
+	readonly pads: readonly number[];
+}
+
 export interface IBaseHalfBoardCopper {
 	/** The copper of each net that has some, in the order of the board's nets. */
 	readonly nets: readonly IBaseHalfBoardNetCopper[];
+	/** The copper of the pours, each pour of the file on each of its sides, in their order: there only for a board with pours. */
+	readonly pours?: readonly IBaseHalfBoardPourCopper[];
 }
 
 /**
@@ -48,6 +67,7 @@ export interface IBaseHalfBoardCopper {
  */
 export function widenBaseHalfBoardCopper(copper: IBaseHalfBoardCopper, widthOfNet: (net: string) => number | undefined): IBaseHalfBoardCopper {
 	return {
+		...copper,
 		nets: copper.nets.map(net => {
 			const width = widthOfNet(net.net);
 			return width === undefined ? net : { ...net, traces: net.traces.map(trace => trace.width < width ? { ...trace, width } : trace) };
@@ -75,7 +95,7 @@ export function countBaseHalfBoardVias(copper: IBaseHalfBoardCopper): number {
 /**
  * The copper as text, the same for the same copper on any machine: every
  * number to the millionth of a millimetre, every field in one order
- * (docs/specs/boards.md, "Building", step 4).
+ * (docs/specs/boards.md, "Building", step 5).
  */
 export function writeBaseHalfBoardCopper(copper: IBaseHalfBoardCopper): string {
 	const point = (value: BaseHalfBoardVec2) => [roundBaseHalfBoardNumber(value[0]), roundBaseHalfBoardNumber(value[1])];
@@ -84,6 +104,12 @@ export function writeBaseHalfBoardCopper(copper: IBaseHalfBoardCopper): string {
 			net: net.net,
 			traces: net.traces.map(trace => ({ side: trace.side, width: roundBaseHalfBoardNumber(trace.width), points: trace.points.map(point) })),
 			vias: net.vias.map(via => ({ at: point(via.at), pad: roundBaseHalfBoardNumber(via.pad), drill: roundBaseHalfBoardNumber(via.drill) }))
-		}))
+		})),
+		...copper.pours ? {
+			pours: copper.pours.map(pour => ({
+				pour: pour.pour, net: pour.net, side: pour.side, area: pour.area, removed: pour.removed, pads: pour.pads,
+				islands: pour.islands.map(polygon => polygon.map(ring => ring.map(point)))
+			}))
+		} : {}
 	});
 }

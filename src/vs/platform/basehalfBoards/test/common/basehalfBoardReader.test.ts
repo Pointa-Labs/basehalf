@@ -149,7 +149,7 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 
 	test('a field the format does not have is an error at its place', () => {
 		assert.deepStrictEqual(errors(small({ top: '"traces": [],' })), [
-			{ path: 'traces', line: 4, message: '"traces" is not a field here. The fields are "board", "shared", "parameters", "outline", "thickness", "layers", "rules", "holes", "parts", "nets", "open".' }
+			{ path: 'traces', line: 4, message: '"traces" is not a field here. The fields are "board", "shared", "parameters", "outline", "thickness", "layers", "rules", "holes", "parts", "nets", "open", "pours".' }
 		]);
 		assert.deepStrictEqual(errors(small({ parts: '{ "name": "R1", "footprint": "0603", "at": [0, 0], "angle": 90 }', nets: '' })), [
 			{ path: 'parts[0].angle', line: 6, message: '"angle" is not a field here. The fields are "name", "footprint", "at", "rotate", "side", "value", "part", "height", "body", "pins", "place", "model".' }

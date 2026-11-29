@@ -15,7 +15,7 @@ import { testFootprints } from './basehalfBoardTestFootprints.js';
 
 /**
  * The check of a board on copper written by hand: each kind of finding of
- * docs/specs/boards.md, "Building", step 3, and a board without one.
+ * docs/specs/boards.md, "Building", step 4, and a board without one.
  *
  * The board is 20 by 10 mm with two chips of two pads. R1 stands at [-5, 0]
  * and R2 at [5, 0], so their pads are at x = -5.825, -4.175, 4.175, and

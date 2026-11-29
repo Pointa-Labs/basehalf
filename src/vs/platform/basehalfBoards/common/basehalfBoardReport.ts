@@ -12,8 +12,9 @@ import { BaseHalfBoardReportBox, baseHalfBoardReportBox } from './basehalfBoardG
 /**
  * The report of a built board (docs/specs/boards.md, "Building"): the counts,
  * the board's box, each net with whether it is connected, the pins no net
- * names, the place each part takes, every finding of the check, and whether
- * the board is `ok`.
+ * names, the place each part takes, each pour with its area, its islands, and
+ * the pads it does not reach, every finding of the check, and whether the
+ * board is `ok`.
  */
 
 /** What a build says, as the command for agents prints it. */
@@ -35,6 +36,12 @@ export interface IBaseHalfBoardReport {
 	readonly unconnected: readonly string[];
 	/** Each part with its side and the box around the place it takes; `placed` is there, as false, for a part that is not placed. */
 	readonly places: readonly { readonly part: string; readonly side: BaseHalfBoardSide; readonly box: BaseHalfBoardReportBox; readonly placed?: false }[];
+	/**
+	 * Each pour of the file on each of its sides, with the area of its copper, its islands, the islands taken away,
+	 * and, where there are some, the pads of its net that lie in it and that it does not reach: there only for a
+	 * board with pours.
+	 */
+	readonly pours?: readonly { readonly net: string; readonly side: BaseHalfBoardSide; readonly area: number; readonly islands: number; readonly removed: number; readonly unreached?: readonly string[] }[];
 	readonly findings: readonly IBaseHalfBoardFinding[];
 }
 
@@ -52,6 +59,13 @@ export function baseHalfBoardReport(build: IBaseHalfBoardBuild): IBaseHalfBoardR
 		// A pad without a number is no pin, which a net could name.
 		unconnected: [...new Set(layout.pads.filter(pad => pad.net === undefined && !pad.open && pad.pin !== '').map(pad => pad.name))],
 		places: layout.parts.map(part => ({ part: part.name, side: part.side, box: baseHalfBoardReportBox(part.body), ...(part.placed ? {} : { placed: false as const }) })),
+		...(copper.pours ? {
+			pours: copper.pours.map((pour, index) => {
+				// Each pad once, by the name a finding gives it: two pads of one pin are one name.
+				const unreached = [...new Set((check.pours?.[index] ?? []).map(pad => layout.pads[pad].name))];
+				return { net: pour.net, side: pour.side, area: pour.area, islands: pour.islands.length, removed: pour.removed, ...(unreached.length > 0 ? { unreached } : {}) };
+			})
+		} : {}),
 		findings: check.findings
 	};
 }

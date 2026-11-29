@@ -9,7 +9,7 @@ import { BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
 
 /**
  * The plane geometry the check of a board and its picture are made of
- * (docs/specs/boards.md, "Building", step 3). Every piece of copper, every
+ * (docs/specs/boards.md, "Building", step 4). Every piece of copper, every
  * hole, and every part's place is one shape: a point, a line piece, or a
  * polygon, grown by a radius. A via is a point grown by half its pad, a piece
  * of a trace a line piece grown by half its width, and a pad with rounded
@@ -276,6 +276,25 @@ export function baseHalfBoardOutlinePolygon(profile: BaseHalfWorldProfile): Base
 		const before = points[(index + points.length - 1) % points.length];
 		return Math.hypot(point[0] - before[0], point[1] - before[1]) > 1e-9;
 	});
+}
+
+/**
+ * Whether two outlines share ground: a corner of one lies within the other,
+ * or their sides cross. Outlines that only touch do not.
+ */
+export function baseHalfBoardOutlinesMeet(a: readonly BaseHalfBoardVec2[], b: readonly BaseHalfBoardVec2[]): boolean {
+	const within = (point: BaseHalfBoardVec2, outline: readonly BaseHalfBoardVec2[]) => baseHalfBoardInsideGap({ points: [point], radius: 0 }, outline).gap > BASEHALF_BOARD_TOLERANCE;
+	if (a.some(point => within(point, b)) || b.some(point => within(point, a))) {
+		return true;
+	}
+	for (const [a0, a1] of sides(a)) {
+		for (const [b0, b1] of sides(b)) {
+			if (pieceDistance(a0, a1, b0, b1).crossed) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 /** A box as the report writes it: its least `x` and `y` and its greatest, in millimetres to the thousandth. */

@@ -14,6 +14,7 @@ import type { IBaseHalfBoardCopper } from '../../../src/vs/platform/basehalfBoar
 import type { IBaseHalfBoardFile } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
 import type { BaseHalfBoardVec2 } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardFormat.js';
 import type { IBaseHalfBoardLayout, IBaseHalfBoardPad } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardLayout.js';
+import { baseHalfBoardPolygonDepths } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardPolygons.js';
 
 type Element = Record<string, unknown>;
 
@@ -121,7 +122,35 @@ function circuitJson(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper)
 			elements.push({ type: 'pcb_via', pcb_via_id: `pcb_via_${viaCount++}`, x: via.at[0], y: via.at[1], outer_diameter: via.pad, hole_diameter: via.drill, layers: ['top', 'bottom'], from_layer: 'top', to_layer: 'bottom' });
 		}
 	}
+	elements.push(...pourElements(copper));
 	return elements as unknown as AnyCircuitElement[];
+}
+
+/**
+ * The copper of the pours (Boards, "Pours"): each island a region with its
+ * holes, under the mask. The library draws the holes of a region by clearing
+ * what was drawn on the layer before it, and draws the pours before the rest
+ * of the copper; so on each side the islands are drawn from those that lie
+ * in no hole of another to those that lie deepest, and no island clears one
+ * drawn before it.
+ */
+function pourElements(copper: IBaseHalfBoardCopper): Element[] {
+	const elements: Element[] = [];
+	for (const side of ['top', 'bottom'] as const) {
+		const islands = (copper.pours ?? []).filter(pour => pour.side === side).flatMap(pour => pour.islands.map(island => ({ pour, island })));
+		const depths = baseHalfBoardPolygonDepths(islands.map(one => one.island));
+		const ring = (points: readonly BaseHalfBoardVec2[]) => ({ vertices: points.map(point => ({ x: point[0], y: point[1] })) });
+		islands
+			.map((one, index) => ({ ...one, index, depth: depths[index] }))
+			.sort((a, b) => a.depth - b.depth || a.index - b.index)
+			.forEach(({ pour, island, index }) => {
+				elements.push({
+					type: 'pcb_copper_pour', pcb_copper_pour_id: `pcb_copper_pour_${side}_${index}`, layer: side, source_net_id: `source_net_${pour.net}`, covered_with_solder_mask: true,
+					shape: 'brep', brep_shape: { outer_ring: ring(island[0]), inner_rings: island.slice(1).map(ring) }
+				});
+			});
+	}
+	return elements;
 }
 
 /**

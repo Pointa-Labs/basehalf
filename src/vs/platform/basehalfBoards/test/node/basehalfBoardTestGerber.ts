@@ -18,6 +18,32 @@ export interface IGerberReading {
 	readonly flashes: number;
 	readonly draws: number;
 	readonly regions: number;
+	/** Each region in the order of the file, with the polarity it was drawn in and its contours, each the points it goes through. */
+	readonly areas: readonly { readonly clear: boolean; readonly contours: readonly (readonly (readonly [number, number])[])[] }[];
+}
+
+/**
+ * Whether the regions of a file cover a point: each region darkens what lies
+ * within its contours, or clears it when it is drawn in clear polarity, in
+ * the order of the file, as a reader of Gerber files makes the image.
+ */
+export function isCoveredByGerberRegions(reading: IGerberReading, point: readonly [number, number]): boolean {
+	let covered = false;
+	for (const area of reading.areas) {
+		let inside = false;
+		for (const contour of area.contours) {
+			for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {
+				const [xi, yi] = contour[i], [xj, yj] = contour[j];
+				if ((yi > point[1]) !== (yj > point[1]) && point[0] < (xj - xi) * (point[1] - yi) / (yj - yi) + xi) {
+					inside = !inside;
+				}
+			}
+		}
+		if (inside) {
+			covered = !area.clear;
+		}
+	}
+	return covered;
 }
 
 interface IAperture {
@@ -84,6 +110,8 @@ export function readGerber(text: string): IGerberReading {
 	let current: IAperture | undefined;
 	let x = 0, y = 0;
 	let inRegion = false;
+	let clear = false;
+	const areas: { clear: boolean; contours: [number, number][][] }[] = [];
 	let flashes = 0, draws = 0, regions = 0;
 	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 	const grow = (px: number, py: number, half: readonly [number, number]) => {
@@ -119,7 +147,9 @@ export function readGerber(text: string): IGerberReading {
 				apertures.set(number, { template: match[2], values });
 			} else if ((match = /^AM([A-Za-z_][\w.]*)\*/.exec(body))) {
 				macros.add(match[1]);
-			} else if (!/^(LP[DC]\*|T[FAOD].*\*)$/.test(body)) {
+			} else if ((match = /^LP([DC])\*$/.exec(body))) {
+				clear = match[1] === 'C';
+			} else if (!/^T[FAOD].*\*$/.test(body)) {
 				problems.push(`a command between percent signs is not known: ${body.slice(0, 40)}`);
 			}
 			continue;
@@ -130,6 +160,7 @@ export function readGerber(text: string): IGerberReading {
 		if (body === 'G36') {
 			inRegion = true;
 			regions++;
+			areas.push({ clear, contours: [] });
 			continue;
 		}
 		if (body === 'G37') {
@@ -158,6 +189,15 @@ export function readGerber(text: string): IGerberReading {
 				grow(x, y, half);
 				grow(nextX, nextY, half);
 				draws++;
+				if (inRegion) {
+					const contours = areas[areas.length - 1].contours;
+					if (contours.length === 0) {
+						contours.push([[x, y]]);
+					}
+					contours[contours.length - 1].push([nextX, nextY]);
+				}
+			} else if (match[5] === '2' && inRegion) {
+				areas[areas.length - 1].contours.push([[nextX, nextY]]);
 			} else if (match[5] === '3') {
 				if (!current) {
 					problems.push('an aperture is flashed with none chosen');
@@ -181,7 +221,7 @@ export function readGerber(text: string): IGerberReading {
 	if (inRegion) {
 		problems.push('a region is not closed');
 	}
-	return { problems: [...new Set(problems)], box: Number.isFinite(minX) ? { min: [minX, minY], max: [maxX, maxY] } : undefined, flashes, draws, regions };
+	return { problems: [...new Set(problems)], box: Number.isFinite(minX) ? { min: [minX, minY], max: [maxX, maxY] } : undefined, flashes, draws, regions, areas };
 }
 
 export interface IDrillReading {
