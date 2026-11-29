@@ -344,6 +344,29 @@ How true a volume is depends on what the body's faces are (measured on
   to between a millionth and a hundred-thousandth of itself, the worse the
   more slender it is; its error is about 0.000013 mm times the length of
   the fitted edges times their distance from the body's middle.
+- Where a round face of one body is tangent to a flat face of the other
+  that a step combines it with, as the side of a hole is to a face of the
+  solid that cuts it, the kernel as published could leave out the piece
+  of the result beside the line where the two touch, when an end of that
+  line lies near another face, or leave the result open, or refuse it
+  (D174). BaseHalf's patch of the kernel keeps that piece. Measured on
+  2026-11-29 on the lid of criterion 39 at every tenth of a degree from 95
+  to 145: what the lid and the stop both hold, the lid less the stop, and
+  the two united are each a closed solid at every angle, within 0.0003 mm³
+  of the volume worked out by integration, where 5, 5, and none were
+  wrong by up to 0.99 mm³ and 9, 9, and 27 were no closed solid. The
+  stop less the lid is right wherever it is a closed solid, where it was
+  wrong at 14, and is none at 8 of the 501, where an edge of the stop
+  meets a face of the lid within 0.0003 mm of the opening's edge: it is
+  open at 3, and at 5 the kernel says that nothing is left. Where a round
+  face crosses a flat one by less than about a hundred-thousandth of a
+  millimetre, which is within the kernel's tolerance, one or two of those
+  four results often come out open or are refused, and the space two
+  objects share is measured by another of them ([objects that share
+  space](#objects-that-share-space)): with the stop's side placed
+  anywhere from 0.001 mm clear of the opening to 0.001 mm into it, it is
+  within 0.0003 mm³ of the volume worked out by integration at each of
+  the 501 angles.
 
 ## Objects from other files
 
@@ -415,20 +438,32 @@ a post goes through a board, a lid sits in a wall.
   between objects whose boxes overlap. A pair whose two bodies are those of
   the last time it was asked is not worked out again, so that a pose of a
   `vary` costs the pairs of what moved.
-- The volume is that of the space the two bodies both hold, as the kernel
-  makes it. That space can come out open where the two cross each other:
-  measured on 2026-11-29, the lid of a case that turns through a stop
-  behind it, at every angle from 105 to 130 degrees, where the round
-  opening of the lid crosses the face of the stop. Where it is open, and
-  the kernel's own test of how two bodies lie says that they share space,
-  the volume is what the first body loses when the second is taken out of
-  it, true to a millionth of the first body's volume; or, where that is
-  open too, what the second loses, or what the two lose when they are
-  united. There the three agreed to 0.0002 mm³, and the pair had shared
-  nothing before: a world with it was `ok`. Where none of the three is a
-  closed solid, the pair shares space all the same, and its `volume` is
-  `null`. Two bodies that only touch leave no space that both hold, and
-  the kernel's test is not asked.
+- The volume is that of the space the two bodies both hold, as the
+  kernel's intersection of them makes it, measured as finely as the volume
+  of a body. That space may be in pieces that meet along an edge: where a
+  round face of one body is tangent to a flat face of the other, the space
+  they share narrows to nothing along the line where they touch. So it is
+  for the lid of a case that turns through a stop behind it, the side of
+  whose round opening is tangent to the stop's side: from about 101 to 138
+  degrees that line crosses the stop. The kernel holds such a space as one
+  body whose pieces have the line as an edge of both, closed though it is
+  no manifold solid, and it is measured as it is: measured on 2026-11-29,
+  at every degree from 0 to 150 the volume of that lid and stop is within
+  0.0001 mm³ of what the lid loses to the stop, and within 0.0002 mm³ of
+  the volume worked out by integration.
+- Where the kernel's intersection has faces that close no space, or the
+  kernel cannot make it, and its own test of how two bodies lie says that
+  they share space or that one is inside the other, the volume is what the
+  first body loses when the second is taken out of it, true to a millionth
+  of the first body's volume; or, where that is no closed solid either,
+  what the second loses, or what the two lose when they are united. A
+  difference that leaves nothing counts only where one body is inside the
+  other: of two that cross, the kernel's saying that one takes the other
+  away whole is wrong. Where none of the three is a closed solid, the pair
+  shares space all the same, and its `volume` is `null`. Two bodies that
+  only touch leave no space that both hold, or faces that close none, and
+  the kernel's test tells the second from an intersection that came out
+  open.
 - The card of a world and its open view ask for them with every build:
   the card counts the pairs in its mark, and the view lists each pair and
   draws the space the two share in the colour of a problem
@@ -1497,16 +1532,24 @@ theme's colour of an error, as the strip's words have.
 38. A `vary` whose poses are all `ok` and that asks for no gaps prints the
     same bytes as before D172.
 39. The lid of a case, a plate 45 by 29 by 1.5 with the round opening of
-    its button, hinged along its back above a stop behind it, turned from 90
-    to 150 degrees: every pose from 100 on has the lid and the stop sharing
-    space, also those from 105 to 130 at which the kernel's intersection of
-    the two is open; the volume at 110 is what each of the other two ways
-    gives, to a thousandth of a cubic millimetre; and the one limit is
-    `okUntil` within 0.01 before 180 − asin(1.5 / sqrt(153)) − atan(12 / 3)
-    = 97.0708 degrees, where the stop's upper front edge meets the lid's top
-    face (worked out by hand). A pair that the kernel says shares space, and
-    none of whose three ways is a closed solid, shares space with the
-    `volume` `null`.
+    its button, hinged along its back above a stop behind it, the side of
+    the opening tangent to the stop's side, turned from 90 to 150 degrees:
+    every pose from 100 on has the lid and the stop sharing space; at 110
+    the space they share is in two pieces that meet along the line where
+    the opening's side touches the stop's, and its volume is what each of
+    the other two ways gives and what integration gives, to a thousandth of
+    a cubic millimetre; and the one limit is `okUntil` within 0.01 before
+    180 − asin(1.5 / sqrt(153)) − atan(12 / 3) = 97.0708 degrees, where the
+    stop's upper front edge meets the lid's top face (worked out by hand). A
+    pair that the kernel says shares space, and none of whose ways is a
+    closed solid, shares space with the `volume` `null`.
+40. The lid of criterion 39 at 101.2, 112.3, 126, and 138 degrees, where an
+    end of the line along which the opening's side touches the stop's lies
+    within 0.16 mm of a face of the stop: the volume the two share is what
+    integration gives, to a thousandth of a cubic millimetre, and the lid
+    less the stop and the two united are each a closed solid. (The kernel as
+    published left out 0.95 mm³ of it at 112.3 and 0.19 mm³ at 126, made
+    the lid less the stop open at 126, and refused the union at all four.)
 
 ## Verification
 
@@ -1646,14 +1689,20 @@ theme's colour of an error, as the strip's words have.
   whose middle is not `ok` and a touch whose middle is; a pair that does
   not move; one build for each value; the bound of builds and `unrefined`;
   the default `within`.
-- A test of the command in a fixture folder: criteria 35 to 39, the limit
+- A test of the command in a fixture folder: criteria 35 to 40, the limit
   of a size at which a step fails (a block 10 wide whose upright edges are
   rounded is `ok` up to the radius 5), the refused `within`, a pair asked
-  twice with the same bodies, and a pair the three ways cannot measure,
-  with the kernel's answers replaced.
-- Measured on 2026-11-29 on one machine (see D172 for the numbers): the
-  time and the builds the work between the poses adds, for criterion 30
-  and for the case of criterion 39.
+  twice with the same bodies, and a pair none of whose ways can measure it,
+  with the kernel's answers replaced. The volume worked out by integration
+  for criteria 39 and 40 is the test's own: across the lid's thickness, the
+  lid's material inside the stop less the chord of the opening, whose
+  integral along the lid is in closed form.
+- Measured on 2026-11-29 on one machine (see D172 and D174 for the
+  numbers): the time and the builds the work between the poses adds, for
+  criterion 30 and for the case of criterion 39; the space the lid and the
+  stop of criterion 39 share at every degree from 0 to 150, and the four
+  results of the two at every tenth of a degree from 95 to 145, against the
+  volume worked out by integration.
 
 ## Unresolved
 

@@ -1,0 +1,37 @@
+--- a/source/SMLib/src/SmFace.cpp
++++ b/source/SMLib/src/SmFace.cpp
+@@ -13881,6 +13881,18 @@
+   SmEdge *pHitEdge = NULL;
+   double  dEdgeParam;
+ 
++  // The face lies inside its outer loop and outside each of its inner loops, as
++  // PointClassify() takes them.  The tests below of the point against pLoop are
++  // those of an outer loop.  Against an inner loop, the edge of a hole, a point
++  // outside the loop is on the face's side of it, and a point inside it is in the
++  // hole: taken as for an outer loop, a curve that touches a hole's edge and goes
++  // on into the face was classified as outside the face, and the piece of an
++  // intersection it is was left out of the boolean (a hole's cylinder tangent to
++  // a face of the other solid, where the curve is too short for the stepping above).
++  SmTArray<SmLoop*> sOuterLoops;
++  GetOuterLoops( sOuterLoops );
++  const SmBoolean bInnerLoop = ( sOuterLoops.GetSize() > 0 && sOuterLoops[0] != pLoop ) ? TRUE : FALSE;
++
+   // Loop, moving out from the curve start point.
+   bDone = FALSE;
+ 
+@@ -13935,6 +13947,15 @@
+                                                                    pHitEdge, 
+                                                                    dEdgeParam, 
+                                                                    eOrient );
++
++      // Inside an inner loop is outside the face, and outside it is the face's side.
++      if ( bInnerLoop && ( eCont == SM_POC_INSIDE || eCont == SM_POC_OUTSIDE ) )
++        {
++          rbIsInsideThisFaceSector = ( eCont == SM_POC_OUTSIDE ) ? TRUE : FALSE;
++          rbPossibleProblem = FALSE;
++          reClassifyProblem = SM_CP_NONE;
++          return SM_SUCCESS;
++        }
+ 
+       // If it's inside, but the loop is backwards, that's really the outside.
+       // This can happen on a sphere, for example.

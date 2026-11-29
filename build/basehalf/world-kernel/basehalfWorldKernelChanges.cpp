@@ -17,6 +17,9 @@
 #include <SmBrep.h>
 #include <SmEdge.h>
 #include <SmFace.h>
+#include <SmFaceuse.h>
+#include <SmRegion.h>
+#include <SmShell.h>
 
 #include <algorithm>
 
@@ -109,6 +112,32 @@ bool isEmpty(SmBrep* brep)
 	SmTArray<SmFace*> faces;
 	brep->GetFaces(faces);
 	return faces.GetSize() == 0;
+}
+
+// Whether a body holds space and is closed around it: every face has solid on one
+// side and empty space on the other. A face missing leaves the solid open to the
+// space around the body, which is then on both sides of the faces beside the gap.
+// The kernel takes such a body for a manifold solid only where each edge lies
+// between two faces; a body whose two pieces meet along an edge, as where a round
+// hole is tangent to a flat face of the other solid of an intersection, is closed
+// all the same and holds the space of its pieces.
+bool holdsSpace(SmBrep* brep)
+{
+	SmTArray<SmFace*> faces;
+	brep->GetFaces(faces);
+	const auto solid = [](const SmFaceuse* use) {
+		const SmRegion* region = use && use->GetShell() ? use->GetShell()->GetRegion() : nullptr;
+		return region && !region->IsInfiniteRegion() && region->IsVoid() != TRUE;
+	};
+	for (ULONG i = 0; i < faces.GetSize(); ++i)
+	{
+		const SmFaceuse* above = faces[i]->GetUpwardFaceuse();
+		if (!above || solid(above) == solid(above->GetMate()))
+		{
+			return false;
+		}
+	}
+	return faces.GetSize() > 0;
 }
 
 // After a change, the body is kept only when it is still a solid where it was one.
@@ -300,13 +329,18 @@ int bh_shared(int body, int other, double accuracy)
 			std::swap(first.slot(), changed.slot());
 		}
 		double volume = 0;
-		// Bodies that are apart, or that only touch, leave nothing, or faces that hold no space.
-		if (!isEmpty(first.get()) && isClosed(first.get()))
+		// Bodies that are apart leave nothing. Faces that hold no space, as two bodies
+		// that only touch can leave, and a result that is open are not nothing: the
+		// caller tells them apart, by how the two bodies lie.
+		if (!isEmpty(first.get()))
 		{
-			double area = 0, mass = 0;
-			SmPoint3d centre;
-			SmVector3d moments, products;
-			check(SmApiBrepComputeMassProperties(first.get(), accuracy, 1.0, SmPoint3d(0, 0, 0), area, volume, mass, centre, moments, products), "SmApiBrepComputeMassProperties");
+			if (!holdsSpace(first.get()))
+			{
+				fail("what the two hold is not a closed solid");
+			}
+			// The kernel's sum over the faces of the solid; its call for mass properties
+			// refuses a body that is not a manifold solid.
+			check(SmApiBrepComputeVolume(first.get(), accuracy, volume), "SmApiBrepComputeVolume");
 		}
 		doubles() = { volume };
 		return 0;

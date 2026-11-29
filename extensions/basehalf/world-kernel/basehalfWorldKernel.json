@@ -11,19 +11,20 @@
 	"exports": "_malloc,_free,_bh_version,_bh_box,_bh_cylinder,_bh_cone,_bh_sphere,_bh_torus,_bh_extrude,_bh_revolve,_bh_placed,_bh_mirrored,_bh_combine,_bh_fillet,_bh_chamfer,_bh_shell,_bh_faces,_bh_edges,_bh_face_at,_bh_edge_near,_bh_bounds,_bh_measure,_bh_shared,_bh_surfaces,_bh_distance,_bh_gap,_bh_mesh,_bh_buffer,_bh_buffer_count,_bh_step,_bh_text,_bh_release,_bh_bodies,_bh_doubles,_bh_error",
 	"module": {
 		"file": "basehalfWorldKernel.wasm",
-		"bytes": 4959423,
-		"sha256": "0c3085834311dacf0779811e08fdeeef5f76a7a855819e77f4a9221aa5c82d0d"
+		"bytes": 4960541,
+		"sha256": "653a754207805b51a3f71cccea6909c4c28fd318c5fdb5c2f85b0d95d4c83542"
 	},
 	"patches": {
 		"0001-rounding-at-a-seam.diff": "cfe5ea2eef5fd6d279958c0c943746d46225ae99fe0fa3796930770c0f409ff6",
-		"0002-flat-cut-on-a-circle-is-a-cone.diff": "3c6581dcf9f776c69e99c8d877746bfe4a409175be8f3fa5a31c1aea3346cb3c"
+		"0002-flat-cut-on-a-circle-is-a-cone.diff": "3c6581dcf9f776c69e99c8d877746bfe4a409175be8f3fa5a31c1aea3346cb3c",
+		"0003-a-curve-that-leaves-a-hole-goes-into-the-face.diff": "56e0498fb04095b3375442d1520e779aa437a541c3e1574a80d29eaa86242809"
 	},
 	"sources": {
-		"basehalfWorldKernel.h": "60729cc294e647d2ef9e2b222ab6661f336367cd0a34382b55334673003045b4",
+		"basehalfWorldKernel.h": "3b201c7c12dd103bfda1aed1069d1415fd963553c00b2629e451507ed5a54622",
 		"basehalfWorldKernelShared.h": "5b3ebbc4f00c0d90b66c9db1417af7be399311338e26bff13eed82c3725e0339",
 		"basehalfWorldKernelStep.h": "0ceb42b9a10c878634825fe9362a2a57c25489fcd24aa9a14860becfe75a88ed",
-		"basehalfWorldKernel.cpp": "fbfa86851276828ecf249e42bc1f701000b356cdc88b2fd921f2f0d9c85b9155",
-		"basehalfWorldKernelChanges.cpp": "1e5644483847003f87621749bed839bfa1f86a354122ce6b0a7e83de90248804",
+		"basehalfWorldKernel.cpp": "e010f4f1a0d54124d0548d03fe7cb41652d41e91c006addbd730659f1a0b0b30",
+		"basehalfWorldKernelChanges.cpp": "3debb7c0e86d7c9fd4a5702c87c8d98089ca5e8773215bc812101d283f32f108",
 		"basehalfWorldKernelMesh.cpp": "3e00325bd2cba3e3e9d9cb8a6bdfcd3be537bb39bef2799452976af5e4711a8d",
 		"basehalfWorldKernelQueries.cpp": "5db8513c350172b881d1eb526adef99379afe2b6940b45a1e6296c24853cb226",
 		"basehalfWorldKernelSolids.cpp": "a99d5db8e28e355a191816a90e91321f0db81221c6ebe4e449eabce51a10186a",
