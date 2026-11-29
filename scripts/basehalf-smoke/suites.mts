@@ -122,7 +122,7 @@ import {
 import { app, workspacePath } from './context.mts';
 import { assertCanvasShowsWhatFilesShows, assertCardComesToAChangeInView, assertCardEditorFollowsSettings, assertCardKeepsItsPlace, assertCardReadsItsFileInItsEncoding, assertCardStandsAtWhatWasRead, assertCodeCardFace, assertCodeCardWheel, assertEditingOnTheCard, assertExpandAndCommit, assertJsonHasItsLanguageService, assertLargeFileKeepsItsHead, assertSourceIsTheEditor, assertViewsOfANoteGoOn, prepareCodeCards } from './areas/workbench/codeCards.mts';
 import { commitFixtureChanges } from './fixture.mts';
-import { assertBoardCardFollowsItsFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardRunSaysWhatIsWrongOnItsBus, assertBoardRunsInItsView, assertBoardRunsLogicInItsView, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertCardsFollowTheSizesTheirFilesShare, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
+import { assertBoardCardFollowsItsFile, assertBoardCardFollowsItsFootprintFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardRunSaysWhatIsWrongOnItsBus, assertBoardRunsInItsView, assertBoardRunsLogicInItsView, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertCardsFollowTheSizesTheirFilesShare, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
 import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter, assertWorldNumbersChangeASharedSize } from './areas/worlds/worldHand.mts';
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
 import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
@@ -475,6 +475,8 @@ async function runBoardsSuite(page) {
 	await step('board-runs-in-its-view', () => assertBoardRunsInItsView(page));
 	await step('board-runs-logic-in-its-view', () => assertBoardRunsLogicInItsView(page));
 	await step('board-run-says-what-is-wrong-on-its-bus', () => assertBoardRunSaysWhatIsWrongOnItsBus(page));
+	// Last, since the cards it adds and takes away change where the cards of the steps before it would be placed.
+	await step('board-card-follows-its-footprint-file', () => assertBoardCardFollowsItsFootprintFile(page));
 }
 
 /** Generation cards of images, videos, and sounds: drafts, the panel, the voice menu, generations against the local test provider, Providers, the starter template, and Sequence. */

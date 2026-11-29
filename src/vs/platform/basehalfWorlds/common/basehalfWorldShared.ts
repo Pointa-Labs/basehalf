@@ -11,10 +11,12 @@ import { baseHalfWorldUsedPath } from './basehalfWorldFiles.js';
  * (docs/specs/worlds.md, "Sizes that files share"): which they are, and
  * reading them all before the file is read. A reader of files reads no file
  * itself, so one who has a file read gathers these first and gives them to
- * the reader.
+ * the reader. The footprint files a board file's parts name
+ * (docs/specs/boards.md, "Footprints from KiCad files") are gathered with
+ * them, among the same texts.
  */
 
-/** The files a file shares sizes with, and the files those share, each by its path. */
+/** The files a file shares sizes with, and the files those share, each by its path; for a board, also the footprint files it names. */
 export interface IBaseHalfWorldSharedFiles {
 	/** The path of the file itself, with forward slashes, from which the files it names are found. */
 	readonly path: string;
@@ -71,10 +73,18 @@ export function baseHalfWorldSharedNames(text: string): string[] {
 /**
  * Reads every file a file shares sizes with, and the files those share.
  * Each file is read once, so files that share each other in a circle end
- * the reading; the reader of the file refuses the circle in words.
+ * the reading; the reader of the file refuses the circle in words. `also`
+ * names more files the text itself reads, from its folder, as a board names
+ * its footprint files; only their texts are taken.
  */
-export async function gatherBaseHalfWorldShared(text: string, path: string, read: BaseHalfWorldSharedRead): Promise<IBaseHalfWorldSharedFiles> {
+export async function gatherBaseHalfWorldShared(text: string, path: string, read: BaseHalfWorldSharedRead, also: readonly string[] = []): Promise<IBaseHalfWorldSharedFiles> {
 	const texts = new Map<string, string | undefined>();
+	for (const name of also) {
+		const file = baseHalfWorldUsedPath(path, name);
+		if (!texts.has(file) && file !== path) {
+			texts.set(file, await read(file));
+		}
+	}
 	const waiting: { readonly text: string; readonly path: string }[] = [{ text, path }];
 	while (waiting.length > 0) {
 		const next = waiting.pop()!;

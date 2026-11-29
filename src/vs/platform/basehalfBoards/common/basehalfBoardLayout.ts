@@ -19,7 +19,7 @@ export interface IBaseHalfBoardPad {
 	readonly part: string;
 	/** The number of the pad's pin. */
 	readonly pin: string;
-	/** The pin as a finding names it: `U1.VIN` where the file names the pin, `R1.2` otherwise. */
+	/** The pin as a finding names it: `U1.VIN` where the file names the pin, `R1.2` otherwise, and `J1 (no number)` for a pad without a number. */
 	readonly name: string;
 	/** The net the pad is in, or nothing for a pad that no net names. */
 	readonly net: string | undefined;
@@ -86,6 +86,9 @@ export interface IBaseHalfBoardLayout {
 	readonly holes: readonly IBaseHalfBoardLaidHole[];
 	readonly nets: readonly IBaseHalfBoardLaidNet[];
 }
+
+/** How a pad without a number is named after its part: it is no pin, and no net names it (Boards, "Footprints from KiCad files"). */
+export const BASEHALF_BOARD_NO_NUMBER = '(no number)';
 
 /** An angle from 0 up to, and not with, `turn`. */
 function within(degrees: number, turn: number): number {
@@ -174,7 +177,7 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 			pads.push({
 				part: part.name,
 				pin: pad.pin,
-				name: `${part.name}.${nameOfPin.get(pad.pin) ?? pad.pin}`,
+				name: pad.pin === '' ? `${part.name} ${BASEHALF_BOARD_NO_NUMBER}` : `${part.name}.${nameOfPin.get(pad.pin) ?? pad.pin}`,
 				net,
 				open: open.has(`${part.name}.${pad.pin}`),
 				at: place(pad.at),

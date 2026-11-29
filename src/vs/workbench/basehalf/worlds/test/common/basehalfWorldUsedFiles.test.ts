@@ -109,6 +109,32 @@ suite('BaseHalf worlds: the files a world uses, read for the window', () => {
 		assert.notStrictEqual(baseHalfWorldReadVersion('1-2', again.files), before);
 	});
 
+	test('the footprint files a board\'s parts name are read with it, each once, from the folder of the board, and are listed to be followed (D166)', async () => {
+		const footprint = '(footprint "pad"\n\t(layer "F.Cu")\n\t(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu"))\n)\n';
+		const board = JSON.stringify({ board: 1, outline: { rect: [10, 10] }, parts: [{ name: 'J1', footprint: 'parts/pad.kicad_mod', at: [0, 0] }, { name: 'J2', footprint: { file: 'parts/pad.kicad_mod' }, at: [3, 0] }, { name: 'J3', footprint: '../gone.kicad_mod', at: [-3, 0] }] });
+		const device = JSON.stringify({ world: 1, objects: [{ name: 'pcb', board: 'boards/main.board.json' }] });
+		await write({ '/work/device/device.world.json': device, '/work/device/boards/main.board.json': board, '/work/device/boards/parts/pad.kicad_mod': footprint });
+		// The board of a card or a view: its texts are named from its own folder.
+		const reads = new BaseHalfWorldFileReads(reader, at('/work/device/boards/main.board.json'));
+		const own = await reads.shared(board, '/work/device/boards/main.board.json');
+		assert.deepStrictEqual({ path: own?.path, texts: [...own?.texts ?? []], files: reads.files.map(file => [file.resource.path, file.version]) }, {
+			path: 'main.board.json',
+			texts: [['parts/pad.kicad_mod', footprint], ['../gone.kicad_mod', undefined]],
+			files: [['/work/device/boards/parts/pad.kicad_mod', await versionOf('/work/device/boards/parts/pad.kicad_mod')], ['/work/device/gone.kicad_mod', undefined]]
+		});
+		// A board a world names is given to the engine's worker with the footprint files its parts name, from the board's folder.
+		const read = await readBaseHalfWorldUsedFiles(new BaseHalfWorldFileReads(reader, at('/work/device/device.world.json')), world(device));
+		assert.deepStrictEqual({
+			shared: [...read.boardShared?.get('/work/device/boards/main.board.json')?.texts ?? []],
+			files: read.files.map(file => file.resource.path).sort()
+		}, {
+			shared: [['boards/parts/pad.kicad_mod', footprint], ['gone.kicad_mod', undefined]],
+			files: ['/work/device/boards/main.board.json', '/work/device/boards/parts/pad.kicad_mod', '/work/device/gone.kicad_mod']
+		});
+		// A file that names no footprint file and shares nothing is read with nothing.
+		assert.strictEqual(await new BaseHalfWorldFileReads(reader, at('/work/device/x.board.json')).shared('{ "board": 1, "parts": [ { "footprint": "0603" } ] }', '/work/device/x.board.json'), undefined);
+	});
+
 	test('each file is read once, from the folder of the file that names it, with the version of what was read', async () => {
 		const device = assembly('lid.world.json', 'parts/foot.world.json', 'parts/foot.world.json', 'parts/stand.world.json');
 		await write({

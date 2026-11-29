@@ -5,6 +5,7 @@
 
 import { relativePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
+import { baseHalfBoardFootprintFileNames } from '../../../../platform/basehalfBoards/common/basehalfBoardKicadFootprint.js';
 import { baseHalfWorldUsedPath, gatherBaseHalfWorldFiles, IBaseHalfWorldUsedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { BaseHalfWorldReading, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
@@ -111,9 +112,10 @@ export class BaseHalfWorldFileReads {
 
 	/**
 	 * The files a text shares sizes with, and the files those share, read
-	 * (docs/specs/worlds.md, "Sizes that files share"). `path` is the path of
-	 * the address of the file the text is of. Nothing for a text that names
-	 * none: its reader then needs none.
+	 * (docs/specs/worlds.md, "Sizes that files share"), and for a board the
+	 * footprint files its parts name (docs/specs/boards.md, "Footprints from
+	 * KiCad files"). `path` is the path of the address of the file the text
+	 * is of. Nothing for a text that names none: its reader then needs none.
 	 *
 	 * The files are named by their paths from the folder of the file that is
 	 * read for, the text's own file too: the reader says an error of a
@@ -122,10 +124,11 @@ export class BaseHalfWorldFileReads {
 	 * for gives the path of the address again.
 	 */
 	async shared(text: string, path: string): Promise<IBaseHalfWorldSharedFiles | undefined> {
-		if (baseHalfWorldSharedNames(text).length === 0) {
+		const footprints = baseHalfBoardFootprintFileNames(text);
+		if (baseHalfWorldSharedNames(text).length === 0 && footprints.length === 0) {
 			return undefined;
 		}
-		return gatherBaseHalfWorldShared(text, baseHalfWorldPathFrom(this.resource.path, path), shared => this.text(baseHalfWorldUsedPath(this.resource.path, shared)));
+		return gatherBaseHalfWorldShared(text, baseHalfWorldPathFrom(this.resource.path, path), shared => this.text(baseHalfWorldUsedPath(this.resource.path, shared)), footprints);
 	}
 }
 

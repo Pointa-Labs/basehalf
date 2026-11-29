@@ -49,7 +49,8 @@ export function baseHalfBoardReport(build: IBaseHalfBoardBuild): IBaseHalfBoardR
 		box: baseHalfBoardReportBox(layout.outline),
 		...(routing.finished ? {} : { routing: routing.reason ?? 'The copper was not drawn to the end.' }),
 		connected: check.nets.map(net => net.connected ? { net: net.name, connected: true } : { net: net.name, connected: false, pieces: net.pieces }),
-		unconnected: [...new Set(layout.pads.filter(pad => pad.net === undefined && !pad.open).map(pad => pad.name))],
+		// A pad without a number is no pin, which a net could name.
+		unconnected: [...new Set(layout.pads.filter(pad => pad.net === undefined && !pad.open && pad.pin !== '').map(pad => pad.name))],
 		places: layout.parts.map(part => ({ part: part.name, side: part.side, box: baseHalfBoardReportBox(part.body), ...(part.placed ? {} : { placed: false as const }) })),
 		findings: check.findings
 	};

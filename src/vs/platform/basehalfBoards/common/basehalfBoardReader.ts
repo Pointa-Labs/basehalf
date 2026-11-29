@@ -4,12 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Node } from '../../../base/common/json.js';
+import { BASEHALF_WORLD_FILE_NOT_THERE } from '../../basehalfWorlds/common/basehalfWorldFiles.js';
 import { BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalfWorlds/common/basehalfWorldFileReader.js';
 import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardRules } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel } from './basehalfBoardCircuit.js';
-import { baseHalfBoardOutlinePolygon } from './basehalfBoardGeometry.js';
+import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon } from './basehalfBoardGeometry.js';
+import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
 
 /**
  * Reads the text of a board file (docs/specs/boards.md, "The board file").
@@ -51,6 +53,10 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	/** The footprints that were asked for, by name, so that each is made once. */
 	private readonly named = new Map<string, IBaseHalfBoardFootprint | string>();
+	/** The footprint files that were read, by their paths, so that each is read once. */
+	private readonly files = new Map<string, BaseHalfBoardKicadFootprintReading>();
+	/** The board's rules, which a footprint file's own clearance is held against. */
+	private rules: IBaseHalfBoardRules = BASEHALF_BOARD_DEFAULT_RULES;
 
 	constructor(text: string, private readonly footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles) {
 		super(text, 'A board file', undefined, shared);
@@ -112,6 +118,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		}
 		const rulesNode = top.get('rules');
 		const rules = rulesNode ? this.readRules(rulesNode) : BASEHALF_BOARD_DEFAULT_RULES;
+		this.rules = rules ?? BASEHALF_BOARD_DEFAULT_RULES;
 
 		// A part's name is unique among parts and holes.
 		const names = new Set<string>();
@@ -294,18 +301,27 @@ class BoardReader extends BaseHalfWorldFileReader {
 		let footprintName: string | undefined;
 		let footprint: IBaseHalfBoardFootprint | undefined;
 		const footprintNode = this.required(fields, 'footprint', path, node);
-		if (footprintNode?.type === 'string') {
+		if (footprintNode?.type === 'string' && isBaseHalfBoardKicadFootprintName(footprintNode.value)) {
+			footprintName = footprintNode.value;
+			footprint = this.footprintFile(footprintNode.value, footprintNode, `${path}.footprint`, false);
+		} else if (footprintNode?.type === 'string') {
 			footprintName = footprintNode.value;
 			let found = this.named.get(footprintNode.value);
 			if (found === undefined) {
 				found = this.footprints(footprintNode.value);
 				this.named.set(footprintNode.value, found);
 			}
-			footprint = typeof found === 'string' ? this.fail(`${path}.footprint`, footprintNode, found) : found;
+			// A path that does not end as a footprint file's does is taken for a name; the error says what a path is.
+			const hint = typeof found === 'string' && footprintNode.value.includes('/') ? ` A KiCad footprint file is named by its path, which ends in ${BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX}.` : '';
+			footprint = typeof found === 'string' ? this.fail(`${path}.footprint`, footprintNode, `${found}${hint}`) : found;
 		} else if (footprintNode?.type === 'object') {
+			const fileNode = footprintNode.children?.find(property => property.children?.[0]?.value === 'file')?.children?.[1];
+			if (fileNode?.type === 'string') {
+				footprintName = fileNode.value;
+			}
 			footprint = this.readFootprint(footprintNode, `${path}.footprint`);
 		} else if (footprintNode) {
-			this.fail(`${path}.footprint`, footprintNode, '"footprint" is the name of a footprint in quotes, such as "0603", or an object with its "pads".');
+			this.fail(`${path}.footprint`, footprintNode, `"footprint" is the name of a footprint in quotes, such as "0603", the path of a KiCad footprint file, whose name ends in ${BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX}, or an object with its "pads".`);
 		}
 
 		const at = this.requiredVec2(fields, 'at', path, node);
@@ -344,7 +360,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 		const pins = new Map<string, string>();
 		const pinsNode = fields.get('pins');
-		const padNumbers = new Set(footprint?.pads.map(pad => pad.pin));
+		// A pad without a number is in no net, and no name in "pins" is given to it.
+		const padNumbers = new Set(footprint?.pads.map(pad => pad.pin).filter(pin => pin !== ''));
 		if (pinsNode && pinsNode.type !== 'object') {
 			this.fail(`${path}.pins`, pinsNode, '"pins" is an object in braces: a name and the number of its pad, for each.');
 		} else if (pinsNode) {
@@ -367,6 +384,10 @@ class BoardReader extends BaseHalfWorldFileReader {
 				const number = numberNode.type === 'number' && Number.isInteger(numberNode.value) ? String(numberNode.value) : numberNode.type === 'string' ? numberNode.value : undefined;
 				if (number === undefined) {
 					this.fail(place, numberNode, `"${pinName}" is given the number of a pad of the footprint.`);
+					continue;
+				}
+				if (number === '') {
+					this.fail(place, numberNode, 'A pad without a number is in no net, and no name is given to it.');
 					continue;
 				}
 				if (footprint && !padNumbers.has(number)) {
@@ -558,10 +579,37 @@ class BoardReader extends BaseHalfWorldFileReader {
 		}
 	}
 
-	/** A footprint whose pads the file gives. */
+	/**
+	 * The footprint of a KiCad footprint file the board names, by its path
+	 * from the folder of the board file (docs/specs/boards.md, "Footprints
+	 * from KiCad files"); each file is read once. What the file has that a
+	 * board of this version cannot hold is an error here, with the line of the
+	 * footprint file in its words.
+	 */
+	private footprintFile(name: string, node: Node, path: string, overEdge: boolean): IBaseHalfBoardFootprint | undefined {
+		const file = this.namedFile(name);
+		if (file.text === undefined) {
+			return this.fail(path, node, `The footprint file "${name}" ${BASEHALF_WORLD_FILE_NOT_THERE}.`);
+		}
+		let reading = this.files.get(file.path);
+		if (!reading) {
+			reading = readBaseHalfBoardKicadFootprint(file.text);
+			this.files.set(file.path, reading);
+		}
+		if (!reading.kicad) {
+			return this.fail(path, node, `The footprint file "${name}" cannot be used: ${reading.problem}, on line ${reading.line} of the file.`);
+		}
+		const own = reading.kicad.clearance;
+		if (own && own.value > this.rules.clearance + BASEHALF_BOARD_TOLERANCE) {
+			return this.fail(path, node, `The footprint file "${name}" asks a clearance of ${own.value} mm of its own, on line ${own.line} of the file, and a board holds every pad to its "clearance", which is ${this.rules.clearance}: give the board a clearance of ${own.value} or more.`);
+		}
+		return overEdge ? { ...reading.kicad.footprint, overEdge } : reading.kicad.footprint;
+	}
+
+	/** A footprint whose pads the file gives, or a footprint file with what its own format has no word for. */
 	private readFootprint(node: Node, path: string): IBaseHalfBoardFootprint | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['pads', 'overEdge']);
+		const fields = this.fields(node, path, ['pads', 'file', 'overEdge']);
 		if (!fields) {
 			return undefined;
 		}
@@ -573,6 +621,16 @@ class BoardReader extends BaseHalfWorldFileReader {
 			} else {
 				overEdge = overEdgeNode.value;
 			}
+		}
+		const fileNode = fields.get('file');
+		if (fileNode) {
+			if (fields.has('pads')) {
+				return this.fail(`${path}.file`, fileNode, 'A footprint has its "pads" or its "file", and not both.');
+			}
+			if (fileNode.type !== 'string' || !isBaseHalfBoardKicadFootprintName(fileNode.value)) {
+				return this.fail(`${path}.file`, fileNode, `"file" is the path of a KiCad footprint file from the folder of this file, whose name ends in ${BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX}.`);
+			}
+			return this.errors.length > before ? undefined : this.footprintFile(fileNode.value, fileNode, `${path}.file`, overEdge);
 		}
 		const pads: IBaseHalfBoardFootprintPad[] = [];
 		const padsNode = this.required(fields, 'pads', path, node);

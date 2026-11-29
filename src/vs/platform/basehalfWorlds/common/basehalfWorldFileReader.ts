@@ -80,6 +80,16 @@ export abstract class BaseHalfWorldFileReader {
 		return undefined;
 	}
 
+	/**
+	 * A file the file names, by its path from the folder of the file, and its
+	 * text as it was gathered with the files it shares sizes with: nothing
+	 * for a file that is not there, cannot be read, or was not gathered.
+	 */
+	protected namedFile(name: string): { readonly path: string; readonly text: string | undefined } {
+		const path = baseHalfWorldUsedPath(this.shared?.path ?? '', name);
+		return { path, text: this.shared?.texts.get(path) };
+	}
+
 	// --- values
 
 	/** The fields of an object, with an error for a field the format does not have. */

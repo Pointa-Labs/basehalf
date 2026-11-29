@@ -295,6 +295,49 @@ suite('BaseHalf boards: the pictures of boards for their cards (D162)', () => {
 		assert.deepStrictEqual([fourth.engine.builds.at(-1)!.wanted.shared, (await entry())?.shared], [undefined, undefined]);
 	});
 
+	test('a board is built with the footprint files its parts name: a change of one is told and built, and the entry holds while the file holds (D166)', async () => {
+		const FOOTPRINT = URI.file('/workspace/device/parts/pad.kicad_mod');
+		const footprint = (size: number) => `(footprint "pad"\n\t(layer "F.Cu")\n\t(pad "1" smd rect (at 0 0) (size ${size} ${size}) (layers "F.Cu" "F.Paste" "F.Mask"))\n)\n`;
+		const board = '{ "board": 1, "outline": { "rect": [10, 10] }, "parts": [ { "name": "J1", "footprint": "parts/pad.kicad_mod", "at": [0, 0] } ], "nets": [] }';
+		await write(board);
+		await fileService.writeFile(FOOTPRINT, VSBuffer.fromString(footprint(1)));
+		const versionNow = async () => baseHalfBoardVersion(await fileService.resolve(FOOTPRINT, { resolveMetadata: true }));
+		const { service, engine } = openWindow();
+		const told: string[] = [];
+		store.add(service.onDidChangeBoard(changed => told.push(changed.path)));
+
+		const made = await service.picture(BOARD, '10-200');
+		assert.deepStrictEqual({
+			// The engine is given the footprint file's text with the board's, named from the board's folder, as a shared file is.
+			given: engine.builds.map(build => [build.wanted.shared?.path, [...build.wanted.shared?.texts ?? []]]),
+			kept: (await entry())?.shared
+		}, {
+			given: [['main.board.json', [['parts/pad.kicad_mod', footprint(1)]]]],
+			kept: [{ path: FOOTPRINT.path, version: await versionNow() }]
+		});
+
+		// The footprint file changes: who draws the card is told, and the next picture is built with the file's new text.
+		await fileService.writeFile(FOOTPRINT, VSBuffer.fromString(footprint(2)));
+		await until(() => told.length === 1);
+		const again = await service.picture(BOARD, '10-200');
+		assert.deepStrictEqual({
+			told,
+			given: engine.builds.map(build => build.wanted.shared?.texts.get('parts/pad.kicad_mod')),
+			kept: (await entry())?.shared,
+			address: again.picture?.resource.query !== made.picture?.resource.query
+		}, {
+			told: [BOARD.path],
+			given: [footprint(1), footprint(2)],
+			kept: [{ path: FOOTPRINT.path, version: await versionNow() }],
+			address: true
+		});
+
+		// The next window holds the entry while the footprint file is as it was read, and builds nothing.
+		const second = openWindow();
+		await second.service.picture(BOARD, '10-200');
+		assert.strictEqual(second.engine.builds.length, 0);
+	});
+
 	test('a failure that is not the file\'s is not remembered by the window: the card that asks next has the board built again', async () => {
 		await write('{ "board": 1 }');
 		const { service, engine } = openWindow();

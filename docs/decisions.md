@@ -8240,3 +8240,46 @@ to be read and answered.
 - The lines of a bus stay as the port leaves them: `nets` does not count the clock of a bus, and logic of one's own
   on those lines sees nothing of a transfer.
 - In the board view the new findings are lines of the strip; the view sends no text and gives no voltage yet.
+
+## D166 — A footprint may be a KiCad footprint file, and a board goes out as a KiCad board with its rules (NEW, 2026-11-29)
+
+**Decision.** A part's `footprint` may be the path of a KiCad footprint file (`.kicad_mod`) in the workspace. BaseHalf's
+own reader takes its pads, holes, sides, printed lines, and courtyard, and says what it does not take; what a board of
+this version cannot hold is an error of the board file with the line of the footprint file. The file is read and
+followed as a file the board shares sizes with. `basehalf --board` with an `out` that ends in `.kicad_pcb` writes the
+board as BaseHalf built it, in KiCad 8's format, with a KiCad project beside it that holds the board's rules as KiCad's
+design rules and its default net class. [Boards](specs/boards.md#footprints-from-kicad-files) and
+[a KiCad board](specs/boards.md#a-kicad-board) are the specification. Both are BaseHalf's own code; no library is taken.
+
+**Why.** The owner, 2026-11-29: BaseHalf will not out-feature a professional program of boards. Its place is an agent
+taking a hardware product from an idea to files that run and can be made, and two gaps follow. Out: a board that needs
+what BaseHalf does not do (copper areas, more layers, a person's hand) must go on in such a program, and factory files
+are edited by none. In: an agent knows which part to use, but not the exact pads of a part that is no standard package,
+and BaseHalf keeps no library of parts. KiCad's formats close both: they are open, the common programs import KiCad's
+board, and makers, library sites, KiCad's own library, and converters of parts catalogues publish footprints as KiCad
+files.
+
+Established on 2026-11-29 from KiCad's source and held against KiCad 10.0.7 (its `pcbnew` module and `kicad-cli`): a
+pad's angle in a board file includes its footprint's angle; KiCad's angles go counter to the clock seen from the top, as
+BaseHalf's do, with `y` down; a part on the bottom is mirrored in `y` and turned by half a turn more, so a part of
+BaseHalf's on the bottom with `rotate` r is KiCad's at r + 180; the readers of 8, 9, and 10 take copper layers by their
+place and the others by name, and the reader of 10 takes the nets of a file of 8 by their numbers. KiCad's documentation
+of its formats is the one of KiCad 6 and 7, and was not the authority.
+
+**Considered.**
+- KiCad 9's format (20241229) or 10's (20260206). KiCad 8 holds all such a board has, opens nothing newer, and at least
+  one importer of KiCad files takes only versions below 10.
+- A library of footprints of BaseHalf's own, or a converter of parts catalogues. A part is described where it is used,
+  and the files are published already.
+- Passing over what a footprint file has that BaseHalf cannot hold. A part whose copper, holes, or rules are not what the
+  maker drew is a board that is wrong; only paste, mask, and printing, which change no copper, are left and said.
+- Writing round corners of the outline as arcs. The board KiCad makes would then differ, by up to 0.002 mm, from the
+  polygon the check passed and the factory files draw.
+- A zip of the project, as KiCad archives it. It follows when an importer needs it.
+
+**Consequences.**
+- A board can be continued in KiCad or a program that imports it, and KiCad's own check holds it to BaseHalf's rules
+  and to KiCad's own; what KiCad finds beyond BaseHalf's check is KiCad's to say.
+- The footprints of most makers and libraries are read. Paste windows and pads the mask covers are not yet held, custom
+  pads drawn with lines of a width and areas that keep copper out are refused, and each is in the specification's list
+  of what is unresolved.

@@ -45,10 +45,11 @@ export interface IBaseHalfBoardFootprintDescription {
 	readonly overEdge: boolean;
 }
 
-/** Which of some pads is the pad of pin 1: the one numbered `1`, or the first where none has that number. */
+/** Which of some pads is the pad of pin 1: the one numbered `1`, or else the first that has a number, or else the first. */
 export function baseHalfBoardPinOne(pads: readonly { readonly pin: string }[]): number {
 	const numbered = pads.findIndex(pad => pad.pin === '1');
-	return numbered < 0 ? 0 : numbered;
+	const first = pads.findIndex(pad => pad.pin !== '');
+	return numbered >= 0 ? numbered : first >= 0 ? first : 0;
 }
 
 /** Two lengths that are the same to a millionth of a millimetre. */
