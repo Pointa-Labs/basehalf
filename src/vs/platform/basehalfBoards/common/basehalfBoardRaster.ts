@@ -163,19 +163,37 @@ export class BaseHalfBoardRaster {
 
 	/** Paints a polygon, by the count of its sides to the left of each point. */
 	fillPolygon(points: readonly BaseHalfBoardVec2[], color: BaseHalfBoardColor, opacity = 1): void {
-		if (points.length < 3) {
+		this.fillRings([points], color, opacity);
+	}
+
+	/**
+	 * Paints the area that rings bound: a point is painted where a line from
+	 * it crosses the rings an odd number of times, so that a polygon's holes
+	 * are left out of it.
+	 */
+	fillRings(rings: readonly (readonly BaseHalfBoardVec2[])[], color: BaseHalfBoardColor, opacity = 1): void {
+		const scaledRings = rings.filter(ring => ring.length >= 3).map(ring => ring.map(point => [point[0] * SAMPLES, point[1] * SAMPLES] as const));
+		if (scaledRings.length === 0) {
 			return;
 		}
-		const scaled = points.map(point => [point[0] * SAMPLES, point[1] * SAMPLES] as const);
-		const y0 = Math.max(0, Math.floor(Math.min(...scaled.map(point => point[1]))));
-		const y1 = Math.min(this.h - 1, Math.ceil(Math.max(...scaled.map(point => point[1]))));
+		let low = Infinity, high = -Infinity;
+		for (const ring of scaledRings) {
+			for (const point of ring) {
+				low = Math.min(low, point[1]);
+				high = Math.max(high, point[1]);
+			}
+		}
+		const y0 = Math.max(0, Math.floor(low));
+		const y1 = Math.min(this.h - 1, Math.ceil(high));
 		for (let y = y0; y <= y1; y++) {
 			const py = y + 0.5;
 			const crossings: number[] = [];
-			for (let i = 0, j = scaled.length - 1; i < scaled.length; j = i++) {
-				const [xi, yi] = scaled[i], [xj, yj] = scaled[j];
-				if ((yi > py) !== (yj > py)) {
-					crossings.push((xj - xi) * (py - yi) / (yj - yi) + xi);
+			for (const scaled of scaledRings) {
+				for (let i = 0, j = scaled.length - 1; i < scaled.length; j = i++) {
+					const [xi, yi] = scaled[i], [xj, yj] = scaled[j];
+					if ((yi > py) !== (yj > py)) {
+						crossings.push((xj - xi) * (py - yi) / (yj - yi) + xi);
+					}
 				}
 			}
 			crossings.sort((a, b) => a - b);

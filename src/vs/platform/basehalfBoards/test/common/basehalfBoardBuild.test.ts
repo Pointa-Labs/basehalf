@@ -17,6 +17,12 @@ import { testFootprints } from './basehalfBoardTestFootprints.js';
  * with a router that gives the copper a test hands it: what the engine does
  * with a router's answer, whatever router gave it.
  */
+
+/** The operations on polygons of an engine whose test pours no copper. */
+function noPours(): never {
+	throw new Error('this test pours no copper');
+}
+
 suite('BaseHalf boards: the build and its report (D162)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
@@ -41,7 +47,8 @@ suite('BaseHalf boards: the build and its report (D162)', () => {
 				assert.ok(routing, 'a board without a net is not given to the router');
 				return routing;
 			},
-			fabricate: () => []
+			fabricate: () => [],
+			polygons: { union: noPours, difference: noPours, intersection: noPours }
 		};
 	}
 

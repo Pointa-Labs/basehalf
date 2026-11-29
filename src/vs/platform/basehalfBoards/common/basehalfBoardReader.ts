@@ -6,11 +6,12 @@
 import { Node } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE } from '../../basehalfWorlds/common/basehalfWorldFiles.js';
 import { BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalfWorlds/common/basehalfWorldFileReader.js';
+import { BaseHalfWorldProfile } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
 import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
-import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardRules } from './basehalfBoardFormat.js';
+import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel } from './basehalfBoardCircuit.js';
-import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon } from './basehalfBoardGeometry.js';
+import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
 
 /**
@@ -67,7 +68,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['board', 'shared', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets', 'open']);
+		const top = this.fields(root, '', ['board', 'shared', 'parameters', 'outline', 'thickness', 'layers', 'rules', 'holes', 'parts', 'nets', 'open', 'pours']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -166,6 +167,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 		const nets: IBaseHalfBoardNet[] = [];
 		// The net each pin is in, by its part and the number of its pad.
 		const netOfPin = new Map<string, string>();
+		// The name of every net, also of one with an error elsewhere, so that a pour is not told its net is missing.
+		const netNames = new Set<string>();
 		const netsNode = top.get('nets');
 		if (netsNode) {
 			if (netsNode.type !== 'array') {
@@ -175,7 +178,6 @@ class BoardReader extends BaseHalfWorldFileReader {
 				if (count > BASEHALF_BOARD_MOST_NETS) {
 					this.fail('nets', netsNode, `A board has at most ${BASEHALF_BOARD_MOST_NETS} nets; this one has ${count}.`);
 				}
-				const netNames = new Set<string>();
 				(netsNode.children ?? []).forEach((node, index) => {
 					const net = this.readNet(node, `nets[${index}]`, netNames, pinsOfPart, netOfPin, rules?.width ?? BASEHALF_BOARD_DEFAULT_RULES.width);
 					if (net) {
@@ -210,10 +212,126 @@ class BoardReader extends BaseHalfWorldFileReader {
 			});
 		}
 
+		// The copper areas, each of a net the file names.
+		let pours: IBaseHalfBoardPour[] | undefined;
+		const poursNode = top.get('pours');
+		if (poursNode && poursNode.type !== 'array') {
+			this.fail('pours', poursNode, '"pours" is a list of copper areas, each with its "net" and its "side": [{ "net": "GND", "side": "both" }].');
+		} else if (poursNode) {
+			const count = (poursNode.children ?? []).length;
+			if (count > BASEHALF_BOARD_MOST_POURS) {
+				this.fail('pours', poursNode, `A board has at most ${BASEHALF_BOARD_MOST_POURS} pours; this one has ${count}.`);
+			}
+			pours = [];
+			for (const [index, child] of (poursNode.children ?? []).entries()) {
+				const pour = this.readPour(child, `pours[${index}]`, netNames, outline);
+				if (pour) {
+					pours.push(pour);
+				}
+			}
+		}
+
 		if (this.errors.length > 0 || !outline || !rules) {
 			return { errors: this.errors };
 		}
-		return { board: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, outline, thickness, rules, holes, parts, nets, open } };
+		return { board: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, outline, thickness, rules, holes, parts, nets, open, ...pours ? { pours } : {} } };
+	}
+
+	/**
+	 * A copper area (docs/specs/boards.md, "Pours"): a net of the board, its
+	 * sides, and what it keeps and leaves, each given or as KiCad gives a new
+	 * zone, within the rules of the board.
+	 */
+	private readPour(node: Node, path: string, netNames: ReadonlySet<string>, board: BaseHalfWorldProfile | undefined): IBaseHalfBoardPour | undefined {
+		const before = this.errors.length;
+		const fields = this.fields(node, path, ['net', 'side', 'clearance', 'thermal', 'width', 'outline']);
+		if (!fields) {
+			return undefined;
+		}
+		let net: string | undefined;
+		const netNode = this.required(fields, 'net', path, node);
+		if (netNode && netNode.type !== 'string') {
+			this.fail(`${path}.net`, netNode, '"net" is the name of a net of the board, in quotes: "GND".');
+		} else if (netNode && !netNames.has(netNode.value)) {
+			this.fail(`${path}.net`, netNode, netNames.size === 0
+				? `"${netNode.value}" is no net of the board, which has none: a pour is copper of a net of "nets".`
+				: `"${netNode.value}" is no net of the board; its nets are ${quoted(netNames)}.`);
+		} else if (netNode) {
+			net = netNode.value;
+		}
+
+		let sides: readonly BaseHalfBoardSide[] | undefined;
+		const sideNode = this.required(fields, 'side', path, node);
+		if (sideNode) {
+			const value = sideNode.type === 'string' ? sideNode.value : undefined;
+			sides = value === 'top' ? ['top'] : value === 'bottom' ? ['bottom'] : value === 'both' ? ['top', 'bottom'] : this.fail(`${path}.side`, sideNode, '"side" is "top", "bottom", or "both".');
+		}
+
+		// A pour keeps at least the board's clearance from copper of other nets.
+		const least = this.rules.clearance;
+		let clearance = Math.max(BASEHALF_BOARD_POUR_CLEARANCE, least);
+		const clearanceNode = fields.get('clearance');
+		if (clearanceNode) {
+			const value = this.number(clearanceNode, `${path}.clearance`);
+			if (value !== undefined && value < least - BASEHALF_BOARD_TOLERANCE) {
+				this.fail(`${path}.clearance`, clearanceNode, `A pour keeps at least the board's clearance, ${least}, from copper of other nets; this one asks ${value}.`);
+			} else if (value !== undefined) {
+				clearance = value;
+			}
+		}
+
+		let width = BASEHALF_BOARD_POUR_WIDTH;
+		if (fields.has('width')) {
+			const value = this.positive(fields, 'width', path, node);
+			if (value !== undefined) {
+				width = value;
+			}
+		}
+
+		let thermal: IBaseHalfBoardThermal | undefined = BASEHALF_BOARD_POUR_THERMAL;
+		const thermalNode = fields.get('thermal');
+		if (thermalNode && thermalNode.type === 'boolean' && thermalNode.value === false) {
+			thermal = undefined;
+		} else if (thermalNode && thermalNode.type === 'object') {
+			const thermalFields = this.fields(thermalNode, `${path}.thermal`, ['gap', 'width']);
+			const gap = thermalFields?.has('gap') ? this.positive(thermalFields, 'gap', `${path}.thermal`, thermalNode) : BASEHALF_BOARD_POUR_THERMAL.gap;
+			const spokes = thermalFields?.has('width') ? this.positive(thermalFields, 'width', `${path}.thermal`, thermalNode) : BASEHALF_BOARD_POUR_THERMAL.width;
+			thermal = gap !== undefined && spokes !== undefined ? { gap, width: spokes } : undefined;
+		} else if (thermalNode) {
+			this.fail(`${path}.thermal`, thermalNode, '"thermal" is how a pad of the net is joined to the pour: { "gap": 0.5, "width": 0.5 }, the gap around the pad and the width of the spokes that cross it, or false for pads joined solid.');
+		}
+		if (thermal && this.errors.length === before && thermal.width < width - BASEHALF_BOARD_TOLERANCE) {
+			this.fail(`${path}.thermal`, thermalNode ?? node, `The spokes of a thermal are at least as wide as the pour's least width, ${width}; these are ${thermal.width}.`);
+		}
+
+		let outline: BaseHalfWorldProfile | undefined;
+		const outlineNode = fields.get('outline');
+		if (outlineNode) {
+			outline = this.readProfile(outlineNode, `${path}.outline`);
+			let polygon: BaseHalfBoardVec2[] | undefined;
+			try {
+				polygon = outline && baseHalfBoardOutlinePolygon(outline);
+			} catch (error) {
+				if (!(error instanceof BaseHalfWorldOutlineError)) {
+					throw error;
+				}
+				outline = this.fail(`${path}.outline`, outlineNode, `The outline cannot be drawn: ${error.message}.`);
+			}
+			let boardPolygon: BaseHalfBoardVec2[] | undefined;
+			try {
+				boardPolygon = board && baseHalfBoardOutlinePolygon(board);
+			} catch {
+				// The board's outline has its own error.
+			}
+			if (polygon && boardPolygon && !baseHalfBoardOutlinesMeet(polygon, boardPolygon)) {
+				outline = this.fail(`${path}.outline`, outlineNode, 'The outline of the pour lies wholly outside the board: it pours no copper.');
+			}
+		}
+
+		if (this.errors.length > before || net === undefined || !sides) {
+			return undefined;
+		}
+		return { line: this.lineAt(node.offset), path, net, sides, clearance, thermal, width, outline };
 	}
 
 	// --- values

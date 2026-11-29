@@ -19,9 +19,15 @@ export const BASEHALF_BOARD_FILE_SUFFIX = BASEHALF_WORLD_BOARD_FILE_SUFFIX;
 /** The version of the format this BaseHalf reads and writes. */
 export const BASEHALF_BOARD_FORMAT_VERSION = 1;
 
-/** The most parts and nets a board may have, until a larger board was measured (Boards, "Limits"). */
+/** The most parts, nets, and pours a board may have, until a larger board was measured (Boards, "Limits"). */
 export const BASEHALF_BOARD_MOST_PARTS = 200;
 export const BASEHALF_BOARD_MOST_NETS = 300;
+export const BASEHALF_BOARD_MOST_POURS = 16;
+
+/** What a pour keeps and leaves where its file says nothing: what KiCad 10.0.7 gives a new zone (Boards, "Pours"). */
+export const BASEHALF_BOARD_POUR_CLEARANCE = 0.5;
+export const BASEHALF_BOARD_POUR_THERMAL: IBaseHalfBoardThermal = { gap: 0.5, width: 0.5 };
+export const BASEHALF_BOARD_POUR_WIDTH = 0.25;
 
 /** How long the drawing of the copper may take, in milliseconds (Boards, "Limits"). */
 export const BASEHALF_BOARD_ROUTING_TIME = 60000;
@@ -161,6 +167,30 @@ export interface IBaseHalfBoardNet {
 	readonly width: number;
 }
 
+/** How a pad of a pour's net is joined to the pour: across a gap around it, by spokes of a width. */
+export interface IBaseHalfBoardThermal {
+	readonly gap: number;
+	readonly width: number;
+}
+
+/** A copper area of one net (Boards, "Pours"). */
+export interface IBaseHalfBoardPour {
+	readonly line: number;
+	/** Where the pour is in the file, such as `pours[0]`. */
+	readonly path: string;
+	readonly net: string;
+	/** The sides it is poured on: one, or both, the top first. */
+	readonly sides: readonly BaseHalfBoardSide[];
+	/** The gap it keeps from copper of other nets; from holes and the board's edge it keeps the larger of this and the board's `edge`. */
+	readonly clearance: number;
+	/** How its pads are joined to it: by spokes across a gap, or, for nothing, solid. */
+	readonly thermal: IBaseHalfBoardThermal | undefined;
+	/** The least width of copper it leaves. */
+	readonly width: number;
+	/** The outline it is poured within, or nothing for the whole board. */
+	readonly outline: BaseHalfWorldProfile | undefined;
+}
+
 export interface IBaseHalfBoard {
 	/** The parameters by name: those of the files the file shares sizes with, then its own in the order of the file. */
 	readonly parameters: ReadonlyMap<string, number>;
@@ -175,6 +205,8 @@ export interface IBaseHalfBoard {
 	readonly nets: readonly IBaseHalfBoardNet[];
 	/** The pins that are left without a connection on purpose. */
 	readonly open: readonly IBaseHalfBoardNetPin[];
+	/** The copper areas, in the order of the file: there only for a file that has some. */
+	readonly pours?: readonly IBaseHalfBoardPour[];
 }
 
 /** What is wrong with a board file, at one place of it: as a world file's errors are. */

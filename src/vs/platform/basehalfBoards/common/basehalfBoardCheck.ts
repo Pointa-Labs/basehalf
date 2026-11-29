@@ -7,9 +7,10 @@ import { IBaseHalfBoardCopper } from './basehalfBoardCopper.js';
 import { BaseHalfBoardSide, BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_TOLERANCE, IBaseHalfBoardBox, IBaseHalfBoardGap, IBaseHalfBoardShape, baseHalfBoardBoxesNear, baseHalfBoardInsideGap, baseHalfBoardShapeBox, baseHalfBoardShapeGap, roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
 import { IBaseHalfBoardLayout, baseHalfBoardPadShape } from './basehalfBoardLayout.js';
+import { BaseHalfBoardPolygonSides } from './basehalfBoardPolygons.js';
 
 /**
- * The check of a board (docs/specs/boards.md, "Building", step 3). It reads
+ * The check of a board (docs/specs/boards.md, "Building", step 4). It reads
  * the pads and the copper as geometry and trusts nothing about how the
  * copper was drawn: which pads are joined is worked out from the shapes that
  * touch, and every distance is measured.
@@ -44,11 +45,18 @@ export interface IBaseHalfBoardCheck {
 	readonly findings: readonly IBaseHalfBoardFinding[];
 	/** The box around the copper of each side, pads and vias with it; nothing for a side without copper. */
 	readonly extents: { readonly top: IBaseHalfBoardBox | undefined; readonly bottom: IBaseHalfBoardBox | undefined };
+	/**
+	 * For a board with pours: for each pour's copper, in the order of the
+	 * copper's `pours`, the pads of its net that lie in it and that its copper
+	 * does not touch, by their place in the layout's `pads`. No finding: the
+	 * pad is joined by its net's traces, which `connected` holds.
+	 */
+	readonly pours?: readonly (readonly number[])[];
 }
 
-/** One piece of copper: a pad, a trace, or a via. */
+/** One piece of copper: a pad, a trace, a via, or an island of a pour. */
 interface IPiece {
-	readonly kind: 'pad' | 'trace' | 'via';
+	readonly kind: 'pad' | 'trace' | 'via' | 'pour';
 	/** How a finding names the piece, at the start of a sentence. */
 	readonly label: string;
 	/** Whose copper the piece is said to be: a net, or, for a pad that no net names, the pad itself. */
@@ -63,6 +71,12 @@ interface IPiece {
 	readonly overEdge: boolean;
 	/** The place of the layout's pad, for a pad. */
 	readonly pad: number | undefined;
+	/** For an island of a pour: the area it is, with its holes, and the place of its pour's copper in the copper's `pours`. */
+	readonly island?: { readonly sides: BaseHalfBoardPolygonSides; readonly copper: number };
+	/** The gap the piece asks of copper of other nets: the board's, or a pour's own. */
+	readonly clearance: number;
+	/** The distance the piece asks of the board's edge and of a hole. */
+	readonly edge: number;
 }
 
 function boxAround(boxes: readonly IBaseHalfBoardBox[]): IBaseHalfBoardBox {
@@ -74,11 +88,26 @@ function boxAround(boxes: readonly IBaseHalfBoardBox[]): IBaseHalfBoardBox {
 
 function piece(fields: Omit<IPiece, 'boxes' | 'box'>): IPiece {
 	const boxes = fields.shapes.map(baseHalfBoardShapeBox);
-	return { ...fields, boxes, box: boxAround(boxes) };
+	return { ...fields, boxes, box: fields.island ? fields.island.sides.box : boxAround(boxes) };
 }
 
 /** The least gap between two pieces, among those of their shapes that may come within `reach`. */
 function pieceGap(a: IPiece, b: IPiece, reach: number): IBaseHalfBoardGap | undefined {
+	// An island of a pour is the area it is: what lies wholly within it touches it, as what crosses its sides does.
+	if (a.island && b.island) {
+		return a.island.sides.gapTo(b.island.sides, reach);
+	}
+	if (a.island || b.island) {
+		const [island, other] = a.island ? [a.island, b] : [b.island!, a];
+		let nearest: IBaseHalfBoardGap | undefined;
+		for (const shape of other.shapes) {
+			const gap = island.sides.gap(shape, reach);
+			if (gap && (!nearest || gap.gap < nearest.gap)) {
+				nearest = gap;
+			}
+		}
+		return nearest;
+	}
 	let least: IBaseHalfBoardGap | undefined;
 	for (let i = 0; i < a.shapes.length; i++) {
 		for (let j = 0; j < b.shapes.length; j++) {
@@ -122,7 +151,7 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 	layout.pads.forEach((pad, index) => {
 		pieces.push(piece({
 			kind: 'pad', label: `The pad ${pad.name}`, owner: pad.net ?? `pad ${pad.part}.${pad.pin}`, net: pad.net, part: pad.part,
-			sides: pad.sides, shapes: [baseHalfBoardPadShape(pad)], overEdge: partOfPad.get(index)?.overEdge ?? false, pad: index
+			sides: pad.sides, shapes: [baseHalfBoardPadShape(pad)], overEdge: partOfPad.get(index)?.overEdge ?? false, pad: index, clearance, edge
 		}));
 	});
 	const widthOfNet = new Map(layout.nets.map(net => [net.name, net.width]));
@@ -136,7 +165,7 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 			const shapes: IBaseHalfBoardShape[] = trace.points.length === 1
 				? [{ points: [trace.points[0]], radius: trace.width / 2 }]
 				: trace.points.slice(1).map((point, index) => ({ points: [trace.points[index], point], radius: trace.width / 2 }));
-			pieces.push(piece({ kind: 'trace', label: `A trace of the net "${net.net}"`, owner: net.net, net: net.net, part: undefined, sides: [trace.side], shapes, overEdge: false, pad: undefined }));
+			pieces.push(piece({ kind: 'trace', label: `A trace of the net "${net.net}"`, owner: net.net, net: net.net, part: undefined, sides: [trace.side], shapes, overEdge: false, pad: undefined, clearance, edge }));
 			const asked = widthOfNet.get(net.net) ?? layout.rules.width;
 			if (trace.width < asked - tolerance) {
 				narrow.push({
@@ -146,9 +175,22 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 			}
 		}
 		for (const via of net.vias) {
-			pieces.push(piece({ kind: 'via', label: `A via of the net "${net.net}"`, owner: net.net, net: net.net, part: undefined, sides: ['top', 'bottom'], shapes: [{ points: [via.at], radius: via.pad / 2 }], overEdge: false, pad: undefined }));
+			pieces.push(piece({ kind: 'via', label: `A via of the net "${net.net}"`, owner: net.net, net: net.net, part: undefined, sides: ['top', 'bottom'], shapes: [{ points: [via.at], radius: via.pad / 2 }], overEdge: false, pad: undefined, clearance, edge }));
 		}
 	}
+	// Each island of a pour is a piece, which asks the pour's own clearance of copper of other nets, and the larger of
+	// that and the board's `edge` of the edge and of a hole (Boards, "Pours").
+	(copper.pours ?? []).forEach((poured, index) => {
+		const pour = layout.pours?.[poured.pour];
+		const asked = Math.max(clearance, pour?.clearance ?? clearance);
+		for (const island of poured.islands) {
+			const sides = new BaseHalfBoardPolygonSides(island);
+			pieces.push(piece({
+				kind: 'pour', label: `The pour of the net "${poured.net}"`, owner: poured.net, net: poured.net, part: undefined, sides: [poured.side],
+				shapes: sides.sides.map(side => side.shape), overEdge: false, pad: undefined, island: { sides, copper: index }, clearance: asked, edge: Math.max(edge, asked)
+			}));
+		}
+	});
 
 	// --- which pieces touch, and which come too near
 	const group = pieces.map((_, index) => index);
@@ -159,13 +201,16 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 		}
 		return index;
 	};
-	interface INear { readonly a: number; readonly b: number; readonly gap: IBaseHalfBoardGap; readonly side: BaseHalfBoardSide }
+	interface INear { readonly a: number; readonly b: number; readonly gap: IBaseHalfBoardGap; readonly side: BaseHalfBoardSide; readonly asked: number }
 	const touching: INear[] = [];
 	const near: INear[] = [];
-	const reach = clearance + tolerance;
+	// The pads each pour's copper touches, by the place of its copper in `pours`.
+	const joined = new Map<number, Set<number>>();
 	for (let a = 0; a < pieces.length; a++) {
 		for (let b = a + 1; b < pieces.length; b++) {
 			const side = pieces[a].sides.find(one => pieces[b].sides.includes(one));
+			const asked = Math.max(pieces[a].clearance, pieces[b].clearance);
+			const reach = asked + tolerance;
 			if (!side || !baseHalfBoardBoxesNear(pieces[a].box, pieces[b].box, reach)) {
 				continue;
 			}
@@ -176,10 +221,20 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 			if (gap.gap <= tolerance) {
 				group[find(a)] = find(b);
 				if (pieces[a].owner !== pieces[b].owner) {
-					touching.push({ a, b, gap, side });
+					touching.push({ a, b, gap, side, asked });
 				}
-			} else if (gap.gap < clearance - tolerance && pieces[a].owner !== pieces[b].owner && !(pieces[a].kind === 'pad' && pieces[b].kind === 'pad')) {
-				near.push({ a, b, gap, side });
+				for (const [island, pad] of [[pieces[a], pieces[b]], [pieces[b], pieces[a]]] as const) {
+					if (island.island && pad.pad !== undefined) {
+						let pads = joined.get(island.island.copper);
+						if (!pads) {
+							pads = new Set();
+							joined.set(island.island.copper, pads);
+						}
+						pads.add(pad.pad);
+					}
+				}
+			} else if (gap.gap < asked - tolerance && pieces[a].owner !== pieces[b].owner && !(pieces[a].kind === 'pad' && pieces[b].kind === 'pad')) {
+				near.push({ a, b, gap, side, asked });
 			}
 		}
 	}
@@ -229,7 +284,7 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 		const a = pieces[pair.a], b = pieces[pair.b];
 		findings.push({
 			kind: 'clear', ...about(a, b), at: place(pair.gap.at), side: pair.side,
-			message: `${a.label} is ${mm(pair.gap.gap)} from ${lower(b.label)} ${sideWords(pair.side)}; the least gap is ${mm(clearance)}.`
+			message: `${a.label} is ${mm(pair.gap.gap)} from ${lower(b.label)} ${sideWords(pair.side)}; the least gap is ${mm(pair.asked)}.`
 		});
 	}
 
@@ -246,12 +301,12 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 					least = gap;
 				}
 			}
-			if (least && least.gap < edge - tolerance) {
+			if (least && least.gap < one.edge - tolerance) {
 				findings.push({
 					kind: 'inside', nets: one.net === undefined ? [] : [one.net], parts: one.part === undefined ? [] : [one.part], at: place(least.at), side: one.sides.length === 1 ? one.sides[0] : undefined,
 					message: least.gap < -tolerance
 						? `${one.label} reaches over the board's edge.`
-						: `${one.label} is ${mm(least.gap)} from the board's edge; the least distance is ${mm(edge)}.`
+						: `${one.label} is ${mm(least.gap)} from the board's edge; the least distance is ${mm(one.edge)}.`
 				});
 			}
 		}
@@ -261,14 +316,14 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 				continue;
 			}
 			const shape: IBaseHalfBoardShape = { points: [hole.at], radius: hole.diameter / 2 };
-			const gap = pieceGap(one, piece({ kind: 'via', label: '', owner: '', net: undefined, part: undefined, sides: [], shapes: [shape], overEdge: false, pad: undefined }), edge + tolerance);
-			if (gap && gap.gap < edge - tolerance) {
+			const gap = pieceGap(one, piece({ kind: 'via', label: '', owner: '', net: undefined, part: undefined, sides: [], shapes: [shape], overEdge: false, pad: undefined, clearance, edge }), one.edge + tolerance);
+			if (gap && gap.gap < one.edge - tolerance) {
 				const name = hole.part === undefined ? `the hole "${hole.name}"` : `a hole of "${hole.part}"`;
 				findings.push({
 					kind: 'inside', nets: one.net === undefined ? [] : [one.net], parts: [...new Set([one.part, hole.part].filter((part): part is string => part !== undefined))], at: place(gap.gap < 0 ? hole.at : gap.at), side: one.sides.length === 1 ? one.sides[0] : undefined,
 					message: gap.gap < -tolerance
 						? `${one.label} lies over ${name}.`
-						: `${one.label} is ${mm(gap.gap)} from ${name}; the least distance is ${mm(edge)}.`
+						: `${one.label} is ${mm(gap.gap)} from ${name}; the least distance is ${mm(one.edge)}.`
 				});
 			}
 		}
@@ -314,7 +369,9 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 		const box = boxAround(boxes);
 		return { min: [roundBaseHalfBoardNumber(box.min[0]), roundBaseHalfBoardNumber(box.min[1])] as const, max: [roundBaseHalfBoardNumber(box.max[0]), roundBaseHalfBoardNumber(box.max[1])] as const };
 	};
-	return { nets, findings, extents: { top: extent('top'), bottom: extent('bottom') } };
+	// The pads of a pour's net that lie in it and that its copper does not touch: what the report says of each pour.
+	const unreached = copper.pours?.map((poured, index) => poured.pads.filter(pad => !joined.get(index)?.has(pad)));
+	return { nets, findings, extents: { top: extent('top'), bottom: extent('bottom') }, ...unreached ? { pours: unreached } : {} };
 }
 
 /**

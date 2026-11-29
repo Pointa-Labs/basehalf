@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoard, IBaseHalfBoardFootprint, IBaseHalfBoardPart, IBaseHalfBoardRules } from './basehalfBoardFormat.js';
+import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoard, IBaseHalfBoardFootprint, IBaseHalfBoardPart, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardShape, baseHalfBoardOutlinePolygon, baseHalfBoardRoundedRect, baseHalfBoardShapeBox, roundBaseHalfBoardNumber, turnBaseHalfBoardPoint } from './basehalfBoardGeometry.js';
 
 /**
@@ -76,6 +76,17 @@ export interface IBaseHalfBoardLaidNet {
 	readonly pads: readonly number[];
 }
 
+/** A copper area as it is poured (Boards, "Pours"): its outline as a polygon. */
+export interface IBaseHalfBoardLaidPour {
+	readonly net: string;
+	readonly sides: readonly BaseHalfBoardSide[];
+	readonly clearance: number;
+	readonly thermal: IBaseHalfBoardThermal | undefined;
+	readonly width: number;
+	/** The polygon the pour is poured within, or nothing for the whole board. */
+	readonly outline: readonly BaseHalfBoardVec2[] | undefined;
+}
+
 export interface IBaseHalfBoardLayout {
 	/** The board's outline as a polygon. */
 	readonly outline: readonly BaseHalfBoardVec2[];
@@ -85,6 +96,8 @@ export interface IBaseHalfBoardLayout {
 	readonly pads: readonly IBaseHalfBoardPad[];
 	readonly holes: readonly IBaseHalfBoardLaidHole[];
 	readonly nets: readonly IBaseHalfBoardLaidNet[];
+	/** The copper areas, in the order of the file: there only for a board that has some. */
+	readonly pours?: readonly IBaseHalfBoardLaidPour[];
 }
 
 /** How a pad without a number is named after its part: it is no pin, and no net names it (Boards, "Footprints from KiCad files"). */
@@ -213,6 +226,12 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 		parts,
 		pads,
 		holes,
-		nets: board.nets.map(net => ({ name: net.name, width: net.width, pads: padsOfNet.get(net.name) ?? [] }))
+		nets: board.nets.map(net => ({ name: net.name, width: net.width, pads: padsOfNet.get(net.name) ?? [] })),
+		...board.pours && board.pours.length > 0 ? {
+			pours: board.pours.map(pour => ({
+				net: pour.net, sides: pour.sides, clearance: pour.clearance, thermal: pour.thermal, width: pour.width,
+				outline: pour.outline ? baseHalfBoardOutlinePolygon(pour.outline) : undefined
+			}))
+		} : {}
 	};
 }

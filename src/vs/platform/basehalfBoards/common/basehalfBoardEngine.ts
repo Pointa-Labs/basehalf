@@ -7,6 +7,8 @@ import { IBaseHalfBoardCheck, checkBaseHalfBoard } from './basehalfBoardCheck.js
 import { IBaseHalfBoardCopper, widenBaseHalfBoardCopper } from './basehalfBoardCopper.js';
 import { BASEHALF_BOARD_ROUTING_TIME, IBaseHalfBoard, IBaseHalfBoardFootprint } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout.js';
+import { IBaseHalfBoardPolygonOperations } from './basehalfBoardPolygons.js';
+import { pourBaseHalfBoard } from './basehalfBoardPours.js';
 import { BaseHalfBoardChipMaker } from './basehalfBoardRun.js';
 
 /**
@@ -29,6 +31,8 @@ export interface IBaseHalfBoardEngine {
 	route(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptions): IBaseHalfBoardRouting;
 	/** What a factory takes for the copper, the holes, and the outline: each file with its name and its text. */
 	fabricate(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper): IBaseHalfBoardFile[];
+	/** The unions, differences, and intersections of polygons that the pours of a board are made with. */
+	readonly polygons: IBaseHalfBoardPolygonOperations;
 }
 
 /** The footprint of a name with what the library made of the name (Boards, "The command for agents", `footprint`). */
@@ -99,9 +103,11 @@ export interface IBaseHalfBoardBuild {
 	readonly check: IBaseHalfBoardCheck;
 	/** How long the drawing of the copper took, in milliseconds. */
 	readonly routingTime: number;
+	/** How long the pours took, in milliseconds: there only for a board with pours. */
+	readonly pourTime?: number;
 }
 
-/** Lays a board out, has its copper drawn, and checks what was drawn. It changes nothing it is given. */
+/** Lays a board out, has its copper drawn and its pours poured, and checks what was drawn. It changes nothing it is given. */
 export function buildBaseHalfBoard(board: IBaseHalfBoard, engine: IBaseHalfBoardEngine, options: { readonly now: () => number; readonly time?: number; readonly progress?: (stage: string, elapsed: number) => void }): IBaseHalfBoardBuild {
 	const layout = layOutBaseHalfBoard(board);
 	const started = options.now();
@@ -111,6 +117,13 @@ export function buildBaseHalfBoard(board: IBaseHalfBoard, engine: IBaseHalfBoard
 		: engine.route(layout, { time: options.time ?? BASEHALF_BOARD_ROUTING_TIME, now: options.now, progress: options.progress });
 	const routingTime = options.now() - started;
 	const widthOfNet = new Map(layout.nets.map(net => [net.name, net.width]));
-	const copper = widenBaseHalfBoardCopper(routing.copper, net => widthOfNet.get(net));
-	return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime };
+	const routed = widenBaseHalfBoardCopper(routing.copper, net => widthOfNet.get(net));
+	if (!layout.pours) {
+		return { layout, copper: routed, routing, check: checkBaseHalfBoard(layout, routed), routingTime };
+	}
+	// The pours are made from the routed copper, as wide as its nets ask (Boards, "Pours").
+	const poured = options.now();
+	const copper: IBaseHalfBoardCopper = { ...routed, pours: pourBaseHalfBoard(layout, routed, engine.polygons) };
+	const pourTime = options.now() - poured;
+	return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime, pourTime };
 }

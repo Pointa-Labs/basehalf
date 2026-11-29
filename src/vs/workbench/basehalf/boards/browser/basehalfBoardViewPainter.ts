@@ -150,6 +150,31 @@ export class BaseHalfBoardCanvasPainter implements IBaseHalfBoardViewPainter {
 				case 'shape':
 					this.fill(item.shape.points.map(at), item.shape.radius * look.scale + item.grow, this.ink(item.ink));
 					break;
+				case 'pour': {
+					// The rings of an island, its holes left out of it; the rim of what is selected is a line about them.
+					context.beginPath();
+					for (const ring of item.polygon) {
+						ring.forEach((point, index) => {
+							const place = at(point);
+							if (index === 0) {
+								context.moveTo(place.x, place.y);
+							} else {
+								context.lineTo(place.x, place.y);
+							}
+						});
+						context.closePath();
+					}
+					context.globalAlpha = item.opacity;
+					context.fillStyle = context.strokeStyle = this.ink(item.ink);
+					if (item.grow > 0) {
+						context.lineJoin = 'round';
+						context.lineWidth = item.grow * 2;
+						context.stroke();
+					}
+					context.fill('evenodd');
+					context.globalAlpha = 1;
+					break;
+				}
 				case 'hole':
 					// What was drawn there is taken away, so that what is behind the board shows.
 					context.globalCompositeOperation = 'destination-out';

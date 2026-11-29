@@ -6,6 +6,8 @@
 import { BaseHalfBoardSide, BaseHalfBoardVec2 } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { IBaseHalfBoardShape, baseHalfBoardRoundedRect } from '../../../../platform/basehalfBoards/common/basehalfBoardGeometry.js';
 import { IBaseHalfBoardPad, baseHalfBoardPadShape } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
+import { BASEHALF_BOARD_PICTURE_BEHIND, BASEHALF_BOARD_PICTURE_POUR } from '../../../../platform/basehalfBoards/common/basehalfBoardPicture.js';
+import { BaseHalfBoardPolygon } from '../../../../platform/basehalfBoards/common/basehalfBoardPolygons.js';
 import { baseHalfBoardTraceShapes } from './basehalfBoardPicking.js';
 import { IBaseHalfBoardSelection } from './basehalfBoardViewState.js';
 import { IBaseHalfBoardBuiltData } from './basehalfBoardWorkerProtocol.js';
@@ -15,7 +17,8 @@ import { IBaseHalfBoardBuiltData } from './basehalfBoardWorkerProtocol.js';
  * "The board view", "Drawing"): a list worked out from what the engine
  * answered, in the board's millimetres, which the view paints at the pixels
  * of the screen at every zoom. The order is the picture's: the board, the
- * copper of the other side, the copper of the side that is looked at, the
+ * copper of the other side, the copper of the side that is looked at, each
+ * side's pours under its traces, the
  * vias, what is selected drawn stronger, the holes, and over them what the
  * view adds: the places of the parts, a button that is pressed and the
  * lights that are lit while the board runs (docs/specs/board-running.md, "A
@@ -33,6 +36,8 @@ export type BaseHalfBoardInk = 'board' | 'top' | 'bottom' | 'pad' | 'via' | 'pla
 export type BaseHalfBoardDrawItem =
 	/** A filled shape. `grow` is how many pixels of the screen it reaches further at every zoom: the rim of what is selected. */
 	| { readonly kind: 'shape'; readonly ink: BaseHalfBoardInk; readonly shape: IBaseHalfBoardShape; readonly grow: number; readonly of: 'board' | 'pad' | 'trace' | 'via' }
+	/** An island of a pour: its outline with its holes, filled at a strength from 0 to 1, and grown by `grow` pixels for the rim of what is selected. */
+	| { readonly kind: 'pour'; readonly ink: BaseHalfBoardInk; readonly net: string; readonly polygon: BaseHalfBoardPolygon; readonly opacity: number; readonly grow: number }
 	/** A hole through the board: what is behind the board shows in it. */
 	| { readonly kind: 'hole'; readonly shape: IBaseHalfBoardShape }
 	/** The outline of the place a part takes, a line of `width` pixels; dashed for a part of the other side. */
@@ -91,6 +96,17 @@ export function baseHalfBoardDrawing(board: IBaseHalfBoardBuiltData, options: IB
 
 	shape('board', { points: layout.outline, radius: 0 }, 'board');
 
+	// A pour lies under the traces of its side, at the strength the picture gives it, the other side's dimmer.
+	const pours = (side: BaseHalfBoardSide, opacity: number, net?: string, ink: BaseHalfBoardInk = side, grow = 0) => {
+		for (const poured of copper.pours ?? []) {
+			if (poured.side === side && (net === undefined || poured.net === net)) {
+				for (const polygon of poured.islands) {
+					items.push({ kind: 'pour', ink, net: poured.net, polygon, opacity, grow });
+				}
+			}
+		}
+	};
+
 	const traces = (side: BaseHalfBoardSide, net?: string, ink: BaseHalfBoardInk = side, grow = 0) => {
 		for (const drawn of copper.nets) {
 			if (net !== undefined && drawn.net !== net) {
@@ -119,12 +135,14 @@ export function baseHalfBoardDrawing(board: IBaseHalfBoardBuiltData, options: IB
 	};
 
 	// The other side first, so that the side that is looked at lies over it.
+	pours(other, BASEHALF_BOARD_PICTURE_BEHIND * BASEHALF_BOARD_PICTURE_POUR);
 	traces(other);
 	for (const pad of layout.pads) {
 		if (!pad.sides.includes(seen)) {
 			shape(other, baseHalfBoardPadShape(pad), 'pad');
 		}
 	}
+	pours(seen, BASEHALF_BOARD_PICTURE_POUR);
 	traces(seen);
 	for (const pad of layout.pads) {
 		if (pad.sides.includes(seen)) {
@@ -143,6 +161,8 @@ export function baseHalfBoardDrawing(board: IBaseHalfBoardBuiltData, options: IB
 		const net = selection.net;
 		const rim = BASEHALF_BOARD_SELECTED_RIM;
 		if (net !== undefined) {
+			pours(other, 1, net, 'selected', rim);
+			pours(seen, 1, net, 'selected', rim);
 			traces(other, net, 'selected', rim);
 			traces(seen, net, 'selected', rim);
 			for (const drawn of copper.nets) {
@@ -157,6 +177,8 @@ export function baseHalfBoardDrawing(board: IBaseHalfBoardBuiltData, options: IB
 			shape('selected', baseHalfBoardPadShape(pad), 'pad', rim);
 		}
 		if (net !== undefined) {
+			pours(other, 1, net);
+			pours(seen, 1, net);
 			traces(other, net);
 			traces(seen, net);
 		}

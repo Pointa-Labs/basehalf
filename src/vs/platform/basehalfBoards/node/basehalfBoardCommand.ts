@@ -428,7 +428,13 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };
 		}
 	}
-	const build = buildBaseHalfBoard(reading.board, engine, { now: () => performance.now() });
+	let build;
+	try {
+		build = buildBaseHalfBoard(reading.board, engine, { now: () => performance.now() });
+	} catch (error) {
+		// The engine failed in a way no file accounts for, as the operations on polygons can (Boards, "Pours"): said in words.
+		return { exitCode: 1, output: { ok: false, error: `The board engine failed: ${error instanceof Error ? error.message : String(error)}` } };
+	}
 	const report = baseHalfBoardReport(build);
 	if (request.kind === 'check') {
 		return { exitCode: report.ok ? 0 : 1, output: report };

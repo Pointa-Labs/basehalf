@@ -122,7 +122,7 @@ import {
 import { app, workspacePath } from './context.mts';
 import { assertCanvasShowsWhatFilesShows, assertCardComesToAChangeInView, assertCardEditorFollowsSettings, assertCardKeepsItsPlace, assertCardReadsItsFileInItsEncoding, assertCardStandsAtWhatWasRead, assertCodeCardFace, assertCodeCardWheel, assertEditingOnTheCard, assertExpandAndCommit, assertJsonHasItsLanguageService, assertLargeFileKeepsItsHead, assertSourceIsTheEditor, assertViewsOfANoteGoOn, prepareCodeCards } from './areas/workbench/codeCards.mts';
 import { commitFixtureChanges } from './fixture.mts';
-import { assertBoardCardFollowsItsFile, assertBoardCardFollowsItsFootprintFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardRunSaysWhatIsWrongOnItsBus, assertBoardRunsInItsView, assertBoardRunsLogicInItsView, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertCardsFollowTheSizesTheirFilesShare, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
+import { assertBoardCardFollowsItsFile, assertBoardCardFollowsItsFootprintFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardPoursShowOnTheCardAndInTheView, assertBoardRunSaysWhatIsWrongOnItsBus, assertBoardRunsInItsView, assertBoardRunsLogicInItsView, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertCardsFollowTheSizesTheirFilesShare, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
 import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter, assertWorldNumbersChangeASharedSize } from './areas/worlds/worldHand.mts';
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
 import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
@@ -461,7 +461,8 @@ async function runWorldsSuite(page) {
  * Boards: a window without a board loads no engine; the card of a board shows its picture, follows its file, and
  * marks a board that is not right; a world that names a board has it on its card; the cards of a board and of a
  * world follow the file they share their sizes with; and the board view records the part and the net a click
- * meets, turns the board over, and lists what is not right with a ring at its place; a board with a
+ * meets, turns the board over, and lists what is not right with a ring at its place; its pours show on its card
+ * and a click on one selects its net; a board with a
  * microcontroller runs its firmware in its view, and a board with logic of its own runs with no microcontroller; a
  * run lists a line of the I2C bus without its pull-up in the strip, until the board file has it.
  */
@@ -472,6 +473,7 @@ async function runBoardsSuite(page) {
 	await step('cards-follow-the-sizes-their-files-share', () => assertCardsFollowTheSizesTheirFilesShare(page));
 	await step('board-view-records-the-part-and-the-net', () => assertBoardViewRecordsThePartAndTheNet(page));
 	await step('board-view-lists-what-is-not-right', () => assertBoardViewListsWhatIsNotRight(page));
+	await step('board-pours-show-on-the-card-and-in-the-view', () => assertBoardPoursShowOnTheCardAndInTheView(page));
 	await step('board-runs-in-its-view', () => assertBoardRunsInItsView(page));
 	await step('board-runs-logic-in-its-view', () => assertBoardRunsLogicInItsView(page));
 	await step('board-run-says-what-is-wrong-on-its-bus', () => assertBoardRunSaysWhatIsWrongOnItsBus(page));

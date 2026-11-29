@@ -16,6 +16,12 @@ import { TEST_BOARD_COPPER, TEST_BOARD_TEXT, TEST_RUN_BOARD_TEXT } from './baseh
  * card"), with the engine's libraries replaced: the router gives what the
  * test hands it, and the test counts how often it is asked.
  */
+
+/** The operations on polygons of an engine whose test pours no copper. */
+function noPours(): never {
+	throw new Error('this test pours no copper');
+}
+
 suite('BaseHalf boards: what the worker keeps of a build (D162)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
@@ -36,7 +42,8 @@ suite('BaseHalf boards: what the worker keeps of a build (D162)', () => {
 				}
 				return router.answer;
 			},
-			fabricate: () => []
+			fabricate: () => [],
+			polygons: { union: noPours, difference: noPours, intersection: noPours }
 		};
 		let time = 0;
 		const builds = new BaseHalfBoardBuilds(engine, () => time += 5);

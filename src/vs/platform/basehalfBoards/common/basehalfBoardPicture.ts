@@ -14,7 +14,8 @@ import { BaseHalfBoardColor, BaseHalfBoardRaster, baseHalfBoardTextSize } from '
 /**
  * The pictures of the board engine (docs/specs/boards.md, "The picture of a
  * board" and "The picture of a footprint"). A board is seen from one side:
- * the copper of that side over the dimmer copper of the other, the place
+ * the copper of that side over the dimmer copper of the other, each side's
+ * pours under its traces, the place
  * each part takes, the ring of pin 1, the pin on each pad that holds it, the
  * names of the parts beside what they would cover, and the scale in a strip
  * of its own. Seen from the bottom the board is turned over as a world is:
@@ -56,6 +57,8 @@ export const BASEHALF_BOARD_PICTURE_ORIGIN: BaseHalfBoardColor = [255, 110, 100]
 
 /** How strong the copper of the other side is drawn. */
 export const BASEHALF_BOARD_PICTURE_BEHIND = 0.4;
+/** How strong a pour is drawn, of its side's copper, so that a trace over it is seen (Boards, "The picture of a board"). */
+export const BASEHALF_BOARD_PICTURE_POUR = 0.5;
 
 /** A dot of a name is this share of a millimetre of the board, from one point of the picture to four. */
 const NAME_DOT = 0.085;
@@ -357,13 +360,25 @@ export function drawBaseHalfBoardPicture(layout: IBaseHalfBoardLayout, copper: I
 			}
 		}
 	};
+	// A pour lies under the traces of its side, at half the strength of its side's copper.
+	const pours = (side: BaseHalfBoardSide, opacity: number) => {
+		for (const pour of copper.pours ?? []) {
+			if (pour.side === side) {
+				for (const island of pour.islands) {
+					raster.fillRings(island.map(ring => ring.map(project)), colorOf(side), opacity);
+				}
+			}
+		}
+	};
 	// The other side first and dimmer, so that the side that is looked at lies over it.
+	pours(other, BASEHALF_BOARD_PICTURE_BEHIND * BASEHALF_BOARD_PICTURE_POUR);
 	traces(other, BASEHALF_BOARD_PICTURE_BEHIND);
 	layout.pads.forEach(pad => {
 		if (!pad.sides.includes(seen)) {
 			canvas.pad(pad, colorOf(other), BASEHALF_BOARD_PICTURE_BEHIND, false);
 		}
 	});
+	pours(seen, BASEHALF_BOARD_PICTURE_POUR);
 	traces(seen, 1);
 	layout.pads.forEach((pad, index) => {
 		if (pad.sides.includes(seen)) {

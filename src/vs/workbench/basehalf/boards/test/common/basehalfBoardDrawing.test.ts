@@ -17,6 +17,7 @@ suite('BaseHalf boards: what the board view draws, in its order (D162)', () => {
 		const first = (points: readonly (readonly [number, number])[]) => points[0].map(value => Math.round(value * 1000) / 1000).join(',');
 		switch (item.kind) {
 			case 'shape': return `${item.of} ${item.ink}${item.grow ? ' rim' : ''} ${first(item.shape.points)}`;
+			case 'pour': return `pour ${item.net} ${item.ink}${item.grow ? ' rim' : ''} ${item.opacity} ${first(item.polygon[0])}`;
 			case 'hole': return `hole ${first(item.shape.points)} r${item.shape.radius}`;
 			case 'place': return `place ${item.part} ${item.ink} ${item.width}${item.dashed ? ' dashed' : ''}`;
 			case 'name': return `name ${item.text}${item.faint ? ' faint' : ''}`;
