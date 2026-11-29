@@ -836,7 +836,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, ...BASEHALF_BOARD_HEAT_MODELS];
+		const kinds = ['supply', 'regulator', 'resistor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, ...BASEHALF_BOARD_HEAT_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -846,8 +846,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
-				button: ['between'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
+				diode: ['volts', 'amps', 'reverseVolts'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
 				...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
@@ -890,16 +890,27 @@ class BoardReader extends BaseHalfWorldFileReader {
 		const pinOf = (valueNode: Node) => valueNode.type === 'string' || (valueNode.type === 'number' && Number.isInteger(valueNode.value)) ? String(valueNode.value) : undefined;
 		switch (is) {
 			case 'button': {
+				// A button that is closed at rest, which a press opens (D187).
+				const normallyNode = fields?.get('normally');
+				if (normallyNode && normallyNode.value !== 'open' && normallyNode.value !== 'closed') {
+					return this.fail(`${path}.normally`, normallyNode, '"normally" says what the button is while it is not pressed: "open", as most buttons are and as it is unless given, or "closed", for a switch that a press opens.');
+				}
+				const normally = normallyNode?.value === 'closed' ? { normally: 'closed' as const } : {};
 				// A button of four pads has two of them on each side of its switch: the file says which two pins the switch joins.
 				const betweenNode = fields?.get('between');
 				if (!betweenNode) {
-					return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A button') ? { is } : undefined;
+					return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A button') ? { is, ...normally } : undefined;
 				}
 				const between = betweenNode.type === 'array' ? (betweenNode.children ?? []).map(pin => pin.type === 'string' || pin.type === 'number' ? String(pin.value) : undefined) : [];
 				if (between.length !== 2 || between[0] === undefined || between[1] === undefined || between[0] === between[1]) {
 					return this.fail(`${path}.between`, betweenNode, '"between" is the two pins the button joins while it is pressed, by their names or their pads\' numbers: [1, 3].');
 				}
-				return needs([between[0], between[1]], 'This button') ? { is, between: [between[0], between[1]] } : undefined;
+				return needs([between[0], between[1]], 'This button') ? { is, between: [between[0], between[1]], ...normally } : undefined;
+			}
+			case 'diode': {
+				// A diode by its forward voltage at its rated current, and the most it takes backward (D187).
+				const given = figures(['volts', 'amps', 'reverseVolts']);
+				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A diode') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'resistor': {
 				// A sensor that is a resistor gives its ohms here, as a number or an expression over the file's parameters.
@@ -968,7 +979,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'motor': {
 				// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
-				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'loss'], ['noLoad']);
+				// Its winding's inductance, by which its current follows (D187).
+				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'loss', 'henries'], ['noLoad']);
 				const stall = given.stall ?? BASEHALF_BOARD_MOTOR.stall;
 				if (!wrong && (given.noLoad ?? BASEHALF_BOARD_MOTOR.noLoad) >= stall) {
 					return this.fail(`${path}.${given.noLoad !== undefined ? 'noLoad' : 'stall'}`, fields!.get(given.noLoad !== undefined ? 'noLoad' : 'stall')!, `A motor draws less turning free than held: "noLoad", its current with nothing on its shaft, is below "stall", its current with its shaft held, which is ${stall}.`);
@@ -1013,7 +1025,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 					? { is, ...body !== undefined ? { body } : {}, ...given, ...table ? { table } : {} } : undefined;
 			}
 			case 'bridge': {
-				const given = figures(['ohms', 'amps']);
+				// The most voltage of its VM, its input (D187).
+				const given = figures(['ohms', 'amps', 'inputVolts']);
 				return needs(BASEHALF_BOARD_MODEL_PINS.bridge, 'A motor driver') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'mosfet': {
@@ -1021,7 +1034,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs(BASEHALF_BOARD_MODEL_PINS.mosfet, 'A MOSFET') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'stepper': {
-				const given = figures(['steps', 'microsteps', 'amps']);
+				const given = figures(['steps', 'microsteps', 'amps', 'inputVolts']);
 				if (!wrong && given.steps !== undefined && !Number.isInteger(given.steps)) {
 					return this.fail(`${path}.steps`, fields!.get('steps')!, `"steps" is the full steps of one turn of the motor, a whole number: 200 for a motor of 1.8 degrees a step; it is ${given.steps}.`);
 				}
@@ -1050,7 +1063,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs(BASEHALF_BOARD_MODEL_PINS.encoder, 'An encoder') ? { is } : undefined;
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
-				const given = figures(['amps', 'dropout', 'quiescent', 'watts', 'junction', 'enableVolts'], ['dropout', 'quiescent']);
+				const given = figures(['amps', 'dropout', 'quiescent', 'watts', 'junction', 'enableVolts', 'inputVolts'], ['dropout', 'quiescent']);
 				// The most temperature of its inside is above the 25 degrees at which its "watts" are the heat it takes.
 				if (given.junction !== undefined && !(given.junction > 25)) {
 					return this.fail(`${path}.junction`, fields!.get('junction')!, `"junction" is the most temperature of the regulator's inside, in degrees Celsius, above 25: 150 for a part whose data sheet gives that; it is ${given.junction}.`);
@@ -1243,7 +1256,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		const nameNode = this.required(fields, 'name', path, node);
 		if (nameNode) {
 			if (nameNode.type !== 'string' || !NET_NAME.test(nameNode.value)) {
-				this.fail(`${path}.name`, nameNode, 'The name of a net is letters, digits, "-", and "_".');
+				this.fail(`${path}.name`, nameNode, 'The name of a net is letters, digits, "-", and "_", and begins with a letter or a digit: "V5", "5V", or "VCC_3V3", not "+5V".');
 			} else if (names.has(nameNode.value)) {
 				this.fail(`${path}.name`, nameNode, `The name "${nameNode.value}" is used twice.`);
 			} else {

@@ -9,7 +9,9 @@ import { IBaseHalfBoardBodyNow, IBaseHalfBoardRunHeat } from './basehalfBoardHea
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
+import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches } from './basehalfBoardPower.js';
 import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
+import { BaseHalfBoardSteady, IBaseHalfBoardSteadyCharges } from './basehalfBoardSteady.js';
 import { BaseHalfBoardTrace } from './basehalfBoardTrace.js';
 
 /**
@@ -91,10 +93,34 @@ export interface IBaseHalfBoardChip {
 	 * (D175). It tells `pinsChanged` when this changes.
 	 */
 	reading?(): readonly string[];
+	/** Stops a `run` that goes on, at once: the chip lost its power (D187). */
+	stop?(): void;
 }
 
-/** Makes the chip of a board, with its firmware loaded, to tell these events. */
-export type BaseHalfBoardChipMaker = (kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents) => IBaseHalfBoardChip;
+/**
+ * Makes the chip of a board, with its firmware loaded, to tell these events:
+ * as after a power-up, from its reset. `after` is the chip it follows on the
+ * board after a power-down, whose memory that keeps what is written, the
+ * EEPROM, it keeps (D187).
+ */
+export type BaseHalfBoardChipMaker = (kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents, after?: IBaseHalfBoardChip) => IBaseHalfBoardChip;
+
+/** The events of a chip, heard only while `live` says so: a chip that lost its power, and goes on to the end of its `run`, tells nothing (D187). */
+function baseHalfBoardHeard(live: () => boolean, events: IBaseHalfBoardChipEvents): IBaseHalfBoardChipEvents {
+	return {
+		pinsChanged: pins => live() && events.pinsChanged(pins),
+		read: pins => live() && events.read(pins),
+		serial: (pin, baud, byte) => live() && events.serial(pin, baud, byte),
+		i2cStart: hertz => live() && events.i2cStart(hertz),
+		i2cAddress: (address, read) => live() && events.i2cAddress(address, read),
+		i2cWrite: byte => live() && events.i2cWrite(byte),
+		i2cRead: acknowledged => live() ? events.i2cRead(acknowledged) : 0xff,
+		i2cStop: () => live() && events.i2cStop(),
+		spi: (out, hertz) => live() ? events.spi(out, hertz) : 0,
+		measure: (of, reference, steps) => live() ? events.measure(of, reference, steps) : 0,
+		received: (byte, taken, port) => live() && events.received(byte, taken, port)
+	};
+}
 
 export interface IBaseHalfBoardPress {
 	readonly part: string;
@@ -220,14 +246,16 @@ export interface IBaseHalfBoardRunLogic {
 	readonly gates: number;
 	readonly registers: number;
 	readonly edges: number;
+	/** The spans in which it had power, where it did not have it for the whole run (D187). */
+	readonly powered?: readonly (readonly [number, number])[];
 }
 
 export interface IBaseHalfBoardRunReport {
 	readonly ok: boolean;
-	/** How long the board ran, in seconds of its own time: 0 for a board whose microcontroller has no power. */
+	/** How long the board ran, in seconds of its own time: 0 for a board whose microcontroller nothing could give power (D187). */
 	readonly ran: number;
 	/** The microcontroller, for a board that has one. */
-	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
+	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly powered?: readonly (readonly [number, number])[] };
 	/** The logic parts by their names, for a board that has some. */
 	readonly logic?: Readonly<Record<string, IBaseHalfBoardRunLogic>>;
 	/** What was watched, by its name as the request gave it. */
@@ -332,6 +360,8 @@ export interface IBaseHalfBoardRunnerOptions {
 /** What a watched net or signal did: how many times it changed, and the first of its changes, each with its time in seconds. */
 export interface IBaseHalfBoardRunWatched {
 	readonly changes: number;
+	/** How many entries `at` kept, where it could not keep them all (D187). */
+	readonly kept?: number;
 	/** A net is `high`, `low`, `none`, or `unknown`; a signal of logic is its number, or nothing while a bit of it is not known. */
 	readonly at: readonly (readonly [number, string | number | null])[];
 }
@@ -347,8 +377,22 @@ export interface IBaseHalfBoardRunWatched {
 export interface IBaseHalfBoardRunner {
 	/** The microcontroller, or nothing for a board that runs logic alone. */
 	readonly chip: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number } | undefined;
-	/** Whether the microcontroller has its supply. One that has none does not run: advancing and pressing do nothing. A board without one runs. */
+	/**
+	 * Whether the microcontroller has power now (D187): one that has none does
+	 * not run, and starts from its reset when its power comes. A board whose
+	 * microcontroller nothing could give power does not run at all: advancing
+	 * and pressing do nothing. A board without one runs.
+	 */
 	readonly powered: boolean;
+	/**
+	 * Whether the board runs at all (D187): not where nothing of the board
+	 * could ever give its microcontroller power, as a chip whose supply pin is
+	 * in no net, which the findings say from the start. One whose
+	 * microcontroller has no power at the start but could, as behind a key or
+	 * a regulator's enable, runs: its chip starts when its power comes. A
+	 * board without one runs.
+	 */
+	readonly runs: boolean;
 	/** The lights of the circuit and its buttons, by their parts' names, in the order of the file. */
 	readonly lights: readonly string[];
 	readonly buttons: readonly string[];
@@ -389,8 +433,13 @@ export interface IBaseHalfBoardRunner {
 	readonly unknown: readonly IBaseHalfBoardRunUnknown[];
 	/** The actuators of the board, by their parts' names, in the order of the file: its motors, steppers, and servos. */
 	readonly actuators: readonly string[];
-	/** What an actuator does now, with the current a motor carries from its pin 1 to its pin 2 where the currents are worked out. */
-	actuator(part: string): (IBaseHalfBoardActuatorNow & { readonly amps?: number }) | undefined;
+	/**
+	 * What an actuator does now, with the current a motor carries from its pin
+	 * 1 to its pin 2 where the currents are worked out: its winding's, and the
+	 * current at rest that its winding goes toward in the state the run is in
+	 * (D187).
+	 */
+	actuator(part: string): (IBaseHalfBoardActuatorNow & { readonly amps?: number; readonly rest?: number }) | undefined;
 	/** The bodies of the board, by their names, in the order of the file (docs/specs/world-running.md, "Heat"). */
 	readonly bodies: readonly string[];
 	/** What a body is now: its temperature, as it was last followed, and the power its heaters gave it then. */
@@ -416,6 +465,11 @@ export const BASEHALF_BOARD_RUN_EVERY = 0.1;
 /** The samples of a body in a report, at most, the first with them: a run that would take more takes them further apart. */
 export const BASEHALF_BOARD_RUN_SAMPLES_MOST = 201;
 
+/** Whether two sets hold the same names. */
+function sameSet(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
+	return one.size === other.size && [...one].every(name => other.has(name));
+}
+
 /** A time in seconds as a report writes it: to a millionth. */
 function seconds(value: number): number {
 	return Math.round(value * 1e6) / 1e6;
@@ -436,12 +490,18 @@ interface IRunningClock {
 	high: boolean;
 	/** Whether only inputs of logic are on its net: its edge is then given to them without the circuit being worked out. */
 	readonly quiet: boolean;
+	/** When it last got its power, from which its edges are counted; the spans it had power; and whether nothing could give it any (D187). */
+	since: number;
+	readonly power: BaseHalfBoardPowerSpans;
+	readonly never: boolean;
 }
 
 /** A logic part of the board while it runs. */
 interface IRunningLogic {
 	readonly part: IBaseHalfBoardCircuitPart;
-	readonly logic: BaseHalfBoardLogic;
+	/** Its netlist, from which it begins again at each power-up, and the logic that runs it now (D187). */
+	readonly netlist: IBaseHalfBoardNetlist;
+	logic: BaseHalfBoardLogic;
 	/** Its inputs and outputs that the part names as pins, each with the node of its pin. */
 	readonly inputs: readonly { readonly pin: string; readonly node: string }[];
 	readonly outputs: readonly { readonly pin: string; readonly node: string }[];
@@ -451,13 +511,21 @@ interface IRunningLogic {
 	stopped: boolean;
 	/** Since when each output that is not known has not been, in seconds. */
 	readonly unknownSince: Map<string, number>;
+	/** The spans it had power, and whether nothing could give it any (D187). */
+	readonly power: BaseHalfBoardPowerSpans;
+	readonly never: boolean;
 }
 
 /** A part that holds a reset line low for a time from the start, and high after, while it runs. */
 interface IRunningReset {
 	readonly part: IBaseHalfBoardCircuitPart;
-	readonly until: number;
+	/** How long it holds its line low from when it gets its power, and until when it does now. */
+	readonly seconds: number;
+	until: number;
 	released: boolean;
+	/** The spans it had power, and whether nothing could give it any (D187). */
+	readonly power: BaseHalfBoardPowerSpans;
+	readonly never: boolean;
 }
 
 /** Ohms in words: `330 ohms`, `5.1 kilohms`, `1 megohms`. */
@@ -525,8 +593,20 @@ export function baseHalfBoardClockEdges(circuit: IBaseHalfBoardCircuit, time: nu
  */
 export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunner {
 	const findings: { readonly finding: IBaseHalfBoardRunFinding; readonly pins: readonly string[] }[] = [];
-	// A finding that is so before the run begins is so from its start, at 0 (D175).
-	const found = (finding: IFound, pins: readonly string[]) => {
+	/**
+	 * The findings of a state while it is not known whether it lasts: a state
+	 * that a change of power at the same moment ends lasted no time, as the
+	 * chip on a supply that just went, and what it would have found is not
+	 * found (D187).
+	 */
+	let deferred: { readonly finding: IFound; readonly pins: readonly string[]; readonly lasted: boolean }[] | undefined;
+	// A finding that is so before the run begins is so from its start, at 0 (D175). One of a state the run was in for a time
+	// up to this moment is kept whatever happens at it.
+	const found = (finding: IFound, pins: readonly string[], lasted = false) => {
+		if (deferred) {
+			deferred.push({ finding, pins, lasted });
+			return;
+		}
 		if (!findings.some(other => other.finding.kind === finding.kind && other.finding.where === finding.where) && findings.length < BASEHALF_BOARD_RUN_LIST_MOST) {
 			findings.push({ finding: { kind: finding.kind, where: finding.where, at: finding.at ?? 0, message: finding.message }, pins });
 		}
@@ -546,46 +626,60 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const buttons = circuit.parts.filter(part => part.model.is === 'button').map(part => part.name);
 
 	// Before anything runs: the supplies. A part that has none drives nothing and runs nothing.
-	let state: IBaseHalfBoardCircuitState = solveBaseHalfBoardCircuit(circuit, new Map(), new Set());
+	// A button that is closed at rest is closed before anything presses it (D187).
+	const closedAtRest = new Set(circuit.parts.filter(part => part.model.is === 'button' && part.model.normally === 'closed').map(part => part.name));
+	let state: IBaseHalfBoardCircuitState = solveBaseHalfBoardCircuit(circuit, new Map(), closedAtRest);
 	// A regulator's enable that no level reaches is on or off by chance: the run takes it as off. Whether one does is the
 	// board's to say, as it is drawn with every supply giving: an enable on the VBUS of a receptacle that gives nothing is not open.
-	const drawn = circuit === board ? state : solveBaseHalfBoardCircuit(board, new Map(), new Set());
+	const drawn = circuit === board ? state : solveBaseHalfBoardCircuit(board, new Map(), closedAtRest);
 	for (const part of circuit.parts) {
 		if (part.model.is === 'regulator' && part.model.enable !== undefined && drawn.level(nodeOf(part, part.model.enable)) === 'none') {
 			const where = `${part.name}.${part.model.enable}`;
 			found({ kind: 'floating', where, message: `${where}, the enable of the regulator "${part.name}", is ${said(nodeOf(part, part.model.enable))}, which nothing holds to a level: a real regulator whose enable is left open is off where it holds the enable low inside, as the AP2112 does through 3 megohms, and may be on or off where it does not; the run takes it as off, so it gives nothing. Tie it to ${part.name}.VIN to keep it on, or hold it with a resistor and drive it from a pin.` }, [where]);
 		}
 	}
-	const hasPower = (part: IBaseHalfBoardCircuitPart, what: string): boolean => {
-		let has = true;
+	// A part that needs power runs only while it has it (docs/specs/board-running.md, "Power over time", D187). One that nothing
+	// of the board could ever give power is `no power` before the run, as before; one that something could, as a key or a
+	// regulator's enable, is the run's to see, and is `no power` at its end only where its power never came.
+	const couldHavePower = baseHalfBoardCouldHavePower(circuit);
+	const noPower = (part: IBaseHalfBoardCircuitPart, what: string, ever = false): void => {
 		for (const [pin, wanted] of [['VCC', 'high'], ['GND', 'low']] as const) {
 			if (state.level(nodeOf(part, pin)) !== wanted) {
-				has = false;
 				const where = `${part.name}.${pin}`;
-				found({ kind: 'no power', where, message: `${where} does not reach a ${wanted} level, so ${what} has no power and does not run.` }, [where]);
+				const message = ever
+					? `${where} does not reach a ${wanted} level at any moment of the run, so ${what} had no power and never ran: what could give it power, a switch or a regulator's enable, never did.`
+					: `${where} does not reach a ${wanted} level, so ${what} has no power and does not run.`;
+				found({ kind: 'no power', where, message }, [where]);
 			}
 		}
-		return has;
 	};
-	const powered = chipPart ? hasPower(chipPart, 'the microcontroller') : true;
+	/** Whether a part had no power at the start and nothing could give it any: it is so for the whole run, and found now. */
+	const powerless = (part: IBaseHalfBoardCircuitPart, what: string): boolean => {
+		if (baseHalfBoardHasLevels(state, part) || couldHavePower(part)) {
+			return false;
+		}
+		noPower(part, what);
+		return true;
+	};
+	// A board whose microcontroller nothing could ever give power is not run, as before: its report is of no time.
+	const neverPowered = chipPart !== undefined && powerless(chipPart, 'the microcontroller');
 
-	// What the pins of the clocks and of the logic do, by their parts, as the circuit takes it.
+	// What the pins of the clocks and of the logic do, by their parts, as the circuit takes it: a part without power drives nothing.
 	const others = new Map<string, Map<string, BaseHalfBoardPinState>>();
 	const logics: IRunningLogic[] = [];
 	const clocks: IRunningClock[] = [];
 	const resets: IRunningReset[] = [];
-	if (powered) {
+	if (!neverPowered) {
 		for (const part of circuit.parts) {
 			const netlist = part.model.is === 'logic' ? options.netlists?.get(part.name) : undefined;
-			if (part.model.is !== 'logic' || !netlist || !hasPower(part, 'the logic')) {
+			if (part.model.is !== 'logic' || !netlist) {
 				continue;
 			}
 			const logic = new BaseHalfBoardLogic(netlist);
 			const named = (ports: readonly string[]) => ports.filter(port => part.nodes.has(port)).map(pin => ({ pin, node: nodeOf(part, pin) }));
 			const does = new Map<string, BaseHalfBoardPinState>();
-			others.set(part.name, does);
 			const outputs = named(logic.outputs);
-			logics.push({ part, logic, inputs: named(logic.inputs), outputs, does, stopped: false, unknownSince: new Map(outputs.map(output => [output.pin, 0])) });
+			logics.push({ part, netlist, logic, inputs: named(logic.inputs), outputs, does, stopped: false, unknownSince: new Map(outputs.map(output => [output.pin, 0])), power: new BaseHalfBoardPowerSpans(), never: powerless(part, 'the logic') });
 			// An input of the module that no pin of the part names is read as not known, for good.
 			for (const port of logic.inputs) {
 				if (!part.nodes.has(port)) {
@@ -605,26 +699,49 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 		}
 		for (const part of circuit.parts) {
-			if (part.model.is === 'clock' && hasPower(part, 'the clock')) {
+			if (part.model.is === 'clock') {
 				const out = nodeOf(part, 'OUT');
 				const alone = circuit.parts.filter(other => other.model.is === 'clock' && nodeOf(other, 'OUT') === out).length === 1;
-				clocks.push({ part, half: 1 / (2 * part.model.hertz), edges: 0, high: false, quiet: alone && !loud.has(out) });
-				others.set(part.name, new Map([['OUT', 'low']]));
+				clocks.push({ part, half: 1 / (2 * part.model.hertz), edges: 0, high: false, quiet: alone && !loud.has(out), since: 0, power: new BaseHalfBoardPowerSpans(), never: powerless(part, 'the clock') });
 			}
-			if (part.model.is === 'reset' && hasPower(part, 'the reset')) {
-				resets.push({ part, until: part.model.seconds, released: false });
-				others.set(part.name, new Map([['OUT', 'low']]));
+			if (part.model.is === 'reset') {
+				resets.push({ part, seconds: part.model.seconds, until: part.model.seconds, released: false, power: new BaseHalfBoardPowerSpans(), never: powerless(part, 'the reset') });
 			}
 		}
 	}
 
 	// The currents of the board at rest in each state, where it has a supply and the circuit has the figures of its parts.
 	const currents = circuit.electrical && circuit.parts.some(part => part.model.is === 'supply')
-		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, chipPowered: powered, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)), ambient: options.ambient })
+		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)), ambient: options.ambient })
 		: undefined;
 	// The actuators, which a world the board runs in hears and holds (docs/specs/world-running.md). A board without one has
 	// nothing of them: it runs as before.
 	const actuators = new BaseHalfBoardActuators(circuit, options.world, currents?.worked === true, (kind, where, at, message, pins) => found({ kind, where, at: seconds(at), message }, pins), options.ambient);
+	// The stretches in which each actuator moved at a steady speed, with what was carried then (D187).
+	const steady = actuators.names.length > 0 ? new BaseHalfBoardSteady(currents?.supplyNames ?? []) : undefined;
+	const steppers = circuit.parts.filter(part => part.model.is === 'stepper').map(part => part.name);
+	/** Where each actuator was when it was last sampled: its turns and the time, by which a stepper's and a servo's speed is told. */
+	const sampled = new Map<string, { readonly at: number; readonly turns: number }>();
+	const chargesOf = (part: string, at: number) => (): IBaseHalfBoardSteadyCharges | undefined => {
+		if (!currents?.worked) {
+			return undefined;
+		}
+		const charges = currents.charges(at);
+		return { own: charges.parts.get(part), supplies: charges.supplies };
+	};
+	/** Samples the actuators at a moment of the run's own: a motor by its speed, a stepper at its steps, a servo by how far it went. */
+	const sample = (at: number, parts: readonly string[]) => {
+		for (const part of parts) {
+			const now = actuators.now(part);
+			const last = sampled.get(part);
+			if (!now || (now.is !== 'motor' && last?.turns === now.turns)) {
+				continue;
+			}
+			sampled.set(part, { at, turns: now.turns });
+			const speed = now.is === 'motor' ? now.speed ?? 0 : last && at > last.at ? (now.turns - last.turns) / (at - last.at) : 0;
+			steady!.sample(part, at, speed, now.turns, chargesOf(part, at));
+		}
+	};
 	// The bodies are sampled at 0 and at each whole number of `every` from the start, at the end of a step of following time.
 	const heat = actuators.heat;
 	const everySteps = Math.max(1, Math.round((options.every ?? BASEHALF_BOARD_RUN_EVERY) * STEPS_A_SECOND));
@@ -635,7 +752,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const chipPin = (pin: string) => `${chipPart!.name}.${pin}`;
 	const devices: BaseHalfBoardI2cDevice[] = [];
 	const onBus: BaseHalfBoardI2cDevice[] = [];
+	// The parts on the bus that answer now: those with power, which the bus reads at each address (D187).
 	const answering: BaseHalfBoardI2cDevice[] = [];
+	const powering: { readonly part: IBaseHalfBoardCircuitPart; readonly device: BaseHalfBoardI2cDevice; readonly power: BaseHalfBoardPowerSpans; readonly never: boolean }[] = [];
 	for (const part of circuit.parts) {
 		if (part.model.is !== 'i2c') {
 			continue;
@@ -650,10 +769,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		}
 		const device = new BaseHalfBoardI2cDevice(part.name, part.model.address, part.model.registers);
 		devices.push(device);
-		if (!powered) {
+		if (neverPowered) {
 			continue;
 		}
-		const has = hasPower(part, 'the part on the I2C bus');
 		const sda = nodeOf(part, 'SDA'), scl = nodeOf(part, 'SCL');
 		const busSda = nodeOfChipPin(lines.sda), busScl = nodeOfChipPin(lines.scl);
 		const never = `"${part.name}" is not on the bus and never answers.`;
@@ -676,10 +794,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		if (same) {
 			found({ kind: 'same address', where: part.name, message: `"${part.name}" and "${same.name}" both have the address ${baseHalfBoardI2cAddressText(device.address)} on the bus of "${chipPart.name}": both answer at once, and what the chip reads is the two mixed.` }, []);
 		}
-		// A part without power is on the bus and answers nothing.
-		if (has) {
-			answering.push(device);
-		}
+		// A part without power is on the bus and answers nothing: it answers while it has power (D187).
+		powering.push({ part, device, power: new BaseHalfBoardPowerSpans(), never: powerless(part, 'the part on the I2C bus') });
 	}
 	const i2c = new BaseHalfBoardI2cBus(answering);
 	const spi: { count: number; hertz: number; readonly bytes: { readonly at: number; readonly out: number; readonly in: number }[] } = { count: 0, hertz: 0, bytes: [] };
@@ -697,15 +813,30 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 
 	const lights = new Map<string, BaseHalfBoardTrace>(circuit.parts.filter(part => part.model.is === 'led').map(part => [part.name, new BaseHalfBoardTrace(true, BASEHALF_BOARD_RUN_LIST_MOST)]));
 	const serial = new Map<string, { baud: number; text: string; sent: number }>();
-	const pressed = new Set<string>();
+	/** The buttons and contacts that are closed now, which join their two nets. */
+	const pressed = new Set<string>(closedAtRest);
 	// What a person holds down, and what a world closes, a button or a contact of an encoder (docs/specs/world-running.md,
 	// "Controls" and "Senses"): a button is pressed while either holds it.
 	const heldDown = new Set<string>();
 	const closedBySense = new Set<string>();
+	/** The parts a world senses, which are as their senses say. */
+	const sensed = new Set<string>();
 	const repress = () => {
 		pressed.clear();
-		heldDown.forEach(part => pressed.add(part));
+		heldDown.forEach(part => {
+			if (!closedAtRest.has(part)) {
+				pressed.add(part);
+			}
+		});
 		closedBySense.forEach(part => pressed.add(part));
+		// A button that is closed at rest is open while it is held down, and otherwise as its sense says, or closed (D187).
+		for (const part of closedAtRest) {
+			if (heldDown.has(part) || (sensed.has(part) && !closedBySense.has(part))) {
+				pressed.delete(part);
+			} else {
+				pressed.add(part);
+			}
+		}
 	};
 	/** What a world set of an input part while the board ran, applied when what it was doing has been worked out; and what it set for a time to come, in the order of the times. */
 	const pending: (() => boolean)[] = [];
@@ -763,23 +894,60 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	// The pins that read a net nothing holds, and those whose net is at a voltage between the chip's thresholds: a finding once the firmware reads one of them.
 	let floating = new Set<string>();
 	let between = new Map<string, { readonly volts: number; readonly supply: number }>();
+	/**
+	 * The chip while it has power, and whether it has: a chip runs from its
+	 * reset at each power-up, a new one each time, whose cycles are counted
+	 * from `chipBase`, the board's cycle at which it got its power (D187).
+	 */
 	let chip: IBaseHalfBoardChip | undefined;
+	let chipOn = false;
+	let chipBase = 0;
+	const chipPower = new BaseHalfBoardPowerSpans();
 	/** The time the board was last advanced to, the moment that is being worked out, and whether the run has ended in its report. */
 	let time = 0;
 	let moment = 0;
 	let inChip = false;
 	let reported: IBaseHalfBoardRunReport | undefined;
-	const now = () => inChip && chip ? chip.cycles / clock : moment;
+	/** The chip's own time now, in seconds of the board's. */
+	const chipTime = () => chip ? (chipBase + chip.cycles) / clock : 0;
+	const now = () => inChip && chip ? chipTime() : moment;
 	/** Whether the circuit as it was last worked out is behind what a quiet clock has done since. */
 	let behind = false;
 	/** The lights that are lit now: by their currents where the state's are worked out, and by the levels otherwise. */
 	let litNow: ReadonlySet<string> = state.lit;
+	/**
+	 * The level the run says of a net (docs/specs/board-running.md, "The level
+	 * of a net that both reach", D187): its level, and where a weak high and a
+	 * weak low both reach it and the currents are worked out, the level of its
+	 * voltage, from the lowest of the levels that reach it to the highest:
+	 * high from 0.6 of the way, low up to 0.3, and not known between.
+	 */
+	const levelOf = (node: string): BaseHalfBoardLevel => {
+		const level = state.level(node);
+		if (level !== 'unknown' || state.conflicted(node) || !currents?.worked) {
+			return level;
+		}
+		const volts = currents.volts(node);
+		const holders = state.holding?.(node);
+		const of = (nodes: readonly string[]) => nodes.map(each => currents.volts(each)).filter((value): value is number => value !== undefined);
+		const highs = holders ? of(holders.high) : [], lows = holders ? of(holders.low) : [];
+		if (volts === undefined || highs.length === 0 || lows.length === 0) {
+			return level;
+		}
+		const top = Math.max(...highs), bottom = Math.min(...lows);
+		if (!(top > bottom)) {
+			return level;
+		}
+		const share = (volts - bottom) / (top - bottom);
+		return share >= 0.6 ? 'high' : share <= 0.3 ? 'low' : 'unknown';
+	};
 
 	/** Gives the logic the levels of its inputs and lets it settle. Answers whether an output changed what it does. */
 	const runLogic = (): boolean => {
 		let changed = false;
 		for (const each of logics) {
-			if (each.stopped) {
+			// Logic without power runs nothing (D187).
+			if (each.stopped || !each.power.on) {
 				continue;
 			}
 			for (const input of each.inputs) {
@@ -821,14 +989,16 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	/** The logic and the bridges take the levels of their inputs: answers whether an output of either changed what it does. */
 	const settleParts = (): boolean => {
 		const logicChanged = logics.length > 0 && runLogic();
-		const bridgesChanged = actuators.drive(node => state.level(node), others);
+		// A bridge told to drive while it has no power is `no power` at that moment (D187).
+		const bridgesChanged = actuators.drive(node => state.level(node), others, now());
 		return logicChanged || bridgesChanged;
 	};
 
 	/** What the levels of the circuit were last worked out from, as one text: the chip's pins, what the other parts drive, and what is pressed. */
 	let levelsFrom: string | undefined;
-	const levelsKey = (states: ReadonlyMap<string, BaseHalfBoardPinState>): string => {
-		let key = '';
+	const levelsKey = (states: ReadonlyMap<string, BaseHalfBoardPinState>, given: ReadonlySet<string> | undefined): string => {
+		// The MOSFETs that conduct by the currents, where they say so (D187).
+		let key = given ? `${[...given].join(',')}:` : '';
 		for (const does of states.values()) {
 			key += does[0];
 		}
@@ -844,7 +1014,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		}
 		return key;
 	};
-	const solveOnce = () => {
+	/** The MOSFETs that the currents had conduct when the levels were last worked out, which the levels follow (D187). */
+	let conductingGiven: ReadonlySet<string> | undefined;
+	const solveOnce = (natural = true) => {
 		behind = false;
 		quietLevels.clear();
 		const states = new Map<string, BaseHalfBoardPinState>();
@@ -852,39 +1024,48 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			states.set(pin, chip!.pin(pin));
 		}
 		pinStates = states;
-		// The levels are worked out from what the chip's pins do, what the other parts drive, and what is pressed: a moment that
-		// changed none of it, as the end of a step where only time went on (D185), keeps them as they were.
-		const levels = levelsKey(states);
-		if (levels !== levelsFrom) {
-			// The circuit and the logic change each other until both rest: an output of logic may be an input of logic, and so
-			// is a bridge's.
-			state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
-			for (let round = 0; settleParts(); round++) {
-				if (round === ROUNDS) {
-					for (const each of logics) {
-						if (!each.stopped) {
-							each.stopped = true;
-							each.does.clear();
-							found({ kind: 'unsettled', where: each.part.name, at: seconds(now()), message: `The logic of "${each.part.name}" and the circuit around it do not come to rest: an output changes an input that changes it back, without a register between. It is stopped, and its outputs drive nothing.` }, []);
+		const at = now();
+		// The levels follow the MOSFETs that conduct by the voltages of their gates, where the currents say other than the
+		// levels did: once more at most (D187).
+		for (let pass = 0; ; pass++) {
+			// The levels are worked out from what the chip's pins do, what the other parts drive, and what is pressed: a moment that
+			// changed none of it, as the end of a step where only time went on (D185), keeps them as they were.
+			const levels = levelsKey(states, conductingGiven);
+			if (levels !== levelsFrom) {
+				// The circuit and the logic change each other until both rest: an output of logic may be an input of logic, and so
+				// is a bridge's.
+				state = solveBaseHalfBoardCircuit(circuit, states, pressed, others, conductingGiven);
+				for (let round = 0; settleParts(); round++) {
+					if (round === ROUNDS) {
+						for (const each of logics) {
+							if (!each.stopped) {
+								each.stopped = true;
+								each.does.clear();
+								found({ kind: 'unsettled', where: each.part.name, at: seconds(now()), message: `The logic of "${each.part.name}" and the circuit around it do not come to rest: an output changes an input that changes it back, without a register between. It is stopped, and its outputs drive nothing.` }, []);
+							}
 						}
 					}
+					state = solveBaseHalfBoardCircuit(circuit, states, pressed, others, conductingGiven);
+					if (round > ROUNDS) {
+						break;
+					}
 				}
-				state = solveBaseHalfBoardCircuit(circuit, states, pressed, others);
-				if (round > ROUNDS) {
-					break;
-				}
+				levelsFrom = levelsKey(states, conductingGiven);
 			}
-			levelsFrom = levelsKey(states);
-		}
-		const at = now();
-		for (const { pins, ...finding } of state.findings) {
-			found({ ...finding, at: seconds(at) }, pins ?? []);
-		}
-		// The run is in this state of its currents from now on: a state that is new is worked out, once. Its lights are lit
-		// by their currents where those are worked out, and by the levels where they are not. What follows time, as a
-		// motor's turning, is a state's too.
-		for (const { pins, ...finding } of currents?.enter(at, states, others, pressed, state, actuators.any ? actuators.variables() : undefined) ?? []) {
-			found({ ...finding, at: seconds(at) }, pins);
+			for (const { pins, ...finding } of state.findings) {
+				found({ ...finding, at: seconds(at) }, pins ?? []);
+			}
+			// The run is in this state of its currents from now on: a state that is new is worked out, once. Its lights are lit
+			// by their currents where those are worked out, and by the levels where they are not. What follows time, as a
+			// motor's turning, is a state's too. A chip without power draws nothing and drives nothing (D187).
+			for (const { pins, lasted, ...finding } of currents?.enter(at, chipPart && !chipOn ? undefined : states, others, pressed, state, actuators.any ? actuators.variables() : undefined, natural) ?? []) {
+				found({ ...finding, at: seconds(at) }, pins, lasted);
+			}
+			const conducting = currents?.conducting();
+			if (pass > 0 || !conducting || sameSet(conducting, state.conducting ?? new Set())) {
+				break;
+			}
+			conductingGiven = conducting;
 		}
 		litNow = currents?.lit() ?? state.lit;
 		floating = new Set();
@@ -928,6 +1109,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 		}
 		for (const each of logics) {
+			// The nets of logic that never had power are no net it drove.
+			if (!each.power.ever) {
+				continue;
+			}
 			for (const output of each.outputs) {
 				traceOf(output.node).set(state.level(output.node) === 'high', at);
 			}
@@ -936,11 +1121,16 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			trace.set(litNow.has(name), at);
 		}
 		for (const net of watchedNets) {
-			watch(net, state.level(net), at);
+			watch(net, levelOf(net), at);
 		}
 		// What the steppers and the servos read now: a step moves its joints at once, and what a world senses of them waits in
 		// `pending` for this moment to be worked out again, as does a servo that begins to move, which draws.
-		return actuators.read(node => state.level(node), at);
+		const read = actuators.read(node => state.level(node), at);
+		// A stepper's steps are the moments of its speed.
+		if (steady && steppers.length > 0) {
+			sample(at, steppers);
+		}
+		return read;
 	};
 
 	/**
@@ -955,14 +1145,41 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		busy++;
 		try {
 			if (natural && actuators.follows) {
-				actuators.follow(now(), part => currents?.motor(part), part => currents?.heater(part));
+				// A motor turns by the current its winding carried since it was last followed (D187).
+				const at = now();
+				actuators.follow(at, part => currents?.motor(part, at), part => currents?.heater(part));
+				currents?.followed(at);
+				if (steady) {
+					sample(now(), actuators.names.filter(part => !steppers.includes(part)));
+				}
 			}
 			for (let round = 0; ; round++) {
 				for (const apply of pending.splice(0)) {
 					apply();
 				}
-				const again = solveOnce();
-				if ((pending.length === 0 && !again) || round > ROUNDS) {
+				deferred = [];
+				currents?.hold();
+				let again: boolean;
+				try {
+					again = solveOnce(natural);
+				} catch (error) {
+					deferred = undefined;
+					currents?.settle(true);
+					throw error;
+				}
+				const held = deferred;
+				deferred = undefined;
+				// What has power now, by the circuit as it is: a part whose power came or went changes what drives it, and the
+				// state worked out before that lasted no time, so that what it found and said is not. What the state before it
+				// found up to this moment is kept, and so is logic that did not settle, which stays stopped (D187).
+				const changed = power(now());
+				currents?.settle(!changed);
+				for (const each of held) {
+					if (!changed || each.lasted || each.finding.kind === 'unsettled') {
+						found(each.finding, each.pins);
+					}
+				}
+				if ((pending.length === 0 && !again && !changed) || round > ROUNDS) {
 					break;
 				}
 			}
@@ -974,6 +1191,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	/** The output of logic that is not known on the net of a pin, if there is one. */
 	const unknownOn = (node: string): string | undefined => {
 		for (const each of logics) {
+			if (!each.power.on) {
+				continue;
+			}
 			const output = each.outputs.find(one => one.node === node && each.logic.output(one.pin) === BASEHALF_BOARD_LOGIC_UNKNOWN);
 			if (output) {
 				return `${each.part.name}.${output.pin}`;
@@ -1005,8 +1225,12 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		return all;
 	};
 
-	if (powered && chipPart) {
-		chip = makeChip(chipPart.model.chip, clock, firmware ?? new Uint8Array(0), {
+	/** What the chip tells the circuit: heard while it has power, so that a chip that lost its power invents nothing (D187). */
+	let events: IBaseHalfBoardChipEvents | undefined;
+	/** Works out once which pins of the chip are on a net that nothing but the inputs of actuators read. */
+	let quietOf: ((pins: readonly string[]) => Set<string>) | undefined;
+	if (chipPart && !neverPowered) {
+		events = baseHalfBoardHeard(() => chipOn && chip !== undefined, {
 			pinsChanged: pins => {
 				if (!quietChange(pins)) {
 					solve();
@@ -1100,27 +1324,162 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 		}
 		const watchedNodes = new Set(options.watch ?? []);
-		quietPins = new Set(chip.pins.filter(pin => {
+		quietOf = pins => new Set(pins.filter(pin => {
 			const node = nodeOfChipPin(pin), own = `${chipPart.name}.${pin}`;
 			return !watchedNodes.has(node) && (onNode.get(node) ?? []).every(on => on === own || (readers.get(node) ?? []).includes(on));
 		}));
 	}
-	if (powered) {
-		solve();
-	} else {
-		// A board whose microcontroller has no power stands as it is: its currents are those of its one state, before anything runs.
-		for (const { pins, ...finding } of currents?.enter(0, new Map(), others, pressed, state) ?? []) {
+
+	/**
+	 * The moment the chip last lost its power, at which it gets none again; the supply pins that last lacked their levels; and
+	 * the most its supply was at a moment its levels gave it power and its voltage did not, which says why a chip that never ran
+	 * did not (D187).
+	 */
+	let downAt: number | undefined;
+	let lacked: readonly string[] | undefined;
+	let shortOf: number | undefined;
+	/** The chip before the one that runs now, whose EEPROM the next keeps. */
+	let lastChip: IBaseHalfBoardChip | undefined;
+	/** A power-up: a chip from its reset, as at the start of a run, whose working memory is 0. */
+	const powerUp = (at: number) => {
+		chipBase = Math.round(at * clock);
+		chip = makeChip(chipPart!.model.chip, clock, firmware ?? new Uint8Array(0), events!, lastChip);
+		lastChip = chip;
+		chipOn = true;
+		chipPower.up(at);
+		if (quietOf) {
+			quietPins = quietOf(chip.pins);
+			quietOf = undefined;
+		}
+	};
+	/** A power-down: the chip stops where it is, its pins let go, and what was arriving at its serial input is lost. */
+	const powerDown = (at: number) => {
+		chipOn = false;
+		chip?.stop?.();
+		chip = undefined;
+		moment = at;
+		downAt = at;
+		chipPower.down(at);
+		arriving.forEach(port => port.length = 0);
+		i2c.stop();
+		floating = new Set();
+		between = new Map();
+	};
+	/**
+	 * Whether each part that needs power has it, by the circuit as it is now
+	 * (docs/specs/board-running.md, "Power over time", D187): one whose power
+	 * came starts from its beginning, and one whose power went stops. A chip
+	 * has it while its supply pins reach their levels and, where the currents
+	 * are worked out, while its supply is at least what any grade of it runs
+	 * from. Answers whether what drives the circuit changed.
+	 */
+	const power = (at: number): boolean => {
+		let changed = false;
+		if (chipPart && !neverPowered) {
+			// A supply pin that a weak high and a weak low both reach has power by its voltage, where the currents give one.
+			const pins = (['VCC', 'GND'] as const).filter(pin => !baseHalfBoardReaches(state, chipPart, pin, currents?.worked === true));
+			const supply = pins.length === 0 ? currents?.chipSupply() : undefined;
+			const wants = pins.length === 0 && (supply === undefined || supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9);
+			if (!wants) {
+				if (pins.length > 0) {
+					lacked = pins.map(pin => `${chipPart.name}.${pin}`);
+				} else {
+					shortOf = Math.max(shortOf ?? 0, supply!);
+				}
+			}
+			if (chipOn && !wants) {
+				powerDown(at);
+				changed = true;
+			} else if (!chipOn && wants && downAt !== at) {
+				powerUp(at);
+				changed = true;
+			}
+		}
+		for (const each of logics) {
+			const wants = !each.never && baseHalfBoardHasLevels(state, each.part);
+			if (wants !== each.power.on) {
+				changed = true;
+				each.does.clear();
+				if (wants) {
+					// From its beginning: its registers as its netlist begins them.
+					each.logic = new BaseHalfBoardLogic(each.netlist);
+					each.stopped = false;
+					each.unknownSince.clear();
+					each.outputs.forEach(output => each.unknownSince.set(output.pin, at));
+					others.set(each.part.name, each.does);
+					each.power.up(at);
+				} else {
+					others.delete(each.part.name);
+					each.power.down(at);
+				}
+			}
+		}
+		for (const each of clocks) {
+			const wants = !each.never && baseHalfBoardHasLevels(state, each.part);
+			if (wants !== each.power.on) {
+				changed = true;
+				if (wants) {
+					// Low, and rising half a period after its power came.
+					each.since = at;
+					each.edges = 0;
+					each.high = false;
+					others.set(each.part.name, new Map([['OUT', 'low']]));
+					each.power.up(at);
+				} else {
+					others.delete(each.part.name);
+					each.power.down(at);
+				}
+			}
+		}
+		for (const each of resets) {
+			const wants = !each.never && baseHalfBoardHasLevels(state, each.part);
+			if (wants !== each.power.on) {
+				changed = true;
+				if (wants) {
+					// Its line held low for its time from when its power came.
+					each.until = at + each.seconds;
+					each.released = false;
+					others.set(each.part.name, new Map([['OUT', 'low']]));
+					each.power.up(at);
+				} else {
+					others.delete(each.part.name);
+					each.power.down(at);
+				}
+			}
+		}
+		for (const each of powering) {
+			const wants = !each.never && baseHalfBoardHasLevels(state, each.part);
+			if (wants !== each.power.on) {
+				if (wants) {
+					answering.push(each.device);
+					each.power.up(at);
+				} else {
+					answering.splice(answering.indexOf(each.device), 1);
+					each.power.down(at);
+				}
+			}
+		}
+		return changed;
+	};
+
+	if (neverPowered) {
+		// A board whose microcontroller nothing could give power stands as it is: its currents are those of its one state.
+		for (const { pins, ...finding } of currents?.enter(0, undefined, others, pressed, state) ?? []) {
 			found(finding, pins);
 		}
 		litNow = currents?.lit() ?? state.lit;
+	} else {
+		// What has power at the start, by the levels before anything drives; then the circuit, by which it may lose it at once.
+		power(0);
+		solve();
 	}
 
-	/** Runs the chip up to a time. */
+	/** Runs the chip up to a time, while it has power; a chip that loses its power on the way stops there. */
 	const runChip = (to: number) => {
-		if (chip) {
+		if (chip && chipOn) {
 			inChip = true;
 			try {
-				chip.run(Math.round(to * clock));
+				chip.run(Math.round(to * clock) - chipBase);
 			} finally {
 				inChip = false;
 			}
@@ -1139,7 +1498,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		const node = nodeOf(each.part, 'OUT');
 		let changed = false;
 		for (const logic of logics) {
-			if (logic.stopped) {
+			if (logic.stopped || !logic.power.on) {
 				continue;
 			}
 			let on = false;
@@ -1196,6 +1555,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		busy++;
 		try {
 			changed = actuators.read(node => quietLevels.get(node) ?? state.level(node), at);
+			if (steady && steppers.length > 0) {
+				sample(at, steppers);
+			}
 		} finally {
 			busy--;
 		}
@@ -1222,7 +1584,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		};
 		let changed = false;
 		if (value.is === 'closed' && model?.is === 'button') {
-			changed = close(part, value.closed);
+			// A button closed at rest that a sense first names is as the sense says from then on.
+			const first = !sensed.has(part);
+			sensed.add(part);
+			changed = close(part, value.closed) || (first && closedAtRest.has(part));
 		} else if (value.is === 'cycles' && model?.is === 'encoder') {
 			const [a, b] = baseHalfBoardEncoderContacts(value.cycles);
 			changed = close(baseHalfBoardContact(part, 'A'), a);
@@ -1241,7 +1606,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		current();
 		const parts: IBaseHalfBoardRunUnknown[] = [];
 		for (const each of logics) {
-			if (each.stopped) {
+			if (each.stopped || !each.power.on) {
 				continue;
 			}
 			const outputs = each.outputs.filter(output => each.logic.output(output.pin) === BASEHALF_BOARD_LOGIC_UNKNOWN).map(output => ({ pin: output.pin, since: seconds(each.unknownSince.get(output.pin) ?? 0) }));
@@ -1265,8 +1630,23 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const report = (): IBaseHalfBoardRunReport => {
 		const ran = time;
 		moment = ran;
+		/** Each actuator's report with its last steady stretch, where it had one (D187). */
+		const withSteady = (said: Record<string, IBaseHalfBoardRunActuator>): Record<string, IBaseHalfBoardRunActuator> => {
+			for (const [name, entry] of Object.entries(said)) {
+				const stretch = steady?.report(name, entry.is === 'servo');
+				if (stretch) {
+					said[name] = { ...entry, steady: stretch };
+				}
+			}
+			return said;
+		};
+		/** The spans a part had power, for the report: none where it had it for the whole run, or where the board did not run. */
+		const poweredOf = (spans: BaseHalfBoardPowerSpans, never: boolean) => {
+			const said = never ? undefined : spans.report(ran, BASEHALF_BOARD_RUN_LIST_MOST, seconds);
+			return said ? { powered: said } : {};
+		};
 		// What follows time is followed to the end, which is the run's own moment.
-		if (powered && actuators.follows) {
+		if (!neverPowered && actuators.follows) {
 			solve();
 		}
 		current();
@@ -1275,6 +1655,26 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			for (const output of each.outputs) {
 				const where = `${each.part}.${output.pin}`;
 				found({ kind: 'unknown', where, at: output.since, message: `${where} is not known ${output.since > 0 ? `from ${output.since} s to` : 'from the start to'} the end of the run. ${each.why}` }, [where]);
+			}
+		}
+		// A part whose power never came, though something could have given it some, is `no power` at 0 (D187).
+		if (chipPart && !neverPowered && !chipPower.ever) {
+			const why = shortOf !== undefined
+				? `its supply, its VCC over its GND, was ${shortOf > 0 ? `${Number(shortOf.toPrecision(3))} V at most` : '0 V'}, below the ${BASEHALF_BOARD_CHIP_RUN_VOLTS} V it needs to run`
+				: undefined;
+			if (why) {
+				const where = `${chipPart.name}.VCC`;
+				found({ kind: 'no power', where, at: 0, message: `${chipPart.name} had no power at any moment of the run: ${why}, so the microcontroller never ran.` }, [where]);
+			} else {
+				for (const where of lacked ?? [`${chipPart.name}.VCC`]) {
+					const wanted = where.endsWith('.GND') ? 'low' : 'high';
+					found({ kind: 'no power', where, at: 0, message: `${where} does not reach a ${wanted} level at any moment of the run, so the microcontroller had no power and never ran: what could give it power, a switch or a regulator's enable, never did.` }, [where]);
+				}
+			}
+		}
+		for (const [each, what] of [...logics.map(one => [one, 'the logic'] as const), ...clocks.map(one => [one, 'the clock'] as const), ...resets.map(one => [one, 'the reset'] as const), ...powering.map(one => [one, 'the part on the I2C bus'] as const)]) {
+			if (!each.never && !each.power.ever) {
+				noPower(each.part, what, true);
 			}
 		}
 		// A frequency and its duty are of one span, from the first rise to the last, which is said with them (D175).
@@ -1325,10 +1725,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			netReport[name] = { rises, ...ended.regular && ended.frequency !== undefined ? regularly(ended) : {}, ...note !== undefined ? { note } : {} };
 		}
 		return {
-			ok: powered && findings.length === 0,
+			ok: findings.length === 0,
 			ran,
-			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock } } : {},
-			...logics.length > 0 ? { logic: Object.fromEntries(logics.map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges }])) } : {},
+			// The spans in which the chip and each logic part had power, where they did not have it for the whole run (D187).
+			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock, ...poweredOf(chipPower, neverPowered) } } : {},
+			...logics.some(each => !each.never) ? { logic: Object.fromEntries(logics.filter(each => !each.never).map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges, ...poweredOf(each.power, false) }])) } : {},
 			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text, ...line.sent > serialMost ? { sent: line.sent } : {} })),
 			...sent.length > 0 ? { serialIn: sent.map(each => ({ pin: chipPin(each.pin), at: each.at, text: each.text, taken: each.taken })) } : {},
 			lights: lightReport,
@@ -1337,9 +1738,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			...spi.count > 0 && chipPins?.spi ? { spi: { mosi: chipPin(chipPins.spi.mosi), miso: chipPin(chipPins.spi.miso), sck: chipPin(chipPins.spi.sck), hertz: spi.hertz, count: spi.count, bytes: spi.bytes } } : {},
 			...devices.length > 0 ? { devices: Object.fromEntries(devices.map(device => [device.name, device.report()])) } : {},
 			...analog.size > 0 ? { analog: Object.fromEntries([...analog].map(([pin, of]) => [pin, { ...of.given !== undefined ? { volts: of.given } : of.read !== undefined ? { volts: Number(of.read.toPrecision(3)) } : {}, ...of.times > 0 && of.against !== undefined ? { against: of.against } : {}, times: of.times, ...of.reads !== undefined ? { reads: of.reads } : {}, ...of.note !== undefined ? { note: of.note } : {} }])) } : {},
-			...watched.size > 0 ? { watched: Object.fromEntries([...watched].map(([name, of]) => [name, { changes: of.changes, at: of.at }])) } : {},
+			// A list of changes cut at its most says how many it kept (D187).
+			...watched.size > 0 ? { watched: Object.fromEntries([...watched].map(([name, of]) => [name, { changes: of.changes, ...of.changes + 1 > of.at.length ? { kept: of.at.length } : {}, at: of.at }])) } : {},
 			...currents ? { currents: currents.report(ran) } : {},
-			...actuators.names.length > 0 ? { actuators: actuators.report(ran) } : {},
+			...actuators.names.length > 0 ? { actuators: withSteady(actuators.report(ran)) } : {},
 			...heat ? { heat: heat.report(ran, everySteps / STEPS_A_SECOND, currents?.worked === true) } : {},
 			findings: findings.map(found => found.finding),
 			notModelled: `${currents?.worked ? BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST : BASEHALF_BOARD_RUN_NOT_MODELLED}${heat ? ` ${BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT}` : ''}`
@@ -1347,7 +1749,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	};
 
 	const change = (part: string, down: boolean): boolean => {
-		if (!powered || reported || !buttons.includes(part) || heldDown.has(part) === down) {
+		if (neverPowered || reported || !buttons.includes(part) || heldDown.has(part) === down) {
 			return false;
 		}
 		const before = current();
@@ -1358,21 +1760,24 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			heldDown.delete(part);
 		}
 		repress();
-		moment = Math.max(time, chip ? chip.cycles / clock : 0);
+		moment = Math.max(time, chipTime());
 		solve();
 		return circuit.nets.some((net, index) => state.level(net) !== levels[index]);
 	};
 
 	return {
 		chip: chipPart && { part: chipPart.name, is: chipPart.model.chip, clock },
-		powered,
+		get powered() {
+			return !chipPart || chipOn;
+		},
+		runs: !neverPowered,
 		lights: [...lights.keys()],
 		buttons,
 		get time() {
 			return time;
 		},
 		advance(to: number): void {
-			if (!powered || reported || !(to > time)) {
+			if (neverPowered || reported || !(to > time)) {
 				return;
 			}
 			// From one edge of a clock to the next, in the order of their times; the chip runs up to each.
@@ -1380,14 +1785,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				let next: IRunningClock | undefined;
 				let at = Infinity;
 				for (const each of clocks) {
-					const edge = (each.edges + 1) * each.half;
+					// A clock makes edges while it has power, from when it got it (D187).
+					if (!each.power.on) {
+						continue;
+					}
+					const edge = each.since + (each.edges + 1) * each.half;
 					if (edge < at) {
 						at = edge;
 						next = each;
 					}
 				}
 				// A reset is let go at its time, before a clock's edge at the same time.
-				const reset = resets.find(each => !each.released && each.until <= at && each.until <= to);
+				const reset = resets.find(each => each.power.on && !each.released && each.until <= at && each.until <= to);
 				if (reset) {
 					runChip(reset.until);
 					moment = reset.until;
@@ -1436,11 +1845,16 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			// The port whose receiving pin it names, or the first.
 			const port = pin === undefined ? 0 : chipPins?.serial?.findIndex(each => each.in === pin) ?? -1;
 			const of = chipPins?.serial?.[port];
-			if (!chip?.receive || !of || reported) {
+			if (!of || reported || neverPowered) {
+				return false;
+			}
+			// A chip without power takes nothing: the text is said with none of its bytes taken (D187).
+			if (!chip?.receive || !chipOn) {
+				sent.push({ at: seconds(Math.max(time, moment)), text, pin: of.in, taken: 0 });
 				return false;
 			}
 			const bytes = [...text].map(letter => letter.charCodeAt(0) & 0xff);
-			const sending = { at: seconds(Math.max(time, chip.cycles / clock)), text, pin: of.in, taken: 0 };
+			const sending = { at: seconds(Math.max(time, chipTime())), text, pin: of.in, taken: 0 };
 			sent.push(sending);
 			arriving[port].push(...bytes.map(() => sending));
 			chip.receive(bytes, port);
@@ -1458,7 +1872,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			current();
 			return lights.get(light)?.times ?? 0;
 		},
-		level: net => current().level(net),
+		level: net => {
+			current();
+			return levelOf(net);
+		},
 		get serial() {
 			return [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text, sent: line.sent }));
 		},
@@ -1471,8 +1888,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		actuators: actuators.names,
 		actuator: part => {
 			const now = actuators.now(part);
-			const amps = now?.is === 'motor' ? currents?.motorAmps(part) : undefined;
-			return now && (amps !== undefined ? { ...now, amps } : now);
+			// The current of its winding now, and the current at rest it goes toward in the state the run is in (D187).
+			const amps = now?.is === 'motor' ? currents?.windingAmps(part) : undefined;
+			const rest = now?.is === 'motor' ? currents?.motorAmps(part) : undefined;
+			return now && (amps !== undefined ? { ...now, amps, ...rest !== undefined ? { rest } : {} } : now);
 		},
 		bodies: heat?.bodies ?? [],
 		body: name => heat?.now(name),
@@ -1494,8 +1913,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				scheduled.splice(index, 0, { at, apply });
 				return;
 			}
-			if (apply() && powered) {
-				moment = Math.max(time, chip ? chip.cycles / clock : 0);
+			if (apply() && !neverPowered) {
+				moment = Math.max(time, chipTime());
 				solve();
 			}
 		},

@@ -29,6 +29,8 @@ export function playedChip(pins: readonly string[], every: number, play: (cycle:
 		const inputs = new Map<string, boolean>();
 		let cycles = 0;
 		let next = 0;
+		// A chip that lost its power stops where it is (D187).
+		let stopped = false;
 		const io: IPlayedPins = {
 			set: (pin, state) => {
 				const before = states.get(pin);
@@ -54,11 +56,16 @@ export function playedChip(pins: readonly string[], every: number, play: (cycle:
 			pin: name => states.get(name) ?? 'input',
 			setInput: (name, high) => inputs.set(name, high),
 			run: until => {
-				for (; next <= until; next += every) {
+				for (; next <= until && !stopped; next += every) {
 					cycles = next;
 					play(next, io);
 				}
-				cycles = Math.max(cycles, until);
+				if (!stopped) {
+					cycles = Math.max(cycles, until);
+				}
+			},
+			stop: () => {
+				stopped = true;
 			}
 		};
 	};

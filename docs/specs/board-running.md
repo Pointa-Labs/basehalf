@@ -32,7 +32,12 @@ its TQFP of 100 pins, and text sent to any of its serial ports; and D185:
 a heater, a thermistor, and the bodies of a board they are in, with a fan
 that cools a body, a body's temperature followed in time and reported
 with `heat`, the findings `too hot` and a heater `over rating`, and `every`
-for the samples of a body)
+for the samples of a body; and D187, after an agent built a conveyor whose
+key powers its control system: power over time, a chip that starts from its
+reset when its power comes and stops when it goes, the same for logic and
+the small parts, a button that is closed at rest, a diode, the input of a
+regulator held to its rating, the level of a net that a weak high and a weak
+low both reach, and how many changes `watched` keeps)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -42,7 +47,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29),
 [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D183](../decisions.md#d183--a-board-may-run-an-atmega2560-its-256-kb-with-the-22-bit-program-counter-eleven-ports-six-timers-four-serial-ports-and-sixteen-channels-by-its-data-sheet-new-2026-11-30),
-[D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30)
+[D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
+[D187](../decisions.md#d187--a-part-runs-while-it-has-power-at-every-moment-of-a-run-controls-latch-buttons-may-be-closed-at-rest-and-what-a-run-left-silent-is-said-new-2026-11-30)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -150,10 +156,11 @@ takes:
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
 | `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin; and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a USB-C receptacle `cc`, its two CC pins, with `ccDetects` ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
-| `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `quiescent`, `watts`, `junction` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
+| `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `quiescent`, `watts`, `junction`, `inputVolts` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
 | `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value` or as `ohms`, and `watts` | joins its two nets weakly |
 | `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
-| `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]` | joins its two nets while it is pressed |
+| `diode` | `A`, `K` | for the currents `volts`, `amps`, `reverseVolts` ([a diode](#a-diode)) | carries a high from `A` to `K` and a low from `K` to `A`, weakly, and nothing back |
+| `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]`; `normally`, `"open"` unless given, or `"closed"` for a switch that is closed at rest | joins its two nets while it is pressed; one that is `"normally": "closed"` joins them while it is not pressed, and parts them while it is |
 | `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware ([the ATmega2560](#the-atmega2560) for the third) |
 | `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
 
@@ -183,8 +190,10 @@ takes:
 - A model that needs a pin its part does not have is an error of the file,
   with its place and line, as is a model the engine does not have, and
   more than one microcontroller on a board.
-- A board has one or more supplies. A microcontroller runs only while its
-  `VCC` reaches a high and its `GND` a low. A supply that names its CC pins
+- A board has one or more supplies. A microcontroller runs only while it
+  has power, at every moment of the run: it starts from its reset when its
+  power comes and stops when it goes ([power over time](#power-over-time)).
+  A supply that names its CC pins
   gives its volts only while one of them has its resistor to the ground
   ([a USB-C sink](#a-usb-c-sink)), and a regulator that names its enable
   gives nothing while that pin is held low or by nothing
@@ -222,7 +231,12 @@ not draw copper and takes no time for it.
   reaches the enable's net, driven or weakly. Where a weak high and a weak
   low both reach it, as on a divider, the levels count it as on, and the
   enable's voltage decides where the currents are worked out.
-- A pressed button makes its two nets one.
+- A pressed button makes its two nets one, and so does a button that is
+  closed at rest (`"normally": "closed"`) while it is not pressed.
+- A diode carries a level weakly, as a resistor does, but one way for each
+  level: a high from its anode's net to its cathode's, and a low from its
+  cathode's net to its anode's. So a supply behind a diode put in for
+  reverse polarity reaches what the diode feeds, and nothing reaches back.
 - An LED is on while its anode's net is high and its cathode's low, by
   whatever way the levels come. Where the
   [currents](#the-currents-of-a-run) are worked out, its current decides
@@ -251,8 +265,14 @@ What the engine finds wrong, each a **finding** with its kind, where it is
   the message is the pin's own pull-up, a resistor to the supply, or a part
   that drives the line (D175). A port read, which reads every pin of its
   port, used or not, finds no pin in no net.
-- `no power`: a microcontroller whose supply pins do not reach a high and a
-  low; it does not run.
+- `no power`: a part that needs power and had none where it was to work: a
+  microcontroller, a logic part, a clock, a reset, or a part on the I2C bus
+  that had no power at any moment of the run, and so never ran; a motor
+  driver told to drive, and a step or a pulse that comes to a step driver or
+  a servo, while it has none ([power over time](#power-over-time)). A part
+  that has power for some of the run and not for the rest is no finding: a
+  key or a regulator's enable that switches the board off is a design, and
+  the report says when the power came and went.
 - `no pull-down`: a CC pin of a USB-C receptacle without its resistor to
   the ground, found before the run ([a USB-C sink](#a-usb-c-sink)).
 - `unknown`: a net that a weak high and a weak low both reach. Where the
@@ -260,7 +280,11 @@ What the engine finds wrong, each a **finding** with its kind, where it is
   voltage, and an input of the microcontroller on it reads by that
   voltage ([the solve](#the-solve)): it is `unknown` only when the voltage
   lies between what reads low and what reads high, and only when the
-  firmware reads the pin, as `floating` is found.
+  firmware reads the pin, as `floating` is found. What the run says of such
+  a net's level, in `watched` and to the window, is then the level of its
+  voltage, and a MOSFET's gate on it conducts by its voltage, which the
+  levels of the nets it switches follow ([the level of a net that both
+  reach](#the-level-of-a-net-that-both-reach)).
 - `no resistor`: an LED that lights with no resistor on its way.
 
 Where the currents are worked out, three more: `over rating`
@@ -280,6 +304,125 @@ and currents, timing of parts that are not the microcontroller, and
 whether the copper joins the nets. A run whose
 [currents](#the-currents-of-a-run) are worked out says in their place what
 a solve at rest leaves out.
+
+### The level of a net that both reach
+
+A net that a weak high and a weak low both reach is `unknown` to the levels
+of the circuit: a divider, or a gate driven through a resistor from a pin
+and held low by another, as a MOSFET's gate is. Where the currents of the
+state are worked out, such a net has a voltage, and its level is that of
+its voltage (D187):
+
+- The voltage is measured from the lowest of the levels that reach the net
+  to the highest: from the voltage of the nets of the drivers that hold it
+  low to that of the nets of the drivers that hold it high. From 0.6 of the
+  way it is high, up to 0.3 of it low, and between them not known, as an
+  input of the microcontroller reads its net against its supply. So a gate
+  that a pin at 5 V drives through 100 ohms and 100 kilohms hold low, at
+  4.995 V, is high, and the middle of two equal resistors is not known.
+- This is the level a run says of the net: in `watched`, and the runner's
+  level of a net, which the window asks.
+- A MOSFET conducts by the voltage of its gate over its source where the
+  currents are worked out, as before; the levels of the circuit then join
+  its drain to its source while it conducts, so the nets it switches have
+  the levels of what it does.
+- An input of the microcontroller reads such a net by its own thresholds,
+  against its supply, as [the solve](#the-solve) says, and logic of one's own
+  reads it as not known, as before.
+
+## Power over time
+
+A part that needs power runs only while it has it, at every moment of a run
+and not only at its start (D187). A board whose chip has no power at the
+start runs its firmware when the power comes, from its reset: a key that
+closes the supply's way, a regulator whose enable rises. A chip whose power
+goes stops, and starts again from its reset when it comes back, as a chip on
+the desk does.
+
+- **When a microcontroller has power.** While its `VCC` reaches a high and
+  its `GND` a low, by the levels of the circuit; and where the currents of
+  the state are worked out, while its supply, its `VCC` over its `GND`, is
+  1.8 V or more as well: the least supply at which its data sheet runs any
+  grade of it at any clock (A §29.3, Fig. 29-1: the ATmega328P from 1.8 V up
+  to 4 MHz; T, the ATtiny85V from 1.8 V; M Figs 31-1 and 31-2, p. 357: the
+  ATmega2560V from 1.8 V up to 2 MHz), which is also the lowest level of
+  their brown-out detectors. Between 1.8 V and what its clock needs, it runs
+  and is `low supply` ([what is too little](#what-is-too-little)); below
+  1.8 V it does not run, and `low supply` is not said of it.
+- **A power-up** is a start from the reset, as at the start of a run: the
+  firmware from address 0, its working memory and registers all 0, the
+  stack at the top of its memory, every pin an input without its pull-up,
+  every timer and serial port as after a reset. Its working memory is 0 at
+  each power-up, so that a run is the same however it is cut; a real chip's
+  memory holds what it held by chance. The ATmega2560's EEPROM keeps what
+  was written, as the chip's does. A chip starts at the moment its supply
+  holds it: the start-up time that a chip's fuses choose, some milliseconds,
+  is not run, as it is not at the start of a run.
+- **A power-down.** The chip stops at the moment its power goes. Its pins
+  let go: no output drives a net and no pull-up holds one, so what its pins
+  drove falls to what the rest of the circuit holds, and a motor driver
+  whose inputs a resistor holds low coasts. It counts no time while it has
+  no power, its serial input takes nothing, and a byte that was arriving is
+  lost. What it drew was its own current and its pins'; the currents of the
+  state it is in from then on have neither.
+- **At one moment** a chip powers up once and down once at most: one whose
+  supply holds it before it runs and not while it runs, as a battery of
+  much inside resistance, starts and stops at that moment, and tries again
+  at the next change of the circuit; such a moment counts no time, and the
+  report says no span of it.
+- **A state that lasted no time.** At a power-up or a power-down the circuit
+  is worked out with the parts as they were, and again with them as the
+  change of power leaves them, at one moment. The first lasted no time, so
+  what it would have found or noted is not: a light that the chip still
+  drives the moment its regulator stops, which would be `dim`, and inputs
+  that the chip's own pull-ups hold weakly against the rest of the board on
+  a supply that went, which would be `unknown`. What the state before it
+  found up to that moment is found, and logic that did not settle stays
+  stopped and is said.
+- **Logic, clocks, resets, and parts on the I2C bus** have power while their
+  `VCC` reaches a high and their `GND` a low. Without, they stop: their
+  outputs drive nothing, a clock makes no edge, and a part on the bus answers
+  nothing. With it again they start as at the start of a run: logic with its
+  registers as the netlist begins them (not known, or the values it gives),
+  a clock low and rising after half a period, a reset holding its line low
+  for its `seconds` from then.
+- **Actuators.** A motor driver drives only while its `VM` reaches a high
+  and its `GND` a low, a step driver steps only then, and a servo moves only
+  while its `VCC` and `GND` do: running a world,
+  ["Actuators on a board"](world-running.md#actuators-on-a-board).
+- **`no power` of a part that never had it.** A microcontroller, a logic
+  part, a clock, a reset, or a part on the bus that had no power at any
+  moment of the run is `no power` at its supply pin, at 0, with the pin that
+  did not reach its level. Where nothing on the board could give the part
+  power, it is found before the run, as before, and the board is not run:
+  `ran` is 0. Where something could, as a key or an enable, the board runs,
+  and the finding is made at the end of the run if the power never came. A
+  part that had power for some of the run is no finding.
+- **What could give a part power** is sought with each button and contact
+  closed or open and each MOSFET conducting or not, as suits each level
+  where it is sought: a level comes from a supply's pin, from a regulator
+  that could give, and from a pin of a part that could have power (a
+  microcontroller's ports, logic, a clock's or a reset's output, a motor
+  driver's outputs); it goes through every switch, weakly through a
+  resistor and what carries a level as one does, and one way through a
+  diode, but not into a net that a supply's pin holds to the other level.
+  That is more than a run may reach, so what is found before the run is
+  only what no run could change: a supply pin in no net, a net that nothing
+  that gives reaches, a regulator whose enable is tied to the ground, a
+  battery put in backwards behind a diode. A key of two contacts, one in
+  the supply's line and one that holds an enable low while the key is off,
+  could give power though no button alone could, and the run sees it.
+- **The report** says each power-up and power-down of the microcontroller:
+  `chip` has `powered`, the spans in which it had power, each from a
+  power-up (0 for one that had power at the start) to a power-down or the
+  end of the run. A logic part's entry of `logic` has its own `powered`.
+  Each is there only for a part that did not have power for the whole run,
+  so the report of a board that had it is as before. The runner says
+  whether the chip has power now, and whether the board runs at all. The
+  board view runs a board whose chip could have power, as one behind a
+  key: its time goes on while its chip waits for its power, and a press of
+  the key in the view starts it. A board whose chip nothing could give
+  power shows "No power" and does not run, as before.
 
 ## The buses
 
@@ -623,7 +766,13 @@ than its rating is a finding.
   nothing, so it makes no state either.
 - **At rest.** Within a state nothing moves: a capacitor is charged, and
   the board goes from one state to the next in no time. A part without a
-  model carries no current: a capacitor, a connector, a test point.
+  model carries no current: a capacitor, a connector, a test point. The one
+  current that does not step is a motor's: its winding's inductance holds
+  it, so within a state it goes from what it was toward the state's current
+  at rest, and the currents of the parts on its way go with it (running a
+  world, ["A DC motor"](world-running.md#a-dc-motor), D187). A state of a
+  pulse much shorter than the winding's time constant then leaves the
+  motor's current, and the supply's, nearly as they were.
 - **The command and the board view** work the currents out alike, with
   the runner. The request of the command may give the board's parameters
   other numbers with `set`, so that one file runs at two values of a
@@ -730,6 +879,7 @@ below use:
 | V | Vishay 82437 Rev. 1.6, the VLMx1300: small lights of several colours |
 | Y | Yageo RC_L specification V.14 (Nov 2025): general-purpose thick-film chip resistors |
 | U | USB Type-C Cable and Connector Specification, Release 2.5 (March 2026) |
+| N | Diodes Incorporated DS28002 Rev. 11-3 (July 2024), the data sheet of the 1N4001 to 1N4007, read on 2026-11-30 (D187) |
 
 - `supply`: each pin is held at its `volts` from the ground. `ohms` is its
   inside resistance, in series with each pin above 0 V: 0 unless given.
@@ -774,6 +924,10 @@ below use:
     may be.
   - With `enable`, it gives nothing while its enable is below
     `enableVolts` ([a regulator's enable](#a-regulators-enable)).
+  - `inputVolts` is the most voltage of its input over its `GND`, its
+    absolute maximum: 6.5 V unless given, the AP2112's (D p. 3, Absolute
+    Maximum Ratings; its Recommended Operating Conditions run it from 2.5 to
+    6.0 V). A regulator for a higher input gives its own from its data sheet.
 - `resistor`: its ohms: the model's `ohms`, a number or an expression over
   the file's parameters, or else the part's `value`, below. So a sensor
   that is a resistor, a light-dependent resistor or a thermistor, is
@@ -788,9 +942,12 @@ below use:
   colour its `value` names, below. `amps` is its most current: 20 mA unless
   given, the continuous current small lights are made for. It is lit while
   it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)).
-- `button`: pressed, a resistance of 0.1 Ω, the most contact resistance
+- `diode`: its curve, as a light's is, from its forward voltage `volts` at
+  its rated current `amps` ([a diode](#a-diode)); it carries nothing back.
+- `button`: closed, a resistance of 0.1 Ω, the most contact resistance
   that the data sheets of small tactile switches give (the B3F series:
-  100 mΩ), which was not read in D173's check; let go, nothing.
+  100 mΩ), which was not read in D173's check; open, nothing. It is closed
+  while it is pressed, or, `"normally": "closed"`, while it is not.
 - `atmega328p`, `attiny85`, `atmega2560`, while it has power: its own
   current between `VCC` and `GND`; a pin that drives, as its output
   resistance from `VCC` (high) or to `GND` (low); a pin with its pull-up
@@ -1059,6 +1216,51 @@ runner's lights, and the lights the board view draws follow this.
   (`sot23_5` is a `sot23` of five pads); a package that is not here holds
   the regulator to no heat, and the report says so beside the part.
 
+### A diode
+
+```json
+{ "name": "D2", "footprint": "sod123", "at": [-12, 4], "value": "1N4001", "pins": { "K": 1, "A": 2 },
+  "model": { "is": "diode", "volts": 0.93, "amps": 1, "reverseVolts": 50 } }
+```
+
+A diode conducts from its anode to its cathode with a forward drop, and
+carries nothing back (D187). Where the currents are worked out it is a curve
+of straight pieces as a light is, and the solve takes it as it takes a light
+([the solve](#the-solve)): it carries nothing below the voltage of its first
+point, and nothing backward.
+
+- **The law.** At a current *i*, a diode is at *v*(*i*) = `volts` + 0.07 ×
+  log10(*i* / `amps`) + 0.09 × (*i* / `amps` − 1): its forward voltage at its
+  rated current, 0.07 V less for each tenfold less current, and the drop of
+  its resistance, 0.09 V at its rated current. The points of the curve are
+  the law's at 1, 1.5, 2, 3, 4, 5, and 7 of each decade from a millionth of
+  `amps` to `amps`, and before them the point at no current, as a light's
+  are; beyond `amps` the line of the last piece goes on.
+- **Where it is from.** N's Fig. 2 (p. 3), the typical forward
+  characteristics of the 1N4001 to 1N4007 at 25 °C, read from its picture to
+  some 0.02 V: 0.70 V at 10 mA, 0.78 V at 0.1 A, and 0.93 V at 1 A, which the
+  law gives within 0.01 V; above 1 A the picture bends less than the law, so
+  a diode carried beyond its `amps` drops more in a run than on the desk. One
+  shape serves every diode, a Schottky's too, whose `volts` is lower: give
+  `volts` at `amps` from the part's own data sheet.
+- `volts` is 0.93 V and `amps` 1 A unless given: the 1N4001's typical
+  forward voltage at its rated current (N Fig. 2; its table gives 1.0 V at
+  most at 1 A, p. 2). `amps` is its rated forward current, the most it
+  carries (N p. 2: 1.0 A), and `reverseVolts` the most voltage it takes
+  backward, 50 V unless given (N p. 2: the 1N4001's peak repetitive reverse
+  voltage; the 1N4007's is 1000 V).
+- It is no light: it is never lit, and its current and its power, its
+  forward voltage times its current, are in `currents` as a light's are.
+- **Its uses.** In series with a supply it keeps a supply put in the wrong
+  way round from the board: what it feeds has no power then, and it carries
+  nothing. Across a motor, its cathode on the side that is driven high, it
+  carries nothing at rest: its work is the moment after the motor's way
+  opens, when the winding's current flows on through it; the run ends that
+  current at once in any case (running a world,
+  ["A DC motor"](world-running.md#a-dc-motor)), so a flyback diode is
+  accepted and does nothing in a run, and the spike it saves the driver from
+  is not modelled.
+
 ### What is too much
 
 A part asked for more than its rating is the finding **`over rating`**, at
@@ -1095,6 +1297,16 @@ rating, and ends with the plain fix where there is one.
 - A supply above its `amps`.
 - A heater that turns more into heat than its rating, as a resistor above
   its `watts` is ([running a world, "Heat"](world-running.md#what-is-found)).
+- A regulator whose input is above its `inputVolts` over its `GND`, 6.5 V
+  unless given (the AP2112's absolute maximum, D p. 3): "U2 has 12 V on its
+  input, above the 6.5 V it takes (the AP2112's absolute maximum, which a
+  regulator whose model gives no "inputVolts" is held to)." with the fix of
+  a regulator made for that input, with its `inputVolts` from its data
+  sheet, or a lower input. A motor driver's and a step driver's `VM` above
+  theirs is the same finding at the driver
+  ([running a world](world-running.md#actuators-on-a-board)).
+- A diode above its `amps` forward, or with more than its `reverseVolts`
+  across it backward ([a diode](#a-diode)).
 
 What is not a finding:
 
@@ -1150,7 +1362,9 @@ drivers hold a net to different levels.
   an ATmega328P needs 3.78 V at 16 MHz and 2.4 V at 8 MHz, an ATtiny85
   2.7 V at any clock up to 10 MHz, and an ATmega2560 4.5 V at any clock up
   to 16 MHz. Outside that area a chip may run, run
-  wrong, or not start, and its data sheet promises nothing. The message
+  wrong, or not start, and its data sheet promises nothing. A chip below
+  1.8 V does not run at all ([power over time](#power-over-time)), and is
+  not `low supply`. The message
   gives the clock, the supply, and the least supply, and the fix: a clock
   the supply allows, where one does, or a supply of the least or more:
   "U1 runs at 16 MHz on 3.3 V, below the 3.78 V its data sheet asks at
@@ -1183,7 +1397,13 @@ drivers hold a net to different levels.
 - While its enable is below `enableVolts`, the regulator gives nothing, in
   the levels ([the circuit](#the-circuit)) and in the solve: what it feeds
   has no power, and `currents` has a `note` beside it from the time it was
-  so, with the voltage of its enable. An enable tied to `VIN`, or held high
+  so, with the voltage of its enable: "From 0 s it gives nothing: its
+  enable U2.EN is at 0 V, below the 1.5 V from which it gives." where it
+  was so from then to the end of the run. One that gave for some of the
+  run, behind a key, says the spans in which it gave nothing, the first
+  five and how many more (D187): "It gives nothing from 0 s to 0.1 s, and
+  from 5 s to 5.5 s: its enable U2.EN is below the 1.5 V from which it
+  gives, at 0.000012 V at 0 s." An enable tied to `VIN`, or held high
   through a resistor, turns it on with its input; one tied to the ground,
   or driven low, holds it off, which is no finding, since a regulator may
   be meant to be off. The enable carries no current: the AP2112 holds its
@@ -1551,12 +1771,16 @@ What a run in the view is, where the list above leaves it open (decided
   mark of what is not right, as those of the check do. The lines of a run
   stand after those of the check. With a new start they go, and with them
   their marks and a ring around the place of one of them.
-- *No power.* For a microcontroller without its supply, the findings say
-  which supply pin reaches no level, the time reads "No power", no light
-  is lit, and no button is pressed. The control stays Stop: the run
-  starts when the file is put right. A logic part or a clock without its
-  supply is a finding at its supply pin and drives nothing; the rest of
-  the board runs on, and the time is shown.
+- *No power.* For a microcontroller without its supply at the start, the
+  time reads "No power", no light is lit, and no button is pressed; where
+  nothing on the board could give it power, the findings say which supply
+  pin reaches no level. The control stays Stop: the run starts when the
+  file is put right. A logic part or a clock without its supply drives
+  nothing; the rest of the board runs on, and the time is shown. The view
+  does not run a board whose chip has no power at its start yet, as the
+  command and a world do ([power over time](#power-over-time)): a key that
+  a person turns in the board view to power the board is a later part
+  (D187).
 - *What is not known.* A board with logic shows nothing before its
   reset: an output that is unknown drives nothing, and the lights it
   would light are dark. The view says why. For each logic part that has
@@ -1715,12 +1939,20 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 }
 ```
 
+- `ran` is how long the board ran, in seconds of its own time: the
+  request's `for`, and 0 for a board whose microcontroller nothing could
+  give power. `chip` has `powered` where the chip did not have power for the
+  whole run: the spans in which it had power, `"powered": [[0.1, 2],
+  [2.5, 6]]` for a key that turned the board on at 0.1 s, off at 2 s, and on
+  again at 2.5 s, and `[]` for a chip that never had power
+  ([power over time](#power-over-time)).
 - `serial` is what the chip's serial port sent, by the pin it left on, with
   the speed it was sent at. A chip without a serial port of its own has
   none: a line that firmware makes by toggling a pin shows as that net's
   rises. A line that sent more than 100,000 characters has its newest
   100,000, and `sent`, how many it sent (D185), so that the report of a
-  long run stays compact.
+  long run stays compact. What it sends after a power-up follows what it
+  sent before.
 - `lights` gives each LED the spans of time it was on, in seconds to a
   millionth, and how many times it came on. A light that changes more than 50 times a second
   is given as `frequency` and `duty` in place of its spans, with `from`
@@ -1751,8 +1983,13 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   has `watched`: for each, how many times it changed, and its first 200
   changes, each with its time to a millionth of a second and what it
   became: a net's level, or a signal's number, which is null while a bit
-  of it is not known. A name that is neither is refused with the names
-  there are.
+  of it is not known. The first entry is where it began, and no change.
+  Where it changed more often than its list holds, `kept` says how many
+  entries the list kept, so that a list cut at 200 of 39,896 changes says
+  so (D187). A net that a weak high and a weak low both reach is watched at
+  the level of its voltage where the currents are worked out ([the level of
+  a net that both reach](#the-level-of-a-net-that-both-reach)). A name that
+  is neither is refused with the names there are.
 - `presses` has each press of the request, and whether a net changed its
   level at the moment of it. A press that changed nothing joined nothing
   new: a button wired to the level its pin already has, or to nothing.
@@ -1829,6 +2066,24 @@ report of a board without them is as above.
   adapter puts it right: a return to an address whose lower 16 bits are
   0, and the third output of a timer of 16 bits in fast PWM
   ([the ATmega2560](#the-atmega2560)).
+- **A compare after the bottom** (D187), on every chip and every timer. In
+  fast PWM a timer's output takes the level of its bottom when its count
+  starts again from 0, and that of its compare when the count reaches
+  OCRnx: with OCRnx at 0, the bottom's for one count, "a narrow spike for
+  each TOP+1 timer clock cycle" as the data sheets of the ATmega328P and
+  the ATmega2560 say. avr8js counts what passed since it last counted,
+  which for a timer without a prescaler is several counts after an
+  instruction of several cycles, and where those pass both the bottom and
+  the compare it takes the compare first and the bottom last: the output
+  kept the bottom's level for the whole period. So a wave of a duty of a
+  count or two was at times one of the whole period, and the trial's ramp
+  of 20 kHz, which starts at a duty of one count, drove its motor fully
+  for whole periods, once for a millisecond, in which its winding's
+  current rose to 1.31 A. After a count that passed the bottom, the
+  adapter gives the output the compare's level where the count is at OCRnx
+  or beyond, with OCRnx as it is from that bottom on, and one count later
+  where OCRnx is 0 and the count is at 0. The ramp's pulses are now each a
+  count long, and its motor's current at its start a few milliamperes.
 - The chip tells the runner what its bus hardware does and is answered:
   a start, an address, a byte written, a byte read, a stop; a byte on
   SPI; a pin it measures; and a byte its receiver took or lost. The
@@ -1931,6 +2186,20 @@ report of a board without them is as above.
   a regulator's data sheet promises, the current a USB-C source offers, and
   a part's `pins` that differ from its data sheet: BaseHalf never holds
   them against it ([what a part is](#what-a-part-is)).
+- Power over time (D187): a microcontroller runs from 1.8 V whatever its
+  fuses choose, so a chip whose brown-out detector is set at 2.7 V or 4.3 V
+  runs on in a run below that level, and is `low supply` there; no
+  hysteresis holds it, and the start-up time its fuses choose is not run. A
+  part's supply is followed by the levels of the circuit and, for the
+  microcontroller, by its voltage where the currents are worked out; a logic
+  part, a clock, a reset, and a part on the bus have power by the levels
+  alone, and a regulator, a motor driver, and a step driver give or drive
+  while their input reaches a high, whatever their undervoltage lockout
+  says. The board view shows no mark of whether the chip has power at a
+  moment: its lights and its serial text say it.
+- A diode has one shape of curve, the 1N4001's, from its `volts` at its
+  `amps`; its reverse current, its heat, and the time it takes to recover
+  are not modelled.
 
 ## Acceptance criteria
 
@@ -2310,6 +2579,72 @@ report of a board without them is as above.
     other chip, holds `PB3` low, and `PF0`, its channel 0, read as 337 of
     1.65 V.
 
+66. Power over time (D187): a board whose ATmega328P is fed through a key
+    in its supply's line, with firmware the Arduino command line built that
+    adds one at its start to a count that the start of its program leaves
+    as memory held it, says the count, and blinks a light five times a
+    second: the key pressed from 0.1 s to 0.6 s and from 0.8 s to 1.3 s of
+    a run of 1.5 s starts the chip twice from its reset, `chip` has
+    `"powered": [[0.1, 0.6], [0.8, 1.3]]`, its serial text is `start 1`
+    twice, as its memory is 0 at each power-up, its light is lit from each
+    power-up for 0.1 s of each 0.2 s and dark when the power goes, nothing
+    is found, and exit 0.
+67. With a chip played by a script that lights a light 0.25 s after its
+    reset: a key in the supply's line pressed from 0.1 s to 0.6 s and from
+    0.8 s to 1.2 s of a run of 1.5 s gives `"powered": [[0.1, 0.6], [0.8,
+    1.2]]` and the light on from 0.35 s and from 1.05 s; the runner says
+    `powered` false at 0 and true while the key is held, and `runs` true.
+    With the key never pressed, `no power` at 0 is made at the end, with
+    `"powered": []` and the whole run in `ran`; with the key's other pin
+    left open, `no power` before the run, `"ran": 0`, and `runs` false. A
+    supply through 100 ohms that a button holds to the ground stops the
+    chip while it is held, at 5 mV, which is no `low supply`, and the chip
+    starts again from its reset when it is let go: `"powered": [[0, 0.4],
+    [0.6, 1]]`. Behind a battery of 100 kilohms inside, the chip starts and
+    stops at the moment of the key's press, counts no time, has
+    `"powered": []`, and is `no power` at the end with the most its supply
+    was, 0.36 V.
+68. A key's contact that is closed at rest, on a regulator's enable that a
+    resistor holds up: pressed from 0.1 s to 1 s of a run of 1.2 s, the
+    chip has `"powered": [[0.1, 1]]`, its light is no `dim` at 1 s, and
+    the regulator's note says the spans in which it gave nothing. A key of
+    two contacts, one in the supply's line and one on the enable, pressed
+    together powers the chip, which no button alone could. A clock and
+    logic behind a key drive nothing until its press: the clock is low from
+    its power and rises half a period after it, the logic has `"powered"`,
+    and both stop at its let-go; with the key never pressed each is `no
+    power` at 0. A part on the I2C bus behind a key acknowledges nothing
+    before its press and answers from its registers after it.
+69. A button with `"normally": "closed"` joins its nets at rest and parts
+    them while it is pressed; `normally` that is neither `"open"` nor
+    `"closed"` is an error of the file at the field.
+70. A diode (D187): its law gives 0.701 V at 10 mA, 0.779 V at 0.1 A, and
+    0.93 V at 1 A, and its curve is 44 points; from 5 V through it and
+    100 ohms to the ground a chip beside the resistor has its power and the
+    resistor carries 42.5 mA, worked by hand on the diode's piece from 40
+    to 50 mA; a battery put in backwards behind it gives the chip no power
+    and carries nothing, before the run; it is `over rating` above its
+    `amps`, and with more than its `reverseVolts` across it backward; a
+    field it does not take is an error of the file.
+71. A regulator fed 12 V whose model gives no `inputVolts` is `over rating`,
+    with the AP2112's 6.5 V in the message; with `"inputVolts": 30` nothing
+    is found, and with 10 the message names its "inputVolts". A bridge and a
+    stepper fed 36 V without it are `over rating` with the DRV8833's 11.8 V
+    and the A4988's 35 V; with 50 and 45 nothing is found. An `inputVolts`
+    that is no number above 0 is an error of the file.
+72. The gate of a MOSFET driven from a pin through 100 ohms and held low by
+    100 kilohms is `high` while the pin is high, the lamp on its drain
+    carries its 0.25 A, and the drain's net is `low`; the middle of two
+    equal resistors from 5 V to the ground is `unknown`.
+73. A net watched through 500 changes has `"changes": 500`, `"kept": 200`,
+    and 200 entries; one that changed less has no `kept`. A net named
+    "+5V" is an error of the file that says the rule.
+74. A motor driven from 6 V through a bridge by a wave of 20 kHz that drives
+    it 62.5 ns of each period and brakes it between carries 1.24 mA at
+    most, worked by hand from its winding's 3 mH and the 6.36 ohms of its
+    way. Criteria 1 to 65 hold with no word changed, but for the reports of
+    the actuators' currents that running a world's D187 changes.
+
 ## Verification
 
 - Unit tests of the circuit with a microcontroller played by a script:
@@ -2590,6 +2925,23 @@ report of a board without them is as above.
   return, run for 2 s, sent its text 213 times over, starting at 0 at each
   return to 0x10000. Its timer 4's third output in fast PWM rose 1,000
   times a second, high 0.749 of the time, where avr8js alone left it low.
+- Power over time (D187): unit tests of the runner with a chip played by a
+  script behind a key and behind a regulator's enable: no power at the
+  start and a start at the key, a stop and a start from the reset, the spans
+  of `powered`, a supply below 1.8 V by the currents, a chip that starts and
+  stops at one moment, `no power` at the end of a run without power and
+  before a run that nothing could power, and no finding of the state at a
+  power-down; logic, a clock, and a part on the bus behind a key; a button
+  closed at rest; a diode in the levels and in the solve, by hand, and over
+  its ratings; a regulator, a bridge, and a stepper above their
+  `inputVolts`; the reader's new fields and the rule of a net's name; the
+  level of a gate on a divider, of a MOSFET's drain, and of the middle of a
+  divider; `kept` of `watched`; and a motor's winding through a wave of
+  20 kHz, by hand (criteria 67 to 74). The worker of the board view runs a
+  board behind a key, and its chip starts at the key's press. A test of the
+  command with firmware the Arduino command line built from a sketch, kept
+  as the lines of its HEX file beside its source and the versions of the
+  command line, its core, and its compiler: criterion 66.
 
 ## Unresolved
 

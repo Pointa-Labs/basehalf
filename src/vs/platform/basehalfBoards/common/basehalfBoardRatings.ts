@@ -276,6 +276,13 @@ export const BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS = 25;
 export const BASEHALF_BOARD_REGULATOR_DROPOUT = 0.25;
 export const BASEHALF_BOARD_REGULATOR_AMPS = 0.6;
 export const BASEHALF_BOARD_REGULATOR_QUIESCENT = 0.000055;
+/**
+ * The most voltage of a regulator's input over its ground, where its model
+ * gives no `inputVolts`: the AP2112's absolute maximum of 6.5 V (DS39724,
+ * p. 3, Absolute Maximum Ratings; its Recommended Operating Conditions run
+ * it from 2.5 to 6.0 V), D187.
+ */
+export const BASEHALF_BOARD_REGULATOR_INPUT_VOLTS = 6.5;
 /** The voltage over its ground from which a regulator's enable turns it on, where its model gives none: the AP2112's EN input high threshold. */
 export const BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS = 1.5;
 /** The most temperature of a regulator's inside, in degrees Celsius, where its model gives none: what regulators are made to run at. */

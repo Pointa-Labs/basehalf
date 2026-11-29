@@ -64,7 +64,8 @@ export interface IBaseHalfWorldRunJoint {
 	readonly most: number;
 	readonly travel: number;
 	readonly moves: readonly { readonly from: number; readonly to: number; readonly start: number; readonly end: number }[] | number;
-	readonly ends?: readonly { readonly at: number; readonly end: number; readonly left?: number }[];
+	/** Each time it came to an end, and left it; with `slipped` where a drive that slips ran on there: when, and how far beyond the end (D187). */
+	readonly ends?: readonly { readonly at: number; readonly end: number; readonly left?: number; readonly slipped?: { readonly from: number; readonly to: number; readonly by: number } }[];
 	readonly samples: readonly number[];
 }
 
@@ -82,7 +83,8 @@ export interface IBaseHalfWorldRunReport {
 	readonly senses?: Readonly<Record<string, IBaseHalfWorldRunSense>>;
 	/** Each trail by its object, for a world with trails (docs/specs/world-running.md, "Trails"). */
 	readonly trails?: Readonly<Record<string, IBaseHalfWorldRunTrail>>;
-	readonly presses?: readonly { readonly part: string; readonly at: number; readonly changed: boolean }[];
+	/** Each press, with `held` for a control that latches: whether its part is pressed after it (D187). */
+	readonly presses?: readonly { readonly part: string; readonly at: number; readonly changed: boolean; readonly held?: boolean }[];
 	readonly boards: Readonly<Record<string, IBaseHalfBoardRunReport>>;
 	readonly findings: readonly IBaseHalfWorldRunFinding[];
 	readonly notModelled: string;
@@ -115,9 +117,17 @@ export interface IBaseHalfWorldRunner {
 	advance(to: number): void;
 	/** The values every joint of the world stands at now, by its name, together: what poses the world's bodies. */
 	values(): ReadonlyMap<string, number>;
-	/** Presses a control's part now, by the part as `pcb.SW1` or by the control's object, and lets it go. Answers whether a net of its board changed its level. */
+	/**
+	 * Presses a control's part now, by the part as `pcb.SW1` or by the
+	 * control's object, and lets it go. Answers whether a net of its board
+	 * changed its level. A control that latches turns over at each press and
+	 * stays: a press presses its part or lets it go, and a release does
+	 * nothing (D187).
+	 */
 	press(target: string): boolean;
 	release(target: string): boolean;
+	/** The parts that controls that latch hold pressed now, each as `pcb.J8` (D187). */
+	readonly latched: ReadonlySet<string>;
 	/** Sends text to a board's serial input, by the board's object. Answers whether the board took it. */
 	send(object: string, text: string): boolean;
 	/**
@@ -172,7 +182,7 @@ interface IJoint {
 	moving: { from: number; start: number; at: number; last: number; way: number } | undefined;
 	readonly moves: { from: number; to: number; start: number; end: number }[];
 	moveCount: number;
-	readonly ends: { at: number; end: number; left?: number }[];
+	readonly ends: { at: number; end: number; left?: number; slipped?: { from: number; to: number; by: number } }[];
 	readonly samples: number[];
 	/** The senses that read it, directly or through a parameter worked out from it. */
 	readonly senses: ISense[];
@@ -587,6 +597,16 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			if (by !== 0) {
 				moved.set(drive.joint, by);
 			}
+			// A drive that slips ran on beyond the end its joint stands at: said on the entry of that end (D187).
+			const beyond = Math.abs(allowed * drive.per - by);
+			if (drive.slips && drive.joint.range && beyond > 1e-9) {
+				const entry = drive.joint.ends[drive.joint.ends.length - 1];
+				if (entry && entry.end === drive.joint.value && entry.left === undefined) {
+					entry.slipped ??= { from: at, to: at, by: 0 };
+					entry.slipped.to = at;
+					entry.slipped.by += beyond;
+				}
+			}
 		}
 		// A trail takes its point once every joint the actuator moves has moved.
 		if (moved.size > 0) {
@@ -654,7 +674,9 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			said.add(named);
 			const at = now.heldSince ?? time;
 			const end = holding.joint.value;
-			const draws = now.amps !== undefined ? `, and draws ${Number(Math.abs(now.amps).toPrecision(3))} A there while it is driven so` : '';
+			// The current at rest its winding goes toward there: what it draws held, driven steadily; a wave's pulses come to a part of it (D187).
+			const held = now.rest ?? now.amps;
+			const draws = held !== undefined ? `, and draws up to ${Number(Math.abs(held).toPrecision(3))} A there while it is driven so` : '';
 			find('stalled', named, at, now.is === 'servo'
 				? `${named} is driven against the end of the joint "${holding.joint.name}" at ${value(end)} from ${seconds(at)} s, and holds there, straining: a servo that pushes against an end draws its current and heats. A command within the joint's range keeps it from straining.`
 				: `${named} drives the joint "${holding.joint.name}" into its end at ${value(end)} from ${seconds(at)} s, and stalls there with its shaft held${draws}. A switch before the end that the firmware reads stops it there, or a drive that slips at the end ("slips": true), as a belt under a box.`);
@@ -667,6 +689,10 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			sample();
 		}
 	};
+
+	/** The parts of the controls that latch, and those they hold pressed now, each as `pcb.J8` (D187). */
+	const latching = new Set((world.controls ?? []).filter(control => control.latch).map(control => partText(control.part)));
+	const latched = new Set<string>();
 
 	/** A control's part by itself or by the control's object: the board and the part. */
 	const targetOf = (target: string): { readonly board: number; readonly part: string } | undefined => {
@@ -692,7 +718,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			jointReport[name] = {
 				start: value(joint.start), end: value(joint.value), least: value(joint.least), most: value(joint.most), travel: value(joint.travel),
 				moves: joint.moveCount > BASEHALF_BOARD_RUN_LIST_MOST ? joint.moveCount : moves,
-				...joint.range ? { ends: joint.ends.map(end => ({ at: seconds(end.at), end: value(end.end), ...end.left !== undefined ? { left: seconds(end.left) } : {} })) } : {},
+				...joint.range ? { ends: joint.ends.map(end => ({ at: seconds(end.at), end: value(end.end), ...end.left !== undefined ? { left: seconds(end.left) } : {}, ...end.slipped ? { slipped: { from: seconds(end.slipped.from), to: seconds(end.slipped.to), by: value(end.slipped.by) } } : {} })) } : {},
 				samples: joint.samples
 			};
 		}
@@ -755,11 +781,29 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		values: () => new Map([...joints].map(([name, joint]) => [name, joint.value])),
 		press: target => {
 			const found = targetOf(target);
-			return found ? boards[found.board].runner.press(found.part) : false;
+			if (!found) {
+				return false;
+			}
+			// A control that latches turns over at each press, and stays (D187).
+			const named = `${given[found.board].object}.${found.part}`;
+			if (latching.has(named)) {
+				const down = !latched.has(named);
+				if (down) {
+					latched.add(named);
+				} else {
+					latched.delete(named);
+				}
+				return down ? boards[found.board].runner.press(found.part) : boards[found.board].runner.release(found.part);
+			}
+			return boards[found.board].runner.press(found.part);
 		},
 		release: target => {
 			const found = targetOf(target);
-			return found ? boards[found.board].runner.release(found.part) : false;
+			// Letting go of a control that latches does nothing: it stays as the press left it.
+			return found && !latching.has(`${given[found.board].object}.${found.part}`) ? boards[found.board].runner.release(found.part) : false;
+		},
+		get latched() {
+			return new Set(latched);
 		},
 		send: (object, text) => {
 			const index = indexOf.get(object);
@@ -811,7 +855,7 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 		throw new BaseHalfWorldRunError(`A world runs for more than 0 and at most ${BASEHALF_BOARD_RUN_LONGEST} seconds of its own time.`);
 	}
 	const runner = startBaseHalfWorldRun(world, boards, makeChip, { ...options, every: Math.max(options.every ?? 0.1, Math.ceil(request.for / (SAMPLES_MOST - 1) * STEPS_A_SECOND) / STEPS_A_SECOND) });
-	const presses: { part: string; at: number; changed: boolean }[] = [];
+	const presses: { part: string; at: number; changed: boolean; held?: boolean }[] = [];
 	// The moments a control changes or text is sent, in order: at one moment a press is let go before one is pressed, and text is sent last.
 	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly board?: string; readonly text?: string }[] = [
 		...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
@@ -826,7 +870,11 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 		} else if (moment.down) {
 			// A press is said by the part it presses, also where the request named the control's object.
 			const control = world.controls?.find(each => each.object === moment.part);
-			presses.push({ part: control ? partText(control.part) : moment.part!, at: moment.at, changed: runner.press(moment.part!) });
+			const part = control ? partText(control.part) : moment.part!;
+			const changed = runner.press(moment.part!);
+			// A press of a control that latches says whether it holds its part after it (D187).
+			const latches = (world.controls ?? []).some(each => each.latch && partText(each.part) === part);
+			presses.push({ part, at: moment.at, changed, ...latches ? { held: runner.latched.has(part) } : {} });
 		} else {
 			runner.release(moment.part!);
 		}

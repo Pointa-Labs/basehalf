@@ -44,7 +44,7 @@ export interface IBaseHalfWorldRunBoardData {
 	readonly object: string;
 	/** Its microcontroller: nothing for a board without one. */
 	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
-	/** Whether its microcontroller has its supply: one that has none does not run. A board without one runs. */
+	/** Whether its microcontroller could have its supply: one that nothing of its board could give power does not run; one behind a key runs, and starts when its power comes (D187). A board without one runs. */
 	readonly powered: boolean;
 	/** Its lights, by their parts' names, in the order of its file. */
 	readonly lights: readonly string[];

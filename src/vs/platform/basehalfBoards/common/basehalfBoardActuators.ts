@@ -5,6 +5,7 @@
 
 import { BaseHalfBoardLevel, BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardHeat } from './basehalfBoardHeat.js';
+import { IBaseHalfBoardRunSteady } from './basehalfBoardSteady.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_ZERO_OHMS } from './basehalfBoardRatings.js';
 
 /**
@@ -26,9 +27,10 @@ export const BASEHALF_BOARD_ACTUATOR_MODELS = ['motor', 'bridge', 'stepper', 'se
 /** The fields of each, beside `is`. */
 export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOARD_ACTUATOR_MODELS[number], readonly string[]>> = {
 	// A fan names the body it cools and the loss it adds to it (docs/specs/world-running.md, "Heat").
-	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'cools', 'loss'],
-	bridge: ['ohms', 'amps'],
-	stepper: ['steps', 'microsteps', 'amps'],
+	// Its winding's inductance, and the most voltage of a driver's motor supply (D187).
+	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'cools', 'loss', 'henries'],
+	bridge: ['ohms', 'amps', 'inputVolts'],
+	stepper: ['steps', 'microsteps', 'amps', 'inputVolts'],
 	servo: ['pulse', 'angle', 'speed', 'amps'],
 	mosfet: ['volts', 'ohms', 'amps'],
 	potentiometer: ['ohms', 'wiper'],
@@ -36,18 +38,24 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 };
 
 /**
- * The figures a part takes where its model gives none. None was read from a
- * maker's document: each is a round figure typical of its kind as the
+ * The figures a part takes where its model gives none. Most were read from
+ * no maker's document: each is a round figure typical of its kind as the
  * author knew them, to be held against a data sheet before a release relies
  * on it (docs/specs/world-running.md, "Unresolved"). A small DC gear motor of
- * 6 V; a bridge of the DRV8833's class; a stepper of 200 steps whose driver
- * and motor draw half an ampere; a hobby servo of the SG90's class, at the
- * widths most firmware sends for 0 and 180 degrees; a small logic-level
- * MOSFET.
+ * 6 V, whose winding's time constant, its inductance over its resistance, is
+ * 0.5 ms; a stepper of 200 steps whose driver and motor draw half an ampere;
+ * a hobby servo of the SG90's class, at the widths most firmware sends for 0
+ * and 180 degrees; a small logic-level MOSFET. The bridge's are the
+ * DRV8833's, read on 2026-11-30 (D187) from Texas Instruments' SLVSAR1E: the
+ * mean of its high-side and low-side switches, 200 and 160 milliohms typical
+ * at 5 V (section 6.5), its continuous output current for each bridge
+ * (section 6.3), and the absolute maximum of its VM (section 6.1); and the
+ * stepper's input is the A4988's absolute maximum of its load supply
+ * (Allegro 4988-DS Rev. 8, p. 2).
  */
-export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05 } as const;
-export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, amps: 1.5 } as const;
-export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5 } as const;
+export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05, winding: 0.0005 } as const;
+export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, amps: 1.5, inputVolts: 11.8 } as const;
+export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5, inputVolts: 35 } as const;
 export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25 } as const;
 export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05, amps: 3 } as const;
 export const BASEHALF_BOARD_POTENTIOMETER_WIPER = 0.5;
@@ -96,13 +104,15 @@ export interface IBaseHalfBoardMotorFigures {
 	readonly ohms: number;
 	/** The volts its turning makes for each turn a second: its rated volts, less what its no-load current drops in its winding, over its speed. */
 	readonly perTurn: number;
+	/** The inductance of its winding, in henries: its model's, or what gives its winding the time constant of the defaults (D187). */
+	readonly henries: number;
 }
 
 export function baseHalfBoardMotorFigures(model: Extract<BaseHalfBoardModel, { is: 'motor' }>): IBaseHalfBoardMotorFigures {
 	const volts = model.volts ?? BASEHALF_BOARD_MOTOR.volts, rpm = model.rpm ?? BASEHALF_BOARD_MOTOR.rpm;
 	const stall = model.stall ?? BASEHALF_BOARD_MOTOR.stall, noLoad = model.noLoad ?? BASEHALF_BOARD_MOTOR.noLoad;
 	const ohms = volts / stall;
-	return { volts, rpm, stall, noLoad, seconds: model.seconds ?? BASEHALF_BOARD_MOTOR.seconds, ohms, perTurn: (volts - noLoad * ohms) / (rpm / 60) };
+	return { volts, rpm, stall, noLoad, seconds: model.seconds ?? BASEHALF_BOARD_MOTOR.seconds, ohms, perTurn: (volts - noLoad * ohms) / (rpm / 60), henries: model.henries ?? ohms * BASEHALF_BOARD_MOTOR.winding };
 }
 
 /**
@@ -222,11 +232,15 @@ export interface IBaseHalfBoardActuatorNow {
 	readonly heldSince?: number;
 }
 
-/** What a run's report says of an actuator (docs/specs/world-running.md, "In a board's report"). */
+/**
+ * What a run's report says of an actuator (docs/specs/world-running.md, "In
+ * a board's report"), with `steady`, the last stretch it moved at a steady
+ * speed, its mean current and its supplies' then (D187).
+ */
 export type IBaseHalfBoardRunActuator =
-	| { readonly is: 'motor'; readonly turns: number; readonly rpm: number; readonly most?: { readonly rpm: number; readonly at: number }; readonly turning: readonly (readonly [number, number])[]; readonly stalls?: readonly (readonly [number, number])[]; readonly note?: string }
-	| { readonly is: 'stepper'; readonly microsteps: number; readonly steps: { readonly forward: number; readonly back: number }; readonly turns: number; readonly fastest?: { readonly hertz: number; readonly at: number }; readonly ignored: number; readonly lost?: number }
-	| { readonly is: 'servo'; readonly angle: number; readonly pulses: number; readonly width?: number; readonly stalls?: readonly (readonly [number, number])[] };
+	| { readonly is: 'motor'; readonly turns: number; readonly rpm: number; readonly most?: { readonly rpm: number; readonly at: number }; readonly turning: readonly (readonly [number, number])[]; readonly stalls?: readonly (readonly [number, number])[]; readonly note?: string; readonly steady?: IBaseHalfBoardRunSteady }
+	| { readonly is: 'stepper'; readonly microsteps: number; readonly steps: { readonly forward: number; readonly back: number }; readonly turns: number; readonly fastest?: { readonly hertz: number; readonly at: number }; readonly ignored: number; readonly lost?: number; readonly steady?: IBaseHalfBoardRunSteady }
+	| { readonly is: 'servo'; readonly angle: number; readonly pulses: number; readonly width?: number; readonly stalls?: readonly (readonly [number, number])[]; readonly steady?: IBaseHalfBoardRunSteady };
 
 /** Spans of time a thing was so, the last perhaps open, at most as many as a list of a report holds. */
 class Spans {
@@ -403,11 +417,17 @@ export class BaseHalfBoardActuators {
 	 * `others` by the bridge's name. Answers whether an output changed what
 	 * it does.
 	 */
-	drive(level: (node: string) => BaseHalfBoardLevel, others: Map<string, Map<string, BaseHalfBoardPinState>>): boolean {
+	drive(level: (node: string) => BaseHalfBoardLevel, others: Map<string, Map<string, BaseHalfBoardPinState>>, at?: number): boolean {
 		let changed = false;
 		for (const bridge of this.bridges) {
 			const high = (pin: string) => level(nodeOf(bridge, pin)) === 'high';
 			const powered = high('VM') && level(nodeOf(bridge, 'GND')) === 'low';
+			// Told to drive while it has no power, it drives nothing: the finding `no power` at its supply pin, once (D187).
+			if (!powered && at !== undefined && (high('IN1') || high('IN2')) && (!bridge.nodes.has('EN') || high('EN'))) {
+				const [pin, wanted] = high('VM') ? ['GND', 'low'] : ['VM', 'high'];
+				const where = `${bridge.name}.${pin}`;
+				this.found('no power', where, at, `${where} does not reach a ${wanted} level, so the motor driver "${bridge.name}" has no power and drives nothing, while its inputs tell it to drive.`, [where]);
+			}
 			const enabled = powered && (!bridge.nodes.has('EN') || high('EN'));
 			const [out1, out2] = baseHalfBoardBridgeOutputs(high('IN1'), high('IN2'), enabled);
 			const does = others.get(bridge.name) ?? new Map<string, BaseHalfBoardPinState>();

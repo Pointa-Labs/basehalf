@@ -202,7 +202,8 @@ it means to change.
 - `drives`, `senses`, `controls`, `lights`, and `heats` are the run of the
   boards a world holds: which motor, stepper, or servo moves which joint,
   which switch, potentiometer, or encoder the joints set, which object is a
-  button that presses a board's button, which object is a lamp that a
+  button that presses a board's button or a key that turns it over at each
+  press (D187), which object is a lamp that a
   board's light lights ([running a world](world-running.md#drives)), and
   which object shows how hot a body of a board is
   ([running a world](world-running.md#heats), D189). `trails` say which

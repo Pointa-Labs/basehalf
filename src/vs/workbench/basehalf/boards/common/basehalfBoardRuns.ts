@@ -294,9 +294,10 @@ export class BaseHalfBoardRuns {
 			sent: new Map(), findings: findings.length, unknown: '[]'
 		};
 		this.runs.set(run.id, run);
-		this.host.post({ type: 'basehalf.board.run.started', id: run.id, ...(runner.chip ? { chip: runner.chip } : {}), powered: runner.powered, findings });
-		// A board whose microcontroller has no power does not run: it is held until it is stopped, and has no timer.
-		if (runner.powered) {
+		this.host.post({ type: 'basehalf.board.run.started', id: run.id, ...(runner.chip ? { chip: runner.chip } : {}), powered: runner.runs, findings });
+		// A board whose microcontroller nothing could give power does not run: it is held until it is stopped, and has no timer.
+		// One whose microcontroller has no power at the start but could, as behind a key, runs, and its chip starts when its power comes (D187).
+		if (runner.runs) {
 			run.timer = this.host.setTimeout(() => this.step(run), 0);
 		}
 	}

@@ -39,15 +39,26 @@ export type BaseHalfBoardModel =
 	 * in volts, and in proportion at another; `quiescent`, its own current,
 	 * in amperes; `watts`: the heat it takes with 25 degrees around it;
 	 * `junction`: the most temperature of its inside; `enableVolts`: the
-	 * voltage of its enable over its `GND` from which it gives.
+	 * voltage of its enable over its `GND` from which it gives; `inputVolts`:
+	 * the most voltage of its input over its `GND` (D187).
 	 */
-	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly quiescent?: number; readonly watts?: number; readonly junction?: number; readonly enable?: string; readonly enableVolts?: number }
+	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly quiescent?: number; readonly watts?: number; readonly junction?: number; readonly enable?: string; readonly enableVolts?: number; readonly inputVolts?: number }
 	/** Its ohms are its `ohms` where it gives them, as a sensor's, and otherwise its part's `value`; `watts` is the heat it takes. */
 	| { readonly is: 'resistor'; readonly watts?: number; readonly ohms?: number }
 	/** `volts`: its forward voltage at 20 mA, where its part's `value` names no colour or another; `amps`: its most current. */
 	| { readonly is: 'led'; readonly volts?: number; readonly amps?: number }
-	/** Joins its two pins while it is pressed: pads 1 and 2, or the two pins `between` names. */
-	| { readonly is: 'button'; readonly between?: readonly [string, string] }
+	/**
+	 * Joins its two pins while it is pressed: pads 1 and 2, or the two pins
+	 * `between` names. One that is `normally` closed joins them while it is
+	 * not pressed, and parts them while it is (D187).
+	 */
+	| { readonly is: 'button'; readonly between?: readonly [string, string]; readonly normally?: 'open' | 'closed' }
+	/**
+	 * A diode from `A` to `K` (docs/specs/board-running.md, "A diode", D187):
+	 * its forward `volts` at its rated current `amps`, and the most voltage it
+	 * takes backward, `reverseVolts`.
+	 */
+	| { readonly is: 'diode'; readonly volts?: number; readonly amps?: number; readonly reverseVolts?: number }
 	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined }
 	/**
 	 * While it has power, drives `OUT` low and high in turn, so many times a
@@ -70,11 +81,11 @@ export type BaseHalfBoardModel =
 	 * A fan names the body it `cools` and the `loss` it adds to the body's at
 	 * its `rpm`, in watts for a kelvin (docs/specs/world-running.md, "Heat").
 	 */
-	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number; readonly cools?: string; readonly loss?: number }
-	/** A motor driver of the H-bridge kind: `ohms` of each of its switches, `amps` the most current of an output. */
-	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number }
-	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, and the `amps` it draws while enabled. */
-	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number }
+	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number; readonly cools?: string; readonly loss?: number; readonly henries?: number }
+	/** A motor driver of the H-bridge kind: `ohms` of each of its switches, `amps` the most current of an output, and `inputVolts` the most of its `VM` (D187). */
+	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number }
+	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, the `amps` it draws while enabled, and `inputVolts` the most of its `VM` (D187). */
+	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
 	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number }
 	/** An N-channel MOSFET: the `volts` of its gate over its source from which it conducts, its `ohms` then, and its most `amps`. */
@@ -161,6 +172,7 @@ export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardMod
 	regulator: ['VIN', 'GND', 'VOUT'],
 	resistor: ['1', '2'],
 	led: ['A', 'K'],
+	diode: ['A', 'K'],
 	button: ['1', '2'],
 	// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
 	motor: ['1', '2'],
@@ -270,6 +282,15 @@ export interface IBaseHalfBoardCircuitState {
 	/** The lights that are on. */
 	readonly lit: ReadonlySet<string>;
 	readonly findings: readonly IBaseHalfBoardCircuitFinding[];
+	/** The MOSFETs that conduct in it (D187). */
+	readonly conducting?: ReadonlySet<string>;
+	/**
+	 * The nodes of the drivers whose levels reach a node that nothing drives:
+	 * those that hold it high and those that hold it low, through what
+	 * carries a level weakly (docs/specs/board-running.md, "The level of a
+	 * net that both reach", D187).
+	 */
+	holding?(node: string): { readonly high: readonly string[]; readonly low: readonly string[] };
 }
 
 interface IDrive {
@@ -284,7 +305,11 @@ interface IDrive {
  * the clocks and the logic parts do, by the part's name and the pin's: a
  * pin that is not among them drives nothing.
  */
-export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>): IBaseHalfBoardCircuitState {
+export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, given?: ReadonlySet<string>): IBaseHalfBoardCircuitState {
+	// The MOSFETs that conduct by the voltages of their gates, where the currents of the state say so (D187).
+	if (given) {
+		return solveWithSwitches(circuit, pinStates, pressed, given, others);
+	}
 	// A MOSFET conducts while its gate reaches a high, which the levels it joins may change: the circuit is worked out
 	// again until the MOSFETs that conduct are those whose gates the levels hold high (docs/specs/world-running.md).
 	const mosfets = circuit.parts.filter(part => part.model.is === 'mosfet');
@@ -339,6 +364,9 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 	const strong = new Map<string, IDrive[]>();
 	const pulled = new Map<string, boolean>();
 	const through = new Map<string, string[]>();
+	// What a diode carries, one way for each level (D187): from a node, the node a high comes from, and the node a low comes from.
+	const highFrom = new Map<string, string[]>();
+	const lowFrom = new Map<string, string[]>();
 	const drive = (node: string, high: boolean, who: string) => {
 		const list = strong.get(node) ?? [];
 		list.push({ high, who });
@@ -358,6 +386,13 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 				through.set(a, [...through.get(a) ?? [], b]);
 				through.set(b, [...through.get(b) ?? [], a]);
 			}
+		} else if (model.is === 'diode') {
+			// A high from its anode reaches its cathode, and a low from its cathode its anode: nothing goes back.
+			const a = nodeOf(part, 'A'), k = nodeOf(part, 'K');
+			if (a !== k) {
+				highFrom.set(k, [...highFrom.get(k) ?? [], a]);
+				lowFrom.set(a, [...lowFrom.get(a) ?? [], k]);
+			}
 		} else if (model.is === 'clock' || model.is === 'reset' || model.is === 'logic' || model.is === 'bridge') {
 			for (const [pin, state] of others?.get(part.name) ?? []) {
 				if (state === 'high' || state === 'low') {
@@ -375,30 +410,46 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 		}
 	}
 
-	/** The levels that reach a node, and whether they are driven there or come weakly. */
-	const reach = (node: string): { readonly high: boolean; readonly low: boolean; readonly driven: boolean } => {
+	/**
+	 * The levels that reach a node, and whether they are driven there or come
+	 * weakly; with `nodes`, the nodes of the drivers whose levels reach it are
+	 * put in it.
+	 */
+	const reach = (node: string, nodes?: { readonly high: string[]; readonly low: string[] }): { readonly high: boolean; readonly low: boolean; readonly driven: boolean } => {
 		const drivers = strong.get(node);
 		if (drivers) {
 			return { high: drivers.some(driver => driver.high), low: drivers.some(driver => !driver.high), driven: true };
 		}
+		// A diode carries one level one way: each level is then sought by itself, along what carries it.
+		const ways = highFrom.size > 0 ? [true, false] : [undefined];
 		let high = false, low = false;
-		const seen = new Set([node]);
-		const queue = [node];
-		for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-			if (pulled.get(next)) {
-				high = true;
-			}
-			for (const other of through.get(next) ?? []) {
-				if (seen.has(other)) {
-					continue;
+		for (const way of ways) {
+			const seen = new Set([node]);
+			const queue = [node];
+			for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+				if (pulled.get(next) && way !== false) {
+					high = true;
 				}
-				seen.add(other);
-				const beyond = strong.get(other);
-				if (beyond) {
-					high = high || beyond.some(driver => driver.high);
-					low = low || beyond.some(driver => !driver.high);
-				} else {
-					queue.push(other);
+				const oneWay = way === true ? highFrom.get(next) : way === false ? lowFrom.get(next) : undefined;
+				for (const other of oneWay ? [...through.get(next) ?? [], ...oneWay] : through.get(next) ?? []) {
+					if (seen.has(other)) {
+						continue;
+					}
+					seen.add(other);
+					const beyond = strong.get(other);
+					if (beyond) {
+						const highs = way !== false && beyond.some(driver => driver.high), lows = way !== true && beyond.some(driver => !driver.high);
+						high = high || highs;
+						low = low || lows;
+						if (highs) {
+							nodes?.high.push(other);
+						}
+						if (lows) {
+							nodes?.low.push(other);
+						}
+					} else {
+						queue.push(other);
+					}
 				}
 			}
 		}
@@ -466,7 +517,12 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 		const drivers = strong.get(root(node));
 		return !!drivers && drivers.some(driver => driver.high) && drivers.some(driver => !driver.high);
 	};
-	return { level, conflicted, lit, findings };
+	const holding = (node: string) => {
+		const nodes = { high: [] as string[], low: [] as string[] };
+		reach(root(node), nodes);
+		return nodes;
+	};
+	return { level, conflicted, lit, findings, conducting, holding };
 }
 
 /**
@@ -494,11 +550,13 @@ export function baseHalfBoardSupplyVolts(circuit: IBaseHalfBoardCircuit, node: s
 			}
 		}
 		for (const part of circuit.parts) {
-			if (part.model.is !== 'resistor') {
+			if (part.model.is !== 'resistor' && part.model.is !== 'diode') {
 				continue;
 			}
-			const a = nodeOf(part, '1'), b = nodeOf(part, '2');
-			const other = a === at ? b : b === at ? a : undefined;
+			// A diode is followed from its cathode to its anode alone: what feeds it is on its anode's side.
+			const diode = part.model.is === 'diode';
+			const a = nodeOf(part, diode ? 'K' : '1'), b = nodeOf(part, diode ? 'A' : '2');
+			const other = a === at ? b : b === at && !diode ? a : undefined;
 			if (other !== undefined && !seen.has(other)) {
 				seen.add(other);
 				queue.push(other);

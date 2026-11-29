@@ -29,7 +29,7 @@ import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/bas
  */
 
 /** The fields of the form. */
-export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'press', 'serial', 'set', 'ambient', 'every'];
+export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'press', 'serial', 'set', 'ambient', 'every', 'firmware'];
 
 class Refused extends Error { }
 
@@ -96,6 +96,13 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		throw new Refused(`"every" is the time between two samples of a joint in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; it is 0.1 unless given.`);
 	}
 
+	// Another firmware for a board of the world, by its object: a variant of a machine needs no copy of its board file (D187).
+	const firmwareField = fields['firmware'];
+	if (firmwareField !== undefined && (typeof firmwareField !== 'object' || firmwareField === null || Array.isArray(firmwareField) || Object.keys(firmwareField).length === 0
+		|| !Object.values(firmwareField).every(file => typeof file === 'string' && /\.hex$/i.test(file)))) {
+		throw new Refused('"firmware" gives boards of the world other firmware, each by the board\'s object with the path of an Intel HEX file from the folder the command runs in, whose name ends in .hex: {"pcb": "build/probe.hex"}.');
+	}
+	const otherFirmware = new Map(Object.entries((firmwareField ?? {}) as Record<string, string>));
 	const path = (name: string) => isAbsolute(name) ? name : resolve(cwd, name);
 	const readText = async (name: string) => {
 		try {
@@ -116,6 +123,13 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	}
 	const world = reading.world;
 	const sharedSet = baseHalfWorldSharedSet(set, world.sharedParameters);
+	// What "firmware" names is a board of the world.
+	const boardObjects = world.objects.filter(object => object.board !== undefined).map(object => object.name);
+	for (const object of otherFirmware.keys()) {
+		if (!boardObjects.includes(object)) {
+			throw new Refused(`"firmware" gives "${object}" a firmware, and it is no board of the world: ${boardObjects.length === 0 ? 'the world holds none' : boardObjects.length === 1 ? `its board is "${boardObjects[0]}"` : `its boards are ${boardObjects.map(name => `"${name}"`).join(', ')}`}.`);
+		}
+	}
 
 	// Each board the world holds, read with the library of footprints, which the engine of boards has, as `--board` reads it.
 	const engine = await loadBaseHalfBoardEngine();
@@ -132,7 +146,7 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		}
 		const boardShared = await gatherBaseHalfWorldShared(boardText, boardFile, readText, baseHalfBoardFootprintFileNames(boardText));
 		// The board is read, and what is wrong with it said, in the words the window's worker says too.
-		const read = readBaseHalfWorldRunBoard(object.name, object.board, boardText, name => engine.footprint(name), { ...boardShared, set: sharedSet });
+		const read = readBaseHalfWorldRunBoard(object.name, object.board, boardText, name => engine.footprint(name), { ...boardShared, set: sharedSet }, otherFirmware.get(object.name));
 		if (!read.board) {
 			throw new Refused(read.problem);
 		}
@@ -142,7 +156,8 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		if (chip) {
 			let hex: string;
 			try {
-				hex = await fs.readFile(resolve(folder, chip.firmware), 'utf8');
+				// The firmware the request gives is taken from the folder the command runs in, as `--board` takes its own.
+				hex = await fs.readFile(chip.given ? path(chip.firmware) : resolve(folder, chip.firmware), 'utf8');
 			} catch (error) {
 				throw new Refused(`The firmware ${chip.firmware} of "${object.name}.${chip.part}" cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.`);
 			}

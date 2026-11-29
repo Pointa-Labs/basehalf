@@ -10343,6 +10343,155 @@ leaves the professional details to the author; this decision and its reasons are
   A word that a test held against the section of boards is now held against the section of the run of a board where it
   is a word of the run.
 
+## D187 — A part runs while it has power at every moment of a run, controls latch, buttons may be closed at rest, and what a run left silent is said (NEW, 2026-11-30)
+
+**Decision.** A microcontroller runs only while it has power, at every moment of a run: while its `VCC` reaches a high
+and its `GND` a low and, where the currents are worked out, while its supply is 1.8 V or more. A board whose chip has no
+power at the start runs, and its chip starts from its reset when the power comes; when it goes, the chip stops, its pins
+let go, and it counts no time; when it comes back the chip starts from its reset again, its working memory 0. Logic, a
+clock, a reset, and a part on the I2C bus follow their power the same way, and a motor driver drives, a step driver
+steps, and a servo moves only while its supply pins have power. The report's `chip` has `powered`, the spans of power,
+and `no power` is said before the run only where nothing on the board could ever give the part power, and at the end of
+the run where its power never came. A world's control may latch (`"latch": true`): a press turns it over and it stays.
+A button may be closed at rest (`"normally": "closed"`). A motor's winding has inductance (`henries`), and its current
+follows each state of its board by the time constant of its way; the run says each actuator's steady speed with its
+mean current and its supply's. A regulator, a motor driver, and a step driver are held to the most voltage of their
+input (`inputVolts`), by default the AP2112's, the DRV8833's, and the A4988's absolute maxima. A run says what it left
+silent: a bridge without power that its inputs tell to drive, a drive that slipped at a joint's end, how much of what it
+watched it kept. A net that two resistors hold has the level of its voltage. A world run may give a board another
+firmware by its object. A `diode` conducts one way on the 1N4001's curve. The specifications are
+[running a board, "Power over time"](specs/board-running.md#power-over-time) and
+[running a world](specs/world-running.md#actuators-on-a-board).
+
+**Why.** The owner, 2026-11-30: "比如说用户设计了几个按钮：一个按钮对应电机运转，一个按钮对应灯光亮起，还有的按钮用来控制整个控制系统",
+and "运行逻辑是跟着芯片走的，并不是我们预设了什么逻辑". These two passages are the owner's words in this decision; the design
+and every reason below are the author's. A button that controls the whole system is a key that powers it, and the
+firmware's logic follows the chip only if the chip follows its power: it starts from its reset when its power comes and
+stops when it goes, as on the desk. An agent built a bench conveyor from the skill alone, with a key switch ENABLE on
+its regulator's enable, and found that the run could not hold it: a board whose chip had no power at 0 never ran, though
+its key closed at 0.1 s; a chip whose supply went on running at 0 V, invented events in its serial text, and restarted
+its belt by itself when its key came back, where a real chip boots into IDLE; no control could start off and stay on,
+and no button could be closed at rest. It also found what the run left silent or misleading: a driver without its motor
+supply said nothing, a drive that slipped at its end left no entry, `watched` kept 200 of 39,896 changes without saying
+so, a 6 V regulator fed 12 V and a driver above its rating were no finding, the first pulse of 62.5 ns of a 20 kHz wave
+was counted at rest as a stall of 1.47 A, the current with the belt at full speed could only be worked out from two
+averages, and the gate of its lamp's MOSFET was shown `unknown` while the lamp was lit. And it could not give a world
+run another firmware without copying its board file, nor model a diode.
+
+**How the details were set.**
+- **1.8 V.** The least supply at which the data sheets run any grade of the three chips at any clock (the ATmega328P up
+  to 4 MHz, the ATtiny85V, the ATmega2560V up to 2 MHz), which is also the lowest level of their brown-out detectors. A
+  chip between 1.8 V and what its clock needs runs and is `low supply`, as before; below 1.8 V it does not run, and is
+  not `low supply`. A brown-out level that the fuses choose is not read: a run takes the fuses as the chip's default.
+- **A power-up is a reset.** A new chip from the firmware's first address, with its working memory, its registers, and
+  its pins as after a reset, and its cycles counted from the moment of its power, so that its time and `millis()` begin
+  at 0 there. Its memory is 0, where a real chip's holds what it held by chance, so that a run is the same however it is
+  cut; the ATmega2560's EEPROM keeps what was written, as the chip's does. The start-up time of its fuses is not run, as
+  it is not at the start of a run.
+- **At one moment** a chip powers up once and down once at most: a chip whose supply holds it before it runs and not
+  while it runs, behind a battery of much inside resistance, starts and stops at that moment and tries again at the next
+  change, with no span of power. The state worked out between the two, with the chip as it was on a supply that went,
+  lasted no time, and what it would have found or noted is not found: without this the trial's conveyor was `dim` and
+  four times `unknown` at the moment its key went off.
+- **What could give a part power** is sought with every switch closed or open as suits each level, a level coming from a
+  supply, a regulator that could give, and the pins of a part that could have power, through every switch, weakly
+  through what carries a level as a resistor does, and one way through a diode, never into a net that a supply's pin
+  holds to the other level. It is more than a run may reach, so what is found before the run is only what no run could
+  change, as before: a supply pin in no net, a regulator whose enable is tied to the ground. Closing every button, as the
+  first form of this round did, held the trial's key off, since its OFF contact closed is what holds the enable low.
+- **A control that latches** is the control's, not the button's: the board's part is a contact, and whether a person's
+  press stays is the panel's. Its part starts not pressed; a press presses it or lets it go, and a release does nothing,
+  in the runner's `press` and `release`, so the world view, which presses through the runner, needs nothing more. A
+  board's own run presses a key for the press's `for`. `presses` says `held` for each press of a latching control.
+- **A button closed at rest** is a field of the button, `normally`, since the contact is the part's: a stop button and
+  a key's OFF contact are such. A sense says when the contact is closed, whatever `normally` says; a person's press opens
+  it while it is held.
+- **The winding.** A motor's current through a wave of 20 kHz is the wave's mean, not its pulses at rest, because its
+  winding's inductance holds it; the plain way to say that is the inductance itself. Each state is linear, so a second
+  solve with the motor's turning voltage raised by 1 mV gives the time constant of its way and the share of every part
+  on it, and the run follows each winding's current from state to state, exactly, by its exponential; a state worked out
+  again for another speed of its motor, with the same pieces, takes them from the last time. A way that opens ends the
+  current at once: on the desk it flows on through the driver's diodes for less than a state. `henries` is the motor's
+  ohms times 0.0005 unless given, a time constant of 0.5 ms, a round figure of small gear motors as the author knew
+  them, read from no data sheet ([unresolved](specs/world-running.md#unresolved)). The highest currents and a part over
+  its rating are taken at the moments of the run's own, with three figures, so a ripple below them moves no time; and
+  the motor's speed follows the mean current of its winding since it was last followed. So the D182 conveyor, whose
+  wave of 976 Hz coasts between its pulses, turns at some 166 of its 200 rpm, where each pulse counted at rest had it
+  near 200.
+- **`steady`** is the last stretch of 0.1 s or more in which an actuator's speed stayed within 1% of where the stretch
+  began, with its mean speed, its own mean current, and each supply's: what "the current with the belt at full speed"
+  is, read from the report.
+- **Input ratings.** The defaults are the absolute maxima of the parts the models already took their figures from: the
+  AP2112's 6.5 V, the DRV8833's 11.8 V (TI SLVSAR1E §6.1), and the A4988's 35 V. A part for a higher supply gives its
+  own, from its data sheet's absolute maximum ratings: the trial's TPS70950 takes 32 V on IN (TI SBVS186H §6.1, p. 4)
+  and its DRV8871 50 V on VM (TI SLVSCY9B §6.1, p. 3). The trial's own files, which give none, are now `over rating`
+  at both until they give their parts' own: the defaults are those of smaller parts, and the message says to give
+  `inputVolts` from the data sheet.
+- **A net that two resistors hold** has the level of its voltage between its two holders where the currents are worked
+  out: high from 0.6 of the way, low to 0.3, and `unknown` between, the ATmega's own thresholds of an input as a share
+  of its supply. The trial's gate, 100 ohms from a pin against 100 kΩ to the ground, is high; and the levels follow the
+  MOSFETs that the currents have conduct, once more at most.
+- **Another firmware** is the request's `"firmware"`, by the board's object, as `"firmware"` is for `basehalf --board`:
+  a variant of a machine, a probe or a mistake planted on purpose, needs no copy of its board file. It is read from the
+  folder the command runs in, as the board's own `firmware` is from the board file's.
+- **A diode** is plain in the solve at rest, since it is a curve as a light is: a law of the shape of the 1N4001's
+  forward characteristic (DS28002 Fig. 2), its forward voltage at its rated current less 0.07 V for each tenfold less
+  current, and the drop of its resistance. In the levels a high goes from its anode to its cathode and a low back. Its
+  uses are a supply's polarity and a motor's flyback; the second carries nothing at rest, since the run ends a winding's
+  current at once.
+- **A compare after the bottom.** avr8js, counting several counts at once after an instruction of several cycles, took
+  the compare of a timer in fast PWM before its bottom where both passed, so the output kept the bottom's level for a
+  whole period: the trial's ramp, from a duty of one count of 800, drove its motor fully for whole periods at times,
+  once for a millisecond, in which its winding's current rose to 1.31 A. The adapter gives the compare's level after
+  such a count, on every chip, and the ramp's motor carries a few milliamperes at its start.
+- **A regulator's note** says the spans in which its enable held it off where it gave for some of the run, and "From
+  0 s it gives nothing" as before where it gave nothing from then on.
+- **The board view** runs a board whose chip could have power, behind a key, whose chip starts when the key is pressed
+  in the view; a board whose chip nothing could power shows "No power", as before.
+
+**Considered.**
+- The brown-out level of each chip's fuses, 2.7 V or 4.3 V: the fuses are not in the board file, and a chip on the desk
+  without its brown-out detector runs down to its least supply.
+- Memory left as it was through a power-down, or filled at random at a power-up: the first is no chip's, and the second
+  makes two runs of one request differ.
+- Keeping the old rule, a chip powered at the start or never, with a press of a key before the run: a key that turns
+  the system off and on again could not be run, and that was the trial's case.
+- A state shorter than some bound not counted at rest: a bound is a second figure beside the motor's, and is wrong for
+  a wave at its edge; the inductance is the part's own.
+- Solving the circuit in time within a state, with its capacitors and the winding's current through the diodes: the
+  states would no longer be worked out once, and a run of a 20 kHz wave would take many times longer.
+- `latch` as a model of the button: the same contact latches in one panel and not in another, and the world view
+  presses controls, not buttons.
+- Trying every combination of the switches for what could give power: exponential in the buttons of a keypad.
+
+**Consequences.**
+- The trial's conveyor, its files as its agent wrote them but for the key made a latching control, its OFF contact a
+  button closed at rest, and its parts' `inputVolts`, run through the command for 7 s: the key on at 0.1 s, `0 BOOT` and
+  `0 STATE IDLE`, `408 STATE RUN` after START at 0.5 s, the box at the far switch at 3.925 s and `3824 STATE DONE`, the
+  key off at 5 s and on at 5.5 s, and `0 BOOT` and `0 STATE IDLE` again; `"powered": [[0.1, 5], [5.5, 7]]`, nothing
+  found, exit 0. Its supply's most is 0.222 A, while the belt gathers speed, where this round's base said 1.49 A at the
+  ramp's first pulse; its motor carries 0.0999 A at its full 59.6 rpm, and the supply 0.12 A then. With the key off at
+  2 s while the belt runs, the belt coasts to a stop at 2.746 s and stands after the key is on again. The agent's
+  variant of its firmware that does not stop at the far switch, given by `"firmware"`, runs the box into its end stop at
+  231, where the belt slips until the jam stops it at 8.508 s and its motor stands at 8.653 s.
+- Boards and worlds that ran before run as before, but for what this round changed: the currents and speeds of motors
+  on a wave, which follow their windings (the D182 conveyor's motor draws 0.776 A at most where it drew 0.943 A, and
+  turns at some 166 rpm where it turned near 200), a stall's current said as what the motor draws "up to", a regulator,
+  a bridge, or a stepper above its new input rating, and a board whose chip had no power at the start, which now runs.
+  The tests from before pass with those expectations changed and the lists of what there is.
+- Speed, measured on 2026-11-30 in Node with other work on the machine (a load of 17 to 24): the D182 conveyor's world
+  for 10 s takes 1.99 s, where this round's base took 1.88 s, the median of five; the trial's board with its belt on a
+  20 kHz wave for 3 s takes 4.6 s, where the base took 3.93 s, of three, the winding's solve once for each state and its
+  pieces. The board worker's bundle is 274,608 bytes and the world worker's 192,727.
+- The skill says how a key powers a machine, on the supply's line or on a regulator's enable, that a board starts
+  without power and runs when its power comes, the rule of a net's name, and the rest of this round; its version stays
+  22.
+- Not done: the world view draws a latching control darker only while the pointer holds it, not while it is on; an
+  enable is held to no rating of its own (the trial's
+  TPS70950 takes 7 V at most on EN, and its board pulls EN to 12 V through 100 kΩ, which the skill now says); the
+  undervoltage lockout of a regulator or a driver (the DRV8871 stops below about 6.4 V) is not run; a winding's current
+  through a flyback diode after its way opens, and the motors' figures, the winding's among them, from a data sheet.
+
 ## D188 — The router is held to the board's rules: it is asked the board's own distances, draws each net at its width, and what breaks a rule is drawn again or is a finding of its own (NEW, 2026-11-30)
 
 **Decision.** The engine asks the router for the distances of the board's rules and nothing more, draws the nets in
