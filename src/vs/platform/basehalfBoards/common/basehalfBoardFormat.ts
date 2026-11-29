@@ -227,6 +227,13 @@ export interface IBaseHalfBoardPour {
 	readonly width: number;
 	/** The outline it is poured within, or nothing for the whole board. */
 	readonly outline: BaseHalfWorldProfile | undefined;
+	/**
+	 * Whether it carries its net in place of traces (Boards, "A net carried
+	 * by its pour", D177): the net is not routed, and each of its pads
+	 * reaches the pour by its hole, the pour's copper, or a via beside it.
+	 * Such a pour is of one side and has no outline.
+	 */
+	readonly carries: boolean;
 }
 
 export interface IBaseHalfBoard {

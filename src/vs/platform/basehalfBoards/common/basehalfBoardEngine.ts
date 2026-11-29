@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IBaseHalfBoardCheck, checkBaseHalfBoard } from './basehalfBoardCheck.js';
-import { IBaseHalfBoardCopper, widenBaseHalfBoardCopper } from './basehalfBoardCopper.js';
+import { IBaseHalfBoardCopper, IBaseHalfBoardRouteObstacle, widenBaseHalfBoardCopper } from './basehalfBoardCopper.js';
+import { IBaseHalfBoardFanout, baseHalfBoardCarriers, baseHalfBoardFanoutObstacles, layBaseHalfBoardFanout, layBaseHalfBoardFanoutAfterPours, withBaseHalfBoardFanout } from './basehalfBoardFanout.js';
 import { BASEHALF_BOARD_ROUTING_TIME, IBaseHalfBoard, IBaseHalfBoardFootprint } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout.js';
 import { IBaseHalfBoardPolygonOperations } from './basehalfBoardPolygons.js';
@@ -72,6 +73,13 @@ export interface IBaseHalfBoardRouteOptions {
 	now(): number;
 	/** Called as the drawing goes on, with the name of the stage it is in. */
 	progress?(stage: string, elapsed: number): void;
+	/**
+	 * Copper that lies on the board before routing, beyond the pads, which
+	 * the router keeps clear of as of a pad: the fanout of a carried net
+	 * (Boards, "A net carried by its pour", D177). Nothing for a board
+	 * without one.
+	 */
+	readonly obstacles?: readonly IBaseHalfBoardRouteObstacle[];
 }
 
 export interface IBaseHalfBoardRouting {
@@ -106,6 +114,15 @@ export interface IBaseHalfBoardBuild {
 	readonly routingTime: number;
 	/** How long the pours took, in milliseconds: there only for a board with pours. */
 	readonly pourTime?: number;
+	/**
+	 * The fanout of each pad of a carried net that needed one, with its via
+	 * and trace or with none where no place kept the rules (Boards, "A net
+	 * carried by its pour"): there only for a board with a carried net. Its
+	 * copper is in `copper`, of its net.
+	 */
+	readonly fanout?: readonly IBaseHalfBoardFanout[];
+	/** How long the search of the fanout took, before routing and after the pours, in milliseconds: there only for a board with a carried net. The pours made again after it are in `pourTime`. */
+	readonly fanoutTime?: number;
 	/** What the report says of the board that is no finding (Boards, "A light's mark"): there only where there is some. */
 	readonly notes?: readonly IBaseHalfBoardNote[];
 }
@@ -116,20 +133,49 @@ export function buildBaseHalfBoard(board: IBaseHalfBoard, engine: IBaseHalfBoard
 	// A light whose printed mark is beside its anode is said, and is no finding (Boards, "A light's mark").
 	const notes = baseHalfBoardNotes(board);
 	const noted = notes.length > 0 ? { notes } : {};
+	// A net that a pour carries is not routed; its pads off the pour's side get their vias first, which the router keeps clear of (D177).
+	const carriers = baseHalfBoardCarriers(layout);
+	const fanoutStarted = options.now();
+	let fanout = carriers.length > 0 ? layBaseHalfBoardFanout(layout) : [];
+	let fanoutTime = options.now() - fanoutStarted;
+	const carried = new Set(carriers.map(carrier => carrier.net));
+	const nets = carried.size > 0 ? layout.nets.filter(net => !carried.has(net.name)) : layout.nets;
 	const started = options.now();
-	// A board without a net has no copper to draw.
-	const routing: IBaseHalfBoardRouting = layout.nets.length === 0
+	// A board without a net to route has no copper to draw.
+	const routing: IBaseHalfBoardRouting = nets.length === 0
 		? { copper: { nets: [] }, finished: true, reason: undefined }
-		: engine.route(layout, { time: options.time ?? BASEHALF_BOARD_ROUTING_TIME, now: options.now, progress: options.progress });
+		: engine.route(nets === layout.nets ? layout : { ...layout, nets }, {
+			time: options.time ?? BASEHALF_BOARD_ROUTING_TIME, now: options.now, progress: options.progress,
+			...(fanout.length > 0 ? { obstacles: baseHalfBoardFanoutObstacles(fanout) } : {})
+		});
 	const routingTime = options.now() - started;
 	const widthOfNet = new Map(layout.nets.map(net => [net.name, net.width]));
-	const routed = widenBaseHalfBoardCopper(routing.copper, net => widthOfNet.get(net));
+	const widened = widenBaseHalfBoardCopper(routing.copper, net => widthOfNet.get(net));
+	// A board with a carried net has a pour.
 	if (!layout.pours) {
-		return { layout, copper: routed, routing, check: checkBaseHalfBoard(layout, routed), routingTime, ...noted };
+		return { layout, copper: widened, routing, check: checkBaseHalfBoard(layout, widened), routingTime, ...noted };
 	}
-	// The pours are made from the routed copper, as wide as its nets ask (Boards, "Pours").
+	// The pours are made from the routed copper, as wide as its nets ask, and from the fanout (Boards, "Pours").
 	const poured = options.now();
-	const copper: IBaseHalfBoardCopper = { ...routed, pours: pourBaseHalfBoard(layout, routed, engine.polygons) };
-	const pourTime = options.now() - poured;
-	return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime, pourTime, ...noted };
+	let routed = carriers.length > 0 ? withBaseHalfBoardFanout(widened, layout, fanout) : widened;
+	let copper: IBaseHalfBoardCopper = { ...routed, pours: pourBaseHalfBoard(layout, routed, engine.polygons) };
+	let pourTime = options.now() - poured;
+	if (carriers.length === 0) {
+		return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime, pourTime, ...noted };
+	}
+	// A pad of a carried net that the pour joins neither by its copper nor through its via gets a via now, in the pour, and
+	// where the fanout changed the pours are made again.
+	const afterStarted = options.now();
+	const after = layBaseHalfBoardFanoutAfterPours(layout, copper, fanout);
+	fanoutTime += options.now() - afterStarted;
+	if (after) {
+		fanout = after.fanout;
+	}
+	if (after && after.changed > 0) {
+		routed = withBaseHalfBoardFanout(widened, layout, fanout);
+		const again = options.now();
+		copper = { ...routed, pours: pourBaseHalfBoard(layout, routed, engine.polygons) };
+		pourTime += options.now() - again;
+	}
+	return { layout, copper, routing, check: checkBaseHalfBoard(layout, copper), routingTime, pourTime, fanout, fanoutTime, ...noted };
 }

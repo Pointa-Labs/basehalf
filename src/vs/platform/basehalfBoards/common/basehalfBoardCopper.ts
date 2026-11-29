@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfBoardSide, BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
-import { roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
+import { IBaseHalfBoardShape, roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
 import { BaseHalfBoardRegion } from './basehalfBoardPolygons.js';
 
 /**
@@ -57,6 +57,20 @@ export interface IBaseHalfBoardCopper {
 	readonly nets: readonly IBaseHalfBoardNetCopper[];
 	/** The copper of the pours, each pour of the file on each of its sides, in their order: there only for a board with pours. */
 	readonly pours?: readonly IBaseHalfBoardPourCopper[];
+}
+
+/**
+ * Copper of a net that lies on the board before routing, which the router
+ * keeps clear of as of a pad and which no connection it draws names: a
+ * circle (one point with its radius) or a line piece with its half width, on
+ * one side or on both. It is the fanout of a carried net (Boards, "A net
+ * carried by its pour", D177).
+ */
+export interface IBaseHalfBoardRouteObstacle {
+	readonly net: string;
+	/** The side it lies on, or nothing for both. */
+	readonly side: BaseHalfBoardSide | undefined;
+	readonly shape: IBaseHalfBoardShape;
 }
 
 /**

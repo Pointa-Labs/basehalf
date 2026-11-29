@@ -59,7 +59,7 @@ suite('BaseHalf boards: the pours of a board file (D167)', () => {
 
 	test('the layout holds the pours with their outlines as polygons, and a board without pours has none', () => {
 		const laid = layOutBaseHalfBoard(readBaseHalfBoard(board('[{ "net": "GND", "side": "top", "outline": { "rect": [4, 2], "center": [5, 0] } }]'), testFootprints).board!);
-		assert.deepStrictEqual(laid.pours, [{ net: 'GND', sides: ['top'], clearance: 0.5, thermal: { gap: 0.5, width: 0.5 }, width: 0.25, outline: [[3, -1], [7, -1], [7, 1], [3, 1]] }]);
+		assert.deepStrictEqual(laid.pours, [{ net: 'GND', sides: ['top'], clearance: 0.5, thermal: { gap: 0.5, width: 0.5 }, width: 0.25, outline: [[3, -1], [7, -1], [7, 1], [3, 1]], carries: false }]);
 		const without = readBaseHalfBoard(board('[]').replace(',\n\t"pours": []', ''), testFootprints).board!;
 		assert.deepStrictEqual([without.pours, Object.hasOwn(layOutBaseHalfBoard(without), 'pours')], [undefined, false]);
 		// An empty list is no pour either.
@@ -88,7 +88,7 @@ suite('BaseHalf boards: the pours of a board file (D167)', () => {
 			notText: ['pours[0].net@12: "net" is the name of a net of the board, in quotes: "GND".'],
 			side: ['pours[0].side@12: "side" is "top", "bottom", or "both".'],
 			missing: ['pours[0].net@12: "net" is missing.', 'pours[1].side@12: "side" is missing.'],
-			field: ['pours[0].layer@12: "layer" is not a field here. The fields are "net", "side", "clearance", "thermal", "width", "outline".'],
+			field: ['pours[0].layer@12: "layer" is not a field here. The fields are "net", "side", "clearance", "thermal", "width", "outline", "carries".'],
 			clearance: ['pours[0].clearance@12: A pour keeps at least the board\'s clearance, 0.15, from copper of other nets; this one asks 0.1.'],
 			width: ['pours[0].width@12: "width" is larger than 0; it is 0.'],
 			thinSpokes: ['pours[0].thermal@12: The spokes of a thermal are at least as wide as the pour\'s least width, 0.25; these are 0.2.'],

@@ -247,7 +247,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			pours = [];
 			for (const [index, child] of (poursNode.children ?? []).entries()) {
-				const pour = this.readPour(child, `pours[${index}]`, netNames, outline);
+				const pour = this.readPour(child, `pours[${index}]`, netNames, outline, pours);
 				if (pour) {
 					pours.push(pour);
 				}
@@ -265,9 +265,9 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * sides, and what it keeps and leaves, each given or as KiCad gives a new
 	 * zone, within the rules of the board.
 	 */
-	private readPour(node: Node, path: string, netNames: ReadonlySet<string>, board: BaseHalfWorldProfile | undefined): IBaseHalfBoardPour | undefined {
+	private readPour(node: Node, path: string, netNames: ReadonlySet<string>, board: BaseHalfWorldProfile | undefined, earlier: readonly IBaseHalfBoardPour[]): IBaseHalfBoardPour | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['net', 'side', 'clearance', 'thermal', 'width', 'outline']);
+		const fields = this.fields(node, path, ['net', 'side', 'clearance', 'thermal', 'width', 'outline', 'carries']);
 		if (!fields) {
 			return undefined;
 		}
@@ -351,10 +351,33 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 		}
 
+		// A pour that carries its net covers one side of the whole board; one pour carries a net, and a side carries one net (D177).
+		let carries = false;
+		const carriesNode = fields.get('carries');
+		if (carriesNode && carriesNode.type !== 'boolean') {
+			this.fail(`${path}.carries`, carriesNode, '"carries" is true for a pour that carries its net in place of its traces, or false.');
+		} else if (carriesNode?.value === true) {
+			const sideNames = (one: readonly BaseHalfBoardSide[]) => one.length > 1 ? 'both sides' : `the ${one[0]}`;
+			const side = sides?.length === 1 ? sides[0] : undefined;
+			const byNet = net === undefined ? undefined : earlier.find(other => other.carries && other.net === net);
+			const bySide = side === undefined ? undefined : earlier.find(other => other.carries && other.sides.length === 1 && other.sides[0] === side);
+			if (sides && sides.length > 1) {
+				this.fail(`${path}.carries`, carriesNode, `A pour that carries its net covers one side of the whole board, and this one is of both: carry the net on one side and pour it on the other, [{ "net": "${net ?? 'GND'}", "side": "bottom", "carries": true }, { "net": "${net ?? 'GND'}", "side": "top" }].`);
+			} else if (outlineNode) {
+				this.fail(`${path}.carries`, carriesNode, 'A pour that carries its net covers one side of the whole board, and this one has an "outline": leave the outline out, or let the pour add copper to the traces of its net without "carries".');
+			} else if (byNet) {
+				this.fail(`${path}.carries`, carriesNode, `"${net}" is carried by ${byNet.path} already, on ${sideNames(byNet.sides)}: a net is carried by one pour. Pour it here without "carries".`);
+			} else if (bySide) {
+				this.fail(`${path}.carries`, carriesNode, `The ${bySide.sides[0]} carries "${bySide.net}" by ${bySide.path} already: a side carries one net, whose plane it is.`);
+			} else {
+				carries = true;
+			}
+		}
+
 		if (this.errors.length > before || net === undefined || !sides) {
 			return undefined;
 		}
-		return { line: this.lineAt(node.offset), path, net, sides, clearance, thermal, width, outline };
+		return { line: this.lineAt(node.offset), path, net, sides, clearance, thermal, width, outline, carries };
 	}
 
 	// --- values

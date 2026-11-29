@@ -20,14 +20,17 @@ clock, a pin on several pads, a picture into a folder that is not there, a
 pour that joins a pad by two spokes or none, and a net's width as a net
 class and a rule of KiCad's; and D176: the leads of a
 part's pads with holes, `leads`, which stand out under the board in a
-world)
+world; and D177: a pour that carries its net in place of traces, each pad
+of the net joined to it by its hole, the pour's copper, or a via beside the
+pad)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
 [D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
 [D169](../decisions.md#d169--two-holes-of-a-board-keep-a-least-distance-between-their-walls-new-2026-11-29),
 [D171](../decisions.md#d171--the-lines-printed-on-a-board-are-what-a-factory-prints-and-a-lights-cathode-is-its-pad-1-new-2026-11-29),
 [D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29),
-[D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29)
+[D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
+[D177](../decisions.md#d177--a-pour-may-carry-its-net-in-place-of-traces-each-pad-joined-to-it-by-its-hole-its-copper-or-a-via-beside-the-pad-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -118,6 +121,11 @@ Never meant:
 - **Pour**: a copper area of one net on a side of the board, which fills
   what the other copper leaves: a ground plane is a pour of `GND`. Its
   pieces of copper that lie apart are its **islands**.
+- **Carried net**: a net that a pour carries in place of traces. The router
+  draws none of it; each of its pads reaches the pour through its own hole,
+  the pour's copper, or its **fanout**, a via beside the pad and a short
+  trace from the pad to the via ([a net carried by its
+  pour](#a-net-carried-by-its-pour)).
 - **Rules**: the least distances and sizes the board is made with.
 
 Lengths are millimetres and angles degrees. `x` is to the right and `y` away
@@ -269,7 +277,10 @@ cathode ([a light's mark](#a-lights-mark)).
 - `pours` is a list of copper areas, each with `net` and `side`, and
   [pours](#pours) says what each is and how it is made:
   `"pours": [{ "net": "GND", "side": "both" }]` is a ground plane on both
-  sides.
+  sides, which adds copper to the traces of `GND`, and
+  `"pours": [{ "net": "GND", "side": "bottom", "carries": true }]` a plane
+  of the bottom that carries `GND` in place of its traces
+  ([a net carried by its pour](#a-net-carried-by-its-pour)).
 
 Errors of the file are as a world file's: what is not JSON, a field the
 format does not have, a value of the wrong kind, a name used twice, a pin
@@ -282,7 +293,10 @@ does not have, a name of a footprint that is not read whole
 not there, cannot be read, or holds what a board of this version does not
 ([footprints from KiCad files](#footprints-from-kicad-files)), and of a
 pour, a net that is not a net of the board, a value of its own that the
-rules do not allow, and a pour of no copper ([pours](#pours)). Each names
+rules do not allow, a pour of no copper ([pours](#pours)), and a pour that
+carries its net and is not one side of the whole board, a net carried
+twice, or a side that carries two nets ([a net carried by its
+pour](#a-net-carried-by-its-pour)). Each names
 its place and its line, and nothing is built. A board of more parts, nets,
 or pours than the [limits](#limits) allow is such an error, at `parts`, at
 `nets`, or at `pours`.
@@ -771,13 +785,19 @@ file." These are errors:
    that a gap the widening closes is a finding. When the router finds no
    path for a net, the board is drawn again without that net, so that the
    other nets have their copper; the report says which net was left out,
-   and the check finds it not connected.
+   and the check finds it not connected. A net that a pour carries is not
+   routed: before the other nets are, each of its pads that is not on the
+   pour's side gets its fanout, which the router keeps clear of ([a net
+   carried by its pour](#a-net-carried-by-its-pour)).
 3. It pours the copper areas the file asks for, from the routed copper
    ([pours](#pours)). A board without pours has none, and nothing of this
-   step.
+   step. Then each pad of a carried net that the pour joins neither by its
+   copper nor through its via gets a via in the room the copper leaves, and
+   the pours are poured again with it.
 4. It checks what it drew, as geometry and apart from how it was drawn:
    - **connected**: the pads of each net are joined by copper into one
-     piece; a net that is not is named with the pins left apart;
+     piece, of traces, vias, pads, and the islands of pours; a net that is
+     not is named with the pins left apart;
    - **clear**: copper of two nets, and copper and a pad of another net,
      are no closer than `clearance`, and the copper of a pour no closer to
      copper of another net than the pour's own `clearance`;
@@ -791,9 +811,9 @@ file." These are errors:
      the edge.
 
    A pad of a pour's net that lies in the pour and that its copper does not
-   reach is no finding: its net's traces join it, and **connected** says
-   whether they do. The report says such pads of each pour as `unreached`
-   ([pours](#the-report)).
+   reach is no finding: its net's traces join it, or for a carried net its
+   fanout, and **connected** says whether they do. The report says such
+   pads of each pour as `unreached` ([pours](#the-report)).
 
    What the check measures, where the list above leaves it open:
    - Which pads are joined is worked out from the shapes that touch on a
@@ -830,10 +850,13 @@ file." These are errors:
 5. The same file gives the same copper, byte for byte, on any machine.
 6. Building never changes the file.
 
-The report of a built board has: the count of parts, nets, and vias and the
-length of the copper; the board's box; for each net whether it is connected;
-the pins that no net names; the place each part takes; for a board with
-pours, each pour with its area and its islands; every finding of the check
+The report of a built board has: the count of parts and nets, the count of
+the vias the router drew and the length of its traces; the board's box; for
+each net whether it is connected; the pins that no net names; the place each
+part takes; for a board with pours, each pour with its area and its islands;
+for a board with a carried net, how each carried net is joined, with the
+vias and the length of its fanout ([a net carried by its
+pour](#a-net-carried-by-its-pour)); every finding of the check
 with its kind, the nets or parts it is about, and where on the board it is;
 the notes of what is not wrong and will be read wrongly; and whether the
 board is `ok`, which it is with every net connected and no finding. What
@@ -865,6 +888,11 @@ the report says of the board beyond that does not change `ok`.
   place on the board in millimetres; `side` is there for what lies on one
   side. `message` says the same in a sentence, with the distance measured
   and the distance asked.
+- `vias` and `copperLength` are the vias the router drew and the length of
+  its traces along their middles. The fanout of a carried net is not among
+  them: `carried` counts it apart, so that a board whose net a pour carries
+  is compared with the same board whose net is routed. A board without a
+  carried net has no fanout, and these are all of its vias and traces.
 - `pieces` are the pins of a net that is not connected, in the groups that
   copper joins.
 - `routing` is there only for a board whose copper was not drawn to the
@@ -887,6 +915,8 @@ the report says of the board beyond that does not change `ok`.
   overlap do not stand in each other's place. `placed` is there, as
   `false`, for a part the file says is not placed.
 - `pours` is there only for a board with pours, and [pours](#pours) says
+  what it holds; `carried` only for a board with a carried net, after
+  `pours`, and [a net carried by its pour](#a-net-carried-by-its-pour) says
   what it holds.
 - `notes` is there only for a board that has some, after `findings`: each
   with `part`, the part it is about, and `message`, a sentence that says
@@ -908,7 +938,8 @@ ground filled around the signals on the top. They give every part a short
 way to ground, shield signals, and carry current. A pour says which net and
 which side; the engine fills with that net's copper what the other copper
 leaves, keeping its distance, and joins the net's pads to it. (Decided
-2026-11-29, D167.)
+2026-11-29, D167.) A pour may also carry its net, which is then not routed
+at all ([a net carried by its pour](#a-net-carried-by-its-pour), D177).
 
 ```json
 "pours": [
@@ -936,6 +967,9 @@ leaves, keeping its distance, and joins the net's pads to it. (Decided
   than the pour's `width`: such a thermal is an error of the file.
 - `width` is the least width of copper the pour leaves: what is thinner is
   taken away. It is 0.25 unless given, as KiCad gives a new zone.
+- `carries` is `true` for a pour that carries its net in place of its
+  traces ([a net carried by its pour](#a-net-carried-by-its-pour)), and
+  `false`, as where it is left out, for one that adds copper to them.
 - `outline` is a profile as the board's `outline` is, within which the pour
   is poured: a pour of a part of the board. Without it the pour is poured
   over the whole board, within its edge.
@@ -994,8 +1028,8 @@ in the order of the list:
 
    A pad is joined by two spokes or more, or by none (D175): where a pad
    would have one spoke, it is not made, and the pad is one the pour does
-   not reach, in `unreached`; its traces join it, since every net is still
-   routed. KiCad 10.0.7's check asks two spokes of every pad that a zone
+   not reach, in `unreached`; its traces join it, or for a carried net its
+   fanout. KiCad 10.0.7's check asks two spokes of every pad that a zone
    joins by spokes, and counts no pad that has none. A spoke that is made
    for meeting another pad's spoke, and not for ending in the pour, stands
    only while that pad keeps the spoke it meets; the spokes are taken away
@@ -1060,17 +1094,146 @@ the bottom.)
   pin, in the order of the layout. Its copper does not touch them: no spoke
   of theirs was made, or only one would have been, which is not made
   (D175), or, for a pour that joins its pads solid, its copper does not
-  come to them. It is no finding and does not change `ok`: the
-  nets are routed as they are without pours, so such a pad is joined to
-  its net by its traces, and `connected` and `unconnected` say whether it
-  is. It says that the plane does not reach the pad. A pin among the fine
+  come to them. It is no finding and does not change `ok`: a net that no
+  pour carries is routed as it is without pours, so such a pad is joined to
+  its net by its traces, and a pad of a carried net gets its fanout
+  ([a net carried by its pour](#a-net-carried-by-its-pour)); `connected`
+  says whether it is joined. It says that the plane does not reach the pad.
+  A pin among the fine
   pins of a socket is often such a pad, where its gap and that of a pad of
   its net beside it leave no room for a spoke: `"thermal": false`, or a
   smaller `gap`, joins it. Neither the picture nor the view marks it.
-- The nets are routed as they are without pours: a pour adds copper and
-  replaces no trace.
+- A net that no pour carries is routed as it is without pours: such a pour
+  adds copper and replaces no trace.
 - A finding of the copper of a pour names it as "the pour of the net
   "GND"", as other findings name a trace.
+
+### A net carried by its pour
+
+On the board of a product, ground is not drawn as traces. One side is a
+plane of ground, and each pad of ground on the other side reaches it by a
+short trace to a via beside the pad. That leaves most of the room to the
+other nets, since ground has the most pads, and gives each part the
+shortest way back to ground. A pour may carry its net so. (Decided
+2026-11-29, D177.)
+
+```json
+"pours": [
+  { "net": "GND", "side": "bottom", "carries": true },
+  { "net": "GND", "side": "top" }
+]
+```
+
+(A plane of the bottom that carries `GND`, and ground filled around the
+signals of the top, which joins what it touches as every pour does.)
+
+- **What may carry.** A pour that carries its net covers one side of the
+  whole board: its `side` is `top` or `bottom`, and it has no `outline`.
+  A net is carried by one pour, and a side carries one net. Each of these
+  is an error of the file at the pour's `carries`, in words that say what
+  to write. A pour of the same net that does not carry it may lie on
+  either side, as in the example.
+- **Not routed.** The router draws no trace of a carried net. Its pads stay
+  copper that the router keeps clear of, as every pad is.
+- **How each pad reaches the pour.** A pad of the net that has a hole, or
+  that lies on the pour's side, is on the pour's side: the pour joins it as
+  it joins every pad of its net, by spokes or solid, where it reaches it. A
+  pad without a hole on the other side gets its **fanout**: a via of the
+  board's `via` beside it, and a trace of its net's width from the pad's
+  middle to the via's middle, on the pad's side. The via goes through the
+  board to the pour, which runs over it as over every via of its net.
+- **Where a via goes.** Before the other nets are routed, each pad that
+  needs a via, in the order of the layout, gets the nearest place of one
+  that keeps every rule against what is there before routing: the pads of
+  every part, the holes with copper and without, the board's edge, and the
+  fanout laid so far. Nearest is by the length of the trace: the via's
+  middle is tried at distances from the pad's middle that grow by 0.05 mm,
+  and at each distance in the directions along the pad's own sides first,
+  then at 45 degrees to them, then at every 5 degrees from its first side,
+  counter to the clock. A place keeps the rules when:
+  - the via is at least `clearance` from every pad, also those of its own
+    net and its own pad, so that no via lies in a pad, and from the vias
+    of other pads and the fanout of other nets; its hole is at least
+    `holeGap` from every other hole, wall to wall; and its copper is at
+    least `edge` from the board's edge and from each hole without copper;
+  - the trace is at least `clearance` from every pad of another net and
+    from the fanout of other nets, and at least `edge` from the board's
+    edge and from each hole without copper; it may cross pads and the
+    fanout of its own net;
+  - and each of these distances with 0.01 mm more, as the router is asked
+    for every distance, so that no reading of a round corner as a polygon
+    finds it short.
+
+  The via's copper lies within 3 mm of its pad's copper. A pad that has no
+  such place gets no fanout before routing.
+- **The router keeps clear of the fanout.** It is given each via, on both
+  sides, and each trace, as copper of the carried net, which it keeps the
+  distances from that it keeps from a pad.
+- **After the pours.** Each pad of the net that the pour joins neither by
+  its copper nor through its via gets a via now, in the room the copper
+  leaves: a pad on the pour's side that the pour does not reach, as a pin
+  among fine pins or one whose spokes the traces of other nets cut; a pad
+  that had no place before routing; and a pad whose via the traces of
+  other nets on the pour's side cut off from the pour, whose via and trace
+  are taken away for the new. The search is the same, against all of the
+  copper now: also the traces and vias of the other nets, and the copper
+  of their pours at the larger of `clearance` and the pour's own. The
+  via's middle lies in an island of the pour. The trace is on the pad's
+  side; a pad with a hole has copper on both, and its trace is on the
+  pour's side, or on the other where the pour's side has no place. Where
+  the fanout changed, the pours are made again with it, which changes no
+  copper of a pour that carries its net, and keeps an island of another
+  pour of the net that the fanout touches.
+- **Connected.** A carried net is connected when its pads are one piece of
+  copper: the pads, the fanout, and the islands of the pour, as any net is
+  ([building](#building), step 4). A pad that neither the pour nor a via
+  joins to the pour is a piece of its own, the net is not connected, and
+  the board is not `ok`: `connected` gives the pad apart in `pieces`, and
+  the finding of `connected` names it, as of any pin that no copper joins.
+  So does an island of the pour that the traces of other nets cut off from
+  the rest of the plane: the pads it joins are a piece apart, and
+  `carried` says which island it is.
+- A board without a carried net has no fanout, and is built, checked,
+  reported, and pictured as before, byte for byte.
+
+The report of a board with a carried net has `carried`, after `pours`: an
+entry for each pour that carries its net, in the order of the file.
+
+```json
+"carried": [
+  { "net": "GND", "side": "bottom", "pads": 23, "byPour": 3, "byVias": 20, "vias": 20, "length": 20.05 }
+]
+```
+
+(The sensor of D175 with `[{ "net": "GND", "side": "bottom", "carries":
+true }, { "net": "GND", "side": "top" }]`, which is `ok`: the plane of the
+bottom joins the pads of ground of its three connectors, which have holes,
+by spokes, and the vias of the other twenty. The router drew 18 vias and
+318.016 mm of traces for its other nets, where it drew 31 vias and
+474.723 mm with `GND` routed.)
+
+- `pads` is the count of the net's pads; `byPour` the count of those that
+  the pour's copper touches; `byVias` the count of those joined to the pour
+  through other copper of their net, their fanout's via. `vias` and
+  `length` are the fanout's: the count of its vias and the length of its
+  traces along their middles, in millimetres to the thousandth.
+- `noRoom` is there for a carried net with pads that needed a via and found
+  no place for one, before routing or after the pours: those pads, each
+  once, written as a finding writes a pin, in the order of the layout.
+  Move the parts beside such a pad apart, or turn the part, and check
+  again.
+- `alone` is there for a carried net with pads that the pour does not
+  join, neither by its copper nor through a via: those pads, so written.
+  Each is a piece of its own of the net in `connected`.
+- `apart` is there for a carried net with islands of the pour that join
+  pads of the net and are not one piece with the rest of it: each with the
+  `box` around it, its `area` in square millimetres, and the `pads` its
+  piece of the net holds, which no copper joins to the others: traces of
+  other nets cut the plane there. The rest of the net is its piece with the
+  most pads, the earlier in the layout of two with as many. Its `box` is a
+  `region` to picture.
+- None of these changes what `ok` says: a carried net that is not one piece
+  is a finding of `connected`, as any net is.
 
 ## Printed lines
 
@@ -1476,7 +1639,9 @@ the board the check passed. (Decided 2026-11-29, D166.)
   factory's `Edge_Cuts.gbr` draws, as lines on `Edge.Cuts`: a round corner
   is the same short lines, within 0.002 mm of the arc.
 - **The copper**: each trace as segments of its width on its side, and
-  each via with its pad and drill through both sides.
+  each via with its pad and drill through both sides. The fanout of a
+  carried net is copper of its net among them, its vias as vias and its
+  traces as segments.
 - **The pours** are KiCad's zones, one for each pour of the file, after the
   copper: its net, its layer or both copper layers for `both`, its
   `clearance` as the zone's, its thermal as the zone's gap and spoke width
@@ -1496,8 +1661,23 @@ the board the check passed. (Decided 2026-11-29, D166.)
   connection to the zones, so that KiCad's own fill of the zone leaves it
   as BaseHalf's fill does, and KiCad's check, which asks two spokes of a
   pad that a zone joins, holds it to nothing a zone gives it; its traces
-  join it (D175). KiCad 10.0.7's own fill gave pad 2 of C7 of the trial
-  board one spoke where it had none.
+  join it (D175), or for a carried net its fanout. KiCad 10.0.7's own fill
+  gave pad 2 of C7 of the trial board one spoke where it had none. So has
+  every other pad of a pour's net with copper on the pour's side that lies
+  within the zone's outline and that none of the pours of its net touches,
+  also one that does not lie in the pour, whose neighbours leave no room
+  for it (D177): KiCad's own fill of the sensor of D175 with `GND` carried
+  gave pad 21 of its chip one spoke from the copper of the top under the
+  chip, which the fanout's vias there keep, where BaseHalf's fill, held to
+  the pour's clearance from the pins beside it, gives none. A pad with a
+  hole that a pour joins on one side keeps its connection, which is one for
+  all of a pad's sides in KiCad, also where a pour of its net on the other
+  side leaves it; the rules beside the project then give it no connection
+  to the zones of that side's layer alone (below), so that KiCad's own fill
+  leaves it there too. A pour that
+  carries its net is a zone as any: KiCad joins a via to a zone of its net
+  solid, as BaseHalf's fill runs over it, so the fanout's vias are joined
+  by BaseHalf's fill and by KiCad's own.
 - **The same board gives the same bytes**: no time is written, each
   identifier is made from the name of what it identifies (the part, the
   pad, the piece of copper), every number is given to the millionth of a
@@ -1549,8 +1729,22 @@ check holds the net's traces to it:
   that a trace is of the class, `A.NetClass == 'Width 0.3 mm'`, and whose
   constraint is the least `track_width`, `0.3mm`; it begins with `(version
   1)`.
-- A board whose nets ask no width of their own writes no class and no
-  rules file: the same two files as before D175, byte for byte.
+- **The sides of a pad** (D177). After the rules of the classes, the same
+  file has a rule for each pad with a hole that a pour of its net joins on
+  one side and that a pour of its net on the other side, whose zone it lies
+  in, does not touch: on that side's layer, `(layer "F.Cu")`, the pads of
+  its part and number, `A.memberOfFootprint('J1') && A.Pad_Number == '1'`,
+  have no connection to the zones, `zone_connection none`. A number that
+  several pads of a part share has the rule only where no pad of it is
+  joined on that side. KiCad 10.0.7's own fill of the measured board with
+  `GND` carried by the bottom and poured on the top gave pad 1 of its
+  socket's shield one spoke on the top, which BaseHalf's fill leaves, and
+  its check found `starved_thermal`; with the rule, it finds nothing of it.
+  The condition is KiCad's own words for a pad of a footprint; the rule
+  of `A.Parent.Reference` is not taken by KiCad 10.0.7.
+- A board whose nets ask no width of their own and that has no such pad
+  writes no class and no rules file: the same two files as before D175,
+  byte for byte.
 
 How the format was established, since KiCad's documentation of its formats
 is the one of KiCad 6 and 7: from KiCad's source (`pcbnew/pcb_io/kicad_sexpr/`
@@ -1817,7 +2011,11 @@ world's card and in the world view
   `basehalfBoardKicadFootprint.ts`, and the board and the project in
   `basehalfBoardKicadBoard.ts`. So is how a pour is made, in
   `basehalfBoardPours.ts`, which asks the module only for the operations on
-  polygons; the check does not ask it at all. So is what is printed, the
+  polygons; the check does not ask it at all. So is the fanout of a carried
+  net, where its vias go and what the router is told of them, in
+  `basehalfBoardFanout.ts`, which asks no library: the module turns each
+  via and trace it is given into what the router keeps clear of. So is
+  what is printed, the
   width and the cut of the printed lines and the pad a footprint marks, in
   `basehalfBoardPrintedLines.ts`, which the layout asks, so that the module
   writes the lines it is given. The sizes BaseHalf gives a plain
@@ -1836,10 +2034,11 @@ world's card and in the world view
   `extensions/basehalf/board-worker-src/`, built into
   `extensions/basehalf/board-worker-out/boardWorker.js` (124 KiB on
   2026-11-29, 137 KiB with the pours, 164 KiB with the currents of a run
-  and `holeGap`, 168 KiB with the printed lines, and 184 KiB with D173 and
-  D175). It holds BaseHalf's
+  and `holeGap`, 168 KiB with the printed lines, 184 KiB with D173 and
+  D175, and 193 KiB with D177). It holds BaseHalf's
   own part of the engine, the reader with the reader of KiCad footprint
-  files, the layout with the printed lines, how a pour is made, the check,
+  files, the layout with the printed lines, how a pour is made, the fanout
+  of a carried net, the check,
   the picture, and the circuit and the runner of a board that is run, and
   loads the bundle of the libraries when the window starts it. What it
   does with a build and with a run is in
@@ -1894,6 +2093,13 @@ world's card and in the world view
   more with the default rules; a via of the pad's own net may touch the
   pad, which leaves the two rings. Where that is less than `holeGap`, the
   check finds the via.
+- What the engine gives the router of a carried net (D177): the nets it
+  routes leave the carried net out, and its fanout is given as obstacles of
+  the carried net's own, which no connection names: each via a circle of its
+  pad on both sides, and each trace a rectangle as long as the trace with
+  its two round ends and as wide as it, turned with it. The pads of the
+  carried net stay obstacles of its net, as before. The router's distances
+  from an obstacle are those it keeps from a pad.
 - A board as a solid for a world
   ([a board in a world](worlds.md#a-board-in-a-world)) is made in
   `platform/basehalfBoards/common/basehalfBoardSolid.ts`, as the steps of
@@ -1908,7 +2114,11 @@ world's card and in the world view
 - A board of more than 200 parts, 300 nets, or 16 pours is refused with
   those numbers, until a larger one was measured.
 - A pour takes its time after routing, within the build: it is measured in
-  [verification](#verification).
+  [verification](#verification). So does the fanout of a carried net,
+  before routing and after the pours, and the pours made again after it;
+  the router takes less for a board whose net a pour carries.
+- One pour carries a net, and a side carries one net: no plane is joined
+  to another by vias of its own, and no net is carried by two sides.
 - Routing a board is given 60 seconds; a board that takes longer is reported
   with the nets that were not finished.
 - One window builds one board at a time, in a worker, and the newest change
@@ -2078,6 +2288,43 @@ world's card and in the world view
     KiCad 10's check finds a trace of such a net that is made narrower, and
     reads each net's class as the project gives it. A board whose nets ask
     no width writes the same files as before.
+36. On a board written by hand whose `GND` a pour of the bottom carries, no
+    trace of `GND` is routed; each pad of `GND` without a hole on the top
+    has a via beside it, at least `clearance` and 0.01 mm from every pad and
+    `holeGap` from every hole, joined to it by a trace of the net's width
+    from its middle; a pad with a hole and a pad of the bottom have none;
+    the net is connected through the pour, the board is `ok`, and `carried`
+    counts its pads, those the pour joins, those its vias join, the vias,
+    and the length of their traces. The router is given each via and trace,
+    and keeps clear of them.
+37. A pad of a carried net whose neighbours leave no place for a via is in
+    `noRoom` and `alone`, is a piece of its own of the net, and the board is
+    not `ok`. A pad on the pour's side that the pour does not reach gets its
+    via after the pours, in an island of the pour, and is joined.
+38. A plane cut by a slot of traces of other nets into two islands that
+    each join pads of the carried net: the net is not connected, and
+    `apart` gives the island cut off with its box, its area, and its pads.
+39. A pour that carries its net on both sides or within an outline, a net
+    carried by two pours, a side that carries two nets, and a `carries` that
+    is not true or false are errors of the file at the pour's `carries`.
+40. Through the command, the trial board of D166 and the sensor of D175
+    with `GND` carried by a pour of the bottom are `ok`, are pictured, and
+    go out to a factory and to KiCad; KiCad 10's check of their KiCad
+    boards, with BaseHalf's fill and with KiCad's own, finds nothing
+    unconnected and no violation that it does not find of the same boards
+    with `GND` routed. The router draws fewer vias and less copper for each
+    than with `GND` routed.
+41. A board without a carried net reports, pictures, and writes its factory
+    files as it did before D177, byte for byte; the tests of pours and of
+    the engine hold the copper they held.
+42. In the KiCad board, a pad of a pour's net on the pour's side within its
+    zone that no pour of its net touches has `(zone_connect 0)`, also one
+    that does not lie in the pour, and no pad that a pour touches has it; a
+    pad with a hole that the pour of one side joins and that of the other
+    leaves has a rule of KiCad's in `main.kicad_dru` that gives it no
+    connection to the zones of the other side's layer. KiCad 10's check of
+    the measured board and of the sensor of D175, each with `GND` carried
+    and poured on the top, finds no `starved_thermal` with KiCad's own fill.
 
 ## Verification
 
@@ -2369,6 +2616,92 @@ world's card and in the world view
   above), and finds the four pads of the socket near its own holes as
   before; the trial board of D166 so exported has nothing, with KiCad's
   fill and with BaseHalf's.
+- Unit tests of the reader of `carries` with each error; of the check and
+  the report on copper written by hand: a carried net joined through the
+  pour and through vias, a pad left alone, and an island cut off, with
+  `carried` (criteria 37 to 39); and of a board without a carried net,
+  whose report has no `carried` (criterion 41).
+- Tests with the bundle loaded, of the fanout on a board written by hand
+  whose `GND` a pour of the bottom carries: the place of each via against
+  every rule, no via for a pad with a hole or on the bottom, what the router
+  is given, the board `ok` through the command (criterion 36); a pad whose
+  neighbours leave no place; a pad of the bottom that the pour does not
+  reach, joined after the pours; a slot that cuts the plane (criteria 37
+  and 38). Through the command, the trial board of D166 and the sensor of
+  D175 with `GND` carried by a pour of the bottom (criterion 40); the KiCad
+  board of a pad that does not lie in the pour (criterion 42); and the
+  tests of pours and of the engine as they were, with the copper they had
+  (criterion 41).
+- Measured on 2026-11-29 on one machine, the copper the router drew with
+  `GND` routed and with it carried by a pour of the bottom, and the
+  fanout's:
+
+  | Board | `GND` routed: vias, traces | carried: the router's | the fanout's |
+  | --- | --- | --- | --- |
+  | Trial board of D166 | 12, 229.135 mm | 1, 109.383 mm | 10, 9.55 mm |
+  | Sensor of D175 | 31, 474.723 mm | 18, 318.016 mm | 20, 20.05 mm |
+  | Measured board | 20, 256.587 mm | 8, 149.723 mm | 10, 9.75 mm |
+
+  (The trial board without pours, and with a pour of the bottom that does
+  not carry; the sensor and the measured board with `GND` poured on both
+  sides, and carried by the bottom with `GND` poured on the top.) The
+  router drew 52, 33, and 42 percent less copper, and the board has 48, 29,
+  and 38 percent less with its fanout; it has 11, 38, and 18 vias in all
+  where it had 12, 31, and 20, the fanout's one beside each pad of ground
+  of the top. The same boards with every part moved by up to 0.3 mm at
+  random, 16 of each: the router drew on average 110.8 mm and 3.0 vias of
+  the trial board where it drew 221.9 mm and 11.1 with `GND` routed, 313.3
+  mm and 18.9 of the sensor where 464.0 and 31.3, and 147.7 mm and 9.3 of
+  the measured board where 258.8 and 16.9.
+- Measured the same day, the median of five builds in one process after a
+  first, on a machine that another task kept busy (a load of 20 to 27):
+  the trial board took 1.90 s with `GND` carried (routing 1.71, the pour
+  0.14, the fanout 0.012) where it took 2.44 s with the same pour not
+  carrying it (routing 2.24, the pour 0.17); the sensor 1.54 s (routing
+  0.74, the pours 0.69, the fanout 0.029) where 3.70 s with `GND` routed and
+  poured on both sides (routing 2.78, the pours 0.80); the measured board
+  0.71 s where 0.98 s. No board needed a via after the pours, so none was
+  poured twice. A carried net takes the fanout's 12 to 29 ms, and saves
+  from a quarter of a second to two seconds of routing.
+- How often the boards come out `ok`, on the 16 boards of each moved at
+  random: with `GND` carried, 10 of the trial board, 16 of the sensor, 16
+  of the measured board, and 15 of the sensor with the plane of the bottom
+  alone; with `GND` routed, 8, 16, and 16. Every board of these that is not
+  `ok` is so for the router's own copper, which the check found: on the
+  trial board a via the router laid in a fine pin of its socket (`CC1` or
+  `CC2`), 0.04 to 0.06 mm from the pins beside it, and with `GND` routed a
+  trace across the socket's pins or 0.011 to 0.016 mm from one, a via
+  0.063 mm from a pin, and a trace 0.247 mm from the socket's hole; on the
+  sensor with the plane alone two vias of `RESET` laid over each other. No pad was left alone and no plane cut through in any.
+  Room about each via on the pour's side given to the router, the via
+  grown by the pour's clearance and width less the board's clearance, made
+  39 of the 48 boards of the three `ok` where 42 were without it, and the
+  pour reached every via either way; room about each via when it is
+  placed, the pour's clearance and width from the pads of other nets on the
+  pour's side, gave the same copper on each of 64 boards. Neither is done.
+- By hand, with KiCad 10.0.7 on 2026-11-29, criterion 40: `kicad-cli pcb
+  drc --format json --severity-all --units mm`, without `--refill-zones`
+  and with it, of the KiCad boards of the trial board of D166 with `GND`
+  carried by a pour of the bottom, and of the sensor of D175 with `GND`
+  carried by the bottom and poured on the top, and with the plane alone:
+  nothing unconnected and no violation, with BaseHalf's fill and with
+  KiCad's own, as of the same boards with `GND` routed. Before the
+  connection to zones of criterion 42, KiCad's own fill of the sensor with
+  `GND` carried gave pad 21 of `U2` one spoke from the copper of the top
+  under the chip, which the fanout's vias of pads 3 and 5 keep, and its
+  check found `starved_thermal` there; BaseHalf's fill gives that pad no
+  spoke, as no room is left at the pour's clearance between the pins beside
+  it. The KiCad board of the sensor with `GND` routed has `(zone_connect 0)`
+  on pads 3, 5, and 21 of `U2` since, beside the five pads of `unreached`,
+  and its rules a rule for pad 1 of the header `J2` on the bottom, which
+  the pour of the top joins and that of the bottom leaves; KiCad's check of
+  it finds nothing, as before. The measured board with `GND` carried by the
+  bottom and poured on the top: KiCad's own fill gave pad 1 of its socket's
+  shield one spoke on the top, which the plane of the bottom joins and
+  BaseHalf's fill of the top leaves, and its check found `starved_thermal`;
+  with the rule for that pad on the top, it finds what it finds of the board
+  with `GND` routed, the four pads of the socket near the socket's own holes,
+  with either fill, and so with the plane alone.
 
 ## Unresolved
 
@@ -2395,22 +2728,35 @@ world's card and in the world view
 - An area of a footprint that keeps copper out, as under the antenna of a
   module: the router and the check would need such areas.
 - Reading a KiCad board back as a board file, which this part does not do.
-- Leaving a net to its pour: a net whose pads a pour joins is still routed,
-  so a ground plane adds copper to the traces of `GND` and replaces none.
-  Whether the router leaves out a net, or the pins of a net, that a pour
-  will join, and how the check then tells a pad joined by the pour from one
-  left alone. A pad in `unreached` would then be joined by nothing, and
-  would be found as a net that is not connected; until then `unreached` is
-  what says that the plane does not reach a pad.
+- A plane cut by the traces of other nets: the router has no cost for a
+  side, so it draws traces on the plane's side as readily as on the other,
+  and the check finds a plane cut through as `apart`. Whether the router is
+  asked to keep to the other side, or the cut pieces are joined by traces
+  of the carried net drawn after the pours.
+- A net carried by both sides, or by a pour within an outline: each needs
+  vias that join the pours of the net to one another, which this part does
+  not lay.
+- One via for two pads of a carried net side by side, and a via in a pad,
+  which wants a via filled and capped: each pad has a via of its own beside
+  it.
+- A pad of a part that hangs over the board's edge whose middle is nearer
+  the edge than `edge`: its fanout's trace starts there and would be too
+  near the edge, so it has no place and is in `noRoom`.
+- The router's own copper at fine pins: on the trial board of D166 moved at
+  random it laid a via in a pin of the socket's `CC1` or `CC2`, 0.04 to
+  0.06 mm from the pins beside it, on 6 of 16 boards with `GND` carried,
+  and drew a trace or a via across or beside the socket's pins or its hole
+  on 8 of the 16 with `GND` routed. The check finds each; whether the
+  engine asks the router otherwise at such pins.
 - Vias that stitch the pours of two sides together, and vias the engine
   puts down to join an island to the rest of its net.
 - A pour of hatched copper, an area that keeps copper out, and a pour of
   another net inside a hole of an earlier pour that the earlier one does
   not reach.
-- A pad of `unreached` with a hole, which a pour of the other side joins:
-  KiCad's connection to a zone is one for all of a pad's layers, so such a
-  pad keeps it, and KiCad's own fill may give it spokes on the side where
-  BaseHalf's gives none.
+- Of a number that several pads of a part share, where a pour joins one of
+  them on a side and leaves another: the rule of KiCad's for a side names
+  the pads of a number, so no rule is written, and KiCad's own fill may give
+  the pad it leaves spokes on that side where BaseHalf's gives none.
 - How a header of three or more rows and columns is numbered, and whether
   the libraries' connectors with rows of their own (`rj45`,
   `mountedpcbmodule`) are numbered as their makers number them.

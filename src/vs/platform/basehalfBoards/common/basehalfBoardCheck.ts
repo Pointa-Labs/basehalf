@@ -52,6 +52,39 @@ export interface IBaseHalfBoardCheck {
 	 * pad is joined by its net's traces, which `connected` holds.
 	 */
 	readonly pours?: readonly (readonly number[])[];
+	/**
+	 * For a board with pours: for each pour's copper, in the order of the
+	 * copper's `pours`, the pads of its net that its copper touches, by their
+	 * place in the layout's `pads`. The KiCad board gives every other pad of
+	 * the net on the pour's side within its zone no connection to the zones
+	 * (Boards, "A KiCad board").
+	 */
+	readonly joined?: readonly (readonly number[])[];
+	/**
+	 * For a board with a carried net: for each pour that carries its net, how
+	 * the pads of the net are joined to its copper (Boards, "A net carried by
+	 * its pour", D177). No finding either: a pad left alone, or an island
+	 * cut off, leaves the net in pieces, which `connected` holds.
+	 */
+	readonly carried?: readonly IBaseHalfBoardCarriedCheck[];
+}
+
+/** How the pads of a carried net are joined to the copper of the pour that carries it, each pad by its place in the layout's `pads`. */
+export interface IBaseHalfBoardCarriedCheck {
+	/** The place of the pour's copper in the copper's `pours`. */
+	readonly copper: number;
+	/** The pads that the pour's copper touches. */
+	readonly byPour: readonly number[];
+	/** The pads joined to the pour's copper through other copper of the net: their vias. */
+	readonly byVias: readonly number[];
+	/** The pads that no copper joins to the pour's. */
+	readonly alone: readonly number[];
+	/**
+	 * The islands of the pour that are not one piece with the rest of the
+	 * net, its piece with the most pads: each by its place in the islands of
+	 * the pour's copper, with the pads of the net in its piece.
+	 */
+	readonly apart: readonly { readonly island: number; readonly pads: readonly number[] }[];
 }
 
 /** One piece of copper: a pad, a trace, a via, or an island of a pour. */
@@ -180,11 +213,15 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 	}
 	// Each island of a pour is a piece, which asks the pour's own clearance of copper of other nets, and the larger of
 	// that and the board's `edge` of the edge and of a hole (Boards, "Pours").
+	// The piece of each island of each pour's copper, by the place of the copper in `pours`.
+	const islandPieces: number[][] = [];
 	(copper.pours ?? []).forEach((poured, index) => {
 		const pour = layout.pours?.[poured.pour];
 		const asked = Math.max(clearance, pour?.clearance ?? clearance);
+		islandPieces.push([]);
 		for (const island of poured.islands) {
 			const sides = new BaseHalfBoardPolygonSides(island);
+			islandPieces[index].push(pieces.length);
 			pieces.push(piece({
 				kind: 'pour', label: `The pour of the net "${poured.net}"`, owner: poured.net, net: poured.net, part: undefined, sides: [poured.side],
 				shapes: sides.sides.map(side => side.shape), overEdge: false, pad: undefined, island: { sides, copper: index }, clearance: asked, edge: Math.max(edge, asked)
@@ -374,7 +411,52 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 	};
 	// The pads of a pour's net that lie in it and that its copper does not touch: what the report says of each pour.
 	const unreached = copper.pours?.map((poured, index) => poured.pads.filter(pad => !joined.get(index)?.has(pad)));
-	return { nets, findings, extents: { top: extent('top'), bottom: extent('bottom') }, ...unreached ? { pours: unreached } : {} };
+	// How the pads of each carried net are joined to the pour that carries it (D177).
+	const carried: IBaseHalfBoardCarriedCheck[] = [];
+	(copper.pours ?? []).forEach((poured, index) => {
+		if (!layout.pours?.[poured.pour]?.carries) {
+			return;
+		}
+		const pads = layout.nets.find(net => net.name === poured.net)?.pads ?? [];
+		const touched = joined.get(index) ?? new Set<number>();
+		const roots = new Set(islandPieces[index].map(one => find(one)));
+		// The piece of the net with the most pads is the rest of it; of two with as many, the one of the earlier pad.
+		const sizes = new Map<number, number>();
+		for (const pad of pads) {
+			sizes.set(find(pad), (sizes.get(find(pad)) ?? 0) + 1);
+		}
+		let main: number | undefined;
+		for (const pad of pads) {
+			const root = find(pad);
+			if (main === undefined || sizes.get(root)! > sizes.get(main)!) {
+				main = root;
+			}
+		}
+		const apart: { island: number; pads: number[] }[] = [];
+		islandPieces[index].forEach((one, island) => {
+			const root = find(one);
+			const piecePads = pads.filter(pad => find(pad) === root);
+			if (root !== main && piecePads.length > 0) {
+				apart.push({ island, pads: piecePads });
+			}
+		});
+		carried.push({
+			copper: index,
+			byPour: pads.filter(pad => touched.has(pad)),
+			byVias: pads.filter(pad => !touched.has(pad) && roots.has(find(pad))),
+			alone: pads.filter(pad => !roots.has(find(pad))),
+			apart
+		});
+	});
+	// The pads of each pour's net that its copper touches.
+	const touchedPads = copper.pours?.map((poured, index) => {
+		const pads = layout.nets.find(net => net.name === poured.net)?.pads ?? [];
+		return pads.filter(pad => joined.get(index)?.has(pad));
+	});
+	return {
+		nets, findings, extents: { top: extent('top'), bottom: extent('bottom') },
+		...unreached ? { pours: unreached } : {}, ...touchedPads ? { joined: touchedPads } : {}, ...carried.length > 0 ? { carried } : {}
+	};
 }
 
 /** A hole drilled through the board, as the distance between holes is measured. */
