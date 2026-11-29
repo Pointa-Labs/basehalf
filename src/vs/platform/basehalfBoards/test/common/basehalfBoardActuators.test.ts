@@ -1,0 +1,188 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { baseHalfBoardBridgeOutputs, baseHalfBoardEncoderContacts, baseHalfBoardMicrostepsOf, baseHalfBoardMotorFigures, baseHalfBoardServoAngle, followBaseHalfBoardMotor } from '../../common/basehalfBoardActuators.js';
+import { BaseHalfBoardModel } from '../../common/basehalfBoardCircuit.js';
+import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
+import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
+import { runBaseHalfBoard, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
+import { circuitOf, playedChip } from './basehalfBoardTestPlayed.js';
+import { testFootprints } from './basehalfBoardTestFootprints.js';
+
+suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	const motor = baseHalfBoardMotorFigures({ is: 'motor' });
+	const rpm = (turnsASecond: number) => Math.round(turnsASecond * 60 * 1e3) / 1e3;
+	const chip: BaseHalfBoardModel = { is: 'chip', chip: 'atmega328p', clock: 1_000_000, firmware: undefined };
+
+	test('a DC motor of the defaults: its winding, what its turning makes, and its speed on 6 V and on 3 V', () => {
+		// 6 V over 1 A is 6 ohms; at 200 rpm, 3.333 turns a second, it makes 6 V less 0.1 A times 6 ohms.
+		assert.deepStrictEqual([motor.ohms, Number(motor.perTurn.toFixed(9))], [6, 1.62]);
+		assert.strictEqual(rpm(followBaseHalfBoardMotor(motor, 0, 6, 2).speed), 200);
+		// On 3 V: (3 - 0.6) / 1.62 turns a second.
+		assert.strictEqual(rpm(followBaseHalfBoardMotor(motor, 0, 3, 2).speed), 88.889);
+		// It gains 63% of the way in its time constant: 200 times (1 - 1/e).
+		assert.strictEqual(rpm(followBaseHalfBoardMotor(motor, 0, 6, 0.05).speed), 126.424);
+		// Followed in pieces, it is where it is followed in one.
+		let speed = 0, turns = 0;
+		for (let piece = 0; piece < 50; piece++) {
+			const went = followBaseHalfBoardMotor(motor, speed, 6, 0.001);
+			speed = went.speed;
+			turns += went.turns;
+		}
+		const whole = followBaseHalfBoardMotor(motor, 0, 6, 0.05);
+		assert.ok(Math.abs(speed - whole.speed) < 1e-12 && Math.abs(turns - whole.turns) < 1e-12);
+	});
+
+	test('a DC motor that coasts slows by its no-load current and stops; below its friction it does not start; held, it pushes', () => {
+		// 0.6 V of friction over 1.62 V a turn a second and 0.05 s: 7.407 turns a second each second.
+		const coasting = followBaseHalfBoardMotor(motor, 200 / 60, undefined, 0.1);
+		assert.strictEqual(rpm(coasting.speed), 155.556);
+		const stopped = followBaseHalfBoardMotor(motor, 200 / 60, undefined, 2);
+		assert.deepStrictEqual([stopped.speed, Number(stopped.turns.toFixed(9))], [0, 0.75]);
+		assert.deepStrictEqual(followBaseHalfBoardMotor(motor, 0, 0.5, 1), { speed: 0, turns: 0, pushing: false });
+		assert.deepStrictEqual(followBaseHalfBoardMotor(motor, 0, 6, 0.01, 1), { speed: 0, turns: 0, pushing: true });
+		const away = followBaseHalfBoardMotor(motor, 0, -6, 0.01, 1);
+		assert.ok(away.turns < 0 && away.speed < 0 && !away.pushing);
+		// Driven the other way, it slows through 0 and turns back.
+		assert.ok(followBaseHalfBoardMotor(motor, 200 / 60, -6, 1).speed < -3.3);
+	});
+
+	test('a bridge follows its truth table: both low coast, one high turns, both high brake, and nothing while it is not enabled', () => {
+		assert.deepStrictEqual([
+			baseHalfBoardBridgeOutputs(false, false, true), baseHalfBoardBridgeOutputs(true, false, true),
+			baseHalfBoardBridgeOutputs(false, true, true), baseHalfBoardBridgeOutputs(true, true, true), baseHalfBoardBridgeOutputs(true, false, false)
+		], [['input', 'input'], ['high', 'low'], ['low', 'high'], ['low', 'low'], ['input', 'input']]);
+	});
+
+	test('a step driver takes its microsteps from its MS pins by the A4988\'s table; a servo goes by its pulse; an encoder closes A and then B', () => {
+		const table = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 0, 1], [1, 0, 1], [0, 1, 1]].map(([a, b, c]) => baseHalfBoardMicrostepsOf(!!a, !!b, !!c));
+		assert.deepStrictEqual(table, [1, 2, 4, 8, 16, 16, 16, 16]);
+		// 1,472 microseconds is what most firmware sends for 90 degrees.
+		assert.deepStrictEqual([baseHalfBoardServoAngle([544, 2400], 180, 1472), baseHalfBoardServoAngle([544, 2400], 180, 544), baseHalfBoardServoAngle([544, 2400], 180, 2600), baseHalfBoardServoAngle([544, 2400], 180, 200)], [90, 0, 180, undefined]);
+		assert.deepStrictEqual([0, 0.25, 0.5, 0.75, 1, -0.25].map(cycles => baseHalfBoardEncoderContacts(cycles)), [[false, false], [true, false], [true, true], [false, true], [false, false], [false, true]]);
+	});
+
+	test('through a bridge of 0.18 ohms a switch from 6 V, a motor draws 0.943 A at rest and comes to 198.7 rpm', () => {
+		const circuit = circuitOf({
+			J1: [{ is: 'supply', volts: new Map([['V', 6], ['GND', 0]]) }, { V: '6V', GND: 'GND' }],
+			J2: [{ is: 'supply', volts: new Map([['V', 5], ['GND', 0]]) }, { V: '5V', GND: 'GND' }],
+			U1: [chip, { VCC: '5V', GND: 'GND', PD5: 'IN1', PD6: 'IN2' }],
+			U2: [{ is: 'bridge' }, { IN1: 'IN1', IN2: 'IN2', OUT1: 'A', OUT2: 'B', VM: '6V', GND: 'GND' }],
+			M1: [{ is: 'motor' }, { 1: 'A', 2: 'B' }]
+		});
+		const played = playedChip(['PD5', 'PD6'], 1000, (cycle, io) => {
+			if (cycle === 0) {
+				io.set('PD5', 'high');
+				io.set('PD6', 'low');
+			}
+		});
+		const report = runBaseHalfBoard(circuit, new Uint8Array(2), played, { for: 2, presses: [] });
+		// 6 V over the motor's 6 ohms and the bridge's two switches: 6 / 6.36 A at the start; at its speed it carries its 0.1 A,
+		// which leaves it 5.964 V and (5.964 - 0.6) / 1.62 turns a second.
+		assert.deepStrictEqual(report.currents?.parts?.['M1'], { amps: 0.943, at: 0 });
+		const turned = report.actuators?.['M1'] as { is: string; turns: number; rpm: number; most: { rpm: number }; turning: unknown };
+		assert.deepStrictEqual([turned.is, turned.rpm, turned.most.rpm, turned.turning], ['motor', 198.7, 198.7, [[0.001, 2]]]);
+		assert.deepStrictEqual(report.findings, []);
+		// Alone, a board's actuators are free: it turned 2 s at its speed, less what it took to come to it, its time constant
+		// lengthened by the bridge: 3.311 x (2 - 0.05 x 6.36 / 6) turns.
+		assert.ok(Math.abs(turned.turns - 3.31111 * (2 - 0.05 * 6.36 / 6)) < 0.01, String(turned.turns));
+	});
+
+	test('the bridge\'s outputs in the circuit: forward, back, brake, coast, and open while its EN is low', () => {
+		const circuit = circuitOf({
+			J1: [{ is: 'supply', volts: new Map([['V', 5], ['GND', 0]]) }, { V: '5V', GND: 'GND' }],
+			U1: [chip, { VCC: '5V', GND: 'GND', PD5: 'IN1', PD6: 'IN2', PD7: 'EN' }],
+			U2: [{ is: 'bridge' }, { IN1: 'IN1', IN2: 'IN2', OUT1: 'A', OUT2: 'B', VM: '5V', GND: 'GND', EN: 'EN' }]
+		});
+		const levels: string[] = [];
+		const states: [string, string, string][] = [['high', 'low', 'high'], ['low', 'high', 'high'], ['high', 'high', 'high'], ['low', 'low', 'high'], ['high', 'low', 'low']];
+		const runner = startBaseHalfBoardRun(circuit, new Uint8Array(2), playedChip(['PD5', 'PD6', 'PD7'], 1000, (cycle, io) => {
+			const step = states[cycle / 1000];
+			if (step) {
+				io.set('PD5', step[0] as 'high');
+				io.set('PD6', step[1] as 'high');
+				io.set('PD7', step[2] as 'high');
+			}
+		}));
+		for (let step = 0; step < states.length; step++) {
+			runner.advance(step / 1000 + 0.0005);
+			levels.push(`${runner.level('A')} ${runner.level('B')}`);
+		}
+		assert.deepStrictEqual(levels, ['high low', 'low high', 'low low', 'none none', 'none none']);
+		runner.report();
+	});
+
+	test('a stepper moves a microstep at each rising edge of STEP while enabled, in DIR, by its pins of microsteps', () => {
+		const board = (ms: Record<string, string>) => circuitOf({
+			J1: [{ is: 'supply', volts: new Map([['V', 12], ['L', 5], ['GND', 0]]) }, { V: '12V', L: '5V', GND: 'GND' }],
+			U1: [chip, { VCC: '5V', GND: 'GND', PD2: 'STEP', PD3: 'DIR', PD4: 'EN' }],
+			U2: [{ is: 'stepper' }, { STEP: 'STEP', DIR: 'DIR', EN: 'EN', VM: '12V', GND: 'GND', ...ms }]
+		});
+		// 30 rising edges a millisecond apart: 10 forward, 10 back, and 10 with EN high.
+		const played = playedChip(['PD2', 'PD3', 'PD4'], 500, (cycle, io) => {
+			const edge = Math.floor(cycle / 1000);
+			io.set('PD3', edge < 10 ? 'high' : 'low');
+			io.set('PD4', edge >= 20 ? 'high' : 'low');
+			io.set('PD2', cycle % 1000 === 0 && edge < 30 ? 'high' : 'low');
+		});
+		const full = runBaseHalfBoard(board({}), new Uint8Array(2), played, { for: 0.05, presses: [] });
+		assert.deepStrictEqual(full.actuators?.['U2'], { is: 'stepper', microsteps: 1, steps: { forward: 10, back: 10 }, turns: 0, fastest: { hertz: 1000, at: 0 }, ignored: 10 });
+		// MS1, MS2, and MS3 held high by the supply make a sixteenth.
+		const sixteenth = runBaseHalfBoard(board({ MS1: '5V', MS2: '5V', MS3: '5V' }), new Uint8Array(2), played, { for: 0.0145, presses: [] });
+		assert.deepStrictEqual((sixteenth.actuators?.['U2'] as { microsteps: number; turns: number }).microsteps, 16);
+		// Ten sixteenths forward and five back, of 200 steps a turn, to a millionth of a turn.
+		assert.strictEqual((sixteenth.actuators?.['U2'] as { turns: number }).turns, Math.round(5 / 3200 * 1e6) / 1e6);
+		// Its driver draws its half an ampere from VM while enabled.
+		assert.deepStrictEqual(full.currents?.parts?.['U2'], { amps: 0.5, at: 0 });
+	});
+
+	test('a servo goes where its pulse sends it at 60 degrees a tenth of a second, from the middle of its travel', () => {
+		const circuit = circuitOf({
+			J1: [{ is: 'supply', volts: new Map([['V', 5], ['GND', 0]]) }, { V: '5V', GND: 'GND' }],
+			U1: [chip, { VCC: '5V', GND: 'GND', PB1: 'SIG' }],
+			S1: [{ is: 'servo' }, { SIG: 'SIG', VCC: '5V', GND: 'GND' }]
+		});
+		// A pulse of 544 microseconds every 20 ms: 0 degrees.
+		const played = playedChip(['PB1'], 8, (cycle, io) => io.set('PB1', cycle % 20000 < 544 ? 'high' : 'low'));
+		const runner = startBaseHalfBoardRun(circuit, new Uint8Array(2), played);
+		runner.advance(0.1);
+		// From 90 at 0.000544 s, at 600 degrees a second: 90 - 600 x (0.1 - 0.000544).
+		assert.strictEqual(Number(runner.actuator('S1')!.angle!.toFixed(6)), 30.3264);
+		runner.advance(0.3);
+		const report = runner.report();
+		assert.deepStrictEqual(report.actuators?.['S1'], { is: 'servo', angle: 0, pulses: 15, width: 544 });
+		// It drew its 0.25 A while it moved.
+		assert.deepStrictEqual(report.currents?.parts?.['S1'], { amps: 0.25, at: 0.000544 });
+	});
+
+	test('each new model reads with the defaults of the specification, and each wrong field is an error at its place', () => {
+		const pads = (count: number) => ({ pads: Array.from({ length: count }, (_, index) => ({ pin: index + 1, at: [index * 2, 0], size: [1, 1] })) });
+		const read = (model: unknown, pins?: Record<string, number>, count = 2) => readBaseHalfBoard(JSON.stringify({ board: 1, outline: { rect: [40, 40] }, parts: [{ name: 'X1', footprint: pads(count), at: [0, 0], ...pins ? { pins } : {}, model }] }), testFootprints);
+		const model = (reading: ReturnType<typeof read>) => reading.board?.parts[0].model;
+		assert.deepStrictEqual(model(read('motor')), { is: 'motor' });
+		assert.deepStrictEqual(model(read({ is: 'motor', volts: 12, rpm: 3000, stall: 2.5, noLoad: 0, seconds: 0.02 })), { is: 'motor', volts: 12, rpm: 3000, stall: 2.5, noLoad: 0, seconds: 0.02 });
+		assert.deepStrictEqual(model(read({ is: 'bridge', ohms: 0.25 }, { IN1: 1, IN2: 2, OUT1: 3, OUT2: 4, VM: 5, GND: 6 }, 6)), { is: 'bridge', ohms: 0.25 });
+		assert.deepStrictEqual(model(read({ is: 'stepper', microsteps: 16 }, { STEP: 1, DIR: 2, VM: 3, GND: 4 }, 4)), { is: 'stepper', microsteps: 16 });
+		assert.deepStrictEqual(model(read({ is: 'servo', pulse: [1000, 2000] }, { SIG: 1, VCC: 2, GND: 3 }, 3)), { is: 'servo', pulse: [1000, 2000] });
+		assert.deepStrictEqual(model(read('mosfet', { G: 1, D: 2, S: 3 }, 3)), { is: 'mosfet' });
+		assert.deepStrictEqual(model(read({ is: 'potentiometer', wiper: 0 }, undefined, 3)), { is: 'potentiometer', wiper: 0 });
+		assert.deepStrictEqual(model(read('encoder', { A: 1, B: 2, C: 3 }, 3)), { is: 'encoder' });
+		const error = (reading: ReturnType<typeof read>) => reading.errors?.map(each => `${each.path}: ${each.message}`);
+		assert.deepStrictEqual(error(read({ is: 'motor', noLoad: 1 })), ['parts[0].model.noLoad: A motor draws less turning free than held: "noLoad", its current with nothing on its shaft, is below "stall", its current with its shaft held, which is 1.']);
+		assert.deepStrictEqual(error(read({ is: 'motor', rpm: 0 })), ['parts[0].model.rpm: "rpm" is larger than 0; it is 0.']);
+		assert.deepStrictEqual(error(read({ is: 'stepper', microsteps: 3 }, { STEP: 1, DIR: 2, VM: 3, GND: 4 }, 4)), ['parts[0].model.microsteps: "microsteps" is the steps of each full step, one of 1, 2, 4, 8, 16, 32, 64, 128, 256; it is 3.']);
+		assert.deepStrictEqual(error(read({ is: 'servo', pulse: [2400, 544] }, { SIG: 1, VCC: 2, GND: 3 }, 3)), ['parts[0].model.pulse: "pulse" is the widths of the pulse in microseconds at the two ends of the servo\'s travel, the lower first, as [544, 2400]; it is [2400, 544].']);
+		assert.deepStrictEqual(error(read({ is: 'potentiometer', wiper: 1.5 }, undefined, 3)), ['parts[0].model.wiper: "wiper" is where the wiper stands, from 0 at pad 1 to 1 at pad 3; it is 1.5.']);
+		assert.deepStrictEqual(error(read('stepper', { STEP: 1, DIR: 2 }, 4)), ['parts[0].model: A stepper needs the pins "VM", "GND", and the part has none of those names: name them in "pins".']);
+		assert.deepStrictEqual(error(read({ is: 'bridge', amps: 1, volts: 3 }, { IN1: 1, IN2: 2, OUT1: 3, OUT2: 4, VM: 5, GND: 6 }, 6))?.map(each => each.split(':')[0]), ['parts[0].model.volts']);
+		// The optional pins are known where the part names them.
+		const circuit = baseHalfBoardCircuitOf(read({ is: 'stepper' }, { STEP: 1, DIR: 2, VM: 3, GND: 4, EN: 5 }, 5).board!);
+		assert.deepStrictEqual([...circuit.parts[0].nodes.keys()], ['STEP', 'DIR', 'VM', 'GND', 'EN']);
+	});
+});

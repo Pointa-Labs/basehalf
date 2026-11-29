@@ -400,7 +400,7 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 			assert.strictEqual(result.exitCode, 1);
 			return (result.output as IReport).error;
 		};
-		const usage = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<file>.step"}, {"fastener": "M3x10 ISO 4762"}, or {"hole": "M3"}.';
+		const usage = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<file>.step"}, {"run": "<file>"}, {"fastener": "M3x10 ISO 4762"}, or {"hole": "M3"}.';
 		assert.strictEqual(await error('check enclosure'), `What follows --world is not JSON. ${usage}`);
 		assert.strictEqual(await error({}), usage);
 		assert.strictEqual(await error({ check: 'a.world.json', export: 'a.world.json' }), usage);

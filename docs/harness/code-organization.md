@@ -91,7 +91,10 @@ history still finds its file.
   engine of worlds imports nothing of boards: a board that is an object of
   a world reaches it as the steps of a solid, which
   `basehalfBoards/common/basehalfBoardSolid.ts` makes, among the files a
-  world uses. Only the command of worlds, in `node/`, imports the loader
+  world uses. The run of a world, which runs the boards it holds, is
+  `basehalfBoards/common/basehalfWorldRun.ts`, beside the run of a board,
+  for the same reason: it takes the world as the reader of worlds gives it,
+  and that reader knows no board (D182). Only the command of worlds, in `node/`, imports the loader
   of the libraries, and loads them when a world names a board; in a
   window, the worker of worlds (`extensions/basehalf/world-engine-src/`)
   reads the text of a board with what makes its solid, and loads the

@@ -10,6 +10,7 @@ import { BaseHalfWorldProfile } from '../../basehalfWorlds/common/basehalfWorldF
 import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
+import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
 import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
@@ -718,7 +719,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS];
+		const kinds = ['supply', 'regulator', 'resistor', 'led', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -731,7 +732,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
 				button: ['between'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware']
 			};
-			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
+			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
 				return undefined;
 			}
@@ -847,6 +848,51 @@ class BoardReader extends BaseHalfWorldFileReader {
 				const drawn = figures(['amps']);
 				return needs(BASEHALF_BOARD_MODEL_PINS.i2c, 'A part on the I2C bus') && !wrong ? { is, address, registers, ...drawn } : undefined;
 			}
+			case 'motor': {
+				// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
+				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds'], ['noLoad']);
+				const stall = given.stall ?? BASEHALF_BOARD_MOTOR.stall;
+				if (!wrong && (given.noLoad ?? BASEHALF_BOARD_MOTOR.noLoad) >= stall) {
+					return this.fail(`${path}.${given.noLoad !== undefined ? 'noLoad' : 'stall'}`, fields!.get(given.noLoad !== undefined ? 'noLoad' : 'stall')!, `A motor draws less turning free than held: "noLoad", its current with nothing on its shaft, is below "stall", its current with its shaft held, which is ${stall}.`);
+				}
+				return needs(BASEHALF_BOARD_MODEL_PINS.motor, 'A motor') && !wrong ? { is, ...given } : undefined;
+			}
+			case 'bridge': {
+				const given = figures(['ohms', 'amps']);
+				return needs(BASEHALF_BOARD_MODEL_PINS.bridge, 'A motor driver') && !wrong ? { is, ...given } : undefined;
+			}
+			case 'mosfet': {
+				const given = figures(['volts', 'ohms', 'amps']);
+				return needs(BASEHALF_BOARD_MODEL_PINS.mosfet, 'A MOSFET') && !wrong ? { is, ...given } : undefined;
+			}
+			case 'stepper': {
+				const given = figures(['steps', 'microsteps', 'amps']);
+				if (!wrong && given.steps !== undefined && !Number.isInteger(given.steps)) {
+					return this.fail(`${path}.steps`, fields!.get('steps')!, `"steps" is the full steps of one turn of the motor, a whole number: 200 for a motor of 1.8 degrees a step; it is ${given.steps}.`);
+				}
+				if (!wrong && given.microsteps !== undefined && !BASEHALF_BOARD_MICROSTEPS.includes(given.microsteps)) {
+					return this.fail(`${path}.microsteps`, fields!.get('microsteps')!, `"microsteps" is the steps of each full step, one of ${BASEHALF_BOARD_MICROSTEPS.join(', ')}; it is ${given.microsteps}.`);
+				}
+				return needs(BASEHALF_BOARD_MODEL_PINS.stepper, 'A stepper') && !wrong ? { is, ...given } : undefined;
+			}
+			case 'servo': {
+				const given = figures(['angle', 'speed', 'amps']);
+				const pulseNode = fields?.get('pulse');
+				const pulse = pulseNode ? this.vec2(pulseNode, `${path}.pulse`) : undefined;
+				if (pulseNode && pulse && !(pulse[0] > 0 && pulse[1] > pulse[0])) {
+					return this.fail(`${path}.pulse`, pulseNode, `"pulse" is the widths of the pulse in microseconds at the two ends of the servo's travel, the lower first, as [544, 2400]; it is [${pulse[0]}, ${pulse[1]}].`);
+				}
+				return needs(BASEHALF_BOARD_MODEL_PINS.servo, 'A servo') && !wrong && (!pulseNode || pulse) ? { is, ...given, ...pulse ? { pulse } : {} } : undefined;
+			}
+			case 'potentiometer': {
+				const given = figures(['ohms', 'wiper'], ['wiper']);
+				if (!wrong && given.wiper !== undefined && given.wiper > 1) {
+					return this.fail(`${path}.wiper`, fields!.get('wiper')!, `"wiper" is where the wiper stands, from 0 at pad 1 to 1 at pad 3; it is ${given.wiper}.`);
+				}
+				return needs(BASEHALF_BOARD_MODEL_PINS.potentiometer, 'A potentiometer') && !wrong ? { is, ...given } : undefined;
+			}
+			case 'encoder':
+				return needs(BASEHALF_BOARD_MODEL_PINS.encoder, 'An encoder') ? { is } : undefined;
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
 				const given = figures(['amps', 'dropout', 'quiescent', 'watts', 'junction', 'enableVolts'], ['dropout', 'quiescent']);

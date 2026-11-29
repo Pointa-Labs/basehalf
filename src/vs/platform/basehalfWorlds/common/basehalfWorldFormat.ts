@@ -245,6 +245,68 @@ export interface IBaseHalfWorld {
 	 */
 	readonly ranges?: ReadonlyMap<string, readonly [number, number]>;
 	readonly objects: readonly IBaseHalfWorldObject[];
+	/**
+	 * What runs the world (docs/specs/world-running.md): the drives that link
+	 * the actuators of its boards to its joints, the senses that set the
+	 * input parts of its boards from them, and the objects that are buttons a
+	 * person presses. Nothing while the file has none of them.
+	 */
+	readonly drives?: readonly IBaseHalfWorldDrive[];
+	readonly senses?: readonly IBaseHalfWorldSense[];
+	readonly controls?: readonly IBaseHalfWorldControl[];
+	/**
+	 * The file's own parameters that are written as expressions, by name, in
+	 * the order of the file, each as its text: those a run works out again
+	 * when a joint they name changes. Nothing while none is, and none that is
+	 * set from outside.
+	 */
+	readonly expressions?: ReadonlyMap<string, string>;
+}
+
+/** A part of a board the world holds, as a drive, a sense, and a control name it: the board's object and the part's name. */
+export interface IBaseHalfWorldBoardPart {
+	/** The name of the object of the world that is the board. */
+	readonly object: string;
+	/** The name of the part in the board file. */
+	readonly part: string;
+}
+
+/** Where a drive, a sense, or a control is in the file. */
+interface IBaseHalfWorldRunEntry {
+	readonly line: number;
+	/** Such as `drives[0]`. */
+	readonly path: string;
+}
+
+/**
+ * A drive (docs/specs/world-running.md, "Drives"): an actuator of a board
+ * moves a joint by `per` of the joint's unit for each turn it turns
+ * forward. A drive that `slips` leaves its actuator free at the joint's ends.
+ */
+export interface IBaseHalfWorldDrive extends IBaseHalfWorldRunEntry {
+	readonly part: IBaseHalfWorldBoardPart;
+	readonly joint: string;
+	readonly per: number;
+	readonly slips: boolean;
+}
+
+/**
+ * A sense (docs/specs/world-running.md, "Senses"): a button closed while a
+ * condition of the joints holds, the wiper of a potentiometer where an
+ * expression puts it, or an encoder turned by as many cycles as an
+ * expression says.
+ */
+export interface IBaseHalfWorldSense extends IBaseHalfWorldRunEntry {
+	readonly part: IBaseHalfWorldBoardPart;
+	readonly is: 'closed' | 'wiper' | 'cycles';
+	/** The condition or the expression, as the file writes it. */
+	readonly text: string;
+}
+
+/** A control (docs/specs/world-running.md, "Controls"): an object of the world that presses a button of a board while it is held. */
+export interface IBaseHalfWorldControl extends IBaseHalfWorldRunEntry {
+	readonly object: string;
+	readonly part: IBaseHalfWorldBoardPart;
 }
 
 /** What is wrong with a world file, at one place of it. */

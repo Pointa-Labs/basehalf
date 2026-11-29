@@ -21,6 +21,7 @@ import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
+import { BASEHALF_WORLD_RUN_FIELDS, runBaseHalfWorldRunCommand } from './basehalfWorldRunCommand.js';
 import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
 import { BaseHalfWorldFlatPiece, IBaseHalfWorldFlatOutline, baseHalfWorldFlatArc, encodeBaseHalfWorldDxf, joinBaseHalfWorldFlatCircles } from '../common/basehalfWorldDxf.js';
 import { varyBaseHalfWorld } from '../common/basehalfWorldVary.js';
@@ -74,8 +75,12 @@ type Request = ISet & (
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly view: BaseHalfWorldView; readonly size: readonly [number, number]; readonly chosen: IChosen; readonly section: ISection | undefined }
 	| { readonly kind: 'export'; readonly file: string; readonly out: string; readonly chosen: IChosen; readonly tolerance: number | undefined; readonly section: ISection | undefined });
 
-/** What reads no world: a fastener by its name, or the holes of a thread (docs/specs/worlds.md, "The command for agents"). */
-type NamedRequest = { readonly kind: 'fastener'; readonly name: string } | { readonly kind: 'hole'; readonly name: string };
+/**
+ * What reads no world: a fastener by its name, or the holes of a thread
+ * (docs/specs/worlds.md, "The command for agents"); and a run of a world,
+ * which its own module reads (docs/specs/world-running.md).
+ */
+type NamedRequest = { readonly kind: 'fastener'; readonly name: string } | { readonly kind: 'hole'; readonly name: string } | { readonly kind: 'run'; readonly fields: Readonly<Record<string, unknown>> };
 
 class RequestError extends Error { }
 
@@ -90,7 +95,7 @@ function sectionOf(cut: unknown): ISection {
 	return { axis: axis as 0 | 1 | 2, at };
 }
 
-const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<file>.step"}, {"fastener": "M3x10 ISO 4762"}, or {"hole": "M3"}.';
+const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<file>.step"}, {"run": "<file>"}, {"fastener": "M3x10 ISO 4762"}, or {"hole": "M3"}.';
 
 /** How much darker the faces a section cuts are drawn than the body they are of. */
 const SECTION_TONE = 0.62;
@@ -126,7 +131,7 @@ function parseRequest(argument: string): Request | NamedRequest {
 		throw new RequestError(USAGE);
 	}
 	const fields = value as Record<string, unknown>;
-	const kinds = (['check', 'picture', 'export', 'fastener', 'hole'] as const).filter(kind => Object.hasOwn(fields, kind));
+	const kinds = (['check', 'picture', 'export', 'run', 'fastener', 'hole'] as const).filter(kind => Object.hasOwn(fields, kind));
 	if (kinds.length !== 1) {
 		throw new RequestError(USAGE);
 	}
@@ -135,12 +140,16 @@ function parseRequest(argument: string): Request | NamedRequest {
 		check: ['check', 'near', 'thin', 'faces', 'gaps', 'set', 'vary'],
 		picture: ['picture', 'out', 'view', 'size', 'objects', 'hide', 'section', 'set'],
 		export: ['export', 'out', 'objects', 'hide', 'tolerance', 'section', 'set'],
+		run: BASEHALF_WORLD_RUN_FIELDS,
 		fastener: ['fastener'],
 		hole: ['hole']
 	};
 	const unknown = Object.keys(fields).find(key => !allowed[kind].includes(key));
 	if (unknown !== undefined) {
 		throw new RequestError(`"${unknown}" does not go with "${kind}". Its fields are ${allowed[kind].map(key => `"${key}"`).join(', ')}.`);
+	}
+	if (kind === 'run') {
+		return { kind, fields };
 	}
 	if (kind === 'fastener' || kind === 'hole') {
 		const name = fields[kind];
@@ -273,6 +282,10 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			return { exitCode: 1, output: { ok: false, error: error.message } };
 		}
 		throw error;
+	}
+	// A run of a world reads the world and its boards, and builds no solid.
+	if (parsed.kind === 'run') {
+		return runBaseHalfWorldRunCommand(parsed.fields, cwd);
 	}
 	// What a fastener is and what the holes of a thread are, without a world.
 	if (parsed.kind === 'fastener') {

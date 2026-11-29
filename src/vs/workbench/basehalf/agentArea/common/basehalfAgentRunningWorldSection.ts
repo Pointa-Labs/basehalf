@@ -1,0 +1,92 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/**
+ * The section of the agent skill about a world that runs
+ * (docs/specs/world-running.md): joints, the actuators of a board, drives,
+ * senses, controls, the command's `run`, and what its report says. It says
+ * what the specification says, in the skill's words; a test holds the
+ * examples to the readers of world files and board files.
+ */
+
+/** The parts of the example's board that the section shows: a bridge, the motor's connector, a start button, and an end switch. */
+export const BASEHALF_AGENT_RUNNING_BOARD_PARTS = [
+	'{ "name": "U2", "footprint": "pinrow6", "at": [14, 12], "value": "DRV8833 carrier",',
+	'  "pins": { "IN1": 1, "IN2": 2, "OUT1": 3, "OUT2": 4, "VM": 5, "GND": 6 }, "model": "bridge" },',
+	'{ "name": "J2", "footprint": "pinrow2", "at": [28, 12], "value": "belt motor", "model": { "is": "motor", "volts": 6, "rpm": 200 } },',
+	'{ "name": "J3", "footprint": "pinrow2", "at": [14, -12], "value": "start button", "model": "button" },',
+	'{ "name": "J4", "footprint": "pinrow2", "at": [28, -12], "value": "end switch", "model": "button" }'
+].join('\n');
+
+/** The world of the example, which the reader of world files reads without an error. */
+export const BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE = [
+	'{',
+	'  "world": 1,',
+	'  "parameters": { "belt": 0, "travel": { "value": 0, "range": [0, 300] } },',
+	'  "objects": [',
+	'    { "name": "parcel", "at": ["travel", 0, 0], "steps": [{ "name": "body", "do": "box", "from": [0, -15, 0], "to": [30, 15, 30] }] },',
+	'    { "name": "startButton", "at": [-30, 40, 0], "steps": [{ "name": "cap", "do": "cylinder", "from": [0, 0, 0], "to": [0, 0, 6], "radius": 6 }] },',
+	'    { "name": "pcb", "board": "conveyor.board.json", "at": [-60, 60, 0] }',
+	'  ],',
+	'  "drives": [',
+	'    { "part": "pcb.J2", "joint": "belt", "per": 40 },',
+	'    { "part": "pcb.J2", "joint": "travel", "per": 40, "slips": true }',
+	'  ],',
+	'  "senses": [{ "part": "pcb.J4", "closed": "travel >= 290" }],',
+	'  "controls": [{ "object": "startButton", "part": "pcb.J3" }]',
+	'}'
+].join('\n');
+
+export const BASEHALF_AGENT_RUNNING_WORLD_SECTION: readonly string[] = [
+	'## Running a world: a machine that works',
+	'',
+	'A world that holds boards runs. Every board runs its firmware, as `run` of a board does; a motor, a stepper, or a servo on a board moves a joint of the world; the world\'s parts follow the joint through their `at` and `turn`; and where the joints come, they close switches and turn knobs of the boards, which the firmware reads. What the machine does is what its firmware does: BaseHalf adds no behaviour of a product. Build a machine from these parts and run it from the command, as you run a test, after every change of its firmware, its boards, or its world.',
+	'',
+	'The parts of a board that moves a belt, as a small example: a bridge, the connector of the belt\'s motor, a start button, and the switch at the belt\'s end. Its nets join the chip\'s `PD5` and `PD6` to `U2.IN1` and `U2.IN2`, `U2.OUT1` and `U2.OUT2` to `J2.1` and `J2.2`, the supply\'s 6 V to `U2.VM`, the chip\'s `PD2` to `J3.1`, and its `PD3` to `J4.1`, the other pins of the button and the switch to the ground; the firmware turns on the pull-ups of `PD2` and `PD3`, drives the bridge when `PD2` reads low, and stops it when `PD3` does.',
+	'',
+	'```json',
+	BASEHALF_AGENT_RUNNING_BOARD_PARTS,
+	'```',
+	'',
+	'And the world it moves, `conveyor.world.json`:',
+	'',
+	'```json',
+	BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE,
+	'```',
+	'',
+	'- **Joints.** A parameter with a `range` is a joint: the travel between its mechanical ends, `"x": { "value": 120, "range": [0, 220] }`, where the run starts it. A parameter without a range that a drive moves has no ends, as a roller, a fan, a wheel, or fed filament: its value grows as far as it goes, 720 for two turns of a roller in degrees. Parts follow joints through `at` (what slides) and `turn` (what swings or turns), and a parameter worked out from a joint, `"carriage": "x + 12"`, follows it.',
+	'- **A part off the board is its connector.** A motor on the frame, a switch at the end of an axis, a servo, or a knob\'s potentiometer is written as the connector its wires plug into, with the model of what is at the other end: `J2` above is the motor\'s connector of two pins. A stepper\'s model is on its driver, the part with `STEP` and `DIR`, and the connector of its coils has no model. A switch is a `button`; one of three pins (common, closed at rest, open at rest) names the two it is wired by with `between`.',
+	'',
+	'The models of what moves and what is sensed, with what they are unless you give their own figures from the part\'s datasheet (none of these was read from one: give yours):',
+	'',
+	'| `is` | Pins it needs | Fields, and what they are unless given |',
+	'| --- | --- | --- |',
+	'| `motor` | pads 1 and 2 | `volts` 6, its rated voltage; `rpm` 200, its speed there with nothing on its shaft; `stall` 1 and `noLoad` 0.1, its currents in amperes there with its shaft held and turning free; `seconds` 0.05, its time constant |',
+	'| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` if you name it | `ohms` 0.18, of each switch; `amps` 1.5, the most of an output |',
+	'| `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` if you name them | `steps` 200, full steps a turn; `microsteps`, by the `MS` pins where you give none; `amps` 0.5, what the driver and motor draw from `VM` while enabled |',
+	'| `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the microseconds at the two ends of its travel; `angle` 180, its travel; `speed` 0.1, its seconds for 60 degrees; `amps` 0.25, while it moves |',
+	'| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the gate over the source from which it conducts; `ohms` 0.05 then; `amps` 3, its most |',
+	'| `potentiometer` | pads 1, 2 (the wiper), and 3 | `ohms`, or its `value` read as a resistor\'s (`"10k"`); `wiper` 0.5, where it stands while no sense moves it |',
+	'| `encoder` | `A`, `B`, `C` | none: two contacts, `A` to `C` and `B` to `C` |',
+	'',
+	'- A `motor` turns forward while its pin 1 is above its pin 2, at the speed the voltage across it gives: on its rated `volts` it comes to `rpm` and carries `noLoad`, held it draws `stall`, and it gains about two thirds of the way to its speed in `seconds`. Its winding and its turning are in the currents of its board, so the board needs a `supply`, and every resistor its ohms; where the currents are not worked out, a motor stands still and its report says why. A motor that coasts slows by its friction; one whose two pins are held to one level brakes.',
+	'- A `bridge` works as the DRV8833 does: `IN1` low and `IN2` low coast, `IN1` high turns forward (`OUT1` high, `OUT2` low), `IN2` high turns back, both high brake. With `EN` named, it does nothing while `EN` is low. A wave on one input sets the speed, and the run follows each of its edges; on a wave that coasts between its pulses, a motor with nothing on its shaft turns near its full speed, as a real one does. An output above `amps` is `over rating`: a stalled motor draws most.',
+	'- A `stepper` moves one microstep at each rising edge of `STEP` while its driver is enabled (`EN` low, as on the common carriers, or not named) and its `VM` has power: forward while `DIR` is high. Its microsteps are `microsteps` where you give them, and otherwise the levels of `MS1`, `MS2`, `MS3` by the A4988\'s table (all low a full step, high-low-low a half, low-high-low a quarter, high-high-low an eighth, all high a sixteenth); give `microsteps` for a driver of another table. Steps of tens of kHz run; each is followed at the moment the chip makes it.',
+	'- A `servo` goes to the angle its pulse asks, in proportion between the two widths of `pulse`, at its `speed`, starting from the middle of its travel; a pulse from a firmware\'s servo library for 90 degrees is 1472 microseconds. Its joint stands at the value the file gives it while the servo is at the middle. When you make the pulses with a timer yourself, set the timer\'s mode before its compare value: in a PWM mode the chip holds a compare value back until its timer comes round, so one written before the mode changes may never apply.',
+	'- A `mosfet` switches a load to the ground, a motor, a fan, a heater: it conducts while its gate is at its `volts` or more over its source; a gate below that leaves it off, with a `note` beside it in `currents`.',
+	'- **Drives.** `{ "part": "pcb.J2", "joint": "belt", "per": 40 }` moves the joint by `per` of its unit for each turn of the actuator forward: a belt by its pulley\'s teeth times their pitch (20 x 2 = 40 mm), a lead screw by its lead (8 mm), an arm on a servo\'s horn by 360 degrees. `per` may be an expression of the parameters, and negative to turn the joint the other way. One actuator may drive several joints, as a roller and the parcel it carries; a joint is driven by one drive.',
+	'- **At a joint\'s end** the actuator stops with it, as a screw stops when its carriage meets the frame: a DC motor stalls and draws its stall current, a stepper loses the steps beyond the end, and a servo strains. These are the findings `stalled` and `lost steps` of the world, which say the joint, the end, the time, and a motor\'s current there: a stepper that lost steps no longer stands where its firmware counts it. A drive with `"slips": true` slips at the ends instead, as a belt under a parcel that has met its end plate: the parcel stays, the motor runs on, and nothing is found. Stop a motor before an end with a switch the firmware reads, and home a stepper to a switch, not to the frame.',
+	'- **Senses.** `{ "part": "pcb.J4", "closed": "travel >= 290" }` closes a `button` while the condition holds: two expressions with `<`, `<=`, `>`, or `>=` between them, or three, as `"10 <= x <= 12"`; a switch closed at rest that opens at the end is `"x > 0.5"`. `"wiper": "knob / 270"` puts a `potentiometer`\'s wiper from 0 at pad 1 to 1 at pad 3, which a pin of the chip on the wiper measures. `"cycles": "wheel / 360 * 20"` turns an `encoder`: in each cycle `A` closes, then `B`, then `A` opens, then `B`, so `A` leads `B` going forward. A sense is worked out again whenever a joint it names moves: at the very step of a stepper, and within a millisecond for a motor or a servo. A part is sensed once. Bodies that touch are not a sense yet: give the condition of the joints at which they touch.',
+	'- **Controls.** `{ "object": "startButton", "part": "pcb.J3" }` makes an object of the world a button a person presses in the world view, which holds the board\'s `button` down while it is held. The command presses it by the object or by the part.',
+	'- A board with actuators also runs alone with `basehalf --board` and `run`: its actuators are free, and its report has `actuators`.',
+	'',
+	'`basehalf --world \'{"run": "conveyor.world.json", "for": 5, "press": [{ "part": "startButton", "at": 0.5, "for": 0.1 }]}\'` runs the world for `for` seconds of its own time (1 unless given, 60 at most) with every board it holds, each with the firmware its board file names, and prints the report. `press` presses a control or a button (`pcb.J3`) at a time for a time; `"serial": [{ "board": "pcb", "at": 0.2, "text": "go\\n" }]` sends text to a board; `"set": { "x": 100 }` starts a joint elsewhere or gives a parameter another number; `"every": 0.05` takes the samples of the joints that far apart (0.1 s unless given); `"ambient"` is the air around every board. It builds no solid: check that the parts keep clear of each other with `check` and `vary`.',
+	'',
+	'- `joints` in the report has each joint that a drive moves or a sense reads: `start`, `end`, `least`, `most`, `travel` (how far it went, forth and back); `moves`, each stretch it moved one way, with when it began and ended (`from`, `to`) and its values then (`start`, `end`), a stretch ending when it turns back or stands still for 10 ms; `ends`, each time it came to an end of its range, and when it `left` it; and `samples`, its value at 0 and every `every` seconds after (`every` is given at the top). Values are to a millionth of their unit, times to a millionth of a second.',
+	'- `senses` has each sense by its part: a switch\'s `closed` spans and how many `times` it closed; a wiper\'s `start`, `end`, `least`, `most`; an encoder\'s `cycles` at the `end` and its contacts\' `edges`. `presses` says whether each press changed a level of its board.',
+	'- `boards` has each board\'s run report, as `run` of a board gives it, by the name of its object, with `actuators`: a motor\'s `turns` (forward less back), its `rpm` at the end and its `most`, the spans it was `turning`, and its `stalls`; a stepper\'s `microsteps`, its `steps` forward and back, `turns`, its `fastest` rate, the edges it `ignored` (disabled or without power), and the steps it `lost`; a servo\'s `angle`, its `pulses` and last `width`, and its `stalls`. Each board\'s `currents` hold the motors, drivers, and switches to their ratings, as for any part.',
+	'- `findings` has the world\'s own, `stalled` and `lost steps`; a board\'s own are in its report, and a step or a pulse that comes to a part without power is `no power` there. The command exits with 0 only when neither the world nor a board found anything. The time is the chips\' own, so the same files and request give the same report.',
+	'- Not modelled: the mass, the force, and the friction of what moves (a motor is unloaded until a joint\'s end), the heat of motors and drivers, a stepper\'s torque (it follows every step, however fast), and wires between two boards, which meet only through the world: what one board moves reaches a board after it in the world\'s objects at that moment, and one before it at the end of the millisecond.'
+];

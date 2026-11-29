@@ -23,10 +23,12 @@ several pads as one pin, a serial input that floats while its receiver is
 on, a frequency and its duty over the span of the rises, with `from` and
 `to`, the bytes of a line of the chip's serial and bus hardware said beside
 its rises, a finding before the run at 0, and what `clock` is; and on
-2026-11-30, D183: the ATmega2560, a chip of 256 KB with its 22-bit program
-counter, eleven ports, six timers, four serial ports, and sixteen channels,
-with the figures of its data sheet, its pins on its TQFP of 100 pins, and
-text sent to any of its serial ports)
+2026-11-30, D182: the models of the actuators and of the parts a world
+senses (a DC motor, a motor driver, a stepper, a servo, a MOSFET, a
+potentiometer, and an encoder), and D183: the ATmega2560, a chip of 256 KB
+with its 22-bit program counter, eleven ports, six timers, four serial
+ports, and sixteen channels, with the figures of its data sheet, its pins on
+its TQFP of 100 pins, and text sent to any of its serial ports)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -34,6 +36,7 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D170](../decisions.md#d170--a-light-is-lit-by-its-current-along-its-curve-a-run-takes-set-and-it-finds-a-regulator-held-off-a-chip-below-the-supply-its-clock-needs-and-a-usb-c-sink-without-its-resistors-new-2026-11-29),
 [D173](../decisions.md#d173--the-figures-of-the-parts-a-board-runs-with-are-their-makers-each-with-its-place-a-pin-of-35-ω-at-3-v-the-curve-of-a-light-of-indium-gallium-nitride-a-regulators-dropout-in-proportion-to-its-current-and-its-heat-by-its-package-and-the-air-and-a-usb-c-sinks-rd-as-its-whole-resistance-new-2026-11-29),
 [D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29),
+[D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D183](../decisions.md#d183--a-board-may-run-an-atmega2560-its-256-kb-with-the-22-bit-program-counter-eleven-ports-six-timers-four-serial-ports-and-sixteen-channels-by-its-data-sheet-new-2026-11-30)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
@@ -186,6 +189,13 @@ takes:
   runs as if it were right, while the copper joins the supply to its
   output. Which pad is which pin is the agent's to hold against the
   pinout in the data sheet, as the [footprint](boards.md) is.
+- **Actuators.** A part may also be a `motor`, a `bridge` (a motor driver),
+  a `stepper` (a step driver with its motor), a `servo`, a `mosfet`, a
+  `potentiometer`, or an `encoder`, each with its rated figures
+  ([running a world, "Actuators on a board"](world-running.md#actuators-on-a-board)).
+  A board with them runs alone as it runs in a world, its actuators free,
+  and its report has `actuators`
+  ([running a world, "In a board's report"](world-running.md#in-a-boards-report)).
 
 ## The circuit
 

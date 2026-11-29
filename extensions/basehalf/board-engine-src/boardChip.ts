@@ -320,7 +320,24 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			pins.set(`P${letter}${bit}`, { port, bit });
 			names.push(`P${letter}${bit}`);
 		}
-		port.addListener(() => events.pinsChanged());
+		// The run is told which pins changed their level where the port's direction stayed as it was, so that a pin that only
+		// a step driver reads costs it nothing more than the step (docs/specs/world-running.md, "A stepper").
+		let direction = cpu.data[config.DDR];
+		port.addListener((value, old) => {
+			const ddr = cpu.data[config.DDR];
+			if (ddr !== direction) {
+				direction = ddr;
+				events.pinsChanged();
+				return;
+			}
+			const changed: string[] = [];
+			for (let bit = 0; bit < count; bit++) {
+				if ((value ^ old) & (1 << bit)) {
+					changed.push(names[bit]);
+				}
+			}
+			events.pinsChanged(changed);
+		});
 		// The firmware reads the pins of a port through its input register.
 		cpu.readHooks[config.PIN] = address => {
 			events.read(names);

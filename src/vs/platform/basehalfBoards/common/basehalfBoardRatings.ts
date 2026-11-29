@@ -461,6 +461,20 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 			case 'supply':
 				parts.set(part.name, { is: 'supply', ohms: model.ohms ?? 0, amps: model.amps, capacity: model.capacity });
 				break;
+			case 'potentiometer': {
+				// Its whole resistance, as a resistor's ohms are read (docs/specs/world-running.md, "Actuators on a board").
+				if (model.ohms === undefined && part.value === undefined) {
+					unknown.push(part.name);
+					break;
+				}
+				const ohms = model.ohms ?? baseHalfBoardOhms(part.value!);
+				if (ohms === undefined) {
+					errors.push({ path: `${part.path}.value`, line: part.line, message: `The "value" of a potentiometer is its whole resistance in a run of a board with a supply, written as a resistor's: "10k", "4k7", "100K"; "${part.value}" is none of these. Its ohms may be given in its model too: { "is": "potentiometer", "ohms": 10000 }.` });
+					break;
+				}
+				parts.set(part.name, { is: 'potentiometer', ohms: ohms === 0 ? BASEHALF_BOARD_ZERO_OHMS : ohms });
+				break;
+			}
 		}
 	}
 	return errors.length > 0 ? { electrical: undefined, errors } : { electrical: { parts, unknown } };

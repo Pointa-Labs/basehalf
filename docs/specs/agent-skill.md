@@ -64,7 +64,9 @@ and what the span of a frequency is, D176: for worlds what an agent
 who built a sensor in a hinged case from the text alone had to guess,
 D178: holes by what goes in them, and screws, nuts, washers, and
 standoffs by their standards, D181: a joint, and what a person sees of
-a world in its view, and D183: the ATmega2560 with its pins on its TQFP of
+a world in its view, D182: running a world, its drives, senses, and
+controls, and the models of the actuators, and D183: the ATmega2560 with its
+pins on its TQFP of
 100 pins, its serial ports, and firmware above 128 KB, and how firmware is
 built with the Arduino command line)
 
@@ -367,6 +369,28 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     `low supply`, a USB-C receptacle's `cc` with `no pull-down`, and that
     BaseHalf never holds `pins` against a datasheet, which the agent
     does.
+11. **Running a world.** A world that holds boards runs
+    ([running a world](world-running.md)): that the machine does what its
+    firmware does and BaseHalf adds no behaviour of a product; one small
+    example, a board's parts and the world they move, of a button that
+    starts a motor through a bridge, the motor moving a belt and a parcel
+    on it, and a switch at the belt's end, whose world is read by
+    BaseHalf's own reader of world files and whose parts by its reader of
+    board files in a test; that a joint is a parameter with a `range`, and
+    a parameter without one that a drive moves has no ends; that a part off
+    the board is its connector with the model of what is at the other end,
+    a stepper's model being on its driver, and that a switch is a
+    `button`; the table of the models `motor`, `bridge`, `stepper`,
+    `servo`, `mosfet`, `potentiometer`, and `encoder`, with their pins and
+    the figures they take where none are given, which were read from no
+    datasheet; what each does, the bridge's truth table and the A4988's
+    table of microsteps among it; `drives` with `per` and `slips`, what
+    happens at a joint's end, and the findings `stalled` and `lost steps`;
+    `senses` (`closed`, `wiper`, `cycles`) and `controls`; the `run` form
+    of `basehalf --world` with `for`, `press`, `serial`, `set`, `every`,
+    and `ambient`; what the report holds, `joints`, `senses`, `presses`,
+    `boards` with `actuators`, and `findings`; and what is not modelled.
+    It came with version 21 of the text (2026-11-30, D182).
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500
