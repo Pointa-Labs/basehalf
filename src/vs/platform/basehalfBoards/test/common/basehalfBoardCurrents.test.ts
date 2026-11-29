@@ -166,11 +166,12 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 
 	test('a light straight on a pin is over its rating with the resistor that keeps it, and so is the pin', () => {
 		const bare = run(board(text => text.replace('["U1.PB5", "R1.1"]', '["U1.PB5", "D1.A"]').replace('{ "name": "LED_A", "pins": ["R1.2", "D1.A"] },', '{ "name": "SPARE", "pins": ["R1.1", "R1.2"] },')));
-		// (5 - 1.8) / (25 + 10) = 91.4286 mA. From 5 V, 2 V at 20 mA leaves 3 V for a resistor: 150 ohms.
+		// On the red curve from 70 mA (2.40441 V) to 100 mA (2.62990 V), 7.5163 ohms: 5 - 25 i = 2.40441 + 7.5163 (i - 70 mA), so
+		// i = 3.12173 / 32.5163 = 96.0052 mA. From 5 V, 2 V at 20 mA leaves 3 V for a resistor: 150 ohms.
 		assert.deepStrictEqual([bare.ok, bare.findings], [false, [
 			{ kind: 'no resistor', where: 'D1', at: 0.25, message: '"D1" is lit with no resistor on its way: its two sides are driven high and low.' },
-			{ kind: 'over rating', where: 'D1', message: 'D1 carries 91.4 mA, above its most current of 20 mA. A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', at: 0.25 },
-			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 91.4 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.25 }
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 96 mA, above its most current of 20 mA. A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', at: 0.25 },
+			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 96 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.25 }
 		]]);
 		// The runner says the same as it finds it, with the pins it is at: none for a part, the pin for a pin.
 		const runner = startBaseHalfBoardRun(circuitOf(board(text => text.replace('["U1.PB5", "R1.1"]', '["U1.PB5", "D1.A"]').replace('{ "name": "LED_A", "pins": ["R1.2", "D1.A"] },', ''))), new Uint8Array(4), scripted(BLINK));
@@ -182,10 +183,11 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 
 	test('a resistor too small for its light names that resistor, and a pin between its recommended current and its most is a note', () => {
 		const small = run(board(text => text.replace('"value": "330"', '"value": "47R"')));
-		// (5 - 1.8) / (25 + 47 + 10) = 39.0244 mA: above the light's 20 mA, below the pin's 40, above its recommended 20.
+		// On the red curve from 30 mA (2.08761 V) to 40 mA (2.17010 V), 8.2494 ohms: 5 - (25 + 47) i = 2.08761 + 8.2494 (i - 30 mA), so
+		// i = 3.15987 / 80.2494 = 39.3757 mA: above the light's 20 mA, below the pin's 40, above its recommended 20.
 		assert.deepStrictEqual([small.findings, small.currents?.parts?.U1.pins?.PB5], [[
-			{ kind: 'over rating', where: 'D1', message: 'D1 carries 39 mA, above its most current of 20 mA. R1 is 47 ohms: at 150 ohms or more it keeps D1 at 20 mA.', at: 0.25 }
-		], { amps: 0.039, at: 0.25, note: 'Above its recommended 20 mA at 5 V from 0.25 s, and within its absolute maximum of 40 mA: the data sheet gives the pin\'s levels only up to its recommended current.' }]);
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 39.4 mA, above its most current of 20 mA. R1 is 47 ohms: at 150 ohms or more it keeps D1 at 20 mA.', at: 0.25 }
+		], { amps: 0.0394, at: 0.25, note: 'Above its recommended 20 mA at 5 V from 0.25 s, and within its absolute maximum of 40 mA: the data sheet gives the pin\'s levels only up to its recommended current.' }]);
 	});
 
 	test('a resistor above its heat, a supply above its current, and a chip whose supply is above its absolute maximum', () => {
@@ -255,10 +257,43 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 		assert.deepStrictEqual([looked(pulled('1M')).findings, reads.at(-1)], [[], true]);
 	});
 
-	test('a light that its levels light and that carries no current is said beside it', () => {
-		// A blue light of 3.2 V at 20 mA on 3 V: its threshold is 3 V, which the 3 V that drives it does not pass.
-		const dim = run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', '"volts": { "VCC": 3, "GND": 0 }').replace('"value": "red"', '"value": "blue"')));
-		assert.deepStrictEqual([dim.lights.D1.times, dim.currents?.parts?.D1], [2, { amps: 0, note: 'Its levels light it, and from 0.25 s it carries no current: its forward voltage of 3.2 V at 20 mA is more than what drives its way.' }]);
+	test('a light is lit by its current, and one that its levels light and that carries less than 1 mA is dim, with what drives it and the fix (D170)', () => {
+		// A blue light from 3 V through the pin's 40 ohms and 330: on its curve's piece from 0.7 mA (2.67721 V) to 1 mA (2.71179 V),
+		// 115.27 ohms, 3 - 370 i = 2.67721 + 115.27 (i - 0.7 mA), so i = 0.403475 / 485.27 = 0.831446 mA. What drives its way is 3 V,
+		// more than its 2.71 V at 1 mA, so the resistance keeps it below: its way has (3 - 2.69237) / 0.831446 mA = 370 ohms, 1 mA
+		// leaves (3 - 2.71179) / 1 mA = 288.2 of them, and R1 may have 330 - (370 - 288.2) = 248.2: 240 ohms or less.
+		const blue = (volts: number) => run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', `"volts": { "VCC": ${volts}, "GND": 0 }`).replace('"value": "red"', '"value": "blue"')));
+		const resisted = blue(3);
+		assert.deepStrictEqual([resisted.ok, resisted.lights.D1, resisted.currents?.parts?.D1, resisted.findings], [false, { times: 0, on: [] }, { amps: 0.000831, watts: 0.00224, at: 0.25 }, [
+			{ kind: 'dim', where: 'D1', at: 0.25, message: 'D1 carries 0.831 mA while its levels light it, less than the 1 mA at which a light is seen: the 3 V that drives its way is more than the 2.71 V it takes at 1 mA (its forward voltage is 3.2 V at 20 mA), and the resistance on its way keeps it below. R1 is 330 ohms: at 240 ohms or less D1 carries 1 mA.' }
+		]]);
+		// From 2.6 V what drives its way is below its 2.71 V at 1 mA: it carries 0.158719 mA, and a lower forward voltage, a higher supply, or a
+		// transistor lights it.
+		assert.deepStrictEqual(blue(2.6).findings, [
+			{ kind: 'dim', where: 'D1', at: 0.25, message: 'D1 carries 0.159 mA while its levels light it, less than the 1 mA at which a light is seen: the 2.6 V that drives its way is below the 2.71 V it takes at 1 mA (its forward voltage is 3.2 V at 20 mA). A light of a lower forward voltage, a higher supply, or a transistor that drives it from a higher supply lights it.' }
+		]);
+		// With 220 ohms it carries more than 1 mA, and is lit as its levels say, with no finding.
+		const lit = run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', '"volts": { "VCC": 3, "GND": 0 }').replace('"value": "red"', '"value": "blue"').replace('"value": "330"', '"value": "220"')));
+		assert.deepStrictEqual([lit.findings, lit.lights.D1.times, lit.currents!.parts!.D1.amps > 0.001], [[], 2, true]);
+	});
+
+	test('a chip whose supply is below what its clock needs is low supply, with both figures and the fix (D170)', () => {
+		// The ATmega328P of the board at 8 MHz needs 1.8 + (8 - 4) / 6 * 0.9 = 2.4 V: on 2.2 V it is low, and 2.2 V runs it to
+		// 4 + 6 * 0.4 / 0.9 = 6.667 MHz, which the fix rounds down.
+		const low = run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', '"volts": { "VCC": 2.2, "GND": 0 }')), [{ at: 0, pins: { PB5: 'low' } }]);
+		assert.deepStrictEqual(low.findings, [
+			{ kind: 'low supply', where: 'U1.VCC', at: 0, message: 'U1 runs at 8 MHz on 2.2 V, below the 2.4 V its data sheet asks at that clock. A clock of 6.66 MHz or less, or a supply of 2.4 V or more, keeps it within its data sheet.' }
+		]);
+		// At 16 MHz on 3.3 V it needs 2.7 + 6 / 10 * 1.8 = 3.78 V, and 3.3 V runs it to 10 + 0.6 / 1.8 * 10 = 13.3 MHz; at 8 MHz on 3.3 V it is within.
+		const fast = run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', '"volts": { "VCC": 3.3, "GND": 0 }').replace(`"clock": ${CLOCK}`, '"clock": 16000000')), [{ at: 0, pins: { PB5: 'low' } }]);
+		assert.deepStrictEqual([fast.findings.map(finding => finding.message), run(board(text => text.replace('"volts": { "VCC": 5, "GND": 0 }', '"volts": { "VCC": 3.3, "GND": 0 }')), [{ at: 0, pins: { PB5: 'low' } }]).findings], [
+			['U1 runs at 16 MHz on 3.3 V, below the 3.78 V its data sheet asks at that clock. A clock of 13.3 MHz or less, or a supply of 3.78 V or more, keeps it within its data sheet.'], []
+		]);
+		// Above 20 MHz no supply is enough.
+		const over = run(board(text => text.replace(`"clock": ${CLOCK}`, '"clock": 24000000')), [{ at: 0, pins: { PB5: 'low' } }]);
+		assert.deepStrictEqual(over.findings.map(finding => [finding.kind, finding.message]), [
+			['low supply', 'U1 runs at 24 MHz, above the 20 MHz at which its data sheet runs it from 4.5 V: no supply keeps it within its data sheet at that clock. A clock of 20 MHz or less does.']
+		]);
 	});
 
 	test('a board whose resistor has no value has its currents not worked out, a board without a supply none, and a chip without power the board as it stands', () => {

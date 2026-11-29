@@ -8,11 +8,15 @@ view run beside the microcontroller or without one; and the buses: what
 the chip's bus hardware sent, a part on the I2C bus, serial input, and
 what the chip measures; and the currents: the voltages and currents of the
 circuit at rest in each state of a run, the ratings of parts, and what is
-asked of a part beyond them)
+asked of a part beyond them; and what a trial of an agent found in them: a
+light lit by its current along the curve of its kind, `set` in a run and a
+resistor's `ohms`, a regulator's enable, a chip whose supply is below what
+its clock needs, and the CC pins of a USB-C receptacle)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
-[D168](../decisions.md#d168--a-run-works-out-the-currents-of-its-board-at-rest-holds-each-part-to-its-ratings-and-says-how-long-a-battery-lasts-new-2026-11-29)
+[D168](../decisions.md#d168--a-run-works-out-the-currents-of-its-board-at-rest-holds-each-part-to-its-ratings-and-says-how-long-a-battery-lasts-new-2026-11-29),
+[D170](../decisions.md#d170--a-light-is-lit-by-its-current-along-its-curve-a-run-takes-set-and-it-finds-a-regulator-held-off-a-chip-below-the-supply-its-clock-needs-and-a-usb-c-sink-without-its-resistors-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -116,10 +120,10 @@ takes:
 
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
-| `supply` | those named in `volts` | `volts`: a voltage for each pin; and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity` | drives each of those pins: high for more than 0, low for 0 |
-| `regulator` | `VIN`, `GND`, `VOUT` | `volts`: its output; and for the currents `amps`, `dropout`, `quiescent`, `watts` | drives `VOUT` high while `VIN` is high and `GND` low |
-| `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value`, and `watts` | joins its two nets weakly |
-| `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low |
+| `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin; and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a USB-C receptacle `cc`, its two CC pins ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
+| `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `quiescent`, `watts` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
+| `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value` or as `ohms`, and `watts` | joins its two nets weakly |
+| `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]` | joins its two nets while it is pressed |
 | `atmega328p`, `attiny85` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware |
 | `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
@@ -136,7 +140,17 @@ takes:
   with its place and line, as is a model the engine does not have, and
   more than one microcontroller on a board.
 - A board has one or more supplies. A microcontroller runs only while its
-  `VCC` reaches a high and its `GND` a low.
+  `VCC` reaches a high and its `GND` a low. A supply that names its CC pins
+  gives its volts only while one of them has its resistor to the ground
+  ([a USB-C sink](#a-usb-c-sink)), and a regulator that names its enable
+  gives nothing while that pin is held low or by nothing
+  ([a regulator's enable](#a-regulators-enable)).
+- **A part's `pins` are trusted.** BaseHalf never holds the names in
+  `pins` against the part's data sheet: a model follows the names the file
+  gives, so a regulator whose pad numbers for `VIN` and `VOUT` are swapped
+  runs as if it were right, while the copper joins the supply to its
+  output. Which pad is which pin is the agent's to hold against the
+  pinout in the data sheet, as the [footprint](boards.md) is.
 
 ## The circuit
 
@@ -148,9 +162,15 @@ not draw copper and takes no time for it.
   output pin of the microcontroller **drive** their net. Through a
   resistor, and through a pull-up the firmware turns on, a level reaches a
   net **weakly**: it holds while nothing drives the net.
+- A regulator that names its enable drives its output only while a high
+  reaches the enable's net, driven or weakly. Where a weak high and a weak
+  low both reach it, as on a divider, the levels count it as on, and the
+  enable's voltage decides where the currents are worked out.
 - A pressed button makes its two nets one.
 - An LED is on while its anode's net is high and its cathode's low, by
-  whatever way the levels come.
+  whatever way the levels come. Where the
+  [currents](#the-currents-of-a-run) are worked out, its current decides
+  in their place ([a light that is lit](#a-light-that-is-lit)).
 - The circuit is worked out again whenever an output of the microcontroller
   changes, a button is pressed or let go, and at the start.
 
@@ -163,9 +183,13 @@ What the engine finds wrong, each a **finding** with its kind, where it is
   pull-up holds. It is found when the port is read, and not before. An
   input on a net with no other part of the circuit on it is not found so:
   that net leads off the board, through a connector or a test point, and
-  what comes in there is not the board's to hold.
+  what comes in there is not the board's to hold. A regulator's enable
+  that no level reaches, in a net or in none, is `floating` before the
+  run ([a regulator's enable](#a-regulators-enable)).
 - `no power`: a microcontroller whose supply pins do not reach a high and a
   low; it does not run.
+- `no pull-down`: a CC pin of a USB-C receptacle without its resistor to
+  the ground, found before the run ([a USB-C sink](#a-usb-c-sink)).
 - `unknown`: a net that a weak high and a weak low both reach. Where the
   [currents](#the-currents-of-a-run) are worked out, such a net has a
   voltage, and an input of the microcontroller on it reads by that
@@ -173,6 +197,10 @@ What the engine finds wrong, each a **finding** with its kind, where it is
   lies between what reads low and what reads high, and only when the
   firmware reads the pin, as `floating` is found.
 - `no resistor`: an LED that lights with no resistor on its way.
+
+Where the currents are worked out, three more: `over rating`
+([what is too much](#what-is-too-much)), `dim` and `low supply`
+([what is too little](#what-is-too-little)).
 
 The report ends with what a run does not model, in one sentence: voltages
 and currents, timing of parts that are not the microcontroller, and
@@ -364,7 +392,9 @@ than its rating is a finding.
   the board goes from one state to the next in no time. A part without a
   model carries no current: a capacitor, a connector, a test point.
 - **The command and the board view** work the currents out alike, with
-  the runner. The request of the command takes nothing new for them. The
+  the runner. The request of the command may give the board's parameters
+  other numbers with `set`, so that one file runs at two values of a
+  sensor or of a battery ([the command](#the-command-for-agents)). The
   board view shows the findings as lines of its strip, and nothing else
   of the currents yet.
 
@@ -378,20 +408,31 @@ than its rating is a finding.
   and each source holds its voltage: modified nodal analysis, one set of
   linear equations, solved by elimination with the largest pivot of each
   column. It is BaseHalf's own code, with no library and no simulator.
-- **A light and a regulator are pieces of straight lines.** A light
-  conducts nothing below its threshold and is a resistance above it; a
-  regulator holds its output, gives its input less its dropout, or gives
-  nothing. The solve guesses which lights conduct and what each regulator
-  does, works the circuit out, and changes each guess that the voltages
-  and currents contradict, until no guess changes. When a set of guesses
-  comes back, it changes one guess at a time from then on, the one most
-  contradicted. A circuit of these parts has one answer, at which the
-  changes end. A solve takes at most four rounds for each light and each
-  regulator, and eight more: a state that has not come to rest by then is
-  the finding `unsettled` at the first part whose guess kept changing,
-  with the parts whose guesses did, and is not worked out. Equations that
-  have no single answer, which the rules above leave no way to, would be
-  `unsettled` too, at the first supply.
+- **A light and a regulator are pieces of straight lines.** A light's
+  curve is straight pieces between the points of its
+  [curve](#a-lights-curve): it conducts nothing below the voltage of its
+  first point, and on each piece it is a voltage and a resistance, those of
+  the line between the piece's two points; beyond its last point the line
+  of its last piece goes on. A regulator holds its output, gives its input
+  less its dropout, or gives nothing. The solve guesses on which piece
+  each light is and what each regulator does, works the circuit out, and
+  changes each guess that the voltages and currents contradict, until no
+  guess changes: a light whose current lies beyond the ends of its piece
+  goes to the piece that holds that current, or is dark for a current
+  below 0, and a dark light across which the circuit puts more than its
+  first point's voltage goes to the piece that holds that voltage. A
+  piece's line, drawn on beyond its ends, lies above the curve, since the
+  pieces grow less steep as the current grows; so a guess that is wrong
+  gives a light less current than its answer, and the guesses of one light
+  come to its answer from below after at most one step down. When a set of
+  guesses comes back, the solve changes one guess at a time from then on,
+  the one most contradicted. A circuit of these parts has one answer, at
+  which the changes end. A solve takes at most four rounds for each light
+  and each regulator, and eight more: a state that has not come to rest by
+  then is the finding `unsettled` at the first part whose guess kept
+  changing, with the parts whose guesses did, and is not worked out.
+  Equations that have no single answer, which the rules above leave no way
+  to, would be `unsettled` too, at the first supply.
 - **What no source reaches.** A node that nothing leads from to a source
   (through resistors, a pressed button, a light that conducts, a pin
   that drives, the inside of a regulator) has no voltage, and what lies
@@ -428,7 +469,10 @@ otherwise the one said here, with its source.
   inside resistance, in series with each pin above 0 V: 0 unless given.
   `amps` is the most it gives, its pins above 0 V together. `capacity` is
   what a battery holds, in milliampere-hours. Its current is what its pins
-  above 0 V give together.
+  above 0 V give together. With `cc`, its pins above 0 V give nothing
+  while neither CC pin has its resistor ([a USB-C sink](#a-usb-c-sink)).
+  A number of `volts` may be an expression over the file's parameters, so
+  that `set` runs the board at another voltage of its battery.
 - `regulator`: `VOUT` is held at `volts` above `GND` while `VIN` is at
   least `volts` and `dropout` above `GND`. Below that, `VOUT` is `VIN` less
   `dropout`, and with `VIN` not more than `dropout` above `GND` it gives
@@ -439,18 +483,23 @@ otherwise the one said here, with its source.
   given: the typical figures of one common regulator of this kind in the
   data sheet of the AP2112K-3.3 (its dropout at 600 mA, and its current
   with no load). `amps` is the most current it gives: none unless given.
-  `watts` is the heat it takes: by its package, below, unless given.
-- `resistor`: its ohms, from the part's `value`, below. `watts` is the
-  heat it takes: by the size of its footprint, below, unless given.
-- `led`: it conducts nothing below its threshold, and above it is a
-  resistance of 10 Ω, the slope of a small light's forward voltage near
-  20 mA. The threshold is its forward voltage less 0.2 V, so that at
-  20 mA it has its forward voltage. The forward voltage is the model's
-  `volts`, at 20 mA as data sheets give it, or that of the colour its
-  `value` names, below. `amps` is its most current: 20 mA unless given,
-  the continuous current small lights are made for. Whether it is lit
-  stays as the levels say ([the circuit](#the-circuit)), so that the
-  `lights` of a report hold; the solve adds its current.
+  `watts` is the heat it takes: by its package, below, unless given. With
+  `enable`, it gives nothing while its enable is below `enableVolts`
+  ([a regulator's enable](#a-regulators-enable)).
+- `resistor`: its ohms: the model's `ohms`, a number or an expression over
+  the file's parameters, or else the part's `value`, below. So a sensor
+  that is a resistor, a light-dependent resistor or a thermistor, is
+  `"model": { "is": "resistor", "ohms": "ldr" }` with `"parameters":
+  { "ldr": 5000 }`, and a run with `"set": { "ldr": 200000 }` runs it at
+  another value; the part's `value` stays the text the lists of parts
+  print. `ohms` is not less than 0, and 0 is taken as 0.001 Ω, as for a
+  value. `watts` is the heat it takes: by the size of its footprint, below,
+  unless given.
+- `led`: its [curve](#a-lights-curve), from its forward voltage at 20 mA:
+  the model's `volts`, at 20 mA as data sheets give it, or that of the
+  colour its `value` names, below. `amps` is its most current: 20 mA unless
+  given, the continuous current small lights are made for. It is lit while
+  it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)).
 - `button`: pressed, a resistance of 0.1 Ω, the most contact resistance
   that the data sheets of small tactile switches give (the B3F series:
   100 mΩ); let go, nothing.
@@ -491,13 +540,16 @@ on it, a figure that differs being corrected here first.
 | Supply voltage, absolute maximum | 6 V | 6 V | Absolute Maximum Ratings: maximum operating voltage |
 | Recommended current of a pin | 20 mA at 5 V and 10 mA at 3 V | 10 mA at 5 V and 5 mA at 3 V | DC Characteristics: the currents at which the output voltages are given |
 | What an input reads low at most, and high at least | 0.3 and 0.6 of its supply | the same | DC Characteristics: the input voltages, for a supply of 2.4 to 5.5 V |
+| The least supply for its clock | 1.8 V up to 4 MHz, then in proportion to 2.7 V at 10 MHz and to 4.5 V at 20 MHz | 2.7 V up to 10 MHz, then in proportion to 4.5 V at 20 MHz | Speed Grades: the maximum frequency against the supply, the chip's safe operating area; the ATtiny85 is its grade without the V, from 2.7 V, and no grade of either runs above 20 MHz |
 
 - A figure given at 3 V and at 5 V is in proportion between them at
   another supply, and the nearer of the two beyond them. The figures that
   depend on the supply are taken at the voltage of the supply or the
   regulator that holds the chip's `VCC`, also through resistors: at 5 V
   where none does. The chip's own current is drawn at its voltage in
-  each state.
+  each state. So a pin that drives at 3.3 V is 37.75 Ω, at 3 V and below
+  40 Ω, at 4 V 32.5 Ω, and at 5 V and above 25 Ω; and an ATtiny85 at
+  8 MHz draws 3 mA at 3 V, 3.3 mA at 3.3 V, and 5 mA at 5 V.
 - A typical figure is what the chip draws or drops at 25 °C. A real chip
   differs by its making and its warmth, and the run takes the figure.
   Its own current is drawn all the time while it runs: the emulator does
@@ -513,12 +565,14 @@ on it, a figure that differs being corrected here first.
   all: `330`, `4k7`, `4.7k`, `10K`, `1M`, `330R`, `0R`, `2R2`, `4.7 kΩ`.
   `k` and `K` are a thousand, `M` a million, `m` a thousandth, and `R`
   one. A value that is no such text is an error of the file at the part's
-  `value`, with the part's line, in a run of a board with a supply; the
-  board checks, pictures, and exports as before. A resistor of 0 ohms is
-  taken as 0.001 Ω.
-- A resistor without a `value` has no ohms that are known. A run of its
-  board works out no current, and `currents` says which resistors have
-  none. That is no finding.
+  `value`, with the part's line, in a run of a board with a supply, and
+  the error says that a resistor whose value is a name, as a sensor's,
+  gives its `ohms` in its model; the board checks, pictures, and exports
+  as before. A resistor of 0 ohms is taken as 0.001 Ω. A model's `ohms`
+  takes the place of the value, which is then not read.
+- A resistor without a `value` and without `ohms` has no ohms that are
+  known. A run of its board works out no current, and `currents` says
+  which resistors have none. That is no finding.
 - A light's colour is the first of these words in its `value`, in any
   case. A light whose `value` names none of them and that has no `volts`
   is taken as red, the visible colour with the least forward voltage, so
@@ -540,6 +594,96 @@ on it, a figure that differs being corrected here first.
   indium gallium nitride for blue, white, and ultraviolet, and gallium
   arsenide for infrared. A green of indium gallium nitride, at about
   3.2 V, is given as `"volts": 3.2`.
+
+### A light's curve
+
+A light does not begin to conduct at a voltage: its current rises by a
+factor of ten for each tenth or two of a volt, from well below its forward
+voltage, and the light of indium gallium nitride more slowly than the
+others, so that a white light carries some 2 mA at 2.8 V, 0.4 V below its
+forward voltage. A light's curve is that law with a series resistance,
+laid out as straight pieces (D170, in place of the knee of D168):
+
+- **The law.** At a current *i*, a light is at *v*(*i*) = *v*F +
+  *s* × log10(*i* / 20 mA) + *r* × (*i* − 20 mA): *v*F is its forward
+  voltage at 20 mA (the model's `volts`, or its colour's, above), *s* the
+  rise of its voltage for each tenfold of its current, which is the
+  diode's own (its ideality factor times 59 mV at 25 °C), and *r* the
+  resistance of its chip and its contacts in series. At 20 mA it is at its
+  forward voltage, as before.
+- **The pieces.** The points of the curve are the law's voltages at 1,
+  1.5, 2, 3, 4, 5, and 7 of each decade of current from 1 µA to 1 A, 43
+  in all, and before them the point at no current where the line from
+  1 µA to 1.5 µA, drawn on down, reaches it: below that voltage, a few
+  hundredths of a volt below its voltage at 1 µA, a light conducts nothing
+  (a white light below 2.03 V, a red one below 1.39 V). Between two
+  points it is the straight line between them, and above 1 A the line of
+  its last piece goes on; no piece is steeper than the one before it. At
+  its points the curve is the law; between them the current it gives is at
+  most 2.1% from the law's at the same voltage, and in a circuit where a
+  resistance also limits the current, less.
+- **The family** is that of the light's material, which its forward
+  voltage at 20 mA tells:
+
+| Forward voltage at 20 mA | The family: its material, and its colours | *s*, a decade | *r* |
+| --- | --- | --- | --- |
+| below 1.6 V | gallium arsenide: infrared | 0.1 V | 1.5 Ω |
+| 1.6 V to below 2.6 V | the phosphides, aluminium gallium indium phosphide and gallium phosphide: red, orange, amber, yellow, and the yellowish green of the table | 0.1 V | 7 Ω |
+| 2.6 V and above | indium gallium nitride: blue, white, ultraviolet, and a true green given by its `volts` | 0.2 V | 12 Ω |
+
+- **Where the figures are from.** They are typical of the curves of
+  forward current against forward voltage in the data sheets of common
+  small lights (of 0603 and 0805, and of 3 and 5 mm through the board),
+  written on 2026-11-29 as their author knew those curves, without a copy
+  at hand, as the figures of the microcontrollers were, and held against
+  published data sheets before a release relies on them. A phosphide
+  light is about 0.17 V below its forward voltage at 5 mA and 0.26 V at
+  1 mA, and a nitride light about 0.3 V and 0.5 V; *s* is an ideality
+  factor of about 1.7 for the phosphides and arsenides and of about 3.4
+  for the nitrides, and *r* is what the curves then leave, which with the
+  law's own slope there makes the 9 Ω and 16 Ω of their steepness near
+  20 mA. Lights of one colour differ from maker to maker by a tenth of a
+  volt or two at 20 mA, which `volts` gives; the shape is the family's,
+  and the report's currents are typical, as the chips' are.
+
+The voltages of the curves at three currents, from which a resistor is
+worked out by hand:
+
+| Colour | At 1 mA | At 5 mA | At 20 mA |
+| --- | --- | --- | --- |
+| `red`, `orange`, `amber` | 1.74 V | 1.83 V | 2.0 V |
+| `yellow` | 1.84 V | 1.93 V | 2.1 V |
+| `green` | 1.94 V | 2.03 V | 2.2 V |
+| `blue`, `white` | 2.71 V | 2.90 V | 3.2 V |
+| `ultraviolet`, `uv` | 2.91 V | 3.10 V | 3.4 V |
+| `infrared`, `ir` | 1.04 V | 1.12 V | 1.2 V |
+
+- A light given by its `volts` is at that voltage at 20 mA, and its
+  family's distance below it at 5 and at 1 mA: 0.17 V and 0.26 V for a
+  phosphide, 0.30 V and 0.49 V for a nitride, 0.08 V and 0.16 V for an
+  arsenide.
+- A resistor for a current *i* from a pin at a supply *v* is
+  (*v* − *v*(*i*)) / *i*, less the pin's output resistance: a white light
+  at 5 mA from a pin at 3.3 V takes (3.3 − 2.90) / 0.005 − 37.75 = 42 Ω,
+  and a red one at 20 mA from a pin at 5 V (5 − 2.0) / 0.02 − 25 = 125 Ω.
+
+### A light that is lit
+
+Where the currents of a state are worked out, a light is lit while it
+carries **1 mA** or more, whatever its levels say; in a state that is not
+worked out, and in a run whose currents are not worked out at all, its
+levels decide ([the circuit](#the-circuit)). `lights` in the report, the
+runner's lights, and the lights the board view draws follow this.
+
+- **Why 1 mA.** Data sheets give a small light's brightness at 20 mA, and
+  at currents of this size its brightness is about in proportion to its
+  current: at 1 mA a common indicator light gives a twentieth of its
+  brightness, some millicandelas, which is plainly seen in a lit room,
+  while below it a light glows faintly and may not be seen in daylight.
+  Lights made for low currents are given at 2 mA, where they are bright,
+  so 1 mA does not leave them dark.
+- A light that its levels light and that carries less than 1 mA is the
+  finding `dim` ([what is too little](#what-is-too-little)).
 
 **The heat a part takes.**
 
@@ -632,6 +776,122 @@ What is not a finding:
   at each place: the first state in which a part is over its rating is the
   one found, and the most it carried is in `currents`.
 
+### What is too little
+
+Two findings say that a part has less than it needs, each at its place,
+with the time the run first reached a state in which it was so, and with
+the plain fix. As `over rating`, neither is found in a state where two
+drivers hold a net to different levels.
+
+- **`dim`**, at the light: a light that its levels light and that carries
+  less than the 1 mA at which a light is seen
+  ([a light that is lit](#a-light-that-is-lit)). The message gives its
+  current, the voltage that drives its way (across the light while it
+  carries nothing, as the circuit without the light has it), its own
+  voltage at 1 mA, and its forward voltage at 20 mA. Where the voltage
+  that drives its way is below its voltage at 1 mA, the voltage is what
+  is too little: "D1 carries 0.0308 mA while its levels light it, less
+  than the 1 mA at which a light is seen: the 2.4 V that drives its way is
+  below the 2.71 V it takes at 1 mA (its forward voltage is 3.2 V at
+  20 mA). A light of a lower forward voltage, a higher supply, or a
+  transistor that drives it from a higher supply lights it." Otherwise
+  the resistance on its way keeps it below, and the fix is less of it;
+  where one resistor alone is on its way, between the light and a net of
+  no other part, the fix names it with the ohms at which the light
+  carries 1 mA, rounded down to two figures: "R4 is 330 ohms: at 240 ohms
+  or less D1 carries 1 mA." A light that its levels do not light, as one
+  whose pin is low, is no finding, whatever it carries. This finding takes
+  the place of D168's note beside a light that its levels light and that
+  carries no current.
+- **`low supply`**, at the microcontroller's `VCC`: a state in which the
+  chip's supply, its `VCC` over its `GND`, is below the least its clock
+  needs (the table of [the microcontrollers](#what-a-part-is-in-the-solve)):
+  an ATmega328P needs 3.78 V at 16 MHz and 2.4 V at 8 MHz, and an ATtiny85
+  2.7 V at any clock up to 10 MHz. Outside that area a chip may run, run
+  wrong, or not start, and its data sheet promises nothing. The message
+  gives the clock, the supply, and the least supply, and the fix: a clock
+  the supply allows, where one does, or a supply of the least or more:
+  "U1 runs at 16 MHz on 3.3 V, below the 3.78 V its data sheet asks at
+  that clock. A clock of 13.3 MHz or less, or a supply of 3.78 V or more,
+  keeps it within its data sheet." and "U2 runs at 8 MHz on 2.4 V, below
+  the 2.7 V its data sheet asks at that clock. No clock of it runs on
+  2.4 V: a supply of 2.7 V or more keeps it within its data sheet." A
+  clock above 20 MHz is found at any supply, since no grade of either
+  chip runs there. A battery runs down: two AA cells are 3 V new and
+  below 2.7 V for much of their life, so the board is run at its end with
+  the supply's `volts` written as a parameter and given another number by
+  `set` ([the command](#the-command-for-agents)).
+
+### A regulator's enable
+
+```json
+{ "name": "U1", "footprint": "sot23_5", "at": [8, -6], "value": "AP2112K-3.3",
+  "pins": { "VIN": 1, "GND": 2, "EN": 3, "VOUT": 5 },
+  "model": { "is": "regulator", "volts": 3.3, "enable": "EN" } }
+```
+
+- `enable` names the regulator's enable pin, by a name of `pins` or the
+  number of a pad; the part has it, or the model is an error of the file.
+  `enableVolts` is the voltage over its `GND` from which the enable turns
+  it on: 1.5 V unless given, the least voltage at which the data sheet of
+  the AP2112K-3.3 has its EN read high (it reads low up to 0.4 V, and
+  between the two the part promises neither, which the run takes as off).
+  A regulator of another enable gives its own. `enableVolts` without
+  `enable` is an error of the file.
+- While its enable is below `enableVolts`, the regulator gives nothing, in
+  the levels ([the circuit](#the-circuit)) and in the solve: what it feeds
+  has no power, and `currents` has a `note` beside it from the time it was
+  so, with the voltage of its enable. An enable tied to `VIN`, or held high
+  through a resistor, turns it on with its input; one tied to the ground,
+  or driven low, holds it off, which is no finding, since a regulator may
+  be meant to be off. The enable carries no current.
+- An enable that no level reaches, in no net or on a net that nothing
+  drives and no resistor holds, is the finding `floating` at that pin
+  before the run: a real regulator whose enable is left open may be on or
+  off, and the run takes it as off. The fix in the message is to tie it to
+  `VIN` to keep the regulator on, or to hold it with a resistor and drive
+  it from a pin.
+- A regulator whose model names no enable is on whenever its input is, as
+  before: a part whose `pins` name an `EN` that its model does not is run
+  as if that pin were tied high.
+
+### A USB-C sink
+
+```json
+{ "name": "J1", "footprint": { "file": "parts/usb_c.kicad_mod", "overEdge": true }, "at": [0, -9.5],
+  "pins": { "VBUS": "A4", "GND": "A1", "CC1": "A5", "CC2": "B5" },
+  "model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 }, "cc": ["CC1", "CC2"] } },
+{ "name": "R1", "footprint": "0603", "at": [-1.6, -2.8], "value": "5.1k", "model": "resistor" },
+{ "name": "R2", "footprint": "0603", "at": [1.6, -2.8], "value": "5.1k", "model": "resistor" }
+```
+
+A charger with a USB-C plug gives VBUS only to a device that says it is a
+sink: through its receptacle's CC pins, each held to the ground by a
+resistor of 5.1 kΩ, a sink's Rd in the USB Type-C Specification. A plug
+meets one of the two pins, by the way round it is put in.
+
+- `cc` names the two CC pins of the supply's part, by names of `pins` or
+  the numbers of pads, each a pin the part has. A supply without `cc`
+  gives its volts as before.
+- A CC pin has its resistor where a part with the model `resistor` lies
+  between its net and the ground, the net of a pin of the supply at 0 V,
+  with 4.08 kΩ to 6.12 kΩ: 5.1 kΩ within the 20% the specification allows
+  the resistor of a sink that does not tell the current a source offers
+  (one that tells it holds it to 10%). A resistor whose ohms are not known,
+  for want of a `value`, counts as one.
+- With neither pin so, the supply's pins above 0 V give nothing, and each
+  CC pin is the finding `no pull-down` before the run, which says that a
+  charger then gives no VBUS. What the supply feeds has no power, so the
+  microcontroller is `no power` after them, as on a board without its
+  supply.
+- With one pin so, the supply gives, and the other pin is `no pull-down`:
+  the plug works one way round and not the other.
+- A resistor between a CC pin and the ground with other ohms, as 10 kΩ, is
+  no resistor of the pin: `no pull-down` names it with its ohms and the
+  range.
+- Not modelled: the current a source offers on CC, D+ and D−, a board that
+  is itself the source, and a cable whose plug is on the board.
+
 ### What the report says of the currents
 
 The report of a run whose board has a supply has `currents`:
@@ -670,8 +930,9 @@ run as there:
 - A `note` stands beside a part or a pin where the solve took something
   the reader is to know: a pin above its recommended current, a light
   whose colour is not named, a part held to no heat, a regulator in
-  dropout, a light that its levels light and that carries no current,
-  each with the time it was first so.
+  dropout, a regulator that its enable holds off, each with the time it
+  was first so. A light that its levels light and that carries less than
+  1 mA is the finding `dim`, and no note.
 - A number is given to three figures, and a time to a millionth of a
   second.
 - A run whose currents are not worked out, as for a resistor without a
@@ -910,14 +1171,16 @@ What a run in the view is, where the list above leaves it open (decided
   be selected and copied, and the Tab key reaches it, so that it scrolls
   by the keyboard. A chip without a serial port of its own has no such
   entry.
-- *Where a finding is.* A finding at a pin (`floating`, `unknown`, `no
-  power`, `no pull-up` at the chip's pin of the bus, `not on the bus` at
-  the pin of the part, `over rating` of a pin of the microcontroller or
-  of its `VCC` or `GND`) is at the pad of that pin; one at a part (`no
-  resistor`, `unsettled` of a logic part or of the solve of the
-  currents, `same address` at the second of the two parts, and `over
-  rating` of a light, a resistor, a regulator, or a supply) on the middle
-  of the part; a `conflict` at
+- *Where a finding is.* A finding at a pin (`floating`, also of a
+  regulator's enable, `unknown`, `no power`, `no pull-up` at the chip's pin
+  of the bus, `not on the bus` at the pin of the part, `over rating` of a
+  pin of the microcontroller or of its `VCC` or `GND`, `low supply` at the
+  microcontroller's `VCC`, and `no pull-down` at the CC pin of a USB-C
+  receptacle) is at the pad of that pin; one at a part (`no resistor`,
+  `dim`, `unsettled` of a logic part or of the solve of the currents,
+  `same address` at the second of the two parts, and `over rating` of a
+  light, a resistor, a regulator, or a supply) on the middle of the part;
+  a `conflict` at
   the pad of the pin of the microcontroller among the pins that hold the
   net, and at the first of them when the microcontroller is none of them,
   as on a board that has none. A finding whose pad the
@@ -1034,6 +1297,17 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   text at a time, in seconds. `analog` gives voltages to pins
   [the chip measures](#what-the-chip-measures), each pin as `PART.PIN`
   with its volts, 0 or more, for the whole run.
+- `"set": { "ldr": 200000 }` gives parameters of the board file other
+  numbers for this run, as `set` does for a world
+  ([parts that move](worlds.md#parts-that-move)): the board is read as if
+  the file gave those parameters these numbers, and every number written
+  as an expression over them follows, such as a resistor's `ohms` or a
+  supply's `volts`. A parameter the board takes from a file it shares
+  sizes with is one of them too. So one file runs at two values of a
+  sensor, or at the voltage of a battery near its end, and is not
+  changed. A name that is no parameter of the file is an error at
+  `set.NAME`, with the parameters there are, and `set` that is no object
+  of numbers is refused in words. The board view runs the file as it is.
 - A request that cannot be run is refused in words that name what is
   wrong and what there is: text for a board without a microcontroller or
   for a chip without a serial port; a voltage for a part that is not the
@@ -1200,11 +1474,23 @@ report of a board without them is as above.
   state beyond them is worked out again each time it is reached. The
   solve adds a few hundredths at most to a run's time on the machine
   ([measured](#verification)).
-- Not found: a supply too low for a part (a chip below the voltage its
-  clock needs, a regulator's output that sags), the sum of the currents of
-  a group of pins that the data sheets limit below the chip's own 200 mA,
-  a light's reverse voltage, and the heat of a part other than a
-  resistor and a regulator.
+- A light's curve is its family's, from its forward voltage at 20 mA: the
+  curve of a light of its maker is not read, and the brightness of a light
+  is not modelled beyond whether it is seen.
+- The ATtiny85 is held to its grade from 2.7 V. Its low-voltage grade, the
+  ATtiny85V, runs from 1.8 V at 4 MHz and is not told apart: on such a
+  part below 2.7 V, `low supply` is a finding that its own data sheet does
+  not make.
+- A battery's voltage is a number of the supply: how it falls over the
+  battery's life is not followed, and a run at its end is a run with
+  `set`.
+- Not found: a supply too low for a part other than the microcontroller,
+  the sum of the currents of a group of pins that the data sheets limit
+  below the chip's own 200 mA, a light's reverse voltage, the heat of a
+  part other than a resistor and a regulator, an enable between the levels
+  a regulator's data sheet promises, the current a USB-C source offers, and
+  a part's `pins` that differ from its data sheet: BaseHalf never holds
+  them against it ([what a part is](#what-a-part-is)).
 
 ## Acceptance criteria
 
@@ -1363,32 +1649,33 @@ report of a board without them is as above.
     voltage and at two; a net that no source reaches; and a solve that is
     cut short, which is `unsettled` and never runs on.
 32. The board of criterion 1 run as there, with R1 and R2 of 330 ohms
-    and its lights of no colour: `currents` has each light at (5 V less
-    its threshold of 1.8 V) over the pin's 25 Ω, 330 Ω, and the light's
-    10 Ω, 8.77 mA, from the time it first lit; the chip's own 10.4 mA at
-    16 MHz and 5 V; the button with the pull-up's 0.143 mA while it is
-    pressed; the supply's most, with both lights on and the button down,
-    and its average over the two seconds, the time in each state
-    weighted; the note beside each light that it is taken as red; no
-    finding; exit 0. The same request gives the same report, byte for
-    byte. With a `capacity` of 220, `hours` is 220 over the average in
-    milliamperes.
+    and its lights of no colour: `currents` has each light at 8.77 mA,
+    where the 5 V less what the pin's 25 Ω and 330 Ω drop meets the red
+    curve's piece between 7 mA (1.863 V) and 10 mA (1.900 V), from the time
+    it first lit; the chip's own 10.4 mA at 16 MHz and 5 V; the button with
+    the pull-up's 0.143 mA while it is pressed; the supply's most, with
+    both lights on and the button down, and its average over the two
+    seconds, the time in each state weighted; the note beside each light
+    that it is taken as red; no finding; exit 0. The same request gives the
+    same report, byte for byte. With a `capacity` of 220, `hours` is 220
+    over the average in milliamperes.
 33. The ATtiny85 board of criterion 9 behind its regulator, with its
-    resistors given their ohms: its light at (3.3 V less 1.8 V) over the
-    pin's 37.75 Ω at 3.3 V, 330 Ω, and 10 Ω, 3.97 mA; the chip's own
-    3.3 mA at 8 MHz and 3.3 V; the regulator's current with the heat of
-    its 1.7 V of drop; no finding; exit 0.
+    resistors given their ohms: its red light at 4.03 mA, where 3.3 V less
+    the drop of the pin's 37.75 Ω at 3.3 V and 330 Ω meets the red curve
+    between 4 mA (1.818 V) and 5 mA (1.835 V), and its green one at
+    3.51 mA; the chip's own 3.3 mA at 8 MHz and 3.3 V; the regulator's
+    current with the heat of its 1.7 V of drop; no finding; exit 0.
 34. Faults planted in those boards, each with exit 1: the light's resistor
-    of 10 ohms on the ATmega328P is `over rating` at the light, 71.1 mA,
+    of 10 ohms on the ATmega328P is `over rating` at the light, 73.4 mA,
     with the fix "R1 is 10 ohms: at 150 ohms or more it keeps D1 at
     20 mA.", and at the chip's pin, above its 40 mA; the light straight on
     the pin is `no resistor` and `over rating` at the light and at the
-    pin, 91.4 mA, with the fix "A resistor of at least 150 ohms in series
+    pin, 96 mA, with the fix "A resistor of at least 150 ohms in series
     with D1 keeps it at 20 mA."; a resistor of 3.3 ohms on the
     ATtiny85's 3.3 V asks the regulator for 1 A, which is `over rating`
     at the regulator, 1.7 W above the 0.4 W of its package, and at the
     resistor, above the 1 W of its 2512. The pin of the ATtiny85 that
-    drives a light with 10 ohms carries 26 mA, above its recommended
+    drives a light with 10 ohms carries 26.1 mA, above its recommended
     current and not its absolute maximum: a note beside the pin, and no
     finding of the pin.
 35. A pin the chip measures on a divider of two resistors from the supply
@@ -1409,6 +1696,63 @@ report of a board without them is as above.
 39. The solve adds a small share to the machine's time of each running
     board of the tests (measured), and the board view's runs of those
     boards keep real time.
+
+40. A light's curve (D170): the voltages of each family at 1, 5, and
+    20 mA are those of the table; a light in series with a resistance from
+    a voltage carries the current where the line of its curve's piece
+    meets what the resistance leaves, worked by hand: a white light from
+    3 V through 79 Ω 2.46 mA, on its piece between 2 mA (2.784 V) and 3 mA
+    (2.831 V); from 3.3 V through 76.75 Ω 5.16 mA; a red light from 5 V
+    through 355 Ω 8.77 mA. A solve of several lights on resistors from
+    several voltages comes to rest within its rounds and gives the same
+    answer from any guess.
+41. The trial's board of two AA cells: a supply of 3 V with a capacity of
+    2500 mAh, an ATtiny85 at 8 MHz with the firmware of criterion 27,
+    which drives PB0 high while PB4 is at half of the supply or more, a
+    light-dependent resistor under 33 kΩ as the divider on PB4, and a white
+    light from PB0 through 39 Ω. With the sensor at 200 kΩ, the dark, the
+    light is lit from the time the firmware drives PB0 and carries 2.46 mA,
+    which `lights` and `currents` both say, and the battery lasts fewer
+    hours than with the sensor at 5 kΩ, daylight, when the light is dark;
+    no finding; exit 0. With a red light in its place it is lit at
+    13.5 mA. With the cells at 2.4 V by `set`, the white light is `dim` at
+    0.0308 mA, with the 2.4 V that drives it, its 2.71 V at 1 mA, and the
+    fix, and the chip is `low supply` with 2.4 V against its 2.7 V; exit 1.
+    With 330 Ω in place of 39 Ω at 3 V, the light is `dim` at 0.831 mA,
+    and the fix names R4 with 240 ohms.
+42. `set` in a run: a sensor whose model is `"ohms": "ldr"` with
+    `"parameters": { "ldr": 5000 }` runs at 5 kΩ as the file is, and at
+    200 kΩ with `"set": { "ldr": 200000 }`, the light dark and lit by
+    turns; the export's list of parts prints the resistor's `value`; a
+    name that is no parameter is an error at `set.NAME` that names those
+    there are; `set` that is no object of numbers is refused in words; a
+    parameter the board takes from a file it shares sizes with takes the
+    number too.
+43. A regulator that names its enable: tied to `VIN`, the board runs as
+    without it; tied to the ground, the microcontroller is `no power` and
+    the regulator's `note` gives its enable's voltage; in no net,
+    `floating` at the enable before the run, and `no power`; each but the
+    first with exit 1. `enableVolts` without `enable`, and an `enable`
+    the part has no pin of, are errors of the file.
+44. A microcontroller's supply against its clock: an ATtiny85 at 8 MHz on
+    2.4 V is `low supply` at its `VCC`, with both figures and the fix of a
+    supply of 2.7 V; an ATmega328P at 16 MHz on 3.3 V with 3.78 V and the
+    fix of a clock of 13.3 MHz or less; at 8 MHz on 3.3 V nothing is
+    found.
+45. A USB-C supply that names its CC pins: with both resistors of
+    5.1 kΩ to the ground it runs as without `cc`; with neither, each CC pin
+    is `no pull-down` before the run and the microcontroller `no power`;
+    with one, the other is `no pull-down`, which says the plug works one
+    way round, and the board runs; with 10 kΩ on one, `no pull-down` names
+    its ohms and the range; each but the first with exit 1.
+46. A board without a supply reports as before, byte for byte. Criteria 1
+    to 39 hold but for the currents of the lights, which follow their
+    curves (the figures of criteria 32 to 34 are those of their curves),
+    and D168's note beside a light that its levels light and that carries
+    no current, which is the finding `dim`.
+47. In the view, `dim` is a line of the strip at the middle of the light,
+    `low supply` at the pad of the microcontroller's `VCC`, `no pull-down`
+    at the pad of the CC pin, and `floating` of an enable at its pad.
 
 ## Verification
 
@@ -1460,6 +1804,23 @@ report of a board without them is as above.
   side: criterion 38. Criterion 37 is also the tests of criteria 1 to 30,
   which pass with no expectation changed but where a report rightly has
   its currents.
+- Unit tests of a light's curve against points worked out by hand, of
+  the solve with the curves of each family, and of a solve of many lights
+  from every guess: criterion 40. Unit tests of the reading of `ohms`,
+  `enable`, `enableVolts`, and `cc`, with each error, and of the least
+  supply of each chip at its clocks.
+- Unit tests of the currents with a microcontroller played by a script:
+  a light lit by its current and `dim`, with each fix; `low supply`; a
+  regulator held off by its enable, and one whose enable is left open;
+  and a USB-C supply with its CC resistors, with one, and with none.
+- A test of the command with the engine's microcontroller and the firmware
+  of criterion 27 on the trial's board of two AA cells, in the dark, in
+  daylight, with a red light, at 2.4 V by `set`, and with 330 Ω; `set`
+  with its refusals and a shared size; and the boards of criteria 43 to
+  45: criteria 41 to 46. A unit test of the window's side: criterion 47.
+  Criterion 46 is also the tests of criteria 1 to 39, whose expectations
+  change only where the curves change a light's current, and where the
+  note beside a dark light became `dim`.
 - Unit tests of the window's side: what the worker does with a run, with
   its clock and its timers played by the test (slices, catching up, the
   two seconds, what it tells and how often, each way a run ends; a board
@@ -1566,6 +1927,27 @@ report of a board without them is as above.
   do, and that of the ATtiny85 2,012 times through 7.
   The smoke suite `boards` ran its board of the bus with its currents in
   the window, and found nothing on it.
+- Measured on 2026-11-29 on the same machine, the curves (D170): the
+  runner alone in Node, each run with its currents and without, the median
+  of five, while another worktree's agent also used the machine. The board
+  of criterion 1 ran its 2 s in 1.27 s of the machine's with its currents
+  and 1.28 s without; the ATtiny85 board of criterion 33, 2 s in 0.35 s
+  either way, 1% more; the trial's board of two cells in the dark, 1 s in
+  0.10 s either way. A solve of 3,000 circuits drawn at random, each of up
+  to eight lights of every family on resistors from three sources, came to
+  rest in every one, in at most half the rounds of its bound, and from four
+  guesses at random each came to the same answer.
+- Run by hand on 2026-11-29 through the command, the trial's two boards
+  with its firmware: the board of two cells in daylight has its light dark,
+  3.08 mA, and 812 hours; in the dark the light lit from 0.000201 s at
+  2.46 mA, 5.47 mA, and 457 hours; no finding either way. With the cells
+  at 2.4 V by `set`, `low supply` and `dim` at 0.0308 mA; at 2.7 V, `dim`
+  at 0.563 mA alone. The board fed by USB-C in the dark has its light at
+  5.16 mA, where the knee gave 3.46; with its CC pins named and its
+  resistors taken away, `no pull-down` at both pins and `no power`; with
+  its enable named and tied to the ground, `no power` and the regulator's
+  note; with 10 Ω in place of 39 Ω, 7.18 mA and the note beside the pin
+  above its recommended current.
 
 ## Unresolved
 

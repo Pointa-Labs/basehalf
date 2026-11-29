@@ -5,21 +5,25 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BASEHALF_BOARD_GROUND as G, BaseHalfBoardDcElement, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from '../../common/basehalfBoardDc.js';
+import { BASEHALF_BOARD_GROUND as G, BaseHalfBoardDcElement, BaseHalfBoardDcMode, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from '../../common/basehalfBoardDc.js';
+import { baseHalfBoardLightCurve } from '../../common/basehalfBoardRatings.js';
 
 /**
  * The solve of a circuit at rest (docs/specs/board-running.md, "The solve",
- * criterion 31), on circuits written by hand, each with its answer worked
- * out by hand beside it.
+ * criteria 31 and 40), on circuits written by hand, each with its answer
+ * worked out by hand beside it. A light of one piece, from its threshold at
+ * no current to its forward voltage at 20 mA and on beyond, is the knee of
+ * D168, whose answers these circuits keep; the lights of their families'
+ * curves follow.
  */
-suite('BaseHalf boards: the solve of a circuit at rest (D168)', () => {
+suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	/** A source of a voltage from the ground. */
 	const source = (plus: string, volts: number, ohms = 0): BaseHalfBoardDcElement => ({ is: 'source', plus, minus: G, volts, ohms });
 	const resistor = (a: string, b: string, ohms: number): BaseHalfBoardDcElement => ({ is: 'resistor', a, b, ohms });
-	/** A red light: 2 V at 20 mA, so its threshold is 1.8 V below 10 ohms. */
-	const red = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, threshold: 1.8, ohms: 10 });
+	/** A red light of one piece: 2 V at 20 mA, from its threshold of 1.8 V at no current, so it is 10 ohms above it. */
+	const red = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, curve: [[1.8, 0], [2, 0.02]] });
 	const regulator = (vin: string, vout: string): BaseHalfBoardDcElement => ({ is: 'regulator', vin, gnd: G, vout, volts: 3.3, dropout: 0.25, quiescent: 0.000055 });
 
 	function solved(elements: readonly BaseHalfBoardDcElement[]): IBaseHalfBoardDcSolution {
@@ -39,7 +43,7 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168)', () => {
 	test('a light with its resistor, and a light straight on a pin of 25 ohms', () => {
 		// (5 - 1.8) / (330 + 10) = 9.41176 mA, and the light then has 1.8 + 0.0941176 = 1.89412 V across it.
 		const lit = solved([source('VCC', 5), resistor('VCC', 'A', 330), red('A', G)]);
-		assert.deepStrictEqual([to(lit.amps[2]), to(lit.volts.get('A')), lit.modes[2]], [0.00941176, 1.89412, 'on']);
+		assert.deepStrictEqual([to(lit.amps[2]), to(lit.volts.get('A')), lit.modes[2]], [0.00941176, 1.89412, 0]);
 		// (5 - 1.8) / (25 + 10) = 91.4286 mA.
 		const bare = solved([source('VCC', 5), resistor('VCC', 'PIN', 25), red('PIN', G)]);
 		assert.deepStrictEqual([to(bare.amps[2]), to(bare.amps[0])], [0.0914286, 0.0914286]);
@@ -49,8 +53,8 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168)', () => {
 		const reversed = solved([source('VCC', 5), resistor('VCC', 'A', 330), red(G, 'A')]);
 		assert.deepStrictEqual([reversed.amps[2], reversed.volts.get('A'), reversed.modes[2]], [0, 5, 'off']);
 		// A blue light of 3.2 V at 20 mA beside the red: the red holds the node at 1.894 V, below the blue's threshold of 3 V.
-		const both = solved([source('VCC', 5), resistor('VCC', 'A', 330), red('A', G), { is: 'light', a: 'A', k: G, threshold: 3, ohms: 10 }]);
-		assert.deepStrictEqual([to(both.amps[2]), both.amps[3], both.modes.slice(2)], [0.00941176, 0, ['on', 'off']]);
+		const both = solved([source('VCC', 5), resistor('VCC', 'A', 330), red('A', G), { is: 'light', a: 'A', k: G, curve: [[3, 0], [3.2, 0.02]] }]);
+		assert.deepStrictEqual([to(both.amps[2]), both.amps[3], both.modes.slice(2)], [0.00941176, 0, [0, 'off']]);
 	});
 
 	test('a regulator holds its output while its input is high enough, gives its input less its dropout below that, and nothing with no input', () => {
@@ -98,17 +102,79 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168)', () => {
 		// The light needs two sets of equations: guessed dark, and then lit. Cut to one, the solve ends at once, at the light.
 		assert.deepStrictEqual(solveBaseHalfBoardDc([source('VCC', 5), resistor('VCC', 'A', 330), red('A', G)], { rounds: 1 }).problem, { is: 'unsettled', elements: [2] });
 		// A red and a blue side by side need three: both dark, both lit, and the blue dark again. Cut to two, it names both.
-		const blue: BaseHalfBoardDcElement = { is: 'light', a: 'A', k: G, threshold: 3, ohms: 10 };
+		const blue: BaseHalfBoardDcElement = { is: 'light', a: 'A', k: G, curve: [[3, 0], [3.2, 0.02]] };
 		assert.deepStrictEqual(solveBaseHalfBoardDc([source('VCC', 5), resistor('VCC', 'A', 330), red('A', G), blue], { rounds: 2 }).problem, { is: 'unsettled', elements: [2, 3] });
 		assert.deepStrictEqual(solveBaseHalfBoardDc([source('VCC', 5), resistor('VCC', 'A', 330), red('A', G), blue]).solution?.rounds, 3);
 		// Given its guess from before, it needs one.
-		assert.deepStrictEqual(solveBaseHalfBoardDc([source('VCC', 5), resistor('VCC', 'A', 330), red('A', G)], { rounds: 1, guess: ['on', 'on', 'on'] }).solution?.rounds, 1);
+		assert.deepStrictEqual(solveBaseHalfBoardDc([source('VCC', 5), resistor('VCC', 'A', 330), red('A', G)], { rounds: 1, guess: ['on', 'on', 0] }).solution?.rounds, 1);
 	});
 
 	test('the same circuit gives the same answer to the last figure, from any guess', () => {
 		const elements = [source('VIN', 5), regulator('VIN', 'OUT'), resistor('OUT', 'A', 150), red('A', G), resistor('OUT', 'B', 220), red('B', G)];
 		const plain = solved(elements);
-		const guessed = solveBaseHalfBoardDc(elements, { guess: ['on', 'dropout', 'on', 'on', 'on', 'off'] }).solution!;
+		const guessed = solveBaseHalfBoardDc(elements, { guess: ['on', 'dropout', 'on', 0, 'on', 'off'] }).solution!;
 		assert.deepStrictEqual([guessed.volts, guessed.amps, guessed.modes], [plain.volts, plain.amps, plain.modes]);
+	});
+
+	test('a light of its family\'s curve carries what the line of the piece that holds its current gives, worked out by hand (D170)', () => {
+		const white = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, curve: baseHalfBoardLightCurve(3.2) });
+		const redCurve = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, curve: baseHalfBoardLightCurve(2) });
+		// A white light's law: 3.2 + 0.2 log10(i / 20 mA) + 12 (i - 20 mA). At 2 mA 3.2 - 0.2 - 0.216 = 2.784 V, at 3 mA
+		// 3.2 + 0.2 log10(0.15) - 0.204 = 2.83122 V: a line of 47.218 ohms. From 3 V through 79 ohms, 3 - 79 i = 2.784 + 47.218 (i - 2 mA),
+		// so i = 0.310436 / 126.218 = 2.45952 mA, on the piece from 2 to 3 mA.
+		const three = solved([source('V', 3), resistor('V', 'A', 79), white('A', G)]);
+		assert.deepStrictEqual([to(three.amps[2]), three.modes[2], to(three.volts.get('A'), 5)], [0.00245952, baseHalfBoardLightCurve(3.2).findIndex(([, amps]) => amps === 0.002), 2.8057]);
+		// From 3.3 V through 76.75 ohms, on the piece from 5 mA (2.89959 V) to 7 mA (2.95281 V), 26.613 ohms: 0.533477 / 103.363 = 5.16120 mA.
+		assert.deepStrictEqual(to(solved([source('V', 3.3), resistor('V', 'A', 76.75), white('A', G)]).amps[2]), 0.0051612);
+		// A red light from 5 V through 355 ohms, between 7 mA (1.86341 V) and 10 mA (1.89990 V), 12.163 ohms: 3.22173 / 367.163 = 8.77467 mA.
+		assert.deepStrictEqual(to(solved([source('V', 5), resistor('V', 'A', 355), redCurve('A', G)]).amps[2]), 0.00877467);
+		// Below 2.03 V, where the line of its first piece reaches no current, a white light conducts nothing; at 2.4 V through 79 ohms it
+		// carries 30.8 uA.
+		const low = solved([source('V', 2.4), resistor('V', 'A', 79), white('A', G)]);
+		assert.deepStrictEqual([to(low.amps[2], 3), solved([source('V', 2), resistor('V', 'A', 79), white('A', G)]).amps[2]], [0.0000308, 0]);
+		// The piece of the solution is the same from any guess: off, the lowest, the highest.
+		for (const guess of ['off', 0, 41] as BaseHalfBoardDcMode[]) {
+			const again = solveBaseHalfBoardDc([source('V', 3), resistor('V', 'A', 79), white('A', G)], { guess: ['on', 'on', guess] }).solution!;
+			assert.deepStrictEqual([again.amps, again.modes], [three.amps, three.modes]);
+		}
+	});
+
+	test('a solve of many lights of each family on resistors from several voltages comes to rest within its rounds, and from every guess to one answer', () => {
+		// A chain of numbers that gives the same circuits each run.
+		let seed = 7;
+		const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+		const families = [1.2, 2, 2.1, 2.2, 3.2, 3.4];
+		for (let circuit = 0; circuit < 60; circuit++) {
+			const elements: BaseHalfBoardDcElement[] = [source('V1', 2 + next() * 4), source('V2', 2 + next() * 4, next() * 5), resistor('V1', 'N', 10 + next() * 500)];
+			const lights = 2 + Math.floor(next() * 5);
+			for (let light = 0; light < lights; light++) {
+				const from = ['V1', 'V2', 'N'][Math.floor(next() * 3)];
+				elements.push(resistor(from, `A${light}`, 1 + next() * 2000));
+				elements.push({ is: 'light', a: `A${light}`, k: next() < 0.3 ? 'N' : G, curve: baseHalfBoardLightCurve(families[Math.floor(next() * families.length)]) });
+			}
+			const answer = solved(elements);
+			// The rounds stay within the bound, and every guess comes to the same answer.
+			assert.ok(answer.rounds <= 4 * lights + 8, `circuit ${circuit}: ${answer.rounds} rounds`);
+			for (let trial = 0; trial < 5; trial++) {
+				const guess = elements.map((element): BaseHalfBoardDcMode => element.is === 'light' ? (next() < 0.3 ? 'off' : Math.floor(next() * 42)) : 'on');
+				const again = solveBaseHalfBoardDc(elements, { guess });
+				assert.deepStrictEqual(again.problem, undefined, `circuit ${circuit}, guess ${guess.join()}`);
+				assert.deepStrictEqual(again.solution!.amps.map(amps => to(amps, 9)), answer.amps.map(amps => to(amps, 9)), `circuit ${circuit}, guess ${guess.join()}`);
+			}
+		}
+	});
+
+	test('a regulator with an enable gives nothing while its enable is below its level or no source reaches it, and gives once it is above', () => {
+		const enabled = (node: string, volts = 1.5): BaseHalfBoardDcElement => ({ is: 'regulator', vin: 'VIN', gnd: G, vout: 'OUT', volts: 3.3, dropout: 0.25, quiescent: 0.000055, enable: { node, volts } });
+		// The enable on its input: it holds 3.3 V, 10 mA into 330 ohms.
+		const on = solved([source('VIN', 5), enabled('VIN'), resistor('OUT', G, 330)]);
+		assert.deepStrictEqual([on.volts.get('OUT'), to(on.amps[1]), on.modes[1]], [3.3, 0.01, 'regulating']);
+		// On the ground, and on a net that no source reaches: nothing, and no own current.
+		const low = solved([source('VIN', 5), enabled(G), resistor('OUT', G, 330)]);
+		const open = solved([source('VIN', 5), enabled('EN'), resistor('OUT', G, 330)]);
+		assert.deepStrictEqual([low.amps[0], low.modes[1], open.amps[0], open.modes[1]], [0, 'off', 0, 'off']);
+		// On a divider of 10 k and 10 k from 5 V: 2.5 V, on above 1.5 V and off below a level of 3 V.
+		const divider = [source('VIN', 5), resistor('VIN', 'EN', 10000), resistor('EN', G, 10000), resistor('OUT', G, 330)];
+		assert.deepStrictEqual([solved([...divider, enabled('EN')]).modes[4], solved([...divider, enabled('EN', 3)]).modes[4]], ['regulating', 'off']);
 	});
 });

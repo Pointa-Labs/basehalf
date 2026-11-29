@@ -3,17 +3,19 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardChipKind, BaseHalfBoardPartFigures, IBaseHalfBoardElectrical } from './basehalfBoardCircuit.js';
+import { BaseHalfBoardChipKind, BaseHalfBoardPartFigures, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardElectrical, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoard, IBaseHalfBoardFileError } from './basehalfBoardFormat.js';
 
 /**
  * The figures of the parts of a board whose currents a run works out
  * (docs/specs/board-running.md, "What a part is in the solve"), each with
  * its source in the specification: what a microcontroller draws, drops,
- * and may carry, by its data sheet; the forward voltage of a light by its
- * colour; the heat a resistor and a regulator take by their footprints;
- * and the reading of a resistor's ohms and a light's colour from the
- * part's `value`.
+ * and may carry, and the least supply its clock needs, by its data sheet;
+ * the forward voltage of a light by its colour, and its curve by the family
+ * of its material; the heat a resistor and a regulator take by their
+ * footprints; the reading of a resistor's ohms and a light's colour from
+ * the part's `value`; and the resistors of the CC pins of a USB-C
+ * receptacle.
  */
 
 /** What a microcontroller is in the solve. A pair is a figure at 3 V and at 5 V of its supply. */
@@ -33,6 +35,13 @@ export interface IBaseHalfBoardChipFigures {
 	/** The share of its supply that an input reads as low at most, and as high at least. */
 	readonly inputLow: number;
 	readonly inputHigh: number;
+	/**
+	 * Its safe operating area: the least supply at clocks of its own, each
+	 * as a clock in hertz and a voltage, the clocks rising. Up to the first
+	 * clock the first voltage holds, between two the voltage is in
+	 * proportion, and above the last no supply runs it.
+	 */
+	readonly speed: readonly (readonly [number, number])[];
 }
 
 /**
@@ -40,18 +49,52 @@ export interface IBaseHalfBoardChipFigures {
  * and the ATtiny85 by that of the ATtiny25/45/85: Absolute Maximum Ratings,
  * DC Characteristics (the supply current while active at 8 MHz and 5 V,
  * the pull-up of 20 to 50 kilohms, the currents the output voltages are given
- * at, the input voltages that read low and high), and Typical Characteristics, Pin Driver Strength (the output
- * voltage against the current at 25 degrees).
+ * at, the input voltages that read low and high), Typical Characteristics, Pin Driver Strength (the output
+ * voltage against the current at 25 degrees), and Speed Grades (the maximum frequency against the supply; the
+ * ATtiny85 in its grade without the V, from 2.7 V).
  */
 export const BASEHALF_BOARD_CHIP_FIGURES: Readonly<Record<BaseHalfBoardChipKind, IBaseHalfBoardChipFigures>> = {
-	atmega328p: { ampsPerHertzVolt: 5.2e-3 / (8e6 * 5), outputOhms: [40, 25], pullUpOhms: 35000, pinAmpsMost: 0.04, supplyAmpsMost: 0.2, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, pinAmpsRecommended: [0.01, 0.02], inputLow: 0.3, inputHigh: 0.6 },
-	attiny85: { ampsPerHertzVolt: 5e-3 / (8e6 * 5), outputOhms: [40, 25], pullUpOhms: 35000, pinAmpsMost: 0.04, supplyAmpsMost: 0.2, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, pinAmpsRecommended: [0.005, 0.01], inputLow: 0.3, inputHigh: 0.6 }
+	atmega328p: { ampsPerHertzVolt: 5.2e-3 / (8e6 * 5), outputOhms: [40, 25], pullUpOhms: 35000, pinAmpsMost: 0.04, supplyAmpsMost: 0.2, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, pinAmpsRecommended: [0.01, 0.02], inputLow: 0.3, inputHigh: 0.6, speed: [[4e6, 1.8], [10e6, 2.7], [20e6, 4.5]] },
+	attiny85: { ampsPerHertzVolt: 5e-3 / (8e6 * 5), outputOhms: [40, 25], pullUpOhms: 35000, pinAmpsMost: 0.04, supplyAmpsMost: 0.2, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, pinAmpsRecommended: [0.005, 0.01], inputLow: 0.3, inputHigh: 0.6, speed: [[10e6, 2.7], [20e6, 4.5]] }
 };
 
 /** A figure at a supply voltage: in proportion between its figures at 3 V and at 5 V, and the nearer of the two beyond them. */
 export function baseHalfBoardAtSupply(pair: readonly [number, number], volts: number): number {
 	const share = Math.min(1, Math.max(0, (volts - 3) / 2));
 	return pair[0] + (pair[1] - pair[0]) * share;
+}
+
+/** The least supply a chip runs from at a clock, by its safe operating area: nothing above its fastest clock, where no supply runs it. */
+export function baseHalfBoardLeastSupply(figures: IBaseHalfBoardChipFigures, hertz: number): number | undefined {
+	const speed = figures.speed;
+	if (hertz <= speed[0][0]) {
+		return speed[0][1];
+	}
+	for (let index = 1; index < speed.length; index++) {
+		const [fromHertz, fromVolts] = speed[index - 1], [toHertz, toVolts] = speed[index];
+		if (hertz <= toHertz) {
+			return fromVolts + (toVolts - fromVolts) * (hertz - fromHertz) / (toHertz - fromHertz);
+		}
+	}
+	return undefined;
+}
+
+/** The fastest clock a chip runs at from a supply, by its safe operating area: nothing below its least supply, where it runs at no clock. */
+export function baseHalfBoardMostClock(figures: IBaseHalfBoardChipFigures, volts: number): number | undefined {
+	const speed = figures.speed;
+	if (volts < speed[0][1]) {
+		return undefined;
+	}
+	for (let index = speed.length - 1; index > 0; index--) {
+		const [fromHertz, fromVolts] = speed[index - 1], [toHertz, toVolts] = speed[index];
+		if (volts >= toVolts) {
+			return toHertz;
+		}
+		if (volts >= fromVolts) {
+			return fromHertz + (toHertz - fromHertz) * (volts - fromVolts) / (toVolts - fromVolts);
+		}
+	}
+	return speed[0][0];
 }
 
 /** The supply voltage a microcontroller's figures are taken at where nothing of the board holds its `VCC`. */
@@ -61,17 +104,85 @@ export const BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN = 5;
 export const BASEHALF_BOARD_BUTTON_OHMS = 0.1;
 /** A resistor of 0 ohms is taken as this much. */
 export const BASEHALF_BOARD_ZERO_OHMS = 0.001;
-/** A light above its threshold, and the current it is given its forward voltage at. */
-export const BASEHALF_BOARD_LIGHT_OHMS = 10;
+/** The current a light is given its forward voltage at. */
 export const BASEHALF_BOARD_LIGHT_AT = 0.02;
 /** The most current of a light whose model gives none. */
 export const BASEHALF_BOARD_LIGHT_AMPS = 0.02;
+/** The least current at which a light is lit where the currents are worked out: what makes a common indicator light seen. */
+export const BASEHALF_BOARD_LIGHT_LIT = 0.001;
+
+/**
+ * The families of small lights, by their material, which their forward
+ * voltage at 20 mA tells: below `below` volts. `slope` is the rise of the
+ * voltage for each tenfold of the current, and `ohms` the resistance in
+ * series, both typical of the data sheets' curves of each family
+ * (docs/specs/board-running.md, "A light's curve").
+ */
+export const BASEHALF_BOARD_LIGHT_FAMILIES: readonly { readonly family: 'arsenide' | 'phosphide' | 'nitride'; readonly below: number; readonly slope: number; readonly ohms: number }[] = [
+	{ family: 'arsenide', below: 1.6, slope: 0.1, ohms: 1.5 },
+	{ family: 'phosphide', below: 2.6, slope: 0.1, ohms: 7 },
+	{ family: 'nitride', below: Infinity, slope: 0.2, ohms: 12 }
+];
+
+/** The currents of a curve's points: 1, 1.5, 2, 3, 4, 5, and 7 of each decade from a microampere to 1 A. */
+const LIGHT_CURVE_CURRENTS: readonly number[] = (() => {
+	const currents: number[] = [];
+	for (let decade = -6; decade <= 0; decade++) {
+		for (const step of [1, 1.5, 2, 3, 4, 5, 7]) {
+			const amps = Number((step * 10 ** decade).toPrecision(3));
+			if (amps <= 1) {
+				currents.push(amps);
+			}
+		}
+	}
+	return currents;
+})();
+
+/** A light's voltage at a current by its family's law: its forward voltage at 20 mA, the slope for each tenfold of the current, and the resistance in series. */
+export function baseHalfBoardLightLaw(volts: number, amps: number): number {
+	const family = BASEHALF_BOARD_LIGHT_FAMILIES.find(each => volts < each.below)!;
+	return volts + family.slope * Math.log10(amps / BASEHALF_BOARD_LIGHT_AT) + family.ohms * (amps - BASEHALF_BOARD_LIGHT_AT);
+}
+
+/**
+ * The curve of a light of a forward voltage at 20 mA, as the points of its
+ * straight pieces, each a voltage and a current: the law's at each current
+ * of the curve, and before them the point at no current where the line of
+ * the first piece, from 1 to 1.5 microamperes, reaches it, where the light begins to
+ * conduct. So no piece is steeper than the one before it.
+ */
+export function baseHalfBoardLightCurve(volts: number): readonly (readonly [number, number])[] {
+	const law = LIGHT_CURVE_CURRENTS.map(amps => [baseHalfBoardLightLaw(volts, amps), amps] as const);
+	const [[firstVolts, firstAmps], [nextVolts, nextAmps]] = law;
+	return [[firstVolts - (nextVolts - firstVolts) / (nextAmps - firstAmps) * firstAmps, 0], ...law];
+}
+
+/** The voltage of a light's curve at a current: on the straight piece that holds it, and on the last piece's line beyond the last point. */
+export function baseHalfBoardLightVolts(curve: readonly (readonly [number, number])[], amps: number): number {
+	let piece = 0;
+	while (piece < curve.length - 2 && amps > curve[piece + 1][1]) {
+		piece++;
+	}
+	const [fromVolts, fromAmps] = curve[piece], [toVolts, toAmps] = curve[piece + 1];
+	return fromVolts + (toVolts - fromVolts) * (amps - fromAmps) / (toAmps - fromAmps);
+}
 /** The own current of a clock, a reset, logic, and a part on the I2C bus while it has power, and the output resistance of what it drives. */
 export const BASEHALF_BOARD_SMALL_PART_AMPS = 0.001;
 export const BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS = 25;
 /** A regulator whose model gives none: the typical dropout and own current of the AP2112K-3.3, by its data sheet. */
 export const BASEHALF_BOARD_REGULATOR_DROPOUT = 0.25;
 export const BASEHALF_BOARD_REGULATOR_QUIESCENT = 0.000055;
+/** The voltage over its ground from which a regulator's enable turns it on, where its model gives none: the AP2112K-3.3's EN input high threshold. */
+export const BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS = 1.5;
+
+/**
+ * The resistor from a CC pin of a USB-C receptacle to the ground by which a
+ * sink says that it is one: the Rd of the USB Type-C Specification, 5.1 kilohms
+ * within the 20% allowed a sink that does not tell the current a source offers.
+ */
+export const BASEHALF_BOARD_USB_SINK_OHMS = 5100;
+export const BASEHALF_BOARD_USB_SINK_LEAST = 4080;
+export const BASEHALF_BOARD_USB_SINK_MOST = 6120;
 
 /** The colour words of a light, each with its forward voltage at 20 mA, typical of small lights of its material. */
 export const BASEHALF_BOARD_LIGHT_COLOURS: readonly (readonly [string, number])[] = [
@@ -173,13 +284,14 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 		const model = part.model;
 		switch (model?.is) {
 			case 'resistor': {
-				if (part.value === undefined) {
+				// The model's own ohms, as a sensor's, take the place of the value, which is then not read.
+				if (model.ohms === undefined && part.value === undefined) {
 					unknown.push(part.name);
 					break;
 				}
-				const ohms = baseHalfBoardOhms(part.value);
+				const ohms = model.ohms ?? baseHalfBoardOhms(part.value!);
 				if (ohms === undefined) {
-					errors.push({ path: `${part.path}.value`, line: part.line, message: `The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "${part.value}" is none of these.` });
+					errors.push({ path: `${part.path}.value`, line: part.line, message: `The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "${part.value}" is none of these. A resistor whose value is a name, as a sensor's, gives its ohms in its model: { "is": "resistor", "ohms": 5000 }.` });
 					break;
 				}
 				const size = model.watts === undefined ? baseHalfBoardResistorSize(part.footprintName) : undefined;
@@ -205,6 +317,7 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 				parts.set(part.name, {
 					is: 'regulator', dropout: model.dropout ?? BASEHALF_BOARD_REGULATOR_DROPOUT, quiescent: model.quiescent ?? BASEHALF_BOARD_REGULATOR_QUIESCENT,
 					amps: model.amps, watts, package: watts === undefined ? undefined : found,
+					...model.enable !== undefined ? { enable: { pin: model.enable, volts: model.enableVolts ?? BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS } } : {},
 					...watts === undefined ? { note: `Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its package takes on this board.` } : {}
 				});
 				break;
@@ -215,4 +328,49 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 		}
 	}
 	return errors.length > 0 ? { electrical: undefined, errors } : { electrical: { parts, unknown } };
+}
+
+/** A CC pin of a USB-C receptacle in the circuit: whether it has its resistor to the ground, and what lies between it and the ground. */
+export interface IBaseHalfBoardSinkPin {
+	/** The pin, by the name the supply's model knows it by, and its node. */
+	readonly pin: string;
+	readonly node: string;
+	/** Whether a resistor of the range of a sink's lies between its net and the ground, or one whose ohms are not known. */
+	readonly held: boolean;
+	/** Whether the pin is on the ground itself. */
+	readonly grounded: boolean;
+	/** The resistors between its net and the ground, each with its ohms where they are known. */
+	readonly resistors: readonly { readonly name: string; readonly ohms: number | undefined }[];
+}
+
+/**
+ * The supplies of a circuit that name the CC pins of a USB-C receptacle,
+ * each with its two pins (docs/specs/board-running.md, "A USB-C sink"). The
+ * ground is the net of each pin of the supply at 0 V, and a pin's resistor
+ * is a part with the model `resistor` between the pin's net and the ground.
+ */
+export function baseHalfBoardUsbSinks(circuit: IBaseHalfBoardCircuit): readonly { readonly part: string; readonly pins: readonly IBaseHalfBoardSinkPin[] }[] {
+	const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+	const sinks: { readonly part: string; readonly pins: readonly IBaseHalfBoardSinkPin[] }[] = [];
+	for (const part of circuit.parts) {
+		const model = part.model;
+		if (model.is !== 'supply' || !model.cc) {
+			continue;
+		}
+		const grounds = new Set([...model.volts].filter(([, volts]) => volts === 0).map(([pin]) => nodeOf(part, pin)));
+		sinks.push({
+			part: part.name,
+			pins: model.cc.map(pin => {
+				const node = nodeOf(part, pin);
+				const resistors = circuit.parts.filter(other => other.model.is === 'resistor' && [[nodeOf(other, '1'), nodeOf(other, '2')], [nodeOf(other, '2'), nodeOf(other, '1')]].some(([one, two]) => one === node && grounds.has(two) && one !== two))
+					.map(other => {
+						const figures = circuit.electrical?.parts.get(other.name);
+						return { name: other.name, ohms: figures?.is === 'resistor' ? figures.ohms : undefined };
+					});
+				const held = !grounds.has(node) && resistors.some(each => each.ohms === undefined || (each.ohms >= BASEHALF_BOARD_USB_SINK_LEAST && each.ohms <= BASEHALF_BOARD_USB_SINK_MOST));
+				return { pin, node, held, grounded: grounds.has(node), resistors };
+			})
+		});
+	}
+	return sinks;
 }

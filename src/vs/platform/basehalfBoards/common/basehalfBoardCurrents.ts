@@ -5,16 +5,17 @@
 
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
-import { BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_OHMS, BASEHALF_BOARD_PACKAGE_WATTS, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_WATTS, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock } from './basehalfBoardRatings.js';
 
 /**
  * The currents of a run (docs/specs/board-running.md, "The currents of a
  * run"): each state of the circuit the run passes through as the elements
  * of a solve at rest, worked out once; the most each part carried and when,
- * what each supply gives on average over the time spent in each state, and
- * what is asked of a part beyond its rating, with the plain fix. The runner
- * tells it each state as it reaches it, and asks it the voltages that the
- * chip measures.
+ * what each supply gives on average over the time spent in each state, the
+ * lights that are lit by their current, and what is asked of a part beyond
+ * its rating or is too little for it, with the plain fix. The runner tells
+ * it each state as it reaches it, and asks it the voltages that the chip
+ * measures and the lights that are lit.
  */
 
 /** What the report says of a supply: the most it gave and when, its average, and how long a battery lasts at it. */
@@ -50,7 +51,7 @@ export interface IBaseHalfBoardRunCurrents {
 
 /** What the currents of a state found, without its time, which the runner gives; with the pins it is at, none for a part. */
 export interface IBaseHalfBoardCurrentsFinding {
-	readonly kind: 'over rating' | 'conflict' | 'unsettled';
+	readonly kind: 'over rating' | 'conflict' | 'unsettled' | 'dim' | 'low supply';
 	readonly where: string;
 	readonly message: string;
 	readonly pins: readonly string[];
@@ -80,10 +81,11 @@ interface IDriver {
 	readonly nominal: number;
 }
 
-/** A state as the run keeps it: what each supply gave, and the voltages the run asks of it. Nothing for a state that is not worked out. */
+/** A state as the run keeps it: what each supply gave, the voltages the run asks of it, and the lights its currents light. Nothing for a state that is not worked out. */
 interface IState {
 	readonly supplies: readonly number[] | undefined;
 	readonly volts: ReadonlyMap<string, number>;
+	readonly lit: ReadonlySet<string>;
 }
 
 /** The most a part or a pin carried, with its power then, and the time of the state. */
@@ -122,6 +124,26 @@ function upToTwoFigures(value: number): number {
 	}
 	const step = 10 ** (Math.floor(Math.log10(value)) - 1);
 	return Number((Math.ceil(value / step - 1e-9) * step).toPrecision(2));
+}
+
+/** A number rounded down to so many figures, as a fix says it of what is the most: "or less". */
+function downTo(value: number, figures: number): number {
+	if (!(value > 0)) {
+		return 0;
+	}
+	const step = 10 ** (Math.floor(Math.log10(value)) - figures + 1);
+	return Number((Math.floor(value / step + 1e-9) * step).toPrecision(figures));
+}
+
+/** A number rounded up to three figures, as a fix says it of what is the least: "or more". */
+function upToThreeFigures(value: number): number {
+	const step = 10 ** (Math.floor(Math.log10(value)) - 2);
+	return Number((Math.ceil(value / step - 1e-9) * step).toPrecision(3));
+}
+
+/** A clock in megahertz. */
+function megahertz(hertz: number): string {
+	return `${Number((hertz / 1e6).toPrecision(6))} MHz`;
 }
 
 /** A list of names in words: "R3", "R3 and R5", "R3, R5, and R6". */
@@ -194,7 +216,8 @@ export class BaseHalfBoardCurrents {
 				}
 				case 'regulator':
 					if (figures?.is === 'regulator') {
-						this.fixed.push({ element: { is: 'regulator', vin: nodeOf(part, 'VIN'), gnd: nodeOf(part, 'GND'), vout: nodeOf(part, 'VOUT'), volts: model.volts, dropout: figures.dropout, quiescent: figures.quiescent }, tag: { part: part.name, role: 'regulator' } });
+						const enable = figures.enable && { node: nodeOf(part, figures.enable.pin), volts: figures.enable.volts };
+						this.fixed.push({ element: { is: 'regulator', vin: nodeOf(part, 'VIN'), gnd: nodeOf(part, 'GND'), vout: nodeOf(part, 'VOUT'), volts: model.volts, dropout: figures.dropout, quiescent: figures.quiescent, ...enable ? { enable } : {} }, tag: { part: part.name, role: 'regulator' } });
 					}
 					break;
 				case 'resistor':
@@ -204,7 +227,7 @@ export class BaseHalfBoardCurrents {
 					break;
 				case 'led':
 					if (figures?.is === 'led') {
-						this.fixed.push({ element: { is: 'light', a: nodeOf(part, 'A'), k: nodeOf(part, 'K'), threshold: figures.volts - BASEHALF_BOARD_LIGHT_OHMS * BASEHALF_BOARD_LIGHT_AT, ohms: BASEHALF_BOARD_LIGHT_OHMS }, tag: { part: part.name, role: 'light' } });
+						this.fixed.push({ element: { is: 'light', a: nodeOf(part, 'A'), k: nodeOf(part, 'K'), curve: baseHalfBoardLightCurve(figures.volts) }, tag: { part: part.name, role: 'light' } });
 					}
 					break;
 				case 'button':
@@ -298,6 +321,16 @@ export class BaseHalfBoardCurrents {
 		return this.current?.supplies ? this.current.volts.get(node) : undefined;
 	}
 
+	/**
+	 * The lights the state the run is in lights by their current, each that
+	 * carries 1 mA or more (docs/specs/board-running.md, "A light that is
+	 * lit"): nothing where the state is not worked out, whose lights are
+	 * those its levels light.
+	 */
+	lit(): ReadonlySet<string> | undefined {
+		return this.current?.supplies ? this.current.lit : undefined;
+	}
+
 	/** The supply voltage of the microcontroller in the state the run is in, its `VCC` over its `GND`. */
 	chipSupply(): number | undefined {
 		const chip = this.setup.chip;
@@ -377,7 +410,7 @@ export class BaseHalfBoardCurrents {
 					? `The currents of the circuit do not come to rest: what ${listed(parts.map(part => `"${part}"`))} ${parts.length === 1 ? 'does' : 'do'} kept changing, so the currents of that state are not worked out.`
 					: 'The equations of the circuit have no single answer in that state, so its currents are not worked out.');
 			}
-			return { supplies: undefined, volts: new Map() };
+			return { supplies: undefined, volts: new Map(), lit: new Set() };
 		}
 		const solution = result.solution;
 		this.guess = solution.modes.slice(0, this.fixed.length) as BaseHalfBoardDcMode[];
@@ -390,6 +423,9 @@ export class BaseHalfBoardCurrents {
 		const pinCarried = new Map<string, Map<string, number>>();
 		const into = new Map<string, { vcc: number; gnd: number }>();
 		const supplied = this.supplies.map(() => 0);
+		// The lights this state lights by their current, and those its levels light that carry too little to be seen.
+		const lit = new Set<string>();
+		const dim: number[] = [];
 		placed.forEach(({ element, tag }, index) => {
 			const amps = solution.amps[index];
 			switch (tag.role) {
@@ -408,6 +444,12 @@ export class BaseHalfBoardCurrents {
 						if (solution.modes[index] === 'dropout') {
 							this.say(tag.part, 'dropout', `In dropout from ${seconds(at)} s: its input of ${voltsText(vin - gnd)} is less than its ${voltsText(element.volts)} and its ${voltsText(element.dropout)} of dropout, and it gives ${voltsText(vout - gnd)}.`, !fought);
 						}
+						// Held off by its enable, where its input would let it give.
+						const enable = element.enable, figures = this.electrical.parts.get(tag.part);
+						const enabled = enable ? volt(enable.node) : undefined;
+						if (!giving && enable && figures?.is === 'regulator' && figures.enable && vin - gnd > element.dropout && (enabled === undefined || enabled - gnd < enable.volts)) {
+							this.say(tag.part, 'enable', `From ${seconds(at)} s it gives nothing: its enable ${tag.part}.${figures.enable.pin} is ${enabled === undefined ? 'held by nothing' : `at ${voltsText(enabled - gnd)}`}, below the ${voltsText(enable.volts)} from which it gives.`, !fought);
+						}
 					}
 					break;
 				}
@@ -418,8 +460,11 @@ export class BaseHalfBoardCurrents {
 					if (element.is === 'light') {
 						const across = (volt(element.a) ?? 0) - (volt(element.k) ?? 0);
 						carried.set(tag.part, { amps, watts: amps > 0 ? across * amps : 0 });
-						if (amps === 0 && levels.lit.has(tag.part)) {
-							this.say(tag.part, 'dark', `Its levels light it, and from ${seconds(at)} s it carries no current: its forward voltage of ${voltsText(element.threshold + BASEHALF_BOARD_LIGHT_OHMS * BASEHALF_BOARD_LIGHT_AT)} at 20 mA is more than what drives its way.`, !fought);
+						// A light is lit by its current; one its levels light that carries too little is dim.
+						if (amps >= BASEHALF_BOARD_LIGHT_LIT * (1 - 1e-9)) {
+							lit.add(tag.part);
+						} else if (levels.lit.has(tag.part) && !fought) {
+							dim.push(index);
 						}
 					}
 					break;
@@ -474,6 +519,12 @@ export class BaseHalfBoardCurrents {
 		if (!fought) {
 			this.rate(at, placed, solution, carried, pinCarried, into, findings);
 		}
+		for (const index of dim) {
+			const part = placed[index].tag.part;
+			if (!this.said.has(`dim|${part}`)) {
+				this.find(findings, 'dim', part, [], this.dimMessage(placed, index, solution));
+			}
+		}
 		const volts = new Map<string, number>();
 		for (const node of this.kept) {
 			const value = volt(node);
@@ -481,7 +532,7 @@ export class BaseHalfBoardCurrents {
 				volts.set(node, value);
 			}
 		}
-		return { supplies: supplied, volts };
+		return { supplies: supplied, volts, lit };
 	}
 
 	/** Holds each part of a state to its ratings. */
@@ -532,6 +583,13 @@ export class BaseHalfBoardCurrents {
 			}
 			const vcc = volt(nodeOf(part, 'VCC')), gnd = volt(nodeOf(part, 'GND'));
 			const supply = vcc !== undefined && gnd !== undefined ? vcc - gnd : undefined;
+			// Its supply against what its clock needs, by its data sheet's safe operating area.
+			if (part.model.is === 'chip' && supply !== undefined && !this.said.has(`low supply|${part.name}.VCC`)) {
+				const message = lowSupply(part.name, part.model.clock, Math.max(0, supply), figures);
+				if (message) {
+					this.find(findings, 'low supply', `${part.name}.VCC`, [`${part.name}.VCC`], message);
+				}
+			}
 			// Its supply pins: the current of each, and the voltage between them.
 			const atVcc: string[] = [];
 			if (Math.abs(sums.vcc) > figures.supplyAmpsMost * OVER) {
@@ -585,23 +643,70 @@ export class BaseHalfBoardCurrents {
 	 * on its way, that resistor is named.
 	 */
 	private lightFix(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], index: number, light: Extract<BaseHalfBoardDcElement, { is: 'light' }>, figures: Extract<BaseHalfBoardPartFigures, { is: 'led' }>): string {
-		const without = solveBaseHalfBoardDc(placed.filter((_, other) => other !== index).map(each => each.element));
-		const a = without.solution?.volts.get(light.a), k = without.solution?.volts.get(light.k);
+		const drive = this.driveOf(placed, index, light);
 		const atMost = ampsText(figures.amps);
-		if (a === undefined || k === undefined || !(a - k > light.threshold)) {
+		// What its curve has at its most current: its forward voltage, at the 20 mA it is made for.
+		const rated = baseHalfBoardLightVolts(light.curve, figures.amps);
+		if (drive === undefined || !(drive > rated)) {
 			return `Less current through it, by a resistor in series, keeps it at ${atMost}.`;
 		}
-		const needed = upToTwoFigures((a - k - light.threshold) / figures.amps - light.ohms);
-		// A resistor alone on the way: between the light and a net of no other part.
+		const needed = upToTwoFigures((drive - rated) / figures.amps);
 		const own = placed[index].tag.part;
-		const alone = [light.a, light.k].map(node => this.onNode.get(node) ?? []).filter(on => on.length === 2)
+		const alone = this.resistorAlone(light, own);
+		if (alone !== undefined) {
+			return `${alone.name} is ${figure(alone.ohms)} ohms: at ${needed} ohms or more it keeps ${own} at ${atMost}.`;
+		}
+		return `A resistor of at least ${needed} ohms in series with ${own} keeps it at ${atMost}.`;
+	}
+
+	/**
+	 * What is said of a light that its levels light and that carries less
+	 * than it takes to be seen (docs/specs/board-running.md, "What is too
+	 * little"): its current, the voltage that drives its way, its voltage at
+	 * 1 mA and at 20 mA, and the fix. Where the voltage that drives its way is
+	 * below its voltage at 1 mA, the voltage is too low for it; otherwise the
+	 * resistance on its way keeps it below, and the resistor alone on its way
+	 * is named with the ohms at which it carries 1 mA.
+	 */
+	private dimMessage(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], index: number, solution: IBaseHalfBoardDcSolution): string {
+		const light = placed[index].element as Extract<BaseHalfBoardDcElement, { is: 'light' }>;
+		const own = placed[index].tag.part;
+		const amps = solution.amps[index];
+		const seen = baseHalfBoardLightVolts(light.curve, BASEHALF_BOARD_LIGHT_LIT);
+		const forward = baseHalfBoardLightVolts(light.curve, BASEHALF_BOARD_LIGHT_AT);
+		const drive = this.driveOf(placed, index, light) ?? 0;
+		const said = `${own} carries ${amps > 0 ? ampsText(amps) : 'no current'} while its levels light it, less than the ${ampsText(BASEHALF_BOARD_LIGHT_LIT)} at which a light is seen`;
+		const forwardText = `(its forward voltage is ${voltsText(forward)} at ${ampsText(BASEHALF_BOARD_LIGHT_AT)})`;
+		if (!(drive > seen)) {
+			return `${said}: the ${voltsText(drive)} that drives its way is below the ${voltsText(seen)} it takes at ${ampsText(BASEHALF_BOARD_LIGHT_LIT)} ${forwardText}. A light of a lower forward voltage, a higher supply, or a transistor that drives it from a higher supply lights it.`;
+		}
+		const resisted = `${said}: the ${voltsText(drive)} that drives its way is more than the ${voltsText(seen)} it takes at ${ampsText(BASEHALF_BOARD_LIGHT_LIT)} ${forwardText}, and the resistance on its way keeps it below.`;
+		// The resistance of its way, from what drives it and what it carries now; and what of it may stay for 1 mA.
+		const across = (solution.volts.get(light.a) ?? 0) - (solution.volts.get(light.k) ?? 0);
+		const alone = this.resistorAlone(light, own);
+		if (alone !== undefined && amps > 0) {
+			const ohms = downTo(alone.ohms - ((drive - across) / amps - (drive - seen) / BASEHALF_BOARD_LIGHT_LIT), 2);
+			if (ohms > 0) {
+				return `${resisted} ${alone.name} is ${figure(alone.ohms)} ohms: at ${ohms} ohms or less ${own} carries ${ampsText(BASEHALF_BOARD_LIGHT_LIT)}.`;
+			}
+		}
+		return `${resisted} Less resistance on its way lights it.`;
+	}
+
+	/** The voltage across a light's way while it carries nothing, as the circuit without it has it: nothing where no source reaches both its sides. */
+	private driveOf(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], index: number, light: Extract<BaseHalfBoardDcElement, { is: 'light' }>): number | undefined {
+		const without = solveBaseHalfBoardDc(placed.filter((_, other) => other !== index).map(each => each.element));
+		const a = without.solution?.volts.get(light.a), k = without.solution?.volts.get(light.k);
+		return a !== undefined && k !== undefined ? a - k : undefined;
+	}
+
+	/** A resistor alone on a light's way: between the light and a net of no other part, with its ohms. */
+	private resistorAlone(light: Extract<BaseHalfBoardDcElement, { is: 'light' }>, own: string): { readonly name: string; readonly ohms: number } | undefined {
+		const name = [light.a, light.k].map(node => this.onNode.get(node) ?? []).filter(on => on.length === 2)
 			.map(on => on.find(pin => pin.slice(0, pin.indexOf('.')) !== own)?.split('.')[0])
 			.find(part => part !== undefined && this.electrical.parts.get(part)?.is === 'resistor');
-		if (alone !== undefined) {
-			const ohms = (this.electrical.parts.get(alone) as Extract<BaseHalfBoardPartFigures, { is: 'resistor' }>).ohms;
-			return `${alone} is ${figure(ohms)} ohms: at ${needed} ohms or more it keeps ${own} at ${atMost}.`;
-		}
-		return `A resistor of at least ${needed} ohms in series with ${placed[index].tag.part} keeps it at ${atMost}.`;
+		const figures = name === undefined ? undefined : this.electrical.parts.get(name);
+		return name !== undefined && figures?.is === 'resistor' ? { name, ohms: figures.ohms } : undefined;
 	}
 
 	/** A finding at a place, once. */
@@ -671,6 +776,29 @@ export class BaseHalfBoardCurrents {
 			...unworked > 0 ? { note: `For ${unworked} s of the run the circuit was in states whose currents are not worked out, and they are left out of the averages.` } : {}
 		};
 	}
+}
+
+/**
+ * What is said of a microcontroller whose supply is below what its clock
+ * needs (docs/specs/board-running.md, "What is too little"), with the fix: a
+ * clock the supply allows, where one does, or the supply the clock needs.
+ * Nothing for a chip within its safe operating area.
+ */
+function lowSupply(name: string, clock: number, supply: number, figures: IBaseHalfBoardChipFigures): string | undefined {
+	const least = baseHalfBoardLeastSupply(figures, clock);
+	const fastest = figures.speed[figures.speed.length - 1];
+	if (least === undefined) {
+		return `${name} runs at ${megahertz(clock)}, above the ${megahertz(fastest[0])} at which its data sheet runs it from ${voltsText(fastest[1])}: no supply keeps it within its data sheet at that clock. A clock of ${megahertz(fastest[0])} or less does.`;
+	}
+	if (!(supply < least - 1e-9)) {
+		return undefined;
+	}
+	const needed = upToThreeFigures(least);
+	const most = baseHalfBoardMostClock(figures, supply);
+	const fix = most === undefined
+		? `No clock of it runs on ${voltsText(supply)}: a supply of ${needed} V or more keeps it within its data sheet.`
+		: `A clock of ${downTo(most / 1e6, 3)} MHz or less, or a supply of ${needed} V or more, keeps it within its data sheet.`;
+	return `${name} runs at ${megahertz(clock)} on ${voltsText(supply)}, below the ${needed} V its data sheet asks at that clock. ${fix}`;
 }
 
 /** The fix of a resistor over its heat: the smallest size of the table that takes it. */

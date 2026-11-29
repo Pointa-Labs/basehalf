@@ -18,10 +18,13 @@ import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReadi
  * Reads the text of a board file (docs/specs/boards.md, "The board file").
  * Every error names its place and its line, and a file with an error gives no
  * board. The library of footprints is asked for each footprint that is named;
- * the one who calls gives it.
+ * the one who calls gives it. `set` gives parameters of the file numbers in
+ * place of those the file gives them, as a run's `set` does
+ * (docs/specs/board-running.md, "The command for agents"): a name that is no
+ * parameter of the file is an error at `set.<name>`.
  */
-export function readBaseHalfBoard(text: string, footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles): BaseHalfBoardReading {
-	return new BoardReader(text, footprints, shared).read();
+export function readBaseHalfBoard(text: string, footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles, set?: ReadonlyMap<string, number>): BaseHalfBoardReading {
+	return new BoardReader(text, footprints, shared, set).read();
 }
 
 /** What the name of a net and of a pin is: as a name of a world file, and it may start with a digit, as `5V` and `3V3` do. */
@@ -59,8 +62,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 	/** The board's rules, which a footprint file's own clearance is held against. */
 	private rules: IBaseHalfBoardRules = BASEHALF_BOARD_DEFAULT_RULES;
 
-	constructor(text: string, private readonly footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles) {
-		super(text, 'A board file', undefined, shared);
+	constructor(text: string, private readonly footprints: BaseHalfBoardFootprintLibrary, shared?: IBaseHalfWorldSharedFiles, set?: ReadonlyMap<string, number>) {
+		super(text, 'A board file', set, shared);
 	}
 
 	read(): BaseHalfBoardReading {
@@ -89,6 +92,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		if (parameters) {
 			this.readParameters(parameters);
 		}
+		this.refuseUnknownSet(root);
 
 		const outlineNode = top.get('outline');
 		const outline = outlineNode ? this.readProfile(outlineNode, 'outline') : this.fail('outline', root, 'A board file has an "outline".');
@@ -584,7 +588,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts'], resistor: ['watts'], led: ['volts', 'amps'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'enable', 'enableVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
 				button: ['between'], clock: ['hertz'], reset: ['seconds'], logic: ['netlist', 'top'], i2c: ['address', 'registers'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware']
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
@@ -623,6 +627,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			return given;
 		};
+		/** The name of a pin a field names, as `between` names one: a name of `pins` or the number of a pad, as text. */
+		const pinOf = (valueNode: Node) => valueNode.type === 'string' || (valueNode.type === 'number' && Number.isInteger(valueNode.value)) ? String(valueNode.value) : undefined;
 		switch (is) {
 			case 'button': {
 				// A button of four pads has two of them on each side of its switch: the file says which two pins the switch joins.
@@ -637,7 +643,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs([between[0], between[1]], 'This button') ? { is, between: [between[0], between[1]] } : undefined;
 			}
 			case 'resistor': {
-				const given = figures(['watts']);
+				// A sensor that is a resistor gives its ohms here, as a number or an expression over the file's parameters.
+				const given = figures(['watts', 'ohms'], ['ohms']);
 				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A resistor') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'led': {
@@ -697,8 +704,18 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
-				const given = figures(['amps', 'dropout', 'quiescent', 'watts'], ['dropout', 'quiescent']);
-				return volts !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.regulator, 'A regulator') && !wrong ? { is, volts, ...given } : undefined;
+				const given = figures(['amps', 'dropout', 'quiescent', 'watts', 'enableVolts'], ['dropout', 'quiescent']);
+				// Its enable pin, which holds it off while it is low (docs/specs/board-running.md, "A regulator's enable").
+				const enableNode = fields?.get('enable');
+				const enable = enableNode ? pinOf(enableNode) : undefined;
+				if (enableNode && enable === undefined) {
+					return this.fail(`${path}.enable`, enableNode, '"enable" is the regulator\'s enable pin, by its name in "pins" or its pad\'s number: "EN".');
+				}
+				if (given.enableVolts !== undefined && enable === undefined) {
+					return this.fail(`${path}.enableVolts`, fields!.get('enableVolts')!, '"enableVolts" is the voltage from which the regulator\'s enable turns it on: give the pin with "enable" too, as "enable": "EN".');
+				}
+				const pins = enable === undefined ? BASEHALF_BOARD_MODEL_PINS.regulator : [...BASEHALF_BOARD_MODEL_PINS.regulator, enable];
+				return volts !== undefined && needs(pins, 'A regulator') && !wrong ? { is, volts, ...given, ...enable !== undefined ? { enable } : {} } : undefined;
 			}
 			case 'supply': {
 				const voltsNode = fields?.get('volts');
@@ -720,7 +737,14 @@ class BoardReader extends BaseHalfWorldFileReader {
 					volts.set(pin, value);
 				}
 				const rated = figures(['ohms', 'amps', 'capacity'], ['ohms']);
-				return needs([...volts.keys()], 'This supply') && !wrong ? { is, volts, ...rated } : undefined;
+				// The CC pins of a USB-C receptacle, which give the supply only while one has its resistor to the ground.
+				const ccNode = fields?.get('cc');
+				const cc = ccNode?.type === 'array' && (ccNode.children ?? []).length === 2 ? (ccNode.children ?? []).map(pinOf) : undefined;
+				if (ccNode && (!cc || cc[0] === undefined || cc[1] === undefined || cc[0] === cc[1] || volts.has(cc[0]) || volts.has(cc[1]))) {
+					return this.fail(`${path}.cc`, ccNode, '"cc" is the two CC pins of a USB-C receptacle, by their names in "pins" or their pads\' numbers, and neither of them in "volts": ["CC1", "CC2"].');
+				}
+				const pins = cc ? [...volts.keys(), cc[0]!, cc[1]!] : [...volts.keys()];
+				return needs(pins, 'This supply') && !wrong ? { is, volts, ...rated, ...cc ? { cc: [cc[0]!, cc[1]!] as const } : {} } : undefined;
 			}
 			default: {
 				const clock = fields ? this.positive(fields, 'clock', path, node) : this.fail(path, node, `A microcontroller says its clock in hertz: { "is": "${is}", "clock": 8000000 }.`);

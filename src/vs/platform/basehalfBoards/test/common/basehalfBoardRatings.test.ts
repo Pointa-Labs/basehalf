@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
-import { BASEHALF_BOARD_CHIP_FIGURES, baseHalfBoardAtSupply, baseHalfBoardElectricalOf, baseHalfBoardLightColour, baseHalfBoardOhms, baseHalfBoardRegulatorPackage, baseHalfBoardResistorSize } from '../../common/basehalfBoardRatings.js';
+import { BASEHALF_BOARD_CHIP_FIGURES, baseHalfBoardAtSupply, baseHalfBoardElectricalOf, baseHalfBoardLeastSupply, baseHalfBoardLightColour, baseHalfBoardLightCurve, baseHalfBoardLightLaw, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOhms, baseHalfBoardRegulatorPackage, baseHalfBoardResistorSize } from '../../common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { testFootprints } from './basehalfBoardTestFootprints.js';
 
@@ -45,8 +45,45 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		const ohms = BASEHALF_BOARD_CHIP_FIGURES.attiny85.outputOhms;
 		assert.deepStrictEqual([1.8, 3, 3.3, 4, 5, 5.5].map(volts => baseHalfBoardAtSupply(ohms, volts)), [40, 40, 37.75, 32.5, 25, 25]);
 		assert.deepStrictEqual(Number(baseHalfBoardAtSupply(BASEHALF_BOARD_CHIP_FIGURES.attiny85.pinAmpsRecommended, 3.3).toPrecision(6)), 0.00575);
-		// The chip's own current: 5.2 mA at 8 MHz and 5 V, in proportion to both.
+		// The chip's own current: 5.2 mA at 8 MHz and 5 V, in proportion to both; the ATtiny85's 5 mA at 8 MHz and 5 V, 3 mA at 3 V.
 		assert.deepStrictEqual(Number((BASEHALF_BOARD_CHIP_FIGURES.atmega328p.ampsPerHertzVolt * 16e6 * 5).toPrecision(6)), 0.0104);
+		assert.deepStrictEqual([5, 3.3, 3].map(volts => Number((BASEHALF_BOARD_CHIP_FIGURES.attiny85.ampsPerHertzVolt * 8e6 * volts).toPrecision(6))), [0.005, 0.0033, 0.003]);
+	});
+
+	test('the least supply of each chip at its clocks and the fastest clock at a supply, by its speed grades (D170)', () => {
+		const least = (chip: 'atmega328p' | 'attiny85', megahertz: number) => {
+			const volts = baseHalfBoardLeastSupply(BASEHALF_BOARD_CHIP_FIGURES[chip], megahertz * 1e6);
+			return volts === undefined ? undefined : Number(volts.toPrecision(6));
+		};
+		// The ATmega328P: 1.8 V up to 4 MHz, 2.7 V at 10, 4.5 V at 20, in proportion between; the ATtiny85 from 2.7 V up to 10 MHz.
+		assert.deepStrictEqual([1, 4, 8, 10, 16, 20, 24].map(megahertz => least('atmega328p', megahertz)), [1.8, 1.8, 2.4, 2.7, 3.78, 4.5, undefined]);
+		assert.deepStrictEqual([1, 8, 10, 16, 20, 21].map(megahertz => least('attiny85', megahertz)), [2.7, 2.7, 2.7, 3.78, 4.5, undefined]);
+		const most = (chip: 'atmega328p' | 'attiny85', volts: number) => {
+			const hertz = baseHalfBoardMostClock(BASEHALF_BOARD_CHIP_FIGURES[chip], volts);
+			return hertz === undefined ? undefined : Number((hertz / 1e6).toPrecision(6));
+		};
+		assert.deepStrictEqual([1.7, 1.8, 2.4, 3.3, 4.5, 5].map(volts => most('atmega328p', volts)), [undefined, 4, 8, 13.3333, 20, 20]);
+		assert.deepStrictEqual([2.4, 2.7, 3, 5].map(volts => most('attiny85', volts)), [undefined, 10, 11.6667, 20]);
+	});
+
+	test('a light\'s curve follows its family\'s law at its points: each colour\'s voltage at 1, 5, and 20 mA, as the skill\'s table has them (D170)', () => {
+		const at = (volts: number, amps: number) => Number(baseHalfBoardLightVolts(baseHalfBoardLightCurve(volts), amps).toFixed(2));
+		// v(i) = vF + s log10(i / 20 mA) + r (i - 20 mA): the phosphides 0.1 V and 7 ohms, the nitrides 0.2 V and 12 ohms, the arsenides
+		// 0.1 V and 1.5 ohms. A red light at 1 mA: 2 - 0.130103 - 0.133 = 1.73690 V; at 5 mA: 2 - 0.060206 - 0.105 = 1.83479 V. A white one at
+		// 1 mA: 3.2 - 0.260206 - 0.228 = 2.71179 V; at 5 mA: 3.2 - 0.120412 - 0.18 = 2.89959 V. An infrared one: 1.04140 V and 1.11729 V.
+		assert.deepStrictEqual(['red', 'yellow', 'green', 'blue', 'white', 'ultraviolet', 'infrared'].map(word => {
+			const volts = baseHalfBoardLightColour(word)!.volts;
+			return [word, at(volts, 0.001), at(volts, 0.005), at(volts, 0.02)];
+		}), [['red', 1.74, 1.83, 2], ['yellow', 1.84, 1.93, 2.1], ['green', 1.94, 2.03, 2.2], ['blue', 2.71, 2.9, 3.2], ['white', 2.71, 2.9, 3.2], ['ultraviolet', 2.91, 3.1, 3.4], ['infrared', 1.04, 1.12, 1.2]]);
+		// Its points: the law's 43 from 1 uA to 1 A, and before them the one at no current on the line from 1 to 1.5 uA, where it begins
+		// to conduct: at 1 uA the law is 3.2 + 0.2 log10(5e-5) - 12 * 0.019999 = 2.09981 V, at 1.5 uA 2.13503 V, and that line reaches no
+		// current at 2.09981 - 2 * 0.0352243 = 2.02936 V. No piece is steeper than the one before it.
+		const curve = baseHalfBoardLightCurve(3.2);
+		const steepness = curve.slice(1).map(([volts, amps], index) => (volts - curve[index][0]) / (amps - curve[index][1]));
+		assert.deepStrictEqual([curve.length, curve[0][1], curve[1][1], curve[43][1], Number(curve[0][0].toFixed(5)), Number(curve[1][0].toFixed(5)), steepness.every((ohms, index) => index === 0 || ohms <= steepness[index - 1] * (1 + 1e-12))],
+			[44, 0, 0.000001, 1, 2.02936, 2.09981, true]);
+		// A green of indium gallium nitride, given as "volts": 3.2, takes the nitride's curve; the family is the forward voltage's.
+		assert.deepStrictEqual([baseHalfBoardLightLaw(1.59, 0.001) - 1.59, baseHalfBoardLightLaw(1.6, 0.001) - 1.6, baseHalfBoardLightLaw(2.6, 0.001) - 2.6].map(drop => Number(drop.toFixed(4))), [-0.1586, -0.2631, -0.4882]);
 	});
 
 	/** A board with a supply, a resistor of a value, a light, a regulator, and a button. */
@@ -108,7 +145,7 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 	test('a value that is no number of ohms is an error of the file at the value in a run, a resistor without a value leaves its ohms not known, and a board without a supply needs neither', () => {
 		const pullUp = read(board('"value": "pull-up"'));
 		assert.deepStrictEqual(baseHalfBoardElectricalOf(pullUp), {
-			electrical: undefined, errors: [{ path: 'parts[2].value', line: 7, message: 'The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "pull-up" is none of these.' }]
+			electrical: undefined, errors: [{ path: 'parts[2].value', line: 7, message: 'The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "pull-up" is none of these. A resistor whose value is a name, as a sensor\'s, gives its ohms in its model: { "is": "resistor", "ohms": 5000 }.' }]
 		});
 		// Its circuit has no figures, and a run of it is refused by the one who runs it.
 		assert.deepStrictEqual(baseHalfBoardCircuitOf(pullUp).electrical, undefined);
@@ -129,7 +166,7 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		assert.deepStrictEqual(errors('{ "is": "led", "colour": "red" }', light), [['parts[4].model.colour', '"colour" is not a field here. The fields are "is", "volts", "amps".']]);
 		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "ohms": -1 }', supply), [['parts[4].model.ohms', '"ohms" is not less than 0; it is -1.']]);
 		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "ohms": 0, "capacity": "1000 * 2" }', supply), undefined);
-		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "watts": 1 }', supply), [['parts[4].model.watts', '"watts" is not a field here. The fields are "is", "volts", "ohms", "amps", "capacity".']]);
+		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "watts": 1 }', supply), [['parts[4].model.watts', '"watts" is not a field here. The fields are "is", "volts", "ohms", "amps", "capacity", "cc".']]);
 		assert.deepStrictEqual(errors('{ "is": "regulator", "volts": 3.3, "dropout": 0, "quiescent": 0, "amps": 0 }', '{ "VIN": 1, "VOUT": 2, "GND": 1 }'), [['parts[4].model.amps', '"amps" is larger than 0; it is 0.']]);
 	});
 });
