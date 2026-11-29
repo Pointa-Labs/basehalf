@@ -138,6 +138,21 @@ export interface IBaseHalfBoardRunSerial {
 	readonly sent: number;
 }
 
+/** A logic part with outputs that are not known at a moment of a run. */
+export interface IBaseHalfBoardRunUnknown {
+	/** The logic part, by its name. */
+	readonly part: string;
+	/** Its outputs that are not known, by their pins, in the order of the module's ports: each with the time since which it has not been known, in seconds. */
+	readonly outputs: readonly { readonly pin: string; readonly since: number }[];
+	/**
+	 * Why, as far as the logic knows, in a sentence: its inputs that are not
+	 * known, each with its net, or else the registers that hold no known
+	 * value, by the names the description gives them and the lines they are
+	 * written on. The finding of a report ends with this sentence.
+	 */
+	readonly why: string;
+}
+
 export interface IBaseHalfBoardRunnerOptions {
 	/** The most characters kept of what a serial line sent, the newest: all of it when left out. */
 	readonly serialMost?: number;
@@ -189,6 +204,14 @@ export interface IBaseHalfBoardRunner {
 	readonly serial: readonly IBaseHalfBoardRunSerial[];
 	/** What was found so far, in the order it was found; each kind once at each place, and at most {@link BASEHALF_BOARD_RUN_LIST_MOST}. */
 	readonly findings: readonly IBaseHalfBoardRunnerFinding[];
+	/**
+	 * The logic parts that have outputs that are not known now, in the order
+	 * of the file: before its first reset every design is so, and that is no
+	 * finding. It is worked out when it is asked for, and costs nothing
+	 * otherwise. The report says the same of each such output when the run
+	 * ends there.
+	 */
+	readonly unknown: readonly IBaseHalfBoardRunUnknown[];
 	/** Ends the run where it is, and says what the board did. A runner that has reported runs no further. */
 	report(): IBaseHalfBoardRunReport;
 }
@@ -654,34 +677,41 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		return state;
 	};
 
+	/** The logic parts with outputs that are not known now: which outputs, since when, and why as far as the logic says it of itself. */
+	const unknown = (): IBaseHalfBoardRunUnknown[] => {
+		current();
+		const parts: IBaseHalfBoardRunUnknown[] = [];
+		for (const each of logics) {
+			if (each.stopped) {
+				continue;
+			}
+			const outputs = each.outputs.filter(output => each.logic.output(output.pin) === BASEHALF_BOARD_LOGIC_UNKNOWN).map(output => ({ pin: output.pin, since: seconds(each.unknownSince.get(output.pin) ?? 0) }));
+			if (outputs.length === 0) {
+				continue;
+			}
+			const lost = new Set(each.logic.unknownInputs());
+			const inputs = each.inputs.filter(input => lost.has(input.pin));
+			const registers = each.logic.unknownRegisters();
+			const said = (list: readonly string[]) => list.length > 3 ? `${list.slice(0, 3).join(', ')}, and ${list.length - 3} more` : list.join(', ');
+			const why = inputs.length > 0
+				? `Of the logic's inputs, ${said(inputs.map(input => `"${input.pin}" (the net "${input.node}")`))} ${inputs.length === 1 ? 'is' : 'are'} not known: nothing holds ${inputs.length === 1 ? 'its net' : 'their nets'} to a level.`
+				: registers.length > 0
+					? `${registers.length === 1 ? 'The register' : 'The registers'} ${said(registers.map(register => `${register.name ? `"${register.name}"` : 'without a name'}${register.source ? ` (${register.source})` : ''}`))} ${registers.length === 1 ? 'holds' : 'hold'} no known value: ${registers.length === 1 ? 'it was' : 'they were'} never reset or written with a known value.`
+					: 'An input that no pin names, or a value the description never gives, is behind it.';
+			parts.push({ part: each.part.name, outputs, why });
+		}
+		return parts;
+	};
+
 	const report = (): IBaseHalfBoardRunReport => {
 		const ran = time;
 		moment = ran;
 		current();
 		// An output of logic that is still not known when the run ends: since when, and by what the logic says of itself.
-		for (const each of logics) {
-			if (each.stopped) {
-				continue;
-			}
-			let why: string | undefined;
+		for (const each of unknown()) {
 			for (const output of each.outputs) {
-				if (each.logic.output(output.pin) !== BASEHALF_BOARD_LOGIC_UNKNOWN) {
-					continue;
-				}
-				if (why === undefined) {
-					const unknown = new Set(each.logic.unknownInputs());
-					const inputs = each.inputs.filter(input => unknown.has(input.pin));
-					const registers = each.logic.unknownRegisters();
-					const said = (list: readonly string[]) => list.length > 3 ? `${list.slice(0, 3).join(', ')}, and ${list.length - 3} more` : list.join(', ');
-					why = inputs.length > 0
-						? `Of the logic's inputs, ${said(inputs.map(input => `"${input.pin}" (the net "${input.node}")`))} ${inputs.length === 1 ? 'is' : 'are'} not known: nothing holds ${inputs.length === 1 ? 'its net' : 'their nets'} to a level.`
-						: registers.length > 0
-							? `${registers.length === 1 ? 'The register' : 'The registers'} ${said(registers.map(register => `${register.name ? `"${register.name}"` : 'without a name'}${register.source ? ` (${register.source})` : ''}`))} ${registers.length === 1 ? 'holds' : 'hold'} no known value: ${registers.length === 1 ? 'it was' : 'they were'} never reset or written with a known value.`
-							: 'An input that no pin names, or a value the description never gives, is behind it.';
-				}
-				const where = `${each.part.name}.${output.pin}`;
-				const since = each.unknownSince.get(output.pin) ?? 0;
-				found({ kind: 'unknown', where, at: seconds(since), message: `${where} is not known ${since > 0 ? `from ${seconds(since)} s to` : 'from the start to'} the end of the run. ${why}` }, [where]);
+				const where = `${each.part}.${output.pin}`;
+				found({ kind: 'unknown', where, at: output.since, message: `${where} is not known ${output.since > 0 ? `from ${output.since} s to` : 'from the start to'} the end of the run. ${each.why}` }, [where]);
 			}
 		}
 		const lightReport: Record<string, IBaseHalfBoardRunLight> = {};
@@ -794,6 +824,9 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		},
 		get findings() {
 			return findings.map(found => ({ ...found.finding, pins: found.pins }));
+		},
+		get unknown() {
+			return unknown();
 		},
 		report: () => reported ??= report()
 	};

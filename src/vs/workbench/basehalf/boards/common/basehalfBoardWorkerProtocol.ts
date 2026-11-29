@@ -191,6 +191,18 @@ export interface IBaseHalfBoardRunSerialData {
 	readonly text: string;
 }
 
+/**
+ * A logic part of a running board with outputs that are not known: before
+ * its reset every design is so, and it is no finding.
+ */
+export interface IBaseHalfBoardRunUnknownData {
+	readonly part: string;
+	/** How many of its outputs have not been known for longer than the view waits before it says so. */
+	readonly outputs: number;
+	/** Why, as far as the logic knows, in the sentence the report's finding ends with. */
+	readonly why: string;
+}
+
 export type BaseHalfBoardRunReply =
 	| {
 		/** The run has begun: the board's time is 0. */
@@ -217,6 +229,13 @@ export type BaseHalfBoardRunReply =
 		readonly serial: readonly IBaseHalfBoardRunSerialData[];
 		/** What was found since the frame before. */
 		readonly findings: readonly IBaseHalfBoardRunnerFinding[];
+		/**
+		 * The logic parts with outputs that are not known, all of them in the
+		 * order of the file, when they differ from what the window was told
+		 * last: left out while nothing of it changed, and empty when every
+		 * output is known again.
+		 */
+		readonly unknown?: readonly IBaseHalfBoardRunUnknownData[];
 	}
 	| {
 		/** The run could not begin, or ended by itself: the engine failed. The worker holds nothing of it any more. */

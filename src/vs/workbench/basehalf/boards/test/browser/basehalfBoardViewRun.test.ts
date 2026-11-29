@@ -44,6 +44,19 @@ suite('BaseHalf boards: a board runs in its view (D163, D164)', () => {
 		for (const [path, written] of Object.entries(netlists)) {
 			await created.fileService.writeFile(netlistFile(path), VSBuffer.fromString(written));
 		}
+		// The file service tells of a write a moment later. The view is opened after it told of the last of these, so that
+		// a run that begins at once does not take what was written before it for a change of its files.
+		const last = Object.keys(netlists).map(netlistFile).at(-1) ?? (hex !== undefined ? FIRMWARE : undefined);
+		if (last) {
+			await new Promise<void>(resolve => {
+				const listener = created.fileService.onDidFilesChange(event => {
+					if (event.contains(last)) {
+						listener.dispose();
+						resolve();
+					}
+				});
+			});
+		}
 		await created.view.open(created.state);
 		const { root, engine, painter, until } = created;
 		const control = root.querySelector<HTMLButtonElement>('[data-testid="board-run"]')!;
@@ -378,6 +391,62 @@ suite('BaseHalf boards: a board runs in its view (D163, D164)', () => {
 
 		control.click();
 		assert.deepStrictEqual([first.disposed, running()], [true, { control: 'Run', time: undefined, state: 'off', runs: 1 }]);
+	});
+
+	test('what a run says is not known of a logic part is a quiet line of the strip, with no mark, that rings the part and goes when the outputs are known', async () => {
+		const { view, control, running, run, shown, root, drawn, fileService, until } = await createRunView(store, TEST_LOGIC_BOARD_TEXT, undefined, { [COUNTER]: 'the gates' });
+		const first = await run();
+		first.started();
+		first.frame(0.4);
+		const lines = () => [...root.querySelectorAll<HTMLElement>('.basehalf-board-view-problem')];
+		const looks = () => lines().map(line => [line.tagName, line.classList.contains('quiet'), line.classList.contains('whole'), line.getAttribute('aria-pressed')]);
+		assert.deepStrictEqual([shown().problems, root.getAttribute('data-board-run-unknown')], [[], null]);
+		// The worker says which part has outputs that are not known, and why: one line, after the findings of the run.
+		const why = 'The registers "count[0]" (counter.v:3), "count[1]" (counter.v:3), "count[2]" (counter.v:3), and 1 more hold no known value: they were never reset or written with a known value.';
+		const conflict: IBaseHalfBoardRunnerFinding = { kind: 'conflict', where: 'HIGH_BIT', at: 0.5, message: 'Two drivers hold the net "HIGH_BIT" to different levels.', pins: ['U1.count_3', 'J1.G'] };
+		first.frame(0.55, { findings: [conflict], unknown: [{ part: 'U1', outputs: 2, why }] });
+		await timeout(30);
+		const pad = view.board!.layout.pads.find(candidate => candidate.name === 'U1.count_3')!.at;
+		assert.deepStrictEqual({
+			lines: shown().problems,
+			// The line of the finding is cut to a row and has the colour of a warning; the other is quiet, whole, and a button as it.
+			looks: looks(),
+			// Only the finding has a mark on the board.
+			marks: drawn('mark').map(item => item.kind === 'mark' ? item.at : []), ring: drawn('ring').length,
+			unknown: root.getAttribute('data-board-run-unknown'), running: running()
+		}, {
+			lines: [conflict.message, `2 outputs of "U1" are not known. ${why}`],
+			looks: [['BUTTON', false, false, 'false'], ['BUTTON', true, true, 'false']],
+			marks: [[...pad]], ring: 0,
+			unknown: 'U1:2', running: { control: 'Stop', time: '0.5 s', state: 'running', runs: 1 }
+		});
+		// A frame that says nothing of it leaves the line; a click on it rings the middle of the part.
+		first.frame(0.7);
+		lines()[1].click();
+		await timeout(30);
+		assert.deepStrictEqual([shown().problems.length, root.getAttribute('data-board-ring'), drawn('ring').map(item => item.kind === 'ring' ? item.at : []), looks()[1][3], drawn('mark').length], [2, '2 0', [[2, 0]], 'true', 1]);
+		// The cause changes: the line says the new one, and the ring stays around the part.
+		const input = 'Of the logic\'s inputs, "rst" (the net "RST") is not known: nothing holds its net to a level.';
+		first.frame(0.9, { unknown: [{ part: 'U1', outputs: 1, why: input }] });
+		await timeout(30);
+		assert.deepStrictEqual([shown().problems[1], root.getAttribute('data-board-ring'), root.getAttribute('data-board-run-unknown')], [`1 output of "U1" is not known. ${input}`, '2 0', 'U1:1']);
+		// The outputs are known: the line goes, and its ring with it. The finding of the run stays.
+		first.frame(1.2, { unknown: [], lights: { D1: 0.5 } });
+		await timeout(30);
+		assert.deepStrictEqual([shown().problems, root.getAttribute('data-board-ring'), view.ring, root.getAttribute('data-board-run-unknown')], [[conflict.message], null, undefined, '']);
+
+		// Stop takes the line with the run, where the findings of the run stay to be read; and so does a new start.
+		first.frame(1.9, { unknown: [{ part: 'U1', outputs: 2, why }] });
+		assert.strictEqual(shown().problems.length, 2);
+		control.click();
+		assert.deepStrictEqual([shown().problems, running().state], [[conflict.message], 'off']);
+		const second = await run();
+		second.started();
+		second.frame(0.6, { unknown: [{ part: 'U1', outputs: 2, why }] });
+		assert.deepStrictEqual(shown().problems, [`2 outputs of "U1" are not known. ${why}`]);
+		await fileService.writeFile(netlistFile(COUNTER), VSBuffer.fromString('other gates'));
+		await until(() => running().runs === 3, 'the run with the new netlist');
+		assert.deepStrictEqual([shown().problems, second.disposed], [[], true]);
 	});
 
 	test('a netlist written again starts the run again, and one that is not there or cannot be run is said in the strip until the file is right', async () => {

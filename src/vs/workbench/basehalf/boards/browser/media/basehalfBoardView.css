@@ -112,6 +112,12 @@
 	white-space: normal;
 }
 
+/* What a run says that is no finding, as which outputs of logic are not known: in the colour of text, as what the
+ * board sends, and not in the colour of a warning. */
+.monaco-workbench .basehalf-board-view-problem.quiet {
+	color: var(--vscode-foreground);
+}
+
 .monaco-workbench .basehalf-board-view button.basehalf-board-view-problem {
 	cursor: pointer;
 }
@@ -123,6 +129,11 @@
 /* The line whose place has the ring. */
 .monaco-workbench .basehalf-board-view button.basehalf-board-view-problem[aria-pressed="true"] {
 	border-color: var(--vscode-editorWarning-foreground);
+}
+
+/* A quiet line whose part has the ring keeps the colour of text. */
+.monaco-workbench .basehalf-board-view button.basehalf-board-view-problem.quiet[aria-pressed="true"] {
+	border-color: var(--vscode-foreground);
 }
 
 /* What a running board sends on a serial line: the pin and its speed, and under them the text, which scrolls in

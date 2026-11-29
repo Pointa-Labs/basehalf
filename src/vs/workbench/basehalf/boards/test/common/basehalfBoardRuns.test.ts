@@ -11,7 +11,7 @@ import { BaseHalfBoardChipMaker } from '../../../../../platform/basehalfBoards/c
 import { BASEHALF_BOARD_NOTHING_TO_RUN, BaseHalfBoardNetlistFile } from '../../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import { COUNTER_NETLIST, DIVIDER_NETLIST, LATCH_NETLIST } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestNetlists.js';
-import { BASEHALF_BOARD_RUN_BEHIND_MOST, BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_PIECE_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_SLICE_MS, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfBoardRuns, IBaseHalfBoardRunsHost } from '../../common/basehalfBoardRuns.js';
+import { BASEHALF_BOARD_RUN_BEHIND_MOST, BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_PIECE_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_UNKNOWN_AFTER, BASEHALF_BOARD_RUN_SLICE_MS, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfBoardRuns, IBaseHalfBoardRunsHost } from '../../common/basehalfBoardRuns.js';
 import { BaseHalfBoardRunFrame, BaseHalfBoardRunReply } from '../../common/basehalfBoardWorkerProtocol.js';
 import { IScriptedChipStep, scriptedTestChip, TEST_BOTH_BOARD_TEXT, TEST_LOGIC_BOARD_TEXT, TEST_RUN_BOARD_TEXT } from './basehalfBoardTestData.js';
 
@@ -156,7 +156,7 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 			// A light is told when its strength changed, and not again while it stays: at most twice for each of its eight changes,
 			// once for the span in which it changed and once for the span after.
 			tellings: frames.filter(told => told.frame.lights.D1 !== undefined).length <= 2 * 8,
-			nothingElse: frames.every(told => told.frame.id === 7 && told.frame.serial.length === 0 && told.frame.findings.length === 0)
+			nothingElse: frames.every(told => told.frame.id === 7 && told.frame.serial.length === 0 && told.frame.findings.length === 0 && told.frame.unknown === undefined)
 		}, { often: true, apart: [true, true, true], time: [true, true], behind: true, slices: true, cycles: true, lights: ['0 0', '1 1', '1 1', '0 0', '0 0', '1 1', '0 0', '1 1'], tellings: true, nothingElse: true });
 	});
 
@@ -319,27 +319,41 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		const before = machine.frames;
 		assert.deepStrictEqual({
 			time: [before.length >= 5, before.at(-1)!.frame.time > 0.45, Math.max(...before.map(told => told.frame.behind)) < 0.02],
-			// An output that is not known drives nothing: no light is lit, and nothing is said of it while the run goes.
+			// An output that is not known drives nothing: no light is lit, and it is no finding.
 			lights: [machine.strength('D1'), machine.strength('D2')],
-			findings: before.flatMap(told => told.frame.findings)
-		}, { time: [true, true, true], lights: [0, 0], findings: [] });
+			findings: before.flatMap(told => told.frame.findings),
+			// For its first half second nothing is said of it.
+			unknown: before.filter(told => told.frame.unknown !== undefined).length
+		}, { time: [true, true, true], lights: [0, 0], findings: [], unknown: 0 });
+		// Then the window is told once which part has outputs that are not known, how many, and why, in the runner's sentence;
+		// and not again while that stays so.
+		machine.pass(500);
+		const said = machine.frames.filter(told => told.frame.unknown !== undefined);
+		assert.deepStrictEqual([said.map(told => told.frame.unknown), said[0].frame.time > BASEHALF_BOARD_RUN_UNKNOWN_AFTER, said[0].frame.time < BASEHALF_BOARD_RUN_UNKNOWN_AFTER + 0.1, machine.frames.flatMap(told => told.frame.findings)], [[[{
+			part: 'U1', outputs: 2,
+			why: 'The registers "count[0]" (counter.v:3), "count[1]" (counter.v:3), "count[2]" (counter.v:3), and 1 more hold no known value: they were never reset or written with a known value.'
+		}]], true, true, []]);
 
 		// The button holds the reset high: the count is 0, and both lights stay dark. The worker hears of the press when it is over,
 		// and the reset is held on the board all the same, for as long as the button was.
 		runs.press(7, 'SW1', true);
 		runs.press(7, 'SW1', false, 200);
-		machine.pass(200);
+		machine.pass(190);
 		assert.deepStrictEqual([machine.strength('D1'), machine.strength('D2')], [0, 0]);
+		// With the reset everything is known: the window is told so, once.
+		assert.deepStrictEqual(machine.frames.filter(told => told.frame.unknown !== undefined).map(told => told.frame.unknown).slice(1), [[]]);
 		// Let go, the counter counts a thousand times a second: its highest bit is high half of the time, 62.5 times a second,
 		// and it is full for one count of sixteen.
 		machine.pass(1500);
-		const told = (light: string) => machine.frames.filter(frame => frame.at > 1200 && frame.frame.lights[light] !== undefined).map(frame => frame.frame.lights[light]);
+		const told = (light: string) => machine.frames.filter(frame => frame.at > 1700 && frame.frame.lights[light] !== undefined).map(frame => frame.frame.lights[light]);
 		assert.deepStrictEqual({
 			high: [Math.abs(machine.strength('D1') - 0.5) <= 0.05, told('D1').every(strength => Math.abs(strength - 0.5) <= 0.05)],
 			full: [Math.abs(machine.strength('D2') - 1 / 16) <= 0.02, told('D2').every(strength => Math.abs(strength - 1 / 16) <= 0.02)],
 			findings: machine.frames.flatMap(frame => frame.frame.findings),
-			behind: machine.frames.at(-1)!.frame.behind < 0.02
-		}, { high: [true, true], full: [true, true], findings: [], behind: true });
+			behind: machine.frames.at(-1)!.frame.behind < 0.02,
+			// A counter that counts has nothing that is not known, and nothing more is said of it.
+			unknown: machine.frames.filter(told => told.frame.unknown !== undefined).length
+		}, { high: [true, true], full: [true, true], findings: [], behind: true, unknown: 2 });
 		runs.stop(7);
 		assert.deepStrictEqual([runs.count, machine.timers.length], [0, 0]);
 	});
@@ -361,6 +375,41 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		runs.press(7, 'SW1', false);
 		machine.pass(1500);
 		assert.deepStrictEqual([Math.abs(machine.strength('D1') - 0.5) <= 0.05, machine.frames.flatMap(told => told.frame.findings).length, machine.everyCycle], [true, 1, true]);
+	});
+
+	test('what is not known is told with its cause as it is now: an input that nothing holds, the registers of two parts, and again when it is lost again', () => {
+		// The reset's net has lost its resistor: nothing holds it but the button. From the start the cause is that input.
+		const open = TEST_LOGIC_BOARD_TEXT.replace('"U1.rst", "SW1.2", "R1.1"', '"U1.rst", "SW1.2"');
+		const { machine, runs } = startLogic(open, { 'logic/counter.json': { text: COUNTER_NETLIST } });
+		const told = () => machine.frames.filter(frame => frame.frame.unknown !== undefined).map(frame => frame.frame.unknown);
+		const input = [{ part: 'U1', outputs: 2, why: 'Of the logic\'s inputs, "rst" (the net "RST") is not known: nothing holds its net to a level.' }];
+		machine.pass(700);
+		assert.deepStrictEqual(told(), [input]);
+		// While the button holds the reset the count is known. Let go, the net is held by nothing again: the count is lost within a few
+		// edges, and half a second later the window is told again.
+		runs.press(7, 'SW1', true);
+		machine.pass(300);
+		assert.deepStrictEqual(told(), [input, []]);
+		runs.press(7, 'SW1', false);
+		machine.pass(400);
+		assert.deepStrictEqual(told(), [input, []]);
+		machine.pass(300);
+		assert.deepStrictEqual([told(), machine.frames.flatMap(frame => frame.frame.findings)], [[input, [], input], []]);
+
+		// Beside a microcontroller: both outputs of the two registers, by the registers' names, until the reset.
+		const both = startLogic(TEST_BOTH_BOARD_TEXT, { 'logic/divider.json': { text: DIVIDER_NETLIST } }, [{ at: 0, pins: pins({ PB4: 'low' }) }]);
+		both.machine.pass(700);
+		both.runs.press(7, 'SW1', true);
+		both.machine.pass(100);
+		assert.deepStrictEqual(both.machine.frames.filter(frame => frame.frame.unknown !== undefined).map(frame => frame.frame.unknown), [
+			[{ part: 'U3', outputs: 2, why: 'The registers "quarter" (divider.v:7), "half" (divider.v:3) hold no known value: they were never reset or written with a known value.' }],
+			[]
+		]);
+
+		// Logic without its supply does not run: its finding says so, and nothing is said of its outputs.
+		const dark = startLogic(TEST_LOGIC_BOARD_TEXT.replace('"X1.VCC", "U1.VCC", "U1.en"', '"X1.VCC", "U1.en"'), { 'logic/counter.json': { text: COUNTER_NETLIST } });
+		dark.machine.pass(1000);
+		assert.strictEqual(dark.machine.frames.filter(frame => frame.frame.unknown !== undefined).length, 0);
 	});
 
 	test('a netlist that is not there, is no netlist, or holds what is not run, and a pin that is no port, are said in the words of the command, and nothing is held', () => {

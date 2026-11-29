@@ -8,7 +8,7 @@ import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehal
 import { readBaseHalfBoard } from '../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { type BaseHalfBoardChipMaker, type IBaseHalfBoardRunner, startBaseHalfBoardRun } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { BASEHALF_BOARD_NOTHING_TO_RUN, readBaseHalfBoardNetlists } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
-import type { BaseHalfBoardRunReply, IBaseHalfBoardRunRequest, IBaseHalfBoardRunSerialData } from './basehalfBoardWorkerProtocol.js';
+import type { BaseHalfBoardRunReply, IBaseHalfBoardRunRequest, IBaseHalfBoardRunSerialData, IBaseHalfBoardRunUnknownData } from './basehalfBoardWorkerProtocol.js';
 
 /**
  * What the window's worker does with a run of a board
@@ -54,6 +54,12 @@ export const BASEHALF_BOARD_RUN_FRAME_MS = 33;
 export const BASEHALF_BOARD_RUN_TIME_MS = 60;
 /** A board is at most this far behind, in seconds: time beyond it is not made up. */
 export const BASEHALF_BOARD_RUN_BEHIND_MOST = 2;
+/**
+ * An output of logic that has not been known for longer than this, in
+ * seconds of the board's time, is said to the window: one that is unknown
+ * for a moment between two edges is not.
+ */
+export const BASEHALF_BOARD_RUN_UNKNOWN_AFTER = 0.5;
 /** The most characters of a serial line that are kept, the newest. */
 export const BASEHALF_BOARD_RUN_SERIAL_MOST = 8000;
 /** A light that came on this often between two tellings is one the eye does not follow: its strength is its share over the tellings below. */
@@ -89,6 +95,8 @@ interface IRun {
 	/** How many characters of each serial line, and how many findings, the window was told. */
 	readonly sent: Map<string, number>;
 	findings: number;
+	/** What the window was last told is not known, as it was written for it. */
+	unknown: string;
 }
 
 function messageOf(error: unknown): string {
@@ -150,7 +158,7 @@ export class BaseHalfBoardRuns {
 			id: request.id, runner, origin: now, timer: undefined, piece: BASEHALF_BOARD_RUN_PIECE, lookedAt: now, lookedTime: 0, toldAt: now,
 			lights: new Map(runner.lights.map(light => [light, { litFor: 0, litTimes: 0, strength: 0, recent: [] }])),
 			downAt: new Map(), releases: new Map(),
-			sent: new Map(), findings: findings.length
+			sent: new Map(), findings: findings.length, unknown: '[]'
 		};
 		this.runs.set(run.id, run);
 		this.host.post({ type: 'basehalf.board.run.started', id: run.id, ...(runner.chip ? { chip: runner.chip } : {}), powered: runner.powered, findings });
@@ -316,7 +324,18 @@ export class BaseHalfBoardRuns {
 		const found = runner.findings;
 		const findings = found.slice(run.findings);
 		run.findings = found.length;
-		if (Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+		// The logic parts with outputs that have not been known for a while: told when they differ from what was told last.
+		const unknown: IBaseHalfBoardRunUnknownData[] = [];
+		for (const each of runner.unknown) {
+			const outputs = each.outputs.filter(output => runner.time - output.since > BASEHALF_BOARD_RUN_UNKNOWN_AFTER).length;
+			if (outputs > 0) {
+				unknown.push({ part: each.part, outputs, why: each.why });
+			}
+		}
+		const written = JSON.stringify(unknown);
+		const changed = written !== run.unknown;
+		run.unknown = written;
+		if (Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && !changed && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
 			return;
 		}
 		run.toldAt = now;
@@ -324,7 +343,7 @@ export class BaseHalfBoardRuns {
 			type: 'basehalf.board.run.frame', id: run.id,
 			time: Math.round(runner.time * 1000) / 1000,
 			behind: Math.round(Math.max(0, (now - run.origin) / 1000 - runner.time) * 1000) / 1000,
-			lights, serial, findings
+			lights, serial, findings, ...(changed ? { unknown } : {})
 		});
 	}
 }
