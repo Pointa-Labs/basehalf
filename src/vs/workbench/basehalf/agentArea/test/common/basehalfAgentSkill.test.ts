@@ -300,6 +300,11 @@ suite('BaseHalfAgentSkill', () => {
 				'"is": "i2c"', '"address": 72', '`registers`', '"0x48"', 'halve it', 'sets a pointer to a register', 'A display on I2C is the same part', '`devices`', '`written`', '`transfers`', '`acknowledged`', '`acks`', '`spi`', '`no pull-up`', '`not on the bus`', '`same address`', 'toggling pins is not decoded', '"serial": [{ "at": 0.2, "text": "on\\n" }]', '`serialIn`', '`taken`', '"analog": { "U1.PC0": 1.65 }', 'reads 337 of 1024', '`note`', 'that is no finding',
 				// Logic of one's own (board running, "Logic of one's own").
 				'"is": "clock"', '"is": "logic"', '`netlist`', 'write_json', '@yowasp/yosys', 'runYosys', '`led_i`', 'no synthesizer', 'unknown until it is reset', 'A latch', '"watch": ["LED", "U3.count"]', '`watched`', '"seconds": 0.01', 'first rises after half a period', 'sees the old level',
+				// The currents of a run (board running, "The currents of a run").
+				'works out its currents', 'at rest', '"4k7"', '"0R"', 'its ohms in `value`', 'Name a light\'s colour', 'taken as red', '`volts` (its forward voltage at 20 mA)', '`watts`', '`0603` 0.1',
+				'`capacity`', '`dropout`', '`quiescent`', '`sot23_5` 0.4', '0.1 ohms', 'carries no current', 'typical figures', '`currents`', '`supplies`', '`average`', '`hours`', '`pins`', 'to three figures',
+				'`over rating`', 'A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', 'above 40 mA', 'above 200 mA', 'is a `note` beside the pin, not a finding', 'comparing two designs', 'firmware that sleeps lasts longer',
+				'reads the voltage of its net', 'between 0.3 and 0.6 of the supply', '`notModelled`', 'in place of what the circuit gives it',
 				// Footprints from KiCad files and a board written out for KiCad (boards, "Footprints from KiCad files" and "A KiCad board").
 				'KiCad footprint file', '`.kicad_mod`', 'from its maker, a library site, or KiCad\'s own library', 'keep it in the workspace', '"footprint": "parts/usb_c.kicad_mod"',
 				'{ "file": "parts/usb_c.kicad_mod", "overEdge": true }', 'KiCad 5 to 10', 'a pad without a number is in no net', 'the line of the footprint file', 'Do not change a maker\'s file',

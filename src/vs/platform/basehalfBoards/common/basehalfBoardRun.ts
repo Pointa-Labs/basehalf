@@ -5,7 +5,9 @@
 
 import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer, IBaseHalfBoardRunDevice, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
+import { BASEHALF_BOARD_CHIP_FIGURES } from './basehalfBoardRatings.js';
 
 /**
  * A run of a board (docs/specs/board-running.md): the microcontroller's
@@ -155,7 +157,7 @@ export interface IBaseHalfBoardRunSpi {
 
 /** A pin the chip measures: what it was given, and what the chip read of it. */
 export interface IBaseHalfBoardRunAnalog {
-	/** The voltage the request gave it. */
+	/** The voltage the request gave it, or else the circuit's voltage it was last read at, where the currents are worked out. */
 	readonly volts?: number;
 	/** The reference it was last read against, in volts. */
 	readonly against?: number;
@@ -197,6 +199,8 @@ export interface IBaseHalfBoardRunReport {
 	readonly devices?: Readonly<Record<string, IBaseHalfBoardRunDevice>>;
 	/** The pins that were given a voltage or were measured, each as `PART.PIN`. */
 	readonly analog?: Readonly<Record<string, IBaseHalfBoardRunAnalog>>;
+	/** The currents of the run, for a board with a supply. */
+	readonly currents?: IBaseHalfBoardRunCurrents;
 	readonly findings: readonly IBaseHalfBoardRunFinding[];
 	readonly notModelled: string;
 }
@@ -244,7 +248,7 @@ export interface IBaseHalfBoardRunnerOptions {
 	readonly netlists?: ReadonlyMap<string, IBaseHalfBoardNetlist>;
 	/** What is watched: nets by their names, and signals of logic as `PART.signal`. Each change of one is kept with its time. */
 	readonly watch?: readonly string[];
-	/** The voltage given to each pin the chip measures, by the pin as `PART.PIN`. A pin that is measured and has none reads 0. */
+	/** The voltage given to each pin the chip measures, by the pin as `PART.PIN`. A pin that is measured and has none reads the circuit's voltage, or 0. */
 	readonly analog?: ReadonlyMap<string, number>;
 }
 
@@ -309,6 +313,8 @@ export interface IBaseHalfBoardRunner {
 }
 
 export const BASEHALF_BOARD_RUN_NOT_MODELLED = 'Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
+/** What a run whose currents are worked out does not model: what a solve at rest leaves out. */
+export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes in time within a state (a capacitor that charges, the rush of current when the power comes on), signals that alternate, temperature, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 
 /** A time in seconds as a report writes it: to a millionth. */
 function seconds(value: number): number {
@@ -521,6 +527,11 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		}
 	}
 
+	// The currents of the board at rest in each state, where it has a supply and the circuit has the figures of its parts.
+	const currents = circuit.electrical && circuit.parts.some(part => part.model.is === 'supply')
+		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, chipPowered: powered, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)) })
+		: undefined;
+
 	// The parts on the I2C bus: all of them for the report, and on the bus those that can answer.
 	const chipPins = chipPart ? BASEHALF_BOARD_CHIP_PINS[chipPart.model.chip] : undefined;
 	const chipPin = (pin: string) => `${chipPart!.name}.${pin}`;
@@ -577,9 +588,10 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 	const spi: { count: number; hertz: number; readonly bytes: { readonly at: number; readonly out: number; readonly in: number }[] } = { count: 0, hertz: 0, bytes: [] };
 	// What the chip measures: the voltage each pin was given, and what was read of it.
 	const supplyVolts = chipPart ? baseHalfBoardSupplyVolts(circuit, nodeOfChipPin('VCC')) : undefined;
-	const analog = new Map<string, { readonly volts: number | undefined; against: number | undefined; times: number; reads: number | undefined; note: string | undefined }>();
+	// A pin read the voltage it was given, or else the circuit's voltage of its net where the currents are worked out.
+	const analog = new Map<string, { readonly given: number | undefined; read: number | undefined; against: number | undefined; times: number; reads: number | undefined; note: string | undefined }>();
 	for (const [pin, volts] of options.analog ?? []) {
-		analog.set(pin, { volts, against: undefined, times: 0, reads: undefined, note: undefined });
+		analog.set(pin, { given: volts, read: undefined, against: undefined, times: 0, reads: undefined, note: undefined });
 	}
 	// The texts sent to the chip's serial input, and for each byte that has not arrived yet the text it is of.
 	const sent: { readonly at: number; readonly text: string; taken: number }[] = [];
@@ -628,8 +640,9 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			of.at.push([seconds(at), value]);
 		}
 	};
-	// The pins that read a net nothing holds: a finding once the firmware reads one of them.
+	// The pins that read a net nothing holds, and those whose net is at a voltage between the chip's thresholds: a finding once the firmware reads one of them.
 	let floating = new Set<string>();
+	let between = new Map<string, { readonly volts: number; readonly supply: number }>();
 	let chip: IBaseHalfBoardChip | undefined;
 	/** The time the board was last advanced to, the moment that is being worked out, and whether the run has ended in its report. */
 	let time = 0;
@@ -707,7 +720,12 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		for (const { pins, ...finding } of state.findings) {
 			found({ ...finding, at: seconds(at) }, pins ?? []);
 		}
+		// The run is in this state of its currents from now on: a state that is new is worked out, once.
+		for (const { pins, ...finding } of currents?.enter(at, states, others, pressed, state) ?? []) {
+			found({ ...finding, at: seconds(at) }, pins);
+		}
 		floating = new Set();
+		between = new Map();
 		for (const [pin, does] of states) {
 			const node = nodeOfChipPin(pin);
 			const level: BaseHalfBoardLevel = state.level(node);
@@ -716,12 +734,23 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 				if (level === 'none' && held.has(node)) {
 					floating.add(pin);
 				}
+				let high = level === 'high';
 				// A net that two drivers fight over is found as their conflict, and not again here.
 				if (level === 'unknown' && !state.conflicted(node)) {
-					const where = `${chipPart!.name}.${pin}`;
-					found({ kind: 'unknown', where, at: seconds(at), message: `${where} reads the net "${node}", which is held high and low at once, both weakly: its level is not known without the voltages.` }, [where]);
+					// Where the currents are worked out the net has a voltage, and the pin reads it against its thresholds.
+					const volts = currents?.volts(node), supply = currents?.chipSupply();
+					if (volts !== undefined && supply !== undefined && supply > 0) {
+						const figures = BASEHALF_BOARD_CHIP_FIGURES[chipPart!.model.chip];
+						high = volts >= figures.inputHigh * supply;
+						if (!high && volts > figures.inputLow * supply) {
+							between.set(pin, { volts, supply });
+						}
+					} else {
+						const where = `${chipPart!.name}.${pin}`;
+						found({ kind: 'unknown', where, at: seconds(at), message: `${where} reads the net "${node}", which is held high and low at once, both weakly: its level is not known without the voltages.` }, [where]);
+					}
 				}
-				chip!.setInput(pin, level === 'high');
+				chip!.setInput(pin, high);
 			} else if (chipPart!.nodes.has(pin)) {
 				traceOf(node).set(level === 'high', at);
 			}
@@ -786,6 +815,13 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 							? { kind: 'unknown', where, at: seconds(now()), message: `The firmware reads ${where}, and ${from}, the output of logic on its net "${nodeOfChipPin(pin)}", is not known: a register it comes from was never reset or written with a known value.` }
 							: { kind: 'floating', where, at: seconds(now()), message: `The firmware reads ${where}, and nothing holds its net "${nodeOfChipPin(pin)}" to a level: no driver, no resistor to one, and no pull-up.` }, [where]);
 					}
+					const reading = between.get(pin);
+					if (reading && chip!.pin(pin) !== 'high' && chip!.pin(pin) !== 'low') {
+						const where = `${chipPart.name}.${pin}`;
+						const figures = BASEHALF_BOARD_CHIP_FIGURES[chipPart.model.chip];
+						const volts = (value: number) => `${Number(value.toPrecision(3))} V`;
+						found({ kind: 'unknown', where, at: seconds(now()), message: `The firmware reads ${where}, and its net "${nodeOfChipPin(pin)}" is at ${volts(reading.volts)}, between the ${volts(figures.inputLow * reading.supply)} up to which the pin reads low and the ${volts(figures.inputHigh * reading.supply)} from which it reads high at a supply of ${volts(reading.supply)}: its level is not known.` }, [where]);
+					}
 				}
 			},
 			serial: (pin, baud, byte) => {
@@ -818,7 +854,8 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 				return came;
 			},
 			measure: (what, reference, steps) => {
-				const against = reference ?? supplyVolts;
+				// The chip's supply is its VCC over its GND in the state of its currents, where they are worked out.
+				const against = reference ?? currents?.chipSupply() ?? supplyVolts;
 				// A voltage that is a whole count of steps is that count, whatever its last binary digits say.
 				const reading = (volts: number) => against === undefined ? 0 : Math.min(steps - 1, Math.max(0, Math.floor(volts / against * steps + 1e-9)));
 				if (typeof what === 'number') {
@@ -826,12 +863,15 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 					return reading(what);
 				}
 				const at = chipPin(what);
-				const of = analog.get(at) ?? { volts: undefined, against: undefined, times: 0, reads: undefined, note: undefined };
+				const of = analog.get(at) ?? { given: undefined, read: undefined, against: undefined, times: 0, reads: undefined, note: undefined };
 				analog.set(at, of);
+				// A voltage the request gives takes the place of the circuit's.
+				of.read = of.given === undefined ? currents?.volts(nodeOfChipPin(what)) : undefined;
+				const volts = of.given ?? of.read;
 				of.against = against;
 				of.times++;
-				of.reads = of.volts === undefined ? 0 : reading(of.volts);
-				of.note = of.volts === undefined ? `No voltage was given for ${at}, so it reads 0: give one with "analog" in the request, as { "${at}": 1.65 }.`
+				of.reads = volts === undefined ? 0 : reading(volts);
+				of.note = volts === undefined ? `No voltage was given for ${at}, so it reads 0: give one with "analog" in the request, as { "${at}": 1.65 }.`
 					: against === undefined ? `The supply voltage of "${chipPart.name}" is not known, since no supply and no regulator holds its VCC, so ${at} reads 0.`
 						: undefined;
 				return of.reads;
@@ -846,6 +886,11 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 	}
 	if (powered) {
 		solve();
+	} else {
+		// A board whose microcontroller has no power stands as it is: its currents are those of its one state, before anything runs.
+		for (const { pins, ...finding } of currents?.enter(0, new Map(), others, pressed, state) ?? []) {
+			found(finding, pins);
+		}
 	}
 
 	/** Runs the chip up to a time. */
@@ -966,10 +1011,11 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			...i2c.used && chipPins?.i2c ? { i2c: { sda: chipPin(chipPins.i2c.sda), scl: chipPin(chipPins.i2c.scl), ...i2c.report() } } : {},
 			...spi.count > 0 && chipPins?.spi ? { spi: { mosi: chipPin(chipPins.spi.mosi), miso: chipPin(chipPins.spi.miso), sck: chipPin(chipPins.spi.sck), hertz: spi.hertz, count: spi.count, bytes: spi.bytes } } : {},
 			...devices.length > 0 ? { devices: Object.fromEntries(devices.map(device => [device.name, device.report()])) } : {},
-			...analog.size > 0 ? { analog: Object.fromEntries([...analog].map(([pin, of]) => [pin, { ...of.volts !== undefined ? { volts: of.volts } : {}, ...of.times > 0 && of.against !== undefined ? { against: of.against } : {}, times: of.times, ...of.reads !== undefined ? { reads: of.reads } : {}, ...of.note !== undefined ? { note: of.note } : {} }])) } : {},
+			...analog.size > 0 ? { analog: Object.fromEntries([...analog].map(([pin, of]) => [pin, { ...of.given !== undefined ? { volts: of.given } : of.read !== undefined ? { volts: Number(of.read.toPrecision(3)) } : {}, ...of.times > 0 && of.against !== undefined ? { against: of.against } : {}, times: of.times, ...of.reads !== undefined ? { reads: of.reads } : {}, ...of.note !== undefined ? { note: of.note } : {} }])) } : {},
 			...watched.size > 0 ? { watched: Object.fromEntries([...watched].map(([name, of]) => [name, { changes: of.changes, at: of.at }])) } : {},
+			...currents ? { currents: currents.report(ran) } : {},
 			findings: findings.map(found => found.finding),
-			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
+			notModelled: currents?.worked ? BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST : BASEHALF_BOARD_RUN_NOT_MODELLED
 		};
 	};
 

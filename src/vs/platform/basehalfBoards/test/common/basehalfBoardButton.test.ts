@@ -59,6 +59,7 @@ suite('BaseHalf boards: a button says which pins it joins (D163)', () => {
 		assert.deepStrictEqual(errors('{ "is": "button", "between": [1, 1] }'), [['parts[3].model.between', what]]);
 		assert.deepStrictEqual(errors('{ "is": "button", "between": "1-3" }'), [['parts[3].model.between', what]]);
 		assert.deepStrictEqual(errors('{ "is": "button", "between": [1, 7] }'), [['parts[3].model', 'This button needs the pin "7", and the part has none of that name: name it in "pins".']]);
-		assert.deepStrictEqual(errors('{ "is": "led", "between": [1, 3] }')?.[0], ['parts[3].model.between', '"between" is not a field here. The fields are "is".']);
+		// A light takes the figures of its currents (D168), and no "between".
+		assert.deepStrictEqual(errors('{ "is": "led", "between": [1, 3] }')?.[0], ['parts[3].model.between', '"between" is not a field here. The fields are "is", "volts", "amps".']);
 	});
 });

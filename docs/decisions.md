@@ -8356,3 +8356,49 @@ engine to its author on 2026-11-29; this part, and the details below, are the au
   the islands of a layer are drawn in the order of how deep each lies in the holes of others.
 - The KiCad board's zones carry BaseHalf's fill, and KiCad fills them again with its own when asked: the two are
   compared in the specification's verification.
+
+## D168 — A run works out the currents of its board at rest, holds each part to its ratings, and says how long a battery lasts (NEW, 2026-11-29)
+
+**Decision.** In each state a run of a board passes through, BaseHalf works out the board's circuit at rest: the voltage
+of every net and the current of every part, by modified nodal analysis of its own, with each light and each regulator
+taken as pieces of straight lines. A model says a part's ratings where the file has them (`amps`, `watts`, `volts`,
+`ohms`, `capacity`, `dropout`, `quiescent`); a resistor's ohms and a light's colour are read from the part's `value`;
+and what the file does not say is a figure written in the specification with its source: of the two microcontrollers
+from their data sheets, and of resistors, lights, buttons, and regulators from the data sheets of their kinds. The
+report of a run of a board with a supply has `currents`: each supply's most and average current with a battery's hours
+at that average, and the most current and power of each part with its time. A part asked for more than its rating is
+the finding `over rating`, which names the number, the rating, and the plain fix. A pin the chip measures reads the
+circuit's voltage where its net has a path to a source, which changes D165, where a measured voltage came only from the
+request. [Running a board, "The currents of a run"](specs/board-running.md#the-currents-of-a-run) is the specification.
+
+**Why.** The circuit of a run was digital: a net was high, low, fought over, or floating. The mistakes that destroy a
+first board are about current: a light without the right resistor, a pin asked for more than it can give, a regulator
+that burns, a battery that is empty in an hour. A twin of a board that does not know its currents passes all of them.
+The board of a first product is small, its currents at rest are a set of linear equations once it is known which
+lights conduct, and a run passes through the same few states again and again, so each state is solved once and the
+solve costs a run little. The owner left the professional details of the engine to its author, who decided this part.
+
+**Considered.**
+- A circuit simulator under the run. It also follows time and alternating signals, and the established one carries code
+  under a weak copyleft in its default build (D163). The faults above are found at rest; what changes in time (a
+  capacitor that charges, the rush of current when the power comes on) and alternating signals stay a later step, for a
+  simulator that the user's machine has, as the synthesizer is (D164).
+- A light by the exponential law of a diode. It needs iterations that may not end, and changes a current by less than
+  data sheets differ from one another; pieces of straight lines end, and are exact at the figure a data sheet gives.
+- Ratings by a part's number from a catalogue. A model names its ratings, and the plain figures of each kind of part
+  hold what it does not name.
+- A resistor without a `value` as an error. Boards are written before their values are chosen, and so are the tests of
+  the earlier rounds: such a board runs as before, and the report says that its currents are not worked out and why. A
+  value that is no number of ohms is a mistake, and is an error of the file in a run.
+- Holding parts to their ratings in a state where two drivers fight over a net. The conflict is the fault and is found;
+  the currents of that state are those of a short.
+
+**Consequences.**
+- A board without a supply reports as before. A board with one gains `currents`, and its `notModelled` says what a solve
+  at rest leaves out.
+- A light whose colour is not named is taken as red, the visible colour with the least forward voltage, so that its
+  current is not taken too low; the report says so beside it.
+- The figures of the microcontrollers are typical: a real chip draws and drops more or less by its making and its
+  warmth, and a finding is at the figure. A chip is taken as running all the time, since the emulator does not tell a
+  chip that sleeps, so a battery lasts longer than the hours of firmware that sleeps.
+- The board view shows the findings of the currents as lines of its strip, and nothing else of them yet.

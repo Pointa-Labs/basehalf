@@ -5,11 +5,15 @@
 
 import { BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoard } from './basehalfBoardFormat.js';
+import { baseHalfBoardElectricalOf } from './basehalfBoardRatings.js';
 
 /**
  * The circuit of a board (docs/specs/board-running.md, "The circuit"): its
  * parts that have a model, each with the net of every pin the model knows,
- * as the file's nets give them. The copper is no part of it.
+ * as the file's nets give them, and for a board with a supply the figures
+ * its currents take. The copper is no part of it. A board whose figures
+ * cannot be read has none here: `baseHalfBoardElectricalOf` says why, and a
+ * run of it is refused.
  */
 export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCircuit {
 	// The net of each pad, by the part's name and the pad's number.
@@ -37,5 +41,6 @@ export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCir
 		}
 		parts.push({ name: part.name, model, nodes });
 	}
-	return { parts, nets: board.nets.map(net => net.name) };
+	const electrical = baseHalfBoardElectricalOf(board).electrical;
+	return { parts, nets: board.nets.map(net => net.name), ...electrical ? { electrical } : {} };
 }

@@ -17,6 +17,7 @@ import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX,
 import { baseHalfBoardFootprintFileNames, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from '../common/basehalfBoardKicadFootprint.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
+import { baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, baseHalfBoardClockEdges, IBaseHalfBoardPress, IBaseHalfBoardSend, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
@@ -345,6 +346,11 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		const chip = reading.board.parts.find(part => part.model?.is === 'chip');
 		if (!chip && !reading.board.parts.some(part => part.model?.is === 'logic')) {
 			return { exitCode: 1, output: { ok: false, error: BASEHALF_BOARD_NOTHING_TO_RUN } };
+		}
+		// The currents of a board with a supply take the ohms of its resistors from their values: one that is none is an error of the file.
+		const figures = baseHalfBoardElectricalOf(reading.board);
+		if (figures.errors) {
+			return { exitCode: 1, output: { ok: false, errors: figures.errors } };
 		}
 		for (const press of request.presses) {
 			if (reading.board.parts.find(part => part.name === press.part)?.model?.is !== 'button') {

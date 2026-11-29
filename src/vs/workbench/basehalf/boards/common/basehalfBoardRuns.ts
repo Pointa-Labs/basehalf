@@ -5,6 +5,7 @@
 
 import { baseHalfBoardCircuitOf } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuitOf.js';
 import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import { baseHalfBoardElectricalOf } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { type BaseHalfBoardChipMaker, type IBaseHalfBoardRunner, startBaseHalfBoardRun } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { BASEHALF_BOARD_NOTHING_TO_RUN, readBaseHalfBoardNetlists } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
@@ -134,6 +135,12 @@ export class BaseHalfBoardRuns {
 			const chip = circuit.parts.find(part => part.model.is === 'chip');
 			if (!chip && !circuit.parts.some(part => part.model.is === 'logic')) {
 				ended(BASEHALF_BOARD_NOTHING_TO_RUN);
+				return;
+			}
+			// The currents take the ohms of the resistors from their values, as the command's run does.
+			const figures = baseHalfBoardElectricalOf(reading.board);
+			if (figures.errors) {
+				ended(`The board file has an error: ${figures.errors[0].message}`);
 				return;
 			}
 			// The netlists are read here from the texts the window gave, and what cannot be run is said in the command's words.
