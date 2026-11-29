@@ -8986,6 +8986,193 @@ the author's, and the owner gave none of them.
   for the poses where it took 1.39, and with one gap 0.56 s where it took 0.65; the work between the poses is as
   before. The module is 1118 bytes larger, and a build of it from nothing takes 16 s.
 
+## D175 — What an agent who built a battery sensor could not find: TQFP and LQFP fitted to their outlines, headers numbered across, a pin on several pads, the current of a small part, a serial input that floats, a frequency and its duty over one span, a pour joined by two spokes or none, and a net's width in KiCad (NEW, 2026-11-29)
+
+**Decision.** What an agent who had only the skill's text met in building a board of a product is put right in the
+engine and in the skill's words:
+- **TQFP and LQFP.** The plain names `tqfp32`, `tqfp44`, `tqfp48`, `tqfp100`, `tqfp144`, `lqfp32`, `lqfp44`, `lqfp48`,
+  and `lqfp100` give the land pattern of IPC-7351 at density level B for the JEDEC outline of their count (MS-026: a
+  body of 7, 10, 14, or 20 mm with leads 1 mm beyond it on each side), written in the library's own pieces as the
+  table of plain names already does for `soic8`; `tqfp` alone gives the pads of `tqfp64`. The other TQFP and LQFP of
+  the table were within 0.1 mm of their pattern and stay the library's.
+- **A piece that changes nothing beside the others.** A name's piece that changes nothing is refused, as before, in
+  words that say whether it changes nothing beside the name's other pieces, which the words name, while alone it
+  changes the footprint (another piece sets the same size), or changes nothing at all. A quad's `w` and `h`: one alone
+  sets both, so a size of either that the file gives takes the place of BaseHalf's `w`.
+- **Numbers.** A header of two rows, `pinrow` and its other names with `rows2`, is numbered across, as real headers and
+  KiCad's are: odd pins along one row and even ones along the other, pin 2 beside pin 1. `son` is numbered counter to
+  the clock, as `msop` was put right in D162. The specification and the skill say how each kind is numbered.
+- **A pin on several pads.** `pins` may give a name a list of pads, `"GND": [3, 5, 21]`: the name is one pin, a net that
+  names it, by its name or by a number of the list, joins all of its pads, and a run knows it as one pin. The errors of
+  `pins` say what to write.
+- **The current of a small part.** `i2c`, `clock`, `reset`, and `logic` take `amps`, the current the part draws from its
+  supply, which is 1 mA unless given, and the skill has one table of every model, its fields, and what it draws.
+- **A serial input that floats.** The receiver of the chip's serial port, while it is on, reads its pin at every moment,
+  as a port read reads its pins: a receiving pin that nothing holds to a level and no pull-up holds is `floating`, and
+  one in no net is `floating` too, since nothing can drive it.
+- **One span for a frequency and its duty.** The `frequency` and the `duty` of a net or of a fast light are both over the
+  span from its first rise to its last, which the report gives as `from` and `to`; a net of a pin of the chip's own
+  serial or bus hardware says beside its rises that the bytes are in `serial`, `i2c`, or `spi`.
+- **The command.** A picture written into a folder that is not there makes the folder, as `export` does; an answer that
+  has an `error` is never `ok`. A finding of a run that is so before the run begins is at 0.
+- **Spokes.** A pour joins a pad by two spokes or more, or by none: a pad that would have one goes to the pour's
+  `unreached`, as a pad with none did. In the KiCad board such a pad has no connection to the zones, so that KiCad's
+  own fill leaves it too.
+- **A net's width in KiCad.** The KiCad project has a net class for each width that a net asks, with the nets in it, and
+  beside it a file of KiCad's own rules, `<name>.kicad_dru`, that holds each class's traces to its width, so that KiCad's
+  router draws them so wide and its check holds them to it.
+
+[Boards](specs/boards.md) and [running a board](specs/board-running.md) are the specification.
+
+**Why.** On 2026-11-29 an agent built a battery sensor from the skill's text alone: one lithium cell, an AP2112K-3.3, an
+ATmega328P in its TQFP of 32 pins, an LM75B on the I2C bus, a light, a serial header, and pads to program the chip, with
+a case of three world files around it. It ran 69 commands; 5 failed for want of words or of a feature, and a check of
+its KiCad board by KiCad 10.0.7 found one error. What it found:
+- The library's `tqfp32` puts its pads 5.44 mm from the middle; the ATmega328P's only TQFP of 32 pins, 7 by 7 mm (the
+  outline of its data sheet, Microchip's C04-074B, which conforms to JEDEC MS-026 variation ABA), has its pads 4.16 mm
+  from the middle. The library makes the body of a TQFP from its pitch and its count, which fits 64 and 80 pins and not 32,
+  44, 48, or 100, and gives 144 pins pads of its own; for 44 pins it also takes a pitch of 0.5 mm, which no TQFP of 44
+  has. The agent found it by
+  measuring, and wrote `tqfp32_w7mm`.
+- `tqfp32_w7mm_h7mm` was refused because `w7mm` "changes nothing", though alone it does: `h7mm` sets both sizes. The
+  words were not true of a name with two pieces.
+- `pinrow6_rows2` is numbered round the part, as a chip is, where a real header of two rows, KiCad's, and every pinout
+  of one (such as the programming header of the AVR) number across. The agent wrote the pads of its programming header
+  by hand.
+- The ATmega328P has its ground on pads 3, 5, and 21 and its supply on 4 and 6; `"GND": [3, 5, 21]` was refused with
+  words that said what is ("is given the number of a pad") and not what to write. The agent named pads 5 and 21 by their
+  numbers in the net, which a run does not know as the chip's ground.
+- The part on the I2C bus drew 1 mA, said nowhere, and `amps` was refused on it. An LM75B draws a tenth of that; the
+  1 mA was 21% of the run's average current, and so of the battery's hours.
+- A copy of the board without its pull-up on the receiving pin found nothing, though the receiver was on.
+- `nets` gave the light's pin `"rises": 3, "frequency": 25, "duty": 0.03`: the frequency of three blinks within the first
+  80 ms and the duty over the two seconds of the run. Its serial pin gave `"rises": 0` though 8 bytes went out on it.
+- A picture into a folder that was not there answered `"ok": true` beside an `"error"`, and exited with 1.
+- The finding `not on the bus` had no `at`, though the skill says each finding has one.
+- KiCad's check of the board BaseHalf exported found a pad of the ground plane, pad 2 of C7, joined by one spoke
+  (`starved_thermal`), where KiCad asks two; D167 had left that difference open. The board's power nets asked traces of
+  0.3 mm, which the KiCad project did not carry: KiCad would have drawn new traces of them 0.2 mm wide and held none to
+  0.3.
+- What the skill did not say: that `clock` is the frequency the chip runs at on the board, and that firmware built for
+  another runs with its timing scaled by the ratio (built for 16 MHz and run at the 8 MHz the board's supply allows, it
+  sent at 4800 baud and blinked for 40 ms); and that `hours` is the capacity over the average current, not what is left.
+
+The owner left the professional details of the engine to its author on 2026-11-29; this decision and its reasons are
+the author's, and the owner gave none of them.
+
+**How the details were set.**
+- **The pattern of a TQFP and an LQFP.** IPC-7351's own document was not read, as for D162. The pattern is worked out by
+  its equations at density level B, toe 0.35, heel 0.35, and side 0.03 mm for a pitch above 0.625 mm and −0.02 at or
+  below it, with 0.1 mm for the board's making and 0.05 mm for the part's placing, and rounded to 0.05 mm, from the
+  outline Microchip draws in the ATmega328P's data sheet (DS40002061B, p. 636): leads 9.00 mm from end to end, feet of
+  0.45 to 0.75 mm, leads 0.30 to 0.45 mm wide, a pitch of 0.80 mm. It gives pads 1.475 by 0.55 mm on rows 8.325 mm
+  apart, which is KiCad 10.0.7's own footprint of the outline to the thousandth; KiCad's generator of such footprints
+  works by the same standard from the outline the footprint names. The outlines of the other counts are MS-026's for
+  their bodies, as KiCad's footprints name them, with the same feet, and leads of 0.17 to 0.27 mm at a pitch of 0.5 mm
+  (that width not read); each pattern worked out so is KiCad's footprint of the outline to the thousandth. LQFP and TQFP
+  differ only in thickness, so they have one pattern; KiCad's LQFP of 32 and of 100 pins are drawn from one maker's
+  package and differ from it by up to 0.125 mm.
+- **Where BaseHalf's pattern goes.** The library's plain name is kept where its pads are within 0.1 mm of the pattern
+  (`tqfp64`, `tqfp80`, `lqfp64`, `lqfp80`, `lqfp144`, within 0.05), as the rules of the table say; elsewhere BaseHalf's
+  pieces give the pattern exactly. `tqfp` alone, which the library reads as 64 pins with pads 0.25 mm square, gives the
+  pads of `tqfp64`, as `soic` alone gives those of `soic8`.
+- **A piece beside others.** Whether a piece is redundant or unread is told by asking the library once more, for the
+  plain name with that piece alone: a piece that changes that changes the footprint, and changes nothing only beside the
+  others. This asks nothing of the library's grammar, as the test of D162 does not. The `w` and `h` of a quad are one
+  size where one is given, by the library's own rule; a size the file gives of either makes BaseHalf's `w` give way, so
+  that `tqfp32_h7mm` is 7 by 7 mm as the library reads it, and `tqfp32_w7mm` too.
+- **Across.** A header of two rows is numbered as KiCad's header of two rows is, turned a quarter turn counter to the
+  clock, as BaseHalf's row of one is KiCad's row of one turned so: pin 1 at the left end of the lower row, pin 2 above
+  it, the odd pins along the lower row and the even along the upper. Turned back, by `"rotate": -90`, the header stands
+  as KiCad draws it and as pinouts print it, pin 1 at the upper left and pin 2 to its right. The numbers are given by the
+  places of the pads after the library made them, as `msop`'s are, and pin 1 keeps its square pad. Numbering round the
+  part, as the library did, puts pin 2 under pin 1 and pin 3 at the far end of the lower row; numbering across with pin 1
+  at the upper left and pin 2 under it, as the library's piece `pinnumbering(columnmajor)` does, is the header seen from
+  below. A name that gives `pinnumbering` keeps the library's numbers: it asks for them. A header with two pins in each
+  of three or more rows stands upright already and is numbered as KiCad draws it, without the turn.
+- **SON.** The library counts the right row of `son` from the top, as it did that of `msop`; KiCad 10.0.7's footprints of
+  SON packages count it from the bottom, counter to the clock, as every package with two rows of pads is numbered.
+- **A list of pads is one pin.** A pin named by a number of its list is that pin, as a pin named by its name and by its
+  number was one pin; so no net can take one pad of a list and another net another. The first pad of the list in the
+  footprint's order is the pin's number where one is needed. Two names that share a pad are one pin and give it the same
+  pads, or are an error: a pad is one pin.
+- **What a small part draws.** 1 mA stays the figure where the model gives none: a round figure for a small part, which
+  errs toward a battery that lasts less. A part's data sheet gives its supply current; `amps` takes it.
+- **The receiver.** A port read reads every pin of its port, used or not, so a pin in no net that a port read reads is
+  no finding. The receiver reads one pin, its own, whenever it is on, and turns what it reads into bytes: such a pin in
+  no net reads noise as text. A receiving pin on a net that leads off the board, through a connector or a test point,
+  is driven from there, as an input that is read and a line of a bus are, and is not found so.
+- **One span.** A frequency is that of the rises, and a duty that is over another span says what the signal is not; over
+  the span from the first rise to the last, a signal whose rises are evenly spaced has the duty it has while it runs.
+  `from` and `to` say where that is: the light of the trial blinked at 12.5 Hz for 0.16 s, not for the run.
+- **Bytes.** The run moves no line of the chip's serial and bus hardware bit by bit, by D165; a line that is driven
+  shows in `nets` all the same. A `note` beside such a net, where the hardware sent on it, says that its bytes are in
+  their own lists.
+- **At 0.** A finding has the time it was first so; what is so before the run is so from its start.
+- **Two spokes.** KiCad 10.0.7's check asks two spokes of each pad that a zone joins by spokes, and does not count a pad
+  with none, whose traces join it. A pad with one spoke hangs on that spoke; with none it is in `unreached`, which says
+  that the plane does not reach it, and its traces join it as every net is still routed. A spoke that joins another
+  pad's spoke and not the pour stands only while that pad's spokes do. KiCad's own fill of the trial's zone, when KiCad
+  fills it again as its check offers to, gave pad 2 of C7 one spoke all the same; a pad with `(zone_connect 0)` it
+  leaves, and so the KiCad board says of each pad the pours leave what BaseHalf's fill says.
+- **Net classes.** KiCad's router draws a trace of a net as wide as its net class says, and its check holds a trace only
+  to the least width of the board, not to its class: a class alone would draw the widths and hold none. A rule of
+  KiCad's own, in the file beside the project that KiCad reads for its rules, holds each class's traces to its width;
+  with it, KiCad 10.0.7's check found a trace of the trial's `BAT` made 0.25 mm wide, and without it did not. A net's
+  class is given by a pattern of its name, which KiCad's Board Setup shows and changes. A board whose nets ask no width of
+  their own writes the same two files as before.
+
+**Considered.**
+- A table of BaseHalf's own pads for each TQFP and LQFP. The library's pieces say each pattern exactly, and a piece of a
+  file still changes one size of it.
+- The pattern of a maker's drawing of each package, as KiCad's LQFP of 32 and 100 pins are. The outline of every count is
+  MS-026's, which the makers' packages conform to; a maker whose land pattern differs gives it, and the agent writes it as
+  pads.
+- Numbering a header across with pin 1 at the upper left of the library's two rows: no numbering across does that
+  without being the header seen from below.
+- Standing a header of two rows upright, as KiCad draws it. A row of one would then lie and a header of two stand, and
+  the library's `rows` would no longer be rows.
+- A finding for a receiving pin on a net that leads off the board without a pull-up. A part without a model there, as a
+  module that sends to the chip, drives it, and the run cannot see it; the board of D165's tests sends to its chip
+  through a test point so.
+- A frequency and a duty over the whole run: three blinks at the start would have a frequency of 1.5 Hz.
+- Leaving a pad of one spoke to KiCad's check alone. The board BaseHalf checked would not be the board KiCad's check
+  holds.
+- A net's width as a rule of KiCad's alone, without a class: KiCad's router would draw new traces of the net at the
+  default width.
+
+**Consequences.** Measured on 2026-11-29 on one machine, the trial's own files run through the command before and
+after:
+- Its board, which names `tqfp32_w7mm` as the agent wrote it, checks `ok` as before, with the same 31 vias and
+  474.723 mm of copper. The pour of `GND` on the top is 2085.501 mm² where it was 2086.269, and leaves `U1.GND`, `C2.2`,
+  `C3.1`, `C6.2`, and `C7.2` unreached where it left `U1.GND` and `C3.1`; that of the bottom is 2391.869 mm² where it was
+  2392.124, and leaves `J2.GND`. Each of the four that it now leaves had one spoke before, as a count of the spokes of each
+  pad of the two fills showed; KiCad's check had found that of C7 alone, and finds none of the four now.
+- Its run of 2 s has the same lights, text, and currents, and no finding. The light's net is `"rises": 3, "frequency":
+  12.5, "duty": 0.5, "from": 0.001549, "to": 0.161556` where it was `"duty": 0.06`, and the serial pin's net says that its
+  8 bytes are in `serial`. With the sensor's `"amps": 0.0001`, refused before, the supply gives 3.83 mA on average and the
+  cell lasts 261 hours, where 1 mA gave 4.73 mA and 211 hours. With `"GND": [3, 5, 21]` and `"VCC": [4, 6]`, refused
+  before, the board checks and runs as the board that named pads 5, 21, and 6 in its nets, to the last figure.
+- `tqfp32` has its pads 4.1625 mm from the middle where it had 5.4375; `tqfp32_w7mm_h7mm` is refused in words that name
+  `h7mm` and say that `w7mm` alone changes the footprint. A picture into a folder that is not there is written, `"ok":
+  true`. A copy with the receiving pin in no net is `floating` at `U2.PD0` from 0.000002 s, when the firmware turns its
+  receiver on; the copy without the pull-up on the header finds nothing, as before.
+- KiCad 10.0.7's check of its KiCad board, with BaseHalf's fill and with KiCad's own (`--refill-zones`), finds nothing
+  unconnected and no violation, where it found `starved_thermal` at pad 2 of C7 both ways. The project has the class
+  `Width 0.3 mm` with `BAT` and `3V3`, which KiCad's `pcbnew` module reads so; with a trace of `BAT` made 0.25 mm wide,
+  KiCad's check finds it as `track_width` with the rules file, and finds nothing without it. The measured board with
+  `GND` poured on both sides, filled again by KiCad, no longer has the pad of its socket that KiCad's fill joined by one
+  spoke (D167), and keeps the four pads of its socket near the socket's own holes; the trial board of D166 has nothing.
+- Every board that names `tqfp32`, `tqfp44`, `tqfp48`, `tqfp100`, `tqfp144`, `lqfp32`, `lqfp44`, `lqfp48`, or `lqfp100`
+  has other copper; the boards of the tests of running a board name `tqfp32` and are run, not routed. Every board of a
+  header of two rows has other pin numbers on it: a file that named the pins of `pinrow6_rows2` by the old numbers names
+  other pads now.
+- The reports of runs change where a frequency is given (a duty over the span of the rises, with `from` and `to`), where a
+  pin of the chip's serial or bus hardware is in `nets` (its `note`), and where a finding is so before the run (its
+  `at`, 0); every finding now writes `at` before `message`. The KiCad export of a board whose nets ask widths writes three
+  files.
+- The window's worker of boards is 184 KiB.
+
 ## D176 — A vary searches every pair that moves, a board's part is named where it meets another object, and a part's leads stand out under the board (NEW, 2026-11-29)
 
 **Decision.** `check` with `vary` searches between its poses every pair of objects whose places to each other change

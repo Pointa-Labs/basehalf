@@ -13,7 +13,7 @@ import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoar
 import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
 import { BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
-import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject } from '../common/basehalfBoardKicadBoard.js';
+import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, BASEHALF_BOARD_KICAD_RULES_SUFFIX, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject, writeBaseHalfBoardKicadRules } from '../common/basehalfBoardKicadBoard.js';
 import { baseHalfBoardFootprintFileNames, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from '../common/basehalfBoardKicadFootprint.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
@@ -300,6 +300,8 @@ async function runFootprintRequest(request: Request & { kind: 'footprint' | 'foo
 	}
 	const picture = drawBaseHalfBoardFootprintPicture(footprint, { width: request.size[0], height: request.size[1] });
 	try {
+		// The folder of the picture is made where it is not there, as `export` makes its own (D175).
+		await fs.mkdir(dirname(path(request.out)), { recursive: true });
 		await fs.writeFile(path(request.out), encodeBaseHalfWorldPng(picture, raw => deflateSync(raw)));
 	} catch (error) {
 		return { exitCode: 1, output: { ...output, ok: false, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
@@ -464,9 +466,12 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	if (request.kind === 'picture') {
 		const picture = drawBaseHalfBoardPicture(build.layout, build.copper, { width: request.size[0], height: request.size[1], side: request.side, region: request.region, nets: request.nets });
 		try {
+			// The folder of the picture is made where it is not there, as `export` makes its own (D175).
+			await fs.mkdir(dirname(path(request.out)), { recursive: true });
 			await fs.writeFile(path(request.out), encodeBaseHalfWorldPng(picture, raw => deflateSync(raw)));
 		} catch (error) {
-			return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
+			// An answer with an error is never ok, whatever the board is.
+			return { exitCode: 1, output: { ...report, ok: false, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
 		}
 		// A board that is right says only what was written, as a world does; one that is not says the report too.
 		return { exitCode: report.ok ? 0 : 1, output: { ...(report.ok ? { ok: true } : report), written: request.out, ...(picture.unwritten.length > 0 ? { unwritten: picture.unwritten } : {}) } };
@@ -474,9 +479,12 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	if (isBaseHalfBoardKicadBoardName(request.out)) {
 		// A KiCad board is written for a board that builds, ok or not: what was not drawn is left for KiCad to show as connections to make.
 		const name = basename(request.out).slice(0, -BASEHALF_BOARD_KICAD_BOARD_SUFFIX.length);
+		// KiCad's own rules of the widths the nets ask, for a board whose nets ask some (D175).
+		const rules = writeBaseHalfBoardKicadRules(reading.board);
 		const files = [
-			{ name: basename(request.out), text: writeBaseHalfBoardKicadBoard(reading.board, build.layout, build.copper) },
-			{ name: `${name}${BASEHALF_BOARD_KICAD_PROJECT_SUFFIX}`, text: writeBaseHalfBoardKicadProject(reading.board, name) }
+			{ name: basename(request.out), text: writeBaseHalfBoardKicadBoard(reading.board, build.layout, build.copper, build.check.pours) },
+			{ name: `${name}${BASEHALF_BOARD_KICAD_PROJECT_SUFFIX}`, text: writeBaseHalfBoardKicadProject(reading.board, name) },
+			...rules !== undefined ? [{ name: `${name}${BASEHALF_BOARD_KICAD_RULES_SUFFIX}`, text: rules }] : []
 		];
 		const folder = dirname(path(request.out));
 		try {
@@ -485,7 +493,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 				await fs.writeFile(join(folder, file.name), file.text);
 			}
 		} catch (error) {
-			return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
+			return { exitCode: 1, output: { ...report, ok: false, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
 		}
 		const written = { written: request.out, files: files.map(file => file.name) };
 		return { exitCode: report.ok ? 0 : 1, output: report.ok ? { ok: true, ...written } : { ...report, ...written } };
@@ -511,7 +519,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			await fs.writeFile(join(path(request.out), file.name), file.text);
 		}
 	} catch (error) {
-		return { exitCode: 1, output: { ...report, written: null, error: `${request.out} cannot be written into: ${(error as Error).message}.` } };
+		return { exitCode: 1, output: { ...report, ok: false, written: null, error: `${request.out} cannot be written into: ${(error as Error).message}.` } };
 	}
 	return { exitCode: 0, output: { ok: true, written: request.out, files: files.map(file => file.name) } };
 }

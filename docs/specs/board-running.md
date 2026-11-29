@@ -17,13 +17,19 @@ pin's resistance at 3 V, the curve of a light of indium gallium nitride, a
 regulator's dropout in proportion to its current and its heat by its
 package and the air around the board, and a USB-C sink's Rd as its whole
 resistance, within 10% for a sink that detects the current a source
-advertises)
+advertises; and D175, after an agent built a battery sensor from the
+skill's text alone: the current a small part draws, `amps`, a pin on
+several pads as one pin, a serial input that floats while its receiver is
+on, a frequency and its duty over the span of the rises, with `from` and
+`to`, the bytes of a line of the chip's serial and bus hardware said beside
+its rises, a finding before the run at 0, and what `clock` is)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
 [D168](../decisions.md#d168--a-run-works-out-the-currents-of-its-board-at-rest-holds-each-part-to-its-ratings-and-says-how-long-a-battery-lasts-new-2026-11-29),
 [D170](../decisions.md#d170--a-light-is-lit-by-its-current-along-its-curve-a-run-takes-set-and-it-finds-a-regulator-held-off-a-chip-below-the-supply-its-clock-needs-and-a-usb-c-sink-without-its-resistors-new-2026-11-29),
-[D173](../decisions.md#d173--the-figures-of-the-parts-a-board-runs-with-are-their-makers-each-with-its-place-a-pin-of-35-ω-at-3-v-the-curve-of-a-light-of-indium-gallium-nitride-a-regulators-dropout-in-proportion-to-its-current-and-its-heat-by-its-package-and-the-air-and-a-usb-c-sinks-rd-as-its-whole-resistance-new-2026-11-29)
+[D173](../decisions.md#d173--the-figures-of-the-parts-a-board-runs-with-are-their-makers-each-with-its-place-a-pin-of-35-ω-at-3-v-the-curve-of-a-light-of-indium-gallium-nitride-a-regulators-dropout-in-proportion-to-its-current-and-its-heat-by-its-package-and-the-air-and-a-usb-c-sinks-rd-as-its-whole-resistance-new-2026-11-29),
+[D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -135,12 +141,23 @@ takes:
 | `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]` | joins its two nets while it is pressed |
 | `atmega328p`, `attiny85` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware |
-| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
+| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
 
 - The pin names of a microcontroller in `pins` are the chip's own port
   names, so that the board file is the one place that says which pad is
   which pin. A pin the firmware uses and the part does not name is not
-  connected, and counts as that.
+  connected, and counts as that. A pin of the chip on several pads, as the
+  ground of an ATmega328P on pads 3, 5, and 21 of its TQFP, is given its
+  pads as a list, `"GND": [3, 5, 21]`, and is one pin of the model: its
+  pads are one node, the net that names it (D175).
+- `clock` is the frequency the chip runs at on the board: its crystal's,
+  its resonator's, or its own oscillator's. The run runs the firmware at
+  that frequency and knows nothing of the frequency the firmware was built
+  for: firmware built for another runs with all of its timing scaled by the
+  ratio. Built for 16 MHz and run at 8 MHz, it sends at half the speed it
+  was written for (4807 baud for 9600), its bus runs at half its clock, and
+  its delays last twice as long; the report's `serial` and `i2c` say the
+  speeds they ran at.
 - A button with four pads has two on each side of its switch, and which
   two are one side differs from part to part: `between` names one pad of
   each side, from the part's drawing. Two pads of one side that the
@@ -194,7 +211,16 @@ What the engine finds wrong, each a **finding** with its kind, where it is
   that net leads off the board, through a connector or a test point, and
   what comes in there is not the board's to hold. A regulator's enable
   that no level reaches, in a net or in none, is `floating` before the
-  run ([a regulator's enable](#a-regulators-enable)).
+  run ([a regulator's enable](#a-regulators-enable)). The receiver of the
+  chip's serial port, while it is on, reads its pin at every moment, as a
+  port read reads its pins: its pin (`PD0` of an ATmega328P) is `floating`
+  from the first moment its receiver is on and nothing holds its net to a
+  level and no pull-up holds it, also where the pin is in no net, which
+  nothing can drive and from which the receiver takes noise for bytes; its
+  net leading off the board is not found so, as for a port read. The fix in
+  the message is the pin's own pull-up, a resistor to the supply, or a part
+  that drives the line (D175). A port read, which reads every pin of its
+  port, used or not, finds no pin in no net.
 - `no power`: a microcontroller whose supply pins do not reach a high and a
   low; it does not run.
 - `no pull-down`: a CC pin of a USB-C receptacle without its resistor to
@@ -210,6 +236,12 @@ What the engine finds wrong, each a **finding** with its kind, where it is
 Where the currents are worked out, three more: `over rating`
 ([what is too much](#what-is-too-much)), `dim` and `low supply`
 ([what is too little](#what-is-too-little)).
+
+The time of a finding, its `at`, is the time it was first so, in seconds of
+the run. A finding that is so before the run begins, as `no power`, `not on
+the bus`, `same address`, `no pull-down`, and an enable or a port of logic
+that floats, is at 0: the board is so from its start, and every finding has
+its `at` (D175).
 
 The report ends with what a run does not model, in one sentence: voltages
 and currents, timing of parts that are not the microcontroller, and
@@ -339,6 +371,13 @@ command gives it, each text at a time.
 - A chip without a serial port of its own takes no text, and a request
   that sends some is refused in words.
 - In the board view nothing is sent yet.
+- While the receiver is on, the receiving pin is an input whatever its
+  port's direction says, with the port's pull-up where its bit is set, as
+  on the chip, and it reads its net at every moment: where nothing holds
+  the net, it is `floating` ([the circuit](#the-circuit)). The text a run
+  sends comes from outside the board and holds no net. A receiving pin on
+  a net that leads off the board, as the test point of criterion 23's
+  board, is driven from there.
 
 ## What the chip measures
 
@@ -575,11 +614,15 @@ below use:
   (high) or to `GND` (low); a pin with its pull-up on, as the pull-up from
   `VCC`; a pin that reads, as nothing. The figures are in the table
   below.
-- `clock`, `reset`, `logic`, `i2c`, while it has power: its own current of
-  1 mA between `VCC` and `GND`, as a resistance that draws that at the
-  voltage of the supply that holds its `VCC`, a round figure for a small
-  part that no data sheet gives; an output that drives, as 25 Ω from
-  `VCC` or to `GND`, the microcontrollers' figure at 5 V; an input, as
+- `clock`, `reset`, `logic`, `i2c`, while it has power: its own current
+  between `VCC` and `GND`, the model's `amps`, the current its data sheet
+  says it draws from its supply, or 1 mA where the model gives none, as a
+  resistance that draws that at the voltage of the supply that holds its
+  `VCC`; 1 mA is a round figure for a small part, read from no data sheet,
+  which errs toward a battery that lasts less, and a part that draws a
+  tenth of it, as a temperature sensor on the I2C bus may, is given so
+  (D175). `amps` is larger than 0. An output that drives is 25 Ω from
+  `VCC` or to `GND`, the microcontrollers' figure at 5 V; an input is
   nothing. The lines of a part on the I2C bus are inputs, since the bus is
   not moved bit by bit ([the buses](#the-buses)). These parts have no
   ratings.
@@ -1048,7 +1091,9 @@ run as there:
 
 **How long a battery lasts.** `hours` is the capacity over the average of
 this run, as if the board did what it did in the run for as long as the
-battery lasts: run it for long enough to pass through what it does. The
+battery lasts: run it for long enough to pass through what it does. It is
+how long a full battery lasts, not what is left of one after the run,
+which takes nothing from the battery's `capacity`. The
 microcontroller is taken as running all the time, so firmware that
 sleeps lasts longer than the hours say; a battery gives less than its
 capacity at a high current, in the cold, and near its end, so it lasts
@@ -1071,9 +1116,9 @@ firmware, and the run runs it.
 
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
-| `clock` | `OUT`, `VCC`, `GND` | `hertz` | while it has power, drives `OUT` low and high in turn, a whole number of times a second, beginning low: it first rises after half a period |
-| `reset` | `OUT`, `VCC`, `GND` | `seconds` | while it has power, holds `OUT` low for that long from the start, and high after: what resets a board when it is switched on |
-| `logic` | `VCC`, `GND`, and the ports of its netlist that the board uses | `netlist`, the path of the file from the board file's folder; `top`, the name of the module where the file has several | runs the gates: reads its inputs from their nets and drives its outputs |
+| `clock` | `OUT`, `VCC`, `GND` | `hertz`; and for the currents `amps` | while it has power, drives `OUT` low and high in turn, a whole number of times a second, beginning low: it first rises after half a period |
+| `reset` | `OUT`, `VCC`, `GND` | `seconds`; and for the currents `amps` | while it has power, holds `OUT` low for that long from the start, and high after: what resets a board when it is switched on |
+| `logic` | `VCC`, `GND`, and the ports of its netlist that the board uses | `netlist`, the path of the file from the board file's folder; `top`, the name of the module where the file has several; and for the currents `amps` | runs the gates: reads its inputs from their nets and drives its outputs |
 
 - **The netlist** is the file a synthesizer writes for a design that it
   has brought down to gates, in the format Yosys writes with
@@ -1431,8 +1476,8 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   "ran": 2,
   "chip": { "part": "U2", "is": "attiny85", "clock": 8000000 },
   "serial": [{ "pin": "U2.PB1", "baud": 9615, "text": "hello\n" }],
-  "lights": { "D1": { "on": [[0.264569, 0.514569], [0.764569, 1.014569]], "times": 2 } },
-  "nets": { "LED": { "rises": 4, "frequency": 2 }, "SPARE": { "rises": 0 } },
+  "lights": { "D1": { "on": [[0.264569, 0.514569], [0.764569, 1.014569], [1.264569, 1.514569], [1.764569, 2]], "times": 4 } },
+  "nets": { "LED": { "rises": 4, "frequency": 2, "duty": 0.5, "from": 0.264569, "to": 1.764569 }, "SPARE": { "rises": 0 } },
   "presses": [{ "part": "SW1", "at": 0.5, "changed": true }],
   "findings": [],
   "notModelled": "Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets."
@@ -1445,11 +1490,28 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   rises.
 - `lights` gives each LED the spans of time it was on, in seconds to a
   millionth, and how many times it came on. A light that changes more than 50 times a second
-  is given as `frequency` and `duty` in place of its spans.
+  is given as `frequency` and `duty` in place of its spans, with `from`
+  and `to`, as a net is.
 - `nets` gives each net that a pin of the microcontroller or an output of
   logic drove how often it rose, and its frequency and duty when its rises
   are evenly spaced. A net that was driven and never rose is there with no
   rise, so that a line that stays low is told from one that is not there.
+- The `frequency` and the `duty` of a net, and of a fast light, are of one
+  span: from its first rise to its last, which the report gives as `from`
+  and `to`, in seconds (D175). The frequency is one less than the rises
+  over that span, and the duty the share of that span the net was high (a
+  light on). So the light of three blinks of 20 ms every 40 ms at the start
+  of a run of 2 s is `"rises": 3, "frequency": 25, "duty": 0.5, "from":
+  0.000775, "to": 0.080778`: it blinked at 25 Hz for 80 ms, and did not
+  for the rest.
+- The lines of the chip's own serial and bus hardware are not moved bit by
+  bit ([the buses](#the-buses)): a net of the chip's serial output, of the
+  clock or the data that goes out of its SPI bus, or of a line of its I2C
+  bus, that is in `nets` while that hardware sent on it in the run, has a
+  `note` beside its rises: "U1.PD1 sent 8 bytes of the serial port, which
+  are in "serial": a run gives what the chip's serial and bus hardware
+  sends as bytes, and does not move its line bit by bit." The rises are
+  those of the port alone.
 - `"watch": ["LED", "U3.count"]` with the request watches nets, by their
   names, and signals of logic, as `PART.signal` by the names the
   description gives them and the synthesizer kept: 32 at most. The report
@@ -1915,6 +1977,25 @@ report of a board without them is as above.
     those numbers are the ones written in them; an open enable's
     `floating` says that the AP2112 holds its enable low inside.
 
+54. A part with the model `i2c`, `clock`, `reset`, or `logic` and `"amps":
+    0.0001` draws 0.1 mA at its `VCC` in `currents`, and 1 mA without it;
+    `amps` of 0 or less is an error of the file.
+55. A chip whose `GND` is `[3, 5, 21]` and whose `VCC` is `[4, 6]` runs as
+    one whose `GND` and `VCC` are one pad each, with the same report.
+56. The board of criterion 23 with the chip's `PD0` in no net is
+    `floating` at `U1.PD0` from the moment its firmware turns its receiver
+    on, with the fix in its words; with the pin's net held by a resistor to
+    the supply, or the pin on its test point as criterion 23 has it,
+    nothing is found.
+57. `nets` and a fast light have `frequency` and `duty` over the span from
+    the first rise to the last, with `from` and `to`: the light of
+    criterion 23 is `"rises": 3, "frequency": 25, "duty": 0.5`, and its
+    serial pin's net has the `note` that its bytes are in `serial`.
+58. Every finding has its `at`: `not on the bus`, `same address`, `no
+    power`, and `no pull-down`, found before the run, are at 0.
+59. Criteria 1 to 53 hold but for the duties, which are over the span of
+    the rises, and the `from`, `to`, notes, and times of 0 these add.
+
 ## Verification
 
 - Unit tests of the circuit with a microcontroller played by a script:
@@ -2001,6 +2082,18 @@ report of a board without them is as above.
   304 (criteria 48 to 53). The tests of criteria 1 to 47 change their
   expectations only where these figures change a number, each worked out
   by hand beside it.
+- Unit tests of the reading of `amps` on the small parts, with its error,
+  and of the currents with a part that draws 0.1 mA; of a run whose chip
+  is given lists of pads; of a receiver played by a script whose pin
+  floats, in no net, held, and leading off the board; of the span of a
+  frequency and its duty, with `from` and `to`, of a burst and of a wave;
+  and of the times of the findings before a run. A test of the command
+  with the engine's microcontroller and the firmware of criterion 23, with
+  its `PD0` in no net and with the note beside its serial pin's net:
+  criteria 54 to 59. The tests of criteria 1 to 53 change their
+  expectations only where a duty is now over the span of the rises, where
+  `from` and `to` and a net's note are added, and where a finding before
+  the run has its `at`.
 - Unit tests of the window's side: what the worker does with a run, with
   its clock and its timers played by the test (slices, catching up, the
   two seconds, what it tells and how often, each way a run ends; a board

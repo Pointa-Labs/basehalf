@@ -49,14 +49,18 @@ export type BaseHalfBoardModel =
 	/** Joins its two pins while it is pressed: pads 1 and 2, or the two pins `between` names. */
 	| { readonly is: 'button'; readonly between?: readonly [string, string] }
 	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined }
-	/** While it has power, drives `OUT` low and high in turn, so many times a second. */
-	| { readonly is: 'clock'; readonly hertz: number }
+	/**
+	 * While it has power, drives `OUT` low and high in turn, so many times a
+	 * second. `amps`, of it and of the three models after it: the current it
+	 * draws from its supply, where the file gives it (D175).
+	 */
+	| { readonly is: 'clock'; readonly hertz: number; readonly amps?: number }
 	/** While it has power, holds `OUT` low for so many seconds from the start, and high after: what resets a board when it is switched on. */
-	| { readonly is: 'reset'; readonly seconds: number }
+	| { readonly is: 'reset'; readonly seconds: number; readonly amps?: number }
 	/** Logic of the product's own: runs the netlist of gates a synthesizer wrote, by the ports its part names as pins. */
-	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined }
+	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined; readonly amps?: number }
 	/** A part on the I2C bus, as its address and a map of registers: a sensor, a memory, a display. `registers` gives what the file says each holds at the start. */
-	| { readonly is: 'i2c'; readonly address: number; readonly registers: ReadonlyMap<number, number> };
+	| { readonly is: 'i2c'; readonly address: number; readonly registers: ReadonlyMap<number, number>; readonly amps?: number };
 
 /** The microcontrollers that are run. */
 export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85'] as const;

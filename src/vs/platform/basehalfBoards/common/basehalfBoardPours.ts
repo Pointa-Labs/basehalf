@@ -249,17 +249,30 @@ function pourSide(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, po
 			}
 			return regions.get(spoke);
 		};
-		const spokes: BaseHalfBoardRegion[] = [];
+		// The spokes that can be made, each with those of other pads it meets where its own end is not in the pour.
+		const made = new Map<typeof candidates[number], readonly (typeof candidates[number])[]>();
 		for (const spoke of candidates) {
 			const met = spoke.inPour ? [] : meeting(spoke);
-			if (!spoke.inPour && met.length === 0) {
-				continue;
-			}
-			const region = clearOf(spoke);
-			if (region && (spoke.inPour || met.some(other => clearOf(other) !== undefined))) {
-				spokes.push(region);
+			if ((spoke.inPour || met.length > 0) && clearOf(spoke) !== undefined) {
+				made.set(spoke, met);
 			}
 		}
+		// A pad is joined by two spokes or more, or by none, as KiCad's check asks (D175); a spoke that meets another pad's
+		// stands while that pad keeps the spoke it meets. Taken away so until nothing changes.
+		for (let changed = true; changed;) {
+			changed = false;
+			const counts = new Map<number, number>();
+			for (const spoke of made.keys()) {
+				counts.set(spoke.padIndex, (counts.get(spoke.padIndex) ?? 0) + 1);
+			}
+			for (const [spoke, met] of [...made]) {
+				if (counts.get(spoke.padIndex) === 1 || (!spoke.inPour && !met.some(other => made.has(other)))) {
+					made.delete(spoke);
+					changed = true;
+				}
+			}
+		}
+		const spokes = [...made.keys()].map(spoke => clearOf(spoke)!);
 		if (spokes.length > 0) {
 			poured = polygons.intersection(polygons.union(poured, ...spokes), area);
 		}

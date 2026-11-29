@@ -161,14 +161,16 @@ export function baseHalfBoardFootprintPadBox(footprint: IBaseHalfBoardFootprint)
 }
 
 export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout {
-	// The net of each pin, by its part and the number of its pad.
+	// The net of each pad, by its part and its number: every pad of a pin is in the pin's net.
 	const netOfPin = new Map<string, string>();
 	for (const net of board.nets) {
 		for (const pin of net.pins) {
-			netOfPin.set(`${pin.part}.${pin.pin}`, net.name);
+			for (const pad of pin.pads) {
+				netOfPin.set(`${pin.part}.${pad}`, net.name);
+			}
 		}
 	}
-	const open = new Set(board.open.map(pin => `${pin.part}.${pin.pin}`));
+	const open = new Set(board.open.flatMap(pin => pin.pads.map(pad => `${pin.part}.${pad}`)));
 	const pads: IBaseHalfBoardPad[] = [];
 	const holes: IBaseHalfBoardLaidHole[] = board.holes.map(hole => ({ name: hole.name, part: undefined, at: hole.at, diameter: hole.diameter }));
 	// Each part's lines are printed once every pad is laid out: a line keeps away from the pads of every part of its side.
@@ -177,11 +179,13 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 	for (const part of board.parts) {
 		const place = placement(part);
 		const mirrored = part.side === 'bottom';
-		// The name a pin has in the file, by the number of its pad; the first name of a pad that has several.
+		// The name a pin has in the file, by the number of each of its pads; the first name of a pad that has several.
 		const nameOfPin = new Map<string, string>();
-		for (const [name, pin] of part.pins) {
-			if (!nameOfPin.has(pin)) {
-				nameOfPin.set(pin, name);
+		for (const [name, pads] of part.pinPads) {
+			for (const pad of pads) {
+				if (!nameOfPin.has(pad)) {
+					nameOfPin.set(pad, name);
+				}
 			}
 		}
 		const own: number[] = [];

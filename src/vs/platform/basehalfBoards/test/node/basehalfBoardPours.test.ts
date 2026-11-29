@@ -92,6 +92,33 @@ suite('BaseHalf boards: pours (D167)', function () {
 		assert.ok(Math.abs(HAND_BOARD_TOP_AREA - 533.441) < 0.001, String(HAND_BOARD_TOP_AREA));
 	});
 
+	test('a pad is joined by two spokes or more, or by none: one that has room for one alone is in unreached, and in KiCad has no connection to the zone (D175)', () => {
+		// Short traces of another net across the ways of the spokes of G, 1.6 mm from its middle: each keeps the pour's
+		// clearance from it, so that no spoke is made that way.
+		const fence = (degrees: readonly number[]) => ({
+			net: 'FENCE', vias: [], traces: degrees.map(angle => {
+				const middle = around([0, 5], 1.6, angle), along = around([0, 0], 0.3, angle + 90);
+				return { side: 'top' as const, width: 0.2, points: [[middle[0] - along[0], middle[1] - along[1]], [middle[0] + along[0], middle[1] + along[1]]] as BaseHalfBoardVec2[] };
+			})
+		});
+		const text = handBoard('[{ "net": "GND", "side": "top" }]');
+		const spokes = (built: IBaseHalfBoardBuild) => [45, 135, 225, 315].map(degrees => isInBaseHalfBoardRegion(around(padOf(built, 'G.1').at, 0.75, degrees), poured(built, 'top').islands));
+		// Room for one spoke: it is not made, and the pad lies in the pour and is not reached.
+		const one = build(text, handCopper([fence([135, 225, 315])]));
+		const oneReport = baseHalfBoardReport(one);
+		assert.deepStrictEqual([spokes(one), oneReport.pours?.[0].unreached, poured(one, 'top').pads.map(index => one.layout.pads[index].name)], [[false, false, false, false], ['G.1'], ['G.1', 'H.1']]);
+		// Room for two: both are made.
+		const two = build(text, handCopper([fence([225, 315])]));
+		assert.deepStrictEqual([spokes(two), baseHalfBoardReport(two).pours?.[0].unreached], [[true, true, false, false], undefined]);
+		// The KiCad board gives the pad the pour leaves no connection to the zone, so that KiCad's own fill leaves it too, and no other pad.
+		const board = readBaseHalfBoardSexp(writeBaseHalfBoardKicadBoard(read(text), one.layout, one.copper, one.check.pours)).value!;
+		const connections = baseHalfBoardSexpLists(board, 'footprint').flatMap(footprint => baseHalfBoardSexpLists(footprint, 'pad').map(pad => [
+			baseHalfBoardSexpAtoms(baseHalfBoardSexpLists(footprint, 'property').find(property => baseHalfBoardSexpAtoms(property)[0].atom === 'Reference')!)[1].atom,
+			baseHalfBoardSexpList(pad, 'zone_connect') ? baseHalfBoardSexpAtoms(baseHalfBoardSexpList(pad, 'zone_connect')!)[0].atom : undefined
+		])).filter(([, connect]) => connect !== undefined);
+		assert.deepStrictEqual(connections, [['G', '0']]);
+	});
+
 	test('the same board pours the same copper, to the last digit', () => {
 		const text = handBoard('[{ "net": "GND", "side": "both" }, { "net": "SIG", "side": "top", "outline": { "rect": [6, 6], "center": [8, 0] } }]');
 		assert.strictEqual(writeBaseHalfBoardCopper(build(text).copper), writeBaseHalfBoardCopper(build(text).copper));

@@ -176,11 +176,20 @@ interface IStandard {
 	/** The first piece of a name that gets the sizes, in lower case. */
 	readonly first: RegExp;
 	readonly pieces: readonly string[];
+	/**
+	 * The sizes of the file that take the place of one of BaseHalf's, beside
+	 * that size itself: in the families with pads on four sides, `w` or `h`
+	 * given alone sets both, so either takes the place of BaseHalf's `w`.
+	 */
+	readonly sameSize?: Readonly<Record<string, string>>;
 	/** Where the sizes are from, as the command says it. */
 	readonly source: string;
 }
 
 const IPC_AND_MAKERS = 'IPC-7351 at density level B, and the makers\' drawings that agree with it';
+/** The packages with pads on four sides (Boards, "The plain names and the standard parts", D175). */
+const IPC_WORKED_OUT = 'IPC-7351 at density level B, worked out from the JEDEC outline MS-026 of the package, as KiCad\'s own footprint of the outline has it';
+const QUAD: Readonly<Record<string, string>> = { h: 'w' };
 
 const STANDARD: readonly IStandard[] = [
 	// 1.55 by 0.6 on rows 5.4 apart: in `soic`, `w` is the distance between the outer ends of the two rows.
@@ -192,11 +201,24 @@ const STANDARD: readonly IStandard[] = [
 	// 1.5 by 0.45 on rows 5.8 apart, at a pitch of 0.65.
 	{ first: /^tssop(8|14|16|20)?$/, pieces: ['p0.65mm', 'w4.3mm', 'pl1.5mm', 'pw0.45mm'], source: 'the drawings of the package by Texas Instruments, with which a second maker\'s agree for 14 and 16 pins' },
 	// 1.45 by 0.3 on rows 4.4 apart: in `msop` the middles of the rows are `w + pl - 0.4` apart.
-	{ first: /^msop10$/, pieces: ['w3.35mm', 'pl1.45mm', 'pw0.3mm'], source: 'the drawings of the package by two makers that agree' }
+	{ first: /^msop10$/, pieces: ['w3.35mm', 'pl1.45mm', 'pw0.3mm'], source: 'the drawings of the package by two makers that agree' },
+	// The packages with pads on four sides: pads 1.475 long, 0.55 wide at a pitch of 0.8 and 0.3 at 0.5, on opposite
+	// rows `w + pl - 0.2` apart, for bodies of 7, 10, 14, and 20 mm. In these families the inner ends of the left and
+	// the right row are `w - 0.2` apart, those of the upper and the lower `h - 0.2`, and either alone sets both.
+	{ first: /^tqfp(32|48)$/, pieces: ['w7.05mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
+	{ first: /^tqfp44$/, pieces: ['w10.05mm', 'p0.8mm', 'pw0.55mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
+	{ first: /^tqfp100$/, pieces: ['w14.05mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
+	{ first: /^tqfp144$/, pieces: ['w20.05mm', 'pl1.475mm', 'pw0.3mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
+	{ first: /^lqfp32$/, pieces: ['w7.05mm', 'p0.8mm', 'pl1.475mm', 'pw0.55mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
+	{ first: /^lqfp44$/, pieces: ['w10.05mm', 'p0.8mm', 'pl1.475mm', 'pw0.55mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
+	{ first: /^lqfp48$/, pieces: ['w7.05mm', 'pl1.475mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
+	{ first: /^lqfp100$/, pieces: ['w14.05mm', 'pl1.475mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
+	// The family alone, which the library reads as 64 pins with pads 0.25 mm square: the pads of `tqfp64`.
+	{ first: /^tqfp$/, pieces: ['p0.5mm', 'pl1.475mm', 'pw0.3mm'], sameSize: QUAD, source: 'the pads of tqfp64, the count the library takes for the family alone' }
 ];
 
 /** The families of which BaseHalf gives some plain name sizes of its own. */
-const STANDARD_FAMILIES: ReadonlySet<string> = new Set(['soic', 'ms012', 'ms013', 'tssop', 'msop']);
+const STANDARD_FAMILIES: ReadonlySet<string> = new Set(['soic', 'ms012', 'ms013', 'tssop', 'msop', 'tqfp', 'lqfp']);
 
 /** The pieces of a name, as the library takes it apart. */
 function piecesOf(name: string): string[] {
@@ -240,20 +262,58 @@ function sizesOf(name: string): Record<string, number | string | boolean> {
 	return sizes;
 }
 
+/** The pads in the order of their numbers, a pad whose number is no whole number after them. */
+function inOrder(pads: readonly IBaseHalfBoardFootprintPad[]): IBaseHalfBoardFootprintPad[] {
+	const whole = (pad: IBaseHalfBoardFootprintPad) => /^\d+$/.test(pad.pin);
+	return [...pads.filter(whole).sort((a, b) => Number(a.pin) - Number(b.pin)), ...pads.filter(pad => !whole(pad))];
+}
+
 /**
- * The numbers of an `msop` put right. The library counts the right row from
- * the top, so that pin 5 of eight lies beside pin 1; every drawing of the
- * package counts counter to the clock, with pin 5 beside pin 4.
+ * The numbers of a package with two upright rows of pads put right: the
+ * left row counted down from its top, and the right row from its bottom up,
+ * counter to the clock, as every drawing of such a package counts. The
+ * library counts the right row of `msop` and `son` from the top, so that
+ * pin 5 of eight lies beside pin 1. A pad in neither row, as one under the
+ * package, keeps its number.
  */
-function renumberMsop(pads: readonly IBaseHalfBoardFootprintPad[]): IBaseHalfBoardFootprintPad[] {
-	const numbered = pads.filter(pad => /^\d+$/.test(pad.pin));
-	const count = numbered.length;
-	const renumbered = numbered.map(pad => {
-		const number = Number(pad.pin);
-		return number > count / 2 && number <= count ? { ...pad, pin: String(count + count / 2 + 1 - number) } : pad;
-	});
-	// The pads stay in the order of their numbers; a pad that has none, as the one under the package, comes after them.
-	return [...renumbered.sort((a, b) => Number(a.pin) - Number(b.pin)), ...pads.filter(pad => !/^\d+$/.test(pad.pin))];
+function renumberRound(pads: readonly IBaseHalfBoardFootprintPad[]): IBaseHalfBoardFootprintPad[] {
+	const left = pads.filter(pad => pad.at[0] < -1e-6 && /^\d+$/.test(pad.pin)).sort((a, b) => b.at[1] - a.at[1]);
+	const right = pads.filter(pad => pad.at[0] > 1e-6 && /^\d+$/.test(pad.pin)).sort((a, b) => a.at[1] - b.at[1]);
+	const renumbered = new Map<IBaseHalfBoardFootprintPad, string>();
+	left.forEach((pad, index) => renumbered.set(pad, String(index + 1)));
+	right.forEach((pad, index) => renumbered.set(pad, String(left.length + index + 1)));
+	return inOrder(pads.map(pad => renumbered.has(pad) ? { ...pad, pin: renumbered.get(pad)! } : pad));
+}
+
+/**
+ * The numbers of a header whose pins lie in two lines, put as a real header
+ * of two rows is numbered (Boards, "How the pads are numbered", D175):
+ * across, pin 2 beside pin 1. Two rows along `x`, as the library lays
+ * `rows2`, are KiCad's header turned a quarter turn counter to the clock:
+ * pin 1 at the left of the lower row, pin 2 above it, and on to the right.
+ * Two pins in each of more rows stand as KiCad draws a header: pin 1 at the
+ * upper left, pin 2 to its right, and on down. Each pad keeps its place;
+ * the numbers are by the place, and pin 1 has the shape of the library's
+ * pin 1, its square pad, and every other pin that of the others. Anything
+ * else is as the library made it.
+ */
+function renumberHeader(pads: readonly IBaseHalfBoardFootprintPad[], rows: number): IBaseHalfBoardFootprintPad[] {
+	const levels = (values: readonly number[]) => [...new Set(values.map(value => roundBaseHalfBoardNumber(value)))].sort((a, b) => a - b);
+	const xs = levels(pads.map(pad => pad.at[0])), ys = levels(pads.map(pad => pad.at[1]));
+	let numberOf: (pad: IBaseHalfBoardFootprintPad) => number;
+	if (rows === 2 && ys.length === 2) {
+		numberOf = pad => 2 * xs.indexOf(roundBaseHalfBoardNumber(pad.at[0])) + (roundBaseHalfBoardNumber(pad.at[1]) === ys[0] ? 1 : 2);
+	} else if (rows > 2 && xs.length === 2) {
+		numberOf = pad => 2 * (ys.length - 1 - ys.indexOf(roundBaseHalfBoardNumber(pad.at[1]))) + (roundBaseHalfBoardNumber(pad.at[0]) === xs[0] ? 1 : 2);
+	} else {
+		return [...pads];
+	}
+	const first = pads.find(pad => pad.pin === '1'), other = pads.find(pad => pad.pin !== '1') ?? first;
+	const shapeOf = (pad: IBaseHalfBoardFootprintPad | undefined) => pad && { size: pad.size, round: pad.round, rotate: pad.rotate, drill: pad.drill, corners: pad.corners };
+	return inOrder(pads.map(pad => {
+		const number = numberOf(pad);
+		return { ...pad, ...shapeOf(number === 1 ? first : other), pin: String(number) };
+	}));
 }
 
 function footprintOfElements(name: string, elements: readonly LibraryElement[]): IBaseHalfBoardFootprint | string {
@@ -325,10 +385,14 @@ function keptOf(name: string, elements: readonly LibraryElement[]): string {
 export function namedFootprint(name: string): IBaseHalfBoardNamedFootprint | string {
 	const pieces = piecesOf(name);
 	const standard = STANDARD.find(one => one.first.test(pieces[0].toLowerCase()));
-	// A size the file gives takes the place of the one BaseHalf gives the plain name.
+	// A size the file gives takes the place of the one BaseHalf gives the plain name, and of one it sets with it.
 	const sizeOf = (piece: string) => /^[a-z]+/i.exec(piece)?.[0].toLowerCase();
 	const readOf = (ofFile: readonly string[]) => {
-		const given = new Set(ofFile.slice(1).map(sizeOf));
+		const given = new Set(ofFile.slice(1).flatMap(piece => {
+			const size = sizeOf(piece);
+			const same = size !== undefined ? standard?.sameSize?.[size] : undefined;
+			return same !== undefined ? [size, same] : [size];
+		}));
 		return (standard ? [ofFile[0], ...standard.pieces.filter(piece => !given.has(sizeOf(piece))), ...ofFile.slice(1)] : ofFile).join('_');
 	};
 	const read = readOf(pieces);
@@ -345,21 +409,39 @@ export function namedFootprint(name: string): IBaseHalfBoardNamedFootprint | str
 			return `The library of footprints reads "${pieces[0]}" as "${understood}" and passes over the rest.`;
 		}
 	}
-	// Every piece of the file changes the footprint.
+	// Every piece of the file changes the footprint, beside the name's other pieces.
 	const whole = keptOf(name, made.elements);
 	for (let index = 1; index < pieces.length; index++) {
 		const without = ask(readOf([...pieces.slice(0, index), ...pieces.slice(index + 1)]));
-		if (without && keptOf(name, without.elements) === whole) {
-			return `The piece "${pieces[index]}" of the footprint "${name}" changes nothing: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.`;
+		if (!without || keptOf(name, without.elements) !== whole) {
+			continue;
 		}
+		const piece = pieces[index];
+		const others = pieces.slice(1).filter((_, other) => other !== index - 1);
+		if (others.length === 0) {
+			return `The piece "${piece}" of the footprint "${name}" changes nothing: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.`;
+		}
+		// Whether the piece changes the plain name alone tells a piece that another sets the size of from one that is not read.
+		const plain = ask(readOf([pieces[0]])), alone = ask(readOf([pieces[0], piece]));
+		const listed = others.map(other => `"${other}"`).join(', ');
+		return plain && alone && keptOf(name, alone.elements) !== keptOf(name, plain.elements)
+			? `The piece "${piece}" of the footprint "${name}" changes nothing beside its other ${others.length === 1 ? 'piece' : 'pieces'}, ${listed}: alone it changes the footprint, so another piece sets the same size. Leave one of them out.`
+			: `The piece "${piece}" of the footprint "${name}" changes nothing, beside its other ${others.length === 1 ? 'piece' : 'pieces'}, ${listed}, or alone: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.`;
 	}
 	const footprint = footprintOfElements(name, made.elements);
 	if (typeof footprint === 'string') {
 		return footprint;
 	}
+	// The numbers the library gives otherwise than real packages and connectors are numbered (Boards, "How the pads are numbered").
+	const family = parameters['fn'];
+	// The library keeps the count of rows as it was given in the name, a text.
+	const rows = Number(parameters['rows'] ?? 1);
+	const numbered = family === 'msop' || family === 'son' ? renumberRound(footprint.pads)
+		: (family === 'pinrow' || family === 'headermodule') && rows >= 2 && parameters['pinnumbering'] === undefined ? renumberHeader(footprint.pads, rows)
+			: footprint.pads;
 	let sizes: Record<string, number | string | boolean> | undefined;
 	return {
-		footprint: parameters['fn'] === 'msop' ? { ...footprint, pads: renumberMsop(footprint.pads) } : footprint,
+		footprint: numbered === footprint.pads ? footprint : { ...footprint, pads: numbered },
 		read,
 		// A name with a size of the file's own is no longer the pattern the source gives.
 		standard: pieces.length === 1 ? standard?.source : undefined,

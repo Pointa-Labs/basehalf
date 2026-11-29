@@ -135,6 +135,23 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		assert.deepStrictEqual([failing.exitCode, (failing.output as IReport).written], [1, 'onto.png']);
 	});
 
+	test('criterion 33: a picture into a folder that is not there makes the folder, and an answer with an error is never ok (D175)', async () => {
+		const made = await run({ picture: 'measured.board.json', out: 'pictures/top.png', size: [320, 240] });
+		assert.deepStrictEqual([made.exitCode, made.output], [0, { ok: true, written: 'pictures/top.png' }]);
+		assert.strictEqual((await fs.readFile(join(folder, 'pictures', 'top.png'))).readUInt32BE(16), 320);
+		const footprint = await run({ footprint: 'soic8', out: 'footprints/soic8.png', size: [200, 200] });
+		assert.deepStrictEqual([footprint.exitCode, (footprint.output as { written?: string }).written], [0, 'footprints/soic8.png']);
+		// A folder that cannot be made, under a file: the picture of a board that is ok answers ok false with its error.
+		await fs.writeFile(join(folder, 'taken'), 'a file, not a folder');
+		const refused = await run({ picture: 'measured.board.json', out: 'taken/top.png', size: [320, 240] });
+		const output = refused.output as IReport & { readonly error?: string };
+		assert.deepStrictEqual([refused.exitCode, output.ok, output.written, output.error?.startsWith('taken/top.png cannot be written: ')], [1, false, null, true]);
+		const kicad = await run({ export: 'measured.board.json', out: 'taken/measured.kicad_pcb' });
+		assert.deepStrictEqual([kicad.exitCode, (kicad.output as IReport).ok], [1, false]);
+		const fab = await run({ export: 'measured.board.json', out: 'taken' });
+		assert.deepStrictEqual([fab.exitCode, (fab.output as IReport).ok, (fab.output as { error?: string }).error?.startsWith('taken cannot be written into: ')], [1, false, true]);
+	});
+
 	test('export writes what a factory takes: well-formed Gerber files with the copper where the check saw it, the drill files, and the two lists', async () => {
 		const result = await run({ export: 'measured.board.json', out: 'fab' });
 		const report = result.output as IReport;

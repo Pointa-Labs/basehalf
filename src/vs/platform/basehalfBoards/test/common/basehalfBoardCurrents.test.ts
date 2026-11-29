@@ -319,6 +319,6 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 		assert.deepStrictEqual([Object.keys(unsupplied), unsupplied.notModelled], [['ok', 'ran', 'chip', 'serial', 'lights', 'nets', 'findings', 'notModelled'], BASEHALF_BOARD_RUN_NOT_MODELLED]);
 		// The chip's supply pin in no net: nothing runs, and the divider draws what it draws from the start.
 		const dark = run(board(text => text.replace('"J1.VCC", "U1.VCC", "R2.1"', '"J1.VCC", "R2.1"')));
-		assert.deepStrictEqual([dark.ran, dark.findings.map(finding => [finding.kind, finding.where, finding.at]), dark.currents?.supplies], [0, [['no power', 'U1.VCC', undefined]], { J1: { amps: 0.00025, at: 0 } }]);
+		assert.deepStrictEqual([dark.ran, dark.findings.map(finding => [finding.kind, finding.where, finding.at]), dark.currents?.supplies], [0, [['no power', 'U1.VCC', 0]], { J1: { amps: 0.00025, at: 0 } }]);
 	});
 });

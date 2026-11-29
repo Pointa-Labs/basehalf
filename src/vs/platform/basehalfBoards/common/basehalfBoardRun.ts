@@ -72,6 +72,12 @@ export interface IBaseHalfBoardChip {
 	 * has arrived.
 	 */
 	receive?(bytes: readonly number[]): void;
+	/**
+	 * The pins the chip's own hardware reads at every moment now, without the
+	 * firmware reading a port: its serial input while its receiver is on
+	 * (D175). It tells `pinsChanged` when this changes.
+	 */
+	reading?(): readonly string[];
 }
 
 /** Makes the chip of a board, with its firmware loaded, to tell these events. */
@@ -114,26 +120,43 @@ const ROUNDS = 100;
 export interface IBaseHalfBoardRunFinding {
 	readonly kind: BaseHalfBoardRunFindingKind;
 	readonly where: string;
-	/** When it was first so, in seconds; nothing for what is so before the chip runs. */
-	readonly at?: number;
+	/** When it was first so, in seconds: 0 for what is so before the run begins (D175). */
+	readonly at: number;
 	readonly message: string;
 }
+
+/** A finding as it is found: one that is so before the run has no time yet, and is at 0. */
+type IFound = Omit<IBaseHalfBoardRunFinding, 'at'> & { readonly at?: number };
 
 export interface IBaseHalfBoardRunLight {
 	/** How many times it came on. */
 	readonly times: number;
 	/** The spans it was on, in seconds, for a light that changes slowly. */
 	readonly on?: readonly (readonly [number, number])[];
-	/** For a light that changes fast: how often it comes on in a second, and the share of the time it is on. */
+	/**
+	 * For a light that changes fast: how often it comes on in a second, and
+	 * the share of the time it is on, both over the span from its first coming
+	 * on to its last, `from` to `to` (D175).
+	 */
 	readonly frequency?: number;
 	readonly duty?: number;
+	readonly from?: number;
+	readonly to?: number;
 }
 
 export interface IBaseHalfBoardRunNet {
 	readonly rises: number;
-	/** Where its rises are evenly spaced: how many in a second, and the share of the time it is high. */
+	/**
+	 * Where its rises are evenly spaced: how many in a second, and the share
+	 * of the time it is high, both over the span from its first rise to its
+	 * last, `from` to `to` (D175).
+	 */
 	readonly frequency?: number;
 	readonly duty?: number;
+	readonly from?: number;
+	readonly to?: number;
+	/** For a net of a line of the chip's own serial or bus hardware that sent on it: that the bytes are in their own list. */
+	readonly note?: string;
 }
 
 /** The traffic of the chip's I2C bus: its pins, the speed the firmware set, how many transfers there were, and the first of them. */
@@ -328,7 +351,11 @@ function hertz(value: number): number {
 	return Number(value.toPrecision(4));
 }
 
-/** What a thing that is on and off did: the times it came on, and for a regular one how often and how much of the time. */
+/**
+ * What a thing that is on and off did: the times it came on, and for a
+ * regular one how often and how much of the time, both over the span from
+ * its first coming on to its last (D175).
+ */
 class Trace {
 	private readonly spans: [number, number][] = [];
 	private count = 0;
@@ -336,6 +363,9 @@ class Trace {
 	private total = 0;
 	private first: number | undefined;
 	private last: number | undefined;
+	/** How long it had been on when it first came on, and when it last came on: what lies between is its time on within the span. */
+	private totalAtFirst = 0;
+	private totalAtLast = 0;
 	/** The longest and the shortest time from one coming on to the next. */
 	private longest = 0;
 	private shortest = Infinity;
@@ -361,8 +391,12 @@ class Trace {
 				this.longest = Math.max(this.longest, at - this.last);
 				this.shortest = Math.min(this.shortest, at - this.last);
 			}
-			this.first ??= at;
+			if (this.first === undefined) {
+				this.first = at;
+				this.totalAtFirst = this.total;
+			}
 			this.last = at;
+			this.totalAtLast = this.total;
 		} else {
 			this.total += at - this.since!;
 			if (this.spans.length < BASEHALF_BOARD_RUN_LIST_MOST) {
@@ -386,14 +420,20 @@ class Trace {
 		return this.total + (this.since !== undefined ? Math.max(0, at - this.since) : 0);
 	}
 
-	/** Ends the trace at the end of the run. */
-	end(at: number): { readonly spans: readonly (readonly [number, number])[]; readonly frequency: number | undefined; readonly duty: number | undefined; readonly regular: boolean } {
+	/**
+	 * Ends the trace at the end of the run: its spans, and over the span from
+	 * its first coming on to its last its frequency and its duty, the share
+	 * of that span it was on.
+	 */
+	end(at: number): { readonly spans: readonly (readonly [number, number])[]; readonly frequency: number | undefined; readonly duty: number | undefined; readonly from: number | undefined; readonly to: number | undefined; readonly regular: boolean } {
 		this.set(false, at);
 		const span = this.last !== undefined && this.first !== undefined ? this.last - this.first : 0;
 		const frequency = this.count >= 3 && span > 0 ? (this.count - 1) / span : undefined;
 		// Regular: no gap between two comings-on differs from another by more than a hundredth.
 		const regular = frequency !== undefined && this.longest - this.shortest <= this.longest * 0.01;
-		return { spans: this.spans, frequency, duty: at > 0 ? this.total / at : undefined, regular };
+		// It is off just before it comes on, so what it was on between its first and its last coming on is the difference.
+		const duty = frequency !== undefined ? (this.totalAtLast - this.totalAtFirst) / span : undefined;
+		return { spans: this.spans, frequency, duty, from: this.first, to: this.last, regular };
 	}
 }
 
@@ -449,7 +489,7 @@ function listed(names: readonly string[]): string {
  * whole resistance there within the range of a sink's. Each CC pin without
  * it is the finding `no pull-down`, before the run.
  */
-function sinkCircuit(board: IBaseHalfBoardCircuit, found: (finding: IBaseHalfBoardRunFinding, pins: readonly string[]) => void, said: (node: string) => string): IBaseHalfBoardCircuit {
+function sinkCircuit(board: IBaseHalfBoardCircuit, found: (finding: IFound, pins: readonly string[]) => void, said: (node: string) => string): IBaseHalfBoardCircuit {
 	const silent = new Set<string>();
 	const sink = ohmsText(BASEHALF_BOARD_USB_SINK_OHMS);
 	for (const { part, detects, range, pins } of baseHalfBoardUsbSinks(board)) {
@@ -496,9 +536,10 @@ export function baseHalfBoardClockEdges(circuit: IBaseHalfBoardCircuit, time: nu
  */
 export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunner {
 	const findings: { readonly finding: IBaseHalfBoardRunFinding; readonly pins: readonly string[] }[] = [];
-	const found = (finding: IBaseHalfBoardRunFinding, pins: readonly string[]) => {
+	// A finding that is so before the run begins is so from its start, at 0 (D175).
+	const found = (finding: IFound, pins: readonly string[]) => {
 		if (!findings.some(other => other.finding.kind === finding.kind && other.finding.where === finding.where) && findings.length < BASEHALF_BOARD_RUN_LIST_MOST) {
-			findings.push({ finding, pins });
+			findings.push({ finding: { kind: finding.kind, where: finding.where, at: finding.at ?? 0, message: finding.message }, pins });
 		}
 	};
 	const said = (node: string) => node.startsWith('~') ? 'in no net' : `on the net "${node}"`;
@@ -819,6 +860,15 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				traceOf(node).set(level === 'high', at);
 			}
 		}
+		// The chip's own hardware that reads a pin at every moment, as its serial receiver while it is on, reads it as a port
+		// read does; a pin of it in no net is read too, since that one pin is read whatever else of its port is (D175).
+		for (const pin of chip?.reading?.() ?? []) {
+			const node = nodeOfChipPin(pin);
+			if (states.get(pin) === 'input' && state.level(node) === 'none' && (held.has(node) || node.startsWith('~'))) {
+				const where = `${chipPart!.name}.${pin}`;
+				found({ kind: 'floating', where, at: seconds(at), message: `The serial receiver of "${chipPart!.name}" is on and reads ${where}, which is ${said(node)}, and nothing holds it to a level: no driver, no resistor to one, and no pull-up, so the receiver takes noise for bytes. Turn on the pin's own pull-up before the receiver, give its net a resistor to the supply, or connect it to the part that sends to it.` }, [where]);
+			}
+		}
 		for (const each of logics) {
 			for (const output of each.outputs) {
 				traceOf(output.node).set(state.level(output.node) === 'high', at);
@@ -1045,13 +1095,40 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				found({ kind: 'unknown', where, at: output.since, message: `${where} is not known ${output.since > 0 ? `from ${output.since} s to` : 'from the start to'} the end of the run. ${each.why}` }, [where]);
 			}
 		}
+		// A frequency and its duty are of one span, from the first rise to the last, which is said with them (D175).
+		const regularly = (ended: ReturnType<Trace['end']>) => ({ frequency: hertz(ended.frequency!), duty: Number((ended.duty ?? 0).toFixed(3)), from: seconds(ended.from!), to: seconds(ended.to!) });
 		const lightReport: Record<string, IBaseHalfBoardRunLight> = {};
 		for (const [name, trace] of lights) {
 			const times = trace.times;
 			const ended = trace.end(ran);
 			lightReport[name] = ended.frequency !== undefined && ended.frequency > FAST
-				? { times, frequency: hertz(ended.frequency), duty: Number((ended.duty ?? 0).toFixed(3)) }
+				? { times, ...regularly(ended) }
 				: { times, on: ended.spans };
+		}
+		// The lines of the chip's own serial and bus hardware that sent in the run, which a run does not move bit by bit (D165):
+		// each such net says beside its rises where its bytes are.
+		const sentOn = new Map<string, string>();
+		const bitByBit = 'a run gives what the chip\'s serial and bus hardware sends as bytes, and does not move its line bit by bit.';
+		for (const [where, line] of serial) {
+			const pin = where.slice(where.indexOf('.') + 1);
+			if (line.sent > 0 && chipPart?.nodes.has(pin)) {
+				sentOn.set(nodeOfChipPin(pin), `${where} sent ${line.sent} ${line.sent === 1 ? 'byte' : 'bytes'} of the serial port, which are in "serial": ${bitByBit}`);
+			}
+		}
+		if (spi.count > 0 && chipPins?.spi) {
+			for (const pin of [chipPins.spi.mosi, chipPins.spi.sck]) {
+				if (chipPart?.nodes.has(pin) && !sentOn.has(nodeOfChipPin(pin))) {
+					sentOn.set(nodeOfChipPin(pin), `${chipPin(pin)} is a line of the SPI bus, whose ${spi.count} ${spi.count === 1 ? 'byte is' : 'bytes are'} in "spi": ${bitByBit}`);
+				}
+			}
+		}
+		if (i2c.used && chipPins?.i2c) {
+			const count = i2c.report().count;
+			for (const pin of [chipPins.i2c.sda, chipPins.i2c.scl]) {
+				if (chipPart?.nodes.has(pin) && !sentOn.has(nodeOfChipPin(pin))) {
+					sentOn.set(nodeOfChipPin(pin), `${chipPin(pin)} is a line of the I2C bus, whose ${count} ${count === 1 ? 'transfer is' : 'transfers are'} in "i2c": ${bitByBit}`);
+				}
+			}
 		}
 		// Every net that a pin of the chip or an output of logic drove is said, one that never rose with no rise.
 		const netReport: Record<string, IBaseHalfBoardRunNet> = {};
@@ -1062,7 +1139,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 			const rises = trace.times;
 			const ended = trace.end(ran);
-			netReport[name] = ended.regular && ended.frequency !== undefined ? { rises, frequency: hertz(ended.frequency), duty: Number((ended.duty ?? 0).toFixed(3)) } : { rises };
+			const note = sentOn.get(name);
+			netReport[name] = { rises, ...ended.regular && ended.frequency !== undefined ? regularly(ended) : {}, ...note !== undefined ? { note } : {} };
 		}
 		return {
 			ok: powered && findings.length === 0,

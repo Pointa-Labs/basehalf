@@ -32,10 +32,29 @@ const NET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 type Fields = BaseHalfWorldFileFields;
 
-/** A part as far as the nets need it: the numbers of its pads and the names the file gives to pins. */
+/**
+ * A part as far as the nets need it: the numbers of its pads, the names the
+ * file gives to pins, each with the number its pin is known by, and the pads
+ * of each pin that `pins` gives several, by that number.
+ */
 interface IPartPins {
 	readonly pads: ReadonlySet<string>;
 	readonly names: ReadonlyMap<string, string>;
+	/** The number a pad's pin is known by, for each pad of a pin of several pads. */
+	readonly pinOfPad: ReadonlyMap<string, string>;
+	/** The pads of each pin of several pads, by the number it is known by. */
+	readonly padsOfPin: ReadonlyMap<string, readonly string[]>;
+}
+
+/** What a value of `pins` is, in words, for a value that is no number of a pad and no list of them. */
+function given(node: Node): string {
+	switch (node.type) {
+		case 'number': return Number.isInteger(node.value) ? `${node.value}` : `${node.value}, which is no whole number`;
+		case 'boolean': return String(node.value);
+		case 'null': return 'null';
+		case 'object': return 'an object';
+		default: return 'a value of another kind';
+	}
 }
 
 /** A whole number that is not less than 0, as a number or as a text in tens or in sixteens (`"0x48"`): nothing for anything else. */
@@ -490,47 +509,65 @@ class BoardReader extends BaseHalfWorldFileReader {
 		}
 		const leads = this.readLeads(fields.get('leads'), path, footprint, placed);
 
+		// Each name of a pin with the number it is known by, the first of its pads in the footprint's order, and all of its pads.
 		const pins = new Map<string, string>();
+		const pinPads = new Map<string, readonly string[]>();
 		const pinsNode = fields.get('pins');
 		// A pad without a number is in no net, and no name in "pins" is given to it.
 		const padNumbers = new Set(footprint?.pads.map(pad => pad.pin).filter(pin => pin !== ''));
+		const order = [...padNumbers];
 		if (pinsNode && pinsNode.type !== 'object') {
-			this.fail(`${path}.pins`, pinsNode, '"pins" is an object in braces: a name and the number of its pad, for each.');
+			this.fail(`${path}.pins`, pinsNode, '"pins" gives names to the pins of the part: an object in braces with each name and the number of its pad, or a list of the numbers of its pads for a pin on several pads, as { "VIN": 1, "GND": [2, 5] }.');
 		} else if (pinsNode) {
+			const said = new Set<string>();
+			// The name each pad was first given to, so that two names that share a pad are held to the same pads.
+			const nameOfPad = new Map<string, string>();
 			for (const property of pinsNode.children ?? []) {
 				const key = property.children?.[0];
-				const numberNode = property.children?.[1];
-				if (!key || !numberNode) {
+				const valueNode = property.children?.[1];
+				if (!key || !valueNode) {
 					continue;
 				}
 				const pinName = String(key.value);
 				const place = `${path}.pins.${pinName}`;
 				if (!NET_NAME.test(pinName)) {
-					this.fail(place, key, 'The name of a pin is letters, digits, "-", and "_".');
+					this.fail(place, key, `"${pinName}" is no name of a pin, which is letters, digits, "-", and "_": write it as "VIN", "PB0", or "3V3".`);
 					continue;
 				}
-				if (pins.has(pinName)) {
-					this.fail(place, key, `The pin "${pinName}" is given twice.`);
+				if (said.has(pinName)) {
+					this.fail(place, key, `The pin "${pinName}" is given twice: give it once, with all of its pads in a list, as "${pinName}": [3, 5, 21].`);
 					continue;
 				}
-				const number = numberNode.type === 'number' && Number.isInteger(numberNode.value) ? String(numberNode.value) : numberNode.type === 'string' ? numberNode.value : undefined;
-				if (number === undefined) {
-					this.fail(place, numberNode, `"${pinName}" is given the number of a pad of the footprint.`);
+				said.add(pinName);
+				const numbers = this.padsOfName(valueNode, pinName, place);
+				if (!numbers) {
 					continue;
 				}
-				if (number === '') {
-					this.fail(place, numberNode, 'A pad without a number is in no net, and no name is given to it.');
+				const missing = footprint ? numbers.find(number => !padNumbers.has(number)) : undefined;
+				if (missing !== undefined) {
+					this.fail(place, valueNode, `The footprint has no pad numbered ${missing}; its pads are ${order.join(', ')}. Give "${pinName}" the numbers of its pads among them.`);
 					continue;
 				}
-				if (footprint && !padNumbers.has(number)) {
-					this.fail(place, numberNode, `The footprint has no pad numbered ${number}; its pads are ${[...padNumbers].join(', ')}.`);
+				if (padNumbers.has(pinName) && !numbers.includes(pinName)) {
+					this.fail(place, key, `"${pinName}" is the number of a pad of this footprint, so it names that pad's pin: give it that pad, or give this pin a name that is no number of a pad.`);
 					continue;
 				}
-				if (padNumbers.has(pinName) && pinName !== number) {
-					this.fail(place, key, `"${pinName}" is the number of a pad of this footprint, so it is not the name of another.`);
+				// Two names that share a pad name one pin, and give it the same pads.
+				const sorted = footprint ? order.filter(number => numbers.includes(number)) : [...numbers];
+				const other = sorted.map(number => nameOfPad.get(number)).find(one => one !== undefined);
+				const otherPads = other !== undefined ? pinPads.get(other) : undefined;
+				if (other !== undefined && otherPads && (otherPads.length !== sorted.length || otherPads.some((number, index) => number !== sorted[index]))) {
+					const shared = sorted.find(number => nameOfPad.has(number))!;
+					this.fail(place, valueNode, `The pad ${shared} is given to "${other}" and to "${pinName}", whose pads differ: a pad is one pin, so give the two names the same pads, or the pad to one of them.`);
 					continue;
 				}
-				pins.set(pinName, number);
+				for (const number of sorted) {
+					if (!nameOfPad.has(number)) {
+						nameOfPad.set(number, pinName);
+					}
+				}
+				pins.set(pinName, sorted[0]);
+				pinPads.set(pinName, sorted);
 			}
 		}
 
@@ -540,8 +577,18 @@ class BoardReader extends BaseHalfWorldFileReader {
 		if (this.errors.length > before || name === undefined || !footprint || !at || rotate === undefined) {
 			return undefined;
 		}
-		pinsOfPart.set(name, { pads: padNumbers, names: pins });
-		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, ...body ? { body } : {}, ...leads !== undefined ? { leads } : {}, pins, placed, model };
+		// A pad of a pin of several pads is known by that pin's number, so that a net that names it names the pin.
+		const pinOfPad = new Map<string, string>(), padsOfPin = new Map<string, readonly string[]>();
+		for (const pads of pinPads.values()) {
+			if (pads.length > 1) {
+				padsOfPin.set(pads[0], pads);
+				for (const pad of pads) {
+					pinOfPad.set(pad, pads[0]);
+				}
+			}
+		}
+		pinsOfPart.set(name, { pads: padNumbers, names: pins, pinOfPad, padsOfPin });
+		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, ...body ? { body } : {}, ...leads !== undefined ? { leads } : {}, pins, pinPads, placed, model };
 	}
 
 	/**
@@ -567,6 +614,43 @@ class BoardReader extends BaseHalfWorldFileReader {
 			return this.fail(`${path}.leads`, node, 'A part that is not placed has no leads: nothing is put on its pads.');
 		}
 		return leads;
+	}
+
+	/**
+	 * The numbers of the pads a name of `pins` is given: the number of its
+	 * pad, a whole number or a text, or a list of such numbers, each once; or
+	 * nothing, with the error said, for anything else.
+	 */
+	private padsOfName(node: Node, pinName: string, place: string): string[] | undefined {
+		const how = `give it the number of its pad, as "${pinName}": 3, or a list of the numbers of its pads, as "${pinName}": [3, 5, 21]`;
+		const numberOf = (one: Node) => one.type === 'number' && Number.isInteger(one.value) ? String(one.value) : one.type === 'string' ? one.value : undefined;
+		const numbers: string[] = [];
+		if (node.type === 'array') {
+			const children = node.children ?? [];
+			if (children.length === 0) {
+				return this.fail(place, node, `"${pinName}" is given an empty list: give it the numbers of its pads, as "${pinName}": [3, 5, 21].`);
+			}
+			for (const child of children) {
+				const number = numberOf(child);
+				if (number === undefined) {
+					return this.fail(place, child, `A list of "${pinName}" holds ${given(child)}: give each pad by its number, a whole number or letters and digits in quotes, as "${pinName}": [3, 5, 21].`);
+				}
+				if (numbers.includes(number)) {
+					return this.fail(place, child, `The pad ${number} is in the list of "${pinName}" twice: give each pad once.`);
+				}
+				numbers.push(number);
+			}
+		} else {
+			const number = numberOf(node);
+			if (number === undefined) {
+				return this.fail(place, node, `"${pinName}" is given ${given(node)}: ${how}.`);
+			}
+			numbers.push(number);
+		}
+		if (numbers.includes('')) {
+			return this.fail(place, node, `A pad without a number is in no net, and no name is given to it: give "${pinName}" the number of a pad that has one.`);
+		}
+		return numbers;
 	}
 
 	/** The body of a part that the file gives: `[width, depth]`, or `size` with where its middle is from the footprint's origin. */
@@ -617,7 +701,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
 				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
-				button: ['between'], clock: ['hertz'], reset: ['seconds'], logic: ['netlist', 'top'], i2c: ['address', 'registers'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware']
+				button: ['between'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware']
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
@@ -684,11 +768,14 @@ class BoardReader extends BaseHalfWorldFileReader {
 				if (hertz !== undefined && !Number.isInteger(hertz)) {
 					return this.fail(`${path}.hertz`, node, `"hertz" is a whole number; it is ${hertz}.`);
 				}
-				return hertz !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.clock, 'A clock') ? { is, hertz } : undefined;
+				// The current a small part draws from its supply, where the file gives it (D175).
+				const drawn = figures(['amps']);
+				return hertz !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.clock, 'A clock') && !wrong ? { is, hertz, ...drawn } : undefined;
 			}
 			case 'reset': {
 				const held = fields ? this.positive(fields, 'seconds', path, node) : this.fail(path, node, 'A reset says for how long from the start it holds its line low: { "is": "reset", "seconds": 0.01 }.');
-				return held !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.reset, 'A reset') ? { is, seconds: held } : undefined;
+				const drawn = figures(['amps']);
+				return held !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.reset, 'A reset') && !wrong ? { is, seconds: held, ...drawn } : undefined;
 			}
 			case 'logic': {
 				const netlistNode = fields?.get('netlist');
@@ -699,7 +786,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 				if (topNode && topNode.type !== 'string') {
 					return this.fail(`${path}.top`, topNode, '"top" is the name of the module that is run, where the netlist has several.');
 				}
-				return needs(['VCC', 'GND'], 'Logic') ? { is, netlist: netlistNode.value, top: topNode?.value } : undefined;
+				const drawn = figures(['amps']);
+				return needs(['VCC', 'GND'], 'Logic') && !wrong ? { is, netlist: netlistNode.value, top: topNode?.value, ...drawn } : undefined;
 			}
 			case 'i2c': {
 				const example = '{ "is": "i2c", "address": 72, "registers": { "0": 25 } }';
@@ -728,7 +816,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 					}
 					registers.set(register, value);
 				}
-				return needs(BASEHALF_BOARD_MODEL_PINS.i2c, 'A part on the I2C bus') ? { is, address, registers } : undefined;
+				const drawn = figures(['amps']);
+				return needs(BASEHALF_BOARD_MODEL_PINS.i2c, 'A part on the I2C bus') && !wrong ? { is, address, registers, ...drawn } : undefined;
 			}
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
@@ -983,10 +1072,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 			// The part has an error of its own, which is told at its place.
 			return undefined;
 		}
-		const pin = part.names.get(pinName) ?? (part.pads.has(pinName) ? pinName : undefined);
+		// A number of a pad of a pin of several pads names that pin.
+		const pin = part.names.get(pinName) ?? (part.pads.has(pinName) ? part.pinOfPad.get(pinName) ?? pinName : undefined);
 		if (pin === undefined) {
 			return this.fail(path, node, `"${text}" names no pad of its part: "${partName}" has ${part.names.size > 0 ? `the pins ${quoted(part.names.keys())} and ` : ''}the pads ${[...part.pads].join(', ')}.`);
 		}
-		return { text, part: partName, pin };
+		return { text, part: partName, pin, pads: part.padsOfPin.get(pin) ?? [pin] };
 	}
 }

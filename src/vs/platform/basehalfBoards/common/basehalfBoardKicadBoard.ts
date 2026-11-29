@@ -223,14 +223,23 @@ function spokeAngleOf(laid: IBaseHalfBoardPad, kicadAngle: number, custom: boole
 	return wanted === usual ? undefined : wanted;
 }
 
-/** The pad of a footprint, its place and angle in KiCad's terms, its shape, and its net. */
-function padOf(pad: IBaseHalfBoardFootprintPad, frame: PartFrame, part: IBaseHalfBoardPart, net: { readonly number: number; readonly name: string } | undefined, identity: string, laid: IBaseHalfBoardPad, poured: boolean): BaseHalfBoardSexpValue[] {
+/**
+ * The pad of a footprint, its place and angle in KiCad's terms, its shape,
+ * and its net. `poured` says whether a pour of its net joins pads by spokes,
+ * and `unjoined` that the pad lies in a pour of its net that does not join
+ * it (Boards, "Pours", D175).
+ */
+function padOf(pad: IBaseHalfBoardFootprintPad, frame: PartFrame, part: IBaseHalfBoardPart, net: { readonly number: number; readonly name: string } | undefined, identity: string, laid: IBaseHalfBoardPad, poured: boolean, unjoined: boolean): BaseHalfBoardSexpValue[] {
 	const layers = pad.drill
 		? [q('*.Cu'), q('*.Mask')]
 		: [q(frame.layer('Cu')), ...(part.placed ? [q(frame.layer('Paste'))] : []), q(frame.layer('Mask'))];
 	const netList: BaseHalfBoardSexpValue[] = net ? [['net', net.number, q(net.name)]] : [];
-	// A pad of a net that a pour joins by spokes has their angle where KiCad would turn them otherwise.
+	// A pad of a net that a pour joins by spokes has their angle where KiCad would turn them otherwise. A pad that the pour
+	// does not join has no connection to the zone, so that KiCad's own fill leaves it as BaseHalf's does.
 	const spokes = (kicadAngle: number, custom: boolean): BaseHalfBoardSexpValue[][] => {
+		if (unjoined) {
+			return [['zone_connect', 0]];
+		}
 		const angle = poured ? spokeAngleOf(laid, kicadAngle, custom) : undefined;
 		return angle === undefined ? [] : [['thermal_bridge_angle', angle]];
 	};
@@ -275,7 +284,7 @@ function padOf(pad: IBaseHalfBoardFootprintPad, frame: PartFrame, part: IBaseHal
 	];
 }
 
-function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfBoardLayout, numberOfNet: ReadonlyMap<string, number>): BaseHalfBoardSexpValue[] {
+function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfBoardLayout, numberOfNet: ReadonlyMap<string, number>, unjoined: ReadonlySet<number>): BaseHalfBoardSexpValue[] {
 	const frame = new PartFrame(part.side, part.rotate);
 	const laid = layout.parts[index];
 	const identity = `part ${part.name}`;
@@ -312,7 +321,7 @@ function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfB
 		const placed = layout.pads[laid.pads[padIndex]];
 		const net = placed.net;
 		const poured = net !== undefined && (layout.pours ?? []).some(pour => pour.net === net && pour.thermal !== undefined);
-		children.push(padOf(pad, frame, part, net === undefined ? undefined : { number: numberOfNet.get(net) ?? 0, name: net }, `${identity} pad ${padIndex}`, placed, poured));
+		children.push(padOf(pad, frame, part, net === undefined ? undefined : { number: numberOfNet.get(net) ?? 0, name: net }, `${identity} pad ${padIndex}`, placed, poured, unjoined.has(laid.pads[padIndex])));
 	});
 	footprint.holes.forEach((hole, holeIndex) => {
 		children.push(['pad', q(''), 'np_thru_hole', 'circle', at(frame.local(hole.at)), ['size', hole.diameter, hole.diameter], ['drill', hole.diameter], ['layers', q('*.Cu'), q('*.Mask')], uuidOf(`${identity} hole ${holeIndex}`)]);
@@ -320,9 +329,18 @@ function footprintOf(part: IBaseHalfBoardPart, index: number, layout: IBaseHalfB
 	return ['footprint', q(footprintNameOf(part)), ['layer', q(part.side === 'top' ? 'F.Cu' : 'B.Cu')], uuidOf(identity), at(baseHalfBoardKicadPoint(part.at), frame.angle), ...children];
 }
 
-/** The KiCad board of a board BaseHalf built: its layers, nets, parts, holes, outline, copper, and pours. */
-export function writeBaseHalfBoardKicadBoard(board: IBaseHalfBoard, layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper): string {
+/**
+ * The KiCad board of a board BaseHalf built: its layers, nets, parts, holes,
+ * outline, copper, and pours. `unreached` are the pads of each pour's copper
+ * that lie in it and that it does not join, as the check found them, in the
+ * order of the copper's pours: a pad that lies in pours of its net and that
+ * none of them joins has no connection to the zones in KiCad (D175).
+ */
+export function writeBaseHalfBoardKicadBoard(board: IBaseHalfBoard, layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper, unreached: readonly (readonly number[])[] = []): string {
 	const numberOfNet = new Map(layout.nets.map((net, index) => [net.name, index + 1]));
+	// A pad that some pour joins is not one of them, though another pour leaves it.
+	const joined = new Set((copper.pours ?? []).flatMap((pour, index) => pour.pads.filter(pad => !(unreached[index] ?? []).includes(pad))));
+	const unjoined = new Set(unreached.flat().filter(pad => !joined.has(pad)));
 	const items: BaseHalfBoardSexpValue[] = [
 		'kicad_pcb',
 		['version', BASEHALF_BOARD_KICAD_VERSION],
@@ -339,7 +357,7 @@ export function writeBaseHalfBoardKicadBoard(board: IBaseHalfBoard, layout: IBas
 		['net', 0, q('')],
 		...layout.nets.map((net, index) => ['net', index + 1, q(net.name)])
 	];
-	board.parts.forEach((part, index) => items.push(footprintOf(part, index, layout, numberOfNet)));
+	board.parts.forEach((part, index) => items.push(footprintOf(part, index, layout, numberOfNet, unjoined)));
 	// The board's holes, each a footprint of one hole without copper that is in no list of parts.
 	for (const hole of board.holes) {
 		const identity = `hole ${hole.name}`;
@@ -435,6 +453,11 @@ export function writeBaseHalfBoardKicadProject(board: IBaseHalfBoard, name: stri
 	const { clearance, width, via, edge, holeGap } = board.rules;
 	const least = board.nets.reduce((smallest, net) => Math.min(smallest, net.width), width);
 	const mm = roundBaseHalfBoardNumber;
+	const netClass = (className: string, trackWidth: number) => ({
+		bus_width: 12, clearance: mm(clearance), diff_pair_gap: 0.25, diff_pair_via_gap: 0.25, diff_pair_width: 0.2, line_style: 0,
+		microvia_diameter: 0.3, microvia_drill: 0.1, name: className, track_width: mm(trackWidth), via_diameter: mm(via[0]), via_drill: mm(via[1]), wire_width: 6
+	});
+	const classes = baseHalfBoardKicadNetClasses(board);
 	const project = {
 		board: {
 			design_settings: {
@@ -461,19 +484,58 @@ export function writeBaseHalfBoardKicadProject(board: IBaseHalfBoard, name: stri
 		libraries: { pinned_footprint_libs: [], pinned_symbol_libs: [] },
 		meta: { filename: `${name}${BASEHALF_BOARD_KICAD_PROJECT_SUFFIX}`, version: 1 },
 		net_settings: {
-			// The default net class with the board's rules and KiCad's own sizes of the rest; KiCad gives it the colours it gives any class.
-			classes: [{
-				bus_width: 12, clearance: mm(clearance), diff_pair_gap: 0.25, diff_pair_via_gap: 0.25, diff_pair_width: 0.2, line_style: 0,
-				microvia_diameter: 0.3, microvia_drill: 0.1, name: 'Default', track_width: mm(width), via_diameter: mm(via[0]), via_drill: mm(via[1]), wire_width: 6
-			}],
+			// The default net class with the board's rules and KiCad's own sizes of the rest; KiCad gives it the colours it gives any
+			// class. Then a class for each width a net asks of its own, with its nets by the patterns of their names (D175).
+			classes: [netClass('Default', width), ...classes.map(one => netClass(one.name, one.width))],
 			meta: { version: 3 },
 			net_colors: null,
 			netclass_assignments: null,
-			netclass_patterns: []
+			netclass_patterns: classes.flatMap(one => one.nets.map(net => ({ netclass: one.name, pattern: net })))
 		},
 		pcbnew: { page_layout_descr_file: '' },
 		sheets: [],
 		text_variables: {}
 	};
 	return `${JSON.stringify(sorted(project), undefined, 2)}\n`;
+}
+
+/** The end of the name of the file of KiCad's own rules beside a project, which KiCad reads with it. */
+export const BASEHALF_BOARD_KICAD_RULES_SUFFIX = '.kicad_dru';
+
+/**
+ * The net classes of a board in KiCad (Boards, "A KiCad board", D175): one
+ * for each width that a net asks other than the board's `width`, in the
+ * order the nets first ask it, named for it, with its nets in the order of
+ * the file. A board whose nets ask no width of their own has none.
+ */
+export function baseHalfBoardKicadNetClasses(board: IBaseHalfBoard): { readonly name: string; readonly width: number; readonly nets: readonly string[] }[] {
+	const classes: { name: string; width: number; nets: string[] }[] = [];
+	for (const net of board.nets) {
+		const width = roundBaseHalfBoardNumber(net.width);
+		if (width === roundBaseHalfBoardNumber(board.rules.width)) {
+			continue;
+		}
+		let one = classes.find(each => each.width === width);
+		if (!one) {
+			one = { name: `Width ${width} mm`, width, nets: [] };
+			classes.push(one);
+		}
+		one.nets.push(net.name);
+	}
+	return classes;
+}
+
+/**
+ * KiCad's own rules beside the project, for a board whose nets ask widths of
+ * their own (D175): for each net class, a rule that holds a trace of it to
+ * the class's width, which KiCad's check does not hold a trace to by its
+ * class alone. Nothing for a board without such a net.
+ */
+export function writeBaseHalfBoardKicadRules(board: IBaseHalfBoard): string | undefined {
+	const classes = baseHalfBoardKicadNetClasses(board);
+	if (classes.length === 0) {
+		return undefined;
+	}
+	const rules = classes.map(one => `(rule "${one.name}"\n\t(condition "A.NetClass == '${one.name}'")\n\t(constraint track_width (min ${one.width}mm)))`);
+	return `(version 1)\n${rules.join('\n')}\n`;
 }

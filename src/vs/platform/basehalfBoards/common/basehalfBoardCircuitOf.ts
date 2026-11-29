@@ -16,11 +16,13 @@ import { baseHalfBoardElectricalOf } from './basehalfBoardRatings.js';
  * run of it is refused.
  */
 export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCircuit {
-	// The net of each pad, by the part's name and the pad's number.
+	// The net of each pad, by the part's name and the pad's number: every pad of a pin of several pads is in its net.
 	const netOfPad = new Map<string, string>();
 	for (const net of board.nets) {
 		for (const pin of net.pins) {
-			netOfPad.set(`${pin.part}.${pin.pin}`, net.name);
+			for (const pad of pin.pads) {
+				netOfPad.set(`${pin.part}.${pad}`, net.name);
+			}
 		}
 	}
 	const parts: IBaseHalfBoardCircuitPart[] = [];

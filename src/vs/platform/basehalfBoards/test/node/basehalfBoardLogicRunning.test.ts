@@ -46,14 +46,15 @@ suite('BaseHalf boards: a board runs logic of its own (D164)', function () {
 	test('logic and a clock run without a microcontroller: the counter counts from its reset, and its lights follow', async () => {
 		const { exitCode, report } = await run({ run: 'counter.board.json', for: 0.2, press: [{ part: 'SW1', at: 0.01, for: 0.005 }] });
 		// The clock rises at 0.5 ms and every millisecond after. The reset is taken at the edges from 10.5 to 14.5 ms, the count is
-		// 8 at 22.5 ms and every 16 ms after, twelve times before 200 ms; it is 15 for one millisecond of every sixteen.
+		// 8 at 22.5 ms and every 16 ms after, twelve times before 200 ms; it is 15 for one millisecond of every sixteen. A frequency and
+		// its duty are of the span from the first rise to the last (D175): the highest bit is high for half of it, the full count a sixteenth.
 		assert.deepStrictEqual([exitCode, report], [0, {
 			ok: true,
 			ran: 0.2,
 			logic: { U1: { gates: 7, registers: 4, edges: 200 } },
 			serial: [],
-			lights: { D1: { times: 12, frequency: 62.5, duty: 0.447 }, D2: { times: 11, frequency: 62.5, duty: 0.055 } },
-			nets: { HIGH_BIT: { rises: 12, frequency: 62.5, duty: 0.447 }, FULL: { rises: 11, frequency: 62.5, duty: 0.055 } },
+			lights: { D1: { times: 12, frequency: 62.5, duty: 0.5, from: 0.0225, to: 0.1985 }, D2: { times: 11, frequency: 62.5, duty: 0.063, from: 0.0295, to: 0.1895 } },
+			nets: { HIGH_BIT: { rises: 12, frequency: 62.5, duty: 0.5, from: 0.0225, to: 0.1985 }, FULL: { rises: 11, frequency: 62.5, duty: 0.063, from: 0.0295, to: 0.1895 } },
 			// The board has a supply and its resistors no ohms: its currents are not worked out, and that is said (D168).
 			currents: { note: 'R1, R2, and R3 have no "value", so their ohms are not known and no current is worked out: give each its ohms, as "value": "330".' },
 			findings: [],
@@ -77,7 +78,7 @@ suite('BaseHalf boards: a board runs logic of its own (D164)', function () {
 		// The part names no pin for "en": the port is read as not known for good, which is told before the run and not as a missing reset.
 		await fs.writeFile(join(folder, 'open.board.json'), COUNTER_BOARD.replace('"clk": 1, "rst": 2, "en": 3,', '"clk": 1, "rst": 2,').replace('"U1.VCC", "U1.en", "SW1.1"', '"U1.VCC", "SW1.1"'));
 		const open = await run({ run: 'open.board.json', for: 0.05, press: [{ part: 'SW1', at: 0.01, for: 0.005 }] });
-		assert.deepStrictEqual(open.report.findings[0], { kind: 'floating', where: 'U1.en', message: 'The module\'s input "en" is named by no pin of "U1", so the logic reads it as not known for the whole run: name it in the part\'s "pins" and connect it, or take the port out of the description.' });
+		assert.deepStrictEqual(open.report.findings[0], { kind: 'floating', where: 'U1.en', at: 0, message: 'The module\'s input "en" is named by no pin of "U1", so the logic reads it as not known for the whole run: name it in the part\'s "pins" and connect it, or take the port out of the description.' });
 		// The reset's resistor to ground is gone: let go at 15 ms, the reset's net is held by nothing. The count was 0, and a reset to 0 that may
 		// or may not be taken loses only the bits that would change: the lowest at the edge of 15.5 ms, and one more with each edge, the highest at 18.5 ms.
 		await fs.writeFile(join(folder, 'loose.board.json'), COUNTER_BOARD.replace('"U1.GND", "R1.2", "D1.K"', '"U1.GND", "D1.K"').replace('"pins": ["U1.rst", "SW1.2", "R1.1"]', '"pins": ["U1.rst", "SW1.2"]'));
@@ -96,7 +97,7 @@ suite('BaseHalf boards: a board runs logic of its own (D164)', function () {
 		const { exitCode, report } = await run({ run: 'reset.board.json', for: 1, watch: ['RESET_N', 'HALF', 'U3.quarter'] });
 		assert.deepStrictEqual([exitCode, report.ok, report.findings, report.presses], [0, true, [], undefined]);
 		// As with the button let go at 0.15 s: no press is needed.
-		assert.deepStrictEqual([report.nets.HALF, report.nets.MIRROR], [{ rises: 213, frequency: 250, duty: 0.425 }, { rises: 107 }]);
+		assert.deepStrictEqual([report.nets.HALF, report.nets.MIRROR], [{ rises: 213, frequency: 250, duty: 0.5, from: 0.150994, to: 0.998994 }, { rises: 107 }]);
 		const watched = report.watched!;
 		// A net by its level, a signal of the logic by its number; each with the time of its change, to a millionth of a second.
 		assert.deepStrictEqual(watched.RESET_N, { changes: 1, at: [[0, 'low'], [0.15, 'high']] });
@@ -117,7 +118,7 @@ suite('BaseHalf boards: a board runs logic of its own (D164)', function () {
 			{ U3: { gates: 2, registers: 2, edges: 712 } },
 			[], [{ part: 'SW1', at: 0.1, changed: true }]]);
 		// The wave at 500 Hz, halved and halved again from 0.15 s; the firmware mirrors the last, inverted, to its other pin.
-		assert.deepStrictEqual(report.nets, { WAVE: { rises: 500, frequency: 500, duty: 0.5 }, HALF: { rises: 213, frequency: 250, duty: 0.425 }, QUARTER: { rises: 107 }, MIRROR: { rises: 107 } });
+		assert.deepStrictEqual(report.nets, { WAVE: { rises: 500, frequency: 500, duty: 0.5, from: 0.000994, to: 0.998994 }, HALF: { rises: 213, frequency: 250, duty: 0.5, from: 0.150994, to: 0.998994 }, QUARTER: { rises: 107 }, MIRROR: { rises: 107 } });
 		assert.strictEqual(report.lights.D2.times, 107);
 	});
 

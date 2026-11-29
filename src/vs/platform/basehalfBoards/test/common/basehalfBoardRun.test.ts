@@ -143,8 +143,9 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 				// The button is down from 0.5 to 0.6, and its pin is looked at every tenth from 0.05 on.
 				D2: { times: 1, on: [[0.55, 0.65]] }
 			},
-			// A net that a pin drives and that never rose is said with no rise.
-			nets: { LED: { rises: 4, frequency: 2, duty: 0.5 }, PRESSED: { rises: 1 }, WAVE: { rises: 0 } },
+			// A net that a pin drives and that never rose is said with no rise; a frequency and its duty are of the span from the
+			// first rise to the last (D175).
+			nets: { LED: { rises: 4, frequency: 2, duty: 0.5, from: 0.25, to: 1.75 }, PRESSED: { rises: 1 }, WAVE: { rises: 0 } },
 			// The press changed the level of a net at its moment.
 			presses: [{ part: 'SW1', at: 0.5, changed: true }],
 			findings: [],
@@ -167,7 +168,7 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 		// A pin that is in no net is not connected, and reading it is nothing wrong.
 		assert.deepStrictEqual(runBaseHalfBoard(board({ U1: [chip, { VCC: '5V', GND: 'GND' }] }), new Uint8Array(4), scripted([{ at: 0, pins: { PD2: 'input' } }, { at: 15, read: ['PD2'] }]), { for: 1, presses: [] }).findings, []);
 		const dark = runBaseHalfBoard(board({ U1: [chip, { GND: 'GND', PB5: 'LED' }] }), new Uint8Array(4), scripted(blink), { for: 1, presses: [] });
-		assert.deepStrictEqual([dark.ok, dark.ran, dark.findings.map(finding => [finding.kind, finding.where, finding.at]), dark.lights], [false, 0, [['no power', 'U1.VCC', undefined]], { D1: { times: 0, on: [] }, D2: { times: 0, on: [] } }]);
+		assert.deepStrictEqual([dark.ok, dark.ran, dark.findings.map(finding => [finding.kind, finding.where, finding.at]), dark.lights], [false, 0, [['no power', 'U1.VCC', 0]], { D1: { times: 0, on: [] }, D2: { times: 0, on: [] } }]);
 	});
 
 	test('a light that changes fast is given by how often and how much of the time', () => {
@@ -177,8 +178,60 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 			{ at: 10 * wave + 2, pins: { PB5: 'low' } as Record<string, BaseHalfBoardPinState> }
 		]).flat()];
 		const fast = runBaseHalfBoard(board(), new Uint8Array(4), scripted(script), { for: 1, presses: [] });
-		assert.deepStrictEqual(fast.lights.D1, { times: 100, frequency: 100, duty: 0.2 });
-		assert.deepStrictEqual(fast.nets.LED, { rises: 100, frequency: 100, duty: 0.2 });
+		assert.deepStrictEqual(fast.lights.D1, { times: 100, frequency: 100, duty: 0.2, from: 0, to: 0.99 });
+		assert.deepStrictEqual(fast.nets.LED, { rises: 100, frequency: 100, duty: 0.2, from: 0, to: 0.99 });
+	});
+
+	test('a frequency and its duty are of the span from the first rise to the last, which the report says as from and to (D175)', () => {
+		// Three blinks of 20 cycles every 40 at the start of a run of 2 seconds, and nothing after.
+		const script = [{ at: 0, pins: { PB5: 'low' } as Record<string, BaseHalfBoardPinState> }, ...[0, 1, 2].flatMap(blink => [
+			{ at: 40 * blink + 1, pins: { PB5: 'high' } as Record<string, BaseHalfBoardPinState> },
+			{ at: 40 * blink + 21, pins: { PB5: 'low' } as Record<string, BaseHalfBoardPinState> }
+		])];
+		const burst = runBaseHalfBoard(board(), new Uint8Array(4), scripted(script), { for: 2, presses: [] });
+		// Over the whole run its duty would have been 0.03, beside the frequency of its three blinks.
+		assert.deepStrictEqual(burst.nets.LED, { rises: 3, frequency: 25, duty: 0.5, from: 0.001, to: 0.081 });
+		// Rises that are not evenly spaced have no frequency, and no span.
+		const uneven = runBaseHalfBoard(board(), new Uint8Array(4), scripted([...script.slice(0, 5), { at: 200, pins: { PB5: 'high' } }, { at: 220, pins: { PB5: 'low' } }]), { for: 2, presses: [] });
+		assert.deepStrictEqual(uneven.nets.LED, { rises: 3 });
+	});
+
+	test('a serial receiver that is on reads its pin: in no net, or on a net that nothing holds, it is floating (D175)', () => {
+		/** A chip whose serial receiver is turned on at a cycle, as firmware turns it on, and whose pin reads or has its pull-up. */
+		const receiving = (on: number, state: BaseHalfBoardPinState = 'input') => (_kind: string, _clock: number, _firmware: Uint8Array, events: IBaseHalfBoardChipEvents): IBaseHalfBoardChip => {
+			const played: IBaseHalfBoardChip & { cycles: number } = {
+				cycles: 0,
+				pins: ['PD0', 'PB5'],
+				pin: name => name === 'PD0' ? state : 'low',
+				setInput: () => { },
+				run: until => {
+					if (played.cycles < on && until >= on) {
+						played.cycles = on;
+						events.pinsChanged();
+					}
+					played.cycles = until;
+				},
+				reading: () => played.cycles >= on ? ['PD0'] : []
+			};
+			return played;
+		};
+		const pinsOf = (rx: string | undefined) => ({ VCC: '5V', GND: 'GND', PB5: 'LED', ...rx !== undefined ? { PD0: rx } : {} });
+		const found = (parts: Record<string, [BaseHalfBoardModel, Record<string, string>]>, on = 200, state: BaseHalfBoardPinState = 'input') =>
+			runBaseHalfBoard(board(parts), new Uint8Array(4), receiving(on, state), { for: 1, presses: [] }).findings.map(finding => [finding.kind, finding.where, finding.at]);
+		// In no net, named or not: nothing can drive it, and the receiver takes noise for bytes, from the moment it is on.
+		assert.deepStrictEqual([found({ U1: [chip, pinsOf(undefined)] }), found({ U1: [chip, pinsOf('~U1.PD0')] })], [[['floating', 'U1.PD0', 0.2]], [['floating', 'U1.PD0', 0.2]]]);
+		const message = runBaseHalfBoard(board({ U1: [chip, pinsOf(undefined)] }), new Uint8Array(4), receiving(200), { for: 1, presses: [] }).findings[0].message;
+		assert.strictEqual(message, 'The serial receiver of "U1" is on and reads U1.PD0, which is in no net, and nothing holds it to a level: no driver, no resistor to one, and no pull-up, so the receiver takes noise for bytes. Turn on the pin\'s own pull-up before the receiver, give its net a resistor to the supply, or connect it to the part that sends to it.');
+		// On a net the circuit holds and nothing holds to a level: a resistor of it leads nowhere.
+		assert.deepStrictEqual(found({ U1: [chip, pinsOf('RX')], R3: [{ is: 'resistor' }, { 1: 'RX', 2: '~R3.2' }] }), [['floating', 'U1.PD0', 0.2]]);
+		// Held by a resistor to the supply, by the pin's own pull-up, or leading off the board: nothing is wrong.
+		assert.deepStrictEqual([
+			found({ U1: [chip, pinsOf('RX')], R3: [{ is: 'resistor' }, { 1: 'RX', 2: '5V' }] }),
+			found({ U1: [chip, pinsOf(undefined)] }, 200, 'pullup'),
+			found({ U1: [chip, pinsOf('HEADER')] })
+		], [[], [], []]);
+		// A receiver that is never on reads nothing.
+		assert.deepStrictEqual(found({ U1: [chip, pinsOf(undefined)] }, 5000), []);
 	});
 
 	/** The script of the measured firmware at 1000 cycles a second: the light blinks twice a second, the button's pin is read every tenth, and `hi` is sent at the start. */
@@ -258,7 +311,7 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 		short.advance(0.4);
 		assert.deepStrictEqual(short.findings.map(finding => [finding.kind, finding.where, finding.at, finding.pins]), [['conflict', 'GND', 0.25, ['J1.GND', 'U1.PB5']], ['floating', 'U1.PD2', 0.315, ['U1.PD2']]]);
 		// The report says the same without the pins, as the command prints it.
-		assert.deepStrictEqual(short.report().findings.map(finding => Object.keys(finding)), [['kind', 'where', 'message', 'at'], ['kind', 'where', 'at', 'message']]);
+		assert.deepStrictEqual(short.report().findings.map(finding => Object.keys(finding)), [['kind', 'where', 'at', 'message'], ['kind', 'where', 'at', 'message']]);
 
 		const bare = startBaseHalfBoardRun(board({ D1: [{ is: 'led' }, { A: 'LED', K: 'GND' }] }), new Uint8Array(4), scripted(blink));
 		bare.advance(0.3);
@@ -268,7 +321,7 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 		dark.advance(1);
 		dark.press('SW1');
 		assert.deepStrictEqual([dark.powered, dark.time, dark.lit('D1'), dark.litFor('D1'), dark.level('BUTTON'), dark.findings.map(finding => [finding.kind, finding.where, finding.at, finding.pins])],
-			[false, 0, false, 0, 'none', [['no power', 'U1.VCC', undefined, ['U1.VCC']]]]);
+			[false, 0, false, 0, 'none', [['no power', 'U1.VCC', 0, ['U1.VCC']]]]);
 		assert.deepStrictEqual([dark.report().ok, dark.report().ran], [false, 0]);
 	});
 

@@ -261,7 +261,7 @@ suite('BaseHalf boards: footprints from KiCad files (D166)', () => {
 			const report = baseHalfBoardReport({ layout, copper, routing: { copper, finished: true, reason: undefined }, check: checkBaseHalfBoard(layout, copper), routingTime: 0 });
 			assert.deepStrictEqual(report.unconnected, ['M1.1']);
 			const named = readBaseHalfBoard(text.replace('"at": [0, 0]', '"at": [0, 0], "pins": { "X": "" }'), testFootprints, { path: 'main.board.json', texts: new Map([['mount.kicad_mod', unnumbered]]) });
-			assert.deepStrictEqual(named.errors?.map(error => [error.path, error.message]), [['parts[0].pins.X', 'A pad without a number is in no net, and no name is given to it.']]);
+			assert.deepStrictEqual(named.errors?.map(error => [error.path, error.message]), [['parts[0].pins.X', 'A pad without a number is in no net, and no name is given to it: give "X" the number of a pad that has one.']]);
 		});
 
 		test('the footprint files are gathered with the files the board shares sizes with, from the folder of the board file', async () => {

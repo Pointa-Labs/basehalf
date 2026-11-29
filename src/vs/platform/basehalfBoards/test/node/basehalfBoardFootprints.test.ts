@@ -8,6 +8,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { IBaseHalfBoardEngine, IBaseHalfBoardNamedFootprint } from '../../common/basehalfBoardEngine.js';
 import { describeBaseHalfBoardFootprint } from '../../common/basehalfBoardFootprintDescription.js';
 import { IBaseHalfBoardFootprint } from '../../common/basehalfBoardFormat.js';
+import { turnBaseHalfBoardPoint } from '../../common/basehalfBoardGeometry.js';
 import { baseHalfBoardMarkedPin } from '../../common/basehalfBoardPrintedLines.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
@@ -95,6 +96,84 @@ suite('BaseHalf boards: the plain names and the standard parts (D162)', function
 		assert.strictEqual((engine.namedFootprint('msop10') as IBaseHalfBoardNamedFootprint).read, 'msop10_w3.35mm_pl1.45mm_pw0.3mm');
 	});
 
+	/**
+	 * The pads of a package with pads on four sides, as IPC-7351 at level B
+	 * worked out from its JEDEC outline gives them (D175): pin 1 the upper pad
+	 * of the left side, the numbers down the left side, along the bottom, up
+	 * the right side, and along the top, counter to the clock; a pad of the
+	 * left or the right side `along` wide along `x`, of the upper or the lower
+	 * `across`, opposite rows `rows` apart.
+	 */
+	function fourSides(count: number, along: number, across: number, rows: number, pitch: number): (string | number)[][] {
+		const side = count / 4;
+		const first = (side - 1) / 2 * pitch;
+		return Array.from({ length: count }, (_, index) => {
+			const k = index % side, at = first - k * pitch;
+			switch (Math.floor(index / side)) {
+				case 0: return [String(index + 1), millionth(-rows / 2), millionth(at), along, across];
+				case 1: return [String(index + 1), millionth(-at), millionth(-rows / 2), across, along];
+				case 2: return [String(index + 1), millionth(rows / 2), millionth(-at), along, across];
+				default: return [String(index + 1), millionth(at), millionth(rows / 2), across, along];
+			}
+		});
+	}
+
+	test('BaseHalf\'s: a TQFP or an LQFP of 32, 44, 48, 100, or 144 pins has the pattern of IPC-7351 at level B for its JEDEC outline (D175)', () => {
+		// The ATmega328P's TQFP of 7 by 7 mm: pads 1.475 by 0.55 on rows 8.325 apart, 4.1625 from the middle where the library had 5.4375.
+		const table: readonly (readonly [string, number, number, number, number, number])[] = [
+			['tqfp32', 32, 1.475, 0.55, 8.325, 0.8], ['lqfp32', 32, 1.475, 0.55, 8.325, 0.8],
+			['tqfp44', 44, 1.475, 0.55, 11.325, 0.8], ['lqfp44', 44, 1.475, 0.55, 11.325, 0.8],
+			['tqfp48', 48, 1.475, 0.3, 8.325, 0.5], ['lqfp48', 48, 1.475, 0.3, 8.325, 0.5],
+			['tqfp100', 100, 1.475, 0.3, 15.325, 0.5], ['lqfp100', 100, 1.475, 0.3, 15.325, 0.5],
+			['tqfp144', 144, 1.475, 0.3, 21.325, 0.5],
+			// The library's, within 0.1 mm of the pattern.
+			['tqfp64', 64, 1.475, 0.3, 11.275, 0.5], ['lqfp64', 64, 1.5, 0.3, 11.3, 0.5],
+			['tqfp80', 80, 1.475, 0.3, 13.275, 0.5], ['lqfp80', 80, 1.5, 0.3, 13.3, 0.5],
+			['lqfp144', 144, 1.5, 0.3, 21.3, 0.5]
+		];
+		for (const [name, count, along, across, rows, pitch] of table) {
+			assert.deepStrictEqual(pads(name), fourSides(count, along, across, rows, pitch), name);
+		}
+		assert.deepStrictEqual(pads('tqfp32')[0], ['1', -4.1625, 2.8, 1.475, 0.55]);
+		// The family alone, which the library reads as 64 pins with pads 0.25 mm square, has the pads of tqfp64.
+		assert.deepStrictEqual(pads('tqfp'), pads('tqfp64'));
+		const named = engine.namedFootprint('tqfp32') as IBaseHalfBoardNamedFootprint;
+		assert.deepStrictEqual([named.read, named.standard, describeBaseHalfBoardFootprint(named.footprint).pitch], ['tqfp32_w7.05mm', 'IPC-7351 at density level B, worked out from the JEDEC outline MS-026 of the package, as KiCad\'s own footprint of the outline has it', 0.8]);
+		// A size of the file's own takes the place of BaseHalf's: w or h alone sets both, as the library reads it.
+		assert.deepStrictEqual([pads('tqfp32_w7mm'), pads('tqfp32_h7mm')], [fourSides(32, 1.475, 0.55, 8.275, 0.8), fourSides(32, 1.475, 0.55, 8.275, 0.8)]);
+		const tall = pads('tqfp32_w7mm_h8mm');
+		assert.deepStrictEqual([tall[0].slice(1, 2), tall[8].slice(2, 3), (engine.namedFootprint('tqfp32_w7mm') as IBaseHalfBoardNamedFootprint).standard], [[-4.1375], [-4.6375], undefined]);
+	});
+
+	test('a piece that changes nothing beside the name\'s other pieces is refused in words that name them, and say whether alone it changes the footprint (D175)', () => {
+		assert.strictEqual(engine.namedFootprint('tqfp32_w7mm_h7mm'), 'The piece "w7mm" of the footprint "tqfp32_w7mm_h7mm" changes nothing beside its other piece, "h7mm": alone it changes the footprint, so another piece sets the same size. Leave one of them out.');
+		assert.strictEqual(engine.namedFootprint('soic8_pw0.5mm_bogus3'), 'The piece "bogus3" of the footprint "soic8_pw0.5mm_bogus3" changes nothing, beside its other piece, "pw0.5mm", or alone: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.');
+		assert.strictEqual(engine.namedFootprint('soic8_pl1.6mm_pw0.5mm_bogus3'), 'The piece "bogus3" of the footprint "soic8_pl1.6mm_pw0.5mm_bogus3" changes nothing, beside its other pieces, "pl1.6mm", "pw0.5mm", or alone: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.');
+		// A name with one piece after the first keeps the words it had.
+		assert.strictEqual(engine.namedFootprint('soic8_bogus3'), 'The piece "bogus3" of the footprint "soic8_bogus3" changes nothing: the library of footprints does not read it, or it says what the footprint has without it. Leave it out.');
+	});
+
+	test('a header of two rows is numbered across, as real ones and KiCad\'s are, and son counter to the clock (D175)', () => {
+		const numbers = (name: string) => pads(name).map(pad => pad.slice(0, 3));
+		// Pin 1 at the left of the lower row with its square pad, pin 2 above it, the odd pins along the lower row.
+		assert.deepStrictEqual(numbers('pinrow6_rows2'), [['1', -2.54, -1.27], ['2', -2.54, 1.27], ['3', 0, -1.27], ['4', 0, 1.27], ['5', 2.54, -1.27], ['6', 2.54, 1.27]]);
+		assert.deepStrictEqual(footprint('pinrow6_rows2').pads.map(pad => pad.round), [0, 0.75, 0.75, 0.75, 0.75, 0.75]);
+		// Turned a quarter turn with the clock, it is KiCad's PinHeader_2x03_P2.54mm_Vertical about its middle: pin 1 at the upper left, 2 to its right, 3 under 1.
+		const turned = footprint('pinrow6_rows2').pads.map(pad => [pad.pin, ...turnBaseHalfBoardPoint(pad.at, -90).map(millionth)]);
+		assert.deepStrictEqual(turned, [['1', -1.27, 2.54], ['2', 1.27, 2.54], ['3', -1.27, 0], ['4', 1.27, 0], ['5', -1.27, -2.54], ['6', 1.27, -2.54]]);
+		// The library's other names of the family are numbered so too, and a header of two pins in each of three rows stands as KiCad draws it.
+		assert.deepStrictEqual([numbers('pinheader6_rows2'), numbers('headermodule6_rows2')], [numbers('pinrow6_rows2'), numbers('pinrow6_rows2')]);
+		assert.deepStrictEqual(numbers('pinrow6_rows3'), [['1', -1.27, 2.54], ['2', 1.27, 2.54], ['3', -1.27, 0], ['4', 1.27, 0], ['5', -1.27, -2.54], ['6', 1.27, -2.54]]);
+		assert.deepStrictEqual(numbers('pinrow4_rows2'), [['1', -1.27, -1.27], ['2', -1.27, 1.27], ['3', 1.27, -1.27], ['4', 1.27, 1.27]]);
+		// A name that asks for the library's own numbering keeps it; a row of one, and a grid of three rows of three, are as they were.
+		assert.deepStrictEqual(numbers('pinrow6_rows2_pinnumbering(columnmajor)'), [['1', -2.54, 1.27], ['2', -2.54, -1.27], ['3', 0, 1.27], ['4', 0, -1.27], ['5', 2.54, 1.27], ['6', 2.54, -1.27]]);
+		assert.deepStrictEqual(numbers('pinrow9_rows3').slice(0, 4), [['1', -2.54, 2.54], ['2', 0, 2.54], ['3', 2.54, 2.54], ['4', -2.54, 0]]);
+		// SON: the right row counted from its bottom, pin 5 at the lower right and pin 8 beside pin 1; the pad under the package keeps its number.
+		assert.deepStrictEqual(numbers('son8'), [['1', -1.4, 0.75], ['2', -1.4, 0.25], ['3', -1.4, -0.25], ['4', -1.4, -0.75], ['5', 1.4, -0.75], ['6', 1.4, -0.25], ['7', 1.4, 0.25], ['8', 1.4, 0.75]]);
+		assert.deepStrictEqual(numbers('son8_ep').map(pad => pad[0]), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+		assert.deepStrictEqual(numbers('son8_ep')[8], ['9', 0, 0]);
+	});
+
 	test('the library\'s: the chips of two pads, as the makers\' patterns span them', () => {
 		assert.deepStrictEqual(pads('0402'), [['1', -0.51, 0, 0.54, 0.64], ['2', 0.51, 0, 0.54, 0.64]]);
 		assert.deepStrictEqual(pads('0603'), [['1', -0.825, 0, 0.8, 0.95], ['2', 0.825, 0, 0.8, 0.95]]);
@@ -150,7 +229,8 @@ suite('BaseHalf boards: the plain names and the standard parts (D162)', function
 		for (const name of ['soic8_pw0.5mm', 'sot23_5', 'pinrow6_rows2', 'pinrow6_p2mm', 'res1608_metric', 'pinheader4', 'usbcmidmount']) {
 			assert.deepStrictEqual(error(name), [], name);
 		}
-		assert.deepStrictEqual(pads('pinrow6_rows2').map(pad => pad.slice(0, 3)), [['1', -2.54, 1.27], ['2', -2.54, -1.27], ['3', 0, -1.27], ['4', 2.54, -1.27], ['5', 2.54, 1.27], ['6', 0, 1.27]]);
+		// A header of two rows is numbered across, pin 1 at the left of the lower row (D175).
+		assert.deepStrictEqual(pads('pinrow6_rows2').map(pad => pad.slice(0, 3)), [['1', -2.54, -1.27], ['2', -2.54, 1.27], ['3', 0, -1.27], ['4', 0, 1.27], ['5', 2.54, -1.27], ['6', 2.54, 1.27]]);
 	});
 
 	test('what is said of a name is what a name can change: a size of the file\'s own takes the place of BaseHalf\'s, and such a name is no standard pattern', () => {
