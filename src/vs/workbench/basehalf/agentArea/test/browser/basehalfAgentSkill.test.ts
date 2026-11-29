@@ -15,6 +15,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { BaseHalfFileLinkEntry, IBaseHalfFileLinksService } from '../../../../../platform/basehalfFiles/common/basehalfFileLinks.js';
 import { ConfigurationTarget, IConfigurationChangeEvent } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { FileOperation } from '../../../../../platform/files/common/files.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
@@ -28,7 +29,7 @@ import { IRemoteAgentService } from '../../../../services/remote/common/remoteAg
 import { TestPathService } from '../../../../test/browser/workbenchTestServices.js';
 import { TestContextService } from '../../../../test/common/workbenchTestServices.js';
 import { BASEHALF_AGENT_SKILL_DECLINED_STORAGE_KEY, BaseHalfAgentSkillContribution, BaseHalfAgentSkillNotifier, BaseHalfAgentSkillService, IBaseHalfAgentSkillNotifier } from '../../browser/basehalfAgentSkill.contribution.js';
-import { BASEHALF_AGENT_SKILL_MARKDOWN, BASEHALF_AGENT_SKILL_VERSION } from '../../common/basehalfAgentSkill.js';
+import { BASEHALF_AGENT_SKILL_FILES, BASEHALF_AGENT_SKILL_MARKDOWN, BASEHALF_AGENT_SKILL_VERSION } from '../../common/basehalfAgentSkill.js';
 
 const home = URI.file('/home/user');
 const folder = URI.file('/work');
@@ -36,6 +37,10 @@ const copy = '.basehalf/agent-skill/basehalf';
 const claude = '.claude/skills/basehalf';
 const shared = '.agents/skills/basehalf';
 const at = (path: string) => joinPath(home, ...path.split('/'));
+/** The files of the skill in a folder of the home folder, as BaseHalf writes them or an installer of skills copies them. */
+const skillFilesIn = (path: string, text: (file: typeof BASEHALF_AGENT_SKILL_FILES[number]) => string = file => file.text) =>
+	Object.fromEntries(BASEHALF_AGENT_SKILL_FILES.map(file => [`/home/user/${path}/${file.name}`, text(file)]));
+const skillPathsIn = (path: string) => BASEHALF_AGENT_SKILL_FILES.map(file => `${path}/${file.name}`);
 
 /**
  * The links of the shared process over an in-memory file system: a link is a
@@ -215,7 +220,7 @@ suite('BaseHalfAgentSkill (install and offer)', () => {
 			installed: [installed.installed.map(target => target.label), installed.failed],
 			after: await harness.states(),
 			links: harness.linkTargets(),
-			copyIsTheBundledText: await harness.read(`${copy}/SKILL.md`) === BASEHALF_AGENT_SKILL_MARKDOWN,
+			copyIsTheBundledSkill: await Promise.all(BASEHALF_AGENT_SKILL_FILES.map(async file => await harness.read(`${copy}/${file.name}`) === file.text)),
 			files: await harness.list(home),
 			installedFor: [await harness.service.isInstalledFor('claude'), await harness.service.isInstalledFor('shared')],
 			workspace: await harness.list(folder)
@@ -224,8 +229,8 @@ suite('BaseHalfAgentSkill (install and offer)', () => {
 			installed: [['Claude Code', 'Codex'], []],
 			after: ['Claude Code:linked', 'Codex:linked'],
 			links: { [claude]: copy, [shared]: copy },
-			copyIsTheBundledText: true,
-			files: [`${copy}/SKILL.md`],
+			copyIsTheBundledSkill: [true, true, true, true],
+			files: skillPathsIn(copy).sort(),
 			installedFor: [true, true],
 			workspace: ['note.md']
 		});
@@ -241,6 +246,12 @@ suite('BaseHalfAgentSkill (install and offer)', () => {
 		});
 		const before = await earlier.states();
 		await earlier.notifier.install();
+
+		// As an installer of skills copies the published folder into both: BaseHalf's
+		// `SKILL.md` and the files it names, in the shared one beside a file of the user's own.
+		const published = await createHarness({ ...skillFilesIn(claude), ...skillFilesIn(shared), [`/home/user/${shared}/my-notes.md`]: 'mine' });
+		const publishedBefore = await published.states();
+		await published.notifier.install();
 
 		// A skill of the user's own that has the same name.
 		const ownSkill = '---\nname: basehalf-notes\ndescription: "My notes."\n---\n\nMine.\n';
@@ -260,6 +271,7 @@ suite('BaseHalfAgentSkill (install and offer)', () => {
 			after: await earlier.states(),
 			files: await earlier.list(home),
 			told: earlier.notifications.messages,
+			published: { before: publishedBefore, after: await published.states(), files: await published.list(home), told: published.notifications.messages },
 			ownSkill: { states: await own.states(), kept: await own.read(`${claude}/SKILL.md`) === ownSkill },
 			otherLink: [otherLinkBefore, await otherLink.states()],
 			// Plain reasons only: no path, no error text of the system.
@@ -267,8 +279,14 @@ suite('BaseHalfAgentSkill (install and offer)', () => {
 		}, {
 			before: ['Claude Code:copy', 'Codex:copy'],
 			after: ['Claude Code:linked', 'Codex:copy'],
-			files: [`${shared}/SKILL.md`, `${shared}/notes.txt`, `${copy}/SKILL.md`],
+			files: [`${shared}/SKILL.md`, `${shared}/notes.txt`, ...skillPathsIn(copy)].sort(),
 			told: ['The BaseHalf skill could not be installed for Codex: a folder of that name holds files of your own'],
+			published: {
+				before: ['Claude Code:copy', 'Codex:copy'],
+				after: ['Claude Code:linked', 'Codex:copy'],
+				files: [...skillPathsIn(shared), `${shared}/my-notes.md`, ...skillPathsIn(copy)].sort(),
+				told: ['The BaseHalf skill could not be installed for Codex: a folder of that name holds files of your own']
+			},
 			ownSkill: { states: ['Claude Code:copy', 'Codex:linked'], kept: true },
 			otherLink: [['Claude Code:other', 'Codex:missing'], ['Claude Code:linked', 'Codex:linked']],
 			blocked: [
@@ -289,36 +307,73 @@ suite('BaseHalfAgentSkill (install and offer)', () => {
 		);
 	});
 
-	test('keeps BaseHalf\'s own copy at the bundled text while a link is there, and never writes over a higher version', async () => {
+	test('keeps BaseHalf\'s own copy at the bundled skill while a link is there: each file that is missing or differs, `SKILL.md` last, a file of an earlier text taken away, and nothing over a higher version', async () => {
 		const harness = await createHarness();
 		const file = `${copy}/SKILL.md`;
+		// The files a step wrote into the copy, in their order.
+		const written: string[] = [];
+		disposables.add(harness.fileService.onDidRunOperation(event => {
+			if (event.isOperation(FileOperation.WRITE)) {
+				written.push(getRelativePath(at(copy), event.resource) ?? event.resource.path);
+			}
+		}));
+		const writes = async (step: () => Promise<unknown>) => {
+			written.length = 0;
+			await step();
+			return written.splice(0);
+		};
+		const holdsTheBundledSkill = async () => (await Promise.all(BASEHALF_AGENT_SKILL_FILES.map(async entry => await harness.read(`${copy}/${entry.name}`) === entry.text))).every(Boolean);
 		await harness.service.refresh();
 		const withoutLink = await harness.list(home);
-		await harness.service.install();
+		const installWrites = await writes(() => harness.service.install());
 
 		await harness.write(file, withVersion(Number(BASEHALF_AGENT_SKILL_VERSION) - 1));
-		await harness.service.refresh();
-		const afterLower = await harness.read(file) === BASEHALF_AGENT_SKILL_MARKDOWN;
+		const lower = { writes: await writes(() => harness.service.refresh()), holds: await holdsTheBundledSkill() };
 
 		await harness.fileService.del(at(file));
-		await harness.service.refresh();
-		const afterMissing = await harness.read(file) === BASEHALF_AGENT_SKILL_MARKDOWN;
+		const missing = { writes: await writes(() => harness.service.refresh()), holds: await holdsTheBundledSkill() };
 
+		// A file of the skill added where the copy has none, and one put right.
+		await harness.fileService.del(at(`${copy}/worlds.md`));
+		await harness.write(`${copy}/boards.md`, 'edited');
+		const added = { writes: await writes(() => harness.service.refresh()), holds: await holdsTheBundledSkill() };
+
+		// A file of an earlier text taken away; the system's file and another BaseHalf's write left.
+		await harness.write(`${copy}/heat.md`, 'of an earlier text');
+		await harness.write(`${copy}/.DS_Store`, '');
+		await harness.write(`${copy}/SKILL.md.basehalf-tmp-2`, 'half');
+		const takenAway = { writes: await writes(() => harness.service.refresh()), files: await harness.list(at(copy)), holds: await holdsTheBundledSkill() };
+		const again = await writes(() => harness.service.refresh());
+
+		// A newer BaseHalf's copy keeps every file it has, also one this text does not know.
 		const higher = withVersion(Number(BASEHALF_AGENT_SKILL_VERSION) + 1);
 		await harness.write(file, higher);
-		await harness.service.refresh();
-		const afterHigher = await harness.read(file) === higher;
-		await harness.service.install();
-		const afterInstallOverHigher = await harness.read(file) === higher;
+		await harness.write(`${copy}/boards.md`, 'newer');
+		await harness.write(`${copy}/cooling.md`, 'newer');
+		const overHigher = {
+			writes: [...await writes(() => harness.service.refresh()), ...await writes(() => harness.service.install())],
+			kept: [await harness.read(file) === higher, await harness.read(`${copy}/boards.md`), await harness.read(`${copy}/cooling.md`)]
+		};
 
 		assert.deepStrictEqual(
-			{ withoutLink, afterLower, afterMissing, afterHigher, afterInstallOverHigher, states: await harness.states() },
-			{ withoutLink: [], afterLower: true, afterMissing: true, afterHigher: true, afterInstallOverHigher: true, states: ['Claude Code:linked', 'Codex:linked'] }
+			{ withoutLink, installWrites, lower, missing, added, takenAway, again, overHigher, states: await harness.states() },
+			{
+				withoutLink: [],
+				installWrites: ['worlds.md', 'boards.md', 'running.md', 'SKILL.md'],
+				lower: { writes: ['SKILL.md'], holds: true },
+				missing: { writes: ['SKILL.md'], holds: true },
+				added: { writes: ['worlds.md', 'boards.md'], holds: true },
+				takenAway: { writes: [], files: ['.DS_Store', 'SKILL.md', 'SKILL.md.basehalf-tmp-2', 'boards.md', 'running.md', 'worlds.md'], holds: true },
+				again: [],
+				overHigher: { writes: [], kept: [true, 'newer', 'newer'] },
+				states: ['Claude Code:linked', 'Codex:linked']
+			}
 		);
 	});
 
-	test('removes the links, an earlier copy, and its own copy, and leaves a link to anywhere else and the files of the user\'s own', async () => {
-		const harness = await createHarness({ [`/home/user/${shared}/SKILL.md`]: withVersion(8), [`/home/user/${shared}/notes.txt`]: 'mine' });
+	test('removes the links, an earlier copy with the files its `SKILL.md` names, and its own copy, and leaves a link to anywhere else and the files of the user\'s own', async () => {
+		// BaseHalf's skill of an earlier version beside a file of the user's own, which the install left as it is.
+		const harness = await createHarness({ ...skillFilesIn(shared, file => file.name === 'SKILL.md' ? withVersion(8) : file.text), [`/home/user/${shared}/notes.txt`]: 'mine' });
 		await harness.service.install();
 		// A temporary file that a write which ended halfway left.
 		await harness.write(`${copy}/SKILL.md.basehalf-tmp-1`, 'half');

@@ -9,25 +9,31 @@ import { URI } from '../../../../base/common/uri.js';
 import { BaseHalfFileLinkEntry } from '../../../../platform/basehalfFiles/common/basehalfFileLinks.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { BASEHALF_NOTE_PALETTE, BASEHALF_NOTE_PALETTE_COLORS } from '../../markdown/common/basehalfNotePalette.js';
-import { BASEHALF_AGENT_BOARDS_SECTION } from './basehalfAgentBoardsSection.js';
+import { BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION } from './basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from './basehalfAgentLaunchInstructions.js';
 import { BASEHALF_AGENT_RUNNING_WORLD_SECTION } from './basehalfAgentRunningWorldSection.js';
 import { BASEHALF_AGENT_WORLDS_SECTION } from './basehalfAgentWorldsSection.js';
 
 /** The name of the agent skill, and of its folder. */
 export const BASEHALF_AGENT_SKILL_NAME = 'basehalf';
+/** The entry of the skill, which an agent reads whole whenever it uses the skill. */
 export const BASEHALF_AGENT_SKILL_FILE_NAME = 'SKILL.md';
-/** A whole number that grows whenever the skill text changes. BaseHalf's own
+/** The files beside `SKILL.md`, which hold the hardware (agent skill, "The files of the hardware"). */
+export const BASEHALF_AGENT_SKILL_WORLDS_FILE_NAME = 'worlds.md';
+export const BASEHALF_AGENT_SKILL_BOARDS_FILE_NAME = 'boards.md';
+export const BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME = 'running.md';
+/** A whole number that grows whenever the text of a file of the skill changes. BaseHalf's own
  * copy never takes the text of a lower version (agent skill, "Keeping it
  * current"). Development builds wrote texts numbered 14 and 15 into that copy, and
  * release 0.7.1 wrote 16, which had not the comments yet, so 17 holds both.
  * Version 19 adds worlds (D161). Version 20 adds boards (D162) and what the
  * engine of worlds learned from agents that used it. Version 21 adds a world
- * that runs (D182).
+ * that runs (D182). Version 22 puts the hardware in files beside `SKILL.md`
+ * (D186).
  * The repository publishes this text too, and the plugin's version there is
  * this number (agent skill, "The published copy"): after a change, run
  * `npm run basehalf:publish-agent-skill`. */
-export const BASEHALF_AGENT_SKILL_VERSION = '21';
+export const BASEHALF_AGENT_SKILL_VERSION = '22';
 
 /**
  * The version of the Claude Code plugin that the repository publishes the
@@ -175,6 +181,29 @@ export const BASEHALF_AGENT_COMMENTS_SECTION: readonly string[] = [
 	'- To add a comment, append it to `comments`. To answer one, append to its `replies`; to answer about a highlight, add a comment with its `quote`. Leave `id` out, or make one of eight lowercase letters and digits that the file does not hold. Change or delete the user\'s highlights, comments, and replies only when the user asks.'
 ];
 
+/** A link to a file of the skill, which a file of the skill names it by (agent skill, "The files of the hardware"). */
+function skillFileLink(name: string): string {
+	return `[${name}](${name})`;
+}
+
+/**
+ * What a world, a board, and a world that runs are, and which file beside
+ * `SKILL.md` holds each in full (agent skill, "The skill", item 9; D186). It
+ * says where things are: an agent reads `SKILL.md` whole for every task, and
+ * the hardware only when a task needs it.
+ */
+export const BASEHALF_AGENT_HARDWARE_SECTION: readonly string[] = [
+	'## Worlds, boards, and machines',
+	'',
+	'A file whose name ends in `.world.json` is a world: a 3D part or product as a list of steps, from which BaseHalf\'s engine builds exact solids. A file whose name ends in `.board.json` is a circuit board: its parts, where they stand, and which pins are connected, from which the engine draws the copper and writes the files a factory takes. A board with a microcontroller can be run with its firmware against its circuit, and a world that holds boards runs them: the motors on its boards move its joints, and its joints close the boards\' switches. The `basehalf` command checks, pictures, exports, and runs them without a window of BaseHalf.',
+	'',
+	'Each is in full in a file beside this one:',
+	'',
+	`- ${skillFileLink(BASEHALF_AGENT_SKILL_WORLDS_FILE_NAME)}: the world file, its steps and the names of their faces, holes and fasteners by their standards, joints, the command for a world, and what \`.bh/cache/selection.yaml\` holds for a face of an open world (\`selected: "world"\`).`,
+	`- ${skillFileLink(BASEHALF_AGENT_SKILL_BOARDS_FILE_NAME)}: the board file, its parts, footprints, nets, rules, and pours, the command for a board with its files for a factory and for KiCad, and what \`.bh/cache/selection.yaml\` holds for a part or a net of an open board (\`selected: "board"\`).`,
+	`- ${skillFileLink(BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME)}: a board that is run, with the models of its parts, its microcontrollers and their firmware, the report of a run, its currents, its buses, and logic of your own; and a world that runs its boards, with its joints, the actuators that move them, drives, senses, and controls.`
+];
+
 /**
  * The text of the skill's `SKILL.md` (agent skill, "The skill"). It is part
  * of the application bundle. It says where a card's badge is and what it
@@ -223,13 +252,79 @@ export const BASEHALF_AGENT_SKILL_MARKDOWN = [
 	'',
 	...BASEHALF_AGENT_COMMENTS_SECTION,
 	'',
-	...BASEHALF_AGENT_WORLDS_SECTION,
-	'',
-	...BASEHALF_AGENT_BOARDS_SECTION,
-	'',
-	...BASEHALF_AGENT_RUNNING_WORLD_SECTION,
+	...BASEHALF_AGENT_HARDWARE_SECTION,
 	''
 ].join('\n');
+
+/**
+ * A file beside `SKILL.md`: its title, one line that says what it covers and
+ * where the rest of the skill is, and its sections as `SKILL.md` held them
+ * until version 21 (agent skill, "The files of the hardware"). It has no
+ * front matter: `SKILL.md` is the entry of the skill.
+ */
+function skillFileBesideTheEntry(title: string, covers: string, sections: readonly (readonly string[])[]): string {
+	return [`# ${title}`, '', covers, '', ...sections.flatMap((section, index) => index === 0 ? section : ['', ...section]), ''].join('\n');
+}
+
+const SKILL_FILE_PART_OF_THE_SKILL = `This file is part of the BaseHalf skill; ${skillFileLink(BASEHALF_AGENT_SKILL_FILE_NAME)} beside it says what a BaseHalf workspace is`;
+
+/** The text of `worlds.md`: a 3D part or product (agent skill, "The files of the hardware"). */
+export const BASEHALF_AGENT_SKILL_WORLDS_MARKDOWN = skillFileBesideTheEntry(
+	'Worlds',
+	`A 3D part or product in a world file: what the file holds, how BaseHalf's engine builds it, and the command that checks, pictures, and exports it. ${SKILL_FILE_PART_OF_THE_SKILL}, a circuit board is in ${skillFileLink(BASEHALF_AGENT_SKILL_BOARDS_FILE_NAME)}, and a world that runs in ${skillFileLink(BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME)}.`,
+	[BASEHALF_AGENT_WORLDS_SECTION]
+);
+
+/** The text of `boards.md`: a circuit board laid out, without its run (agent skill, "The files of the hardware"). */
+export const BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN = skillFileBesideTheEntry(
+	'Boards',
+	`A circuit board in a board file: what the file holds, its footprints, nets, rules, and pours, and the command that routes, checks, pictures, and exports it for a factory and for KiCad. ${SKILL_FILE_PART_OF_THE_SKILL}, a board that is run is in ${skillFileLink(BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME)}, and a world that holds a board in ${skillFileLink(BASEHALF_AGENT_SKILL_WORLDS_FILE_NAME)}.`,
+	[BASEHALF_AGENT_BOARDS_SECTION]
+);
+
+/**
+ * The text of `running.md`: a board that is run and a world that runs its
+ * boards, together, since the run of a world is made of the runs of its
+ * boards (agent skill, "The files of the hardware", D186).
+ */
+export const BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN = skillFileBesideTheEntry(
+	'Running boards and worlds',
+	`A board run with its firmware against its circuit, with the models of its parts, its currents, its buses, and logic of your own, and a world that runs the boards it holds, whose motors move its joints. ${SKILL_FILE_PART_OF_THE_SKILL}, the board file is in ${skillFileLink(BASEHALF_AGENT_SKILL_BOARDS_FILE_NAME)}, and the world file in ${skillFileLink(BASEHALF_AGENT_SKILL_WORLDS_FILE_NAME)}.`,
+	[BASEHALF_AGENT_RUNNING_BOARD_SECTION, BASEHALF_AGENT_RUNNING_WORLD_SECTION]
+);
+
+/** A file of the skill's folder. */
+export interface IBaseHalfAgentSkillFile {
+	readonly name: string;
+	readonly text: string;
+}
+
+/**
+ * Every file of the skill, `SKILL.md` first (agent skill, "The skill"). Each
+ * is part of the application bundle; BaseHalf writes every one into its own
+ * copy, and the repository publishes every one.
+ */
+export const BASEHALF_AGENT_SKILL_FILES: readonly IBaseHalfAgentSkillFile[] = [
+	{ name: BASEHALF_AGENT_SKILL_FILE_NAME, text: BASEHALF_AGENT_SKILL_MARKDOWN },
+	{ name: BASEHALF_AGENT_SKILL_WORLDS_FILE_NAME, text: BASEHALF_AGENT_SKILL_WORLDS_MARKDOWN },
+	{ name: BASEHALF_AGENT_SKILL_BOARDS_FILE_NAME, text: BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN },
+	{ name: BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME, text: BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN }
+];
+
+/**
+ * The files of the skill's folder that a text of the skill names: the targets
+ * of its Markdown links that are a file's name alone (agent skill, "The files
+ * of the hardware"). A link inside code is text and names nothing, such as
+ * the link of a note that "The formats a note keeps" spells out.
+ */
+export function baseHalfAgentSkillNamedFiles(text: string): readonly string[] {
+	const prose = text.replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '');
+	const named = new Set<string>();
+	for (const link of prose.matchAll(/\]\(([A-Za-z0-9_-][A-Za-z0-9._-]*)\)/g)) {
+		named.add(link[1]);
+	}
+	return [...named];
+}
 
 /** Whose skill folder a location is. */
 export type BaseHalfAgentSkillAgent = 'claude' | 'shared';
@@ -312,16 +407,62 @@ export function baseHalfIsAgentSkillText(text: string): boolean {
 }
 
 /**
- * Whether BaseHalf's own copy takes the bundled text: unless it holds it
- * already or states a higher version, so that an older BaseHalf never
- * writes over the text of a newer one (agent skill, "Keeping it current").
+ * Whether a folder in an agent's own folder is a copy of BaseHalf's skill,
+ * which an earlier release or an installer of skills left there (agent
+ * skill, "Installing and removing"): its `SKILL.md` is BaseHalf's skill, of
+ * any version, and every other entry is a file that this `SKILL.md` names.
+ * Only such a copy is BaseHalf's to replace or remove.
  */
-export function baseHalfAgentSkillCopyTakesBundledText(copy: string | undefined): boolean {
-	if (copy === BASEHALF_AGENT_SKILL_MARKDOWN) {
+export function baseHalfIsAgentSkillFolder(skill: string, entries: readonly { readonly name: string; readonly isFile: boolean }[]): boolean {
+	if (!baseHalfIsAgentSkillText(skill)) {
 		return false;
 	}
-	const version = copy === undefined ? undefined : baseHalfAgentSkillVersion(copy);
-	return version === undefined || version <= Number(BASEHALF_AGENT_SKILL_VERSION);
+	// The copy says its own files: a copy of another version has others.
+	const named = baseHalfAgentSkillNamedFiles(skill);
+	return entries.every(entry => entry.isFile && (entry.name === BASEHALF_AGENT_SKILL_FILE_NAME || named.includes(entry.name)));
+}
+
+/** What BaseHalf adds to a name for the temporary file of a write into its own copy. */
+export const BASEHALF_AGENT_SKILL_TEMPORARY_POSTFIX = '.basehalf-tmp-';
+
+/**
+ * Whether a file of BaseHalf's own copy is left as it is whatever the skill
+ * holds: a file whose name begins with a dot is the system's, and a
+ * temporary file can be another BaseHalf's write that has not ended (agent
+ * skill, "Keeping it current").
+ */
+export function baseHalfAgentSkillCopyLeaves(name: string): boolean {
+	return name.startsWith('.') || name.includes(BASEHALF_AGENT_SKILL_TEMPORARY_POSTFIX);
+}
+
+/** What brings BaseHalf's own copy to the bundled skill. */
+export interface IBaseHalfAgentSkillCopyChanges {
+	/** The files to write, in their order: `SKILL.md` last, so that it never names a file that is not there yet. */
+	readonly write: readonly IBaseHalfAgentSkillFile[];
+	/** The files of an earlier text that the skill no longer has, removed after the writes. */
+	readonly remove: readonly string[];
+}
+
+/**
+ * What BaseHalf's own copy takes of the bundled skill (agent skill, "Keeping
+ * it current"), from the text of each of its files by name, `''` for one
+ * that cannot be read: each file of the skill that is missing or holds other
+ * bytes, and the removal of each other file but those the copy leaves.
+ * Nothing when its `SKILL.md` states a higher version, so that an older
+ * BaseHalf never writes over the skill of a newer one or takes away a file
+ * of it.
+ */
+export function baseHalfAgentSkillCopyChanges(copy: ReadonlyMap<string, string>): IBaseHalfAgentSkillCopyChanges {
+	const skill = copy.get(BASEHALF_AGENT_SKILL_FILE_NAME);
+	const version = skill === undefined ? undefined : baseHalfAgentSkillVersion(skill);
+	if (version !== undefined && version > Number(BASEHALF_AGENT_SKILL_VERSION)) {
+		return { write: [], remove: [] };
+	}
+	const [entry, ...beside] = BASEHALF_AGENT_SKILL_FILES;
+	return {
+		write: [...beside, entry].filter(file => copy.get(file.name) !== file.text),
+		remove: [...copy.keys()].filter(name => !baseHalfAgentSkillCopyLeaves(name) && !BASEHALF_AGENT_SKILL_FILES.some(file => file.name === name))
+	};
 }
 
 export interface IBaseHalfAgentSkillLocation extends IBaseHalfAgentSkillTarget {
@@ -355,7 +496,7 @@ export interface IBaseHalfAgentSkillService {
 	inspect(): Promise<readonly IBaseHalfAgentSkillLocation[]>;
 	/** Whether the skill is installed for an agent, in any state but missing. */
 	isInstalledFor(agent: BaseHalfAgentSkillAgent): Promise<boolean>;
-	/** While a location is linked, writes the bundled text into BaseHalf's own copy, unless the copy holds it or a higher version. */
+	/** While a location is linked, writes the bundled skill into BaseHalf's own copy, unless the copy holds it or its `SKILL.md` states a higher version. */
 	refresh(): Promise<void>;
 	/** Writes BaseHalf's own copy and links every location to it. */
 	install(): Promise<IBaseHalfAgentSkillInstallResult>;

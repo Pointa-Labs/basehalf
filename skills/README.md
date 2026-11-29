@@ -55,7 +55,9 @@ its own, which it keeps up to date.
 
 ## What is here
 
-- `basehalf/SKILL.md`: the skill, the same text BaseHalf installs. It is
-  written from BaseHalf's source; do not edit it here.
+- `basehalf/`: the skill, the same files BaseHalf installs: `SKILL.md`, and
+  beside it `worlds.md`, `boards.md`, and `running.md`, on 3D parts, circuit
+  boards, and machines that run. They are written from BaseHalf's source; do
+  not edit them here.
 - `.claude-plugin/plugin.json`: makes this folder a Claude Code plugin.
 - `LICENSE`: Apache License 2.0, as the rest of the repository.

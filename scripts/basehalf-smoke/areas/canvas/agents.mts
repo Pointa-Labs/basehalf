@@ -107,6 +107,17 @@ export async function assertAgentSeesSelection(page) {
 	if (installedSkill.target !== skillCopy || installedSkill.sharedTarget !== skillCopy || installedSkill.throughLink !== installedSkill.copy || !installedSkill.copy.startsWith('---\nname: basehalf\n')) {
 		throw new Error(`Both skill folders must be links to BaseHalf's own copy: ${JSON.stringify({ target: installedSkill.target, sharedTarget: installedSkill.sharedTarget, skillCopy, startsWith: installedSkill.copy.slice(0, 40) })}`);
 	}
+	// The files beside SKILL.md, which it names by links outside its code (as baseHalfAgentSkillNamedFiles reads them),
+	// are in the copy and read the same through both links, and the copy holds nothing else (agent skill, "The files of
+	// the hardware").
+	const prose = installedSkill.copy.replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '');
+	const named = [...new Set([...prose.matchAll(/\]\(([A-Za-z0-9_-][A-Za-z0-9._-]*)\)/g)].map(link => link[1]))];
+	const readsTheSame = name => [skillLink, sharedSkillLink].every(link => fs.existsSync(path.join(link, name)) && fs.readFileSync(path.join(link, name), 'utf8') === fs.readFileSync(path.join(skillCopy, name), 'utf8'));
+	const besideFiles = named.map(name => ({ name, inCopy: fs.existsSync(path.join(skillCopy, name)), throughLinks: fs.existsSync(path.join(skillCopy, name)) && readsTheSame(name) }));
+	const copyEntries = fs.readdirSync(skillCopy).sort();
+	if (named.length === 0 || besideFiles.some(file => !file.inCopy || !file.throughLinks) || JSON.stringify(copyEntries) !== JSON.stringify(['SKILL.md', ...named].sort())) {
+		throw new Error(`BaseHalf's own copy must hold SKILL.md and the files it names, each read the same through both links: ${JSON.stringify({ named, besideFiles, copyEntries })}`);
+	}
 	await zoomCanvas(page, 'reset');
 	await readme.waitFor({ state: 'visible', timeout: 20_000 });
 	await src.waitFor({ state: 'visible', timeout: 20_000 });

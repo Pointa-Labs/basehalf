@@ -8,10 +8,12 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 
 // Writes the copy of the agent skill that the repository publishes (agent skill, "The published
-// copy", D157) from the text the application bundles: `skills/basehalf/SKILL.md`, the version of
-// the plugin in `skills/.claude-plugin/plugin.json`, and `skills/LICENSE`. The text is written
-// once, in `basehalfAgentSkill.ts`; run this after a change of it. A unit test fails while the
-// files differ from what this writes (`basehalfPublishedAgentSkill.test.ts`).
+// copy", D157) from the text the application bundles: every file of the skill in
+// `skills/basehalf/`, `SKILL.md` and the files beside it (D186), with a file there that the skill
+// no longer has removed, the version of the plugin in `skills/.claude-plugin/plugin.json`, and
+// `skills/LICENSE`. The text is written once, in `basehalfAgentSkill.ts` and the sources of its
+// sections; run this after a change of it. A unit test fails while the files differ from what this
+// writes (`basehalfPublishedAgentSkill.test.ts`).
 //
 // It reads the compiled source, so `npm run basehalf:publish-agent-skill` transpiles first.
 const repository = path.dirname(import.meta.dirname);
@@ -22,10 +24,9 @@ if (!fs.existsSync(compiled)) {
 
 const skill = await import(pathToFileURL(compiled).href) as {
 	readonly BASEHALF_AGENT_SKILL_NAME: string;
-	readonly BASEHALF_AGENT_SKILL_FILE_NAME: string;
 	readonly BASEHALF_AGENT_SKILL_VERSION: string;
 	readonly BASEHALF_AGENT_SKILL_PLUGIN_VERSION: string;
-	readonly BASEHALF_AGENT_SKILL_MARKDOWN: string;
+	readonly BASEHALF_AGENT_SKILL_FILES: readonly { readonly name: string; readonly text: string }[];
 };
 
 const inRepository = (...segments: string[]) => path.join(repository, ...segments);
@@ -41,7 +42,17 @@ const write = (file: string, content: string | Buffer) => {
 	written.push(path.relative(repository, file));
 };
 
-write(inRepository('skills', skill.BASEHALF_AGENT_SKILL_NAME, skill.BASEHALF_AGENT_SKILL_FILE_NAME), skill.BASEHALF_AGENT_SKILL_MARKDOWN);
+const skillFolder = inRepository('skills', skill.BASEHALF_AGENT_SKILL_NAME);
+for (const file of skill.BASEHALF_AGENT_SKILL_FILES) {
+	write(path.join(skillFolder, file.name), file.text);
+}
+// The folder holds the files of the skill and nothing else: an installer copies it whole.
+for (const name of fs.readdirSync(skillFolder)) {
+	if (!skill.BASEHALF_AGENT_SKILL_FILES.some(file => file.name === name)) {
+		fs.rmSync(path.join(skillFolder, name), { recursive: true });
+		written.push(`${path.relative(repository, path.join(skillFolder, name))} (removed)`);
+	}
+}
 
 // Only the version is derived. The rest of the manifest is written by hand and kept as it is.
 const manifestFile = inRepository('skills', '.claude-plugin', 'plugin.json');

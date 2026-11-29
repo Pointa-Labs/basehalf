@@ -9994,3 +9994,99 @@ the rest of this decision and the details below are the author's.
 - A request that sends text to an ATtiny85 is refused in words that name both chips that have a serial port, and the
   error of a model the engine does not have names the third chip.
 - A third chip in the skill's table of models, its pins, and its figures; the skill grows by some lines.
+
+## D186 — The agent skill holds worlds, boards, and running in files beside its core (NEW, 2026-11-30)
+
+**Decision.** The agent skill is a folder of four files. `SKILL.md` keeps what every task in a BaseHalf workspace needs,
+as it was: whether a folder is a workspace, a card's badge, what the user selected, the sections it shares with the
+launch instruction, an image or a sound an agent makes, a note's files and formats, and comments. In place of the
+sections of the hardware it ends with "Worlds, boards, and machines", a short section that says what a world, a board,
+and a world that runs are and links the file beside it that holds each in full: `worlds.md` the world file and its
+command, `boards.md` the board file and its command, and `running.md` the run of a board, with logic of one's own, and
+the run of a world. Each of the three begins with a title and a line that says what it covers, and holds its sections
+as `SKILL.md` held them. The files are put together from the same sources as before. BaseHalf writes every file into
+its own copy and removes a file that the skill no longer has, the repository publishes every file, and Install takes
+over a folder in an agent's folder that holds BaseHalf's `SKILL.md` and the files it names, as an installer of skills
+copies the published folder. Version 22 of the text. See
+[agent skill](specs/agent-skill.md#the-files-of-the-hardware).
+
+**Why.** Version 21 of `SKILL.md` was 101,845 bytes in 488 lines, under the 500 lines that its specification allows
+only because each paragraph is one line. An agent that uses the skill reads `SKILL.md` whole, for a note as for a
+circuit board, and the hardware was 87,545 bytes of it: "Worlds: 3D parts" 23,554, "Boards: circuit boards" 19,871,
+"Running a board" with "Logic of your own" 31,567, and "Running a world" 12,554, beside 14,300 for everything else.
+The hardware grows with each round of its engines, and two rounds add to it at this moment. A skill may hold files
+beside its `SKILL.md`, which an agent opens when the body says what they hold and the task needs them. The owner
+leaves the professional details to the author; this decision and its reasons are the author's.
+
+**How the details were set.**
+- **Three files, by the task.** Making a shape, laying out a board, and making a machine work are the three tasks of
+  the hardware, and each file holds one. A world file is complete without a board, and a board without a world.
+- **Running a board is in `running.md`**, beside the run of a world, and not in `boards.md`, where it was a part. A
+  board is laid out from `boards.md` alone: its file, footprints, nets, rules, pours, check, and files for a factory
+  and for KiCad need nothing of a run. A run needs all of "Running a board", whether the board runs alone or in a
+  world, and the run of a world is made of the runs of its boards: its report holds each board's run report, its
+  actuators are models of the board file beside the others, and their currents are their board's. A board laid out
+  now reads 20,283 bytes of `boards.md` where it would read 51,849 with its run; a board that runs reads `boards.md`
+  and `running.md`, 64,832 bytes, 12,983 more than with its run in `boards.md`: the run of a world and the line under
+  the title of `running.md`. A machine reads the same either way.
+- **The names** are the words of the cards and of the commands: `worlds.md`, `boards.md`, and `running.md`, in lower
+  case beside `SKILL.md`, whose capitals mark the one file a skill must have.
+- **Links name the files.** Each file is named by a Markdown link whose target is its name, `[worlds.md](worlds.md)`:
+  an agent reads such a link as a file beside the one it reads, a test reads the same links to hold that every file
+  named is there and every file there is named, and the install reads them to know a copy of the skill. A link inside
+  code, as the link of a note that "The formats a note keeps" spells out, names nothing.
+- **The text of the sections is where it was.** The sources of the sections stay as they are, since two rounds add
+  lines to them now, and the files only put them together: an array boundary where "Running a board" begins, and that
+  heading a level up, beside "Running a world", since it is no longer a part of "Boards". The one cross-reference that
+  a reader of one file would take for a section of that file, "(see Boards)" in the worlds, now names `boards.md`. The
+  line under each title names `SKILL.md` and the files beside it: where things are, not an order of reading (D36). The
+  short section says that `worlds.md` and `boards.md` describe what the record of the selection holds for a world and a
+  board, since the core's section on the record names neither.
+- **The copy.** BaseHalf writes each file that is missing or holds other bytes, each through a temporary file of its
+  own, the files beside `SKILL.md` first and `SKILL.md` last, so that `SKILL.md` never names a file that is not there
+  yet; then it removes a file that this text does not have. Every file is compared, not `SKILL.md` alone, so that a copy
+  whose `SKILL.md` is current and another file is not, after a write that stopped or two BaseHalfs of one version and
+  two texts, is put right at the next start or focus; only a file that differs is written, so that an agent that
+  watches the folder sees a change only where there is one. A file whose name begins with a dot is the system's, and a
+  temporary file can be another BaseHalf's write that has not ended: both are left. The version is `SKILL.md`'s and
+  decides for the whole copy: a copy whose `SKILL.md` states a higher version keeps every file it has, since a newer
+  text may have files that this one does not know.
+- **A copy in an agent's folder** is BaseHalf's when it holds its `SKILL.md`, which names `basehalf` and states a
+  version, and nothing but files that this `SKILL.md` names, whatever its version: an installer of skills copies the
+  published folder whole, four files, and an earlier release wrote one. The names that count are the ones the copy's
+  own `SKILL.md` gives, since a copy of another version has other files. Remove Agent Skill deletes the named files
+  before `SKILL.md`, so that a removal that stops halfway leaves the `SKILL.md` that names what is left.
+- **`SKILL.md` stays under 20,000 bytes**, which its test holds beside the 500 lines: it is 15,825 bytes in 167 lines,
+  and the bound leaves room for the core to grow, and none for the hardware to come back.
+
+**Considered.**
+- Four files, the run of a board apart from the run of a world: a board that runs would read about 12,500 bytes less,
+  but a machine reads both, "Running a world" builds on "Running a board" in nearly every paragraph, and a fourth name
+  is one more place to look.
+- Running a board in `boards.md`: no heading moves and no boundary in the source, but every board laid out would read
+  51,849 bytes, 31,564 of them its run.
+- A skill of its own for each kind, each with its description: every agent session on the machine reads every
+  description, and each skill would be two more links to install and to keep.
+- Shorter text in place of files: the text is what agents who built products from it asked for, round after round.
+- A source file for each file of the skill, with the text moved into it: the two rounds that add to those sources now
+  would meet moved text.
+- Recognizing a copy in an agent's folder by the names of this text's files: a copy of an earlier or a later text has
+  other files, and the copy says its own.
+- Writing every file whenever one differs: simpler, but a watching agent would see changes of files that did not
+  change.
+
+**Consequences.**
+- Measured on 2026-11-30: `SKILL.md` 15,825 bytes in 167 lines, where version 21 was 101,845 in 488; `worlds.md`
+  23,942 in 76, `boards.md` 20,283 in 62, and `running.md` 44,549 in 202. A task on a note or a canvas reads 15,825
+  bytes of the skill where it read 101,845. The four files hold 2,754 bytes more than version 21: the short section,
+  the titles with their lines, and the link in the worlds.
+- The skill's version is 22 and the plugin's 22.0.0; `skills/basehalf/` holds the four files.
+- Refines D83 and D157: BaseHalf's own copy and the published copy are the four files of the skill, where each was
+  `SKILL.md` alone, and a copy in an agent's folder that Install takes over holds `SKILL.md` and the files it names.
+  The links, the offer, the version rule, and what BaseHalf leaves alone are as they were.
+- An agent reaches the files beside `SKILL.md` through the link to BaseHalf's copy, as files of the folder it read
+  `SKILL.md` from. Whether Claude Code and Codex open the file a task needs, from the short section alone, is not
+  recorded yet; criterion 8 of the specification is recorded once per release of the text.
+- The rounds that add to the hardware merge into the same sources, and what they add goes to the file of its section.
+  A word that a test held against the section of boards is now held against the section of the run of a board where it
+  is a word of the run.

@@ -10,13 +10,13 @@ import { join } from '../../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import {
 	BASEHALF_AGENT_SKILL_FILE_NAME,
+	BASEHALF_AGENT_SKILL_FILES,
 	BASEHALF_AGENT_SKILL_HOME_PAGE,
-	BASEHALF_AGENT_SKILL_MARKDOWN,
 	BASEHALF_AGENT_SKILL_NAME,
 	BASEHALF_AGENT_SKILL_PLUGIN_VERSION,
 	BASEHALF_AGENT_SKILL_REPOSITORY,
 	BASEHALF_AGENT_SKILL_VERSION,
-	baseHalfIsAgentSkillText
+	baseHalfIsAgentSkillFolder
 } from '../../common/basehalfAgentSkill.js';
 
 /** What writes the published copy again after a change of the skill's text. */
@@ -37,21 +37,28 @@ suite('BaseHalf: the repository publishes the agent skill as the application shi
 	const plugin = (...segments: string[]) => inRepository('skills', ...segments);
 	const json = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
-	test('skills/basehalf/SKILL.md holds exactly the bundled bytes, and is the only entry of its folder', () => {
-		const file = plugin(BASEHALF_AGENT_SKILL_NAME, BASEHALF_AGENT_SKILL_FILE_NAME);
-		assert.ok(existsSync(file), `The repository has no skills/${BASEHALF_AGENT_SKILL_NAME}/${BASEHALF_AGENT_SKILL_FILE_NAME}. ${PUBLISH}`);
-		const published = readFileSync(file, 'utf8');
-		// Compared as texts first, so that a difference shows as the lines that differ.
-		assert.strictEqual(published, BASEHALF_AGENT_SKILL_MARKDOWN, `The published skill differs from version ${BASEHALF_AGENT_SKILL_VERSION} of the bundled text. ${PUBLISH}`);
-		assert.ok(readFileSync(file).equals(Buffer.from(BASEHALF_AGENT_SKILL_MARKDOWN, 'utf8')), `The published skill differs from the bundled text in its bytes. ${PUBLISH}`);
+	test('skills/basehalf/ holds every file of the skill in exactly the bundled bytes, and nothing else', () => {
+		for (const { name, text } of BASEHALF_AGENT_SKILL_FILES) {
+			const file = plugin(BASEHALF_AGENT_SKILL_NAME, name);
+			assert.ok(existsSync(file), `The repository has no skills/${BASEHALF_AGENT_SKILL_NAME}/${name}. ${PUBLISH}`);
+			// Compared as texts first, so that a difference shows as the lines that differ.
+			assert.strictEqual(readFileSync(file, 'utf8'), text, `The published ${name} differs from version ${BASEHALF_AGENT_SKILL_VERSION} of the bundled text. ${PUBLISH}`);
+			assert.ok(readFileSync(file).equals(Buffer.from(text, 'utf8')), `The published ${name} differs from the bundled text in its bytes. ${PUBLISH}`);
+		}
+		const entries = readdirSync(plugin(BASEHALF_AGENT_SKILL_NAME)).sort();
+		const published = readFileSync(plugin(BASEHALF_AGENT_SKILL_NAME, BASEHALF_AGENT_SKILL_FILE_NAME), 'utf8');
 		assert.deepStrictEqual({
-			// An installer copies the folder whole, and the application takes over a copy only when it
-			// holds nothing but BaseHalf's `SKILL.md` (agent skill, "Installing and removing").
-			entries: readdirSync(plugin(BASEHALF_AGENT_SKILL_NAME)),
-			isBaseHalfs: baseHalfIsAgentSkillText(published),
+			entries,
+			// An installer copies the folder whole, and the application takes over a copy only when it holds
+			// nothing but BaseHalf's `SKILL.md` and the files it names (agent skill, "Installing and removing").
+			takenOverAsBaseHalfs: baseHalfIsAgentSkillFolder(published, entries.map(name => ({ name, isFile: lstatSync(plugin(BASEHALF_AGENT_SKILL_NAME, name)).isFile() }))),
 			// The installers require that the front matter's name is the folder's.
 			namesItsFolder: published.startsWith(`---\nname: ${BASEHALF_AGENT_SKILL_NAME}\n`)
-		}, { entries: [BASEHALF_AGENT_SKILL_FILE_NAME], isBaseHalfs: true, namesItsFolder: true });
+		}, {
+			entries: BASEHALF_AGENT_SKILL_FILES.map(file => file.name).sort(),
+			takenOverAsBaseHalfs: true,
+			namesItsFolder: true
+		}, `The folder of the published skill holds other files than the skill has. ${PUBLISH}`);
 	});
 
 	test('skills/ is a Claude Code plugin of the text\'s version, listed by the marketplace file at the root', () => {
@@ -112,7 +119,7 @@ suite('BaseHalf: the repository publishes the agent skill as the application shi
 			// The repository's README gives the same two commands.
 			repositoryReadmeLacks: commands.filter(command => !readFileSync(inRepository('README.md'), 'utf8').includes(command))
 		}, {
-			entries: ['.claude-plugin/plugin.json', 'LICENSE', 'README.md', `${BASEHALF_AGENT_SKILL_NAME}/${BASEHALF_AGENT_SKILL_FILE_NAME}`],
+			entries: ['.claude-plugin/plugin.json', 'LICENSE', 'README.md', ...BASEHALF_AGENT_SKILL_FILES.map(file => `${BASEHALF_AGENT_SKILL_NAME}/${file.name}`).sort()],
 			links: [],
 			license: true,
 			readmeHasWords: true,
