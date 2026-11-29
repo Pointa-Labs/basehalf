@@ -72,6 +72,13 @@ export const BASEHALF_BOARD_DEFAULT_RULES: IBaseHalfBoardRules = { clearance: 0.
 export const BASEHALF_BOARD_DEFAULT_THICKNESS = 1.6;
 
 /**
+ * How far the leads of a part's pads with holes stand out of the board where
+ * the part's `leads` does not say: the most that IPC J-STD-001 lets a lead
+ * stand out on a board of class 3 (D176).
+ */
+export const BASEHALF_BOARD_LEAD_LENGTH = 1.5;
+
+/**
  * One pad of a footprint, where the footprint has it: before its part is
  * turned, mirrored, or moved.
  */
@@ -157,6 +164,12 @@ export interface IBaseHalfBoardPart {
 	 * about `at` from the footprint's origin.
 	 */
 	readonly body?: { readonly size: BaseHalfBoardVec2; readonly at: BaseHalfBoardVec2 };
+	/**
+	 * How far the leads of the part's pads with holes stand out of the board
+	 * on the side away from the part, where the file says it; a world takes
+	 * {@link BASEHALF_BOARD_LEAD_LENGTH} otherwise (D176).
+	 */
+	readonly leads?: number;
 	/** The names the file gives to pins, each with the number of its pad. */
 	readonly pins: ReadonlyMap<string, string>;
 	/** Whether something is put on the part's pads: a part that is not placed gets no paste and stands in neither list. */

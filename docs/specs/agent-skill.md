@@ -54,9 +54,11 @@ pours, D168: the currents of a run, D169: `holeGap`, the least gap
 between two holes, D170: what an agent who built a night light from
 the text alone could not find in it, D171: `silkWidth`, printed lines
 cut where nothing is printed, and a light's cathode as its pad 1,
-D172: what a `vary` finds between its poses, and D173: the figures of
+D172: what a `vary` finds between its poses, D173: the figures of
 parts as their makers' data sheets give them, a regulator's dropout at its
-most current, `junction`, `ambient`, and `ccDetects`)
+most current, `junction`, `ambient`, and `ccDetects`, and D176: for worlds
+what an agent who built a sensor in a hinged case from the text alone had
+to guess)
 
 ## Problem
 
@@ -267,7 +269,16 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    makes; what `picture` and `export` print; and how to ask how far a part
    moves before it touches another and how near it passes, by `vary` with
    `gaps` or `near`, and what the report then says: `limits` with
-   `okUntil` and `okFrom`, `least`, and `refined` with `within`.
+   `okUntil` and `okFrom`, `least`, and `refined` with `within`. Since
+   D176 it also says: that a `vary` searches every pair that moves
+   between its poses whether or not it is named, and what `refined` says
+   where the search stopped short; that a report names the part of a
+   board that meets another object (`pcb.J2`); the leads under a board
+   and `leads`; how a name in `gaps` reaches the faces that carry it,
+   among them faces two steps made together, how to name one face, and how
+   to list them; that `thin` is a list at the top of the report, at most
+   20 walls of an object with `thinWalls` the count of them all; and the
+   direction of a turn, in one sentence with an example.
 10. **Boards.** A file whose name ends in `.board.json` is a circuit board
     ([boards](boards.md)): that the file holds parts, where they stand, and
     nets, and no trace, and that the engine draws the copper and checks it;

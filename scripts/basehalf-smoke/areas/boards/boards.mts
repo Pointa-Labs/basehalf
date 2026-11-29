@@ -100,7 +100,7 @@ const TRAPPED_BOARD = measuredBoard({
 	nets: ['{ "name": "TRAP", "pins": ["CAGE.X", "TP1.1"] }']
 });
 
-/** A tray with the measured board lying in it: a world that names a board. */
+/** A tray with the measured board in it, its leads 0.5 above the tray's floor (D176): a world that names a board. */
 const TRAY_WORLD = `{
 	"world": 1,
 	"objects": [
@@ -108,7 +108,7 @@ const TRAY_WORLD = `{
 			{ "name": "body", "do": "box", "from": [-26, -18, 0], "to": [26, 18, 8] },
 			{ "name": "hollow", "do": "box", "mode": "cut", "from": [-24, -16, 2], "to": [24, 16, 9] }
 		] },
-		{ "name": "pcb", "board": "main.board.json", "at": [0, 0, 3] }
+		{ "name": "pcb", "board": "main.board.json", "at": [0, 0, 4] }
 	]
 }
 `;

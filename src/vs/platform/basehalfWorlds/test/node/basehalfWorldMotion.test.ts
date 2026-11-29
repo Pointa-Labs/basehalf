@@ -8,10 +8,11 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BaseHalfWorldBuilder, baseHalfWorldReport } from '../../common/basehalfWorldBuilder.js';
+import { BaseHalfWorldBuilder } from '../../common/basehalfWorldBuilder.js';
 import { BASEHALF_WORLD_KERNEL_ALL_TAKEN, BASEHALF_WORLD_KERNEL_SHARED_OPEN, BaseHalfWorldBody, BaseHalfWorldKernelError, IBaseHalfWorldKernel } from '../../common/basehalfWorldKernel.js';
 import { BaseHalfWorldKernelModule } from '../../common/basehalfWorldKernelModule.js';
 import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
+import { baseHalfWorldReport } from '../../common/basehalfWorldReport.js';
 import { runBaseHalfWorldCommand } from '../../node/basehalfWorldCommand.js';
 import { loadBaseHalfWorldKernel } from '../../node/basehalfWorldKernelLoader.js';
 
@@ -80,7 +81,7 @@ suite('BaseHalf worlds: what lies between the poses, by the command (D172)', fun
 		readonly poses?: readonly { readonly ok: boolean; readonly [name: string]: unknown }[];
 		readonly limits?: readonly { readonly okUntil?: number; readonly okFrom?: number; readonly interferences: readonly IPair[]; readonly failed?: readonly string[] }[];
 		readonly least?: readonly { readonly a: string; readonly b: string; readonly distance: number; readonly from: readonly number[]; readonly to: readonly number[]; readonly [name: string]: unknown }[];
-		readonly refined?: { readonly within: number; readonly builds: number; readonly unrefined?: number };
+		readonly refined?: { readonly within: number; readonly builds: number; readonly unrefined?: number; readonly unsearched?: number };
 	}
 
 	const run = async (request: object) => {
@@ -133,18 +134,16 @@ suite('BaseHalf worlds: what lies between the poses, by the command (D172)', fun
 		assert.strictEqual(await fs.readFile(join(folder, 'hinge.world.json'), 'utf8'), hinge);
 	});
 
-	test('a blade that passes through a post between two poses that are both ok is found, with where it enters and leaves (criterion 36)', async () => {
+	test('a blade that passes through a post between two poses that are both ok is found, with where it enters and leaves, whether or not the pair is named (criterion 36)', async () => {
 		const enters = 20 - degrees(Math.asin(1.75 / 20)), leaves = 20 + degrees(Math.asin(1.75 / 20));
-		for (const asked of [{ gaps: [['blade', 'post']] }, { near: 6 }]) {
+		// Named in `gaps`, listed by `near`, and asked for in no way (D176): the blade moves, so it is searched against the post.
+		for (const asked of [{ gaps: [['blade', 'post']] }, { near: 6 }, {}]) {
 			const { exitCode, report } = await run({ check: 'blade.world.json', vary: { spin: [0, 60], steps: 3 }, ...asked });
 			assert.deepStrictEqual([exitCode, report.ok, report.poses?.map(pose => [pose.spin, pose.ok])], [1, false, [[0, true], [30, true], [60, true]]], JSON.stringify(asked));
 			const [into, out] = report.limits!;
 			assert.ok(enters - into.okUntil! > 0 && enters - into.okUntil! <= 0.01 && out.okFrom! - leaves > 0 && out.okFrom! - leaves <= 0.01, JSON.stringify(report.limits));
 			assert.deepStrictEqual([into.interferences, out.interferences, report.least?.map(least => [least.a, least.b, least.distance])], [[{ a: 'blade', b: 'post' }], [{ a: 'blade', b: 'post' }], [['blade', 'post', 0]]]);
 		}
-		// Asked for no gap, the poses say all there is.
-		const unasked = await run({ check: 'blade.world.json', vary: { spin: [0, 60], steps: 3 } });
-		assert.deepStrictEqual([unasked.exitCode, unasked.report.limits, unasked.report.least, unasked.report.refined], [0, undefined, undefined, undefined]);
 	});
 
 	test('the least gap of a lid that passes a plug is found between the poses (criterion 37)', async () => {
@@ -161,10 +160,28 @@ suite('BaseHalf worlds: what lies between the poses, by the command (D172)', fun
 		assert.ok((report.refined?.builds ?? 0) > 0 && (report.refined?.builds ?? 0) <= 18, JSON.stringify(report.refined));
 	});
 
-	test('a vary whose poses are all ok and that asks for no gaps prints the same bytes as before (criterion 38)', async () => {
+	test('a vary whose poses are all ok, that asks for no gaps, and between whose poses nothing is found prints the same bytes as before, though the lid is searched against the base and the stop (criterion 38)', async () => {
 		const result = await runBaseHalfWorldCommand(JSON.stringify({ check: 'hinge.world.json', vary: { open: [0, 45], steps: 4 } }), folder);
 		assert.strictEqual(result.exitCode, 0);
 		assert.strictEqual(JSON.stringify(result.output), '{"ok":true,"objects":[{"name":"base","steps":[{"name":"body","state":"built"}],"volume":12000,"area":3800,"centre":[20,15,5],"box":{"min":[0,0,0],"max":[40,30,10]},"faces":6,"closed":true,"pieces":1},{"name":"lid","steps":[{"name":"plate","state":"built"}],"volume":2400,"area":2680,"centre":[20,15,11],"box":{"min":[0,0,10],"max":[40,30,12]},"faces":6,"closed":true,"pieces":1},{"name":"stop","steps":[{"name":"bar","state":"built"}],"volume":1120,"area":1312,"centre":[20,32,26],"box":{"min":[10,31,12],"max":[30,33,40]},"faces":6,"closed":true,"pieces":1}],"interferences":[],"poses":[{"open":0,"ok":true,"interferences":[]},{"open":15,"ok":true,"interferences":[]},{"open":30,"ok":true,"interferences":[]},{"open":45,"ok":true,"interferences":[]}]}');
+	});
+
+	test('the pairs that move are measured at most 1,000 times at the poses, the work between them takes at most 400 builds, and the report says what was left (criterion 44)', async () => {
+		// A block that slides along x past posts 1.5 beside its way, which it never touches.
+		const slider = (posts: readonly number[]) => `{ "world": 1, "parameters": { "slide": 0 }, "objects": [
+			{ "name": "slider", "at": ["slide", 0, 0], "steps": [ { "name": "body", "do": "box", "from": [-1, -1, 0], "to": [1, 1, 2] } ] },
+			${posts.map((x, index) => `{ "name": "post${index + 1}", "steps": [ { "name": "rod", "do": "cylinder", "from": [${x}, 3, 0], "to": [${x}, 3, 2], "radius": 0.5 } ] }`).join(',\n')} ] }`;
+		await fs.writeFile(join(folder, 'six.world.json'), slider([10, 25, 40, 55, 70, 85]));
+		await fs.writeFile(join(folder, 'thirty.world.json'), slider(Array.from({ length: 30 }, (_, index) => Number((2 + index * 3.3).toFixed(1)))));
+		// Six pairs at 200 poses would be 1,200 gaps: five pairs are measured, the five whose boxes come nearest at the first pose.
+		const six = await run({ check: 'six.world.json', vary: { slide: [0, 100], steps: 200 } });
+		assert.deepStrictEqual([six.exitCode, six.report.ok, six.report.limits, six.report.least, six.report.refined?.unsearched, six.report.refined?.unrefined], [0, true, undefined, undefined, 1, undefined]);
+		// Thirty pairs at 11 poses are measured, and each is searched where it comes nearest, until the 400 builds are spent.
+		const thirty = await run({ check: 'thirty.world.json', vary: { slide: [0, 100], steps: 11, within: 0.01 } });
+		assert.deepStrictEqual([thirty.exitCode, thirty.report.ok, thirty.report.limits, thirty.report.least, thirty.report.refined?.builds, thirty.report.refined?.unsearched], [0, true, undefined, undefined, 400, undefined]);
+		assert.ok((thirty.report.refined?.unrefined ?? 0) > 0, JSON.stringify(thirty.report.refined));
+		await fs.rm(join(folder, 'six.world.json'));
+		await fs.rm(join(folder, 'thirty.world.json'));
 	});
 
 	test('the limit of a size at which a step fails says the step, and within is refused out of its range', async () => {

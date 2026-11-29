@@ -338,8 +338,8 @@ the other half of the screen writes files; BaseHalf's own engines build,
 check, picture, and run them from a command; and a person sees the same on a
 card and in its view. A part is a solid, a board is a board with its copper,
 and a board with a microcontroller runs its firmware.
-The owning specifications are [worlds](specs/worlds.md) (D161, D172, D174),
-[boards](specs/boards.md) (D162, D166), and
+The owning specifications are [worlds](specs/worlds.md) (D161, D172, D174,
+D176), [boards](specs/boards.md) (D162, D166, D176), and
 [running a board](specs/board-running.md) (D163, D164, D165, D168, D170).
 
 Done means:
@@ -385,7 +385,11 @@ stops being `ok` and two parts touch, and the least gap of a pair along
 the way, which finds a part that passes through another between two poses
 (D172). The space two parts share is measured also where the hole of one
 is tangent to a face of the other, with BaseHalf's patch of the kernel's
-boolean (D174).
+boolean (D174). After a trial of an agent, a `vary` searches every pair of
+parts that move to each other, named or not, and finds the one that passes
+through another between two poses; a report names the part of a board
+that meets another object, and the leads of a through-hole part stand out
+under the board (D176).
 Not started, each with its own part of a specification first: the lines
 of a bus moved bit by bit and a part on the SPI bus, the traffic of a bus
 and text and voltages given in the board view, the currents of a run in

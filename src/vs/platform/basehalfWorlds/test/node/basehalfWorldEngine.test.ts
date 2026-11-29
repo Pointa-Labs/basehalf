@@ -5,12 +5,13 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BaseHalfWorldBuilder, baseHalfWorldReport, IBaseHalfWorldBuild } from '../../common/basehalfWorldBuilder.js';
+import { BaseHalfWorldBuilder, IBaseHalfWorldBuild } from '../../common/basehalfWorldBuilder.js';
 import { baseHalfWorldFaceNameText } from '../../common/basehalfWorldFaceNames.js';
 import { IBaseHalfWorld } from '../../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelModule } from '../../common/basehalfWorldKernelModule.js';
 import { drawBaseHalfWorldPicture } from '../../common/basehalfWorldPicture.js';
 import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
+import { baseHalfWorldReport } from '../../common/basehalfWorldReport.js';
 import { loadBaseHalfWorldKernel } from '../../node/basehalfWorldKernelLoader.js';
 import { enclosureWorld } from '../common/basehalfWorldTestWorlds.js';
 

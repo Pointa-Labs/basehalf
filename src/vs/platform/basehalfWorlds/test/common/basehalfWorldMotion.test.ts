@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BaseHalfWorldMotionBuild, baseHalfWorldMotionWithin, findBaseHalfWorldMotion, IBaseHalfWorldMotion, IBaseHalfWorldMotionPose } from '../../common/basehalfWorldMotion.js';
+import { BaseHalfWorldMotionBuild, baseHalfWorldKeepPlaces, baseHalfWorldMotionWithin, findBaseHalfWorldMotion, IBaseHalfWorldMotion, IBaseHalfWorldMotionPose, IBaseHalfWorldMotionStanding } from '../../common/basehalfWorldMotion.js';
 
 /**
  * What lies between the poses of a `vary` (docs/specs/worlds.md, "Between
@@ -22,6 +22,8 @@ suite('BaseHalf worlds: what lies between the poses of a vary (D172)', () => {
 		readonly gap: (value: number) => number;
 		readonly shares?: (value: number) => boolean;
 		readonly still?: boolean;
+		/** Whether its least was asked for; a pair that nobody asked about is searched for a pass alone. */
+		readonly asked?: boolean;
 	}
 
 	interface IRun {
@@ -50,7 +52,7 @@ suite('BaseHalf worlds: what lies between the poses of a vary (D172)', () => {
 			};
 		};
 		const poses: IBaseHalfWorldMotionPose[] = values.map(value => ({ value, ...state(value), gaps: pairs.map(pair => gapOf(pair, value)) }));
-		const motion = await findBaseHalfWorldMotion({ poses, pairs: pairs.map(({ a, b, still }) => ({ a, b, still: still ?? false })), within, most: options.most }, build);
+		const motion = await findBaseHalfWorldMotion({ poses, pairs: pairs.map(({ a, b, still, asked }) => ({ a, b, still: still ?? false, ...(asked !== undefined ? { asked } : {}) })), within, most: options.most }, build);
 		return { motion, built };
 	}
 
@@ -67,7 +69,8 @@ suite('BaseHalf worlds: what lies between the poses of a vary (D172)', () => {
 
 	test('a limit is found by halving to within, on its grid, and where two that share space beyond it touch', async () => {
 		const { motion, built } = await run([lidAndStop], steps(0, 90, 7), 0.01);
-		assert.deepStrictEqual(motion.limits, [{ value: 53.13, ok: 'until', wrong: { interferences: [{ a: 'lid', b: 'stop' }], failed: [] } }]);
+		// What is wrong is told as it is at the first value where the two touch.
+		assert.deepStrictEqual(motion.limits, [{ value: 53.13, ok: 'until', wrong: { interferences: [{ a: 'lid', b: 'stop' }], failed: [] }, wrongAt: 53.14 }]);
 		assert.ok(touch - 53.13 > 0 && touch - 53.13 <= 0.01, `${touch}`);
 		// Each value is built once and lies on the grid of 0.01, and the halving of 15 to 0.01 takes 11 builds.
 		assert.deepStrictEqual([built.length, new Set(built).size, built.every(value => onGrid(value, 0.01)), motion.builds], [11, 11, true, 11]);
@@ -82,7 +85,7 @@ suite('BaseHalf worlds: what lies between the poses of a vary (D172)', () => {
 		// A step that fails for values above 3.217.
 		const fails = (value: number) => value > 3.217 ? 'shell: corners: The engine could not round the edge.' : undefined;
 		const failing = await run([], steps(0, 10, 11), 0.001, { fails });
-		assert.deepStrictEqual(failing.motion.limits, [{ value: 3.217, ok: 'until', wrong: { interferences: [], failed: ['shell: corners: The engine could not round the edge.'] } }]);
+		assert.deepStrictEqual(failing.motion.limits, [{ value: 3.217, ok: 'until', wrong: { interferences: [], failed: ['shell: corners: The engine could not round the edge.'] }, wrongAt: 3.218 }]);
 		// A lid that lies on its base touches it all the way, and shares space with it from 12.5 on.
 		const lying = await run([{ a: 'base', b: 'lid', gap: () => 0, shares: value => value > 12.5 }], steps(0, 30, 4), 0.01);
 		assert.deepStrictEqual(lying.motion.limits.map(limit => [limit.value, limit.ok, limit.wrong.interferences]), [[12.5, 'until', [{ a: 'base', b: 'lid' }]]]);
@@ -122,6 +125,25 @@ suite('BaseHalf worlds: what lies between the poses of a vary (D172)', () => {
 		assert.deepStrictEqual([grazing.motion.limits, grazing.motion.passes, grazing.motion.least.map(least => [least.value, least.distance])], [[], 0, [[19.99, 0]]]);
 	});
 
+	test('of a pair that nobody asked about only a pass is told, with its limits and where the two first touch (D176)', async () => {
+		// The blade above, which nobody named: the pass is found as for a pair that was named, and told with the value where they first touch.
+		const blade: IPairOfFunctions = { a: 'blade', b: 'post', gap: value => Math.max(0, 2 * Math.abs(value - 20) - 1), shares: value => 2 * Math.abs(value - 20) - 1 < -0.1, asked: false };
+		const passing = await run([blade], steps(0, 60, 3), 0.01);
+		assert.deepStrictEqual([passing.motion.passes, passing.motion.limits.map(limit => [limit.value, limit.ok, limit.wrongAt]), passing.motion.least.map(least => [least.pair, least.value, least.distance])],
+			[1, [[19.49, 'until', 20], [20.51, 'from', 20]], [[0, 19.5, 0]]]);
+		// Two that only touch between two poses, two that only come near, and two that touch at a pose: nothing is told, not even their least.
+		const grazing = await run([{ a: 'blade', b: 'post', gap: value => Math.max(0, 2 * Math.abs(value - 20) - 0.03), shares: () => false, asked: false }], steps(0, 60, 3), 0.01);
+		const near = await run([{ a: 'lid', b: 'plug', gap: value => 0.5 + 0.001 * (value - 46.187) ** 2, asked: false }], steps(0, 90, 7), 0.01);
+		const lying = await run([{ a: 'base', b: 'lid', gap: value => Math.max(0, 10 - value), shares: () => false, asked: false }], steps(0, 30, 4), 0.01);
+		assert.deepStrictEqual([grazing.motion, near.motion.least, near.motion.limits, lying.motion.least, lying.motion.builds].map(each => JSON.stringify(each)),
+			[JSON.stringify({ limits: [], least: [], passes: 0, builds: grazing.motion.builds, unrefined: 0 }), '[]', '[]', '[]', '0']);
+		// The search of a pair nobody asked about takes its builds as a named one does.
+		assert.ok(near.motion.builds > 0 && near.motion.builds <= 18, `${near.motion.builds}`);
+		// Beside a named pair, the named pair's least is told and the other's not.
+		const both = await run([{ a: 'lid', b: 'plug', gap: value => 0.5 + 0.001 * (value - 46.187) ** 2 }, { a: 'lid', b: 'post', gap: value => 3 + value, asked: false }], steps(0, 90, 7), 0.01);
+		assert.deepStrictEqual(both.motion.least.map(least => least.pair), [0]);
+	});
+
 	test('a pair that does not move takes no build, and the work takes at most the builds it is given', async () => {
 		const still = await run([{ a: 'pcb', b: 'base', gap: () => 0.4, still: true }], steps(0, 90, 7), 0.01);
 		assert.deepStrictEqual([still.motion.builds, still.motion.least.map(least => [least.value, least.distance])], [0, [[0, 0.4]]]);
@@ -130,6 +152,24 @@ suite('BaseHalf worlds: what lies between the poses of a vary (D172)', () => {
 		const spent = await run([{ a: 'lid', b: 'plug', gap }], steps(0, 100, 11), 0.01, { most: 3 });
 		assert.deepStrictEqual([spent.motion.builds, spent.built.length, spent.motion.unrefined], [3, 3, 2]);
 		assert.ok(spent.motion.least[0].distance <= 0.5, JSON.stringify(spent.motion.least));
+	});
+
+	test('two objects keep their places where both are made the same and the one is turned and moved to the other the same way at every pose (D176)', () => {
+		// An object moved by `at` and then turned about x by an angle, about the line through [0, 35, 30], as an object of a world with
+		// `at` and `turn` stands: as a matrix by rows.
+		const turned = (angle: number, at: readonly number[] = [0, 0, 0]): number[] => {
+			const [c, s] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+			const [y, z] = [35, 30];
+			return [1, 0, 0, at[0], 0, c, -s, c * at[1] - s * at[2] + y - c * y + s * z, 0, s, c, s * at[1] + c * at[2] + z - s * y - c * z];
+		};
+		const pose = (lid: number[], window: number[], made = 'pane'): ReadonlyMap<string, IBaseHalfWorldMotionStanding | undefined> => new Map([['lid', { made: 'plate', matrix: lid }], ['window', { made, matrix: window }], ['base', { made: 'box', matrix: turned(0) }]]);
+		const along = [0, 30, 60].map(angle => pose(turned(angle), turned(angle, [0, 1, 2])));
+		assert.deepStrictEqual([baseHalfWorldKeepPlaces(along, 'lid', 'window'), baseHalfWorldKeepPlaces(along, 'lid', 'base'), baseHalfWorldKeepPlaces(along, 'base', 'base')], [true, false, true]);
+		// The window on a hinge of its own, a window made otherwise at one pose, and one that is not built at one pose: they move to each other.
+		const ownHinge = [0, 30, 60].map(angle => pose(turned(angle), turned(angle / 2, [0, 1, 2])));
+		const remade = [0, 30, 60].map(angle => pose(turned(angle), turned(angle, [0, 1, 2]), angle === 30 ? 'wider pane' : 'pane'));
+		const unbuilt = [...along.slice(0, 2), new Map([['lid', { made: 'plate', matrix: turned(60) }], ['window', undefined]])];
+		assert.deepStrictEqual([baseHalfWorldKeepPlaces(ownHinge, 'lid', 'window'), baseHalfWorldKeepPlaces(remade, 'lid', 'window'), baseHalfWorldKeepPlaces(unbuilt, 'lid', 'window')], [false, false, false]);
 	});
 
 	test('how finely, when vary does not say: the largest power of ten that is at most a thousandth of the range', () => {
