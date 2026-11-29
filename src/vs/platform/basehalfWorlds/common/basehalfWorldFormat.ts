@@ -254,6 +254,8 @@ export interface IBaseHalfWorld {
 	readonly drives?: readonly IBaseHalfWorldDrive[];
 	readonly senses?: readonly IBaseHalfWorldSense[];
 	readonly controls?: readonly IBaseHalfWorldControl[];
+	/** The points of objects that leave a trail while the world runs (docs/specs/world-running.md, "Trails"). Nothing while the file has none. */
+	readonly trails?: readonly IBaseHalfWorldTrail[];
 	/**
 	 * The file's own parameters that are written as expressions, by name, in
 	 * the order of the file, each as its text: those a run works out again
@@ -307,6 +309,38 @@ export interface IBaseHalfWorldSense extends IBaseHalfWorldRunEntry {
 export interface IBaseHalfWorldControl extends IBaseHalfWorldRunEntry {
 	readonly object: string;
 	readonly part: IBaseHalfWorldBoardPart;
+}
+
+/** A number of a world file as it is written: a number, or the text of an expression. */
+export type BaseHalfWorldWritten = number | string;
+
+/** Three numbers of a world file as they are written. */
+export type BaseHalfWorldWritten3 = readonly [BaseHalfWorldWritten, BaseHalfWorldWritten, BaseHalfWorldWritten];
+
+/**
+ * Where an object stands, as its file writes it: its `at`, its `rotate`, and
+ * each `turn` about a line, with each number as it is written, so that a run
+ * works it out again at the joints' values (docs/specs/world-running.md,
+ * "Trails"). An axis written as `"x"` is its direction.
+ */
+export interface IBaseHalfWorldWrittenPlacement {
+	readonly at: BaseHalfWorldWritten3;
+	readonly rotate: BaseHalfWorldWritten3;
+	readonly turns: readonly { readonly at: BaseHalfWorldWritten3; readonly axis: BaseHalfWorldWritten3; readonly angle: BaseHalfWorldWritten }[];
+}
+
+/**
+ * A trail (docs/specs/world-running.md, "Trails"): the path that a point of
+ * an object leaves while a joint moves forward, or while a condition of the
+ * joints holds; with where the object stands as its file writes it.
+ */
+export interface IBaseHalfWorldTrail extends IBaseHalfWorldRunEntry {
+	readonly object: string;
+	/** The point, in the object's own coordinates: those its placement moves. */
+	readonly point: BaseHalfWorldVec3;
+	/** While what it is made: a joint of the file that moves forward, or a condition of the joints that holds, as the file writes it. */
+	readonly while: { readonly is: 'joint'; readonly joint: string } | { readonly is: 'condition'; readonly condition: string };
+	readonly placement: IBaseHalfWorldWrittenPlacement;
 }
 
 /** What is wrong with a world file, at one place of it. */

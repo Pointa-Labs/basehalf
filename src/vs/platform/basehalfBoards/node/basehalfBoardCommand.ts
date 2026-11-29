@@ -20,7 +20,7 @@ import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
-import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, baseHalfBoardClockEdges, IBaseHalfBoardPress, IBaseHalfBoardSend, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, IBaseHalfBoardPress, IBaseHalfBoardSend, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
 import { gatherBaseHalfWorldShared } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_NOTHING_TO_RUN, BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles, readBaseHalfBoardNetlists } from '../common/basehalfBoardRunFiles.js';
@@ -47,7 +47,7 @@ type Request =
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly IBaseHalfBoardSend[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly IBaseHalfBoardSend[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined; readonly every: number | undefined };
 
 class RequestError extends Error { }
 
@@ -69,7 +69,7 @@ const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
-	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog', 'set', 'ambient']
+	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog', 'set', 'ambient', 'every']
 };
 
 function pictureName(out: unknown): string {
@@ -183,8 +183,13 @@ function parseRequest(argument: string): Request {
 		if (ambient !== undefined && (typeof ambient !== 'number' || !(ambient >= BASEHALF_BOARD_AMBIENT_LEAST && ambient <= BASEHALF_BOARD_AMBIENT_MOST))) {
 			throw new RequestError(`"ambient" is the temperature of the air around the board in degrees Celsius, from ${BASEHALF_BOARD_AMBIENT_LEAST} to ${BASEHALF_BOARD_AMBIENT_MOST}, such as 40; it is ${BASEHALF_BOARD_AMBIENT} unless given.`);
 		}
+		// The time between two samples of a body's temperature, as for the joints of a world (docs/specs/world-running.md, "In a board's report: heat").
+		const every = fields['every'];
+		if (every !== undefined && !(typeof every === 'number' && every >= 0.001 && Math.abs(every * 1000 - Math.round(every * 1000)) < 1e-9 && every <= time)) {
+			throw new RequestError('"every" is the time between two samples of a body\'s temperature in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; it is 0.1 unless given.');
+		}
 		const sent = serial.map(one => ({ at: one.at, text: one.text, ...typeof one.pin === 'string' ? { pin: one.pin } : {} }));
-		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient };
+		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined };
 	}
 	const out = fields['out'];
 	if (kind === 'export') {
@@ -463,7 +468,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			firmware = read.bytes;
 		}
 		try {
-			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial, analog: request.analog }, { netlists, watch: request.watch, ambient: request.ambient });
+			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial, analog: request.analog }, { netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST });
 			return { exitCode: ran.ok ? 0 : 1, output: ran };
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };

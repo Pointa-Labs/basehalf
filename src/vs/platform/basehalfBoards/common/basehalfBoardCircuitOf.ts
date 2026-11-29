@@ -10,8 +10,8 @@ import { baseHalfBoardElectricalOf } from './basehalfBoardRatings.js';
 /**
  * The circuit of a board (docs/specs/board-running.md, "The circuit"): its
  * parts that have a model, each with the net of every pin the model knows,
- * as the file's nets give them, and for a board with a supply the figures
- * its currents take. The copper is no part of it. A board whose figures
+ * as the file's nets give them, for a board with a supply the figures its
+ * currents take, and the bodies its heaters heat. The copper is no part of it. A board whose figures
  * cannot be read has none here: `baseHalfBoardElectricalOf` says why, and a
  * run of it is refused.
  */
@@ -49,5 +49,6 @@ export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCir
 		parts.push({ name: part.name, model, nodes });
 	}
 	const electrical = baseHalfBoardElectricalOf(board).electrical;
-	return { parts, nets: board.nets.map(net => net.name), ...electrical ? { electrical } : {} };
+	// The bodies its heaters heat and its thermistors read (docs/specs/world-running.md, "Bodies").
+	return { parts, nets: board.nets.map(net => net.name), ...electrical ? { electrical } : {}, ...board.bodies ? { bodies: board.bodies } : {} };
 }

@@ -225,7 +225,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		await fs.writeFile(join(folder, 'cut.hex'), TINY_FIRMWARE.split('\n').slice(0, 3).join('\n'));
 		assert.strictEqual(await error({ run: 'tiny.board.json', firmware: 'cut.hex' }), 'The firmware cut.hex is cut: it has no last record.');
 		assert.strictEqual(await error({ run: 'tiny.board.json', firmware: 'tiny.hex', press: [{ part: 'R3', at: 0, for: 1 }] }), '"R3" is no button of the board: a part that is pressed has the model "button".');
-		assert.strictEqual(await error({ run: 'tiny.board.json', firmware: 'tiny.hex', for: 61 }), '"for" is how long the board runs, in seconds of the microcontroller\'s own time: more than 0 and at most 60.');
+		assert.strictEqual(await error({ run: 'tiny.board.json', firmware: 'tiny.hex', for: 601 }), '"for" is how long the board runs, in seconds of the microcontroller\'s own time: more than 0 and at most 600.');
 		// A program larger than the chip's memory.
 		await fs.writeFile(join(folder, 'large.hex'), ':020000040001F9\n:0100000042BD\n:00000001FF\n');
 		assert.strictEqual(await error({ run: 'tiny.board.json', firmware: 'large.hex' }), 'The firmware is 65537 bytes, and the program memory of an attiny85 holds 8192.');
@@ -245,7 +245,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 			[['parts[0].model.clock', '"clock" is missing.']]);
 		assert.deepStrictEqual(await errorsOf('{ "name": "U1", "footprint": "soic8", "at": [0, 0], "model": "esp32" }'),
 			// The models of the actuators and of the parts a world senses are among them (D182).
-			[['parts[0].model', '"model" is what the part does in the circuit: one of "supply", "regulator", "resistor", "led", "button", "clock", "reset", "logic", "i2c", "atmega328p", "attiny85", "atmega2560", "motor", "bridge", "stepper", "servo", "mosfet", "potentiometer", "encoder", or an object with "is" and what that model takes.']]);
+			[['parts[0].model', '"model" is what the part does in the circuit: one of "supply", "regulator", "resistor", "led", "button", "clock", "reset", "logic", "i2c", "atmega328p", "attiny85", "atmega2560", "motor", "bridge", "stepper", "servo", "mosfet", "potentiometer", "encoder", "heater", "thermistor", or an object with "is" and what that model takes.']]);
 		const two = '{ "name": "U1", "footprint": "soic8", "at": [-5, 0], "pins": { "VCC": 8, "GND": 4 }, "model": { "is": "attiny85", "clock": 8000000 } }, { "name": "U2", "footprint": "soic8", "at": [5, 0], "pins": { "VCC": 8, "GND": 4 }, "model": { "is": "attiny85", "clock": 8000000 } }';
 		assert.deepStrictEqual(await errorsOf(two), [['parts[1].model', 'A board is run with one microcontroller, and "U1" is one already.']]);
 	});

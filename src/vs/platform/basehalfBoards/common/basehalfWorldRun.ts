@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
-import { IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldSense } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldSense, IBaseHalfWorldTrail } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailNow, baseHalfWorldWrittenPlace } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
 import { baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
@@ -37,7 +38,7 @@ export interface IBaseHalfWorldRunOptions {
 	readonly serialMost?: number;
 	/** The air around every board, in degrees Celsius. */
 	readonly ambient?: number;
-	/** The time between two samples of a joint in the report, in seconds: a whole number of milliseconds, 0.1 unless given. */
+	/** The time between two samples of a joint, and of a body of a board, in the report, in seconds: a whole number of milliseconds, 0.1 unless given. */
 	readonly every?: number;
 }
 
@@ -79,6 +80,8 @@ export interface IBaseHalfWorldRunReport {
 	readonly every: number;
 	readonly joints: Readonly<Record<string, IBaseHalfWorldRunJoint>>;
 	readonly senses?: Readonly<Record<string, IBaseHalfWorldRunSense>>;
+	/** Each trail by its object, for a world with trails (docs/specs/world-running.md, "Trails"). */
+	readonly trails?: Readonly<Record<string, IBaseHalfWorldRunTrail>>;
 	readonly presses?: readonly { readonly part: string; readonly at: number; readonly changed: boolean }[];
 	readonly boards: Readonly<Record<string, IBaseHalfBoardRunReport>>;
 	readonly findings: readonly IBaseHalfWorldRunFinding[];
@@ -86,6 +89,8 @@ export interface IBaseHalfWorldRunReport {
 }
 
 export const BASEHALF_WORLD_RUN_NOT_MODELLED = 'What moves has no mass, force, or friction: a motor turns at the speed its voltage and its time constant give, a joint stops at its ends, and a drive slips only where it says so. A sense is a condition of joints, not of bodies that touch. The heat of motors and drivers, a stepper\'s coils and its torque, and wires between boards are not modelled.';
+/** What a world with trails does not model of them, after the rest. */
+export const BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS = 'A trail is the path of a point: what it lays, its width, its height, and the solid it makes, are not modelled.';
 
 /** A joint that stands still for this long, in seconds, has ended its move. */
 const REST = 0.01;
@@ -119,6 +124,10 @@ export interface IBaseHalfWorldRunner {
 	readonly senses: ReadonlyMap<string, boolean | number>;
 	/** What the world found so far, in the order it was found: its own; a board's are its runner's. */
 	readonly findings: readonly IBaseHalfWorldRunFinding[];
+	/** The objects that leave a trail, in the order of the file's trails (docs/specs/world-running.md, "Trails"). */
+	readonly trails: readonly string[];
+	/** A trail's path so far, by its object: the polylines kept with the stretch being made, its length, and whether it is being made now. */
+	trail(object: string): IBaseHalfWorldRunTrailNow | undefined;
 	report(): IBaseHalfWorldRunReport;
 }
 
@@ -178,6 +187,18 @@ interface IDrive {
 	readonly joint: IJoint;
 	readonly per: number;
 	readonly slips: boolean;
+}
+
+/** A trail while the world runs: what it reads, and its path. */
+interface ITrail {
+	readonly trail: IBaseHalfWorldTrail;
+	readonly path: BaseHalfWorldTrailPath;
+	/** The joints it reads: of its object's placement, the parameters worked out for it, and its `while`. */
+	readonly reads: readonly IJoint[];
+	/** For a trail made while a joint moves forward: that joint; the time it last moved forward in the stretch being made; and the points of the way since, which are the trail where it moves forward again within 10 ms. */
+	readonly feed: IJoint | undefined;
+	last: number | undefined;
+	pending: BaseHalfWorldVec3[];
 }
 
 /**
@@ -283,6 +304,29 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			}
 		}
 	}
+	// The trails (docs/specs/world-running.md, "Trails"): each reads the joints of its object's placement, and those of its
+	// `while`, directly or through the parameters worked out from them.
+	const trails: ITrail[] = [];
+	for (const trail of world.trails ?? []) {
+		const placement = trail.placement;
+		const texts = [...placement.at, ...placement.rotate, ...placement.turns.flatMap(turn => [...turn.at, ...turn.axis, turn.angle]), ...trail.while.is === 'condition' ? [trail.while.condition] : []]
+			.filter((written): written is string => typeof written === 'string');
+		const reads = new Set<IJoint>();
+		for (const text of texts) {
+			for (const used of baseHalfWorldExpressionNames(text)) {
+				for (const joint of joints.has(used) ? [used] : [...fromJoints.get(used) ?? []]) {
+					reads.add(joints.get(joint)!);
+				}
+			}
+		}
+		// A trail whose joint is none, as a parameter that no drive moves and that has no range, is never made.
+		const feed = trail.while.is === 'joint' ? joints.get(trail.while.joint) : undefined;
+		if (feed) {
+			reads.add(feed);
+		}
+		trails.push({ trail, path: new BaseHalfWorldTrailPath(), reads: [...reads], feed, last: undefined, pending: [] });
+	}
+
 	// The joints the report says: those the drives move and those the senses read, in the order of the file's parameters.
 	const reported = [...world.parameters.keys()].filter(name => joints.has(name) && ([...drives.values()].some(list => list.some(drive => drive.joint.name === name)) || joints.get(name)!.senses.length > 0));
 
@@ -414,6 +458,64 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		}
 		return moved;
 	};
+	/** The parameters as they stand now, worked out at a trail's point, in the words of what cannot be. */
+	const trailLookup = <T>(entry: ITrail, work: (lookup: (name: string) => number | undefined) => T): T => {
+		try {
+			return work(parameterNow(new Map()));
+		} catch (error) {
+			if (error instanceof BaseHalfWorldExpressionError) {
+				throw new BaseHalfWorldRunError(`${entry.trail.path}: the trail of "${entry.trail.object}" cannot be worked out at ${[...joints.values()].map(joint => `${joint.name} = ${value(joint.value)}`).join(', ')}: ${error.message}.`);
+			}
+			throw error;
+		}
+	};
+	/** Where a trail's point is, with the joints as they stand: where its object's placement puts it. */
+	const trailPoint = (entry: ITrail): BaseHalfWorldVec3 => trailLookup(entry, lookup =>
+		baseHalfWorldWrittenPlace(entry.trail.placement, written => typeof written === 'number' ? written : evaluateBaseHalfWorldExpression(written, lookup))(entry.trail.point));
+	/**
+	 * A trail after the joints it reads moved at a time, by how far each moved
+	 * (docs/specs/world-running.md, "Trails"). One made while a condition holds
+	 * goes on where it holds. One made while a joint moves forward goes on at
+	 * each forward move of that joint, with the way since the one before where
+	 * that was 10 ms ago or less; a move back, or a longer pause, ends it.
+	 */
+	const updateTrail = (entry: ITrail, moved: ReadonlyMap<IJoint, number>, at: number) => {
+		const path = entry.path;
+		const made = entry.trail.while;
+		if (made.is === 'condition') {
+			if (trailLookup(entry, lookup => evaluateBaseHalfWorldCondition(made.condition, lookup))) {
+				path.add(trailPoint(entry));
+			} else {
+				path.end();
+			}
+			return;
+		}
+		if (!entry.feed) {
+			return;
+		}
+		const by = moved.get(entry.feed) ?? 0;
+		const within = path.open && entry.last !== undefined && at - entry.last <= REST;
+		if (by > 0) {
+			if (within) {
+				for (const point of entry.pending) {
+					path.add(point);
+				}
+			} else {
+				path.end();
+			}
+			entry.pending = [];
+			path.add(trailPoint(entry));
+			entry.last = at;
+		} else if (by < 0 || (path.open && !within)) {
+			// A move back, as a retraction, or a pause: the stretch ended at the last forward move, and the way since is travel.
+			path.end();
+			entry.pending = [];
+			entry.last = undefined;
+		} else if (path.open) {
+			entry.pending.push(trailPoint(entry));
+		}
+	};
+
 	const closeMove = (joint: IJoint) => {
 		const move = joint.moving;
 		if (!move) {
@@ -453,8 +555,20 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				holding = drive;
 			}
 		}
+		const moved = new Map<IJoint, number>();
 		for (const drive of linked) {
-			moveJoint(drive.joint, allowed * drive.per, at);
+			const by = moveJoint(drive.joint, allowed * drive.per, at);
+			if (by !== 0) {
+				moved.set(drive.joint, by);
+			}
+		}
+		// A trail takes its point once every joint the actuator moves has moved.
+		if (moved.size > 0) {
+			for (const entry of trails) {
+				if (entry.reads.some(joint => moved.has(joint))) {
+					updateTrail(entry, moved, at);
+				}
+			}
 		}
 		// A stepper that is held loses the step, found once, at the first; a motor or a servo is found at the end of the
 		// step, where it is driven against the end, which one that coasts into it is not.
@@ -476,13 +590,19 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	const boards = given.map((board, index) => ({
 		object: board.object,
 		runner: startBaseHalfBoardRun(board.circuit, board.firmware, makeChip, {
-			serialMost: options.serialMost, netlists: board.netlists, ambient: options.ambient,
+			serialMost: options.serialMost, netlists: board.netlists, ambient: options.ambient, every,
 			world: { move: (part, by, at) => move(index, part, by, at) }
 		})
 	}));
-	// At the start every sense is worked out from the joints as the file has them, before anything runs.
+	// At the start every sense is worked out from the joints as the file has them, before anything runs, and so is a trail
+	// made while a condition holds.
 	for (const entry of senses) {
 		update(entry, 0);
+	}
+	for (const entry of trails) {
+		if (entry.trail.while.is === 'condition') {
+			updateTrail(entry, new Map(), 0);
+		}
 	}
 	const sample = () => {
 		for (const name of reported) {
@@ -562,14 +682,21 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				senseReport[name] = { is: 'cycles', end: value(entry.last as number), edges: entry.edges };
 			}
 		}
+		// A stretch that goes on to the end ends there; the way after the last forward move of a feed is no part of it.
+		const trailReport: Record<string, IBaseHalfWorldRunTrail> = {};
+		for (const entry of trails) {
+			entry.pending = [];
+			trailReport[entry.trail.object] = entry.path.report();
+		}
 		const ok = findings.length === 0 && Object.values(boardReports).every(board => board.ok);
 		return {
 			ok, ran, every,
 			joints: jointReport,
 			...senses.length > 0 ? { senses: senseReport } : {},
+			...trails.length > 0 ? { trails: trailReport } : {},
 			boards: boardReports,
 			findings: [...findings],
-			notModelled: BASEHALF_WORLD_RUN_NOT_MODELLED
+			notModelled: trails.length > 0 ? `${BASEHALF_WORLD_RUN_NOT_MODELLED} ${BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS}` : BASEHALF_WORLD_RUN_NOT_MODELLED
 		};
 	};
 
@@ -617,6 +744,12 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		},
 		get findings() {
 			return [...findings];
+		},
+		trails: trails.map(entry => entry.trail.object),
+		trail: object => {
+			const entry = trails.find(each => each.trail.object === object);
+			const made = entry?.trail.while;
+			return entry && entry.path.now(made?.is === 'condition' ? entry.path.open : entry.path.open && entry.last !== undefined && time - entry.last <= REST);
 		},
 		report: () => reportedRun ??= report()
 	};

@@ -105,7 +105,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 
 	test('a world of a later format is not read', () => {
 		assert.deepStrictEqual(errors('{ "world": 2, "objects": [], "later": true }').map(error => error.message),
-			['"later" is not a field here. The fields are "world", "shared", "parameters", "objects", "drives", "senses", "controls".', 'This world was written for a later BaseHalf (version 2 of the format); this one reads version 1.']);
+			['"later" is not a field here. The fields are "world", "shared", "parameters", "objects", "drives", "senses", "controls", "trails".', 'This world was written for a later BaseHalf (version 2 of the format); this one reads version 1.']);
 		assert.deepStrictEqual(errors('{ "objects": [] }')[0].message, 'A world file says its version: "world": 1.');
 	});
 

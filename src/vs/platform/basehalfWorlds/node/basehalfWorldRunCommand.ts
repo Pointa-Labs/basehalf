@@ -11,7 +11,7 @@ import { readBaseHalfBoardFirmware } from '../../basehalfBoards/common/basehalfB
 import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../../basehalfBoards/common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../../basehalfBoards/common/basehalfBoardReader.js';
-import { BASEHALF_BOARD_RUN_LONGEST } from '../../basehalfBoards/common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST } from '../../basehalfBoards/common/basehalfBoardRun.js';
 import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles, readBaseHalfBoardNetlists } from '../../basehalfBoards/common/basehalfBoardRunFiles.js';
 import { BaseHalfWorldRunError, IBaseHalfWorldRunBoard, runBaseHalfWorld } from '../../basehalfBoards/common/basehalfWorldRun.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
@@ -198,6 +198,6 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		}
 		return { board, at: one.at, text: one.text };
 	});
-	const report = runBaseHalfWorld(world, boards, engine.chip, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent }, { ambient: ambient as number | undefined, every: every as number | undefined });
+	const report = runBaseHalfWorld(world, boards, engine.chip, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent }, { ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST });
 	return { exitCode: report.ok ? 0 : 1, output: report };
 }

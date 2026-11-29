@@ -332,7 +332,8 @@ suite('BaseHalf boards: the circuit of a board that is run, and its report (D163
 		assert.deepStrictEqual(runner.serial, [{ pin: 'U1.PD1', baud: 9600, text: '00;01;02;03;', sent: 12 }]);
 		runner.advance(0.3);
 		assert.deepStrictEqual(runner.serial, [{ pin: 'U1.PD1', baud: 9600, text: '26;27;28;29;', sent: 90 }]);
-		assert.deepStrictEqual(runner.report().serial, [{ pin: 'U1.PD1', baud: 9600, text: '26;27;28;29;' }]);
+		// The report says how many it sent where it kept only the newest of them (D185).
+		assert.deepStrictEqual(runner.report().serial, [{ pin: 'U1.PD1', baud: 9600, text: '26;27;28;29;', sent: 90 }]);
 	});
 
 	test('a firmware file is read by its records, and one that was cut or changed is refused in words', () => {

@@ -67,8 +67,10 @@ export type BaseHalfBoardModel =
 	 * others are those of basehalfBoardActuators.ts. A DC motor between pads 1
 	 * and 2: its rated `volts`, its `rpm` there with nothing on its shaft, its
 	 * `stall` and `noLoad` currents there, and its time constant, `seconds`.
+	 * A fan names the body it `cools` and the `loss` it adds to the body's at
+	 * its `rpm`, in watts for a kelvin (docs/specs/world-running.md, "Heat").
 	 */
-	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number }
+	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number; readonly cools?: string; readonly loss?: number }
 	/** A motor driver of the H-bridge kind: `ohms` of each of its switches, `amps` the most current of an output. */
 	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number }
 	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, and the `amps` it draws while enabled. */
@@ -80,7 +82,34 @@ export type BaseHalfBoardModel =
 	/** A potentiometer, its wiper on pad 2: its whole `ohms` where it gives them, and where its `wiper` stands while no sense moves it. */
 	| { readonly is: 'potentiometer'; readonly ohms?: number; readonly wiper?: number }
 	/** An encoder: two contacts, from `A` and from `B` to `C`. */
-	| { readonly is: 'encoder' };
+	| { readonly is: 'encoder' }
+	/**
+	 * Heat (docs/specs/world-running.md, "Heat"): a heater between pads 1 and
+	 * 2 that turns its power into the heat of its `body`, of `ohms`, or of
+	 * `watts` at `volts`; its rating is `watts`, or the power of `volts`
+	 * across `ohms`.
+	 */
+	| { readonly is: 'heater'; readonly body: string; readonly ohms?: number; readonly watts?: number; readonly volts?: number }
+	/**
+	 * An NTC thermistor between pads 1 and 2 that reads the temperature of its
+	 * `body`, or of the air where it names none: `ohms` at 25 degrees Celsius
+	 * with its `beta` in kelvin, or its maker's `table` of degrees and ohms.
+	 */
+	| { readonly is: 'thermistor'; readonly body?: string; readonly ohms?: number; readonly beta?: number; readonly table?: readonly (readonly [number, number])[] };
+
+/**
+ * A body of a board that its heaters heat, its thermistors read, and its
+ * fans cool (docs/specs/world-running.md, "Bodies"): the heat that warms it
+ * by a kelvin, in joules; what it gives to the air for each kelvin it is
+ * warmer, in watts; the highest temperature it takes, and the one it starts
+ * at, in degrees Celsius, where the file gives them.
+ */
+export interface IBaseHalfBoardBody {
+	readonly capacity: number;
+	readonly loss: number;
+	readonly most?: number;
+	readonly start?: number;
+}
 
 /** The microcontrollers that are run. */
 export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85', 'atmega2560'] as const;
@@ -140,7 +169,10 @@ export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardMod
 	servo: ['SIG', 'VCC', 'GND'],
 	mosfet: ['G', 'D', 'S'],
 	potentiometer: ['1', '2', '3'],
-	encoder: ['A', 'B', 'C']
+	encoder: ['A', 'B', 'C'],
+	// Heat (docs/specs/world-running.md, "Heat").
+	heater: ['1', '2'],
+	thermistor: ['1', '2']
 };
 
 /** The pins a model takes where its part names them, and does without where it does not: a bridge's enable, a step driver's enable and its pins of microsteps. */
@@ -172,6 +204,8 @@ export interface IBaseHalfBoardCircuit {
 	 * run"): a run of a circuit without it is a run of levels alone.
 	 */
 	readonly electrical?: IBaseHalfBoardElectrical;
+	/** The bodies the board's heaters heat and its thermistors read, by their names, in the order of the file (docs/specs/world-running.md, "Bodies"). */
+	readonly bodies?: ReadonlyMap<string, IBaseHalfBoardBody>;
 }
 
 /**
@@ -215,7 +249,7 @@ export type BaseHalfBoardPinState = 'high' | 'low' | 'input' | 'pullup';
 /** What a net is at: high, low, held by nothing, or held both ways weakly. */
 export type BaseHalfBoardLevel = 'high' | 'low' | 'none' | 'unknown';
 
-export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down';
+export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down' | 'too hot';
 
 /** What a solving of the circuit found wrong, without the time, which the run adds. */
 export interface IBaseHalfBoardCircuitFinding {
@@ -316,8 +350,8 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 			for (const [pin, volts] of model.volts) {
 				drive(nodeOf(part, pin), volts > 0, `${part.name}.${pin}`);
 			}
-		} else if (model.is === 'resistor' || model.is === 'motor' || model.is === 'potentiometer') {
-			// A motor's winding and the two halves of a potentiometer carry a level weakly, as a resistor does.
+		} else if (model.is === 'resistor' || model.is === 'motor' || model.is === 'potentiometer' || model.is === 'heater' || model.is === 'thermistor') {
+			// A motor's winding, the two halves of a potentiometer, a heater, and a thermistor carry a level weakly, as a resistor does.
 			const ways = model.is === 'potentiometer' ? [['1', '2'], ['2', '3']] : [['1', '2']];
 			for (const [one, other] of ways) {
 				const a = nodeOf(part, one), b = nodeOf(part, other);
@@ -402,9 +436,16 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 		}
 	}
 
+	// A state does not change once it is worked out, so each node's level is worked out once, when it is first asked.
+	const levels = new Map<string, BaseHalfBoardLevel>();
 	const level = (node: string): BaseHalfBoardLevel => {
-		const reached = reach(root(node));
-		return reached.high && reached.low ? 'unknown' : reached.high ? 'high' : reached.low ? 'low' : 'none';
+		let known = levels.get(node);
+		if (known === undefined) {
+			const reached = reach(root(node));
+			known = reached.high && reached.low ? 'unknown' : reached.high ? 'high' : reached.low ? 'low' : 'none';
+			levels.set(node, known);
+		}
+		return known;
 	};
 
 	const lit = new Set<string>();

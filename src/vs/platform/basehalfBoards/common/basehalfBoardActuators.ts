@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfBoardLevel, BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
-import { BASEHALF_BOARD_ZERO_OHMS } from './basehalfBoardRatings.js';
+import { BaseHalfBoardHeat } from './basehalfBoardHeat.js';
+import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_ZERO_OHMS } from './basehalfBoardRatings.js';
 
 /**
  * The actuators of a board and the parts a world senses
@@ -13,11 +14,10 @@ import { BASEHALF_BOARD_ZERO_OHMS } from './basehalfBoardRatings.js';
  * motor's speed from the voltage across it, a bridge's truth table, a step
  * driver's microsteps, a servo's angle from a pulse, an encoder's
  * contacts), and the state a run keeps of them. This is the one place where
- * a part's state follows time: a motor's speed and a servo's angle are
- * followed here from one moment to the next, and a heated body's
- * temperature is added here. Nothing here knows a world: a world hears each
- * move of an actuator through `IBaseHalfBoardRunWorld`, and answers how far
- * it goes.
+ * a part's state follows time: a motor's speed, a servo's angle, and a
+ * body's temperature (basehalfBoardHeat.ts) are followed here from one
+ * moment to the next. Nothing here knows a world: a world hears each move of
+ * an actuator through `IBaseHalfBoardRunWorld`, and answers how far it goes.
  */
 
 /** The models of this part, as `is` names them. */
@@ -25,7 +25,8 @@ export const BASEHALF_BOARD_ACTUATOR_MODELS = ['motor', 'bridge', 'stepper', 'se
 
 /** The fields of each, beside `is`. */
 export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOARD_ACTUATOR_MODELS[number], readonly string[]>> = {
-	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds'],
+	// A fan names the body it cools and the loss it adds to it (docs/specs/world-running.md, "Heat").
+	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'cools', 'loss'],
 	bridge: ['ohms', 'amps'],
 	stepper: ['steps', 'microsteps', 'amps'],
 	servo: ['pulse', 'angle', 'speed', 'amps'],
@@ -315,8 +316,8 @@ interface IServo {
 	followed: number;
 }
 
-/** What a finding of an actuator says, without the time, which is given. */
-type Found = (kind: 'no power', where: string, at: number, message: string, pins: readonly string[]) => void;
+/** What a finding of an actuator or of heat says, with its time in seconds. */
+type Found = (kind: 'no power' | 'too hot', where: string, at: number, message: string, pins: readonly string[]) => void;
 
 /**
  * The actuators of a board while it runs: what their inputs read, how far
@@ -334,8 +335,10 @@ export class BaseHalfBoardActuators {
 	private readonly wipers = new Map<string, number>();
 	/** The actuators by their parts' names, in the order of the file. */
 	readonly names: readonly string[];
-	/** Whether a part of the board follows time: a motor, or a servo. */
+	/** Whether a part of the board follows time: a motor, a servo, or a body. */
 	readonly follows: boolean;
+	/** The bodies of the board with their heaters, thermistors, and fans (docs/specs/world-running.md, "Heat"); nothing for a board without them. */
+	readonly heat: BaseHalfBoardHeat | undefined;
 	/** The last moment the motors and the servos were followed to. */
 	private followed = 0;
 
@@ -344,7 +347,9 @@ export class BaseHalfBoardActuators {
 		private readonly world: IBaseHalfBoardRunWorld | undefined,
 		/** Whether the currents of the board are worked out: a motor turns only by the voltage they put across it. */
 		private readonly worked: boolean,
-		private readonly found: Found
+		private readonly found: Found,
+		/** The temperature of the air around the board, in degrees Celsius, which its bodies lose their heat to. */
+		ambient = BASEHALF_BOARD_AMBIENT
 	) {
 		for (const part of circuit.parts) {
 			const model = part.model;
@@ -362,12 +367,14 @@ export class BaseHalfBoardActuators {
 			}
 		}
 		this.names = circuit.parts.filter(part => part.model.is === 'motor' || part.model.is === 'stepper' || part.model.is === 'servo').map(part => part.name);
-		this.follows = this.motors.length > 0 || this.servos.length > 0;
+		const heat = new BaseHalfBoardHeat(circuit, ambient, found);
+		this.heat = heat.any ? heat : undefined;
+		this.follows = this.motors.length > 0 || this.servos.length > 0 || this.heat !== undefined;
 	}
 
 	/** Whether the board has a part that the run of the circuit reads or follows: what has none needs nothing of this. */
 	get any(): boolean {
-		return this.names.length > 0 || this.bridges.length > 0 || this.wipers.size > 0;
+		return this.names.length > 0 || this.bridges.length > 0 || this.wipers.size > 0 || this.heat !== undefined;
 	}
 
 	/** The nets the inputs of the steppers and the servos are on, by which a run tells a net that only they read. */
@@ -512,13 +519,14 @@ export class BaseHalfBoardActuators {
 	}
 
 	/**
-	 * Follows the motors and the servos from the last moment they were
-	 * followed to `at`, with what the circuit put across each motor in that
-	 * time: its voltage, or nothing where it carried no current or the
-	 * currents are not known. Answers whether what the currents take of them
-	 * changed.
+	 * Follows the motors, the servos, and the bodies from the last moment
+	 * they were followed to `at`, with what the circuit put across each motor
+	 * in that time, its voltage, or nothing where it carried no current or
+	 * the currents are not known; and the power of each heater in that time,
+	 * in watts. A body takes its fans' loss at their speed over that time.
+	 * Answers whether what the currents take of them changed.
 	 */
-	follow(at: number, across: (part: string) => number | undefined): boolean {
+	follow(at: number, across: (part: string) => number | undefined, watts: (heater: string) => number | undefined = () => undefined): boolean {
 		let changed = false;
 		for (const servo of this.servos) {
 			changed = this.followServo(servo, at) || changed;
@@ -530,6 +538,8 @@ export class BaseHalfBoardActuators {
 		// The circuit was as it is from `from` to `at`: what the motor did in that time began at `from`, but that it met an end, at `at`.
 		const from = this.followed;
 		this.followed = at;
+		// How fast each motor turned in that time, as a share of its speed at its rpm: what a fan adds to the loss of its body.
+		const shares = new Map<string, number>();
 		for (const motor of this.motors) {
 			const before = motor.speed;
 			const volts = this.worked ? across(motor.part.name) : undefined;
@@ -546,6 +556,7 @@ export class BaseHalfBoardActuators {
 			let since = from;
 			if (went.turns !== 0) {
 				const moved = this.world ? this.world.move(motor.part.name, went.turns, at) : went.turns;
+				shares.set(motor.part.name, Math.abs(moved) / time / (motor.figures.rpm / 60));
 				motor.turns += moved;
 				motor.held = 0;
 				if (Math.abs(moved) < Math.abs(went.turns) * (1 - 1e-9)) {
@@ -569,6 +580,10 @@ export class BaseHalfBoardActuators {
 			motor.turning.set(rpm > motor.figures.rpm * TURNING, at);
 			motor.stalls.set(motor.pushing, since);
 			changed = changed || motor.speed !== before;
+		}
+		// Each body takes the heat its heaters gave in that time, and the loss of its fans at their speed then.
+		if (this.heat) {
+			changed = this.heat.follow(from, at, this.worked ? watts : () => undefined, part => shares.get(part) ?? 0) || changed;
 		}
 		return changed;
 	}
@@ -612,8 +627,9 @@ export class BaseHalfBoardActuators {
 	/**
 	 * What the solve of the currents takes of these parts now, by their
 	 * names: a motor's voltage of its turning against what drives it, a
-	 * potentiometer's wiper, and 1 for a servo that moves or pushes against
-	 * an end, 0 for one at rest.
+	 * potentiometer's wiper, 1 for a servo that moves or pushes against an
+	 * end and 0 for one at rest, and a thermistor's resistance as the circuit
+	 * is worked out with it.
 	 */
 	variables(): ReadonlyMap<string, number> {
 		const values = new Map<string, number>();
@@ -626,6 +642,8 @@ export class BaseHalfBoardActuators {
 		for (const servo of this.servos) {
 			values.set(servo.part.name, servo.pushing || (servo.target !== undefined && servo.target !== servo.angle) ? 1 : 0);
 		}
+		// A thermistor's resistance, which follows its body's temperature.
+		this.heat?.variables(values);
 		return values;
 	}
 

@@ -68,7 +68,9 @@ a world in its view, D182: running a world, its drives, senses, and
 controls, and the models of the actuators, and D183: the ATmega2560 with its
 pins on its TQFP of
 100 pins, its serial ports, and firmware above 128 KB, and how firmware is
-built with the Arduino command line)
+built with the Arduino command line; and D185: heat, with the bodies of a
+board, its heaters and thermistors, and fans that cool, and the trail a
+point of an object leaves while a joint feeds)
 
 ## Problem
 
@@ -390,7 +392,19 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     of `basehalf --world` with `for`, `press`, `serial`, `set`, `every`,
     and `ambient`; what the report holds, `joints`, `senses`, `presses`,
     `boards` with `actuators`, and `findings`; and what is not modelled.
-    It came with version 21 of the text (2026-11-30, D182).
+    It came with version 21 of the text (2026-11-30, D182). Since D185 it
+    also says: the `bodies` of a board file with `capacity`, `loss`,
+    `most`, and `start`, and that none has a figure of its own; a `heater`
+    by its `watts` at its `volts`, a `thermistor` by its `ohms` and `beta`
+    or its `table`, read through its divider (978 of 1024 at 25 °C under
+    4.7 kΩ), and one without `body` reading the air; a fan, a `motor` that
+    `cools` a body by its `loss`; the closed form a body follows, with the
+    figures of a hot end, a bed, and a fan of a low-cost printer as
+    examples worked out from their masses; the report's `heat` and `too
+    hot`, and that holding a temperature is the firmware's; `trails` with
+    `while` as a joint that feeds or a condition, and the report's
+    `trails`; and the run's limit of 600 s. Its fragments of JSON are read
+    by BaseHalf's readers in a test.
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500
