@@ -254,7 +254,13 @@ export type BaseHalfBoardRunReply =
 		readonly id: number;
 		/** The microcontroller: left out for a board that runs logic alone. */
 		readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
-		/** Whether the microcontroller has its supply. One that has none does not run, and the findings say which pin lacks its level. A board without one runs. */
+		/**
+		 * Whether the microcontroller could have its supply. One that nothing of
+		 * the board could give power does not run, and the findings say which
+		 * pin lacks its level. One that has no power at the start but could, as
+		 * behind a key, runs, and its chip starts when its power comes (D187). A
+		 * board without one runs.
+		 */
 		readonly powered: boolean;
 		/** What is found before the board runs. */
 		readonly findings: readonly IBaseHalfBoardRunnerFinding[];

@@ -26,6 +26,8 @@ interface IChipParts {
 	readonly spi?: AVRSPI;
 	/** The measuring of voltages, with the registers it is at. */
 	readonly adc?: { readonly adc: AVRADC; readonly config: ADCConfig };
+	/** Its EEPROM, which keeps what was written through a power-down (D187). */
+	readonly eeprom?: Uint8Array;
 }
 
 /** What a chip is made of: its memory, its ports by their letter, and what else is built on its processor. */
@@ -39,8 +41,8 @@ interface IChipTable {
 	 */
 	readonly memory: number;
 	readonly ports: Readonly<Record<string, { readonly config: AVRPortConfig; readonly pins: number }>>;
-	/** Builds the timers and what else the chip has. */
-	readonly build: (cpu: CPU, clock: number) => IChipParts;
+	/** Builds the timers and what else the chip has; `eeprom` is what its EEPROM held before a power-down, where it has one. */
+	readonly build: (cpu: CPU, clock: number, eeprom?: Uint8Array) => IChipParts;
 	/**
 	 * The reference a voltage is measured against, in volts, by the register that
 	 * chooses it: nothing for the chip's supply, which is also what a reference from
@@ -233,15 +235,73 @@ function giveThirdOutput(cpu: CPU, timer: AVRTimer, config: AVRTimerConfig): voi
 	};
 }
 
+/** avr8js's own number for fast PWM among the modes of a timer, which its package does not export. */
+const TIMER_FAST_PWM = 3;
+
+/**
+ * Puts the compare of a timer in fast PWM after its bottom (D187). In a
+ * period of fast PWM the output takes the level of the bottom when the count
+ * starts again from 0, and that of the compare when the count reaches OCRnx:
+ * with OCRnx at 0, the bottom's for one count, "a narrow spike for each
+ * TOP+1 timer clock cycle", as the data sheets of the ATmega328P and the
+ * ATmega2560 have it. avr8js counts what passed since it last counted, which
+ * is several counts after an instruction of several cycles, and where they
+ * pass both the bottom and the compare it takes the compare first and the
+ * bottom last: the output keeps the bottom's level for the whole period, so
+ * a wave of the least duty was at times one of the most, and a bridge that a
+ * ramp starts at a duty of a count or two drove its motor fully for a period.
+ * After a count that passed the bottom, the output is given the compare's
+ * level where the count is at OCRnx or beyond, with OCRnx as it is from that
+ * bottom on, and one count later where OCRnx is 0 and the count is at 0.
+ */
+function putCompareAfterBottom(cpu: CPU, timer: AVRTimer, config: AVRTimerConfig): void {
+	const count = timer.count;
+	const inside = timer as unknown as { readonly ocrA: number; readonly ocrB: number; readonly ocrC: number; readonly divider: number; readonly timerMode: number };
+	const outputs = [
+		[() => inside.ocrA, 6, config.compPortA, config.compPinA],
+		[() => inside.ocrB, 4, config.compPortB, config.compPinB],
+		...config.OCRC ? [[() => inside.ocrC, 2, config.compPortC, config.compPinC] as const] : []
+	] as const;
+	timer.count = (reschedule, external) => {
+		const before = timer.debugTCNT;
+		count(reschedule, external);
+		const now = timer.debugTCNT;
+		if (inside.timerMode !== TIMER_FAST_PWM || now >= before) {
+			return;
+		}
+		for (const [ocr, shift, port, pin] of outputs) {
+			const mode = (timer.TCCRA >> shift) & 3;
+			if ((mode !== 2 && mode !== 3) || port === undefined || pin === undefined) {
+				continue;
+			}
+			// Non-inverting clears at the compare, inverting sets.
+			const compare = () => cpu.gpioByPort[port]?.timerOverridePin(pin, mode === 2 ? OVERRIDE_CLEAR : OVERRIDE_SET);
+			const at = ocr();
+			if (at === 0 && now === 0) {
+				cpu.addClockEvent(compare, Math.max(1, inside.divider));
+			} else if (now >= at) {
+				compare();
+			}
+		}
+	};
+}
+
+/** A timer of the chip, with its compare in fast PWM after its bottom. */
+function timerOf(cpu: CPU, config: AVRTimerConfig): AVRTimer {
+	const timer = new AVRTimer(cpu, config);
+	putCompareAfterBottom(cpu, timer, config);
+	return timer;
+}
+
 const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 	atmega328p: {
 		flash: 0x8000,
 		memory: 2048,
 		ports: { B: { config: portBConfig, pins: 8 }, C: { config: portCConfig, pins: 7 }, D: { config: portDConfig, pins: 8 } },
 		build: (cpu, clock) => {
-			new AVRTimer(cpu, timer0Config);
-			new AVRTimer(cpu, timer1Config);
-			new AVRTimer(cpu, timer2Config);
+			timerOf(cpu, timer0Config);
+			timerOf(cpu, timer1Config);
+			timerOf(cpu, timer2Config);
 			return { usarts: [{ usart: new AVRUSART(cpu, usart0Config, clock), config: usart0Config }], twi: { twi: new AVRTWI(cpu, twiConfig, clock), config: twiConfig }, spi: new AVRSPI(cpu, spiConfig, clock), adc: { adc: new AVRADC(cpu, adcConfig), config: adcConfig } };
 		},
 		// The two upper bits of ADMUX: 3 is the 1.1 V inside the chip; 1 is the supply, and 0 a reference from outside.
@@ -254,7 +314,7 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 		memory: 512,
 		ports: { B: { config: attinyPortB, pins: 6 } },
 		build: cpu => {
-			new AVRTimer(cpu, attinyTimer0);
+			timerOf(cpu, attinyTimer0);
 			new ATtinyTimer1(cpu, attinyTimer1Config);
 			// Its one shift register for both buses is clocked by the firmware, pin by pin, and is not run as a bus.
 			return { adc: { adc: new AVRADC(cpu, attinyAdc), config: attinyAdc } };
@@ -271,17 +331,22 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 		// given, so it is given 256 more, and the stack begins at 0x21FF, the chip's RAMEND.
 		memory: 0x2100,
 		ports: megaPorts,
-		build: (cpu, clock) => {
+		build: (cpu, clock, eeprom) => {
 			for (const config of megaTimers) {
-				const timer = new AVRTimer(cpu, config);
+				const timer = timerOf(cpu, config);
 				if (config.OCRC) {
 					giveThirdOutput(cpu, timer, config);
 				}
 			}
-			// Its EEPROM of 4 KB, erased at the start: its vector is 0x3C.
+			// Its EEPROM of 4 KB, erased at the start of a run, and as it was after a power-down within one: its vector is 0x3C.
 			const cycles = Math.round(MEGA_EEPROM_SECONDS * clock);
-			new AVREEPROM(cpu, new EEPROMMemoryBackend(4096), { ...eepromConfig, eepromReadyInterrupt: 0x3c, eraseCycles: cycles, writeCycles: cycles });
+			const backend = new EEPROMMemoryBackend(4096);
+			if (eeprom) {
+				backend.memory.set(eeprom);
+			}
+			new AVREEPROM(cpu, backend, { ...eepromConfig, eepromReadyInterrupt: 0x3c, eraseCycles: cycles, writeCycles: cycles });
 			return {
+				eeprom: backend.memory,
 				usarts: megaUsarts.map(config => ({ usart: new AVRUSART(cpu, config, clock), config })),
 				twi: { twi: new AVRTWI(cpu, megaTwi, clock), config: megaTwi },
 				spi: new AVRSPI(cpu, megaSpi, clock),
@@ -301,8 +366,15 @@ const RETURN_MASK = 0xffef, RETURN = 0x9508, RETI = 0x9518;
 /** The status register in the data space, and its bit that lets interrupts be taken. */
 const SREG = 0x5f, INTERRUPTS = 0x80;
 
-/** The chip of a board with its firmware loaded, which tells the circuit what its pins do. */
-export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents): IBaseHalfBoardChip {
+/** The EEPROM of each chip that has one, by which a chip after a power-down keeps what the one before it wrote (D187). */
+const eeproms = new WeakMap<IBaseHalfBoardChip, Uint8Array>();
+
+/**
+ * The chip of a board with its firmware loaded, which tells the circuit what
+ * its pins do: from its reset, its working memory 0. `after` is the chip it
+ * follows after a power-down, whose EEPROM it keeps (D187).
+ */
+export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents, after?: IBaseHalfBoardChip): IBaseHalfBoardChip {
 	const table = TABLES[kind];
 	if (firmware.length > table.flash) {
 		throw new Error(`The firmware is ${firmware.length} bytes, and the program memory of an ${kind} holds ${table.flash}.`);
@@ -344,7 +416,7 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			return cpu.data[address];
 		};
 	}
-	const { usarts = [], twi, spi, adc } = table.build(cpu, clock);
+	const { usarts = [], twi, spi, adc, eeprom } = table.build(cpu, clock, after && eeproms.get(after));
 	const on = BASEHALF_BOARD_CHIP_PINS[kind];
 	// Each serial port with its pins, and what was sent to its input and has not arrived: each byte takes the time of one
 	// character, at the speed and in the form the firmware has set for that port when it begins. A byte that arrives while
@@ -435,6 +507,8 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 		};
 	}
 	const twiPins = twi && on.i2c ? [on.i2c.sda, on.i2c.scl] : [];
+	/** Whether the chip lost its power: a run that goes on stops at its next instruction (D187). */
+	let stopped = false;
 
 	/**
 	 * Runs the firmware. A chip whose program needs 22 bits makes its own
@@ -443,14 +517,14 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	 */
 	const run = (untilCycle: number) => {
 		if (!cpu.pc22Bits) {
-			while (cpu.cycles < untilCycle) {
+			while (cpu.cycles < untilCycle && !stopped) {
 				avrInstruction(cpu);
 				cpu.tick();
 			}
 			return;
 		}
 		const { progMem, data } = cpu;
-		while (cpu.cycles < untilCycle) {
+		while (cpu.cycles < untilCycle && !stopped) {
 			const opcode = progMem[cpu.pc];
 			if ((opcode & RETURN_MASK) === RETURN) {
 				// The three bytes of the return address are above the stack pointer, the upper first.
@@ -472,7 +546,7 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 		}
 	};
 
-	return {
+	const chip: IBaseHalfBoardChip = {
 		get cycles() {
 			return cpu.cycles;
 		},
@@ -504,6 +578,9 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			pin?.port.setPin(pin.bit, high);
 		},
 		run,
+		stop: () => {
+			stopped = true;
+		},
 		// A serial receiver reads its pin at every moment while it is on (D175).
 		reading: () => ports.filter(port => port.usart.rxEnable).map(port => port.pins.in),
 		...ports.length > 0 ? {
@@ -519,4 +596,8 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			}
 		} : {}
 	};
+	if (eeprom) {
+		eeproms.set(chip, eeprom);
+	}
+	return chip;
 }

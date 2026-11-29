@@ -137,7 +137,7 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 	test('each state is worked out once, and the run keeps the time it spends in each', () => {
 		const circuit = circuitOf(board());
 		const chip = circuit.parts.find(part => part.model.is === 'chip');
-		const currents = new BaseHalfBoardCurrents(circuit, circuit.electrical!, { chip, chipPowered: true, quiet: new Set() });
+		const currents = new BaseHalfBoardCurrents(circuit, circuit.electrical!, { chip, quiet: new Set() });
 		const pins = (pb5: BaseHalfBoardPinState) => new Map<string, BaseHalfBoardPinState>([['PB5', pb5], ['PD2', 'pullup'], ['PD3', 'input'], ['PC0', 'input'], ['PC1', 'input']]);
 		const levels = (pb5: BaseHalfBoardPinState) => solveBaseHalfBoardCircuit(circuit, pins(pb5), new Set());
 		// A hundred blinks of 2 ms each, every 10 ms, pass through two states.

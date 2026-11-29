@@ -257,6 +257,46 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184)', () => 
 		runs.stop(3);
 	});
 
+	test('a key that latches: its press in the window turns it on and its let-go leaves it so; the board behind it starts from its reset, and a second press turns it off (D187)', () => {
+		// A key in the line from the supply to the chip, as a control of the world that latches.
+		const keyed = BOARD
+			.replace('{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] }', '{ "name": "RAW", "pins": ["J1.VCC", "J5.1"] },\n{ "name": "5V", "pins": ["J5.2", "U1.VCC"] }')
+			.replace('{ "name": "J4", "footprint": "pinrow2", "at": [28, -12], "model": "button" },', '{ "name": "J4", "footprint": "pinrow2", "at": [28, -12], "model": "button" },\n{ "name": "J5", "footprint": "pinrow2", "at": [-24, -12], "model": "button" },');
+		const json = {
+			...WORLD,
+			objects: [...WORLD.objects, { name: 'keySwitch', steps: [{ name: 'barrel', do: 'box', from: [20, 0, 0], to: [30, 10, 4] }] }],
+			controls: [...WORLD.controls, { object: 'keySwitch', part: 'pcb.J5', latch: true }]
+		};
+		const { machine, runs } = start(json, [{ object: 'pcb', file: 'conveyor.board.json', text: keyed, firmware: new Uint8Array(4) }]);
+		// The board runs, though its chip has no power until the key is turned.
+		const started = machine.told[0].reply as Extract<BaseHalfBoardWorldRunReply, { type: 'basehalf.board.world.started' }>;
+		assert.deepStrictEqual(started.boards, [{ object: 'pcb', chip: { part: 'U1', is: 'atmega328p', clock: 1000 }, powered: true, lights: ['D1'] }]);
+		const moved = () => machine.frames.some(told => told.frame.joints['belt'] !== undefined);
+		const click = (object: string) => {
+			runs.press(3, object, true);
+			machine.pass(50);
+			runs.press(3, object, false, 50);
+			machine.pass(100);
+		};
+		// The start button without power moves nothing.
+		click('startButton');
+		machine.pass(300);
+		assert.strictEqual(moved(), false);
+		// The key turned on stays on after its let-go: the chip starts, and the start button runs the belt.
+		click('keySwitch');
+		click('startButton');
+		machine.pass(300);
+		assert.strictEqual(moved(), true);
+		// Turned off, the chip stops and the belt coasts to a stop; nothing moves after that.
+		click('keySwitch');
+		machine.pass(1500);
+		const last = machine.frames.filter(told => told.frame.joints['belt'] !== undefined).at(-1)!.at;
+		machine.pass(1000);
+		assert.ok(machine.frames.filter(told => told.frame.joints['belt'] !== undefined).at(-1)!.at === last && last < machine.time - 900, String(last));
+		assert.deepStrictEqual(machine.frames.flatMap(told => told.frame.findings), []);
+		runs.stop(3);
+	});
+
 	test('a release that the worker hears with its press lets the button go only when it was down for as long as it was held', () => {
 		const { machine, runs } = start();
 		machine.pass(100);

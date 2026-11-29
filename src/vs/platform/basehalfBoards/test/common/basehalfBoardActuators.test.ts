@@ -83,11 +83,17 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 			}
 		});
 		const report = runBaseHalfBoard(circuit, new Uint8Array(2), played, { for: 2, presses: [] });
-		// 6 V over the motor's 6 ohms and the bridge's two switches: 6 / 6.36 A at the start; at its speed it carries its 0.1 A,
-		// which leaves it 5.964 V and (5.964 - 0.6) / 1.62 turns a second.
-		assert.deepStrictEqual(report.currents?.parts?.['M1'], { amps: 0.943, at: 0 });
+		// 6 V over the motor's 6 ohms and the bridge's two switches: 6 / 6.36 A at rest at the start; at its speed it carries its
+		// 0.1 A, which leaves it 5.964 V and (5.964 - 0.6) / 1.62 turns a second. Its winding of 3 mH holds its current (D187): the
+		// time constant of its way is 3 mH over 6.36 ohms, 0.4717 ms, so it carries 0.9434 x (1 - e^(-1 / 0.4717)) = 0.8301 A after
+		// the first millisecond, and 0.5519 A on average in it, which turned it: (6 x 0.5519 - 0.6) / 1.62 x (1 - e^(-0.02)) = 0.0331
+		// turns a second, whose 0.0537 V leaves it (6 - 0.0537) / 6.36 = 0.9350 A at rest. After the second millisecond it carries
+		// 0.9350 - (0.9350 - 0.8301) x e^(-1 / 0.4717) = 0.9224 A, its most: from then on its turning takes more than its winding gains.
+		assert.deepStrictEqual(report.currents?.parts?.['M1'], { amps: 0.922, at: 0.002 });
 		const turned = report.actuators?.['M1'] as { is: string; turns: number; rpm: number; most: { rpm: number }; turning: unknown };
-		assert.deepStrictEqual([turned.is, turned.rpm, turned.most.rpm, turned.turning], ['motor', 198.7, 198.7, [[0.001, 2]]]);
+		// It turns from the second millisecond: after the first it turned 0.0331 turns a second, 1.99 rpm, below the hundredth of
+		// its 200 rpm from which a motor turns in a report, and after the second 0.0912, 5.47 rpm.
+		assert.deepStrictEqual([turned.is, turned.rpm, turned.most.rpm, turned.turning], ['motor', 198.7, 198.7, [[0.002, 2]]]);
 		assert.deepStrictEqual(report.findings, []);
 		// Alone, a board's actuators are free: it turned 2 s at its speed, less what it took to come to it, its time constant
 		// lengthened by the bridge: 3.311 x (2 - 0.05 x 6.36 / 6) turns.
@@ -156,7 +162,10 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 		assert.strictEqual(Number(runner.actuator('S1')!.angle!.toFixed(6)), 30.3264);
 		runner.advance(0.3);
 		const report = runner.report();
-		assert.deepStrictEqual(report.actuators?.['S1'], { is: 'servo', angle: 0, pulses: 15, width: 544 });
+		// It moved at its one speed from 90 down to 0, which it reached at 0.150544 s: the steady stretch of its report is from the
+		// second millisecond, where its speed is first known from where it stood at the first, to the last millisecond before it
+		// stood, with its 0.25 A and the supply's, beside which the chip draws 0.65 mA at 1 MHz and 5 V (D187).
+		assert.deepStrictEqual(report.actuators?.['S1'], { is: 'servo', angle: 0, pulses: 15, width: 544, steady: { from: 0.002, to: 0.15, degrees: 600, amps: 0.25, supplies: { J1: 0.251 } } });
 		// It drew its 0.25 A while it moved.
 		assert.deepStrictEqual(report.currents?.parts?.['S1'], { amps: 0.25, at: 0.000544 });
 	});

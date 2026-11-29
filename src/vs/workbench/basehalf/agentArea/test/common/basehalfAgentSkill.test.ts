@@ -621,6 +621,49 @@ suite('BaseHalfAgentSkill', () => {
 		});
 	});
 
+	test('tells agents that a part runs while it has power, how a key powers a machine, a button closed at rest, a diode, the input ratings, a motor\'s winding, a steady current, a slip, and another firmware, with fragments the readers read (board running and world running, D187)', () => {
+		const boards = BASEHALF_AGENT_BOARDS_SECTION.join('\n');
+		const board = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		const world = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
+		// A key's contact closed at rest on a regulator's enable, and a diode, as the section writes them, on a board of the tests' footprints.
+		const keyed = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [30, 20] }, "parts": [
+			{ "name": "J8", "footprint": "0603", "at": [0, 0], "model": { "is": "button", "normally": "closed" } },
+			{ "name": "D2", "footprint": "0603", "at": [0, 5], "pins": { "K": 1, "A": 2 }, "model": { "is": "diode", "volts": 0.93, "amps": 1, "reverseVolts": 50 } },
+			{ "name": "U2", "footprint": "sot223", "at": [8, 0], "pins": { "GND": 1, "VOUT": 2, "VIN": 3, "EN": 4 }, "model": { "is": "regulator", "volts": 5, "enable": "EN", "inputVolts": 32 } }] }`, testFootprints);
+		const latching = readBaseHalfWorld('{ "world": 1, "objects": [{ "name": "pcb", "board": "conveyor.board.json" }, { "name": "keySwitch", "steps": [{ "name": "barrel", "do": "box", "from": [0, 0, 0], "to": [10, 10, 4] }] }], "controls": [{ "object": "keySwitch", "part": "pcb.J8", "latch": true }] }');
+		assert.deepStrictEqual({
+			keyedErrors: keyed.errors,
+			models: keyed.board?.parts.map(part => part.model),
+			latchingErrors: latching.errors,
+			latch: latching.world?.controls?.map(control => control.latch),
+			untoldOfBoards: ['begins with a letter or a digit', 'not `+5V`'].filter(word => !boards.includes(word)),
+			untoldOfBoardRuns: [
+				// Power over time, and a key that powers the whole board (board running, "Power over time").
+				'whether or not its chip has power at the start', '1.8 V or more', 'It starts from its reset when its power comes', 'with its memory 0', 'EEPROM keeps what was written', 'its pins let go of their nets',
+				'`powered`', '[[0.1, 5], [5.5, 7]]', 'nothing on the board could ever give it power', 'at the end of the run where its power never came', 'start as at the start of a run when it comes',
+				'A key or a power switch that turns the whole board on and off', 'in the supply\'s line', 'holds a regulator\'s `enable` to the ground while the key is off', '"press": [{ "part": "J8", "at": 0.1, "for": 5 }]', 'a control that latches', 'a TPS709\'s EN takes 7 V at most',
+				// A button closed at rest, a diode, the input of a regulator, what is watched, and a divider's level.
+				'`"normally": "closed"`', '| `diode` | `A`, `K` | `volts`, `amps`, `reverseVolts` |', '0.93 V at 1 A unless given', 'carries nothing back', 'a flyback diode', 'keeps a battery put in backwards from the board',
+				'`inputVolts` (the most voltage of its input over its `GND`', 'a TPS70950\'s 32', 'its `inputVolts`, a diode above its `amps` or its `reverseVolts`',
+				'`changes`, how many there were', 'the first 199 changes', 'with `kept` where it holds fewer', 'high at 0.6 of the way or more', 'held low by 100 kilohms is high', 'or a motor driver told to drive has none'
+			].filter(word => !board.includes(word)),
+			untoldOfWorldRuns: [
+				'`henries`, its winding\'s inductance', '0.47 ms through a bridge', 'by the wave\'s mean', 'mean what they say', 'some 166 of its 200 rpm',
+				'`inputVolts` 11.8', '`inputVolts` 35', '"inputVolts": 50', 'is `no power` at its `VM` the first time its inputs tell it to drive', 'has `slipped`',
+				'{ "object": "keySwitch", "part": "pcb.J8", "latch": true }', 'letting go does nothing', '`held`', 'The board runs from the start without power', 'coasts its motor',
+				'"firmware": { "pcb": "build/probe.hex" }', 'needs no copy of its board file', '`steady`', 'within 1%', 'the current with the belt at full speed'
+			].filter(word => !world.includes(word))
+		}, {
+			keyedErrors: undefined,
+			models: [{ is: 'button', normally: 'closed' }, { is: 'diode', volts: 0.93, amps: 1, reverseVolts: 50 }, { is: 'regulator', volts: 5, enable: 'EN', inputVolts: 32 }],
+			latchingErrors: undefined,
+			latch: [true],
+			untoldOfBoards: [],
+			untoldOfBoardRuns: [],
+			untoldOfWorldRuns: []
+		});
+	});
+
 	test('links Claude Code\'s folder and the shared one to BaseHalf\'s own copy, and is offered until one of them is linked', () => {
 		const copy = URI.file('/home/user/.basehalf/agent-skill/basehalf');
 		assert.deepStrictEqual({

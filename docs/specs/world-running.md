@@ -4,10 +4,15 @@ Status: Draft (2026-11-30; the first part: joints, actuators on a board,
 drives, senses, controls, the run of a world as a runner, and the command;
 the same day, the second part, D184: a run in the world view, and D185: heat,
 with a heater, a thermistor, and the body they are in, and a fan that cools
-it, and the trail a point of an object leaves while a joint feeds)
+it, and the trail a point of an object leaves while a joint feeds; and D187,
+after an agent built a conveyor whose key powers its control system:
+controls that latch, power over time, a motor's current through its winding
+and its steady current, a slip at a joint's end said, the input of a driver
+held to its rating, and another firmware for a board of the world)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
-[D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30)
+[D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
+[D187](../decisions.md#d187--a-part-runs-while-it-has-power-at-every-moment-of-a-run-controls-latch-buttons-may-be-closed-at-rest-and-what-a-run-left-silent-is-said-new-2026-11-30)
 Related: [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -143,9 +148,9 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 
 | `is` | Pins it needs | Fields, and what they are unless given | What it does |
 | --- | --- | --- | --- |
-| `motor` | pads 1 and 2 | `volts` 6, the rated voltage; `rpm` 200, its speed at `volts` with nothing on its shaft; `stall` 1, its current in amperes at `volts` with its shaft held; `noLoad` 0.1, its current at `volts` with nothing on its shaft; `seconds` 0.05, its time constant | a DC motor: it turns forward while pin 1 is above pin 2, at the speed the voltage across it gives ([a DC motor](#a-dc-motor)) |
-| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it | `ohms` 0.18, of each of its four switches; `amps` 1.5, the most current of an output | a motor driver of the H-bridge kind ([a motor driver](#a-motor-driver)) |
-| `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled | a step driver with its motor ([a stepper](#a-stepper)) |
+| `motor` | pads 1 and 2 | `volts` 6, the rated voltage; `rpm` 200, its speed at `volts` with nothing on its shaft; `stall` 1, its current in amperes at `volts` with its shaft held; `noLoad` 0.1, its current at `volts` with nothing on its shaft; `seconds` 0.05, its time constant; `henries`, the inductance of its winding: what gives its winding a time constant of 0.5 ms, its resistance times 0.0005 (3 mH for these figures) | a DC motor: it turns forward while pin 1 is above pin 2, at the speed the voltage across it gives ([a DC motor](#a-dc-motor)) |
+| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it | `ohms` 0.18, of each of its four switches; `amps` 1.5, the most current of an output; `inputVolts` 11.8, the most voltage of `VM` over `GND` | a motor driver of the H-bridge kind ([a motor driver](#a-motor-driver)) |
+| `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts` 35, the most voltage of `VM` over `GND` | a step driver with its motor ([a stepper](#a-stepper)) |
 | `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves | a hobby servo ([a servo](#a-servo)) |
 | `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps` 3, its most current | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
 | `potentiometer` | pads 1, 2, and 3; 2 is the wiper | `ohms`, or the part's `value` read as a resistor's is; `wiper` 0.5, where the wiper stands where no sense moves it, from 0 at pad 1 to 1 at pad 3 | two resistors that meet at the wiper ([senses](#senses)) |
@@ -166,20 +171,38 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
   A switch with three pins (common, closed at rest, open at rest) names the
   two it is wired by with `between`.
 - **The figures.** Each figure is the model's field where the file gives it,
-  and otherwise the one of the table. None of them was read from a maker's
-  document for this part: each is a round figure typical of its kind as the
-  author knew them (a small DC gear motor of 6 V; a bridge of the DRV8833's
-  class; a stepper of 200 steps; a hobby servo of the SG90's class; a small
+  and otherwise the one of the table. Most of them were read from no maker's
+  document: each is a round figure typical of its kind as the author knew
+  them (a small DC gear motor of 6 V, its winding's time constant among
+  them; a stepper of 200 steps; a hobby servo of the SG90's class; a small
   logic-level MOSFET), so give the part's own from its data sheet
-  ([unresolved](#unresolved)).
+  ([unresolved](#unresolved)). The bridge's were read on 2026-11-30 (D187)
+  from Texas Instruments' SLVSAR1E (July 2015), the data sheet of the
+  DRV8833: `ohms` 0.18 is the mean of its high-side and low-side switches,
+  200 and 160 mΩ typical at 5 V and 25 °C (§6.5, p. 6); `amps` 1.5 its
+  continuous output current for each bridge (§6.3, p. 5); and `inputVolts`
+  11.8 the absolute maximum of `VM` (§6.1, p. 5; it runs from 2.7 to 10.8 V,
+  §6.3). The stepper's `inputVolts` 35 is the A4988's absolute maximum of
+  its load supply (Allegro 4988-DS Rev. 8, April 2022, p. 2; it runs from 8
+  to 35 V, p. 4).
+- **`inputVolts`** of a bridge and of a stepper is the most voltage of its
+  `VM` over its `GND`: above it is `over rating` at the driver, as a
+  regulator's input above its own is ([running a board, "What is too
+  much"](board-running.md#what-is-too-much)). A driver for a higher supply
+  gives its own: a DRV8871 is `"inputVolts": 50`.
 - A field that is no number above 0 (`noLoad` may be 0), a `noLoad` not below
   `stall`, `microsteps` that is not a power of 2 from 1 to 256, a `pulse` that
   is not two widths, the lower first, and a `wiper` outside 0 to 1 are errors
   of the file at the field, as the other models' are.
 - **Power.** A bridge, a stepper, and a servo work while their supply pins,
-  `VM` or `VCC`, reach a high and their `GND` a low. A step or a pulse that
-  comes while one has none is the finding `no power` at its supply pin, of
-  the board's run, the first time.
+  `VM` or `VCC`, reach a high and their `GND` a low, at every moment of the
+  run ([running a board, "Power over time"](board-running.md#power-over-time)).
+  A bridge that its inputs tell to drive, a step, or a pulse that comes while
+  one has none is the finding `no power` at its supply pin, of the board's
+  run, the first time (D187): a bridge whose `VM` is in no net says so when
+  the firmware first drives it, where before its motor only stood still. A
+  bridge whose inputs coast it, as a chip without power leaves them where
+  resistors hold them low, is told nothing and is no finding.
 - **Inputs.** The inputs of a bridge, a stepper, and a servo read the level
   of their net, as a microcontroller's input does; one that nothing holds
   reads low, as the drivers hold their inputs low inside.
@@ -214,6 +237,45 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
   across it. On a board whose currents are not worked out (a board without a
   supply, or with a resistor whose ohms are not known), it stands still, and
   the report says why beside it.
+- **Its current** (D187). Its winding has inductance, `henries`, so its
+  current cannot step. In each state of its board, the current of its
+  winding goes from what it was toward the current the state gives it at
+  rest, by the time constant of its inductance over the resistance of its
+  way: its winding's, and what the circuit puts in series with it, which the
+  run works out in each state from the state's own equations. So a pulse of
+  62.5 ns from a timer's wave moves it by a ten-thousandth of the way, and a
+  motor driven by a wave much faster than its winding carries about the mean
+  of what the wave gives it. A way that opens, as a bridge that coasts, ends
+  its current at once: on the desk it flows on through the driver's diodes,
+  or a diode across the motor, for a time much shorter than a state. The
+  current of every part on its way goes with it: the bridge's outputs and
+  what they take from `VM`, the supply, a fuse, a switch; the run takes each
+  motor's way apart from another's. The highest current of each part, a
+  part over its rating, and a supply's average are of these currents, taken
+  at the moments of the run's own: a change of what drives the board, and
+  the end of each millisecond. Its speed follows its winding's current, as
+  the bullet above says: the mean of what the winding carried since the
+  motor was last followed, at each millisecond and each change. So on a
+  wave much faster than its winding it turns as the mean current of the
+  wave does, as on the desk: through a bridge that coasts between pulses
+  more slowly than when each pulse counted as its current at rest, and
+  through one that brakes between pulses by the share of each period that
+  drives it.
+- Worked by hand, with the defaults: its winding is 6 ohms and 3 mH. Through
+  a bridge of 0.18 ohms a switch from 6 V, the time constant of its way is
+  3 mH over 6.36 ohms, 0.4717 ms: from rest its current rises toward its
+  0.943 A, 0.596 A after 0.4717 ms, and free it carries 0.830 A after a
+  millisecond and 0.922 A, its most, after two, when its turning takes more
+  than its winding gains. On a wave of 976 Hz with 80% on that coasts
+  between its pulses, the first pulse of 0.817 ms from rest ends at
+  0.9434 × (1 − e^(−0.817 / 0.4717)) = 0.7765 A, and 0.776 A in the run,
+  less the little its first turning takes; the current falls to 0 between
+  pulses, where at rest it carried 0.943 A in each pulse, and the motor
+  turns at some 166 rpm on that wave, where it turned near its 200 rpm when
+  each pulse counted at rest. On a wave of 20 kHz that drives it for
+  62.5 ns of each period and brakes it between, its current ends each pulse
+  at 0.9434 × (1 − e^(−62.5 ns / 0.4717 ms)) / (1 − e^(−50 µs / 0.4717 ms))
+  = 1.24 mA, about its mean of 1.18 mA.
 
 ### A motor driver
 
@@ -234,8 +296,11 @@ two outputs.
   is the finding `over rating` at the bridge, as a regulator's is: a stalled
   motor draws most.
 - A motor's speed is set by a wave on one input, at the frequency the
-  firmware makes: the run follows each of its edges, so a wave of 1 kHz at a
-  duty of 0.8 drives the motor as 0.8 of the supply does.
+  firmware makes: the run follows each of its edges. A wave that brakes
+  between its pulses drives the motor about as its duty of the supply does;
+  one that coasts between them drives it by the current its pulses bring,
+  which its winding holds back (D187): the conveyor's wave of 976 Hz at a
+  duty of 0.8 turns its motor at some 166 of its 200 rpm.
 
 ### A stepper
 
@@ -563,6 +628,15 @@ Where a drive would carry a joint beyond an end of its range:
 - **A drive that slips** leaves its actuator free: the motor turns on, and
   the joint stays at its end until the actuator turns the other way.
 - A joint without ends never stops.
+- **A slip** at an end is said where the joint's ends are (D187): the entry
+  of `ends` for the time the joint came to that end has `slipped`, with the
+  time the drive first slipped there, `from`, the last, `to`, and how far
+  the actuator would have carried the joint beyond its end, `by`, in the
+  joint's unit: `{ "at": 2.903, "end": 300, "slipped": { "from": 2.903,
+  "to": 5, "by": 269.344744 } }` is a belt that ran 269 mm on under a box
+  against its end plate. A joint that starts at an end and is driven into
+  it has `slipped` on its entry of 0. It is no finding: the file says the
+  drive slips.
 - **Findings.** A DC motor or a servo that is driven against an end where
   its drive does not slip is the finding `stalled` at the actuator, with the
   joint, the end, and the current it draws there; a stepper that loses steps
@@ -628,12 +702,29 @@ world view, which presses a `button` of a board while it is held.
 - `object` names an object of the world; `part` a `button` of a board the
   world holds, written as a drive's part is. An object is a control of one
   part at most.
+- **A control that latches** (D187), `{ "object": "keySwitch", "part":
+  "pcb.J8", "latch": true }`, is a key or a toggle: a press turns it over and
+  it stays. Its part starts not pressed; a press presses it and leaves it
+  pressed, the next press lets it go, and a release does nothing. So a key
+  switch on the supply's way, or on a regulator's enable, turns the whole
+  board on at one press and off at the next, and a power switch that starts
+  off is a latching control whose part is the switch's contact that closes
+  when it is turned on. `latch` is `false` unless given; one that is neither
+  is an error of the file. The latch is the control's: a press of its part
+  by name (`pcb.J8`) turns it over too. The runner's press and release do
+  this, so the world view, which presses through the runner, needs nothing
+  more, and the runner says which latching controls hold their parts now.
+- **A button that is closed at rest** is a `button` with `"normally":
+  "closed"` ([running a board](board-running.md#what-a-part-is)): a press
+  opens it. A stop button wired so that a cut wire stops the machine is one.
 - The command's `press` takes the part (`pcb.SW1`) or the control's object
   (`startButton`) ([the command](#the-command-for-agents)). The world view
   presses it with the pointer on its body
   ([a run in the world view](#a-run-in-the-world-view)).
 - A part that a person presses and a sense closes is pressed while either
-  holds it.
+  holds it. A sense says when the contact is closed, whatever `normally`
+  says: of a button that is closed at rest, a person's press opens it while
+  it is held, and otherwise it is as its sense says.
 
 ## Lights
 
@@ -1053,6 +1144,14 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   body's temperature in the `heat` of a board's, in seconds: a whole number
   of milliseconds, 0.1 unless given. A run of more than 200 samples takes
   them further apart, so that a joint and a body have 201 at most.
+- `"firmware": { "pcb": "build/probe.hex" }` runs a board of the world with
+  another firmware than its board file names, by the board's object (D187),
+  as `"firmware"` does for `basehalf --board` with `run`: the file is taken
+  from the folder the command runs in. So a variant of a machine, a probe
+  firmware or a mistake planted on purpose, needs no copy of the board file.
+  An object that is no board of the world, a board without a
+  microcontroller, and a file whose name does not end in `.hex` are refused
+  in words that say what there is.
 - The command reads each board file from the folder of the world file, its
   firmware and netlists from the board file's folder, and the files they
   share sizes with and their footprint files, as the other forms do. It
@@ -1130,7 +1229,8 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   A length, a corner, a height, and a point are given to a thousandth of
   the world's unit.
 - `presses` has each press of the request by its board's part, and whether a
-  net of that board changed its level at the moment of it.
+  net of that board changed its level at the moment of it; a press of a
+  latching control has `held`, whether its part is pressed after it.
 - `boards` has each board's report by the name of its object, as `basehalf
   --board` with `run` gives it, with `actuators`
   ([in a board's report](#in-a-boards-report)).
@@ -1170,6 +1270,16 @@ actuators are free: no joint holds them.
   took, and `width`, the last; and in a world `stalls`.
 - A motor of a board whose currents are not worked out has a `note` that says
   it stood still for want of them.
+- `steady` (D187), for a motor, a stepper, and a servo where it moved at a
+  steady speed for 0.1 s or more: the last such stretch, `from` and `to`; its
+  speed then, `rpm` for a motor and a stepper (turns a minute) and
+  `degrees` a second for a servo; `amps`, its mean current then, the
+  winding's for a motor and what a stepper or a servo draws; and
+  `supplies`, the mean current of each supply of its board then. So "the
+  current with the belt at full speed" is the motor's `steady.amps`, and the
+  board's draw then is `steady.supplies`. A speed is steady while it stays
+  within 1% of what it was when the stretch began: a stepper's steps evenly
+  spaced, a motor at its speed, a servo moving at its one speed.
 - A bridge, a stepper, a servo, a MOSFET, a potentiometer, a motor, and an
   encoder are parts of `currents` as every part with a model is: the most
   current each carried, with its time. So are a heater and a thermistor,
@@ -1278,6 +1388,28 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
   D185: it holds the models of heat. The world worker's bundle is 191,010
   bytes, where it was 183,993: its readers read trails, bodies, heaters,
   thermistors, and fans. The bundle of the engine's libraries is as before.
+
+Power over time and the windings (D187), measured on 2026-11-30 on the same
+machine, in Node, through the command, against the same runs on this
+round's base, while other worktrees' agents kept the machine busy (a load of
+17 to 24):
+
+| What runs | The run's time | The machine's | At the base | Share of real time |
+| --- | --- | --- | --- | --- |
+| D182's conveyor, a motor by a wave of 976 Hz, in its world, the median of five | 10 s | 1.99 s | 1.88 s | 0.20 |
+| The trial's conveyor board, its belt on a wave of 20 kHz from 0.5 s, of three | 3 s | 4.6 s | 3.93 s | 1.53 |
+
+- A wave of 20 kHz is 40,000 changes of the circuit a second, and each
+  enters its state, works it out again where the motor's speed moved, and
+  follows the winding to it: such a board ran slower than real time before
+  this round, and runs some 17% slower now; the window's worker plays it
+  behind real time and says how far. The winding's second solve is made
+  once for each state and pieces of its solve, and taken again where the
+  state is worked out for another speed: without that, the trial's board
+  took 6.0 s.
+- The board worker's bundle is 274,608 bytes and the world worker's
+  192,727, with this round's modules of power, windings, diodes, and steady
+  stretches.
 
 ### In the window
 
@@ -1466,6 +1598,59 @@ panel beside the world, as the code of D184 stands:
     out, runs faster than real time in Node, and costs a tenth more at most
     than the same chip and firmware without its heat; a trail costs a
     tenth at most of its world's run.
+27. Controls that latch and power over time (D187): a world whose key is a
+    latching control in its board's supply line, pressed at 0.1 s, runs
+    the board from then: the firmware starts from its reset, and a press of
+    its start button runs the belt; a second press of the key stops the
+    chip, its bridge's inputs read low, and the belt coasts; a third starts
+    the chip again from its reset, and the belt stands. `presses` says
+    `held` of each press of the key; the runner's `release` of it does
+    nothing, its `latched` names it, and the window's worker, pressing and
+    letting go through the runner, does the same. A stop button that is
+    closed at rest opens while it is pressed, which the firmware reads. A
+    `latch` that is neither true nor false is an error of the file.
+28. Said where it was silent (D187): a bridge whose `VM` is in no net is `no
+    power` when the firmware first tells it to drive; a box against its end
+    plate has `slipped` on its entry of `ends`, from its arrival to the end
+    of the run, by how far the belt ran on; a bridge and a stepper fed above
+    their `inputVolts`, and fed 36 V without it, are `over rating` with the
+    DRV8833's 11.8 V and the A4988's 35 V ([running a board, criterion
+    71](board-running.md#acceptance-criteria)).
+29. A motor's current through its winding (D187), worked by hand: free on a
+    constant drive through a bridge of 0.18 ohms a switch, 0.922 A at most,
+    after 2 ms; the first pulse of a wave of 976 Hz with 80% on that coasts
+    between its pulses, 0.776 A in the run against 0.7765 A by hand; a wave
+    of 20 kHz that brakes between its pulses of 62.5 ns, 1.24 mA at most.
+    `steady` of a motor that ran at its speed gives its mean current and its
+    supply's, of a servo its degrees a second, and of a stepper stepped at a
+    steady rate its turns a minute and its `amps`.
+30. A world run with `"firmware": { "pcb": "build/nostop.hex" }` runs the
+    board with that firmware in place of its own; an object that is no
+    board, a name that is no HEX file, a file that is not there, and a board
+    without a microcontroller are refused in words.
+31. The trial's conveyor of D187, its files as its agent wrote them but for
+    the key made a latching control, its OFF contact a button closed at
+    rest, and the `inputVolts` of its regulator and its driver from their
+    data sheets: its key off at 0 and on at 0.1 s, its firmware's `0 BOOT`
+    and `0 STATE IDLE`, `408 STATE RUN` after its start button at 0.5 s, the
+    box at the far switch at 3.925 s and `3824 STATE DONE`, the key off at
+    5 s and on at 5.5 s, and `0 BOOT` and `0 STATE IDLE` again from its
+    reset; `"powered": [[0.1, 5], [5.5, 7]]`, the supply's most 0.222 A
+    while the belt gathers speed, the belt's motor 0.0999 A at its full
+    59.6 rpm and the supply 0.12 A then, and nothing found. The key off at
+    2 s while the belt runs stops the chip: the belt coasts to 2.746 s and
+    stands after the key is on again. The agent's variant of its firmware
+    that does not stop at the far switch, given by the request, runs the box
+    into the end stop at 231, where the belt slips until the jam stops it.
+    The ramp's wave of 20 kHz begins at a duty of one count, each pulse a
+    count long, and the motor's current at the ramp's start is a few
+    milliamperes.
+32. Criteria 1 to 21 hold, but for the currents and speeds of the motors,
+    which follow their windings: the conveyor's motor draws 0.776 A at most,
+    at the end of its first pulse, where it drew 0.943 A at its start, and
+    turns at some 166 rpm on its wave where it turned near 200; its stall
+    says the current it draws held, up to 0.943 A, which its pulses reach a
+    part of.
 
 ## Verification
 
@@ -1516,13 +1701,28 @@ panel beside the world, as the code of D184 stands:
   of the run of `basehalf --board`): criterion 20.
 - A measure of the runner: criterion 21, with the numbers in
   [speed](#speed).
+- D187: unit tests of the reader of `latch` and of the models' new fields
+  with each error; unit tests of the run with chips played by a script: a
+  latching control, a button closed at rest, a bridge without `VM`, a slip
+  entry, a driver above its `inputVolts`, a motor's current through its
+  winding against the time constant worked by hand, on a constant drive and
+  on a wave, `steady` of a motor, a servo, and a stepper, and another
+  firmware for a board of a world (criteria 27 to 30); a unit test of the
+  window's worker with a key that latches on a board's supply; a test of the
+  command with the trial's conveyor, its files kept as its agent wrote them
+  and its two firmwares as the lines of their HEX files beside their source
+  and the versions of the command line, its core, and its compiler
+  (criteria 30 and 31).
 
 ## Unresolved
 
-- The figures of the actuators were read from no data sheet. Each is to be
-  held against a maker's document before a release relies on it: the
-  motor's, the bridge's against the DRV8833's, the stepper driver's current,
-  the servo's against the SG90's, and the MOSFET's.
+- The figures of the actuators but the bridge's and the drivers' input
+  were read from no data sheet. Each is to be held against a maker's
+  document before a release relies on it: the motor's, its winding's time
+  constant among them, the stepper driver's current, the servo's against the
+  SG90's, and the MOSFET's.
+- A servo's supply is held to no rating: its data sheet's voltage is a
+  range of operation rather than an absolute maximum, and none was read.
 - A motor that slows under a load: the masses and the friction of what it
   drives, from the world's bodies, which have densities.
 - A sense of bodies that touch, which needs the kernel at each moment of a

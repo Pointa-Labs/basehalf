@@ -248,6 +248,18 @@ suite('BaseHalf boards: the buses of a board that is run, its serial input, and 
 		assert.deepStrictEqual([heard.at(-1), dark.findings, dark.devices!.U3.addressed], [[false, 255], [{ kind: 'no power', where: 'U3.VCC', at: 0, message: 'U3.VCC does not reach a high level, so the part on the I2C bus has no power and does not run.' }], 0]);
 	});
 
+	test('a part on the bus behind a key answers nothing while it has no power, and from its power on answers from the registers its file gives (D187)', () => {
+		const heard: unknown[] = [];
+		const keyed = board({ U3: [device(72, { 0: 3 }), { VCC: 'KEYED', GND: 'GND', SDA: 'SDA', SCL: 'SCL' }], SW9: [{ is: 'button' }, { 1: '5V', 2: 'KEYED' }] });
+		const runner = startBaseHalfBoardRun(keyed, new Uint8Array(4), scripted([{ at: 100, does: events => heard.push(read(events, 72, 1)) }, { at: 300, does: events => heard.push(read(events, 72, 1)) }]));
+		runner.advance(0.2);
+		runner.press('SW9');
+		runner.advance(0.4);
+		const report = runner.report();
+		// Addressed once: the read without its power was acknowledged by no part.
+		assert.deepStrictEqual([heard, report.findings, report.devices!.U3.addressed], [[[false, 255], [true, 3]], [], 1]);
+	});
+
 	test('a part on a board whose chip has no I2C hardware that is run, or that has no chip, is never addressed, and the report says so beside it', () => {
 		const lines = { VCC: '5V', GND: 'GND', SDA: 'SDA', SCL: 'SCL' };
 		const tiny = run(circuit({ J1: [supply, { VCC: '5V', GND: 'GND' }], U1: [chipOf('attiny85'), { VCC: '5V', GND: 'GND', PB0: 'SDA', PB2: 'SCL' }], U3: [device(72), lines] }), []);

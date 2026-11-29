@@ -91,13 +91,15 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		assert.deepStrictEqual(belt.samples.slice(-3), [belt.end, belt.end, belt.end]);
 	});
 
-	test('a box against its end plate stays there while the belt runs on under it: the drive slips, and nothing is found', () => {
+	test('a box against its end plate stays there while the belt runs on under it: the drive slips, which its end says, and nothing is found', () => {
 		const report = runBaseHalfWorld(conveyor(), [{ object: 'pcb', circuit: conveyorBoard(), firmware }], conveyorChip(false), { for: 4, presses: press });
 		const { belt, box } = report.joints;
 		assert.strictEqual(box.end, 300);
 		assert.ok(belt.end > 400, String(belt.end));
 		const arrived = box.ends!.find(end => end.end === 300)!;
 		assert.ok(arrived.at > 2 && arrived.at < 2.5 && arrived.left === undefined, JSON.stringify(box.ends));
+		// The drive slipped there from the box's arrival to the end of the run, as far as the belt ran on under it (D187).
+		assert.deepStrictEqual([arrived.slipped?.from, arrived.slipped?.to, Math.abs(arrived.slipped!.by - (belt.end - 300)) < 1e-6], [arrived.at, 4, true]);
 		assert.deepStrictEqual([report.ok, report.findings, (report.boards['pcb'].actuators!['M1'] as { stalls?: unknown }).stalls], [true, [], undefined]);
 	});
 
@@ -118,7 +120,7 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where]), [['stalled', 'pcb.M1']]);
 		const at = report.findings[0].at;
 		assert.ok(at > 2.2 && at < 2.4, String(at));
-		assert.match(report.findings[0].message, /^pcb\.M1 drives the joint "x" into its end at 60 from [0-9.]+ s, and stalls there with its shaft held, and draws 0\.943 A there while it is driven so\./);
+		assert.match(report.findings[0].message, /^pcb\.M1 drives the joint "x" into its end at 60 from [0-9.]+ s, and stalls there with its shaft held, and draws up to 0\.943 A there while it is driven so\./);
 		assert.deepStrictEqual((report.boards['pcb'].actuators!['M1'] as { stalls: unknown }).stalls, [[at, 4]]);
 		assert.strictEqual(report.ok, false);
 	});

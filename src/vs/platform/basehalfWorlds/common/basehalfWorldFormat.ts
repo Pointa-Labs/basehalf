@@ -312,6 +312,8 @@ export interface IBaseHalfWorldSense extends IBaseHalfWorldRunEntry {
 export interface IBaseHalfWorldControl extends IBaseHalfWorldRunEntry {
 	readonly object: string;
 	readonly part: IBaseHalfWorldBoardPart;
+	/** Whether a press turns it over and it stays, as a key or a toggle (D187): its part is pressed from one press to the next. */
+	readonly latch?: boolean;
 }
 
 /** A number of a world file as it is written: a number, or the text of an expression. */

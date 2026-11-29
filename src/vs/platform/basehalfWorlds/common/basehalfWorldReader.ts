@@ -995,7 +995,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		const controlling = new Set<string>();
 		list('controls', '{ "object": "startButton", "part": "pcb.SW1" }').forEach((node, index) => {
 			const path = `controls[${index}]`;
-			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'part']) : this.fail(path, node, 'A control is an object in braces: { "object": "startButton", "part": "pcb.SW1" }.');
+			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'part', 'latch']) : this.fail(path, node, 'A control is an object in braces: { "object": "startButton", "part": "pcb.SW1" }.');
 			if (!fields) {
 				return;
 			}
@@ -1010,8 +1010,12 @@ class WorldReader extends BaseHalfWorldFileReader {
 				controlling.add(object);
 			}
 			const part = partOf(fields.get('part'), path, node);
-			if (object !== undefined && part) {
-				controls.push({ line: this.lineAt(node.offset), path, object, part });
+			// A control that latches, as a key or a toggle: a press turns it over and it stays (D187).
+			const latchNode = fields.get('latch');
+			if (latchNode && latchNode.type !== 'boolean') {
+				this.fail(`${path}.latch`, latchNode, '"latch" is true for a control that a press turns over and that stays, as a key or a toggle switch, and false or left out for a button that is pressed while it is held.');
+			} else if (object !== undefined && part) {
+				controls.push({ line: this.lineAt(node.offset), path, object, part, ...latchNode?.value === true ? { latch: true } : {} });
 			}
 		});
 

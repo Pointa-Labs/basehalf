@@ -19,18 +19,25 @@ import { IBaseHalfWorldRunBoard } from './basehalfWorldRun.js';
  * each says the same words of the same file.
  */
 
-/** A board of a world as it was read for a run: the board, with its microcontroller and the firmware file its model names, or why it cannot run. */
+/**
+ * A board of a world as it was read for a run: the board, with its
+ * microcontroller and the firmware file its model names, or the one the
+ * request gives it in its place (`given`), or why it cannot run.
+ */
 export type BaseHalfWorldRunBoardReading =
-	| { readonly board: IBaseHalfBoard; readonly chip: { readonly part: string; readonly firmware: string } | undefined; readonly problem?: undefined }
+	| { readonly board: IBaseHalfBoard; readonly chip: { readonly part: string; readonly firmware: string; readonly given?: boolean } | undefined; readonly problem?: undefined }
 	| { readonly board?: undefined; readonly chip?: undefined; readonly problem: string };
 
 /**
  * Reads the board file of an object of a world for its run, with the files
  * it shares sizes with. An error of the file, an error of its figures, and a
  * microcontroller that names no firmware are said in words. `file` is the
- * path of the board file as the world names it.
+ * path of the board file as the world names it. `firmware` is another
+ * firmware the request gives the board, which its microcontroller runs in
+ * place of its own (docs/specs/world-running.md, "The command for agents",
+ * D187): a board without a microcontroller is refused it in words.
  */
-export function readBaseHalfWorldRunBoard(object: string, file: string, text: string, footprints: BaseHalfBoardFootprintLibrary, shared: IBaseHalfWorldSharedFiles | undefined): BaseHalfWorldRunBoardReading {
+export function readBaseHalfWorldRunBoard(object: string, file: string, text: string, footprints: BaseHalfBoardFootprintLibrary, shared: IBaseHalfWorldSharedFiles | undefined, firmware?: string): BaseHalfWorldRunBoardReading {
 	const named = `The board file ${file} of "${object}"`;
 	const read = readBaseHalfBoard(text, footprints, shared);
 	if (!read.board) {
@@ -42,11 +49,16 @@ export function readBaseHalfWorldRunBoard(object: string, file: string, text: st
 		return { problem: `${named} has an error on line ${figures.errors[0].line}: ${figures.errors[0].message}` };
 	}
 	const chip = read.board.parts.find(part => part.model?.is === 'chip');
-	const firmware = chip?.model?.is === 'chip' ? chip.model.firmware : undefined;
-	if (chip && firmware === undefined) {
+	if (firmware !== undefined) {
+		return chip
+			? { board: read.board, chip: { part: chip.name, firmware, given: true } }
+			: { problem: `"firmware" gives "${object}" the firmware ${firmware}, and its board ${file} has no microcontroller to run it.` };
+	}
+	const own = chip?.model?.is === 'chip' ? chip.model.firmware : undefined;
+	if (chip && own === undefined) {
 		return { problem: `No firmware is named for "${object}.${chip.name}": give "firmware" in the model of "${chip.name}" in ${file}.` };
 	}
-	return { board: read.board, chip: chip && firmware !== undefined ? { part: chip.name, firmware } : undefined };
+	return { board: read.board, chip: chip && own !== undefined ? { part: chip.name, firmware: own } : undefined };
 }
 
 /**

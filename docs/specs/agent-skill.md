@@ -76,7 +76,10 @@ point of an object leaves while a joint feeds; version 22, 2026-11-30,
 D186: the skill is a folder of four files, `SKILL.md` with what every task
 needs and a short section that names `worlds.md`, `boards.md`, and
 `running.md`, which hold the hardware, each written into BaseHalf's own
-copy, installed, and published whole)
+copy, installed, and published whole; and D187: power over time and a key
+that powers a machine, a button closed at rest, a diode, the input ratings
+of a regulator and of the drivers, a motor's winding and a steady current,
+a slip at a joint's end, and another firmware for a world's board)
 
 ## Problem
 
@@ -477,6 +480,23 @@ worked out from their masses; the report's `heat` and `too hot`, and that
 holding a temperature is the firmware's; `trails` with `while` as a joint
 that feeds or a condition, and the report's `trails`; and the run's limit of
 600 s. Its fragments of JSON are read by BaseHalf's readers in a test.
+Since D187 "Running a board" also says: that a board runs whether or not
+its chip has power at the start, that the chip runs while its supply pins
+reach their levels and its supply is 1.8 V or more, starts from its reset
+when its power comes with its memory 0, and stops when it goes, with
+`powered` in the report, and when `no power` is said; how a key or a power
+switch powers the whole board, in the supply's line or on a regulator's
+enable, pressed in a board's run for a time and latched in a world, and
+that an enable's own rating is not held; `"normally": "closed"`; the
+`diode` with its curve, its ratings, and its uses; a regulator's
+`inputVolts`; `changes` and `kept` of `watched`; and the level of a net
+that two resistors hold; and "Boards" says the rule of a net's name.
+"Running a world" also says: a motor's `henries` and that its current and
+its speed follow its winding, so that a wave's pulses count by their mean;
+the drivers' `inputVolts` and the bridge's `no power`; `slipped` at a
+joint's end; a control that latches and a key that powers a machine; the
+request's `"firmware"` for a board of the world; and `steady`. Its
+fragments are read by BaseHalf's readers in a test.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by

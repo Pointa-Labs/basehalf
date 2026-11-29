@@ -327,6 +327,22 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		assert.deepStrictEqual([again.runs.count, again.machine.timers.length], [1, 1]);
 	});
 
+	test('a board whose chip has no power at the start but has a key runs: its time goes on, and its chip starts from its reset when the key is pressed (D187)', () => {
+		// A key in the line from the supply to the chip.
+		const keyed = TEST_RUN_BOARD_TEXT
+			.replace('{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] }', '{ "name": "BAT", "pins": ["J1.VCC", "SW2.1"] },\n{ "name": "5V", "pins": ["SW2.2", "U1.VCC"] }')
+			.replace('{ "name": "R2", "footprint": "0603", "at": [8, 0] }', '{ "name": "R2", "footprint": "0603", "at": [8, 0] },\n{ "name": "SW2", "footprint": { "pads": [{ "pin": 1, "at": [-2.2, 0], "size": [1.2, 1.8] }, { "pin": 2, "at": [2.2, 0], "size": [1.2, 1.8] }] }, "at": [-6, 6], "model": "button" }');
+		const { machine, runs } = start(blink, {}, keyed);
+		assert.deepStrictEqual([machine.told.map(one => one.reply), runs.count, machine.timers.length], [[{ type: 'basehalf.board.run.started', id: 7, chip: { part: 'U1', is: 'attiny85', clock: 1000 }, powered: true, findings: [] }], 1, 1]);
+		// Without its power the chip lights nothing; with the key held from 1 s, the light blinks from a quarter of a second after it.
+		machine.pass(1000);
+		assert.strictEqual(machine.strength('D1'), 0);
+		runs.press(7, 'SW2', true);
+		machine.pass(1400);
+		assert.deepStrictEqual([machine.strength('D1', 1200), machine.strength('D1')], [0, 1]);
+		runs.stop(7);
+	});
+
 	test('a board of logic and a clock runs with no microcontroller: its time goes on, its lights are dark until the logic is reset, and then follow the count', () => {
 		const { machine, runs } = startLogic(TEST_LOGIC_BOARD_TEXT, { 'logic/counter.json': { text: COUNTER_NETLIST } });
 		// The run begins without a chip, and nothing is found: before its first reset every design is unknown.

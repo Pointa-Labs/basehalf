@@ -164,7 +164,7 @@ export class BaseHalfWorldRuns {
 		this.runs.set(run.id, run);
 		this.host.post({
 			type: 'basehalf.board.world.started', id: run.id,
-			boards: runner.boards.map(({ object, runner: board }) => ({ object, ...(board.chip ? { chip: board.chip } : {}), powered: board.powered, lights: [...board.lights] })),
+			boards: runner.boards.map(({ object, runner: board }) => ({ object, ...(board.chip ? { chip: board.chip } : {}), powered: board.runs, lights: [...board.lights] })),
 			driven: run.driven,
 			numbers,
 			findings: [...this.worldFindings(runner.findings), ...run.boards.flatMap(board => this.boardFindings(board.object, board.runner.findings))]
