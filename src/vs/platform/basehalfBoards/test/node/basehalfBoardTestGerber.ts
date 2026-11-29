@@ -7,7 +7,9 @@
  * A reader of Gerber and drill files written for the tests, apart from the
  * library that writes them: it says what is not well-formed in a file, and
  * where the file's copper lies, so that a test can hold the factory's files
- * against what the check saw (docs/specs/boards.md, acceptance criterion 5).
+ * against what the check saw (docs/specs/boards.md, acceptance criterion 5),
+ * and the lines of a printed file and the openings of a mask file as shapes,
+ * so that a test can hold the one against the other (criterion 26).
  */
 
 export interface IGerberReading {
@@ -20,6 +22,36 @@ export interface IGerberReading {
 	readonly regions: number;
 	/** Each region in the order of the file, with the polarity it was drawn in and its contours, each the points it goes through. */
 	readonly areas: readonly { readonly clear: boolean; readonly contours: readonly (readonly (readonly [number, number])[])[] }[];
+	/** Each line drawn outside a region with a round aperture: its two ends, and the aperture's diameter, which is the line's width. */
+	readonly lines: readonly { readonly from: readonly [number, number]; readonly to: readonly [number, number]; readonly width: number }[];
+	/**
+	 * What each flash leaves, where it leaves it, as the board engine's shapes
+	 * are written: the corners of a polygon, the ends of a line piece, or a
+	 * point, grown by a radius. A flash of an aperture whose shape this reader
+	 * does not know is a problem of the file.
+	 */
+	readonly shapes: readonly { readonly points: readonly (readonly [number, number])[]; readonly radius: number }[];
+}
+
+/** The shape an aperture leaves when it is flashed at the origin and not turned, as `IGerberReading.shapes` gives it; nothing for one this reader does not know. */
+function flashShape(aperture: IAperture): { readonly points: readonly (readonly [number, number])[]; readonly radius: number } | undefined {
+	const v = aperture.values;
+	const pill = (width: number, height: number) => width >= height
+		? { points: [[-(width - height) / 2, 0], [(width - height) / 2, 0]] as const, radius: height / 2 }
+		: { points: [[0, -(height - width) / 2], [0, (height - width) / 2]] as const, radius: width / 2 };
+	switch (aperture.template) {
+		case 'C': return { points: [[0, 0]], radius: v[0] / 2 };
+		case 'R': return { points: [[-v[0] / 2, -v[1] / 2], [v[0] / 2, -v[1] / 2], [v[0] / 2, v[1] / 2], [-v[0] / 2, v[1] / 2]], radius: 0 };
+		case 'O': return pill(v[0], v[1]);
+		// The width, the height, the diameter of the round ends, and how far each end's middle is from the middle.
+		case 'HORZPILL': return { points: [[-v[3], 0], [v[3], 0]], radius: v[2] / 2 };
+		case 'VERTPILL': return { points: [[0, -v[3]], [0, v[3]]], radius: v[2] / 2 };
+		// A diameter, and where one end's middle is from the middle; the other end is opposite.
+		case 'ROTATEDPILL': return { points: [[-v[1], -v[2]], [v[1], v[2]]], radius: v[0] / 2 };
+		// A radius, and the four middles of its corners' arcs.
+		case 'ROUNDRECT': return { points: [[v[1], v[2]], [v[3], v[4]], [v[5], v[6]], [v[7], v[8]]], radius: v[0] };
+		default: return undefined;
+	}
 }
 
 /**
@@ -111,7 +143,11 @@ export function readGerber(text: string): IGerberReading {
 	let x = 0, y = 0;
 	let inRegion = false;
 	let clear = false;
+	// How far a flash is turned, counter to the clock, in degrees.
+	let rotation = 0;
 	const areas: { clear: boolean; contours: [number, number][][] }[] = [];
+	const lines: { from: readonly [number, number]; to: readonly [number, number]; width: number }[] = [];
+	const shapes: { points: readonly (readonly [number, number])[]; radius: number }[] = [];
 	let flashes = 0, draws = 0, regions = 0;
 	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 	const grow = (px: number, py: number, half: readonly [number, number]) => {
@@ -149,6 +185,8 @@ export function readGerber(text: string): IGerberReading {
 				macros.add(match[1]);
 			} else if ((match = /^LP([DC])\*$/.exec(body))) {
 				clear = match[1] === 'C';
+			} else if ((match = /^LR(-?[\d.]+)\*$/.exec(body))) {
+				rotation = Number(match[1]);
 			} else if (!/^T[FAOD].*\*$/.test(body)) {
 				problems.push(`a command between percent signs is not known: ${body.slice(0, 40)}`);
 			}
@@ -195,6 +233,8 @@ export function readGerber(text: string): IGerberReading {
 						contours.push([[x, y]]);
 					}
 					contours[contours.length - 1].push([nextX, nextY]);
+				} else if (current?.template === 'C') {
+					lines.push({ from: [x, y], to: [nextX, nextY], width: current.values[0] });
 				}
 			} else if (match[5] === '2' && inRegion) {
 				areas[areas.length - 1].contours.push([[nextX, nextY]]);
@@ -203,6 +243,11 @@ export function readGerber(text: string): IGerberReading {
 					problems.push('an aperture is flashed with none chosen');
 				} else {
 					grow(nextX, nextY, halfSize(current, problems));
+					const shape = flashShape(current);
+					if (shape) {
+						const cos = Math.cos(rotation * Math.PI / 180), sin = Math.sin(rotation * Math.PI / 180);
+						shapes.push({ points: shape.points.map(([px, py]) => [nextX + px * cos - py * sin, nextY + px * sin + py * cos] as const), radius: shape.radius });
+					}
 				}
 				flashes++;
 			}
@@ -221,7 +266,7 @@ export function readGerber(text: string): IGerberReading {
 	if (inRegion) {
 		problems.push('a region is not closed');
 	}
-	return { problems: [...new Set(problems)], box: Number.isFinite(minX) ? { min: [minX, minY], max: [maxX, maxY] } : undefined, flashes, draws, regions, areas };
+	return { problems: [...new Set(problems)], box: Number.isFinite(minX) ? { min: [minX, minY], max: [maxX, maxY] } : undefined, flashes, draws, regions, areas, lines, shapes };
 }
 
 export interface IDrillReading {

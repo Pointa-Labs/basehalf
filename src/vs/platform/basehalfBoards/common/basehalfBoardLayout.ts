@@ -5,6 +5,7 @@
 
 import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoard, IBaseHalfBoardFootprint, IBaseHalfBoardPart, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { IBaseHalfBoardShape, baseHalfBoardOutlinePolygon, baseHalfBoardRoundedRect, baseHalfBoardShapeBox, roundBaseHalfBoardNumber, turnBaseHalfBoardPoint } from './basehalfBoardGeometry.js';
+import { IBaseHalfBoardLine, baseHalfBoardPrintBounds, printBaseHalfBoardLines } from './basehalfBoardPrintedLines.js';
 
 /**
  * A board laid out: every pad where its part stands, with the net it is in
@@ -64,8 +65,15 @@ export interface IBaseHalfBoardLaidPart {
 	readonly placed: boolean;
 	/** The part's pads, by their place in the layout's `pads`. */
 	readonly pads: readonly number[];
-	/** The lines printed on the board beside the part. */
-	readonly lines: readonly { readonly points: readonly BaseHalfBoardVec2[]; readonly width: number }[];
+	/**
+	 * The lines printed on the board beside the part, as they are printed
+	 * (Boards, "Printed lines"): each at least the board's `silkWidth` wide,
+	 * and cut where it would come near a pad or a hole whose mask is open, or
+	 * the board's edge, or lie off the board.
+	 */
+	readonly lines: readonly IBaseHalfBoardLine[];
+	/** The same lines about the footprint's origin, before the part is turned, mirrored, or moved: as a KiCad footprint holds them. */
+	readonly footprintLines: readonly IBaseHalfBoardLine[];
 }
 
 export interface IBaseHalfBoardLaidNet {
@@ -163,7 +171,8 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 	const open = new Set(board.open.map(pin => `${pin.part}.${pin.pin}`));
 	const pads: IBaseHalfBoardPad[] = [];
 	const holes: IBaseHalfBoardLaidHole[] = board.holes.map(hole => ({ name: hole.name, part: undefined, at: hole.at, diameter: hole.diameter }));
-	const parts: IBaseHalfBoardLaidPart[] = [];
+	// Each part's lines are printed once every pad is laid out: a line keeps away from the pads of every part of its side.
+	const unprinted: { readonly part: IBaseHalfBoardPart; readonly place: (point: BaseHalfBoardVec2) => BaseHalfBoardVec2; readonly laid: Omit<IBaseHalfBoardLaidPart, 'lines' | 'footprintLines'> }[] = [];
 	const padsOfNet = new Map<string, number[]>();
 	for (const part of board.parts) {
 		const place = placement(part);
@@ -206,21 +215,31 @@ export function layOutBaseHalfBoard(board: IBaseHalfBoard): IBaseHalfBoardLayout
 		for (const hole of part.footprint.holes) {
 			holes.push({ name: part.name, part: part.name, at: place(hole.at), diameter: hole.diameter });
 		}
-		parts.push({
-			name: part.name,
-			side: part.side,
-			at: part.at,
-			rotate: within(part.rotate, 360),
-			body: (part.footprint.body ?? baseHalfBoardFootprintPadBox(part.footprint)).map(place),
-			...part.body ? { ownBody: rectangle(part.body.at, part.body.size).map(place) } : {},
-			overEdge: part.footprint.overEdge,
-			placed: part.placed,
-			pads: own,
-			lines: part.footprint.lines.map(line => ({ points: line.points.map(place), width: line.width }))
+		unprinted.push({
+			part, place, laid: {
+				name: part.name,
+				side: part.side,
+				at: part.at,
+				rotate: within(part.rotate, 360),
+				body: (part.footprint.body ?? baseHalfBoardFootprintPadBox(part.footprint)).map(place),
+				...part.body ? { ownBody: rectangle(part.body.at, part.body.size).map(place) } : {},
+				overEdge: part.footprint.overEdge,
+				placed: part.placed,
+				pads: own
+			}
 		});
 	}
+	const outline = baseHalfBoardOutlinePolygon(board.outline);
+	// The mask is open over each pad on the sides it has copper on, and over each hole without copper (Boards, "Printed lines").
+	const holeShapes = holes.map((hole): IBaseHalfBoardShape => ({ points: [hole.at], radius: hole.diameter / 2 }));
+	const boundsOf = (side: BaseHalfBoardSide) => baseHalfBoardPrintBounds([...pads.filter(pad => pad.sides.includes(side)).map(baseHalfBoardPadShape), ...holeShapes], outline);
+	const bounds = { top: boundsOf('top'), bottom: boundsOf('bottom') };
+	const parts: IBaseHalfBoardLaidPart[] = unprinted.map(({ part, place, laid }) => {
+		const printed = printBaseHalfBoardLines(part.footprint.lines.map(line => ({ points: line.points.map(place), own: line.points, width: line.width })), bounds[part.side], board.rules.silkWidth);
+		return { ...laid, lines: printed.lines, footprintLines: printed.own };
+	});
 	return {
-		outline: baseHalfBoardOutlinePolygon(board.outline),
+		outline,
 		thickness: board.thickness,
 		rules: board.rules,
 		parts,

@@ -254,7 +254,7 @@ class FootprintReader {
 			throw new Refusal('the footprint has no pad with copper', this.root.line);
 		}
 		return {
-			footprint: { pads: this.pads, holes: this.holes, lines: this.lines, body: this.body(), overEdge: false },
+			footprint: { pads: this.pads, holes: this.holes, lines: this.lines, body: this.body(), overEdge: false, name: name.atom },
 			name: name.atom,
 			left: this.leftWords(),
 			clearance: this.clearance,

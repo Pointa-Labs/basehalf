@@ -139,6 +139,40 @@ suite('BaseHalf boards: footprints from KiCad files and a KiCad board out (D166)
 	test('criterion 16: export writes what a factory takes for a board of footprint files', async () => {
 		const result = await run({ export: 'device.board.json', out: 'fab' });
 		assert.deepStrictEqual([result.exitCode, (result.output as { files: readonly string[] }).files.length], [0, 13]);
+		// Criterion 27: the list of parts names the footprint of a file by the name the file gives it, as a factory expects, and not by the file's path (D171).
+		assert.deepStrictEqual((await fs.readFile(join(folder, 'fab', 'parts.csv'), 'utf8')).trimEnd().split('\n'), [
+			'Name,Value,Footprint,Part',
+			'J1,socket,test_socket,',
+			'U1,jack,test_slotted,',
+			'U2,shapes,test_shapes,TEST-SHAPES',
+			'D1,legacy,test_legacy,',
+			'R1,,0603,'
+		]);
+	});
+
+	test('criterion 26: the printed lines of the KiCad board are the layout\'s as they are printed, each piece that remains of a cut a line, at least 0.15 mm wide (D171)', async () => {
+		await run({ export: 'device.board.json', out: 'kicad/device.kicad_pcb' });
+		const board = readBaseHalfBoardSexp(await fs.readFile(join(folder, 'kicad', 'device.kicad_pcb'), 'utf8')).value!;
+		const { layout } = await built('device.board.json');
+		const parts = baseHalfBoardSexpLists(board, 'footprint').filter(footprint => baseHalfBoardSexpAtoms(footprint)[0].atom !== 'hole');
+		const theirs: string[] = [], ours: string[] = [];
+		parts.forEach((list, index) => {
+			const laid = layout.parts[index];
+			// Each line read back with the reader of footprint files, about the footprint's origin as it stands on the top.
+			for (const line of readBaseHalfBoardKicadFootprintList(list).kicad!.footprint.lines) {
+				theirs.push(key([laid.name, ...line.points.flat(), line.width]));
+			}
+			for (const line of laid.footprintLines) {
+				line.points.slice(1).forEach((point, k) => {
+					const start = line.points[k];
+					if (start[0] !== point[0] || start[1] !== point[1]) {
+						ours.push(key([laid.name, ...start, ...point, line.width]));
+					}
+				});
+			}
+		});
+		assert.deepStrictEqual([theirs.length > 10, theirs.sort()], [true, ours.sort()]);
+		assert.ok(layout.parts.every(part => part.lines.every(line => line.width >= 0.15)));
 	});
 
 	test('criterion 18: export to a .kicad_pcb writes the board and its project, and the board read back has every pad, segment, via, and the outline where the layout has them', async () => {

@@ -314,10 +314,16 @@ suite('BaseHalfAgentSkill', () => {
 				'"out": "kicad/main.kicad_pcb"', '`.kicad_pcb`', '`main.kicad_pro`', 'KiCad 8, 9, and 10 open it', 'more than two layers', 'not `ok` too', 'connections to make', 'fabrication layer',
 				// Pours (boards, "Pours").
 				'`pours`', '"pours": [{ "net": "GND", "side": "both" }]', 'ground plane', 'which is the usual', '`clearance`', 'four spokes', '`"thermal": false`', '`width` (0.25)', 'island', '`outline`', 'in the order of the list',
-				'Nets are still routed', '`unreached`', 'Such a pad is no finding', '`area`', '`islands`', '`removed`', 'under the traces', 'the pours with it', 'KiCad\'s zones'
+				'Nets are still routed', '`unreached`', 'Such a pad is no finding', '`area`', '`islands`', '`removed`', 'under the traces', 'the pours with it', 'KiCad\'s zones',
+				// The lines printed beside the parts, a light's mark, and the name of a footprint file's footprint in the list of parts (boards, "Printed lines", D171).
+				'`silkWidth` (the least width of a line printed beside a part, 0.15', 'as a factory prints them', 'nearer than 0.1 mm to a pad or a hole without copper', 'or lie off the board', 'an outline may come out in pieces',
+				'A light\'s cathode is the pad its footprint\'s printed lines mark', 'reads that mark as the cathode', '"pins": { "K": 1, "A": 2 }', '`led0603`', 'mark pad 2', 'The same holds for a diode',
+				'`notes`', 'marks its anode\'s pad', 'puts the light in the wrong way round', 'the name a footprint file gives its footprint'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: section.includes('soic8_w5.3mm'),
+			// No light of the section has its anode on pad 1, which its footprint marks as the cathode (D171).
+			anodeOnPadOne: section.includes('"A": 1, "K": 2'),
 			inDescription: BASEHALF_AGENT_SKILL_DESCRIPTION.includes('`.board.json`')
 		}, {
 			held: true,
@@ -328,6 +334,7 @@ suite('BaseHalfAgentSkill', () => {
 			exampleNets: ['5V', 'GND', 'LED'],
 			untold: [],
 			misleading: false,
+			anodeOnPadOne: false,
 			inDescription: true
 		});
 	});

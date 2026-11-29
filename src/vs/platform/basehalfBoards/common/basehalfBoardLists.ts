@@ -26,11 +26,18 @@ function csv(rows: readonly (readonly (string | number)[])[]): string {
 /** What the list of parts says for a footprint whose pads the board file gives. */
 export const BASEHALF_BOARD_OWN_FOOTPRINT = 'pads in the board file';
 
-/** The list of parts to buy, `parts.csv`: each part with its value, its footprint, and its maker's number. */
+/**
+ * The list of parts to buy, `parts.csv`: each part with its value, its
+ * footprint, and its maker's number. The footprint is named as a factory
+ * expects it: the name the library reads, the name a footprint file gives
+ * its footprint and not the file's path (D171), or what the list says of
+ * pads in the board file.
+ */
 export function writeBaseHalfBoardPartsList(board: IBaseHalfBoard): string {
 	return csv([
 		['Name', 'Value', 'Footprint', 'Part'],
-		...board.parts.filter(part => part.placed).map(part => [part.name, part.value ?? '', part.footprintName ?? BASEHALF_BOARD_OWN_FOOTPRINT, part.part ?? ''])
+		// A footprint file that gives its footprint no name is named by its path, as before.
+		...board.parts.filter(part => part.placed).map(part => [part.name, part.value ?? '', part.footprint.name || (part.footprintName ?? BASEHALF_BOARD_OWN_FOOTPRINT), part.part ?? ''])
 	]);
 }
 

@@ -356,7 +356,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	private readRules(node: Node): IBaseHalfBoardRules | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, 'rules', ['clearance', 'width', 'via', 'edge', 'holeGap']);
+		const fields = this.fields(node, 'rules', ['clearance', 'width', 'via', 'edge', 'holeGap', 'silkWidth']);
 		if (!fields) {
 			return undefined;
 		}
@@ -373,10 +373,12 @@ class BoardReader extends BaseHalfWorldFileReader {
 		}
 		const edge = this.notNegative(fields, 'edge', defaults.edge);
 		const holeGap = this.notNegative(fields, 'holeGap', defaults.holeGap);
-		if (this.errors.length > before || clearance === undefined || width === undefined || !via || edge === undefined || holeGap === undefined) {
+		// 0 prints every line at the width its footprint gives it (Boards, "Printed lines").
+		const silkWidth = this.notNegative(fields, 'silkWidth', defaults.silkWidth);
+		if (this.errors.length > before || clearance === undefined || width === undefined || !via || edge === undefined || holeGap === undefined || silkWidth === undefined) {
 			return undefined;
 		}
-		return { clearance, width, via, edge, holeGap };
+		return { clearance, width, via, edge, holeGap, silkWidth };
 	}
 
 	/** A distance of the rules that may be 0: the one the file gives, or the default where it gives none. */

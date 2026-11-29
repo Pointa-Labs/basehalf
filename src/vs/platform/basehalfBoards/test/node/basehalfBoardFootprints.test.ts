@@ -8,6 +8,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { IBaseHalfBoardEngine, IBaseHalfBoardNamedFootprint } from '../../common/basehalfBoardEngine.js';
 import { describeBaseHalfBoardFootprint } from '../../common/basehalfBoardFootprintDescription.js';
 import { IBaseHalfBoardFootprint } from '../../common/basehalfBoardFormat.js';
+import { baseHalfBoardMarkedPin } from '../../common/basehalfBoardPrintedLines.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
 
@@ -203,5 +204,20 @@ suite('BaseHalf boards: the plain names and the standard parts (D162)', function
 		assert.deepStrictEqual([socket.overEdge, socket.holes.length, socket.pads[0].drill, socket.pitch], [true, 2, [0.6, 1.5], 0.5]);
 		// A chip of two pads has no pitch; its pad 1 is the left one.
 		assert.deepStrictEqual([describeBaseHalfBoardFootprint(footprint('0603')).pitch, describeBaseHalfBoardFootprint(footprint('0603')).pin1], [undefined, [-0.825, 0]]);
+	});
+
+	test('the pad the library\'s lines mark, which is read as a light\'s or a diode\'s cathode (boards, "Footprints by name", D171)', () => {
+		const marked = (names: readonly string[]) => names.map(name => baseHalfBoardMarkedPin(footprint(name), '1', '2') ?? 'neither');
+		assert.deepStrictEqual({
+			chips: marked(['0402', '0603', '0805', '1206', 'cap0805', 'diode0603']),
+			diodes: marked(['sod323', 'sod523', 'sma', 'smb']),
+			lights: marked(['led0402', 'led0603', 'led0805', 'led1206', 'led2835']),
+			neither: marked(['res0603', 'sod123'])
+		}, {
+			chips: ['1', '1', '1', '1', '1', '1'],
+			diodes: ['1', '1', '1', '1'],
+			lights: ['2', '2', '2', '2', '1'],
+			neither: ['neither', 'neither']
+		});
 	});
 });

@@ -10,11 +10,14 @@ the card and in the view of a world; and what is not the file's answer is
 kept nowhere; and the third part, D166: footprints from KiCad files, and a
 board written out as a KiCad board with its project; and the fourth part,
 D167: copper areas, poured after routing; and D169: the least gap between
-two holes, `holeGap`)
+two holes, `holeGap`; and D171: the lines printed beside the parts as a
+factory prints them, `silkWidth`, a footprint file's own name in
+`parts.csv`, and a light's cathode as its pad 1)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
 [D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
-[D169](../decisions.md#d169--two-holes-of-a-board-keep-a-least-distance-between-their-walls-new-2026-11-29)
+[D169](../decisions.md#d169--two-holes-of-a-board-keep-a-least-distance-between-their-walls-new-2026-11-29),
+[D171](../decisions.md#d171--the-lines-printed-on-a-board-are-what-a-factory-prints-and-a-lights-cathode-is-its-pad-1-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -129,7 +132,7 @@ and written strictly, as a world file is.
       "pins": { "GND": 1, "VOUT": 2, "VIN": 3 } },
     { "name": "C1", "footprint": "0603", "at": [-10, 0], "rotate": 90, "value": "10uF" },
     { "name": "R1", "footprint": "0603", "at": [6, 8], "value": "330" },
-    { "name": "D1", "footprint": "0603", "at": [10, 8], "value": "green", "pins": { "A": 1, "K": 2 } }
+    { "name": "D1", "footprint": "0603", "at": [10, 8], "value": "green", "pins": { "K": 1, "A": 2 } }
   ],
   "nets": [
     { "name": "5V", "pins": ["U1.VIN", "C1.1"] },
@@ -139,6 +142,10 @@ and written strictly, as a world file is.
   "open": ["R1.1"]
 }
 ```
+
+The light's cathode is pad 1: `0603` marks pad 1 with its printed lines,
+and whoever assembles or inspects a board reads that mark as a light's
+cathode ([a light's mark](#a-lights-mark)).
 
 - `board` is the version of the format, `1`; a larger number is a board of a
   later BaseHalf, which this one does not build and does not change.
@@ -157,9 +164,13 @@ and written strictly, as a world file is.
 - `rules` gives the least gap between copper of two nets (`clearance`, 0.15
   by default), the width of a trace (`width`, 0.2), the pad and the drill of
   a via (`via`: `[0.6, 0.3]`), the least distance of copper from the
-  board's edge and from a hole (`edge`, 0.3), and the least gap between
+  board's edge and from a hole (`edge`, 0.3), the least gap between
   the walls of two drilled holes (`holeGap`, 0.25, which is KiCad's default
-  for a board; D169). `edge` and `holeGap` may be 0, and neither is less.
+  for a board; D169), and the least width of a line printed beside a part
+  (`silkWidth`, 0.15, the least width factories state they print; a
+  thinner line of a footprint is printed this wide, D171,
+  [printed lines](#printed-lines)). `edge`, `holeGap`, and `silkWidth` may
+  be 0, and none is less.
   `holes` is no field of the rules: it is the list of the board's holes,
   below. `holeGap` holds between every two holes drilled through the
   board: the holes of vias, the holes of pads, and the holes without
@@ -297,6 +308,13 @@ were added the same day, see the note under D162.)
   pin 1 on the left. What a footprint has is what
   [the command](#the-command-for-agents) shows of it, and that is looked at
   before a part is connected.
+- **The pad its lines mark.** Of the footprints of two pads, the lines the
+  library prints close on the side of pad 1 for the chips (`0603`,
+  `cap0805`, `diode0603`) and the diodes (`sod323`, `sma`), and on the side
+  of pad 2 for `led0402`, `led0603`, `led0805`, and `led1206`; `res0603`
+  prints two lines that mark neither pad, and `sod123` prints none (seen at
+  the version taken). The mark is read as a light's or a diode's cathode
+  ([a light's mark](#a-lights-mark)).
 
 #### A name is read whole
 
@@ -479,9 +497,10 @@ keeps it in the workspace, and the board names it by its path. (Decided
   `(hide yes)`, a bare `hide`, `(width)`, and `(stroke)` alike.
 - What is taken: the pads with copper, with their numbers, places, shapes,
   angles, and holes; the holes without copper; which side each pad's
-  copper is on; the lines printed on the part's own side; and the
-  courtyard as the place the part takes. Nothing else of the file changes
-  the board.
+  copper is on; the lines printed on the part's own side; the courtyard as
+  the place the part takes; and the name the file gives the footprint,
+  which `parts.csv` writes (D171). Nothing else of the file changes the
+  board.
 
 What a footprint file is in BaseHalf's terms, where KiCad's own
 documentation says nothing (established from KiCad's source and held
@@ -531,7 +550,8 @@ with, as [a KiCad board](#a-kicad-board) says at its end):
 - **Lines and the place.** Lines, rectangles, polygons, circles, arcs, and
   curves on `F.SilkS` are the lines printed beside the part, an arc or a
   curve as short lines that keep within 0.002 mm of it and a filled shape
-  as its outline; a line of no width is printed 0.1 mm wide. The shapes on
+  as its outline; a line of no width is taken as 0.1 mm wide, and every
+  line is printed as [printed lines](#printed-lines) says. The shapes on
   `F.CrtYd` are the place the part takes: one closed outline, also one
   that lines and arcs close, or the box around several. A file without a
   courtyard takes the box around its pads and holes, as a footprint by
@@ -589,7 +609,8 @@ file." These are errors:
 ## Building
 
 1. The engine reads the file and lays out each part's pads where the part
-   stands.
+   stands, and the lines printed beside it as they are printed
+   ([printed lines](#printed-lines)).
 2. It draws the copper for the nets, on the two sides of the board, with
    vias between them. The router is asked to keep the rules, `holeGap`
    between the hole of a via and every other hole among them
@@ -663,9 +684,9 @@ length of the copper; the board's box; for each net whether it is connected;
 the pins that no net names; the place each part takes; for a board with
 pours, each pour with its area and its islands; every finding of the check
 with its kind, the nets or parts it is about, and where on the board it is;
-and whether the board is `ok`, which it is with every net connected and no
-finding. What the report says of the board beyond that does not change
-`ok`.
+the notes of what is not wrong and will be read wrongly; and whether the
+board is `ok`, which it is with every net connected and no finding. What
+the report says of the board beyond that does not change `ok`.
 
 ```json
 {
@@ -713,6 +734,18 @@ finding. What the report says of the board beyond that does not change
   `false`, for a part the file says is not placed.
 - `pours` is there only for a board with pours, and [pours](#pours) says
   what it holds.
+- `notes` is there only for a board that has some, after `findings`: each
+  with `part`, the part it is about, and `message`, a sentence that says
+  what will be read wrongly and what to change. A note is no finding: the
+  board is right, and `ok` is as the check says. The one note of this
+  part is of a light whose printed mark is beside its anode
+  ([a light's mark](#a-lights-mark)):
+
+  ```json
+  "notes": [
+    { "part": "D1", "message": "The printed lines of D1 mark its pad 1, and whoever assembles or inspects the board reads that mark as a light's cathode; its cathode, K, is pad 2. Give the cathode the marked pad, \"pins\": { \"K\": 1, \"A\": 2 }, or take a footprint that marks pad 2." }
+  ]
+  ```
 
 ## Pours
 
@@ -875,6 +908,92 @@ the bottom.)
 - A finding of the copper of a pour names it as "the pour of the net
   "GND"", as other findings name a trace.
 
+## Printed lines
+
+The lines printed beside the parts, a part's outline and its mark of pin 1,
+are ink on the solder mask. BaseHalf writes and draws them as a factory
+prints them: no thinner than it prints, and nowhere it does not print, so
+that the files are what the factory makes. (Decided 2026-11-29, D171.)
+
+- **Width.** A printed line is at least the board's `silkWidth` wide, 0.15
+  unless the file gives it: a line that a footprint draws thinner is
+  printed `silkWidth` wide about the same middle, and a wider line keeps
+  its width. The library draws its lines 0.05 mm wide (`sot23_5`), 0.1, or
+  0.12, and the footprint files of the trials 0.12. `silkWidth` 0 prints
+  each line at the width its footprint gives it.
+- **Where the mask is open.** The mask is open over every pad, on each side
+  it has copper, and over every hole without copper, the board's and its
+  footprints', on both sides: the factory files and the KiCad board open
+  it so. It covers vias, traces, and the copper of pours, and a line over
+  them is printed.
+- **Where nothing is printed.** A printed line is cut away where it would
+  come nearer than 0.1 mm to a pad or a hole where the mask is open on its
+  side, or to the board's edge, and where it would lie outside the board.
+  The 0.1 mm is room for a mask that a factory opens a little wider than
+  the pad and for ink that lands a little off its place: ink on a pad keeps
+  solder off it. The edge, where the board is cut, is held to the same
+  distance. The pads and holes of every part are held, those of the line's
+  own part too.
+- **Pieces.** Each straight piece of a line is cut into the pieces that
+  remain, which stay lines of the line's width. The middle of a piece that
+  remains keeps half its width and 0.1 mm from what it was cut at, so its
+  round end keeps the 0.1 mm too. Pieces that are left whole stay joined
+  as they were, so a line that nothing cuts is printed as its footprint
+  draws it. What a cut leaves of a line that is shorter than the line is
+  wide would print as a dot, and is left out: the 0.07 mm that the trial
+  board's socket keeps of a line between its end and a pad of the shield
+  is not printed.
+- **Where it holds.** The factory files (`F_SilkScreen.gbr` and
+  `B_SilkScreen.gbr`), the KiCad board (the lines of each footprint, on
+  the silk screen of its side), and the picture of a board, which the card
+  shows. The picture of a footprint draws its lines cut at its own pads and
+  holes and at least 0.15 mm wide, as a board of the default rules prints
+  them. The board view draws no printed lines.
+- **What does not change.** The place a part takes, the copper, the
+  routing, the check, and the report: a printed line is no copper, and the
+  check finds nothing of one. A board whose lines are at least `silkWidth`
+  wide, and clear of the pads, the holes, and the edge by 0.1 mm, writes
+  the same files as before D171, byte for byte.
+- The cut is worked out on the board, where every pad stands, as exact
+  geometry: a pad is the shape the check holds it as (a rectangle with
+  rounded corners, or the polygon of a pad that is no rectangle), a hole a
+  circle, and the edge the polygon of the outline. A footprint's line in
+  the KiCad board is cut at the same share of the length of each piece as
+  on the board, so the two hold the same lines.
+
+### A light's mark
+
+A footprint of a light or a diode marks one of its pads with its printed
+lines: an outline that closes on that side, or a bar beside it. Whoever
+assembles or inspects a board reads that mark as the cathode: makers mark
+the cathode, and KiCad's own lights number the cathode 1 and mark pad 1. So
+the examples of this specification and of the skill number a light's
+cathode 1, `{ "K": 1, "A": 2 }`, on `0603`, which marks pad 1. (Decided
+2026-11-29, D171.)
+
+- **Which pad a footprint marks.** For a part whose model is `led`
+  ([running a board](board-running.md#what-a-part-is)), each point of its
+  footprint's own printed lines, as the footprint draws them, lies nearer
+  to the copper of the pads of `K`, the cathode, or of those of `A`, the
+  anode. The lines mark the pin that more of their length lies nearer to,
+  by a tenth of a millimetre or more. Lines that lie as much beside both,
+  as an outline around both pads does, mark neither, and so does a
+  footprint without lines.
+- **The note.** A light whose footprint marks its anode's pad gets a note
+  in the report's `notes` ([building](#building)): it names the part, the
+  pad its lines mark, and its cathode's pad, and says to give the cathode
+  the marked pad, with the `pins` that do it where the file names `K` and
+  `A` in `pins`, or to take a footprint that marks the cathode's pad. The
+  board is not wrong, so this is no finding: the light would be soldered
+  the wrong way round by whoever reads the mark. A light whose footprint
+  marks its cathode, or neither pad, has no note.
+- A board file has no model of a diode, so the note is of lights. A part
+  that names pins `K` and `A` and has no model is not held to it: nothing
+  says that it is a light.
+- Which pad the library's footprints mark is in
+  [footprints by name](#footprints-by-name): a light on `led0603`, which
+  marks pad 2, has its cathode on pad 2.
+
 ## The command for agents
 
 `basehalf --board` takes one JSON object, as `--world` does, and needs no
@@ -909,17 +1028,21 @@ read no board file.
   copper), `F_Mask.gbr` and `B_Mask.gbr` (where the solder mask is open),
   `F_Paste.gbr` and `B_Paste.gbr` (paste on every pad without a hole of a
   part that is placed), `F_SilkScreen.gbr` and `B_SilkScreen.gbr` (the
-  lines printed beside the parts; the names of the parts are not printed on
-  the board in this part), and `Edge_Cuts.gbr` (the outline); the copper of
-  the pours is in the copper file of its side, each island a region with its
+  lines printed beside the parts, as [printed lines](#printed-lines) says;
+  the names of the parts are not printed on the board in this part), and
+  `Edge_Cuts.gbr` (the outline); the copper of the pours is in the copper
+  file of its side, each island a region with its
   holes cut out of it, under the mask; the drill
   files are `drill-L1-L2.drl` (vias and pads with holes) and
   `drill_npth.drl` (holes without copper), which is left out when there is
   none. No file holds the time it was written at, so the same board gives
   the same files. `parts.csv` has `Name`, `Value`, `Footprint`, `Part`, and
-  `positions.csv` has `Name`, `X`, `Y`, `Rotate`, `Side`: the origin of the
-  footprint, and the angle of the file from 0 up to 360. Each has a line
-  for each part that is placed, in the order of the file. `Rotate` is the
+  its `Footprint` is the footprint's name, as a factory expects it: the
+  name the library reads (`0603`), the name a KiCad footprint file gives
+  its footprint and not the path of the file (D171), or `pads in the board
+  file`. `positions.csv` has `Name`, `X`, `Y`, `Rotate`, `Side`: the origin
+  of the footprint, and the angle of the file from 0 up to 360. Each has a
+  line for each part that is placed, in the order of the file. `Rotate` is the
   file's `rotate` for a part of the bottom too: counter to the clock seen
   from the top, of the footprint mirrored from left to right. The report
   says the folder as `written` and the names as `files`.
@@ -1063,6 +1186,10 @@ command and a window make the same picture anywhere.
   side at half the strength of the other side's copper, under that copper.
   The gaps a pour keeps are the board's colour, and its spokes are seen
   where they cross the gap of a pad.
+- **The printed lines.** They are drawn as they are printed
+  ([printed lines](#printed-lines)): at least `silkWidth` wide, and cut
+  where the factory files cut them, so that a line over a pad, a hole, or
+  the edge is not drawn there.
 - **The places.** The outline of the place each part of the side that is
   looked at takes is drawn as a line one point wide: the outline the
   **parts** finding tests.
@@ -1105,8 +1232,10 @@ command and a window make the same picture anywhere.
 
 A footprint alone, as large as the picture holds it, on the colour of a
 board: the outline of the place it takes as a thin line, the lines printed
-beside it, its pads and holes, the ring of pin 1, the origin as a small
-cross, and the scale in its strip. Each pad carries its pin as a pad of a
+beside it (cut at its own pads and holes and at least 0.15 mm wide, as a
+board of the default rules prints them, [printed lines](#printed-lines)),
+its pads and holes, the ring of pin 1, the origin as a small cross, and the
+scale in its strip. Each pad carries its pin as a pad of a
 board does, at up to five points a dot; a pad too small for it has its pin
 beside it, on the side away from the footprint's middle, where that covers
 no pad and no other pin's text, at three points a dot down to one. A pin
@@ -1148,7 +1277,9 @@ the board the check passed. (Decided 2026-11-29, D166.)
   a part over (see [footprints from KiCad files](#footprints-from-kicad-files)),
   from 0 up to 360; its pads with their numbers and nets, each as BaseHalf
   laid it out, a pad that is no rectangle as a `custom` pad of one
-  polygon; its printed lines on the silk screen of its side; and the
+  polygon; its printed lines on the silk screen of its side, as they are
+  printed ([printed lines](#printed-lines)): at least `silkWidth` wide,
+  each piece that remains of a cut a line of its own; and the
   place it takes as its courtyard, a closed line on the courtyard layer
   of its side. Its name is the footprint's: the name the library reads,
   the name of the footprint file without `.kicad_mod`, or `pads in the
@@ -1210,7 +1341,13 @@ so that KiCad's own check holds the board to them:
   (the silk screen, the courtyards), and says so as its own findings. KiCad
   also holds two holes of one footprint against each other, and a
   footprint's pads against its own holes, which BaseHalf does not: what it
-  finds of those is of the footprint's file.
+  finds of those is of the footprint's file. Its distance of a printed
+  line from an open mask and from the edge, `min_silk_clearance`, is
+  KiCad's default, 0: KiCad 10.0.7 warns of a line that reaches over a pad
+  or the edge, which BaseHalf cuts away, and of none that keeps any
+  distance. The project does not say 0.1 mm, BaseHalf's distance, since
+  KiCad holds the lines of two parts to each other by the same rule, and
+  BaseHalf does not (D171).
 
 A net's own `width` is in its traces and not in a rule: KiCad's check holds
 every trace to the least width, and draws a new trace of any net at the
@@ -1481,7 +1618,10 @@ world's card and in the world view
   `basehalfBoardKicadFootprint.ts`, and the board and the project in
   `basehalfBoardKicadBoard.ts`. So is how a pour is made, in
   `basehalfBoardPours.ts`, which asks the module only for the operations on
-  polygons; the check does not ask it at all. The sizes BaseHalf gives a plain
+  polygons; the check does not ask it at all. So is what is printed, the
+  width and the cut of the printed lines and the pad a footprint marks, in
+  `basehalfBoardPrintedLines.ts`, which the layout asks, so that the module
+  writes the lines it is given. The sizes BaseHalf gives a plain
   name, and the two tests of a name that is read whole
   ([footprints by name](#footprints-by-name)), are in the one module that
   names the library, because they are written in the library's grammar.
@@ -1496,10 +1636,11 @@ world's card and in the world view
 - The window's worker that builds boards is a bundle of its own,
   `extensions/basehalf/board-worker-src/`, built into
   `extensions/basehalf/board-worker-out/boardWorker.js` (124 KiB on
-  2026-11-29, 137 KiB with the pours). It holds BaseHalf's own part of the
-  engine, the reader with the reader of KiCad footprint files, the layout,
-  how a pour is made, the check, the picture, and the circuit and the runner
-  of a board that is run, and
+  2026-11-29, 137 KiB with the pours, 164 KiB with the currents of a run
+  and `holeGap`, and 168 KiB with the printed lines). It holds BaseHalf's
+  own part of the engine, the reader with the reader of KiCad footprint
+  files, the layout with the printed lines, how a pour is made, the check,
+  the picture, and the circuit and the runner of a board that is run, and
   loads the bundle of the libraries when the window starts it. What it
   does with a build and with a run is in
   `src/vs/workbench/basehalf/boards/common/`, so that it is tested without
@@ -1681,6 +1822,24 @@ world's card and in the world view
     vias 0.25 mm from every other hole. The KiCad project has `holeGap` as
     `min_hole_to_hole`, and KiCad 10's check of the measured board and of
     the trial board of D166 finds no `hole_to_hole`.
+26. Every line of `F_SilkScreen.gbr` and `B_SilkScreen.gbr`, and every
+    printed line of the KiCad board, is at least `silkWidth` wide (0.15
+    where `rules` does not give it); none comes nearer than 0.1 mm to a
+    pad or a hole without copper of its side, or to the board's edge, and
+    none lies outside the board. A line that crosses a pad is printed as
+    the pieces on either side of it, each a line. A board whose lines are
+    wide enough and clear writes the same files, and its KiCad board the
+    same lines, as before. `silkWidth` less than 0 is an error of the file.
+    KiCad 10's check of the measured board, of the trial board of D166,
+    and of the night light of a later trial finds no `silk_over_copper` and
+    no `silk_edge_clearance`, and nothing it did not find before.
+27. `parts.csv` names a part whose footprint is a KiCad footprint file by
+    the name the file gives its footprint.
+28. A light (`"model": "led"`) on `0603` whose cathode is pad 2 has a note
+    in the report's `notes` that names it and says to give the cathode pad
+    1; with its cathode on pad 1 it has none, and on `led0603`, which marks
+    pad 2, it has one with its cathode on pad 1. A note changes neither
+    `ok` nor the findings.
 
 ## Verification
 
@@ -1871,6 +2030,60 @@ world's card and in the world view
   found the board's pair alone; with the project's `min_hole_to_hole`
   changed to 0.15, KiCad warned of neither, so it takes the rule from the
   project.
+- Unit tests of the printed lines, on lines, pads, holes, and outlines
+  written by hand: a line thinner than `silkWidth` printed at it and a
+  wider one kept; a line across a pad cut into the two pieces that keep
+  0.1 mm and half the width from it; a line over a hole, over the edge,
+  and outside the board; a line along a pad nearer than the distance; an
+  outline that a cut leaves in pieces, each piece a line; a line that
+  nothing cuts given back as it was; `silkWidth` 0; the same pieces about
+  the footprint's origin; and the picture of a footprint. The pad a
+  footprint marks: `0603` pad 1, `led0603` pad 2, an outline around both
+  pads neither; and the note of the report: criteria 26 and 28.
+- A test of the command in a folder of its own: the printed files of the
+  measured board read back with the reader of Gerber files of the tests,
+  each line no thinner than 0.15 mm and none nearer than 0.1 mm to an open
+  mask of its side (what the mask files flash and fill) or to the edge;
+  the printed lines of the KiCad board read back with the reader of
+  footprint files, the same as the layout's; and `parts.csv` of a board of
+  footprint files: criteria 26 and 27.
+- A test of the command in a folder of its own: a board of three lights
+  (`"model": "led"`), one on `0603` with its anode on pad 1, one on
+  `led0603` with its cathode on pad 1, and one on `0603` with its cathode
+  on pad 1, is `ok` without findings and has the notes of the first two:
+  criterion 28.
+- By hand, with KiCad 10.0.7 on 2026-11-29 (`kicad-cli pcb drc
+  --severity-all`), criterion 26. Exported before D171, the measured board
+  had four `silk_over_copper` (the lines of its button through its pads),
+  the trial board of D166 two `silk_over_copper` and three
+  `silk_edge_clearance` (the lines of its socket over a pad of the shield
+  and off the board), and the night light of the trial that led to D171,
+  whose socket is a file of the same pads, two and two; KiCad's `pcbnew`
+  module read their thinnest printed lines as 0.1, 0.1, and 0.05 mm.
+  Exported after it, none of the three has either warning, KiCad reads no
+  printed line thinner than 0.15 mm, and the rest of each check is as it
+  was: on the measured board the four pads of the socket near the socket's
+  own holes, and nothing on the other two. So it is with `GND` poured on
+  both sides of the measured board and of the trial board. `kicad-cli`
+  reads no Gerber file, so the printed files were read back with the
+  reader of the tests: before, 4, 2, and 2 lines lay over an open mask, the
+  thinnest 0.1, 0.1, and 0.05 mm, and a line of the measured board's socket
+  0.775 mm outside the board; after, none, the thinnest 0.15, and every
+  line 0.1 mm or more from each open mask of its side and from the edge.
+  Of the other files only the table of apertures changed, which the Gerber
+  library writes whole into every file of a board: what each draws is the
+  same. A board of footprint files whose printed lines were 0.2 mm wide and
+  clear wrote every file as before, byte for byte, but `parts.csv`, and the
+  same KiCad board, project, and pictures. With `min_silk_clearance` 0.1 in
+  their projects KiCad warned of nothing more on the three boards; on a
+  board of two parts whose lines lie 0.05 mm apart it warned
+  `silk_overlap`, which it did not with its default 0. A line 0.005 mm over
+  a pad, and one 0.005 mm past the edge, were warned with the default, and
+  lines that touched or kept any distance were not. Of the footprints of
+  KiCad 10.0.7's own library, read and not kept, the lights of the sizes
+  0402 to 1206 and the diodes SOD-123 and SMA mark pad 1 by the rule of
+  [a light's mark](#a-lights-mark), and the resistor of 0603 neither; its
+  light symbol numbers the cathode 1.
 - The bundle is not kept in the repository. `node
   extensions/basehalf/esbuild.boardEngine.mts` builds it, GitHub's CI
   builds it before the Node tests, and without it those tests fail with a
@@ -1927,3 +2140,12 @@ world's card and in the world view
   Whether the router is given the holes of pads, which it has no rule for.
 - Whether two holes of one footprint are held against each other, as KiCad
   holds them.
+- The names of the parts as printed text, which this part does not print;
+  the printed lines of two parts that lie over each other, which KiCad
+  warns of as `silk_overlap` and BaseHalf does not hold.
+- A mark drawn as a symbol between the two pads, a triangle and a bar, of
+  which as much lies beside each pad: it is found as marking neither.
+- Whether the KiCad board names the footprint of a footprint file by the
+  name the file gives it, as `parts.csv` does; it names it by the name of
+  the file.
+- A model of a diode, whose cathode the note would hold as a light's.
