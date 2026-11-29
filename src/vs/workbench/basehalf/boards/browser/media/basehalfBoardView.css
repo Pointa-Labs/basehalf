@@ -106,6 +106,12 @@
 	pointer-events: auto;
 }
 
+/* Why a run cannot begin is shown whole, on as many rows as it needs. */
+.monaco-workbench .basehalf-board-view-problem.whole {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
 .monaco-workbench .basehalf-board-view button.basehalf-board-view-problem {
 	cursor: pointer;
 }

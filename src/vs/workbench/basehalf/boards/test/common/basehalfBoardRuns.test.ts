@@ -6,20 +6,25 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BaseHalfBoardPinState } from '../../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_LOGIC_RECIPE } from '../../../../../platform/basehalfBoards/common/basehalfBoardLogic.js';
 import { BaseHalfBoardChipMaker } from '../../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_NOTHING_TO_RUN, BaseHalfBoardNetlistFile } from '../../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
-import { BASEHALF_BOARD_RUN_BEHIND_MOST, BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_SLICE_MS, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfBoardRuns, IBaseHalfBoardRunsHost } from '../../common/basehalfBoardRuns.js';
+import { COUNTER_NETLIST, DIVIDER_NETLIST, LATCH_NETLIST } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestNetlists.js';
+import { BASEHALF_BOARD_RUN_BEHIND_MOST, BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_PIECE_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_SLICE_MS, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfBoardRuns, IBaseHalfBoardRunsHost } from '../../common/basehalfBoardRuns.js';
 import { BaseHalfBoardRunFrame, BaseHalfBoardRunReply } from '../../common/basehalfBoardWorkerProtocol.js';
-import { IScriptedChipStep, scriptedTestChip, TEST_RUN_BOARD_TEXT } from './basehalfBoardTestData.js';
+import { IScriptedChipStep, scriptedTestChip, TEST_BOTH_BOARD_TEXT, TEST_LOGIC_BOARD_TEXT, TEST_RUN_BOARD_TEXT } from './basehalfBoardTestData.js';
 
 /**
  * What the window's worker does with a run (docs/specs/board-running.md, "A
  * run in the board view"), with its clock and its timers played by the test
  * and a microcontroller played by a script. The board's clock is 1000 cycles
  * a second, so the chip is run a cycle at a time; running a cycle takes the
- * machine as long as the test says.
+ * machine as long as the test says. A board with logic of its own runs the
+ * netlists of the engine's tests, with a microcontroller played by a script
+ * or with none.
  */
-suite('BaseHalf boards: a run in the window\'s worker (D163)', () => {
+suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	/** The worker's clock and timers, and what it told the window with the real time of each telling. */
@@ -33,8 +38,9 @@ suite('BaseHalf boards: a run in the window\'s worker (D163)', () => {
 		readonly told: { readonly at: number; readonly cycles: number; readonly reply: BaseHalfBoardRunReply }[] = [];
 		/** How long each slice took, from its timer to the timer it set for the next. */
 		readonly slices: number[] = [];
-		/** The most cycles the chip was asked to run at once, and the cycles it has run. */
+		/** The most cycles the chip was asked to run at once, the cycles of each time it was asked, and the cycles it has run. */
 		longestPiece = 0;
+		readonly pieces: number[] = [];
 		cycles = 0;
 		private firedAt: number | undefined;
 
@@ -85,6 +91,7 @@ suite('BaseHalf boards: a run in the window\'s worker (D163)', () => {
 						chip.run(until);
 						this.cycles = chip.cycles;
 						this.longestPiece = Math.max(this.longestPiece, until - from);
+						this.pieces.push(until - from);
 						this.time += (until - from) * this.cycleCost;
 					}
 				};
@@ -117,6 +124,14 @@ suite('BaseHalf boards: a run in the window\'s worker (D163)', () => {
 		const machine = new Machine();
 		const runs = new BaseHalfBoardRuns(machine, testFootprints, machine.chip(scriptedTestChip(script, more)));
 		runs.start({ type: 'basehalf.board.run', id: 7, text, firmware });
+		return { machine, runs };
+	}
+
+	/** Starts a run of a board with logic of its own, with its netlist files as the window read them: with a microcontroller played by a script, or with none. */
+	function startLogic(text: string, netlists: Record<string, BaseHalfBoardNetlistFile> | undefined, script?: readonly IScriptedChipStep[]) {
+		const machine = new Machine();
+		const runs = new BaseHalfBoardRuns(machine, testFootprints, machine.chip(scriptedTestChip(script ?? [])));
+		runs.start({ type: 'basehalf.board.run', id: 7, text, ...(script ? { firmware: new Uint8Array(4) } : {}), ...(netlists ? { netlists } : {}) });
 		return { machine, runs };
 	}
 
@@ -196,6 +211,33 @@ suite('BaseHalf boards: a run in the window\'s worker (D163)', () => {
 		runs.press(7, 'SW1', false);
 		machine.pass(100);
 		assert.strictEqual(machine.strength('D1'), 0);
+		// The worker hears a press late, with its release, as after it built a board: the button is down on the board for as long as
+		// it was held, and is let go then. A press that was heard in time is let go at once.
+		runs.press(7, 'SW1', true);
+		runs.press(7, 'SW1', false, 150);
+		machine.pass(120);
+		assert.strictEqual(machine.strength('D1'), 1);
+		machine.pass(180);
+		assert.strictEqual(machine.strength('D1'), 0);
+		runs.press(7, 'SW1', true);
+		machine.pass(150);
+		runs.press(7, 'SW1', false, 150);
+		assert.strictEqual(machine.timers.length, 1);
+		machine.pass(100);
+		assert.strictEqual(machine.strength('D1'), 0);
+		// A button that goes down again before it was let go stays down, and Stop leaves no timer of a release behind.
+		const held = start([{ at: 0, pins: pins({ PB4: 'low', PB3: 'pullup' }) }], { mirror: ['PB3', 'PB4'], every: 10 });
+		held.machine.pass(100);
+		held.runs.press(7, 'SW1', true);
+		held.runs.press(7, 'SW1', false, 100);
+		held.runs.press(7, 'SW1', true);
+		held.machine.pass(300);
+		assert.strictEqual(held.machine.strength('D1'), 1);
+		held.runs.press(7, 'SW1', false, 5000);
+		held.runs.press(7, 'SW1', true);
+		held.runs.press(7, 'SW1', false, 60_000);
+		held.runs.stop(7);
+		assert.deepStrictEqual([held.runs.count, held.machine.timers.length], [0, 0]);
 		// A part that is no button, and a run that is not there, are not pressed.
 		runs.press(7, 'R1', true);
 		runs.press(8, 'SW1', true);
@@ -252,7 +294,7 @@ suite('BaseHalf boards: a run in the window\'s worker (D163)', () => {
 		dark.runs.stop(7);
 		assert.strictEqual(dark.runs.count, 0);
 
-		// What cannot begin says why, and is not held: a program larger than the chip's memory, a file that is no board, a board without a microcontroller.
+		// What cannot begin says why, and is not held: a program larger than the chip's memory, a file that is no board, a board with neither a microcontroller nor logic.
 		const ended = (text: string, firmware = new Uint8Array(4)) => {
 			const { machine, runs } = start(blink, {}, text, firmware);
 			return [runs.count, machine.timers.length, machine.told.map(one => one.reply)];
@@ -260,12 +302,123 @@ suite('BaseHalf boards: a run in the window\'s worker (D163)', () => {
 		assert.deepStrictEqual(ended(TEST_RUN_BOARD_TEXT, new Uint8Array(65)), [0, 0, [{ type: 'basehalf.board.run.ended', id: 7, message: 'The firmware is 65 bytes, and the program memory of this chip holds 64.' }]]);
 		assert.deepStrictEqual(ended('{ "board": 2 }'), [0, 0, [{ type: 'basehalf.board.run.ended', id: 7, message: 'The board file has an error: This board was written for a later BaseHalf (version 2 of the format); this one reads version 1.' }]]);
 		assert.deepStrictEqual(ended('{ "board": 1, "outline": { "rect": [10, 10] }, "parts": [ { "name": "R1", "footprint": "0603", "at": [0, 0], "model": "resistor" } ], "nets": [] }'),
-			[0, 0, [{ type: 'basehalf.board.run.ended', id: 7, message: 'The board has no microcontroller to run.' }]]);
+			[0, 0, [{ type: 'basehalf.board.run.ended', id: 7, message: BASEHALF_BOARD_NOTHING_TO_RUN }]]);
 
 		// A run that is started again under its number takes the place of the one before: one run, one timer.
 		const again = start(blink);
 		again.machine.pass(100);
 		again.runs.start({ type: 'basehalf.board.run', id: 7, text: TEST_RUN_BOARD_TEXT, firmware: new Uint8Array(4) });
 		assert.deepStrictEqual([again.runs.count, again.machine.timers.length], [1, 1]);
+	});
+
+	test('a board of logic and a clock runs with no microcontroller: its time goes on, its lights are dark until the logic is reset, and then follow the count', () => {
+		const { machine, runs } = startLogic(TEST_LOGIC_BOARD_TEXT, { 'logic/counter.json': { text: COUNTER_NETLIST } });
+		// The run begins without a chip, and nothing is found: before its first reset every design is unknown.
+		assert.deepStrictEqual([machine.told.map(told => told.reply), runs.count, machine.timers.length], [[{ type: 'basehalf.board.run.started', id: 7, powered: true, findings: [] }], 1, 1]);
+		machine.pass(500);
+		const before = machine.frames;
+		assert.deepStrictEqual({
+			time: [before.length >= 5, before.at(-1)!.frame.time > 0.45, Math.max(...before.map(told => told.frame.behind)) < 0.02],
+			// An output that is not known drives nothing: no light is lit, and nothing is said of it while the run goes.
+			lights: [machine.strength('D1'), machine.strength('D2')],
+			findings: before.flatMap(told => told.frame.findings)
+		}, { time: [true, true, true], lights: [0, 0], findings: [] });
+
+		// The button holds the reset high: the count is 0, and both lights stay dark. The worker hears of the press when it is over,
+		// and the reset is held on the board all the same, for as long as the button was.
+		runs.press(7, 'SW1', true);
+		runs.press(7, 'SW1', false, 200);
+		machine.pass(200);
+		assert.deepStrictEqual([machine.strength('D1'), machine.strength('D2')], [0, 0]);
+		// Let go, the counter counts a thousand times a second: its highest bit is high half of the time, 62.5 times a second,
+		// and it is full for one count of sixteen.
+		machine.pass(1500);
+		const told = (light: string) => machine.frames.filter(frame => frame.at > 1200 && frame.frame.lights[light] !== undefined).map(frame => frame.frame.lights[light]);
+		assert.deepStrictEqual({
+			high: [Math.abs(machine.strength('D1') - 0.5) <= 0.05, told('D1').every(strength => Math.abs(strength - 0.5) <= 0.05)],
+			full: [Math.abs(machine.strength('D2') - 1 / 16) <= 0.02, told('D2').every(strength => Math.abs(strength - 1 / 16) <= 0.02)],
+			findings: machine.frames.flatMap(frame => frame.frame.findings),
+			behind: machine.frames.at(-1)!.frame.behind < 0.02
+		}, { high: [true, true], full: [true, true], findings: [], behind: true });
+		runs.stop(7);
+		assert.deepStrictEqual([runs.count, machine.timers.length], [0, 0]);
+	});
+
+	test('a microcontroller and logic run together: its pin clocks the logic, the light follows a register, and a pin that reads an output that is not known is found', () => {
+		// The firmware makes a wave of 100 Hz on PB4, and reads PB3 once before anything is reset.
+		const wave: IScriptedChipStep[] = [{ at: 0, pins: pins({ PB4: 'low' }) }, { at: 3, read: ['PB3'] }, ...Array.from({ length: 800 }, (_, index) => ({ at: 5 * (index + 1), pins: pins({ PB4: index % 2 === 0 ? 'high' : 'low' }) }))];
+		const { machine, runs } = startLogic(TEST_BOTH_BOARD_TEXT, { 'logic/divider.json': { text: DIVIDER_NETLIST } }, wave);
+		assert.deepStrictEqual(machine.told.map(told => told.reply), [{ type: 'basehalf.board.run.started', id: 7, chip: { part: 'U1', is: 'attiny85', clock: 1000 }, powered: true, findings: [] }]);
+		machine.pass(300);
+		assert.deepStrictEqual([machine.strength('D1'), machine.frames.flatMap(told => told.frame.findings)], [0, [{
+			kind: 'unknown', where: 'U1.PB3', at: 0.003, pins: ['U1.PB3'],
+			message: 'The firmware reads U1.PB3, and U3.quarter, the output of logic on its net "QUARTER", is not known: a register it comes from was never reset or written with a known value.'
+		}]]);
+		// The reset is held: the first register is 0. Let go, it halves the wave: its light is on half of the time, 50 times a second.
+		runs.press(7, 'SW1', true);
+		machine.pass(200);
+		assert.strictEqual(machine.strength('D1'), 0);
+		runs.press(7, 'SW1', false);
+		machine.pass(1500);
+		assert.deepStrictEqual([Math.abs(machine.strength('D1') - 0.5) <= 0.05, machine.frames.flatMap(told => told.frame.findings).length, machine.everyCycle], [true, 1, true]);
+	});
+
+	test('a netlist that is not there, is no netlist, or holds what is not run, and a pin that is no port, are said in the words of the command, and nothing is held', () => {
+		const refused = (text: string, netlists: Record<string, BaseHalfBoardNetlistFile> | undefined, script?: readonly IScriptedChipStep[]) => {
+			const { machine, runs } = startLogic(text, netlists, script);
+			const reply = machine.told.at(-1)?.reply;
+			assert.deepStrictEqual([runs.count, machine.timers.length, machine.told.length, reply?.type], [0, 0, 1, 'basehalf.board.run.ended']);
+			return reply?.type === 'basehalf.board.run.ended' ? reply.message : '';
+		};
+		const gone = `The netlist logic/counter.json of "U1" cannot be read: there is no such file. BaseHalf has no synthesizer; write the netlist with: ${BASEHALF_BOARD_LOGIC_RECIPE}`;
+		assert.deepStrictEqual([refused(TEST_LOGIC_BOARD_TEXT, { 'logic/counter.json': {} }), refused(TEST_LOGIC_BOARD_TEXT, undefined)], [gone, gone]);
+		assert.strictEqual(refused(TEST_LOGIC_BOARD_TEXT, { 'logic/counter.json': { why: 'The file is too large to open' } }),
+			`The netlist logic/counter.json of "U1" cannot be read: The file is too large to open. BaseHalf has no synthesizer; write the netlist with: ${BASEHALF_BOARD_LOGIC_RECIPE}`);
+		assert.ok(refused(TEST_LOGIC_BOARD_TEXT, { 'logic/counter.json': { text: 'module counter' } }).startsWith('The netlist logic/counter.json of "U1" is not a netlist: it is not JSON.'));
+		assert.ok(refused(TEST_LOGIC_BOARD_TEXT, { 'logic/counter.json': { text: LATCH_NETLIST } }).startsWith('The netlist logic/counter.json of "U1" has the cell "$auto$ff.cc:337:slice$87" of the kind $_DLATCH_P_ (latch.v:3.2-5.5), a latch:'));
+		assert.strictEqual(refused(TEST_LOGIC_BOARD_TEXT.replace('"count_3": 8', '"count_4": 8').replace('"U1.count_3"', '"U1.count_4"'), { 'logic/counter.json': { text: COUNTER_NETLIST } }),
+			'"U1" names the pin "count_4", and the module "counter" of logic/counter.json has no such port. Its ports are "clk", "rst", "en", "count_0", "count_1", "count_2", "count_3", "full"; bit i of a port "name" of several bits is the pin "name_i".');
+		// A board with a microcontroller is not run without its program.
+		assert.strictEqual(refused(TEST_BOTH_BOARD_TEXT, { 'logic/divider.json': { text: DIVIDER_NETLIST } }), 'No firmware is given for "U1".');
+	});
+
+	test('logic without its supply is found at its supply pin and drives nothing, and the rest of the board runs on', () => {
+		const { machine, runs } = startLogic(TEST_LOGIC_BOARD_TEXT.replace('"X1.VCC", "U1.VCC", "U1.en"', '"X1.VCC", "U1.en"'), { 'logic/counter.json': { text: COUNTER_NETLIST } });
+		assert.deepStrictEqual([machine.told.map(told => told.reply), runs.count, machine.timers.length], [[{
+			type: 'basehalf.board.run.started', id: 7, powered: true,
+			findings: [{ kind: 'no power', where: 'U1.VCC', message: 'U1.VCC does not reach a high level, so the logic has no power and does not run.', pins: ['U1.VCC'] }]
+		}], 1, 1]);
+		runs.press(7, 'SW1', true);
+		machine.pass(100);
+		runs.press(7, 'SW1', false);
+		machine.pass(900);
+		assert.deepStrictEqual([machine.strength('D1'), machine.strength('D2'), machine.frames.at(-1)!.frame.time > 0.95, machine.frames.flatMap(told => told.frame.findings)], [0, 0, true, []]);
+	});
+
+	test('a board that takes the machine long is run in shorter pieces, so that a slice ends in time, and in whole pieces again when the machine is free', () => {
+		// A chip of a million cycles a second on a machine that takes a hundredth of a millisecond for each: a tenth of the chip's speed,
+		// and ten milliseconds for a thousandth of a second of the board's time.
+		const { machine } = start([{ at: 0, pins: pins({ PB4: 'low' }) }], {}, TEST_RUN_BOARD_TEXT.replace('"clock": 1000', '"clock": 1000000'));
+		machine.cycleCost = 0.01;
+		machine.pass(5000);
+		const slow = machine.frames;
+		const last = slow.at(-1)!.frame;
+		assert.deepStrictEqual({
+			// The first piece is a whole one; each after it is as long as the machine runs in two milliseconds.
+			pieces: [machine.pieces[0], Math.max(...machine.pieces.slice(1)) <= 1000 * BASEHALF_BOARD_RUN_PIECE_MS / 10 + 1],
+			// No slice is longer than its time and one piece.
+			slices: Math.max(...machine.slices) <= BASEHALF_BOARD_RUN_SLICE_MS + BASEHALF_BOARD_RUN_PIECE_MS,
+			// A tenth of five seconds, and two seconds behind for as long as the machine is too slow.
+			time: last.time > 0.45 && last.time < 0.51,
+			behind: [last.behind > BASEHALF_BOARD_RUN_BEHIND_MOST - 0.05, Math.max(...slow.map(told => told.frame.behind)) <= BASEHALF_BOARD_RUN_BEHIND_MOST + 0.02],
+			// Every cycle is run: the time that is told is the time the chip has run.
+			cycles: slow.every(told => Math.abs(told.frame.time * 1e6 - told.cycles) <= 500)
+		}, { pieces: [1000, true], slices: true, time: true, behind: [true, true], cycles: true });
+
+		// The machine is free: the pieces grow to whole ones, and the board catches up and keeps step.
+		machine.cycleCost = 0.0001;
+		machine.pass(3000);
+		const after = machine.frames.at(-1)!.frame;
+		assert.deepStrictEqual([Math.max(...machine.pieces.slice(-40)), after.behind < 0.02, Math.abs(after.time - (last.time + BASEHALF_BOARD_RUN_BEHIND_MOST + 3)) < 0.1], [1000, true, true]);
 	});
 });

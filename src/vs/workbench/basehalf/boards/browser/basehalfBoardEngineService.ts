@@ -9,6 +9,7 @@ import { Disposable, IDisposable, MutableDisposable, toDisposable } from '../../
 import { AppResourcePath, FileAccess } from '../../../../base/common/network.js';
 import { mark } from '../../../../base/common/performance.js';
 import { IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
@@ -51,6 +52,18 @@ export interface IBaseHalfBoardBuilt {
 	readonly took: number;
 }
 
+/** What a board is run with: the files of a run, as the window read them (docs/specs/board-running.md, "A run in the board view"). */
+export interface IBaseHalfBoardRunFiles {
+	/** The text of the board file. */
+	readonly text: string;
+	/** The files it shares sizes with, as they were gathered, or nothing for a board that shares none. */
+	readonly shared?: IBaseHalfWorldSharedFiles;
+	/** The program of its microcontroller, as the bytes of its firmware file: nothing for a board without a microcontroller. */
+	readonly firmware?: Uint8Array;
+	/** The netlist files its logic parts name, each by its path as the board file writes it: its text, or why it was not read. */
+	readonly netlists?: Readonly<Record<string, BaseHalfBoardNetlistFile>>;
+}
+
 /** What a run of a board tells the one who started it (docs/specs/board-running.md, "A run in the board view"). */
 export interface IBaseHalfBoardRunEvents {
 	/** The run has begun: the board's time is 0. */
@@ -63,7 +76,7 @@ export interface IBaseHalfBoardRunEvents {
 
 /** A run of a board in the engine's worker. Disposing it ends the run, and nothing is said of it afterwards. */
 export interface IBaseHalfBoardRun extends IDisposable {
-	/** A button of the board goes down, or is let go. */
+	/** A button of the board goes down, or is let go. The board has it down for as long as it was held here. */
 	press(part: string, down: boolean): void;
 }
 
@@ -88,12 +101,13 @@ export interface IBaseHalfBoardEngineService {
 	forget(key: string): void;
 	/**
 	 * Runs a board in the worker, in step with real time, until what it
-	 * answers is disposed: the text of the board file, and the program of
-	 * its microcontroller as the bytes of its firmware file. The worker does
-	 * not end for want of work while a run goes. A run ends by itself when
-	 * the engine fails or the worker ends, and says so.
+	 * answers is disposed: the text of the board file, with the program of
+	 * its microcontroller and the netlists of its logic as their files hold
+	 * them. The worker does not end for want of work while a run goes. A run
+	 * ends by itself when it cannot begin with these files, when the engine
+	 * fails, or when the worker ends, and says so.
 	 */
-	run(text: string, firmware: Uint8Array, events: IBaseHalfBoardRunEvents, shared?: IBaseHalfWorldSharedFiles): IBaseHalfBoardRun;
+	run(files: IBaseHalfBoardRunFiles, events: IBaseHalfBoardRunEvents): IBaseHalfBoardRun;
 }
 
 /** The marks the window sets as the engine starts, by which a check tells that a window without a board never loaded it. */
@@ -172,18 +186,21 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 		}
 	}
 
-	run(text: string, firmware: Uint8Array, events: IBaseHalfBoardRunEvents, shared?: IBaseHalfWorldSharedFiles): IBaseHalfBoardRun {
+	run(files: IBaseHalfBoardRunFiles, events: IBaseHalfBoardRunEvents): IBaseHalfBoardRun {
 		this.idle.clear();
 		const id = this.nextId++;
 		const entry: IRunning = { events, worker: undefined };
 		this.runs.set(id, entry);
 		const say = (worker: Worker, request: BaseHalfBoardWorkerRequest) => worker.postMessage(request);
+		// When each button that is down went down: its release says how long it was held.
+		const downAt = new Map<string, number>();
 		this.start().then(
 			worker => {
 				// A run that was disposed, or that ended with a worker before this one, is not started.
 				if (this.runs.get(id) === entry) {
 					entry.worker = worker;
-					say(worker, { type: 'basehalf.board.run', id, text, ...(shared && shared.texts.size > 0 ? { shared } : {}), firmware });
+					const { text, shared, firmware, netlists } = files;
+					say(worker, { type: 'basehalf.board.run', id, text, ...(shared && shared.texts.size > 0 ? { shared } : {}), ...(firmware ? { firmware } : {}), ...(netlists ? { netlists } : {}) });
 				}
 			},
 			error => this.endRun(id, `The engine did not start: ${getErrorMessage(error)}`)
@@ -191,7 +208,14 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 		return {
 			press: (part, down) => {
 				if (this.runs.get(id) === entry && entry.worker) {
-					say(entry.worker, { type: 'basehalf.board.run.press', id, part, down });
+					const now = Date.now();
+					const held = down ? undefined : Math.max(0, now - (downAt.get(part) ?? now));
+					if (down) {
+						downAt.set(part, now);
+					} else {
+						downAt.delete(part);
+					}
+					say(entry.worker, { type: 'basehalf.board.run.press', id, part, down, ...(held !== undefined ? { held } : {}) });
 				}
 			},
 			dispose: () => {

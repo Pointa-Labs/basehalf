@@ -8,8 +8,8 @@
 // is not right; the board view records the part and the net a click meets, turns the board over, and lists what is
 // not right with a ring at its place; a world that names a board has the board on its card; the cards of a
 // board and of a world follow the file they share their sizes with (docs/specs/worlds.md, "Sizes that files share");
-// and a board with a microcontroller and its firmware runs in its view (docs/specs/board-running.md, "A run in the
-// board view").
+// a board with a microcontroller and its firmware runs in its view (docs/specs/board-running.md, "A run in the
+// board view"); and so does a board with logic of its own and no microcontroller.
 
 import fs from 'fs';
 import path from 'path';
@@ -25,6 +25,8 @@ const TRAPPED_PATH = `${FOLDER}/trapped.board.json`;
 const TRAY_PATH = `${FOLDER}/tray.world.json`;
 const RUNNING_PATH = `${FOLDER}/running.board.json`;
 const FIRMWARE_PATH = `${FOLDER}/running.hex`;
+const COUNTER_PATH = `${FOLDER}/counter.board.json`;
+const NETLIST_PATH = `${FOLDER}/counter.json`;
 /** Criterion 7: how long a change of the file may take to show on its card, in milliseconds. */
 const FOLLOW_LIMIT_MS = 3000;
 /** The marks the window sets as its engines start (basehalfBoardEngineService.ts, basehalfWorldEngineService.ts). */
@@ -185,6 +187,48 @@ const RUNNING_FIRMWARE = [
 	':00000001FF',
 	''
 ].join('\n');
+
+/**
+ * A board that runs logic of its own and has no microcontroller: a clock of 1 kHz, a counter of four bits that a button
+ * resets, and a light on its highest bit and on `full`. It is the board of the engine's own test of logic
+ * (platform/basehalfBoards/test/common/basehalfBoardTestNetlists.ts).
+ */
+const COUNTER_BOARD = `{
+	"board": 1,
+	"outline": { "rect": [40, 24] },
+	"parts": [
+		{ "name": "J1", "footprint": "pinrow2", "at": [-16, 0], "rotate": 90, "pins": { "V": 1, "G": 2 }, "model": { "is": "supply", "volts": { "V": 3.3, "G": 0 } } },
+		{ "name": "X1", "footprint": "sot23", "at": [-8, 6], "pins": { "VCC": 1, "OUT": 2, "GND": 3 }, "model": { "is": "clock", "hertz": 1000 } },
+		{ "name": "U1", "footprint": "soic14", "at": [2, 0], "value": "counter",
+			"pins": { "clk": 1, "rst": 2, "en": 3, "GND": 7, "count_3": 8, "full": 9, "VCC": 14 },
+			"model": { "is": "logic", "netlist": "counter.json" } },
+		{ "name": "R1", "footprint": "0603", "at": [-8, -6], "model": "resistor" },
+		{ "name": "SW1", "footprint": "pinrow2", "at": [-8, -10], "model": "button" },
+		{ "name": "R2", "footprint": "0603", "at": [12, 6], "model": "resistor" },
+		{ "name": "D1", "footprint": "0603", "at": [16, 6], "pins": { "A": 1, "K": 2 }, "model": "led" },
+		{ "name": "R3", "footprint": "0603", "at": [12, -6], "model": "resistor" },
+		{ "name": "D2", "footprint": "0603", "at": [16, -6], "pins": { "A": 1, "K": 2 }, "model": "led" }
+	],
+	"nets": [
+		{ "name": "3V3", "pins": ["J1.V", "X1.VCC", "U1.VCC", "U1.en", "SW1.1"] },
+		{ "name": "GND", "pins": ["J1.G", "X1.GND", "U1.GND", "R1.2", "D1.K", "D2.K"] },
+		{ "name": "CLK", "pins": ["X1.OUT", "U1.clk"] },
+		{ "name": "RST", "pins": ["U1.rst", "SW1.2", "R1.1"] },
+		{ "name": "HIGH_BIT", "pins": ["U1.count_3", "R2.1"] },
+		{ "name": "D1_A", "pins": ["R2.2", "D1.A"] },
+		{ "name": "FULL", "pins": ["U1.full", "R3.1"] },
+		{ "name": "D2_A", "pins": ["R3.2", "D2.A"] }
+	]
+}
+`;
+
+/**
+ * Its netlist, as a synthesizer wrote it for a counter that is reset with the clock, counts while it is enabled, and says
+ * when it is full (the same file of the engine's tests has the description it was written from), and the netlist of a
+ * latch, which is not run.
+ */
+const COUNTER_NETLIST = '{"creator":"Yosys 0.70","modules":{"counter":{"attributes":{"top":"00000000000000000000000000000001","src":"counter.v:2.1-8.10"},"ports":{"clk":{"direction":"input","bits":[2]},"rst":{"direction":"input","bits":[3]},"en":{"direction":"input","bits":[4]},"count":{"direction":"output","bits":[5,6,7,8]},"full":{"direction":"output","bits":[9]}},"cells":{"$abc$182$blif$182$0":{"hide_name":1,"type":"$_NOT_","parameters":{},"attributes":{},"port_directions":{"A":"input","Y":"output"},"connections":{"A":[5],"Y":[10]}},"$abc$182$blif$182$1":{"hide_name":1,"type":"$_AND_","parameters":{},"attributes":{},"port_directions":{"A":"input","B":"input","Y":"output"},"connections":{"A":[6],"B":[5],"Y":[11]}},"$abc$182$blif$182$2":{"hide_name":1,"type":"$_AND_","parameters":{},"attributes":{},"port_directions":{"A":"input","B":"input","Y":"output"},"connections":{"A":[7],"B":[11],"Y":[12]}},"$abc$182$blif$182$3":{"hide_name":1,"type":"$_AND_","parameters":{},"attributes":{},"port_directions":{"A":"input","B":"input","Y":"output"},"connections":{"A":[8],"B":[12],"Y":[9]}},"$abc$182$blif$182$4":{"hide_name":1,"type":"$_XOR_","parameters":{},"attributes":{},"port_directions":{"A":"input","B":"input","Y":"output"},"connections":{"A":[8],"B":[12],"Y":[13]}},"$abc$182$blif$182$5":{"hide_name":1,"type":"$_XOR_","parameters":{},"attributes":{},"port_directions":{"A":"input","B":"input","Y":"output"},"connections":{"A":[7],"B":[11],"Y":[14]}},"$abc$182$blif$182$6":{"hide_name":1,"type":"$_XOR_","parameters":{},"attributes":{},"port_directions":{"A":"input","B":"input","Y":"output"},"connections":{"A":[6],"B":[5],"Y":[15]}},"$auto$ff.cc:337:slice$104":{"hide_name":1,"type":"$_SDFFE_PP0P_","parameters":{},"attributes":{"src":"counter.v:3.2-6.5"},"port_directions":{"C":"input","D":"input","E":"input","Q":"output","R":"input"},"connections":{"C":[2],"D":[10],"E":[4],"Q":[5],"R":[3]}},"$auto$ff.cc:337:slice$105":{"hide_name":1,"type":"$_SDFFE_PP0P_","parameters":{},"attributes":{"src":"counter.v:3.2-6.5"},"port_directions":{"C":"input","D":"input","E":"input","Q":"output","R":"input"},"connections":{"C":[2],"D":[15],"E":[4],"Q":[6],"R":[3]}},"$auto$ff.cc:337:slice$106":{"hide_name":1,"type":"$_SDFFE_PP0P_","parameters":{},"attributes":{"src":"counter.v:3.2-6.5"},"port_directions":{"C":"input","D":"input","E":"input","Q":"output","R":"input"},"connections":{"C":[2],"D":[14],"E":[4],"Q":[7],"R":[3]}},"$auto$ff.cc:337:slice$107":{"hide_name":1,"type":"$_SDFFE_PP0P_","parameters":{},"attributes":{"src":"counter.v:3.2-6.5"},"port_directions":{"C":"input","D":"input","E":"input","Q":"output","R":"input"},"connections":{"C":[2],"D":[13],"E":[4],"Q":[8],"R":[3]}}},"netnames":{"$abc$182$new_n11":{"hide_name":1,"bits":[11],"attributes":{}},"$abc$182$new_n12":{"hide_name":1,"bits":[12],"attributes":{}},"$auto$alumacc.cc:578:replace_alu$12.P":{"hide_name":1,"bits":[10,6,7,8],"attributes":{"force_downto":"00000000000000000000000000000001","src":"counter.v:5.25-5.37|/share/techmap.v:287.21-287.22"}},"$auto$alumacc.cc:578:replace_alu$12.Y":{"hide_name":1,"bits":[10,15,14,13],"attributes":{"force_downto":"00000000000000000000000000000001","src":"counter.v:5.25-5.37|/share/techmap.v:270.26-270.27"}},"clk":{"hide_name":0,"bits":[2],"attributes":{"src":"counter.v:2.27-2.30"}},"count":{"hide_name":0,"bits":[5,6,7,8],"attributes":{"src":"counter.v:2.80-2.85"}},"en":{"hide_name":0,"bits":[4],"attributes":{"src":"counter.v:2.59-2.61"}},"full":{"hide_name":0,"bits":[9],"attributes":{"src":"counter.v:2.99-2.103"}},"rst":{"hide_name":0,"bits":[3],"attributes":{"src":"counter.v:2.43-2.46"}}}}}}';
+const LATCH_NETLIST = '{"creator":"Yosys 0.70","modules":{"latch":{"attributes":{"top":"00000000000000000000000000000001","src":"latch.v:2.1-6.10"},"ports":{"en":{"direction":"input","bits":[2]},"d":{"direction":"input","bits":[3]},"q":{"direction":"output","bits":[4]}},"cells":{"$auto$ff.cc:337:slice$87":{"hide_name":1,"type":"$_DLATCH_P_","parameters":{},"attributes":{"src":"latch.v:3.2-5.5"},"port_directions":{"D":"input","E":"input","Q":"output"},"connections":{"D":[3],"E":[2],"Q":[4]}}},"netnames":{"d":{"hide_name":0,"bits":[3],"attributes":{"src":"latch.v:2.40-2.41"}},"en":{"hide_name":0,"bits":[2],"attributes":{"src":"latch.v:2.25-2.27"}},"q":{"hide_name":0,"bits":[4],"attributes":{"src":"latch.v:2.54-2.55"}}}}}}';
 
 function writeBoard(changes) {
 	fs.writeFileSync(path.join(workspacePath, BOARD_PATH), measuredBoard(changes), 'utf8');
@@ -734,6 +778,80 @@ export async function assertBoardRunsInItsView(page) {
 	await page.mouse.click(...await placeInWindow(page, -3, -7));
 	await waitForReading(() => readRun(page), read => read.selected.join(' | ') === 'SW1', 'a click on the button of a board that does not run to select it', 10_000);
 	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
+}
+
+/**
+ * Running a board, criteria 17 and 19: the view of a board with logic of its own and no microcontroller has Run; the
+ * board's time goes on, and no light is lit before the logic is reset; after the pointer pressed the button, the light on
+ * the counter's highest bit is drawn at half its strength and the light of the full count at a sixteenth; a netlist with a
+ * latch is said in the strip while the control stays Stop, and the run starts again with the netlist that is right. The
+ * engine's own simulator runs the gates, in the window's worker.
+ */
+export async function assertBoardRunsLogicInItsView(page) {
+	fs.writeFileSync(path.join(workspacePath, NETLIST_PATH), COUNTER_NETLIST, 'utf8');
+	fs.writeFileSync(path.join(workspacePath, COUNTER_PATH), COUNTER_BOARD, 'utf8');
+	await cardOf(page, COUNTER_PATH).waitFor({ state: 'visible', timeout: 20_000 });
+	await waitForReading(() => readCard(page, COUNTER_PATH), read => read.state === 'picture' && read.source !== null, 'the card of the board with logic to show its picture', 120_000);
+	await cardOf(page, COUNTER_PATH).locator('.basehalf-canvas-card-board').dblclick();
+	await assertCardDetail(page, 'counter.board.json');
+	await view(page).waitFor({ state: 'visible', timeout: 20_000 });
+	const opened = await waitForReading(() => readRun(page), read => read.state === 'built', 'the board with logic to be built', 60_000);
+	if (opened.control !== 'Run' || opened.run !== null || opened.shownTime !== null || opened.problems.length > 0) {
+		throw new Error(`A board with logic of its own has Run, without a microcontroller too, and nothing runs before it is pressed: ${JSON.stringify(opened)}`);
+	}
+
+	const control = view(page).locator('[data-testid="board-run"]');
+	await control.click();
+	const going = await waitForReading(() => readRun(page), read => read.run === 'running' && read.control === 'Stop' && read.time !== null && read.time > 0.6, 'the board with logic to run and its time to go on', 30_000).catch(async error => {
+		throw new Error(`Run must run a board of logic and a clock, show Stop, and show the board's time: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	});
+	// Before its first reset the logic is not known: it drives nothing, no light is lit, and that is no finding.
+	if (going.lights.length > 0 || going.problems.length > 0 || !/^\d+\.\d s/.test(going.shownTime ?? '')) {
+		throw new Error(`Before the logic is reset its lights are dark, nothing is found, and the board's time is shown: ${JSON.stringify(going)}`);
+	}
+
+	// The button is pressed with the pointer: it holds the reset, and selects nothing.
+	await page.mouse.move(...await placeInWindow(page, -8, -10));
+	await page.mouse.down();
+	const held = await waitForReading(() => readRun(page), read => read.pressed === 'SW1', 'the button of the reset to be pressed', 10_000).catch(async error => {
+		await page.mouse.up();
+		throw error;
+	});
+	await page.waitForTimeout(250);
+	await page.mouse.up();
+	if (held.selected.length > 0) {
+		throw new Error(`A pointer down on a button of a board that runs presses it and selects nothing: ${JSON.stringify(held)}`);
+	}
+	// The counter counts a thousand times a second: its highest bit is high half of the time, and it is full for one count of sixteen.
+	const strength = (read, light) => Number(read.lights.find(one => one.startsWith(`${light}:`))?.split(':')[1] ?? 0);
+	const counting = await waitForReading(() => readRun(page), read => Math.abs(strength(read, 'D1') - 0.5) <= 0.1 && strength(read, 'D2') >= 0.03 && strength(read, 'D2') <= 0.1, 'the lights to follow the count after the reset', 10_000).catch(async error => {
+		throw new Error(`After its reset the counter's highest bit lights its light half of the time, and the full count its light a sixteenth: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	});
+	if (counting.problems.length > 0 || counting.pressed !== null) {
+		throw new Error(`A counter that counts has no finding, and its button is let go: ${JSON.stringify(counting)}`);
+	}
+	console.log(`[basehalf-smoke] the board of logic and a clock ran ${counting.time} s, and said it was ${counting.behind} s behind; its lights: ${counting.lights.join(' ')}`);
+
+	// The netlist is written again with a latch in it: the strip says so in the command's words, nothing runs, and the control stays Stop.
+	fs.writeFileSync(path.join(workspacePath, NETLIST_PATH), LATCH_NETLIST, 'utf8');
+	const refused = await waitForReading(() => readRun(page), read => read.run === 'waiting' && read.problems.length > 0, 'the netlist with a latch to be said in the strip', 15_000);
+	if (refused.problems.length !== 1 || !refused.problems[0].startsWith('The netlist counter.json of "U1" has the cell "$auto$ff.cc:337:slice$87" of the kind $_DLATCH_P_ (latch.v:3.2-5.5), a latch:') || refused.control !== 'Stop' || refused.lights.length > 0 || refused.shownTime !== null) {
+		throw new Error(`A netlist that cannot be run is said in a line of the strip, and Run stays a state: ${JSON.stringify(refused)}`);
+	}
+	// The right netlist is back: the run starts by itself, from 0, and the line goes.
+	fs.writeFileSync(path.join(workspacePath, NETLIST_PATH), COUNTER_NETLIST, 'utf8');
+	await waitForReading(() => readRun(page), read => read.run === 'running' && read.problems.length === 0 && read.time !== null && read.time > 0.2 && read.time < counting.time, 'the run to start again with the netlist that is right', 15_000).catch(async error => {
+		throw new Error(`The run starts by itself when the netlist is right again: ${JSON.stringify(await readRun(page))}`, { cause: error });
+	});
+
+	// Stop: the lights are dark, the time is gone, and the control is Run again.
+	await control.click();
+	const stopped = await waitForReading(() => readRun(page), read => read.run === 'off', 'Stop to end the run of logic', 10_000);
+	if (stopped.control !== 'Run' || stopped.lights.length > 0 || stopped.shownTime !== null) {
+		throw new Error(`Stop ends the run: ${JSON.stringify(stopped)}`);
+	}
 	await page.keyboard.press('Escape');
 	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
 }

@@ -3,8 +3,8 @@
 Status: Draft (2026-11-29; the first part is built: models of parts, one
 microcontroller of the AVR family run from its firmware, the circuit of
 digital nets, and the command; the same day, the second part: a run in
-the board view; and logic of one's own, which the command runs beside
-the microcontroller or without one, and the board view not yet)
+the board view; and logic of one's own, which the command and the board
+view run beside the microcontroller or without one)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
@@ -246,8 +246,9 @@ and the edges of clocks its registers took. Nets driven by logic are in
 `nets` as those a microcontroller drives. A board without a
 microcontroller has no `chip` in its report.
 
-The board view does not run logic yet: for a board with a `logic` or a
-`clock` part its Run says so, and the command runs it.
+The board view runs logic as the command does, with the netlists as
+files of the run beside the firmware:
+[a run in the board view](#a-run-in-the-board-view).
 
 ## A run in the board view
 
@@ -257,19 +258,22 @@ is read as text. The board in the window is the twin of the one on the
 desk. An agent writes the board file and the firmware, and a person
 watches the board and tries it.
 
-- **The control.** The view of a board whose microcontroller names a
-  `firmware` has one more control, after Top and Bottom: Run, which is Stop
-  while the board runs, as a video has its play. A board without a
-  microcontroller has no such control, and neither has one whose
-  microcontroller names no firmware. Nothing runs before Run is pressed.
+- **The control.** The view of a board that can run has one more control,
+  after Top and Bottom: Run, which is Stop while the board runs, as a
+  video has its play. A board can run when it has a microcontroller that
+  names a `firmware`, logic of its own, or both. A board with neither has
+  no such control, and neither has one whose microcontroller names no
+  firmware, with logic or without. Nothing runs before Run is pressed.
   Stop ends the run, and so does closing the view, and so does another
   view of the file shown in its place, as a player stops then.
 - **Time.** While it runs, the board's own time follows real time one to
-  one from the press of Run, and the view shows it beside the control. The
-  emulator is faster than the chips, so the board keeps up. When the
-  machine cannot keep up, the board's time falls behind and the view says
-  how far, and the board runs as fast as the machine allows until it has
-  caught up. It never skips: every cycle of the chip is run.
+  one from the press of Run, and the view shows it beside the control,
+  for a board without a microcontroller as for one with. The emulator is
+  faster than the chips, so the board keeps up; logic costs what its
+  clocks ask, an edge at a time. When the machine cannot keep up, the
+  board's time falls behind and the view says how far, and the board runs
+  as fast as the machine allows until it has caught up. It never skips:
+  every cycle of the chip and every edge of a clock is run.
 - **Lights.** An LED that is on is drawn lit on the board, the same under
   a light theme and a dark one. One that blinks faster than the eye
   follows is drawn at a strength that is its share of the time on.
@@ -284,9 +288,10 @@ watches the board and tries it.
   the words of the report. A click on a line rings its place on the board,
   as a finding of the check is shown. `no power` means that nothing runs,
   and the view says so.
-- **Changes of the files.** When the board file or the firmware file
-  changes on disk during a run, the run starts again with the new files. A
-  firmware file that is not there, or cannot be read, is said in words.
+- **Changes of the files.** When the board file, the firmware file, or
+  the netlist of a logic part changes on disk during a run, the run
+  starts again with the new files. A firmware file or a netlist that is
+  not there, cannot be read, or cannot be run is said in words.
 - **Nothing is written.** A run in the view writes no file and keeps
   nothing in a cache. The report for agents is the
   [command's](#the-command-for-agents).
@@ -302,12 +307,17 @@ What a run in the view is, where the list above leaves it open (decided
   leaves the keyboard with the board, as with the other controls. What
   reads the window aloud is told "The board runs" and "The board
   stopped". Run has no key of its own and is no command.
+- *The files of a run.* The board file, the firmware its microcontroller
+  names, and the netlist each of its logic parts names, each from the
+  board file's folder. The firmware and the netlists are read when the
+  run starts, and followed on disk from then until Stop. Two parts that
+  name one netlist share the file.
 - *Run is a state of the view, not one press.* From Run until Stop, the
-  view runs what the two files hold. When a run cannot start with what
-  they hold, the strip says why in a line, the control stays Stop, and the
-  run starts with the next change of either file. So an agent that builds
-  the firmware again, which takes the file away for a moment, need not ask
-  the person to press anything.
+  view runs what its files hold. When a run cannot start with what they
+  hold, the strip says why in a line, the control stays Stop, and the run
+  starts with the next change of any of them. So an agent that builds the
+  firmware or writes the netlist again, which takes the file away for a
+  moment, need not ask the person to press anything.
 - *Stop.* The lights go dark, a pressed button is let go, and the time is
   no longer shown. The serial text and the findings of the run stay in the
   strip until the next Run, or until the board is built again.
@@ -338,9 +348,13 @@ What a run in the view is, where the list above leaves it open (decided
   lies under the pointer. A pressed button has its place filled with the
   white of what is selected, at a third of its strength. The pointer shows
   a hand over a button while the board runs. A pointer that leaves the
-  part lets go, and coming back does not press again. While nothing runs,
-  and on a board without power, a click on a button selects it, as it
-  selects every part.
+  part lets go, and coming back does not press again. The button is down
+  on the board for as long as the pointer held it: when the worker hears
+  of the press late and of the release with it, as after it built a
+  board, it lets the button go only when it had it down for that long, so
+  that the board has the press and not a press of no time. While nothing
+  runs, and on a board without power, a click on a button selects it, as
+  it selects every part.
 - *The serial text.* It is the last entry of the strip, under the lines:
   first the pin it leaves on and its speed (`U1.PD1, 9615 baud`), then the
   text in the fixed-width type, wrapped, in at most six lines of room,
@@ -352,20 +366,32 @@ What a run in the view is, where the list above leaves it open (decided
   by the keyboard. A chip without a serial port of its own has no such
   entry.
 - *Where a finding is.* A finding at a pin (`floating`, `unknown`, `no
-  power`) is at the pad of that pin; one at a part (`no resistor`) on the
-  middle of the part; a `conflict` at the pad of the pin of the
-  microcontroller among the pins that hold the net, and at the first of
-  them when the microcontroller is none of them. A finding whose pad the
+  power`) is at the pad of that pin; one at a part (`no resistor`, and
+  `unsettled` of a logic part) on the middle of the part; a `conflict` at
+  the pad of the pin of the microcontroller among the pins that hold the
+  net, and at the first of them when the microcontroller is none of them,
+  as on a board that has none. A finding whose pad the
   board does not have is a line that shows no place. The places carry the
   mark of what is not right, as those of the check do. The lines of a run
   stand after those of the check. With a new start they go, and with them
   their marks and a ring around the place of one of them.
-- *No power.* The findings say which supply pin reaches no level, the time
-  reads "No power", no light is lit, and no button is pressed. The control
-  stays Stop: the run starts when the file is put right.
+- *No power.* For a microcontroller without its supply, the findings say
+  which supply pin reaches no level, the time reads "No power", no light
+  is lit, and no button is pressed. The control stays Stop: the run
+  starts when the file is put right. A logic part or a clock without its
+  supply is a finding at its supply pin and drives nothing; the rest of
+  the board runs on, and the time is shown.
+- *What is not known yet.* The command says of each output of logic that
+  is still unknown when its run ends that it is. A run in the view has no
+  end, so that finding has no moment in it, and the view says nothing in
+  its place: an output that is unknown drives nothing, the lights it
+  would light are dark, and they light when the logic is reset. The
+  findings a run can have at a moment are shown as they come: `unknown`
+  when the firmware reads such a pin, `unsettled`, `no power`, and a
+  `conflict` between logic and another driver.
 - *A new start.* A change of the board file starts the run again once the
-  board is built, and a change of the firmware file a tenth of a second
-  after the last change. The board's time starts at 0, and the text and
+  board is built, and a change of the firmware file or of a netlist a
+  tenth of a second after the last change. The board's time starts at 0, and the text and
   the findings of the run before go. A board file with an error takes the
   place of the view, as it does without a run; the run starts again with
   the file that builds. When the engine fails to build a changed board,
@@ -375,18 +401,44 @@ What a run in the view is, where the list above leaves it open (decided
   such file.", or what the reader of the file says of it ("is cut: it has
   no last record"), or that the program is larger than the chip's memory.
   A firmware file is read up to 4 MiB.
+- *A netlist that cannot be run.* The line is the one the command prints
+  for the same file, from the one place that has those words: that the
+  netlist is not there, with the commands that write one ("The netlist
+  logic/build/top.json of "U3" cannot be read: there is no such file.
+  BaseHalf has no synthesizer; write the netlist with: …"); that the file
+  is no netlist; that it holds a cell that is not run, a latch or a
+  maker's cell, with the cell's name; that its logic feeds itself without
+  a register between; and that the part names a pin its module has not,
+  with the ports the module has. A netlist file is read up to 16 MiB.
+  When several files of a run are wrong, the strip says one: the
+  firmware's first, and then the netlist of the first such logic part of
+  the file.
+- *The line of a run that cannot begin.* It is shown whole, on as many
+  rows as it needs, where a line of a finding is cut to one row: it names
+  the file, what is wrong with it, and how it is written, and the last of
+  these stands at its end.
 - *Where it runs.* In the window's worker that builds boards, with the
-  [runner](#the-engine-and-what-ships) the command uses. The worker runs
-  the chip in slices of at most 12 ms and hears the window between them: a
-  press, a release, Stop, and the builds of cards. While it builds a
-  board, the run stands still; it falls behind by that time and catches
-  up. Within a slice the chip runs a thousandth of a second of its own
-  time at a go, and the clock is read between. A board that has caught up
-  rests 8 ms before its next slice. The worker tells the window what
-  changed at most 30 times a second, and the time at least 10 times a
-  second. It does not end for want of work while a board runs. A view has
-  one run at a time; two views, should the window have them, each have
-  their own.
+  [runner](#the-engine-and-what-ships) the command uses. The netlists are
+  given to the worker as the text of their files, with the board's text,
+  and it reads them. The worker runs the board in slices of at most 12 ms
+  and hears the window between them: a press, a release, Stop, and the
+  builds of cards. While it builds a board, the run stands still; it
+  falls behind by that time and catches up. Within a slice the board runs
+  a piece of its own time at a go, and the clock is read between. A piece
+  is a thousandth of a second of the board's time, and shorter for a
+  board that takes the machine long: after a piece that took more than
+  2 ms the next is shorter by as much, down to a millionth of a second,
+  and after one that took less it is longer, at most twice. So a slice
+  ends in time also for a board whose clocks make more edges than the
+  machine takes. A board that has caught up rests 8 ms before its next
+  slice. One that is behind starts its next slice at once, after what
+  the window said meanwhile was heard: by a message the worker sends
+  itself, since a timer of no time waits 4 ms once timers follow each
+  other, a quarter of the time of a board that is behind. The worker
+  tells the window what changed at most 30 times a second, and the time
+  at least 10 times a second. It does not end for want of work while a
+  board runs. A view has one run at a time; two views, should the window
+  have them, each have their own.
 - *What ends a run.* Stop, closing the view, another view shown in its
   place, a new start, the worker ending, and an error of the engine. Each takes the run out of the
   worker, or goes with the worker, and leaves no timer behind. When the
@@ -475,6 +527,11 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   and clocks. A design of some hundred gates runs at more than half a
   million clock cycles a second; one of thousands is slower in
   proportion.
+- In the board view, a board whose clocks ask more of the machine than
+  it gives runs slower than real time, every edge of it, and reads as
+  two seconds behind for as long as it runs: a counter of four bits keeps
+  up with a clock of 1 MHz and not with one of 10 MHz
+  ([measured](#verification)).
 - 60 seconds of the chip's time in one run of the command; a run of 60
   seconds takes about 22 seconds of the machine's. A run in the board view
   has no end of its own.
@@ -500,8 +557,8 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 6. A board with no model checks, pictures, and exports as before.
 7. The command works with the network off.
 8. The view of a board with a microcontroller that names a firmware has
-   Run, and the view of a board without one has not. Nothing runs before
-   the press. After it the control is Stop, the board's time is shown, and
+   Run, and so has the view of a board with logic; the view of a board
+   with neither has not. Nothing runs before the press. After it the control is Stop, the board's time is shown, and
    it follows real time to within a tenth of a second on a machine that
    keeps up.
 9. With the ATtiny85 board and its firmware, the first light is lit and
@@ -547,6 +604,28 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
     ports, or the time that can be run. Logic whose supply pin is in no
     net is `no power`, and what it would drive stays dark.
 
+17. In the view, the board of criterion 14 has Run and runs with no
+    microcontroller: the board's time is shown and goes on, and no light
+    is lit before the button is pressed. After the pointer pressed the
+    button, the light on the highest bit is drawn at half its strength
+    and the light of the full count at a sixteenth. With a clock of 8 Hz
+    in place of the one of 1 kHz, the first light is lit and dark by
+    turns, a second each.
+18. In the view, the board of criterion 15 shows its light dark before
+    the button is pressed, lit while the pointer holds it, and at half
+    its strength after it is let go.
+19. During a run, a netlist file written again starts the run again from
+    0. A netlist that is taken away, one with a latch, and a part that
+    names a pin its module has not are each said in a line of the strip
+    in the words of criterion 16, the control stays Stop, and the run
+    starts when the file is right again.
+20. While a board runs that takes the machine ten times as long as its
+    own time, no slice of the worker is longer than 12 ms and one piece
+    of 2 ms, so a press, Stop, and a build are heard within that time,
+    and the board's time is two seconds behind and no more. A button
+    whose press and release the worker hears together is down on the
+    board for as long as it was held.
+
 ## Verification
 
 - Unit tests of the circuit with a microcontroller played by a script:
@@ -570,14 +649,22 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   firmware of both chips.
 - Unit tests of the window's side: what the worker does with a run, with
   its clock and its timers played by the test (slices, catching up, the
-  two seconds, what it tells and how often, each way a run ends); the
-  service that owns a run's life; what the view makes of a run (the
-  places of findings, the kept text, the words of the time); and the view
-  with the engine replaced: criteria 8 to 13 as far as they need no
-  emulator.
+  two seconds, what it tells and how often, each way a run ends; a board
+  of logic and a clock without a microcontroller, each netlist that is
+  refused, and pieces that grow shorter for a board that takes the
+  machine long); the service that owns a run's life; what the view makes
+  of a run (which boards can run, the places of findings, the kept text,
+  the words of the time); and the view with the engine replaced: criteria
+  8 to 13 and 17 to 19 as far as they need no emulator.
+- A unit test of the words of the refusals, which the command and the
+  worker share: criteria 16 and 19.
 - The smoke suite `boards` runs the ATtiny85 board in the window, with the
   engine's libraries: the control, the light that blinks, the button held
-  with the pointer, and Stop.
+  with the pointer, and Stop. It runs the counter of criterion 14 with no
+  microcontroller: Run, the time, the lights dark before the reset and
+  at their strengths after the button is pressed with the pointer, a
+  netlist with a latch said in the strip, and the run that starts again
+  with the netlist that is right.
 - Measured on 2026-11-29 on one machine, in the window, with the engine's
   own microcontroller. The ATmega328P at 16 MHz, over ten seconds: the
   board's time was at most 0.013 s behind real time, 0.011 s on average,
@@ -592,6 +679,37 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   Run. A firmware file written again ran from 0 within 250 to 300 ms, and
   a board file written again with a planted fault listed the fault 0.8 s
   later, the copper drawn anew in between.
+- Measured on 2026-11-29 on the same machine, with logic. The runner
+  alone, in Node, with pieces of a thousandth of a second: the counter of
+  criterion 14 at 1 kHz ran 20 s of its time in 0.03 s; the board of
+  criterion 15, 5 s in 0.6 s; the counter with a clock of 1 MHz, 3 s in
+  2.45 s, which is 1.2 times real time and 2.4 million edges of the clock
+  a second; with a clock of 10 MHz, 0.13 times real time, and a piece
+  took 9.3 ms. In the window, over ten seconds after the reset, as the
+  worker told it:
+
+  | Board | Behind at most | On average | The window's process, of one processor |
+  | --- | --- | --- | --- |
+  | The counter at 1 kHz, no microcontroller | 0.001 s | 0.000 s | 9% |
+  | The ATtiny85 at 8 MHz with two registers | 0.006 s | 0.004 s | 25% |
+  | The counter at 1 MHz | 0.021 s | 0.016 s | 79% |
+  | The counter at 10 MHz | 2.0 s, at 0.13 of real time | 2.0 s | 100% |
+
+  Before Run and after Stop the process took 0 to 2%, and after Stop of
+  the board at 10 MHz nothing within the next second, as after the view
+  was closed while it ran. The lights of the counter stood at 0.49 to
+  0.51 and at 0.06 to 0.07 of their strength, at each of the three
+  clocks; with a clock of 8 Hz the first was lit for a second and dark
+  for a second of the board's time. The light of the board with both was
+  dark before the reset, at 1 while the pointer held the button, and at
+  0.49 to 0.51 after. While the board at 10 MHz ran, the lights were dark
+  37 to 74 ms after the pointer went down on the reset, and a board file
+  written again was in view 0.37 to 0.39 s later, the copper drawn anew,
+  against 0.49 to 0.52 s while nothing ran. A netlist written again ran
+  from 0 after 0.23 to 0.37 s, and a run started 0.26 s after a netlist
+  that was gone was there again. With the next slice of a board that is
+  behind started by a timer of no time, the board at 1 MHz ran at 0.93
+  of real time and fell behind, and the one at 10 MHz at 0.094.
 
 ## Unresolved
 

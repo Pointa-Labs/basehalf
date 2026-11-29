@@ -11,7 +11,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IBaseHalfBoardRunnerFinding } from '../../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { BASEHALF_BOARD_LIGHT_BEHIND, BaseHalfBoardDrawItem } from '../../common/basehalfBoardDrawing.js';
-import { TEST_BOARD_TEXT, TEST_RUN_BOARD_TEXT } from '../common/basehalfBoardTestData.js';
+import { TEST_BOARD_TEXT, TEST_BOTH_BOARD_TEXT, TEST_LOGIC_BOARD_TEXT, TEST_RUN_BOARD_TEXT } from '../common/basehalfBoardTestData.js';
 import { BOARD_RESOURCE, createBoardView } from './basehalfBoardViewHarness.js';
 
 /** The firmware file the board of the tests names, from its folder. */
@@ -20,21 +20,29 @@ const FIRMWARE = URI.from({ scheme: BOARD_RESOURCE.scheme, path: '/device/build/
 const HEX = ':020000000C945E\n:00000001FF\n';
 const OTHER_HEX = ':02000000AABB99\n:00000001FF\n';
 const CUT_HEX = ':020000000C945E\n';
+/** The netlist files the boards of the tests with logic name, from their folder. */
+const COUNTER = 'logic/counter.json';
+const DIVIDER = 'logic/divider.json';
+const netlistFile = (path: string) => URI.from({ scheme: BOARD_RESOURCE.scheme, path: `/device/${path}` });
 
 /**
  * A run in the board view (docs/specs/board-running.md, "A run in the board
  * view"), with the engine replaced: the view asks it for a run, and the test
  * tells the view what the worker would.
  */
-suite('BaseHalf boards: a board runs in its view (D163)', () => {
+suite('BaseHalf boards: a board runs in its view (D163, D164)', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
-	async function createRunView(store: Pick<DisposableStore, 'add'>, text = TEST_RUN_BOARD_TEXT, hex: string | undefined = HEX) {
+	async function createRunView(store: Pick<DisposableStore, 'add'>, text = TEST_RUN_BOARD_TEXT, hex: string | undefined = HEX, netlists: Readonly<Record<string, string>> = {}) {
 		const created = await createBoardView(store, text);
 		// The boards of these tests have no copper written for them: they are run, and what the check says of copper is not looked at.
 		created.engine.joined = true;
 		if (hex !== undefined) {
 			await created.fileService.writeFile(FIRMWARE, VSBuffer.fromString(hex));
+		}
+		// The netlist files stand in for what a synthesizer writes: the engine of these tests reads none.
+		for (const [path, written] of Object.entries(netlists)) {
+			await created.fileService.writeFile(netlistFile(path), VSBuffer.fromString(written));
 		}
 		await created.view.open(created.state);
 		const { root, engine, painter, until } = created;
@@ -336,5 +344,120 @@ suite('BaseHalf boards: a board runs in its view (D163)', () => {
 		view.dispose();
 		fourth.frame(1, { lights: { D1: 1 } });
 		assert.deepStrictEqual([fourth.disposed, view.lights.size], [true, 0]);
+	});
+
+	test('a board with logic of its own has Run, without a microcontroller too, and runs with its netlists as the text of their files', async () => {
+		const { view, control, running, run, lights, shown, root, drawn, pointer, place } = await createRunView(store, TEST_LOGIC_BOARD_TEXT, undefined, { [COUNTER]: 'the gates' });
+		assert.deepStrictEqual(running(), { control: 'Run', time: undefined, state: null, runs: 0 });
+		const first = await run();
+		// The board's text, no program, and the netlist by the path the board file gives it.
+		assert.deepStrictEqual([first.files.text === TEST_LOGIC_BOARD_TEXT, first.files.firmware, first.files.netlists, running()],
+			[true, undefined, { 'logic/counter.json': { text: 'the gates' } }, { control: 'Stop', time: undefined, state: 'waiting', runs: 1 }]);
+
+		// The run begins without a microcontroller: the place of the time shows the board's time all the same.
+		first.started();
+		assert.deepStrictEqual(running(), { control: 'Stop', time: '0.0 s', state: 'running', runs: 1 });
+		first.frame(0.4);
+		assert.deepStrictEqual([running().time, lights(), shown().problems], ['0.4 s', [], []]);
+		// The button is pressed with the pointer, and the lights are drawn at the share of the time they are on.
+		pointer('pointerdown', ...place(-8, -9));
+		pointer('pointerup', ...place(-8, -9));
+		first.frame(0.8, { lights: { D1: 0.5, D2: 0.06 } });
+		await timeout(30);
+		assert.deepStrictEqual([first.presses, shown().selected, lights(), running().time], [['SW1 down', 'SW1 up'], undefined, ['D1 0.5', 'D2 0.06'], '0.8 s']);
+
+		// What a run of logic finds stands in the strip with its place: logic that does not settle on the middle of its part,
+		// and a conflict at the pin of the logic, the first that holds the net, on a board without a microcontroller.
+		const unsettled: IBaseHalfBoardRunnerFinding = { kind: 'unsettled', where: 'U1', at: 0.9, message: 'The logic of "U1" does not come to rest: its registers clock each other without end. It is stopped, and its outputs drive nothing.', pins: [] };
+		const conflict: IBaseHalfBoardRunnerFinding = { kind: 'conflict', where: 'HIGH_BIT', at: 0.9, message: 'U1.count_3 holds it high, and J1.G holds it low: two drivers hold the net "HIGH_BIT" to different levels.', pins: ['U1.count_3', 'J1.G'] };
+		first.frame(0.9, { findings: [unsettled, conflict] });
+		await timeout(30);
+		const pad = view.board!.layout.pads.find(candidate => candidate.name === 'U1.count_3')!.at;
+		assert.deepStrictEqual([shown().problems, drawn('mark').map(item => item.kind === 'mark' ? item.at : []), [...root.querySelectorAll('.basehalf-board-view-problem')].map(line => line.tagName)],
+			[[unsettled.message, conflict.message], [[2, 0], [...pad]], ['BUTTON', 'BUTTON']]);
+
+		control.click();
+		assert.deepStrictEqual([first.disposed, running()], [true, { control: 'Run', time: undefined, state: 'off', runs: 1 }]);
+	});
+
+	test('a netlist written again starts the run again, and one that is not there or cannot be run is said in the strip until the file is right', async () => {
+		const { engine, control, running, run, shown, lights, fileService, until, root } = await createRunView(store, TEST_LOGIC_BOARD_TEXT, undefined, { [COUNTER]: 'the gates' });
+		const first = await run();
+		first.started();
+		first.frame(0.3, { lights: { D1: 0.5 } });
+
+		// The synthesizer writes the netlist again: the run starts from 0 with the new gates.
+		await fileService.writeFile(netlistFile(COUNTER), VSBuffer.fromString('other gates'));
+		await until(() => running().runs === 2, 'the run with the new netlist');
+		await timeout(30);
+		const second = engine.runs[1];
+		assert.deepStrictEqual([first.disposed, second.files.netlists, running(), lights()], [true, { 'logic/counter.json': { text: 'other gates' } }, { control: 'Stop', time: undefined, state: 'waiting', runs: 2 }, []]);
+		second.started();
+
+		// The file is taken away: the worker is given that it is not there, and what it says of it stands in the strip. The control stays Stop.
+		await fileService.del(netlistFile(COUNTER));
+		await until(() => running().runs === 3, 'the run without the netlist');
+		const third = engine.runs[2];
+		assert.deepStrictEqual([second.disposed, third.files.netlists], [true, { 'logic/counter.json': {} }]);
+		const gone = 'The netlist logic/counter.json of "U1" cannot be read: there is no such file. BaseHalf has no synthesizer; write the netlist with: yosys';
+		third.events.ended(gone);
+		assert.deepStrictEqual([shown().problems, running()], [[gone], { control: 'Stop', time: undefined, state: 'waiting', runs: 3 }]);
+		// The line is shown whole, however long: it is no button, and it is not cut to one row as the lines of findings are.
+		const line = root.querySelector<HTMLElement>('.basehalf-board-view-problem')!;
+		assert.deepStrictEqual([line.tagName, line.classList.contains('whole')], ['DIV', true]);
+
+		// A netlist with a latch is there: the worker refuses it in words, and the view waits again.
+		await fileService.writeFile(netlistFile(COUNTER), VSBuffer.fromString('a latch'));
+		await until(() => running().runs === 4, 'the run with the netlist that holds a latch');
+		assert.deepStrictEqual([shown().problems, engine.runs[3].files.netlists], [[], { 'logic/counter.json': { text: 'a latch' } }]);
+		const latch = 'The netlist logic/counter.json of "U1" has the cell "q" of the kind $_DLATCH_P_, a latch: its value does not come from a clock.';
+		engine.runs[3].events.ended(latch);
+		assert.deepStrictEqual([shown().problems, running().state, running().control], [[latch], 'waiting', 'Stop']);
+
+		// The right file is back: the run starts by itself, and the line goes.
+		await fileService.writeFile(netlistFile(COUNTER), VSBuffer.fromString('the gates'));
+		await until(() => running().runs === 5, 'the run with the netlist that is right again');
+		const fifth = engine.runs[4];
+		fifth.started();
+		assert.deepStrictEqual([shown().problems, fifth.files.netlists, running()], [[], { 'logic/counter.json': { text: 'the gates' } }, { control: 'Stop', time: '0.0 s', state: 'running', runs: 5 }]);
+
+		// After Stop the files of the run are followed no longer.
+		control.click();
+		await fileService.writeFile(netlistFile(COUNTER), VSBuffer.fromString('more gates'));
+		await timeout(250);
+		assert.deepStrictEqual([fifth.disposed, running()], [true, { control: 'Run', time: undefined, state: 'off', runs: 5 }]);
+	});
+
+	test('a board with a microcontroller and logic runs with its firmware and its netlists, follows each of them, and says the firmware\'s trouble first', async () => {
+		const { engine, running, run, shown, fileService, until, write } = await createRunView(store, TEST_BOTH_BOARD_TEXT, HEX, { [DIVIDER]: 'two registers' });
+		const first = await run();
+		assert.deepStrictEqual([[...first.files.firmware ?? []], first.files.netlists], [[0x0c, 0x94], { 'logic/divider.json': { text: 'two registers' } }]);
+		first.started();
+		assert.strictEqual(running().time, '0.0 s');
+		// Either file written again starts the run again with both as they are now.
+		await fileService.writeFile(netlistFile(DIVIDER), VSBuffer.fromString('three registers'));
+		await until(() => running().runs === 2, 'the run with the new netlist');
+		await fileService.writeFile(FIRMWARE, VSBuffer.fromString(OTHER_HEX));
+		await until(() => running().runs === 3, 'the run with the new firmware');
+		assert.deepStrictEqual([[...engine.runs[2].files.firmware ?? []], engine.runs[2].files.netlists, engine.runs[1].disposed], [[0xaa, 0xbb], { 'logic/divider.json': { text: 'three registers' } }, true]);
+
+		// Both files are taken away: the firmware's line stands in the strip, and the worker is not asked. With the firmware back, the worker
+		// is given that the netlist is not there.
+		await fileService.del(FIRMWARE);
+		await fileService.del(netlistFile(DIVIDER));
+		await until(() => shown().problems.length === 1, 'that the firmware is gone');
+		await timeout(250);
+		assert.deepStrictEqual([shown().problems, running()], [['The firmware build/main.hex cannot be read: there is no such file.'], { control: 'Stop', time: undefined, state: 'waiting', runs: 3 }]);
+		await fileService.writeFile(FIRMWARE, VSBuffer.fromString(HEX));
+		await until(() => running().runs === 4, 'the run with the firmware that is there again');
+		assert.deepStrictEqual([shown().problems, engine.runs[3].files.netlists], [[], { 'logic/divider.json': {} }]);
+
+		// A microcontroller that names no firmware is not run, with logic beside it: the control goes, and the run with it.
+		await write(TEST_BOTH_BOARD_TEXT.replace(', "firmware": "build/main.hex"', ''));
+		await until(() => running().control === undefined, 'the control to go');
+		assert.deepStrictEqual([engine.runs[3].disposed, running()], [true, { control: undefined, time: undefined, state: 'off', runs: 4 }]);
+		// A clock alone is nothing to run.
+		const clock = await createRunView(store, TEST_LOGIC_BOARD_TEXT.replace('"model": { "is": "logic", "netlist": "logic/counter.json" }', '"height": 1'), undefined);
+		assert.deepStrictEqual([clock.running().control, clock.shown().state], [undefined, 'built']);
 	});
 });

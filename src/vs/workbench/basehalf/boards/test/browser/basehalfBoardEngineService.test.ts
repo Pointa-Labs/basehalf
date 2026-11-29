@@ -148,20 +148,20 @@ suite('BaseHalf boards: the engine in the window (D162)', () => {
 		const { service, workers } = createService();
 		const heard: string[] = [];
 		// The first run starts the worker, as the first build does.
-		const run = service.run('the board', new Uint8Array([12, 148]), listener(heard, 'a'));
+		const run = service.run({ text: 'the board', firmware: new Uint8Array([12, 148]) }, listener(heard, 'a'));
 		assert.strictEqual(workers.length, 1);
 		// A press before the worker has the run reaches nothing.
 		run.press('SW1', true);
 		await workers[0].start();
 		const started = workers[0].runs;
-		assert.deepStrictEqual([started.map(request => [request.text, [...request.firmware]]), workers[0].told], [[['the board', [12, 148]]], []]);
+		assert.deepStrictEqual([started.map(request => [request.text, [...request.firmware!]]), workers[0].told], [[['the board', [12, 148]]], []]);
 		const id = started[0].id;
 		workers[0].runSays({ type: 'basehalf.board.run.started', id, chip, powered: true, findings: [] });
 		workers[0].runSays(frame(id, 0.1));
 		run.press('SW1', true);
 		run.press('SW1', false);
 		// A second run goes beside the first, and each hears its own.
-		const other = service.run('another board', new Uint8Array([1]), listener(heard, 'b'));
+		const other = service.run({ text: 'another board', firmware: new Uint8Array([1]) }, listener(heard, 'b'));
 		await timeout(0);
 		const otherId = workers[0].runs[1].id;
 		workers[0].runSays({ type: 'basehalf.board.run.started', id: otherId, chip, powered: false, findings: [] });
@@ -183,11 +183,35 @@ suite('BaseHalf boards: the engine in the window (D162)', () => {
 		assert.deepStrictEqual(workers[0].told.slice(3), [`stop ${otherId}`]);
 	});
 
+	test('a board is run with the files of its run: its firmware, the netlists of its logic, or both, and the worker is given what there is', async () => {
+		const { service, workers } = createService();
+		const heard: string[] = [];
+		// Logic alone: no program is given, and each netlist goes by its path as its text, or as why it was not read.
+		const logic = service.run({ text: 'a counter', netlists: { 'logic/counter.json': { text: 'the gates' }, 'logic/gone.json': {} } }, listener(heard, 'a'));
+		await workers[0].start();
+		const both = service.run({ text: 'both', firmware: new Uint8Array([7]), netlists: { 'divider.json': { why: 'too large' } } }, listener(heard, 'b'));
+		const plain = service.run({ text: 'a chip', firmware: new Uint8Array([9]) }, listener(heard, 'c'));
+		await timeout(0);
+		assert.deepStrictEqual(workers[0].runs.map(({ id, ...request }) => request), [
+			{ type: 'basehalf.board.run', text: 'a counter', netlists: { 'logic/counter.json': { text: 'the gates' }, 'logic/gone.json': {} } },
+			{ type: 'basehalf.board.run', text: 'both', firmware: new Uint8Array([7]), netlists: { 'divider.json': { why: 'too large' } } },
+			{ type: 'basehalf.board.run', text: 'a chip', firmware: new Uint8Array([9]) }
+		]);
+		// A board that runs logic alone begins without a chip, and a run that cannot begin with its netlists ends in the worker's words.
+		workers[0].runSays({ type: 'basehalf.board.run.started', id: workers[0].runs[0].id, powered: true, findings: [] });
+		workers[0].runSays({ type: 'basehalf.board.run.ended', id: workers[0].runs[1].id, message: 'The netlist divider.json of "U3" cannot be read: too large.' });
+		assert.deepStrictEqual(heard, ['a started with power', 'b ended: The netlist divider.json of "U3" cannot be read: too large.']);
+		logic.dispose();
+		both.dispose();
+		plain.dispose();
+		assert.deepStrictEqual(workers[0].told, [`stop ${workers[0].runs[0].id}`, `stop ${workers[0].runs[2].id}`]);
+	});
+
 	test('a run ends by itself when the engine fails, when the worker ends, and when the worker cannot start: each says so once, and the service holds nothing of it', async () => {
 		const { service, workers } = createService();
 		const heard: string[] = [];
 		// The engine fails at the run: the worker says that it ended.
-		const failed = service.run('a', new Uint8Array(2), listener(heard, 'a'));
+		const failed = service.run({ text: 'a', firmware: new Uint8Array(2) }, listener(heard, 'a'));
 		await workers[0].start();
 		const id = workers[0].runs[0].id;
 		workers[0].runSays({ type: 'basehalf.board.run.started', id, chip, powered: true, findings: [] });
@@ -199,8 +223,8 @@ suite('BaseHalf boards: the engine in the window (D162)', () => {
 
 		// The worker itself ends: every run in it ends, and a build it was at fails.
 		heard.length = 0;
-		const first = service.run('b', new Uint8Array(2), listener(heard, 'b'));
-		const second = service.run('c', new Uint8Array(2), listener(heard, 'c'));
+		const first = service.run({ text: 'b', firmware: new Uint8Array(2) }, listener(heard, 'b'));
+		const second = service.run({ text: 'c', firmware: new Uint8Array(2) }, listener(heard, 'c'));
 		const build = service.build('card:a', 'a1', {});
 		await timeout(0);
 		workers[0].onerror?.({ message: 'out of memory', preventDefault: () => undefined } as ErrorEvent);
@@ -211,17 +235,31 @@ suite('BaseHalf boards: the engine in the window (D162)', () => {
 
 		// A worker that cannot start ends the run in words, and the next run starts a worker of its own.
 		const { service: other, workers: others } = createService();
-		const never = other.run('d', new Uint8Array(2), listener(heard, 'd'));
+		const never = other.run({ text: 'd', firmware: new Uint8Array(2) }, listener(heard, 'd'));
 		others[0].say({ type: 'basehalf.board.failed', message: 'The bundle is not there.' });
 		await timeout(0);
 		never.dispose();
 		assert.strictEqual(heard.at(-1), 'd ended: The engine did not start: The bundle is not there.');
-		const next = other.run('e', new Uint8Array(2), listener(heard, 'e'));
+		const next = other.run({ text: 'e', firmware: new Uint8Array(2) }, listener(heard, 'e'));
 		assert.strictEqual(others.length, 2);
 		await others[1].start();
 		assert.deepStrictEqual(others[1].runs.map(request => request.text), ['e']);
 		next.dispose();
 	});
+
+	test('a button that is let go says how long it was held, so that the board has it down that long', () => runWithFakedTimers({ useFakeTimers: true }, async () => {
+		const { service, workers } = createService();
+		const run = service.run({ text: 'the board', firmware: new Uint8Array(2) }, listener([], 'a'));
+		await workers[0].start();
+		run.press('SW1', true);
+		await timeout(250);
+		run.press('SW1', false);
+		// A release of a button that did not go down here was held for no time.
+		run.press('SW2', false);
+		assert.deepStrictEqual(workers[0].sent.flatMap(message => message.type === 'basehalf.board.run.press' ? [[message.part, message.down, message.held]] : []),
+			[['SW1', true, undefined], ['SW1', false, 250], ['SW2', false, 0]]);
+		run.dispose();
+	}));
 
 	test('the worker ends after five minutes without work, and not while a board runs', () => runWithFakedTimers({ useFakeTimers: true }, async () => {
 		const { service, workers } = createService();
@@ -235,7 +273,7 @@ suite('BaseHalf boards: the engine in the window (D162)', () => {
 		assert.strictEqual(workers[0].terminated, true);
 
 		// A run starts a worker again, and holds it for as long as it goes, also through a build that finishes meanwhile.
-		const run = service.run('the board', new Uint8Array(2), listener([], 'a'));
+		const run = service.run({ text: 'the board', firmware: new Uint8Array(2) }, listener([], 'a'));
 		await workers[1].start();
 		await timeout(20 * 60_000);
 		const again = service.build('card:a', 'a2', {});

@@ -7,13 +7,16 @@ import { baseHalfBoardCircuitOf } from '../../../../platform/basehalfBoards/comm
 import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { readBaseHalfBoard } from '../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { type BaseHalfBoardChipMaker, type IBaseHalfBoardRunner, startBaseHalfBoardRun } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_NOTHING_TO_RUN, readBaseHalfBoardNetlists } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import type { BaseHalfBoardRunReply, IBaseHalfBoardRunRequest, IBaseHalfBoardRunSerialData } from './basehalfBoardWorkerProtocol.js';
 
 /**
  * What the window's worker does with a run of a board
  * (docs/specs/board-running.md, "A run in the board view"): it advances the
  * runner in step with real time, in slices between which the worker hears
- * the window, and tells the window what changed. The worker's bundle takes
+ * the window, and tells the window what changed. A board runs with its
+ * microcontroller's firmware, with the netlists of its own logic, or with
+ * both. The worker's bundle takes
  * this module in; a test plays its clock and its timers.
  */
 
@@ -26,10 +29,18 @@ export interface IBaseHalfBoardRunsHost {
 	post(reply: BaseHalfBoardRunReply): void;
 }
 
-/** The chip runs for at most this long at a time, in milliseconds: between two slices the worker hears the window. */
+/** The board runs for at most this long at a time, in milliseconds: between two slices the worker hears the window. */
 export const BASEHALF_BOARD_RUN_SLICE_MS = 12;
-/** Within a slice the clock is looked at after each piece of this much of the board's time, in seconds. */
-const PIECE = 0.001;
+/**
+ * Within a slice the clock is looked at after each piece of the board's
+ * time. A piece is this long at most, in seconds, and this long at least:
+ * it is shorter for a board that takes the machine long, so that a slice
+ * ends in time whatever the board's clocks ask.
+ */
+export const BASEHALF_BOARD_RUN_PIECE = 0.001;
+export const BASEHALF_BOARD_RUN_PIECE_LEAST = 0.000001;
+/** A piece is meant to take the machine this long at most, in milliseconds: one that took longer is followed by a shorter one. */
+export const BASEHALF_BOARD_RUN_PIECE_MS = 2;
 /** A board that has caught up rests this long before its next slice, in milliseconds. */
 export const BASEHALF_BOARD_RUN_REST_MS = 8;
 /** The window is told what changed at most this often, in milliseconds. */
@@ -65,11 +76,16 @@ interface IRun {
 	/** The real time at which the board's time is 0, in milliseconds. It moves later by the time that is not made up. */
 	origin: number;
 	timer: number | undefined;
+	/** How much of the board's time is run at a go, in seconds. */
+	piece: number;
 	/** The real time and the board's time when the run was last looked at for what changed, and the real time when the window was last told. */
 	lookedAt: number;
 	lookedTime: number;
 	toldAt: number;
 	readonly lights: Map<string, ILight>;
+	/** When each button that is down went down, by the worker's clock, and the timer of each that is let go later. */
+	readonly downAt: Map<string, number>;
+	readonly releases: Map<string, number>;
 	/** How many characters of each serial line, and how many findings, the window was told. */
 	readonly sent: Map<string, number>;
 	findings: number;
@@ -107,17 +123,22 @@ export class BaseHalfBoardRuns {
 				return;
 			}
 			const circuit = baseHalfBoardCircuitOf(reading.board);
-			if (!circuit.parts.some(part => part.model.is === 'chip')) {
-				ended('The board has no microcontroller to run.');
+			const chip = circuit.parts.find(part => part.model.is === 'chip');
+			if (!chip && !circuit.parts.some(part => part.model.is === 'logic')) {
+				ended(BASEHALF_BOARD_NOTHING_TO_RUN);
 				return;
 			}
-			// Logic of one's own and clocks run in the command; the view does not read their netlists yet.
-			const unrun = circuit.parts.find(part => part.model.is === 'logic' || part.model.is === 'clock');
-			if (unrun) {
-				ended(`"${unrun.name}" is ${unrun.model.is === 'logic' ? 'logic' : 'a clock'}, which the board view does not run yet: run the board with the command.`);
+			// The netlists are read here from the texts the window gave, and what cannot be run is said in the command's words.
+			const read = readBaseHalfBoardNetlists(reading.board, netlist => request.netlists?.[netlist] ?? {});
+			if (!read.netlists) {
+				ended(read.problem);
 				return;
 			}
-			runner = startBaseHalfBoardRun(circuit, request.firmware, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST });
+			if (chip && !request.firmware) {
+				ended(`No firmware is given for "${chip.name}".`);
+				return;
+			}
+			runner = startBaseHalfBoardRun(circuit, request.firmware, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST, netlists: read.netlists });
 		} catch (error) {
 			// A program larger than the chip's memory is refused by the chip, in words.
 			ended(messageOf(error));
@@ -126,30 +147,60 @@ export class BaseHalfBoardRuns {
 		const now = this.host.now();
 		const findings = runner.findings;
 		const run: IRun = {
-			id: request.id, runner, origin: now, timer: undefined, lookedAt: now, lookedTime: 0, toldAt: now,
+			id: request.id, runner, origin: now, timer: undefined, piece: BASEHALF_BOARD_RUN_PIECE, lookedAt: now, lookedTime: 0, toldAt: now,
 			lights: new Map(runner.lights.map(light => [light, { litFor: 0, litTimes: 0, strength: 0, recent: [] }])),
+			downAt: new Map(), releases: new Map(),
 			sent: new Map(), findings: findings.length
 		};
 		this.runs.set(run.id, run);
-		this.host.post({ type: 'basehalf.board.run.started', id: run.id, chip: runner.chip!, powered: runner.powered, findings });
-		// A board without power does not run: it is held until it is stopped, and has no timer.
+		this.host.post({ type: 'basehalf.board.run.started', id: run.id, ...(runner.chip ? { chip: runner.chip } : {}), powered: runner.powered, findings });
+		// A board whose microcontroller has no power does not run: it is held until it is stopped, and has no timer.
 		if (runner.powered) {
 			run.timer = this.host.setTimeout(() => this.step(run), 0);
 		}
 	}
 
-	/** A button goes down, or is let go, at the board's time now. */
-	press(id: number, part: string, down: boolean): void {
+	/**
+	 * A button goes down, or is let go, at the board's time now. One that is
+	 * let go was held for `held` milliseconds: when the worker heard of the
+	 * press later than it happened, as after it built a board, the button is
+	 * let go only when it was down here for that long, so that the board has
+	 * the press and not a press of no time.
+	 */
+	press(id: number, part: string, down: boolean, held = 0): void {
 		const run = this.runs.get(id);
 		if (!run) {
 			return;
 		}
-		try {
-			if (down) {
-				run.runner.press(part);
-			} else {
+		// A release that waits is overtaken by whatever the button does next.
+		const waiting = run.releases.get(part);
+		if (waiting !== undefined) {
+			this.host.clearTimeout(waiting);
+			run.releases.delete(part);
+		}
+		const release = () => {
+			run.releases.delete(part);
+			run.downAt.delete(part);
+			try {
 				run.runner.release(part);
+			} catch (error) {
+				this.end(run, messageOf(error));
 			}
+		};
+		if (!down) {
+			const owed = held - (this.host.now() - (run.downAt.get(part) ?? -Infinity));
+			if (owed > 0) {
+				run.releases.set(part, this.host.setTimeout(release, owed));
+			} else {
+				release();
+			}
+			return;
+		}
+		if (!run.downAt.has(part)) {
+			run.downAt.set(part, this.host.now());
+		}
+		try {
+			run.runner.press(part);
 		} catch (error) {
 			this.end(run, messageOf(error));
 		}
@@ -164,6 +215,10 @@ export class BaseHalfBoardRuns {
 				this.host.clearTimeout(run.timer);
 				run.timer = undefined;
 			}
+			for (const timer of run.releases.values()) {
+				this.host.clearTimeout(timer);
+			}
+			run.releases.clear();
 		}
 	}
 
@@ -189,9 +244,17 @@ export class BaseHalfBoardRuns {
 			run.origin = began - wanted * 1000;
 		}
 		try {
-			while (runner.time < wanted) {
-				runner.advance(Math.min(wanted, runner.time + PIECE));
-				if (this.host.now() - began >= BASEHALF_BOARD_RUN_SLICE_MS) {
+			for (let at = began; runner.time < wanted;) {
+				const to = runner.time + run.piece;
+				runner.advance(Math.min(wanted, to));
+				const now = this.host.now();
+				// A piece that took the machine long is followed by a shorter one, by as much; one that took less by a longer one, at most twice.
+				// A piece that the end of what is owed cut short says nothing of how long a whole one takes.
+				if (to <= wanted) {
+					run.piece = Math.min(BASEHALF_BOARD_RUN_PIECE, Math.max(BASEHALF_BOARD_RUN_PIECE_LEAST, run.piece * Math.min(2, BASEHALF_BOARD_RUN_PIECE_MS / (now - at))));
+				}
+				at = now;
+				if (now - began >= BASEHALF_BOARD_RUN_SLICE_MS) {
 					break;
 				}
 			}

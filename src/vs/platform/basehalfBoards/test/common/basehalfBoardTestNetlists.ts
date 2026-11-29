@@ -82,3 +82,66 @@ export const STARTED_NETLIST = '{"creator":"Yosys 0.70","modules":{"started":{"a
  * ```
  */
 export const LATCH_NETLIST = '{"creator":"Yosys 0.70","modules":{"latch":{"attributes":{"top":"00000000000000000000000000000001","src":"latch.v:2.1-6.10"},"ports":{"en":{"direction":"input","bits":[2]},"d":{"direction":"input","bits":[3]},"q":{"direction":"output","bits":[4]}},"cells":{"$auto$ff.cc:337:slice$87":{"hide_name":1,"type":"$_DLATCH_P_","parameters":{},"attributes":{"src":"latch.v:3.2-5.5"},"port_directions":{"D":"input","E":"input","Q":"output"},"connections":{"D":[3],"E":[2],"Q":[4]}}},"netnames":{"d":{"hide_name":0,"bits":[3],"attributes":{"src":"latch.v:2.40-2.41"}},"en":{"hide_name":0,"bits":[2],"attributes":{"src":"latch.v:2.25-2.27"}},"q":{"hide_name":0,"bits":[4],"attributes":{"src":"latch.v:2.54-2.55"}}}}}}';
+
+/** A clock of 1 kHz, a counter of four bits that a button resets, and a light on its highest bit and on `full`. No microcontroller. */
+export const COUNTER_BOARD = `{
+	"board": 1,
+	"outline": { "rect": [40, 24] },
+	"parts": [
+		{ "name": "J1", "footprint": "pinrow2", "at": [-16, 0], "rotate": 90, "pins": { "V": 1, "G": 2 }, "model": { "is": "supply", "volts": { "V": 3.3, "G": 0 } } },
+		{ "name": "X1", "footprint": "sot23", "at": [-8, 6], "pins": { "VCC": 1, "OUT": 2, "GND": 3 }, "model": { "is": "clock", "hertz": 1000 } },
+		{ "name": "U1", "footprint": "soic14", "at": [2, 0], "value": "counter",
+			"pins": { "clk": 1, "rst": 2, "en": 3, "GND": 7, "count_3": 8, "full": 9, "VCC": 14 },
+			"model": { "is": "logic", "netlist": "counter.json" } },
+		{ "name": "R1", "footprint": "0603", "at": [-8, -6], "model": "resistor" },
+		{ "name": "SW1", "footprint": "pinrow2", "at": [-8, -10], "model": "button" },
+		{ "name": "R2", "footprint": "0603", "at": [12, 6], "model": "resistor" },
+		{ "name": "D1", "footprint": "0603", "at": [16, 6], "pins": { "A": 1, "K": 2 }, "model": "led" },
+		{ "name": "R3", "footprint": "0603", "at": [12, -6], "model": "resistor" },
+		{ "name": "D2", "footprint": "0603", "at": [16, -6], "pins": { "A": 1, "K": 2 }, "model": "led" }
+	],
+	"nets": [
+		{ "name": "3V3", "pins": ["J1.V", "X1.VCC", "U1.VCC", "U1.en", "SW1.1"] },
+		{ "name": "GND", "pins": ["J1.G", "X1.GND", "U1.GND", "R1.2", "D1.K", "D2.K"] },
+		{ "name": "CLK", "pins": ["X1.OUT", "U1.clk"] },
+		{ "name": "RST", "pins": ["U1.rst", "SW1.2", "R1.1"] },
+		{ "name": "HIGH_BIT", "pins": ["U1.count_3", "R2.1"] },
+		{ "name": "D1_A", "pins": ["R2.2", "D1.A"] },
+		{ "name": "FULL", "pins": ["U1.full", "R3.1"] },
+		{ "name": "D2_A", "pins": ["R3.2", "D2.A"] }
+	]
+}`;
+
+/**
+ * An ATtiny85 whose 500 Hz output clocks two registers in a chain, which a
+ * button resets. The second register's output goes back to the pin the
+ * firmware reads, and the firmware mirrors it, inverted, to a light.
+ */
+export const BOTH_BOARD = `{
+	"board": 1,
+	"outline": { "rect": [44, 26] },
+	"parts": [
+		{ "name": "J1", "footprint": "pinrow2", "at": [-18, 0], "rotate": 90, "pins": { "V": 1, "G": 2 }, "model": { "is": "supply", "volts": { "V": 3.3, "G": 0 } } },
+		{ "name": "U2", "footprint": "dip8", "at": [-6, 0], "value": "ATtiny85",
+			"pins": { "PB5": 1, "PB3": 2, "PB4": 3, "GND": 4, "PB0": 5, "PB1": 6, "PB2": 7, "VCC": 8 },
+			"model": { "is": "attiny85", "clock": 8000000, "firmware": "tiny.hex" } },
+		{ "name": "U3", "footprint": "soic8", "at": [8, 0], "value": "divider",
+			"pins": { "clk": 1, "rst_n": 2, "half": 3, "GND": 4, "quarter": 5, "VCC": 8 },
+			"model": { "is": "logic", "netlist": "divider.json" } },
+		{ "name": "R1", "footprint": "0603", "at": [8, 8], "model": "resistor" },
+		{ "name": "SW1", "footprint": "pinrow2", "at": [14, 8], "model": "button" },
+		{ "name": "R2", "footprint": "0603", "at": [16, -4], "model": "resistor" },
+		{ "name": "D2", "footprint": "0603", "at": [19, -4], "pins": { "A": 1, "K": 2 }, "model": "led" },
+		{ "name": "TP1", "footprint": "pinrow2", "at": [16, -9] }
+	],
+	"nets": [
+		{ "name": "3V3", "pins": ["J1.V", "U2.VCC", "U3.VCC", "R1.1"] },
+		{ "name": "GND", "pins": ["J1.G", "U2.GND", "U3.GND", "SW1.2", "D2.K"] },
+		{ "name": "WAVE", "pins": ["U2.PB0", "U3.clk"] },
+		{ "name": "RESET_N", "pins": ["U3.rst_n", "R1.2", "SW1.1"] },
+		{ "name": "HALF", "pins": ["U3.half", "TP1.1"] },
+		{ "name": "QUARTER", "pins": ["U3.quarter", "U2.PB3"] },
+		{ "name": "MIRROR", "pins": ["U2.PB1", "R2.1"] },
+		{ "name": "D2_A", "pins": ["R2.2", "D2.A"] }
+	]
+}`;

@@ -19,8 +19,7 @@ import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, baseHalfBoardClockEdges, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
 import { gatherBaseHalfWorldShared } from '../../basehalfWorlds/common/basehalfWorldShared.js';
-import { BaseHalfBoardModel } from '../common/basehalfBoardCircuit.js';
-import { BASEHALF_BOARD_LOGIC_RECIPE, IBaseHalfBoardNetlist, readBaseHalfBoardNetlist } from '../common/basehalfBoardLogic.js';
+import { BASEHALF_BOARD_NOTHING_TO_RUN, BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles, readBaseHalfBoardNetlists } from '../common/basehalfBoardRunFiles.js';
 
 /**
  * The command by which an agent runs the board engine without a window
@@ -268,37 +267,28 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		// A run is of the circuit the file's nets make, and draws no copper.
 		const circuit = baseHalfBoardCircuitOf(reading.board);
 		const chip = reading.board.parts.find(part => part.model?.is === 'chip');
-		const logicParts = reading.board.parts.filter(part => part.model?.is === 'logic');
-		if (!chip && logicParts.length === 0) {
-			return { exitCode: 1, output: { ok: false, error: 'The board has nothing to run: no part has a "model" that is a microcontroller or logic.' } };
+		if (!chip && !reading.board.parts.some(part => part.model?.is === 'logic')) {
+			return { exitCode: 1, output: { ok: false, error: BASEHALF_BOARD_NOTHING_TO_RUN } };
 		}
 		for (const press of request.presses) {
 			if (reading.board.parts.find(part => part.name === press.part)?.model?.is !== 'button') {
 				return { exitCode: 1, output: { ok: false, error: `"${press.part}" is no button of the board: a part that is pressed has the model "button".` } };
 			}
 		}
-		// The netlist of each logic part is taken from the board's folder, as its firmware is.
-		const netlists = new Map<string, IBaseHalfBoardNetlist>();
-		for (const part of logicParts) {
-			const model = part.model as Extract<BaseHalfBoardModel, { is: 'logic' }>;
-			let written: string;
+		// The netlist of each logic part is taken from the board's folder, as its firmware is: each file is read once.
+		const files = new Map<string, BaseHalfBoardNetlistFile>();
+		for (const netlist of baseHalfBoardNetlistFiles(reading.board)) {
 			try {
-				written = await fs.readFile(resolve(dirname(path(request.file)), model.netlist), 'utf8');
+				files.set(netlist, { text: await fs.readFile(resolve(dirname(path(request.file)), netlist), 'utf8') });
 			} catch (error) {
-				return { exitCode: 1, output: { ok: false, error: `The netlist ${model.netlist} of "${part.name}" cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}. BaseHalf has no synthesizer; write the netlist with: ${BASEHALF_BOARD_LOGIC_RECIPE}` } };
+				files.set(netlist, (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : { why: (error as Error).message });
 			}
-			const netlist = readBaseHalfBoardNetlist(written, model.top);
-			if (!netlist.netlist) {
-				return { exitCode: 1, output: { ok: false, error: `The netlist ${model.netlist} of "${part.name}" ${netlist.problem}` } };
-			}
-			// A pin the part names is a port of the logic, or its supply.
-			const ports = new Set([...netlist.netlist.inputs, ...netlist.netlist.outputs].map(port => port.name));
-			const strange = [...part.pins.keys()].filter(pin => pin !== 'VCC' && pin !== 'GND' && !ports.has(pin));
-			if (strange.length > 0) {
-				return { exitCode: 1, output: { ok: false, error: `"${part.name}" names the ${strange.length === 1 ? 'pin' : 'pins'} ${strange.map(pin => `"${pin}"`).join(', ')}, and the module "${netlist.netlist.name}" of ${model.netlist} has no such port. Its ports are ${[...ports].map(port => `"${port}"`).join(', ')}; bit i of a port "name" of several bits is the pin "name_i".` } };
-			}
-			netlists.set(part.name, netlist.netlist);
 		}
+		const read = readBaseHalfBoardNetlists(reading.board, netlist => files.get(netlist) ?? {});
+		if (!read.netlists) {
+			return { exitCode: 1, output: { ok: false, error: read.problem } };
+		}
+		const netlists = read.netlists;
 		// What is watched is a net of the board, or a signal that the netlist of a logic part names.
 		for (const name of request.watch) {
 			if (circuit.nets.includes(name)) {

@@ -9,6 +9,7 @@ import type { IBaseHalfBoardCopper } from '../../../../platform/basehalfBoards/c
 import type { BaseHalfBoardSide, IBaseHalfBoardFileError, IBaseHalfBoardPart } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import type { IBaseHalfBoardLayout } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
 import type { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import type { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 
 /**
@@ -68,8 +69,14 @@ export interface IBaseHalfBoardRunRequest {
 	readonly text: string;
 	/** The files it shares sizes with, as they were gathered, or nothing for a board that shares none. */
 	readonly shared?: IBaseHalfWorldSharedFiles;
-	/** The program of its microcontroller, as the bytes of its firmware file. */
-	readonly firmware: Uint8Array;
+	/** The program of its microcontroller, as the bytes of its firmware file: left out for a board without a microcontroller. */
+	readonly firmware?: Uint8Array;
+	/**
+	 * The netlist files its logic parts name, each by its path as the board
+	 * file writes it: the text of the file, or for one that was not read
+	 * why. The worker reads them, and says in words what cannot be run.
+	 */
+	readonly netlists?: Readonly<Record<string, BaseHalfBoardNetlistFile>>;
 }
 
 /** A button of a running board goes down, or is let go. */
@@ -78,6 +85,13 @@ export interface IBaseHalfBoardRunPressRequest {
 	readonly id: number;
 	readonly part: string;
 	readonly down: boolean;
+	/**
+	 * For a button that is let go: how long it was held, in milliseconds. The
+	 * button is down on the board for at least that long, also when the
+	 * worker hears the press late and its release with it, as after it built
+	 * a board.
+	 */
+	readonly held?: number;
 }
 
 /** Ends a run. The worker says nothing of it afterwards. */
@@ -99,6 +113,8 @@ export interface IBaseHalfBoardPartData {
 	readonly model?: BaseHalfBoardModel['is'];
 	/** For a microcontroller whose model names one: the path of its firmware file, from the board file's folder. */
 	readonly firmware?: string;
+	/** For a logic part: the path of its netlist file, from the board file's folder. */
+	readonly netlist?: string;
 }
 
 /** What the view says of a part of a board file. */
@@ -106,7 +122,8 @@ export function baseHalfBoardPartData(part: IBaseHalfBoardPart): IBaseHalfBoardP
 	return {
 		name: part.name, value: part.value, footprint: part.footprintName,
 		...(part.model ? { model: part.model.is } : {}),
-		...(part.model?.is === 'chip' && part.model.firmware !== undefined ? { firmware: part.model.firmware } : {})
+		...(part.model?.is === 'chip' && part.model.firmware !== undefined ? { firmware: part.model.firmware } : {}),
+		...(part.model?.is === 'logic' ? { netlist: part.model.netlist } : {})
 	};
 }
 
@@ -179,10 +196,11 @@ export type BaseHalfBoardRunReply =
 		/** The run has begun: the board's time is 0. */
 		readonly type: 'basehalf.board.run.started';
 		readonly id: number;
-		readonly chip: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
-		/** Whether the microcontroller has its supply. One that has none does not run, and the findings say which pin lacks its level. */
+		/** The microcontroller: left out for a board that runs logic alone. */
+		readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number };
+		/** Whether the microcontroller has its supply. One that has none does not run, and the findings say which pin lacks its level. A board without one runs. */
 		readonly powered: boolean;
-		/** What is found before the chip runs. */
+		/** What is found before the board runs. */
 		readonly findings: readonly IBaseHalfBoardRunnerFinding[];
 	}
 	| {
