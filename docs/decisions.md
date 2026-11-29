@@ -9662,3 +9662,110 @@ author's, and the owner gave none of them.
   checked in 42 ms where it took 47. The module is 497 bytes larger, and a build of it from nothing took 29 s on the busy
   machine.
 - The skill's text stays: it says that a screw off its hole's axis is an interference, which is now measured.
+
+## D181 — A person looks inside a world, moves its joints without writing the file, and sees on the joint what the checks found along the way (NEW, 2026-11-30)
+
+**Decision.** The world view shows a person what an agent built and checked. From the list of objects at the top of
+the view's panel, each object can be hidden or seen through, and a section cuts every body at a plane across `x`, `y`,
+or `z` that the person moves, the side towards the eye taken away and the cut filled in a darker tone of each body's
+colour. A parameter may be written with a `range`, as `"open": { "value": 0, "range": [0, 120] }`: a parameter with a
+range is one that moves parts, a joint. In the view each joint of the world's own file has a slider under its field:
+moving it shows the world at that value and writes nothing, each body moved in the window by the change of its
+placement where its shape stays as it is, and the pose checked for shared space in the worker; letting go keeps the
+pose, **Write** writes the value as one step of undo, and **Reset** or Escape puts the world back as the file has it.
+The values of the joints in the view are the view's own, held apart from the file's, so that more than a slider can set
+them. For each joint the worker runs the check that `"vary": "open"` runs, a `vary` that names a parameter alone taking
+its range, and the slider shows where the world is not ok, with what is wrong there, and the least gap of the parts
+that move, with a line between its two points where the world is shown at that value. The panel stands beside the
+world while the view is at least 900 pixels wide, as the reader's panels do, and lies over it in a narrower view.
+[Worlds, "Looking inside"](specs/worlds.md#looking-inside) and [worlds, "Joints in the
+view"](specs/worlds.md#joints-in-the-view) are the specification.
+
+**Why.** The case of the seventh trial, a battery sensor in a hinged case that an agent built and checked from the
+skill's text alone, was opened in a real window. A person saw a closed box and a panel of numbers. The board and the
+screws inside could not be seen; the lid could be seen open only by typing an angle into `open`, which wrote the file
+and left the design changed; what the agent's `vary` had found, where the lid meets its stop and how near it passes the
+board's tallest part, was nowhere in the view; and the panel lay over the right of the model. The agent's half of a card
+that opens into a world worked; the person's half did not show the product. The owner, 2026-11-30, on what worlds are
+for: "我们的目的是让用户在我们这个产品里面，就能拥有一个数字孪生的硬件原型，并且可以正常交互", and "让用户能看到系统在实际工作".
+The author reads in this a running copy of a prototype, in which a board's firmware drives motors that move the joints
+of the world and the world closes switches on the board, seen in the view as it runs. So a parameter that moves parts
+is a joint the view can move many times a second, and its value in the view is not the file's. The owner left the
+professional details to their author; the rest of this decision and its reasons are the author's, and the owner gave
+none of them.
+
+**How the details were set.**
+- **Hiding and seeing through from a list.** A hidden object, or one inside another, cannot be clicked, so the objects
+  are listed, each with two buttons, as a model's tree lists its bodies in mature 3D tools: one hides the object and
+  one makes it seen through. A click on a name selects the object, as a line of the strip does. A body seen through is
+  drawn in its colour at a quarter of its strength, with its edges, and a click passes through it to what is behind:
+  what is seen through is pointed through. Neither changes the file, the card, or the checks: two objects share space
+  whether or not one of them is hidden, and the space they share is still drawn.
+- **The section.** Of each body the side of the plane towards the eye is taken away, as the command's picture does with
+  `"section"`, so that the person and the agent see the same cut; it follows the eye when the view turns past the
+  plane, and needs no button to turn it over. The cut is filled by the stencil: for each closed body, the part of the
+  plane that lies inside it is where a line from the eye crosses the body's faces behind the plane an odd number of
+  times, and it is drawn flat, at the plane, in the body's colour darkened to 0.62 of itself, the tone of the picture.
+  The kernel's section is exact, but it is a cut of each body for each place of the plane: measured on the trial's
+  case, 50 to 76 ms for its five bodies at each place, on one machine while it was busy, where a plane that follows the
+  pointer is drawn at the frame rate. Colouring the inside of the faces shows the far wall's inside at its depth and
+  lit there, so that a thin wall and a solid block look alike, and edges behind the cut show through. A body that is not
+  closed has no inside and is not filled.
+- **A joint is a parameter with a range, in the file.** The agent that writes a hinge knows how far it opens, and writes
+  it once beside the parameter; `vary` takes the same range when it names the parameter alone, so the person and the
+  agent check the same way. A range is two values, the lowest first, numbers or expressions of the parameters before
+  it, and the value lies within it. A board's parameters and the sizes a file shares are no joints: the view moves the
+  joints of the world it shows.
+- **A pose costs its placements.** The world is read again at the joints' values in the window, and where every object
+  is made by the same steps as in the world that is drawn, each body is moved by the change of its placement, one
+  matrix, and nothing is built: the pose is drawn in the frame after the values changed. Measured in a window on the
+  trial's case, on one machine while other work ran on it: the reading and the matrices of a pose took 0.2 to 0.5 ms, and
+  while the lid's slider was dragged over its whole range the window drew every frame of its 120 Hz screen (half of the
+  frames within 8.3 ms of the one before, none later than 10.3 ms). The same pose built by the engine took about 6 ms for
+  the placements, 12 ms for the checks of shared space, and 10 ms for the mesh of the lid, and a trip to the worker more.
+  Where a value changes the steps of an object, a size, the worker builds the pose, as a view's build, and the last pose
+  stays in view until it comes. Whether a pose shares space is asked of the worker for the newest pose alone, with the
+  bodies of the view, so that only what moved is placed again: its answer came 10 to 56 ms after the pose was drawn,
+  and a slider dragged fast is not held up by the checks of the values it passed.
+- **Writing is a step of its own.** A pose is not a change of the design: a lid opened to look inside is opened, not
+  made to stand open. So letting go writes nothing, and **Write** writes the value into the file as a typed number is
+  written, one step of undo, "Change open". **Reset** and Escape end the preview, Escape before it clears a selection.
+  An object that a preview moved has no arrows: its `at` is written where the file has it, and a drag in the pose would
+  move it another way.
+- **What the check found, on the slider.** The worker runs, for each joint, the `vary` an agent runs with the joint's
+  name alone: 11 poses over the range, the default `within`, D172's halving and golden sections and D176's search of
+  every pair that moves, with their bounds. It runs with a builder of its own and gives way to the view's builds between
+  each two of its builds, so that a pose's check waits for one build at most. Where the world is not ok the track of the
+  slider is in the colour of a problem, and a line under it says what is wrong there and between which values. The least
+  gap is of the pairs that move to each other, that never touch along the way, and whose gap changes along it: a lid
+  resting on its base touches it, and a hinge pin's gap in its hole is the same at every angle, and neither says how
+  near the lid passes the board. To find it, the check asks the least of every pair that moves, as `gaps` asks it of a
+  named pair, where `vary` tells only a pass of such a pair. A press on a line moves the world there. On the trial's
+  case the check of `open` from 0 to 120 took 43 builds and answered 1.6 s after the view was built: the lid and the
+  base share space from 105 to 120, and the least gap is 1 mm, at 0, between the lid and the board's header, `pcb.J2`.
+- **The panel beside the world.** The panel holds the objects, the section, and the numbers, and stands at the right,
+  the height of the view, as the reader's panels stand beside the page: the world takes the room left of it and keeps
+  its scale when the panel comes and goes. Below 900 pixels it lies over the world, as the reader's do.
+
+**Considered.**
+- Writing the value when the slider is let go, as an arrow writes `at`: a look inside would change the design, and a run
+  that sets joints many times a second cannot write a file each time.
+- A range that the person gives in the view: it is lost with the view, and `vary` does not know it. The agent that
+  wrote the joint knows its travel.
+- Taking every parameter used in a `turn` or an `at` as a joint: such a parameter has no range, and a size used in an
+  `at` would become a joint.
+- Building every pose in the worker: about 30 ms a pose on the trial's case with a mesh of the lid, and more for a world
+  of more moving parts, where a run needs 30 poses a second and more.
+- The kernel's section, and colouring the inside of the faces (above).
+- A second panel at the left for the objects: two panels take twice the room from the world, and the list is short.
+- Folding the panel, or fitting the world in the room the panel leaves while the panel lies over it: a zoom or a turn
+  puts the world under the panel again.
+
+**Consequences.**
+- A world file may give a parameter a `range`; a file with one was an error before, so the kept picture's format is 11,
+  and such a file's picture is made again. `vary` takes the name of a parameter alone.
+- The view's panel is named **Panel**, with the icon of a panel at the right.
+- The skill says that a person sees sections, hidden objects, and joints moved in the view, and what a parameter's
+  `range` is for, and the published copy follows it. The text stays version 20: that version has not shipped, and the
+  decisions since it on this line of work changed its text under the same number.
+- The values of the joints in the view are a model of their own, which a run of the world can set as a slider does.

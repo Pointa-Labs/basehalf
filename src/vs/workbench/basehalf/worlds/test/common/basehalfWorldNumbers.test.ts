@@ -54,6 +54,13 @@ suite('BaseHalf: what the panel of numbers of the world view shows', () => {
 		assert.deepStrictEqual(baseHalfWorldNumbers(undefined, { object: 'shell' }), []);
 	});
 
+	test('a parameter with a range is the row of its value, and a joint of the world\'s own file has its slider under the row (D181)', () => {
+		const hinged = baseHalfWorldEditable('{ "world": 1, "parameters": { "open": { "value": 0, "range": [0, 120] }, "wall": 2 }, "objects": [] }')!;
+		const sections = baseHalfWorldNumbers(hinged, undefined, undefined, [], new Set(['open']));
+		assert.deepStrictEqual(sections.map(lines), [['Parameters', 'open: 0', 'wall: 2']]);
+		assert.deepStrictEqual(sections[0].rows.map(row => [row.name, row.joint, row.fields[0].place, row.fields[0].change]), [['open', 'open', 'parameters.open.value', 'Change open'], ['wall', undefined, 'parameters.wall', 'Change wall']]);
+	});
+
 	test('a selected object adds where it stands: three numbers each of at and rotate', () => {
 		const sections = baseHalfWorldNumbers(enclosure, { object: 'shell' });
 		assert.deepStrictEqual(sections.map(lines), [

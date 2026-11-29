@@ -238,6 +238,12 @@ export interface IBaseHalfWorld {
 	readonly parameters: ReadonlyMap<string, number>;
 	/** For a file that takes parameters from files it shares sizes with: the file each of those is written in, by the parameter's name. */
 	readonly sharedParameters?: ReadonlyMap<string, string>;
+	/**
+	 * The range of each of the file's own parameters that has one, the lowest
+	 * value first: such a parameter is a joint (docs/specs/worlds.md, "The
+	 * world file", D181). Nothing while none has.
+	 */
+	readonly ranges?: ReadonlyMap<string, readonly [number, number]>;
 	readonly objects: readonly IBaseHalfWorldObject[];
 }
 

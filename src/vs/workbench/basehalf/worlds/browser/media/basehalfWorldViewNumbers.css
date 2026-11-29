@@ -3,40 +3,48 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-/* The panel of numbers of the world view. It lies over the right of the
- * world, which keeps its size, and is as tall as what it holds, up to the
- * height of the view, where it scrolls by itself. */
+/* The panel of the world view: the objects, the section, and the numbers. It
+ * stands at the right of the view, as tall as it, and scrolls by itself. While
+ * the view is wide enough it stands beside the world, which takes the room left
+ * of it; in a narrower view it lies over the world, with a shadow, as the
+ * reader's panels do. */
 .monaco-workbench .basehalf-world-view-numbers {
 	position: absolute;
-	top: 12px;
-	right: 12px;
+	top: 0;
+	right: 0;
+	bottom: 0;
 	z-index: 2;
 	display: flex;
 	width: 288px;
-	max-height: calc(100% - 24px);
 	box-sizing: border-box;
 	flex-direction: column;
-	padding: var(--vscode-spacing-size80) 0;
+	padding: var(--vscode-spacing-size40) 0 var(--vscode-spacing-size80);
 	overflow-x: hidden;
 	overflow-y: auto;
-	color: var(--vscode-foreground);
-	background: var(--vscode-editorWidget-background);
-	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
-	border-radius: var(--vscode-cornerRadius-medium);
+	color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+	background: var(--vscode-sideBar-background, var(--vscode-editorWidget-background));
+	border-left: var(--vscode-strokeThickness) solid var(--vscode-sideBar-border, var(--vscode-widget-border, transparent));
 	font-size: var(--vscode-bodyFontSize-small);
 	line-height: 1.4;
+}
+
+.monaco-workbench .basehalf-world-view.panel-over .basehalf-world-view-numbers {
+	box-shadow: -4px 0 12px var(--vscode-basehalf-shadow16);
 }
 
 .monaco-workbench .basehalf-world-view .basehalf-world-view-numbers.hidden {
 	display: none;
 }
 
-/* A section: the parameters, the selected object, the step of the selected face. */
-.monaco-workbench .basehalf-world-view-numbers-section {
+/* A part of the panel: the objects, the section, the parameters, the selected object, the step of the selected face. */
+.monaco-workbench .basehalf-world-view-numbers-section,
+.monaco-workbench .basehalf-world-view-panel-part {
 	padding: var(--vscode-spacing-size40) var(--vscode-spacing-size100) var(--vscode-spacing-size80);
 }
 
-.monaco-workbench .basehalf-world-view-numbers-section + .basehalf-world-view-numbers-section {
+.monaco-workbench .basehalf-world-view-numbers-section + .basehalf-world-view-numbers-section,
+.monaco-workbench .basehalf-world-view-panel-part + .basehalf-world-view-panel-part,
+.monaco-workbench .basehalf-world-view-panel-head:not(:empty) + .basehalf-world-view-numbers-sections > .basehalf-world-view-numbers-section:first-child {
 	border-top: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
 	padding-top: var(--vscode-spacing-size80);
 }
@@ -156,5 +164,298 @@
 /* One quiet line after the sections. */
 .monaco-workbench .basehalf-world-view-numbers-quiet {
 	padding: var(--vscode-spacing-size40) var(--vscode-spacing-size100);
+	color: var(--vscode-descriptionForeground);
+}
+
+/* The objects of the world, each a row of its name and two buttons: See Through and Hide. */
+.monaco-workbench .basehalf-world-view-object-row {
+	display: flex;
+	height: 24px;
+	align-items: center;
+	gap: 2px;
+	margin: 0 calc(-1 * var(--vscode-spacing-size40));
+	padding: 0 var(--vscode-spacing-size40);
+	border-radius: var(--vscode-cornerRadius-small);
+}
+
+.monaco-workbench .basehalf-world-view-object-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.monaco-workbench .basehalf-world-view-object-row.selected {
+	background: var(--vscode-list-inactiveSelectionBackground);
+}
+
+.monaco-workbench .basehalf-world-view-object-name {
+	min-width: 0;
+	height: 100%;
+	flex: 1;
+	padding: 0;
+	overflow: hidden;
+	color: inherit;
+	background: none;
+	border: 0;
+	font: inherit;
+	font-family: var(--monaco-monospace-font);
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-world-view-object-row.hidden-object .basehalf-world-view-object-name {
+	color: var(--vscode-disabledForeground);
+}
+
+.monaco-workbench .basehalf-world-view-object-button {
+	display: flex;
+	width: 22px;
+	height: 22px;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	color: var(--vscode-icon-foreground);
+	background: none;
+	border: 0;
+	border-radius: var(--vscode-cornerRadius-small);
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-world-view-object-button:hover {
+	background: var(--vscode-toolbar-hoverBackground);
+}
+
+/* A button that holds nothing is quiet until its row has the pointer; one that holds, as a seen-through or hidden
+ * object's, keeps the colour of what it holds. */
+.monaco-workbench .basehalf-world-view-object-button {
+	opacity: 0.55;
+}
+
+.monaco-workbench .basehalf-world-view-object-row:hover .basehalf-world-view-object-button,
+.monaco-workbench .basehalf-world-view-object-button:focus-visible,
+.monaco-workbench .basehalf-world-view-object-button[aria-pressed="true"] {
+	opacity: 1;
+}
+
+.monaco-workbench .basehalf-world-view-object-button[aria-pressed="true"] {
+	color: var(--vscode-foreground);
+}
+
+/* The section: the three axes on the line of its heading, and while it is on, its slider and where it stands. */
+.monaco-workbench .basehalf-world-view-section-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.monaco-workbench .basehalf-world-view-section-head > .basehalf-world-view-numbers-heading-name {
+	flex: 1;
+}
+
+.monaco-workbench .basehalf-world-view-section-axes {
+	display: flex;
+	gap: 2px;
+}
+
+.monaco-workbench .basehalf-world-view-section-axis {
+	width: 24px;
+	height: 22px;
+	padding: 0;
+	color: var(--vscode-foreground);
+	background: none;
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-small);
+	font: inherit;
+	font-family: var(--monaco-monospace-font);
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-world-view-section-axis:hover {
+	background: var(--vscode-toolbar-hoverBackground);
+}
+
+.monaco-workbench .basehalf-world-view-section-axis.checked {
+	color: var(--vscode-button-foreground);
+	background: var(--vscode-button-background);
+	border-color: var(--vscode-button-background);
+}
+
+.monaco-workbench .basehalf-world-view-section-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: var(--vscode-spacing-size40);
+}
+
+.monaco-workbench .basehalf-world-view .basehalf-world-view-section-line.hidden {
+	display: none;
+}
+
+.monaco-workbench .basehalf-world-view-section-label {
+	flex: none;
+	color: var(--vscode-descriptionForeground);
+	font-family: var(--monaco-monospace-font);
+}
+
+.monaco-workbench .basehalf-world-view-numbers input.basehalf-world-view-section-field {
+	width: 64px;
+	flex: none;
+}
+
+/* A slider: a track with stretches in the colour of a problem and marks on it, and a handle where the value stands. */
+.monaco-workbench .basehalf-world-view-slider {
+	position: relative;
+	height: 20px;
+	min-width: 0;
+	flex: 1;
+	cursor: pointer;
+	touch-action: none;
+}
+
+.monaco-workbench .basehalf-world-view-slider:focus {
+	outline: none;
+}
+
+.monaco-workbench .basehalf-world-view-slider:focus-visible .basehalf-world-view-slider-handle {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}
+
+.monaco-workbench .basehalf-world-view-slider-track {
+	position: absolute;
+	top: 8px;
+	right: 6px;
+	left: 6px;
+	height: 4px;
+	background: var(--vscode-scrollbarSlider-background, var(--vscode-widget-border));
+	border-radius: 2px;
+}
+
+.monaco-workbench .basehalf-world-view-slider-found {
+	position: absolute;
+	inset: 0;
+}
+
+.monaco-workbench .basehalf-world-view-slider-stretch {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	min-width: 2px;
+	background: var(--vscode-errorForeground);
+	border-radius: 2px;
+}
+
+.monaco-workbench .basehalf-world-view-slider-mark {
+	position: absolute;
+	top: -4px;
+	width: 2px;
+	height: 12px;
+	margin-left: -1px;
+	background: var(--vscode-descriptionForeground);
+	border-radius: 1px;
+}
+
+.monaco-workbench .basehalf-world-view-slider-mark.least {
+	background: var(--vscode-basehalf-worldSelectedEdge, var(--vscode-focusBorder));
+}
+
+/* The handle stands on the track, its middle where the value is. */
+.monaco-workbench .basehalf-world-view-slider-handle {
+	position: absolute;
+	top: -4px;
+	width: 12px;
+	height: 12px;
+	box-sizing: border-box;
+	margin-left: -6px;
+	background: var(--vscode-foreground);
+	border: 2px solid var(--vscode-sideBar-background, var(--vscode-editorWidget-background));
+	border-radius: 50%;
+	pointer-events: none;
+}
+
+/* A joint: its slider under its field, the value it stands at, Write and Reset, and what the check found. */
+.monaco-workbench .basehalf-world-view-joint {
+	padding: 2px 0 2px 64px;
+}
+
+.monaco-workbench .basehalf-world-view-joint-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.monaco-workbench .basehalf-world-view-joint-value {
+	min-width: 36px;
+	flex: none;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+}
+
+.monaco-workbench .basehalf-world-view-joint.moved .basehalf-world-view-joint-value {
+	color: var(--vscode-textLink-foreground);
+}
+
+.monaco-workbench .basehalf-world-view-joint-actions {
+	display: flex;
+	gap: 6px;
+	margin: 2px 0;
+}
+
+.monaco-workbench .basehalf-world-view-joint-button {
+	height: 22px;
+	padding: 0 var(--vscode-spacing-size80);
+	color: var(--vscode-button-secondaryForeground);
+	background: var(--vscode-button-secondaryBackground);
+	border: 0;
+	border-radius: var(--vscode-cornerRadius-small);
+	font: inherit;
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-world-view-joint-button:hover:not(:disabled) {
+	background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.monaco-workbench .basehalf-world-view-joint-button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.monaco-workbench .basehalf-world-view-joint-reason {
+	color: var(--vscode-errorForeground);
+	overflow-wrap: anywhere;
+}
+
+.monaco-workbench .basehalf-world-view .basehalf-world-view-joint-reason.hidden {
+	display: none;
+}
+
+/* What the check found, a line each: a press on one moves the joint to its value. */
+.monaco-workbench .basehalf-world-view-joint-line-found {
+	display: block;
+	max-width: 100%;
+	margin: 1px 0;
+	padding: 1px 0;
+	color: var(--vscode-foreground);
+	background: none;
+	border: 0;
+	font: inherit;
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-world-view-joint-line-found.stretch {
+	color: var(--vscode-errorForeground);
+}
+
+.monaco-workbench .basehalf-world-view-joint-line-found:hover {
+	text-decoration: underline;
+}
+
+.monaco-workbench .basehalf-world-view-joint-short {
 	color: var(--vscode-descriptionForeground);
 }

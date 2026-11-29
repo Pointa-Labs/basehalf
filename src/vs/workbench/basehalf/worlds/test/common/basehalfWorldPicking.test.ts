@@ -59,6 +59,32 @@ suite('BaseHalf: pointing in the world view', () => {
 		assert.strictEqual(pickBaseHalfWorld([box], baseHalfWorldRayAt(look, size, { x: 2, y: 2 }, reach + 1)), undefined);
 	});
 
+	test('a click passes what is hidden and seen through, and meets a moved body where it is shown, with the point where its file has it (D181)', () => {
+		// From the right, towards -x: the far box first, the box behind it when the far one is passed.
+		const line = { origin: [200, 10, 15] as const, direction: [-1, 0, 0] as const };
+		assert.strictEqual(pickBaseHalfWorld([box, far], line)!.body, 1);
+		assert.deepStrictEqual([pickBaseHalfWorld([box, far], line, { passes: body => body === 1 })!.body, pickBaseHalfWorld([box, far], line, { passes: () => true })], [0, undefined]);
+		// The box moved 100 along x stands where the far box is: it is met there, and the point is told where its file has it.
+		const moved = pickBaseHalfWorld([box], line, { moves: [[1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 0]] })!;
+		assert.deepStrictEqual([moved.body, moved.face, moved.point, moved.builtPoint, moved.distance], [0, 1, [110, 10, 15], [10, 10, 15], 90]);
+	});
+
+	test('a section takes away what is towards the eye, and a click meets the fill where the plane lies inside a filled body (D181)', () => {
+		// From the front, along +y, with the plane y = 5 taking away the lesser side: the front face of the box is gone.
+		const line = { origin: [5, -100, 15] as const, direction: [0, 1, 0] as const };
+		const section = { axis: 1 as const, at: 5, side: -1 as const, filled: () => true };
+		const fill = pickBaseHalfWorld([box], line, { section })!;
+		assert.deepStrictEqual([fill.body, fill.face, fill.triangle, fill.point, fill.distance], [0, -1, -1, [5, 5, 15], 105]);
+		// A body whose cut is not filled shows its inside: the back face is met.
+		const open = pickBaseHalfWorld([box], line, { section: { ...section, filled: () => false } })!;
+		assert.deepStrictEqual([open.face, open.point], [3, [5, 20, 15]]);
+		// The other side taken away keeps the front face.
+		assert.deepStrictEqual(pickBaseHalfWorld([box], line, { section: { ...section, side: 1 } })!.point, [5, 0, 15]);
+		// A plane that misses the box cuts nothing of it, and where it took the whole box away nothing is met.
+		assert.deepStrictEqual(pickBaseHalfWorld([box], line, { section: { ...section, at: -10 } })!.point, [5, 0, 15]);
+		assert.strictEqual(pickBaseHalfWorld([box], line, { section: { ...section, at: 50 } }), undefined);
+	});
+
 	test('the outline of a face is the sides only one of its triangles has', () => {
 		const pieces = (outline: Float32Array): string[] => {
 			const out: string[] = [];

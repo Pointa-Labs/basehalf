@@ -5,13 +5,13 @@
 
 import { mainWindow } from '../../../../base/browser/window.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { AppResourcePath, FileAccess } from '../../../../base/common/network.js';
 import { mark } from '../../../../base/common/performance.js';
 import { IBaseHalfWorldUsedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
-import { BASEHALF_WORLD_WORKER_BOARDS, BASEHALF_WORLD_WORKER_FAILED, BASEHALF_WORLD_WORKER_LOADED, BASEHALF_WORLD_WORKER_READY, BaseHalfWorldBuildReply, IBaseHalfWorldBuildRequest, IBaseHalfWorldBuiltObjectData, IBaseHalfWorldForgetRequest, IBaseHalfWorldInterferenceData, IBaseHalfWorldPictureData, IBaseHalfWorldPictureRequest, IBaseHalfWorldWorkerStart, isBaseHalfWorldBuildReply } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
+import { BASEHALF_WORLD_WORKER_BOARDS, BASEHALF_WORLD_WORKER_FAILED, BASEHALF_WORLD_WORKER_LOADED, BASEHALF_WORLD_WORKER_READY, BaseHalfWorldBuildReply, BaseHalfWorldCheckReply, IBaseHalfWorldBuildRequest, IBaseHalfWorldBuiltObjectData, IBaseHalfWorldCheckedJoint, IBaseHalfWorldCheckRequest, IBaseHalfWorldForgetRequest, IBaseHalfWorldInterferenceData, IBaseHalfWorldJointCheck, IBaseHalfWorldPictureData, IBaseHalfWorldPictureRequest, IBaseHalfWorldStopCheckRequest, IBaseHalfWorldWorkerStart, isBaseHalfWorldBuildReply, isBaseHalfWorldCheckReply } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -26,6 +26,15 @@ export interface IBaseHalfWorldWanted {
 	readonly meshes?: boolean;
 	/** Asks which objects share space (docs/specs/worlds.md, "Objects that share space"). */
 	readonly checks?: boolean;
+	/** With the checks, asks the mesh of the space each pair shares without the meshes of the bodies: for a pose of the joints (docs/specs/worlds.md, "Joints in the view"). */
+	readonly spaces?: boolean;
+	/**
+	 * What a build waits under: a newer build that waits under the same takes
+	 * its place. By default the key; a pose of the joints is built with the
+	 * bodies of its view and waits under a name of its own, so that a pose and
+	 * a build of the file never take each other's place.
+	 */
+	readonly queue?: string;
 	/** The world files the world uses, already read (docs/specs/worlds.md, "Objects from other files"). */
 	readonly used?: IBaseHalfWorldUsedFiles;
 	/** The text of each board file the world uses, by its path, which the engine reads (docs/specs/worlds.md, "A board in a world"). */
@@ -66,6 +75,23 @@ export interface IBaseHalfWorldEngineService {
 	build(key: string, world: IBaseHalfWorld, wanted: IBaseHalfWorldWanted): Promise<IBaseHalfWorldBuilt | undefined>;
 	/** Lets go of the bodies kept for a key, when nothing shows it any more. */
 	forget(key: string): void;
+	/**
+	 * Checks a world along each of its joints in the worker, as
+	 * `"vary": "<joint>"` checks it (docs/specs/worlds.md, "Joints in the
+	 * view"), and answers each joint as its check is done. The check gives way
+	 * to the builds; a later check of the same key, and disposing, stop it.
+	 */
+	check(key: string, world: IBaseHalfWorldCheckInput, answer: (check: IBaseHalfWorldJointCheck) => void): IDisposable;
+}
+
+/** What the check of a world's joints is given: the text of its file, the files it is read with, and the joints. */
+export interface IBaseHalfWorldCheckInput {
+	readonly text: string;
+	readonly shared: IBaseHalfWorldCheckRequest['shared'];
+	readonly used: IBaseHalfWorldCheckRequest['used'];
+	readonly boards: ReadonlyMap<string, string> | undefined;
+	readonly boardShared: IBaseHalfWorldCheckRequest['boardShared'];
+	readonly joints: readonly IBaseHalfWorldCheckedJoint[];
 }
 
 const engineRoot = 'vs/../../extensions/basehalf/world-engine-out';
@@ -81,6 +107,8 @@ const WORKER_START_TIMEOUT_MS = 20_000;
 
 interface IWaiting {
 	readonly request: IBaseHalfWorldBuildRequest;
+	/** What the build waits under: a newer build under the same takes its place. */
+	readonly queue: string;
 	readonly resolve: (built: IBaseHalfWorldBuilt | undefined) => void;
 	readonly reject: (error: Error) => void;
 }
@@ -95,6 +123,8 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 	/** The build the worker is at. */
 	private running: IWaiting | undefined;
 	private readonly idle = this._register(new MutableDisposable());
+	/** The checks of joints that run, by their id, each with its key and where its answers go. */
+	private readonly checks = new Map<number, { readonly key: string; readonly answer: (check: IBaseHalfWorldJointCheck) => void }>();
 
 	constructor(@ILogService private readonly logService: ILogService) {
 		super();
@@ -104,11 +134,12 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 	build(key: string, world: IBaseHalfWorld, wanted: IBaseHalfWorldWanted): Promise<IBaseHalfWorldBuilt | undefined> {
 		this.idle.clear();
 		const boards = wanted.boards && wanted.boards.size > 0 ? wanted.boards : undefined;
-		const request: IBaseHalfWorldBuildRequest = { type: 'basehalf.world.build', id: this.nextId++, key, world, used: wanted.used, boardTexts: boards, boardShared: boards && wanted.boardShared && wanted.boardShared.size > 0 ? wanted.boardShared : undefined, picture: wanted.picture, meshes: wanted.meshes ?? false, checks: wanted.checks ?? false };
+		const request: IBaseHalfWorldBuildRequest = { type: 'basehalf.world.build', id: this.nextId++, key, world, used: wanted.used, boardTexts: boards, boardShared: boards && wanted.boardShared && wanted.boardShared.size > 0 ? wanted.boardShared : undefined, picture: wanted.picture, meshes: wanted.meshes ?? false, checks: wanted.checks ?? false, ...(wanted.spaces ? { spaces: true } : {}) };
+		const queue = wanted.queue ?? key;
 		return new Promise((resolve, reject) => {
-			const entry: IWaiting = { request, resolve, reject };
+			const entry: IWaiting = { request, queue, resolve, reject };
 			// A newer build of the same key takes the place of one that has not begun.
-			const older = this.waiting.findIndex(waiting => waiting.request.key === key);
+			const older = this.waiting.findIndex(waiting => waiting.queue === queue);
 			if (older >= 0) {
 				this.waiting.splice(older, 1, entry)[0].resolve(undefined);
 			} else {
@@ -119,12 +150,78 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 	}
 
 	forget(key: string): void {
-		const older = this.waiting.findIndex(waiting => waiting.request.key === key);
-		if (older >= 0) {
-			this.waiting.splice(older, 1)[0].resolve(undefined);
+		for (let index = this.waiting.length - 1; index >= 0; index--) {
+			if (this.waiting[index].request.key === key) {
+				this.waiting.splice(index, 1)[0].resolve(undefined);
+			}
+		}
+		for (const [id, check] of [...this.checks]) {
+			if (check.key === key) {
+				this.checks.delete(id);
+			}
 		}
 		const request: IBaseHalfWorldForgetRequest = { type: 'basehalf.world.forget', key };
 		void this.worker?.then(worker => worker.postMessage(request), () => undefined);
+	}
+
+	check(key: string, world: IBaseHalfWorldCheckInput, answer: (check: IBaseHalfWorldJointCheck) => void): IDisposable {
+		this.idle.clear();
+		const id = this.nextId++;
+		// A later check of the key takes the place of this one: the worker stops it, and its answers go nowhere.
+		for (const [other, check] of [...this.checks]) {
+			if (check.key === key) {
+				this.checks.delete(other);
+			}
+		}
+		this.checks.set(id, { key, answer });
+		const boards = world.boards && world.boards.size > 0 ? world.boards : undefined;
+		const request: IBaseHalfWorldCheckRequest = {
+			type: 'basehalf.world.check', id, key, text: world.text, shared: world.shared, used: world.used,
+			boardTexts: boards, boardShared: boards && world.boardShared && world.boardShared.size > 0 ? world.boardShared : undefined, joints: world.joints
+		};
+		// The check goes to the worker at once, beside the builds that wait their turn: it gives way to them there.
+		this.start().then(worker => {
+			if (this.checks.has(id)) {
+				worker.postMessage(request);
+			}
+		}, error => {
+			this.checks.delete(id);
+			this.logService.warn(`[BaseHalf] the joints of a world were not checked: ${getErrorMessage(error)}`);
+		});
+		return toDisposable(() => {
+			if (!this.checks.delete(id)) {
+				return;
+			}
+			const stop: IBaseHalfWorldStopCheckRequest = { type: 'basehalf.world.stopCheck', key };
+			void this.worker?.then(worker => worker.postMessage(stop), () => undefined);
+			this.idleWhenQuiet();
+		});
+	}
+
+	/** What a check of joints answered: a joint whose check is done, or the end of the check. */
+	private answerCheck(reply: BaseHalfWorldCheckReply): void {
+		const check = this.checks.get(reply.id);
+		if (!check) {
+			return;
+		}
+		if (reply.type === 'basehalf.world.checked') {
+			check.answer(reply.check);
+			return;
+		}
+		this.checks.delete(reply.id);
+		if (reply.message !== undefined) {
+			this.logService.warn(`[BaseHalf] the check of the joints of a world stopped: ${reply.message}`);
+		}
+		this.idleWhenQuiet();
+	}
+
+	/** The worker ends after a while when nothing is built or checked. */
+	private idleWhenQuiet(): void {
+		if (this.running || this.waiting.length > 0 || this.checks.size > 0) {
+			return;
+		}
+		const timer = mainWindow.setTimeout(() => this.stop(), WORKER_IDLE_MS);
+		this.idle.value = toDisposable(() => mainWindow.clearTimeout(timer));
 	}
 
 	private next(): void {
@@ -133,8 +230,7 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 		}
 		const entry = this.waiting.shift();
 		if (!entry) {
-			const timer = mainWindow.setTimeout(() => this.stop(), WORKER_IDLE_MS);
-			this.idle.value = toDisposable(() => mainWindow.clearTimeout(timer));
+			this.idleWhenQuiet();
 			return;
 		}
 		this.running = entry;
@@ -198,6 +294,8 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 					fail(new Error(String(data.message)));
 				} else if (isBaseHalfWorldBuildReply(data)) {
 					this.answer(data);
+				} else if (isBaseHalfWorldCheckReply(data)) {
+					this.answerCheck(data);
 				}
 			};
 			worker.onerror = event => {
@@ -219,6 +317,8 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 	private stop(reason = 'The engine ended.'): void {
 		const worker = this.worker;
 		this.worker = undefined;
+		// The checks that ran end with the worker: the next build of their view asks again.
+		this.checks.clear();
 		void worker?.then(started => started.terminate(), () => undefined);
 		const running = this.running;
 		if (running) {

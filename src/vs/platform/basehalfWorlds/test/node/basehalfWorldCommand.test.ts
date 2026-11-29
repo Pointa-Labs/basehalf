@@ -310,9 +310,35 @@ suite('BaseHalf worlds: the command for agents (D161)', function () {
 		assert.deepStrictEqual([unknown.exitCode, (unknown.output as IPosed).errors?.map(error => error.path)], [1, ['set.wide']]);
 		assert.strictEqual(((await run({ check: 'hinge.world.json', vary: { wide: [0, 1] } })).output as IPosed).error, 'The file has no parameter named "wide" to vary; it has "open", "lift".');
 		assert.strictEqual(((await run({ check: 'hinge.world.json', vary: { open: [0, 90], steps: 1 } })).output as IPosed).error,
-			'"vary" builds the world at several values of one parameter, from one to another: {"open": [0, 110], "steps": 12}; "steps" is from 2 to 200, and 11 when it is left out.');
+			'"vary" builds the world at several values of one parameter, from one to another: {"open": [0, 110], "steps": 12}; "steps" is from 2 to 200, and 11 when it is left out. "vary": "open", the name alone, takes the range the file gives the parameter.');
 		await fs.rm(join(folder, 'hinge.png'));
 		await fs.rm(join(folder, 'hinge.world.json'));
+	});
+
+	test('a parameter with a range is varied by its name alone, over the range its file gives it (D181)', async () => {
+		// The hinge above, its angle a joint from 0 to 90, an expression of the parameter before it.
+		const hinge = `{ "world": 1, "parameters": { "most": 90, "open": { "value": 0, "range": [0, "most"] }, "lift": "open" }, "objects": [
+			{ "name": "base", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [40, 30, 10] } ] },
+			{ "name": "lid", "steps": [ { "name": "plate", "do": "box", "from": [0, 0, 10], "to": [40, 30, 12] } ],
+				"turn": { "around": "-x", "at": [0, 30, 10], "angle": "lift" } },
+			{ "name": "stop", "steps": [ { "name": "bar", "do": "box", "from": [10, 31, 12], "to": [30, 33, 40] } ] } ] }`;
+		await fs.writeFile(join(folder, 'joint.world.json'), hinge);
+		const byName = await run({ check: 'joint.world.json', vary: 'open' });
+		const written = await run({ check: 'joint.world.json', vary: { open: [0, 90] } });
+		// The same report: 11 poses over the range, and the limit where the lid meets the stop.
+		assert.deepStrictEqual(byName, written);
+		const output = byName.output as { ok: boolean; poses: { open: number }[]; limits?: { okUntil?: number }[] };
+		assert.deepStrictEqual([byName.exitCode, output.ok, output.poses.map(pose => pose.open), output.limits?.map(limit => limit.okUntil !== undefined)], [1, false, [0, 9, 18, 27, 36, 45, 54, 63, 72, 81, 90], [true]]);
+		// A parameter without a range is refused in words that say how to give it one.
+		const refused = await run({ check: 'joint.world.json', vary: 'lift' });
+		assert.deepStrictEqual([refused.exitCode, (refused.output as { error: string }).error], [1,
+			'"lift" has no range in joint.world.json, so "vary" does not know how far to move it: give it one in the file, as "lift": { "value": 0, "range": [lowest, highest] }, or give the two values, as "vary": { "lift": [from, to] }.']);
+		assert.strictEqual(((await run({ check: 'joint.world.json', vary: 'wide' })).output as { error: string }).error, 'The file has no parameter named "wide" to vary; it has "most", "open", "lift".');
+		// A value of `set` may lie outside the range: the range says what the parameter is meant to take.
+		const beyond = (await run({ check: 'joint.world.json', set: { open: 120 } })).output as { ok: boolean; errors?: unknown; interferences: { a: string; b: string }[] };
+		assert.deepStrictEqual([beyond.errors, beyond.ok, beyond.interferences.map(pair => `${pair.a} ${pair.b}`)], [undefined, false, ['lid stop']]);
+		assert.strictEqual(await fs.readFile(join(folder, 'joint.world.json'), 'utf8'), hinge);
+		await fs.rm(join(folder, 'joint.world.json'));
 	});
 
 	test('a world is pictured from below as it is from above', async () => {

@@ -31,14 +31,15 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * what goes in it, an object may be a fastener by its standard, and a screw
  * in a thread of its own shares no space with it (D178). 10: the kernel's
  * booleans keep the lines along which two cylinders with parallel axes cross
- * (D179).
+ * (D179). 11: a parameter may be written with a range, which made the file an
+ * error before (D181).
  *
  * A BaseHalf that is installed tells its entries from another's by its
  * commit, which is part of the version. One run from its source has no
  * commit: there this number is raised when the reader or the engine comes
  * to say something else of a file.
  */
-const PICTURE_FORMAT = 10;
+const PICTURE_FORMAT = 11;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the

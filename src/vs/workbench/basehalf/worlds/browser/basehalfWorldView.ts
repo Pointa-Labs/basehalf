@@ -15,12 +15,12 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKey, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { IBaseHalfWorldInterference } from '../../../../platform/basehalfWorlds/common/basehalfWorldBuilder.js';
 import { baseHalfWorldEditable, IBaseHalfWorldEditable } from '../../../../platform/basehalfWorlds/common/basehalfWorldEdits.js';
 import { baseHalfWorldUsedPath } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
-import { BaseHalfWorldVec3, IBaseHalfWorldFileError } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldFileError } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { baseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
+import { IBaseHalfWorldInterferenceData } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -50,6 +50,8 @@ import {
 	zoomBaseHalfWorldLook
 } from '../common/basehalfWorldLook.js';
 import { BaseHalfWorldAxis } from '../common/basehalfWorldMove.js';
+import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
+import { baseHalfWorldSectionSide, baseHalfWorldShownBox } from '../common/basehalfWorldLooking.js';
 import { baseHalfWorldNamesIn, baseHalfWorldNumbers, baseHalfWorldSharedNumbers, IBaseHalfWorldNumbersField, IBaseHalfWorldNumbersPart, IBaseHalfWorldNumbersShared } from '../common/basehalfWorldNumbers.js';
 import { baseHalfWorldFacesOutline, IBaseHalfWorldHit, pickBaseHalfWorld } from '../common/basehalfWorldPicking.js';
 import { baseHalfWorldFileText, baseHalfWorldReadVersion, baseHalfWorldUsedFilePath, IBaseHalfWorldFileRead, IBaseHalfWorldUsedFileRead, readBaseHalfWorldFile } from '../common/basehalfWorldUsedFiles.js';
@@ -68,9 +70,11 @@ import { baseHalfWorldVersion } from '../common/basehalfWorlds.js';
 import { IBaseHalfWorldBuilt, IBaseHalfWorldEngineService } from './basehalfWorldEngineService.js';
 import { BaseHalfWorldViewControls } from './basehalfWorldViewControls.js';
 import { installBaseHalfWorldViewGestures } from './basehalfWorldViewGestures.js';
+import { BaseHalfWorldViewJoints } from './basehalfWorldViewJoints.js';
+import { BaseHalfWorldViewLooking } from './basehalfWorldViewLooking.js';
 import { BaseHalfWorldViewMove } from './basehalfWorldViewMove.js';
-import { BaseHalfWorldNumberWritten, BaseHalfWorldViewNumbers } from './basehalfWorldViewNumbers.js';
-import { BaseHalfWorldThreeScene, IBaseHalfWorldViewScene } from './basehalfWorldViewScene.js';
+import { BASEHALF_WORLD_PANEL_BESIDE_FROM, BASEHALF_WORLD_PANEL_WIDTH, BaseHalfWorldNumberWritten, BaseHalfWorldViewNumbers } from './basehalfWorldViewNumbers.js';
+import { BaseHalfWorldThreeScene, IBaseHalfWorldSceneBody, IBaseHalfWorldViewScene } from './basehalfWorldViewScene.js';
 import { loadBaseHalfWorldViewVendor } from './basehalfWorldViewVendor.js';
 import { BaseHalfWorldViewWriting } from './basehalfWorldViewWriting.js';
 
@@ -111,7 +115,10 @@ type WorldViewState = 'building' | 'built' | 'empty' | 'fileErrors' | 'failed' |
  * A hand changes the world through three parts of the view, each a class in
  * a file of its own that reaches the rest through the view
  * ("Changing a world by hand"): the panel of numbers, the arrows that move
- * an object, and the writing of each change into its file.
+ * an object, and the writing of each change into its file. Two more parts
+ * show the world without changing its file (D181): what is hidden, seen
+ * through, and cut ("Looking inside"), and the joints, moved in a preview
+ * with what their checks found ("Joints in the view").
  */
 export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetailSurfaceInstance {
 
@@ -127,6 +134,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private readonly numbers: BaseHalfWorldViewNumbers;
 	private readonly move: BaseHalfWorldViewMove;
 	private readonly writing: BaseHalfWorldViewWriting;
+	private readonly looking: BaseHalfWorldViewLooking;
+	private readonly joints: BaseHalfWorldViewJoints;
 	private readonly problems: HTMLElement;
 	private readonly notice: HTMLElement;
 	private readonly fileErrors: HTMLElement;
@@ -152,9 +161,11 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private builds = 0;
 
 	objects: readonly IBaseHalfWorldViewObject[] = [];
-	/** The objects of the shown world that share space. */
-	private interferences: readonly IBaseHalfWorldInterference[] = [];
+	/** The objects of the shown world that share space, each with the mesh of that space. */
+	private interferences: readonly IBaseHalfWorldInterferenceData[] = [];
 	meshes: readonly (IBaseHalfWorldMesh | undefined)[] = [];
+	/** The bodies of the file's build as the scene draws them, which a preview of a built pose gives back. */
+	private fileBodies: readonly (IBaseHalfWorldSceneBody | undefined)[] = [];
 	/** What a hand can change in the world file, as the file was when the shown world was built. */
 	private editable: IBaseHalfWorldEditable | undefined;
 	/** For each object taken from another world file, by its name: that file, and the object there whose steps made the body. */
@@ -164,8 +175,10 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private numbersShown = 0;
 	/** Why the last change of a hand was not written, until the next change or selection. */
 	private refusal: string | undefined;
-	/** The boxes that hold the bodies, worked out once for each build. */
-	private boxes: { readonly of: readonly (IBaseHalfWorldMesh | undefined)[]; readonly boxes: readonly IBox[] } | undefined;
+	/** The boxes that hold the bodies where they are shown, worked out once for each build and pose. */
+	private boxes: { readonly of: readonly (IBaseHalfWorldMesh | undefined)[]; readonly moves: readonly (BaseHalfWorldMatrix | undefined)[]; readonly boxes: readonly IBox[] } | undefined;
+	/** Whether the panel stands beside the world, in a view wide enough; otherwise it lies over it. */
+	private panelBeside = true;
 	look: IBaseHalfWorldLook | undefined;
 	/** The scale at which the world last fitted the view: the control's 100%. */
 	private fitScale = 1;
@@ -188,7 +201,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		@ILogService private readonly logService: ILogService
 	) {
 		super();
-		this.root = append(container, $('.basehalf-world-view'));
+		this.root = append(container, $('.basehalf-world-view.panel-beside'));
 		this.stage = append(this.root, $('.basehalf-world-view-stage'));
 		this.stage.tabIndex = 0;
 		this.stage.setAttribute('role', 'application');
@@ -214,8 +227,11 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			returnKeyboard: () => this.focus(),
 			undo: () => this.host.undo(),
 			redo: () => this.host.redo(),
-			shownChanged: () => this.numbersShownChanged()
+			shownChanged: () => this.numbersShownChanged(),
+			jointElement: name => this.joints.elementOf(name)
 		}));
+		this.looking = this._register(new BaseHalfWorldViewLooking(this, this.numbers.head));
+		this.joints = this._register(new BaseHalfWorldViewJoints(this));
 
 		this._register(installBaseHalfWorldViewGestures(this.stage, {
 			press: at => this.move.press(at),
@@ -243,6 +259,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		const targetWindow = getWindow(this.root);
 		const observer = new targetWindow.ResizeObserver(() => this.layout());
 		observer.observe(this.stage);
+		// The width of the view says whether the panel stands beside the world or lies over it.
+		observer.observe(this.root);
 		this._register(toDisposable(() => observer.disconnect()));
 		this._register(PixelRatio.getInstance(targetWindow).onDidChange(() => this.layout(true)));
 		this._register(this.themeService.onDidColorThemeChange(() => {
@@ -289,6 +307,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.disposed = true;
 		if (this.engineKey) {
 			this.engineService.forget(this.engineKey);
+			this.engineService.forget(this.checkKey);
 		}
 		this.scene?.dispose();
 		this.scene = undefined;
@@ -302,9 +321,9 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.zoomAt(Math.pow(BASEHALF_WORLD_ZOOM_STEP, steps), { x: this.size.width / 2, y: this.size.height / 2 });
 	}
 
-	/** Fits the world to the view from the direction it is seen from now. */
+	/** Fits the world to the view from the direction it is seen from now: the objects that are not hidden, where they are shown, in the room the panel leaves. */
 	fit(): void {
-		const look = fitBaseHalfWorldLook(this.look ?? baseHalfWorldOpeningDirection(), this.positions(), this.size);
+		const look = fitBaseHalfWorldLook(this.look ?? baseHalfWorldOpeningDirection(), this.positions(), this.size, this.room());
 		if (look) {
 			this.look = look;
 			this.fitScale = look.scale;
@@ -463,28 +482,28 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		// workspace folder: those the world's own text names, since a file of sizes holds those of every part that shares it.
 		this.sharedNumbers = baseHalfWorldSharedNumbers(read.reading.world?.sharedParameters, read.shared, file => resource && workspaceFolder ? baseHalfWorldUsedFilePath(workspaceFolder, resource, baseHalfWorldUsedPath(resource.path, file)) : file, baseHalfWorldNamesIn(text));
 		const selectedFile = this.selection ? baseHalfWorldFileOfObject(this.selection.object, this.objects) : undefined;
-		this.objects = built.objects.map(object => ({
-			name: object.name,
-			faces: object.faces,
-			steps: object.steps,
-			closed: object.mesh && object.bounds ? object.bounds.closed : undefined,
-			...(object.mesh && object.bounds ? { pieces: object.bounds.pieces } : {}),
-			// The file an object's steps are in, as agents are told it: from the workspace folder.
-			...(object.from && resource && workspaceFolder ? { file: baseHalfWorldUsedFilePath(workspaceFolder, resource, object.from.file) } : {}),
-			...(object.error !== undefined ? { error: object.error } : {})
-		}));
+		this.objects = this.viewObjectsOf(built);
 		this.parts = new Map(built.objects.flatMap(object => object.from && resource ? [[object.name, { resource: resource.with({ path: object.from.file }), object: object.from.object }] as const] : []));
 		this.interferences = built.interferences;
 		this.meshes = built.objects.map(object => object.mesh);
-		scene.setBodies(built.objects.map(object => object.mesh ? { mesh: object.mesh, color: baseHalfWorldColor(object.color), faceColors: object.faceColors?.map(written => written === undefined ? undefined : baseHalfWorldColor(written)) } : undefined));
+		this.fileBodies = this.sceneBodiesOf(built);
+		scene.setBodies(this.fileBodies);
 		// The space each pair shares is drawn over the bodies, which keep their own colours and edges.
 		const shared = built.interferences.flatMap(pair => pair.mesh ? [pair.mesh] : []);
 		scene.setSharedSpaces(shared);
 		this.root.setAttribute('data-world-shared', String(shared.length));
 		this.builds++;
+		// A preview of the joints is shown against the build at once, and what is hidden, seen through, and cut stays through it.
+		if (read.reading.world) {
+			this.joints.built(read.reading.world, text, read);
+		}
+		this.looking.built();
 		this.fileErrors.classList.add('hidden');
 		this.stage.classList.remove('hidden');
 		this.controls.setVisible(true);
+		// The panel comes with the world, beside it in a view wide enough: the world is fitted to the room it leaves.
+		this.numbers.setAvailable(true);
+		this.root.classList.toggle('numbers-shown', this.numbers.shown);
 		// The stage has its room again when it was given to an error of the file.
 		this.layout();
 		const drawn = this.meshes.some(mesh => !!mesh);
@@ -515,15 +534,78 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.draw();
 	}
 
-	/** The corners of every body, for fitting. */
+	/** The corners of every body that is not hidden, where it is shown, for fitting. */
 	private positions(): Float32Array[] {
 		const positions: Float32Array[] = [];
-		for (const mesh of this.meshes) {
-			if (mesh) {
-				positions.push(mesh.positions);
+		const moves = this.shownMoves();
+		this.shownMeshes().forEach((mesh, index) => {
+			const object = this.objects[index];
+			if (!mesh || (object && this.looking.looks.isHidden(object.name))) {
+				return;
 			}
-		}
+			const move = moves[index];
+			if (!move) {
+				positions.push(mesh.positions);
+				return;
+			}
+			const moved = new Float32Array(mesh.positions.length);
+			for (let i = 0; i + 2 < moved.length; i += 3) {
+				moved.set(applyBaseHalfWorldMatrix(move, [mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]]), i);
+			}
+			positions.push(moved);
+		});
 		return positions;
+	}
+
+	/**
+	 * The objects of the world as they are built for the view: by name, with
+	 * the names of their faces, their steps, whether their body is closed and
+	 * in how many pieces, the file their steps are in, and why one could not
+	 * be built.
+	 */
+	viewObjectsOf(built: IBaseHalfWorldBuilt): IBaseHalfWorldViewObject[] {
+		const resource = this.resource;
+		const workspaceFolder = this.workspaceFolder;
+		return built.objects.map(object => ({
+			name: object.name,
+			faces: object.faces,
+			steps: object.steps,
+			closed: object.mesh && object.bounds ? object.bounds.closed : undefined,
+			...(object.mesh && object.bounds ? { pieces: object.bounds.pieces } : {}),
+			// The file an object's steps are in, as agents are told it: from the workspace folder.
+			...(object.from && resource && workspaceFolder ? { file: baseHalfWorldUsedFilePath(workspaceFolder, resource, object.from.file) } : {}),
+			...(object.error !== undefined ? { error: object.error } : {})
+		}));
+	}
+
+	/** The bodies of a build as the scene draws them: each mesh with its colours. */
+	sceneBodiesOf(built: IBaseHalfWorldBuilt): (IBaseHalfWorldSceneBody | undefined)[] {
+		return built.objects.map(object => object.mesh ? { mesh: object.mesh, color: baseHalfWorldColor(object.color), faceColors: object.faceColors?.map(written => written === undefined ? undefined : baseHalfWorldColor(written)) } : undefined);
+	}
+
+	/** The meshes of the bodies as they are drawn: those of a pose that was built, or else the file's. */
+	shownMeshes(): readonly (IBaseHalfWorldMesh | undefined)[] {
+		return this.joints.poseBodies?.meshes ?? this.meshes;
+	}
+
+	/** The objects as they are drawn: those of a pose that was built, or else the file's. */
+	shownObjects(): readonly IBaseHalfWorldViewObject[] {
+		return this.joints.poseBodies?.objects ?? this.objects;
+	}
+
+	/** How each body is moved from where it was built, by its place, for a pose of the joints. */
+	shownMoves(): readonly (BaseHalfWorldMatrix | undefined)[] {
+		return this.joints.moves;
+	}
+
+	/** Whether a pose of the joints moved an object from where the file has it: it then has no arrows. */
+	movedInPose(body: number): boolean {
+		return this.joints.previewing && (!!this.joints.poseBodies || !!this.joints.moves[body]);
+	}
+
+	/** Whether an object is hidden in the view. */
+	isHidden(name: string): boolean {
+		return this.looking.looks.isHidden(name);
 	}
 
 	//#endregion
@@ -576,6 +658,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.objects = [];
 		this.interferences = [];
 		this.meshes = [];
+		this.joints.forgotten();
+		this.looking.cleared();
 		this.editable = undefined;
 		this.sharedNumbers = [];
 		this.parts = new Map();
@@ -618,7 +702,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			const line = append(this.problems, $('.basehalf-world-view-problem.basehalf-world-view-refusal'));
 			line.textContent = this.refusal;
 		}
-		for (const problem of baseHalfWorldProblems(this.objects, this.interferences)) {
+		// While the joints are moved, what shares space is that of the pose that is shown, once the worker has answered for it.
+		for (const problem of baseHalfWorldProblems(this.objects, this.joints.interferences ?? this.interferences)) {
 			const line = append(this.problems, $('button.basehalf-world-view-problem')) as HTMLButtonElement;
 			line.type = 'button';
 			line.textContent = problem.text;
@@ -636,6 +721,13 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private layout(force = false): void {
 		if (this.disposed) {
 			return;
+		}
+		// The panel stands beside the world while the view is wide enough, and lies over it otherwise.
+		const beside = this.root.clientWidth >= BASEHALF_WORLD_PANEL_BESIDE_FROM;
+		if (beside !== this.panelBeside) {
+			this.panelBeside = beside;
+			this.root.classList.toggle('panel-beside', beside);
+			this.root.classList.toggle('panel-over', !beside);
 		}
 		const size = { width: this.stage.clientWidth, height: this.stage.clientHeight };
 		if (!force && size.width === this.size.width && size.height === this.size.height) {
@@ -670,7 +762,13 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			this.controls.setZoom(baseHalfWorldZoom(this.look, this.fitScale));
 		}
 		this.move.lookChanged();
+		this.joints.lookChanged();
 		this.requestDraw();
+	}
+
+	/** How much of the stage's width, from its left, the world is fitted to: all of it, less the panel where it lies over the world. */
+	private room(): number {
+		return this.numbers.shown && !this.panelBeside ? this.size.width - BASEHALF_WORLD_PANEL_WIDTH : this.size.width;
 	}
 
 	private zoomAt(factor: number, at: IBaseHalfWorldViewPoint): void {
@@ -692,27 +790,21 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		}
 	}
 
-	/** The boxes that hold the bodies. */
+	/** The boxes that hold the bodies where they are shown. */
 	private bodyBoxes(): readonly IBox[] {
-		if (this.boxes?.of === this.meshes) {
+		const meshes = this.shownMeshes();
+		const moves = this.shownMoves();
+		if (this.boxes?.of === meshes && this.boxes.moves === moves) {
 			return this.boxes.boxes;
 		}
 		const boxes: IBox[] = [];
-		for (const mesh of this.meshes) {
-			if (!mesh || mesh.positions.length < 3) {
-				continue;
+		meshes.forEach((mesh, index) => {
+			const box = mesh && mesh.positions.length >= 3 ? baseHalfWorldShownBox(mesh, moves[index]) : undefined;
+			if (box) {
+				boxes.push(box);
 			}
-			const min: [number, number, number] = [Infinity, Infinity, Infinity];
-			const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-			for (let i = 0; i + 2 < mesh.positions.length; i += 3) {
-				for (let axis = 0; axis < 3; axis++) {
-					min[axis] = Math.min(min[axis], mesh.positions[i + axis]);
-					max[axis] = Math.max(max[axis], mesh.positions[i + axis]);
-				}
-			}
-			boxes.push({ min, max });
-		}
-		this.boxes = { of: this.meshes, boxes };
+		});
+		this.boxes = { of: meshes, moves, boxes };
 		return boxes;
 	}
 
@@ -739,6 +831,11 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 				this.draw();
 			}
 		});
+	}
+
+	/** Draws the world now, in the frame this is called in. */
+	drawNow(): void {
+		this.draw();
 	}
 
 	private draw(): void {
@@ -778,20 +875,36 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 
 	//#region Pointing
 
+	/**
+	 * What lies under a place of the view, where it is shown: a click passes
+	 * what is hidden, what is seen through, and what a section takes away, and
+	 * meets the fill of a cut.
+	 */
 	private pick(at: IBaseHalfWorldViewPoint): IBaseHalfWorldHit | undefined {
 		const look = this.look;
 		if (!look) {
 			return undefined;
 		}
 		const reach = baseHalfWorldReach(look, this.bodyBoxes());
-		return pickBaseHalfWorld(this.meshes, baseHalfWorldRayAt(look, this.size, at, reach * 1.01 + 1));
+		const section = this.looking.section;
+		const objects = this.shownObjects();
+		return pickBaseHalfWorld(this.shownMeshes(), baseHalfWorldRayAt(look, this.size, at, reach * 1.01 + 1), {
+			passes: body => this.looking.passes(body),
+			moves: this.shownMoves(),
+			...(section ? { section: { axis: section.axis, at: section.at, side: baseHalfWorldSectionSide(look, section.axis), filled: body => objects[body]?.closed === true && !this.looking.passes(body) } } : {})
+		});
 	}
 
-	/** A press and release at one place: on a face it selects the face and its object, on nothing the world. */
+	/**
+	 * A press and release at one place: on a face it selects the face and its
+	 * object, on the fill of a section its object, on nothing the world. The
+	 * point is where the face is in the file: a body that a pose moved is moved
+	 * back with it.
+	 */
 	private click(at: IBaseHalfWorldViewPoint): void {
 		this.host.noteUserInteraction();
 		const hit = this.pick(at);
-		this.select(hit ? baseHalfWorldSelectionAt(this.objects, hit) : undefined);
+		this.select(hit ? baseHalfWorldSelectionAt(this.shownObjects(), { ...hit, point: hit.builtPoint }) : undefined);
 	}
 
 	private select(selection: IBaseHalfWorldSelection | undefined): void {
@@ -803,11 +916,17 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.requestDraw();
 	}
 
+	/** A click on a name in the list of objects selects the object, as a line of the strip does. */
+	selectObject(name: string): void {
+		this.host.noteUserInteraction();
+		this.select({ object: name });
+	}
+
 	/** The selected face tinted with its outline drawn stronger, or the edges of a selected object. */
 	private applySelectionToScene(): void {
 		const selection = this.selection;
-		const marked = baseHalfWorldSelectedFaces(selection, this.objects);
-		const mesh = marked ? this.meshes[marked.body] : undefined;
+		const marked = baseHalfWorldSelectedFaces(selection, this.shownObjects());
+		const mesh = marked ? this.shownMeshes()[marked.body] : undefined;
 		if (marked && mesh) {
 			this.scene?.setMark(marked.faces
 				? { body: marked.body, faces: marked.faces, lines: baseHalfWorldFacesOutline(mesh, new Set(marked.faces)) }
@@ -815,8 +934,9 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		} else {
 			this.scene?.setMark(undefined);
 		}
-		// A selected object has the arrows that move it, and Delete removes it.
+		// A selected object has the arrows that move it, and Delete removes it; its row in the panel is marked.
 		this.move.update();
+		this.looking.selectionChanged();
 		this.objectSelected.set(!!selection && BaseHalfWorldView.withKeyboard === this);
 		const label = selection ? baseHalfWorldPartLabel(selection.object, selection.face?.name) : '';
 		clearNode(this.selected);
@@ -857,6 +977,11 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			event.preventDefault();
 			return;
 		}
+		// Escape then puts the joints back where the file has them, before it clears a selection.
+		if (event.key === 'Escape' && this.joints.reset()) {
+			event.preventDefault();
+			return;
+		}
 		// Escape clears a selection first; with none it goes on to Card Detail, which closes.
 		if (event.key === 'Escape' && this.selection) {
 			event.preventDefault();
@@ -890,6 +1015,88 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	/** A change was written into a file of the world: the world is read and built from its files now, without the wait for more changes. */
 	wrote(): void {
 		void this.load();
+	}
+
+	/** The engine that builds the world, which the parts of the view ask too. */
+	get engine(): IBaseHalfWorldEngineService {
+		return this.engineService;
+	}
+
+	/** The key the check of the joints runs under in the engine. */
+	get checkKey(): string {
+		return `check:${this.engineKey ?? ''}`;
+	}
+
+	/**
+	 * Builds a pose of the joints with the bodies of the view, so that only
+	 * what moved is placed again (docs/specs/worlds.md, "Joints in the view"):
+	 * the checks of what shares space, with the mesh of each such space, and
+	 * the meshes of the bodies where a value changes the steps of an object.
+	 * The newest pose takes the place of one that has not begun, and no build
+	 * of the file is taken the place of.
+	 */
+	buildPose(world: IBaseHalfWorld, read: IBaseHalfWorldFileRead | undefined, meshes: boolean): Promise<IBaseHalfWorldBuilt | undefined> {
+		const key = this.engineKey;
+		if (!key) {
+			return Promise.resolve(undefined);
+		}
+		return this.engineService.build(key, world, {
+			meshes, checks: true, spaces: !meshes, queue: `pose:${key}`,
+			...(read?.used ? { used: read.used } : {}), ...(read?.boards ? { boards: read.boards } : {}), ...(read?.boardShared ? { boardShared: read.boardShared } : {})
+		});
+	}
+
+	/**
+	 * The pose of the joints changed: the bodies are drawn where it has them,
+	 * the space they share is that of the pose once the worker has answered,
+	 * and an object it moved has no arrows. `bodiesChanged` says that the
+	 * bodies of a built pose came or went.
+	 */
+	poseChanged(bodiesChanged: boolean): void {
+		const scene = this.scene;
+		if (!scene) {
+			return;
+		}
+		if (bodiesChanged) {
+			scene.setBodies(this.joints.poseBodies?.bodies ?? this.fileBodies);
+			this.looking.apply();
+			this.applySelectionToScene();
+		}
+		scene.setBodyMoves(this.shownMoves());
+		this.showSharedSpaces();
+		this.move.update();
+		this.showProblems();
+		this.requestDraw();
+	}
+
+	/** The worker answered what shares space at the pose that is shown. */
+	poseChecked(): void {
+		this.showSharedSpaces();
+		this.showProblems();
+		this.requestDraw();
+	}
+
+	/** The space two objects share where the world is shown: the file's, or the pose's once answered, or none until then. */
+	private showSharedSpaces(): void {
+		const interferences = this.joints.interferences ?? this.interferences;
+		const shared = interferences.flatMap(pair => pair.mesh ? [pair.mesh] : []);
+		this.scene?.setSharedSpaces(shared);
+		this.root.setAttribute('data-world-shared', String(shared.length));
+	}
+
+	/** Writes the value a joint stands at into the world's file, at the parameter's value, as a typed number is written. Answers why it was not written, or nothing. */
+	async writeJoint(name: string, value: string): Promise<string | undefined> {
+		const resource = this.resource;
+		const place = this.editable?.parameters.find(row => row.name === name)?.fields[0]?.place;
+		if (!resource || place === undefined) {
+			return localize('basehalf.world.fileGone', "The file of this number is not shown any more.");
+		}
+		this.showRefusal(undefined);
+		const written = await this.writing.typed(resource, place, value, localize('basehalf.world.numbers.changeParameter', "Change {0}", name));
+		if (!this.disposed) {
+			this.showRefusal(written.problem);
+		}
+		return written.problem;
 	}
 
 	/**
@@ -985,7 +1192,9 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			? localize('basehalf.world.numbers.noObject', "No object selected")
 			: !selection.face ? localize('basehalf.world.numbers.noFace', "No face selected") : undefined;
 		const part = selection?.face ? this.parts.get(selection.object) : undefined;
-		const show = (read?: IBaseHalfWorldNumbersPart) => this.numbers.show(baseHalfWorldNumbers(this.editable, selection, read, this.sharedNumbers), quiet);
+		// A joint's row has its slider under it.
+		const joints = new Set(this.joints.values.all.map(joint => joint.name));
+		const show = (read?: IBaseHalfWorldNumbersPart) => this.numbers.show(baseHalfWorldNumbers(this.editable, selection, read, this.sharedNumbers, joints), quiet);
 		if (!selection || !part) {
 			show();
 			return;

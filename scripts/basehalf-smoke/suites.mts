@@ -125,6 +125,7 @@ import { commitFixtureChanges } from './fixture.mts';
 import { assertBoardCardFollowsItsFile, assertBoardCardFollowsItsFootprintFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardPoursShowOnTheCardAndInTheView, assertBoardRunSaysWhatIsWrongOnItsBus, assertBoardRunsInItsView, assertBoardRunsLogicInItsView, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertCardsFollowTheSizesTheirFilesShare, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
 import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter, assertWorldNumbersChangeASharedSize } from './areas/worlds/worldHand.mts';
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
+import { assertWorldJointMovesInPreviewAndTheInsideIsSeen } from './areas/worlds/worldInside.mts';
 import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
 import { assertCanvasEdgeVisible, assertCanvasFolder } from './lib/canvas.mts';
 import { assertCardDetail, assertNativeBackOpensPreviousCanvas, assertNativeForwardOpensCardDetail, assertNoEditorTabFor } from './lib/cardDetail.mts';
@@ -455,6 +456,7 @@ async function runWorldsSuite(page) {
 	await step('world-draws-where-objects-share-space', () => assertWorldDrawsWhereObjectsShareSpace(page));
 	await step('world-arrow-moves-an-object', () => assertWorldArrowMovesAnObject(page));
 	await step('world-numbers-change-a-shared-size', () => assertWorldNumbersChangeASharedSize(page));
+	await step('world-joint-moves-in-preview-and-the-inside-is-seen', () => assertWorldJointMovesInPreviewAndTheInsideIsSeen(page));
 }
 
 /**

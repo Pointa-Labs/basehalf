@@ -290,6 +290,30 @@ suite('BaseHalf worlds: the changes a hand makes to a world file (D161)', () => 
 		assert.strictEqual(checkBaseHalfWorldTyped('{ "world": ', 'parameters.wall', '1').problem, 'The file is not JSON, so nothing is written into it.');
 	});
 
+	test('a parameter with a range is the row of its value, which a change writes; the range is not changed, and a value outside it is refused (D181)', () => {
+		const hinge = `{
+	"world": 1,
+	"parameters": { "most": 120, "open": { "value": 0, "range": [0, "most"] }, "lift": "open / 2" },
+	"objects": [
+		{ "name": "lid", "steps": [{ "name": "plate", "do": "box", "from": [0, 0, 0], "to": [10, 10, "lift + 1"] }] }
+	]
+}
+`;
+		const editable = baseHalfWorldEditable(hinge)!;
+		assert.deepStrictEqual(editable.parameters, [
+			{ name: 'most', fields: [{ place: 'parameters.most', text: '120', expression: false }] },
+			{ name: 'open', fields: [{ place: 'parameters.open.value', text: '0', expression: false }] },
+			{ name: 'lift', fields: [{ place: 'parameters.lift', text: 'open / 2', expression: true }] }
+		]);
+		// A typed value is written at the parameter's value, and every other character stays.
+		const opened = checkBaseHalfWorldTyped(hinge, 'parameters.open.value', '60');
+		assert.deepStrictEqual([opened.value, opened.text], [60, hinge.replace('"value": 0,', '"value": 60,')]);
+		// A later parameter's expression knows a ranged one before it.
+		assert.strictEqual(checkBaseHalfWorldTyped(hinge, 'parameters.lift', 'open + most').value, 'open + most');
+		// What the reader refuses is not written: a value outside the range.
+		assert.strictEqual(checkBaseHalfWorldTyped(hinge, 'parameters.open.value', '150').problem, '"open" is 150, outside its range from 0 to 120.');
+	});
+
 	test('what is typed into a file that shares sizes is checked with the shared files: their parameters are known, and what the reader refuses is not written', () => {
 		const sizes = '{ "world": 1, "parameters": { "board_w": 65, "board_d": "board_w / 2" }, "objects": [] }';
 		const tray = `{ "world": 1, "shared": ["sizes.world.json"], "parameters": { "gap": 1, "inner": "board_w + gap" },

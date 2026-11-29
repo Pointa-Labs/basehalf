@@ -391,7 +391,8 @@ suite('BaseHalf: the world view of Card Detail', () => {
 		assert.strictEqual(root.querySelector('.basehalf-world-view-notice')!.textContent, 'This world has no objects.');
 		view.dispose();
 		assert.strictEqual(scene.disposed, true);
-		assert.deepStrictEqual(engine.forgotten, [`view:${resource.toString()}`]);
+		// The bodies of the view, and those of the check of its joints, are let go.
+		assert.deepStrictEqual(engine.forgotten, [`view:${resource.toString()}`, `check:view:${resource.toString()}`]);
 		assert.strictEqual(root.isConnected, false);
 	});
 });

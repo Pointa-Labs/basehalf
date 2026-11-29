@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { FileAccess } from '../../../../base/common/network.js';
-import type { BufferAttribute, BufferGeometry, DoubleSide, Mesh, OrthographicCamera, Scene, ShaderMaterial, WebGLRenderer } from 'three';
+import type { AlwaysStencilFunc, BufferAttribute, BufferGeometry, DoubleSide, InvertStencilOp, KeepStencilOp, Mesh, NotEqualStencilFunc, OrthographicCamera, Plane, ReplaceStencilOp, Scene, ShaderMaterial, Vector3, WebGLRenderer } from 'three';
 import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import type { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -17,16 +17,23 @@ import type { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeomet
  * are imported here; they are erased when this module is compiled.
  */
 export interface IBaseHalfWorldViewVendor {
+	readonly AlwaysStencilFunc: typeof AlwaysStencilFunc;
 	readonly BufferAttribute: typeof BufferAttribute;
 	readonly BufferGeometry: typeof BufferGeometry;
 	readonly DoubleSide: typeof DoubleSide;
+	readonly InvertStencilOp: typeof InvertStencilOp;
+	readonly KeepStencilOp: typeof KeepStencilOp;
 	readonly LineMaterial: typeof LineMaterial;
 	readonly LineSegments2: typeof LineSegments2;
 	readonly LineSegmentsGeometry: typeof LineSegmentsGeometry;
 	readonly Mesh: typeof Mesh;
+	readonly NotEqualStencilFunc: typeof NotEqualStencilFunc;
 	readonly OrthographicCamera: typeof OrthographicCamera;
+	readonly Plane: typeof Plane;
+	readonly ReplaceStencilOp: typeof ReplaceStencilOp;
 	readonly Scene: typeof Scene;
 	readonly ShaderMaterial: typeof ShaderMaterial;
+	readonly Vector3: typeof Vector3;
 	readonly WebGLRenderer: typeof WebGLRenderer;
 }
 

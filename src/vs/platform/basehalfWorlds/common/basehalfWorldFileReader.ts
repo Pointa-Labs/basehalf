@@ -30,6 +30,8 @@ export abstract class BaseHalfWorldFileReader {
 	protected readonly parameters = new Map<string, number>();
 	/** The file each parameter is from that the file takes from a file it shares sizes with, by the parameter's name. */
 	protected readonly sharedParameters = new Map<string, string>();
+	/** The range of each of the file's own parameters that has one, the lowest value first (docs/specs/worlds.md, "The world file"). */
+	protected readonly ranges = new Map<string, readonly [number, number]>();
 
 	/**
 	 * @param kind What the file is, as an error begins that is about the whole of it: `A world file`.
@@ -214,6 +216,15 @@ export abstract class BaseHalfWorldFileReader {
 		});
 	}
 
+	/**
+	 * Whether a parameter of the file may have a range, which makes a
+	 * parameter of a world a joint (docs/specs/worlds.md, "The world file",
+	 * D181). A board's parameters have none.
+	 */
+	protected takesRanges(): boolean {
+		return true;
+	}
+
 	protected readParameters(node: Node): void {
 		if (node.type !== 'object') {
 			this.fail('parameters', node, '"parameters" is an object in braces: a name and its number, for each.');
@@ -236,13 +247,53 @@ export abstract class BaseHalfWorldFileReader {
 			} else if (this.parameters.has(name)) {
 				this.fail(path, key, `The parameter "${name}" is given twice.`);
 			} else {
-				const number = this.number(value, path);
+				const number = value.type === 'object' ? this.rangedParameter(name, value, path) : this.number(value, path);
 				if (number !== undefined) {
 					// A parameter that is set from outside has that number, and those after it are worked out from it.
 					this.parameters.set(name, this.set?.get(name) ?? number);
 				}
 			}
 		}
+	}
+
+	/**
+	 * A parameter written with its range, `{ "value": 0, "range": [0, 120] }`:
+	 * its value, which lies within the range, the lowest value of the range
+	 * first. The range's values may be expressions of the parameters before
+	 * it. The range is kept; the value is answered.
+	 */
+	private rangedParameter(name: string, node: Node, path: string): number | undefined {
+		if (!this.takesRanges()) {
+			return this.fail(path, node, `"${name}" is a number, or an expression in quotes: a board's parameters have no range, which makes a parameter of a world a joint.`);
+		}
+		const fields = this.fields(node, path, ['value', 'range']);
+		if (!fields) {
+			return undefined;
+		}
+		const valueNode = this.required(fields, 'value', path, node);
+		const rangeNode = this.required(fields, 'range', path, node);
+		const value = valueNode ? this.number(valueNode, `${path}.value`) : undefined;
+		if (!rangeNode || value === undefined) {
+			return undefined;
+		}
+		const what = `"range" is the lowest and the highest value "${name}" is meant to take, the lowest first: two numbers or expressions, such as [0, 120].`;
+		const ends = rangeNode.type === 'array' && (rangeNode.children ?? []).length === 2 ? rangeNode.children! : undefined;
+		if (!ends) {
+			return this.fail(`${path}.range`, rangeNode, what);
+		}
+		const lowest = this.number(ends[0], `${path}.range[0]`);
+		const highest = this.number(ends[1], `${path}.range[1]`);
+		if (lowest === undefined || highest === undefined) {
+			return undefined;
+		}
+		if (!(lowest < highest)) {
+			return this.fail(`${path}.range`, rangeNode, `${what} It is from ${lowest} to ${highest}.`);
+		}
+		if (value < lowest || value > highest) {
+			return this.fail(`${path}.value`, valueNode!, `"${name}" is ${value}, outside its range from ${lowest} to ${highest}.`);
+		}
+		this.ranges.set(name, [lowest, highest]);
+		return value;
 	}
 
 	/** Refuses a name that was set from outside and is no parameter of the file. */

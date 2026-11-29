@@ -134,10 +134,10 @@ Not in scope, and unchanged:
    ([PDFs and books](documents-and-books.md#the-reader), D135). Sidebar is no
    layout control: the panel is the reader's, and the window's sidebar keeps
    its control in the title bar. For a world the header holds one button
-   before Close, **Hide Numbers** or **Show Numbers**, which hides and shows
-   the panel of numbers of the world view
-   ([worlds](worlds.md#changing-a-world-by-hand), D161). It is no layout
-   control either: the panel is the world view's.
+   before Close, **Hide Panel** or **Show Panel**, which hides and shows the
+   panel of the world view, its objects, its section, and its numbers
+   ([worlds](worlds.md#changing-a-world-by-hand), D161, D181). It is no
+   layout control either: the panel is the world view's.
 
 ### Implementation boundary
 

@@ -63,7 +63,8 @@ table of every model with what it draws, what `clock` and `hours` are,
 and what the span of a frequency is, D176: for worlds what an agent
 who built a sensor in a hinged case from the text alone had to guess, and
 D178: holes by what goes in them, and screws, nuts, washers, and
-standoffs by their standards)
+standoffs by their standards, and D181: a joint, and what a person sees of
+a world in its view)
 
 ## Problem
 
@@ -291,7 +292,13 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
    a world by its name, where its `z = 0` is, and that it weighs as steel;
    that a screw in a thread of its own is no interference, and one that
    goes past the floor of its hole is; and the two forms of the command
-   that say what a fastener and the holes of a thread are.
+   that say what a fastener and the holes of a thread are. Since D181 it
+   also says: that a parameter that moves parts is a joint, written with
+   its `range`, and that `"vary"` with the joint's name alone checks the
+   range; and that in the open world a person moves a joint with its
+   slider, which writes the file only when they press Write, sees on it
+   what the check of the range found, hides objects or sees through them,
+   and cuts a section, none of which changes the agent's file.
 10. **Boards.** A file whose name ends in `.board.json` is a circuit board
     ([boards](boards.md)): that the file holds parts, where they stand, and
     nets, and no trace, and that the engine draws the copper and checks it;

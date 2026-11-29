@@ -75,7 +75,8 @@ function createBuilds() {
 			loads++;
 			return libraries.p;
 		},
-		now: () => 0
+		now: () => 0,
+		giveWay: () => Promise.resolve()
 	});
 	return {
 		builds, builders,
@@ -200,6 +201,89 @@ suite('BaseHalf worlds: what the worker does with a build and a forgotten key (D
 		last.build = () => { throw new Error('out of memory'); };
 		const { reply } = await worker.builds.build(request(`card:${BASEHALF_WORLD_WORKER_WORLDS_KEPT}`, 99, PLAIN));
 		assert.deepStrictEqual({ reply, kept: worker.builds.kept }, { reply: { type: 'basehalf.world.broke', id: 99, message: 'out of memory' }, kept: BASEHALF_WORLD_WORKER_WORLDS_KEPT - 1 });
+	});
+
+	test('the joints of a world are checked one after the other with a builder of the check\'s own, giving way before each build; a later check of the key, and forgetting it, stop it (D181)', async () => {
+		const ways: DeferredPromise<void>[] = [];
+		const builders: StandInBuilder[] = [];
+		const asked: string[] = [];
+		let fails = false;
+		const builds = new BaseHalfWorldWorkerBuilds({
+			createBuilder: () => {
+				const builder = new StandInBuilder();
+				builders.push(builder);
+				return builder;
+			},
+			loadBoardEngine: () => Promise.reject(new Error('A world without a board loads no libraries.')),
+			now: () => 0,
+			giveWay: () => {
+				const way = new DeferredPromise<void>();
+				ways.push(way);
+				return way.p;
+			},
+			// Two builds for each joint, as a check of the engine takes many.
+			checkJoint: async options => {
+				asked.push(`${options.joint.name} ${builders.indexOf(options.builder as unknown as StandInBuilder)}`);
+				if (fails) {
+					throw new Error('out of memory');
+				}
+				await options.beforeBuild();
+				await options.beforeBuild();
+				return { joint: options.joint.name, within: 0.1, stretches: [], short: false };
+			}
+		});
+		const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+		const answers: string[] = [];
+		const check = (key: string, id: number) => builds.check({
+			type: 'basehalf.world.check', id, key, text: '{ "world": 1, "objects": [] }', shared: undefined, used: undefined, boardTexts: undefined, boardShared: undefined,
+			joints: [{ name: 'open', from: 0, to: 120 }, { name: 'slide', from: 0, to: 40 }]
+		}, reply => answers.push(`${reply.id} ${reply.type === 'basehalf.world.checked' ? reply.check.joint : `ended${reply.message ? ` ${reply.message}` : ''}`}`));
+
+		// Each build waits for the worker to give way, and each joint is answered as its check is done.
+		const first = check('check:a', 1);
+		await flush();
+		assert.deepStrictEqual([asked, ways.length, answers], [['open 0'], 1, []]);
+		ways[0].complete();
+		await flush();
+		ways[1].complete();
+		await flush();
+		assert.deepStrictEqual(answers, ['1 open']);
+		ways[2].complete();
+		await flush();
+		ways[3].complete();
+		await first;
+		assert.deepStrictEqual([asked, answers], [['open 0', 'slide 0'], ['1 open', '1 slide', '1 ended']]);
+
+		// A later check of the key stops the one that runs: it answers nothing more, and the later one goes on with the same builder.
+		answers.length = 0;
+		const stopped = check('check:a', 2);
+		await flush();
+		const later = check('check:a', 3);
+		await flush();
+		ways[4].complete();
+		ways[5].complete();
+		await stopped;
+		ways[6].complete();
+		await flush();
+		ways[7].complete();
+		await flush();
+		ways[8].complete();
+		await later;
+		assert.deepStrictEqual([answers, builders.length], [['3 open', '3 slide', '3 ended'], 1]);
+
+		// Forgetting the key stops its check and lets its builder go.
+		answers.length = 0;
+		const forgotten = check('check:a', 4);
+		await flush();
+		builds.forget('check:a');
+		ways[9].complete();
+		await forgotten;
+		assert.deepStrictEqual([answers, builders[0].disposed], [[], 1]);
+
+		// An engine that fails ends the check, with its message.
+		fails = true;
+		await check('check:b', 5);
+		assert.deepStrictEqual(answers, ['5 ended out of memory']);
 	});
 
 	test('what a worker keeps a text by tells a file that shares sizes by the texts of the files it shares', () => {

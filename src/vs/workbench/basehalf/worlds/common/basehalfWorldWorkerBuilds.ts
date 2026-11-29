@@ -9,7 +9,8 @@ import type { BaseHalfWorldBuilder } from '../../../../platform/basehalfWorlds/c
 import { baseHalfWorldFaceNameText } from '../../../../platform/basehalfWorlds/common/basehalfWorldFaceNames.js';
 import type { BaseHalfWorldUsedBoard, IBaseHalfWorldUsedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { type BaseHalfWorldColor, baseHalfWorldPictureBodies, drawBaseHalfWorldPicture, type IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
-import type { BaseHalfWorldBuildReply, IBaseHalfWorldBuildRequest, IBaseHalfWorldBuiltObjectData, IBaseHalfWorldInterferenceData } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
+import type { BaseHalfWorldBuildReply, BaseHalfWorldCheckReply, IBaseHalfWorldBuildRequest, IBaseHalfWorldBuiltObjectData, IBaseHalfWorldCheckRequest, IBaseHalfWorldInterferenceData } from '../../../../platform/basehalfWorlds/common/basehalfWorldWorkerProtocol.js';
+import { checkBaseHalfWorldJoint } from './basehalfWorldJointChecks.js';
 import { baseHalfWorldTextKey } from './basehalfWorldTextKey.js';
 
 /**
@@ -25,6 +26,9 @@ import { baseHalfWorldTextKey } from './basehalfWorldTextKey.js';
 /** What builds the worlds of one key and keeps their bodies: the engine's builder. */
 export type BaseHalfWorldWorkerBuilder = Pick<BaseHalfWorldBuilder, 'build' | 'mesh' | 'interferences' | 'sharedMesh' | 'dispose'>;
 
+/** Checks a world along a joint, with a builder: `checkBaseHalfWorldJoint` over the engine, which the tests replace. */
+export type BaseHalfWorldWorkerJointCheck = typeof checkBaseHalfWorldJoint;
+
 export interface IBaseHalfWorldWorkerBuildsOptions {
 	/** Makes the builder of a key, over the engine's module. */
 	createBuilder(): BaseHalfWorldWorkerBuilder;
@@ -32,7 +36,18 @@ export interface IBaseHalfWorldWorkerBuildsOptions {
 	loadBoardEngine(): Promise<Pick<IBaseHalfBoardEngine, 'footprint'>>;
 	/** The time in milliseconds, for how long a build took. */
 	now(): number;
+	/**
+	 * Gives way to what else the worker was asked, as the builds of the view
+	 * that came while a check ran: a check waits here between each two of its
+	 * builds.
+	 */
+	giveWay(): Promise<void>;
+	/** Checks a world along a joint; by default with the engine's builder. */
+	checkJoint?: BaseHalfWorldWorkerJointCheck;
 }
+
+/** A check that is no longer wanted. */
+class CheckStopped extends Error { }
 
 /** The worlds whose bodies are kept. The one built longest ago goes first. */
 export const BASEHALF_WORLD_WORKER_WORLDS_KEPT = 12;
@@ -53,6 +68,10 @@ export class BaseHalfWorldWorkerBuilds {
 	private readonly building = new Map<string, number>();
 	/** The keys that were forgotten while a build of them had not answered: what that build keeps is let go when it has. */
 	private readonly forgotten = new Set<string>();
+	/** The builders of the checks of joints, each its own, by the key of the check. */
+	private readonly checkBuilders = new Map<string, BaseHalfWorldWorkerBuilder>();
+	/** The checks that run, by their key: one that is stopped ends at its next build. */
+	private readonly checks = new Map<string, { stopped: boolean }>();
 
 	constructor(private readonly options: IBaseHalfWorldWorkerBuildsOptions) { }
 
@@ -72,6 +91,71 @@ export class BaseHalfWorldWorkerBuilds {
 		this.builders.delete(key);
 		if (this.building.has(key)) {
 			this.forgotten.add(key);
+		}
+		// The check of a key that is forgotten ends, and its builder goes with it.
+		this.stopCheck(key);
+		this.checkBuilders.get(key)?.dispose();
+		this.checkBuilders.delete(key);
+	}
+
+	/** Stops the check of a key, which ends at its next build. */
+	stopCheck(key: string): void {
+		const running = this.checks.get(key);
+		if (running) {
+			running.stopped = true;
+			this.checks.delete(key);
+		}
+	}
+
+	/**
+	 * Checks a world along each of its joints, one after the other, with a
+	 * builder of its own (docs/specs/worlds.md, "Joints in the view"), and
+	 * answers each joint as its check is done. It gives way to everything else
+	 * the worker is asked between each two of its builds, and a later check of
+	 * the same key stops it. It never fails: an engine that failed ends it,
+	 * with the message.
+	 */
+	async check(request: IBaseHalfWorldCheckRequest, answer: (reply: BaseHalfWorldCheckReply) => void): Promise<void> {
+		const key = request.key;
+		this.stopCheck(key);
+		const running = { stopped: false };
+		this.checks.set(key, running);
+		const beforeBuild = async () => {
+			await this.options.giveWay();
+			if (running.stopped) {
+				throw new CheckStopped();
+			}
+		};
+		try {
+			const { used } = await this.withBoards(request);
+			let builder = this.checkBuilders.get(key);
+			if (!builder) {
+				builder = this.options.createBuilder();
+				this.checkBuilders.set(key, builder);
+			}
+			const checkJoint = this.options.checkJoint ?? checkBaseHalfWorldJoint;
+			for (const joint of request.joints) {
+				const found = await checkJoint({ builder: builder as BaseHalfWorldBuilder, text: request.text, shared: request.shared, used, joint, beforeBuild });
+				if (running.stopped) {
+					return;
+				}
+				if (found) {
+					answer({ type: 'basehalf.world.checked', id: request.id, check: found });
+				}
+			}
+			answer({ type: 'basehalf.world.checkEnded', id: request.id });
+		} catch (error) {
+			if (error instanceof CheckStopped) {
+				return;
+			}
+			// The engine failed in a way no step accounts for: the check's bodies may be anything.
+			this.checkBuilders.get(key)?.dispose();
+			this.checkBuilders.delete(key);
+			answer({ type: 'basehalf.world.checkEnded', id: request.id, message: String((error as Error)?.message ?? error) });
+		} finally {
+			if (this.checks.get(key) === running) {
+				this.checks.delete(key);
+			}
 		}
 	}
 
@@ -108,7 +192,7 @@ export class BaseHalfWorldWorkerBuilds {
 	 * libraries cannot be loaded, each board fails alone, in words, and the
 	 * build says that this was not the files'.
 	 */
-	private async withBoards(request: IBaseHalfWorldBuildRequest): Promise<{ readonly used: IBaseHalfWorldUsedFiles | undefined; readonly failure?: string }> {
+	private async withBoards(request: Pick<IBaseHalfWorldBuildRequest, 'used' | 'boardTexts' | 'boardShared'>): Promise<{ readonly used: IBaseHalfWorldUsedFiles | undefined; readonly failure?: string }> {
 		const used = request.used;
 		if (!used || !request.boardTexts || request.boardTexts.size === 0) {
 			return { used };
@@ -195,7 +279,7 @@ export class BaseHalfWorldWorkerBuilds {
 			transfer.push(drawn.pixels.buffer);
 		}
 		const interferences = (request.checks ? builder.interferences(built) : []).map((pair): IBaseHalfWorldInterferenceData => {
-			const mesh = request.meshes ? builder.sharedMesh(built, pair) : undefined;
+			const mesh = request.meshes || request.spaces ? builder.sharedMesh(built, pair) : undefined;
 			if (mesh) {
 				transfer.push(mesh.positions.buffer, mesh.normals.buffer, mesh.triangles.buffer, mesh.triangleFaces.buffer, mesh.edges.buffer);
 			}

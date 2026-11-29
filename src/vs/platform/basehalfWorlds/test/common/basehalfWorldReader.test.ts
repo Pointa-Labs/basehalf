@@ -139,6 +139,24 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 		]);
 	});
 
+	test('a parameter with a range is its value, and the range is kept for it as a joint; what is not a range is an error at its place (D181)', () => {
+		const read = world(oneObject(BOX, '{ "most": 120, "open": { "value": 0, "range": [0, "most"] }, "lift": { "value": "most / 4", "range": ["-most", "most"] }, "wall": 2 }'));
+		assert.deepStrictEqual([...read.parameters], [['most', 120], ['open', 0], ['lift', 30], ['wall', 2]]);
+		assert.deepStrictEqual([...read.ranges!], [['open', [0, 120]], ['lift', [-120, 120]]]);
+		// A world whose parameters have no range has none.
+		assert.strictEqual(world(oneObject(BOX, '{ "wall": 2 }')).ranges, undefined);
+		// A value set from outside may lie beyond the range: the file's value is what must lie within it.
+		assert.deepStrictEqual([...readBaseHalfWorld(oneObject(BOX, '{ "open": { "value": 0, "range": [0, 120] } }'), { set: new Map([['open', 150]]) }).world!.parameters], [['open', 150]]);
+		const place = (parameter: string) => errors(oneObject(BOX, `{ ${parameter} }`)).map(error => [error.path, error.line, error.message]);
+		assert.deepStrictEqual(place('"open": { "value": 0, "range": [120, 0] }'), [['parameters.open.range', 3, '"range" is the lowest and the highest value "open" is meant to take, the lowest first: two numbers or expressions, such as [0, 120]. It is from 120 to 0.']]);
+		assert.deepStrictEqual(place('"open": { "value": 5, "range": [5, 5] }'), [['parameters.open.range', 3, '"range" is the lowest and the highest value "open" is meant to take, the lowest first: two numbers or expressions, such as [0, 120]. It is from 5 to 5.']]);
+		assert.deepStrictEqual(place('"open": { "value": 0, "range": [0, 60, 120] }'), [['parameters.open.range', 3, '"range" is the lowest and the highest value "open" is meant to take, the lowest first: two numbers or expressions, such as [0, 120].']]);
+		assert.deepStrictEqual(place('"open": { "value": 130, "range": [0, 120] }'), [['parameters.open.value', 3, '"open" is 130, outside its range from 0 to 120.']]);
+		assert.deepStrictEqual(place('"open": { "range": [0, 120] }'), [['parameters.open.value', 3, '"value" is missing.']]);
+		assert.deepStrictEqual(place('"open": { "value": 0, "range": [0, 120], "step": 1 }'), [['parameters.open.step', 3, '"step" is not a field here. The fields are "value", "range".']]);
+		assert.deepStrictEqual(place('"open": { "value": 0, "range": [0, "far"] }'), [['parameters.open.range[1]', 3, '"far" cannot be worked out: no parameter is named "far".']]);
+	});
+
 	test('the names of objects are unique in the file, and parameters keep clear of what an expression means', () => {
 		assert.deepStrictEqual(errors(`{ "world": 1, "parameters": { "pi": 3, "a-b": 1, "ok": "ok + 1" },
 			"objects": [ { "name": "part", "steps": [ ${BOX} ] }, { "name": "part", "color": "red", "steps": [] } ] }`).map(error => [error.path, error.message]), [
