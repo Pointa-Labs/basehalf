@@ -505,35 +505,28 @@ async function waitForBuildAfter(page, builds) {
 	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))));
 }
 
-/** How many points of the stage are white, the colour of the rim around what is selected, and the places of the red traces of the top. */
+/**
+ * How much of the stage is white, the colour of the rim around what is selected: in pixels of the view, so that a
+ * screen of any ratio of its own pixels to them gives the same count.
+ */
 function readStage(page) {
 	return view(page).evaluate(element => {
 		const canvas = element.querySelector('canvas.basehalf-board-view-canvas');
-		const context = canvas.getContext('2d');
-		const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+		const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
 		const ratio = canvas.width / canvas.clientWidth;
-		const is = (x, y, color) => {
-			const at = (y * canvas.width + x) * 4;
-			return pixels[at + 3] === 255 && Math.abs(pixels[at] - color[0]) < 3 && Math.abs(pixels[at + 1] - color[1]) < 3 && Math.abs(pixels[at + 2] - color[2]) < 3;
-		};
 		let white = 0;
 		for (let at = 0; at < pixels.length; at += 4) {
 			if (pixels[at] > 250 && pixels[at + 1] > 250 && pixels[at + 2] > 250 && pixels[at + 3] === 255) {
 				white++;
 			}
 		}
-		// Places on the middle of a trace of the top, in pixels of the view, a few of them.
-		const traces = [];
-		const top = [206, 74, 58];
-		for (let y = 6; y < canvas.height - 6; y += 14) {
-			for (let x = 6; x < canvas.width - 6; x += 14) {
-				if (is(x, y, top) && is(x - 2, y, top) && is(x + 2, y, top) && is(x, y - 2, top) && is(x, y + 2, top)) {
-					traces.push([x / ratio, y / ratio]);
-				}
-			}
-		}
-		return { white, traces };
+		return { white: Math.round(white / (ratio * ratio)), ratio };
 	});
+}
+
+/** Where the view says the traces of the side it looks at lie, in the board's millimetres: the middle of each piece, the longest first. */
+async function tracePlaces(page) {
+	return ((await view(page).getAttribute('data-board-traces')) ?? '').split(' ').filter(Boolean).map(place => place.split(',').map(Number));
 }
 
 /**
@@ -587,11 +580,15 @@ export async function assertBoardViewRecordsThePartAndTheNet(page) {
 		throw new Error(`The view shows the part's name, its value, and its footprint: ${JSON.stringify(selectedPart)}`);
 	}
 
-	// A trace of GND: the traces of the top are tried one after another until one of GND is met.
+	// A trace of GND: the traces of the top are tried one after another until one of GND is met. Where they are is the
+	// view's own word, in millimetres of the board, taken to the window through its look, so that the click meets a trace at
+	// any ratio of the screen's pixels.
+	const traces = await tracePlaces(page);
 	let net;
-	for (const [x, y] of plain.traces) {
-		const box = await stage(page).boundingBox();
-		await page.mouse.click(box.x + x, box.y + y);
+	let tried = 0;
+	for (const [x, y] of traces) {
+		tried++;
+		await page.mouse.click(...await placeInWindow(page, x, y));
 		const read = await readView(page);
 		if (read.selected.join(' | ') === 'GND') {
 			net = read;
@@ -599,7 +596,7 @@ export async function assertBoardViewRecordsThePartAndTheNet(page) {
 		}
 	}
 	if (!net) {
-		throw new Error(`No click on a trace of the top met the net GND: ${plain.traces.length} places were tried, and the view shows ${JSON.stringify(await readView(page))}`);
+		throw new Error(`No click on a trace of the top met the net GND: ${tried} places were tried, and the view shows ${JSON.stringify(await readView(page))}`);
 	}
 	const recordedNet = /^selected: "board"\npath: "boards\/main\.board\.json"\nnet: "GND"\npoint: \[-?[\d.]+, -?[\d.]+\]\n$/;
 	await waitUntil(() => recordedNet.test((readSelectionRecord() ?? '').slice(SELECTION_RECORD_HEADER.length)), 'the clicked net to be recorded', 10_000).catch(error => {
@@ -607,8 +604,9 @@ export async function assertBoardViewRecordsThePartAndTheNet(page) {
 	});
 	// GND has sixteen pins: each of their pads is drawn with the rim of what is selected, which is white.
 	const strong = await waitForReading(async () => ({ ...await readView(page), white: (await readStage(page)).white }), read => read.strongPads === 16, 'every pad of GND to be drawn stronger', 10_000);
+	console.log(`[basehalf-smoke] a click on a trace met GND at place ${tried} of ${traces.length}; the rim of GND is ${strong.white - plain.white} white points of the view more, at ${plain.ratio} pixels of the screen to one of the view`);
 	if (!(strong.white > plain.white + 500)) {
-		throw new Error(`The copper and the pads of the selected net have a rim: ${JSON.stringify({ before: plain.white, after: strong.white })}`);
+		throw new Error(`The copper and the pads of the selected net have a rim: ${JSON.stringify({ before: plain.white, after: strong.white, ratio: plain.ratio })}`);
 	}
 
 	// The pad J2.GND goes through the board, at [-1.27, -11]: from the top it is below the middle, and from the bottom above it, at the same x.

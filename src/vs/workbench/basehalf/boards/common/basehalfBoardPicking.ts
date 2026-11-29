@@ -30,6 +30,20 @@ export function baseHalfBoardTraceShapes(trace: { readonly points: readonly Base
 	return trace.points.slice(1).map((point, index) => ({ points: [trace.points[index], point], radius: trace.width / 2 }));
 }
 
+/**
+ * Where the traces of a side lie: the middle of each piece of each trace,
+ * the longest piece first, in the board's millimetres. A check of the
+ * window points at a trace there through the look the view says it has,
+ * whatever the size of the screen's pixels.
+ */
+export function baseHalfBoardTracePlaces(copper: IBaseHalfBoardCopper, side: BaseHalfBoardSide): BaseHalfBoardVec2[] {
+	return copper.nets.flatMap(net => net.traces.filter(trace => trace.side === side))
+		.flatMap(trace => trace.points.slice(1).map((point, index) => [trace.points[index], point] as const))
+		.map(([from, to]) => ({ at: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2] as BaseHalfBoardVec2, length: Math.hypot(to[0] - from[0], to[1] - from[1]) }))
+		.sort((one, other) => other.length - one.length)
+		.map(piece => piece.at);
+}
+
 /** How far a place is from a shape: nothing or less within it. */
 function gapTo(point: BaseHalfBoardVec2, shape: IBaseHalfBoardShape): number {
 	return baseHalfBoardShapeGap({ points: [point], radius: 0 }, shape).gap;
