@@ -852,7 +852,8 @@ besides Source.
   then.
 - **Errors.** An error of the file takes the place of the view, with its
   place and line; Source is one click away.
-- **Running.** A board with a microcontroller and its firmware runs in the
+- **Running.** A board with a microcontroller and its firmware, with logic
+  of its own, or with both runs in the
   view: [a run in the board view](board-running.md#a-run-in-the-board-view)
   says what the view shows of it and what a person does on the board.
 - **The keyboard.** As the world view.

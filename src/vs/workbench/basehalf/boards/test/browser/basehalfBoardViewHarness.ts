@@ -33,7 +33,7 @@ import { BaseHalfAgentSelectionDetail } from '../../../agentArea/common/basehalf
 import { IBaseHalfCardDetailHost } from '../../../cardDetail/browser/basehalfCardDetailSurface.js';
 import { IBaseHalfCardDetailState } from '../../../navigation/common/basehalfCanvasNavigation.js';
 import { BASEHALF_BOARD_SELECTED } from '../../../ui/common/basehalfColors.js';
-import { IBaseHalfBoardBuilt, IBaseHalfBoardEngineService, IBaseHalfBoardRun, IBaseHalfBoardRunEvents, IBaseHalfBoardWanted } from '../../browser/basehalfBoardEngineService.js';
+import { IBaseHalfBoardBuilt, IBaseHalfBoardEngineService, IBaseHalfBoardRun, IBaseHalfBoardRunEvents, IBaseHalfBoardRunFiles, IBaseHalfBoardWanted } from '../../browser/basehalfBoardEngineService.js';
 import { IBaseHalfBoardCardPicture, IBaseHalfBoardPictureService } from '../../browser/basehalfBoardPictures.js';
 import { BaseHalfBoardView } from '../../browser/basehalfBoardView.js';
 import { IBaseHalfBoardPainterColors, IBaseHalfBoardViewPainter } from '../../browser/basehalfBoardViewPainter.js';
@@ -61,10 +61,14 @@ export class TestRun {
 	/** The buttons that went down and were let go, in their order: `SW1 down`. */
 	readonly presses: string[] = [];
 	disposed = false;
-	constructor(readonly text: string, readonly firmware: Uint8Array, readonly events: IBaseHalfBoardRunEvents) { }
-	/** The run begins, as the worker says it. */
-	started(powered = true, findings: Parameters<IBaseHalfBoardRunEvents['started']>[0]['findings'] = []): void {
-		this.events.started({ type: 'basehalf.board.run.started', id: 1, chip: { part: 'U1', is: 'attiny85', clock: 1000 }, powered, findings });
+	constructor(readonly files: IBaseHalfBoardRunFiles, readonly events: IBaseHalfBoardRunEvents) { }
+	/** The text of the board file the run was given. */
+	get text(): string { return this.files.text; }
+	/** The program the run was given: nothing for a board without a microcontroller. */
+	get firmware(): Uint8Array { return this.files.firmware ?? new Uint8Array(0); }
+	/** The run begins, as the worker says it: with the microcontroller of the tests' board, or with none for a board that runs logic alone. */
+	started(powered = true, findings: Parameters<IBaseHalfBoardRunEvents['started']>[0]['findings'] = [], chip = this.files.firmware !== undefined): void {
+		this.events.started({ type: 'basehalf.board.run.started', id: 1, ...(chip ? { chip: { part: 'U1', is: 'attiny85', clock: 1000 } } : {}), powered, findings });
 	}
 	frame(time: number, more: Partial<Parameters<IBaseHalfBoardRunEvents['frame']>[0]> = {}): void {
 		this.events.frame({ type: 'basehalf.board.run.frame', id: 1, time, behind: 0, lights: {}, serial: [], findings: [], ...more });
@@ -93,8 +97,8 @@ export class TestEngine implements IBaseHalfBoardEngineService {
 	joined = false;
 	/** The runs the view asked for, in their order. */
 	readonly runs: TestRun[] = [];
-	run(text: string, firmware: Uint8Array, events: IBaseHalfBoardRunEvents): IBaseHalfBoardRun {
-		const run = new TestRun(text, firmware, events);
+	run(files: IBaseHalfBoardRunFiles, events: IBaseHalfBoardRunEvents): IBaseHalfBoardRun {
+		const run = new TestRun(files, events);
 		this.runs.push(run);
 		return {
 			press: (part, down) => { run.presses.push(`${part} ${down ? 'down' : 'up'}`); },

@@ -10,7 +10,7 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Color } from '../../../../base/common/color.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { FileAccess } from '../../../../base/common/network.js';
 import { basename, dirname, isEqual, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -18,6 +18,7 @@ import { localize } from '../../../../nls.js';
 import { readBaseHalfBoardFirmware } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import { BASEHALF_WORLD_PICTURE_FILL } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKey, IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -97,6 +98,8 @@ const CLICK_SLACK_PIXELS = 3;
 const RING_MARGIN_PIXELS = 48;
 /** A firmware file is text that a compiler wrote: a larger one is not read. */
 const FIRMWARE_MAX_BYTES = 4 * 1024 * 1024;
+/** A netlist file is text that a synthesizer wrote: a larger one is not read. */
+const NETLIST_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
  * Where a run of the view's board stands (docs/specs/board-running.md, "A
@@ -118,9 +121,10 @@ type BoardViewState = 'building' | 'built' | 'fileErrors' | 'failed' | 'missing'
  * that one shares sizes with: when one of them changes it builds again and
  * keeps the place, the zoom, the side, and, by its name, what is selected.
  * What is selected is what agents see. A board with a microcontroller and
- * its firmware runs in the view (docs/specs/board-running.md, "A run in the
- * board view"): its lights are drawn lit, its buttons are pressed with the
- * pointer, and what it sends and what the run finds stand in the strip.
+ * its firmware, with logic of its own, or with both runs in the view
+ * (docs/specs/board-running.md, "A run in the board view"): its lights are
+ * drawn lit, its buttons are pressed with the pointer, and what it sends
+ * and what the run finds stand in the strip.
  */
 export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetailSurfaceInstance {
 
@@ -184,7 +188,7 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	private run: IBaseHalfBoardRun | undefined;
 	/** Counts the starts of a run, so that what a start before this one reads or hears is let go. */
 	private runStarts = 0;
-	/** The part of the microcontroller that runs. */
+	/** The part of the microcontroller that runs: nothing for a board that runs logic alone. */
 	private runChip: string | undefined;
 	/** The lights that are lit, each with its strength. */
 	readonly lights = new Map<string, number>();
@@ -195,10 +199,10 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	/** Why a run cannot begin, or ended by itself. */
 	private runLine: string | undefined;
 	serial: readonly IBaseHalfBoardSerialLine[] = [];
-	/** The firmware file of the run, which is followed while a run is wanted. */
-	private firmwareResource: URI | undefined;
-	private readonly firmwareWatch = this._register(new MutableDisposable());
-	private readonly firmwareChanged = this._register(new RunOnceScheduler(() => this.startRunAgain(), FILE_CHANGE_DELAY_MS));
+	/** The files of the run beside the board file, its firmware and its netlists, which are followed while a run is wanted. */
+	private runFiles: readonly URI[] = [];
+	private readonly runFileWatches = this._register(new DisposableMap<string>());
+	private readonly runFileChanged = this._register(new RunOnceScheduler(() => this.startRunAgain(), FILE_CHANGE_DELAY_MS));
 	/** What was drawn last, for a check of the view. */
 	drawn: readonly BaseHalfBoardDrawItem[] = [];
 	private drawScheduled = false;
@@ -265,15 +269,15 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 			this.stage.classList.toggle('over-button', this.buttonAt({ x: event.clientX - box.left, y: event.clientY - box.top }) !== undefined);
 		}));
 		this._register(addDisposableListener(this.stage, 'pointerleave', () => this.stage.classList.remove('over-button')));
-		// The firmware file of a run is followed as the board file is.
+		// The firmware file and the netlist files of a run are followed as the board file is.
 		this._register(this.fileService.onDidFilesChange(event => {
-			if (this.firmwareResource && event.contains(this.firmwareResource)) {
-				this.firmwareChanged.schedule();
+			if (this.runFiles.some(file => event.contains(file))) {
+				this.runFileChanged.schedule();
 			}
 		}));
 		this._register(this.fileService.onDidRunOperation(event => {
-			if (this.firmwareResource && (isEqual(event.resource, this.firmwareResource) || (event.target && isEqual(event.target.resource, this.firmwareResource)))) {
-				this.firmwareChanged.schedule();
+			if (this.runFiles.some(file => isEqual(event.resource, file) || (event.target && isEqual(event.target.resource, file)))) {
+				this.runFileChanged.schedule();
 			}
 		}));
 
@@ -518,7 +522,7 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		const runnable = baseHalfBoardRunnable(board);
 		this.controls.setRunnable(!!runnable);
 		if (!runnable && this.runWanted) {
-			// The board has no microcontroller with a firmware any more.
+			// The board has nothing to run any more: no microcontroller with a firmware, and no logic.
 			this.stopRun();
 		}
 		this.showProblems();
@@ -661,14 +665,18 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 	/**
 	 * The strip at the top: a failure of the engine, a line for each finding
 	 * of the check, among which each net that is not connected, why a run
-	 * cannot begin, and a line for each finding of a run. A click on a line
+	 * cannot begin, shown whole, and a line for each finding of a run. A click on a line
 	 * that has a place puts the ring around it. What a running board sends
 	 * stands under the lines.
 	 */
 	private showProblems(): void {
 		clearNode(this.problemLines);
 		this.problemListeners.clear();
-		const words = (text: string) => append(this.problemLines, $('.basehalf-board-view-problem')).textContent = text;
+		const words = (text: string, whole = false) => {
+			const line = append(this.problemLines, $('.basehalf-board-view-problem'));
+			line.textContent = text;
+			line.classList.toggle('whole', whole);
+		};
 		const lines = (problems: readonly IBaseHalfBoardProblem[]) => {
 			for (const problem of problems) {
 				if (!problem.at) {
@@ -689,7 +697,8 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		}
 		lines(this.problems);
 		if (this.runLine !== undefined) {
-			words(this.runLine);
+			// Why a run cannot begin is read to its end: the line names the file, what is wrong with it, and how it is written.
+			words(this.runLine, true);
 		}
 		lines(this.runProblems);
 		this.showStrip();
@@ -892,9 +901,8 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.runWanted = false;
 		this.runStarts++;
 		this.dropRun();
-		this.firmwareResource = undefined;
-		this.firmwareWatch.clear();
-		this.firmwareChanged.cancel();
+		this.followRunFiles([]);
+		this.runFileChanged.cancel();
 		this.controls.setRunning(false);
 		this.setRunState('off');
 	}
@@ -926,26 +934,34 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.showSerial();
 	}
 
-	/** A change of the firmware file starts the run again with what the file holds now. */
+	/** A change of the firmware file or of a netlist file starts the run again with what the files hold now. */
 	private startRunAgain(): void {
 		if (this.runWanted && !this.disposed) {
 			void this.beginRun();
 		}
 	}
 
-	/** Follows the firmware file of the run, which may not be there yet. */
-	private followFirmware(resource: URI): void {
-		if (this.firmwareResource && isEqual(this.firmwareResource, resource)) {
-			return;
+	/** Follows the files of the run, in place of those of the run before. A file may not be there yet. */
+	private followRunFiles(files: readonly URI[]): void {
+		const next = new Map(files.map(file => [file.toString(), file]));
+		for (const id of [...this.runFileWatches.keys()]) {
+			if (!next.has(id)) {
+				this.runFileWatches.deleteAndDispose(id);
+			}
 		}
-		this.firmwareResource = resource;
-		this.firmwareWatch.value = this.fileService.watch(resource);
+		for (const [id, file] of next) {
+			if (!this.runFileWatches.has(id)) {
+				this.runFileWatches.set(id, this.fileService.watch(file));
+			}
+		}
+		this.runFiles = [...next.values()];
 	}
 
 	/**
-	 * Starts the run with what the two files hold now: from 0, in place of a
-	 * run that goes. A firmware that cannot be read or run is said in a line
-	 * of the strip, and the run starts with the next change of either file.
+	 * Starts the run with what its files hold now: from 0, in place of a run
+	 * that goes. A firmware or a netlist that cannot be read or run is said
+	 * in a line of the strip, and the run starts with the next change of one
+	 * of the files.
 	 */
 	private async beginRun(): Promise<void> {
 		const start = ++this.runStarts;
@@ -968,31 +984,49 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 			this.runLine = line;
 			this.showProblems();
 		};
-		// The firmware is named from the board file's folder.
-		const firmware = resolvePath(dirname(resource), runnable.firmware);
-		this.followFirmware(firmware);
-		let bytes: Uint8Array;
-		try {
-			const content = await this.fileService.readFile(firmware, { limits: { size: FIRMWARE_MAX_BYTES } });
+		// The firmware and the netlists are named from the board file's folder, and followed from here on.
+		const folder = dirname(resource);
+		const firmware = runnable.firmware !== undefined ? resolvePath(folder, runnable.firmware) : undefined;
+		const netlistFiles = runnable.netlists.map(netlist => ({ netlist, file: resolvePath(folder, netlist) }));
+		this.followRunFiles([...(firmware ? [firmware] : []), ...netlistFiles.map(each => each.file)]);
+		let bytes: Uint8Array | undefined;
+		if (firmware && runnable.firmware !== undefined) {
+			try {
+				const content = await this.fileService.readFile(firmware, { limits: { size: FIRMWARE_MAX_BYTES } });
+				if (replaced()) {
+					return;
+				}
+				const read = readBaseHalfBoardFirmware(content.value.toString());
+				if (!read.bytes) {
+					refuse(localize('basehalf.board.run.firmwareWrong', "The firmware {0} {1}.", runnable.firmware, read.problem));
+					return;
+				}
+				bytes = read.bytes;
+			} catch (error) {
+				if (!replaced()) {
+					refuse(toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND
+						? localize('basehalf.board.run.firmwareMissing', "The firmware {0} cannot be read: there is no such file.", runnable.firmware)
+						: localize('basehalf.board.run.firmwareUnreadable', "The firmware {0} cannot be read: {1}", runnable.firmware, getErrorMessage(error)));
+				}
+				return;
+			}
+		}
+		// The netlists go to the worker as the text of their files. It reads them, and says of one that is not there, or cannot
+		// be run, what the command says of it.
+		const netlists: Record<string, BaseHalfBoardNetlistFile> = {};
+		for (const { netlist, file } of netlistFiles) {
+			try {
+				netlists[netlist] = { text: (await this.fileService.readFile(file, { limits: { size: NETLIST_MAX_BYTES } })).value.toString() };
+			} catch (error) {
+				// The worker ends the sentence that says why.
+				netlists[netlist] = toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND ? {} : { why: getErrorMessage(error).replace(/\.$/, '') };
+			}
 			if (replaced()) {
 				return;
 			}
-			const read = readBaseHalfBoardFirmware(content.value.toString());
-			if (!read.bytes) {
-				refuse(localize('basehalf.board.run.firmwareWrong', "The firmware {0} {1}.", runnable.firmware, read.problem));
-				return;
-			}
-			bytes = read.bytes;
-		} catch (error) {
-			if (!replaced()) {
-				refuse(toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND
-					? localize('basehalf.board.run.firmwareMissing', "The firmware {0} cannot be read: there is no such file.", runnable.firmware)
-					: localize('basehalf.board.run.firmwareUnreadable', "The firmware {0} cannot be read: {1}", runnable.firmware, getErrorMessage(error)));
-			}
-			return;
 		}
 		let began = false;
-		this.run = this.engineService.run(text, bytes, {
+		this.run = this.engineService.run({ text, ...(shared ? { shared } : {}), ...(bytes ? { firmware: bytes } : {}), ...(netlistFiles.length > 0 ? { netlists } : {}) }, {
 			started: run => {
 				if (!replaced()) {
 					began = true;
@@ -1014,16 +1048,16 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 					this.stopRun();
 					this.runLine = localize('basehalf.board.run.ended', "The run ended: {0}", message);
 				} else {
-					// The run cannot begin with these files: it starts with the next change of either.
+					// The run cannot begin with these files: it starts with the next change of one of them.
 					this.runLine = message;
 				}
 				this.showProblems();
 			}
-		}, shared);
+		});
 	}
 
 	private runStarted(run: BaseHalfBoardRunStarted): void {
-		this.runChip = run.chip.part;
+		this.runChip = run.chip?.part;
 		this.setRunState(run.powered ? 'running' : 'no power');
 		this.controls.setRunTime(run.powered ? baseHalfBoardRunTimeText(0, 0) : baseHalfBoardNoPowerText());
 		if (run.powered) {

@@ -18,16 +18,32 @@ import { IBaseHalfBoardBuiltData, IBaseHalfBoardRunSerialData } from './basehalf
  * of its time.
  */
 
-/** The microcontroller of a board that its view can run: its part, and the firmware file its model names, as the board file writes it. */
+/**
+ * What of a board its view runs, with the files of the run as the board
+ * file writes them: its microcontroller with the firmware file its model
+ * names, the netlist files its logic parts name, or both.
+ */
 export interface IBaseHalfBoardRunnable {
-	readonly chip: string;
-	readonly firmware: string;
+	/** The microcontroller and its firmware file: nothing for a board that runs logic alone. */
+	readonly chip?: string;
+	readonly firmware?: string;
+	/** The netlist files of its logic parts, each once, in the order of the file. */
+	readonly netlists: readonly string[];
 }
 
-/** What of a board its view runs: nothing for a board without a microcontroller, and for one whose microcontroller names no firmware. */
+/**
+ * What of a board its view runs: a board with a microcontroller that names
+ * its firmware, with logic, or with both. Nothing for a board with neither,
+ * and for one whose microcontroller names no firmware, with logic or
+ * without.
+ */
 export function baseHalfBoardRunnable(board: IBaseHalfBoardBuiltData | undefined): IBaseHalfBoardRunnable | undefined {
 	const chip = board?.parts.find(part => part.model === 'chip');
-	return chip?.firmware !== undefined ? { chip: chip.name, firmware: chip.firmware } : undefined;
+	const netlists = [...new Set(board?.parts.flatMap(part => part.model === 'logic' && part.netlist !== undefined ? [part.netlist] : []))];
+	if (chip ? chip.firmware === undefined : netlists.length === 0) {
+		return undefined;
+	}
+	return { ...(chip ? { chip: chip.name, firmware: chip.firmware } : {}), netlists };
 }
 
 /**

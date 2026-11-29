@@ -365,8 +365,8 @@ Current status (2026-11-29, on the branch `feat/world-engine`, not on
 world view with changes by hand, and the board view are built; shared
 sizes are in the commands and in the window; a run is in the command and
 in the board view. Logic of one's own (D164), as the gates a synthesizer
-wrote, runs on a board in the command, beside the microcontroller or
-without one, and not yet in the board view.
+wrote, runs on a board in the command and in the board view, beside the
+microcontroller or without one.
 Not started, each with its own part of a specification first: parts on a
 bus and analog parts in a run, a second family of microcontrollers, logic
 as a bit file and as silicon, joints and motion over time in a world, and

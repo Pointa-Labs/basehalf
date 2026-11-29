@@ -106,6 +106,92 @@ export const TEST_RUN_BOARD_TEXT = `{
 	]
 }`;
 
+/** The pads of a chip of two rows written into a board file: `count` pads, the first row from the left and the second back from the right. */
+function rowsOfPads(count: number): string {
+	const half = count / 2;
+	return Array.from({ length: count }, (_, index) => `{ "pin": ${index + 1}, "at": [${((index < half ? index : count - 1 - index) - (half - 1) / 2) * 1.27}, ${index < half ? -2.7 : 2.7}], "size": [0.6, 1.5] }`).join(', ');
+}
+
+/**
+ * A board that runs logic of its own and has no microcontroller, for the
+ * tests of a run in the window. It is 40 by 24 mm.
+ *
+ * - J1 at [-16, 0] is the supply: 3.3 V and ground.
+ * - X1 at [-8, 6] is a clock of 1 kHz.
+ * - U1 at [2, 0] is the counter of four bits of the engine's tests, with
+ *   its netlist named as `logic/counter.json`: its `en` is high, and its
+ *   `rst` is held low by R1 and high while SW1 is pressed.
+ * - SW1 at [-8, -9] has its pads in the file. Its place reaches from
+ *   x = -10.8 to -5.2 and from y = -9.9 to -8.1.
+ * - R2 leads from the counter's highest bit to D1 at [16, 6], and R3 from
+ *   `full` to D2 at [16, -6].
+ */
+export const TEST_LOGIC_BOARD_TEXT = `{
+	"board": 1,
+	"outline": { "rect": [40, 24] },
+	"parts": [
+		{ "name": "J1", "footprint": "pinrow2", "at": [-16, 0], "rotate": 90, "pins": { "V": 1, "G": 2 }, "model": { "is": "supply", "volts": { "V": 3.3, "G": 0 } } },
+		{ "name": "X1", "footprint": "sot223", "at": [-8, 6], "pins": { "VCC": 1, "OUT": 2, "GND": 3 }, "model": { "is": "clock", "hertz": 1000 } },
+		{ "name": "U1", "footprint": { "pads": [${rowsOfPads(14)}] }, "at": [2, 0], "value": "counter",
+			"pins": { "clk": 1, "rst": 2, "en": 3, "GND": 7, "count_3": 8, "full": 9, "VCC": 14 },
+			"model": { "is": "logic", "netlist": "logic/counter.json" } },
+		{ "name": "R1", "footprint": "0603", "at": [-8, -5], "model": "resistor" },
+		{ "name": "SW1", "footprint": { "pads": [{ "pin": 1, "at": [-2.2, 0], "size": [1.2, 1.8] }, { "pin": 2, "at": [2.2, 0], "size": [1.2, 1.8] }] }, "at": [-8, -9], "model": "button" },
+		{ "name": "R2", "footprint": "0603", "at": [12, 6], "model": "resistor" },
+		{ "name": "D1", "footprint": "0603", "at": [16, 6], "pins": { "A": 1, "K": 2 }, "model": "led" },
+		{ "name": "R3", "footprint": "0603", "at": [12, -6], "model": "resistor" },
+		{ "name": "D2", "footprint": "0603", "at": [16, -6], "pins": { "A": 1, "K": 2 }, "model": "led" }
+	],
+	"nets": [
+		{ "name": "3V3", "pins": ["J1.V", "X1.VCC", "U1.VCC", "U1.en", "SW1.1"] },
+		{ "name": "GND", "pins": ["J1.G", "X1.GND", "U1.GND", "R1.2", "D1.K", "D2.K"] },
+		{ "name": "CLK", "pins": ["X1.OUT", "U1.clk"] },
+		{ "name": "RST", "pins": ["U1.rst", "SW1.2", "R1.1"] },
+		{ "name": "HIGH_BIT", "pins": ["U1.count_3", "R2.1"] },
+		{ "name": "D1_A", "pins": ["R2.2", "D1.A"] },
+		{ "name": "FULL", "pins": ["U1.full", "R3.1"] },
+		{ "name": "D2_A", "pins": ["R3.2", "D2.A"] }
+	]
+}`;
+
+/**
+ * A board with a microcontroller and logic of its own, for the tests of a
+ * run in the window: the board of {@link TEST_RUN_BOARD_TEXT} with one light,
+ * and beside its microcontroller the two registers in a chain of the
+ * engine's tests, U3 at [8, -4], with their netlist named as
+ * `logic/divider.json`.
+ *
+ * - PB4 of the microcontroller clocks the first register.
+ * - `rst_n` is held high by R3 and low while SW1 is pressed.
+ * - `half`, the first register, lights D1 through R1.
+ * - `quarter`, the second, goes back to PB3, which the firmware reads.
+ */
+export const TEST_BOTH_BOARD_TEXT = `{
+	"board": 1,
+	"outline": { "rect": [30, 20] },
+	"parts": [
+		{ "name": "J1", "footprint": "pinrow2", "at": [-11, 0], "rotate": 90, "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VCC": 5, "GND": 0 } } },
+		{ "name": "U1", "footprint": "sot223", "at": [0, 0], "value": "ATtiny85", "pins": { "GND": 1, "PB4": 2, "PB3": 3, "VCC": 4 },
+			"model": { "is": "attiny85", "clock": 1000, "firmware": "build/main.hex" } },
+		{ "name": "U3", "footprint": { "pads": [${rowsOfPads(8)}] }, "at": [8, -4], "value": "divider",
+			"pins": { "clk": 1, "rst_n": 2, "half": 3, "GND": 4, "quarter": 5, "VCC": 8 },
+			"model": { "is": "logic", "netlist": "logic/divider.json" } },
+		{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" },
+		{ "name": "D1", "footprint": "0603", "at": [11, 6], "pins": { "A": 1, "K": 2 }, "model": "led" },
+		{ "name": "R3", "footprint": "0603", "at": [-6, -3], "model": "resistor" },
+		{ "name": "SW1", "footprint": { "pads": [{ "pin": 1, "at": [-2.2, 0], "size": [1.2, 1.8] }, { "pin": 2, "at": [2.2, 0], "size": [1.2, 1.8] }] }, "at": [-6, -6], "model": "button" }
+	],
+	"nets": [
+		{ "name": "5V", "pins": ["J1.VCC", "U1.VCC", "U3.VCC", "R3.1"] },
+		{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U3.GND", "D1.K", "SW1.2"] },
+		{ "name": "WAVE", "pins": ["U1.PB4", "U3.clk"] },
+		{ "name": "RESET_N", "pins": ["U3.rst_n", "R3.2", "SW1.1"] },
+		{ "name": "HALF", "pins": ["U3.half", "R1.1"] },
+		{ "name": "LED_A", "pins": ["R1.2", "D1.A"] },
+		{ "name": "QUARTER", "pins": ["U3.quarter", "U1.PB3"] }
+	]
+}`;
+
 /** One step of a microcontroller that a test plays: at a cycle, what its pins do, which it reads, and what it sends. */
 export interface IScriptedChipStep {
 	readonly at: number;

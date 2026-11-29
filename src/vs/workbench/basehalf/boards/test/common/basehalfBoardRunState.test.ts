@@ -17,20 +17,32 @@ import {
 	baseHalfBoardSerialLabel,
 	baseHalfBoardSerialShown
 } from '../../common/basehalfBoardRunState.js';
-import { TEST_RUN_BOARD_TEXT, testBoard } from './basehalfBoardTestData.js';
+import { TEST_BOTH_BOARD_TEXT, TEST_LOGIC_BOARD_TEXT, TEST_RUN_BOARD_TEXT, testBoard } from './basehalfBoardTestData.js';
 
-suite('BaseHalf boards: what the board view holds of a run (D163)', () => {
+suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	const board = testBoard({ nets: [] }, TEST_RUN_BOARD_TEXT);
 
 	test('a board is run when its microcontroller names a firmware, and not otherwise', () => {
-		assert.deepStrictEqual(baseHalfBoardRunnable(board), { chip: 'U1', firmware: 'build/main.hex' });
+		assert.deepStrictEqual(baseHalfBoardRunnable(board), { chip: 'U1', firmware: 'build/main.hex', netlists: [] });
 		// A microcontroller that names no firmware, a board without one, a board with no model at all, and no board.
 		assert.strictEqual(baseHalfBoardRunnable(testBoard({ nets: [] }, TEST_RUN_BOARD_TEXT.replace(', "firmware": "build/main.hex"', ''))), undefined);
 		assert.strictEqual(baseHalfBoardRunnable(testBoard({ nets: [] }, '{ "board": 1, "outline": { "rect": [10, 10] }, "parts": [ { "name": "R1", "footprint": "0603", "at": [0, 0], "model": "resistor" } ], "nets": [] }')), undefined);
 		assert.strictEqual(baseHalfBoardRunnable(testBoard()), undefined);
 		assert.strictEqual(baseHalfBoardRunnable(undefined), undefined);
+	});
+
+	test('a board with logic of its own is run, with a microcontroller that names its firmware or without one, and its netlists are files of the run', () => {
+		const built = (text: string) => testBoard({ nets: [] }, text);
+		assert.deepStrictEqual(baseHalfBoardRunnable(built(TEST_LOGIC_BOARD_TEXT)), { netlists: ['logic/counter.json'] });
+		assert.deepStrictEqual(baseHalfBoardRunnable(built(TEST_BOTH_BOARD_TEXT)), { chip: 'U1', firmware: 'build/main.hex', netlists: ['logic/divider.json'] });
+		// Two parts that name one file share it.
+		const twice = TEST_LOGIC_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [-8, -5], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [-8, -5], "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "logic", "netlist": "logic/counter.json" } }');
+		assert.deepStrictEqual(baseHalfBoardRunnable(built(twice)), { netlists: ['logic/counter.json'] });
+		// A microcontroller that names no firmware is not run, with logic beside it or without; and a clock alone is nothing to run.
+		assert.strictEqual(baseHalfBoardRunnable(built(TEST_BOTH_BOARD_TEXT.replace(', "firmware": "build/main.hex"', ''))), undefined);
+		assert.strictEqual(baseHalfBoardRunnable(built(TEST_LOGIC_BOARD_TEXT.replace('"model": { "is": "logic", "netlist": "logic/counter.json" }', '"height": 1'))), undefined);
 	});
 
 	test('a button is pressed where its place holds the pointer, on the side that is looked at, also over one of its pads', () => {
@@ -70,6 +82,19 @@ suite('BaseHalf boards: what the board view holds of a run (D163)', () => {
 		]);
 		// A pad that goes through the board is on no one side. Without the microcontroller's name, the first pin that has a pad is the place.
 		assert.deepStrictEqual(baseHalfBoardRunProblems(board, undefined, [finding('conflict', 'GND', ['J1.GND', 'U1.PB4'])]).map(problem => [problem.at, problem.side]), [[pad('J1.GND'), undefined]]);
+		// On a board that runs logic alone: logic that does not settle is on the middle of its part, logic without its supply at its
+		// supply pin, and a conflict at the first pin that holds the net.
+		const logic = testBoard({ nets: [] }, TEST_LOGIC_BOARD_TEXT);
+		const logicPad = (name: string) => logic.layout.pads.find(candidate => candidate.name === name)!.at;
+		assert.deepStrictEqual(baseHalfBoardRunProblems(logic, undefined, [
+			finding('unsettled', 'U1', []),
+			finding('no power', 'U1.VCC', ['U1.VCC']),
+			finding('conflict', 'HIGH_BIT', ['U1.count_3', 'J1.V'])
+		]).map(problem => [problem.id, problem.at, problem.side]), [
+			['run|unsettled|U1', [2, 0], 'top'],
+			['run|no power|U1.VCC', logicPad('U1.VCC'), 'top'],
+			['run|conflict|HIGH_BIT', logicPad('U1.count_3'), 'top']
+		]);
 		// Without a board in view the lines have no places.
 		assert.deepStrictEqual(baseHalfBoardRunProblems(undefined, 'U1', [finding('floating', 'U1.PB3', ['U1.PB3'])]), [{ id: 'run|floating|U1.PB3', text: 'floating at U1.PB3' }]);
 	});

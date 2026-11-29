@@ -8,7 +8,8 @@
 // loads the bundle of the engine's libraries when the window starts it. It
 // reads, lays out, routes, and checks a board in this thread, so that drawing
 // the copper never holds up the window, and draws the picture of a card. It
-// runs a board's microcontroller in slices, between which it hears the window.
+// runs a board, its microcontroller and its own logic, in slices, between
+// which it hears the window.
 // What it does with a build and with a run is in the two modules it takes in
 // from src/, which are tested there; a board is built and run with the texts
 // of the files it shares sizes with (Worlds, "Sizes that files share").
@@ -29,6 +30,19 @@ const scope = globalThis as unknown as IWorkerScope;
 let builds: BaseHalfBoardBuilds | undefined;
 let runs: BaseHalfBoardRuns | undefined;
 
+// A slice of a run that is owed at once is started by a message the worker sends itself. A timer of no time waits four
+// milliseconds once timers follow each other, a quarter of the time of a board that is behind. What the window said
+// during the slice before was sent earlier than this message, and is heard first.
+const soon = new MessageChannel();
+const owed = new Map<number, () => void>();
+/** The numbers of what is owed at once are below 0, apart from the numbers of timers. */
+let nextOwed = -1;
+soon.port1.onmessage = event => {
+	const handler = owed.get(event.data as number);
+	owed.delete(event.data as number);
+	handler?.();
+};
+
 scope.onmessage = event => {
 	const request = event.data;
 	switch (request.type) {
@@ -41,8 +55,22 @@ scope.onmessage = event => {
 					builds = new BaseHalfBoardBuilds(engine, () => performance.now());
 					runs = new BaseHalfBoardRuns({
 						now: () => performance.now(),
-						setTimeout: (handler, milliseconds) => scope.setTimeout(handler, milliseconds),
-						clearTimeout: timer => scope.clearTimeout(timer),
+						setTimeout: (handler, milliseconds) => {
+							if (milliseconds > 0) {
+								return scope.setTimeout(handler, milliseconds);
+							}
+							const number = nextOwed--;
+							owed.set(number, handler);
+							soon.port2.postMessage(number);
+							return number;
+						},
+						clearTimeout: timer => {
+							if (timer < 0) {
+								owed.delete(timer);
+							} else {
+								scope.clearTimeout(timer);
+							}
+						},
 						post: reply => scope.postMessage(reply)
 					}, name => engine.footprint(name), engine.chip);
 					scope.postMessage({ type: BASEHALF_BOARD_WORKER_READY });
@@ -63,7 +91,7 @@ scope.onmessage = event => {
 			runs?.start(request);
 			return;
 		case 'basehalf.board.run.press':
-			runs?.press(request.id, request.part, request.down);
+			runs?.press(request.id, request.part, request.down, request.held);
 			return;
 		case 'basehalf.board.run.stop':
 			runs?.stop(request.id);
