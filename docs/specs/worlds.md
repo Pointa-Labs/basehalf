@@ -7,9 +7,12 @@ card and in the view, 2026-11-29; changing a world by hand and where
 objects share space, in the view, 2026-11-29; a board in a world, in the
 engine and the command, 2026-11-29; what lies between the poses of a
 `vary`, and the space two bodies share where the kernel's intersection of
-them is open, 2026-11-29)
+them is open, 2026-11-29; every pair that moves searched between the poses,
+the part of a board named where it meets another object, and the leads of
+a part under the board, 2026-11-29)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
-[D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29)
+[D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
+[D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -430,6 +433,16 @@ a post goes through a board, a lid sits in a wall.
   `a` and `b` in the order of the file, and the `volume` they share, true to
   a thousandth of itself. Bodies that only touch, face on face, share
   nothing.
+- Where one of the two is a board ([a board in a world](#a-board-in-a-world)),
+  its name in the report is the object's name, a dot, and the step of the
+  board's solid that shares the space: a part (`pcb.J2`), the leads of a
+  part (`pcb.J2-leads`), or the board itself (`pcb.board`), which is a name
+  `gaps` takes ([how near objects come](#how-near-objects-come)). Each such
+  step that shares more than a millionth of a cubic millimetre with the
+  other object is an entry of its own, with the `volume` it shares, in the
+  order of the board's steps: a lid that two parts stand into is two
+  entries. Two boards are named so on both sides. The card and the view
+  count and list the pair of objects, as before.
 - A world with an interference is not `ok`, as a world with a failed step
   is not: the command for agents exits with 1.
 - What is meant to sit inside something else is cut out of it, as it is in
@@ -533,7 +546,8 @@ near it passes the plug. A part can also pass through another between two
 poses that are both `ok`: a thin part, and a long way between two poses,
 are where that happens. So `check` with `vary` works out what lies between
 the poses, by building the world at values between them as it builds a
-pose.
+pose, for every two objects that move to each other, whether or not the
+pair is named.
 
 - **Limits.** Where the world is `ok` at one pose and not at the next, or
   the other way, the value between them where it changes is found by
@@ -579,6 +593,35 @@ pose.
   limits, as above, the least of the pair is 0 at the first of them, and
   the report is not `ok`, though every pose is. Where it is `ok`, the two
   only touch, and the least is 0.
+- **The pairs that move.** Every two objects that move to each other are
+  searched so, whether or not a pair is named: the gap of the two is
+  measured at each pose, and each pose where it is least is searched, as
+  for a pair that `gaps` names. An object moves where its body is not the
+  same at every pose that built. Two objects keep their places to each
+  other where neither moves, or where both are built by the same steps at
+  every pose and the turn and move from the place of the one to the place
+  of the other is the same at every pose, as a lid and a window set in it
+  that turn on one hinge; such a pair is not searched. A pair that `gaps`
+  names as two whole objects is searched as that pair, and a pair that a
+  pose lists as `near` is a pair that was asked for. Which objects may
+  move is read from the file at each value before the poses are built: an
+  object whose own fields differ at some value, and, where the parameter
+  is a size the world shares ([sizes that files share](#sizes-that-files-share)),
+  every object taken from a file and every board.
+- **What is told of a pair that nobody named.** A pass between two poses:
+  its two limits, and in `least` its least gap, 0, at the first value at
+  which the two touch, with the points `from` and `to`. Nothing else: such
+  a pair that only comes near, or only touches between two poses, is not
+  told, and one that touches at a pose is not followed to where it first
+  touches.
+- **The part of a board.** In `limits` and in `least`, an object that is a
+  board is named by the step of its solid that meets the other object, as
+  `interferences` name it ([objects that share space](#objects-that-share-space)):
+  `pcb.J2`. Where two objects share space at the place a limit stands for,
+  each step that shares it is named; where they only touch there, and in
+  `least` for a pair whose name is a whole board, the step is the one
+  whose face the point of touch, or the point `from` or `to` on the board,
+  lies on. A name that `gaps` gave with a dot stays as it was given.
 - **How finely.** Each value of `limits` and `least` lies within `within`
   of the place it stands for, and is a whole multiple of `within` or the
   value of a pose, so that it is written as it was built. `vary` takes
@@ -598,9 +641,22 @@ pose.
   most 400 builds: the places that are left when they are spent are
   counted in `unrefined`, and for them the report says what the poses
   say.
-- **What does not change.** A `vary` whose poses are all `ok` and that asks
-  for no gaps, by `gaps` or by `near`, has nothing between its poses to say
-  and reports exactly as before: no `limits`, no `least`, and no `refined`.
+- **How much is searched.** The pairs of which one object may move, and
+  that `gaps` does not name as two whole objects, are measured at the poses
+  at most 1,000 times in all, as many pairs as fit at that many poses: 90
+  pairs at 11 poses, 5 at 200. Where there are more, those whose boxes come
+  nearest at the first pose that built are measured, and `refined` counts
+  the others in `unsearched`; the report says of them what the poses say.
+  A measured pair whose two keep their places to each other is not
+  searched. Where `unrefined` or `unsearched` is there, the work did not
+  search the whole way, and `refined` is in the report though nothing else
+  is found. Measured on the case of the seventh trial of an agent, with 4
+  pairs that move: a `vary` of 11 poses that finds nothing took 28 builds
+  and twice the time of its poses (D176).
+- **What does not change.** A `vary` whose poses are all `ok`, that asks for
+  no gaps, by `gaps` or by `near`, and whose search between the poses finds
+  no pass and leaves no place and no pair unsearched, reports exactly as
+  before: no `limits`, no `least`, and no `refined`.
 - **What is not found.** A pass is found where the poses show the two
   coming near: where the gap is least at a pose beside it. One that they do
   not show is not found: a part that passes through a post between two
@@ -718,6 +774,14 @@ against what is around it.
   part's side. A part without a `height`, or with the
   height 0, has no body: what is to be checked against a shell is given
   one.
+- Each pad with a hole of a part that is placed has a lead on the other
+  side of the board, where the lead stands out of the solder: a solid as
+  wide as the hole, round or the slot the hole is, that reaches the part's
+  `leads` beyond the board's face on that side, 1.5 mm where the board
+  file does not say ([boards](boards.md#the-board-file)). A part that is not
+  placed (`"place": false`) has no leads, nor a part with `"leads": 0`. So
+  the leads under a board are checked against what is below it, as a
+  battery or the floor of a case, whether or not the part has a `height`.
 - The body is then turned and moved by the object's `rotate` and `at`, and
   has the object's `color`, or else the green of a board, `#1f6f43`. The
   parts on it are drawn dark in the command's pictures, on the card, and
@@ -732,7 +796,14 @@ against what is around it.
 - Its faces are named as if steps had made it: the board is `board`
   (`board.start` its bottom, `board.end` its top, `board.side` its edge);
   a hole is its name, or the name of its part and `hole` with its number
-  (`m1.side`, `J1-hole1.side`); a part is its name (`U1.end` its top).
+  (`m1.side`, `J1-hole1.side`); a part is its name (`U1.end` its top); the
+  leads of a part are its name and `leads` (`J2-leads.side`, and
+  `J2-leads.end` the end of a lead away from the board), a copy for each
+  lead after the first (`J2-leads#2` the second).
+- Where a board shares space with another object or touches it, the report
+  names the step of its solid that does: `pcb.J1`, `pcb.J2-leads`
+  ([objects that share space](#objects-that-share-space),
+  [between the poses](#between-the-poses)).
 - The copper is not in the body, and building a world draws none: a world
   with a board builds as fast as its solids do.
 - An error of the board file, a file that is not there, and a footprint
@@ -740,7 +811,7 @@ against what is around it.
   name the file, as for an object from a world file.
 - A report gives such an object its `board`, and the steps as `built`.
   Shared space and nearness are found for it as for any object: a part
-  that stands in a wall is an interference.
+  that stands in a wall is an interference, named by the part.
 - The command for agents reads the board as it reads the world, and so do
   the card and the view of a world: both show the board where it sits,
   and follow the board file as they follow the files a world uses.
@@ -752,9 +823,21 @@ What the solid is, where the list above leaves it open (decided
   of worlds builds them as it builds the steps of any object. The report
   lists them in this order: `board`; the holes of the file, in the order
   of the file; the holes of the footprints, part by part; the parts that
-  have a height, in the order of the file. So a hole that lies under a
-  part of its own footprint is closed by that part, as a peg of the part
-  closes it.
+  have a height, in the order of the file; the leads, part by part in the
+  order of the file. So a hole that lies under a part of its own footprint
+  is closed by that part, as a peg of the part closes it.
+- The leads of a part are an extrusion of the outline of each pad's hole,
+  a circle or a slot turned with its pad, from the middle of the board's
+  thickness to the part's `leads` beyond the board's face away from the
+  part, so that no face of a lead lies in a face of the board; a pad with
+  a hole carries copper and is not cut, so the board is whole where a lead
+  stands in it. The first lead stands at the first of the part's pads with
+  a hole, in the order of the footprint's pads, and each other lead that
+  is the same solid is a copy of it moved to its pad. Where the leads of a
+  part are not all one solid, as a socket with round holes for its pins
+  and slots for its shield, those that are the solid of the first are
+  `J2-leads`, and the others are `J2-leads2`, `J2-leads3`, and so on, in
+  the order of their first pad. The leads are drawn dark, as the parts are.
 - `board` is the file's own outline, drawn exactly: a round corner is a
   round face and a round board one round face, and the faces of its edge
   are named as the sides of a profile are (`board.side.1`, and
@@ -1454,10 +1537,11 @@ theme's colour of an error, as the strip's words have.
     cut faces in the darker tone and the inner floor behind them; the same
     picture from `front` with `"section": { "x": 0 }` is refused in words.
 27. A world of the measured board and a box that stands where its
-    regulator is reports their interference; with the box moved off it,
-    none. The board's report in that world has `board`, one piece, and a
-    volume that is the outline's area times 1.6, less the holes, plus the
-    parts that have a height.
+    regulator is reports their interference, named `pcb.U1`; with the box
+    moved off it, none. The board's report in that world has `board`, one
+    piece, and a volume that is the outline's area times 1.6, less the
+    holes, plus the parts that have a height, plus the leads of its pads
+    with holes.
 28. A `path` of a line and an arc through three points makes the D of a
     shaft with a flat: its area is the circle's less the segment the flat
     cuts off, and its sides are `side.1`, the flat, and `side.2`, the arc.
@@ -1523,14 +1607,16 @@ theme's colour of an error, as the strip's words have.
     `ok`, its limits are `okUntil` before the blade's face touches the post,
     20 − asin(1.75 / 20) = 14.98 degrees, and `okFrom` after it leaves it,
     25.02, each within `within`; and `least` of the pair is 0. With `near`
-    in place of `gaps`, the same.
+    in place of `gaps`, and with neither, the same.
 37. A lid that turns about its hinge past a plug, a rod of radius 2 parallel
     to the hinge and 33 from it: `least` of the two is 33 − 2 −
     sqrt(30² + 2²) = 0.9334 mm, to a ten-thousandth, at 50 − atan(2/30) =
     46.19 degrees, within `within`, where the poses alone give 1.005 at 45;
     and the world is `ok`.
-38. A `vary` whose poses are all `ok` and that asks for no gaps prints the
-    same bytes as before D172.
+38. A `vary` whose poses are all `ok`, that asks for no gaps, and between
+    whose poses the search finds nothing prints the same bytes as before
+    D172, though the lid it moves is searched against the base and the
+    stop.
 39. The lid of a case, a plate 45 by 29 by 1.5 with the round opening of
     its button, hinged along its back above a stop behind it, the side of
     the opening tangent to the stop's side, turned from 90 to 150 degrees:
@@ -1550,6 +1636,38 @@ theme's colour of an error, as the strip's words have.
     less the stop and the two united are each a closed solid. (The kernel as
     published left out 0.95 mm³ of it at 112.3 and 0.19 mm³ at 126, made
     the lid less the stop open at 126, and refused the union at all four.)
+41. A board with a header 8.5 high on it, and a lid hinged above the board
+    so that it sweeps through the header on its way up, varied over three
+    poses that are each `ok`, with nothing named: the report is not `ok`,
+    with an `okUntil` and an `okFrom` that each name `pcb.J2` and the lid,
+    on either side of the way the lid is in the header, and `least` of the
+    two 0 at the first value at which they touch. A window that turns with
+    the lid on the same hinge is not searched against it, and the same
+    `vary` with the header lowered out of the lid's way prints what it
+    printed before D172.
+42. The measured board in a world has a lead under each of its pads with a
+    hole, 1.5 below its bottom: its box reaches 1.5 below the board, its
+    volume is larger by each hole's area times 1.5, and its steps end with
+    the leads of its socket, its button, and its header, the socket's two
+    sizes of slot as two steps. With `"leads": 3` on the header its leads
+    reach 3 below the board, and with `"leads": 0` it has none; the leads of
+    a part on the bottom stand above the board; a part that is not placed
+    has none; and `leads` on a part without a pad with a hole, on one that
+    is not placed, and below 0, are errors of the file at the part's
+    `leads`. A box under the board, 1 below it, shares space with the
+    header's leads: `pcb.J2-leads`.
+43. A box that two parts of the measured board stand into is two
+    interferences, `pcb.C1` and `pcb.U1`, whose volumes are what each part
+    stands into it; a limit of a box that slides down onto a part names
+    the part, also where the two only touch at the limit's other side; and
+    `least` of a pair named as the box and `pcb` names the part its point
+    lies on.
+44. A box that slides past posts it never touches: varied over 200 poses
+    past six posts, five of its pairs are measured and `refined` says
+    `unsearched` 1; over 11 poses past 30 posts with `"within": 0.01`, the
+    400 builds are spent and `refined` counts in `unrefined` the places
+    that were left. In both the report is `ok` and has `refined`, though
+    nothing else was found.
 
 ## Verification
 
@@ -1703,6 +1821,21 @@ theme's colour of an error, as the strip's words have.
   stop of criterion 39 share at every degree from 0 to 150, and the four
   results of the two at every tenth of a degree from 95 to 145, against the
   volume worked out by integration.
+- Unit tests of the search between poses with the world replaced (D176): a
+  pair that nobody named whose pass is told with its limits and its least,
+  and one that only comes near or only touches, of which nothing is told;
+  and which two objects keep their places to each other, by what they are
+  made of and where they stand at each pose.
+- Tests of the command in a fixture folder (D176): criteria 36 and 38 as
+  they now read, 41, 43, and 44; and with the engine's module and the
+  libraries of boards loaded, criteria 27 and 42, the steps of the leads
+  apart from the engine (`basehalfBoardSolid.test.ts`), and the errors of
+  `leads` in the reader.
+- Measured on 2026-11-29 on one machine (see D176 for the numbers): the
+  case of the seventh trial of an agent, closed, opened to its stop over 13
+  poses, and with its hinge moved through the header over 3 poses, and
+  criterion 30, each before and after the search of every pair that
+  moves.
 
 ## Unresolved
 

@@ -12,12 +12,15 @@ board written out as a KiCad board with its project; and the fourth part,
 D167: copper areas, poured after routing; and D169: the least gap between
 two holes, `holeGap`; and D171: the lines printed beside the parts as a
 factory prints them, `silkWidth`, a footprint file's own name in
-`parts.csv`, and a light's cathode as its pad 1)
+`parts.csv`, and a light's cathode as its pad 1; and D176: the leads of a
+part's pads with holes, `leads`, which stand out under the board in a
+world)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
 [D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
 [D169](../decisions.md#d169--two-holes-of-a-board-keep-a-least-distance-between-their-walls-new-2026-11-29),
-[D171](../decisions.md#d171--the-lines-printed-on-a-board-are-what-a-factory-prints-and-a-lights-cathode-is-its-pad-1-new-2026-11-29)
+[D171](../decisions.md#d171--the-lines-printed-on-a-board-are-what-a-factory-prints-and-a-lights-cathode-is-its-pad-1-new-2026-11-29),
+[D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -185,8 +188,8 @@ cathode ([a light's mark](#a-lights-mark)).
   to the clock seen from the top), `side` (`top`, the default, or
   `bottom`), `value` (what is printed in the list of parts: `10uF`), `part`
   (the maker's number, for buying it), `height` (of its body above the
-  board, for a world), `body`, `pins`, which gives names to the numbers of
-  its footprint's pads, and `place`.
+  board, for a world), `body`, `leads`, `pins`, which gives names to the
+  numbers of its footprint's pads, and `place`.
 - `body` is the part's own body seen from the top, for a part with a
   `height`: its width along `x` and its depth along `y` in the footprint's
   directions, `[5, 2.5]`, about the footprint's origin, or
@@ -196,6 +199,15 @@ cathode ([a light's mark](#a-lights-mark)).
   in a world ([a board in a world](worlds.md#a-board-in-a-world)) and
   nothing of the board: the place a part takes, which the check of parts
   tests, is its footprint's.
+- `leads` is how far the leads of a part's pads with holes stand out of
+  the board on the side away from the part, in millimetres: 1.5 where it
+  is left out, the most that IPC J-STD-001 lets a lead stand out on a
+  board of class 3 (D176), and 0 for none. A lead that is not cut after
+  soldering, as the tail of a pin header, is given from the part's
+  drawing: the tail's length less the board's `thickness`. Like `body`, it
+  changes what stands in a world and nothing of the board. A part without
+  a pad with a hole has no leads, nor a part that is not placed, and
+  `leads` on either is an error.
 - `"place": false` says that nothing is put on the part's pads: a pad to
   test at, a place left empty. The part has its pads and its copper as every
   part has, it gets no paste, and neither `parts.csv` nor `positions.csv`
@@ -244,8 +256,9 @@ cathode ([a light's mark](#a-lights-mark)).
 Errors of the file are as a world file's: what is not JSON, a field the
 format does not have, a value of the wrong kind, a name used twice, a pin
 that names no part or no pad of its part, a pin in two nets, a pin in a net
-and in `open`, a net of one pin, a footprint the library does not have, a
-name of a footprint that is not read whole
+and in `open`, a net of one pin, `leads` on a part that has no leads, a
+footprint the library does not have, a name of a footprint that is not
+read whole
 ([footprints by name](#footprints-by-name)), and a footprint file that is
 not there, cannot be read, or holds what a board of this version does not
 ([footprints from KiCad files](#footprints-from-kicad-files)), and of a
@@ -1698,7 +1711,9 @@ world's card and in the world view
   ([a board in a world](worlds.md#a-board-in-a-world)) is made in
   `platform/basehalfBoards/common/basehalfBoardSolid.ts`, as the steps of
   a world file, from the file and its layout alone: no library is asked
-  but the one of footprints, and no copper is drawn, pours neither.
+  but the one of footprints, and no copper is drawn, pours neither. The
+  leads of the parts under the board are steps of it too, from the holes
+  of the parts' pads and their `leads` (D176).
 
 ## Limits
 
@@ -1854,8 +1869,9 @@ world's card and in the world view
   hole, and with the network's functions replaced by ones that fail, in
   Node and in what a worker of a window has: criteria 1, 2, 3, and 6.
 - Unit tests of the steps that make a board's solid, with footprints
-  written by hand; the solid itself is tested with the world engine
-  ([worlds](worlds.md#verification)).
+  written by hand, the leads of a part on either side among them, and of
+  the errors of `leads`; the solid itself is tested with the world engine
+  ([worlds](worlds.md#verification), criterion 42 there).
 - A test of the command in a folder of its own, which reads the Gerber and
   drill files back with a reader of its own: criteria 5 and 13.
 - Unit tests of the window's side without the engine's libraries, on a

@@ -418,7 +418,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	private readPart(node: Node, path: string, names: Set<string>, pinsOfPart: Map<string, IPartPins | undefined>): IBaseHalfBoardPart | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'body', 'pins', 'place', 'model']);
+		const fields = this.fields(node, path, ['name', 'footprint', 'at', 'rotate', 'side', 'value', 'part', 'height', 'body', 'leads', 'pins', 'place', 'model']);
 		if (!fields) {
 			return undefined;
 		}
@@ -488,6 +488,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 				placed = placeNode.value;
 			}
 		}
+		const leads = this.readLeads(fields.get('leads'), path, footprint, placed);
 
 		const pins = new Map<string, string>();
 		const pinsNode = fields.get('pins');
@@ -540,7 +541,32 @@ class BoardReader extends BaseHalfWorldFileReader {
 			return undefined;
 		}
 		pinsOfPart.set(name, { pads: padNumbers, names: pins });
-		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, ...body ? { body } : {}, pins, placed, model };
+		return { name, line: this.lineAt(node.offset), path, footprintName, footprint, at, rotate, side, value, part: partNumber, height, ...body ? { body } : {}, ...leads !== undefined ? { leads } : {}, pins, placed, model };
+	}
+
+	/**
+	 * How far the leads of a part's pads with holes stand out of the board, in
+	 * a world (D176): a number, not less than 0, for a part that has a pad with
+	 * a hole and is placed.
+	 */
+	private readLeads(node: Node | undefined, path: string, footprint: IBaseHalfBoardFootprint | undefined, placed: boolean): number | undefined {
+		if (!node) {
+			return undefined;
+		}
+		const leads = this.number(node, `${path}.leads`);
+		if (leads === undefined) {
+			return undefined;
+		}
+		if (leads < 0) {
+			return this.fail(`${path}.leads`, node, `"leads" is how far the part's leads stand out of the board, not less than 0; it is ${leads}.`);
+		}
+		if (footprint && !footprint.pads.some(pad => pad.drill)) {
+			return this.fail(`${path}.leads`, node, '"leads" is how far the leads of the part\'s pads with holes stand out of the board, and its footprint has no pad with a hole.');
+		}
+		if (!placed) {
+			return this.fail(`${path}.leads`, node, 'A part that is not placed has no leads: nothing is put on its pads.');
+		}
+		return leads;
 	}
 
 	/** The body of a part that the file gives: `[width, depth]`, or `size` with where its middle is from the footprint's origin. */

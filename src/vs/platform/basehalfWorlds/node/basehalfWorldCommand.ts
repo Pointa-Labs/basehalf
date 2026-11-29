@@ -9,11 +9,12 @@ import { isAbsolute, resolve } from '../../../base/common/path.js';
 import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
 import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
-import { BaseHalfWorldBuilder, BaseHalfWorldGapError, baseHalfWorldMass, baseHalfWorldReport, IBaseHalfWorldBuild, IBaseHalfWorldNear } from '../common/basehalfWorldBuilder.js';
+import { BaseHalfWorldBuilder, BaseHalfWorldGapError, IBaseHalfWorldBuild, IBaseHalfWorldNear } from '../common/basehalfWorldBuilder.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, IBaseHalfWorld, IBaseHalfWorldFileError, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
-import { baseHalfWorldMotionWithin, findBaseHalfWorldMotion, IBaseHalfWorldMotionGap, IBaseHalfWorldMotionPair, IBaseHalfWorldMotionWrong } from '../common/basehalfWorldMotion.js';
+import { BASEHALF_WORLD_MOTION_MOST_GAPS, baseHalfWorldKeepPlaces, baseHalfWorldMotionWithin, findBaseHalfWorldMotion, IBaseHalfWorldMotionGap, IBaseHalfWorldMotionPair, IBaseHalfWorldMotionStanding, IBaseHalfWorldMotionWrong } from '../common/basehalfWorldMotion.js';
+import { baseHalfWorldMass, baseHalfWorldNameAt, baseHalfWorldNamedInterferences, baseHalfWorldNamedPairs, baseHalfWorldReport } from '../common/basehalfWorldReport.js';
 import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, BASEHALF_WORLD_PICTURE_SHARED, baseHalfWorldColor, encodeBaseHalfWorldStl } from '../common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, baseHalfWorldMeshPart, baseHalfWorldPictureBodies, drawBaseHalfWorldPicture, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
@@ -359,19 +360,36 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 					throw error;
 				}
 			};
+			const values = Array.from({ length: vary.steps }, (_, index) => Number((vary.from + (vary.to - vary.from) * index / (vary.steps - 1)).toFixed(9)));
+			const order = reading.world.objects.map(object => object.name);
+			// The objects that may stand otherwise at another value (docs/specs/worlds.md, "Between the poses"): those whose own
+			// fields the parameter changes, and, where it is a size the world shares, every object from a file and every board.
+			const forms = new Map<string, Set<string>>();
+			for (const value of values) {
+				for (const object of readBaseHalfWorld(text, { set: new Map([...(request.set ?? []), [vary.name, value]]), shared }).world?.objects ?? []) {
+					forms.set(object.name, (forms.get(object.name) ?? new Set()).add(JSON.stringify(object)));
+				}
+			}
+			const sharedVaried = reading.world.sharedParameters?.has(vary.name) === true;
+			const mayMove = new Set(reading.world.objects.filter(object => (forms.get(object.name)?.size ?? 2) > 1 || (sharedVaried && (object.source !== undefined || object.board !== undefined))).map(object => object.name));
+			// Each pair of which one may move is measured at every pose, unless `gaps` names the two whole objects.
+			const namedWhole = (a: string, b: string) => (request.gaps ?? []).some(([one, other]) => (one === a && other === b) || (one === b && other === a));
+			let moving = order.flatMap((a, at) => order.slice(at + 1).filter(b => (mayMove.has(a) || mayMove.has(b)) && !namedWhole(a, b)).map(b => ({ a, b })));
+			let unsearched = 0;
 			const poses: object[] = [];
 			// What the search between the poses starts from: each pose as it was built.
-			const seen: { readonly value: number; readonly built: boolean; readonly ok: boolean; readonly wrong: IBaseHalfWorldMotionWrong; readonly gaps: readonly (IBaseHalfWorldMotionGap | undefined)[]; readonly near: readonly IBaseHalfWorldNear[] }[] = [];
+			const seen: { readonly value: number; readonly built: boolean; readonly ok: boolean; readonly wrong: IBaseHalfWorldMotionWrong; readonly gaps: readonly (IBaseHalfWorldMotionGap | undefined)[]; readonly near: readonly IBaseHalfWorldNear[]; readonly moving: readonly (IBaseHalfWorldMotionGap | undefined)[] }[] = [];
 			// The body of each object at each pose: one that is the same body at every pose does not move.
 			const bodies = new Map<string, Set<number | undefined>>();
+			// Where each object stands at each pose that built.
+			const standings: Map<string, IBaseHalfWorldMotionStanding | undefined>[] = [];
 			let everywhere = report.ok;
-			for (let index = 0; index < vary.steps; index++) {
-				const value = Number((vary.from + (vary.to - vary.from) * index / (vary.steps - 1)).toFixed(9));
+			for (const value of values) {
 				const built = await buildAt(value);
 				if (!built.pose) {
 					everywhere = false;
 					poses.push({ [vary.name]: value, ok: false, errors: built.errors });
-					seen.push({ value, built: false, ok: false, wrong: { interferences: [], failed: built.errors.map(error => `${error.path}: ${error.message}`) }, gaps: [], near: [] });
+					seen.push({ value, built: false, ok: false, wrong: { interferences: [], failed: built.errors.map(error => `${error.path}: ${error.message}`) }, gaps: [], near: [], moving: [] });
 					continue;
 				}
 				const pose = built.pose;
@@ -379,14 +397,28 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 					const body = pose.objects.find(each => each.name === object.name)?.body;
 					bodies.set(object.name, (bodies.get(object.name) ?? new Set()).add(body));
 				}
+				standings.push(new Map(pose.objects.map(object => [object.name, builder.standing(object)])));
+				// The pairs that may move are measured at most BASEHALF_WORLD_MOTION_MOST_GAPS times in all: those whose boxes come
+				// nearest at the first pose that built, and the others are counted as not searched.
+				if (standings.length === 1 && moving.length * vary.steps > BASEHALF_WORLD_MOTION_MOST_GAPS) {
+					const box = (name: string) => pose.objects.find(object => object.name === name)?.bounds;
+					const apart = ({ a, b }: { readonly a: string; readonly b: string }) => {
+						const one = box(a), other = box(b);
+						return one && other ? Math.hypot(...[0, 1, 2].map(axis => Math.max(0, one.min[axis] - other.max[axis], other.min[axis] - one.max[axis]))) : Infinity;
+					};
+					const kept = Math.floor(BASEHALF_WORLD_MOTION_MOST_GAPS / vary.steps);
+					const nearest = new Set([...moving].sort((one, other) => apart(one) - apart(other)).slice(0, kept));
+					unsearched = moving.length - kept;
+					moving = moving.filter(pair => nearest.has(pair));
+				}
 				const found = builder.interferences(pose);
-				const interferences = found.map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
+				const interferences = baseHalfWorldNamedInterferences(pose, builder, found).map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
 				const failed = baseHalfWorldFailed(pose);
-				const ok = pose.ok && interferences.length === 0;
+				const ok = pose.ok && found.length === 0;
 				everywhere = everywhere && ok;
 				const near = request.near !== undefined ? builder.near(pose, request.near) : [];
 				const gaps = (request.gaps ?? []).map(([a, b]) => measured(pose, a, b));
-				seen.push({ value, built: true, ok, wrong: { interferences: found.map(({ a, b }) => ({ a, b })), failed }, gaps, near });
+				seen.push({ value, built: true, ok, wrong: { interferences: found.map(({ a, b }) => ({ a, b })), failed }, gaps, near, moving: moving.map(({ a, b }) => measured(pose, a, b)) });
 				poses.push({
 					[vary.name]: value, ok, interferences,
 					// The middle of the world's mass moves with a part that moves.
@@ -398,21 +430,30 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				});
 			}
 			// What lies between the poses (docs/specs/worlds.md, "Between the poses"): the pairs whose least is asked are those
-			// of `gaps`, and the pairs of objects that a pose lists as near, in the order of the file, each once.
-			const order = reading.world.objects.map(object => object.name);
+			// of `gaps`, and the pairs of objects that a pose lists as near, in the order of the file, each once; every other
+			// pair that moves to each other is searched for a pass alone.
 			const listed = [...new Map(seen.flatMap(pose => pose.near).map(pair => [`${pair.a}\n${pair.b}`, pair])).values()]
 				.sort((one, other) => order.indexOf(one.a) - order.indexOf(other.a) || order.indexOf(one.b) - order.indexOf(other.b))
-				.filter(pair => !(request.gaps ?? []).some(([a, b]) => (a === pair.a && b === pair.b) || (a === pair.b && b === pair.a)));
+				.filter(pair => !namedWhole(pair.a, pair.b));
 			const objectOf = (name: string) => name.split('.')[0];
 			const moves = (name: string) => (bodies.get(objectOf(name))?.size ?? 2) !== 1 || bodies.get(objectOf(name))!.has(undefined);
 			const gapsAt = (index: number) => seen.map(pose => pose.gaps[index]);
+			// A measured pair of which neither moves, or whose two move together, is no pair that moves.
+			const movingAt = new Map<string, number>();
+			moving.forEach(({ a, b }, at) => {
+				if ((moves(a) || moves(b)) && !baseHalfWorldKeepPlaces(standings, a, b)) {
+					movingAt.set(`${a}\n${b}`, at);
+				}
+			});
+			const sampled = (a: string, b: string) => movingAt.get(`${a}\n${b}`);
 			const pairs: IBaseHalfWorldMotionPair[] = [
 				...(request.gaps ?? []).map(([a, b], index) => ({
 					a, b,
 					// Two faces of one object are as far apart all the way where they are so at every pose: the object only moves.
 					still: (!moves(a) && !moves(b)) || (objectOf(a) === objectOf(b) && gapsAt(index).every(gap => gap !== undefined && Math.abs(gap.distance - gapsAt(index)[0]!.distance) <= 1e-6))
 				})),
-				...listed.map(pair => ({ a: pair.a, b: pair.b, still: !moves(pair.a) && !moves(pair.b) }))
+				...listed.map(pair => ({ a: pair.a, b: pair.b, still: sampled(pair.a, pair.b) === undefined && !moves(pair.a) && !moves(pair.b) })),
+				...moving.filter(pair => sampled(pair.a, pair.b) !== undefined && !listed.some(each => each.a === pair.a && each.b === pair.b)).map(pair => ({ a: pair.a, b: pair.b, still: false, asked: false }))
 			];
 			const within = vary.within ?? baseHalfWorldMotionWithin(vary.from, vary.to);
 			const motion = await findBaseHalfWorldMotion({
@@ -420,13 +461,23 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				pairs,
 				poses: seen.map(pose => ({
 					value: pose.value, ok: pose.ok, wrong: pose.wrong,
-					gaps: [
-						...pose.gaps,
-						// A pair of objects that a pose does not list is at least as far apart as was asked, unless the two share
-						// space; at a value where the file cannot be read, nothing is known of it.
-						...listed.map(pair => !pose.built ? undefined : pose.near.find(each => each.a === pair.a && each.b === pair.b)?.distance
-							?? (pose.wrong.interferences.some(each => each.a === pair.a && each.b === pair.b) ? 0 : request.near!))
-					]
+					// At a value where the file cannot be read, nothing is known of a pair. A pair of `gaps` was measured at the
+					// pose, and so was a pair that moves. A pair of objects that a pose does not list is at least as far apart as
+					// was asked, unless the two share space.
+					gaps: pairs.map((pair, index) => {
+						const at = sampled(pair.a, pair.b);
+						if (!pose.built) {
+							return undefined;
+						}
+						if (index < (request.gaps ?? []).length) {
+							return pose.gaps[index];
+						}
+						if (at !== undefined) {
+							return pose.moving[at];
+						}
+						return pose.near.find(each => each.a === pair.a && each.b === pair.b)?.distance
+							?? (pose.wrong.interferences.some(each => each.a === pair.a && each.b === pair.b) ? 0 : request.near!);
+					})
 				}))
 			}, async (value, ask) => {
 				const built = await buildAt(value);
@@ -442,26 +493,40 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			});
 			const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
 			const ok = everywhere && motion.passes === 0;
+			// Where one of two objects is a board, the report names the step of its solid that meets the other (D176): for a
+			// limit, at the value where what is wrong was found, and for a least, at its value by the point on the board.
+			const boards = new Set([...reading.world.objects, ...build.objects].filter(object => object.board !== undefined).map(object => object.name));
+			const hasBoard = (names: readonly string[]) => names.some(name => boards.has(name));
+			const limits: object[] = [];
+			for (const limit of motion.limits) {
+				let interferences: readonly { readonly a: string; readonly b: string }[] = limit.wrong.interferences;
+				if (hasBoard(interferences.flatMap(({ a, b }) => [a, b]))) {
+					const built = await buildAt(limit.wrongAt);
+					interferences = built.pose ? baseHalfWorldNamedPairs(built.pose, builder, interferences) : interferences;
+				}
+				limits.push({ [limit.ok === 'until' ? 'okUntil' : 'okFrom']: limit.value, interferences, ...(limit.wrong.failed.length > 0 ? { failed: limit.wrong.failed } : {}) });
+			}
+			const least: object[] = [];
+			for (const each of motion.least) {
+				let { a, b } = pairs[each.pair];
+				if (each.gap && hasBoard([a, b])) {
+					const built = await buildAt(each.value);
+					if (built.pose) {
+						[a, b] = [baseHalfWorldNameAt(built.pose, builder, a, each.gap.from), baseHalfWorldNameAt(built.pose, builder, b, each.gap.to)];
+					}
+				}
+				least.push({ a, b, distance: round(each.distance), [vary.name]: each.value, ...(each.gap ? { from: each.gap.from.map(round), to: each.gap.to.map(round) } : {}) });
+			}
 			return {
 				exitCode: ok ? 0 : 1,
 				output: {
 					...report, ok, poses,
-					...(motion.limits.length > 0 ? {
-						limits: motion.limits.map(limit => ({
-							[limit.ok === 'until' ? 'okUntil' : 'okFrom']: limit.value,
-							interferences: limit.wrong.interferences,
-							...(limit.wrong.failed.length > 0 ? { failed: limit.wrong.failed } : {})
-						}))
-					} : {}),
-					...(motion.least.length > 0 ? {
-						least: motion.least.map(least => ({
-							a: pairs[least.pair].a, b: pairs[least.pair].b, distance: round(least.distance), [vary.name]: least.value,
-							...(least.gap ? { from: least.gap.from.map(round), to: least.gap.to.map(round) } : {})
-						}))
-					} : {}),
-					// How finely and in how many builds, where anything lies between the poses to be said.
-					...(motion.limits.length > 0 || motion.least.length > 0 ? {
-						refined: { within, builds: motion.builds, ...(motion.unrefined > 0 ? { unrefined: motion.unrefined } : {}) }
+					...(limits.length > 0 ? { limits } : {}),
+					...(least.length > 0 ? { least } : {}),
+					// How finely and in how many builds, where anything lies between the poses to be said, and where the work did
+					// not search the whole way.
+					...(limits.length > 0 || least.length > 0 || motion.unrefined > 0 || unsearched > 0 ? {
+						refined: { within, builds: motion.builds, ...(motion.unrefined > 0 ? { unrefined: motion.unrefined } : {}), ...(unsearched > 0 ? { unsearched } : {}) }
 					} : {})
 				}
 			};

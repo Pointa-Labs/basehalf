@@ -11,8 +11,10 @@ import { BaseHalfWorldVec3 } from './basehalfWorldFormat.js';
  * halving, and where two objects come to share space, where they touch; and
  * the least gap of each pair along the way, found by golden sections about
  * each pose where it is least, with the passes of one thing through another
- * that the searches meet. The world is built through one function of the
- * value, so that the searches hold apart from the engine.
+ * that the searches meet. A pair that nobody asked about, two objects that
+ * move to each other (D176), is searched in the same way, and of it only a
+ * pass is told. The world is built through one function of the value, so
+ * that the searches hold apart from the engine.
  */
 
 /** Two things nearer than this, in millimetres, touch. */
@@ -20,6 +22,13 @@ export const BASEHALF_WORLD_TOUCH = 1e-6;
 
 /** The most builds that the work between the poses of one `vary` takes. */
 export const BASEHALF_WORLD_MOTION_MOST_BUILDS = 400;
+
+/**
+ * The most gaps that are measured at the poses of one `vary` for the pairs
+ * that move and that nobody named, so that they can be searched (D176): as
+ * many pairs as fit at that many poses.
+ */
+export const BASEHALF_WORLD_MOTION_MOST_GAPS = 1000;
 
 /** Two gaps of the poses that differ by less than this, in millimetres, are one. */
 const SAME_GAP = 1e-6;
@@ -68,10 +77,19 @@ export interface IBaseHalfWorldMotionLook {
 /** The world along the way: it is built at a value and says what is asked. Each call is one build. */
 export type BaseHalfWorldMotionBuild = (value: number, ask: IBaseHalfWorldMotionAsk) => Promise<IBaseHalfWorldMotionLook>;
 
-/** A pair whose least gap along the way is asked: two things as `gaps` names them, or two objects that `near` listed. */
+/**
+ * A pair that is searched along the way: two things as `gaps` names them, two
+ * objects that `near` listed, or two objects that move to each other.
+ */
 export interface IBaseHalfWorldMotionPair extends IBaseHalfWorldMotionNames {
 	/** Whether the gap of the two is the same all the way, as for two objects of which neither moves. */
 	readonly still: boolean;
+	/**
+	 * Whether the least of the pair was asked for, by `gaps` or `near`; so it
+	 * is where this is left out. Of a pair that nobody asked about, the least
+	 * is told only where the two pass through each other between two poses.
+	 */
+	readonly asked?: boolean;
 }
 
 /** A pose as it was built. */
@@ -95,6 +113,8 @@ export interface IBaseHalfWorldMotionLimit {
 	readonly ok: 'until' | 'from';
 	/** What is wrong on the other side of the value, within `within` of it. */
 	readonly wrong: IBaseHalfWorldMotionWrong;
+	/** The value at which `wrong` was found. */
+	readonly wrongAt: number;
 }
 
 /** The least gap of a pair along the way, and the value it is least at. */
@@ -111,7 +131,11 @@ export interface IBaseHalfWorldMotionLeast {
 export interface IBaseHalfWorldMotion {
 	/** The limits, in the order of the way. */
 	readonly limits: readonly IBaseHalfWorldMotionLimit[];
-	/** The least of each pair whose gap is known at a pose, in the order of the pairs. */
+	/**
+	 * The least of each pair that was asked for and whose gap is known at a
+	 * pose, and of each other pair that passes through another between two
+	 * poses, in the order of the pairs.
+	 */
 	readonly least: readonly IBaseHalfWorldMotionLeast[];
 	/** How many times two things pass through each other between two poses that are both ok. */
 	readonly passes: number;
@@ -131,6 +155,41 @@ export interface IBaseHalfWorldMotionWay {
 	readonly within: number;
 	/** The most builds the work may take; by default `BASEHALF_WORLD_MOTION_MOST_BUILDS`. */
 	readonly most?: number;
+}
+
+/**
+ * Where an object stands at a pose: what its body was built from, as a text
+ * that is the same for the same body before it was placed, and the turning
+ * and moving that put it there, as the twelve numbers of a matrix by rows.
+ */
+export interface IBaseHalfWorldMotionStanding {
+	readonly made: string;
+	readonly matrix: readonly number[];
+}
+
+/**
+ * Whether two objects keep their places to each other at every pose that
+ * built (docs/specs/worlds.md, "Between the poses"): each is made the same
+ * at every one, and the turn and move from where the one stands to where the
+ * other does is the same at every one. Two that do are not searched.
+ */
+export function baseHalfWorldKeepPlaces(standings: readonly ReadonlyMap<string, IBaseHalfWorldMotionStanding | undefined>[], a: string, b: string): boolean {
+	// The first's matrix undone and the second's done, by rows: for [R1 | t1] and [R2 | t2], [T R2 | T (t2 - t1)], T the transpose of R1.
+	const between = (one: readonly number[], other: readonly number[]) => [0, 1, 2].flatMap(row => [0, 1, 2, 3].map(column =>
+		[0, 1, 2].reduce((sum, k) => sum + one[k * 4 + row] * (other[k * 4 + column] - (column === 3 ? one[k * 4 + 3] : 0)), 0)));
+	let first: { readonly a: string; readonly b: string; readonly between: readonly number[] } | undefined;
+	for (const standing of standings) {
+		const one = standing.get(a), other = standing.get(b);
+		if (!one || !other) {
+			return false;
+		}
+		const now = { a: one.made, b: other.made, between: between(one.matrix, other.matrix) };
+		first ??= now;
+		if (now.a !== first.a || now.b !== first.b || now.between.some((value, index) => Math.abs(value - first!.between[index]) > 1e-7)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 /**
@@ -201,6 +260,8 @@ class MotionSearch {
 	private readonly limits: IBaseHalfWorldMotionLimit[] = [];
 	/** The ways between two poses, by the place of the first, on which a pass was told. */
 	private readonly passed = new Set<number>();
+	/** The pairs, by their place, that pass through each other on some way, each with where the two first touch. */
+	private readonly passing = new Map<number, IBaseHalfWorldMotionLeast>();
 	private readonly most: number;
 	private builds = 0;
 	private unrefined = 0;
@@ -320,7 +381,7 @@ class MotionSearch {
 				const atGood = sharing.length > 0 ? await this.look(good.value, false, sharing) : undefined;
 				const apart = sharing.filter(pair => (atGood?.gap(pair)?.distance ?? 0) > BASEHALF_WORLD_TOUCH);
 				const [ok, notOk] = await this.halve(good.value, bad.value, this.clear(apart));
-				this.limits.push({ value: ok, ok: poses[index].ok ? 'until' : 'from', wrong: await this.wrongAt(notOk, apart) });
+				this.limits.push({ value: ok, ok: poses[index].ok ? 'until' : 'from', wrong: await this.wrongAt(notOk, apart), wrongAt: notOk });
 			} catch (error) {
 				if (!(error instanceof Spent)) {
 					throw error;
@@ -379,9 +440,9 @@ class MotionSearch {
 			if (pairs[index].still) {
 				continue;
 			}
-			// Two that touch at a pose: the least is 0, where they first touch.
+			// Two that touch at a pose: the least is 0, where they first touch; that is asked only of a pair that was asked for.
 			const touch = samples.findIndex(sample => sample.distance <= BASEHALF_WORLD_TOUCH);
-			if (touch > 0) {
+			if (touch > 0 && pairs[index].asked !== false) {
 				try {
 					const apart = async (value: number) => distanceOf((await this.look(value, false, [pairs[index]])).gap(pairs[index])) > BASEHALF_WORLD_TOUCH;
 					const [, first] = await this.halve(samples[touch - 1].value, samples[touch].value, apart);
@@ -411,6 +472,12 @@ class MotionSearch {
 				least[valley.pair] = found;
 			}
 		}
+		// Of a pair that nobody asked about, only a pass is told: where the two first touch on their way through each other.
+		least.forEach((_each, index) => {
+			if (pairs[index].asked === false) {
+				least[index] = this.passing.get(index);
+			}
+		});
 		// A least is told with the points where the two are that near.
 		for (const [index, each] of least.entries()) {
 			if (each && !each.gap) {
@@ -515,13 +582,18 @@ class MotionSearch {
 			const middle = Math.min(Math.max(this.onGrid((firstTouch + lastTouch) / 2), Math.min(firstTouch, lastTouch)), Math.max(firstTouch, lastTouch));
 			const deep = await this.look(middle, true, [pair]);
 			const first = (await this.look(firstTouch, false, [pair])).gap(pair);
+			const touched: IBaseHalfWorldMotionLeast = { pair: touch.pair, value: firstTouch, distance: distanceOf(first), gap: first };
 			if (deep.ok === false) {
 				this.passed.add(index);
+				const before = this.passing.get(touch.pair);
+				if (!before || this.isBefore(firstTouch, before.value)) {
+					this.passing.set(touch.pair, touched);
+				}
 				this.passes++;
 				const wrong = deep.wrong ?? NOTHING_WRONG;
-				this.limits.push({ value: okUntil, ok: 'until', wrong }, { value: okFrom, ok: 'from', wrong });
+				this.limits.push({ value: okUntil, ok: 'until', wrong, wrongAt: middle }, { value: okFrom, ok: 'from', wrong, wrongAt: middle });
 			}
-			return { pair: touch.pair, value: firstTouch, distance: distanceOf(first), gap: first };
+			return touched;
 		} catch (error) {
 			if (!(error instanceof Spent)) {
 				throw error;

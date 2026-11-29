@@ -133,4 +133,58 @@ suite('BaseHalf boards: a board as the steps of a solid (D162)', () => {
 		assert.deepStrictEqual(readBaseHalfBoardForWorld('{\n"board": 1,\n"outline": { "rect": [10, 10] },\n"parts": [ { "name": "U1", "footprint": "bga999", "at": [0, 0] } ]\n}', testFootprints), { problem: 'has an error on line 4: The library of footprints reads no footprint named "bga999".' });
 		assert.deepStrictEqual(readBaseHalfBoardForWorld('{ "board": 1,', testFootprints), { problem: 'has an error on line 1: The file is not JSON: the name of a field is expected, in quotes.' });
 	});
+
+	test('each pad with a hole of a part that is placed has a lead on the far side of the board, the leads of one size one step with a copy for each (D176)', () => {
+		// Two round holes of 1 and a slot of 0.6 by 1.5, as a footprint file gives one, and a pad without a hole.
+		const pad = (pin: string, at: readonly [number, number], drill: readonly [number, number] | undefined) => ({ pin, at, size: [1.5, 2] as const, round: 0, rotate: 0, drill, corners: undefined });
+		const slotted = (name: string) => name === 'slotted'
+			? { pads: [pad('1', [-2, 0], [1, 1]), pad('2', [2, 0], [1, 1]), pad('3', [0, 3], [0.6, 1.5]), pad('4', [0, -3], undefined)], holes: [], lines: [], body: undefined, overEdge: false }
+			: testFootprints(name);
+		const reading = readBaseHalfBoard(`{
+			"board": 1,
+			"outline": { "rect": [30, 20] },
+			"thickness": 1.2,
+			"parts": [
+				{ "name": "J1", "footprint": "pinrow2", "at": [-10, 0], "height": 8.5 },
+				{ "name": "J2", "footprint": "pinrow2", "at": [10, 5], "side": "bottom", "leads": 2.5 },
+				{ "name": "J3", "footprint": "slotted", "at": [0, 0], "rotate": 90 },
+				{ "name": "J4", "footprint": "pinrow2", "at": [10, -5], "leads": 0 },
+				{ "name": "J5", "footprint": "pinrow2", "at": [-10, -6], "place": false },
+				{ "name": "R1", "footprint": "0603", "at": [-10, 6] }
+			]
+		}`, slotted);
+		assert.deepStrictEqual(reading.errors, undefined);
+		const made = baseHalfBoardSolidSteps(reading.board!);
+		assert.deepStrictEqual(made.map(step => [step.name, step.do, step.path]), [
+			['board', 'extrude', 'outline'],
+			['J1', 'extrude', 'parts[0]'],
+			['J1-leads', 'extrude', 'parts[0].footprint'],
+			['J2-leads', 'extrude', 'parts[1].footprint'],
+			['J3-leads', 'extrude', 'parts[2].footprint'],
+			['J3-leads2', 'extrude', 'parts[2].footprint']
+		]);
+		const lead = (name: string) => {
+			const step = made.find(each => each.name === name)!;
+			return step.do === 'extrude' ? [step.plane.origin, step.plane.normal, step.span, step.profile, step.copies.map(copy => copy.move)] : undefined;
+		};
+		// Under the board for a part on the top, from the middle of the board down 1.5; a copy for the second pin.
+		assert.deepStrictEqual(lead('J1-leads'), [[-11.27, 0, 0], [0, 0, -1], [-0.6, 1.5], { kind: 'circle', radius: 0.5, center: [0, 0] }, [[2.54, 0, 0]]]);
+		// Over the board for a part on the bottom, its own length; mirrored from left to right, its pin 1 is on the right.
+		assert.deepStrictEqual(lead('J2-leads'), [[11.27, 5, 1.2], [0, 0, 1], [-0.6, 2.5], { kind: 'circle', radius: 0.5, center: [0, 0] }, [[-2.54, 0, 0]]]);
+		// The round holes are one step and the slot another, turned with its part: its long side, along y in the footprint, lies along -x.
+		const [round, slot] = [lead('J3-leads'), made.find(each => each.name === 'J3-leads2')!];
+		assert.deepStrictEqual(round, [[0, -2, 0], [0, 0, -1], [-0.6, 1.5], { kind: 'circle', radius: 0.5, center: [0, 0] }, [[0, 4, 0]]]);
+		assert.deepStrictEqual(slot.do === 'extrude' && [slot.plane.origin, slot.plane.u.map(value => Math.round(value * 1e9) / 1e9 + 0), slot.profile], [[-3, 0, 0], [1, 0, 0], { kind: 'slot', length: 1.5, width: 0.6, center: [0, 0] }]);
+		// The errors of `leads`.
+		const errorsOf = (part: string) => readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [30, 20] }, "parts": [ ${part} ] }`, testFootprints).errors?.map(error => [error.path, error.message]);
+		assert.deepStrictEqual([
+			errorsOf('{ "name": "R1", "footprint": "0603", "at": [0, 0], "leads": 1 }'),
+			errorsOf('{ "name": "J1", "footprint": "pinrow2", "at": [0, 0], "place": false, "leads": 1 }'),
+			errorsOf('{ "name": "J1", "footprint": "pinrow2", "at": [0, 0], "leads": -1 }')
+		], [
+			[['parts[0].leads', '"leads" is how far the leads of the part\'s pads with holes stand out of the board, and its footprint has no pad with a hole.']],
+			[['parts[0].leads', 'A part that is not placed has no leads: nothing is put on its pads.']],
+			[['parts[0].leads', '"leads" is how far the part\'s leads stand out of the board, not less than 0; it is -1.']]
+		]);
+	});
 });

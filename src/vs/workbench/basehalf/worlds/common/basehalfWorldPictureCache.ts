@@ -26,14 +26,15 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * the libraries of boards. 5: a world file may hold sizes alone, without
  * objects, and says how many on its card. 6: two bodies share space where
  * the kernel's intersection of them comes out open (D172). 7: the kernel's
- * booleans keep a curve that leaves a hole of a face (D174).
+ * booleans keep a curve that leaves a hole of a face (D174). 8: a board in a
+ * world has the leads of its parts under it (D176).
  *
  * A BaseHalf that is installed tells its entries from another's by its
  * commit, which is part of the version. One run from its source has no
  * commit: there this number is raised when the reader or the engine comes
  * to say something else of a file.
  */
-const PICTURE_FORMAT = 7;
+const PICTURE_FORMAT = 8;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the

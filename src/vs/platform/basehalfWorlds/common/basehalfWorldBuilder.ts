@@ -8,6 +8,7 @@ import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUse
 import { BASEHALF_WORLD_BOARD_COLOR, BASEHALF_WORLD_HOLE_REACH, BaseHalfWorldEdgeChoice, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldCopy, IBaseHalfWorldHoleStep, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { BASEHALF_WORLD_KERNEL_ALL_TAKEN, BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
 import { baseHalfWorldOutline, BaseHalfWorldOutlineError } from './basehalfWorldOutlines.js';
+import { IBaseHalfWorldMotionStanding } from './basehalfWorldMotion.js';
 import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 import { baseHalfWorldThinWalls } from './basehalfWorldThin.js';
 
@@ -95,8 +96,31 @@ interface IPlaced {
 	readonly own: boolean;
 	readonly names: readonly BaseHalfWorldFaceNames[];
 	readonly bounds: IBaseHalfWorldBounds;
+	/** What the body was built from before it was turned and moved: the list of steps, and those of them that built. */
+	readonly made: IMade;
+	/** The turnings and movings that put the body where it stands, in order. */
+	readonly placements: readonly IPlacement[];
 	measure?: IBaseHalfWorldMeasure;
 	mesh?: IBaseHalfWorldMesh;
+	/** The pieces of a board's solid by the steps that made them, where the board stands, once they are asked for. */
+	pieces?: readonly IBaseHalfWorldPiece[];
+}
+
+/** The steps a body was built by: the key of their kept bodies, the steps, and how many of them built. */
+interface IMade {
+	readonly shape: string;
+	readonly steps: readonly BaseHalfWorldStep[];
+	/** The shape and the steps that built, as one text: two bodies with the same text are the same body before they are placed. */
+	readonly key: string;
+}
+
+/** A piece of a board's solid: what one step of it made, where the board stands. */
+export interface IBaseHalfWorldPiece {
+	/** The name of the step: a part, the leads of a part, or the board, whose piece is the board after its holes. */
+	readonly step: string;
+	/** The solid of the step and of each of its copies. */
+	readonly bodies: readonly BaseHalfWorldBody[];
+	readonly bounds: readonly IBaseHalfWorldBounds[];
 }
 
 /** An object as it is built: the steps that make its body, whose bodies are kept under `shape`, and where it stands. */
@@ -460,6 +484,150 @@ export class BaseHalfWorldBuilder {
 	}
 
 	/**
+	 * Where a built object stands (docs/specs/worlds.md, "Between the
+	 * poses"): two objects keep their places to each other along a way where
+	 * each is made the same at every value and the one's matrix is the
+	 * other's turned and moved the same way.
+	 */
+	standing(object: IBaseHalfWorldBuiltObject): IBaseHalfWorldMotionStanding | undefined {
+		const placed = this.placed.get(object.name);
+		if (!placed || placed.body !== object.body) {
+			return undefined;
+		}
+		const moves = placed.placements.map(placement => placementOf(placement.rotate, placement.at));
+		const to = (point: BaseHalfWorldVec3) => moves.reduce((at, move) => move(at), point);
+		const [origin, x, y, z] = [to([0, 0, 0]), to([1, 0, 0]), to([0, 1, 0]), to([0, 0, 1])];
+		const matrix = [0, 1, 2].flatMap(row => [x[row] - origin[row], y[row] - origin[row], z[row] - origin[row], origin[row]]);
+		return { made: placed.made.key, matrix };
+	}
+
+	/**
+	 * The step whose face a point of a built object lies on, by the first name
+	 * of that face; nothing where the point lies on no face of the body.
+	 */
+	stepAt(object: IBaseHalfWorldBuiltObject, point: BaseHalfWorldVec3): string | undefined {
+		const placed = this.placed.get(object.name);
+		if (!placed || placed.body !== object.body) {
+			return undefined;
+		}
+		const face = this.kernel.faceAt(placed.body, point);
+		return face >= 0 ? placed.names[face][0].step : undefined;
+	}
+
+	/**
+	 * The pieces of a board's solid where the board stands, by the steps that
+	 * made them (docs/specs/worlds.md, "A board in a world"): the board after
+	 * its holes, and the solid of each step that adds to it, a part or the
+	 * leads of a part, with its copies. Nothing for an object that is no
+	 * board. They are made when first asked for, and kept with the body.
+	 */
+	pieces(object: IBaseHalfWorldBuiltObject): readonly IBaseHalfWorldPiece[] | undefined {
+		const placed = this.placed.get(object.name);
+		if (!placed || placed.body !== object.body || object.board === undefined) {
+			return undefined;
+		}
+		const stages = this.shapes.get(placed.made.shape)?.stages ?? [];
+		const steps = placed.made.steps;
+		if (placed.pieces || stages.length === 0) {
+			return placed.pieces;
+		}
+		const pieces: IBaseHalfWorldPiece[] = [];
+		// Every body made here is the pieces' own: turned and moved where the board is, or a copy of a kept one.
+		const where = (body: BaseHalfWorldBody, kept: boolean) => {
+			if (placed.placements.length === 0) {
+				return kept ? this.kernel.placed(body, [0, 0, 0], [0, 0, 0]) : body;
+			}
+			const moved = this.placedBody(body, placed.placements);
+			if (!kept) {
+				this.kernel.release(body);
+			}
+			return moved;
+		};
+		try {
+			// The board is the body after the steps that take its holes out of it.
+			let board = 0;
+			while (board + 1 < stages.length && isBaseHalfWorldMaker(steps[board + 1]) && (steps[board + 1] as BaseHalfWorldMakerStep).mode === 'cut') {
+				board++;
+			}
+			const boardBody = where(stages[board].body, true);
+			pieces.push({ step: steps[0].name, bodies: [boardBody], bounds: [this.kernel.bounds(boardBody)] });
+			for (let index = board + 1; index < stages.length; index++) {
+				const step = steps[index];
+				if (!isBaseHalfWorldMaker(step) || step.mode !== 'add') {
+					continue;
+				}
+				const made: BaseHalfWorldBody[] = [];
+				try {
+					made.push(this.solid(step, step.do === 'extrude' || step.do === 'revolve' ? baseHalfWorldOutline(step.profile) : undefined));
+					for (const copy of step.copies.map(rigidOf)) {
+						made.push(this.copyOf(made[0], copy));
+					}
+				} catch (error) {
+					made.forEach(body => this.kernel.release(body));
+					throw error;
+				}
+				const bodies = made.map(body => where(body, false));
+				pieces.push({ step: step.name, bodies, bounds: bodies.map(body => this.kernel.bounds(body)) });
+			}
+		} catch (error) {
+			pieces.forEach(piece => piece.bodies.forEach(body => this.kernel.release(body)));
+			throw error;
+		}
+		placed.pieces = pieces;
+		return pieces;
+	}
+
+	/**
+	 * The pieces of two objects that share space, where one of them or both is
+	 * a board (docs/specs/worlds.md, "Objects that share space"): each step of
+	 * a board's solid whose own piece shares more than
+	 * `BASEHALF_WORLD_SHARED_LEAST` with the other object, or with a piece of
+	 * the other board, named after the object and a dot (`pcb.J2`), with the
+	 * volume it shares. Nothing where neither is a board.
+	 */
+	boardShares(build: IBaseHalfWorldBuild, pair: { readonly a: string; readonly b: string }): IBaseHalfWorldInterference[] | undefined {
+		const first = build.objects.find(object => object.name === pair.a), second = build.objects.find(object => object.name === pair.b);
+		if (!first?.body || !second?.body || !first.bounds || !second.bounds) {
+			return undefined;
+		}
+		const piecesOf = (object: IBaseHalfWorldBuiltObject) => this.pieces(object)?.map(piece => ({ name: `${object.name}.${piece.step}`, bodies: piece.bodies, bounds: piece.bounds }));
+		const firstPieces = piecesOf(first), secondPieces = piecesOf(second);
+		if (!firstPieces && !secondPieces) {
+			return undefined;
+		}
+		const whole = (object: IBaseHalfWorldBuiltObject) => [{ name: object.name, bodies: [object.body!], bounds: [object.bounds!] }];
+		const volumes = new Map<BaseHalfWorldBody, number>();
+		const volumeOf = (body: BaseHalfWorldBody) => {
+			const object = body === first.body ? first : body === second.body ? second : undefined;
+			if (object) {
+				return this.measure(object)?.volume ?? NaN;
+			}
+			let volume = volumes.get(body);
+			if (volume === undefined) {
+				volume = this.kernel.measure(body, BASEHALF_WORLD_MEASURE_ACCURACY).volume;
+				volumes.set(body, volume);
+			}
+			return volume;
+		};
+		const apart = (one: IBaseHalfWorldBounds, other: IBaseHalfWorldBounds) => [0, 1, 2].some(axis => one.max[axis] <= other.min[axis] || other.max[axis] <= one.min[axis]);
+		const found: IBaseHalfWorldInterference[] = [];
+		for (const one of firstPieces ?? whole(first)) {
+			for (const other of secondPieces ?? whole(second)) {
+				let volume = 0;
+				one.bodies.forEach((body, i) => other.bodies.forEach((otherBody, j) => {
+					if (!apart(one.bounds[i], other.bounds[j])) {
+						volume += this.sharedOf(body, otherBody, volumeOf);
+					}
+				}));
+				if (!(volume <= BASEHALF_WORLD_SHARED_LEAST)) {
+					found.push({ a: one.name, b: other.name, volume });
+				}
+			}
+		}
+		return found;
+	}
+
+	/**
 	 * The walls of a built object that are thinner than `under`, the thinnest
 	 * first, each between two faces by their names (docs/specs/worlds.md,
 	 * "How thin a body is"). It is measured on a mesh that lies at least as
@@ -533,7 +701,11 @@ export class BaseHalfWorldBuilder {
 	 * a body is, so that the ways agree.
 	 */
 	private sharedVolume(first: IBaseHalfWorldBuiltObject, second: IBaseHalfWorldBuiltObject): number {
-		const a = first.body!, b = second.body!;
+		return this.sharedOf(first.body!, second.body!, body => this.measure(body === first.body ? first : second)?.volume ?? NaN);
+	}
+
+	/** The volume two closed bodies share, as `sharedVolume` works it out; `whole` is the volume of either of the two. */
+	private sharedOf(a: BaseHalfWorldBody, b: BaseHalfWorldBody, whole: (body: BaseHalfWorldBody) => number): number {
 		try {
 			return this.kernel.shared(a, b, BASEHALF_WORLD_MEASURE_ACCURACY);
 		} catch (error) {
@@ -547,7 +719,6 @@ export class BaseHalfWorldBuilder {
 		if (lies === 'apart' || lies === 'touching') {
 			return 0;
 		}
-		const whole = (object: IBaseHalfWorldBuiltObject) => this.measure(object)?.volume ?? NaN;
 		// What is left of a body when another is taken out of or added to it, where that is a closed solid; 0 where nothing
 		// is left. Of two bodies that cross each other, neither takes the other away whole: the kernel saying so is wrong.
 		const left = (one: BaseHalfWorldBody, other: BaseHalfWorldBody, mode: 'cut' | 'add'): number | undefined => {
@@ -568,14 +739,14 @@ export class BaseHalfWorldBuilder {
 		};
 		const firstLeft = left(a, b, 'cut');
 		if (firstLeft !== undefined) {
-			return whole(first) - firstLeft;
+			return whole(a) - firstLeft;
 		}
 		const secondLeft = left(b, a, 'cut');
 		if (secondLeft !== undefined) {
-			return whole(second) - secondLeft;
+			return whole(b) - secondLeft;
 		}
 		const united = left(a, b, 'add');
-		return united !== undefined ? whole(first) + whole(second) - united : NaN;
+		return united !== undefined ? whole(a) + whole(b) - united : NaN;
 	}
 
 	/**
@@ -638,11 +809,14 @@ export class BaseHalfWorldBuilder {
 		}
 	}
 
-	/** Releases the body of an object where it stands. */
+	/** Releases the body of an object where it stands, and the pieces made of it. */
 	private release(name: string): void {
 		const placed = this.placed.get(name);
 		if (placed?.own) {
 			this.kernel.release(placed.body);
+		}
+		for (const piece of placed?.pieces ?? []) {
+			piece.bodies.forEach(body => this.kernel.release(body));
 		}
 		this.placed.delete(name);
 	}
@@ -722,7 +896,7 @@ export class BaseHalfWorldBuilder {
 			const gone = new Set(shape.stages.slice(same).map(stage => stage.body));
 			for (const [placedName, placed] of this.placed) {
 				if (!placed.own && gone.has(placed.body)) {
-					this.placed.delete(placedName);
+					this.release(placedName);
 				}
 			}
 			this.forget(shape, same);
@@ -755,11 +929,12 @@ export class BaseHalfWorldBuilder {
 			return { name, color: resolved.color, ...weighs, ...from, steps, body: undefined, faces: [], faceNames: [], bounds: undefined };
 		}
 		const placements = resolved.placements.filter(stands);
-		const key = JSON.stringify([resolved.shape, keys.slice(0, shape.stages.length), placements]);
+		const made: IMade = { shape: resolved.shape, steps: resolved.steps, key: JSON.stringify([resolved.shape, keys.slice(0, shape.stages.length)]) };
+		const key = JSON.stringify([made.key, placements]);
 		let placed = this.placed.get(name);
 		if (placed?.key !== key) {
 			this.release(name);
-			placed = this.place(key, placements, last);
+			placed = this.place(key, made, placements, last);
 			this.placed.set(name, placed);
 		}
 		// A face that a step with a colour of its own made has that colour: the parts on a board.
@@ -769,18 +944,11 @@ export class BaseHalfWorldBuilder {
 	}
 
 	/** The body where the object stands: the last stage's own when the object is neither turned nor moved. */
-	private place(key: string, placements: readonly IPlacement[], last: IStage): IPlaced {
+	private place(key: string, made: IMade, placements: readonly IPlacement[], last: IStage): IPlaced {
 		if (placements.length === 0) {
-			return { key, body: last.body, own: false, names: last.names, bounds: this.kernel.bounds(last.body) };
+			return { key, body: last.body, own: false, names: last.names, bounds: this.kernel.bounds(last.body), made, placements };
 		}
-		let body = last.body;
-		for (const placement of placements) {
-			const next = this.kernel.placed(body, placement.rotate, placement.at);
-			if (body !== last.body) {
-				this.kernel.release(body);
-			}
-			body = next;
-		}
+		const body = this.placedBody(last.body, placements);
 		// The faces of the placed body are found again by where each face went.
 		const moves = placements.map(placement => placementOf(placement.rotate, placement.at));
 		const names: BaseHalfWorldFaceNames[] = new Array(last.names.length);
@@ -791,7 +959,20 @@ export class BaseHalfWorldBuilder {
 		for (let i = 0; i < names.length; i++) {
 			names[i] ??= last.names[i];
 		}
-		return { key, body, own: true, names, bounds: this.kernel.bounds(body) };
+		return { key, body, own: true, names, bounds: this.kernel.bounds(body), made, placements };
+	}
+
+	/** A body turned and moved by each placement in order: the body itself where there is none, and else a body of its own. */
+	private placedBody(body: BaseHalfWorldBody, placements: readonly IPlacement[]): BaseHalfWorldBody {
+		let placed = body;
+		for (const placement of placements) {
+			const next = this.kernel.placed(placed, placement.rotate, placement.at);
+			if (placed !== body) {
+				this.kernel.release(placed);
+			}
+			placed = next;
+		}
+		return placed;
 	}
 
 	// --- one step
@@ -864,21 +1045,7 @@ export class BaseHalfWorldBuilder {
 		try {
 			solids.push(this.kernelDoes(`make the ${step.do}`, () => this.solid(step, outline)));
 			for (const copy of copies) {
-				solids.push(this.kernelDoes('copy the solid', () => {
-					// A copy in several mirrors is mirrored in one after the other; each body but the last is let go.
-					let mirrored = solids[0];
-					for (const axis of copy.mirror?.axes ?? []) {
-						const next = this.kernel.mirrored(mirrored, copy.mirror!.at, [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0]);
-						if (mirrored !== solids[0]) {
-							this.kernel.release(mirrored);
-						}
-						mirrored = next;
-					}
-					if (mirrored === solids[0]) {
-						return this.kernel.placed(solids[0], copy.rotate, copy.move);
-					}
-					return mirrored;
-				}));
+				solids.push(this.kernelDoes('copy the solid', () => this.copyOf(solids[0], copy)));
 			}
 			for (const solid of solids) {
 				const target = body;
@@ -983,6 +1150,20 @@ export class BaseHalfWorldBuilder {
 		const v: BaseHalfWorldVec3 = [normal[1] * u[2] - normal[2] * u[1], normal[2] * u[0] - normal[0] * u[2], normal[0] * u[1] - normal[1] * u[0]];
 		const off = dot([at[0] - face.point[0], at[1] - face.point[1], at[2] - face.point[2]], normal);
 		return { origin: [at[0] - off * normal[0], at[1] - off * normal[1], at[2] - off * normal[2]], u, v, normal };
+	}
+
+	/** The solid of a step made again as a copy makes it: as mirrors show it, or turned and moved. */
+	private copyOf(solid: BaseHalfWorldBody, copy: IRigid): BaseHalfWorldBody {
+		// A copy in several mirrors is mirrored in one after the other; each body but the last is let go.
+		let mirrored = solid;
+		for (const axis of copy.mirror?.axes ?? []) {
+			const next = this.kernel.mirrored(mirrored, copy.mirror!.at, [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0]);
+			if (mirrored !== solid) {
+				this.kernel.release(mirrored);
+			}
+			mirrored = next;
+		}
+		return mirrored === solid ? this.kernel.placed(solid, copy.rotate, copy.move) : mirrored;
 	}
 
 	private solid(step: BaseHalfWorldMakerStep, outline: readonly BaseHalfWorldOutlinePiece[] | undefined): BaseHalfWorldBody {
@@ -1246,124 +1427,5 @@ function placementOf(rotate: BaseHalfWorldVec3, move: BaseHalfWorldVec3): (point
 		const x2 = x * cy + z1 * sy, z2 = -x * sy + z1 * cy;
 		const x3 = x2 * cz - y1 * sz, y3 = x2 * sz + y1 * cz;
 		return [x3 + move[0], y3 + move[1], z2 + move[2]];
-	};
-}
-
-/** What a build says, as the command for agents prints it. */
-export interface IBaseHalfWorldReport {
-	/** Whether every step built, every body is one closed solid in one piece, and no two objects share space. */
-	readonly ok: boolean;
-	readonly objects: readonly object[];
-	readonly interferences: readonly IBaseHalfWorldInterference[];
-	/** What the objects that have a density weigh together, in grams, the middle of their mass, and the objects that have none. */
-	readonly mass?: { readonly grams: number; readonly centre: readonly number[]; readonly unweighed?: readonly string[] };
-	/** The pairs that come nearer than was asked, when it was asked. */
-	readonly near?: readonly IBaseHalfWorldNear[];
-	/** The distances that were asked for, each with the two points it lies between. */
-	readonly gaps?: readonly IBaseHalfWorldGapFound[];
-	/** The walls thinner than was asked, object by object, when it was asked. */
-	readonly thin?: readonly { readonly object: string; readonly between: readonly [string, string]; readonly thickness: number; readonly at: BaseHalfWorldVec3; readonly thinWalls?: number }[];
-}
-
-/** What a report is asked to say beyond what it always says. */
-export interface IBaseHalfWorldReportOptions {
-	/** Lists the pairs of objects whose surfaces come nearer than this, in millimetres. */
-	readonly near?: number;
-	/** Gives the object of this name the list of its faces. */
-	readonly faces?: string;
-	/** Measures the least distance between each of these pairs of named things. */
-	readonly gaps?: readonly (readonly [string, string])[];
-	/** Lists the walls of each object that are thinner than this, in millimetres. */
-	readonly thin?: number;
-}
-
-/** The most thin walls of one object a report lists. */
-const THIN_MOST = 20;
-
-/**
- * What the world weighs, where a file says what an object's stuff weighs
- * (docs/specs/worlds.md, "What a world weighs"): the grams of the objects
- * that have a density, the middle of their mass together, and the objects
- * that have none.
- */
-export function baseHalfWorldMass(build: IBaseHalfWorldBuild, builder: BaseHalfWorldBuilder, round: (value: number) => number = value => Math.round(value * 1e4) / 1e4 + 0): { readonly mass?: { readonly grams: number; readonly centre: readonly number[]; readonly unweighed?: readonly string[] } } {
-	let grams = 0;
-	const moment = [0, 0, 0];
-	const unweighed: string[] = [];
-	let weighed = 0;
-	for (const object of build.objects) {
-		const measure = object.bounds?.closed ? builder.measure(object) : undefined;
-		if (!measure || object.density === undefined) {
-			unweighed.push(object.name);
-			continue;
-		}
-		const mass = measure.volume * object.density / 1000;
-		weighed++;
-		grams += mass;
-		for (let axis = 0; axis < 3; axis++) {
-			moment[axis] += mass * measure.centre[axis];
-		}
-	}
-	if (weighed === 0 || grams <= 0) {
-		return {};
-	}
-	return { mass: { grams: round(grams), centre: moment.map(each => round(each / grams)), ...(unweighed.length > 0 ? { unweighed } : {}) } };
-}
-
-/** The report of a build, with the measures of each body and the objects that share space. */
-export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHalfWorldBuilder, options: IBaseHalfWorldReportOptions = {}): IBaseHalfWorldReport {
-	const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
-	// A direction is written with six decimals, so that what is worked out from it is true to the fourth of a length.
-	const fine = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
-	// A measure is true to a millionth of itself, so it is printed with the seven figures that are.
-	const measured = (value: number) => Number(value.toPrecision(7));
-	const interferences = builder.interferences(build).map(pair => ({ a: pair.a, b: pair.b, volume: Number(pair.volume.toPrecision(4)) }));
-	return {
-		ok: build.ok && interferences.length === 0,
-		objects: build.objects.map(object => {
-			const measure = builder.measure(object);
-			return {
-				name: object.name,
-				...(object.from ? { file: object.from.file, object: object.from.object } : {}),
-				...(object.board !== undefined ? { board: object.board } : {}),
-				...(object.error ? { error: object.error } : {}),
-				steps: object.steps.map(step => step.state === 'failed' ? { name: step.name, state: step.state, error: step.error } : { name: step.name, state: step.state }),
-				...(object.bounds && measure ? {
-					volume: measured(measure.volume),
-					area: measured(measure.area),
-					// The middle of its mass, and what it weighs where a file says what its stuff weighs.
-					...(object.bounds.closed ? { centre: measure.centre.map(round) } : {}),
-					...(object.bounds.closed && object.density !== undefined ? { mass: round(measure.volume * object.density / 1000) } : {}),
-					box: { min: object.bounds.min.map(round), max: object.bounds.max.map(round) },
-					faces: object.faces.length,
-					closed: object.bounds.closed,
-					pieces: object.bounds.pieces
-				} : {}),
-				...(options.faces === object.name ? {
-					faceList: builder.faceList(object).map(face => ({
-						names: face.names, kind: face.kind, at: face.at.map(round),
-						...(face.normal ? { normal: face.normal.map(fine) } : {}),
-						...(face.axis ? { axis: { at: face.axis.at.map(round), along: face.axis.along.map(fine) } } : {}),
-						...(face.center ? { center: face.center.map(round) } : {}),
-						...(face.radius !== undefined ? { radius: round(face.radius) } : {}),
-						...(face.grows !== undefined ? { grows: fine(face.grows) } : {}),
-						...(face.tube !== undefined ? { tube: round(face.tube) } : {})
-					}))
-				} : {})
-			};
-		}),
-		interferences,
-		...baseHalfWorldMass(build, builder, round),
-		...(options.thin !== undefined ? {
-			thin: build.objects.flatMap(object => {
-				const walls = object.body !== undefined ? builder.thin(object, options.thin!) : [];
-				return walls.slice(0, THIN_MOST).map((wall, index) => ({
-					object: object.name, between: wall.between, thickness: round(wall.thickness), at: wall.at.map(round) as unknown as BaseHalfWorldVec3,
-					...(index === 0 && walls.length > THIN_MOST ? { thinWalls: walls.length } : {})
-				}));
-			})
-		} : {}),
-		...(options.near !== undefined ? { near: builder.near(build, options.near).map(pair => ({ a: pair.a, b: pair.b, distance: round(pair.distance) })) } : {}),
-		...(options.gaps ? { gaps: options.gaps.map(([a, b]) => { const found = builder.gap(build, a, b); return { a, b, distance: round(found.distance), from: found.from.map(round) as unknown as BaseHalfWorldVec3, to: found.to.map(round) as unknown as BaseHalfWorldVec3 }; }) } : {})
 	};
 }

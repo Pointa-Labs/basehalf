@@ -8985,3 +8985,116 @@ the author's, and the owner gave none of them.
   108, since the intersection is measured as it is. The case over 16 poses with two gaps and `near` of 0.5 takes 1.30 s
   for the poses where it took 1.39, and with one gap 0.56 s where it took 0.65; the work between the poses is as
   before. The module is 1118 bytes larger, and a build of it from nothing takes 16 s.
+
+## D176 — A vary searches every pair that moves, a board's part is named where it meets another object, and a part's leads stand out under the board (NEW, 2026-11-29)
+
+**Decision.** `check` with `vary` searches between its poses every pair of objects whose places to each other change
+along the way, whether or not the pair is named: a part that passes through another between two poses that are both
+`ok` is found as D172 finds it for a pair that `gaps` names, with its two limits and the place where the two first
+touch, and the world is not `ok`. Of a pair that nobody named the report tells only such a pass, so a `vary` of `ok`
+poses between which the search finds nothing reports exactly as before. The search measures at most 1,000 gaps at the
+poses for pairs that nobody named, and takes at most D172's 400 builds between them; where it stops short, `refined`
+says how many places and pairs it left. Where one of two objects that share space or touch is a board, the report
+names the step of the board's solid, after the object's name and a dot as `gaps` names faces: a part (`pcb.J2`), the
+leads of a part (`pcb.J2-leads`), or the board itself (`pcb.board`), in the interferences of a check and of each pose,
+in `limits`, and in `least`. Each plated hole of a part that is placed has a lead on the side of the board away from
+the part, as wide as the hole and 1.5 mm long unless the part's `leads` says otherwise. [Worlds, "Between the
+poses"](specs/worlds.md#between-the-poses), [worlds, "A board in a world"](specs/worlds.md#a-board-in-a-world), and
+[boards, "The board file"](specs/boards.md#the-board-file) are the specification.
+
+**Why.** An agent built a battery sensor in a hinged case from the skill's text alone. To see whether the check finds
+a fault, it moved the hinge so that the opening lid sweeps through the board's tallest part, the header J2, between
+22.2 and 55 degrees. `vary` at 0, 60, and 120 degrees said `"ok": true` with nothing else asked, and again with
+`"near": 0.5`; only with `"gaps": [["lid", "pcb"]]` did it find the limits. D172 searched only the pairs that `gaps`
+names and those that `near` lists at a pose, so that a `vary` of `ok` poses would report as before; the skill said
+that between the poses the check works out the rest of the way, and the agent trusted it. The limit it found said
+`{"a": "pcb", "b": "lid"}` where the part was J2, and the agent worked out by hand how far the leads of the board's
+through-hole parts stand out below it: about 1.1 mm above its battery. The owner left the professional details of the
+engine to its author on 2026-11-29; this decision and its reasons are the author's, and the owner gave none of them.
+
+**How the details were set.**
+- **The pairs that move.** An object moves where its body is not the same at every pose. Two objects keep their places
+  to each other where neither moves, or where both are built by the same steps at every pose and the turn and move that
+  takes the place of the one to the place of the other is the same at every pose, as a lid and a window set in it that
+  turn on one hinge: no value between the poses brings them nearer. Every other pair is searched. Which objects may
+  move is read from the file at each value before the poses are built, so that the gaps of their pairs are measured as
+  each pose is built, as those of `gaps` are, and no pose is built twice.
+- **As for a named pair.** The gap of each such pair is measured at each pose, and each pose where it is least is
+  searched by golden sections, the nearest first, as D172 does: a pass between two poses is found where the poses show
+  the two coming near. A rule that searched only the pairs that come near at a pose, by a distance, misses the blade of
+  criterion 36, which is 5.1, 1.7, and 11.1 mm from the post at its three poses and passes through it between the
+  first two.
+- **What is told of a pair that nobody named.** A pass, which makes the world not `ok`: its two limits, and in `least`
+  the value at which the two first touch, with its points, so that what to change is seen. Nothing else: the least gap
+  of a pair nobody asked about would be a number for every moving part against every other, and a touch between two
+  poses that does not pass is no fault. So a `vary` whose search finds nothing prints what it printed before.
+- **The bound.** The gap of each pair that moves is measured at each pose, and each place where the poses show it coming
+  near is searched, so the work grows with the pairs that move and with the poses. It is held to two numbers known
+  before it starts: at most 1,000 gaps at the poses for the pairs that nobody named, as many pairs as fit at that many
+  poses (90 at the 11 poses a `vary` has by default, 5 at its most, 200), and D172's 400 builds for all the work
+  between the poses, the nearest places first. A usual product is far inside both: the trial's case has 4 pairs that
+  move and criterion 30 has 2, so 44 and 14 gaps at 11 and 7 poses, and 28 and 11 builds. Where more pairs may move,
+  those whose boxes come nearest at the first pose are measured and `refined` counts the others in `unsearched`; where
+  the builds are spent, `refined` counts the places left in `unrefined`, as D172 did. `refined` is then in the report
+  though nothing else was found, so that a report that did not search the whole way says so; `ok` says what was found.
+  A count is the same on every machine, where a limit of time would not be.
+- **The part that is named.** The name is the step of the board's solid whose own solid shares the space, and the volume
+  is what that solid shares with the other object, so that a lid that two parts stand into says how far each does. The
+  name is one that `gaps` takes, so a part a report names can be measured next. Where the two only touch, as where a
+  limit is found, and in `least` for a pair named as a whole board, the step is the one whose face the point of touch
+  lies on.
+- **Leads.** IPC J-STD-001, as the author knows it (its text was not read for this decision), holds the end of a lead
+  in a plated hole to be seen in the solder, and lets it stand out of the board at most 1.5 mm on a board of class 3 and
+  2.5 mm on one of class 2. A lead that is cut after soldering is cut to within those; 1.5 mm, the most for class 3,
+  is the length a check takes where the file says nothing, which errs to the safe side for every board whose leads are
+  cut to it. A lead that is not cut, as the tail of a header, is written in `leads` from the part's drawing: the tail's
+  length less the board's thickness. A lead is as wide as its hole, which is never narrower than the lead; a footprint
+  of this format gives no lead's own width. It starts in the middle of the board, so that no face of it lies in the
+  board's bottom, and the leads of one part that are the same solid are one step with a copy for each.
+
+**Considered.**
+- Searching only the pairs that come near at a pose, by a distance as `near` gives one: with the 0.5 the trial gave, it
+  misses the trial's lid in the header, 0.85 mm away at its nearest pose, and the blade of criterion 36, 1.7.
+- Leaving out the pairs whose boxes, each grown by how far a corner of it moves between two poses, never meet: that
+  holds only where a part turns about one line by at most half a turn between two poses, or moves in a line, and the gap
+  of two bodies far apart costs less than a millisecond, so it would save little (measured on the trial's case: 0.3 ms
+  for the battery and the open lid, 7 to 13 mm apart, against 35 ms for the base and the lid, 0.4 mm apart).
+- Stopping the search of a pair that nobody named once its gap cannot reach 0, by how fast the gap can change: how
+  fast a part moves is known for a turn about one line or a move in a line, and not for a size, an expression, or two
+  hinges at once.
+- Telling the least gap of every pair that moves: the report of every `vary` would grow by a pair for each moving part
+  against each other one, also where nothing was found.
+- Naming the part by the faces of the space the two share: it needs no solid for each step, but gives no volume of
+  each, and names nothing where one body lies inside the other.
+- An entry for each lead: a header of 40 pins against a battery would be 40 entries. The leads of a part are one step.
+- `pcb.J2` meaning the part with its leads in `gaps`: the rule of names would differ for boards alone, and the report
+  names the leads as what they are.
+- The lead's length as the part's whole pin: the length above the board is the part's body, and below it what the
+  assembler leaves.
+
+**Consequences.**
+- Measured on 2026-11-29 on one machine while it was busy (a load of 20 to 27), the median of five runs in one process
+  after the first, with the engine before this decision and after it, on the trial's own files:
+  - With the hinge moved through the header, at 0, 60, and 120 degrees with nothing named: not `ok`, with the limits
+    22.2 and 55 that the trial found only by naming the pair, each with `pcb.J2` and the lid, and `least` 0 at 22.3
+    degrees; 49 builds, and 1.51 s where it took 0.66 s and said `ok`. With `near` of 0.5 the same, where it said `ok`
+    too, 1.84 s where 1.29 s; with the pair named in `gaps`, the limits name `pcb.J2` where they named `pcb`, 1.46 s
+    where 1.00 s.
+  - Opened to its stop over 13 poses with `within` 0.001: the same report, `okUntil` 104.999 with the base and the lid,
+    in 56 builds and 2.06 s where it took 14 and 1.09 s; with its two gaps named, 66 builds and 2.35 s where 24 and
+    1.41 s. Over 11 poses up to 104 degrees, all `ok`: the same report, after 28 builds that find nothing, 1.58 s where
+    0.79 s.
+  - Closed: the same report but the board's, which has the leads of its battery socket and its header, two steps,
+    reaches 1.5 lower, from 8 where it was 9.5, and is 1.0 mm from the battery at the header's leads, where it was 2.5;
+    the agent had worked out 1.1 by hand. 0.58 s where 0.53 s, the leads 0.05 s of it.
+- Criterion 30 over 7 poses: the same report; with nothing named, 11 builds where it took 12, since the stop's gap at the
+  pose before the limit is now measured with the poses, 30 ms where 26; with the pair named, 11 builds as before, 31 ms
+  where 28. Criterion 38 over 4 poses: the same bytes, after 8 builds that find nothing, 19 ms where 9.
+- The measured board in a world has four steps more, the leads of the socket's two sizes of slot, of the button, and of
+  the header, and its box reaches 1.5 below the board. A board that stood 1 mm over a floor now stands its leads 0.5 mm
+  into it: the tray of the smoke suite `boards` holds its board 1 mm higher.
+- A world with a board is pictured with its leads: the kept picture's format is 8.
+- The skill says that `vary` searches every pair that moves, what `refined` says where it stopped short, the names of a
+  board's parts in a report, the leads and `leads`, how a name in `gaps` reaches the faces that carry it and how one
+  face is named, where `thin` lists its walls, and which way a turn goes, with an example.
+- Not found, as before: a pass that the poses do not show as a place where the two come near.

@@ -4,8 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfWorldUsedBoard } from '../../basehalfWorlds/common/basehalfWorldFiles.js';
-import { BASEHALF_WORLD_BOARD_PART_COLOR, BaseHalfWorldStep, BaseHalfWorldVec2, IBaseHalfWorldPlane } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
-import { BaseHalfBoardFootprintLibrary, BaseHalfBoardVec2, IBaseHalfBoard } from './basehalfBoardFormat.js';
+import { BASEHALF_WORLD_BOARD_PART_COLOR, BaseHalfWorldProfile, BaseHalfWorldStep, BaseHalfWorldVec2, IBaseHalfWorldPlane } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BASEHALF_BOARD_LEAD_LENGTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardVec2, IBaseHalfBoard } from './basehalfBoardFormat.js';
+import { roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout.js';
 import { readBaseHalfBoard } from './basehalfBoardReader.js';
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
@@ -69,7 +70,13 @@ function profilePoints(body: readonly BaseHalfBoardVec2[], mirrored: boolean): B
  * - each part that has a height, by its name: its own body where the file
  *   gives it, and else the place its footprint takes, raised from the board
  *   by that height on the part's side. Its face `end`
- *   is the one away from the board.
+ *   is the one away from the board;
+ * - the leads of each part that is placed, part by part (D176): under each
+ *   of its pads with a hole, the outline of the hole from the middle of the
+ *   board to the part's `leads` beyond the board's face away from the part.
+ *   The leads of a part that are one solid are one step, `J2-leads`, a copy
+ *   for each lead after the first; leads of another size or turn are
+ *   `J2-leads2` and so on, in the order of their first pad.
  *
  * A part or a hole of the file may have a name that is made here (`board`,
  * `J1-hole1`); the name made here then gets `_` after it.
@@ -125,6 +132,51 @@ export function baseHalfBoardSolidSteps(board: IBaseHalfBoard, layout: IBaseHalf
 			do: 'extrude', mode: 'add', copies: [], color: BASEHALF_WORLD_BOARD_PART_COLOR, plane: bottom ? FROM_BELOW : FROM_TOP, on: undefined,
 			profile: { kind: 'polygon', points, round: 0 },
 			span: bottom ? [0, part.height] : [thickness, thickness + part.height]
+		});
+	});
+
+	board.parts.forEach((part, index) => {
+		const length = part.leads ?? BASEHALF_BOARD_LEAD_LENGTH;
+		if (!part.placed || length <= 0) {
+			return;
+		}
+		// The leads that are one solid: the outline of their hole and how far it is turned on the board.
+		const kinds: { readonly key: string; readonly profile: BaseHalfWorldProfile; readonly angle: number; readonly at: BaseHalfBoardVec2[] }[] = [];
+		for (const padIndex of layout.parts[index].pads) {
+			const pad = layout.pads[padIndex];
+			if (!pad.drill) {
+				continue;
+			}
+			const [width, height] = pad.drill;
+			const round = Math.abs(width - height) < 1e-9;
+			// A slot lies along its longer side, and is the same after half a turn.
+			const angle = round ? 0 : roundBaseHalfBoardNumber(((height > width ? pad.rotate + 90 : pad.rotate) % 180 + 180) % 180);
+			const profile: BaseHalfWorldProfile = round
+				? { kind: 'circle', radius: width / 2, center: [0, 0] }
+				: { kind: 'slot', length: Math.max(width, height), width: Math.min(width, height), center: [0, 0] };
+			const key = JSON.stringify([profile, angle]);
+			const kind = kinds.find(each => each.key === key);
+			if (kind) {
+				kind.at.push(pad.at);
+			} else {
+				kinds.push({ key, profile, angle, at: [pad.at] });
+			}
+		}
+		kinds.forEach((kind, number) => {
+			const [x, y] = kind.at[0];
+			const turned = kind.angle * Math.PI / 180;
+			const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
+			// Under the board for a part on the top, in a plane that looks down; over it for a part on the bottom.
+			const plane: IBaseHalfWorldPlane = part.side === 'bottom'
+				? { origin: [x, y, thickness], u: [cos, sin, 0], v: [-sin, cos, 0], normal: [0, 0, 1] }
+				: { origin: [x, y, 0], u: [cos, sin, 0], v: [sin, -cos, 0], normal: [0, 0, -1] };
+			steps.push({
+				name: made(`${part.name}-leads${number === 0 ? '' : number + 1}`), line: part.line, path: `${part.path}.footprint`,
+				do: 'extrude', mode: 'add', color: BASEHALF_WORLD_BOARD_PART_COLOR, plane, on: undefined, profile: kind.profile,
+				// From the middle of the board, so that no face of a lead lies in a face of the board.
+				span: [-thickness / 2, length],
+				copies: kind.at.slice(1).map(([atX, atY]) => ({ turn: undefined, move: [roundBaseHalfBoardNumber(atX - x), roundBaseHalfBoardNumber(atY - y), 0] }))
+			});
 		});
 	});
 	return steps;

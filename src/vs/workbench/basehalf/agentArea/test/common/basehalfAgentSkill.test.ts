@@ -260,7 +260,15 @@ suite('BaseHalfAgentSkill', () => {
 				// What agents who built parts from this text alone asked for.
 				'"count"', '"mirror"', '"regular"', '"path"', '"turn"', '"set"', '"vary"', '"gaps"', '"board"', '"section"', '"hide"', '"faces"', '"tolerance"', '`pieces`', 'both names', '"shared": ["sizes.world.json"]', 'A name is a parameter once', '`.dxf`', '"thin": 1.2', '`density`', '`unweighed`',
 				// What lies between the poses of a vary (worlds, "Between the poses", D172).
-				'`limits`', '`okUntil`', '`okFrom`', '`least`', '`refined`', '"within": 0.001', 'how far a lid opens before it touches the stop', 'how near it passes the plug']
+				'`limits`', '`okUntil`', '`okFrom`', '`least`', '`refined`', '"within": 0.001', 'how far a lid opens before it touches the stop', 'how near it passes the plug',
+				// What an agent who built a sensor in a hinged case from this text had to guess (D176): that every pair that moves is searched,
+				// what is said where the search stopped short, the part of a board named, the leads under a board, how a name in `gaps`
+				// reaches faces and how one face is named, where `thin` lists its walls, and which way a turn goes.
+				'whether or not you name them', 'tells nothing but a pass', '`unrefined`', '`unsearched`', 'at most 400 builds', 'at most 1,000 times',
+				'`pcb.J2`', '`pcb.J2-leads`', '`pcb.board`', 'such a name is one `gaps` takes', '"leads": 3', '"leads": 0', '1.5 mm long', 'IPC J-STD-001', '`J2-leads.end`',
+				'a face that two steps made together has the names of both', '`base.stop.side.3`', '"faces": "base"',
+				'one list at its top and not under each object', 'At most 20 walls of an object', '`thinWalls`',
+				'A positive angle about `x` takes `+y` towards `+z`', '"around": "-x"']
 				.filter(word => !section.includes(word)),
 			holdsWithoutAWorkspace: body.includes('a note\'s `upstream` list and about worlds and boards applies')
 		}, {
