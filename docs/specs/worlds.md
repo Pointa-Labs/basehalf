@@ -10,11 +10,13 @@ engine and the command, 2026-11-29; what lies between the poses of a
 them is open, 2026-11-29; every pair that moves searched between the poses,
 the part of a board named where it meets another object, and the leads of
 a part under the board, 2026-11-29; holes by what goes in them, and screws,
-nuts, washers, and standoffs by their standards, 2026-11-29)
+nuts, washers, and standoffs by their standards, 2026-11-29; the kernel's
+booleans of two cylinders with parallel axes that cross, 2026-11-29)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
-[D178](../decisions.md#d178--a-hole-is-made-by-what-goes-in-it-and-a-screw-nut-washer-or-standoff-is-an-object-by-its-standard-new-2026-11-29)
+[D178](../decisions.md#d178--a-hole-is-made-by-what-goes-in-it-and-a-screw-nut-washer-or-standoff-is-an-object-by-its-standard-new-2026-11-29),
+[D179](../decisions.md#d179--the-kernel-keeps-the-lines-along-which-two-cylinders-with-parallel-axes-cross-where-a-face-ends-before-its-surface-does-new-2026-11-29)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -455,6 +457,36 @@ How true a volume is depends on what the body's faces are (measured on
   anywhere from 0.001 mm clear of the opening to 0.001 mm into it, it is
   within 0.0003 mm³ of the volume worked out by integration at each of
   the 501 angles.
+- Two cylinders whose axes are parallel and that cross meet along two
+  lines: a screw that stands off the axis of its hole, a pin beside a
+  bore, a hole cut into the side of another. The kernel as published
+  dropped both lines where a face ends before its surface does, as the
+  bore of a hole does, and then refused the result, kept the whole of a
+  body, or took a body away whole (D179). BaseHalf's patch of the kernel
+  keeps them. Measured on 2026-11-29 against the closed form, the area the
+  two discs share times the length the two cylinders share, in each of two
+  directions over 1235 placements of a rod beside a bore through a plate,
+  in a blind bore, and past its floor, of two solid cylinders, and of a
+  hole beside a hole, that cross by more than a hundred-thousandth of a
+  millimetre: what both hold either way round, both differences, and the
+  two united are each a closed solid within 0.000000001 mm³ of it, where
+  5280 of the 8645 results were wrong or refused; and every hole of 7500
+  random plates with up to three holes is cut, where one that crossed an
+  earlier hole failed in 1897 of them.
+  Where the walls of the two stand within a hundred-thousandth of a
+  millimetre of touching, within the kernel's tolerance, a result can be
+  refused, open, or of another volume, as before the patch, and the space
+  two objects share is then measured by another way, which the test of an
+  answer chooses ([objects that share space](#objects-that-share-space)):
+  a rod beside a bore that a world builds, at 298 offsets from coaxial to
+  beyond touching through the plate, in a blind bore, and past its floor,
+  shares with the plate a volume within 0.00009 mm³ of the closed form at
+  every one. Two holes whose walls touch exactly
+  leave a wall of no thickness along the line where they touch, and the
+  body is not one closed solid there. The one plate of the 7500 whose holes left it open has three
+  walls that meet within 0.0015 mm of one point, closer than the
+  hundredth of a millimetre within which the kernel takes points of its
+  booleans for one ([limits](#limits)).
 
 ## Objects from other files
 
@@ -567,17 +599,17 @@ a post goes through a board, a lid sits in a wall.
   these ways gave it: a space larger than the smaller of the two bodies,
   and the whole of one body where the box of that body does not lie within
   the box of the other. The next way is asked, and where none is left, the
-  pair shares space with the `volume` `null`. So it is where two cylinders
-  whose axes are parallel cross, the one off the other's axis, and the
-  lines they cross along end on a flat face, as a screw does that stands
-  off the axis of its hole (D178): measured on 2026-11-29, a rod of radius
-  1.5 that stands from 0.011 to 0.5 mm off the axis of a bore of radius
-  1.51 or 1.7 in a plate is refused by the kernel's intersection where it
-  passes through the plate, and where it stops in a blind bore the
-  intersection is the whole plate. There what the rod loses to the plate is
-  the space they share, and through the plate the pair has the `volume`
-  `null`. The same rod turned by a ten-thousandth of a degree is measured by
-  each of the four ways alike.
+  pair shares space with the `volume` `null`. Such answers were found
+  where two cylinders whose axes are parallel cross, the one off the
+  other's axis (D178): in a blind bore the kernel's intersection of a rod
+  and the plate was the whole plate, and through the plate it was
+  refused. The kernel's booleans keep the lines such cylinders cross along
+  since D179 ([how true a volume is](#building)), and such a pair is
+  measured by its intersection as any pair is: measured on 2026-11-29, a
+  rod of radius 1.5 that stands 0.5 mm off the axis of a bore of radius
+  1.7 through a plate 3 thick shares 2.158 mm³ with it, the rod's disc less
+  the lens it shares with the bore's, times 3. The test of an answer
+  stays, for what the kernel may still answer where no two bodies can.
 - Where a screw named by a standard shares space with an object that has a
   thread of the screw's own, what lies within that thread is not counted
   ([a screw in its thread](#a-screw-in-its-thread)).
@@ -1741,12 +1773,12 @@ theme's colour of an error, as the strip's words have.
 - The format has no curves drawn freely, no text, and no surface that is
   not one of the solids above or made by rounding, cutting, and hollowing
   them. They come with the steps that need them.
-- The kernel cannot intersect two cylinders whose axes are parallel and
-  that cross, where the lines they cross along end on a flat face: a screw
-  off the axis of its hole, a pin off the axis of a hole it goes through.
-  The space such a pair shares is then measured another way, or is `null`
-  ([objects that share space](#objects-that-share-space)); the pair is an
-  interference all the same.
+- The kernel's booleans take points nearer than a hundredth of a
+  millimetre to each other for one point where the two bodies together
+  are 5 mm across or more, and a five-hundredth of their size where they
+  are smaller. Features closer than that, as three walls of holes that
+  meet within it of one point, can leave a result that is not one closed
+  solid, which the report says.
 
 ## Acceptance criteria
 
@@ -1998,10 +2030,37 @@ theme's colour of an error, as the strip's words have.
     `{"hole": "M2.5"}` answer the sizes and the standards with no world;
     a fastener or a thread that is not read is answered in words and exits
     with 1.
-50. An answer of the kernel that no two bodies can give is not taken: a rod
-    that stands 0.5 off the axis of a blind bore, whose intersection with
-    the plate the kernel gives as the whole plate, shares what it loses to
-    the plate.
+50. An answer of the kernel that no two bodies can give is not taken: with
+    the kernel's answers replaced by those it gave before D179, a rod that
+    stands 0.5 off the axis of a blind bore, whose intersection with the
+    plate is the whole plate, shares what it loses to the plate; through
+    the plate, where no way is left, the pair shares space with the
+    `volume` `null`. The kernel's own answers measure the rod through the
+    plate: the rod's disc less the lens it shares with the bore's, times
+    the plate's thickness.
+51. Two cylinders whose axes are parallel and that cross, made as a hole
+    step makes its bore: a rod of radius 1.5 beside the axis of a bore of
+    radius 1.7 or 1.25 in a plate 3 thick, through the plate, ending in a
+    blind bore, and ending below its floor, at four offsets from just
+    crossing to just short of touching, in a direction that is no axis.
+    What both hold, either way round, the plate less the rod, the rod less
+    the plate, and the two united, either way round, are each one closed
+    solid with the volume of the closed form (the area the two discs share
+    times the length they share), to a millionth of a cubic millimetre,
+    and so is the space `bh_shared` measures. A plate with a second hole
+    cut beside a first, of radii 1.7 and 1.5, 1.25 and 1.5, or 2 and 2,
+    builds both steps into one closed solid in one piece, less what the
+    two discs cover times its thickness.
+52. An M3x10 cap screw put in from the top of a plate 4 thick, through a
+    hole by `clearance` of M3, into a hole by `tap` of M3 of a block under
+    the plate, 8 deep, 0.3 or 0.5 off the axis of the two holes: an
+    interference with the plate of the screw's disc less the lens it
+    shares with the clearance hole's, times 4, and one with the block of
+    what lies beyond the hole's thread, the screw's disc less the lens it
+    shares with a disc of radius 1.51, times the 6 the screw goes into the
+    block. Off the axis by 0.005 it is no interference. (Before D179 the
+    screw 0.5 off the axis shared nothing with the plate, and the block's
+    `volume` was `null`.)
 
 ## Verification
 
@@ -2178,6 +2237,22 @@ theme's colour of an error, as the strip's words have.
   each hole against its radius), 46, 47, and 50; and of the command in a
   fixture folder, criterion 48 on the trial's own files with the libraries
   of boards loaded, and criterion 49.
+- Tests with the engine's module loaded (D179): criteria 51 and 52, each
+  volume held to the closed form, and criterion 50 with the kernel's
+  answers replaced by those it gave before.
+- Measured on 2026-11-29 (see D179 for the numbers), with the kernel built
+  for the computer from the same sources without fused multiply-adds as
+  the module is, before and after its patch: every boolean of a rod beside
+  a bore and of a hole beside a hole over offsets from coaxial to beyond
+  touching in two directions, and over 1500 placements turned in space,
+  against the closed form; the 7500 random plates of D174 with up to three
+  holes, against the closed form of the area their discs cover; and the
+  measurements of the patches before it. With the module, before and
+  after: the world of criterion 52 and a rod beside a bore by the builder
+  over the same offsets, the space the lid and the stop of criterion 39
+  share at every degree, their four results at every tenth of a degree,
+  and the time of building the product of D174 and of checking the case
+  of criterion 48.
 
 ## Unresolved
 
@@ -2198,10 +2273,6 @@ None that blocks the first part. The parts named under
   maker's table of thread-forming screws for plastics; and the holes and
   lengths of inserts, and the across flats of standoffs, against the
   tables of makers of them.
-- The kernel's intersection of two cylinders whose axes are parallel and
-  that cross (D178): a patch of the kernel, as D174's is, would measure the
-  space a screw off the axis of its hole shares with the part, where it is
-  now `null` through a plate.
 - A hole of a board by what goes in it, as `"clearance": "M2.5"` for a
   board's mounting hole, belongs to the board file and is not in it.
 - Other fasteners (a button head, a pan head, a fine pitch, a thin nut, a
