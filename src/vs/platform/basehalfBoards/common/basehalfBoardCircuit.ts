@@ -26,18 +26,22 @@ export type BaseHalfBoardModel =
 	 * `amps`: the most it gives; `capacity`: what a battery holds, in
 	 * milliampere-hours. `cc`: the two CC pins of a USB-C receptacle, by the
 	 * names the model knows them by: its pins above 0 V give nothing while
-	 * neither has its resistor to the ground (docs/specs/board-running.md,
-	 * "A USB-C sink").
+	 * neither has its Rd to the ground (docs/specs/board-running.md, "A USB-C
+	 * sink"); `ccDetects`: whether the sink detects the current a source
+	 * advertises, which holds its Rd closer.
 	 */
-	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string] }
+	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string]; readonly ccDetects?: boolean }
 	/**
 	 * Drives `VOUT` high while `VIN` is high, `GND` low, and its `enable`, the
 	 * pin it names where it names one, not held low or by nothing. `amps`:
-	 * the most it gives; `dropout` in volts and `quiescent`, its own current,
-	 * in amperes; `watts`: the heat it takes; `enableVolts`: the voltage of
-	 * its enable over its `GND` from which it gives.
+	 * the most it gives; `dropout`: what it drops from its input to its
+	 * output at that current when its input is too low to hold its output,
+	 * in volts, and in proportion at another; `quiescent`, its own current,
+	 * in amperes; `watts`: the heat it takes with 25 degrees around it;
+	 * `junction`: the most temperature of its inside; `enableVolts`: the
+	 * voltage of its enable over its `GND` from which it gives.
 	 */
-	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly quiescent?: number; readonly watts?: number; readonly enable?: string; readonly enableVolts?: number }
+	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly quiescent?: number; readonly watts?: number; readonly junction?: number; readonly enable?: string; readonly enableVolts?: number }
 	/** Its ohms are its `ohms` where it gives them, as a sensor's, and otherwise its part's `value`; `watts` is the heat it takes. */
 	| { readonly is: 'resistor'; readonly watts?: number; readonly ohms?: number }
 	/** `volts`: its forward voltage at 20 mA, where its part's `value` names no colour or another; `amps`: its most current. */
@@ -122,8 +126,17 @@ export type BaseHalfBoardPartFigures =
 	/** `size`: the size of its footprint its `watts` are by, where the model gives none. */
 	| { readonly is: 'resistor'; readonly ohms: number; readonly watts: number | undefined; readonly size: string | undefined; readonly note?: string }
 	| { readonly is: 'led'; readonly volts: number; readonly amps: number; readonly note?: string }
-	/** `package`: the package its `watts` are by, where the model gives none; `enable`: its enable pin, by the name the model knows it by, with the voltage from which it gives. */
-	| { readonly is: 'regulator'; readonly dropout: number; readonly quiescent: number; readonly amps: number | undefined; readonly watts: number | undefined; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
+	/**
+	 * `dropout`: what it drops at its most current `amps`, in proportion to
+	 * its current; `thermal`: the resistance of its package from its inside
+	 * to the air, in degrees Celsius for each watt, by which the heat it
+	 * takes is what lets its inside rise from the air to `junction`, its
+	 * most temperature: none where it is held to no heat; `package`: the
+	 * package its `thermal` is by, where the model gives no `watts`;
+	 * `enable`: its enable pin, by the name the model knows it by, with the
+	 * voltage from which it gives.
+	 */
+	| { readonly is: 'regulator'; readonly dropout: number; readonly amps: number; readonly quiescent: number; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
 	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined };
 
 /** The figures of a board's parts, by their names, and the resistors whose ohms are not known for want of a `value`. */

@@ -24,7 +24,8 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 	const resistor = (a: string, b: string, ohms: number): BaseHalfBoardDcElement => ({ is: 'resistor', a, b, ohms });
 	/** A red light of one piece: 2 V at 20 mA, from its threshold of 1.8 V at no current, so it is 10 ohms above it. */
 	const red = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, curve: [[1.8, 0], [2, 0.02]] });
-	const regulator = (vin: string, vout: string): BaseHalfBoardDcElement => ({ is: 'regulator', vin, gnd: G, vout, volts: 3.3, dropout: 0.25, quiescent: 0.000055 });
+	/** The AP2112K-3.3 by its data sheet: 0.25 V of dropout at its 600 mA, in proportion to its current, 0.416667 ohms. */
+	const regulator = (vin: string, vout: string): BaseHalfBoardDcElement => ({ is: 'regulator', vin, gnd: G, vout, volts: 3.3, dropoutOhms: 0.25 / 0.6, quiescent: 0.000055 });
 
 	function solved(elements: readonly BaseHalfBoardDcElement[]): IBaseHalfBoardDcSolution {
 		const result = solveBaseHalfBoardDc(elements);
@@ -57,25 +58,44 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 		assert.deepStrictEqual([to(both.amps[2]), both.amps[3], both.modes.slice(2)], [0.00941176, 0, [0, 'off']]);
 	});
 
-	test('a regulator holds its output while its input is high enough, gives its input less its dropout below that, and nothing with no input', () => {
+	test('a regulator holds its output while its input less what it drops at its current is high enough, is a resistance below that, and gives nothing with no input', () => {
 		// 3.3 V into 330 ohms is 10 mA, which comes in at the input with the regulator's own 0.055 mA.
 		const holding = solved([source('VIN', 5), regulator('VIN', 'OUT'), resistor('OUT', G, 330)]);
 		assert.deepStrictEqual([holding.volts.get('OUT'), to(holding.amps[1]), to(holding.amps[0]), holding.modes[1]], [3.3, 0.01, 0.010055, 'regulating']);
-		// From 3.4 V it gives 3.4 - 0.25 = 3.15 V, into 315 ohms 10 mA.
-		const dropping = solved([source('VIN', 3.4), regulator('VIN', 'OUT'), resistor('OUT', G, 315)]);
-		assert.deepStrictEqual([dropping.volts.get('OUT'), to(dropping.amps[1]), dropping.modes[1]], [3.15, 0.01, 'dropout']);
-		// 0.2 V is not more than its dropout: it gives nothing, and its output is held by its load at the ground.
-		const off = solved([source('VIN', 0.2), regulator('VIN', 'OUT'), resistor('OUT', G, 330)]);
+		// From 3.4 V into 33 ohms it would drop 0.416667 * 0.1 = 41.7 mV and hold 3.3 V: in regulation, where a fixed dropout of
+		// 0.25 V had it give 3.15 V.
+		const light = solved([source('VIN', 3.4), regulator('VIN', 'OUT'), resistor('OUT', G, 33)]);
+		assert.deepStrictEqual([light.volts.get('OUT'), to(light.amps[1]), light.modes[1]], [3.3, 0.1, 'regulating']);
+		// From 3.3 V into 10 ohms it is in dropout: the output is 3.3 * 10 / 10.416667 = 3.168 V, and 316.8 mA.
+		const dropping = solved([source('VIN', 3.3), regulator('VIN', 'OUT'), resistor('OUT', G, 10)]);
+		assert.deepStrictEqual([to(dropping.volts.get('OUT')), to(dropping.amps[1]), dropping.modes[1]], [3.168, 0.3168, 'dropout']);
+		// With its input at its ground it gives nothing, and its output is held by its load at the ground.
+		const off = solved([source('VIN', 0), regulator('VIN', 'OUT'), resistor('OUT', G, 330)]);
 		assert.deepStrictEqual([off.volts.get('OUT'), off.amps[1], off.amps[0], off.modes[1]], [0, 0, 0, 'off']);
+		// A dropout of 0 is no resistance: in dropout its output is its input.
+		const none = solved([source('VIN', 3), { is: 'regulator', vin: 'VIN', gnd: G, vout: 'OUT', volts: 3.3, dropoutOhms: 0, quiescent: 0 }, resistor('OUT', G, 30)]);
+		assert.deepStrictEqual([none.volts.get('OUT'), to(none.amps[1]), none.modes[1]], [3, 0.1, 'dropout']);
+	});
+
+	test('one lithium cell of 3.5 V and 20 mA of load: the regulator holds its 3.3 V, as the AP2112K does, where a fixed 0.25 V had it in dropout (D173)', () => {
+		// 3.3 V into 165 ohms is 20 mA, at which it drops 0.416667 * 0.02 = 8.33 mV: 3.5 V less that is more than 3.3 V.
+		const cell = solved([source('BAT', 3.5), regulator('BAT', 'OUT'), resistor('OUT', G, 165)]);
+		assert.deepStrictEqual([cell.volts.get('OUT'), to(cell.amps[1]), cell.modes[1]], [3.3, 0.02, 'regulating']);
+		// It leaves regulation where the cell is below 3.3 V and 8.33 mV: at 3.305 V, 3.305 * 165 / 165.416667 = 3.29668 V.
+		const spent = solved([source('BAT', 3.305), regulator('BAT', 'OUT'), resistor('OUT', G, 165)]);
+		assert.deepStrictEqual([to(spent.volts.get('OUT')), spent.modes[1]], [3.29668, 'dropout']);
+		// A regulator whose output something holds above its input gives nothing into it.
+		const fed = solved([source('BAT', 3), regulator('BAT', 'OUT'), source('OUT', 3.2, 1), resistor('OUT', G, 165)]);
+		assert.deepStrictEqual([fed.modes[1], fed.amps[1]], ['off', 0]);
 	});
 
 	test('a battery with an inside resistance sags under its load, and the regulator after it goes into dropout', () => {
-		// 3.7 V through 2 ohms into the regulator, and 33 ohms on its output. Holding 3.3 V would draw 0.1 A, which leaves
-		// 3.7 - 2 * 0.100055 = 3.49989 V at its input, less than 3.3 + 0.25: so it is in dropout. Then the input is
-		// (3.7 + 2 * 0.25 / 33 - 2 * 0.000055) / (1 + 2 / 33) = 3.50275 V, the output 0.25 V less, 3.25275 V, and the
-		// current 3.25275 / 33 = 98.5683 mA.
-		const sagging = solved([source('BAT', 3.7, 2), regulator('BAT', 'OUT'), resistor('OUT', G, 33)]);
-		assert.deepStrictEqual([to(sagging.volts.get('BAT')), to(sagging.volts.get('OUT')), to(sagging.amps[1]), sagging.modes[1]], [3.50275, 3.25275, 0.0985683, 'dropout']);
+		// 3.5 V through 2 ohms into the regulator, and 33 ohms on its output. Holding 3.3 V would draw 0.1 A, which leaves
+		// 3.5 - 2 * 0.100055 = 3.29989 V at its input, less than 3.3 V and the 41.7 mV it drops at 0.1 A: so it is in dropout.
+		// Then 3.5 V meets 2 + 0.416667 + 33 ohms, less the 2 ohms' share of its own current: the current is
+		// (3.5 - 2 * 0.000055) / 35.416667 = 98.8204 mA, the output 33 times that, 3.26107 V, and the input 3.30225 V.
+		const sagging = solved([source('BAT', 3.5, 2), regulator('BAT', 'OUT'), resistor('OUT', G, 33)]);
+		assert.deepStrictEqual([to(sagging.volts.get('BAT')), to(sagging.volts.get('OUT')), to(sagging.amps[1]), sagging.modes[1]], [3.30225, 3.26107, 0.0988204, 'dropout']);
 	});
 
 	test('a pull-up against a pin that drives low: the pull-up\'s current, and the pin a few millivolts above the ground', () => {
@@ -116,25 +136,25 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 		assert.deepStrictEqual([guessed.volts, guessed.amps, guessed.modes], [plain.volts, plain.amps, plain.modes]);
 	});
 
-	test('a light of its family\'s curve carries what the line of the piece that holds its current gives, worked out by hand (D170)', () => {
-		const white = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, curve: baseHalfBoardLightCurve(3.2) });
+	test('a light of its family\'s curve carries what the line of the piece that holds its current gives, worked out by hand (D170, D173)', () => {
+		const white = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, curve: baseHalfBoardLightCurve(3.3) });
 		const redCurve = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, curve: baseHalfBoardLightCurve(2) });
-		// A white light's law: 3.2 + 0.2 log10(i / 20 mA) + 12 (i - 20 mA). At 2 mA 3.2 - 0.2 - 0.216 = 2.784 V, at 3 mA
-		// 3.2 + 0.2 log10(0.15) - 0.204 = 2.83122 V: a line of 47.218 ohms. From 3 V through 79 ohms, 3 - 79 i = 2.784 + 47.218 (i - 2 mA),
-		// so i = 0.310436 / 126.218 = 2.45952 mA, on the piece from 2 to 3 mA.
-		const three = solved([source('V', 3), resistor('V', 'A', 79), white('A', G)]);
-		assert.deepStrictEqual([to(three.amps[2]), three.modes[2], to(three.volts.get('A'), 5)], [0.00245952, baseHalfBoardLightCurve(3.2).findIndex(([, amps]) => amps === 0.002), 2.8057]);
-		// From 3.3 V through 76.75 ohms, on the piece from 5 mA (2.89959 V) to 7 mA (2.95281 V), 26.613 ohms: 0.533477 / 103.363 = 5.16120 mA.
-		assert.deepStrictEqual(to(solved([source('V', 3.3), resistor('V', 'A', 76.75), white('A', G)]).amps[2]), 0.0051612);
+		// A white light's law: 3.3 + 0.18 log10(i / 20 mA) + 26 (i - 20 mA). At 3 mA 3.3 + 0.18 log10(0.15) - 0.442 = 2.70970 V, at 4 mA
+		// 3.3 + 0.18 log10(0.2) - 0.416 = 2.75819 V: a line of 48.489 ohms. From 3 V through 74 ohms, a pin's 35 and 39,
+		// 3 - 74 i = 2.70970 + 48.489 (i - 3 mA), so i = 0.435770 / 122.489 = 3.55763 mA, on the piece from 3 to 4 mA.
+		const three = solved([source('V', 3), resistor('V', 'A', 74), white('A', G)]);
+		assert.deepStrictEqual([to(three.amps[2]), three.modes[2], to(three.volts.get('A'), 5)], [0.00355763, baseHalfBoardLightCurve(3.3).findIndex(([, amps]) => amps === 0.003), 2.7367]);
+		// From 3.3 V through 72.5 ohms, on the piece from 5 mA (2.80163 V) to 7 mA (2.87993 V), 39.152 ohms: 0.694128 / 111.652 = 6.21692 mA.
+		assert.deepStrictEqual(to(solved([source('V', 3.3), resistor('V', 'A', 72.5), white('A', G)]).amps[2]), 0.00621692);
 		// A red light from 5 V through 355 ohms, between 7 mA (1.86341 V) and 10 mA (1.89990 V), 12.163 ohms: 3.22173 / 367.163 = 8.77467 mA.
 		assert.deepStrictEqual(to(solved([source('V', 5), resistor('V', 'A', 355), redCurve('A', G)]).amps[2]), 0.00877467);
-		// Below 2.03 V, where the line of its first piece reaches no current, a white light conducts nothing; at 2.4 V through 79 ohms it
-		// carries 30.8 uA.
-		const low = solved([source('V', 2.4), resistor('V', 'A', 79), white('A', G)]);
-		assert.deepStrictEqual([to(low.amps[2], 3), solved([source('V', 2), resistor('V', 'A', 79), white('A', G)]).amps[2]], [0.0000308, 0]);
+		// Below 1.94 V, where the line of its first piece reaches no current, a white light conducts nothing; at 2.4 V through 74 ohms it
+		// carries 133 uA.
+		const low = solved([source('V', 2.4), resistor('V', 'A', 74), white('A', G)]);
+		assert.deepStrictEqual([to(low.amps[2], 3), solved([source('V', 1.9), resistor('V', 'A', 74), white('A', G)]).amps[2]], [0.000133, 0]);
 		// The piece of the solution is the same from any guess: off, the lowest, the highest.
 		for (const guess of ['off', 0, 41] as BaseHalfBoardDcMode[]) {
-			const again = solveBaseHalfBoardDc([source('V', 3), resistor('V', 'A', 79), white('A', G)], { guess: ['on', 'on', guess] }).solution!;
+			const again = solveBaseHalfBoardDc([source('V', 3), resistor('V', 'A', 74), white('A', G)], { guess: ['on', 'on', guess] }).solution!;
 			assert.deepStrictEqual([again.amps, again.modes], [three.amps, three.modes]);
 		}
 	});
@@ -143,7 +163,7 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 		// A chain of numbers that gives the same circuits each run.
 		let seed = 7;
 		const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-		const families = [1.2, 2, 2.1, 2.2, 3.2, 3.4];
+		const families = [1.2, 2, 2.1, 2.2, 3.3, 3.4];
 		for (let circuit = 0; circuit < 60; circuit++) {
 			const elements: BaseHalfBoardDcElement[] = [source('V1', 2 + next() * 4), source('V2', 2 + next() * 4, next() * 5), resistor('V1', 'N', 10 + next() * 500)];
 			const lights = 2 + Math.floor(next() * 5);
@@ -164,8 +184,39 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 		}
 	});
 
+	test('a solve of regulators in and out of dropout, one feeding another, with lights on their outputs, comes to rest within its rounds, and from every guess to one answer (D173)', () => {
+		let seed = 11;
+		const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+		const families = [1.2, 2, 2.2, 3.3];
+		for (let circuit = 0; circuit < 60; circuit++) {
+			// A battery with an inside resistance, and one regulator or two, the second fed by the first; each output has a load.
+			const elements: BaseHalfBoardDcElement[] = [source('BAT', 2.5 + next() * 3, next() * 3)];
+			const regulators = 1 + Math.floor(next() * 2);
+			for (let index = 0; index < regulators; index++) {
+				elements.push({ is: 'regulator', vin: index === 0 ? 'BAT' : 'OUT0', gnd: G, vout: `OUT${index}`, volts: 1.8 + next() * 1.5, dropoutOhms: next() < 0.2 ? 0 : next() * 2, quiescent: next() * 0.0001 });
+				elements.push(resistor(`OUT${index}`, G, 5 + next() * 500));
+			}
+			const lights = 1 + Math.floor(next() * 4);
+			for (let light = 0; light < lights; light++) {
+				const from = ['BAT', 'OUT0', `OUT${regulators - 1}`][Math.floor(next() * 3)];
+				elements.push(resistor(from, `A${light}`, 1 + next() * 500));
+				elements.push({ is: 'light', a: `A${light}`, k: G, curve: baseHalfBoardLightCurve(families[Math.floor(next() * families.length)]) });
+			}
+			const answer = solved(elements);
+			const pieces = elements.filter(element => element.is === 'light' || element.is === 'regulator').length;
+			assert.ok(answer.rounds <= 4 * pieces + 8, `circuit ${circuit}: ${answer.rounds} rounds`);
+			for (let trial = 0; trial < 5; trial++) {
+				const guess = elements.map((element): BaseHalfBoardDcMode => element.is === 'light' ? (next() < 0.3 ? 'off' : Math.floor(next() * 42))
+					: element.is === 'regulator' ? (['regulating', 'dropout', 'off'] as const)[Math.floor(next() * 3)] : 'on');
+				const again = solveBaseHalfBoardDc(elements, { guess });
+				assert.deepStrictEqual(again.problem, undefined, `circuit ${circuit}, guess ${guess.join()}`);
+				assert.deepStrictEqual([again.solution!.amps.map(amps => to(amps, 9)), again.solution!.modes], [answer.amps.map(amps => to(amps, 9)), answer.modes], `circuit ${circuit}, guess ${guess.join()}`);
+			}
+		}
+	});
+
 	test('a regulator with an enable gives nothing while its enable is below its level or no source reaches it, and gives once it is above', () => {
-		const enabled = (node: string, volts = 1.5): BaseHalfBoardDcElement => ({ is: 'regulator', vin: 'VIN', gnd: G, vout: 'OUT', volts: 3.3, dropout: 0.25, quiescent: 0.000055, enable: { node, volts } });
+		const enabled = (node: string, volts = 1.5): BaseHalfBoardDcElement => ({ is: 'regulator', vin: 'VIN', gnd: G, vout: 'OUT', volts: 3.3, dropoutOhms: 0.25 / 0.6, quiescent: 0.000055, enable: { node, volts } });
 		// The enable on its input: it holds 3.3 V, 10 mA into 330 ohms.
 		const on = solved([source('VIN', 5), enabled('VIN'), resistor('OUT', G, 330)]);
 		assert.deepStrictEqual([on.volts.get('OUT'), to(on.amps[1]), on.modes[1]], [3.3, 0.01, 'regulating']);

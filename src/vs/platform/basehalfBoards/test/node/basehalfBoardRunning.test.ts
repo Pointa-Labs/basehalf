@@ -123,9 +123,9 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 			presses: [{ part: 'SW1', at: 0.5, changed: true }],
 			// The board has a supply and its resistors their ohms, so its currents are worked out (D168).
 			currents: {
-				supplies: { J1: { amps: 0.0281, at: 0.5, average: 0.0152 } },
+				supplies: { J1: { amps: 0.0273, at: 0.5, average: 0.0144 } },
 				parts: {
-					U1: { amps: 0.0281, at: 0.5, pins: { PB5: { amps: 0.00877, at: 0.264569 }, PD3: { amps: 0.00877, at: 0.5 }, PD2: { amps: 0.000143, at: 0.5 } } },
+					U1: { amps: 0.0273, at: 0.5, pins: { PB5: { amps: 0.00877, at: 0.264569 }, PD3: { amps: 0.00877, at: 0.5 }, PD2: { amps: 0.000143, at: 0.5 } } },
 					R1: { amps: 0.00877, watts: 0.0254, at: 0.264569 },
 					D1: { amps: 0.00877, watts: 0.0165, at: 0.264569, note: UNNAMED },
 					R2: { amps: 0.00877, watts: 0.0254, at: 0.5 },

@@ -306,15 +306,20 @@ suite('BaseHalfAgentSkill', () => {
 				'"is": "clock"', '"is": "logic"', '`netlist`', 'write_json', '@yowasp/yosys', 'runYosys', '`led_i`', 'no synthesizer', 'unknown until it is reset', 'A latch', '"watch": ["LED", "U3.count"]', '`watched`', '"seconds": 0.01', 'first rises after half a period', 'sees the old level',
 				// The currents of a run (board running, "The currents of a run").
 				'works out its currents', 'at rest', '"4k7"', '"0R"', 'its ohms in `value`', 'Name a light\'s colour', 'taken as red', '`volts` (its forward voltage at 20 mA)', '`watts`', '`0603` 0.1',
-				'`capacity`', '`dropout`', '`quiescent`', '`sot23_5` 0.4', '0.1 ohms', 'carries no current', 'typical figures', '`currents`', '`supplies`', '`average`', '`hours`', '`pins`', 'to three figures',
+				'`capacity`', '`dropout`', '`quiescent`', '`sot23_5` 0.54', '0.1 ohms', 'carries no current', 'typical figures', '`currents`', '`supplies`', '`average`', '`hours`', '`pins`', 'to three figures',
 				'`over rating`', 'A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', 'above 40 mA', 'above 200 mA', 'is a `note` beside the pin, not a finding', 'comparing two designs', 'firmware that sleeps lasts longer',
 				'reads the voltage of its net', 'between 0.3 and 0.6 of the supply', '`notModelled`', 'in place of what the circuit gives it',
 				// What a trial of an agent found in the currents (board running, D170): lights by their current and their curves, set, a sensor,
 				// a regulator's enable, a USB-C sink, a chip's supply against its clock, and that pins are trusted.
-				'while it carries 1 mA or more', '`dim`', 'conducts gradually', '| red, orange, amber | 1.74 V | 1.83 V | 2.0 V |', '| blue, white | 2.71 V | 2.90 V | 3.2 V |', '| infrared | 1.04 V | 1.12 V | 1.2 V |',
-				'work a resistor out by hand', '42 ohms', 'a true green of indium gallium nitride is `"volts": 3.2`', '"set": { "ldr": 200000 }', '"ohms": "ldr"', '"parameters": { "ldr": 5000 }', '"set": { "cells": 2.4 }',
-				'37.75 at 3.3 V', 'an `attiny85` 0.125 mA', '3 mA at 8 MHz and 3 V', '"enable": "EN"', '"enableVolts": 1.2', 'tie it to `VIN`', '"cc": ["CC1", "CC2"]', 'through 5.1 kilohms', '`no pull-down`', 'one way round of the plug',
+				'while it carries 1 mA or more', '`dim`', 'conducts gradually', '| red, orange, amber | 1.74 V | 1.83 V | 2.0 V |', '| blue, white | 2.57 V | 2.80 V | 3.3 V |', '| infrared | 1.04 V | 1.12 V | 1.2 V |',
+				'work a resistor out by hand', '66.5 ohms', 'a true green of indium gallium nitride is given by its datasheet\'s forward voltage, as `"volts": 3.2`', '"set": { "ldr": 200000 }', '"ohms": "ldr"', '"parameters": { "ldr": 5000 }', '"set": { "cells": 2.4 }',
+				'33.5 at 3.3 V', 'an `attiny85` 0.125 mA', '3 mA at 8 MHz and 3 V', '"enable": "EN"', '"enableVolts": 1.2', 'tie it to `VIN`', '"cc": ["CC1", "CC2"]', 'its Rd of 5.1 kilohms', '`no pull-down`', 'one way round of the plug',
 				'`low supply`', '2.7 V at any clock up to 10 MHz', '3.78 V at 16 MHz', 'never holds `pins` against a datasheet', 'Check every name in `pins`',
+				// The figures held against the makers' datasheets (board running, D173): a pin's resistance, a nitride light, a regulator's
+				// dropout in proportion to its current, its heat by its package and the air, a sink's Rd as a whole, and a supply above 5.5 V.
+				'35 ohms at 3 V and below', '9.6 mA at 16 MHz', '0.18 V for blue', 'carries 3.6 mA', 'from the dropout line of its datasheet', 'it drops in proportion to its current',
+				'from one lithium cell of 3.5 V it holds 3.3 V', '`junction`', '150 for the AP2112', 'with 25 °C around it', '"ambient": 60', 'the whole resistance from the pin to the ground', '"ccDetects": true',
+				'a chip\'s supply above 5.5 V and within 6 V',
 				// Footprints from KiCad files and a board written out for KiCad (boards, "Footprints from KiCad files" and "A KiCad board").
 				'KiCad footprint file', '`.kicad_mod`', 'from its maker, a library site, or KiCad\'s own library', 'keep it in the workspace', '"footprint": "parts/usb_c.kicad_mod"',
 				'{ "file": "parts/usb_c.kicad_mod", "overEdge": true }', 'KiCad 5 to 10', 'a pad without a number is in no net', 'the line of the footprint file', 'Do not change a maker\'s file',

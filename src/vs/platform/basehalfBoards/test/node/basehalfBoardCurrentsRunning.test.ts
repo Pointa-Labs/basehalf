@@ -126,13 +126,18 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		// A battery of 220 mAh in place of the supply.
 		await fs.writeFile(join(folder, 'battery.board.json'), measured.replace('"volts": { "VCC": 5, "GND": 0 } }', '"volts": { "VCC": 5, "GND": 0 }, "capacity": 220 }'));
 		// The planted faults: a resistor of 10 ohms in series with the light; the light straight on its pin; a resistor of 3.3 ohms on the
-		// regulator's output, which asks it for 1 A, with the regulator's current given and without; the ATtiny85's light with 10 ohms.
+		// regulator's output, which asks it for 1 A, with the AP2112K's 600 mA and with a current of 1.5 A given; the ATtiny85's light with
+		// 10 ohms.
 		await fs.writeFile(join(folder, 'ten-ohms.board.json'), measured.replace('"at": [10, 8], "value": "330"', '"at": [10, 8], "value": "10"'));
 		await fs.writeFile(join(folder, 'bare.board.json'), measured.replace('{ "name": "LED", "pins": ["U1.PB5", "R1.1"] },', '{ "name": "LED", "pins": ["U1.PB5", "D1.A"] },').replace('{ "name": "LED_A", "pins": ["R1.2", "D1.A"] },', ''));
 		const oneAmp = tiny.replace('{ "name": "SW1"', '{ "name": "R7", "footprint": "2512", "at": [-8, -4], "value": "3R3", "model": "resistor" },\n{ "name": "SW1"')
 			.replace('"U1.VOUT", "U2.VCC"', '"U1.VOUT", "U2.VCC", "R7.1"').replace('"SW1.2", "R6.2"', '"SW1.2", "R6.2", "R7.2"');
 		await fs.writeFile(join(folder, 'one-amp.board.json'), oneAmp);
-		await fs.writeFile(join(folder, 'one-amp-rated.board.json'), oneAmp.replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.6 }'));
+		await fs.writeFile(join(folder, 'one-amp-rated.board.json'), oneAmp.replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 1.5 }'));
+		// A load of 15 ohms on the regulator's output, which turns some 0.38 W into heat: within what a sot23_5 takes with 25 degrees
+		// around it, and not with 60.
+		await fs.writeFile(join(folder, 'warm.board.json'), tiny.replace('{ "name": "SW1"', '{ "name": "R7", "footprint": "2512", "at": [-8, -4], "value": "15", "model": "resistor" },\n{ "name": "SW1"')
+			.replace('"U1.VOUT", "U2.VCC"', '"U1.VOUT", "U2.VCC", "R7.1"').replace('"SW1.2", "R6.2"', '"SW1.2", "R6.2", "R7.2"'));
 		await fs.writeFile(join(folder, 'tiny-ten-ohms.board.json'), tiny.replace('"at": [10, 6], "value": "330"', '"at": [10, 6], "value": "10"'));
 		// A value that is no number of ohms, and the board without its supply.
 		await fs.writeFile(join(folder, 'pull-up.board.json'), measured.replace('"at": [10, 8], "value": "330"', '"at": [10, 8], "value": "pull-up"'));
@@ -153,12 +158,13 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 	test('the measured firmware: each light\'s current, the chip\'s own, the pull-up in the pressed button, the supply\'s most and average, and a battery\'s hours', async () => {
 		const { exitCode, report } = await run({ run: 'measured.board.json', for: 2, press });
 		// Each light, on the red curve's piece from 7 mA (1.86341 V) to 10 mA (1.89990 V), 12.163 ohms (D170): 5 - (25 + 330) i =
-		// 1.86341 + 12.163 (i - 7 mA), so i = 3.22173 / 367.163 = 8.77467 mA. The chip's own at 16 MHz and 5 V: 0.13 * 16 * 5 = 10.4 mA. The
-		// pull-up in the pressed button: 5 / 35000.1 = 0.142857 mA. The most, with both lights on and the button down from 0.5 s: 28.0922 mA.
+		// 1.86341 + 12.163 (i - 7 mA), so i = 3.22173 / 367.163 = 8.77467 mA. The chip's own at 16 MHz and 5 V: 9.6 mA, on its data sheet's
+		// curve (D173). The pull-up in the pressed button: 5 / 35000.1 = 0.142857 mA. The most, with both lights on and the button down from
+		// 0.5 s: 27.2922 mA.
 		assert.deepStrictEqual([exitCode, report.ok, report.findings, report.notModelled, report.currents], [0, true, [], BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST, {
-			supplies: { J1: { amps: 0.0281, at: 0.5, average: 0.0152 } },
+			supplies: { J1: { amps: 0.0273, at: 0.5, average: 0.0144 } },
 			parts: {
-				U1: { amps: 0.0281, at: 0.5, pins: { PB5: { amps: 0.00877, at: 0.264569 }, PD3: { amps: 0.00877, at: 0.5 }, PD2: { amps: 0.000143, at: 0.5 } } },
+				U1: { amps: 0.0273, at: 0.5, pins: { PB5: { amps: 0.00877, at: 0.264569 }, PD3: { amps: 0.00877, at: 0.5 }, PD2: { amps: 0.000143, at: 0.5 } } },
 				R1: { amps: 0.00877, watts: 0.0254, at: 0.264569 },
 				D1: { amps: 0.00877, watts: 0.0165, at: 0.264569, note: unnamed },
 				R2: { amps: 0.00877, watts: 0.0254, at: 0.5 },
@@ -166,28 +172,28 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 				SW1: { amps: 0.000143, at: 0.5 }
 			}
 		}]);
-		// The same request says the same, byte for byte. A battery of 220 mAh lasts 220 / 15.2 = 14.5 hours at the average.
+		// The same request says the same, byte for byte. A battery of 220 mAh lasts 220 / 14.4 = 15.3 hours at the average.
 		assert.strictEqual(JSON.stringify((await run({ run: 'measured.board.json', for: 2, press })).report), JSON.stringify(report));
-		assert.deepStrictEqual((await run({ run: 'battery.board.json', for: 2, press })).report.currents?.supplies, { J1: { amps: 0.0281, at: 0.5, average: 0.0152, hours: 14.5 } });
+		assert.deepStrictEqual((await run({ run: 'battery.board.json', for: 2, press })).report.currents?.supplies, { J1: { amps: 0.0273, at: 0.5, average: 0.0144, hours: 15.3 } });
 	});
 
 	test('the ATtiny85 blinker behind its regulator: its light\'s current, the chip\'s own, the regulator\'s heat, and the supply\'s average', async () => {
 		const { exitCode, report } = await run({ run: 'tiny.board.json', for: 2, press });
-		// At 3.3 V a pin drives through 37.75 ohms. The red light is on its curve's piece from 4 mA (1.81810 V) to 5 mA (1.83479 V),
-		// 16.691 ohms (D170): 3.3 - 367.75 i = 1.81810 + 16.691 (i - 4 mA), so i = 1.54866 / 384.441 = 4.02835 mA. The green one is on its
-		// piece from 3 mA (1.99861 V) to 4 mA (2.01810 V), 19.493 ohms: i = 1.35987 / 387.243 = 3.51168 mA. The wave into 10 k
-		// 3.3 / 10037.75 = 0.328759 mA, the pull-up 3.3 / 35000.1 = 0.0942854 mA, and the chip's own 0.125 * 8 * 3.3 = 3.3 mA. The
-		// regulator gives the chip's 7.65711 mA with the red light and the wave, and turns (5 - 3.3) * 7.65711 mA + 5 * 0.055 mA =
-		// 13.3 mW into heat; the supply gives that and its 0.055 mA.
+		// At 3.3 V a pin drives through 33.5 ohms (D173). The red light is on its curve's piece from 4 mA (1.81810 V) to 5 mA (1.83479 V),
+		// 16.691 ohms (D170): 3.3 - 363.5 i = 1.81810 + 16.691 (i - 4 mA), so i = 1.54866 / 380.191 = 4.07338 mA. The green one is on its
+		// piece from 3 mA (1.99861 V) to 4 mA (2.01810 V), 19.494 ohms: i = 1.35987 / 382.994 = 3.55064 mA. The wave into 10 k
+		// 3.3 / 10033.5 = 0.328898 mA, the pull-up 3.3 / 35000.1 = 0.0942854 mA, and the chip's own 5 * 3.3 / 5 = 3.3 mA. The regulator
+		// gives the chip's 7.70228 mA with the red light and the wave, and turns (5 - 3.3) * 7.70228 mA + 5 * 0.055 mA = 13.4 mW into
+		// heat; the supply gives that and its 0.055 mA.
 		assert.deepStrictEqual([exitCode, report.findings, report.currents], [0, [], {
-			supplies: { J1: { amps: 0.00771, at: 0.250994, average: 0.00571 } },
+			supplies: { J1: { amps: 0.00776, at: 0.250994, average: 0.00574 } },
 			parts: {
-				U1: { amps: 0.00766, watts: 0.0133, at: 0.250994 },
-				U2: { amps: 0.00766, at: 0.250994, pins: { PB0: { amps: 0.000329, at: 0.000994 }, PB1: { amps: 0.00351, at: 0.5 }, PB4: { amps: 0.00403, at: 0.249995 }, PB3: { amps: 0.0000943, at: 0.5 } } },
-				R3: { amps: 0.00403, watts: 0.00536, at: 0.249995 },
-				D1: { amps: 0.00403, watts: 0.00733, at: 0.249995 },
-				R5: { amps: 0.00351, watts: 0.00407, at: 0.5 },
-				D2: { amps: 0.00351, watts: 0.00705, at: 0.5 },
+				U1: { amps: 0.0077, watts: 0.0134, at: 0.250994 },
+				U2: { amps: 0.0077, at: 0.250994, pins: { PB0: { amps: 0.000329, at: 0.000994 }, PB1: { amps: 0.00355, at: 0.5 }, PB4: { amps: 0.00407, at: 0.249995 }, PB3: { amps: 0.0000943, at: 0.5 } } },
+				R3: { amps: 0.00407, watts: 0.00548, at: 0.249995 },
+				D1: { amps: 0.00407, watts: 0.00741, at: 0.249995 },
+				R5: { amps: 0.00355, watts: 0.00416, at: 0.5 },
+				D2: { amps: 0.00355, watts: 0.00713, at: 0.5 },
 				R6: { amps: 0.000329, watts: 0.00108, at: 0.000994 },
 				SW1: { amps: 0.0000943, at: 0.5 }
 			}
@@ -223,26 +229,47 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 			{ kind: 'over rating', where: 'D1', message: 'D1 carries 96 mA, above its most current of 20 mA. A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', at: 0.264569 },
 			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 96 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.264569 }
 		]]);
-		// 3.3 V into 3.3 ohms is 1 A: the regulator drops 1.7 V at it, 1.71 W with its own current, more than a sot23_5 takes, and the resistor
-		// turns 3.3 W into heat, more than its 2512's 1 W. From the start: the chip has not yet driven a pin.
-		const heat = 'turns 1.71 W into heat, its 1.7 V from its input to its output at 1 A, above the 0.4 W a sot23_5 takes';
+		// 3.3 V into 3.3 ohms is 1 A, above the AP2112K's 600 mA (D173): the regulator drops 0.416667 V at it, and holds its output from
+		// 5 V; it turns its 1.7 V at 1 A, 1.71 W with its own current, into heat, more than the (125 - 25) / 184 = 0.543 W a sot23_5 takes,
+		// and the resistor turns 3.3 W into heat, more than its 2512's 1 W. From the start: the chip has not yet driven a pin.
+		const heat = 'turns 1.71 W into heat, its 1.7 V from its input to its output at 1 A, above the 0.543 W a sot23_5 takes with 25 °C around it and 125 °C at most inside';
 		const cool = 'A lower input, less current, a package that takes the heat (a d2pak takes 2 W), or a regulator that switches keeps it cool.';
 		const resistor = { kind: 'over rating', where: 'R7', message: 'R7 turns 3.3 W into heat, above the 1 W of a resistor in a 2512. It needs a resistor made for 3.3 W or more, more than the sizes of the table take.', at: 0 };
 		const amp = await run({ run: 'one-amp.board.json', for: 1 });
 		assert.deepStrictEqual([amp.exitCode, amp.report.findings, amp.report.currents?.parts?.U1, amp.report.currents?.supplies], [1, [
-			{ kind: 'over rating', where: 'U1', message: `U1 ${heat}. ${cool}`, at: 0 }, resistor
+			{ kind: 'over rating', where: 'U1', message: `U1 gives 1 A, above its most current of 600 mA, and ${heat}. A regulator made for 1 A or more, or less on its output, keeps it in its rating. ${cool}`, at: 0 }, resistor
 		], { amps: 1.01, watts: 1.71, at: 0.250994 }, { J1: { amps: 1.01, at: 0.250994, average: 1.01 } }]);
+		// Given a current of 1.5 A it is over its heat alone.
 		const rated = await run({ run: 'one-amp-rated.board.json', for: 1 });
 		assert.deepStrictEqual([rated.exitCode, rated.report.findings], [1, [
-			{ kind: 'over rating', where: 'U1', message: `U1 gives 1 A, above its most current of 600 mA, and ${heat}. A regulator made for 1 A or more, or less on its output, keeps it in its rating. ${cool}`, at: 0 }, resistor
+			{ kind: 'over rating', where: 'U1', message: `U1 ${heat}. ${cool}`, at: 0 }, resistor
 		]]);
-		// The ATtiny85's light with 10 ohms, on the red curve from 20 mA (2 V) to 30 mA (2.08761 V), 8.7609 ohms: 3.3 - (37.75 + 10) i =
-		// 2 + 8.7609 (i - 20 mA), so i = 1.47522 / 56.5109 = 26.105 mA: the light is over its 20 mA, and the pin is above its recommended
+		// The ATtiny85's light with 10 ohms, on the red curve from 20 mA (2 V) to 30 mA (2.08761 V), 8.7609 ohms: 3.3 - (33.5 + 10) i =
+		// 2 + 8.7609 (i - 20 mA), so i = 1.47522 / 52.2609 = 28.2279 mA: the light is over its 20 mA, and the pin is above its recommended
 		// 5.75 mA at 3.3 V and within its 40 mA, which is said beside it and is no finding.
 		const tinyTen = await run({ run: 'tiny-ten-ohms.board.json', for: 1 });
 		assert.deepStrictEqual([tinyTen.exitCode, tinyTen.report.findings, tinyTen.report.currents?.parts?.U2.pins?.PB4], [1, [
-			{ kind: 'over rating', where: 'D1', message: 'D1 carries 26.1 mA, above its most current of 20 mA. R3 is 10 ohms: at 65 ohms or more it keeps D1 at 20 mA.', at: 0.249995 }
-		], { amps: 0.0261, at: 0.249995, note: 'Above its recommended 5.75 mA at 3.3 V from 0.249995 s, and within its absolute maximum of 40 mA: the data sheet gives the pin\'s levels only up to its recommended current.' }]);
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 28.2 mA, above its most current of 20 mA. R3 is 10 ohms: at 65 ohms or more it keeps D1 at 20 mA.', at: 0.249995 }
+		], { amps: 0.0282, at: 0.249995, note: 'Above its recommended 5.75 mA at 3.3 V from 0.249995 s, and within its absolute maximum of 40 mA: the data sheet gives the pin\'s levels only up to its recommended current.' }]);
+	});
+
+	test('the heat a regulator takes follows the air around the board, which the request may give, and a part\'s own most temperature inside (D173)', async () => {
+		// 3.3 V into 15 ohms is 220 mA, with the chip's 3.3 mA from the start, 0.2233 A, and the wave's 0.33 mA from 0.000994 s, 0.2236 A, at
+		// which the regulator turns its 1.7 V and its own current into 0.38 W of heat. A sot23_5 takes (125 - 25) / 184 = 0.543 W with 25
+		// degrees around it, and (125 - 60) / 184 = 0.353 W with 60, where a sot89 of 160 degrees a watt takes 65 / 160 = 0.406 W.
+		const cool = await run({ run: 'warm.board.json', for: 0.1 });
+		assert.deepStrictEqual([cool.exitCode, cool.report.findings, cool.report.currents?.parts?.U1], [0, [], { amps: 0.224, watts: 0.38, at: 0.000994 }]);
+		const warm = await run({ run: 'warm.board.json', for: 0.1, ambient: 60 });
+		assert.deepStrictEqual([warm.exitCode, warm.report.findings], [1, [
+			{ kind: 'over rating', where: 'U1', message: 'U1 turns 0.38 W into heat, its 1.7 V from its input to its output at 223 mA, above the 0.353 W a sot23_5 takes with 60 °C around it and 125 °C at most inside. A lower input, less current, a package that takes the heat (a sot89 takes 0.406 W), or a regulator that switches keeps it cool.', at: 0 }
+		]]);
+		// The AP2112K's own most, 150 degrees, takes (150 - 60) / 184 = 0.489 W with 60 around it.
+		await fs.writeFile(join(folder, 'warm-own.board.json'), (await fs.readFile(join(folder, 'warm.board.json'), 'utf8')).replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "junction": 150 }'));
+		assert.deepStrictEqual((await run({ run: 'warm-own.board.json', for: 0.1, ambient: 60 })).report.findings, []);
+		// The air is a number of degrees from -40 to 125.
+		for (const ambient of [126, -41, '60']) {
+			assert.deepStrictEqual((await run({ run: 'warm.board.json', for: 0.1, ambient })).report, { ok: false, error: '"ambient" is the temperature of the air around the board in degrees Celsius, from -40 to 125, such as 40; it is 25 unless given.' });
+		}
 	});
 
 	test('the chip measures the divider on its pin and sends what it read; a voltage given takes the divider\'s place', async () => {

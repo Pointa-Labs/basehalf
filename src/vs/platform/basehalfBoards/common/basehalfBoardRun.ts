@@ -7,7 +7,7 @@ import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer,
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
-import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_LEAST, BASEHALF_BOARD_USB_SINK_MOST, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
 
 /**
  * A run of a board (docs/specs/board-running.md): the microcontroller's
@@ -250,6 +250,8 @@ export interface IBaseHalfBoardRunnerOptions {
 	readonly watch?: readonly string[];
 	/** The voltage given to each pin the chip measures, by the pin as `PART.PIN`. A pin that is measured and has none reads the circuit's voltage, or 0. */
 	readonly analog?: ReadonlyMap<string, number>;
+	/** The temperature of the air around the board, in degrees Celsius, at which the heat a regulator takes is rated: 25 unless given. */
+	readonly ambient?: number;
 }
 
 /** What a watched net or signal did: how many times it changed, and the first of its changes, each with its time in seconds. */
@@ -314,7 +316,7 @@ export interface IBaseHalfBoardRunner {
 
 export const BASEHALF_BOARD_RUN_NOT_MODELLED = 'Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 /** What a run whose currents are worked out does not model: what a solve at rest leaves out. */
-export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes in time within a state (a capacitor that charges, the rush of current when the power comes on), signals that alternate, temperature, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
+export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes in time within a state (a capacitor that charges, the rush of current when the power comes on), signals that alternate, the figures of parts away from 25 \u00b0C, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 
 /** A time in seconds as a report writes it: to a millionth. */
 function seconds(value: number): number {
@@ -435,27 +437,32 @@ function ohmsText(ohms: number): string {
 	return ohms >= 1e6 ? `${three(ohms / 1e6)} megohms` : ohms >= 1e3 ? `${three(ohms / 1e3)} kilohms` : `${three(ohms)} ohms`;
 }
 
+/** A list of names in words: "R3", "R3 and R5", "R3, R5, and R6". */
+function listed(names: readonly string[]): string {
+	return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
+}
+
 /**
  * The circuit a run runs (docs/specs/board-running.md, "A USB-C sink"): the
  * board's, where a supply that names the CC pins of a USB-C receptacle
- * gives nothing above 0 V while neither pin has its resistor to the
- * ground. Each CC pin without its resistor is the finding `no pull-down`,
- * before the run.
+ * gives nothing above 0 V while neither pin has its Rd to the ground: a
+ * whole resistance there within the range of a sink's. Each CC pin without
+ * it is the finding `no pull-down`, before the run.
  */
 function sinkCircuit(board: IBaseHalfBoardCircuit, found: (finding: IBaseHalfBoardRunFinding, pins: readonly string[]) => void, said: (node: string) => string): IBaseHalfBoardCircuit {
 	const silent = new Set<string>();
-	const range = `${ohmsText(BASEHALF_BOARD_USB_SINK_LEAST)} to ${ohmsText(BASEHALF_BOARD_USB_SINK_MOST)}`;
 	const sink = ohmsText(BASEHALF_BOARD_USB_SINK_OHMS);
-	for (const { part, pins } of baseHalfBoardUsbSinks(board)) {
+	for (const { part, detects, range, pins } of baseHalfBoardUsbSinks(board)) {
 		const lacking = pins.filter(pin => !pin.held);
 		if (lacking.length === pins.length) {
 			silent.add(part);
 		}
+		const within = `the ${ohmsText(range[0])} to ${ohmsText(range[1])} of ${detects ? 'the Rd of a sink that detects the current a charger offers' : 'a sink\'s Rd'}`;
 		for (const pin of lacking) {
 			const where = `${part}.${pin.pin}`;
 			const other = `${part}.${pins.find(each => each !== pin)!.pin}`;
 			const what = pin.grounded ? `is on the ground itself, where a sink holds it through ${sink}`
-				: pin.resistors.length > 0 ? `has ${pin.resistors.map(resistor => `${resistor.name} of ${ohmsText(resistor.ohms!)}`).join(' and ')} to the ground, outside the ${range} of a sink's resistor`
+				: pin.ohms !== undefined ? `has ${ohmsText(pin.ohms)} to the ground through ${listed(pin.resistors)}, outside ${within}`
 					: `is ${said(pin.node)}, with no resistor to the ground`;
 			found({
 				kind: 'no pull-down', where, message: lacking.length === pins.length
@@ -516,7 +523,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	for (const part of circuit.parts) {
 		if (part.model.is === 'regulator' && part.model.enable !== undefined && drawn.level(nodeOf(part, part.model.enable)) === 'none') {
 			const where = `${part.name}.${part.model.enable}`;
-			found({ kind: 'floating', where, message: `${where}, the enable of the regulator "${part.name}", is ${said(nodeOf(part, part.model.enable))}, which nothing holds to a level: a real regulator whose enable is left open may be on or off, and the run takes it as off, so it gives nothing. Tie it to ${part.name}.VIN to keep it on, or hold it with a resistor and drive it from a pin.` }, [where]);
+			found({ kind: 'floating', where, message: `${where}, the enable of the regulator "${part.name}", is ${said(nodeOf(part, part.model.enable))}, which nothing holds to a level: a real regulator whose enable is left open is off where it holds the enable low inside, as the AP2112 does through 3 megohms, and may be on or off where it does not; the run takes it as off, so it gives nothing. Tie it to ${part.name}.VIN to keep it on, or hold it with a resistor and drive it from a pin.` }, [where]);
 		}
 	}
 	const hasPower = (part: IBaseHalfBoardCircuitPart, what: string): boolean => {
@@ -583,7 +590,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 
 	// The currents of the board at rest in each state, where it has a supply and the circuit has the figures of its parts.
 	const currents = circuit.electrical && circuit.parts.some(part => part.model.is === 'supply')
-		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, chipPowered: powered, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)) })
+		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, chipPowered: powered, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)), ambient: options.ambient })
 		: undefined;
 
 	// The parts on the I2C bus: all of them for the report, and on the bus those that can answer.
@@ -797,9 +804,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					// Where the currents are worked out the net has a voltage, and the pin reads it against its thresholds.
 					const volts = currents?.volts(node), supply = currents?.chipSupply();
 					if (volts !== undefined && supply !== undefined && supply > 0) {
-						const figures = BASEHALF_BOARD_CHIP_FIGURES[chipPart!.model.chip];
-						high = volts >= figures.inputHigh * supply;
-						if (!high && volts > figures.inputLow * supply) {
+						const levels = baseHalfBoardInputLevels(BASEHALF_BOARD_CHIP_FIGURES[chipPart!.model.chip], supply);
+						high = volts >= levels.high * supply;
+						if (!high && volts > levels.low * supply) {
 							between.set(pin, { volts, supply });
 						}
 					} else {
@@ -875,9 +882,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					const reading = between.get(pin);
 					if (reading && chip!.pin(pin) !== 'high' && chip!.pin(pin) !== 'low') {
 						const where = `${chipPart.name}.${pin}`;
-						const figures = BASEHALF_BOARD_CHIP_FIGURES[chipPart.model.chip];
+						const levels = baseHalfBoardInputLevels(BASEHALF_BOARD_CHIP_FIGURES[chipPart.model.chip], reading.supply);
 						const volts = (value: number) => `${Number(value.toPrecision(3))} V`;
-						found({ kind: 'unknown', where, at: seconds(now()), message: `The firmware reads ${where}, and its net "${nodeOfChipPin(pin)}" is at ${volts(reading.volts)}, between the ${volts(figures.inputLow * reading.supply)} up to which the pin reads low and the ${volts(figures.inputHigh * reading.supply)} from which it reads high at a supply of ${volts(reading.supply)}: its level is not known.` }, [where]);
+						found({ kind: 'unknown', where, at: seconds(now()), message: `The firmware reads ${where}, and its net "${nodeOfChipPin(pin)}" is at ${volts(reading.volts)}, between the ${volts(levels.low * reading.supply)} up to which the pin reads low and the ${volts(levels.high * reading.supply)} from which it reads high at a supply of ${volts(reading.supply)}: its level is not known.` }, [where]);
 					}
 				}
 			},

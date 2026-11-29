@@ -102,7 +102,7 @@ suite('BaseHalf boards: the night light of a trial, run with its currents (D170)
 		await fs.writeFile(join(folder, 'main.hex'), TINY_ANALOG_FIRMWARE);
 		await fs.writeFile(join(folder, 'cells.board.json'), cells);
 		await fs.writeFile(join(folder, 'red.board.json'), cells.replace('"value": "white"', '"value": "red"'));
-		await fs.writeFile(join(folder, 'resisted.board.json'), cells.replace('"value": "39"', '"value": "330"'));
+		await fs.writeFile(join(folder, 'resisted.board.json'), cells.replace('"value": "39"', '"value": "470"'));
 		await fs.writeFile(join(folder, 'usb.board.json'), usb);
 		await fs.writeFile(join(folder, 'usb-no-cc.board.json'), usb.replace('{ "name": "CC1", "pins": ["J1.CC1", "R1.1"] },', '').replace('{ "name": "CC2", "pins": ["J1.CC2", "R2.1"] },', ''));
 		await fs.writeFile(join(folder, 'usb-one-cc.board.json'), usb.replace('{ "name": "CC2", "pins": ["J1.CC2", "R2.1"] },', ''));
@@ -119,39 +119,41 @@ suite('BaseHalf boards: the night light of a trial, run with its currents (D170)
 	};
 	const kinds = (report: IBaseHalfBoardRunReport) => report.findings.map(finding => [finding.kind, finding.where, finding.at]);
 
-	test('in the dark the white light is lit by its 2.46 mA, which lights and currents both say, and the battery lasts less than in daylight', async () => {
+	test('in the dark the white light is lit by its 3.56 mA, which lights and currents both say, and the battery lasts less than in daylight', async () => {
 		// The sensor at 200 k holds PB4 at 3 * 200 / 233 = 2.58 V, above half of 3 V, and the firmware drives PB0 high at its first reading.
-		// The white light from PB0's 40 ohms at 3 V and 39 ohms: on its curve between 2 mA (2.784 V) and 3 mA (2.83122 V), 47.218 ohms,
-		// 3 - 79 i = 2.784 + 47.218 (i - 2 mA), so i = 0.310436 / 126.218 = 2.45952 mA. The cells give it, the chip's own 3 mA at 8 MHz and
-		// 3 V, and the divider's 3 / 233000 = 0.0129 mA: 5.47 mA, so 2500 mAh last 457 hours.
+		// The white light from PB0's 35 ohms at 3 V and 39 ohms (D173): on its curve between 3 mA (2.70970 V) and 4 mA (2.75819 V),
+		// 48.489 ohms, 3 - 74 i = 2.70970 + 48.489 (i - 3 mA), so i = 0.435770 / 122.489 = 3.55763 mA. The cells give it, the chip's own
+		// 3 mA at 8 MHz and 3 V, and the divider's 3 / 233000 = 0.0129 mA: 6.57 mA, so 2500 mAh last 381 hours.
 		const dark = await run({ run: 'cells.board.json', for: 1 });
 		assert.deepStrictEqual([dark.exitCode, dark.report.lights, dark.report.currents?.parts?.D1, dark.report.currents?.supplies, dark.report.findings], [0,
 			{ D1: { times: 1, on: [[0.000201, 1]] } },
-			{ amps: 0.00246, watts: 0.0069, at: 0.000201 },
-			{ BT1: { amps: 0.00547, at: 0.000201, average: 0.00547, hours: 457 } },
+			{ amps: 0.00356, watts: 0.00974, at: 0.000201 },
+			{ BT1: { amps: 0.00657, at: 0.000201, average: 0.00657, hours: 381 } },
 			[]]);
 		// In daylight the sensor at 5 k holds PB4 at 0.395 V, and the light is dark: the chip's 3 mA and the divider's 0.0789 mA last 812 hours.
 		const day = await run({ run: 'cells.board.json', for: 1, set: { ldr: 5000 } });
 		assert.deepStrictEqual([day.exitCode, day.report.lights, day.report.currents?.parts?.D1, day.report.currents?.supplies, day.report.analog?.['U2.PB4'].volts], [0,
 			{ D1: { times: 0, on: [] } }, { amps: 0 }, { BT1: { amps: 0.00308, at: 0, average: 0.00308, hours: 812 } }, 0.395]);
-		// A red light in its place is lit by 13.5 mA: between 10 mA (1.89990 V) and 15 mA (1.95251 V), 10.5218 ohms, 3 - 79 i =
-		// 1.89990 + 10.5218 (i - 10 mA), so i = 1.20532 / 89.5218 = 13.4640 mA.
+		// A red light in its place is lit by 14.3 mA: between 10 mA (1.89990 V) and 15 mA (1.95251 V), 10.5218 ohms, 3 - 74 i =
+		// 1.89990 + 10.5218 (i - 10 mA), so i = 1.20532 / 84.5218 = 14.2605 mA.
 		const red = await run({ run: 'red.board.json', for: 1 });
-		assert.deepStrictEqual([red.exitCode, red.report.lights.D1.times, red.report.currents?.parts?.D1.amps], [0, 1, 0.0135]);
+		assert.deepStrictEqual([red.exitCode, red.report.lights.D1.times, red.report.currents?.parts?.D1.amps], [0, 1, 0.0143]);
 	});
 
 	test('the cells near their end, and a resistor too large: the light is dim and the chip below its supply, each with its fix', async () => {
-		// At 2.4 V the light is on its curve between 30 uA and 40 uA: 30.8 uA, below the 1 mA at which a light is seen, and the 2.4 V that
-		// drives it is below its 2.71 V at 1 mA. The ATtiny85 at 8 MHz needs 2.7 V.
+		// At 2.4 V the light is on its curve between 0.1 mA (2.36841 V) and 0.15 mA (2.40141 V), 659.93 ohms: 0.0975783 / 733.929 =
+		// 133 uA, below the 1 mA at which a light is seen, and the 2.4 V that drives it is below its 2.57 V at 1 mA. The ATtiny85 at 8 MHz
+		// needs 2.7 V.
 		const spent = await run({ run: 'cells.board.json', for: 1, set: { cells: 2.4 } });
 		assert.deepStrictEqual([spent.exitCode, spent.report.lights.D1, spent.report.findings], [1, { times: 0, on: [] }, [
 			{ kind: 'low supply', where: 'U2.VCC', at: 0, message: 'U2 runs at 8 MHz on 2.4 V, below the 2.7 V its data sheet asks at that clock. No clock of it runs on 2.4 V: a supply of 2.7 V or more keeps it within its data sheet.' },
-			{ kind: 'dim', where: 'D1', at: 0.000201, message: 'D1 carries 0.0308 mA while its levels light it, less than the 1 mA at which a light is seen: the 2.4 V that drives its way is below the 2.71 V it takes at 1 mA (its forward voltage is 3.2 V at 20 mA). A light of a lower forward voltage, a higher supply, or a transistor that drives it from a higher supply lights it.' }
+			{ kind: 'dim', where: 'D1', at: 0.000201, message: 'D1 carries 0.133 mA while its levels light it, less than the 1 mA at which a light is seen: the 2.4 V that drives its way is below the 2.57 V it takes at 1 mA (its forward voltage is 3.3 V at 20 mA). A light of a lower forward voltage, a higher supply, or a transistor that drives it from a higher supply lights it.' }
 		]]);
-		// With 330 ohms at 3 V it carries 0.831 mA: the 3 V is enough, and the resistance on its way is not.
+		// With 470 ohms at 3 V it carries 0.877 mA: the 3 V is enough, and the resistance on its way is not. Its way has 505 ohms, 1 mA
+		// leaves (3 - 2.57181) / 1 mA = 428.19 of them, and R4 may have 470 - (505 - 428.19) = 393.19: 390 or less.
 		const resisted = await run({ run: 'resisted.board.json', for: 1 });
 		assert.deepStrictEqual([resisted.exitCode, resisted.report.findings], [1, [
-			{ kind: 'dim', where: 'D1', at: 0.000201, message: 'D1 carries 0.831 mA while its levels light it, less than the 1 mA at which a light is seen: the 3 V that drives its way is more than the 2.71 V it takes at 1 mA (its forward voltage is 3.2 V at 20 mA), and the resistance on its way keeps it below. R4 is 330 ohms: at 240 ohms or less D1 carries 1 mA.' }
+			{ kind: 'dim', where: 'D1', at: 0.000201, message: 'D1 carries 0.877 mA while its levels light it, less than the 1 mA at which a light is seen: the 3 V that drives its way is more than the 2.57 V it takes at 1 mA (its forward voltage is 3.3 V at 20 mA), and the resistance on its way keeps it below. R4 is 470 ohms: at 390 ohms or less D1 carries 1 mA.' }
 		]]);
 	});
 
@@ -167,9 +169,10 @@ suite('BaseHalf boards: the night light of a trial, run with its currents (D170)
 	});
 
 	test('the board fed by USB-C: with both CC resistors it runs, with none it has no power, with one it works one way round, and its enable held low holds it off', async () => {
-		// From 3.3 V the white light is on its curve between 5 mA (2.89959 V) and 7 mA (2.95281 V), 26.613 ohms: 5.16 mA.
+		// From 3.3 V through 33.5 and 39 ohms the white light is on its curve between 5 mA (2.80163 V) and 7 mA (2.87993 V), 39.152 ohms:
+		// 0.694128 / 111.652 = 6.22 mA.
 		const both = await run({ run: 'usb.board.json', for: 1 });
-		assert.deepStrictEqual([both.exitCode, both.report.findings, both.report.lights.D1.times, both.report.currents?.parts?.D1.amps], [0, [], 1, 0.00516]);
+		assert.deepStrictEqual([both.exitCode, both.report.findings, both.report.lights.D1.times, both.report.currents?.parts?.D1.amps], [0, [], 1, 0.00622]);
 		const none = await run({ run: 'usb-no-cc.board.json', for: 1 });
 		assert.deepStrictEqual([none.exitCode, none.report.ran, kinds(none.report), none.report.lights.D1.times], [1, 0, [['no pull-down', 'J1.CC1', undefined], ['no pull-down', 'J1.CC2', undefined], ['no power', 'U2.VCC', undefined]], 0]);
 		const one = await run({ run: 'usb-one-cc.board.json', for: 1 });

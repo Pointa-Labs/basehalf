@@ -17,7 +17,7 @@ import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX,
 import { baseHalfBoardFootprintFileNames, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from '../common/basehalfBoardKicadFootprint.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
-import { baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
+import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, baseHalfBoardClockEdges, IBaseHalfBoardPress, IBaseHalfBoardSend, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
@@ -47,7 +47,7 @@ type Request =
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly IBaseHalfBoardSend[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly IBaseHalfBoardSend[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined };
 
 class RequestError extends Error { }
 
@@ -64,7 +64,7 @@ const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
-	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog', 'set']
+	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog', 'set', 'ambient']
 };
 
 function pictureName(out: unknown): string {
@@ -169,8 +169,13 @@ function parseRequest(argument: string): Request {
 			}
 			set = new Map(entries as [string, number][]);
 		}
+		// The air around the board, in which the heat a regulator takes is rated.
+		const ambient = fields['ambient'];
+		if (ambient !== undefined && (typeof ambient !== 'number' || !(ambient >= BASEHALF_BOARD_AMBIENT_LEAST && ambient <= BASEHALF_BOARD_AMBIENT_MOST))) {
+			throw new RequestError(`"ambient" is the temperature of the air around the board in degrees Celsius, from ${BASEHALF_BOARD_AMBIENT_LEAST} to ${BASEHALF_BOARD_AMBIENT_MOST}, such as 40; it is ${BASEHALF_BOARD_AMBIENT} unless given.`);
+		}
 		const sent = serial.map(one => ({ at: one.at, text: one.text }));
-		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)), set };
+		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient };
 	}
 	const out = fields['out'];
 	if (kind === 'export') {
@@ -439,7 +444,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			firmware = read.bytes;
 		}
 		try {
-			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial: request.serial, analog: request.analog }, { netlists, watch: request.watch });
+			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial: request.serial, analog: request.analog }, { netlists, watch: request.watch, ambient: request.ambient });
 			return { exitCode: ran.ok ? 0 : 1, output: ran };
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };

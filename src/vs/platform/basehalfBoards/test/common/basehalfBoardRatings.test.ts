@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
-import { BASEHALF_BOARD_CHIP_FIGURES, baseHalfBoardAtSupply, baseHalfBoardElectricalOf, baseHalfBoardLeastSupply, baseHalfBoardLightColour, baseHalfBoardLightCurve, baseHalfBoardLightLaw, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOhms, baseHalfBoardRegulatorPackage, baseHalfBoardResistorSize } from '../../common/basehalfBoardRatings.js';
+import { BASEHALF_BOARD_CHIP_FIGURES, baseHalfBoardAtSupply, baseHalfBoardElectricalOf, baseHalfBoardInputLevels, baseHalfBoardLeastSupply, baseHalfBoardLightColour, baseHalfBoardLightCurve, baseHalfBoardLightLaw, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOhms, baseHalfBoardOwnAmps, baseHalfBoardRegulatorPackage, baseHalfBoardRegulatorWatts, baseHalfBoardResistorSize, baseHalfBoardUsbSinkRange } from '../../common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { testFootprints } from './basehalfBoardTestFootprints.js';
 
@@ -31,7 +31,7 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		const read = (values: readonly (string | undefined)[]) => values.map(value => baseHalfBoardLightColour(value)?.colour);
 		assert.deepStrictEqual(read(['red', 'Green LED', 'warm white 0603', 'IR 940nm', 'LED, UV', 'amber/red', 'blue']), ['red', 'green', 'white', 'ir', 'uv', 'amber', 'blue']);
 		assert.deepStrictEqual(read(['RGB', 'LED', 'reddish', 'irregular', undefined]), [undefined, undefined, undefined, undefined, undefined]);
-		assert.deepStrictEqual(['red', 'yellow', 'green', 'white', 'infrared', 'ultraviolet'].map(word => baseHalfBoardLightColour(word)?.volts), [2, 2.1, 2.2, 3.2, 1.2, 3.4]);
+		assert.deepStrictEqual(['red', 'yellow', 'green', 'blue', 'white', 'infrared', 'ultraviolet'].map(word => baseHalfBoardLightColour(word)?.volts), [2, 2.1, 2.2, 3.3, 3.3, 1.2, 3.4]);
 	});
 
 	test('a footprint\'s name says the size of a resistor and the package of a regulator', () => {
@@ -42,12 +42,35 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 	});
 
 	test('a figure at a supply voltage is in proportion between its figures at 3 V and 5 V, and the nearer beyond', () => {
-		const ohms = BASEHALF_BOARD_CHIP_FIGURES.attiny85.outputOhms;
-		assert.deepStrictEqual([1.8, 3, 3.3, 4, 5, 5.5].map(volts => baseHalfBoardAtSupply(ohms, volts)), [40, 40, 37.75, 32.5, 25, 25]);
+		// A pin drives through 35 ohms at 3 V and 25 ohms at 5 V, the typical of both chips at 25 degrees (D173).
+		for (const chip of ['atmega328p', 'attiny85'] as const) {
+			assert.deepStrictEqual([1.8, 3, 3.3, 4, 5, 5.5].map(volts => Number(baseHalfBoardAtSupply(BASEHALF_BOARD_CHIP_FIGURES[chip].outputOhms, volts).toPrecision(6))), [35, 35, 33.5, 30, 25, 25]);
+		}
 		assert.deepStrictEqual(Number(baseHalfBoardAtSupply(BASEHALF_BOARD_CHIP_FIGURES.attiny85.pinAmpsRecommended, 3.3).toPrecision(6)), 0.00575);
-		// The chip's own current: 5.2 mA at 8 MHz and 5 V, in proportion to both; the ATtiny85's 5 mA at 8 MHz and 5 V, 3 mA at 3 V.
-		assert.deepStrictEqual(Number((BASEHALF_BOARD_CHIP_FIGURES.atmega328p.ampsPerHertzVolt * 16e6 * 5).toPrecision(6)), 0.0104);
-		assert.deepStrictEqual([5, 3.3, 3].map(volts => Number((BASEHALF_BOARD_CHIP_FIGURES.attiny85.ampsPerHertzVolt * 8e6 * volts).toPrecision(6))), [0.005, 0.0033, 0.003]);
+	});
+
+	test('a chip\'s own current: in proportion to its clock up to its first point, along its points beyond, and in proportion to its supply (D173)', () => {
+		const own = (chip: 'atmega328p' | 'attiny85', megahertz: number, volts = 5) => Number((baseHalfBoardOwnAmps(BASEHALF_BOARD_CHIP_FIGURES[chip], megahertz * 1e6) * volts / 5).toPrecision(6));
+		// The ATmega328P: 5.2 mA at 8 MHz and 5 V by its table, 9.6 mA at 16 MHz by its curve, so 0.55 mA a megahertz between them and beyond.
+		assert.deepStrictEqual([1, 4, 8, 12, 16, 20].map(megahertz => own('atmega328p', megahertz)), [0.00065, 0.0026, 0.0052, 0.0074, 0.0096, 0.0118]);
+		// At 8 MHz and 3 V, 5.2 * 3 / 5 = 3.12 mA. The ATtiny85: 5 mA at 8 MHz and 5 V, 3.3 mA at 3.3 V, 3 mA at 3 V, and 10 mA at 16 MHz.
+		assert.deepStrictEqual([own('atmega328p', 8, 3), own('attiny85', 8), own('attiny85', 8, 3.3), own('attiny85', 8, 3), own('attiny85', 16)], [0.00312, 0.005, 0.0033, 0.003, 0.01]);
+	});
+
+	test('an input reads low up to 0.3 and high from 0.6 of a supply from 2.4 V, and 0.2 and 0.7 below it (D173)', () => {
+		assert.deepStrictEqual([1.8, 2.39, 2.4, 3.3, 5].map(volts => baseHalfBoardInputLevels(BASEHALF_BOARD_CHIP_FIGURES.atmega328p, volts)), [
+			{ below: 2.4, low: 0.2, high: 0.7 }, { below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }, { below: Infinity, low: 0.3, high: 0.6 }, { below: Infinity, low: 0.3, high: 0.6 }
+		]);
+	});
+
+	test('the heat a regulator\'s package takes: the degrees its inside may rise above the air over its resistance to it, and the range of a USB-C sink\'s Rd (D173)', () => {
+		const regulator = (thermal: number | undefined, junction = 125) => ({ is: 'regulator' as const, dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal, junction, package: 'sot23_5' });
+		const watts = (value: number | undefined) => value === undefined ? undefined : Number(value.toPrecision(3));
+		// A SOT25 of 184 degrees a watt: (125 - 25) / 184 = 0.543 W; at 60 degrees 65 / 184 = 0.353 W; to 150 inside 125 / 184 = 0.679 W; none in air as warm as its inside may be.
+		assert.deepStrictEqual([watts(baseHalfBoardRegulatorWatts(regulator(184), 25)), watts(baseHalfBoardRegulatorWatts(regulator(184), 60)), watts(baseHalfBoardRegulatorWatts(regulator(184, 150), 25)), baseHalfBoardRegulatorWatts(regulator(184), 125), baseHalfBoardRegulatorWatts(regulator(undefined), 25)],
+			[0.543, 0.353, 0.679, 0, undefined]);
+		// 5.1 kilohms within 20%, and within 10% for a sink that detects the current a source advertises.
+		assert.deepStrictEqual([baseHalfBoardUsbSinkRange(false), baseHalfBoardUsbSinkRange(true)], [[4080, 6120], [4590, 5610]]);
 	});
 
 	test('the least supply of each chip at its clocks and the fastest clock at a supply, by its speed grades (D170)', () => {
@@ -66,24 +89,25 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		assert.deepStrictEqual([2.4, 2.7, 3, 5].map(volts => most('attiny85', volts)), [undefined, 10, 11.6667, 20]);
 	});
 
-	test('a light\'s curve follows its family\'s law at its points: each colour\'s voltage at 1, 5, and 20 mA, as the skill\'s table has them (D170)', () => {
+	test('a light\'s curve follows its family\'s law at its points: each colour\'s voltage at 1, 5, and 20 mA, as the skill\'s table has them (D170, D173)', () => {
 		const at = (volts: number, amps: number) => Number(baseHalfBoardLightVolts(baseHalfBoardLightCurve(volts), amps).toFixed(2));
-		// v(i) = vF + s log10(i / 20 mA) + r (i - 20 mA): the phosphides 0.1 V and 7 ohms, the nitrides 0.2 V and 12 ohms, the arsenides
-		// 0.1 V and 1.5 ohms. A red light at 1 mA: 2 - 0.130103 - 0.133 = 1.73690 V; at 5 mA: 2 - 0.060206 - 0.105 = 1.83479 V. A white one at
-		// 1 mA: 3.2 - 0.260206 - 0.228 = 2.71179 V; at 5 mA: 3.2 - 0.120412 - 0.18 = 2.89959 V. An infrared one: 1.04140 V and 1.11729 V.
+		// v(i) = vF + s log10(i / 20 mA) + r (i - 20 mA): the phosphides 0.1 V and 7 ohms, the nitrides 0.18 V and 26 ohms, the arsenides
+		// 0.1 V and 1.5 ohms. A red light at 1 mA: 2 - 0.130103 - 0.133 = 1.73690 V; at 5 mA: 2 - 0.060206 - 0.105 = 1.83479 V, against the
+		// 1.71 and 1.82 V of the APT1608SURCK. A white one at 1 mA: 3.3 - 0.234185 - 0.494 = 2.57181 V; at 5 mA: 3.3 - 0.108371 - 0.39 =
+		// 2.80163 V, the 2.57 and 2.80 V of the APT1608QBC/D at 3.30 V. An infrared one: 1.04140 V and 1.11729 V.
 		assert.deepStrictEqual(['red', 'yellow', 'green', 'blue', 'white', 'ultraviolet', 'infrared'].map(word => {
 			const volts = baseHalfBoardLightColour(word)!.volts;
 			return [word, at(volts, 0.001), at(volts, 0.005), at(volts, 0.02)];
-		}), [['red', 1.74, 1.83, 2], ['yellow', 1.84, 1.93, 2.1], ['green', 1.94, 2.03, 2.2], ['blue', 2.71, 2.9, 3.2], ['white', 2.71, 2.9, 3.2], ['ultraviolet', 2.91, 3.1, 3.4], ['infrared', 1.04, 1.12, 1.2]]);
+		}), [['red', 1.74, 1.83, 2], ['yellow', 1.84, 1.93, 2.1], ['green', 1.94, 2.03, 2.2], ['blue', 2.57, 2.8, 3.3], ['white', 2.57, 2.8, 3.3], ['ultraviolet', 2.67, 2.9, 3.4], ['infrared', 1.04, 1.12, 1.2]]);
 		// Its points: the law's 43 from 1 uA to 1 A, and before them the one at no current on the line from 1 to 1.5 uA, where it begins
-		// to conduct: at 1 uA the law is 3.2 + 0.2 log10(5e-5) - 12 * 0.019999 = 2.09981 V, at 1.5 uA 2.13503 V, and that line reaches no
-		// current at 2.09981 - 2 * 0.0352243 = 2.02936 V. No piece is steeper than the one before it.
-		const curve = baseHalfBoardLightCurve(3.2);
+		// to conduct: at 1 uA the law is 3.3 + 0.18 log10(5e-5) - 26 * 0.019999 = 2.00584 V, at 1.5 uA 2.03755 V, and that line reaches no
+		// current at 2.00584 - 2 * 0.0317094 = 1.94242 V. No piece is steeper than the one before it.
+		const curve = baseHalfBoardLightCurve(3.3);
 		const steepness = curve.slice(1).map(([volts, amps], index) => (volts - curve[index][0]) / (amps - curve[index][1]));
 		assert.deepStrictEqual([curve.length, curve[0][1], curve[1][1], curve[43][1], Number(curve[0][0].toFixed(5)), Number(curve[1][0].toFixed(5)), steepness.every((ohms, index) => index === 0 || ohms <= steepness[index - 1] * (1 + 1e-12))],
-			[44, 0, 0.000001, 1, 2.02936, 2.09981, true]);
+			[44, 0, 0.000001, 1, 1.94242, 2.00584, true]);
 		// A green of indium gallium nitride, given as "volts": 3.2, takes the nitride's curve; the family is the forward voltage's.
-		assert.deepStrictEqual([baseHalfBoardLightLaw(1.59, 0.001) - 1.59, baseHalfBoardLightLaw(1.6, 0.001) - 1.6, baseHalfBoardLightLaw(2.6, 0.001) - 2.6].map(drop => Number(drop.toFixed(4))), [-0.1586, -0.2631, -0.4882]);
+		assert.deepStrictEqual([baseHalfBoardLightLaw(1.59, 0.001) - 1.59, baseHalfBoardLightLaw(1.6, 0.001) - 1.6, baseHalfBoardLightLaw(2.6, 0.001) - 2.6].map(drop => Number(drop.toFixed(4))), [-0.1586, -0.2631, -0.7282]);
 	});
 
 	/** A board with a supply, a resistor of a value, a light, a regulator, and a button. */
@@ -113,7 +137,8 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		const { electrical } = baseHalfBoardElectricalOf(read(board()));
 		assert.deepStrictEqual(electrical && Object.fromEntries(electrical.parts), {
 			J1: { is: 'supply', ohms: 0, amps: undefined, capacity: 220 },
-			U1: { is: 'regulator', dropout: 0.25, quiescent: 0.000055, amps: undefined, watts: 1, package: 'sot223' },
+			// The AP2112K-3.3's figures: 0.25 V of dropout at its 600 mA, its own 55 uA, and 125 degrees inside at most; a sot223's 100 degrees a watt.
+			U1: { is: 'regulator', dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal: 100, junction: 125, package: 'sot223' },
 			R1: { is: 'resistor', ohms: 330, watts: 0.1, size: '0603' },
 			D1: { is: 'led', volts: 2.2, amps: 0.02 }
 		});
@@ -121,12 +146,19 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		assert.deepStrictEqual(baseHalfBoardCircuitOf(read(board())).electrical?.parts.get('R1'), { is: 'resistor', ohms: 330, watts: 0.1, size: '0603' });
 		// What the models give takes the place of what the values and the footprints say.
 		const given = read(board().replace('"model": "resistor"', '"model": { "is": "resistor", "watts": 0.25 }').replace('"model": "led"', '"model": { "is": "led", "volts": 3.1, "amps": 0.03 }')
-			.replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "dropout": 1.1, "quiescent": 0.005, "watts": 1 }'));
+			.replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.8, "dropout": 1.1, "quiescent": 0.005, "watts": 1 }'));
 		const figures = baseHalfBoardElectricalOf(given).electrical!.parts;
+		// Its "watts" are the heat it takes with 25 degrees around it: (125 - 25) / 1 = 100 degrees a watt.
 		assert.deepStrictEqual([figures.get('R1'), figures.get('D1'), figures.get('U1')], [
 			{ is: 'resistor', ohms: 330, watts: 0.25, size: undefined },
 			{ is: 'led', volts: 3.1, amps: 0.03 },
-			{ is: 'regulator', dropout: 1.1, quiescent: 0.005, amps: 0.6, watts: 1, package: undefined }
+			{ is: 'regulator', dropout: 1.1, amps: 0.8, quiescent: 0.005, thermal: 100, junction: 125, package: undefined }
+		]);
+		// A part's own most temperature inside: to 150 degrees a sot223 takes 125 / 100 = 1.25 W, and "watts" of 1 W are 125 / 1 = 125 degrees a watt.
+		const hot = (more: string) => baseHalfBoardElectricalOf(read(board().replace('"model": { "is": "regulator", "volts": 3.3 }', `"model": { "is": "regulator", "volts": 3.3, "junction": 150${more} }`))).electrical!.parts.get('U1');
+		assert.deepStrictEqual([hot(''), hot(', "watts": 1')], [
+			{ is: 'regulator', dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal: 100, junction: 150, package: 'sot223' },
+			{ is: 'regulator', dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal: 125, junction: 150, package: undefined }
 		]);
 	});
 
@@ -138,7 +170,7 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		assert.deepStrictEqual([figures.get('D1'), figures.get('R1'), figures.get('U1')], [
 			{ is: 'led', volts: 2, amps: 0.02, note: 'Its colour is not named in its "value", so it is taken as red, at 2 V at 20 mA: name its colour, as "value": "green", or give its "volts".' },
 			{ is: 'resistor', ohms: 1000, watts: undefined, size: undefined, note: 'Its footprint names no size of resistor, so its heat is held to no rating: give its "watts" in its model, as { "is": "resistor", "watts": 0.25 }.' },
-			{ is: 'regulator', dropout: 0.25, quiescent: 0.000055, amps: undefined, watts: undefined, package: undefined, note: 'Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its package takes on this board.' }
+			{ is: 'regulator', dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal: undefined, junction: 125, package: undefined, note: 'Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its package takes on this board with 25 °C around it.' }
 		]);
 	});
 
@@ -166,7 +198,10 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		assert.deepStrictEqual(errors('{ "is": "led", "colour": "red" }', light), [['parts[4].model.colour', '"colour" is not a field here. The fields are "is", "volts", "amps".']]);
 		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "ohms": -1 }', supply), [['parts[4].model.ohms', '"ohms" is not less than 0; it is -1.']]);
 		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "ohms": 0, "capacity": "1000 * 2" }', supply), undefined);
-		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "watts": 1 }', supply), [['parts[4].model.watts', '"watts" is not a field here. The fields are "is", "volts", "ohms", "amps", "capacity", "cc".']]);
+		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "watts": 1 }', supply), [['parts[4].model.watts', '"watts" is not a field here. The fields are "is", "volts", "ohms", "amps", "capacity", "cc", "ccDetects".']]);
 		assert.deepStrictEqual(errors('{ "is": "regulator", "volts": 3.3, "dropout": 0, "quiescent": 0, "amps": 0 }', '{ "VIN": 1, "VOUT": 2, "GND": 1 }'), [['parts[4].model.amps', '"amps" is larger than 0; it is 0.']]);
+		// The most temperature of a regulator's inside is above the 25 degrees its "watts" are given at.
+		assert.deepStrictEqual(errors('{ "is": "regulator", "volts": 3.3, "junction": 25 }', '{ "VIN": 1, "VOUT": 2, "GND": 1 }'), [['parts[4].model.junction', '"junction" is the most temperature of the regulator\'s inside, in degrees Celsius, above 25: 150 for a part whose data sheet gives that; it is 25.']]);
+		assert.deepStrictEqual(errors('{ "is": "regulator", "volts": 3.3, "junction": 150, "dropout": 0.4 }', '{ "VIN": 1, "VOUT": 2, "GND": 1 }'), undefined);
 	});
 });
