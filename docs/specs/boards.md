@@ -22,7 +22,12 @@ class and a rule of KiCad's; and D176: the leads of a
 part's pads with holes, `leads`, which stand out under the board in a
 world; and D177: a pour that carries its net in place of traces, each pad
 of the net joined to it by its hole, the pour's copper, or a via beside the
-pad)
+pad; and D188, after an agent who built a conveyor's board met copper of
+the router that the check refused: the router asked the board's own
+distances, each net drawn at the width it asks, the widest first, what the
+router gives held to the rules before it is drawn and drawn again where it
+breaks them, a net that cannot be routed within them a finding of its own,
+and the copper of a board the same whatever was routed before it)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
 [D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
@@ -30,7 +35,8 @@ Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-
 [D171](../decisions.md#d171--the-lines-printed-on-a-board-are-what-a-factory-prints-and-a-lights-cathode-is-its-pad-1-new-2026-11-29),
 [D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
-[D177](../decisions.md#d177--a-pour-may-carry-its-net-in-place-of-traces-each-pad-joined-to-it-by-its-hole-its-copper-or-a-via-beside-the-pad-new-2026-11-29)
+[D177](../decisions.md#d177--a-pour-may-carry-its-net-in-place-of-traces-each-pad-joined-to-it-by-its-hole-its-copper-or-a-via-beside-the-pad-new-2026-11-29),
+[D188](../decisions.md#d188--the-router-is-held-to-the-boards-rules-it-is-asked-the-boards-own-distances-draws-each-net-at-its-width-and-what-breaks-a-rule-is-drawn-again-or-is-a-finding-of-its-own-new-2026-11-30)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -785,18 +791,18 @@ file." These are errors:
    stands, and the lines printed beside it as they are printed
    ([printed lines](#printed-lines)).
 2. It draws the copper for the nets, on the two sides of the board, with
-   vias between them. The router is asked to keep the rules, `holeGap`
-   between the hole of a via and every other hole among them
-   ([the engine and what ships](#the-engine-and-what-ships) says how), and
-   the check holds what it drew to them. Every trace is as wide as its net
-   asks: a trace the router drew narrower is widened before the check, so
-   that a gap the widening closes is a finding. When the router finds no
-   path for a net, the board is drawn again without that net, so that the
-   other nets have their copper; the report says which net was left out,
-   and the check finds it not connected. A net that a pour carries is not
-   routed: before the other nets are, each of its pads that is not on the
-   pour's side gets its fanout, which the router keeps clear of ([a net
-   carried by its pour](#a-net-carried-by-its-pour)).
+   vias between them, as [drawing the copper](#drawing-the-copper) says:
+   the router is asked to keep the board's own rules, `holeGap` between
+   the hole of a via and every other hole among them, each net is drawn at
+   the width it asks, and what the router gives is held to the rules before
+   it is drawn. A net whose copper breaks them is drawn again, and what
+   still breaks them is not drawn: the net is a finding of `routed`, as is
+   a net the router finds no path for, and the other nets have their
+   copper. The check then holds all that was drawn to the rules, as it
+   holds every copper. A net that a pour carries is not routed: before the
+   other nets are, each of its pads that is not on the pour's side gets its
+   fanout, which the router keeps clear of ([a net carried by its
+   pour](#a-net-carried-by-its-pour)).
 3. It pours the copper areas the file asks for, from the routed copper
    ([pours](#pours)). A board without pours has none, and nothing of this
    step. Then each pad of a carried net that the pour joins neither by its
@@ -864,18 +870,19 @@ each net whether it is connected; the pins that no net names; the place each
 part takes; for a board with pours, each pour with its area and its islands;
 for a board with a carried net, how each carried net is joined, with the
 vias and the length of its fanout ([a net carried by its
-pour](#a-net-carried-by-its-pour)); every finding of the check
-with its kind, the nets or parts it is about, and where on the board it is;
-the notes of what is not wrong and will be read wrongly; and whether the
-board is `ok`, which it is with every net connected and no finding. What
-the report says of the board beyond that does not change `ok`.
+pour](#a-net-carried-by-its-pour)); every finding of the drawing of the
+copper, a net that could not be routed ([drawing the
+copper](#drawing-the-copper)), and every finding of the check, each with its
+kind, the nets or parts it is about, and where on the board it is; the
+notes of what is not wrong and will be read wrongly; and whether the board
+is `ok`, which it is with every net connected and no finding. What the
+report says of the board beyond that does not change `ok`.
 
 ```json
 {
   "ok": false,
   "parts": 15, "nets": 11, "vias": 13, "copperLength": 246.404,
   "box": [-23, -15, 23, 15],
-  "routing": "The router found no path for the net \"TRAP\"; the other nets were drawn without it.",
   "connected": [
     { "net": "GND", "connected": true },
     { "net": "TRAP", "connected": false, "pieces": [["CAGE.X"], ["TP1.1"]] }
@@ -886,16 +893,20 @@ the report says of the board beyond that does not change `ok`.
     { "part": "TP1", "side": "top", "box": [2.5, 8.5, 3.5, 9.5], "placed": false }
   ],
   "findings": [
+    { "kind": "routed", "nets": ["TRAP"], "parts": ["CAGE", "TP1"], "at": [3, 9],
+      "message": "The net \"TRAP\" could not be routed: the router found no way between CAGE.X and TP1.1 that keeps the rules. Give it room around these pins: move the parts beside them apart, turn one, or widen the board, and check again." },
     { "kind": "connected", "nets": ["TRAP"], "parts": ["TP1"], "at": [3, 9],
       "message": "The net \"TRAP\" is in 2 pieces that no copper joins: CAGE.X | TP1.1." }
   ]
 }
 ```
 
-- `kind` is `connected`, `clear`, `wide`, `inside`, or `parts`. `at` is a
-  place on the board in millimetres; `side` is there for what lies on one
-  side. `message` says the same in a sentence, with the distance measured
-  and the distance asked.
+- `kind` is `routed`, `connected`, `clear`, `wide`, `inside`, or `parts`.
+  `routed` is the drawing's: a net the router could not draw within the
+  rules ([drawing the copper](#drawing-the-copper)); the others are the
+  check's. `at` is a place on the board in millimetres; `side` is there for
+  what lies on one side. `message` says the same in a sentence, with the
+  distance measured and the distance asked.
 - `vias` and `copperLength` are the vias the router drew and the length of
   its traces along their middles. The fanout of a carried net is not among
   them: `carried` counts it apart, so that a board whose net a pour carries
@@ -904,8 +915,9 @@ the report says of the board beyond that does not change `ok`.
 - `pieces` are the pins of a net that is not connected, in the groups that
   copper joins.
 - `routing` is there only for a board whose copper was not drawn to the
-  end, and says why: a net without a path, or the time. Such a board is
-  not `ok`.
+  end, and says why: the time, or a failure of the router that names no
+  net. Such a board is not `ok`. A net without a path is a finding of
+  `routed`, and the other nets are drawn (D188).
 - A box is `[x1, y1, x2, y2]`, its least and its greatest `x` and `y`, in
   millimetres to the thousandth. `box` is the box around the board's
   outline.
@@ -938,6 +950,96 @@ the report says of the board beyond that does not change `ok`.
     { "part": "D1", "message": "The printed lines of D1 mark its pad 1, and whoever assembles or inspects the board reads that mark as a light's cathode; its cathode, K, is pad 2. Give the cathode the marked pad, \"pins\": { \"K\": 1, \"A\": 2 }, or take a footprint that marks pad 2." }
   ]
   ```
+
+### Drawing the copper
+
+The router draws copper where it finds a way; the engine holds what it
+draws to the board's rules before it is drawn, so that the check never
+finds a gap or a short in copper the router drew. An agent cannot move a
+trace: what it can change is where the parts stand, the board, and a net's
+width, and a finding of the router's copper says only that the router
+failed. (Decided 2026-11-30, D188.)
+
+- **What the router is asked.** The distances of the board's rules, each
+  with 0.01 mm more ([the engine and what ships](#the-engine-and-what-ships)
+  says why): `clearance` between copper of two nets and from a pad of
+  another net, `edge` from the board's edge and from a hole, and `holeGap`
+  between the holes of two vias. Nothing is asked larger than the rules.
+  A distance that is larger than the room between the pins of a part is
+  one the router cannot keep there, and its own repairs then take every
+  trace beside those pins for an error and leave some of them nearer than
+  the rules allow (D188).
+- **Turns by width.** The router draws every net it is given at the least
+  width among them, and widens a net only where it finds the room, down to
+  the width of a pad it ends on. So the nets are drawn in turns by the
+  widths they ask, the widest first: the nets of one width together, in
+  one turn with that width as the least, and with the copper of the turns
+  before given to the router as copper of its nets, which it keeps clear
+  of as of a pad of another net. A board whose nets all ask one width is
+  drawn in one turn.
+- **Held to the rules.** The copper of a turn is made as wide as its nets
+  ask, a stretch the router drew narrower widened about its middle, and is
+  then held to the rules as the check holds copper ([building](#building),
+  step 4): each trace and via against every pad of another net and every
+  pad that no net names, the copper of the other nets drawn before and in
+  the same turn, the fanout of a carried net, the board's edge, and the
+  holes without copper; and the hole of each via against every other
+  drilled hole. A distance shorter than the rule by more than the check's
+  tenth of a micrometre breaks it, as it is a finding of the check.
+- **Drawn again.** The nets whose copper breaks a rule are drawn again in
+  a turn of their own, with the copper of the other nets kept as it was,
+  and with each thing their copper broke a rule at given to the router
+  larger by what was missing and 0.01 mm more: the pad, the hole, the via
+  or the trace of another net, or the distance from the board's edge. Of
+  the nets of one turn whose copper breaks a rule, the one with the most
+  broken rules is drawn again first, the later in the file of two with as
+  many, until what is left of the turn breaks none; the others keep their
+  copper. A net is drawn again three times at most.
+- **Not drawn.** Of a net whose copper still breaks a rule after it was
+  drawn again three times, each of the router's ways that breaks one is
+  not drawn: a way joins two pins of the net, with its traces and vias, and
+  the net's other ways stay. A net the router finds no path for has no
+  copper, and the other nets of its turn are drawn without it: the router
+  says so after it has moved the ways of the other nets to make room, and
+  alone, among their copper kept as it is, the net would have less room.
+- **A finding of `routed`.** Each such net that the check finds not
+  connected is a finding of its own, of the kind `routed`, before the
+  findings of the check, and the board is not `ok`. It names the net, the
+  pins it could not join, and the place where it was stopped, and says what
+  would make room:
+  - Where its copper broke a rule: "The net "MOSI" could not be routed
+    within the rules between U1.PB3 and J12.MOSI: each time the router
+    drew it, its copper came nearer than the rules allow, at last 0.098 mm
+    from the pad J12.GND on the top, where the least gap is 0.15 mm. It
+    needs 0.052 mm more room there: move the parts there apart (J12, U1),
+    turn one, or widen the board, and check again." Its `at` is where the
+    last break was, on its side. What it came near is named as the check's
+    findings name it: a pad, a trace or a via of a net, the board's edge,
+    a hole, or the hole of a pad or of a via. The parts there are the part
+    of a pad it came near and the parts with a pad within a millimetre of
+    the place, in the order of the file, three at most; where no pad is
+    that near, the part of the nearest pad.
+  - Where the router found no path: "The net "TRAP" could not be routed:
+    the router found no way between CAGE.X and TP1.1 that keeps the rules.
+    Give it room around these pins: move the parts beside them apart, turn
+    one, or widen the board, and check again." Its `at` is the pin that the
+    check's finding of `connected` names, and its `parts` the parts of the
+    net's pins.
+  - A net that asks a width of its own, wider than the board's `width`,
+    is also told ", or give the net a smaller width than its 0.8 mm" before
+    "and check again": a trace of its width may be what does not fit.
+  The check's own finding of `connected` of the net stays: the check does
+  not know why copper is missing, and says which pins are apart. A net
+  that is connected all the same, by the copper of a pour, has no finding
+  of `routed`.
+- **Time.** Every turn, and every time a net is drawn again, is within the
+  time routing is given ([limits](#limits)); a board whose time runs out is
+  reported as before, without copper.
+- **The same copper.** The router keeps what it worked out in a store of
+  its own for the process it runs in. The store is emptied before each
+  turn, so that a board's copper is what its file gives, whatever was
+  routed before it in the same process: the window's worker builds many
+  boards, and the command one.
 
 ## Pours
 
@@ -1183,10 +1285,14 @@ signals of the top, which joins what it touches as every pour does.)
   among fine pins or one whose spokes the traces of other nets cut; a pad
   that had no place before routing; and a pad whose via the traces of
   other nets on the pour's side cut off from the pour, whose via and trace
-  are taken away for the new. The search is the same, against all of the
-  copper now: also the traces and vias of the other nets, and the copper
-  of their pours at the larger of `clearance` and the pour's own. The
-  via's middle lies in an island of the pour. The trace is on the pad's
+  are taken away for the new. A via is cut off where the pour does not
+  reach it, and where the island it lies in is apart from the rest of the
+  net as the check reads it (`apart`, below), the traces of other nets on
+  the pour's side having cut that island off from the plane (D188). The
+  search is the same, against all of the copper now: also the traces and
+  vias of the other nets, and the copper of their pours at the larger of
+  `clearance` and the pour's own. The via's middle lies in an island of the
+  pour that is not apart. The trace is on the pad's
   side; a pad with a hole has copper on both, and its trace is on the
   pour's side, or on the other where the pour's side has no place. Where
   the fanout changed, the pours are made again with it, which changes no
@@ -1822,9 +1928,10 @@ with the card):
   another engine makes every picture again, and one with the same engine
   makes none.
 - The counts of the mark are the nets that are not connected and the
-  findings of the check beside those that say a net is not connected: such
-  a net is counted once. A board that is not `ok` with neither is one
-  whose copper was not drawn to the end, and its mark says that.
+  findings beside those that say a net is not connected or could not be
+  routed (`routed`, D188): such a net is counted once. A board that is not
+  `ok` with neither is one whose copper was not drawn to the end, and its
+  mark says that.
 - The sign of work stands at the lower right corner of the card. It shows
   once a card has waited a second for its picture, also while the engine
   is at another board, and it stands still with reduced motion.
@@ -1963,8 +2070,10 @@ with the view):
   all other copper, both sides of it, each piece with the rim; a selected
   part has its outline two pixels wide in that white.
 - *The strip.* A net that is not connected is the finding that says so,
-  one line. When the copper was not drawn to the end, the reason is the
-  first line, and has no place to show. A click on a line that has a
+  one line; a net that could not be routed has its finding of `routed`
+  above it, with the place where it was stopped (D188). When the copper
+  was not drawn to the end, the reason is the first line, and has no place
+  to show. A click on a line that has a
   place puts the ring there and turns the view to the side the finding is
   on when it shows the other. The ring stays until another line is
   clicked, a click in the board, Escape, or a build in which the finding
@@ -2022,7 +2131,12 @@ world's card and in the world view
   polygons; the check does not ask it at all. So is the fanout of a carried
   net, where its vias go and what the router is told of them, in
   `basehalfBoardFanout.ts`, which asks no library: the module turns each
-  via and trace it is given into what the router keeps clear of. So is
+  via and trace it is given into what the router keeps clear of. So are
+  the turns in which the copper is drawn, the hold of what the router
+  gives to the rules, what is drawn again and what is left out, and the
+  findings of a net that could not be routed, in
+  `basehalfBoardRouting.ts` and `basehalfBoardHold.ts`, which ask the
+  module only to route the nets of a turn (D188). So is
   what is printed, the
   width and the cut of the printed lines and the pad a footprint marks, in
   `basehalfBoardPrintedLines.ts`, which the layout asks, so that the module
@@ -2043,10 +2157,12 @@ world's card and in the world view
   `extensions/basehalf/board-worker-out/boardWorker.js` (124 KiB on
   2026-11-29, 137 KiB with the pours, 164 KiB with the currents of a run
   and `holeGap`, 168 KiB with the printed lines, 184 KiB with D173 and
-  D175, and 193 KiB with D177). It holds BaseHalf's
+  D175, 193 KiB with D177, and 227 KiB with D188). It holds BaseHalf's
   own part of the engine, the reader with the reader of KiCad footprint
-  files, the layout with the printed lines, how a pour is made, the fanout
-  of a carried net, the check,
+  files, the layout with the printed lines, the turns of the copper and the
+  hold of what the router gives (`basehalfBoardRouting.ts` and
+  `basehalfBoardHold.ts`), how a pour is made, the fanout of a carried net,
+  the check,
   the picture, and the circuit and the runner of a board that is run, and
   loads the bundle of the libraries when the window starts it. What it
   does with a build and with a run is in
@@ -2065,21 +2181,47 @@ world's card and in the world view
   and the build fails when that list is not the one recorded.
 - What the engine asks of the router beyond the rules, each because the
   check found the router's copper short of them: each net gives its own
-  width (a net that gave none got traces 0.1 mm wide); the distances are
-  larger by what the widest net is wider than the least width (the router
-  keeps its distances for the least width); a hole is given larger by
-  what `edge` is more than `clearance` (the router kept the distance of a
-  pad from a hole); a pad that no net names is given in a net of its
-  own, which no net of a file can be called (the router kept its distance
-  only from a pad that is in some net: past a row of unused pads it drew
-  a trace 0.018 mm from them where 0.15 was asked, and it drew a trace
-  across the unused pad of a part that lay in its way); and every
-  distance is asked 0.01 mm larger than the rules say (the router works on
-  a grid and rounds: it drew a trace a thousandth of a millimetre inside
-  a rule). With this the measured board had the copper it had before: 13
-  vias and 246.422 mm. Since `soic8` has the pads of the standard part
-  ([footprints by name](#footprints-by-name)), it had 19 vias and
-  258.983 mm, and 256.406 mm with the distances asked 0.01 mm larger.
+  width (a net that gave none got traces 0.1 mm wide); a hole is given
+  larger by what `edge` is more than `clearance` (the router kept the
+  distance of a pad from a hole); a pad that no net names is given in a
+  net of its own, which no net of a file can be called (the router kept
+  its distance only from a pad that is in some net: past a row of unused
+  pads it drew a trace 0.018 mm from them where 0.15 was asked, and it
+  drew a trace across the unused pad of a part that lay in its way); and
+  every distance is asked 0.01 mm larger than the rules say (the router
+  works on a grid and rounds: it drew a trace a thousandth of a millimetre
+  inside a rule). With this the measured board had the copper it had
+  before: 13 vias and 246.422 mm. Since `soic8` has the pads of the
+  standard part ([footprints by name](#footprints-by-name)), it had 19
+  vias and 258.983 mm, and 256.406 mm with the distances asked 0.01 mm
+  larger.
+- What the engine no longer asks (D188). From D162 to D188 every distance
+  was asked larger by what the widest net is wider than the least width,
+  so that a trace the router drew narrower and the engine widened would
+  keep its gap: on the conveyor's board of D188, whose motor and supply
+  nets ask 0.8 mm, that asked 0.76 mm from every pad where the rules ask
+  0.15 or 0.2, between pins 0.25 mm apart. The router could not keep it
+  there, and its own repairs, which held every trace beside such pins for
+  an error, left copper nearer than the rules' own distances and took
+  most of the time of a check. Each net is now drawn at its own width in
+  its turn ([drawing the copper](#drawing-the-copper)), the router's least
+  width that turn's.
+- What the module gives the engine of the router's copper beyond the
+  copper (D188): the nets the router found no path for, and the router's
+  ways, each with the two pins it joins (the router names the points it
+  was given to join) and the traces and vias of the copper it is made of,
+  so that a way that breaks a rule can be left out by itself. The router
+  draws every net at the least width it is given, and a net that asks for
+  more as wide as it asks only where it finds the room, and narrows a
+  trace to the width of a narrower pad it ends on; so the least width it
+  is given is the width of the turn, which each net of the turn asks. A
+  board whose nets all ask one width is drawn in one turn, and the router
+  is given that width as before. The module empties the router's store of
+  what it worked out before each turn. A pad, a hole, or the board's edge
+  that a net broke a rule at is given larger in the next turn of that net
+  by the distance the engine says; copper drawn before is given as the
+  fanout is, a via as a circle of its pad and a trace as a rectangle with
+  its two round ends, grown by what the engine says.
 - What the engine asks of the router for `holeGap` (D169). The router has a
   rule of its own for the distance between the holes of two vias, which is
   0.1 mm when it is not given, and is given `holeGap` and 0.01 mm: on the
@@ -2127,8 +2269,10 @@ world's card and in the world view
   the router takes less for a board whose net a pour carries.
 - One pour carries a net, and a side carries one net: no plane is joined
   to another by vias of its own, and no net is carried by two sides.
-- Routing a board is given 60 seconds; a board that takes longer is reported
-  with the nets that were not finished.
+- Routing a board is given 60 seconds, every turn of it and every time a
+  net is drawn again ([drawing the copper](#drawing-the-copper)); a board
+  that takes longer is reported with the nets that were not finished. A
+  net is drawn again three times at most.
 - One window builds one board at a time, in a worker, and the newest change
   of a file replaces a build that has not begun. A board that the router
   works long at holds up the cards behind it, which show their sign of
@@ -2333,6 +2477,36 @@ world's card and in the world view
     connection to the zones of the other side's layer. KiCad 10's check of
     the measured board and of the sensor of D175, each with `GND` carried
     and poured on the top, finds no `starved_thermal` with KiCad's own fill.
+43. The conveyor's board of D188, as its agent left it and as it had it
+    before, with its four-pad crystal of 3225 and its 2×3 header at 2.54 mm,
+    and the boards of the log of its checks that the check refused for
+    copper the router drew, each build with no finding of `clear`, `wide`,
+    or `inside` in the router's copper: each is `ok`, or says in a finding
+    of `routed` which net could not be routed, between which pins, where,
+    and what would make room. KiCad 10's check of their KiCad boards finds
+    no clearance and no short of the copper.
+44. A net routed past a footprint of each kind, two rows of rectangular
+    pads, round pads with holes, a part turned by an angle that is no
+    quarter turn, pads that are polygons, and pads with rounded corners on
+    the bottom, comes no nearer to their pads than `clearance`, and as near
+    as the room asks: within a tenth of a millimetre of `clearance` where it
+    passes between two of them.
+45. A crystal of four pads (`crystal4`, 3225) and a 2×3 header at 2.54 mm
+    (`pinrow6_rows2`), with nets that pass between their pads where the
+    gaps allow and nets that end on them, build `ok`.
+46. Copper of the router that breaks a rule is drawn again, with what it
+    broke given larger; a net whose copper still breaks it is not drawn
+    there and is a finding of `routed` that names the net, its pins, the
+    place, and the room it needs; a net the router finds no path for is a
+    finding of `routed` and the other nets are drawn; and a board with
+    either is not `ok`. Each net of a board whose nets ask several widths
+    is drawn at least as wide as it asks, with no finding.
+47. A board's copper is the same, byte for byte, when other boards were
+    routed before it in the same process.
+48. A check of the conveyor's board with its crystal and its header put
+    back, which took 35.5 s, takes a quarter of that or less, and its
+    routing, which took 33.6 s, less than 15 s on a machine that other work
+    keeps busy.
 
 ## Verification
 
@@ -2710,6 +2884,105 @@ world's card and in the world view
   with the rule for that pad on the top, it finds what it finds of the board
   with `GND` routed, the four pads of the socket near the socket's own holes,
   with either fill, and so with the plane alone.
+- Unit tests of the drawing of the copper with a router that gives the
+  copper a test writes (D188): the turns by width, the widest first, each
+  with the copper of the turns before, widened; a net whose copper breaks a
+  rule drawn again with the pads it came too near given larger by what was
+  missing and 0.01 mm more; one that breaks it each time left out after
+  three times, with its finding of `routed` and its words; a net that asks
+  a width of its own told of a smaller width; a net of two ways that keeps
+  the way that breaks nothing; a net that is connected all the same, which
+  has no finding; two nets of one turn too near each other, of which the
+  later is drawn again with the other's copper given larger; a net stopped
+  where no pad lies within a millimetre, whose finding names the part of
+  the nearest pad; a net without a path, which is a finding and leaves the
+  other nets drawn; a drawing whose time runs out between turns; and a
+  router that gives up for a reason that names no net. The hold against
+  the check, on copper written by hand, a trace near a hole and another
+  net, a via near the edge, over a pad, and with its hole near the pad's:
+  the same rules broken, the same distances; and on 300 boards of copper
+  drawn at random, copper that the hold passes is copper of which the
+  check finds nothing, and the other way round: criteria 46 and 47.
+- Tests with the engine's libraries (D188): the conveyor's board as its
+  agent left it, `ok` with 23 vias and 703.811 mm, each net as wide as it
+  asks, and the same copper twice; with its crystal of four pads and its
+  2×3 header put back, `ok`; its first board, with rules of 0.2 mm, `ok`;
+  a net routed past two rows of rectangular pads, round pads with holes,
+  pads turned by 30 degrees, pads that are polygons (a footprint file of a
+  trapezoid), and pads with rounded corners on the bottom, each between two
+  of them, at least `clearance` from them and within a tenth of a
+  millimetre of it but for the turned pads, whose boxes the router keeps
+  clear of; a crystal of four pads and a 2×3 header with nets on their pins
+  and two nets that pass between their pads; the measured board's copper,
+  the same after another board was routed in the process; and the routing
+  of the conveyor's board with its crystal and its header in less than
+  15 s, where it took 33.6 s: criteria 43 to 48. A test of the fanout: a
+  via that a ring of another net's traces cuts off from the plane is laid
+  again after the pours in the plane, and the net is joined.
+- Measured on 2026-11-30 on one machine that other tasks kept busy (a load
+  of 18 to 22), each board in a process of its own as the command builds
+  it, before D188 and after it: the conveyor's boards of the log of its
+  checks, its first board (line 19), the boards of lines 22 to 31 rebuilt
+  from the places their reports gave (each built to the vias and length its
+  check had), the probe of line 62, the board it left, and that board with
+  its crystal and its header put back:
+
+  | Board | Before: findings of the router's copper, all findings, s | After: findings, s |
+  | --- | --- | --- |
+  | First board (line 19) | 13, 13, 58.3 | 0, 9.0 |
+  | Line 22 | 5, 6, 17.0 | 1, 5.1 |
+  | Line 23 | 1, 1, 22.3 | 0, 4.9 |
+  | Line 24 | 4, 5, 25.7 | 0, 5.9 |
+  | Line 26 | 3, 4, 16.4 | 1, 4.9 |
+  | Line 27 | 1, 2, 12.5 | 1, 4.7 |
+  | Line 28 | 1, 1, 12.1 | 0, 4.9 |
+  | Line 30 | 1, 1, 13.7 | 0, 5.0 |
+  | Line 31 | 1, 1, 34.2 | 0, 5.1 |
+  | Line 62 (probe) | 1, 1, 10.3 | 0, 4.4 |
+  | As left | 0, 0, 12.3 | 0, 6.0 |
+  | Crystal and header put back | 2, 2, 35.5 | 0, 7.7 |
+
+  The findings left after are the parts the agent had put on each other
+  (lines 22, 26, and 27), which the check finds as before. Line 24 also had
+  its ground in two pieces before; with the copper of D188 a via beside a
+  ground pad of the crystal lay in an island of the plane that traces of
+  the bottom cut off, which the fanout after the pours now lays again in
+  the plane. Where the time of a check went: before, the router's repairs
+  (on the first board 45 s of its 56 s in one of them); after, on the board
+  as left, the routing 2.7 s in four turns (0.5, 0.4, 0.6, and 1.2 s), the
+  pours 1.4 s each time they are made, twice where the fanout changed after
+  them, the fanout 0.3 s, and the check 0.2 s.
+- The boards of the earlier trials and of the tests, before and after,
+  each in a process of its own: every one that was `ok` is `ok`, with no
+  finding; those whose nets ask one width have the same copper, byte for
+  byte, and those whose nets ask several have other copper (the sensor of
+  D175 31 vias and 474.723 mm before, 25 and 461.159 after; the trial board
+  of D166 11 and 238.686, 13 and 238.909). The board of two parts on each
+  other and the board of copper asked through a hole have the findings of
+  their own faults as before, and in place of the router's copper over a
+  pad or a hole, which the check found before, a finding of `routed` of the
+  net whose way can only go there.
+- The router's copper at the fine pins of a socket, which D177 found on
+  the trial board of D166 moved at random and left open: the same board
+  with each part moved by up to 0.3 mm at random, 16 times with `GND`
+  carried by the plane of the bottom and 16 with it routed, each in a
+  process of its own on 2026-11-30. Before D188, 10 and 9 were `ok`, the
+  others for vias of `CC1`, `CC2`, and `VBUS` laid beside or over the
+  socket's pins and a trace over a hole of the socket; after it, all 32.
+  The distances those boards asked had been larger than the rules by
+  0.2 mm, for `VBUS`'s 0.4.
+- By hand, with KiCad 10.0.7 on 2026-11-30 (`kicad-cli pcb drc --format json
+  --severity-all`), the KiCad boards of the conveyor's twelve boards above,
+  exported before D188 and after it: before, `clearance` on every board the
+  check refused (91 on the first board, which KiCad counts piece by piece,
+  and 1 to 6 on the others) and `shorting_items` on the two whose traces
+  crossed pads (3 and 1); after, none of either, and no `hole_clearance`,
+  `track_width`, or `copper_edge_clearance`. What KiCad finds after is what
+  BaseHalf does not check (`silk_overlap` of the connectors' printed lines,
+  `courtyards_overlap` where the agent put parts on each other), and on two
+  boards one `starved_thermal`, a pad of ground whose two spokes reach two
+  islands of the pour of the top, which the board as left had before D188
+  too.
 
 ## Unresolved
 
@@ -2750,12 +3023,6 @@ world's card and in the world view
 - A pad of a part that hangs over the board's edge whose middle is nearer
   the edge than `edge`: its fanout's trace starts there and would be too
   near the edge, so it has no place and is in `noRoom`.
-- The router's own copper at fine pins: on the trial board of D166 moved at
-  random it laid a via in a pin of the socket's `CC1` or `CC2`, 0.04 to
-  0.06 mm from the pins beside it, on 6 of 16 boards with `GND` carried,
-  and drew a trace or a via across or beside the socket's pins or its hole
-  on 8 of the 16 with `GND` routed. The check finds each; whether the
-  engine asks the router otherwise at such pins.
 - Vias that stitch the pours of two sides together, and vias the engine
   puts down to join an island to the rest of its net.
 - A pour of hatched copper, an area that keeps copper out, and a pour of
@@ -2774,6 +3041,31 @@ world's card and in the world view
   `clearance` and the two rings. The check finds such a via; on the boards
   of the tests no via's hole came nearer a pad's hole than 0.68 mm.
   Whether the router is given the holes of pads, which it has no rule for.
+- Pads given to the router as the boxes around them (D188): beside a round
+  pad and a pad turned by other than a quarter turn, the router keeps more
+  room than the rules ask, so a net passes such pads farther than it must,
+  and where the room is only the least it needs, finds no way. The router
+  takes circles and turned rectangles; giving them would change the copper
+  of every board with a round pad.
+- The turns by width, the widest first (D188): a wide net drawn first does
+  not know the narrow nets, and may take room they need; whether nets of
+  several widths are drawn together, each kept to its width.
+- A net's width at a pad narrower than the net: the router narrows a trace
+  to the width of a pad it ends on, and the engine widens it to the net's
+  width, which is the rule; where the wider end does not fit beside the
+  pins next to it, the net is a finding of `routed`. Whether a net may be
+  narrower where it meets a pad, as boards are drawn by hand, would be a
+  rule of its own.
+- Where the router stopped, for a net it found no path for: it does not
+  say, so the finding names all of the net's pins and places itself at one
+  of them.
+- Two spokes of one pad that reach two islands of a pour: KiCad's check
+  finds such a pad `starved_thermal`, one spoke to each island, where
+  BaseHalf counts two spokes (a pad of ground of the conveyor's board, as
+  its agent left it, before D188 and after).
+- The pours take about half of the time of a check since D188 (1.4 s each
+  time on the conveyor's board), and are made twice where the fanout
+  changes after them.
 - Whether two holes of one footprint are held against each other, as KiCad
   holds them.
 - The names of the parts as printed text, which this part does not print;

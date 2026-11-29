@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { checkBaseHalfBoard } from './basehalfBoardCheck.js';
 import { IBaseHalfBoardCopper, IBaseHalfBoardNetCopper, IBaseHalfBoardRouteObstacle, IBaseHalfBoardTrace, IBaseHalfBoardVia } from './basehalfBoardCopper.js';
 import { BaseHalfBoardSide, BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_TOLERANCE, IBaseHalfBoardBox, IBaseHalfBoardShape, baseHalfBoardBoxesNear, baseHalfBoardRoundedRect, baseHalfBoardShapeBox, baseHalfBoardShapeGap, isInBaseHalfBoardPolygon, roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
@@ -393,14 +394,37 @@ export function layBaseHalfBoardFanoutAfterPours(layout: IBaseHalfBoardLayout, c
 	}
 	const widthOf = new Map(layout.nets.map(net => [net.name, net.width]));
 	const fanoutOf = new Map(fanout.map(one => [one.pad, one]));
-	// The islands of each pour that carries its net, and of every pour of another net, which the fanout keeps clear of.
+	// The islands of a pour that carries its net and that the check reads as apart from the rest of the net: traces of other
+	// nets on the pour's side cut them off from the plane. A via there is cut off as one the pour does not reach is, and its
+	// pad gets a via anew in the plane (D188). The check is given the copper of the carried nets and the pours alone, which
+	// is all that joins a carried net.
+	const carriedNets = new Set(carriers.map(carrier => carrier.net));
+	const reading = checkBaseHalfBoard(layout, { nets: copper.nets.filter(net => carriedNets.has(net.net)), pours: copper.pours });
+	const apartOf = new Map<number, Set<number>>();
+	for (const one of reading.carried ?? []) {
+		const poured = copper.pours[one.copper];
+		const piece = new Map(one.apart.map(island => [island.island, island.pads.join(',')]));
+		let away = new Set(piece.keys());
+		if (away.size > 0 && away.size === poured.islands.length) {
+			// The net's largest piece holds no island, as a pad alone that is earlier in the layout: the plane is then the island,
+			// or the islands of one piece, whose piece has the most pads, the earlier pad first of two with as many.
+			const pads = (island: number) => one.apart.find(entry => entry.island === island)!.pads;
+			const plane = [...away].sort((a, b) => pads(b).length - pads(a).length || Math.min(...pads(a)) - Math.min(...pads(b)))[0];
+			away = new Set([...away].filter(island => piece.get(island) !== piece.get(plane)));
+		}
+		apartOf.set(poured.pour, away);
+	}
+	// The islands of each pour that carries its net, those that are not apart, and of every pour of another net, which the
+	// fanout keeps clear of.
 	const islandsOf = new Map<number, BaseHalfBoardPolygonSides[]>();
+	const apartIslandsOf = new Map<number, BaseHalfBoardPolygonSides[]>();
 	const others: { readonly net: string; readonly item: IPourItem }[] = [];
 	for (const poured of copper.pours) {
 		const pour = layout.pours?.[poured.pour];
 		const sides = poured.islands.map(island => new BaseHalfBoardPolygonSides(island));
 		if (pour?.carries) {
-			islandsOf.set(poured.pour, sides);
+			islandsOf.set(poured.pour, sides.filter((_, island) => !apartOf.get(poured.pour)?.has(island)));
+			apartIslandsOf.set(poured.pour, sides.filter((_, island) => apartOf.get(poured.pour)?.has(island)));
 		}
 		for (const one of sides) {
 			others.push({ net: poured.net, item: { sides: one, side: poured.side, distance: Math.max(layout.rules.clearance, pour?.clearance ?? layout.rules.clearance) } });
@@ -410,6 +434,9 @@ export function layBaseHalfBoardFanoutAfterPours(layout: IBaseHalfBoardLayout, c
 	// that the pour does not reach, cut off by traces of other nets, is taken away with its trace for the new one.
 	const touches = (islands: readonly BaseHalfBoardPolygonSides[], shape: IBaseHalfBoardShape) => islands.some(island => (island.gap(shape, BASEHALF_BOARD_TOLERANCE)?.gap ?? Infinity) <= BASEHALF_BOARD_TOLERANCE);
 	const asked: { readonly pad: number; readonly carrier: IBaseHalfBoardCarrier }[] = [];
+	// The pads whose via lies in an island that is apart: such a via stays where no place in the plane is found, so that the
+	// report says the island that is cut off.
+	const inApart = new Set<number>();
 	for (const carrier of carriers) {
 		const islands = islandsOf.get(carrier.pour) ?? [];
 		layout.pads.forEach((pad, index) => {
@@ -420,17 +447,19 @@ export function layBaseHalfBoardFanoutAfterPours(layout: IBaseHalfBoardLayout, c
 			if ((isOnSide(pad, carrier.side) && touches(islands, baseHalfBoardPadShape(pad))) || (via && touches(islands, { points: [via.at], radius: via.pad / 2 }))) {
 				return;
 			}
+			if (via && touches(apartIslandsOf.get(carrier.pour) ?? [], { points: [via.at], radius: via.pad / 2 })) {
+				inApart.add(index);
+			}
 			asked.push({ pad: index, carrier });
 		});
 	}
 	if (asked.length === 0) {
 		return undefined;
 	}
-	const carried = new Set(carriers.map(carrier => carrier.net));
 	const results = new Map<number, IBaseHalfBoardFanout>(fanout.map(one => [one.pad, one]));
 	// The fanout that stays, which each via after keeps its distance from, with the vias laid after it.
 	const replaced = new Set(asked.map(one => one.pad));
-	const laidSoFar = fanout.filter(one => one.via && !replaced.has(one.pad));
+	const laidSoFar = fanout.filter(one => one.via && (!replaced.has(one.pad) || inApart.has(one.pad)));
 	let changed = 0;
 	// Each net's search keeps clear of the pours of the other nets; the pours of its own net take its copper.
 	for (const carrier of carriers) {
@@ -439,7 +468,7 @@ export function layBaseHalfBoardFanoutAfterPours(layout: IBaseHalfBoardLayout, c
 			continue;
 		}
 		const room = new Room(layout, others.filter(one => one.net !== carrier.net).map(one => one.item));
-		room.addDrawn(copper, carried);
+		room.addDrawn(copper, carriedNets);
 		for (const one of laidSoFar) {
 			room.add(one.net, one.via, one.trace);
 		}
@@ -448,6 +477,9 @@ export function layBaseHalfBoardFanoutAfterPours(layout: IBaseHalfBoardLayout, c
 			// A pad with a hole has copper on both sides: its trace lies on the pour's side, or on the other where that has no room.
 			const traceSides = pad.sides.length > 1 ? [carrier.side, otherSide(carrier.side)] : pad.sides;
 			const placed = room.place(index, carrier.net, widthOf.get(carrier.net) ?? layout.rules.width, { traceSides, islands: islandsOf.get(carrier.pour) ?? [] });
+			if (!placed && inApart.has(index)) {
+				continue;
+			}
 			const one: IBaseHalfBoardFanout = { pad: index, net: carrier.net, pour: carrier.pour, via: placed?.via, trace: placed?.trace, after: true };
 			if (placed) {
 				room.add(carrier.net, placed.via, placed.trace);

@@ -162,9 +162,11 @@ suite('BaseHalf boards: the engine builds a board (D162)', function () {
 	test('criterion 3: a net whose pins cannot be joined is named with the pins left apart, and the other nets are drawn', () => {
 		const report = baseHalfBoardReport(build(boardWithTrappedNet()));
 		assert.strictEqual(report.ok, false);
-		assert.strictEqual(report.routing, 'The router found no path for the net "TRAP"; the other nets were drawn without it.');
+		// The net without a path is a finding of `routed` (D188); the copper was drawn to the end without it.
+		assert.strictEqual(report.routing, undefined);
 		assert.deepStrictEqual(report.connected.filter(net => !net.connected), [{ net: 'TRAP', connected: false, pieces: [['CAGE.X'], ['TP1.1']] }]);
 		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.nets, finding.parts, finding.at, finding.message]), [
+			['routed', ['TRAP'], ['CAGE', 'TP1'], [3, 9], 'The net "TRAP" could not be routed: the router found no way between CAGE.X and TP1.1 that keeps the rules. Give it room around these pins: move the parts beside them apart, turn one, or widen the board, and check again.'],
 			['connected', ['TRAP'], ['TP1'], [3, 9], 'The net "TRAP" is in 2 pieces that no copper joins: CAGE.X | TP1.1.']
 		]);
 		assert.ok(report.vias > 0 && report.copperLength > 200, `${report.vias} vias, ${report.copperLength} mm`);

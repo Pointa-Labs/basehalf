@@ -255,6 +255,46 @@ suite('BaseHalf boards: a net carried by its pour, with the engine (D177)', func
 		});
 	});
 
+	test('a via that traces of another net cut off from the plane, in an island apart, gets its place in the plane after the pours, and its pad is joined (D188)', () => {
+		// A ring of SIG on the bottom, 3 mm square about [1, -5], encloses the place where the via of G2 goes before routing: the pour
+		// within the ring is an island of its own, apart from the rest of the plane. SIG leads from A to the ring and on to B.
+		const ring: IBaseHalfBoardCopper = {
+			nets: [{
+				net: 'SIG', vias: [], traces: [
+					{ side: 'bottom', width: 0.2, points: [[-13, 0], [-0.5, -3.5]] },
+					{ side: 'bottom', width: 0.2, points: [[-0.5, -3.5], [-0.5, -6.5], [2.5, -6.5], [2.5, -3.5], [-0.5, -3.5]] },
+					{ side: 'bottom', width: 0.2, points: [[2.5, -3.5], [13, 0]] }
+				]
+			}]
+		};
+		const text = `{
+	"board": 1,
+	"outline": { "rect": [30, 20] },
+	"parts": [
+		{ "name": "A", "at": [-13, 0], "footprint": { "pads": [ { "pin": 1, "at": [0, 0], "size": [1, 1], "round": 0.5, "drill": 0.5 } ] } },
+		{ "name": "B", "at": [13, 0], "footprint": { "pads": [ { "pin": 1, "at": [0, 0], "size": [1, 1], "round": 0.5, "drill": 0.5 } ] } },
+		{ "name": "G1", "at": [0, 5], "footprint": { "pads": [ { "pin": 1, "at": [0, 0], "size": [1, 1] } ] } },
+		{ "name": "G2", "at": [0, -5], "footprint": { "pads": [ { "pin": 1, "at": [0, 0], "size": [1, 1] } ] } }
+	],
+	"nets": [
+		{ "name": "SIG", "pins": ["A.1", "B.1"] },
+		{ "name": "GND", "pins": ["G1.1", "G2.1"] }
+	],
+	"pours": [{ "net": "GND", "side": "bottom", "carries": true }]
+}`;
+		const { built } = build(text, ring);
+		const report = baseHalfBoardReport(built);
+		const g2 = (built.fanout ?? []).find(one => names(built, [one.pad])[0] === 'G2.1')!;
+		assert.deepStrictEqual({
+			ok: report.ok, findings: report.findings, carried: report.carried?.map(one => ({ ...one, length: undefined })), islands: report.pours?.[0].islands,
+			// The via was laid again after the pours, outside the ring, where the plane is.
+			g2: [g2.after, g2.via!.at[0] < -0.5 - 0.1 - 0.3]
+		}, {
+			ok: true, findings: [], carried: [{ net: 'GND', side: 'bottom', pads: 2, byPour: 0, byVias: 2, vias: 2, length: undefined }], islands: 1,
+			g2: [true, true]
+		});
+	});
+
 	suite('through the command', () => {
 		let folder: string;
 
@@ -274,10 +314,13 @@ suite('BaseHalf boards: a net carried by its pour, with the engine (D177)', func
 		const run = async (request: object) => runBaseHalfBoardCommand(JSON.stringify(request), folder);
 
 		// Each board with GND carried by a pour of the bottom: what the router drew, and how GND is joined. With GND routed,
-		// the router drew 12 vias and 229.135 mm for the trial board, and 31 vias and 474.723 mm for the sensor.
+		// the router drew 12 vias and 229.135 mm for the trial board, and 31 vias and 474.723 mm for the sensor. The router's
+		// copper was 1 via and 109.383 mm, and 18 vias and 318.016 mm, in a process that had routed other boards before, whose
+		// work the router took up again; with its store emptied before each turn, and each net drawn at its width in a turn of
+		// its own, a board's copper is its file's alone, the same as in a process of its own (D188).
 		const boards = [
-			['trial', { vias: 1, copperLength: 109.383 }, { net: 'GND', side: 'bottom', pads: 15, byPour: 5, byVias: 10, vias: 10, length: 9.55 }],
-			['sensor', { vias: 18, copperLength: 318.016 }, { net: 'GND', side: 'bottom', pads: 23, byPour: 3, byVias: 20, vias: 20, length: 20.05 }]
+			['trial', { vias: 3, copperLength: 121.862 }, { net: 'GND', side: 'bottom', pads: 15, byPour: 5, byVias: 10, vias: 10, length: 9.55 }],
+			['sensor', { vias: 20, copperLength: 311.136 }, { net: 'GND', side: 'bottom', pads: 23, byPour: 3, byVias: 20, vias: 20, length: 20.05 }]
 		] as const;
 		for (const [name, routed, carried] of boards) {
 			test(`the ${name} board with GND carried by a pour of the bottom is ok, is pictured, and goes out to a factory and to KiCad with its fanout as copper of GND`, async () => {

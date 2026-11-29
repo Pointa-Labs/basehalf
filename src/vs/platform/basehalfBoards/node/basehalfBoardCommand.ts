@@ -527,7 +527,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		const why = [
 			...(report.routing ? [report.routing.replace(/\.$/, '')] : []),
 			...(apart > 0 ? [`${apart} of its ${report.nets} nets ${apart === 1 ? 'is' : 'are'} not connected`] : []),
-			...(report.findings.length > 0 ? [`the check has ${report.findings.length} ${report.findings.length === 1 ? 'finding' : 'findings'}`] : [])
+			...(report.findings.length > 0 ? [`the report has ${report.findings.length} ${report.findings.length === 1 ? 'finding' : 'findings'}`] : [])
 		];
 		return { exitCode: 1, output: { ...report, written: null, error: `Nothing was written, because the board is not ok: ${why.join('; ')}.` } };
 	}
