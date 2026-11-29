@@ -7,13 +7,14 @@ import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { BaseHalfWorldVec3 } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_PICTURE_EDGE } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_EDGE_WIDTH, BASEHALF_WORLD_LIGHT, BaseHalfWorldColor, IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
-import type { BufferGeometry, InterleavedBufferAttribute, Mesh, Object3D, OrthographicCamera, Plane, Scene, ShaderMaterial, WebGLRenderer } from 'three';
+import type { BufferGeometry, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Object3D, OrthographicCamera, Plane, Scene, ShaderMaterial, WebGLRenderer } from 'three';
 import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
 import { BaseHalfWorldBodyLook, baseHalfWorldSectionSide, IBaseHalfWorldBox } from '../common/basehalfWorldLooking.js';
 import { baseHalfWorldLookAxes, IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../common/basehalfWorldLook.js';
 import { BASEHALF_WORLD_AXES, BaseHalfWorldAxis, baseHalfWorldArrows } from '../common/basehalfWorldMove.js';
+import { BASEHALF_WORLD_TRAIL_LEAST_PIXELS, BASEHALF_WORLD_TRAIL_WIDTH } from '../common/basehalfWorldRunTrails.js';
 import { IBaseHalfWorldViewVendor } from './basehalfWorldViewVendor.js';
 
 /** A body as the view draws it: its triangles and edges, and its colour as red, green, and blue from 0 to 255. */
@@ -78,6 +79,26 @@ export interface IBaseHalfWorldSceneLight {
 	readonly own?: boolean;
 }
 
+/**
+ * A trail that a run draws (docs/specs/world-running.md, "A run in the world
+ * view", "A trail", D189): a tube along the polylines of its points.
+ */
+export interface IBaseHalfWorldSceneTrail {
+	/** Four numbers a point, x, y, z, and 1 where it begins a polyline, the point after the last beginning one: the scene draws from these numbers as they are. */
+	readonly points: Float32Array;
+	/** The points drawn. */
+	readonly count: number;
+	/** The first point that changed since the scene was last told of these numbers: it takes them again from there on. */
+	readonly changed: number;
+	readonly color: BaseHalfWorldColor;
+}
+
+/** An object drawn by how hot its body is (D189): the body by its place, and how far it is drawn toward the colour of heat, from 0 to 1. */
+export interface IBaseHalfWorldSceneHeat {
+	readonly body: number;
+	readonly share: number;
+}
+
 /** The arrows of the selected object. */
 export interface IBaseHalfWorldSceneArrows {
 	/** Where the arrows begin: the middle of the object's box, in millimetres. */
@@ -138,6 +159,10 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 	setGlowsSeen(seen: readonly boolean[]): void;
 	/** The body of a control that is held, drawn darker; nothing for none. It stays held when the bodies are set anew. */
 	setPressed(body: number | undefined): void;
+	/** The objects drawn by how hot their bodies are, the others in their own colour; they stay on the bodies of the same places when the bodies are set anew (D189). */
+	setHeats(heats: readonly IBaseHalfWorldSceneHeat[]): void;
+	/** The trails a run draws, in place of those before (D189): each from its numbers, of which the scene takes again only those that changed. */
+	setTrails(trails: readonly IBaseHalfWorldSceneTrail[]): void;
 	setColors(colors: IBaseHalfWorldSceneColors): void;
 	/** The size of the view in its own pixels, and how many pixels of the device one of them is. */
 	setSize(size: IBaseHalfWorldViewSize, pixelRatio: number): void;
@@ -160,6 +185,14 @@ const GLOW_OPACITY = 0.7;
 const GLOW_ORDER = 5;
 /** A control that is held is drawn at this share of its colour, as a key pressed in stands in its own shadow. */
 const PRESSED_TONE = 0.7;
+/**
+ * The colour of heat (docs/specs/world-running.md, "A run in the world
+ * view", D189): an object that shows a body is drawn toward it by how near
+ * the body is to the most it takes, the same under every theme.
+ */
+const HEAT_COLOR: readonly [number, number, number] = [0xff, 0x48, 0x14];
+/** Where a trail is drawn: after the bodies and their lines, before the glows. */
+const TRAIL_ORDER = 3;
 
 // A corner's colour is its body's colour by how much light its side gets: the light of the
 // picture on the card, which follows the eye, and light from everywhere under it, so that no
@@ -195,6 +228,8 @@ uniform float strength;
 uniform vec3 glowColor;
 uniform float glowOwn;
 uniform float pressed;
+uniform float heat;
+uniform vec3 heatColor;
 varying vec3 vNormal;
 varying vec3 vPaint;
 varying float vMarked;
@@ -207,7 +242,8 @@ void main() {
 		normal = -normal;
 	}
 	float lit = ambient + (1.0 - ambient) * max(0.0, dot(normal, light));
-	vec3 color = mix(vPaint * lit, tint.rgb, tint.a * step(0.5, vMarked));
+	// An object that shows a body is drawn toward the colour of heat by how hot the body is, before the light shades it.
+	vec3 color = mix(mix(vPaint, heatColor, heat) * lit, tint.rgb, tint.a * step(0.5, vMarked));
 	color *= 1.0 - (1.0 - ${PRESSED_TONE.toFixed(2)}) * pressed;
 	// A lamp of the world gives light in its own colour at its full brightness; a black one in the warm white.
 	float peak = max(max(vPaint.r, vPaint.g), vPaint.b);
@@ -261,6 +297,113 @@ void main() {
 	}
 	float a = d < ratio ? mix(${GLOW_OPACITY.toFixed(2)}, ${(GLOW_OPACITY / 2).toFixed(2)}, d / ratio) : mix(${(GLOW_OPACITY / 2).toFixed(2)}, 0.0, (d - ratio) / max(0.0001, 1.0 - ratio));
 	gl_FragColor = vec4(glowColor, a * strength);
+}`;
+
+// A trail that a run draws (D189): each piece of its polylines is a square that faces the eye, over the piece and as wide as
+// the tube, and the tube, a cylinder with a ball at each end, is found in it where the eye's line meets it: in a parallel
+// view every line of the eye runs along -z of the view. Its depth is written where the line meets it, so that a body
+// before it hides it and its layers stand out of one another; it is lit as a body is. A point that begins a polyline ends
+// the piece before it: a polyline of one point is a ball.
+const TRAIL_VERTEX_SHADER = `
+#include <clipping_planes_pars_vertex>
+attribute vec4 instanceStart;
+attribute vec4 instanceEnd;
+uniform float radius;
+varying vec3 vFrom;
+varying vec3 vTo;
+varying vec2 vAt;
+varying float vTop;
+void main() {
+	vec3 from = (modelViewMatrix * vec4(instanceStart.xyz, 1.0)).xyz;
+	vec3 to = (modelViewMatrix * vec4(instanceEnd.xyz, 1.0)).xyz;
+	if (instanceEnd.w > 0.5) {
+		if (instanceStart.w < 0.5) {
+			gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+			return;
+		}
+		to = from;
+	}
+	vec2 way = to.xy - from.xy;
+	float length2 = dot(way, way);
+	vec2 along = length2 > 1e-12 ? way * inversesqrt(length2) : vec2(1.0, 0.0);
+	vec2 across = vec2(-along.y, along.x);
+	vec2 at = (position.x < 0.0 ? from.xy : to.xy) + (along * position.x + across * position.y) * radius;
+	vFrom = from;
+	vTo = to;
+	vAt = at;
+	vTop = max(from.z, to.z) + radius;
+	vec4 mvPosition = vec4(at, vTop, 1.0);
+	gl_Position = projectionMatrix * mvPosition;
+	#include <clipping_planes_vertex>
+}`;
+const TRAIL_FRAGMENT_SHADER = `
+#include <clipping_planes_pars_fragment>
+uniform mat4 projectionMatrix;
+uniform float radius;
+uniform vec3 paint;
+uniform vec3 light;
+uniform float ambient;
+varying vec3 vFrom;
+varying vec3 vTo;
+varying vec2 vAt;
+varying float vTop;
+// How far along the eye's line, from where it starts, it meets a ball about a point; -1 where it does not.
+float ball(vec3 eye, vec3 center) {
+	vec3 oc = eye - center;
+	float b = -oc.z;
+	float h = b * b - (dot(oc, oc) - radius * radius);
+	return h < 0.0 ? -1.0 : -b - sqrt(h);
+}
+void main() {
+	vec3 eye = vec3(vAt, vTop + radius);
+	float t = 1e30;
+	float at = ball(eye, vFrom);
+	if (at >= 0.0) {
+		t = at;
+	}
+	at = ball(eye, vTo);
+	if (at >= 0.0) {
+		t = min(t, at);
+	}
+	// The side of the cylinder between the two balls.
+	vec3 ba = vTo - vFrom;
+	float baba = dot(ba, ba);
+	if (baba > 1e-12) {
+		vec3 oa = eye - vFrom;
+		float bard = -ba.z;
+		float baoa = dot(ba, oa);
+		float a = baba - bard * bard;
+		if (a > 1e-9 * baba) {
+			float b = baba * -oa.z - baoa * bard;
+			float c = baba * dot(oa, oa) - baoa * baoa - radius * radius * baba;
+			float h = b * b - a * c;
+			if (h >= 0.0) {
+				float side = (-b - sqrt(h)) / a;
+				float y = baoa + side * bard;
+				if (side >= 0.0 && y > 0.0 && y < baba) {
+					t = min(t, side);
+				}
+			}
+		}
+	}
+	if (t > 1e29) {
+		discard;
+	}
+	vec3 hit = eye - vec3(0.0, 0.0, t);
+	// The side of the plane of a section towards the eye is taken away, where the tube is met.
+	#if NUM_CLIPPING_PLANES > 0
+	for (int i = 0; i < NUM_CLIPPING_PLANES; i++) {
+		if (dot(-hit, clippingPlanes[i].xyz) > clippingPlanes[i].w) {
+			discard;
+		}
+	}
+	#endif
+	float k = baba > 1e-12 ? clamp(dot(hit - vFrom, ba) / baba, 0.0, 1.0) : 0.0;
+	vec3 normal = (hit - (vFrom + ba * k)) / radius;
+	float lit = ambient + (1.0 - ambient) * max(0.0, dot(normal, light));
+	gl_FragColor = vec4(paint * lit, 1.0);
+	vec4 clip = projectionMatrix * vec4(hit, 1.0);
+	gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
 }`;
 
 // What BaseHalf draws over a world in one colour: the space two objects share, and the head of an arrow.
@@ -326,6 +469,14 @@ interface IDrawnBody {
 	look: BaseHalfWorldBodyLook;
 }
 
+/** A trail as it is drawn: the buffer over its numbers, which the graphics card holds, and the instances of its pieces. */
+interface IDrawnTrail {
+	readonly points: Float32Array;
+	readonly buffer: InstancedInterleavedBuffer;
+	readonly geometry: InstancedBufferGeometry;
+	readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+}
+
 /** The fill of a section in one body: the pass that counts where the plane lies inside it, and the fill drawn there. */
 interface IDrawnFill {
 	/** The body, by its place. */
@@ -372,6 +523,9 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	private readonly glows: Mesh<BufferGeometry, ShaderMaterial>[] = [];
 	private glowGeometry: BufferGeometry | undefined;
 	private pressed: number | undefined;
+	/** How far each body is drawn toward the colour of heat, by its place. */
+	private heats = new Map<number, number>();
+	private trails: IDrawnTrail[] = [];
 	private strongEdges: LineSegments2 | undefined;
 	private mark: IBaseHalfWorldSceneMark | undefined;
 	private colors: IBaseHalfWorldSceneColors = { tint: [0, 0, 0, 0], strongEdge: [0, 0, 0], problem: [0, 0, 0], axes: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], axisRim: [0, 0, 0] };
@@ -430,6 +584,36 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		this.applyFills();
 		this.applyLights();
 		this.applyPressed();
+		this.applyHeats();
+	}
+
+	setHeats(heats: readonly IBaseHalfWorldSceneHeat[]): void {
+		this.heats = new Map(heats.map(heat => [heat.body, heat.share]));
+		this.applyHeats();
+	}
+
+	setTrails(trails: readonly IBaseHalfWorldSceneTrail[]): void {
+		const drawn: IDrawnTrail[] = [];
+		for (const trail of trails) {
+			const known = this.trails.find(each => each.points === trail.points);
+			const shown = known ?? this.drawnTrail(trail.points);
+			// The graphics card takes the numbers that changed, and keeps the others: a trail that grows costs what it grew by.
+			const until = trail.count + 1;
+			if (known && trail.changed < until) {
+				shown.buffer.addUpdateRange(trail.changed * 4, (until - trail.changed) * 4);
+				shown.buffer.needsUpdate = true;
+			}
+			shown.geometry.instanceCount = trail.count;
+			shown.mesh.visible = trail.count > 0;
+			shown.mesh.material.uniforms.paint.value = trail.color.map(part => part / 255);
+			drawn.push(shown);
+		}
+		for (const gone of this.trails.filter(each => !drawn.includes(each))) {
+			this.scene.remove(gone.mesh);
+			gone.geometry.dispose();
+			gone.mesh.material.dispose();
+		}
+		this.trails = drawn;
 	}
 
 	setLights(lights: readonly IBaseHalfWorldSceneLight[]): void {
@@ -580,6 +764,11 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			this.plane.constant = NO_SECTION;
 		}
 		this.placeGlows(look);
+		// A trail is as wide as the bore of a nozzle, and never thinner than so many pixels at the look's zoom.
+		const radius = Math.max(BASEHALF_WORLD_TRAIL_WIDTH, BASEHALF_WORLD_TRAIL_LEAST_PIXELS / look.scale) / 2;
+		for (const trail of this.trails) {
+			trail.mesh.material.uniforms.radius.value = radius;
+		}
 		this.renderer.clear();
 		this.renderer.render(this.scene, camera);
 		if (this.spaces.length > 0) {
@@ -615,6 +804,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		}
 		this.glows.length = 0;
 		this.glowGeometry?.dispose();
+		this.setTrails([]);
 		this.edgeMaterial.dispose();
 		this.throughEdgeMaterial.dispose();
 		this.countMaterial.dispose();
@@ -668,7 +858,9 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 				strength: { value: 1 },
 				glowColor: { value: GLOW_COLOR.map(part => part / 255) },
 				glowOwn: { value: 0 },
-				pressed: { value: 0 }
+				pressed: { value: 0 },
+				heat: { value: 0 },
+				heatColor: { value: HEAT_COLOR.map(part => part / 255) }
 			},
 			clipping: true,
 			clippingPlanes: [this.plane],
@@ -734,7 +926,8 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			const fill = new three.Mesh(geometry, new three.ShaderMaterial({
 				vertexShader: BODY_VERTEX_SHADER,
 				fragmentShader: BODY_FRAGMENT_SHADER,
-				uniforms: { tint: { value: [0, 0, 0, 0] }, light: { value: [...this.light] }, ambient: { value: BASEHALF_WORLD_LIGHT.ambient }, strength: { value: 1 }, glowColor: { value: [0, 0, 0] }, glowOwn: { value: 0 }, pressed: { value: 0 } },
+				// The cut of a hot body is as hot as the body.
+				uniforms: { tint: { value: [0, 0, 0, 0] }, light: { value: [...this.light] }, ambient: { value: BASEHALF_WORLD_LIGHT.ambient }, strength: { value: 1 }, glowColor: { value: [0, 0, 0] }, glowOwn: { value: 0 }, pressed: { value: 0 }, heat: { value: this.heats.get(index) ?? 0 }, heatColor: { value: HEAT_COLOR.map(part => part / 255) } },
 				side: three.DoubleSide,
 				polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
 				stencilWrite: true, stencilRef: 0, stencilFunc: three.NotEqualStencilFunc,
@@ -906,6 +1099,43 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 				body.mesh.material.uniforms.pressed.value = index === this.pressed ? 1 : 0;
 			}
 		});
+	}
+
+	/** Each body toward the colour of heat by its share, and the fill of its cut with it. */
+	private applyHeats(): void {
+		this.bodies.forEach((body, index) => {
+			if (body) {
+				body.mesh.material.uniforms.heat.value = this.heats.get(index) ?? 0;
+			}
+		});
+		for (const { body, fill } of this.fills) {
+			fill.material.uniforms.heat.value = this.heats.get(body) ?? 0;
+		}
+	}
+
+	/** The instances of a trail's pieces over its numbers, each a square of four corners from the start of its piece (-1) to its end (1), and across it. */
+	private drawnTrail(points: Float32Array): IDrawnTrail {
+		const three = this.three;
+		const geometry = new three.InstancedBufferGeometry();
+		geometry.setAttribute('position', new three.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+		geometry.setIndex([0, 1, 2, 0, 2, 3]);
+		// A piece reads its point and the next one from the same numbers: four apart, four each.
+		const buffer = new three.InstancedInterleavedBuffer(points, 4, 1);
+		buffer.setUsage(three.DynamicDrawUsage);
+		geometry.setAttribute('instanceStart', new three.InterleavedBufferAttribute(buffer, 4, 0));
+		geometry.setAttribute('instanceEnd', new three.InterleavedBufferAttribute(buffer, 4, 4));
+		geometry.instanceCount = 0;
+		const mesh = new three.Mesh(geometry, new three.ShaderMaterial({
+			vertexShader: TRAIL_VERTEX_SHADER,
+			fragmentShader: TRAIL_FRAGMENT_SHADER,
+			uniforms: { radius: { value: BASEHALF_WORLD_TRAIL_WIDTH / 2 }, paint: { value: [1, 1, 1] }, light: { value: [...this.light] }, ambient: { value: BASEHALF_WORLD_LIGHT.ambient } },
+			clipping: true,
+			clippingPlanes: [this.plane]
+		}));
+		mesh.frustumCulled = false;
+		mesh.renderOrder = TRAIL_ORDER;
+		this.scene.add(mesh);
+		return { points, buffer, geometry, mesh };
 	}
 
 	/**

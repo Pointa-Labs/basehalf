@@ -52,20 +52,29 @@ export interface IBaseHalfWorldRunBoardData {
 
 /**
  * What a number of a run is (docs/specs/world-running.md, "A run in the
- * world view", "The numbers of the run"): a switch that a sense closes, 1
- * while it is closed and 0 while it is open; the place of a potentiometer's
- * wiper, from 0 to 1; the cycles of an encoder; the value of a joint without
- * ends; and the speed of a DC motor, in turns a minute.
+ * world view", "The numbers of the run"): the temperature of a body of a
+ * board, in degrees Celsius (D189); a switch that a sense closes, 1 while it
+ * is closed and 0 while it is open; the place of a potentiometer's wiper,
+ * from 0 to 1; the cycles of an encoder; the value of a joint without ends;
+ * and the speed of a DC motor, in turns a minute.
  */
-export type BaseHalfWorldRunNumberKind = 'closed' | 'wiper' | 'cycles' | 'joint' | 'rpm';
+export type BaseHalfWorldRunNumberKind = 'celsius' | 'closed' | 'wiper' | 'cycles' | 'joint' | 'rpm';
 
 /** A row of the list of what a run says beyond its joints and lights. */
 export interface IBaseHalfWorldRunNumber {
-	/** What it is of: a sense or a motor by its part, as `pcb.J4`, and a joint by its name. */
+	/** What it is of: a body by its board's object and its name, as `heater.hotend`; a sense or a motor by its part, as `pcb.J4`; and a joint by its name. */
 	readonly of: string;
 	readonly kind: BaseHalfWorldRunNumberKind;
 	/** Its value, to the figures the view shows. */
 	readonly value: number;
+	/** Of a body's temperature: whether a heater of it carried a current since the worker last looked (D189). */
+	readonly on?: boolean;
+}
+
+/** A body of a board of a running world, by the board's object and its name, as `heater.hotend`, with the most it takes where its board file gives it (D189). */
+export interface IBaseHalfWorldRunBodyData {
+	readonly of: string;
+	readonly most?: number;
 }
 
 /** A finding of a running world: the world's own, or one of a board's, whose object it names. */
@@ -98,6 +107,22 @@ export interface IBaseHalfWorldRunStartedData {
 	readonly numbers: readonly IBaseHalfWorldRunNumber[];
 	/** What is found before anything runs. */
 	readonly findings: readonly IBaseHalfWorldRunFindingData[];
+	/** The bodies of the boards, in the order of the boards and of each board file, and the air of the run in degrees Celsius: what an object that shows a body is drawn against (D189). */
+	readonly bodies: readonly IBaseHalfWorldRunBodyData[];
+	readonly air: number;
+}
+
+/**
+ * What a trail grew by since the window was last told (docs/specs/world-running.md,
+ * "A run in the world view", D189): four numbers a point, its x, y, and z,
+ * and 1 where it begins a polyline or 0 where it goes on from the point
+ * before it.
+ */
+export interface IBaseHalfWorldRunTrailData {
+	/** The points its path kept for good since the window was last told, which follow those told before. */
+	readonly kept: Float32Array;
+	/** The stretch being made after them as it stands, in place of what was told of it before: empty while none is. */
+	readonly open: Float32Array;
 }
 
 /** What changed since the window was last told. */
@@ -114,7 +139,12 @@ export interface IBaseHalfWorldRunFrameData {
 	readonly findings: readonly IBaseHalfWorldRunFindingData[];
 	/** The numbers of the run that changed. */
 	readonly numbers: readonly IBaseHalfWorldRunNumber[];
+	/** The trails that grew, by their objects (D189). */
+	readonly trails: Readonly<Record<string, IBaseHalfWorldRunTrailData>>;
 }
 
 /** The window is told what changed of a running world at most this often, in milliseconds: what moves is seen at the rate of the screen. */
 export const BASEHALF_WORLD_RUN_FRAME_MS = 16;
+
+/** The points of a trail kept for good that one frame tells at most: the rest are told in the frames after (D189). */
+export const BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST = 10_000;

@@ -175,6 +175,54 @@ suite('BaseHalf boards: the trail a point of an object leaves while a joint feed
 		assert.strictEqual(JSON.stringify(runBaseHalfWorld(nozzleWorld('e'), [{ object: 'pcb', circuit: printer(), firmware }], moving(twoLayers), { for: 1.6, presses: [] })), JSON.stringify(once));
 	});
 
+	test('the runner gives what a trail grew by from a point on: the points kept for good, at most as many as asked, and the stretch being made, which make the report\'s path (D189)', () => {
+		// The square at two heights, and then a line of 5,120 steps, longer than a piece of 4,096 points: the point kept where
+		// two pieces meet lies on the line, and the end of the line takes its place.
+		const long = [...twoLayers, [0, 0, 0.2 * 400, 0], [0, 0, 0, 40], [side * 3.2, 0, 0, feed * 3], [0, 0, 0, -40]];
+		const runner = startBaseHalfWorldRun(nozzleWorld('e'), [{ object: 'pcb', circuit: printer(), firmware }], moving(long));
+		assert.deepStrictEqual([runner.trailGrown('nozzle', 0, 10), runner.trailGrown('none', 0, 10)], [{ points: [], begins: [], kept: 0, open: [], opens: false }, undefined]);
+		const told: (readonly number[])[][] = [];
+		const round = (point: readonly number[]) => point.map(value => Math.round(value * 1000) / 1000 + 0);
+		let kept = 0, most = 0, standing = 0, seed = 7;
+		while (runner.time < 2.6) {
+			seed = (seed * 48271) % 2147483647;
+			runner.advance(Math.min(2.6, runner.time + Math.max(1e-5, (seed % 9000) / 1e6)));
+			// Three points at most at a time: the rest come with the next tellings.
+			const grown = runner.trailGrown('nozzle', kept, 3)!;
+			assert.ok(grown.points.length <= 3 && grown.kept >= kept + grown.points.length);
+			grown.points.forEach((point, index) => {
+				if (grown.begins[index]) {
+					told.push([]);
+				}
+				told[told.length - 1].push(round(point));
+			});
+			kept += grown.points.length;
+			most = Math.max(most, grown.points.length);
+			// Where every point kept for good is told, the stretch being made goes on from the last point kept of its polyline,
+			// which begins it where no point of it is kept for good yet, to where the stretch is now; each of its points is a
+			// point of the way, on a side of the square or on the line.
+			if (kept === grown.kept && grown.open.length > 0) {
+				standing++;
+				const now = runner.trail('nozzle')!.polylines.map(polyline => polyline.map(round));
+				const open = grown.open.map(round);
+				const polyline = now[now.length - 1];
+				assert.deepStrictEqual([now.length, open[0], open.at(-1)], [told.length + (grown.opens ? 1 : 0), polyline[grown.opens ? 0 : told[told.length - 1].length], polyline.at(-1)]);
+				assert.ok(open.every(([x, y]) => x === 10 || x === 30 || y === 10 || y === 30), JSON.stringify(open));
+			}
+		}
+		const rest = runner.trailGrown('nozzle', kept, 1000)!;
+		rest.points.forEach((point, index) => {
+			if (rest.begins[index]) {
+				told.push([]);
+			}
+			told[told.length - 1].push(round(point));
+		});
+		const square = (z: number) => [[10, 10, z], [30, 10, z], [30, 30, z], [10, 30, z], [10, 10, z]];
+		// Every point told once, in its polyline, and the point where two pieces of the line met never among them.
+		assert.deepStrictEqual(told, [square(0.2), square(0.4), [[10, 10, 0.6], [74, 10, 0.6]]]);
+		assert.deepStrictEqual([most, standing > 50, rest.open, runner.report().trails!['nozzle'].path.polylines], [3, true, [], told]);
+	});
+
 	test('trails read from a world file, with where their object stands as the file writes it, and each wrong one is an error at its place', () => {
 		const base = { world: 1, parameters: { x: { value: 0, range: [0, 10] }, e: 0, pen: 0 }, objects: [{ name: 'pcb', board: 'a.board.json' }, { name: 'nozzle', at: ['x', 2, 'x / 2'], rotate: [0, 0, 90], turn: [{ around: 'z', at: [1, 0, 0], angle: 'x * 3' }, { around: [0, 1, 1], angle: 10 }], steps: [{ name: 'tip', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }] };
 		const read = (trails: unknown) => readBaseHalfWorld(JSON.stringify({ ...base, trails }));
@@ -199,7 +247,7 @@ suite('BaseHalf boards: the trail a point of an object leaves while a joint feed
 			['trails[0].while: "while" names a joint of this file, for a trail made while it moves forward, as "e", or is a condition of the joints, for one made while it holds, as "pen <= 1"; the file\'s parameters are "x", "e", "pen".'],
 			['trails[0].while: "q < 1" cannot be worked out: no parameter is named "q".'],
 			['trails[0].point: "point" is a list of 3 numbers.'],
-			['trails[0].width: "width" is not a field here. The fields are "object", "point", "while".'],
+			['trails[0].width: "width" is not a field here. The fields are "object", "point", "while", "color".'],
 			['trails: "trails" is a list, such as [{ "object": "nozzle", "point": [0, 0, -30], "while": "e" }].']
 		]);
 	});

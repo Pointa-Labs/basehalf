@@ -5,8 +5,8 @@
 
 /* What the world view shows of a run of its world (docs/specs/world-running.md,
  * "A run in the world view"): the entries of the serial ports in the strip at
- * the top, the numbers of the run at the top of the panel, and the hand over a
- * control. */
+ * the top, the numbers of the run at the top of the panel with the flame of a
+ * heater that is on, and the hand over a control. */
 
 /* What a board of a running world sends on a serial port: the board, the pin, and its speed, the text, which scrolls in
  * six lines of room and can be selected, and the field that sends to the port. */
@@ -39,6 +39,24 @@
 .monaco-workbench .basehalf-world-view-serial-label {
 	color: var(--vscode-descriptionForeground);
 	font-family: var(--monaco-monospace-font);
+}
+
+/* A port that has sent nothing is one line, its label and its field side by side (D189). */
+.monaco-workbench .basehalf-world-view-serial.quiet {
+	flex-direction: row;
+	align-items: center;
+	gap: var(--vscode-spacing-size80);
+}
+
+.monaco-workbench .basehalf-world-view-serial.quiet .basehalf-world-view-serial-label {
+	flex: none;
+	white-space: nowrap;
+}
+
+.monaco-workbench .basehalf-world-view-serial.quiet input.basehalf-world-view-serial-field {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
 }
 
 .monaco-workbench .basehalf-world-view-serial-text {
@@ -117,4 +135,17 @@
 .monaco-workbench .basehalf-world-view-run-value {
 	flex: none;
 	font-variant-numeric: tabular-nums;
+}
+
+/* The flame of a body's row while a heater of it is on: it keeps its room while it is not shown, so that the figure stands still. */
+.monaco-workbench .basehalf-world-view-run-heater {
+	flex: none;
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--vscode-foreground);
+	visibility: hidden;
+}
+
+.monaco-workbench .basehalf-world-view-run-heater.on {
+	visibility: visible;
 }

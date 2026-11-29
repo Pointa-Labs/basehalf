@@ -6,11 +6,13 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BaseHalfBoardChipMaker } from '../../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import { startBaseHalfWorldRun } from '../../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
+import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
 import { IBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import { playedChip } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestPlayed.js';
-import { BASEHALF_WORLD_RUN_FRAME_MS, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFrameData } from '../../../worlds/common/basehalfWorldRunData.js';
+import { BASEHALF_WORLD_RUN_FRAME_MS, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFrameData } from '../../../worlds/common/basehalfWorldRunData.js';
 import { BASEHALF_BOARD_RUN_SLICE_MS, BASEHALF_BOARD_RUN_TIME_MS } from '../../common/basehalfBoardRuns.js';
 import { BaseHalfBoardWorldRunReply } from '../../common/basehalfBoardWorkerProtocol.js';
 import { BaseHalfWorldRuns, IBaseHalfWorldRunsHost } from '../../common/basehalfWorldRuns.js';
@@ -23,9 +25,10 @@ import { BaseHalfWorldRuns, IBaseHalfWorldRunsHost } from '../../common/basehalf
  * switch on the chip, a bridge that drives the belt's motor, and a light
  * while the belt runs. The chip's clock is 1000 cycles a second, so it is
  * run a cycle at a time, and each cycle takes the machine a quarter of its
- * time: the machine runs the board four times as fast as it is.
+ * time: the machine runs the board four times as fast as it is. A printer's
+ * board heats a body and steps a nozzle that leaves a trail (D189).
  */
-suite('BaseHalf boards: a run of a world in the window\'s worker (D184)', () => {
+suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	class Machine implements IBaseHalfWorldRunsHost {
@@ -204,7 +207,9 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184)', () => 
 			boards: [{ object: 'pcb', chip: { part: 'U1', is: 'atmega328p', clock: 1000 }, powered: true, lights: ['D1'] }],
 			driven: ['belt', 'travel'],
 			numbers: [{ of: 'pcb.J4', kind: 'closed', value: 0 }, { of: 'belt', kind: 'joint', value: 0 }, { of: 'pcb.J2', kind: 'rpm', value: 0 }],
-			findings: []
+			findings: [],
+			bodies: [],
+			air: 25
 		}], 1]);
 		machine.pass(1000);
 		const frames = machine.frames;
@@ -216,7 +221,7 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184)', () => 
 			time: frames.every(told => Math.abs(told.at / 1000 - told.frame.time - told.frame.behind) < 0.0015) && frames.at(-1)!.frame.time >= 0.9,
 			behind: Math.max(...frames.map(told => told.frame.behind)) < 0.02,
 			slices: Math.max(...machine.slices) <= BASEHALF_BOARD_RUN_SLICE_MS,
-			still: frames.every(told => Object.keys(told.frame.joints).length === 0 && Object.keys(told.frame.lights).length === 0 && told.frame.numbers.length === 0 && told.frame.serial.length === 0)
+			still: frames.every(told => Object.keys(told.frame.joints).length === 0 && Object.keys(told.frame.lights).length === 0 && told.frame.numbers.length === 0 && told.frame.serial.length === 0 && Object.keys(told.frame.trails).length === 0)
 		}, { apart: [true, true, true], time: true, behind: true, slices: true, still: true });
 		runs.stop(3);
 		assert.deepStrictEqual([machine.timers.length, runs.count], [0, 0]);
@@ -287,6 +292,148 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184)', () => 
 		machine.pass(100);
 		assert.deepStrictEqual(machine.frames.flatMap(told => Object.keys(told.frame.joints)), []);
 		runs.stop(3);
+	});
+
+	/**
+	 * A printer's board (D189): a hot end whose heater a MOSFET switches from
+	 * PB0, and step drivers at a sixteenth for x, y, and the extruder, their
+	 * STEP on PD2, PD3, and PD4 and their DIR on PD5, PD6, and PD7.
+	 */
+	const PRINTER_BOARD = `{
+		"board": 1,
+		"outline": { "rect": [90, 60] },
+		"bodies": { "hotend": { "capacity": 2, "loss": 0.065, "most": 285 }, "bed": { "capacity": 350, "loss": 1, "start": 55 } },
+		"parts": [
+			{ "name": "J1", "footprint": ${pads(3)}, "at": [-40, 0], "pins": { "VM": 1, "VCC": 2, "GND": 3 }, "model": { "is": "supply", "volts": { "VM": 12, "VCC": 5, "GND": 0 } } },
+			{ "name": "U1", "footprint": ${pads(9)}, "at": [-18, 0], "pins": { "PD2": 1, "PD3": 2, "PD4": 3, "PD5": 4, "PD6": 5, "PD7": 6, "PB0": 7, "VCC": 8, "GND": 9 },
+				"model": { "is": "atmega328p", "clock": 1000000, "firmware": "printer.hex" } },
+			{ "name": "UX", "footprint": ${pads(4)}, "at": [10, 20], "pins": { "STEP": 1, "DIR": 2, "VM": 3, "GND": 4 }, "model": { "is": "stepper", "microsteps": 16 } },
+			{ "name": "UY", "footprint": ${pads(4)}, "at": [10, 7], "pins": { "STEP": 1, "DIR": 2, "VM": 3, "GND": 4 }, "model": { "is": "stepper", "microsteps": 16 } },
+			{ "name": "UE", "footprint": ${pads(4)}, "at": [10, -7], "pins": { "STEP": 1, "DIR": 2, "VM": 3, "GND": 4 }, "model": { "is": "stepper", "microsteps": 16 } },
+			{ "name": "Q1", "footprint": ${pads(3)}, "at": [10, -20], "pins": { "G": 1, "S": 2, "D": 3 }, "model": { "is": "mosfet", "amps": 10 } },
+			{ "name": "J5", "footprint": "pinrow2", "at": [30, -20], "model": { "is": "heater", "watts": 40, "volts": 12, "body": "hotend" } }
+		],
+		"nets": [
+			{ "name": "VM", "pins": ["J1.VM", "UX.VM", "UY.VM", "UE.VM", "J5.1"] },
+			{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] },
+			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "UX.GND", "UY.GND", "UE.GND", "Q1.S"] },
+			{ "name": "XSTEP", "pins": ["U1.PD2", "UX.STEP"] }, { "name": "XDIR", "pins": ["U1.PD5", "UX.DIR"] },
+			{ "name": "YSTEP", "pins": ["U1.PD3", "UY.STEP"] }, { "name": "YDIR", "pins": ["U1.PD6", "UY.DIR"] },
+			{ "name": "ESTEP", "pins": ["U1.PD4", "UE.STEP"] }, { "name": "EDIR", "pins": ["U1.PD7", "UE.DIR"] },
+			{ "name": "HEAT_GATE", "pins": ["U1.PB0", "Q1.G"] }, { "name": "HEAT", "pins": ["Q1.D", "J5.2"] }
+		]
+	}`;
+	/** A nozzle at x and y over the printer's board, on belts of 40 mm a turn, 80 sixteenths a millimetre; its block shows the hot end, and it leaves a trail while the extruder feeds. */
+	const PRINTER = {
+		world: 1,
+		parameters: { x: { value: 10, range: [0, 200] }, y: { value: 10, range: [0, 200] }, e: 0 },
+		objects: [
+			{ name: 'pcb', board: 'printer.board.json', at: [250, 0, 0] },
+			{ name: 'nozzle', at: ['x', 'y', 0.2], steps: [{ name: 'tip', do: 'cone', from: [0, 0, 0], to: [0, 0, 10], radius: [0.2, 3] }] },
+			{ name: 'block', at: ['x', 'y', 10], steps: [{ name: 'body', do: 'box', from: [-8, -8, 0], to: [8, 8, 12] }] }
+		],
+		drives: [{ part: 'pcb.UX', joint: 'x', per: 40 }, { part: 'pcb.UY', joint: 'y', per: 40 }, { part: 'pcb.UE', joint: 'e', per: 40 }],
+		trails: [{ object: 'nozzle', while: 'e' }],
+		heats: [{ object: 'block', body: 'pcb.hotend' }]
+	};
+	const printerFiles: readonly IBaseHalfWorldRunBoardFiles[] = [{ object: 'pcb', file: 'printer.board.json', text: PRINTER_BOARD, firmware: new Uint8Array(4) }];
+	/**
+	 * The printer's firmware, played a call each microsecond: its heater on for
+	 * the first `heating` seconds; and a zigzag of so many legs, each twelve
+	 * sixteenths of y up or down while the extruder feeds and one of x on,
+	 * a step taking two calls: a corner every leg, 0.15 mm from the line of
+	 * its neighbours, which the path keeps.
+	 */
+	function printerChip(heating: number, legs: number): BaseHalfBoardChipMaker {
+		let leg = 0, steps = 0, high = false;
+		return playedChip(['PD2', 'PD3', 'PD4', 'PD5', 'PD6', 'PD7', 'PB0'], 1, (cycle, io) => {
+			if (cycle === 0) {
+				leg = steps = 0;
+				high = false;
+				io.set('PD5', 'high');
+				io.set('PD7', 'high');
+			}
+			io.set('PB0', cycle < heating * 1e6 ? 'high' : 'low');
+			if (high) {
+				['PD2', 'PD3', 'PD4'].forEach(pin => io.set(pin, 'low'));
+				high = false;
+				return;
+			}
+			if (leg >= legs) {
+				return;
+			}
+			if (steps < 12) {
+				io.set('PD6', leg % 2 === 0 ? 'high' : 'low');
+				io.set('PD3', 'high');
+				io.set('PD4', 'high');
+				steps++;
+			} else {
+				io.set('PD2', 'high');
+				steps = 0;
+				leg++;
+			}
+			high = true;
+		});
+	}
+
+	test('each body of a board is a row of the numbers with its temperature to a tenth, and whether a heater of it was on since the last look, told when either changes (D189)', () => {
+		const machine = new Machine();
+		machine.cycleCost = 0.00025;
+		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(1.5, 0)));
+		runs.start({ type: 'basehalf.board.world.run', id: 5, files: { world: world(PRINTER), boards: printerFiles } });
+		const started = machine.told[0].reply;
+		assert.ok(started.type === 'basehalf.board.world.started');
+		// The bodies come first, in the order of the file, each at its start; and what an object that shows one is drawn against.
+		assert.deepStrictEqual([started.numbers.slice(0, 2), started.bodies, started.air], [
+			[{ of: 'pcb.hotend', kind: 'celsius', value: 25, on: false }, { of: 'pcb.bed', kind: 'celsius', value: 55, on: false }],
+			[{ of: 'pcb.hotend', most: 285 }, { of: 'pcb.bed' }], 25
+		]);
+		machine.pass(3000);
+		const rows = machine.frames.flatMap(told => told.frame.numbers.filter(number => number.of === 'pcb.hotend').map(number => ({ ...number, at: told.frame.time })));
+		// Heated by 38.9 W for 1.5 s, the block of 2 J/K comes to some 53 degrees, its tenths told at each look, the heater on all
+		// the while; then the heater is off, told once, and the block cools.
+		const on = rows.filter(row => row.on);
+		const off = rows.filter(row => !row.on);
+		assert.ok(on.length > 50 && on.every((row, index) => index === 0 || row.value > on[index - 1].value) && on.every(row => row.at <= 1.52), JSON.stringify(on.slice(-2)));
+		assert.ok(Math.abs(Math.max(...rows.map(row => row.value)) - 53.4) < 0.3, JSON.stringify(rows.slice(-3)));
+		assert.ok(off.length > 3 && off[0].at >= 1.5 && off.every((row, index) => index === 0 || row.value < off[index - 1].value), JSON.stringify(off.slice(0, 3)));
+		assert.ok(rows.every((row, index) => index === 0 || row.value !== rows[index - 1].value || row.on !== rows[index - 1].on));
+		// The bed, which no heater heats, cools from where it starts by its loss to the air, a tenth at a time.
+		assert.deepStrictEqual(machine.frames.flatMap(told => told.frame.numbers.filter(number => number.of === 'pcb.bed')), [54.9, 54.8, 54.7].map(value => ({ of: 'pcb.bed', kind: 'celsius', value, on: false })));
+		runs.stop(5);
+	});
+
+	test('a trail\'s points are told as its path grows, each point kept for good once, at most 10,000 of a trail in a frame and the rest in the frames after, with the stretch being made; nothing is told of a trail that did not grow (D189)', () => {
+		const machine = new Machine();
+		machine.cycleCost = 0.000001;
+		const legs = 12_000;
+		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(0, legs)));
+		runs.start({ type: 'basehalf.board.world.run', id: 6, files: { world: world(PRINTER), boards: printerFiles } });
+		// The window looks nowhere for a third of a second, and the run catches up at once: the zigzag is made in one slice.
+		machine.time += 350;
+		machine.pass(400);
+		const told = machine.frames.filter(each => each.frame.trails['nozzle']);
+		const kept = told.map(each => each.frame.trails['nozzle'].kept.length / 4);
+		assert.ok(kept[0] === BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST && told[0].frame.trails['nozzle'].open.length === 0 && kept.slice(1).every(count => count < BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST), JSON.stringify(kept));
+		// The points told and the stretch last told make the path as the runner keeps it, in the numbers a frame tells.
+		const points: number[] = [];
+		for (const each of told) {
+			points.push(...each.frame.trails['nozzle'].kept);
+		}
+		const open = told.at(-1)!.frame.trails['nozzle'].open;
+		const runner = startBaseHalfWorldRun(world(PRINTER), [baseHalfWorldRunBoardOf('pcb', readBaseHalfWorldRunBoard('pcb', 'printer.board.json', PRINTER_BOARD, testFootprints, undefined).board!, new Uint8Array(4), () => ({})).board!], printerChip(0, legs));
+		runner.advance(0.4);
+		const path = runner.trail('nozzle')!.polylines;
+		assert.strictEqual(path.length, 1);
+		const all = [...points, ...open];
+		assert.deepStrictEqual([all.length / 4, all[3], all.slice(4).filter((_, index) => index % 4 === 3).every(begins => begins === 0)], [path[0].length, 1, true]);
+		assert.ok(path[0].every((point, index) => point.every((value, axis) => Math.fround(value) === all[index * 4 + axis])));
+		assert.ok(path[0].length > 10_000 + 100, String(path[0].length));
+		// The zigzag is done: nothing more is told of the trail.
+		const frames = machine.frames.length;
+		machine.pass(300);
+		assert.ok(machine.frames.length > frames && machine.frames.slice(frames).every(each => !each.frame.trails['nozzle']));
+		runs.stop(6);
 	});
 
 	test('what cannot begin is said in the command\'s words, and holds nothing', () => {

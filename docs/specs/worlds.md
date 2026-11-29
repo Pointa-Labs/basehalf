@@ -15,7 +15,8 @@ booleans of two cylinders with parallel axes that cross, 2026-11-29; looking
 inside a world, joints moved in the view without writing the file, and what
 the checks found along a joint, 2026-11-30; the drives, senses, and controls
 of a world that runs, 2026-11-30; a run of the world played in the view, and
-the lights of a world, 2026-11-30)
+the lights of a world, 2026-11-30; an object drawn by the temperature of a
+board's body, and trails drawn as they grow, 2026-11-30)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
@@ -23,7 +24,8 @@ Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-bui
 [D179](../decisions.md#d179--the-kernel-keeps-the-lines-along-which-two-cylinders-with-parallel-axes-cross-where-a-face-ends-before-its-surface-does-new-2026-11-29),
 [D181](../decisions.md#d181--a-person-looks-inside-a-world-moves-its-joints-without-writing-the-file-and-sees-on-the-joint-what-the-checks-found-along-the-way-new-2026-11-30),
 [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
-[D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30)
+[D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
+[D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -197,14 +199,17 @@ it means to change.
   before the move; a turn is counter to the clock for an eye at the axis's
   own end that looks back to the origin, so a turn of 90 about `x` takes
   `y` to `z`).
-- `drives`, `senses`, `controls`, and `lights` are the run of the boards a
-  world holds: which motor, stepper, or servo moves which joint, which
-  switch, potentiometer, or encoder the joints set, which object is a button
-  that presses a board's button, and which object is a lamp that a board's
-  light lights ([running a world](world-running.md#drives)). `trails` say
-  which point of which object leaves a trail while the world runs, and while
-  what ([running a world](world-running.md#trails), D185). `check`,
-  `picture`, and `export` read them and leave them out.
+- `drives`, `senses`, `controls`, `lights`, and `heats` are the run of the
+  boards a world holds: which motor, stepper, or servo moves which joint,
+  which switch, potentiometer, or encoder the joints set, which object is a
+  button that presses a board's button, which object is a lamp that a
+  board's light lights ([running a world](world-running.md#drives)), and
+  which object shows how hot a body of a board is
+  ([running a world](world-running.md#heats), D189). `trails` say which
+  point of which object leaves a trail while the world runs, while what,
+  and in which colour the view draws it
+  ([running a world](world-running.md#trails), D185). `check`, `picture`,
+  and `export` read them and leave them out.
 
 ### Steps that make a shape
 
@@ -1531,7 +1536,9 @@ besides Source.
   A click passes what is hidden, what is seen through, and what a section
   takes away, and a click on the face a section cut selects its object
   ([looking inside](#looking-inside)). While the world runs, a press on the
-  body of a control presses its board's button and selects nothing.
+  body of a control presses its board's button and selects nothing. A
+  trail that a run draws is no object, and a click passes it
+  ([running a world, "A run in the world view"](world-running.md#a-run-in-the-world-view)).
 - **What agents see.** The selection is recorded for agents as a part of a
   world ([the selection agents can see](selection-for-agents.md)):
   `selected: "world"` with the file's `path`, and, while a face is selected,
@@ -1975,7 +1982,11 @@ stretches of a joint's slider where the world is not ok. A section's fill
 is the body's own colour darkened to 0.62 of itself, and a body seen
 through is its own colour at a quarter of its strength. The line of a
 least gap has the colour of the lines around what is selected, with a white
-rim as the arrows have (D181).
+rim as the arrows have (D181). While a world runs, an object that shows a
+board's body is drawn from its own colour toward the colour of heat,
+`#ff4814`, by how hot the body is, and a trail in its `color` or its
+object's (D189): both are the world's own, the same under every theme, as
+a lit lamp's are.
 
 ## The engine and what ships
 

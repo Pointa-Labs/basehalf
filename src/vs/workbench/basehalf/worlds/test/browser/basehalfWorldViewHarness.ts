@@ -37,7 +37,7 @@ import { IBaseHalfWorldBuilt, IBaseHalfWorldCheckInput, IBaseHalfWorldEngineServ
 import { IBaseHalfWorldRunFiles } from '../../common/basehalfWorldRunData.js';
 import { IBaseHalfWorldRun, IBaseHalfWorldRunEvents, IBaseHalfWorldRunService } from '../../common/basehalfWorldRunService.js';
 import { BaseHalfWorldView } from '../../browser/basehalfWorldView.js';
-import { IBaseHalfWorldSceneArrows, IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneLight, IBaseHalfWorldSceneMark, IBaseHalfWorldSceneSection, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
+import { IBaseHalfWorldSceneArrows, IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight, IBaseHalfWorldSceneMark, IBaseHalfWorldSceneSection, IBaseHalfWorldSceneTrail, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
 import { BaseHalfWorldMatrix } from '../../common/basehalfWorldJoints.js';
 import { BaseHalfWorldBodyLook } from '../../common/basehalfWorldLooking.js';
 import { IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../../common/basehalfWorldLook.js';
@@ -70,6 +70,34 @@ export class TestScene implements IBaseHalfWorldViewScene {
 	glowsSeen: readonly boolean[] = [];
 	setGlowsSeen(seen: readonly boolean[]): void { this.glowsSeen = seen; }
 	setPressed(body: number | undefined): void { this.pressed = body; }
+	/** The objects drawn by how hot their bodies are (D189). */
+	heats: readonly IBaseHalfWorldSceneHeat[] = [];
+	setHeats(heats: readonly IBaseHalfWorldSceneHeat[]): void { this.heats = heats; }
+	/** The trails as the scene was last told them, and each range of points, from one to before another, that it was told to take again (D189). */
+	trails: readonly IBaseHalfWorldSceneTrail[] = [];
+	readonly taken: { readonly trail: number; readonly from: number; readonly to: number }[] = [];
+	setTrails(trails: readonly IBaseHalfWorldSceneTrail[]): void {
+		trails.forEach((trail, index) => {
+			if (trail.changed <= trail.count) {
+				this.taken.push({ trail: index, from: trail.changed, to: trail.count + 1 });
+			}
+		});
+		this.trails = trails;
+	}
+	/** A trail as it is drawn: its polylines, each a list of points, from its numbers. */
+	polylines(trail: number): number[][][] {
+		const told = this.trails[trail];
+		const polylines: number[][][] = [];
+		for (let point = 0; told && point < told.count; point++) {
+			const at = [...told.points.subarray(point * 4, point * 4 + 3)].map(value => Math.round(value * 1000) / 1000);
+			if (told.points[point * 4 + 3] > 0.5 || polylines.length === 0) {
+				polylines.push([at]);
+			} else {
+				polylines[polylines.length - 1].push(at);
+			}
+		}
+		return polylines;
+	}
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void { this.bodies = bodies; this.bodiesSet++; this.offsets.clear(); this.moves = []; this.bodyLooks = []; }
 	setBodyMoves(moves: readonly (BaseHalfWorldMatrix | undefined)[]): void { this.moves = moves; }
 	setBodyLooks(looks: readonly BaseHalfWorldBodyLook[]): void { this.bodyLooks = looks; }

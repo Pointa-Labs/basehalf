@@ -7,7 +7,7 @@ import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
 import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldBoardBody } from './basehalfWorldFormat.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 
 /**
@@ -68,8 +68,8 @@ type Fields = BaseHalfWorldFileFields;
 /** The reading of a world file; what it shares with a board file is in the class it extends. */
 class WorldReader extends BaseHalfWorldFileReader {
 
-	/** What runs the world, where the file has drives, senses, controls, trails, or lights (docs/specs/world-running.md). */
-	run: Pick<IBaseHalfWorld, 'drives' | 'senses' | 'controls' | 'trails' | 'lights' | 'expressions'> | undefined;
+	/** What runs the world, where the file has drives, senses, controls, trails, lights, or heats (docs/specs/world-running.md). */
+	run: Pick<IBaseHalfWorld, 'drives' | 'senses' | 'controls' | 'trails' | 'lights' | 'heats' | 'expressions'> | undefined;
 
 	constructor(text: string, private readonly setFromOutside?: ReadonlyMap<string, number>, shared?: IBaseHalfWorldSharedFiles) {
 		super(text, 'A world file', setFromOutside, shared);
@@ -80,7 +80,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails', 'lights']);
+		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails', 'lights', 'heats']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -878,16 +878,17 @@ class WorldReader extends BaseHalfWorldFileReader {
 	// --- what runs the world
 
 	/**
-	 * The drives, the senses, the controls, and the lights of the file
-	 * (docs/specs/world-running.md): what names a part of a board is held to
-	 * the world's own objects that are boards, and what names a joint to the
-	 * file's own parameters. Which parts a board has is not known here: the
-	 * run says so of a part that is not what its entry asks.
+	 * The drives, the senses, the controls, the trails, the lights, and the
+	 * heats of the file (docs/specs/world-running.md): what names a part or a
+	 * body of a board is held to the world's own objects that are boards, and
+	 * what names a joint to the file's own parameters. Which parts and bodies
+	 * a board has is not known here: the run says so of a part that is not
+	 * what its entry asks, and of a body its board does not have.
 	 */
 	private readRun(top: Fields, parametersNode: Node | undefined, objects: readonly IBaseHalfWorldObject[]): void {
 		const boards = new Set(objects.filter(object => object.board !== undefined).map(object => object.name));
 		const own = new Set([...this.parameters.keys()].filter(name => !this.sharedParameters.has(name)));
-		const list = (name: 'drives' | 'senses' | 'controls' | 'trails' | 'lights', example: string): readonly Node[] => {
+		const list = (name: 'drives' | 'senses' | 'controls' | 'trails' | 'lights' | 'heats', example: string): readonly Node[] => {
 			const node = top.get(name);
 			if (node && node.type !== 'array') {
 				this.fail(name, node, `"${name}" is a list, such as [${example}].`);
@@ -895,22 +896,28 @@ class WorldReader extends BaseHalfWorldFileReader {
 			}
 			return node?.children ?? [];
 		};
-		const partOf = (node: Node | undefined, path: string, owner: Node): IBaseHalfWorldBoardPart | undefined => {
+		/** What names a part or a body of a board of the world: the board's object, a dot, and the name in the board file. */
+		const ofBoard = (node: Node | undefined, path: string, owner: Node, field: 'part' | 'body'): { readonly object: string; readonly name: string } | undefined => {
+			const what = field === 'part' ? 'a part of a board of the world, written as the board\'s object, a dot, and the part, as "pcb.M1"' : 'a body of a board of the world, written as the board\'s object, a dot, and the body, as "pcb.hotend"';
 			if (!node) {
-				return this.fail(`${path}.part`, owner, '"part" is missing: a part of a board of the world, written as the board\'s object, a dot, and the part, as "pcb.M1".');
+				return this.fail(`${path}.${field}`, owner, `"${field}" is missing: ${what}.`);
 			}
 			const text = node.type === 'string' ? node.value as string : '';
 			const dot = text.indexOf('.');
-			const object = text.slice(0, dot), part = text.slice(dot + 1);
-			if (dot <= 0 || !BASEHALF_WORLD_NAME.test(object) || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(part)) {
-				return this.fail(`${path}.part`, node, '"part" is a part of a board of the world, written as the board\'s object, a dot, and the part, as "pcb.M1".');
+			const object = text.slice(0, dot), name = text.slice(dot + 1);
+			if (dot <= 0 || !BASEHALF_WORLD_NAME.test(object) || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) {
+				return this.fail(`${path}.${field}`, node, `"${field}" is ${what}.`);
 			}
 			if (!boards.has(object)) {
-				return this.fail(`${path}.part`, node, boards.size > 0
+				return this.fail(`${path}.${field}`, node, boards.size > 0
 					? `"${object}" is no object of the world that is a board; ${boards.size === 1 ? 'the one that is is' : 'those that are are'} ${[...boards].map(name => `"${name}"`).join(', ')}.`
 					: `"${object}" is no object of the world that is a board, and the world has none: an object that is a board is written with "board".`);
 			}
-			return { object, part };
+			return { object, name };
+		};
+		const partOf = (node: Node | undefined, path: string, owner: Node): IBaseHalfWorldBoardPart | undefined => {
+			const named = ofBoard(node, path, owner, 'part');
+			return named && { object: named.object, part: named.name };
 		};
 		const evaluate = (text: string) => evaluateBaseHalfWorldExpression(text, name => this.parameters.get(name));
 
@@ -1022,7 +1029,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		const objectNodes = top.get('objects')?.children ?? [];
 		list('trails', '{ "object": "nozzle", "point": [0, 0, -30], "while": "e" }').forEach((node, index) => {
 			const path = `trails[${index}]`;
-			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'point', 'while']) : this.fail(path, node, 'A trail is an object in braces: { "object": "nozzle", "point": [0, 0, -30], "while": "e" }.');
+			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'point', 'while', 'color']) : this.fail(path, node, 'A trail is an object in braces: { "object": "nozzle", "point": [0, 0, -30], "while": "e" }.');
 			if (!fields) {
 				return;
 			}
@@ -1055,9 +1062,17 @@ class WorldReader extends BaseHalfWorldFileReader {
 			} else if (whileNode) {
 				this.fail(`${path}.while`, whileNode, `"while" names a joint of this file, for a trail made while it moves forward, as "e", or is a condition of the joints, for one made while it holds, as "pen <= 1"${own.size > 0 ? `; the file's parameters are ${[...own].map(name => `"${name}"`).join(', ')}` : ''}.`);
 			}
+			// The colour the view draws it in: that of what it lays, a filament's or an ink's (D189).
+			const colorNode = fields.get('color');
+			let color: string | undefined;
+			if (colorNode && (colorNode.type !== 'string' || !COLOR.test(colorNode.value))) {
+				this.fail(`${path}.color`, colorNode, '"color" is the colour the view draws the trail in, the colour of what it lays, written as "#rrggbb".');
+			} else if (colorNode) {
+				color = (colorNode.value as string).toLowerCase();
+			}
 			const objectFile = object === undefined ? undefined : objectNodes.find(child => child.type === 'object' && propertyOf(child, 'name')?.value === object);
-			if (object !== undefined && point && made && objectFile) {
-				trails.push({ line: this.lineAt(node.offset), path, object, point, while: made, placement: this.writtenPlacement(objectFile) });
+			if (object !== undefined && point && made && objectFile && (!colorNode || color !== undefined)) {
+				trails.push({ line: this.lineAt(node.offset), path, object, point, while: made, placement: this.writtenPlacement(objectFile), ...color !== undefined ? { color } : {} });
 			}
 		});
 
@@ -1087,7 +1102,34 @@ class WorldReader extends BaseHalfWorldFileReader {
 			}
 		});
 
-		if (drives.length === 0 && senses.length === 0 && controls.length === 0 && trails.length === 0 && lights.length === 0) {
+		// The heats (docs/specs/world-running.md, "Heats", D189): an object of the file that shows how hot a body of a board
+		// it holds is.
+		const heats: IBaseHalfWorldHeat[] = [];
+		const heated = new Set<string>();
+		list('heats', '{ "object": "hotend", "body": "pcb.hotend" }').forEach((node, index) => {
+			const path = `heats[${index}]`;
+			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'body']) : this.fail(path, node, 'An object that shows a body is an object in braces: { "object": "hotend", "body": "pcb.hotend" }.');
+			if (!fields) {
+				return;
+			}
+			const objectNode = this.required(fields, 'object', path, node);
+			let object: string | undefined;
+			if (objectNode && (objectNode.type !== 'string' || !named.has(objectNode.value))) {
+				this.fail(`${path}.object`, objectNode, '"object" names the object of the world that shows how hot the body is: the block of a hot end, a bed.');
+			} else if (objectNode && heated.has(objectNode.value)) {
+				this.fail(`${path}.object`, objectNode, `"${objectNode.value}" shows a body before this one: an object shows one body at most.`);
+			} else if (objectNode) {
+				object = objectNode.value as string;
+				heated.add(object);
+			}
+			const body = ofBoard(fields.get('body'), path, node, 'body');
+			if (object !== undefined && body) {
+				const shown: IBaseHalfWorldBoardBody = { object: body.object, body: body.name };
+				heats.push({ line: this.lineAt(node.offset), path, object, body: shown });
+			}
+		});
+
+		if (drives.length === 0 && senses.length === 0 && controls.length === 0 && trails.length === 0 && lights.length === 0 && heats.length === 0) {
 			return;
 		}
 		// The parameters a run works out again when a joint changes: those of the file's own written as expressions, and
@@ -1107,6 +1149,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			...controls.length > 0 ? { controls } : {},
 			...trails.length > 0 ? { trails } : {},
 			...lights.length > 0 ? { lights } : {},
+			...heats.length > 0 ? { heats } : {},
 			...expressions.size > 0 ? { expressions } : {}
 		};
 	}
