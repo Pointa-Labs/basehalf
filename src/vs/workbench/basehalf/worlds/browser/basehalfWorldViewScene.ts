@@ -58,6 +58,26 @@ export interface IBaseHalfWorldSceneSection {
 	readonly box: IBaseHalfWorldBox;
 }
 
+/**
+ * A light of a board that a run lights (docs/specs/world-running.md, "A run
+ * in the world view", "A light"): faces of a body drawn in the light's colour
+ * at a strength, and a glow around the middle of the light's part. The faces
+ * of a light's part on a board give the board view's warm white; a lamp of
+ * the world, an object that shows a board's light, gives its own colour.
+ */
+export interface IBaseHalfWorldSceneLight {
+	/** The body, by its place in the list, and the faces that give light, by their places in the body's faces. */
+	readonly body: number;
+	readonly faces: readonly number[];
+	/** From 0 to 1. */
+	readonly strength: number;
+	/** The middle of what gives light where it was built, and how far its corners reach from it, in millimetres. */
+	readonly middle: BaseHalfWorldVec3;
+	readonly reach: number;
+	/** Whether it gives light in its body's own colour, at its full brightness, as a lamp of the world does. */
+	readonly own?: boolean;
+}
+
 /** The arrows of the selected object. */
 export interface IBaseHalfWorldSceneArrows {
 	/** Where the arrows begin: the middle of the object's box, in millimetres. */
@@ -106,6 +126,18 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 	setSection(section: IBaseHalfWorldSceneSection | undefined): void;
 	/** The line of a least gap, between its two points, over the bodies; nothing for none. */
 	setGapLine(line: { readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3 } | undefined): void;
+	/** The lights a run lights, in place of those before; they stay on the bodies of the same places when the bodies are set anew. */
+	setLights(lights: readonly IBaseHalfWorldSceneLight[]): void;
+	/**
+	 * Whether the middle of each light is seen from the eye, by the light's
+	 * place in the lights: the glow of one that is seen is drawn over what
+	 * stands around it, as the glow of a light spreads in an eye or a camera,
+	 * and that of one that something hides is not drawn. A light not told is
+	 * seen.
+	 */
+	setGlowsSeen(seen: readonly boolean[]): void;
+	/** The body of a control that is held, drawn darker; nothing for none. It stays held when the bodies are set anew. */
+	setPressed(body: number | undefined): void;
 	setColors(colors: IBaseHalfWorldSceneColors): void;
 	/** The size of the view in its own pixels, and how many pixels of the device one of them is. */
 	setSize(size: IBaseHalfWorldViewSize, pixelRatio: number): void;
@@ -113,22 +145,43 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 	draw(look: IBaseHalfWorldLook, reach: number): void;
 }
 
+/**
+ * A lit light (docs/specs/world-running.md, "A run in the world view", "A
+ * light"): the warm white of the board view's light, the same under every
+ * theme; its glow reaches twice as far as the part does from its middle and
+ * never less than so many pixels, and is this strong at its middle and half
+ * that at the part's reach, as the board view's glow.
+ */
+const GLOW_COLOR: readonly [number, number, number] = [255, 242, 196];
+const GLOW_REACH = 2;
+const GLOW_MIN_PIXELS = 12;
+const GLOW_OPACITY = 0.7;
+/** Where the glows are drawn: after the bodies and their lines, before the fills of a section, over which nothing hides them. */
+const GLOW_ORDER = 5;
+/** A control that is held is drawn at this share of its colour, as a key pressed in stands in its own shadow. */
+const PRESSED_TONE = 0.7;
+
 // A corner's colour is its body's colour by how much light its side gets: the light of the
 // picture on the card, which follows the eye, and light from everywhere under it, so that no
 // face is black. The mesh gives a direction for each corner and shares no corner between two
 // faces, so a round face is lit smoothly and the line between two faces is sharp.
 // A body is cut by the plane of a section where there is one: what lies on the side towards the eye is not drawn.
+// A corner of a light's face that a run lights is the light's own colour at the light's strength, and not shaded, since it
+// gives light; a body of a control that is held is drawn darker.
 const BODY_VERTEX_SHADER = `
 #include <clipping_planes_pars_vertex>
 attribute float marked;
+attribute float glow;
 attribute vec3 paint;
 varying vec3 vNormal;
 varying vec3 vPaint;
 varying float vMarked;
+varying float vGlow;
 void main() {
 	vNormal = normalMatrix * normal;
 	vPaint = paint;
 	vMarked = marked;
+	vGlow = glow;
 	vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
 	gl_Position = projectionMatrix * mvPosition;
 	#include <clipping_planes_vertex>
@@ -139,9 +192,13 @@ uniform vec4 tint;
 uniform vec3 light;
 uniform float ambient;
 uniform float strength;
+uniform vec3 glowColor;
+uniform float glowOwn;
+uniform float pressed;
 varying vec3 vNormal;
 varying vec3 vPaint;
 varying float vMarked;
+varying float vGlow;
 void main() {
 	#include <clipping_planes_fragment>
 	vec3 normal = normalize(vNormal);
@@ -151,6 +208,11 @@ void main() {
 	}
 	float lit = ambient + (1.0 - ambient) * max(0.0, dot(normal, light));
 	vec3 color = mix(vPaint * lit, tint.rgb, tint.a * step(0.5, vMarked));
+	color *= 1.0 - (1.0 - ${PRESSED_TONE.toFixed(2)}) * pressed;
+	// A lamp of the world gives light in its own colour at its full brightness; a black one in the warm white.
+	float peak = max(max(vPaint.r, vPaint.g), vPaint.b);
+	vec3 own = peak > 0.04 ? vPaint / peak : glowColor;
+	color = mix(color, mix(glowColor, own, glowOwn), vGlow);
 	gl_FragColor = vec4(color, strength);
 }`;
 // Where the plane of a section lies inside a body is counted by turning over a bit of the stencil for each face the
@@ -167,6 +229,38 @@ const COUNT_FRAGMENT_SHADER = `
 void main() {
 	#include <clipping_planes_fragment>
 	gl_FragColor = vec4(0.0);
+}`;
+
+// The glow around a light that a run lights: a disc that faces the eye, about the middle of the light's part, strongest at
+// its middle, half that at the part's reach, and nothing at its rim. It is drawn over what stands around the light where
+// the light is seen, and not at all where something hides it; a section cuts it as it cuts the bodies.
+const GLOW_VERTEX_SHADER = `
+#include <clipping_planes_pars_vertex>
+uniform vec3 center;
+uniform float radius;
+varying vec2 vAt;
+void main() {
+	vAt = position.xy;
+	vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+	vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+	vec4 mvPosition = viewMatrix * vec4(center + (right * position.x + up * position.y) * radius, 1.0);
+	gl_Position = projectionMatrix * mvPosition;
+	#include <clipping_planes_vertex>
+}`;
+const GLOW_FRAGMENT_SHADER = `
+#include <clipping_planes_pars_fragment>
+uniform vec3 glowColor;
+uniform float strength;
+uniform float ratio;
+varying vec2 vAt;
+void main() {
+	#include <clipping_planes_fragment>
+	float d = length(vAt);
+	if (d >= 1.0) {
+		discard;
+	}
+	float a = d < ratio ? mix(${GLOW_OPACITY.toFixed(2)}, ${(GLOW_OPACITY / 2).toFixed(2)}, d / ratio) : mix(${(GLOW_OPACITY / 2).toFixed(2)}, 0.0, (d - ratio) / max(0.0001, 1.0 - ratio));
+	gl_FragColor = vec4(glowColor, a * strength);
 }`;
 
 // What BaseHalf draws over a world in one colour: the space two objects share, and the head of an arrow.
@@ -224,8 +318,9 @@ interface IDrawnArrow {
 interface IDrawnBody {
 	readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
 	readonly edges: LineSegments2 | undefined;
-	/** For each corner, whether its face is tinted. */
+	/** For each corner, whether its face is tinted, and how strongly a light lights it. */
 	readonly marked: Float32Array;
+	readonly glow: Float32Array;
 	readonly source: IBaseHalfWorldMesh;
 	readonly color: BaseHalfWorldColor;
 	look: BaseHalfWorldBodyLook;
@@ -271,6 +366,12 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	private section: IBaseHalfWorldSceneSection | undefined;
 	private fills: IDrawnFill[] = [];
 	private gapLine: { readonly rim: LineSegments2; readonly line: LineSegments2 } | undefined;
+	private lights: readonly IBaseHalfWorldSceneLight[] = [];
+	private glowsSeen: readonly boolean[] = [];
+	/** The glows of the lights, one for each light, made as many are needed and kept. */
+	private readonly glows: Mesh<BufferGeometry, ShaderMaterial>[] = [];
+	private glowGeometry: BufferGeometry | undefined;
+	private pressed: number | undefined;
 	private strongEdges: LineSegments2 | undefined;
 	private mark: IBaseHalfWorldSceneMark | undefined;
 	private colors: IBaseHalfWorldSceneColors = { tint: [0, 0, 0, 0], strongEdge: [0, 0, 0], problem: [0, 0, 0], axes: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], axisRim: [0, 0, 0] };
@@ -327,6 +428,22 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		this.bodies = bodies.map(body => body ? this.drawnBody(body) : undefined);
 		this.applyMark();
 		this.applyFills();
+		this.applyLights();
+		this.applyPressed();
+	}
+
+	setLights(lights: readonly IBaseHalfWorldSceneLight[]): void {
+		this.lights = lights;
+		this.applyLights();
+	}
+
+	setPressed(body: number | undefined): void {
+		this.pressed = body;
+		this.applyPressed();
+	}
+
+	setGlowsSeen(seen: readonly boolean[]): void {
+		this.glowsSeen = seen;
 	}
 
 	setBodyMoves(moves: readonly (BaseHalfWorldMatrix | undefined)[]): void {
@@ -462,6 +579,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			this.plane.normal.set(0, 0, 1);
 			this.plane.constant = NO_SECTION;
 		}
+		this.placeGlows(look);
 		this.renderer.clear();
 		this.renderer.render(this.scene, camera);
 		if (this.spaces.length > 0) {
@@ -491,6 +609,12 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			this.gapLine.rim.geometry.dispose();
 			this.gapLine.line.geometry.dispose();
 		}
+		for (const glow of this.glows) {
+			this.scene.remove(glow);
+			glow.material.dispose();
+		}
+		this.glows.length = 0;
+		this.glowGeometry?.dispose();
 		this.edgeMaterial.dispose();
 		this.throughEdgeMaterial.dispose();
 		this.countMaterial.dispose();
@@ -515,6 +639,8 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		geometry.setAttribute('normal', new three.BufferAttribute(source.normals, 3));
 		const marked = new Float32Array(source.positions.length / 3);
 		geometry.setAttribute('marked', new three.BufferAttribute(marked, 1));
+		const glow = new Float32Array(source.positions.length / 3);
+		geometry.setAttribute('glow', new three.BufferAttribute(glow, 1));
 		// The colour of each corner: the body's, or that of its face where the face has one. A corner belongs to one face.
 		const paint = new Float32Array(source.positions.length);
 		for (let corner = 0; corner < paint.length; corner += 3) {
@@ -539,7 +665,10 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 				tint: { value: [...this.colors.tint] },
 				light: { value: [...this.light] },
 				ambient: { value: BASEHALF_WORLD_LIGHT.ambient },
-				strength: { value: 1 }
+				strength: { value: 1 },
+				glowColor: { value: GLOW_COLOR.map(part => part / 255) },
+				glowOwn: { value: 0 },
+				pressed: { value: 0 }
 			},
 			clipping: true,
 			clippingPlanes: [this.plane],
@@ -554,7 +683,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		mesh.frustumCulled = false;
 		this.scene.add(mesh);
 		const edges = source.edges.length >= 6 ? this.lines(source.edges, this.edgeMaterial, 1) : undefined;
-		return { mesh, edges, marked, source, color: body.color, look: 'solid' };
+		return { mesh, edges, marked, glow, source, color: body.color, look: 'solid' };
 	}
 
 	/**
@@ -597,6 +726,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			geometry.setAttribute('position', new three.BufferAttribute(positions.slice(), 3));
 			geometry.setAttribute('normal', new three.BufferAttribute(new Float32Array([...normal, ...normal, ...normal, ...normal]), 3));
 			geometry.setAttribute('marked', new three.BufferAttribute(new Float32Array(4), 1));
+			geometry.setAttribute('glow', new three.BufferAttribute(new Float32Array(4), 1));
 			const tone = [body.color[0] / 255 * SECTION_TONE, body.color[1] / 255 * SECTION_TONE, body.color[2] / 255 * SECTION_TONE];
 			geometry.setAttribute('paint', new three.BufferAttribute(new Float32Array([...tone, ...tone, ...tone, ...tone]), 3));
 			geometry.setIndex([0, 1, 2, 0, 2, 3]);
@@ -604,7 +734,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			const fill = new three.Mesh(geometry, new three.ShaderMaterial({
 				vertexShader: BODY_VERTEX_SHADER,
 				fragmentShader: BODY_FRAGMENT_SHADER,
-				uniforms: { tint: { value: [0, 0, 0, 0] }, light: { value: [...this.light] }, ambient: { value: BASEHALF_WORLD_LIGHT.ambient }, strength: { value: 1 } },
+				uniforms: { tint: { value: [0, 0, 0, 0] }, light: { value: [...this.light] }, ambient: { value: BASEHALF_WORLD_LIGHT.ambient }, strength: { value: 1 }, glowColor: { value: [0, 0, 0] }, glowOwn: { value: 0 }, pressed: { value: 0 } },
 				side: three.DoubleSide,
 				polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
 				stencilWrite: true, stencilRef: 0, stencilFunc: three.NotEqualStencilFunc,
@@ -739,6 +869,100 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	private paintArrow(arrow: IDrawnArrow, color: readonly [number, number, number]): void {
 		arrow.lineMaterial.color.setRGB(color[0], color[1], color[2], SRGB);
 		arrow.head.material.uniforms.paint.value.splice(0, 3, ...color);
+	}
+
+	/** The faces of each light at its strength, and the others at none. */
+	private applyLights(): void {
+		for (const body of this.bodies) {
+			if (body && body.glow.some(value => value !== 0)) {
+				body.glow.fill(0);
+				body.mesh.geometry.getAttribute('glow').needsUpdate = true;
+			}
+		}
+		this.bodies.forEach((body, index) => {
+			if (body) {
+				body.mesh.material.uniforms.glowOwn.value = this.lights.some(light => light.body === index && light.own) ? 1 : 0;
+			}
+		});
+		for (const light of this.lights) {
+			const body = this.bodies[light.body];
+			if (!body) {
+				continue;
+			}
+			const faces = new Set(light.faces);
+			const { triangles, triangleFaces } = body.source;
+			for (let t = 0; t + 2 < triangles.length; t += 3) {
+				if (faces.has(triangleFaces[t / 3])) {
+					body.glow[triangles[t]] = body.glow[triangles[t + 1]] = body.glow[triangles[t + 2]] = light.strength;
+				}
+			}
+			body.mesh.geometry.getAttribute('glow').needsUpdate = true;
+		}
+	}
+
+	private applyPressed(): void {
+		this.bodies.forEach((body, index) => {
+			if (body) {
+				body.mesh.material.uniforms.pressed.value = index === this.pressed ? 1 : 0;
+			}
+		});
+	}
+
+	/**
+	 * Places the glow of each light for a look: about the middle of its part
+	 * where its body is shown, as large as twice the part's reach and never
+	 * smaller than its least pixels at the look's zoom. A light of a hidden
+	 * body has none, and neither has one whose middle is not seen.
+	 */
+	private placeGlows(look: IBaseHalfWorldLook): void {
+		const three = this.three;
+		this.glowGeometry ??= (() => {
+			const geometry = new three.BufferGeometry();
+			geometry.setAttribute('position', new three.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+			geometry.setIndex([0, 1, 2, 0, 2, 3]);
+			return geometry;
+		})();
+		while (this.glows.length < this.lights.length) {
+			const glow = new three.Mesh(this.glowGeometry, new three.ShaderMaterial({
+				vertexShader: GLOW_VERTEX_SHADER,
+				fragmentShader: GLOW_FRAGMENT_SHADER,
+				uniforms: { center: { value: new three.Vector3() }, radius: { value: 1 }, ratio: { value: 0.5 }, strength: { value: 0 }, glowColor: { value: GLOW_COLOR.map(part => part / 255) } },
+				clipping: true,
+				clippingPlanes: [this.plane],
+				side: three.DoubleSide,
+				transparent: true,
+				depthTest: false,
+				depthWrite: false
+			}));
+			glow.frustumCulled = false;
+			glow.renderOrder = GLOW_ORDER;
+			this.scene.add(glow);
+			this.glows.push(glow);
+		}
+		this.glows.forEach((glow, index) => {
+			const light = this.lights[index];
+			const body = light ? this.bodies[light.body] : undefined;
+			glow.visible = !!light && !!body && body.look !== 'hidden' && light.strength > 0 && this.glowsSeen[index] !== false;
+			if (!light || !glow.visible) {
+				return;
+			}
+			const m = this.moves[light.body] ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+			const [x, y, z] = this.offsets.get(light.body) ?? [0, 0, 0];
+			const [px, py, pz] = light.middle;
+			const uniforms = glow.material.uniforms;
+			uniforms.center.value.set(
+				m[0] * px + m[1] * py + m[2] * pz + m[3] + x,
+				m[4] * px + m[5] * py + m[6] * pz + m[7] + y,
+				m[8] * px + m[9] * py + m[10] * pz + m[11] + z
+			);
+			const radius = Math.max(GLOW_REACH * light.reach, GLOW_MIN_PIXELS / look.scale);
+			uniforms.radius.value = radius;
+			uniforms.ratio.value = Math.min(1, light.reach / radius);
+			uniforms.strength.value = light.strength;
+			// A lamp of the world glows in its own colour at its full brightness, as its faces give it.
+			const peak = Math.max(...body!.color);
+			uniforms.glowColor.value = light.own && peak > 10 ? body!.color.map(part => part / peak) : GLOW_COLOR.map(part => part / 255);
+		});
 	}
 
 	private applyMark(): void {

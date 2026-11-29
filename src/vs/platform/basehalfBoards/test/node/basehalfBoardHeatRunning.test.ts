@@ -14,7 +14,7 @@ import { THERMOSTAT_FIRMWARE } from './basehalfBoardHeatFirmware.js';
 
 /**
  * A hot end held at a temperature by its firmware (docs/specs/world-running.md,
- * "Heat", criterion 12): a board whose ATmega328P runs a sketch that the
+ * "Heat", criterion 17): a board whose ATmega328P runs a sketch that the
  * Arduino command line compiled, switching a heater of 12 V and 40 W through
  * a MOSFET by what a thermistor of 100 kilohms and a beta of 3950 under
  * 4.7 kilohms reads, with a fan that cools the hot end; through the command.

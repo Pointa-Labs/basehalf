@@ -74,6 +74,7 @@ import { BaseHalfWorldViewJoints } from './basehalfWorldViewJoints.js';
 import { BaseHalfWorldViewLooking } from './basehalfWorldViewLooking.js';
 import { BaseHalfWorldViewMove } from './basehalfWorldViewMove.js';
 import { BASEHALF_WORLD_PANEL_BESIDE_FROM, BASEHALF_WORLD_PANEL_WIDTH, BaseHalfWorldNumberWritten, BaseHalfWorldViewNumbers } from './basehalfWorldViewNumbers.js';
+import { BaseHalfWorldViewRun } from './basehalfWorldViewRun.js';
 import { BaseHalfWorldThreeScene, IBaseHalfWorldSceneBody, IBaseHalfWorldViewScene } from './basehalfWorldViewScene.js';
 import { loadBaseHalfWorldViewVendor } from './basehalfWorldViewVendor.js';
 import { BaseHalfWorldViewWriting } from './basehalfWorldViewWriting.js';
@@ -118,7 +119,9 @@ type WorldViewState = 'building' | 'built' | 'empty' | 'fileErrors' | 'failed' |
  * an object, and the writing of each change into its file. Two more parts
  * show the world without changing its file (D181): what is hidden, seen
  * through, and cut ("Looking inside"), and the joints, moved in a preview
- * with what their checks found ("Joints in the view").
+ * with what their checks found ("Joints in the view"). One more plays a run
+ * of the world, its boards' firmware moving its joints (D184,
+ * docs/specs/world-running.md, "A run in the world view").
  */
 export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetailSurfaceInstance {
 
@@ -135,19 +138,25 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private readonly move: BaseHalfWorldViewMove;
 	private readonly writing: BaseHalfWorldViewWriting;
 	private readonly looking: BaseHalfWorldViewLooking;
-	private readonly joints: BaseHalfWorldViewJoints;
+	readonly joints: BaseHalfWorldViewJoints;
+	readonly run: BaseHalfWorldViewRun;
+	/** The strip at the top: its lines, and after them what the boards of a running world send. */
+	private readonly strip: HTMLElement;
 	private readonly problems: HTMLElement;
+	/** The lines the strip shows, as they were drawn last: it is drawn again only when they change. */
+	private shownProblems = '';
 	private readonly notice: HTMLElement;
 	private readonly fileErrors: HTMLElement;
 	private readonly selected: HTMLElement;
-	private readonly controls: BaseHalfWorldViewControls;
+	readonly controls: BaseHalfWorldViewControls;
 	private readonly hasKeyboard: IContextKey<boolean>;
 	private readonly objectSelected: IContextKey<boolean>;
 	private readonly problemListeners = this._register(new DisposableStore());
 
 	scene: IBaseHalfWorldViewScene | undefined;
 	private sceneLoading: Promise<IBaseHalfWorldViewScene> | undefined;
-	private resource: URI | undefined;
+	/** The world file the view shows. */
+	resource: URI | undefined;
 	private workspaceFolder: URI | undefined;
 	private path = '';
 	/** The key the engine keeps this view's bodies under. */
@@ -187,6 +196,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	private engineFailure: string | undefined;
 	private drawScheduled = false;
 	private disposed = false;
+	/** How many pictures the view drew, for a check of the window that counts its frames. */
+	private draws = 0;
 
 	constructor(
 		container: HTMLElement,
@@ -205,7 +216,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.stage = append(this.root, $('.basehalf-world-view-stage'));
 		this.stage.tabIndex = 0;
 		this.stage.setAttribute('role', 'application');
-		this.problems = append(this.root, $('.basehalf-world-view-problems.hidden'));
+		this.strip = append(this.root, $('.basehalf-world-view-strip.hidden'));
+		this.problems = append(this.strip, $('.basehalf-world-view-problems.hidden'));
 		this.problems.setAttribute('role', 'group');
 		this.problems.setAttribute('aria-label', localize('basehalf.world.problems', "What did not build"));
 		this.notice = append(this.root, $('.basehalf-world-view-notice.hidden'));
@@ -217,7 +229,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		const chrome = append(this.root, $('.basehalf-world-view-chrome'));
 		this.controls = this._register(instantiationService.createInstance(BaseHalfWorldViewControls, chrome, {
 			zoomBy: steps => this.zoomBy(steps),
-			fit: () => this.fit()
+			fit: () => this.fit(),
+			toggleRun: () => this.run.toggle()
 		}));
 
 		this.writing = new BaseHalfWorldViewWriting(this);
@@ -232,9 +245,11 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		}));
 		this.looking = this._register(new BaseHalfWorldViewLooking(this, this.numbers.head));
 		this.joints = this._register(new BaseHalfWorldViewJoints(this));
+		this.run = this._register(instantiationService.createInstance(BaseHalfWorldViewRun, this, this.numbers.head, this.strip));
 
 		this._register(installBaseHalfWorldViewGestures(this.stage, {
-			press: at => this.move.press(at),
+			// While the world runs, a press on a control presses it; otherwise it may take an arrow.
+			press: at => this.run.press(at) ?? this.move.press(at),
 			beginTurn: () => this.beginTurn(),
 			turn: (dx, dy) => this.changeLook(look => turnBaseHalfWorldLook(look, dx, dy)),
 			pan: (dx, dy) => this.changeLook(look => panBaseHalfWorldLook(look, dx, dy)),
@@ -243,6 +258,14 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			wheelZooms: () => this.configurationService.getValue(BaseHalfSetting.CanvasWheel) === 'zoom'
 		}));
 		this._register(addDisposableListener(this.root, 'keydown', (event: KeyboardEvent) => this.onKeyDown(event)));
+		// The pointer shows a hand over a control of a world that runs.
+		this._register(addDisposableListener(this.stage, 'pointermove', (event: PointerEvent) => {
+			if (this.run.state === 'running') {
+				const box = this.stage.getBoundingClientRect();
+				this.run.hover({ x: event.clientX - box.left, y: event.clientY - box.top });
+			}
+		}));
+		this._register(addDisposableListener(this.stage, 'pointerleave', () => this.stage.classList.remove('over-control')));
 
 		// Which view has the keyboard, for the keys that zoom the world and not the window.
 		this.hasKeyboard = BaseHalfWorldViewFocusContext.bindTo(contextKeyService);
@@ -296,6 +319,9 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.numbers.setVisible(visible);
 		if (visible) {
 			this.layout();
+		} else if (this.run.holds) {
+			// Another view shows in its place: the world stops, as a player does.
+			this.run.stop();
 		}
 	}
 
@@ -496,6 +522,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		// A preview of the joints is shown against the build at once, and what is hidden, seen through, and cut stays through it.
 		if (read.reading.world) {
 			this.joints.built(read.reading.world, text, read);
+			// A run that is wanted starts again with the world that is built.
+			this.run.built(read.reading.world, text, read);
 		}
 		this.looking.built();
 		this.fileErrors.classList.add('hidden');
@@ -659,6 +687,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.interferences = [];
 		this.meshes = [];
 		this.joints.forgotten();
+		this.run.forgotten();
 		this.looking.cleared();
 		this.editable = undefined;
 		this.sharedNumbers = [];
@@ -673,7 +702,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.engineFailure = undefined;
 		this.stage.classList.add('hidden');
 		this.controls.setVisible(false);
-		this.problems.classList.add('hidden');
+		this.strip.classList.add('hidden');
 		if (this.selection) {
 			this.selection = undefined;
 			this.applySelectionToScene();
@@ -687,31 +716,55 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	 * The strip at the top: a failure of the engine, and a line for each
 	 * object that could not be built, each step that failed, each body that
 	 * is not closed or is in several pieces, and each pair of objects that
-	 * share space. A click on a
-	 * line selects its object, the first of a pair.
+	 * share space; then the lines of a run. A click on a line selects its
+	 * object, the first of a pair. The lines are drawn again only when they
+	 * change: while the world runs, the pose changes many times a second, and
+	 * a line made anew under the pointer would lose the click begun on it.
 	 */
-	private showProblems(): void {
-		clearNode(this.problems);
-		this.problemListeners.clear();
+	showProblems(): void {
+		const lines: { readonly text: string; readonly object?: string; readonly kind?: 'refusal' | 'whole' | 'quiet' }[] = [];
 		if (this.engineFailure !== undefined) {
-			const line = append(this.problems, $('.basehalf-world-view-problem'));
-			line.textContent = localize('basehalf.world.engineFailed', "The engine failed: {0}", this.engineFailure);
+			lines.push({ text: localize('basehalf.world.engineFailed', "The engine failed: {0}", this.engineFailure) });
 		}
 		// Why a change was not written is said in the panel of numbers, and here while the panel is hidden.
 		if (this.refusal !== undefined && !this.numbers.shown) {
-			const line = append(this.problems, $('.basehalf-world-view-problem.basehalf-world-view-refusal'));
-			line.textContent = this.refusal;
+			lines.push({ text: this.refusal, kind: 'refusal' });
 		}
 		// While the joints are moved, what shares space is that of the pose that is shown, once the worker has answered for it.
 		for (const problem of baseHalfWorldProblems(this.objects, this.joints.interferences ?? this.interferences)) {
-			const line = append(this.problems, $('button.basehalf-world-view-problem')) as HTMLButtonElement;
-			line.type = 'button';
-			line.textContent = problem.text;
-			// The press leaves the keyboard with the world.
-			this.problemListeners.add(addDisposableListener(line, 'mousedown', event => event.preventDefault()));
-			this.problemListeners.add(addDisposableListener(line, 'click', () => this.select({ object: problem.object })));
+			lines.push({ text: problem.text, object: problem.object });
 		}
+		for (const line of this.run?.lines() ?? []) {
+			lines.push({ text: line.text, ...(line.object !== undefined ? { object: line.object } : {}), ...(line.whole ? { kind: 'whole' as const } : line.quiet ? { kind: 'quiet' as const } : {}) });
+		}
+		const shown = JSON.stringify(lines);
+		if (shown !== this.shownProblems) {
+			this.shownProblems = shown;
+			clearNode(this.problems);
+			this.problemListeners.clear();
+			for (const each of lines) {
+				const object = each.object;
+				const line = append(this.problems, object !== undefined ? $('button.basehalf-world-view-problem') : $('.basehalf-world-view-problem'));
+				line.textContent = each.text;
+				line.classList.toggle('basehalf-world-view-refusal', each.kind === 'refusal');
+				// Why a run cannot begin is read to its end; what a run says that is no finding is quiet, and whole.
+				line.classList.toggle('whole', each.kind === 'whole' || each.kind === 'quiet');
+				line.classList.toggle('quiet', each.kind === 'quiet');
+				if (object !== undefined) {
+					(line as HTMLButtonElement).type = 'button';
+					// The press leaves the keyboard with the world.
+					this.problemListeners.add(addDisposableListener(line, 'mousedown', event => event.preventDefault()));
+					this.problemListeners.add(addDisposableListener(line, 'click', () => this.select({ object })));
+				}
+			}
+		}
+		this.showStrip();
+	}
+
+	/** The strip shows while it has a line, or the entry of a serial port. */
+	showStrip(): void {
 		this.problems.classList.toggle('hidden', !this.problems.firstChild);
+		this.strip.classList.toggle('hidden', !this.problems.firstChild && this.run?.serialBox.classList.contains('hidden') !== false);
 	}
 
 	//#endregion
@@ -843,12 +896,19 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		if (this.disposed || !this.scene || !this.look) {
 			return;
 		}
+		// The glow of a light is drawn where the light is seen from where the eye stands now.
+		if (this.run.glowing) {
+			// What is hidden, seen through, and cut changes what the eye meets: the lights are looked at again then.
+			const looking = `${this.shownObjects().map((_, body) => this.looking.passes(body) ? 1 : 0).join('')} ${JSON.stringify(this.looking.section ?? null)}`;
+			this.scene.setGlowsSeen(this.run.glowsSeen(getWindow(this.root).performance.now(), looking));
+		}
 		// A body that a hand is moving is drawn away from its box: the eye stands before it too.
 		this.scene.draw(this.look, baseHalfWorldReach(this.look, this.bodyBoxes()) + this.move.reach);
 		const look = this.look;
 		const round = (value: number) => Math.round(value * 1e4) / 1e4;
-		// What a check of the window reads: from where the world is seen, and how large.
+		// What a check of the window reads: from where the world is seen, and how large, and how many pictures were drawn.
 		this.root.setAttribute('data-world-look', [look.turn, look.tilt, look.scale, ...look.center].map(round).join(' '));
+		this.root.setAttribute('data-world-draws', String(++this.draws));
 	}
 
 	private applyColors(): void {
@@ -880,7 +940,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	 * what is hidden, what is seen through, and what a section takes away, and
 	 * meets the fill of a cut.
 	 */
-	private pick(at: IBaseHalfWorldViewPoint): IBaseHalfWorldHit | undefined {
+	pick(at: IBaseHalfWorldViewPoint): IBaseHalfWorldHit | undefined {
 		const look = this.look;
 		if (!look) {
 			return undefined;
@@ -977,8 +1037,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			event.preventDefault();
 			return;
 		}
-		// Escape then puts the joints back where the file has them, before it clears a selection.
-		if (event.key === 'Escape' && this.joints.reset()) {
+		// Escape then puts the joints back where the file has them, before it clears a selection; while the world runs, the run holds them.
+		if (event.key === 'Escape' && !this.run.holds && this.joints.reset()) {
 			event.preventDefault();
 			return;
 		}
@@ -1015,6 +1075,25 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	/** A change was written into a file of the world: the world is read and built from its files now, without the wait for more changes. */
 	wrote(): void {
 		void this.load();
+	}
+
+	/** Where the world is drawn, which holds the keyboard. */
+	get stageElement(): HTMLElement {
+		return this.stage;
+	}
+
+	get isDisposed(): boolean {
+		return this.disposed;
+	}
+
+	/** A hand set joints that no drive moves: a run of the world takes them too. */
+	jointsSetByHand(values: ReadonlyMap<string, number>): void {
+		this.run.setByHand(values);
+	}
+
+	/** What a run adds to the strip changed. */
+	runLinesChanged(): void {
+		this.showProblems();
 	}
 
 	/** The engine that builds the world, which the parts of the view ask too. */

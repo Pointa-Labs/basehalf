@@ -319,6 +319,7 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		assert.strictEqual(refused({ world: 1, parameters: { x: 0 }, objects, senses: [{ part: 'pcb.M1', closed: 'x > 1' }] }), 'senses[0]: "pcb.M1" is a part whose model is "motor", and a sense of "closed" sets a button, which is closed while its condition holds.');
 		assert.strictEqual(refused({ world: 1, parameters: { x: 0 }, objects, senses: [{ part: 'pcb.SW2', wiper: 'x' }] }), 'senses[0]: "pcb.SW2" is a part whose model is "button", and a sense of "wiper" sets a potentiometer, whose wiper it moves.');
 		assert.strictEqual(refused({ world: 1, objects: [...objects, { name: 'cap', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }], controls: [{ object: 'cap', part: 'pcb.M1' }] }), 'controls[0]: "pcb.M1" is a part whose model is "motor", and a control presses a button.');
+		assert.strictEqual(refused({ world: 1, objects: [...objects, { name: 'lamp', steps: [{ name: 'lens', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }], lights: [{ object: 'lamp', part: 'pcb.SW1' }] }), 'lights[0]: "pcb.SW1" is a part whose model is "button", and a light of the world shows a part whose model is "led".');
 	});
 
 	test('the runner gives the values of every joint together, the senses, and each board\'s runner, at any moment', () => {
@@ -336,5 +337,46 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		// A runner that has reported runs no further.
 		runner.advance(2);
 		assert.strictEqual(runner.time, 1);
+	});
+
+	test('a hand sets a joint that no drive moves, at once and within its range, and what senses it follows; a joint a drive moves is the run\'s own (D184)', () => {
+		const board = circuitOf({
+			J1: supply,
+			U1: [chip, { VCC: '5V', GND: 'GND', PC0: 'WIPER', PD2: 'LID', PD5: 'IN1', PD6: 'IN2' }],
+			RV1: [{ is: 'potentiometer' }, { 1: 'GND', 2: 'WIPER', 3: '5V' }],
+			SW1: [{ is: 'button' }, { 1: 'LID', 2: 'GND' }],
+			U2: [{ is: 'bridge' }, { IN1: 'IN1', IN2: 'IN2', OUT1: 'A', OUT2: 'B', VM: '6V', GND: 'GND' }],
+			M1: [{ is: 'motor' }, { 1: 'A', 2: 'B' }]
+		});
+		// The chip reads the knob's wiper every millisecond, and turns its motor on.
+		const played = playedChip(['PC0', 'PD2', 'PD5', 'PD6'], 1000, (cycle, io) => {
+			if (cycle === 0) {
+				io.set('PD2', 'pullup');
+				io.set('PD5', 'high');
+				io.set('PD6', 'low');
+			}
+			io.measure('PC0');
+			io.read('PD2');
+		});
+		const runner = startBaseHalfWorldRun(world({
+			world: 1, parameters: { knob: { value: 0, range: [0, 270] }, lid: { value: 0, range: [0, 90] }, roller: 0 },
+			objects: [{ name: 'pcb', board: 'knob.board.json' }],
+			drives: [{ part: 'pcb.M1', joint: 'roller', per: 360 }],
+			senses: [{ part: 'pcb.RV1', wiper: 'knob / 270' }, { part: 'pcb.SW1', closed: 'lid >= 80' }]
+		}), [{ object: 'pcb', circuit: board, firmware }], played);
+		runner.advance(0.1);
+		const before = runner.values().get('roller')!;
+		// The knob turned to its middle, the lid opened past its end, and the roller, which its motor moves, left alone.
+		assert.strictEqual(runner.set(new Map([['knob', 135], ['lid', 120], ['roller', 0], ['nothing', 4]])), true);
+		assert.deepStrictEqual([runner.values().get('knob'), runner.values().get('lid')], [135, 90]);
+		assert.deepStrictEqual([...runner.senses], [['pcb.RV1', 0.5], ['pcb.SW1', true]]);
+		assert.ok(runner.values().get('roller')! >= before);
+		// Setting what a joint already holds moves nothing.
+		assert.strictEqual(runner.set(new Map([['knob', 135]])), false);
+		runner.advance(0.2);
+		const report = runner.report();
+		// The chip read the wiper where the knob was set, from then on.
+		assert.deepStrictEqual([report.boards['pcb'].analog!['U1.PC0'].reads, report.senses!['pcb.SW1']], [512, { is: 'closed', closed: [[0.1, 0.2]], times: 1 }]);
+		assert.deepStrictEqual(report.joints['knob'], { start: 0, end: 135, least: 0, most: 135, travel: 135, moves: [{ from: 0.1, to: 0.1, start: 0, end: 135 }], ends: [{ at: 0, end: 0, left: 0.1 }], samples: [0, 0, 135] });
 	});
 });

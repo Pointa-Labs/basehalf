@@ -1,0 +1,345 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import type { BaseHalfBoardChipMaker, IBaseHalfBoardRunner } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
+import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
+import type { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_RUN_FRAME_MS, type IBaseHalfWorldRunFindingData, type IBaseHalfWorldRunNumber, type IBaseHalfWorldRunSerialData } from '../../worlds/common/basehalfWorldRunData.js';
+import { BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_PIECE, BASEHALF_BOARD_RUN_REST_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfRunButtons, BaseHalfRunLight, baseHalfRunMessageOf, type IBaseHalfRunClock, type IBaseHalfRunSlicing, sliceBaseHalfRun } from './basehalfBoardRuns.js';
+import type { BaseHalfBoardWorldRunReply, IBaseHalfBoardWorldRunRequest } from './basehalfBoardWorkerProtocol.js';
+
+/**
+ * What the window's worker does with a run of a world
+ * (docs/specs/world-running.md, "A run in the world view"): it reads each
+ * board of the world from the texts the window read, starts the runner the
+ * command uses, advances it in step with real time in the slices of a
+ * board's run, and tells the window what changed, at most 60 times a
+ * second: the joints that a drive moves, the lights, the serial text, the
+ * findings, and the numbers of the run. The worker's bundle takes this
+ * module in; a test plays its clock and its timers.
+ */
+
+/** The clock, the timers, and the way to the window. */
+export interface IBaseHalfWorldRunsHost extends IBaseHalfRunClock {
+	post(reply: BaseHalfBoardWorldRunReply): void;
+}
+
+interface IWorldRunBoard {
+	readonly object: string;
+	readonly runner: IBaseHalfBoardRunner;
+	readonly lights: Map<string, BaseHalfRunLight>;
+	/** How many findings of the board the window was told. */
+	findings: number;
+}
+
+interface IWorldRun extends IBaseHalfRunSlicing {
+	readonly id: number;
+	readonly runner: IBaseHalfWorldRunner;
+	readonly boards: readonly IWorldRunBoard[];
+	readonly buttons: BaseHalfRunButtons;
+	timer: number | undefined;
+	/** The real time and the world's time when the run was last looked at for what changed, when its lights were, and the real time when the window was last told. */
+	lookedAt: number;
+	lookedTime: number;
+	lightsAt: number;
+	lightsTime: number;
+	toldAt: number;
+	/** The joints that a drive moves, and the value of each the window was told. */
+	readonly driven: readonly string[];
+	readonly joints: Map<string, number>;
+	/** How many characters of each serial line the window was told, by the board's object and the pin. */
+	readonly sent: Map<string, number>;
+	/** How many of the world's own findings the window was told. */
+	findings: number;
+	/** The numbers of the run now, and the value of each the window was told, by what it is of and its kind. */
+	readonly numbersNow: () => IBaseHalfWorldRunNumber[];
+	readonly numbers: Map<string, number>;
+}
+
+/** A value of a number of the run to the figures the view shows. */
+function figures(value: number, decimals: number): number {
+	const scale = Math.pow(10, decimals);
+	return Math.round(value * scale) / scale + 0;
+}
+
+/**
+ * The numbers of a run (docs/specs/world-running.md, "A run in the world
+ * view", "The numbers of the run"): each sense by its part, each joint
+ * without ends, and each DC motor's speed, in that order and each in the
+ * order of the file.
+ */
+function numbersOf(world: IBaseHalfWorld, runner: IBaseHalfWorldRunner, driven: ReadonlySet<string>): () => IBaseHalfWorldRunNumber[] {
+	const senses = world.senses ?? [];
+	const free = runner.joints.filter(name => driven.has(name) && !world.ranges?.has(name));
+	const motors = runner.boards.flatMap(board => board.runner.actuators.filter(part => board.runner.actuator(part)?.is === 'motor').map(part => ({ board, part })));
+	return () => {
+		const held = runner.senses;
+		const values = free.length > 0 ? runner.values() : undefined;
+		return [
+			...senses.map((sense): IBaseHalfWorldRunNumber => {
+				const of = `${sense.part.object}.${sense.part.part}`;
+				const now = held.get(of);
+				return { of, kind: sense.is, value: sense.is === 'closed' ? Number(now === true) : figures(Number(now ?? 0), 3) };
+			}),
+			...free.map((name): IBaseHalfWorldRunNumber => ({ of: name, kind: 'joint', value: figures(values?.get(name) ?? 0, 3) })),
+			...motors.map(({ board, part }): IBaseHalfWorldRunNumber => ({ of: `${board.object}.${part}`, kind: 'rpm', value: figures((board.runner.actuator(part)?.speed ?? 0) * 60, 1) }))
+		];
+	};
+}
+
+function numberKey(number: IBaseHalfWorldRunNumber): string {
+	return `${number.kind}\n${number.of}`;
+}
+
+export class BaseHalfWorldRuns {
+
+	private readonly runs = new Map<number, IWorldRun>();
+
+	constructor(
+		private readonly host: IBaseHalfWorldRunsHost,
+		private readonly footprints: BaseHalfBoardFootprintLibrary,
+		private readonly makeChip: BaseHalfBoardChipMaker
+	) { }
+
+	/** How many runs of worlds the worker holds. */
+	get count(): number {
+		return this.runs.size;
+	}
+
+	/** Starts a run, and says that it has begun or why it cannot. */
+	start(request: IBaseHalfBoardWorldRunRequest): void {
+		const ended = (message: string) => this.host.post({ type: 'basehalf.board.world.ended', id: request.id, message });
+		// A run that is started again under its number takes the place of the one before.
+		this.stop(request.id);
+		const { world } = request.files;
+		let runner: IBaseHalfWorldRunner;
+		try {
+			// Each board is read from the texts the window read, and what is wrong is said in the command's words.
+			const boards: IBaseHalfWorldRunBoard[] = [];
+			for (const given of request.files.boards) {
+				const read = readBaseHalfWorldRunBoard(given.object, given.file, given.text, this.footprints, given.shared);
+				if (!read.board) {
+					ended(read.problem);
+					return;
+				}
+				if (read.chip && !given.firmware) {
+					ended(`No firmware is given for "${given.object}.${read.chip.part}".`);
+					return;
+				}
+				const run = baseHalfWorldRunBoardOf(given.object, read.board, read.chip ? given.firmware : undefined, netlist => given.netlists?.[netlist] ?? {});
+				if (!run.board) {
+					ended(run.problem);
+					return;
+				}
+				boards.push(run.board);
+			}
+			runner = startBaseHalfWorldRun(world, boards, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST });
+		} catch (error) {
+			// A world that cannot be run, and a program larger than its chip's memory, are refused in words.
+			ended(baseHalfRunMessageOf(error));
+			return;
+		}
+		const now = this.host.now();
+		const driven = new Set((world.drives ?? []).map(drive => drive.joint));
+		const values = runner.values();
+		const run: IWorldRun = {
+			id: request.id, runner, origin: now, piece: BASEHALF_BOARD_RUN_PIECE, timer: undefined,
+			boards: runner.boards.map(board => ({ object: board.object, runner: board.runner, lights: new Map(board.runner.lights.map(light => [light, new BaseHalfRunLight()])), findings: board.runner.findings.length })),
+			buttons: new BaseHalfRunButtons(this.host),
+			lookedAt: now, lookedTime: 0, lightsAt: now, lightsTime: 0, toldAt: now,
+			driven: runner.joints.filter(name => driven.has(name)),
+			joints: new Map([...values].filter(([name]) => driven.has(name))),
+			sent: new Map(), findings: runner.findings.length,
+			numbersNow: numbersOf(world, runner, driven),
+			numbers: new Map()
+		};
+		const numbers = run.numbersNow();
+		for (const number of numbers) {
+			run.numbers.set(numberKey(number), number.value);
+		}
+		this.runs.set(run.id, run);
+		this.host.post({
+			type: 'basehalf.board.world.started', id: run.id,
+			boards: runner.boards.map(({ object, runner: board }) => ({ object, ...(board.chip ? { chip: board.chip } : {}), powered: board.powered, lights: [...board.lights] })),
+			driven: run.driven,
+			numbers,
+			findings: [...this.worldFindings(runner.findings), ...run.boards.flatMap(board => this.boardFindings(board.object, board.runner.findings))]
+		});
+		run.timer = this.host.setTimeout(() => this.step(run), 0);
+	}
+
+	/** A control goes down, or is let go, by its object, as a board's button is: down for as long as it was held in the window. */
+	press(id: number, object: string, down: boolean, held = 0): void {
+		const run = this.runs.get(id);
+		if (!run) {
+			return;
+		}
+		run.buttons.press(object, down, held, pressed => {
+			try {
+				if (pressed) {
+					run.runner.press(object);
+				} else {
+					run.runner.release(object);
+				}
+			} catch (error) {
+				this.end(run, baseHalfRunMessageOf(error));
+			}
+		});
+	}
+
+	/** Text for the serial input of a board, by its object, at the port whose receiving pin `pin` names, or at its first. */
+	send(id: number, board: string, text: string, pin?: string): void {
+		const run = this.runs.get(id);
+		const target = run?.boards.find(each => each.object === board);
+		if (!run || !target) {
+			return;
+		}
+		try {
+			target.runner.send(text, pin);
+		} catch (error) {
+			this.end(run, baseHalfRunMessageOf(error));
+		}
+	}
+
+	/** Sets joints that no drive moves, as a hand does. */
+	set(id: number, values: Readonly<Record<string, number>>): void {
+		const run = this.runs.get(id);
+		if (!run) {
+			return;
+		}
+		try {
+			run.runner.set(new Map(Object.entries(values)));
+		} catch (error) {
+			this.end(run, baseHalfRunMessageOf(error));
+		}
+	}
+
+	/** Ends a run. Nothing is said of it afterwards, and no timer of it is left. */
+	stop(id: number): void {
+		const run = this.runs.get(id);
+		if (run) {
+			this.runs.delete(id);
+			if (run.timer !== undefined) {
+				this.host.clearTimeout(run.timer);
+				run.timer = undefined;
+			}
+			run.buttons.clear();
+		}
+	}
+
+	private end(run: IWorldRun, message: string): void {
+		if (this.runs.get(run.id) === run) {
+			this.stop(run.id);
+			this.host.post({ type: 'basehalf.board.world.ended', id: run.id, message });
+		}
+	}
+
+	/** One slice: the world's time goes on toward the real time since the run began, for as long as the slice allows. */
+	private step(run: IWorldRun): void {
+		run.timer = undefined;
+		if (this.runs.get(run.id) !== run) {
+			return;
+		}
+		let caughtUp: boolean;
+		try {
+			caughtUp = sliceBaseHalfRun(run, () => this.host.now());
+		} catch (error) {
+			this.end(run, baseHalfRunMessageOf(error));
+			return;
+		}
+		this.tell(run);
+		// A world that has caught up rests until it is next looked at, and no longer than a board rests: what moves is then
+		// told at the rate of a frame of the screen, where resting a board's while would tell it at every other look.
+		const rest = caughtUp ? Math.max(1, Math.min(BASEHALF_BOARD_RUN_REST_MS, run.lookedAt + BASEHALF_WORLD_RUN_FRAME_MS - this.host.now())) : 0;
+		run.timer = this.host.setTimeout(() => this.step(run), rest);
+	}
+
+	private worldFindings(findings: IBaseHalfWorldRunner['findings']): IBaseHalfWorldRunFindingData[] {
+		return findings.map(({ kind, where, at, message }) => ({ kind, where, at, message }));
+	}
+
+	private boardFindings(board: string, findings: IBaseHalfBoardRunner['findings']): IBaseHalfWorldRunFindingData[] {
+		return findings.map(({ kind, where, at, message }) => ({ board, kind, where, at, message }));
+	}
+
+	/**
+	 * Looks at what changed, not more often than a frame of a world's run, and
+	 * tells the window: the joints, the serial text, the findings, and the
+	 * numbers at once; the lights at the board view's span; and the time alone
+	 * at its own, longer span.
+	 */
+	private tell(run: IWorldRun): void {
+		const { runner } = run;
+		const now = this.host.now();
+		if (now - run.lookedAt < BASEHALF_WORLD_RUN_FRAME_MS || !(runner.time > run.lookedTime)) {
+			return;
+		}
+		run.lookedAt = now;
+		run.lookedTime = runner.time;
+		const values = runner.values();
+		const joints: Record<string, number> = {};
+		for (const name of run.driven) {
+			const value = values.get(name);
+			if (value !== undefined && value !== run.joints.get(name)) {
+				run.joints.set(name, value);
+				joints[name] = value;
+			}
+		}
+		// A light's strength is its share of the time since the last look, which the board view takes at most 30 times a second.
+		const lights: Record<string, Record<string, number>> = {};
+		const span = runner.time - run.lightsTime;
+		if (now - run.lightsAt >= BASEHALF_BOARD_RUN_FRAME_MS && span > 0) {
+			run.lightsAt = now;
+			run.lightsTime = runner.time;
+			for (const board of run.boards) {
+				for (const [name, light] of board.lights) {
+					const strength = light.look(board.runner.litFor(name), board.runner.litTimes(name), span);
+					if (strength !== undefined) {
+						(lights[board.object] ??= {})[name] = strength;
+					}
+				}
+			}
+		}
+		const serial: IBaseHalfWorldRunSerialData[] = [];
+		for (const board of run.boards) {
+			for (const line of board.runner.serial) {
+				const key = `${board.object}\n${line.pin}`;
+				const more = line.sent - (run.sent.get(key) ?? 0);
+				if (more > 0) {
+					run.sent.set(key, line.sent);
+					serial.push({ board: board.object, pin: line.pin, baud: line.baud, text: more < line.text.length ? line.text.slice(-more) : line.text });
+				}
+			}
+		}
+		const found = runner.findings;
+		const findings = this.worldFindings(found.slice(run.findings));
+		run.findings = found.length;
+		for (const board of run.boards) {
+			const ofBoard = board.runner.findings;
+			findings.push(...this.boardFindings(board.object, ofBoard.slice(board.findings)));
+			board.findings = ofBoard.length;
+		}
+		const numbers = run.numbersNow().filter(number => {
+			const key = numberKey(number);
+			if (run.numbers.get(key) === number.value) {
+				return false;
+			}
+			run.numbers.set(key, number.value);
+			return true;
+		});
+		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+			return;
+		}
+		run.toldAt = now;
+		this.host.post({
+			type: 'basehalf.board.world.frame', id: run.id,
+			time: Math.round(runner.time * 1000) / 1000,
+			behind: Math.round(Math.max(0, (now - run.origin) / 1000 - runner.time) * 1000) / 1000,
+			joints, lights, serial, findings, numbers
+		});
+	}
+}

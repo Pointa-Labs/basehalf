@@ -34,8 +34,10 @@ import { IBaseHalfCardDetailFileChange, IBaseHalfCardDetailHost } from '../../..
 import { IBaseHalfCardDetailState } from '../../../navigation/common/basehalfCanvasNavigation.js';
 import { BASEHALF_WORLD_AXIS_RIM, BASEHALF_WORLD_AXIS_X, BASEHALF_WORLD_AXIS_Y, BASEHALF_WORLD_AXIS_Z, BASEHALF_WORLD_SELECTED_EDGE, BASEHALF_WORLD_SELECTED_FACE } from '../../../ui/common/basehalfColors.js';
 import { IBaseHalfWorldBuilt, IBaseHalfWorldCheckInput, IBaseHalfWorldEngineService, IBaseHalfWorldWanted } from '../../browser/basehalfWorldEngineService.js';
+import { IBaseHalfWorldRunFiles } from '../../common/basehalfWorldRunData.js';
+import { IBaseHalfWorldRun, IBaseHalfWorldRunEvents, IBaseHalfWorldRunService } from '../../common/basehalfWorldRunService.js';
 import { BaseHalfWorldView } from '../../browser/basehalfWorldView.js';
-import { IBaseHalfWorldSceneArrows, IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneMark, IBaseHalfWorldSceneSection, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
+import { IBaseHalfWorldSceneArrows, IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneLight, IBaseHalfWorldSceneMark, IBaseHalfWorldSceneSection, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
 import { BaseHalfWorldMatrix } from '../../common/basehalfWorldJoints.js';
 import { BaseHalfWorldBodyLook } from '../../common/basehalfWorldLooking.js';
 import { IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../../common/basehalfWorldLook.js';
@@ -60,6 +62,14 @@ export class TestScene implements IBaseHalfWorldViewScene {
 	bodyLooks: readonly BaseHalfWorldBodyLook[] = [];
 	section: IBaseHalfWorldSceneSection | undefined;
 	gapLine: { readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3 } | undefined;
+	/** The lights a run lights, and the body of the control that is held. */
+	lights: readonly IBaseHalfWorldSceneLight[] = [];
+	pressed: number | undefined;
+	setLights(lights: readonly IBaseHalfWorldSceneLight[]): void { this.lights = lights; }
+	/** Whether the middle of each light was seen when the world was last drawn. */
+	glowsSeen: readonly boolean[] = [];
+	setGlowsSeen(seen: readonly boolean[]): void { this.glowsSeen = seen; }
+	setPressed(body: number | undefined): void { this.pressed = body; }
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void { this.bodies = bodies; this.bodiesSet++; this.offsets.clear(); this.moves = []; this.bodyLooks = []; }
 	setBodyMoves(moves: readonly (BaseHalfWorldMatrix | undefined)[]): void { this.moves = moves; }
 	setBodyLooks(looks: readonly BaseHalfWorldBodyLook[]): void { this.bodyLooks = looks; }
@@ -98,6 +108,8 @@ export class TestEngine implements IBaseHalfWorldEngineService {
 	failure: string | undefined;
 	/** While set, a build does not answer before it is completed. */
 	hold: DeferredPromise<void> | undefined;
+	/** The names of the six faces of a board's plate, in the order -x, +x, -y, +y, -z, +z: those of `board` unless given, as a part on the board names its own. */
+	boardFaces: readonly string[] | undefined;
 	async build(key: string, world: IBaseHalfWorld, wanted: IBaseHalfWorldWanted): Promise<IBaseHalfWorldBuilt | undefined> {
 		this.builds.push(key);
 		this.wanted.push(wanted);
@@ -117,7 +129,7 @@ export class TestEngine implements IBaseHalfWorldEngineService {
 				}
 				const width = Number(/"rect": \[(\d+)/.exec(text)?.[1] ?? 10);
 				const corners: [BaseHalfWorldVec3, BaseHalfWorldVec3] = [[object.at[0], object.at[1], object.at[2]], [object.at[0] + width, object.at[1] + 30, object.at[2] + 1.6]];
-				return { name: object.name, color: object.color, from: undefined, error: undefined, steps: [{ name: 'board', state: 'built' as const }], faces: ['-x', '+x', '-y', '+y', '-z', '+z'].map(face => `board.${face}`), bounds: { min: corners[0], max: corners[1], closed: true, pieces: 1 }, mesh: boxMesh(corners[0], corners[1]) };
+				return { name: object.name, color: object.color, from: undefined, error: undefined, steps: [{ name: 'board', state: 'built' as const }], faces: this.boardFaces ?? ['-x', '+x', '-y', '+y', '-z', '+z'].map(face => `board.${face}`), bounds: { min: corners[0], max: corners[1], closed: true, pieces: 1 }, mesh: boxMesh(corners[0], corners[1]) };
 			}
 			if (object.source) {
 				const file = baseHalfWorldUsedPath(wanted.used?.path ?? '', object.source.file);
@@ -164,6 +176,35 @@ export class TestEngine implements IBaseHalfWorldEngineService {
 		const asked = { key, world, answer, stopped: false };
 		this.checks.push(asked);
 		return toDisposable(() => asked.stopped = true);
+	}
+}
+
+/** A run of a world that the test plays: what the view started it with, what it was told, and the events by which the test answers. */
+export interface ITestRun {
+	readonly files: IBaseHalfWorldRunFiles;
+	readonly events: IBaseHalfWorldRunEvents;
+	readonly presses: { readonly object: string; readonly down: boolean }[];
+	readonly sent: { readonly board: string; readonly text: string; readonly pin?: string }[];
+	readonly set: ReadonlyMap<string, number>[];
+	disposed: boolean;
+}
+
+/** Runs worlds in place of the worker: each run is kept for the test to answer. */
+export class TestRunService implements IBaseHalfWorldRunService {
+	declare readonly _serviceBrand: undefined;
+	readonly runs: ITestRun[] = [];
+	get last(): ITestRun | undefined {
+		return this.runs.at(-1);
+	}
+	run(files: IBaseHalfWorldRunFiles, events: IBaseHalfWorldRunEvents): IBaseHalfWorldRun {
+		const run: ITestRun = { files, events, presses: [], sent: [], set: [], disposed: false };
+		this.runs.push(run);
+		return {
+			press: (object, down) => { run.presses.push({ object, down }); },
+			send: (board, text, pin) => { run.sent.push({ board, text, ...(pin !== undefined ? { pin } : {}) }); },
+			set: values => { run.set.push(new Map(values)); },
+			dispose: () => { run.disposed = true; }
+		};
 	}
 }
 
@@ -232,6 +273,7 @@ export async function createWorldView(store: Pick<DisposableStore, 'add'>, text:
 	}
 	const engine = new TestEngine();
 	const scene = new TestScene();
+	const runs = new TestRunService();
 	const told: (BaseHalfAgentSelectionDetail | undefined)[] = [];
 	let interactions = 0;
 	const steps: ITestStep[] = [];
@@ -278,6 +320,7 @@ export async function createWorldView(store: Pick<DisposableStore, 'add'>, text:
 	const instantiationService = store.add(new TestInstantiationService());
 	instantiationService.stub(IFileService, fileService);
 	instantiationService.stub(IBaseHalfWorldEngineService, engine);
+	instantiationService.stub(IBaseHalfWorldRunService, runs);
 	// The theme's values stand in for the registered colours of what BaseHalf draws on a world.
 	instantiationService.stub(IThemeService, new TestThemeService(new TestColorTheme({
 		[BASEHALF_WORLD_SELECTED_FACE]: '#3388ff80', [BASEHALF_WORLD_SELECTED_EDGE]: '#1f6fe0', [errorForeground]: '#f85149',
@@ -322,5 +365,5 @@ export async function createWorldView(store: Pick<DisposableStore, 'add'>, text:
 		target.dispatchEvent(event);
 		return event;
 	};
-	return { view, root, stage, scene, engine, told, state, write, writeLid, deleteLid, until, press, pointer, key, interactions: () => interactions, fileService, steps, refusal, actions, read, container };
+	return { view, root, stage, scene, engine, runs, told, state, write, writeLid, deleteLid, until, press, pointer, key, interactions: () => interactions, fileService, steps, refusal, actions, read, container };
 }

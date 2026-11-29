@@ -248,14 +248,17 @@ export interface IBaseHalfWorld {
 	/**
 	 * What runs the world (docs/specs/world-running.md): the drives that link
 	 * the actuators of its boards to its joints, the senses that set the
-	 * input parts of its boards from them, and the objects that are buttons a
-	 * person presses. Nothing while the file has none of them.
+	 * input parts of its boards from them, the objects that are buttons a
+	 * person presses, and the objects that show a board's light. Nothing
+	 * while the file has none of them.
 	 */
 	readonly drives?: readonly IBaseHalfWorldDrive[];
 	readonly senses?: readonly IBaseHalfWorldSense[];
 	readonly controls?: readonly IBaseHalfWorldControl[];
 	/** The points of objects that leave a trail while the world runs (docs/specs/world-running.md, "Trails"). Nothing while the file has none. */
 	readonly trails?: readonly IBaseHalfWorldTrail[];
+	/** The objects that show a light of a board while the world runs (docs/specs/world-running.md, "Lights"). Nothing while the file has none. */
+	readonly lights?: readonly IBaseHalfWorldLight[];
 	/**
 	 * The file's own parameters that are written as expressions, by name, in
 	 * the order of the file, each as its text: those a run works out again
@@ -341,6 +344,12 @@ export interface IBaseHalfWorldTrail extends IBaseHalfWorldRunEntry {
 	/** While what it is made: a joint of the file that moves forward, or a condition of the joints that holds, as the file writes it. */
 	readonly while: { readonly is: 'joint'; readonly joint: string } | { readonly is: 'condition'; readonly condition: string };
 	readonly placement: IBaseHalfWorldWrittenPlacement;
+}
+
+/** A light of the world (docs/specs/world-running.md, "Lights"): an object of the world, a lamp, that is lit while a light of a board is. */
+export interface IBaseHalfWorldLight extends IBaseHalfWorldRunEntry {
+	readonly object: string;
+	readonly part: IBaseHalfWorldBoardPart;
 }
 
 /** What is wrong with a world file, at one place of it. */

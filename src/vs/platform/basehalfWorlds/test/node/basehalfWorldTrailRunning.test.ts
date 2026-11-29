@@ -15,7 +15,7 @@ import { SQUARE_FIRMWARE } from './basehalfWorldTrailFirmware.js';
 
 /**
  * The trail of a nozzle, through the command (docs/specs/world-running.md,
- * "Trails", criteria 13 and 14): a board whose ATmega328P runs a sketch that
+ * "Trails", criteria 18 and 19): a board whose ATmega328P runs a sketch that
  * the Arduino command line compiled, stepping three axes and an extruder to
  * draw a square of 20 mm at two heights, in a world whose nozzle leaves a
  * trail while the extruder feeds; and the hot end of the tests of heat as a

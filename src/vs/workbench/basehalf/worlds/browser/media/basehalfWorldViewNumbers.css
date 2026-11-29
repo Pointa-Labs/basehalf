@@ -459,3 +459,12 @@
 .monaco-workbench .basehalf-world-view-joint-short {
 	color: var(--vscode-descriptionForeground);
 }
+
+/* The slider of a joint that a run moves shows where the run has it, and takes no hand: it has no Write and no Reset. */
+.monaco-workbench .basehalf-world-view-slider.disabled {
+	cursor: default;
+}
+
+.monaco-workbench .basehalf-world-view-joint.run-moves .basehalf-world-view-joint-actions {
+	display: none;
+}

@@ -8,7 +8,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition } from '../../common/basehalfWorldExpressions.js';
 import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
 
-suite('BaseHalf worlds: the drives, senses, and controls of a world that runs (D182)', () => {
+suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that runs (D182, D184)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	/** A world of a board and a button's cap, with a joint, a joint without ends, and the run's fields given. */
@@ -88,5 +88,19 @@ suite('BaseHalf worlds: the drives, senses, and controls of a world that runs (D
 		assert.deepStrictEqual(errors({ controls: [{ object: 'startButton', part: 'pcb.SW1' }, { object: 'startButton', part: 'pcb.SW3' }] }), ['controls[1].object: "startButton" is a control before this one: an object is a control of one part at most.']);
 		// Each has its line.
 		assert.strictEqual(readBaseHalfWorld(file({ drives: [{ part: 'M1', joint: 'belt', per: 40 }] })).errors![0].line > 1, true);
+	});
+
+	test('an object of the world that shows a light of a board is read beside the world, and each error of one is at its place (D184)', () => {
+		const world = readBaseHalfWorld(file({ lights: [{ object: 'startButton', part: 'pcb.D3' }] })).world!;
+		assert.deepStrictEqual(world.lights!.map(light => [light.path, light.object, light.part]), [['lights[0]', 'startButton', { object: 'pcb', part: 'D3' }]]);
+		// An object that is a control may show a light too: a button that lights up.
+		assert.deepStrictEqual(readBaseHalfWorld(file({ controls: [{ object: 'startButton', part: 'pcb.SW1' }], lights: [{ object: 'startButton', part: 'pcb.D3' }] })).errors, undefined);
+		assert.deepStrictEqual(errors({ lights: { object: 'startButton' } }), ['lights: "lights" is a list, such as [{ "object": "runLamp", "part": "pcb.D3" }].']);
+		assert.deepStrictEqual(errors({ lights: ['startButton'] }), ['lights[0]: A light is an object in braces: { "object": "runLamp", "part": "pcb.D3" }.']);
+		assert.deepStrictEqual(errors({ lights: [{ object: 'lamp', part: 'pcb.D3' }] }), ['lights[0].object: "object" names the object of the world that shows the light: a lamp, a lens.']);
+		assert.deepStrictEqual(errors({ lights: [{ object: 'startButton', part: 'D3' }] }), ['lights[0].part: "part" is a part of a board of the world, written as the board\'s object, a dot, and the part, as "pcb.M1".']);
+		assert.deepStrictEqual(errors({ lights: [{ object: 'startButton', part: 'startButton.D3' }] }), ['lights[0].part: "startButton" is no object of the world that is a board; the one that is is "pcb".']);
+		assert.deepStrictEqual(errors({ lights: [{ object: 'startButton', part: 'pcb.D3' }, { object: 'startButton', part: 'pcb.D4' }] }), ['lights[1].object: "startButton" shows a light before this one: an object shows one light at most.']);
+		assert.deepStrictEqual(errors({ lights: [{ object: 'startButton', part: 'pcb.D3', color: 'red' }] }).map(error => error.split(':')[0]), ['lights[0].color']);
 	});
 });

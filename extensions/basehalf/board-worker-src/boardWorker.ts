@@ -4,19 +4,22 @@
  *--------------------------------------------------------------------------------------------*/
 
 // The worker of the window that builds boards and runs them (Boards, "The
-// card" and "The board view"; Running a board, "A run in the board view"). It
-// loads the bundle of the engine's libraries when the window starts it. It
-// reads, lays out, routes, and checks a board in this thread, so that drawing
-// the copper never holds up the window, and draws the picture of a card. It
-// runs a board, its microcontroller and its own logic, in slices, between
-// which it hears the window.
-// What it does with a build and with a run is in the two modules it takes in
-// from src/, which are tested there; a board is built and run with the texts
-// of the files it shares sizes with (Worlds, "Sizes that files share").
+// card" and "The board view"; Running a board, "A run in the board view";
+// Running a world, "A run in the world view"). It loads the bundle of the
+// engine's libraries when the window starts it. It reads, lays out, routes,
+// and checks a board in this thread, so that drawing the copper never holds
+// up the window, and draws the picture of a card. It runs a board, its
+// microcontroller and its own logic, and a world with the boards it holds,
+// in slices, between which it hears the window.
+// What it does with a build, with a run of a board, and with a run of a world
+// is in the three modules it takes in from src/, which are tested there; a
+// board is built and run with the texts of the files it shares sizes with
+// (Worlds, "Sizes that files share"), and a world is run as the window read it.
 
 import type { IBaseHalfBoardEngine } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
 import { BaseHalfBoardBuilds } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardBuilds.js';
-import { BaseHalfBoardRuns } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardRuns.js';
+import { BaseHalfBoardRuns, type IBaseHalfRunClock } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardRuns.js';
+import { BaseHalfWorldRuns } from '../../../src/vs/workbench/basehalf/boards/common/basehalfWorldRuns.js';
 import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, type BaseHalfBoardBuildReply, type BaseHalfBoardWorkerRequest } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardWorkerProtocol.js';
 
 interface IWorkerScope {
@@ -29,6 +32,7 @@ interface IWorkerScope {
 const scope = globalThis as unknown as IWorkerScope;
 let builds: BaseHalfBoardBuilds | undefined;
 let runs: BaseHalfBoardRuns | undefined;
+let worlds: BaseHalfWorldRuns | undefined;
 
 // A slice of a run that is owed at once is started by a message the worker sends itself. A timer of no time waits four
 // milliseconds once timers follow each other, a quarter of the time of a board that is behind. What the window said
@@ -53,7 +57,7 @@ scope.onmessage = event => {
 				.then((module: { readonly boardEngine: IBaseHalfBoardEngine }) => {
 					const engine = module.boardEngine;
 					builds = new BaseHalfBoardBuilds(engine, () => performance.now());
-					runs = new BaseHalfBoardRuns({
+					const clock: IBaseHalfRunClock = {
 						now: () => performance.now(),
 						setTimeout: (handler, milliseconds) => {
 							if (milliseconds > 0) {
@@ -70,9 +74,10 @@ scope.onmessage = event => {
 							} else {
 								scope.clearTimeout(timer);
 							}
-						},
-						post: reply => scope.postMessage(reply)
-					}, name => engine.footprint(name), engine.chip);
+						}
+					};
+					runs = new BaseHalfBoardRuns({ ...clock, post: reply => scope.postMessage(reply) }, name => engine.footprint(name), engine.chip);
+					worlds = new BaseHalfWorldRuns({ ...clock, post: reply => scope.postMessage(reply) }, name => engine.footprint(name), engine.chip);
 					scope.postMessage({ type: BASEHALF_BOARD_WORKER_READY });
 				}, error => scope.postMessage({ type: BASEHALF_BOARD_WORKER_FAILED, message: String(error?.message ?? error) }));
 			return;
@@ -95,6 +100,21 @@ scope.onmessage = event => {
 			return;
 		case 'basehalf.board.run.stop':
 			runs?.stop(request.id);
+			return;
+		case 'basehalf.board.world.run':
+			worlds?.start(request);
+			return;
+		case 'basehalf.board.world.press':
+			worlds?.press(request.id, request.object, request.down, request.held);
+			return;
+		case 'basehalf.board.world.send':
+			worlds?.send(request.id, request.board, request.text, request.pin);
+			return;
+		case 'basehalf.board.world.set':
+			worlds?.set(request.id, request.values);
+			return;
+		case 'basehalf.board.world.stop':
+			worlds?.stop(request.id);
 			return;
 	}
 };

@@ -9,6 +9,7 @@ import { IBaseHalfBoard } from '../../common/basehalfBoardFormat.js';
 import { BASEHALF_BOARD_LOGIC_RECIPE } from '../../common/basehalfBoardLogic.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles, readBaseHalfBoardNetlists } from '../../common/basehalfBoardRunFiles.js';
+import { baseHalfBoardRunNames } from '../../common/basehalfBoardRunNames.js';
 import { testFootprints } from './basehalfBoardTestFootprints.js';
 import { COUNTER_NETLIST, DIVIDER_NETLIST, LATCH_NETLIST } from './basehalfBoardTestNetlists.js';
 
@@ -77,5 +78,25 @@ suite('BaseHalf boards: the netlists of a run and the words for what cannot be r
 			'"U3" names the pins "clock", "third", and the module "divider" of divider.json has no such port. Its ports are "clk", "rst_n", "half", "quarter"; bit i of a port "name" of several bits is the pin "name_i".');
 		assert.strictEqual(problem(FILES, TEXT.replace('"rst": 4, "count_3": 5', '"rst": 4, "count": 5')),
 			'"U1" names the pin "count", and the module "counter" of logic/counter.json has no such port. Its ports are "clk", "rst", "en", "count_0", "count_1", "count_2", "count_3", "full"; bit i of a port "name" of several bits is the pin "name_i".');
+	});
+
+	test('the files of a run as the text of a board names them, without the library of footprints: the microcontroller with its firmware, and the netlists once each (D184)', () => {
+		assert.deepStrictEqual(baseHalfBoardRunNames(TEXT), { netlists: ['logic/counter.json', 'divider.json'] });
+		const chip = (model: string) => baseHalfBoardRunNames(`{ "board": 1, // a comment
+			"parts": [
+				{ "name": "J1", "model": "supply" },
+				{ "name": "U1", "footprint": "tqfp32", "model": ${model} },
+				{ "name": "U2", "model": { "is": "attiny85", "firmware": "second.hex" } },
+			] }`);
+		assert.deepStrictEqual([
+			chip('{ "is": "atmega328p", "clock": 16000000, "firmware": "build/main.hex" }'),
+			chip('{ "is": "atmega2560", "clock": 16000000 }'),
+			chip('"button"')
+		], [
+			{ chip: { part: 'U1', firmware: 'build/main.hex' }, netlists: [] },
+			{ chip: { part: 'U1', firmware: undefined }, netlists: [] },
+			{ chip: { part: 'U2', firmware: 'second.hex' }, netlists: [] }
+		]);
+		assert.deepStrictEqual([baseHalfBoardRunNames('not a board'), baseHalfBoardRunNames('{ "parts": 3 }')], [{ netlists: [] }, { netlists: [] }]);
 	});
 });

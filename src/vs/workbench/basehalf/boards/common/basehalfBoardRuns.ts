@@ -21,12 +21,16 @@ import type { BaseHalfBoardRunReply, IBaseHalfBoardRunRequest, IBaseHalfBoardRun
  * this module in; a test plays its clock and its timers.
  */
 
-/** What a run reads of the world outside it: the clock, the timers, and the way to the window. */
-export interface IBaseHalfBoardRunsHost {
+/** What a run reads of the world outside it: the clock and the timers. */
+export interface IBaseHalfRunClock {
 	/** The real time now, in milliseconds from any start. */
 	now(): number;
 	setTimeout(handler: () => void, milliseconds: number): number;
 	clearTimeout(timer: number): void;
+}
+
+/** The clock, the timers, and the way to the window. */
+export interface IBaseHalfBoardRunsHost extends IBaseHalfRunClock {
 	post(reply: BaseHalfBoardRunReply): void;
 }
 
@@ -67,32 +71,153 @@ export const BASEHALF_BOARD_RUN_SERIAL_MOST = 8000;
 const FAST_TIMES = 2;
 const FAST_TELLINGS = 8;
 
-interface ILight {
-	/** How long it was on, and how often it came on, when the window was last told. */
-	litFor: number;
-	litTimes: number;
+/**
+ * The strength of a light that a view draws (docs/specs/board-running.md, "A
+ * light"), worked out at each look of the worker from how long it was on and
+ * how often it came on: its share of the span since the look before, and for
+ * a light that came on twice or more in that span, its share over the last
+ * looks, so that a light the eye does not follow stands still.
+ */
+export class BaseHalfRunLight {
+
+	/** How long it was on, and how often it came on, when it was last looked at. */
+	private litFor = 0;
+	private litTimes = 0;
 	/** The strength the window was last told. */
-	strength: number;
-	/** For a light that changes fast: the spans of the last tellings, each with how long it was on in it. */
-	readonly recent: { readonly span: number; readonly on: number }[];
+	strength = 0;
+	/** For a light that changes fast: the spans of the last looks, each with how long it was on in it. */
+	private readonly recent: { readonly span: number; readonly on: number }[] = [];
+
+	/** Looks at the light over a span of the run's time: answers its strength, to a hundredth, where it changed, and nothing while it stays. */
+	look(litFor: number, litTimes: number, span: number): number | undefined {
+		const on = litFor - this.litFor;
+		let share = on / span;
+		if (litTimes - this.litTimes >= FAST_TIMES) {
+			// A light the eye does not follow: over one span its share moves with where the span happens to begin
+			// and end, so it is taken over the last few, and stands still.
+			this.recent.push({ span, on });
+			if (this.recent.length > FAST_TELLINGS) {
+				this.recent.shift();
+			}
+			share = this.recent.reduce((sum, one) => sum + one.on, 0) / this.recent.reduce((sum, one) => sum + one.span, 0);
+		} else {
+			this.recent.length = 0;
+		}
+		this.litFor = litFor;
+		this.litTimes = litTimes;
+		const strength = Math.round(Math.min(1, Math.max(0, share)) * 100) / 100;
+		if (strength === this.strength) {
+			return undefined;
+		}
+		this.strength = strength;
+		return strength;
+	}
 }
 
-interface IRun {
+/**
+ * The buttons that are down in a run (docs/specs/board-running.md, "A
+ * button"): when each went down, by the worker's clock, and the release of
+ * each that waits. A button is down for as long as it was held in the window,
+ * also when the worker hears of the press late and of the release with it,
+ * as after it built a board.
+ */
+export class BaseHalfRunButtons {
+
+	private readonly downAt = new Map<string, number>();
+	private readonly releases = new Map<string, number>();
+
+	constructor(private readonly clock: IBaseHalfRunClock) { }
+
+	/**
+	 * A button goes down, or is let go after it was held for `held`
+	 * milliseconds; `act` presses it or lets it go in the runner. A release
+	 * that waits is overtaken by whatever the button does next.
+	 */
+	press(part: string, down: boolean, held: number, act: (down: boolean) => void): void {
+		const waiting = this.releases.get(part);
+		if (waiting !== undefined) {
+			this.clock.clearTimeout(waiting);
+			this.releases.delete(part);
+		}
+		const release = () => {
+			this.releases.delete(part);
+			this.downAt.delete(part);
+			act(false);
+		};
+		if (!down) {
+			const owed = held - (this.clock.now() - (this.downAt.get(part) ?? -Infinity));
+			if (owed > 0) {
+				this.releases.set(part, this.clock.setTimeout(release, owed));
+			} else {
+				release();
+			}
+			return;
+		}
+		if (!this.downAt.has(part)) {
+			this.downAt.set(part, this.clock.now());
+		}
+		act(true);
+	}
+
+	/** No release waits any more, and no timer of one is left. */
+	clear(): void {
+		for (const timer of this.releases.values()) {
+			this.clock.clearTimeout(timer);
+		}
+		this.releases.clear();
+	}
+}
+
+/** What a slice runs on: a runner, the real time at which its time is 0, in milliseconds, which moves later by the time that is not made up, and how much of its time is run at a go, in seconds. */
+export interface IBaseHalfRunSlicing {
+	readonly runner: { readonly time: number; advance(to: number): void };
+	origin: number;
+	piece: number;
+}
+
+/**
+ * One slice of a run (docs/specs/board-running.md, "Where it runs"): its time
+ * goes on toward the real time since it began, a piece at a time, for as
+ * long as a slice allows. Time beyond what a run may be behind is not made
+ * up. Answers whether the run has caught up; what the runner throws is
+ * thrown.
+ */
+export function sliceBaseHalfRun(run: IBaseHalfRunSlicing, now: () => number): boolean {
+	const { runner } = run;
+	const began = now();
+	let wanted = (began - run.origin) / 1000;
+	if (wanted - runner.time > BASEHALF_BOARD_RUN_BEHIND_MOST) {
+		// The time beyond what a run may be behind is not made up: the run goes on from where it is.
+		wanted = runner.time + BASEHALF_BOARD_RUN_BEHIND_MOST;
+		run.origin = began - wanted * 1000;
+	}
+	for (let at = began; runner.time < wanted;) {
+		const to = runner.time + run.piece;
+		runner.advance(Math.min(wanted, to));
+		const time = now();
+		// A piece that took the machine long is followed by a shorter one, by as much; one that took less by a longer one, at most twice.
+		// A piece that the end of what is owed cut short says nothing of how long a whole one takes.
+		if (to <= wanted) {
+			run.piece = Math.min(BASEHALF_BOARD_RUN_PIECE, Math.max(BASEHALF_BOARD_RUN_PIECE_LEAST, run.piece * Math.min(2, BASEHALF_BOARD_RUN_PIECE_MS / (time - at))));
+		}
+		at = time;
+		if (time - began >= BASEHALF_BOARD_RUN_SLICE_MS) {
+			break;
+		}
+	}
+	return !(runner.time < wanted);
+}
+
+interface IRun extends IBaseHalfRunSlicing {
 	readonly id: number;
 	readonly runner: IBaseHalfBoardRunner;
-	/** The real time at which the board's time is 0, in milliseconds. It moves later by the time that is not made up. */
-	origin: number;
 	timer: number | undefined;
-	/** How much of the board's time is run at a go, in seconds. */
-	piece: number;
 	/** The real time and the board's time when the run was last looked at for what changed, and the real time when the window was last told. */
 	lookedAt: number;
 	lookedTime: number;
 	toldAt: number;
-	readonly lights: Map<string, ILight>;
-	/** When each button that is down went down, by the worker's clock, and the timer of each that is let go later. */
-	readonly downAt: Map<string, number>;
-	readonly releases: Map<string, number>;
+	readonly lights: Map<string, BaseHalfRunLight>;
+	readonly buttons: BaseHalfRunButtons;
 	/** How many characters of each serial line, and how many findings, the window was told. */
 	readonly sent: Map<string, number>;
 	findings: number;
@@ -100,7 +225,8 @@ interface IRun {
 	unknown: string;
 }
 
-function messageOf(error: unknown): string {
+/** The words of what a runner or a reader threw. */
+export function baseHalfRunMessageOf(error: unknown): string {
 	return String((error as Error | undefined)?.message ?? error);
 }
 
@@ -156,15 +282,15 @@ export class BaseHalfBoardRuns {
 			runner = startBaseHalfBoardRun(circuit, request.firmware, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST, netlists: read.netlists });
 		} catch (error) {
 			// A program larger than the chip's memory is refused by the chip, in words.
-			ended(messageOf(error));
+			ended(baseHalfRunMessageOf(error));
 			return;
 		}
 		const now = this.host.now();
 		const findings = runner.findings;
 		const run: IRun = {
 			id: request.id, runner, origin: now, timer: undefined, piece: BASEHALF_BOARD_RUN_PIECE, lookedAt: now, lookedTime: 0, toldAt: now,
-			lights: new Map(runner.lights.map(light => [light, { litFor: 0, litTimes: 0, strength: 0, recent: [] }])),
-			downAt: new Map(), releases: new Map(),
+			lights: new Map(runner.lights.map(light => [light, new BaseHalfRunLight()])),
+			buttons: new BaseHalfRunButtons(this.host),
 			sent: new Map(), findings: findings.length, unknown: '[]'
 		};
 		this.runs.set(run.id, run);
@@ -187,38 +313,17 @@ export class BaseHalfBoardRuns {
 		if (!run) {
 			return;
 		}
-		// A release that waits is overtaken by whatever the button does next.
-		const waiting = run.releases.get(part);
-		if (waiting !== undefined) {
-			this.host.clearTimeout(waiting);
-			run.releases.delete(part);
-		}
-		const release = () => {
-			run.releases.delete(part);
-			run.downAt.delete(part);
+		run.buttons.press(part, down, held, pressed => {
 			try {
-				run.runner.release(part);
+				if (pressed) {
+					run.runner.press(part);
+				} else {
+					run.runner.release(part);
+				}
 			} catch (error) {
-				this.end(run, messageOf(error));
+				this.end(run, baseHalfRunMessageOf(error));
 			}
-		};
-		if (!down) {
-			const owed = held - (this.host.now() - (run.downAt.get(part) ?? -Infinity));
-			if (owed > 0) {
-				run.releases.set(part, this.host.setTimeout(release, owed));
-			} else {
-				release();
-			}
-			return;
-		}
-		if (!run.downAt.has(part)) {
-			run.downAt.set(part, this.host.now());
-		}
-		try {
-			run.runner.press(part);
-		} catch (error) {
-			this.end(run, messageOf(error));
-		}
+		});
 	}
 
 	/** Ends a run. Nothing is said of it afterwards, and no timer of it is left. */
@@ -230,10 +335,7 @@ export class BaseHalfBoardRuns {
 				this.host.clearTimeout(run.timer);
 				run.timer = undefined;
 			}
-			for (const timer of run.releases.values()) {
-				this.host.clearTimeout(timer);
-			}
-			run.releases.clear();
+			run.buttons.clear();
 		}
 	}
 
@@ -250,34 +352,13 @@ export class BaseHalfBoardRuns {
 		if (this.runs.get(run.id) !== run) {
 			return;
 		}
-		const { runner } = run;
-		const began = this.host.now();
-		let wanted = (began - run.origin) / 1000;
-		if (wanted - runner.time > BASEHALF_BOARD_RUN_BEHIND_MOST) {
-			// The time beyond what a board may be behind is not made up: the board goes on from where it is.
-			wanted = runner.time + BASEHALF_BOARD_RUN_BEHIND_MOST;
-			run.origin = began - wanted * 1000;
-		}
+		let caughtUp: boolean;
 		try {
-			for (let at = began; runner.time < wanted;) {
-				const to = runner.time + run.piece;
-				runner.advance(Math.min(wanted, to));
-				const now = this.host.now();
-				// A piece that took the machine long is followed by a shorter one, by as much; one that took less by a longer one, at most twice.
-				// A piece that the end of what is owed cut short says nothing of how long a whole one takes.
-				if (to <= wanted) {
-					run.piece = Math.min(BASEHALF_BOARD_RUN_PIECE, Math.max(BASEHALF_BOARD_RUN_PIECE_LEAST, run.piece * Math.min(2, BASEHALF_BOARD_RUN_PIECE_MS / (now - at))));
-				}
-				at = now;
-				if (now - began >= BASEHALF_BOARD_RUN_SLICE_MS) {
-					break;
-				}
-			}
+			caughtUp = sliceBaseHalfRun(run, () => this.host.now());
 		} catch (error) {
-			this.end(run, messageOf(error));
+			this.end(run, baseHalfRunMessageOf(error));
 			return;
 		}
-		const caughtUp = !(runner.time < wanted);
 		this.tell(run);
 		run.timer = this.host.setTimeout(() => this.step(run), caughtUp ? BASEHALF_BOARD_RUN_REST_MS : 0);
 	}
@@ -298,25 +379,8 @@ export class BaseHalfBoardRuns {
 		run.lookedTime = runner.time;
 		const lights: Record<string, number> = {};
 		for (const [name, light] of run.lights) {
-			const litFor = runner.litFor(name), litTimes = runner.litTimes(name);
-			const on = litFor - light.litFor;
-			let share = on / span;
-			if (litTimes - light.litTimes >= FAST_TIMES) {
-				// A light the eye does not follow: over one span its share moves with where the span happens to begin
-				// and end, so it is taken over the last few, and stands still.
-				light.recent.push({ span, on });
-				if (light.recent.length > FAST_TELLINGS) {
-					light.recent.shift();
-				}
-				share = light.recent.reduce((sum, one) => sum + one.on, 0) / light.recent.reduce((sum, one) => sum + one.span, 0);
-			} else {
-				light.recent.length = 0;
-			}
-			light.litFor = litFor;
-			light.litTimes = litTimes;
-			const strength = Math.round(Math.min(1, Math.max(0, share)) * 100) / 100;
-			if (strength !== light.strength) {
-				light.strength = strength;
+			const strength = light.look(runner.litFor(name), runner.litTimes(name), span);
+			if (strength !== undefined) {
 				lights[name] = strength;
 			}
 		}

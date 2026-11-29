@@ -20,19 +20,30 @@ export interface IBaseHalfWorldViewControlsTarget {
 	/** One step larger for 1, one smaller for -1, about the middle of the view. */
 	zoomBy(steps: number): void;
 	fit(): void;
+	/** Runs the world, or stops it while it runs. */
+	toggleRun(): void;
 }
 
 /**
  * The controls of the world view at its bottom left, where the canvas has
  * its own (docs/specs/worlds.md, "The world view"): Zoom Out, the zoom, Zoom
- * In, and Fit. A press leaves the keyboard with the world, as a press of a
- * control of Card Detail's media does.
+ * In, and Fit. A world that can run has Run after them, which is Stop while
+ * it runs, and beside it the world's time (docs/specs/world-running.md, "A
+ * run in the world view"), as the board view has them. A press leaves the
+ * keyboard with the world, as a press of a control of Card Detail's media
+ * does.
  */
 export class BaseHalfWorldViewControls extends Disposable {
 
 	private readonly controls: HTMLElement;
 	private readonly value: HTMLElement;
 	private readonly buttons: HTMLButtonElement[] = [];
+	/** Run and what stands with it: the gap before it, the button with its sign and its word, and the world's time. */
+	private readonly runGap: HTMLElement;
+	private readonly run: HTMLButtonElement;
+	private readonly runSign: HTMLElement;
+	private readonly runWord: HTMLElement;
+	private readonly runTime: HTMLElement;
 
 	constructor(
 		parent: HTMLElement,
@@ -50,8 +61,46 @@ export class BaseHalfWorldViewControls extends Disposable {
 		const fit = this.button('basehalf-world-view-fit', () => target.fit());
 		fit.textContent = localize('basehalf.world.fit', "Fit");
 		fit.setAttribute('data-testid', 'world-fit');
+		this.runGap = append(this.controls, $('span.basehalf-world-view-controls-gap'));
+		this.runGap.setAttribute('aria-hidden', 'true');
+		// Run shows its word, so it has no hover.
+		this.run = this.button('basehalf-world-view-run', () => target.toggleRun());
+		this.run.setAttribute('data-testid', 'world-run');
+		this.runSign = append(this.run, $('span.codicon'));
+		this.runSign.setAttribute('aria-hidden', 'true');
+		this.runWord = append(this.run, $('span.basehalf-world-view-run-word'));
+		this.runTime = append(this.controls, $('span.basehalf-world-view-run-time'));
+		this.runTime.setAttribute('data-testid', 'world-run-time');
 		this.setZoom(1);
+		this.setRunnable(false);
+		this.setRunning(false);
 		this.setEnabled(false);
+	}
+
+	/** Whether the world can be run: one that cannot has no Run. */
+	setRunnable(runnable: boolean): void {
+		for (const element of [this.runGap, this.run]) {
+			element.classList.toggle('hidden', !runnable);
+		}
+		if (!runnable) {
+			this.setRunTime(undefined);
+		}
+	}
+
+	/** The control is Stop while the world runs, and Run otherwise. */
+	setRunning(running: boolean): void {
+		this.runSign.classList.toggle('codicon-play', !running);
+		this.runSign.classList.toggle('codicon-primitive-square', running);
+		this.runWord.textContent = running ? localize('basehalf.world.stop', "Stop") : localize('basehalf.world.run', "Run");
+		this.run.setAttribute('data-world-running', String(running));
+	}
+
+	/** The world's time beside the control; nothing while no world runs. */
+	setRunTime(text: string | undefined): void {
+		if (this.runTime.textContent !== (text ?? '')) {
+			this.runTime.textContent = text ?? '';
+		}
+		this.runTime.classList.toggle('hidden', text === undefined);
 	}
 
 	/** The zoom as a share of the size at which the world fits the view. */

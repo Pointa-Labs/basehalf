@@ -14,7 +14,7 @@ import { circuitOf, playedChip } from './basehalfBoardTestPlayed.js';
 
 /**
  * The trail a point of an object leaves while a world runs
- * (docs/specs/world-running.md, "Trails", criteria 13 and 14): a nozzle on
+ * (docs/specs/world-running.md, "Trails", criteria 18 and 19): a nozzle on
  * three steppers and an extruder, a pen, and an arm on a hinge, their boards
  * played by a script.
  */

@@ -126,6 +126,7 @@ import { assertBoardCardFollowsItsFile, assertBoardCardFollowsItsFootprintFile, 
 import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter, assertWorldNumbersChangeASharedSize } from './areas/worlds/worldHand.mts';
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
 import { assertWorldJointMovesInPreviewAndTheInsideIsSeen } from './areas/worlds/worldInside.mts';
+import { assertWorldRunsAndItsControlIsPressed } from './areas/worlds/worldRun.mts';
 import { assertWorldOpensInItsView, assertWorldViewFollowsItsFile, assertWorldViewRecordsTheClickedFace } from './areas/worlds/worldView.mts';
 import { assertCanvasEdgeVisible, assertCanvasFolder } from './lib/canvas.mts';
 import { assertCardDetail, assertNativeBackOpensPreviousCanvas, assertNativeForwardOpensCardDetail, assertNoEditorTabFor } from './lib/cardDetail.mts';
@@ -441,7 +442,8 @@ async function runNavigationSuite(page) {
  * is seen, and a world of two files, whose view and card follow the file of the part and show the objects that
  * share space; then a world changed by hand: a number typed into the panel and undone, an arrow key in the field
  * of a step, the space two objects share drawn in the colour of a problem, an object moved by its arrow and
- * removed, and a size that the world shares with another file, changed by an agent and by a hand in that file.
+ * removed, and a size that the world shares with another file, changed by an agent and by a hand in that file;
+ * and a conveyor that runs its firmware in the view, its start button pressed in 3D and its lamp lit (D184).
  */
 async function runWorldsSuite(page) {
 	await step('world-opens-in-its-view', () => assertWorldOpensInItsView(page));
@@ -457,6 +459,7 @@ async function runWorldsSuite(page) {
 	await step('world-arrow-moves-an-object', () => assertWorldArrowMovesAnObject(page));
 	await step('world-numbers-change-a-shared-size', () => assertWorldNumbersChangeASharedSize(page));
 	await step('world-joint-moves-in-preview-and-the-inside-is-seen', () => assertWorldJointMovesInPreviewAndTheInsideIsSeen(page));
+	await step('world-runs-and-its-control-is-pressed', () => assertWorldRunsAndItsControlIsPressed(page));
 }
 
 /**

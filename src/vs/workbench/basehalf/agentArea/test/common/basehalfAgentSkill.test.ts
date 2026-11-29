@@ -530,7 +530,7 @@ suite('BaseHalfAgentSkill', () => {
 		}, { held: true, inSkill: false, beforeTheWorld: true, inTheLaunchInstruction: false, untold: [] });
 	});
 
-	test('tells agents how a world runs in `running.md`, after the run of a board: its joints, the actuators of its boards, drives, senses, controls, and the command\'s run, with examples the readers read (world running, D182)', () => {
+	test('tells agents how a world runs in `running.md`, after the run of a board: its joints, the actuators of its boards, drives, senses, controls, a run in the view, and the command\'s run, with examples the readers read (world running, D182, D184)', () => {
 		const body = BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN;
 		const section = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
 		const world = readBaseHalfWorld(BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE);
@@ -561,6 +561,7 @@ suite('BaseHalfAgentSkill', () => {
 				'teeth times their pitch (20 x 2 = 40 mm)', 'by its lead (8 mm)', 'by 360 degrees', 'a joint is driven by one drive', '`stalled`', '`lost steps`', '`"slips": true`',
 				'home a stepper to a switch, not to the frame', '"10 <= x <= 12"', '"x > 0.5"', '`A` leads `B` going forward', 'at the very step of a stepper', 'Bodies that touch are not a sense yet',
 				'"controls"', 'by the object or by the part', 'its actuators are free',
+				'"lights": [{ "object": "runLamp", "part": "pcb.D3" }]', 'a lamp of a board\'s `led`', 'a button that lights up', 'runs the world in its view with Run', 'press each control with the pointer on its body', 'give a light a `height`', 'turn a joint that no drive moves by its slider', 'as G-code to a printer',
 				'"run": "conveyor.world.json"', '`for`', '`press`', '"serial": [{ "board": "pcb"', '"set": { "x": 100 }', '"every": 0.05', '`"ambient"`', 'It builds no solid',
 				'`joints`', '`travel`', '`moves`', 'stands still for 10 ms', '`ends`', '`left`', '`samples`', '`senses`', '`times`', '`edges`', '`presses`', '`actuators`',
 				'`turning`', '`stalls`', '`fastest`', '`ignored`', '`lost`', '`no power`', 'exits with 0 only when neither the world nor a board found anything', 'the same files and request give the same report',

@@ -105,6 +105,7 @@ export class TestEngine implements IBaseHalfBoardEngineService {
 			dispose: () => { run.disposed = true; }
 		};
 	}
+	runWorld(): never { throw new Error('the board view runs no world'); }
 	async build(key: string, text: string, wanted: IBaseHalfBoardWanted): Promise<IBaseHalfBoardBuilt | undefined> {
 		this.builds.push(key);
 		this.texts.push(text);

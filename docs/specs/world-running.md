@@ -2,11 +2,11 @@
 
 Status: Draft (2026-11-30; the first part: joints, actuators on a board,
 drives, senses, controls, the run of a world as a runner, and the command;
-the same day, the second part, D185: heat, with a heater, a thermistor, and
-the body they are in, and a fan that cools it, and the trail a point of an
-object leaves while a joint feeds. The world view plays a run in a later
-part.)
+the same day, the second part, D184: a run in the world view, and D185: heat,
+with a heater, a thermistor, and the body they are in, and a fan that cools
+it, and the trail a point of an object leaves while a joint feeds)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
+[D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30)
 Related: [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
@@ -49,16 +49,20 @@ temperature that a part could follow, and a world kept no path of a point.
 
 - A world file says which actuator of which board moves which joint, and how
   far for each turn; which switch, knob, or encoder of a board each joint
-  presses or turns; and which object of the world is a button a person
-  presses.
+  presses or turns; which object of the world is a button a person presses;
+  and which object of the world is a lamp that a light of a board lights.
 - A board file says what a motor, a motor driver, a stepper with its driver,
   a hobby servo, and a switching transistor are, with their rated figures.
 - An agent runs a world with its boards and their firmware from a command,
   without a window and without a network, and reads what each joint, each
   actuator, each sense, and each board did, and what cannot be right.
 - The same files and request give the same report.
-- The run is a runner that the window will advance in step with real time,
-  as it advances a board's.
+- The run is a runner that the window advances in step with real time, as
+  it advances a board's.
+- A person runs a world in its view, watches its parts move, presses its
+  controls with the pointer, sees its boards' lights lit on their bodies,
+  and reads and answers the text its boards send
+  ([a run in the world view](#a-run-in-the-world-view)).
 - A board file says what a heater and a thermistor are and which body each
   is in, with the body's heat capacity, its loss to the air, and the highest
   temperature it takes, and which fan cools it; an agent reads each body's
@@ -72,11 +76,9 @@ temperature that a part could follow, and a world kept no path of a point.
 
 Meant, each with its own part of this specification first:
 
-- The world view playing a run: Run and Stop in the world view, the bodies
-  posed from the joints' values in each frame, a control pressed with the
-  pointer, the lights of a board drawn lit in the world, the trails drawn as
-  they grow, and the findings in the strip
-  ([what the view does next](#what-the-view-does-next)).
+- The world view drawing a trail as it grows, and the temperature of a body,
+  which the runner offers (D185)
+  ([a run in the world view](#a-run-in-the-world-view)).
 - Senses by two bodies that touch: a part that presses a switch where it
   meets it, a light barrier that a body breaks. They need the kernel at each
   moment; a sense here is a condition of joints.
@@ -628,9 +630,38 @@ world view, which presses a `button` of a board while it is held.
   part at most.
 - The command's `press` takes the part (`pcb.SW1`) or the control's object
   (`startButton`) ([the command](#the-command-for-agents)). The world view
-  presses it with the pointer in a later part.
+  presses it with the pointer on its body
+  ([a run in the world view](#a-run-in-the-world-view)).
 - A part that a person presses and a sense closes is pressed while either
   holds it.
+
+## Lights
+
+An object of the world may show a light of a board: a lamp of a control
+panel, a lens over a light, a light pipe. While a run lights the board's
+light, the world view draws the object lit with it (D184).
+
+```json
+"lights": [{ "object": "runLamp", "part": "pcb.D3" }]
+```
+
+- `object` names an object of the world; `part` a light of a board the
+  world holds, a part whose model is `led`, written as a drive's part is.
+  An object shows one light at most, and one light may be shown by several
+  objects. An object may be a control and a light both: a button that
+  lights up.
+- A lamp off the board is wired to it, as a motor is: the board file has the
+  light, with the connector its wires plug into where they leave the board,
+  and the world says which object of the world gives that light.
+- An error of the file, each at its place: an entry that is not an object; an
+  `object` that is no object of the world; a `part` that is not written as an
+  object, a dot, and a part, or whose object is none of the world's boards;
+  an object that shows a light twice; a field it does not have. A part that
+  is no light is said when the world is run, since the world file is read
+  without its boards.
+- `check`, `picture`, and `export` read `lights` and leave them out, as they
+  leave out drives, senses, and controls; the report of a run says the
+  board's light as it always does, in the board's report.
 
 ## Trails
 
@@ -746,6 +777,10 @@ The run is a runner, as a board's is
   at a time is the same however it was advanced.
 - A control's part, or its object, is pressed and let go at any moment, and
   text is sent to a board's serial input.
+- A joint that no drive moves is set at any moment, as a hand turns a knob or
+  opens a lid: it stands at the value at once, within its range, and every
+  sense that reads it is worked out again then. A joint that a drive moves is
+  the run's, and is not set from outside.
 - At any moment it says the joints' values, by their names, together, which
   is what poses the world's bodies; each board's lights, serial text, and
   runner; each actuator's motion; each sense's state; and the findings.
@@ -755,19 +790,245 @@ The run is a runner, as a board's is
   temperature of each of its bodies now.
 - `report()` ends it and says what the run did.
 
-### What the view does next
+## A run in the world view
 
-The next part plays a run in the world view, with this runner advanced by the
-window's worker in step with real time, as a board's run is
-([running a board, "A run in the board view"](board-running.md#a-run-in-the-board-view)):
-Run and Stop in the view; in each frame, the bodies posed from the joints'
-values, as the view poses them for a joint's slider (D181), without a build
-where the joints only move them; a control pressed and held with the pointer;
-the lights of a board in the world drawn lit; each trail drawn as it grows,
-from the runner's path so far; the time, how far it is behind,
-the serial text, and the findings in the strip; and a new start when a file
-of the run changes. The worker's bundle can hold the runner
-([the engine and where it is](#the-engine-and-where-it-is)).
+The [world view](worlds.md#the-world-view) plays the run of the world it
+shows: the boards run their firmware, the bodies move with the joints, the
+lights of the boards light on their bodies, a person presses the world's
+controls with the pointer, and reads and answers what each board sends. The
+world in the window is the twin of the machine on the desk: an agent writes
+the files and the firmware, and a person watches the machine and tries it.
+
+- **The control.** The view of a world that can run has Run after Fit,
+  which is Stop while the world runs, with the world's time beside it, as
+  the [board view](board-running.md#a-run-in-the-board-view) has them. A
+  world can run when its own file holds a board and has a drive, or holds a
+  board with a microcontroller or logic of its own. Nothing runs before Run
+  is pressed. Stop ends the run, and so do closing the view and another view
+  of the file shown in its place.
+- **Time.** The world's time follows real time one to one from Run, as a
+  board's does in its view. When the machine cannot keep up, the view says
+  how far behind it is, and no cycle of a chip and no edge of a clock is
+  skipped.
+- **The pose.** In each frame the bodies stand where the run has the
+  joints, posed by their placements as the slider of a joint poses them
+  (D181), without a build.
+- **The joints.** The slider of a joint that a drive moves shows the run's
+  value and takes no hand. A joint that no drive moves keeps its slider, by
+  which a person turns a knob or opens a lid while the world runs.
+- **Controls.** An object that the world's `controls` name is pressed with
+  the pointer while the world runs: the pointer going down on its body
+  presses its board's button, and letting go anywhere lets it go. The
+  pointer shows a hand over a control, and a held control is drawn darker.
+- **Lights.** A light of a board in the world is drawn lit on its body, at
+  the strength the board view gives it.
+- **Serial text.** What each board sends stands in the strip at the top of
+  the view, with a field under it that sends text to the board: a person
+  sends a printer its G-code and reads its replies.
+- **Findings.** Each finding of the run is a line of the strip, in the words
+  of the report: the world's own and each board's.
+- **The numbers of the run.** What the run says that the bodies do not show,
+  each sense, each joint without ends, and each motor's speed, is a list at
+  the top of the panel while the world runs.
+- **Changes of the files.** When a file of the run changes on disk, the run
+  starts again with the new files.
+- **Nothing is written.** A run in the view writes no file and keeps nothing
+  in a cache. The report for agents is the
+  [command's](#the-command-for-agents).
+- **Reduced motion.** The world moves as the run moves it and a light
+  changes with no animation of the view's own, with reduced motion and
+  without: the view shows what the machine does.
+
+What a run in the view is, where the list above leaves it open (decided
+2026-11-30, with the view, D184):
+
+- *The control.* As the board view's: Run and Stop show their word after a
+  triangle and a square, after Fit with a gap. It is a button of the view's
+  controls: the Tab key reaches it and Space or Enter presses it, a press
+  with the pointer leaves the keyboard on the world, and what reads the
+  window aloud is told "The world runs" and "The world stopped". It has no
+  key of its own and is no command. A world whose board names no firmware
+  for its microcontroller has Run all the same, and the run says why it
+  cannot begin: a world with a drive or a microcontroller is meant to run,
+  and the line says what to give. A world whose own file holds no board has
+  no Run.
+- *The files of a run.* The world file and the files it uses, as the view
+  reads them for a build; each board file that the world's own file names;
+  and the firmware that each board's microcontroller names and the netlist
+  that each of its logic parts names, from the board file's folder, read as
+  the board view reads them, 4 MiB and 16 MiB at most. They are read when the
+  run starts and followed on disk from then until Stop. Run is a state of the
+  view: when a run cannot begin with what the files hold, the strip says why
+  in a line shown whole, the control stays Stop, and the run starts with the
+  next change of any of them. A firmware that is not there is said as the
+  board view says it, naming the board's object and its part ("The firmware
+  conveyor.hex of "pcb.U1" cannot be read: there is no such file."); what the
+  worker cannot run is said in the command's words, from the one place that
+  has them.
+- *Where it runs.* In the window's worker that builds and runs boards, with
+  the runner the command uses, advanced in the slices, the pieces, and the
+  catching up of a board's run in its view, at most two seconds behind. A
+  world that has caught up rests until it is next looked at, and no longer
+  than the 8 ms a board rests: resting a board's while, it was told what
+  moved at every other look, some 43 times a second where 60 were meant. The
+  window hands the worker the world as it read it for the world it shows, at
+  the values its joints start from, and for each board of the
+  world's own file the text of its file with the files it shares sizes with,
+  the bytes of its firmware, and the text of each netlist; the worker reads
+  each board with the library of footprints, as the command reads it. So the
+  world that runs is the world that is drawn, read once, and the worker's
+  bundle holds no reader of world files ([speed](#speed)). A press, a
+  release, a text, a joint set by hand, and Stop are heard between two
+  slices.
+- *What the worker tells.* At most 60 times a second: the time and how far
+  behind; the values of the joints that a drive moves, those that changed;
+  the lights whose strength changed, each board's looked at at most 30 times
+  a second, so that a light has the strength the board view gives it; the
+  text each serial line sent; the findings, the world's and each board's;
+  and the numbers of the run that changed. The time at least ten times a
+  second. The joints are what moves, and a move told 30 times a second
+  steps on a screen of 60 or 120 frames; the view draws at most once a
+  frame, however often it is told.
+- *The start.* The run starts the joints where the view has them when Run is
+  pressed: where a preview moved them, and else where the file has them. A
+  machine keeps the place of its parts when its board is reset or flashed,
+  and so does its twin: a person who set a knob or moved a carriage sees the
+  firmware start from there. After Stop the world stands where the run left
+  it, and Run goes on from there; Reset or Escape puts it back as the file
+  has it first. A new start, on a change of a file, puts the joints that a
+  drive moves back where they stood when Run was pressed, and leaves those
+  that no drive moves where the person left them, so that an agent's next
+  firmware runs the machine from the same set-up. The command starts where
+  the file or `set` has the joints: a run in the view from the file's values,
+  with presses at the same times, is the command's run.
+- *The pose.* The values the worker tells are set into the values of the
+  joints (D181) all at once, joints without ends among them, and the pose is
+  worked out once for the next frame and drawn then, by the placements alone.
+  Where a value changes the steps of an object, a size, that object is moved
+  by its placement alone with the body that was built while the world runs,
+  and the strip says so in one quiet line
+  (`belt: drawn as it was built, moved by its place alone while the world
+  runs`). After Stop the preview is built as any preview is (D181). A build
+  takes the worker of worlds tens of milliseconds and more, and the joints
+  change many times a second: built, the world would show late and later,
+  while the placements show in every frame what the run does, and nothing of
+  the run depends on a body, since a sense is a condition of joints.
+- *What shares space while it runs.* The worker of worlds is asked what
+  shares space at a pose that has stood still for a tenth of a second: while
+  the joints move, the answer for one pose would come when another is shown,
+  and is never drawn. A machine that stops with one part in another shows
+  the space they share.
+- *The joints while it runs.* The slider of a joint that a drive moves shows
+  the run's value, takes no drag and no key, and has no Write and no Reset:
+  the run moves it. The slider of a joint that no drive moves is the
+  person's hand, as without a run: a drag sets the joint in the run at once,
+  as a hand turns a knob or opens a lid, and what senses it reads it from
+  then on; Write writes it, and the run starts again with the changed file,
+  as on any change. While the world runs, Escape does not put the joints
+  back, since the run holds them: it clears a selection, and with none closes
+  Card Detail, which ends the run. After Stop the joints are a preview like
+  any, for Write, Reset, and Escape.
+- *A control.* An object named in `controls` of the world's own file. The
+  main button going down on its body, where the body is shown (a press
+  passes what is hidden and what is seen through, as a click does), presses
+  its board's part while the world runs; letting go of the button, wherever
+  the pointer is then, lets it go, and so does a drag that is taken away. A
+  pointer that leaves the body holds it still: a control on a part that
+  moves would slip from under a pointer that stands still. The press turns
+  nothing and selects nothing. The pointer shows a hand over a control while
+  the world runs. A held control is drawn at 0.7 of its colour, as a key
+  pressed in stands in its own shadow: the file does not say which way a
+  control moves when it is pressed, a move along the line of sight shows
+  nothing in a parallel view, and the shadow shows on every colour but
+  black. The button is down on the board for as long as the pointer held
+  it, as in the board view. While nothing runs, a click on a control selects
+  it, as it selects every object. The keyboard presses no control, as it
+  presses no button of a board.
+- *A light.* A part of a board of the world whose model is `led`, while the
+  board's run lights it, and every object that shows it
+  ([lights](#lights)). The faces of the board's body that are the part's
+  (whose names begin with the part's name, `D1.end` and `D1.side.1`) are
+  drawn in the warm white of the board view's light, at the light's
+  strength, and not shaded by the light of the view, since they give light;
+  and a glow stands around the middle of the part's body, facing the eye, of
+  twice its reach and never less than 12 pixels, at the light's strength. The
+  glow is drawn over what stands around the light while the middle of the
+  light is seen from the eye, as the glow of a light spreads in an eye or a
+  camera, and not at all while something hides it: the view's own pointing
+  says which, asked again when the lights, the look, or what is hidden, seen
+  through, or cut change, and while the bodies only move, at most ten times a
+  second, since a pick for each light at each picture costs a large world its
+  pictures. Drawn among the bodies, the glow was cut in a straight line by the
+  face the light stands on. The strength is the board view's: the share of
+  the board's time the light was on since the worker last looked. An
+  object that shows the light is drawn lit as the part is, with the same
+  strength, over all its faces: in its own colour at its full brightness,
+  which a lamp of that colour gives, and not in the warm white of the board,
+  with a glow of that colour; a black object gives the warm white. A light
+  whose part has no `height` and that no object shows is drawn nowhere:
+  while the world runs, the strip has one quiet line for each board with
+  such lights (`pcb: D1 has no body, and is not drawn lit: give it a
+  height`). A light of a hidden object is not drawn. Stop puts every light
+  out.
+- *The serial text.* For each board of the world whose microcontroller has
+  a serial port, an entry of the strip, after its lines, for the first port
+  from the start of the run, and for each other port once it sent, in the
+  order of the boards and of the ports first sending: the board's object, the
+  pin it sends on, and its speed (`pcb: U1.PD1, 9615 baud`, without the speed
+  before it sent); the text as the board view shows it, the newest 8,000
+  characters in six lines of room, which scroll and stay at their end as the
+  text grows unless they were scrolled up, and which can be selected; and
+  under it a field, `Send to U1.PD0`, which names the port's receiving pin.
+  Enter sends what the field holds, with a line feed after it, to that port,
+  and empties the field: a line of G-code and a command of most firmware end
+  so. The arrow keys up and down put the lines sent before in this run back
+  in the field, as a terminal does. A character whose code is above 255 is
+  not sent, since each character is a byte: the field says so under it and
+  keeps the text. Escape in the field gives the keyboard to the world. The
+  fields are there while the world runs; after Stop the text stays and the
+  fields go. What a person sends is not shown in the text, which is what the
+  board sends.
+- *Findings.* Each finding of the run is a line of the strip, after those of
+  what did not build and of the space objects share: the world's own as the
+  report words them, which name the actuator (`pcb.J2`), and each board's
+  after its object's name (`pcb: …`). A click on a line selects the board's
+  object. A board whose microcontroller has no supply is a line, `no power`
+  at its supply pin, and does not run; the other boards and the world run.
+  The lines that say which outputs of a board's logic are not known are the
+  board view's alone. With a new start the lines of the run before go; after
+  Stop they stay until the next Run, or until the world is built again.
+- *The numbers of the run.* At the top of the panel, while the world runs,
+  under the heading "Run": each sense by its part with what it holds
+  (`closed` or `open`, a wiper's place from 0 to 1, an encoder's cycles),
+  each joint without ends with its value, and each DC motor's speed
+  (`192.7 rpm`), in that order and each in the order of the file. They are
+  the rows of one list that the worker tells as each row changes, to the
+  figures it shows: what a run says that has no other place in the view is a
+  row of it. A body's temperature is to be a row of it: the run knows heat
+  since D185, and the list does not show it yet. Stop takes the list away.
+- *The time.* As the board view's: in seconds to a tenth (`12.3 s`), from a
+  minute on in minutes (`1:02.3`), with how far behind it is while that is a
+  tenth of a second or more (`12.3 s, 0.4 s behind`), at most two seconds.
+- *A new start.* A change of the world file, of a file it uses, or of a
+  board file starts the run again once the world is built; a change of a
+  firmware or a netlist, a tenth of a second after the last change. The
+  world's time starts at 0, the joints that a drive moves go back where they
+  stood at Run, and the text and the findings of the run before go. A world
+  file with an error takes the place of the view as without a run, and the
+  run starts again with the file that builds.
+- *What ends a run.* Stop, closing the view, another view shown in its place,
+  a new start, the worker ending, and an error of the engine. Each takes the
+  run out of the worker, or goes with the worker, and leaves no timer. When
+  the worker ends or the engine fails, the strip says so and the control is
+  Run again. Stop lets go of a held control, puts the lights out, and takes
+  the time and the numbers of the run away; the world stays where the run
+  left it, as a preview.
+- *What agents see.* Nothing of a run is recorded for agents: the selection
+  is what it is without a run, its point moved back with its object to where
+  the file has it, as in any preview.
+- *What is not drawn yet.* A trail (D185) is not drawn as it grows: the
+  runner offers its path so far ([trails](#trails)), and a later part draws
+  it in the world.
 
 ## The command for agents
 
@@ -945,8 +1206,13 @@ actuators are free: no joint holds them.
   `platform/basehalfWorlds/common/basehalfWorldTrails.ts`, which the run of
   a world calls.
 - The runner imports nothing of Node and nothing of the window. The board
-  worker's bundle can hold it: built with it, the bundle is the
-  [size measured](#speed), and nothing in it needs Node.
+  worker's bundle holds it, with what that worker does with a run of a
+  world (`workbench/basehalf/boards/common/basehalfWorldRuns.ts`), and no
+  reader of world files: the window hands it the world as read
+  ([speed](#speed)).
+- What a run of a world reads of each board, and the words of what is wrong
+  with it, are one module, `platform/basehalfBoards/common/basehalfWorldRunBoards.ts`,
+  which the command and the worker both take.
 - The command is `platform/basehalfWorlds/node/`'s, beside the other forms;
   it loads the libraries of boards for the boards' footprints and their chip,
   and not the kernel.
@@ -972,8 +1238,7 @@ other work ran on the machine (a load of 3 to 4):
   currents as they are; its world costs about 2% more. Two boards take
   about what the two take apart, 6.71 s against 4.63 and 1.86 s.
 - So the runner keeps ahead of real time with each, as the window's worker
-  needs to play it in step with real time. It was not measured in the
-  window, which plays it in a later part.
+  needs to play it in step with real time.
 - The board worker's bundle is 218,077 bytes, where it was 198,866 before
   this part: it holds the models of the actuators, which the run of a board
   takes. Built with the runner of a world too, it is 228,044 bytes, and with
@@ -1013,6 +1278,34 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
   D185: it holds the models of heat. The world worker's bundle is 191,010
   bytes, where it was 183,993: its readers read trails, bodies, heaters,
   thermistors, and fans. The bundle of the engine's libraries is as before.
+
+### In the window
+
+Measured on 2026-11-30 in a real window of 1440 by 900 points on a screen
+of 120 frames a second, on one machine while other work ran on it (a load
+average of 8 to 14), each over a stretch in which the world moved, with the
+panel beside the world, as the code of D184 stands:
+
+| What runs | Pictures a second while it moves | Behind real time, most (middle) | A pose in the window |
+| --- | --- | --- | --- |
+| The conveyor of D184's hand check: an ATmega328P at 16 MHz, a bridge driven by a wave of 976 Hz, a DC motor, an end switch, two lights and two lamps of the world | 53.9 | 0.006 s (0.004 s) | 0.3 to 0.5 ms |
+| A printer's axis whose ATmega328P homes it with a stepper at 10 kHz | 47.2 | 0.012 s (0.010 s) | 0.2 ms |
+| An axis on an ATmega2560 at 16 MHz that takes G-code at 115,200 baud, homed (3.8 kHz) and moved (7.3 kHz) | 46.0 and 45.4 | 0.005 s (0.002 s and 0.003 s) | 0.2 ms |
+
+- The screen drew its 120 frames a second throughout, none of them later
+  than 10.4 ms after the one before: the window keeps up, and the run keeps
+  up with real time. A picture is drawn for each time the worker tells the
+  window what moved, at most 60 times a second; what is left of the 60 is
+  the timers of the worker, which a machine under load fires late.
+- The first measure of the conveyor drew 43.2 pictures a second: a world
+  that had caught up rested the 8 ms of a board, and was looked at every
+  other time. Resting until the next look, it drew 49.4, at a load average
+  of 19 to 22, when each light was also asked at each picture whether it is
+  seen; the axes drew 48.0 and 44.8 then, the stepper's at most 0.016 s
+  behind.
+- The board worker's bundle is 236,263 bytes with the run of a world, where
+  it was 219,728 at the start of D184, and holds no reader of world files.
+  The world worker's bundle grew by 761 bytes, to 184,754, for `lights`.
 
 ## Limits
 
@@ -1054,16 +1347,22 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
   not modelled. A heater's resistance does not change with its temperature.
 - A trail's path is kept to 0.05 mm, its first 100,000 points; a layer is
   told by a height to a thousandth of a millimetre.
+- In the world view: a control is pressed with the pointer, and the keyboard
+  presses none; a port of a microcontroller other than its first is sent to
+  once it has sent; a light whose part has no `height` is drawn nowhere; and
+  while the world runs, an object whose steps change with the joints is
+  moved by its placement alone.
 
 ## Acceptance criteria
 
-1. A world file with `drives`, `senses`, and `controls` reads, and each error
-   of them is an error of the file at its place: a part not written as an
-   object and a part, an object that is no board, a joint that is no
-   parameter of the file, a joint driven twice, a `per` of 0, a sense with
-   none or two of its forms, a condition without a comparison, an expression
-   that names no parameter, a part sensed twice, an object that is a control
-   twice.
+1. A world file with `drives`, `senses`, `controls`, and `lights` reads, and
+   each error of them is an error of the file at its place: a part not
+   written as an object and a part, an object that is no board, a joint that
+   is no parameter of the file, a joint driven twice, a `per` of 0, a sense
+   with none or two of its forms, a condition without a comparison, an
+   expression that names no parameter, a part sensed twice, an object that
+   is a control twice, an object that shows a light twice; and a run refuses
+   a light whose part is no light.
 2. A board file with each new model reads, with the defaults of the table,
    and each wrong field is an error of the file at the field.
 3. The models alone, worked by hand: a motor with the defaults turns at
@@ -1095,8 +1394,39 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
    and a board without the new models runs as before, byte for byte.
 8. A board with a stepper stepped at 10 kHz, its currents worked out, runs
    faster than real time in Node, and so does a world of two boards.
+9. The runner sets a joint that no drive moves at once, within its range,
+   and works out the senses that read it again; it does not set a joint that
+   a drive moves.
+10. The window's worker, with a microcontroller played by a script and its
+    clock and timers played by a test: a run of a world starts and says its
+    boards, the joints a drive moves, and its numbers; its time follows real
+    time in slices; the window is told only what changed, at most 60 times a
+    second, and the time at least ten times a second; a press of a control by
+    its object moves the joints and a release stops them, the button down for
+    as long as it was held; text reaches the port it is sent to; a joint set
+    by hand moves what senses it; Stop leaves no timer; and what cannot begin
+    is said in the command's words.
+11. The view, without a graphics context: Run is there for a world that can
+    run and not for one that cannot; a frame poses the bodies by the values
+    told, in the next frame; while the world runs, the slider of a joint a
+    drive moves takes no drag and has no Write, and a drag of another sets
+    its joint in the run; a press on a control's body presses its part,
+    selects nothing, draws it darker, and letting go anywhere lets it go; a
+    light told lit is drawn on its faces with its glow, and an object that
+    shows it is drawn lit in its own colour; the serial text
+    shows with its field, and Enter sends the text with a line feed; a
+    finding is a line that selects its board; Stop leaves the preview, which
+    Escape puts back; and a change of the firmware starts the run again, the
+    joints a drive moves back where they stood at Run.
+12. In a window: a conveyor with compiled firmware runs in its view; its
+    start control pressed in 3D moves the belt; the parcel closes the end
+    switch; the firmware stops the motor and lights its lamp, which is drawn
+    lit; and every file keeps its bytes.
+13. In a window, measured: the frames a second and how far the run is
+    behind real time, for a conveyor, a stepper axis stepped at 10 kHz, and
+    an axis on an ATmega2560 that takes G-code over its serial port.
 
-9. A board file with `bodies`, heaters, thermistors, and a fan that cools
+14. A board file with `bodies`, heaters, thermistors, and a fan that cools
    reads, and each error of them is an error of the file at its place: a
    body's `capacity` or `loss` of 0, a field a body does not have, a body
    with the name of a part, a heater without `body`, with all three of
@@ -1104,18 +1434,18 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
    `table` and `beta`, without either, or with a table whose temperatures do
    not rise or whose resistances do not fall, a `body` or a `cools` that is
    no body of the board, `loss` without `cools` and `cools` without `loss`.
-10. A body heated from the air by a heater of a constant power, worked by
+15. A body heated from the air by a heater of a constant power, worked by
     hand: its temperature at each sample is the closed form's to a hundredth
     of a degree, it comes 63% of the way to *T*air + *P* / *G* in *C* / *G*,
     and with its heater off it falls back by the same law; a heater by a
     wave of a share *d* heats it as a heater of *d* times its power does,
     within the ripple of the wave; the energy is *P* times the time on.
-11. A thermistor's reading against its divider worked by hand: 978 at
+16. A thermistor's reading against its divider worked by hand: 978 at
     25 °C, and at the temperatures its body passes through, within one step,
     by its beta and by a table; the circuit is worked out again where its
     resistance moved by more than a thousandth, and not where it moved
     less.
-12. Firmware a compiler wrote for an ATmega328P holds the hot end at a
+17. Firmware a compiler wrote for an ATmega328P holds the hot end at a
     temperature by a simple rule, a MOSFET on its heater switched by what
     its thermistor reads: the body comes to the temperature and stays within
     a few degrees of it, the heater's share of time on is what holding it
@@ -1123,23 +1453,23 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
     larger and the temperature holds; with the thermistor off its body, the
     body runs on past its `most`, which is `too hot`, and the firmware sees
     the air. A heater of 12 V on 24 V is `over rating`.
-13. A trail of a nozzle on three steppers whose firmware draws a square of
+18. A trail of a nozzle on three steppers whose firmware draws a square of
     20 mm at two heights, 0.2 mm apart, feeding while it draws: its length
     is 160 mm, its box the square from 0.2 to 0.4, and its two layers 80 mm
     each; the travel between them, which feeds nothing, is no part of it.
     A trail of a pen while a condition holds is made while it holds.
-14. The same request with heat and trails gives the same report, byte for
+19. The same request with heat and trails gives the same report, byte for
     byte, and a runner advanced in one piece or in many reports the same.
-15. A world without `trails` and a board without bodies run as before, byte
+20. A world without `trails` and a board without bodies run as before, byte
     for byte; a board with bodies checks, pictures, and exports as before.
-16. A board that holds a temperature by its firmware, its currents worked
+21. A board that holds a temperature by its firmware, its currents worked
     out, runs faster than real time in Node, and costs a tenth more at most
     than the same chip and firmware without its heat; a trail costs a
     tenth at most of its world's run.
 
 ## Verification
 
-- Unit tests of the readers: criteria 1 and 2.
+- Unit tests of the readers: criteria 1 and 2, with the lights of D184.
 - Unit tests of the models alone: criterion 3.
 - Unit tests of the run with a microcontroller played by a script: criterion
   4, and a runner advanced in pieces, pressed and sent text between: 6.
@@ -1154,25 +1484,37 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
   board's part may have, the fields of a world file, and the forms of
   `basehalf --world`), which now name the new ones: criterion 7.
 - A measure of the runner: criterion 8, with the numbers in D182.
-- Unit tests of the reader of boards and of worlds: criterion 9, and the
+- A unit test of the runner set by hand: criterion 9.
+- Unit tests of the worker's side of a run of a world, with its clock played
+  (`workbench/basehalf/boards/test/common/basehalfWorldRuns.test.ts`):
+  criterion 10.
+- Tests of the world view with a run service and a scene of the tests
+  (`workbench/basehalf/worlds/test/browser/basehalfWorldViewRun.test.ts`):
+  criterion 11.
+- A step of the smoke's suite `worlds`, `world-runs-and-its-control-is-pressed`,
+  with a conveyor whose firmware the Arduino command line built: criterion
+  12.
+- A hand check in a real window, with screenshots, and its measures in
+  [speed](#speed): criterion 13.
+- Unit tests of the reader of boards and of worlds: criterion 14, and the
   trails' errors.
 - Unit tests of heat with a microcontroller played by a script: the closed
   form, a heater by a wave, a fan that cools, the thermistor's reading by
   its beta and by a table against the divider by hand, how often the
   circuit is worked out again, `too hot` with its time, a heater
-  `over rating`, and a board without its currents: criteria 10 and 11.
+  `over rating`, and a board without its currents: criteria 15 and 16.
 - A test of the command with firmware that `arduino-cli` 1.5.1 compiled
   with the AVR core 1.8.8 from a small sketch, kept as the lines of its HEX
-  file with its source and the compiler's version beside it: criterion 12.
+  file with its source and the compiler's version beside it: criterion 17.
 - Unit tests of the trails with steppers played by a script, a square at
   two heights, a pen, and a trail of a point turned about a hinge; and a
-  test of the command with a sketch that draws the square: criterion 13.
-- A runner advanced in pieces, and the same request twice: criterion 14.
+  test of the command with a sketch that draws the square: criterion 18.
+- A runner advanced in pieces, and the same request twice: criterion 19.
 - The tests of worlds and of boards from before, which pass with no
   expectation changed but those that list what there is (the models a
   board's part may have, the fields of a board file, of a world file, and
-  of the run of `basehalf --board`): criterion 15.
-- A measure of the runner: criterion 16, with the numbers in
+  of the run of `basehalf --board`): criterion 20.
+- A measure of the runner: criterion 21, with the numbers in
   [speed](#speed).
 
 ## Unresolved
@@ -1185,12 +1527,6 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
   drives, from the world's bodies, which have densities.
 - A sense of bodies that touch, which needs the kernel at each moment of a
   run, or at least where a joint crosses a place that a check found.
-- Where the world view reads a world for its run: in the window, which hands
-  the worker the world as read, or in the worker, whose bundle then holds the
-  reader of worlds too, 31 KB more ([speed](#speed)).
-- Whether a run in the view starts its joints where the view's sliders hold
-  them (D181) or where the file has them; this part starts them where the
-  file or the request's `set` has them.
 - The figures of heat in the skill's examples (a hot end's block of 13 J/K
   and 0.065 W/K, a bed of 350 J/K and 1 W/K, a fan's 0.05 W/K) were worked
   out from the masses of their metal and the power that holds such parts
@@ -1203,3 +1539,7 @@ other worktrees' agents kept the machine busy (a load of 16 to 30):
   which firmware that tunes its control by a step of its heater would see.
 - Heat between two bodies, and a body heated by one board and read by
   another, which needs the world to follow a body as it follows a joint.
+- A control pressed by the keyboard, and the shape of a control as it is
+  pressed in, which the file would have to say.
+- While the world runs, the body of an object whose steps change with the
+  joints, which is moved by its place alone.

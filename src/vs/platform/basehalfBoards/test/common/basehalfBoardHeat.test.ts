@@ -13,7 +13,7 @@ import { circuitOf, playedChip } from './basehalfBoardTestPlayed.js';
 import { testFootprints } from './basehalfBoardTestFootprints.js';
 
 /**
- * Heat (docs/specs/world-running.md, "Heat", criteria 9 to 11 and 14): a
+ * Heat (docs/specs/world-running.md, "Heat", criteria 14 to 16 and 19): a
  * heater switched by a MOSFET, the body it heats, the thermistor that reads
  * it, and a fan that cools it, with a microcontroller played by a script,
  * each held to what is worked out by hand.

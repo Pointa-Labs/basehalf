@@ -6,14 +6,13 @@
 import { promises as fs } from 'fs';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BASEHALF_BOARD_CHIP_PINS } from '../../basehalfBoards/common/basehalfBoardCircuit.js';
-import { baseHalfBoardCircuitOf } from '../../basehalfBoards/common/basehalfBoardCircuitOf.js';
 import { readBaseHalfBoardFirmware } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
-import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../../basehalfBoards/common/basehalfBoardRatings.js';
-import { readBaseHalfBoard } from '../../basehalfBoards/common/basehalfBoardReader.js';
+import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST } from '../../basehalfBoards/common/basehalfBoardRatings.js';
 import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST } from '../../basehalfBoards/common/basehalfBoardRun.js';
-import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles, readBaseHalfBoardNetlists } from '../../basehalfBoards/common/basehalfBoardRunFiles.js';
+import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles } from '../../basehalfBoards/common/basehalfBoardRunFiles.js';
 import { BaseHalfWorldRunError, IBaseHalfWorldRunBoard, runBaseHalfWorld } from '../../basehalfBoards/common/basehalfWorldRun.js';
+import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../basehalfBoards/common/basehalfWorldRunBoards.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { baseHalfWorldUsedPath } from '../common/basehalfWorldFiles.js';
 import { isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
@@ -132,31 +131,24 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 			throw new Refused(`${named} is not there or cannot be read.`);
 		}
 		const boardShared = await gatherBaseHalfWorldShared(boardText, boardFile, readText, baseHalfBoardFootprintFileNames(boardText));
-		const read = readBaseHalfBoard(boardText, name => engine.footprint(name), { ...boardShared, set: sharedSet });
+		// The board is read, and what is wrong with it said, in the words the window's worker says too.
+		const read = readBaseHalfWorldRunBoard(object.name, object.board, boardText, name => engine.footprint(name), { ...boardShared, set: sharedSet });
 		if (!read.board) {
-			const first = read.errors[0];
-			throw new Refused(`${named} has an error on line ${first?.line ?? 1}: ${first?.message ?? 'it is no board'}`);
-		}
-		const figures = baseHalfBoardElectricalOf(read.board);
-		if (figures.errors) {
-			throw new Refused(`${named} has an error on line ${figures.errors[0].line}: ${figures.errors[0].message}`);
+			throw new Refused(read.problem);
 		}
 		const folder = dirname(path(boardFile));
 		let firmware: Uint8Array | undefined;
-		const chip = read.board.parts.find(part => part.model?.is === 'chip');
-		if (chip && chip.model?.is === 'chip') {
-			if (chip.model.firmware === undefined) {
-				throw new Refused(`No firmware is named for "${object.name}.${chip.name}": give "firmware" in the model of "${chip.name}" in ${object.board}.`);
-			}
+		const chip = read.chip;
+		if (chip) {
 			let hex: string;
 			try {
-				hex = await fs.readFile(resolve(folder, chip.model.firmware), 'utf8');
+				hex = await fs.readFile(resolve(folder, chip.firmware), 'utf8');
 			} catch (error) {
-				throw new Refused(`The firmware ${chip.model.firmware} of "${object.name}.${chip.name}" cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.`);
+				throw new Refused(`The firmware ${chip.firmware} of "${object.name}.${chip.part}" cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.`);
 			}
 			const bytes = readBaseHalfBoardFirmware(hex);
 			if (!bytes.bytes) {
-				throw new Refused(`The firmware ${chip.model.firmware} of "${object.name}.${chip.name}" ${bytes.problem}.`);
+				throw new Refused(`The firmware ${chip.firmware} of "${object.name}.${chip.part}" ${bytes.problem}.`);
 			}
 			firmware = bytes.bytes;
 		}
@@ -168,11 +160,11 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 				netlistFiles.set(netlist, (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : { why: (error as Error).message });
 			}
 		}
-		const netlists = readBaseHalfBoardNetlists(read.board, netlist => netlistFiles.get(netlist) ?? {});
-		if (!netlists.netlists) {
-			throw new Refused(`"${object.name}": ${netlists.problem}`);
+		const run = baseHalfWorldRunBoardOf(object.name, read.board, firmware, netlist => netlistFiles.get(netlist) ?? {});
+		if (!run.board) {
+			throw new Refused(run.problem);
 		}
-		boards.push({ object: object.name, circuit: baseHalfBoardCircuitOf(read.board), firmware, netlists: netlists.netlists });
+		boards.push(run.board);
 	}
 
 	// What is pressed is a control's object, or a button of a board the world holds.

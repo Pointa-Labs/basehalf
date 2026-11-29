@@ -69,8 +69,9 @@ a world in its view, D182: running a world, its drives, senses, and
 controls, and the models of the actuators, and D183: the ATmega2560 with its
 pins on its TQFP of
 100 pins, its serial ports, and firmware above 128 KB, and how firmware is
-built with the Arduino command line; D185: heat, with the bodies of a
-board, its heaters and thermistors, and fans that cool, and the trail a
+built with the Arduino command line; D184: a world run in its view, its
+controls pressed with the pointer, and `lights`; D185: heat, with the bodies
+of a board, its heaters and thermistors, and fans that cool, and the trail a
 point of an object leaves while a joint feeds; version 22, 2026-11-30,
 D186: the skill is a folder of four files, `SKILL.md` with what every task
 needs and a short section that names `worlds.md`, `boards.md`, and
@@ -447,19 +448,24 @@ motor through a bridge, the motor moving a belt and a parcel on it, and a
 switch at the belt's end, whose world is read by BaseHalf's own reader of
 world files and whose parts by its reader of board files in a test; that a
 joint is a parameter with a `range`, and a parameter without one that a
-drive moves has no ends; that a part off the board is its connector with
-the model of what is at the other end, a stepper's model being on its
-driver, and that a switch is a `button`; the table of the models `motor`,
-`bridge`, `stepper`, `servo`, `mosfet`, `potentiometer`, and `encoder`, with
-their pins and the figures they take where none are given, which were read
-from no datasheet; what each does, the bridge's truth table and the A4988's
-table of microsteps among it; `drives` with `per` and `slips`, what happens
-at a joint's end, and the findings `stalled` and `lost steps`; `senses`
-(`closed`, `wiper`, `cycles`) and `controls`; the `run` form of
-`basehalf --world` with `for`, `press`, `serial`, `set`, `every`, and
-`ambient`; what the report holds, `joints`, `senses`, `presses`, `boards`
-with `actuators`, and `findings`; and what is not modelled. It came with
-version 21 of the text (2026-11-30, D182).
+drive moves has no ends; that a part off the board is its connector with the
+model of what is at the other end, a stepper's model being on its driver,
+and that a switch is a `button`; the table of the models `motor`, `bridge`,
+`stepper`, `servo`, `mosfet`, `potentiometer`, and `encoder`, with their
+pins and the figures they take where none are given, which were read from no
+datasheet; what each does, the bridge's truth table and the A4988's table of
+microsteps among it; `drives` with `per` and `slips`, what happens at a
+joint's end, and the findings `stalled` and `lost steps`; `senses`
+(`closed`, `wiper`, `cycles`), `controls`, and `lights`, an object of the
+world that a board's light lights; that a person runs the world in its view
+from where its joints stand, presses its controls with the pointer, sees a
+board's lights lit on their parts, which a light needs a `height` for, turns
+a joint that no drive moves by its slider, and sends a board a line from the
+field under its serial text (D184); the `run` form of `basehalf --world`
+with `for`, `press`, `serial`, `set`, `every`, and `ambient`; what the
+report holds, `joints`, `senses`, `presses`, `boards` with `actuators`, and
+`findings`; and what is not modelled. It came with version 21 of the text
+(2026-11-30, D182).
 Since D185 it also says: the `bodies` of a board file with `capacity`,
 `loss`, `most`, and `start`, and that none has a figure of its own; a
 `heater` by its `watts` at its `volts`, a `thermistor` by its `ohms` and
@@ -471,7 +477,6 @@ worked out from their masses; the report's `heat` and `too hot`, and that
 holding a temperature is the firmware's; `trails` with `while` as a joint
 that feeds or a condition, and the report's `trails`; and the run's limit of
 600 s. Its fragments of JSON are read by BaseHalf's readers in a test.
-
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by
