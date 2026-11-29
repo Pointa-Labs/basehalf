@@ -169,6 +169,8 @@ export interface IBaseHalfWorldObject {
 	readonly path: string;
 	/** `#rrggbb` in lower case, or nothing for the colour BaseHalf gives it. */
 	readonly color: string | undefined;
+	/** What a cubic centimetre of the object weighs, in grams, where the file says it. */
+	readonly density?: number;
 	/** The point the body is moved to after it is turned. */
 	readonly at: BaseHalfWorldVec3;
 	/** Degrees about the fixed axes x, then y, then z, about the origin. */

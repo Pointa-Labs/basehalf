@@ -27,6 +27,8 @@ export interface IBaseHalfWorldStepResult {
 export interface IBaseHalfWorldBuiltObject {
 	readonly name: string;
 	readonly color: string | undefined;
+	/** What a cubic centimetre of the object weighs, in grams, where a file says it. */
+	readonly density?: number;
 	/** The file and the object this object was taken from, for one that names a file. */
 	readonly from?: { readonly file: string; readonly object: string };
 	/** The board file this object is, for one that is a board (docs/specs/worlds.md, "A board in a world"). */
@@ -104,6 +106,7 @@ interface IResolved {
 	/** The placements from the object that has the steps outwards to the object of the world. */
 	readonly placements: readonly IPlacement[];
 	readonly color: string | undefined;
+	readonly density: number | undefined;
 	readonly from: { readonly file: string; readonly object: string } | undefined;
 	/** The board file whose solid the steps make, or nothing. */
 	readonly board: string | undefined;
@@ -592,10 +595,10 @@ export class BaseHalfWorldBuilder {
 				throw new ObjectError(problemOf(object.board, found?.problem ?? BASEHALF_WORLD_FILE_NOT_THERE));
 			}
 			// The bodies are kept by the board file, so that every object that is this board shares them.
-			return { shape: `${file}\n board`, steps: found.steps, placements: placement, color: object.color ?? BASEHALF_WORLD_BOARD_COLOR, from: undefined, board: file };
+			return { shape: `${file}\n board`, steps: found.steps, placements: placement, color: object.color ?? BASEHALF_WORLD_BOARD_COLOR, density: object.density, from: undefined, board: file };
 		}
 		if (!object.source) {
-			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: placement, color: object.color, from: undefined, board: undefined };
+			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: placement, color: object.color, density: object.density, from: undefined, board: undefined };
 		}
 		const file = baseHalfWorldUsedPath(path, object.source.file);
 		const name = (which: string) => which.slice(which.lastIndexOf('/') + 1);
@@ -620,6 +623,8 @@ export class BaseHalfWorldBuilder {
 			steps: inner.steps,
 			placements: [...inner.placements, ...placement],
 			color: object.color ?? inner.color,
+			// A part weighs what its own file says, unless the world that uses it says otherwise.
+			density: object.density ?? inner.density,
 			from: inner.from ?? { file, object: taken.name },
 			board: inner.board
 		};
@@ -667,10 +672,11 @@ export class BaseHalfWorldBuilder {
 		}
 
 		const from = { ...(resolved.from ? { from: resolved.from } : {}), ...(resolved.board !== undefined ? { board: resolved.board } : {}) };
+		const weighs = resolved.density !== undefined ? { density: resolved.density } : {};
 		const last = shape.stages[shape.stages.length - 1];
 		if (!last) {
 			this.release(name);
-			return { name, color: resolved.color, ...from, steps, body: undefined, faces: [], faceNames: [], bounds: undefined };
+			return { name, color: resolved.color, ...weighs, ...from, steps, body: undefined, faces: [], faceNames: [], bounds: undefined };
 		}
 		const placements = resolved.placements.filter(stands);
 		const key = JSON.stringify([resolved.shape, keys.slice(0, shape.stages.length), placements]);
@@ -683,7 +689,7 @@ export class BaseHalfWorldBuilder {
 		// A face that a step with a colour of its own made has that colour: the parts on a board.
 		const tinted = new Map(resolved.steps.flatMap(step => isBaseHalfWorldMaker(step) && step.color ? [[step.name, step.color] as const] : []));
 		const faceColors = tinted.size > 0 ? { faceColors: placed.names.map(names => tinted.get(names[0].step)) } : {};
-		return { name, color: resolved.color, ...from, steps, body: placed.body, faces: placed.names.map(names => names[0]), faceNames: placed.names, bounds: placed.bounds, ...faceColors };
+		return { name, color: resolved.color, ...weighs, ...from, steps, body: placed.body, faces: placed.names.map(names => names[0]), faceNames: placed.names, bounds: placed.bounds, ...faceColors };
 	}
 
 	/** The body where the object stands: the last stage's own when the object is neither turned nor moved. */
@@ -1173,6 +1179,8 @@ export interface IBaseHalfWorldReport {
 	readonly ok: boolean;
 	readonly objects: readonly object[];
 	readonly interferences: readonly IBaseHalfWorldInterference[];
+	/** What the objects that have a density weigh together, in grams, the middle of their mass, and the objects that have none. */
+	readonly mass?: { readonly grams: number; readonly centre: readonly number[]; readonly unweighed?: readonly string[] };
 	/** The pairs that come nearer than was asked, when it was asked. */
 	readonly near?: readonly IBaseHalfWorldNear[];
 	/** The distances that were asked for, each with the two points it lies between. */
@@ -1196,6 +1204,36 @@ export interface IBaseHalfWorldReportOptions {
 /** The most thin walls of one object a report lists. */
 const THIN_MOST = 20;
 
+/**
+ * What the world weighs, where a file says what an object's stuff weighs
+ * (docs/specs/worlds.md, "What a world weighs"): the grams of the objects
+ * that have a density, the middle of their mass together, and the objects
+ * that have none.
+ */
+export function baseHalfWorldMass(build: IBaseHalfWorldBuild, builder: BaseHalfWorldBuilder, round: (value: number) => number = value => Math.round(value * 1e4) / 1e4 + 0): { readonly mass?: { readonly grams: number; readonly centre: readonly number[]; readonly unweighed?: readonly string[] } } {
+	let grams = 0;
+	const moment = [0, 0, 0];
+	const unweighed: string[] = [];
+	let weighed = 0;
+	for (const object of build.objects) {
+		const measure = object.bounds?.closed ? builder.measure(object) : undefined;
+		if (!measure || object.density === undefined) {
+			unweighed.push(object.name);
+			continue;
+		}
+		const mass = measure.volume * object.density / 1000;
+		weighed++;
+		grams += mass;
+		for (let axis = 0; axis < 3; axis++) {
+			moment[axis] += mass * measure.centre[axis];
+		}
+	}
+	if (weighed === 0 || grams <= 0) {
+		return {};
+	}
+	return { mass: { grams: round(grams), centre: moment.map(each => round(each / grams)), ...(unweighed.length > 0 ? { unweighed } : {}) } };
+}
+
 /** The report of a build, with the measures of each body and the objects that share space. */
 export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHalfWorldBuilder, options: IBaseHalfWorldReportOptions = {}): IBaseHalfWorldReport {
 	const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
@@ -1217,6 +1255,9 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 				...(object.bounds && measure ? {
 					volume: measured(measure.volume),
 					area: measured(measure.area),
+					// The middle of its mass, and what it weighs where a file says what its stuff weighs.
+					...(object.bounds.closed ? { centre: measure.centre.map(round) } : {}),
+					...(object.bounds.closed && object.density !== undefined ? { mass: round(measure.volume * object.density / 1000) } : {}),
 					box: { min: object.bounds.min.map(round), max: object.bounds.max.map(round) },
 					faces: object.faces.length,
 					closed: object.bounds.closed,
@@ -1236,6 +1277,7 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 			};
 		}),
 		interferences,
+		...baseHalfWorldMass(build, builder, round),
 		...(options.thin !== undefined ? {
 			thin: build.objects.flatMap(object => {
 				const walls = object.body !== undefined ? builder.thin(object, options.thin!) : [];

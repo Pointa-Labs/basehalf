@@ -15,7 +15,7 @@ import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
  */
 
 /** The version of the module's operations that this code calls. */
-export const BASEHALF_WORLD_KERNEL_VERSION = 5;
+export const BASEHALF_WORLD_KERNEL_VERSION = 6;
 
 /** The operations the module exports, by the names of the header without `bh_`'s underscore before them. */
 interface IKernelExports {
@@ -323,8 +323,8 @@ export class BaseHalfWorldKernelModule implements IBaseHalfWorldKernel {
 		if (this.module.bh_measure(body, accuracy) < 0) {
 			this.fail();
 		}
-		const values = this.doubles(2);
-		return { volume: values[0], area: values[1] };
+		const values = this.doubles(5);
+		return { volume: values[0], area: values[1], centre: [values[2], values[3], values[4]] };
 	}
 
 	shared(body: BaseHalfWorldBody, other: BaseHalfWorldBody, accuracy: number): number {

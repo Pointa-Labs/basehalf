@@ -71,7 +71,7 @@ suite('BaseHalf worlds: the engine builds a world (D161)', function () {
 			ok: true,
 			objects: [{
 				name: 'shell', steps: ALL_BUILT.map(text => ({ name: text.split(':')[0], state: 'built' })),
-				volume: 0, area: 0, box: { min: [-50, -35, 0], max: [50, 35, 30] }, faces: 63, closed: true, pieces: 1
+				volume: 0, area: 0, centre: [-0.081, 0.0565, 9.764], box: { min: [-50, -35, 0], max: [50, 35, 30] }, faces: 63, closed: true, pieces: 1
 			}],
 			interferences: []
 		});

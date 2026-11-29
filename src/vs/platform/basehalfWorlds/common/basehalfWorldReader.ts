@@ -247,7 +247,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board']);
+		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board']);
 		if (!fields) {
 			return undefined;
 		}
@@ -343,7 +343,9 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (this.errors.length > before || name === undefined || !at || !rotate) {
 			return undefined;
 		}
-		return { name, line: this.lineAt(node.offset), path, color, at, rotate, turns, steps, source, board };
+		// What a cubic centimetre of it weighs, in grams: 1.24 for a printed part, 2.7 for aluminium.
+		const density = fields.has('density') ? this.positive(fields, 'density', path, node) : undefined;
+		return { name, line: this.lineAt(node.offset), path, color, ...density !== undefined ? { density } : {}, at, rotate, turns, steps, source, board };
 	}
 
 	// --- steps

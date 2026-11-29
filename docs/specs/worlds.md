@@ -687,6 +687,26 @@ does not say the gap is there.
   that names nothing is refused in words. With `vary`, every pose has its
   `gaps`.
 
+## What a world weighs
+
+- An object may have `density`: what a cubic centimetre of it weighs, in
+  grams: 1.24 for a printed part of the usual plastic, 2.7 for aluminium,
+  7.85 for steel, 1.85 for a bare board. An object taken from a file
+  weighs what that file says, unless the world that uses it says
+  otherwise.
+- The report of a check gives each object that is a closed solid its
+  `centre`, the middle of its mass for a body of one stuff, where the
+  object stands in the world, and, with a density, its `mass` in grams.
+- A world with a density on some object has `mass` in its report: the
+  `grams` of the objects that have one together, the `centre` of their
+  mass together, and `unweighed`, the objects that have none. So what a
+  product weighs, and whether it stands on its feet or tips, is read from
+  a check. With `vary` the pose of each value has the `mass` of the world
+  as it stands there.
+- A board in a world weighs by its `density` as one stuff, parts and all:
+  for a board that matters to the balance, the weight of its heavy parts
+  is given by objects of their own.
+
 ## How thin a body is
 
 A part that is printed or moulded has walls that the process can make. A

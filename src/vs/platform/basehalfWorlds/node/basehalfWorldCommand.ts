@@ -8,7 +8,7 @@ import { deflateSync } from 'zlib';
 import { isAbsolute, resolve } from '../../../base/common/path.js';
 import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
-import { BaseHalfWorldBuilder, BaseHalfWorldGapError, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
+import { BaseHalfWorldBuilder, BaseHalfWorldGapError, baseHalfWorldMass, baseHalfWorldReport, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
 import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, IBaseHalfWorld, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
@@ -334,6 +334,8 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				everywhere = everywhere && ok;
 				poses.push({
 					[vary.name]: value, ok, interferences,
+					// The middle of the world's mass moves with a part that moves.
+					...baseHalfWorldMass(pose, builder),
 					...(request.near !== undefined ? { near: builder.near(pose, request.near).map(pair => ({ a: pair.a, b: pair.b, distance: Math.round(pair.distance * 1e4) / 1e4 })) } : {}),
 					// A gap is measured where the pose has both things; one that has not is left out of that pose.
 					...(request.gaps ? {

@@ -254,11 +254,12 @@ int bh_measure(int body, double accuracy)
 		const char* hint = "its sums may not settle at this accuracy, and a coarser one, such as 1e-6, may be reached";
 		const Body& from = bodyOf(body);
 		double volume = 0, area = 0;
+		// The middle of the body's mass, for a body of one density: only a closed solid has one.
+		SmPoint3d centre(0, 0, 0);
 		if (isClosed(from.brep))
 		{
-			// One pass over the faces gives both; the other numbers it gives are not asked for.
+			// One pass over the faces gives all three; the other numbers it gives are not asked for.
 			double mass = 0;
-			SmPoint3d centre;
 			SmVector3d moments, products;
 			check(SmApiBrepComputeMassProperties(from.brep, accuracy, 1.0, SmPoint3d(0, 0, 0), area, volume, mass, centre, moments, products), "SmApiBrepComputeMassProperties", hint);
 		}
@@ -267,7 +268,7 @@ int bh_measure(int body, double accuracy)
 			// Only a closed solid holds a volume; the area is that of every face.
 			check(SmApiBrepComputeArea(from.brep, accuracy, area), "SmApiBrepComputeArea", hint);
 		}
-		doubles() = { volume, area };
+		doubles() = { volume, area, centre.x, centre.y, centre.z };
 		return 0;
 	});
 }

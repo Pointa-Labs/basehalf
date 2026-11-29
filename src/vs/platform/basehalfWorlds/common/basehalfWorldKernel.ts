@@ -80,6 +80,8 @@ export interface IBaseHalfWorldDistance {
 export interface IBaseHalfWorldMeasure {
 	readonly volume: number;
 	readonly area: number;
+	/** The middle of the body's mass, for a body of one density; the origin for a body that is no closed solid. */
+	readonly centre: BaseHalfWorldVec3;
 }
 
 /** The least distance between some faces of one body and some of another, and the point of each where they are that near. */

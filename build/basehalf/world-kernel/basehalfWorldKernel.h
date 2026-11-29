@@ -88,8 +88,9 @@ int bh_edge_near(int body, double x, double y, double z);
 // the body, 1 for a closed solid or 0, and the count of pieces the body is in:
 // the spaces it fills that do not touch. This is cheap.
 int bh_bounds(int body);
-// Answers with 2 numbers: the volume and the surface area, each to the relative
-// accuracy asked for (such as 1e-8). The finer, the longer it takes: at 1e-9 the
+// Answers with 5 numbers: the volume and the surface area, each to the relative
+// accuracy asked for (such as 1e-8), and the middle of the body's mass as x, y,
+// and z, which is 0, 0, 0 for a body that is no closed solid. The finer, the longer it takes: at 1e-9 the
 // measured part takes several hundred milliseconds, at 1e-6 a few tens.
 int bh_measure(int body, double accuracy);
 
