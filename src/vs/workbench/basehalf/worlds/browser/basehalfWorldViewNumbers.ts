@@ -15,8 +15,13 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { setBaseHalfHover } from '../../ui/browser/basehalfHover.js';
 import { IBaseHalfWorldNumbersField, IBaseHalfWorldNumbersRow, IBaseHalfWorldNumbersSection } from '../common/basehalfWorldNumbers.js';
 
-/** Whether the panel of numbers is shown, as the user left it. */
+/** Whether the panel is shown, as the user left it. */
 const NUMBERS_SHOWN_KEY = 'basehalf.world.numbers';
+
+/** How wide the panel is, in pixels (docs/specs/worlds.md, "Changing a world by hand"). */
+export const BASEHALF_WORLD_PANEL_WIDTH = 288;
+/** From this width of the view on, the panel stands beside the world; in a narrower view it lies over it, as the reader's panels do. */
+export const BASEHALF_WORLD_PANEL_BESIDE_FROM = 900;
 
 /** What became of a text that was typed into a field: what the file now has there, or why nothing was written. */
 export type BaseHalfWorldNumberWritten =
@@ -34,6 +39,8 @@ export interface IBaseHalfWorldViewNumbersTarget {
 	redo(): void;
 	/** The panel was shown or hidden by its button. */
 	shownChanged(shown: boolean): void;
+	/** The element that stands under the row of a joint: its slider and what goes with it (docs/specs/worlds.md, "Joints in the view"). */
+	jointElement(name: string): HTMLElement | undefined;
 }
 
 /**
@@ -239,16 +246,20 @@ function arrange(parent: HTMLElement, children: readonly HTMLElement[], first: n
 }
 
 /**
- * The panel of numbers of the world view (docs/specs/worlds.md, "Changing a
- * world by hand"): the parameters of the world, where the selected object
- * stands, and the numbers of the step that made the selected face, each a
- * field that writes into the file. It lies over the right of the world and
- * scrolls by itself. A button in Card Detail's header shows and hides it,
+ * The panel of the world view (docs/specs/worlds.md, "Changing a world by
+ * hand"): at its top the objects and the section (`head`, which the part that
+ * looks inside fills, "Looking inside"), then the parameters of the world, a
+ * joint's slider under its field, where the selected object stands, and the
+ * numbers of the step that made the selected face, each a field that writes
+ * into the file. It stands at the right of the view, as tall as the view,
+ * and scrolls by itself. A button in Card Detail's header shows and hides it,
  * and the choice is remembered.
  */
 export class BaseHalfWorldViewNumbers extends Disposable {
 
 	readonly element: HTMLElement;
+	/** The top of the panel, above its numbers: the objects of the world and the section. */
+	readonly head: HTMLElement;
 	private readonly notice: HTMLElement;
 	private readonly sections: HTMLElement;
 	private readonly quiet: HTMLElement;
@@ -269,10 +280,11 @@ export class BaseHalfWorldViewNumbers extends Disposable {
 		this.wanted = storageService.getBoolean(NUMBERS_SHOWN_KEY, StorageScope.PROFILE, true);
 		this.element = append(parent, $('.basehalf-world-view-numbers'));
 		this.element.setAttribute('role', 'group');
-		this.element.setAttribute('aria-label', localize('basehalf.world.numbers', "Numbers"));
+		this.element.setAttribute('aria-label', localize('basehalf.world.panel', "Panel"));
 		this.element.setAttribute('data-testid', 'world-numbers');
 		this.notice = append(this.element, $('.basehalf-world-view-numbers-notice.hidden'));
 		this.notice.setAttribute('role', 'alert');
+		this.head = append(this.element, $('.basehalf-world-view-panel-head'));
 		this.sections = append(this.element, $('.basehalf-world-view-numbers-sections'));
 		this.quiet = append(this.element, $('.basehalf-world-view-numbers-quiet.hidden'));
 		// A wheel over the panel scrolls the panel. A press beside its fields leaves the keyboard where it is: on the world, or in a field.
@@ -283,7 +295,7 @@ export class BaseHalfWorldViewNumbers extends Disposable {
 			}
 		}));
 		if (actions) {
-			const button = this.button = append(actions, $<HTMLButtonElement>('button.basehalf-card-detail-reader-button.basehalf-world-view-numbers-button.codicon.codicon-symbol-numeric'));
+			const button = this.button = append(actions, $<HTMLButtonElement>('button.basehalf-card-detail-reader-button.basehalf-world-view-numbers-button.codicon.codicon-layout-sidebar-right'));
 			button.type = 'button';
 			button.setAttribute('data-testid', 'world-numbers-button');
 			// The press leaves the keyboard where it is.
@@ -418,6 +430,11 @@ export class BaseHalfWorldViewNumbers extends Disposable {
 					shown.fields.get(`${field.file}:${field.place}`)?.update(field);
 				}
 			}
+			// A joint's slider stands under the row of its field.
+			const joint = row.joint !== undefined ? this.target.jointElement(row.joint) : undefined;
+			if (joint && joint.parentElement !== shown.element) {
+				shown.element.appendChild(joint);
+			}
 			shown.name.textContent = row.name;
 			kept.add(row.name);
 			elements.push(shown.element);
@@ -459,7 +476,7 @@ export class BaseHalfWorldViewNumbers extends Disposable {
 		this.element.classList.toggle('hidden', !this.shown);
 		const button = this.button;
 		if (button) {
-			const label = this.wanted ? localize('basehalf.world.numbers.hide', "Hide Numbers") : localize('basehalf.world.numbers.show', "Show Numbers");
+			const label = this.wanted ? localize('basehalf.world.panel.hide', "Hide Panel") : localize('basehalf.world.panel.show', "Show Panel");
 			setBaseHalfHover(button, label);
 			button.setAttribute('aria-label', label);
 			button.setAttribute('aria-pressed', String(this.wanted));

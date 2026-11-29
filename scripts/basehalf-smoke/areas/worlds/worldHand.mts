@@ -207,11 +207,11 @@ export async function assertWorldNumbersChangeAParameter(page) {
 	}
 	const button = page.locator('.basehalf-card-detail.visible [data-testid="world-numbers-button"]');
 	const said = await button.evaluate(element => ({ pressed: element.getAttribute('aria-pressed'), label: element.getAttribute('aria-label'), hover: element.getAttribute('data-basehalf-hover'), title: element.hasAttribute('title') }));
-	if (said.pressed !== 'true' || said.label !== 'Hide Numbers' || said.hover !== 'Hide Numbers' || said.title) {
+	if (said.pressed !== 'true' || said.label !== 'Hide Panel' || said.hover !== 'Hide Panel' || said.title) {
 		throw new Error(`The button of the header says that the panel is shown, in BaseHalf's own hover: ${JSON.stringify(said)}`);
 	}
 
-	// The panel lies over the world and does not move it: hidden and shown again, the look is the same.
+	// The world keeps its look when the panel comes and goes: hidden and shown again, the look is the same.
 	await button.click();
 	await drawn(page);
 	const hidden = await readView(page);

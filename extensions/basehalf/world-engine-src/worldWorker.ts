@@ -6,7 +6,9 @@
 // The worker of the window that builds worlds (Worlds, "Limits"). It runs the
 // engine in this thread, so that building never holds up the window, and it
 // keeps the bodies of each world it was asked for, so that a changed world is
-// built again from its first changed step. A board that a world names is read
+// built again from its first changed step. It also checks a world along each
+// of its joints for the view, giving way to the view's builds between each
+// two of its own (Worlds, "Joints in the view"). A board that a world names is read
 // here, with the library of footprints: the libraries of boards are loaded
 // for the first world that names a board, and not before (Worlds, "A board in
 // a world"). What a build and a forgotten key do is in
@@ -46,7 +48,10 @@ function loadBoardEngine(): Promise<IBaseHalfBoardEngine> {
 const builds = new BaseHalfWorldWorkerBuilds({
 	createBuilder: () => new BaseHalfWorldBuilder(kernel!),
 	loadBoardEngine,
-	now: () => performance.now()
+	now: () => performance.now(),
+	// A check of a joint waits here between each two of its builds, so that a message of the window, as a build
+	// of the view, is taken in between (Worlds, "Joints in the view").
+	giveWay: () => new Promise(resolve => setTimeout(resolve, 0))
 });
 
 scope.onmessage = event => {
@@ -67,6 +72,12 @@ scope.onmessage = event => {
 			return;
 		case 'basehalf.world.build':
 			void builds.build(request).then(({ reply, transfer }) => scope.postMessage(reply, transfer));
+			return;
+		case 'basehalf.world.check':
+			void builds.check(request, reply => scope.postMessage(reply));
+			return;
+		case 'basehalf.world.stopCheck':
+			builds.stopCheck(request.key);
 			return;
 	}
 };

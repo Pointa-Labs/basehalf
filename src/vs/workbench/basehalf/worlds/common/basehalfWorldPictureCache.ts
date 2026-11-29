@@ -29,14 +29,15 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * booleans keep a curve that leaves a hole of a face (D174). 8: a board in a
  * world has the leads of its parts under it (D176). 9: a hole may be made by
  * what goes in it, an object may be a fastener by its standard, and a screw
- * in a thread of its own shares no space with it (D178).
+ * in a thread of its own shares no space with it (D178). 10: a parameter may
+ * be written with a range, which made the file an error before (D181).
  *
  * A BaseHalf that is installed tells its entries from another's by its
  * commit, which is part of the version. One run from its source has no
  * commit: there this number is raised when the reader or the engine comes
  * to say something else of a file.
  */
-const PICTURE_FORMAT = 9;
+const PICTURE_FORMAT = 10;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the

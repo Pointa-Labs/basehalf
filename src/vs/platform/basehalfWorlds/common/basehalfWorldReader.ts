@@ -112,7 +112,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (this.errors.length > 0) {
 			return { errors: this.errors };
 		}
-		return { world: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, objects } };
+		return { world: { parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, ...this.ranges.size > 0 ? { ranges: this.ranges } : {}, objects } };
 	}
 
 	private vec3(node: Node, path: string): BaseHalfWorldVec3 | undefined {

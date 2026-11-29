@@ -8,13 +8,20 @@
 // when a world view first opens. Keep this list explicit: the view uses only
 // these names, and every name more is weight in the bundle.
 export {
+	AlwaysStencilFunc,
 	BufferAttribute,
 	BufferGeometry,
 	DoubleSide,
+	InvertStencilOp,
+	KeepStencilOp,
 	Mesh,
+	NotEqualStencilFunc,
 	OrthographicCamera,
+	Plane,
+	ReplaceStencilOp,
 	Scene,
 	ShaderMaterial,
+	Vector3,
 	WebGLRenderer,
 } from 'three';
 // A line of WebGL is one device pixel wide whatever is asked of it. These

@@ -122,10 +122,14 @@ function spanOf(positions: readonly Float32Array[], axes: IBaseHalfWorldLookAxes
  * the card fits them: what they span to the right and up fills the same
  * share of the frame, and its middle is the middle of the view. `positions`
  * are the corners of the bodies, three numbers each. Nothing is returned for
- * no points and for a view without room.
+ * no points and for a view without room. `room` is how much of the view's
+ * width, from its left, the points are fitted to, where a panel lies over
+ * the rest (docs/specs/worlds.md, "Changing a world by hand"): their middle
+ * is then the middle of that room.
  */
-export function fitBaseHalfWorldLook(direction: IBaseHalfWorldDirection, positions: readonly Float32Array[], size: IBaseHalfWorldViewSize): IBaseHalfWorldLook | undefined {
-	if (!(size.width > 0) || !(size.height > 0)) {
+export function fitBaseHalfWorldLook(direction: IBaseHalfWorldDirection, positions: readonly Float32Array[], size: IBaseHalfWorldViewSize, room = size.width): IBaseHalfWorldLook | undefined {
+	const width = Math.min(room, size.width);
+	if (!(width > 0) || !(size.height > 0)) {
 		return undefined;
 	}
 	const axes = baseHalfWorldLookAxes(direction);
@@ -135,9 +139,11 @@ export function fitBaseHalfWorldLook(direction: IBaseHalfWorldDirection, positio
 	}
 	const spanX = Math.max(span.max[0] - span.min[0], 1e-9);
 	const spanY = Math.max(span.max[1] - span.min[1], 1e-9);
-	const scale = Math.min(size.width * BASEHALF_WORLD_PICTURE_FILL / spanX, size.height * BASEHALF_WORLD_PICTURE_FILL / spanY);
+	const scale = Math.min(width * BASEHALF_WORLD_PICTURE_FILL / spanX, size.height * BASEHALF_WORLD_PICTURE_FILL / spanY);
 	const middle = [(span.min[0] + span.max[0]) / 2, (span.min[1] + span.max[1]) / 2, (span.min[2] + span.max[2]) / 2];
-	const center = add(add(add([0, 0, 0], axes.right, middle[0]), axes.up, middle[1]), axes.toEye, middle[2]);
+	// The middle of the view lies that far to the right of the middle of the room.
+	const beyond = (size.width - width) / 2 / scale;
+	const center = add(add(add([0, 0, 0], axes.right, middle[0] + beyond), axes.up, middle[1]), axes.toEye, middle[2]);
 	return { turn: direction.turn, tilt: direction.tilt, center, scale };
 }
 

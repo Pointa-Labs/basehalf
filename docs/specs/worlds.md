@@ -10,11 +10,14 @@ engine and the command, 2026-11-29; what lies between the poses of a
 them is open, 2026-11-29; every pair that moves searched between the poses,
 the part of a board named where it meets another object, and the leads of
 a part under the board, 2026-11-29; holes by what goes in them, and screws,
-nuts, washers, and standoffs by their standards, 2026-11-29)
+nuts, washers, and standoffs by their standards, 2026-11-29; looking inside
+a world, joints moved in the view without writing the file, and what the
+checks found along a joint, 2026-11-30)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
-[D178](../decisions.md#d178--a-hole-is-made-by-what-goes-in-it-and-a-screw-nut-washer-or-standoff-is-an-object-by-its-standard-new-2026-11-29)
+[D178](../decisions.md#d178--a-hole-is-made-by-what-goes-in-it-and-a-screw-nut-washer-or-standoff-is-an-object-by-its-standard-new-2026-11-29),
+[D181](../decisions.md#d181--a-person-looks-inside-a-world-moves-its-joints-without-writing-the-file-and-sees-on-the-joint-what-the-checks-found-along-the-way-new-2026-11-30)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -164,6 +167,17 @@ it means to change.
   number or as an expression in a string: parameters, numbers, `+ - * /`,
   parentheses, and `min`, `max`, `abs`, `sqrt`, `sin`, `cos`, `tan` (of
   degrees), and `pi`. A parameter may use parameters named before it.
+- A parameter may be written `{ "value": 0, "range": [0, 120] }`: its value
+  is `value`, a number or an expression, and `range` is the lowest and the
+  highest value it is meant to take, the lowest first, each a number or an
+  expression of the parameters named before it. A parameter with a range is
+  a joint, one that moves parts ([joints in the view](#joints-in-the-view)),
+  and `vary` takes its range ([parts that move](#parts-that-move)). The value
+  lies within its range, both ends with it. A `range` that is not two
+  values, the lowest first and the two not the same, a value outside its
+  range, a missing `value`, and another field are errors of the file at
+  their place, in words that say what is written there; the error of a value
+  outside its range says the value and the range.
 - `objects` is the list of objects, drawn and reported in this order. Names
   are unique in the file; a name is letters, digits, `-`, and `_`, starting
   with a letter.
@@ -596,7 +610,7 @@ has them stand.
 ```json
 {
   "world": 1,
-  "parameters": { "open": 0 },
+  "parameters": { "open": { "value": 0, "range": [0, 110] } },
   "objects": [
     { "name": "base", "file": "base.world.json" },
     { "name": "lid", "file": "lid.world.json", "at": [0, 0, 30],
@@ -611,7 +625,9 @@ has them stand.
   eye at the line's own end. That line is a hinge. `turn` may be a list of
   turns, which are done in order. What slides is moved by `at`, written
   with a parameter.
-- A parameter is what moves the parts: `open` above. The file has the
+- A parameter is what moves the parts: `open` above. Its `range` says how
+  far it moves, and makes it a joint, which the view moves without writing
+  the file ([joints in the view](#joints-in-the-view)). The file has the
   parts stand at one value, and the command builds the world at others
   without changing the file:
   - `"set": { "open": 60 }` goes with `check`, `picture`, and `export`:
@@ -636,11 +652,21 @@ has them stand.
     poses ([between the poses](#between-the-poses)). `steps` is from 2 to
     200, and 11 when it is left out. A parameter named `steps` or `within`
     is not varied: those are fields of `vary`.
+  - `"vary": "open"`, the name of a parameter alone, varies it over the
+    `range` the file gives it, with 11 poses and the `within` that `vary`
+    takes when it is left out. A parameter of the file without a range is
+    refused in words that say to give it one or to give the two values.
+    The range is that of a parameter of the file that is checked, and not
+    of a file it shares sizes with.
+  - A value of `set` or of `vary` may lie outside a parameter's range: the
+    range says what the parameter is meant to take, and a check may ask
+    beyond it.
 - A body that does not change between two poses is not built again: a
   pose costs what its placements and its checks cost.
-- The view and the card show the world as the file has it. Changing the
-  parameter in the panel of numbers moves the part, as every change of a
-  parameter does.
+- The card shows the world as the file has it, and so does the view until
+  a joint is moved in it ([joints in the view](#joints-in-the-view)).
+  Changing the parameter's number in the panel writes it, as every change
+  of a parameter does.
 
 ### Between the poses
 
@@ -1411,7 +1437,8 @@ besides Source.
 
 - **Opening.** The view opens on the look of the card's picture: from the
   front, the right, and above, parallel, with the bodies fitted to the
-  view. So the card and the view it opens into show the same thing.
+  room the panel leaves ([where the panel is](#changing-a-world-by-hand)).
+  So the card and the view it opens into show the same thing.
 - **Looking.** A drag with the main button turns the world about what is
   in the middle of the view: the body there, or else the middle of the
   bodies. The world stays upright (`z` stays up in the view): a drag to the
@@ -1429,7 +1456,8 @@ besides Source.
   has its zoom, the view has Zoom Out, the zoom, Zoom In, and Fit. The zoom
   reads as a share of the size at which the world last fitted the view,
   from 5% to 20,000%. Fit fits the world from the direction it is seen
-  from.
+  from: the objects that are not hidden, where they are shown, in the room
+  the panel leaves.
 - **Drawing.** A body is lit as on its card: by a light that follows the
   eye, with light from everywhere under it, so that no face is black; a
   round face is smooth and the line between two faces sharp. Edges are
@@ -1445,15 +1473,22 @@ besides Source.
   pieces is selected with every piece of its name. A click on nothing
   selects the world. Escape clears a selection, and with no selection it
   closes Card Detail. Which face lies under the pointer is worked out in
-  the window, from the triangles the view draws.
+  the window, from the triangles the view draws, where the view draws them.
+  A click passes what is hidden, what is seen through, and what a section
+  takes away, and a click on the face a section cut selects its object
+  ([looking inside](#looking-inside)).
 - **What agents see.** The selection is recorded for agents as a part of a
   world ([the selection agents can see](selection-for-agents.md)):
   `selected: "world"` with the file's `path`, and, while a face is selected,
   `object`, `step`, `face` (its name), and `point` (where the click hit, in
   the world's millimetres, to 0.001). While an object is selected by a line
-  of what did not build, `object` alone. An object taken from another
-  world file has `file` after `object`, in both cases
-  ([objects from other files](#objects-from-other-files)).
+  of what did not build, by its row in the panel, or by a click on a face a
+  section cut, `object` alone. An object taken from another world file has
+  `file` after `object`, in both cases
+  ([objects from other files](#objects-from-other-files)). While a joint is
+  moved in the view, `point` is where the click met the face, moved back
+  with its object to where the file has it: the record is of the file
+  ([joints in the view](#joints-in-the-view)).
 - **Changes of the file.** When the file changes on disk, the view builds
   again and keeps the direction and the zoom of the look. A selected face
   stays selected while a face of its name is left on its object. A change
@@ -1501,9 +1536,10 @@ BaseHalf writes that value and leaves every other character of the file as
 it is, its comments and its layout too. The world is then built from the
 file, as after any change of it: there is no second state beside the file.
 
-- **The numbers.** The world view has a panel of numbers at its right, which
-  a button of Card Detail's header shows and hides; the view remembers which
-  for the window. The panel shows, from the top:
+- **The numbers.** The world view has a panel at its right, which a button
+  of Card Detail's header shows and hides; the view remembers which for the
+  window. The panel shows, from the top, the objects of the world and the
+  section ([looking inside](#looking-inside)), and then its numbers:
   - the parameters the world takes from the files it shares sizes with
     ([sizes that files share](#sizes-that-files-share)), each with its
     name: those of one file together, under the path of that file from
@@ -1523,13 +1559,18 @@ file, as after any change of it: there is no second state beside the file.
   world reaches that file through another: a change there is a change of
   that file, and so of every file that shares it.
 - **Where the panel is.** The panel is shown when a world first opens. It
-  lies over the top right of the world, 288 pixels wide, and the world keeps
-  its size and its look when the panel comes and goes. It is as tall as what
-  it holds, up to the height of the view, and scrolls by itself. The strip
-  at the top and the names at the bottom keep to the part of the view that
-  the panel leaves free. The button is **Hide Numbers** while the panel is
-  shown and **Show Numbers** while it is not, with BaseHalf's hover, and
-  stands in the header before Close
+  stands at the right of the view, 288 pixels wide and as tall as the view,
+  and scrolls by itself (D181). While the view is at least 900 pixels wide
+  it stands beside the world, as the reader's panels stand beside the page
+  ([PDFs and books](documents-and-books.md#the-panels)): the world takes the
+  room left of it, and keeps its scale and the point in the middle of that
+  room when the panel comes and goes. In a narrower view it lies over the
+  world, with a shadow, and the world keeps its size and its look when it
+  comes and goes; the opening and Fit fit the world to the room it leaves.
+  The strip at the top and the names at the bottom keep to that room. The
+  button is **Hide Panel** while the panel is shown and **Show Panel**
+  while it is not, with BaseHalf's hover and the icon of a panel at the
+  right, and stands in the header before Close
   ([layout controls](layout-controls.md#card-detail)). The choice is kept
   as the reader of a PDF keeps its panels: for the windows of this profile
   on this machine. A press on the button, or in the panel beside its
@@ -1543,7 +1584,11 @@ file, as after any change of it: there is no second state beside the file.
   named for the copy it makes (`copy 2` for the first, as that copy's faces
   are named `post#2`), and each point of a polygon a row (`point 1`). The
   numbers of a profile and of a plane given by directions are rows under
-  their own names (`slot`, `center`, `round`, `normal`). Where an object
+  their own names (`slot`, `center`, `round`, `normal`). A parameter
+  written with a `range` is the row of its `value`, which a change writes,
+  and a joint of the world's own file has its slider under the field
+  ([joints in the view](#joints-in-the-view)); the numbers of a range are
+  not shown. Where an object
   stands is shown with zeros while the file does not say it, under the
   letters `x`, `y`, and `z`. What is no number is left out: names, `do`,
   `mode`, the choices of `edges` and `open`, a plane or an axis named by
@@ -1603,7 +1648,10 @@ file, as after any change of it: there is no second state beside the file.
   along it, by whole tenths of a millimetre, and with the zoom key held by
   any amount; the object moves in the view while it is dragged, and its
   `at` is written when the drag ends. A drag that ends where it began
-  writes nothing.
+  writes nothing. An object that a joint moved in the view away from where
+  the file has it has no arrows: its `at` is written where the file has it
+  ([joints in the view](#joints-in-the-view)). Nor has a hidden object
+  ([looking inside](#looking-inside)).
   - The arrows are 72 pixels long at every zoom, where their axis lies
     across the line of sight, and shorter as it turns towards the eye; an
     axis of which the view shows less than three tenths has no arrow.
@@ -1697,6 +1745,149 @@ selects its first object, as before.
   space of each pair comes with it as a mesh. The space is what the last
   build found: while an arrow is dragged it stays where it was.
 
+## Looking inside
+
+A product is parts inside parts: a board in a case, screws in posts. A
+person looks inside a world without changing its file (D181).
+
+- **The objects.** The panel lists the objects of the world at its top,
+  under the heading "Objects", in the order of the file: each is a row of
+  its name and two buttons, **See Through** and **Hide**, each pressed
+  while it holds, with BaseHalf's hover. A click on a name selects the
+  object, as a line of the strip does, and the row of the selected object
+  is marked. A press on a row leaves the keyboard where it is.
+  - A hidden object is not drawn and not pointed at, and Fit leaves it
+    out. Its row shows the eye closed, and its name is dimmed.
+  - An object seen through is drawn in its colour at a quarter of its
+    strength, with its edges at a third of theirs, and a click passes it to
+    what is behind. Its row's button shows an open circle, where it shows a
+    full one for a solid object.
+  - What is hidden and what is seen through stays so through every build,
+    by the object's name, while the world has an object of that name, until
+    the view closes. It changes nothing in the file, the card, the record
+    for agents, or the checks: the space two objects share is drawn whether
+    or not one of them is hidden or seen through.
+- **The section.** Under the objects, **Section** has the buttons `x`, `y`,
+  and `z`. A press on one cuts every body at the plane across that axis, at
+  first through the middle of the box of the objects that are not hidden;
+  a press on the one that is pressed takes the section away. While a
+  section is on:
+  - a slider under the buttons moves the plane from one end of that box to
+    the other, by a hundredth of a millimetre, and a field beside it says
+    where the plane is, as `y = 12.5`, in millimetres, and takes a typed
+    number, at Enter or when it is left; a place beyond the box stands at
+    its end, and Escape in the field puts back where the plane is and gives
+    the keyboard to the world;
+  - of every body, the part on the side of the plane towards the eye is
+    taken away, as the command's picture takes it
+    ([the command for agents](#the-command-for-agents)); the side follows
+    the eye, so that the view turned past the plane shows the other half
+    cut;
+  - where the plane cuts a closed body, the cut is filled, flat and at the
+    plane, in the body's colour darkened to 0.62 of itself, the tone of the
+    cut faces of the command's picture, so that what is solid is told from
+    what is hollow. The fill is drawn from the body's triangles: the part
+    of the plane inside a body is where a line from the eye crosses the
+    body's faces beyond the plane an odd number of times, a line through
+    the side two triangles share crossing once. A body that is not closed,
+    and a body seen through, are cut and not filled;
+  - the space two objects share is cut as the bodies are;
+  - a click on a fill selects its object, and what the section took away
+    is not pointed at.
+  The section stays through every build, and goes with the view. While the
+  objects that are not hidden have no length along the axis, the buttons
+  do nothing.
+
+## Joints in the view
+
+A parameter with a `range` is a joint ([the world file](#the-world-file)):
+the angle of a lid, the travel of a slide. The view moves a joint and writes
+nothing (D181).
+
+- **The slider.** Each joint of the world's own file has a slider under its
+  field in the panel, from the lowest value of its range at the left to the
+  highest at the right, with the value it stands at beside it, and a small
+  mark on its track where the file has the value. A drag or a press on the
+  track moves the joint, and so do the arrow keys on a slider that has the
+  keyboard, by a hundredth of the range, with Shift by a tenth, and Home
+  and End to its ends. The joint stands on the grid on which its check finds
+  the places of the way, the `within` that `vary` takes by default: 0.1 for
+  a range of 120, so that a value a line of the check moves it to is one the
+  slider stands at. A press on the slider leaves the keyboard where it
+  is. A parameter the world takes from a shared file, and one without a
+  range, has no slider.
+- **A preview.** While a joint stands at another value than the file's, the
+  world is shown at that value: a preview. The file is not written, the card
+  shows the world as the file has it, and the field shows what the file
+  has. Letting go of the slider keeps the preview. Under the slider
+  **Write** writes the value into the file, at the parameter's `value`, as
+  a typed number is written and as one step of undo ("Change open"), and
+  **Reset** puts the world back as the file has it; the two can be pressed
+  while the joint stands at another value than the file's. Escape on the world
+  does what Reset does, after it ends the drag of an arrow and before it
+  clears a selection. A preview of a joint ends when the file comes to have
+  its value, and stays through every other build.
+- **The values of the joints.** The values the joints stand at in the view
+  are the view's own, held apart from the values of the file, by the
+  parameter's name. The slider sets one; what moves the world takes them
+  all together, so that more than a slider may set them, several at once
+  and many times a second. However often they change in the time of one
+  frame, the pose is worked out once, for the frame.
+- **What moves.** The world is read at the values of the joints, in the
+  window. Where each object is made by the same steps at those values as in
+  the world that is drawn, each body is moved by the change of its
+  placement alone, in the window, and the pose is drawn in the next frame:
+  nothing is built. Where a value changes the steps of an object, as a size
+  does, the worker builds the world at the values, keeping every body that
+  did not change, and the pose that is shown stays until the new one comes;
+  while the slider moves, only the newest value is built. At a value at
+  which the file is no world, nothing new is shown, and the reason stands
+  under the slider.
+- **What shares space at a pose.** The worker checks the world at the pose
+  for objects that share space, the newest pose only. The space each pair
+  shares is drawn in the colour of a problem once the answer is of the pose
+  that is shown, and the strip says the pair
+  ([where objects share space](#where-objects-share-space)). The space the
+  file's world shares is not drawn while a preview moves an object.
+- **What the check found.** For each joint, after each build of the view,
+  the worker checks the world as `"vary": "<joint>"` checks it
+  ([parts that move](#parts-that-move)): 11 poses over the range and what
+  lies between them ([between the poses](#between-the-poses)), with the
+  bounds of D172 and D176, a joint after the other in the order of the
+  file, with a builder of its own. The least gap of every pair that moves
+  is searched, as for a pair that `gaps` names, where `vary` tells only a
+  pass of such a pair. It gives way to the view's own builds between each two of its
+  builds, and a check that is no longer wanted, after a change of a file
+  or when the view closes, stops. Its answer is drawn on the joint's
+  slider:
+  - each stretch of the range where the world is not ok, from limit to
+    limit or to an end of the range, is drawn on the track in the colour of
+    a problem, and a line under the slider says what is wrong there, from
+    the first value at which it is wrong to the last: `base and lid share
+    space from 105 to 120`, or a body that fails there, `lid: The body is
+    not one closed solid. from 30 to 32`. A part of a board is named by its
+    step, as `pcb.J2`;
+  - the least gap of the motion: of the pairs that move to each other, those
+    that never touch along the way and whose gap is not the same at every
+    pose, the pair that comes nearest, with a mark on the track at the value
+    where it does, and the line `least gap 1 mm at 0: pcb.J2 and lid`, the
+    distance with three figures and the two in the order of the file. A
+    lid that rests on its base touches it, and a pin keeps the same gap in
+    the hole it turns in: neither says how near the parts pass. Where the
+    world is shown at that value, by the file or by a preview, and every
+    other joint where the file has it, a short line joins the two points of
+    the gap over the bodies, with the distance beside its middle;
+  - a press on such a line moves the preview to its value: the first value
+    at which the world is not ok, or the value of the least gap;
+  - where the check did not search the whole way (`unrefined` or
+    `unsearched`), a line says `not searched all the way`.
+  Until the check of the files that are shown has answered, the slider shows
+  nothing of it.
+- **Pointing in a preview.** A click selects the face it meets where the
+  face is shown; what agents see is of the file
+  ([the world view](#the-world-view)). An object that the preview moved has
+  no arrows ([changing a world by hand](#changing-a-world-by-hand)).
+
 ## Colours
 
 A body is the colour its object gives it, and light grey when it gives none;
@@ -1710,7 +1901,12 @@ own: the tint of a selected face and the lines around it, and the arrows of
 a selected object, red along `x`, green along `y`, and blue along `z`, each
 with a white rim that keeps it apart from a body of its own colour. These
 are the same under every theme. The space two objects share has the
-theme's colour of an error, as the strip's words have.
+theme's colour of an error, as the strip's words have, and so have the
+stretches of a joint's slider where the world is not ok. A section's fill
+is the body's own colour darkened to 0.62 of itself, and a body seen
+through is its own colour at a quarter of its strength. The line of a
+least gap has the colour of the lines around what is selected, with a white
+rim as the arrows have (D181).
 
 ## The engine and what ships
 
@@ -2002,6 +2198,40 @@ theme's colour of an error, as the strip's words have.
     that stands 0.5 off the axis of a blind bore, whose intersection with
     the plate the kernel gives as the whole plate, shares what it loses to
     the plate.
+51. A parameter written `{ "value": 0, "range": [0, 120] }` is `open` = 0
+    with the range from 0 to 120, an expression in either; a range the
+    wrong way round, of one value, or of three, a value outside its range,
+    a missing `value`, and another field are each an error of the file at
+    its place, and so is a range in a board file. `check` with
+    `"vary": "open"` reports what `"vary": { "open": [0, 120] }` reports,
+    and `"vary": "wall"` of a parameter without a range is refused in words.
+52. In the world view of the case of the seventh trial, the lid hidden from
+    its row shows the board and the cell inside the base, and the lid seen
+    through is drawn faint, with a click where the board lies selecting the
+    board; Fit leaves a hidden lid out; neither changes a byte of a file.
+53. A section across `y` through a hollow box takes away the half towards
+    the eye and fills the cut walls in the darker tone, with the inner floor
+    seen behind them; the field says the plane's place, a typed place moves
+    it, and a click on a filled wall selects the box; turned past the plane,
+    the view shows the other half cut.
+54. In the same case, the slider of `open` moved to 60 shows the lid open by
+    60 degrees, drawn in the next frame without a build, with every file the
+    same bytes; the world turns and zooms as before. **Write** makes `open`
+    60 in the file as one step, which Cmd+Z puts back byte for byte; Reset
+    and Escape put the world back as the file has it.
+55. Moved past its stops, at 110, the lid and the base share space: the space
+    is drawn in the colour of a problem and the strip names the pair, and no
+    file changes.
+56. The check of `open` over its range draws the stretch from where the lid
+    meets its stops to 120 in the colour of a problem, with the line that
+    names the base and the lid, and the least gap of the motion with its
+    pair, a part of the board named by its step; a press on the line of the
+    stretch moves the lid there, and where the world is shown at the least
+    gap's value, the line of the gap joins its two points.
+57. With the view 900 pixels wide or more, the panel stands beside the world
+    and nothing of a body is drawn under it; the world keeps its scale when
+    the panel is hidden and shown. In a narrower view the panel lies over
+    the world.
 
 ## Verification
 
@@ -2178,6 +2408,35 @@ theme's colour of an error, as the strip's words have.
   each hole against its radius), 46, 47, and 50; and of the command in a
   fixture folder, criterion 48 on the trial's own files with the libraries
   of boards loaded, and criterion 49.
+- Unit tests of the format and the command (D181): criterion 51, the reader
+  of a ranged parameter and its errors with their places, a board's range
+  refused, the panel's row of a ranged parameter written at its `value`,
+  and `"vary": "open"` against the same `vary` with the range written out.
+- Unit tests of the view's state without a graphics context (D181): what is
+  hidden and seen through kept by name through a build and let go with its
+  object; the side a section takes away by the direction of the eye; a
+  click that passes what is hidden, seen through, and cut away, and one on
+  a fill; the placement of each object at the values of the joints, a body
+  moved by the change of its placement and one whose steps change; the
+  values of the joints set several at once; and the view with what draws it
+  and the engine replaced: a preview drawn without a build and the file the
+  same bytes, Write as one step, Reset and Escape, a preview kept through a
+  build and ended when the file has its value, the check of a pose shown
+  only for the pose it is of, and the answer of a joint's check on its
+  slider.
+- Unit tests of the worker's side (D181): the check of a joint run with its
+  builder replaced, giving way between its builds, stopped when it is
+  forgotten, and the least gap of the motion chosen by its rule.
+- Unit tests of the panel (D181): the rows of the objects and their two
+  buttons, the section's buttons, slider, and field, a joint's slider with
+  its marks, stretches, lines, Write, and Reset, and the panel beside the
+  world or over it by the width of the view.
+- The smoke suite `worlds`, on a hinged case: the slider moves the lid in a
+  preview and every file is the same bytes, the limit of the stops is drawn
+  on the slider, a section cuts the case and the field says where, and the
+  lid hidden from its row shows what is inside.
+- Seen in a real window and measured on the case of the seventh trial
+  (D181): see D181.
 
 ## Unresolved
 
@@ -2207,3 +2466,10 @@ None that blocks the first part. The parts named under
 - Other fasteners (a button head, a pan head, a fine pitch, a thin nut, a
   heat-set insert as an object, a standoff with a male end) and threads
   above M8 come with a product that needs them.
+- A joint is a parameter of the world that is shown (D181). A size that
+  files share and that has a range is varied by `vary` in the file that
+  has it, and has no slider in the view of a world that shares it: moving
+  it would build every part that shares it at each value.
+- What is hidden, seen through, and cut in a view goes with the view.
+- A joint's motion played in time, and joints driven by a board's run,
+  come with the run of a world.

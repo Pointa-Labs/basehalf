@@ -55,11 +55,19 @@ export class BaseHalfWorldViewMove {
 		return !!this.drag && !this.drag.cancelled;
 	}
 
-	/** The middle of the box of the selected object, where its arrows are, and the place of its body in the list. */
+	/**
+	 * The middle of the box of the selected object, where its arrows are, and
+	 * the place of its body in the list. An object that a pose of the joints
+	 * moved, and a hidden one, have no arrows: an `at` written from where it
+	 * is shown would move it another way than the file has it.
+	 */
 	private selected(): { readonly object: string; readonly body: number; readonly origin: BaseHalfWorldVec3 } | undefined {
 		const selection = this.view.selection;
 		const body = selection ? this.view.objects.findIndex(object => object.name === selection.object) : -1;
-		const mesh = body >= 0 ? this.view.meshes[body] : undefined;
+		if (body < 0 || this.view.movedInPose(body) || this.view.isHidden(selection!.object)) {
+			return undefined;
+		}
+		const mesh = this.view.meshes[body];
 		const origin = mesh ? baseHalfWorldBoxMiddle(mesh.positions) : undefined;
 		return selection && origin ? { object: selection.object, body, origin } : undefined;
 	}

@@ -275,7 +275,9 @@ suite('BaseHalfAgentSkill', () => {
 				'"clearance": "M3"', '"series": "fine"', '"tap": "M3"', '"pilot": "M2.5"', '"insert": "M3"', '"M3x4"', 'ISO 273', '"counterbore": "ISO 4762"', '"sink": "ISO 10642"',
 				'"hole": { "clearance": "M3"', '{"hole": "M3"}', '"fastener": "M3x10 ISO 4762"', '"M3x10 ISO 10642"', '"M3 ISO 4032"', '"M3 ISO 7089"', '"M3x10 standoff"',
 				'`z = 0` is the face of the part it goes in from', '`at` the `from` of its hole', 'weighs as steel', 'which is no interference', 'past the floor of its hole',
-				'{"fastener": "M3x10 ISO 4762"}']
+				'{"fastener": "M3x10 ISO 4762"}',
+				// What a person sees of a world in its view, and the joint a parameter with a range is (D181).
+				'is a joint', '"open": { "value": 0, "range": [0, 110] }', 'moves a joint with its slider', 'Write', 'hide an object or see through it', 'a section', '`"vary": "open"`, the name alone']
 				.filter(word => !section.includes(word)),
 			holdsWithoutAWorkspace: body.includes('a note\'s `upstream` list and about worlds and boards applies')
 		}, {

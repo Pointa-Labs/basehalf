@@ -220,13 +220,35 @@
 	pointer-events: none;
 }
 
+/* The distance of a least gap, beside the middle of its line. */
+.monaco-workbench .basehalf-world-view-gap-label {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 1;
+	padding: 1px 6px;
+	color: var(--vscode-foreground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-small);
+	font-size: var(--vscode-bodyFontSize-small);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+/* While the panel stands beside the world, the world takes the room left of it. */
+.monaco-workbench .basehalf-world-view.numbers-shown.panel-beside .basehalf-world-view-stage {
+	right: 288px;
+}
+
 /* While the panel is shown, what stands at the top and at the bottom of the
  * view keeps to the part of the world that the panel leaves free. */
 .monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-problems {
-	right: 312px;
+	right: 304px;
 }
 
 .monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-selected {
-	left: calc(50% - 150px);
-	max-width: calc(100% - 320px - 300px);
+	left: calc(50% - 144px);
+	max-width: calc(100% - 320px - 288px);
 }

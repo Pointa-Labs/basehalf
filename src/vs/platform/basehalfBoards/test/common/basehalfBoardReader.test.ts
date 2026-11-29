@@ -108,6 +108,12 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 		]);
 	});
 
+	test('a parameter of a board has no range: a range makes a parameter of a world a joint (D181)', () => {
+		assert.deepStrictEqual(errors(small({ top: '"parameters": { "pitch": { "value": 2.5, "range": [2, 3] } },' })), [
+			{ path: 'parameters.pitch', line: 4, message: '"pitch" is a number, or an expression in quotes: a board\'s parameters have no range, which makes a parameter of a world a joint.' }
+		]);
+	});
+
 	test('a footprint may be its pads, written in the file', () => {
 		const read = board(small({
 			parts: '{ "name": "TP1", "at": [0, 0], "footprint": { "overEdge": true, "pads": [ { "pin": 1, "at": [0, 0], "size": [2, 1], "round": 0.5 }, { "pin": "S", "at": [3, 0], "size": [1.6, 1.6], "drill": 0.9 } ] } },\n{ "name": "R2", "footprint": "0603", "at": [5, 4] }',

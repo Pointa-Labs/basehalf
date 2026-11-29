@@ -85,6 +85,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 		super(text, 'A board file', set, shared);
 	}
 
+	/** A board's parameters are sizes: a range makes a parameter of a world a joint (D181). */
+	protected override takesRanges(): boolean {
+		return false;
+	}
+
 	read(): BaseHalfBoardReading {
 		const root = this.parse();
 		if (!root) {

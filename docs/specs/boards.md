@@ -170,7 +170,10 @@ cathode ([a light's mark](#a-lights-mark)).
 - `parameters` and expressions are as in a world file, and so is `shared`,
   the list of files whose parameters the board has too
   ([sizes that files share](worlds.md#sizes-that-files-share)): a board
-  and the parts around it take their sizes from one place.
+  and the parts around it take their sizes from one place. A board's
+  parameter has no `range`, which makes a parameter of a world a joint
+  ([worlds](worlds.md#the-world-file)): a parameter written with one is an
+  error of the file at its place (D181).
 - `outline` is one closed outline, as a profile of a world is: `rect`,
   `circle`, `slot`, or `polygon`, with `center` and `round`. The board lies
   in the plane of `x` and `y`. A `rect`, a `circle`, and a `slot` lie about

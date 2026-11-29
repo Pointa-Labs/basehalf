@@ -38,6 +38,8 @@ export interface IBaseHalfWorldNumbersRow {
 	/** The name of the field in the file, or of one of its lists. */
 	readonly name: string;
 	readonly fields: readonly IBaseHalfWorldNumbersField[];
+	/** For a parameter of the world's own file that is a joint: its name, whose slider stands under the row (docs/specs/worlds.md, "Joints in the view"). */
+	readonly joint?: string;
 }
 
 export interface IBaseHalfWorldNumbersSection {
@@ -151,9 +153,10 @@ function fields(row: IBaseHalfWorldEditRow, file: BaseHalfWorldNumbersFile, owne
  * from shared files, those of one file together under that file; the
  * parameters of the world; while an object is selected, where it stands;
  * while a face is selected, the step that made it, which for an object
- * taken from another file is a step of that file.
+ * taken from another file is a step of that file. `joints` names the
+ * parameters of the world's own file that are joints: their rows say so.
  */
-export function baseHalfWorldNumbers(world: IBaseHalfWorldEditable | undefined, selection: IBaseHalfWorldSelection | undefined, part?: IBaseHalfWorldNumbersPart, shared: readonly IBaseHalfWorldNumbersShared[] = []): IBaseHalfWorldNumbersSection[] {
+export function baseHalfWorldNumbers(world: IBaseHalfWorldEditable | undefined, selection: IBaseHalfWorldSelection | undefined, part?: IBaseHalfWorldNumbersPart, shared: readonly IBaseHalfWorldNumbersShared[] = [], joints: ReadonlySet<string> = new Set()): IBaseHalfWorldNumbersSection[] {
 	if (!world) {
 		return [];
 	}
@@ -176,7 +179,7 @@ export function baseHalfWorldNumbers(world: IBaseHalfWorldEditable | undefined, 
 			id: 'parameters',
 			heading: parameters,
 			axes: false,
-			rows: world.parameters.map(row => ({ name: row.name, fields: fields(row, 'world', '', changeParameter(row.name), false) }))
+			rows: world.parameters.map(row => ({ name: row.name, fields: fields(row, 'world', '', changeParameter(row.name), false), ...(joints.has(row.name) ? { joint: row.name } : {}) }))
 		});
 	}
 	const object = selection ? world.objects.find(candidate => candidate.name === selection.object) : undefined;

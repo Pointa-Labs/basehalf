@@ -132,7 +132,8 @@ function isNumberAt(path: JSONPath, node: Node): boolean {
 		return false;
 	}
 	if (path[0] === 'parameters') {
-		return path.length === 2;
+		// A parameter with a range has its number at `value` (D181).
+		return path.length === 2 || (path.length === 3 && path[2] === 'value');
 	}
 	if (path[0] !== 'objects' || typeof path[1] !== 'number') {
 		return false;
@@ -391,6 +392,12 @@ export function baseHalfWorldEditable(text: string): IBaseHalfWorldEditable | un
 		const value = property.children?.[1];
 		if (key && value && isScalar(value)) {
 			parameters.push({ name: String(key.value), fields: [fieldAt(text, value, `parameters.${key.value}`)] });
+		} else if (key && value?.type === 'object') {
+			// A parameter with a range is the row of its value; the numbers of the range are not changed here (D181).
+			const own = fieldOf(value, 'value');
+			if (own && isScalar(own)) {
+				parameters.push({ name: String(key.value), fields: [fieldAt(text, own, `parameters.${key.value}.value`)] });
+			}
 		}
 	}
 	const objects: IBaseHalfWorldEditObject[] = [];
@@ -450,11 +457,13 @@ function parametersFor(root: Node, path: JSONPath, shared: ReadonlyMap<string, n
 		if (key.value === own) {
 			break;
 		}
-		if (value.type === 'number') {
-			parameters.set(String(key.value), value.value);
-		} else if (value.type === 'string') {
+		// A parameter with a range has its number at `value`.
+		const number = value.type === 'object' ? fieldOf(value, 'value') : value;
+		if (number?.type === 'number') {
+			parameters.set(String(key.value), number.value);
+		} else if (number?.type === 'string') {
 			try {
-				parameters.set(String(key.value), evaluateBaseHalfWorldExpression(value.value, name => parameters.get(name)));
+				parameters.set(String(key.value), evaluateBaseHalfWorldExpression(number.value, name => parameters.get(name)));
 			} catch (error) {
 				if (!(error instanceof BaseHalfWorldExpressionError)) {
 					throw error;

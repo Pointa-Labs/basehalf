@@ -62,7 +62,7 @@ suite('BaseHalf: changing a world by hand in its view', () => {
 		assert.ok(!panel.classList.contains('hidden') && root.classList.contains('numbers-shown'));
 		// The button in Card Detail's header says that the panel is shown, in BaseHalf's own hover.
 		const button = actions.querySelector<HTMLButtonElement>('[data-testid="world-numbers-button"]')!;
-		assert.deepStrictEqual([button.getAttribute('aria-pressed'), button.getAttribute('aria-label'), button.hasAttribute('title'), button.classList.contains('codicon-symbol-numeric')], ['true', 'Hide Numbers', false, true]);
+		assert.deepStrictEqual([button.getAttribute('aria-pressed'), button.getAttribute('aria-label'), button.hasAttribute('title'), button.classList.contains('codicon-layout-sidebar-right')], ['true', 'Hide Panel', false, true]);
 
 		// A click on the top of the box: the object, and the step that made the face.
 		press(400, 300);
@@ -470,7 +470,7 @@ suite('BaseHalf: changing a world by hand in its view', () => {
 		const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
 		button.dispatchEvent(down);
 		button.click();
-		assert.deepStrictEqual([down.defaultPrevented, panel.classList.contains('hidden'), root.classList.contains('numbers-shown'), button.getAttribute('aria-pressed'), button.getAttribute('aria-label')], [true, true, false, 'false', 'Show Numbers']);
+		assert.deepStrictEqual([down.defaultPrevented, panel.classList.contains('hidden'), root.classList.contains('numbers-shown'), button.getAttribute('aria-pressed'), button.getAttribute('aria-label')], [true, true, false, 'false', 'Show Panel']);
 		assert.deepStrictEqual(strip(), ['Save \'enclosure.world.json\' before it is changed.']);
 		// The next selection takes the reason away.
 		press(3, 3);
