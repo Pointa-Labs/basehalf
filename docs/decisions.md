@@ -8251,13 +8251,16 @@ board as BaseHalf built it, in KiCad 8's format, with a KiCad project beside it 
 design rules and its default net class. [Boards](specs/boards.md#footprints-from-kicad-files) and
 [a KiCad board](specs/boards.md#a-kicad-board) are the specification. Both are BaseHalf's own code; no library is taken.
 
-**Why.** The owner, 2026-11-29: BaseHalf will not out-feature a professional program of boards. Its place is an agent
-taking a hardware product from an idea to files that run and can be made, and two gaps follow. Out: a board that needs
-what BaseHalf does not do (copper areas, more layers, a person's hand) must go on in such a program, and factory files
-are edited by none. In: an agent knows which part to use, but not the exact pads of a part that is no standard package,
-and BaseHalf keeps no library of parts. KiCad's formats close both: they are open, the common programs import KiCad's
-board, and makers, library sites, KiCad's own library, and converters of parts catalogues publish footprints as KiCad
-files.
+**Why.** Asked on 2026-11-29 how BaseHalf differs from a professional program of boards, the author answered that
+BaseHalf will not out-feature one: its place is an agent taking a hardware product from an idea to files that run and
+can be made, and two gaps follow. The owner agreed to a part on them ("可以，我觉得我们要往这个方向迭代一轮"), first
+thought of copying a parts catalogue's library, and then asked whether that is needed when the agent knows its parts
+("Agent 本来就知道应该用什么元件了"). Out: a board that needs what BaseHalf does not do (copper areas, more layers, a
+person's hand) must go on in such a program, and factory files are edited by none. In: an agent knows which part to
+use, but not the exact pads of a part that is no standard package, and BaseHalf keeps no library of parts: a copy of a
+catalogue's library is what the catalogues' terms forbid, and it would be out of date the day it was taken. KiCad's
+formats close both: they are open, the common programs import KiCad's board, and makers, library sites, KiCad's own
+library, and converters of parts catalogues publish footprints as KiCad files.
 
 Established on 2026-11-29 from KiCad's source and held against KiCad 10.0.7 (its `pcbnew` module and `kicad-cli`): a
 pad's angle in a board file includes its footprint's angle; KiCad's angles go counter to the clock seen from the top, as
