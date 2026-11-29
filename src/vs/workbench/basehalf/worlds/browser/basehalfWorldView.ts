@@ -50,7 +50,7 @@ import {
 	zoomBaseHalfWorldLook
 } from '../common/basehalfWorldLook.js';
 import { BaseHalfWorldAxis } from '../common/basehalfWorldMove.js';
-import { baseHalfWorldNumbers, baseHalfWorldSharedNumbers, IBaseHalfWorldNumbersField, IBaseHalfWorldNumbersPart, IBaseHalfWorldNumbersShared } from '../common/basehalfWorldNumbers.js';
+import { baseHalfWorldNamesIn, baseHalfWorldNumbers, baseHalfWorldSharedNumbers, IBaseHalfWorldNumbersField, IBaseHalfWorldNumbersPart, IBaseHalfWorldNumbersShared } from '../common/basehalfWorldNumbers.js';
 import { baseHalfWorldFacesOutline, IBaseHalfWorldHit, pickBaseHalfWorld } from '../common/basehalfWorldPicking.js';
 import { baseHalfWorldFileText, baseHalfWorldReadVersion, baseHalfWorldUsedFilePath, IBaseHalfWorldFileRead, IBaseHalfWorldUsedFileRead, readBaseHalfWorldFile } from '../common/basehalfWorldUsedFiles.js';
 import {
@@ -459,8 +459,9 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 		this.editable = baseHalfWorldEditable(text);
 		const resource = this.resource;
 		const workspaceFolder = this.workspaceFolder;
-		// The parameters the world takes from shared files are shown from the texts the world was read with, each file by its path from the workspace folder.
-		this.sharedNumbers = baseHalfWorldSharedNumbers(read.reading.world?.sharedParameters, read.shared, file => resource && workspaceFolder ? baseHalfWorldUsedFilePath(workspaceFolder, resource, baseHalfWorldUsedPath(resource.path, file)) : file);
+		// The parameters the world takes from shared files are shown from the texts the world was read with, each file by its path from the
+		// workspace folder: those the world's own text names, since a file of sizes holds those of every part that shares it.
+		this.sharedNumbers = baseHalfWorldSharedNumbers(read.reading.world?.sharedParameters, read.shared, file => resource && workspaceFolder ? baseHalfWorldUsedFilePath(workspaceFolder, resource, baseHalfWorldUsedPath(resource.path, file)) : file, baseHalfWorldNamesIn(text));
 		const selectedFile = this.selection ? baseHalfWorldFileOfObject(this.selection.object, this.objects) : undefined;
 		this.objects = built.objects.map(object => ({
 			name: object.name,

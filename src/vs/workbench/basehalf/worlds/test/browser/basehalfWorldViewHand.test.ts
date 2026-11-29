@@ -233,7 +233,7 @@ suite('BaseHalf: changing a world by hand in its view', () => {
 	"shared": ["sizes.world.json"],
 	"parameters": { "gap": 1 },
 	"objects": [
-		{ "name": "tray", "steps": [{ "name": "floor", "do": "box", "from": [0, 0, 0], "to": ["board_w + gap", 30, 2] }] }
+		{ "name": "tray", "steps": [{ "name": "floor", "do": "box", "from": [0, 0, 0], "to": ["board_w + gap", 30, 2] }, { "name": "rim", "do": "box", "from": [0, 0, 2], "to": ["board_w + gap", "board_d", 3] }] }
 	]
 }
 `;
@@ -249,7 +249,7 @@ suite('BaseHalf: changing a world by hand in its view', () => {
 
 	test('a shared parameter is shown under the file it is from, and a change of it is one step of that file, with which the world builds', async () => {
 		const { shown, field, type, key, read, built, steps, engine, panel, scene } = await open(TRAY, undefined, { 'sizes.world.json': SIZES });
-		// The parameters of the shared file come first, under its path from the workspace folder; then the world's own.
+		// The parameters of the shared file that the tray's own text names come first, under its path from the workspace folder; then the world's own.
 		assert.deepStrictEqual(shown(), [
 			['sizes.world.json | Parameters', 'board_w: 65', 'board_d: board_w / 2'],
 			['Parameters', 'gap: 1']

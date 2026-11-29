@@ -9,7 +9,7 @@ import { baseHalfWorldEditable } from '../../../../../platform/basehalfWorlds/co
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { IBaseHalfWorldSharedFiles } from '../../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 import { enclosureWorld } from '../../../../../platform/basehalfWorlds/test/common/basehalfWorldTestWorlds.js';
-import { baseHalfWorldNumbers, baseHalfWorldSharedNumbers, baseHalfWorldStepNameOfFace, IBaseHalfWorldNumbersSection } from '../../common/basehalfWorldNumbers.js';
+import { baseHalfWorldNamesIn, baseHalfWorldNumbers, baseHalfWorldSharedNumbers, baseHalfWorldStepNameOfFace, IBaseHalfWorldNumbersSection } from '../../common/basehalfWorldNumbers.js';
 
 suite('BaseHalf: what the panel of numbers of the world view shows', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -122,6 +122,11 @@ suite('BaseHalf: what the panel of numbers of the world view shows', () => {
 		assert.deepStrictEqual(sections[3].rows[0].fields[0], { place: 'parameters.gap', text: '0.3', expression: false, file: 'world', label: 'gap', change: 'Change gap' });
 		// With a selection the shared parameters stay at the top.
 		assert.deepStrictEqual(baseHalfWorldNumbers(baseHalfWorldEditable(text), { object: 'tray' }, undefined, numbers).map(section => section.id).slice(2), ['shared:main.board.json', 'parameters', 'object:tray']);
+
+		// Of the shared parameters the panel has those the world's own text names: here "inner" and "wall", and not the board's width or its pitch.
+		const named = baseHalfWorldNamesIn(text);
+		assert.deepStrictEqual([['inner', 'gap', 'wall', 'board_w', 'sizes'].map(name => named.has(name)), baseHalfWorldSharedNumbers(world.sharedParameters, shared, file => file, named).map(file => [file.file, file.parameters.map(row => row.name)])],
+			[[true, true, true, false, false], [['../common/units.world.json', ['wall']], ['sizes.world.json', ['inner']]]]);
 
 		// A world that shares nothing, and one whose shared files were not read, shows none.
 		assert.deepStrictEqual([baseHalfWorldSharedNumbers(undefined, shared, file => file), baseHalfWorldSharedNumbers(world.sharedParameters, undefined, file => file)], [[], []]);

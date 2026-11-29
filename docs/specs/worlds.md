@@ -975,8 +975,11 @@ file, as after any change of it: there is no second state beside the file.
   stands. The parameters of a part's file are not shown: the fields of its
   step show the expressions that use them. The shared parameters have the
   heading "Parameters" as the world's own have, with the file above it as
-  the step of a part has its file; a shared file that gives the world no
-  parameter is not listed. They are read from the text of the shared file
+  the step of a part has its file. Of a shared file's parameters the
+  panel shows those the world's own text names: a file of sizes holds
+  those of every part that shares it, and the panel of one part is not
+  the list of them all. The file of sizes itself opens to all of its own.
+  A shared file of which the world names no parameter is not listed. They are read from the text of the shared file
   as it was when the world was built.
 - **A field** shows what the file has: a number as written, or an
   expression as written. Typing a number or an expression and pressing

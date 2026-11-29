@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { Node, parseTree } from '../../../../base/common/json.js';
 import { localize } from '../../../../nls.js';
 import { baseHalfWorldEditable, IBaseHalfWorldEditable, IBaseHalfWorldEditField, IBaseHalfWorldEditRow } from '../../../../platform/basehalfWorlds/common/basehalfWorldEdits.js';
 import { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
@@ -82,19 +83,50 @@ const AXES = ['x', 'y', 'z'];
  * parameters, each with those parameters as its text writes them.
  * `sharedParameters` says which file each shared parameter is written in,
  * as the reader of the world found it; `shared` holds the texts the world
- * was read with; `pathOf` gives a file's path from the workspace folder. A
- * shared file that gives the world no parameter is left out.
+ * was read with; `pathOf` gives a file's path from the workspace folder.
+ * `named` is the names the world's own text names: with it, only the
+ * shared parameters the world itself names are given, since a file of
+ * sizes may hold many that are another part's. A shared file that gives
+ * the world none is left out.
  */
-export function baseHalfWorldSharedNumbers(sharedParameters: ReadonlyMap<string, string> | undefined, shared: IBaseHalfWorldSharedFiles | undefined, pathOf: (file: string) => string): IBaseHalfWorldNumbersShared[] {
+export function baseHalfWorldSharedNumbers(sharedParameters: ReadonlyMap<string, string> | undefined, shared: IBaseHalfWorldSharedFiles | undefined, pathOf: (file: string) => string, named?: ReadonlySet<string>): IBaseHalfWorldNumbersShared[] {
 	if (!sharedParameters || !shared) {
 		return [];
 	}
 	const files = [...new Set(sharedParameters.values())];
 	return files.flatMap(file => {
 		const text = shared.texts.get(file);
-		const parameters = (text === undefined ? undefined : baseHalfWorldEditable(text))?.parameters.filter(row => sharedParameters.get(row.name) === file) ?? [];
+		const parameters = (text === undefined ? undefined : baseHalfWorldEditable(text))?.parameters.filter(row => sharedParameters.get(row.name) === file && (!named || named.has(row.name))) ?? [];
 		return parameters.length > 0 ? [{ file, path: pathOf(file), parameters }] : [];
 	});
+}
+
+/**
+ * The names a world file's text names where it writes values: every word
+ * of its texts that could be a parameter's name. The files it shares are
+ * no values of it.
+ */
+export function baseHalfWorldNamesIn(text: string): Set<string> {
+	const names = new Set<string>();
+	const root = parseTree(text, [], { allowTrailingComma: true, allowEmptyContent: false }) as Node | undefined;
+	const visit = (node: Node | undefined, key: string | undefined) => {
+		if (!node || key === 'shared') {
+			return;
+		}
+		if (node.type === 'string') {
+			for (const word of String(node.value).match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) {
+				names.add(word);
+			}
+		} else if (node.type === 'property') {
+			visit(node.children?.[1], String(node.children?.[0]?.value));
+		} else {
+			for (const child of node.children ?? []) {
+				visit(child, undefined);
+			}
+		}
+	};
+	visit(root, undefined);
+	return names;
 }
 
 /** The step that made a face, without the number of a copy: the step of `post#2.side` is `post`, the step of the copies. */
