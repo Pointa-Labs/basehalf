@@ -50,6 +50,8 @@ suite('BaseHalfWorldCardText', () => {
 			{ words: 'The engine could not build this world', place: 'The engine did not start: It did not start in time.' },
 			{ words: 'The file could not be read', place: 'The file is too large.' }
 		]);
+		// A world of sizes alone, which other files share, says how many it holds.
+		assert.deepStrictEqual([baseHalfWorldProblemText({ kind: 'noObjects', message: '27' }), baseHalfWorldProblemText({ kind: 'noObjects', message: '1' })], [{ words: '27 sizes' }, { words: '1 size' }]);
 	});
 
 	test('the mark of a world says how many steps failed and how many bodies are not closed, and a world that built has none', () => {

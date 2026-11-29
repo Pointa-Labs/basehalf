@@ -22,6 +22,7 @@ import { BASEHALF_WORLD_BOARD_LIBRARIES_MODULE, IBaseHalfWorldBuilt, IBaseHalfWo
 import { BaseHalfWorldPictureService } from '../../browser/basehalfWorldPictures.js';
 import { baseHalfWorldPictureKey, parseBaseHalfWorldPictureEntry } from '../../common/basehalfWorldPictureCache.js';
 import { baseHalfWorldVersion } from '../../common/basehalfWorlds.js';
+import { IProductService } from '../../../../../platform/product/common/productService.js';
 
 const WORLD = URI.file('/workspace/parts/enclosure.world.json');
 /** A part that a world beside it uses. */
@@ -138,7 +139,7 @@ suite('BaseHalfWorldPictureService', () => {
 	/** A window's service on the disk of the test, with its own engine. */
 	function openWindow(): { readonly service: BaseHalfWorldPictureService; readonly engine: StandInEngine } {
 		const engine = new StandInEngine();
-		const service = store.add(new BaseHalfWorldPictureService(fileService, { cacheHome: CACHE } as IEnvironmentService, engine, new NullLogService()));
+		const service = store.add(new BaseHalfWorldPictureService(fileService, { cacheHome: CACHE } as IEnvironmentService, engine, new NullLogService(), { commit: undefined } as IProductService));
 		return { service, engine };
 	}
 
@@ -171,8 +172,8 @@ suite('BaseHalfWorldPictureService', () => {
 				height: 30
 			}],
 			forgotten: [],
-			made: { picture: { resource: PICTURE.with({ query: 'basehalfWorldPicture=4%3A10-200' }).toString(), width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
-			entry: { version: '4:10-200', picture: { width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
+			made: { picture: { resource: PICTURE.with({ query: 'basehalfWorldPicture=5%3A10-200' }).toString(), width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
+			entry: { version: '5:10-200', picture: { width: 8, height: 6 }, ok: true, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0 },
 			known: [true, undefined, true]
 		});
 
@@ -206,7 +207,7 @@ suite('BaseHalfWorldPictureService', () => {
 			where: ['objects[0].steps[1].radius', 6],
 			builds: 0,
 			// The words are kept: the next window says them without reading the file.
-			entry: { version: '4:10-200', ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: first.message, path: 'objects[0].steps[1].radius', line: 6 } },
+			entry: { version: '5:10-200', ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: first.message, path: 'objects[0].steps[1].radius', line: 6 } },
 			picture: false
 		});
 
@@ -235,7 +236,7 @@ suite('BaseHalfWorldPictureService', () => {
 			picture: true,
 			problem: undefined,
 			ok: true,
-			kept: '4:10-200'
+			kept: '5:10-200'
 		});
 	});
 
@@ -263,9 +264,9 @@ suite('BaseHalfWorldPictureService', () => {
 		}, {
 			same: true,
 			heights: [30, 45],
-			version: 'basehalfWorldPicture=4%3A11-200',
+			version: 'basehalfWorldPicture=5%3A11-200',
 			known: [undefined, true, true],
-			kept: '4:11-200'
+			kept: '5:11-200'
 		});
 	});
 
@@ -300,9 +301,9 @@ suite('BaseHalfWorldPictureService', () => {
 			kept: (await entry())?.version
 		}, {
 			heights: [45],
-			version: 'basehalfWorldPicture=4%3A11-200',
+			version: 'basehalfWorldPicture=5%3A11-200',
 			known: [undefined, true, true],
-			kept: '4:11-200'
+			kept: '5:11-200'
 		});
 
 		// An entry whose picture is gone is made again.
@@ -400,7 +401,7 @@ suite('BaseHalfWorldPictureService', () => {
 			refused: { ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: '"sizes.world.json" is not there or cannot be read.', path: 'shared[0]', line: 2 } },
 			builds: 0,
 			// The words are kept with the file they may be of, which was not there.
-			entry: { version: '4:10-200', used: [{ path: SIZES.path }], ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: '"sizes.world.json" is not there or cannot be read.', path: 'shared[0]', line: 2 } }
+			entry: { version: '5:10-200', used: [{ path: SIZES.path }], ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 0, interferences: 0, problem: { kind: 'file', message: '"sizes.world.json" is not there or cannot be read.', path: 'shared[0]', line: 2 } }
 		});
 
 		// The file of sizes appears: who draws the card is told, and the world builds with its size, though its own file is as it was.
@@ -497,7 +498,7 @@ suite('BaseHalfWorldPictureService', () => {
 		const first = openWindow();
 		first.engine.answers = () => ({ ok: true, objects: [builtObject([{ name: 'body', state: 'built' }]), pcb()], interferences: [], picture: drawnPicture(), took: 1 });
 		const good = await first.service.picture(WORLD, '10-200');
-		assert.deepStrictEqual([(await entry())?.version, good.failedObjects], ['4:10-200', 0]);
+		assert.deepStrictEqual([(await entry())?.version, good.failedObjects], ['5:10-200', 0]);
 
 		// The board changes, and in this window the libraries cannot be loaded: the board fails alone, which is not the files'.
 		await fileService.writeFile(BOARD, VSBuffer.fromString('{ "board": 1, "outline": { "rect": [150, 30] } }'));
@@ -520,7 +521,7 @@ suite('BaseHalfWorldPictureService', () => {
 		const third = openWindow();
 		third.engine.answers = first.engine.answers;
 		const rebuilt = await third.service.picture(WORLD, '10-200');
-		assert.deepStrictEqual([third.engine.builds.length, rebuilt.failedObjects, (await entry())?.version, (await entry())?.failure], [1, 0, '4:10-200', undefined]);
+		assert.deepStrictEqual([third.engine.builds.length, rebuilt.failedObjects, (await entry())?.version, (await entry())?.failure], [1, 0, '5:10-200', undefined]);
 	});
 
 	test('a picture is of the world and of the files it uses: a part that changes is told, and the next picture is built with what it holds then', async () => {
@@ -564,7 +565,7 @@ suite('BaseHalfWorldPictureService', () => {
 		}, {
 			lids: [2, 12],
 			used: [{ path: LID.path, version: second }],
-			version: '4:10-200',
+			version: '5:10-200',
 			address: true,
 			known: [true, true],
 			told: 1,
@@ -643,7 +644,7 @@ suite('BaseHalfWorldPictureService', () => {
 		}, {
 			marked: { picture: true, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 1 },
 			// The counts are kept, so that the next window marks the card without building.
-			kept: { version: '4:10-200', used: 1, picture: { width: 8, height: 6 }, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 1 },
+			kept: { version: '5:10-200', used: 1, picture: { width: 8, height: 6 }, ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 1 },
 			// The error names the file, and its place is where the world names the object.
 			nothing: { ok: false, failedSteps: 0, openBodies: 0, piecedBodies: 0, failedObjects: 1, interferences: 0, problem: { kind: 'nothingBuilt', message: missing, path: 'objects[0]', line: 4 } }
 		});
@@ -671,6 +672,6 @@ suite('BaseHalfWorldPictureService', () => {
 		// A file that is gone is not read: the card says so, and nothing is built.
 		await fileService.del(WORLD);
 		const gone = await second.service.picture(WORLD, '11-0');
-		assert.deepStrictEqual([gone.problem?.kind, gone.picture, second.engine.builds.length, (await entry())?.version], ['unreadable', undefined, 1, '4:10-200']);
+		assert.deepStrictEqual([gone.problem?.kind, gone.picture, second.engine.builds.length, (await entry())?.version], ['unreadable', undefined, 1, '5:10-200']);
 	});
 });

@@ -36,6 +36,7 @@ import { BaseHalfWorldFollowedFiles } from '../common/basehalfWorldFollowedFiles
 import { BASEHALF_WORLD_FILE_MAX_BYTES, readBaseHalfWorldFile } from '../common/basehalfWorldUsedFiles.js';
 import { BASEHALF_WORLD_CARD_RATIO, BASEHALF_WORLD_PICTURE_WIDTH, baseHalfWorldVersion } from '../common/basehalfWorlds.js';
 import { BASEHALF_WORLD_BOARD_LIBRARIES_MODULE, IBaseHalfWorldBuilt, IBaseHalfWorldEngineService } from './basehalfWorldEngineService.js';
+import { IProductService } from '../../../../platform/product/common/productService.js';
 
 /** At most this many pictures are made at a time. The engine builds one world at a time. */
 const PICTURES_AT_A_TIME = 2;
@@ -135,6 +136,8 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 	private readonly followed: BaseHalfWorldFollowedFiles;
 	/** The version of the libraries of boards, once a world with a board asked for it. */
 	private boardLibraries: Promise<string> | undefined;
+	/** The BaseHalf that reads and builds: its commit, or nothing for one run from its source. */
+	private readonly product: string;
 	private readonly turns: (() => void)[] = [];
 	private running = 0;
 
@@ -142,9 +145,12 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 		@IFileService private readonly fileService: IFileService,
 		@IEnvironmentService environmentService: IEnvironmentService,
 		@IBaseHalfWorldEngineService private readonly engineService: IBaseHalfWorldEngineService,
-		@ILogService private readonly logService: ILogService
+		@ILogService private readonly logService: ILogService,
+		@IProductService productService: IProductService
 	) {
 		super();
+		// What a file is read and built with is this BaseHalf's: a kept picture, and a kept error of a file, are of the BaseHalf that made them.
+		this.product = productService.commit ?? '';
 		this.folder = joinPath(environmentService.cacheHome, BASEHALF_WORLD_PICTURE_CACHE_FOLDER);
 		this.followed = this._register(new BaseHalfWorldFollowedFiles(this.fileService));
 		this.onDidChangeWorld = this.followed.onDidChange;
@@ -153,7 +159,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 	peek(resource: URI, fileVersion: string): IBaseHalfWorldCardPicture | undefined {
 		const key = baseHalfWorldPictureKey(resource);
 		const known = this.known.get(key);
-		return known?.asked === this.asked(key, baseHalfWorldPictureVersion(fileVersion)) ? known.picture : undefined;
+		return known?.asked === this.asked(key, baseHalfWorldPictureVersion(fileVersion, this.product)) ? known.picture : undefined;
 	}
 
 	last(resource: URI): IBaseHalfWorldCardPicture | undefined {
@@ -162,7 +168,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 
 	picture(resource: URI, fileVersion: string): Promise<IBaseHalfWorldCardPicture> {
 		const key = baseHalfWorldPictureKey(resource);
-		const version = baseHalfWorldPictureVersion(fileVersion);
+		const version = baseHalfWorldPictureVersion(fileVersion, this.product);
 		const asked = this.asked(key, version);
 		this.newest.set(key, asked);
 		const known = this.known.get(key);
@@ -359,7 +365,8 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 		if (!built.picture) {
 			// No object built a body: the card says why in words.
 			const problem: IBaseHalfWorldPictureProblem = built.objects.length === 0
-				? { kind: 'noObjects', message: '' }
+				// A world of sizes alone says how many it holds of its own.
+				? { kind: 'noObjects', message: String(world.parameters.size - (world.sharedParameters?.size ?? 0) || '') }
 				: firstFailed ?? { kind: 'nothingBuilt', message: localize('basehalf.worlds.picture.noBody', "No body was built.") };
 			return { entry: { ...state, problem } };
 		}

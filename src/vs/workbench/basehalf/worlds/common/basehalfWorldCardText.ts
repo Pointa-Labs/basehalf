@@ -34,8 +34,11 @@ export function baseHalfWorldProblemText(problem: IBaseHalfWorldPictureProblem):
 			const place = placeText(problem.path, problem.line);
 			return { words: problem.message, ...(place ? { place } : {}) };
 		}
-		case 'noObjects':
-			return { words: localize('basehalf.worlds.card.noObjects', "No objects") };
+		case 'noObjects': {
+			// A file of sizes alone, which other files share, says how many it holds.
+			const sizes = Number(problem.message);
+			return { words: sizes === 1 ? localize('basehalf.worlds.card.oneSize', "1 size") : sizes > 1 ? localize('basehalf.worlds.card.sizes', "{0} sizes", sizes) : localize('basehalf.worlds.card.noObjects', "No objects") };
+		}
 		case 'engine':
 			return { words: localize('basehalf.worlds.card.engineFailed', "The engine could not build this world"), place: problem.message };
 		case 'unreadable':

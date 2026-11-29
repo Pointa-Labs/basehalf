@@ -31,37 +31,37 @@ suite('BaseHalfWorldPictureCache', () => {
 			other: key === baseHalfWorldPictureKey(URI.file('/workspace/parts/lid.world.json')),
 			name: /^[0-9a-f]{40}$/.test(key),
 			version: baseHalfWorldPictureVersion(baseHalfWorldVersion({ mtime: 1729800000000, size: 1842 }))
-		}, { stable: true, other: false, name: true, version: '4:1729800000000-1842' });
+		}, { stable: true, other: false, name: true, version: '5:1729800000000-1842' });
 	});
 
 	test('reads back what it writes: a picture with whether every step built, or the words in its place', () => {
 		const entries: IBaseHalfWorldPictureEntry[] = [
-			{ version: '4:1-2', picture: { width: 960, height: 720 }, ...built },
-			{ version: '4:1-2', picture: { width: 960, height: 720 }, ...failed, failedSteps: 2, openBodies: 1, piecedBodies: 0 },
-			{ version: '4:1-2', ...failed, problem: { kind: 'file', message: '"radius" is a number.', path: 'objects[0].steps[3].radius', line: 12 } },
-			{ version: '4:1-2', ...failed, problem: { kind: 'file', message: 'The file is not JSON.', line: 1 } },
-			{ version: '4:1-2', ...failed, failedSteps: 1, problem: { kind: 'nothingBuilt', message: 'The radius is too large.', path: 'objects[0].steps[0]', line: 5 } },
-			{ version: '4:1-2', ...built, problem: { kind: 'noObjects', message: '' } },
+			{ version: '5:1-2', picture: { width: 960, height: 720 }, ...built },
+			{ version: '5:1-2', picture: { width: 960, height: 720 }, ...failed, failedSteps: 2, openBodies: 1, piecedBodies: 0 },
+			{ version: '5:1-2', ...failed, problem: { kind: 'file', message: '"radius" is a number.', path: 'objects[0].steps[3].radius', line: 12 } },
+			{ version: '5:1-2', ...failed, problem: { kind: 'file', message: 'The file is not JSON.', line: 1 } },
+			{ version: '5:1-2', ...failed, failedSteps: 1, problem: { kind: 'nothingBuilt', message: 'The radius is too large.', path: 'objects[0].steps[0]', line: 5 } },
+			{ version: '5:1-2', ...built, problem: { kind: 'noObjects', message: '' } },
 			// A world of parts: the files it uses, one of which was not there, and what is not right between its objects.
 			{
-				version: '4:1-2',
+				version: '5:1-2',
 				used: [{ path: '/workspace/parts/lid.world.json', version: '5-640' }, { path: '/workspace/shared/foot.world.json' }],
 				picture: { width: 960, height: 720 }, ...failed, failedObjects: 1, interferences: 2
 			},
-			{ version: '4:1-2', used: [{ path: '/workspace/parts/lid.world.json' }], ...failed, failedObjects: 1, problem: { kind: 'nothingBuilt', message: 'The file lid.world.json is not there or cannot be read.', path: 'objects[0]', line: 3 } },
+			{ version: '5:1-2', used: [{ path: '/workspace/parts/lid.world.json' }], ...failed, failedObjects: 1, problem: { kind: 'nothingBuilt', message: 'The file lid.world.json is not there or cannot be read.', path: 'objects[0]', line: 3 } },
 			// An error of the file with the shared file it may be of, which was not there.
-			{ version: '4:1-2', used: [{ path: '/workspace/parts/sizes.world.json' }], ...failed, problem: { kind: 'file', message: '"sizes.world.json" is not there or cannot be read.', path: 'shared[0]', line: 1 } },
+			{ version: '5:1-2', used: [{ path: '/workspace/parts/sizes.world.json' }], ...failed, problem: { kind: 'file', message: '"sizes.world.json" is not there or cannot be read.', path: 'shared[0]', line: 1 } },
 			// A world with a board, with the version of the libraries of boards its picture was made with.
-			{ version: '4:1-2', used: [{ path: '/workspace/parts/main.board.json', version: '7-900' }], boardLibraries: '1729800000000-2400000', picture: { width: 960, height: 720 }, ...built }
+			{ version: '5:1-2', used: [{ path: '/workspace/parts/main.board.json', version: '7-900' }], boardLibraries: '1729800000000-2400000', picture: { width: 960, height: 720 }, ...built }
 		];
 		assert.deepStrictEqual(entries.map(entry => parseBaseHalfWorldPictureEntry(serializeBaseHalfWorldPictureEntry(entry))), entries);
 	});
 
 	test('an engine that failed and a file that was not read are not kept: the next window builds again', () => {
-		const state = { version: '4:1-2', ...failed };
+		const state = { version: '5:1-2', ...failed };
 		const engine: IBaseHalfWorldPictureEntry = { ...state, problem: { kind: 'engine', message: 'The engine did not start.' } };
 		assert.deepStrictEqual([
-			isBaseHalfWorldPictureEntryKept({ version: '4:1-2', picture: { width: 960, height: 720 }, ...built }),
+			isBaseHalfWorldPictureEntryKept({ version: '5:1-2', picture: { width: 960, height: 720 }, ...built }),
 			isBaseHalfWorldPictureEntryKept({ ...state, problem: { kind: 'file', message: 'The file is not JSON.', line: 1 } }),
 			isBaseHalfWorldPictureEntryKept({ ...state, failedSteps: 1, problem: { kind: 'nothingBuilt', message: 'The radius is too large.' } }),
 			isBaseHalfWorldPictureEntryKept({ ...state, ok: true, problem: { kind: 'noObjects', message: '' } }),
@@ -73,7 +73,7 @@ suite('BaseHalfWorldPictureCache', () => {
 	});
 
 	test('a build in which something failed that is not the files\' is not kept, though it has a picture, and has an address of its own', () => {
-		const made: IBaseHalfWorldPictureEntry = { version: '4:1-2', used: [{ path: '/workspace/parts/main.board.json', version: '7-900' }], boardLibraries: 'none', picture: { width: 960, height: 720 }, ...failed, failedObjects: 1 };
+		const made: IBaseHalfWorldPictureEntry = { version: '5:1-2', used: [{ path: '/workspace/parts/main.board.json', version: '7-900' }], boardLibraries: 'none', picture: { width: 960, height: 720 }, ...failed, failedObjects: 1 };
 		const unkept: IBaseHalfWorldPictureEntry = { ...made, failure: 'The libraries of boards could not be loaded: the bundle is not there' };
 		assert.deepStrictEqual({
 			kept: [isBaseHalfWorldPictureEntryKept(made), isBaseHalfWorldPictureEntryKept(unkept)],
@@ -86,19 +86,19 @@ suite('BaseHalfWorldPictureCache', () => {
 
 	test('the picture of a world with a board holds only with the libraries of boards it was made with, and a world without a board asks for none', () => {
 		const board = '/workspace/parts/main.board.json';
-		const entry: IBaseHalfWorldPictureEntry = { version: '4:1-2', used: [{ path: board, version: '7-900' }], boardLibraries: '10-2400000', picture: { width: 960, height: 720 }, ...built };
-		const plain: IBaseHalfWorldPictureEntry = { version: '4:1-2', picture: { width: 960, height: 720 }, ...built };
+		const entry: IBaseHalfWorldPictureEntry = { version: '5:1-2', used: [{ path: board, version: '7-900' }], boardLibraries: '10-2400000', picture: { width: 960, height: 720 }, ...built };
+		const plain: IBaseHalfWorldPictureEntry = { version: '5:1-2', picture: { width: 960, height: 720 }, ...built };
 		const now = () => '7-900';
 		assert.deepStrictEqual([
-			baseHalfWorldPictureEntryHolds(entry, '4:1-2', now, '10-2400000'),
+			baseHalfWorldPictureEntryHolds(entry, '5:1-2', now, '10-2400000'),
 			// Another BaseHalf, with other libraries.
-			baseHalfWorldPictureEntryHolds(entry, '4:1-2', now, '11-2400512'),
+			baseHalfWorldPictureEntryHolds(entry, '5:1-2', now, '11-2400512'),
 			// The libraries are not there.
-			baseHalfWorldPictureEntryHolds(entry, '4:1-2', now, 'none'),
-			baseHalfWorldPictureEntryHolds(entry, '4:1-2', now),
+			baseHalfWorldPictureEntryHolds(entry, '5:1-2', now, 'none'),
+			baseHalfWorldPictureEntryHolds(entry, '5:1-2', now),
 			// A world without a board holds whatever the libraries are, and without them being asked for.
-			baseHalfWorldPictureEntryHolds(plain, '4:1-2', now),
-			baseHalfWorldPictureEntryHolds(plain, '4:1-2', now, '11-2400512'),
+			baseHalfWorldPictureEntryHolds(plain, '5:1-2', now),
+			baseHalfWorldPictureEntryHolds(plain, '5:1-2', now, '11-2400512'),
 			// The picture has another address with other libraries.
 			baseHalfWorldPictureStamp(entry) === baseHalfWorldPictureStamp({ ...entry, boardLibraries: '11-2400512' }),
 			// An entry whose libraries are no text was not written by this.
@@ -142,35 +142,37 @@ suite('BaseHalfWorldPictureCache', () => {
 	test('an entry holds while the world file and every file the world uses have the versions it records', () => {
 		const lid = '/workspace/parts/lid.world.json';
 		const foot = '/workspace/shared/foot.world.json';
-		const entry: IBaseHalfWorldPictureEntry = { version: '4:1-2', used: [{ path: lid, version: '5-640' }, { path: foot }], picture: { width: 960, height: 720 }, ...built };
+		const entry: IBaseHalfWorldPictureEntry = { version: '5:1-2', used: [{ path: lid, version: '5-640' }, { path: foot }], picture: { width: 960, height: 720 }, ...built };
 		const now = (versions: Record<string, string>) => (path: string) => versions[path];
 		const asked: string[] = [];
 		assert.deepStrictEqual([
-			baseHalfWorldPictureEntryHolds(entry, '4:1-2', path => { asked.push(path); return now({ [lid]: '5-640' })(path); }),
+			baseHalfWorldPictureEntryHolds(entry, '5:1-2', path => { asked.push(path); return now({ [lid]: '5-640' })(path); }),
 			// The part changed: the picture is of what it held before.
-			baseHalfWorldPictureEntryHolds(entry, '4:1-2', now({ [lid]: '6-641' })),
+			baseHalfWorldPictureEntryHolds(entry, '5:1-2', now({ [lid]: '6-641' })),
 			// The part is gone.
-			baseHalfWorldPictureEntryHolds(entry, '4:1-2', now({})),
+			baseHalfWorldPictureEntryHolds(entry, '5:1-2', now({})),
 			// A part that was not there is there now.
-			baseHalfWorldPictureEntryHolds(entry, '4:1-2', now({ [lid]: '5-640', [foot]: '7-120' })),
+			baseHalfWorldPictureEntryHolds(entry, '5:1-2', now({ [lid]: '5-640', [foot]: '7-120' })),
 			// The world file itself changed.
-			baseHalfWorldPictureEntryHolds(entry, '4:2-2', now({ [lid]: '5-640' })),
+			baseHalfWorldPictureEntryHolds(entry, '5:2-2', now({ [lid]: '5-640' })),
 			// A world that uses no file holds by its own version alone.
-			baseHalfWorldPictureEntryHolds({ version: '4:1-2', picture: { width: 960, height: 720 }, ...built }, '4:1-2', now({})),
+			baseHalfWorldPictureEntryHolds({ version: '5:1-2', picture: { width: 960, height: 720 }, ...built }, '5:1-2', now({})),
 			asked
 		], [true, false, false, false, false, true, [lid, foot]]);
 	});
 
 	test('the picture of a world of parts has another address when a part has another version', () => {
 		const lid = '/workspace/parts/lid.world.json';
-		const entry = (version: string | undefined): IBaseHalfWorldPictureEntry => ({ version: '4:1-2', used: [{ path: lid, ...(version ? { version } : {}) }], picture: { width: 960, height: 720 }, ...built });
+		const entry = (version: string | undefined): IBaseHalfWorldPictureEntry => ({ version: '5:1-2', used: [{ path: lid, ...(version ? { version } : {}) }], picture: { width: 960, height: 720 }, ...built });
 		const stamps = [entry('5-640'), entry('6-641'), entry(undefined), entry('5-640')].map(baseHalfWorldPictureStamp);
 		assert.deepStrictEqual({
 			differ: new Set(stamps).size,
 			stable: stamps[0] === stamps[3],
-			shape: stamps.every(stamp => /^4:1-2:[0-9a-f]{16}$/.test(stamp)),
+			shape: stamps.every(stamp => /^5:1-2:[0-9a-f]{16}$/.test(stamp)),
 			// A world that uses no file is told by its own version.
-			alone: baseHalfWorldPictureStamp({ version: '4:1-2', picture: { width: 960, height: 720 }, ...built })
-		}, { differ: 3, stable: true, shape: true, alone: '4:1-2' });
+			alone: baseHalfWorldPictureStamp({ version: '5:1-2', picture: { width: 960, height: 720 }, ...built }),
+			// An installed BaseHalf tells its entries from another's by its commit; one run from its source has none.
+			versions: [baseHalfWorldPictureVersion('1-2'), baseHalfWorldPictureVersion('1-2', 'abc123')]
+		}, { differ: 3, stable: true, shape: true, alone: '5:1-2', versions: ['5:1-2', '5:abc123:1-2'] });
 	});
 });

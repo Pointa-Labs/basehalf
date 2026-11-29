@@ -23,9 +23,15 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * closed. 4: a file is read with the files it shares sizes with, which an
  * entry records with the files the world uses, also for an error of the
  * file; and an entry of a world that names a board records the version of
- * the libraries of boards.
+ * the libraries of boards. 5: a world file may hold sizes alone, without
+ * objects, and says how many on its card.
+ *
+ * A BaseHalf that is installed tells its entries from another's by its
+ * commit, which is part of the version. One run from its source has no
+ * commit: there this number is raised when the reader or the engine comes
+ * to say something else of a file.
  */
-const PICTURE_FORMAT = 4;
+const PICTURE_FORMAT = 5;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the
@@ -113,9 +119,9 @@ export function baseHalfWorldPictureKey(resource: URI): string {
 	return sha.digest();
 }
 
-/** The version an entry records: the file's, and the way pictures are made. */
-export function baseHalfWorldPictureVersion(fileVersion: string): string {
-	return `${PICTURE_FORMAT}:${fileVersion}`;
+/** The version an entry records: the file's, the way pictures are made, and the BaseHalf that made it, by its commit. */
+export function baseHalfWorldPictureVersion(fileVersion: string, product = ''): string {
+	return `${PICTURE_FORMAT}:${product ? `${product}:` : ''}${fileVersion}`;
 }
 
 /**

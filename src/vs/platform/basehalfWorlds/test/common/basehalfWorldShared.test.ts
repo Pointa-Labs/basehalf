@@ -35,6 +35,9 @@ suite('BaseHalf worlds: sizes that files share (D161)', () => {
 		assert.deepStrictEqual([...reading.world!.sharedParameters!], [['w', 'case/sizes.world.json'], ['d', 'case/sizes.world.json']]);
 		const step = reading.world!.objects[0].steps[0];
 		assert.deepStrictEqual(step.do === 'box' && step.to, [65, 30, 13]);
+		// A file of sizes alone may leave its objects out.
+		assert.deepStrictEqual([...readBaseHalfWorld('{ "world": 1, "parameters": { "w": 65 } }').world!.parameters], [['w', 65]]);
+		assert.deepStrictEqual(readBaseHalfWorld('{ "world": 1, "parameters": { "w": 65 } }').world!.objects, []);
 		// A file that shares nothing says nothing of it.
 		assert.strictEqual(readBaseHalfWorld('{ "world": 1, "parameters": { "w": 1 }, "objects": [] }').world!.sharedParameters, undefined);
 	});

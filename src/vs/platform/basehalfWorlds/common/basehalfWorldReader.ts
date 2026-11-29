@@ -96,11 +96,10 @@ class WorldReader extends BaseHalfWorldFileReader {
 		this.refuseUnknownSet(root);
 		const objects: IBaseHalfWorldObject[] = [];
 		const objectsNode = top.get('objects');
-		if (!objectsNode) {
-			this.fail('objects', root, 'A world file has a list of "objects".');
-		} else if (objectsNode.type !== 'array') {
+		// A file without objects holds sizes alone, for the files that share them.
+		if (objectsNode && objectsNode.type !== 'array') {
 			this.fail('objects', objectsNode, '"objects" is a list.');
-		} else {
+		} else if (objectsNode) {
 			const names = new Set<string>();
 			(objectsNode.children ?? []).forEach((node, index) => {
 				const object = this.readObject(node, `objects[${index}]`, names);

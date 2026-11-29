@@ -480,7 +480,9 @@ files is changed in two and forgotten in the third.
   the file that names them. The `parameters` of those files are parameters
   of this file too, known before its own, in the order of the list.
 - Only the parameters are taken. A file that holds nothing but sizes is a
-  world file with `parameters` and no objects; a part may take the sizes
+  world file with `parameters` and no objects, with `objects` empty or
+  left out: its card says how many sizes it holds, and it opens to the
+  panel of numbers, where they are changed; a part may take the sizes
   of the board file it is made for.
 - A file that is shared may share files itself, and their parameters come
   with it. A file that would share itself, through however many files, is
