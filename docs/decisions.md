@@ -8359,6 +8359,13 @@ engine to its author on 2026-11-29; this part, and the details below, are the au
 
 ## D168 — A run works out the currents of its board at rest, holds each part to its ratings, and says how long a battery lasts (NEW, 2026-11-29)
 
+> **Revised by D170 (2026-11-29).** A light is no longer a knee with a
+> resistance above it: it follows a curve of straight pieces drawn from a
+> diode's law with a series resistance, by the family of its material, and
+> where the currents are worked out it is lit while it carries 1 mA or more.
+> The note beside a light that its levels light and that carries no current
+> is the finding `dim`. The rest of D168 stands.
+
 **Decision.** In each state a run of a board passes through, BaseHalf works out the board's circuit at rest: the voltage
 of every net and the current of every part, by modified nodal analysis of its own, with each light and each regulator
 taken as pieces of straight lines. A model says a part's ratings where the file has them (`amps`, `watts`, `volts`,
@@ -8402,3 +8409,111 @@ solve costs a run little. The owner left the professional details of the engine 
   warmth, and a finding is at the figure. A chip is taken as running all the time, since the emulator does not tell a
   chip that sleeps, so a battery lasts longer than the hours of firmware that sleeps.
 - The board view shows the findings of the currents as lines of its strip, and nothing else of them yet.
+
+## D170 — A light is lit by its current along its curve, a run takes `set`, and it finds a regulator held off, a chip below the supply its clock needs, and a USB-C sink without its resistors (NEW, 2026-11-29)
+
+**Decision.** Where the currents of a run are worked out, a light is lit while it carries 1 mA or more, and a light that
+its levels light and that carries less is the finding `dim`, which says its current, the voltage that drives its way,
+its voltage at 1 mA and its forward voltage, and the plain fix. A light follows a curve of straight pieces drawn from a
+diode's law with a series resistance, by the family of its material, in place of D168's knee. The command's `run` takes
+`set`, as the commands of a world do, and a resistor's model may take `ohms`, so that a sensor that is a resistor runs
+at two values from one file. A regulator's model may name its enable pin, which holds it off below its level and is the
+finding `floating` when nothing holds it; a supply's model may name the CC pins of a USB-C receptacle, and gives nothing
+while neither has its resistor of 5.1 kΩ to the ground, each CC pin without one being the finding `no pull-down`; and a
+microcontroller whose supply is below what its clock needs, by its data sheet, is the finding `low supply`. BaseHalf
+does not hold a part's `pins` against its data sheet, and the specification and the skill say so.
+[Running a board](specs/board-running.md) is the specification.
+
+**Why.** On 2026-11-29 an agent built a night light, a USB-C board with a regulator, an ATtiny85, a light-dependent
+resistor, and a white light, and a board of two AA cells beside it, from the skill's text alone, and ran both. What it
+found:
+- A report that contradicted itself: on the board of two cells, `lights` had the white light on from the first
+  millisecond, while `currents` had it carrying 0 A, with no finding and exit 0, and the battery lasted longer in the dark
+  than in daylight. The knee of D168 put a white light's threshold at 3 V, and the levels lit it all the same.
+- The knee was wrong near itself: a white light driven from 3.3 V through 39 Ω carried 3.46 mA by the knee, where the
+  agent worked out about 5 mA by hand. Lights conduct gradually, those of indium gallium nitride most of all, and the
+  skill gave no curve to work a resistor from.
+- No way to run one board at two values of a sensor: `set` was refused by `run`, and a resistor's ohms were only its
+  `value`, a text and no expression.
+- Four faults that nothing found: a regulator's enable, which the agent named as a pin and which, tied low, would hold
+  the board off unseen; an ATtiny85 at 8 MHz on two AA cells, which its data sheet runs from 2.7 V; a USB-C receptacle
+  whose CC pins lack their resistors, to which a charger gives no VBUS; and a regulator whose `VIN` and `VOUT` were
+  swapped in `pins`, which ran as if right.
+- What the skill did not give: a pin's output resistance between 3 V and 5 V, the ATtiny85's own current, and how to
+  model a sensor that is a resistor.
+The owner left the professional details of the engine to its author; this decision and the details below are the
+author's.
+
+**How the details were set.**
+- **1 mA lit.** Data sheets give a small light's brightness at 20 mA, and at these currents it is about in proportion to
+  the current: at 1 mA a common indicator light gives a twentieth of its brightness, some millicandelas, which is plainly
+  seen in a lit room; below it a light glows faintly and may not be seen in daylight. Lights made for low currents are
+  given at 2 mA, where they are bright. A board without a supply keeps the levels, so its reports are as they were.
+- **The curve.** *v*(*i*) = *v*F + *s* × log10(*i* / 20 mA) + *r* × (*i* − 20 mA), so that the forward voltage at
+  20 mA stays the table's. *s* and *r* are typical of the curves of forward current against voltage in the data sheets
+  of common small lights, as the author knew them without a copy at hand: 0.1 V a decade and 7 Ω for the phosphides
+  (red to yellowish green), 0.2 V a decade and 12 Ω for indium gallium nitride (blue, white, ultraviolet, a true
+  green), and 0.1 V and 1.5 Ω for the arsenides of infrared lights, which are made for 100 mA. So a red light is at
+  1.74 V at 1 mA and 1.83 V at 5 mA, and a white one at 2.71 V and 2.90 V; the slopes are ideality factors of about
+  1.7 and 3.4, and with the series resistances they give the 9 Ω and 16 Ω of the curves' steepness near 20 mA. Each is
+  held against published data sheets before a release relies on it, as the figures of D168 are. The family is told by
+  the forward voltage at 20 mA, below 1.6 V, below 2.6 V, or above, and not by the colour's word: a green of indium
+  gallium nitride is given by its `volts` and takes the curve of its material.
+- **The pieces** are the law at 1, 1.5, 2, 3, 4, 5, and 7 of each decade from 1 µA to 1 A, 43 points: the solve is the
+  same set of linear equations on each piece, so it still ends, and between its points the curve's current is within
+  2.1% of the law's. A guess of a light's piece moves to the piece that holds what it carried; since a piece's line lies
+  above the curve beyond its ends, the guesses of one light come to the answer from below, after at most one step down,
+  and the bound of D168's rounds holds.
+- **The fixes of `dim`.** Where the voltage that drives a light's way is below its voltage at 1 mA, nothing on the way
+  helps: a light of a lower forward voltage, a higher supply, or a transistor that drives it from a higher supply.
+  Otherwise the resistance keeps it below, and the fix names the resistor alone on its way, as `over rating` does, with
+  the ohms at which the light carries 1 mA.
+- **`set`** reads the board as if the file gave its parameters other numbers, as for a world (D161): a parameter of a
+  shared file takes the number wherever it is shared, and a name that is no parameter is an error of the file at
+  `set.NAME`. A sensor's resistor is `"ohms": "ldr"` and a battery's voltage `"volts": { "BAT": "cells" }`, so one file
+  runs in the dark and in daylight, and with new cells and spent ones. `ohms` takes the place of `value`, which stays
+  what the lists of parts print.
+- **The enable** turns a regulator on from 1.5 V over its ground unless `enableVolts` says other: the least voltage at
+  which the data sheet of the AP2112K-3.3, D168's regulator, has its EN read high; it reads low up to 0.4 V, and the run
+  takes what lies between as off. An enable that no level reaches is `floating`, since a real one left open is on or off
+  by chance; one tied low is no finding, since a regulator may be meant to be off, and `currents` says beside it that it
+  gives nothing. Where a weak high and a weak low both reach the enable, the levels count it as on and the solve decides
+  by its voltage, so that a divider on it runs as the divider says.
+- **The least supply for a clock** is each chip's safe operating area from its data sheet's speed grades: the
+  ATmega328P from 1.8 V up to 4 MHz, in proportion to 2.7 V at 10 MHz and to 4.5 V at 20 MHz; the ATtiny85, in its grade
+  without the V, from 2.7 V up to 10 MHz and in proportion to 4.5 V at 20 MHz. No grade of either runs above 20 MHz. The
+  fix gives the clock the supply allows, where one does, and the supply the clock needs.
+- **A USB-C sink** has its resistor on a CC pin where a resistor of 4.08 kΩ to 6.12 kΩ lies between the pin's net and
+  the supply's ground: the 5.1 kΩ within 20% that the USB Type-C Specification allows a sink's Rd made of a resistor,
+  where it does not tell the current a source offers. With neither pin so the receptacle gives nothing; with one, the
+  plug works one way round, which a person finds only when they turn it, so it is a finding too.
+- **`pins` are trusted.** A pinout is in the part's data sheet, which the agent reads, and BaseHalf keeps no library of
+  parts (D166). The skill says to hold each name of `pins` against the pinout, as it says of a footprint's pads.
+
+**Considered.**
+- The exponential law solved by iteration. D168 left it for iterations that may not end; straight pieces between points
+  of the law end, and are exact at the points, among them the 1, 5, and 20 mA of the skill's table.
+- A light lit at 2 mA, where lights made for low currents are rated, or at a share of its `amps`. A common light at 1 mA
+  is seen, and a share of the most current says nothing of what an eye sees.
+- The family by the colour's word. A green of indium gallium nitride, which many small green lights now are, would take
+  the curve of the yellowish green of the table.
+- Holding the white light of the trial's board of two cells dark, as the knee had it. By the curves, a white light from
+  3 V through 39 Ω and the pin's 40 Ω carries about 2.5 mA, which is seen, and the run says so; it is faint beside a
+  light at 20 mA, which is what `currents` is read for. The cells near their end, at 2.4 V, give it 0.03 mA, which is
+  `dim`.
+- A library of pinouts by the maker's number, to hold `pins` against. It is the library D166 declined.
+- A USB-C sink found by the names of its pins, without `cc`. A name is the file's word, and the model is where a part says
+  what it does.
+- `set` for `check`, `picture`, and `export` of a board. A run is where another number of a parameter changes what is
+  found; the others follow when a board needs them.
+
+**Consequences.**
+- The currents of lights in reports change where they are near their knee, and by little elsewhere: a red light from 5 V
+  through 355 Ω carries 8.77 mA as before, one from 3.3 V through 367.75 Ω 4.03 mA where it carried 3.97, one straight
+  on a pin at 5 V 96 mA where it carried 91.4, and a white light from 3.3 V through 76.75 Ω 5.16 mA where it carried
+  3.46.
+- `lights` and `currents` agree: a light of no current is not on. A light that is `dim` is a finding, so a board that
+  lights a white light from too low a supply is not `ok`.
+- A battery's voltage over its life is not followed: a run at its end is a run with `set` of the supply's `volts`.
+- The ATtiny85V, the chip's grade from 1.8 V, is not told apart from the ATtiny85: below 2.7 V it is `low supply` by the
+  figures of the grade without the V.

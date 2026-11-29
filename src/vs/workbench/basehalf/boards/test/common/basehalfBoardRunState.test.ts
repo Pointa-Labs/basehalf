@@ -147,16 +147,54 @@ suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => 
 	});
 
 	test('the findings of the currents are lines like the others: a part over its rating at its middle, a pin at its pad (D168)', () => {
-		// The two lights of the board share a resistor of 10 ohms on PB4: (5 - 1.8) / (25 + 10 + 10 / 2) = 80 mA, 40 mA in each light.
+		// The two lights of the board share a resistor of 10 ohms on PB4. Each is on the red curve's piece from 40 mA (2.17010 V) to 50 mA
+		// (2.24979 V), 7.9691 ohms (D170): 5 - (25 + 10) 2 i = 2.17010 + 7.9691 (i - 40 mA), so i = 3.14866 / 77.9691 = 40.3834 mA in each
+		// light, and 80.8 mA through the pin.
 		const text = TEST_RUN_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "10", "model": "resistor" }');
 		const hot = testBoard({ nets: [] }, text);
 		const runner = startBaseHalfBoardRun(baseHalfBoardCircuitOf(readBaseHalfBoard(text, testFootprints).board!), new Uint8Array(4), scriptedTestChip([{ at: 100, pins: { PB4: 'high' } }]));
 		runner.advance(0.2);
 		const pad = (name: string) => hot.layout.pads.find(candidate => candidate.name === name)!.at;
 		assert.deepStrictEqual(baseHalfBoardRunProblems(hot, 'U1', runner.findings).map(problem => [problem.id, problem.at, problem.side, problem.text.slice(0, 50)]), [
-			['run|over rating|D1', [11, 6], 'top', 'D1 carries 40 mA, above its most current of 20 mA.'],
-			['run|over rating|D2', [11, -6], 'bottom', 'D2 carries 40 mA, above its most current of 20 mA.'],
-			['run|over rating|U1.PB4', pad('U1.PB4'), 'top', 'U1.PB4 carries 80 mA, above its absolute maximum o']
+			['run|over rating|D1', [11, 6], 'top', 'D1 carries 40.4 mA, above its most current of 20 m'],
+			['run|over rating|D2', [11, -6], 'bottom', 'D2 carries 40.4 mA, above its most current of 20 m'],
+			['run|over rating|U1.PB4', pad('U1.PB4'), 'top', 'U1.PB4 carries 80.8 mA, above its absolute maximum']
+		]);
+	});
+
+	test('the findings of D170 are lines like the others: a dim light at its middle, a low supply, a CC pin without its resistor, and an enable left open at their pads', () => {
+		// A USB-C receptacle at 2.4 V with a resistor on CC1 alone, a regulator whose enable is in no net, the ATtiny85 at 2.4 V, and a red light
+		// from PB4 through 1 M: on the first piece of its curve, from 1.39468 V at no current to 1.42990 V at 1 uA, 35225 ohms,
+		// 2.4 = 1.39468 + (35225 + 1000000 + 40) i, so i = 0.971 uA.
+		const text = `{
+			"board": 1,
+			"outline": { "rect": [40, 24] },
+			"parts": [
+				{ "name": "J1", "footprint": { "pads": [{ "pin": 1, "at": [-1.5, 0], "size": [0.6, 1.2] }, { "pin": 2, "at": [-0.5, 0], "size": [0.6, 1.2] }, { "pin": 3, "at": [0.5, 0], "size": [0.6, 1.2] }, { "pin": 4, "at": [1.5, 0], "size": [0.6, 1.2] }] },
+					"at": [-15, 0], "pins": { "VBUS": 1, "GND": 2, "CC1": 3, "CC2": 4 }, "model": { "is": "supply", "volts": { "VBUS": 2.4, "GND": 0 }, "cc": ["CC1", "CC2"] } },
+				{ "name": "R3", "footprint": "0603", "at": [-15, 6], "value": "5.1k", "model": "resistor" },
+				{ "name": "U2", "footprint": "sot223", "at": [-6, -6], "pins": { "GND": 1, "VOUT": 2, "VIN": 3, "EN": 4 }, "model": { "is": "regulator", "volts": 1.8, "enable": "EN" } },
+				{ "name": "U1", "footprint": "sot223", "at": [0, 0], "value": "ATtiny85", "pins": { "GND": 1, "PB4": 2, "PB3": 3, "VCC": 4 }, "model": { "is": "attiny85", "clock": 1000, "firmware": "build/main.hex" } },
+				{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "1M", "model": "resistor" },
+				{ "name": "D1", "footprint": "0603", "at": [11, 6], "pins": { "A": 1, "K": 2 }, "model": "led" }
+			],
+			"nets": [
+				{ "name": "VBUS", "pins": ["J1.VBUS", "U1.VCC", "U2.VIN"] },
+				{ "name": "GND", "pins": ["J1.GND", "U1.GND", "D1.K", "R3.2", "U2.GND"] },
+				{ "name": "CC1", "pins": ["J1.CC1", "R3.1"] },
+				{ "name": "LED", "pins": ["U1.PB4", "R1.1"] },
+				{ "name": "LED_A", "pins": ["R1.2", "D1.A"] }
+			]
+		}`;
+		const built = testBoard({ nets: [] }, text);
+		const runner = startBaseHalfBoardRun(baseHalfBoardCircuitOf(readBaseHalfBoard(text, testFootprints).board!), new Uint8Array(4), scriptedTestChip([{ at: 100, pins: { PB4: 'high' } }]));
+		runner.advance(0.2);
+		const pad = (name: string) => built.layout.pads.find(candidate => candidate.name === name)!.at;
+		assert.deepStrictEqual(baseHalfBoardRunProblems(built, 'U1', runner.findings).map(problem => [problem.id, problem.at, problem.side, problem.text.slice(0, 40)]), [
+			['run|no pull-down|J1.CC2', pad('J1.CC2'), 'top', 'J1.CC2 is in no net, with no resistor to'],
+			['run|floating|U2.EN', pad('U2.EN'), 'top', 'U2.EN, the enable of the regulator "U2",'],
+			['run|low supply|U1.VCC', pad('U1.VCC'), 'top', 'U1 runs at 0.001 MHz on 2.4 V, below the'],
+			['run|dim|D1', [11, 6], 'top', 'D1 carries 0.000971 mA while its levels ']
 		]);
 	});
 

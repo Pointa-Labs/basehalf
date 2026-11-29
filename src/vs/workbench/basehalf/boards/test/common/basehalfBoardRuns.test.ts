@@ -172,7 +172,7 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		const refused = start(blink, {}, hot.replace('"value": "10"', '"value": "pull-up"'));
 		assert.deepStrictEqual([refused.machine.told.map(told => told.reply), refused.runs.count], [[{
 			type: 'basehalf.board.run.ended', id: 7,
-			message: 'The board file has an error: The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "pull-up" is none of these.'
+			message: 'The board file has an error: The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "pull-up" is none of these. A resistor whose value is a name, as a sensor\'s, gives its ohms in its model: { "is": "resistor", "ohms": 5000 }.'
 		}], 0]);
 	});
 

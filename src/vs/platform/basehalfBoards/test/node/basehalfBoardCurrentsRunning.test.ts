@@ -152,8 +152,9 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 
 	test('the measured firmware: each light\'s current, the chip\'s own, the pull-up in the pressed button, the supply\'s most and average, and a battery\'s hours', async () => {
 		const { exitCode, report } = await run({ run: 'measured.board.json', for: 2, press });
-		// Each light: (5 V - 1.8 V) / (25 + 330 + 10 ohms) = 8.76712 mA. The chip's own at 16 MHz and 5 V: 0.13 * 16 * 5 = 10.4 mA. The pull-up
-		// in the pressed button: 5 / 35000.1 = 0.142857 mA. The most, with both lights on and the button down from 0.5 s: 28.0771 mA.
+		// Each light, on the red curve's piece from 7 mA (1.86341 V) to 10 mA (1.89990 V), 12.163 ohms (D170): 5 - (25 + 330) i =
+		// 1.86341 + 12.163 (i - 7 mA), so i = 3.22173 / 367.163 = 8.77467 mA. The chip's own at 16 MHz and 5 V: 0.13 * 16 * 5 = 10.4 mA. The
+		// pull-up in the pressed button: 5 / 35000.1 = 0.142857 mA. The most, with both lights on and the button down from 0.5 s: 28.0922 mA.
 		assert.deepStrictEqual([exitCode, report.ok, report.findings, report.notModelled, report.currents], [0, true, [], BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST, {
 			supplies: { J1: { amps: 0.0281, at: 0.5, average: 0.0152 } },
 			parts: {
@@ -172,19 +173,21 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 
 	test('the ATtiny85 blinker behind its regulator: its light\'s current, the chip\'s own, the regulator\'s heat, and the supply\'s average', async () => {
 		const { exitCode, report } = await run({ run: 'tiny.board.json', for: 2, press });
-		// At 3.3 V a pin drives through 37.75 ohms: the red light (3.3 - 1.8) / (37.75 + 330 + 10) = 3.97088 mA, the green (3.3 - 2.0) / 377.75 =
-		// 3.44143 mA, the wave into 10 k 3.3 / 10037.75 = 0.328759 mA, the pull-up 3.3 / 35000.1 = 0.0942854 mA, and the chip's own
-		// 0.125 * 8 * 3.3 = 3.3 mA. The regulator gives the chip's 7.59964 mA with the red light and the wave, and turns
-		// (5 - 3.3) * 7.59964 mA + 5 * 0.055 mA = 13.2 mW into heat; the supply gives that and its 0.055 mA.
+		// At 3.3 V a pin drives through 37.75 ohms. The red light is on its curve's piece from 4 mA (1.81810 V) to 5 mA (1.83479 V),
+		// 16.691 ohms (D170): 3.3 - 367.75 i = 1.81810 + 16.691 (i - 4 mA), so i = 1.54866 / 384.441 = 4.02835 mA. The green one is on its
+		// piece from 3 mA (1.99861 V) to 4 mA (2.01810 V), 19.493 ohms: i = 1.35987 / 387.243 = 3.51168 mA. The wave into 10 k
+		// 3.3 / 10037.75 = 0.328759 mA, the pull-up 3.3 / 35000.1 = 0.0942854 mA, and the chip's own 0.125 * 8 * 3.3 = 3.3 mA. The
+		// regulator gives the chip's 7.65711 mA with the red light and the wave, and turns (5 - 3.3) * 7.65711 mA + 5 * 0.055 mA =
+		// 13.3 mW into heat; the supply gives that and its 0.055 mA.
 		assert.deepStrictEqual([exitCode, report.findings, report.currents], [0, [], {
-			supplies: { J1: { amps: 0.00765, at: 0.250994, average: 0.00568 } },
+			supplies: { J1: { amps: 0.00771, at: 0.250994, average: 0.00571 } },
 			parts: {
-				U1: { amps: 0.0076, watts: 0.0132, at: 0.250994 },
-				U2: { amps: 0.0076, at: 0.250994, pins: { PB0: { amps: 0.000329, at: 0.000994 }, PB1: { amps: 0.00344, at: 0.5 }, PB4: { amps: 0.00397, at: 0.249995 }, PB3: { amps: 0.0000943, at: 0.5 } } },
-				R3: { amps: 0.00397, watts: 0.0052, at: 0.249995 },
-				D1: { amps: 0.00397, watts: 0.00731, at: 0.249995 },
-				R5: { amps: 0.00344, watts: 0.00391, at: 0.5 },
-				D2: { amps: 0.00344, watts: 0.007, at: 0.5 },
+				U1: { amps: 0.00766, watts: 0.0133, at: 0.250994 },
+				U2: { amps: 0.00766, at: 0.250994, pins: { PB0: { amps: 0.000329, at: 0.000994 }, PB1: { amps: 0.00351, at: 0.5 }, PB4: { amps: 0.00403, at: 0.249995 }, PB3: { amps: 0.0000943, at: 0.5 } } },
+				R3: { amps: 0.00403, watts: 0.00536, at: 0.249995 },
+				D1: { amps: 0.00403, watts: 0.00733, at: 0.249995 },
+				R5: { amps: 0.00351, watts: 0.00407, at: 0.5 },
+				D2: { amps: 0.00351, watts: 0.00705, at: 0.5 },
 				R6: { amps: 0.000329, watts: 0.00108, at: 0.000994 },
 				SW1: { amps: 0.0000943, at: 0.5 }
 			}
@@ -205,18 +208,20 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 	});
 
 	test('the planted faults: a resistor of 10 ohms in series with a light, a light straight on a pin, and a regulator asked for 1 A', async () => {
-		// (5 - 1.8) / (25 + 10 + 10) = 71.1111 mA, above the light's 20 mA and the pin's 40.
+		// On the red curve's piece from 70 mA (2.40441 V) to 100 mA (2.62990 V), 7.5163 ohms (D170): 5 - (25 + 10) i = 2.40441 +
+		// 7.5163 (i - 70 mA), so i = 3.12173 / 42.5163 = 73.4243 mA, above the light's 20 mA and the pin's 40. The fix is the 3 V that
+		// 5 V leaves at the light's 2 V of 20 mA, over 20 mA: 150 ohms.
 		const ten = await run({ run: 'ten-ohms.board.json', for: 1 });
 		assert.deepStrictEqual([ten.exitCode, ten.report.findings], [1, [
-			{ kind: 'over rating', where: 'D1', message: 'D1 carries 71.1 mA, above its most current of 20 mA. R1 is 10 ohms: at 150 ohms or more it keeps D1 at 20 mA.', at: 0.264569 },
-			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 71.1 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.264569 }
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 73.4 mA, above its most current of 20 mA. R1 is 10 ohms: at 150 ohms or more it keeps D1 at 20 mA.', at: 0.264569 },
+			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 73.4 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.264569 }
 		]]);
-		// (5 - 1.8) / (25 + 10) = 91.4286 mA.
+		// On the same piece: 3.12173 / 32.5163 = 96.0052 mA.
 		const bare = await run({ run: 'bare.board.json', for: 1 });
 		assert.deepStrictEqual([bare.exitCode, bare.report.findings], [1, [
 			{ kind: 'no resistor', where: 'D1', message: '"D1" is lit with no resistor on its way: its two sides are driven high and low.', at: 0.264569 },
-			{ kind: 'over rating', where: 'D1', message: 'D1 carries 91.4 mA, above its most current of 20 mA. A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', at: 0.264569 },
-			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 91.4 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.264569 }
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 96 mA, above its most current of 20 mA. A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', at: 0.264569 },
+			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 96 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.264569 }
 		]]);
 		// 3.3 V into 3.3 ohms is 1 A: the regulator drops 1.7 V at it, 1.71 W with its own current, more than a sot23_5 takes, and the resistor
 		// turns 3.3 W into heat, more than its 2512's 1 W. From the start: the chip has not yet driven a pin.
@@ -231,12 +236,13 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		assert.deepStrictEqual([rated.exitCode, rated.report.findings], [1, [
 			{ kind: 'over rating', where: 'U1', message: `U1 gives 1 A, above its most current of 600 mA, and ${heat}. A regulator made for 1 A or more, or less on its output, keeps it in its rating. ${cool}`, at: 0 }, resistor
 		]]);
-		// The ATtiny85's light with 10 ohms: (3.3 - 1.8) / (37.75 + 10 + 10) = 25.974 mA: the light is over its 20 mA, and the pin is above its
-		// recommended 5.75 mA at 3.3 V and within its 40 mA, which is said beside it and is no finding.
+		// The ATtiny85's light with 10 ohms, on the red curve from 20 mA (2 V) to 30 mA (2.08761 V), 8.7609 ohms: 3.3 - (37.75 + 10) i =
+		// 2 + 8.7609 (i - 20 mA), so i = 1.47522 / 56.5109 = 26.105 mA: the light is over its 20 mA, and the pin is above its recommended
+		// 5.75 mA at 3.3 V and within its 40 mA, which is said beside it and is no finding.
 		const tinyTen = await run({ run: 'tiny-ten-ohms.board.json', for: 1 });
 		assert.deepStrictEqual([tinyTen.exitCode, tinyTen.report.findings, tinyTen.report.currents?.parts?.U2.pins?.PB4], [1, [
-			{ kind: 'over rating', where: 'D1', message: 'D1 carries 26 mA, above its most current of 20 mA. R3 is 10 ohms: at 65 ohms or more it keeps D1 at 20 mA.', at: 0.249995 }
-		], { amps: 0.026, at: 0.249995, note: 'Above its recommended 5.75 mA at 3.3 V from 0.249995 s, and within its absolute maximum of 40 mA: the data sheet gives the pin\'s levels only up to its recommended current.' }]);
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 26.1 mA, above its most current of 20 mA. R3 is 10 ohms: at 65 ohms or more it keeps D1 at 20 mA.', at: 0.249995 }
+		], { amps: 0.0261, at: 0.249995, note: 'Above its recommended 5.75 mA at 3.3 V from 0.249995 s, and within its absolute maximum of 40 mA: the data sheet gives the pin\'s levels only up to its recommended current.' }]);
 	});
 
 	test('the chip measures the divider on its pin and sends what it read; a voltage given takes the divider\'s place', async () => {
@@ -249,7 +255,7 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 
 	test('a value that is no number of ohms is an error of the file in a run, and the board checks as before; a board without a supply runs as before', async () => {
 		const pullUp = await run({ run: 'pull-up.board.json', for: 1 });
-		assert.deepStrictEqual([pullUp.exitCode, pullUp.report.errors], [1, [{ path: 'parts[2].value', line: 9, message: 'The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "pull-up" is none of these.' }]]);
+		assert.deepStrictEqual([pullUp.exitCode, pullUp.report.errors], [1, [{ path: 'parts[2].value', line: 9, message: 'The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "pull-up" is none of these. A resistor whose value is a name, as a sensor\'s, gives its ohms in its model: { "is": "resistor", "ohms": 5000 }.' }]]);
 		const checked = await runBaseHalfBoardCommand(JSON.stringify({ check: 'pull-up.board.json' }), folder);
 		assert.strictEqual((checked.output as { readonly ok: boolean }).ok, true);
 		// Without a supply nothing has power, and the report has no currents.

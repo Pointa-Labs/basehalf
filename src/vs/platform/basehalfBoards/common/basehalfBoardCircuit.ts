@@ -24,17 +24,22 @@ export type BaseHalfBoardModel =
 	 * Drives each of its named pins: high for a voltage above 0, low for 0.
 	 * `ohms`: its inside resistance, in series with each pin above 0 V;
 	 * `amps`: the most it gives; `capacity`: what a battery holds, in
-	 * milliampere-hours.
+	 * milliampere-hours. `cc`: the two CC pins of a USB-C receptacle, by the
+	 * names the model knows them by: its pins above 0 V give nothing while
+	 * neither has its resistor to the ground (docs/specs/board-running.md,
+	 * "A USB-C sink").
 	 */
-	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number }
+	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string] }
 	/**
-	 * Drives `VOUT` high while `VIN` is high and `GND` low. `amps`: the most
-	 * it gives; `dropout` in volts and `quiescent`, its own current, in
-	 * amperes; `watts`: the heat it takes.
+	 * Drives `VOUT` high while `VIN` is high, `GND` low, and its `enable`, the
+	 * pin it names where it names one, not held low or by nothing. `amps`:
+	 * the most it gives; `dropout` in volts and `quiescent`, its own current,
+	 * in amperes; `watts`: the heat it takes; `enableVolts`: the voltage of
+	 * its enable over its `GND` from which it gives.
 	 */
-	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly quiescent?: number; readonly watts?: number }
-	/** Its ohms are its part's `value`; `watts` is the heat it takes. */
-	| { readonly is: 'resistor'; readonly watts?: number }
+	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly quiescent?: number; readonly watts?: number; readonly enable?: string; readonly enableVolts?: number }
+	/** Its ohms are its `ohms` where it gives them, as a sensor's, and otherwise its part's `value`; `watts` is the heat it takes. */
+	| { readonly is: 'resistor'; readonly watts?: number; readonly ohms?: number }
 	/** `volts`: its forward voltage at 20 mA, where its part's `value` names no colour or another; `amps`: its most current. */
 	| { readonly is: 'led'; readonly volts?: number; readonly amps?: number }
 	/** Joins its two pins while it is pressed: pads 1 and 2, or the two pins `between` names. */
@@ -117,8 +122,8 @@ export type BaseHalfBoardPartFigures =
 	/** `size`: the size of its footprint its `watts` are by, where the model gives none. */
 	| { readonly is: 'resistor'; readonly ohms: number; readonly watts: number | undefined; readonly size: string | undefined; readonly note?: string }
 	| { readonly is: 'led'; readonly volts: number; readonly amps: number; readonly note?: string }
-	/** `package`: the package its `watts` are by, where the model gives none. */
-	| { readonly is: 'regulator'; readonly dropout: number; readonly quiescent: number; readonly amps: number | undefined; readonly watts: number | undefined; readonly package: string | undefined; readonly note?: string }
+	/** `package`: the package its `watts` are by, where the model gives none; `enable`: its enable pin, by the name the model knows it by, with the voltage from which it gives. */
+	| { readonly is: 'regulator'; readonly dropout: number; readonly quiescent: number; readonly amps: number | undefined; readonly watts: number | undefined; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
 	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined };
 
 /** The figures of a board's parts, by their names, and the resistors whose ohms are not known for want of a `value`. */
@@ -138,7 +143,7 @@ export type BaseHalfBoardPinState = 'high' | 'low' | 'input' | 'pullup';
 /** What a net is at: high, low, held by nothing, or held both ways weakly. */
 export type BaseHalfBoardLevel = 'high' | 'low' | 'none' | 'unknown';
 
-export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating';
+export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down';
 
 /** What a solving of the circuit found wrong, without the time, which the run adds. */
 export interface IBaseHalfBoardCircuitFinding {
@@ -261,7 +266,9 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 		return { high, low, driven: false };
 	};
 
-	// A regulator drives its output while its input is high and its ground low; one may feed another.
+	// A regulator drives its output while its input is high and its ground low, and its enable, where it names one, has
+	// a high: one that a weak high and a weak low both reach counts as on, and its voltage decides where the currents are
+	// worked out. One regulator may feed another, or hold another's enable.
 	const regulators = circuit.parts.filter(part => part.model.is === 'regulator');
 	const giving = new Set<string>();
 	for (let changed = true; changed;) {
@@ -271,7 +278,8 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 				continue;
 			}
 			const input = reach(nodeOf(part, 'VIN')), ground = reach(nodeOf(part, 'GND'));
-			if (input.high && !input.low && ground.low && !ground.high) {
+			const enable = part.model.is === 'regulator' ? part.model.enable : undefined;
+			if (input.high && !input.low && ground.low && !ground.high && (enable === undefined || reach(nodeOf(part, enable)).high)) {
 				giving.add(part.name);
 				drive(nodeOf(part, 'VOUT'), true, `${part.name}.VOUT`);
 				changed = true;

@@ -7,7 +7,7 @@ import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer,
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
-import { BASEHALF_BOARD_CHIP_FIGURES } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_LEAST, BASEHALF_BOARD_USB_SINK_MOST, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
 
 /**
  * A run of a board (docs/specs/board-running.md): the microcontroller's
@@ -288,7 +288,7 @@ export interface IBaseHalfBoardRunner {
 	 * none, a chip without power, and a board without a chip take nothing.
 	 */
 	send(text: string): boolean;
-	/** Whether a light is on now. */
+	/** Whether a light is on now: while it carries 1 mA or more where the currents are worked out, and by its levels where they are not. */
 	lit(light: string): boolean;
 	/** How long a light was on from the start up to `time`, in seconds: the share of a span it was on is the difference over the span. */
 	litFor(light: string): number;
@@ -429,6 +429,47 @@ interface IRunningReset {
 	released: boolean;
 }
 
+/** Ohms in words: `330 ohms`, `5.1 kilohms`, `1 megohms`. */
+function ohmsText(ohms: number): string {
+	const three = (value: number) => Number(value.toPrecision(3));
+	return ohms >= 1e6 ? `${three(ohms / 1e6)} megohms` : ohms >= 1e3 ? `${three(ohms / 1e3)} kilohms` : `${three(ohms)} ohms`;
+}
+
+/**
+ * The circuit a run runs (docs/specs/board-running.md, "A USB-C sink"): the
+ * board's, where a supply that names the CC pins of a USB-C receptacle
+ * gives nothing above 0 V while neither pin has its resistor to the
+ * ground. Each CC pin without its resistor is the finding `no pull-down`,
+ * before the run.
+ */
+function sinkCircuit(board: IBaseHalfBoardCircuit, found: (finding: IBaseHalfBoardRunFinding, pins: readonly string[]) => void, said: (node: string) => string): IBaseHalfBoardCircuit {
+	const silent = new Set<string>();
+	const range = `${ohmsText(BASEHALF_BOARD_USB_SINK_LEAST)} to ${ohmsText(BASEHALF_BOARD_USB_SINK_MOST)}`;
+	const sink = ohmsText(BASEHALF_BOARD_USB_SINK_OHMS);
+	for (const { part, pins } of baseHalfBoardUsbSinks(board)) {
+		const lacking = pins.filter(pin => !pin.held);
+		if (lacking.length === pins.length) {
+			silent.add(part);
+		}
+		for (const pin of lacking) {
+			const where = `${part}.${pin.pin}`;
+			const other = `${part}.${pins.find(each => each !== pin)!.pin}`;
+			const what = pin.grounded ? `is on the ground itself, where a sink holds it through ${sink}`
+				: pin.resistors.length > 0 ? `has ${pin.resistors.map(resistor => `${resistor.name} of ${ohmsText(resistor.ohms!)}`).join(' and ')} to the ground, outside the ${range} of a sink's resistor`
+					: `is ${said(pin.node)}, with no resistor to the ground`;
+			found({
+				kind: 'no pull-down', where, message: lacking.length === pins.length
+					? `${where} ${what}, and ${other} has no resistor of ${sink} to the ground either: a USB-C charger gives VBUS only to a sink that holds a CC pin to the ground through ${sink}, its Rd in the USB Type-C Specification, so ${part} gives nothing. A resistor of ${sink} from each CC pin to the ground lets it give, either way round the plug is put in.`
+					: `${where} ${what}, and ${other} has its resistor: a USB-C plug meets one CC pin, by the way round it is put in, so a charger gives VBUS one way round and not the other. A resistor of ${sink} from ${where} to the ground lets it give either way round.`
+			}, [where]);
+		}
+	}
+	return silent.size === 0 ? board : {
+		...board,
+		parts: board.parts.map(part => part.model.is === 'supply' && silent.has(part.name) ? { ...part, model: { ...part.model, volts: new Map([...part.model.volts].filter(([, volts]) => volts === 0)) } } : part)
+	};
+}
+
 /** How many edges the clocks of a circuit make in a time, in seconds. */
 export function baseHalfBoardClockEdges(circuit: IBaseHalfBoardCircuit, time: number): number {
 	let edges = 0;
@@ -446,16 +487,20 @@ export function baseHalfBoardClockEdges(circuit: IBaseHalfBoardCircuit, time: nu
  * parts, each of which has its netlist in the options. A circuit whose chip
  * has no power is not run: its runner says so, and reports that.
  */
-export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunner {
-	const chipPart = circuit.parts.find(part => part.model.is === 'chip') as (IBaseHalfBoardCircuitPart & { readonly model: { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number } }) | undefined;
-	const clock = chipPart?.model.clock ?? 1;
-	const serialMost = options.serialMost ?? Infinity;
+export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunner {
 	const findings: { readonly finding: IBaseHalfBoardRunFinding; readonly pins: readonly string[] }[] = [];
 	const found = (finding: IBaseHalfBoardRunFinding, pins: readonly string[]) => {
 		if (!findings.some(other => other.finding.kind === finding.kind && other.finding.where === finding.where) && findings.length < BASEHALF_BOARD_RUN_LIST_MOST) {
 			findings.push({ finding, pins });
 		}
 	};
+	const said = (node: string) => node.startsWith('~') ? 'in no net' : `on the net "${node}"`;
+	// Before anything runs: a USB-C receptacle gives only while a CC pin has its resistor to the ground, and the circuit
+	// that is run is the board's with what gives nothing taken out.
+	const circuit = sinkCircuit(board, found, said);
+	const chipPart = circuit.parts.find(part => part.model.is === 'chip') as (IBaseHalfBoardCircuitPart & { readonly model: { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number } }) | undefined;
+	const clock = chipPart?.model.clock ?? 1;
+	const serialMost = options.serialMost ?? Infinity;
 	const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 	const nodeOfChipPin = (pin: string) => nodeOf(chipPart!, pin);
 	// The nets that another part of the circuit is on. A net with the chip alone on it leads off the board, through a
@@ -465,6 +510,15 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 
 	// Before anything runs: the supplies. A part that has none drives nothing and runs nothing.
 	let state: IBaseHalfBoardCircuitState = solveBaseHalfBoardCircuit(circuit, new Map(), new Set());
+	// A regulator's enable that no level reaches is on or off by chance: the run takes it as off. Whether one does is the
+	// board's to say, as it is drawn with every supply giving: an enable on the VBUS of a receptacle that gives nothing is not open.
+	const drawn = circuit === board ? state : solveBaseHalfBoardCircuit(board, new Map(), new Set());
+	for (const part of circuit.parts) {
+		if (part.model.is === 'regulator' && part.model.enable !== undefined && drawn.level(nodeOf(part, part.model.enable)) === 'none') {
+			const where = `${part.name}.${part.model.enable}`;
+			found({ kind: 'floating', where, message: `${where}, the enable of the regulator "${part.name}", is ${said(nodeOf(part, part.model.enable))}, which nothing holds to a level: a real regulator whose enable is left open may be on or off, and the run takes it as off, so it gives nothing. Tie it to ${part.name}.VIN to keep it on, or hold it with a resistor and drive it from a pin.` }, [where]);
+		}
+	}
 	const hasPower = (part: IBaseHalfBoardCircuitPart, what: string): boolean => {
 		let has = true;
 		for (const [pin, wanted] of [['VCC', 'high'], ['GND', 'low']] as const) {
@@ -535,7 +589,6 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 	// The parts on the I2C bus: all of them for the report, and on the bus those that can answer.
 	const chipPins = chipPart ? BASEHALF_BOARD_CHIP_PINS[chipPart.model.chip] : undefined;
 	const chipPin = (pin: string) => `${chipPart!.name}.${pin}`;
-	const said = (node: string) => node.startsWith('~') ? 'in no net' : `on the net "${node}"`;
 	const devices: BaseHalfBoardI2cDevice[] = [];
 	const onBus: BaseHalfBoardI2cDevice[] = [];
 	const answering: BaseHalfBoardI2cDevice[] = [];
@@ -652,6 +705,8 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 	const now = () => inChip && chip ? chip.cycles / clock : moment;
 	/** Whether the circuit as it was last worked out is behind what a quiet clock has done since. */
 	let behind = false;
+	/** The lights that are lit now: by their currents where the state's are worked out, and by the levels otherwise. */
+	let litNow: ReadonlySet<string> = state.lit;
 
 	/** Gives the logic the levels of its inputs and lets it settle. Answers whether an output changed what it does. */
 	const runLogic = (): boolean => {
@@ -720,10 +775,12 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		for (const { pins, ...finding } of state.findings) {
 			found({ ...finding, at: seconds(at) }, pins ?? []);
 		}
-		// The run is in this state of its currents from now on: a state that is new is worked out, once.
+		// The run is in this state of its currents from now on: a state that is new is worked out, once. Its lights are lit
+		// by their currents where those are worked out, and by the levels where they are not.
 		for (const { pins, ...finding } of currents?.enter(at, states, others, pressed, state) ?? []) {
 			found({ ...finding, at: seconds(at) }, pins);
 		}
+		litNow = currents?.lit() ?? state.lit;
 		floating = new Set();
 		between = new Map();
 		for (const [pin, does] of states) {
@@ -761,7 +818,7 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			}
 		}
 		for (const [name, trace] of lights) {
-			trace.set(state.lit.has(name), at);
+			trace.set(litNow.has(name), at);
 		}
 		for (const net of watchedNets) {
 			watch(net, state.level(net), at);
@@ -891,6 +948,7 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 		for (const { pins, ...finding } of currents?.enter(0, new Map(), others, pressed, state) ?? []) {
 			found(finding, pins);
 		}
+		litNow = currents?.lit() ?? state.lit;
 	}
 
 	/** Runs the chip up to a time. */
@@ -1092,7 +1150,10 @@ export function startBaseHalfBoardRun(circuit: IBaseHalfBoardCircuit, firmware: 
 			chip.receive(bytes);
 			return true;
 		},
-		lit: light => current().lit.has(light),
+		lit: light => {
+			current();
+			return litNow.has(light);
+		},
 		litFor: light => {
 			current();
 			return lights.get(light)?.onFor(time) ?? 0;

@@ -47,7 +47,7 @@ type Request =
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly IBaseHalfBoardSend[]; readonly analog: ReadonlyMap<string, number> };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly IBaseHalfBoardSend[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined };
 
 class RequestError extends Error { }
 
@@ -64,7 +64,7 @@ const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
-	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog']
+	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog', 'set']
 };
 
 function pictureName(out: unknown): string {
@@ -159,8 +159,18 @@ function parseRequest(argument: string): Request {
 		if (typeof analog !== 'object' || analog === null || Array.isArray(analog) || !Object.values(analog).every(volts => typeof volts === 'number' && volts >= 0 && Number.isFinite(volts))) {
 			throw new RequestError('"analog" gives voltages to pins the microcontroller measures, each as "PART.PIN" with its volts, 0 or more: {"U1.PC0": 1.65}.');
 		}
+		// Other numbers for parameters of the board file, for this run, as a world's "set" gives them.
+		let set: Map<string, number> | undefined;
+		const setField = fields['set'];
+		if (setField !== undefined) {
+			const entries = typeof setField === 'object' && setField !== null && !Array.isArray(setField) ? Object.entries(setField) : [];
+			if (entries.length === 0 || !entries.every(([, value]) => typeof value === 'number' && Number.isFinite(value))) {
+				throw new RequestError('"set" gives parameters of the board file other numbers for this run, such as {"ldr": 200000}.');
+			}
+			set = new Map(entries as [string, number][]);
+		}
 		const sent = serial.map(one => ({ at: one.at, text: one.text }));
-		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)) };
+		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)), set };
 	}
 	const out = fields['out'];
 	if (kind === 'export') {
@@ -336,7 +346,8 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			return undefined;
 		}
 	}, baseHalfBoardFootprintFileNames(text));
-	const reading = readBaseHalfBoard(text, name => engine.footprint(name), shared);
+	// A run may give the board's parameters other numbers; the file stays as it is.
+	const reading = readBaseHalfBoard(text, name => engine.footprint(name), shared, request.kind === 'run' ? request.set : undefined);
 	if (!reading.board) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
 	}

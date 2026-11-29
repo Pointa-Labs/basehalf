@@ -50,7 +50,8 @@ board file, and `basehalf --board`, for worlds what two agents who
 built parts from the text alone had to guess or could not do, D163:
 running a board, D165: the buses of a board that is run, D166:
 footprints from KiCad files and a board written out for KiCad, D167:
-pours, and D168: the currents of a run)
+pours, D168: the currents of a run, and D170: what an agent who built a
+night light from the text alone could not find in it)
 
 ## Problem
 
@@ -301,7 +302,16 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     the pull-ups, `i2c`, `spi`, and `devices` in the report, the three
     findings of a bus, `serial` in the request with `serialIn`, and
     `analog` with what a pin reads and the note for a pin that was given
-    no voltage.
+    no voltage; and the currents: the ohms and colours read from `value`
+    or given in a model, the figures a part takes, `currents` in the
+    report, `over rating`, and a battery's hours, with what D170 added:
+    that a light is lit by its current, the table of a light's voltage at
+    1, 5, and 20 mA by its colour, `dim`, the rule for a pin's output
+    resistance between 3 V and 5 V, the ATtiny85's own current, a sensor
+    as a resistor with `ohms` and `set` in a run, a regulator's `enable`,
+    `low supply`, a USB-C receptacle's `cc` with `no pull-down`, and that
+    BaseHalf never holds `pins` against a datasheet, which the agent
+    does.
 
 The body describes where things are and what they mean. Following D36, it
 does not tell an agent what to read or in what order. It stays under 500
