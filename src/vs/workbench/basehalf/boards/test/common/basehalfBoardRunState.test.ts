@@ -146,6 +146,20 @@ suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => 
 		]);
 	});
 
+	test('the findings of the currents are lines like the others: a part over its rating at its middle, a pin at its pad (D168)', () => {
+		// The two lights of the board share a resistor of 10 ohms on PB4: (5 - 1.8) / (25 + 10 + 10 / 2) = 80 mA, 40 mA in each light.
+		const text = TEST_RUN_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "10", "model": "resistor" }');
+		const hot = testBoard({ nets: [] }, text);
+		const runner = startBaseHalfBoardRun(baseHalfBoardCircuitOf(readBaseHalfBoard(text, testFootprints).board!), new Uint8Array(4), scriptedTestChip([{ at: 100, pins: { PB4: 'high' } }]));
+		runner.advance(0.2);
+		const pad = (name: string) => hot.layout.pads.find(candidate => candidate.name === name)!.at;
+		assert.deepStrictEqual(baseHalfBoardRunProblems(hot, 'U1', runner.findings).map(problem => [problem.id, problem.at, problem.side, problem.text.slice(0, 50)]), [
+			['run|over rating|D1', [11, 6], 'top', 'D1 carries 40 mA, above its most current of 20 mA.'],
+			['run|over rating|D2', [11, -6], 'bottom', 'D2 carries 40 mA, above its most current of 20 mA.'],
+			['run|over rating|U1.PB4', pad('U1.PB4'), 'top', 'U1.PB4 carries 80 mA, above its absolute maximum o']
+		]);
+	});
+
 	test('what is not known of a logic part is a line that says how many of its outputs, and why in the runner\'s sentence, with the middle of the part as its place', () => {
 		const logic = testBoard({ nets: [] }, TEST_LOGIC_BOARD_TEXT);
 		const why = 'The registers "count[0]" (counter.v:3), and 3 more hold no known value: they were never reset or written with a known value.';

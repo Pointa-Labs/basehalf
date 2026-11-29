@@ -458,7 +458,10 @@ class BoardReader extends BaseHalfWorldFileReader {
 		} else if (node.type === 'object') {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
-			const own: Readonly<Record<string, readonly string[]>> = { supply: ['volts'], regulator: ['volts'], button: ['between'], clock: ['hertz'], reset: ['seconds'], logic: ['netlist', 'top'], i2c: ['address', 'registers'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'] };
+			const own: Readonly<Record<string, readonly string[]>> = {
+				supply: ['volts', 'ohms', 'amps', 'capacity'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts'], resistor: ['watts'], led: ['volts', 'amps'],
+				button: ['between'], clock: ['hertz'], reset: ['seconds'], logic: ['netlist', 'top'], i2c: ['address', 'registers'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware']
+			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
 				return undefined;
@@ -476,6 +479,25 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			return missing.length === 0;
 		};
+		// The figures the currents of a run take where the file gives them (docs/specs/board-running.md, "The currents of a
+		// run"): each larger than 0, or not less than 0 for those that may be nothing. A field that is wrong is an error here.
+		let wrong = false;
+		const figures = <K extends string>(names: readonly K[], none: readonly K[] = []): Partial<Record<K, number>> => {
+			const given: Partial<Record<K, number>> = {};
+			for (const name of names) {
+				const valueNode = fields?.get(name);
+				const value = valueNode ? this.number(valueNode, `${path}.${name}`) : undefined;
+				if (valueNode && value === undefined) {
+					wrong = true;
+				} else if (valueNode && value !== undefined && (none.includes(name) ? !(value >= 0) : !(value > 0))) {
+					wrong = true;
+					this.fail(`${path}.${name}`, valueNode, `"${name}" is ${none.includes(name) ? 'not less than 0' : 'larger than 0'}; it is ${value}.`);
+				} else if (value !== undefined) {
+					given[name] = value;
+				}
+			}
+			return given;
+		};
 		switch (is) {
 			case 'button': {
 				// A button of four pads has two of them on each side of its switch: the file says which two pins the switch joins.
@@ -489,9 +511,14 @@ class BoardReader extends BaseHalfWorldFileReader {
 				}
 				return needs([between[0], between[1]], 'This button') ? { is, between: [between[0], between[1]] } : undefined;
 			}
-			case 'resistor':
-			case 'led':
-				return needs(BASEHALF_BOARD_MODEL_PINS[is], `A ${is}`) ? { is } : undefined;
+			case 'resistor': {
+				const given = figures(['watts']);
+				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A resistor') && !wrong ? { is, ...given } : undefined;
+			}
+			case 'led': {
+				const given = figures(['volts', 'amps']);
+				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A led') && !wrong ? { is, ...given } : undefined;
+			}
 			case 'clock': {
 				const hertz = fields ? this.positive(fields, 'hertz', path, node) : this.fail(path, node, 'A clock says how often it goes high in a second: { "is": "clock", "hertz": 1000000 }.');
 				if (hertz !== undefined && !Number.isInteger(hertz)) {
@@ -545,7 +572,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
-				return volts !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.regulator, 'A regulator') ? { is, volts } : undefined;
+				const given = figures(['amps', 'dropout', 'quiescent', 'watts'], ['dropout', 'quiescent']);
+				return volts !== undefined && needs(BASEHALF_BOARD_MODEL_PINS.regulator, 'A regulator') && !wrong ? { is, volts, ...given } : undefined;
 			}
 			case 'supply': {
 				const voltsNode = fields?.get('volts');
@@ -566,7 +594,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 					}
 					volts.set(pin, value);
 				}
-				return needs([...volts.keys()], 'This supply') ? { is, volts } : undefined;
+				const rated = figures(['ohms', 'amps', 'capacity'], ['ohms']);
+				return needs([...volts.keys()], 'This supply') && !wrong ? { is, volts, ...rated } : undefined;
 			}
 			default: {
 				const clock = fields ? this.positive(fields, 'clock', path, node) : this.fail(path, node, `A microcontroller says its clock in hertz: { "is": "${is}", "clock": 8000000 }.`);

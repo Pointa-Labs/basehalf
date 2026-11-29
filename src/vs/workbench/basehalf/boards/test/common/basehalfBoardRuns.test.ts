@@ -160,6 +160,22 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		}, { often: true, apart: [true, true, true], time: [true, true], behind: true, slices: true, cycles: true, lights: ['0 0', '1 1', '1 1', '0 0', '0 0', '1 1', '0 0', '1 1'], tellings: true, nothingElse: true });
 	});
 
+	test('the findings of the currents are told as the others are, and a resistor whose value is no number of ohms ends a run in words (D168)', () => {
+		// The two lights share a resistor of 10 ohms on PB4: 40 mA in each, 80 mA from the pin, from the first quarter of a second.
+		const hot = TEST_RUN_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "10", "model": "resistor" }');
+		const { machine, runs } = start(blink, {}, hot);
+		machine.pass(400);
+		assert.deepStrictEqual(machine.frames.flatMap(told => told.frame.findings).map(finding => [finding.kind, finding.where, finding.at, finding.pins]), [
+			['over rating', 'D1', 0.25, []], ['over rating', 'D2', 0.25, []], ['over rating', 'U1.PB4', 0.25, ['U1.PB4']]
+		]);
+		runs.stop(7);
+		const refused = start(blink, {}, hot.replace('"value": "10"', '"value": "pull-up"'));
+		assert.deepStrictEqual([refused.machine.told.map(told => told.reply), refused.runs.count], [[{
+			type: 'basehalf.board.run.ended', id: 7,
+			message: 'The board file has an error: The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "pull-up" is none of these.'
+		}], 0]);
+	});
+
 	test('a machine that cannot keep up falls behind and says how far, never skips a cycle, and is at most two seconds behind', () => {
 		const { machine } = start(blink);
 		// The machine runs the chip at half its speed.

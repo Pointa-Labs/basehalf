@@ -48,8 +48,9 @@ version 19, 2026-11-29, D161: worlds, the format of a world file, and
 `basehalf --world`; version 20, 2026-11-29, D162: boards, the format of a
 board file, and `basehalf --board`, for worlds what two agents who
 built parts from the text alone had to guess or could not do, D163:
-running a board, D165: the buses of a board that is run, and D166:
-footprints from KiCad files and a board written out for KiCad)
+running a board, D165: the buses of a board that is run, D166:
+footprints from KiCad files and a board written out for KiCad, and D168:
+the currents of a run)
 
 ## Problem
 

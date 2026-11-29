@@ -11,7 +11,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
 import { readBaseHalfBoardFirmware } from '../../common/basehalfBoardFirmware.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
-import { BASEHALF_BOARD_RUN_NOT_MODELLED, IBaseHalfBoardRunReport, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST, IBaseHalfBoardRunReport, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
 import { runBaseHalfBoardCommand } from '../../node/basehalfBoardCommand.js';
 import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
 import { I2C_SERIAL_FIRMWARE, SPI_ANALOG_FIRMWARE, TINY_ANALOG_FIRMWARE } from '../common/basehalfBoardTestFirmware.js';
@@ -160,8 +160,21 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 				]
 			},
 			devices: { U3: { address: 72, addressed: 3, writes: 1, written: [{ at: 0.000491, register: 2, bytes: [129] }], registers: { 2: 129 } } },
+			// The board has a supply and its resistors their ohms, so its currents are worked out (D168). The lines of the bus are
+			// not moved bit by bit: no current flows in their resistors.
+			currents: {
+				supplies: { J1: { amps: 0.0202, at: 0.000775, average: 0.0125 } },
+				parts: {
+					U1: { amps: 0.0192, at: 0.000775, pins: { PB5: { amps: 0.00877, at: 0.000775 } } },
+					R1: { amps: 0.00877, watts: 0.0254, at: 0.000775 },
+					D1: { amps: 0.00877, watts: 0.0165, at: 0.000775, note: 'Its colour is not named in its "value", so it is taken as red, at 2 V at 20 mA: name its colour, as "value": "green", or give its "volts".' },
+					U3: { amps: 0.001, at: 0 },
+					R4: { amps: 0 },
+					R5: { amps: 0 }
+				}
+			},
 			findings: [],
-			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
+			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST
 		}]);
 		// The same request says the same, to the last figure.
 		assert.deepStrictEqual((await run({ run: 'sensor.board.json', for: 0.5, serial: said })).report, report);
@@ -223,8 +236,10 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 				bytes: [{ at: 0.000002, out: 0x9f, in: 255 }, { at: 0.00001, out: 0xa5, in: 255 }, { at: 0.000019, out: 255, in: 255 }]
 			},
 			analog: { 'U1.PC0': { volts: 1.65, against: 5, times: 1, reads: 337 } },
+			// The chip's own current at 16 MHz and 5 V; MISO reads, so its resistor carries nothing (D168).
+			currents: { supplies: { J1: { amps: 0.0104, at: 0, average: 0.0104 } }, parts: { U1: { amps: 0.0104, at: 0 }, R1: { amps: 0 } } },
 			findings: [],
-			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
+			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST
 		}]);
 		// With MOSI and MISO as one net, what goes out comes in. A voltage at the supply reads the most.
 		const looped = await run({ run: 'looped.board.json', for: 0.1, analog: { 'U1.PC0': 5 } });

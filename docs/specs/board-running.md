@@ -6,10 +6,13 @@ digital nets, and the command; the same day, the second part: a run in
 the board view; and logic of one's own, which the command and the board
 view run beside the microcontroller or without one; and the buses: what
 the chip's bus hardware sent, a part on the I2C bus, serial input, and
-what the chip measures)
+what the chip measures; and the currents: the voltages and currents of the
+circuit at rest in each state of a run, the ratings of parts, and what is
+asked of a part beyond them)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
-[D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29)
+[D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
+[D168](../decisions.md#d168--a-run-works-out-the-currents-of-its-board-at-rest-holds-each-part-to-its-ratings-and-says-how-long-a-battery-lasts-new-2026-11-29)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -21,8 +24,9 @@ is, the firmware is the file a compiler wrote, and BaseHalf's engine runs
 that firmware in a model of the microcontroller, against the circuit the
 nets make. It reports what the board did: which lights were on and when,
 what a serial line said, how often a net rose, which bytes went over a
-bus and what answered them, and what in the circuit cannot be right. An agent runs it from a command as it runs a test, and a
-person sees it on the board.
+bus and what answered them, how much current each part carried, and what
+in the circuit cannot be right. An agent runs it from a command as it runs
+a test, and a person sees it on the board.
 
 **The report is a fact, and the verdict is the reader's.** The engine does
 not know what the product is meant to do. It says what happened, in emulated
@@ -75,8 +79,11 @@ Meant, each with its own part of this specification first:
   silicon: both begin with the logic this specification runs.
 - Other families of microcontrollers. The RP2040 needs a boot ROM whose
   licence does not allow shipping it; it follows a ROM of BaseHalf's own.
-- Voltages and currents: brightness, the time of a capacitor, a voltage
-  that sags.
+- What changes in time within a state of the circuit and what alternates:
+  a capacitor that charges, the rush of current when the power comes on,
+  a signal of a frequency, and brightness. They are a simulator's, a tool
+  the user's machine has, as the synthesizer is. Temperature, and the
+  ratings of a part by its maker's number from a catalogue.
 - More than one microcontroller on a board.
 
 Never meant:
@@ -109,10 +116,10 @@ takes:
 
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
-| `supply` | those named in `volts` | `volts`: a voltage for each pin | drives each of those pins: high for more than 0, low for 0 |
-| `regulator` | `VIN`, `GND`, `VOUT` | `volts`: its output | drives `VOUT` high while `VIN` is high and `GND` low |
-| `resistor` | pads 1 and 2 | | joins its two nets weakly |
-| `led` | `A`, `K` | | is on while `A` reaches a high and `K` a low |
+| `supply` | those named in `volts` | `volts`: a voltage for each pin; and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity` | drives each of those pins: high for more than 0, low for 0 |
+| `regulator` | `VIN`, `GND`, `VOUT` | `volts`: its output; and for the currents `amps`, `dropout`, `quiescent`, `watts` | drives `VOUT` high while `VIN` is high and `GND` low |
+| `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value`, and `watts` | joins its two nets weakly |
+| `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]` | joins its two nets while it is pressed |
 | `atmega328p`, `attiny85` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware |
 | `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
@@ -159,12 +166,19 @@ What the engine finds wrong, each a **finding** with its kind, where it is
   what comes in there is not the board's to hold.
 - `no power`: a microcontroller whose supply pins do not reach a high and a
   low; it does not run.
-- `unknown`: a net that a weak high and a weak low both reach.
+- `unknown`: a net that a weak high and a weak low both reach. Where the
+  [currents](#the-currents-of-a-run) are worked out, such a net has a
+  voltage, and an input of the microcontroller on it reads by that
+  voltage ([the solve](#the-solve)): it is `unknown` only when the voltage
+  lies between what reads low and what reads high, and only when the
+  firmware reads the pin, as `floating` is found.
 - `no resistor`: an LED that lights with no resistor on its way.
 
 The report ends with what a run does not model, in one sentence: voltages
 and currents, timing of parts that are not the microcontroller, and
-whether the copper joins the nets.
+whether the copper joins the nets. A run whose
+[currents](#the-currents-of-a-run) are worked out says in their place what
+a solve at rest leaves out.
 
 ## The buses
 
@@ -291,27 +305,396 @@ command gives it, each text at a time.
 
 ## What the chip measures
 
-A chip measures the voltage of a pin against a reference. The circuit of
-a run has levels and no voltages, so a voltage is what the request gives
-to a pin: `"analog": { "U1.PC0": 1.65 }`.
+A chip measures the voltage of a pin against a reference. Where the
+[currents](#the-currents-of-a-run) of a run are worked out, a pin reads
+the voltage of its net in the state the run is in, where something leads
+from that net to a source: a divider of two resistors, a pull-up, a pin
+that drives. A voltage the request gives to a pin takes its place:
+`"analog": { "U1.PC0": 1.65 }`. It is what the pin reads, from the
+outside of the board, and drives nothing in the circuit. A pin whose net
+no source reaches, and every pin of a run whose currents are not worked
+out, reads only what the request gives (D165).
 
 - The reference is the chip's supply voltage, unless the firmware
   chooses a reference inside the chip: 1.1 V, and on the ATtiny85 also
-  2.56 V. The supply voltage is that of the `supply` pin or the
-  `regulator` that holds the chip's `VCC`, also through resistors. A
+  2.56 V. Where the currents are worked out, the supply voltage is that
+  of the chip's `VCC` over its `GND` in the state the run is in.
+  Otherwise it is that of the `supply` pin or the `regulator` that holds
+  the chip's `VCC`, also through resistors. A
   reference given to the chip from outside, on its reference pin, is
   taken as the supply voltage.
 - The reading is the voltage over the reference times 1024, as a whole
   number from 0 to 1023: a voltage at or above the reference reads 1023.
   A measurement takes the time the chip's own takes.
-- A pin that is measured and was given no voltage reads 0. Nothing in
+- A pin that is measured, was given no voltage, and has no voltage of
+  the circuit reads 0. Nothing in
   the circuit is wrong then, so it is no finding and the run stays `ok`:
   the report says it once beside the pin, with how to give one.
 - The channels inside the chip are measured as the emulator gives them:
   its own 1.1 V, its ground, and its temperature as that of a room. A
   difference of two pins, which the ATtiny85 can measure, reads 0.
-- In the board view no voltage is given yet, so every measured pin reads
-  0 there.
+- In the board view no voltage is given yet, so a measured pin reads the
+  circuit's voltage there, or 0.
+
+## The currents of a run
+
+The circuit of a run has levels: a net is high, low, fought over, or
+floating. A board on the desk has currents, and the faults that destroy a
+first board are about them: a light without the right resistor, a pin
+asked for more than it gives, a regulator that burns, a battery that is
+empty in an hour. So a run also works out its circuit at rest, in volts
+and amperes, in each state it passes through: the voltage of every net
+and the current of every part
+([D168](../decisions.md#d168--a-run-works-out-the-currents-of-its-board-at-rest-holds-each-part-to-its-ratings-and-says-how-long-a-battery-lasts-new-2026-11-29)).
+The report says the most each part carried and when, what a supply gives
+on average and how long a battery lasts at it, and a part asked for more
+than its rating is a finding.
+
+- **When.** On a board that has a part whose model is `supply`. A board
+  without one is run as before, and its report is as before.
+- **A state** is what each driver of the circuit does and which buttons
+  are pressed: each pin of the microcontroller (high, low, reading, or
+  reading with its pull-up), each output of logic, of a clock, and of a
+  reset, and each button. A state is worked out once, the first time the
+  run reaches it, and the run keeps the time it spends in each. A clock
+  whose net only inputs of logic are on changes no current, and its edges
+  make no state. A voltage the request gives to a measured pin drives
+  nothing, so it makes no state either.
+- **At rest.** Within a state nothing moves: a capacitor is charged, and
+  the board goes from one state to the next in no time. A part without a
+  model carries no current: a capacitor, a connector, a test point.
+- **The command and the board view** work the currents out alike, with
+  the runner. The request of the command takes nothing new for them. The
+  board view shows the findings as lines of its strip, and nothing else
+  of the currents yet.
+
+### The solve
+
+- **Nodes.** The nets are the nodes, and a pin in no net is a node of its
+  own. Voltages are from one ground: each pin of a supply at 0 V is that
+  ground, also where the board does not join two such pins, as each of
+  them drives its net low.
+- **Equations.** In one state, the currents into each node add up to 0,
+  and each source holds its voltage: modified nodal analysis, one set of
+  linear equations, solved by elimination with the largest pivot of each
+  column. It is BaseHalf's own code, with no library and no simulator.
+- **A light and a regulator are pieces of straight lines.** A light
+  conducts nothing below its threshold and is a resistance above it; a
+  regulator holds its output, gives its input less its dropout, or gives
+  nothing. The solve guesses which lights conduct and what each regulator
+  does, works the circuit out, and changes each guess that the voltages
+  and currents contradict, until no guess changes. When a set of guesses
+  comes back, it changes one guess at a time from then on, the one most
+  contradicted. A circuit of these parts has one answer, at which the
+  changes end. A solve takes at most four rounds for each light and each
+  regulator, and eight more: a state that has not come to rest by then is
+  the finding `unsettled` at the first part whose guess kept changing,
+  with the parts whose guesses did, and is not worked out. Equations that
+  have no single answer, which the rules above leave no way to, would be
+  `unsettled` too, at the first supply.
+- **What no source reaches.** A node that nothing leads from to a source
+  (through resistors, a pressed button, a light that conducts, a pin
+  that drives, the inside of a regulator) has no voltage, and what lies
+  between such nodes carries nothing: a net that leads off the board, a
+  light whose way is open.
+- **Two sources on one net.** Sources that hold a net at one voltage are
+  one, and the first of them in the file gives its current. Two that hold
+  it at different voltages with no resistance between them have no
+  answer: the state is the finding `conflict` at the net, naming both
+  pins, and is not worked out. Where two drivers fight over a level in
+  the same state, that conflict is the one found.
+- A state that is not worked out has no currents. Its time is left out of
+  the averages, and the report says how long that was.
+- **An input that a weak high and a weak low both reach** reads by its
+  net's voltage: high from 0.6 of the chip's supply, low up to 0.3 of it,
+  as both chips' DC Characteristics give the input voltages for a supply
+  of 2.4 to 5.5 V. Between them its level is not known: the chip reads it
+  low, as it read a net of no known level before, and that is the finding
+  `unknown` when the firmware reads the pin, with the voltage and the two
+  thresholds. A pin that is only measured is no finding. So a pull-up
+  against a resistor to the ground reads as the divider of the two
+  makes it, and a divider on a pin the chip measures is right. Logic of
+  one's own on such a net reads it as not known, as before.
+- A voltage is worked out to a thousand-millionth of a volt, and a
+  current of less than a thousand-millionth of an ampere is 0. The report
+  gives three figures.
+
+### What a part is in the solve
+
+Each figure is the model's own field where the file gives it, and
+otherwise the one said here, with its source.
+
+- `supply`: each pin is held at its `volts` from the ground. `ohms` is its
+  inside resistance, in series with each pin above 0 V: 0 unless given.
+  `amps` is the most it gives, its pins above 0 V together. `capacity` is
+  what a battery holds, in milliampere-hours. Its current is what its pins
+  above 0 V give together.
+- `regulator`: `VOUT` is held at `volts` above `GND` while `VIN` is at
+  least `volts` and `dropout` above `GND`. Below that, `VOUT` is `VIN` less
+  `dropout`, and with `VIN` not more than `dropout` above `GND` it gives
+  nothing. What it gives at `VOUT` comes in at `VIN`, and while it gives,
+  its own current, `quiescent`, flows from `VIN` to `GND`. It turns into
+  heat its current times its input less its output, and its own current
+  times its input. `dropout` is 0.25 V and `quiescent` 0.055 mA unless
+  given: the typical figures of one common regulator of this kind in the
+  data sheet of the AP2112K-3.3 (its dropout at 600 mA, and its current
+  with no load). `amps` is the most current it gives: none unless given.
+  `watts` is the heat it takes: by its package, below, unless given.
+- `resistor`: its ohms, from the part's `value`, below. `watts` is the
+  heat it takes: by the size of its footprint, below, unless given.
+- `led`: it conducts nothing below its threshold, and above it is a
+  resistance of 10 Ω, the slope of a small light's forward voltage near
+  20 mA. The threshold is its forward voltage less 0.2 V, so that at
+  20 mA it has its forward voltage. The forward voltage is the model's
+  `volts`, at 20 mA as data sheets give it, or that of the colour its
+  `value` names, below. `amps` is its most current: 20 mA unless given,
+  the continuous current small lights are made for. Whether it is lit
+  stays as the levels say ([the circuit](#the-circuit)), so that the
+  `lights` of a report hold; the solve adds its current.
+- `button`: pressed, a resistance of 0.1 Ω, the most contact resistance
+  that the data sheets of small tactile switches give (the B3F series:
+  100 mΩ); let go, nothing.
+- `atmega328p`, `attiny85`, while it has power: its own current between
+  `VCC` and `GND`; a pin that drives, as its output resistance from `VCC`
+  (high) or to `GND` (low); a pin with its pull-up on, as the pull-up from
+  `VCC`; a pin that reads, as nothing. The figures are in the table
+  below.
+- `clock`, `reset`, `logic`, `i2c`, while it has power: its own current of
+  1 mA between `VCC` and `GND`, as a resistance that draws that at the
+  voltage of the supply that holds its `VCC`, a round figure for a small
+  part that no data sheet gives; an output that drives, as 25 Ω from
+  `VCC` or to `GND`, the microcontrollers' figure at 5 V; an input, as
+  nothing. The lines of a part on the I2C bus are inputs, since the bus is
+  not moved bit by bit ([the buses](#the-buses)). These parts have no
+  ratings.
+- A part with no model is no part of the solve.
+
+**The microcontrollers**, from their data sheets: the ATmega328P's (the
+data sheet of the ATmega48A/PA/88A/PA/168A/PA/328/P) and the ATtiny85's
+(of the ATtiny25/45/85), each from its sections Absolute Maximum Ratings,
+DC Characteristics, and Typical Characteristics. The figures of this
+section, of the microcontrollers and of the other parts, were written on
+2026-11-29 from those sections as their authors knew them, without a copy
+of the data sheets at hand; they agree with what two authors knew apart,
+and each is held against the published data sheet before a release relies
+on it, a figure that differs being corrected here first.
+
+| Figure | ATmega328P | ATtiny85 | Where in the data sheet |
+| --- | --- | --- | --- |
+| Its own current while it runs, typical | 5.2 mA at 8 MHz and 5 V | 5 mA at 8 MHz and 5 V | DC Characteristics, the supply current while active |
+| The same as the solve takes it, in proportion to the clock and to the supply voltage | 0.13 mA a megahertz and a volt | 0.125 mA a megahertz and a volt | from the figure above; the table's two other figures while active, at 1 MHz and 2 V and at 4 MHz and 3 V, come out within a fifth of it |
+| Output resistance of a pin that drives, high or low, typical | 25 Ω at 5 V and 40 Ω at 3 V | the same | Typical Characteristics, Pin Driver Strength: the output voltage against the current at 25 °C, about 0.5 V from its level at 20 mA at 5 V, and 0.4 V at 10 mA at 3 V |
+| Pull-up | 35 kΩ | 35 kΩ | DC Characteristics: from 20 to 50 kΩ, of which this is the middle |
+| Current of a pin, absolute maximum | 40 mA | 40 mA | Absolute Maximum Ratings: DC current per I/O pin |
+| Current of `VCC` and of `GND`, absolute maximum | 200 mA | 200 mA | Absolute Maximum Ratings: DC current of the VCC and GND pins |
+| Voltage of a pin, absolute maximum | from −0.5 V to its supply and 0.5 V | the same | Absolute Maximum Ratings: voltage on any pin but RESET |
+| Supply voltage, absolute maximum | 6 V | 6 V | Absolute Maximum Ratings: maximum operating voltage |
+| Recommended current of a pin | 20 mA at 5 V and 10 mA at 3 V | 10 mA at 5 V and 5 mA at 3 V | DC Characteristics: the currents at which the output voltages are given |
+| What an input reads low at most, and high at least | 0.3 and 0.6 of its supply | the same | DC Characteristics: the input voltages, for a supply of 2.4 to 5.5 V |
+
+- A figure given at 3 V and at 5 V is in proportion between them at
+  another supply, and the nearer of the two beyond them. The figures that
+  depend on the supply are taken at the voltage of the supply or the
+  regulator that holds the chip's `VCC`, also through resistors: at 5 V
+  where none does. The chip's own current is drawn at its voltage in
+  each state.
+- A typical figure is what the chip draws or drops at 25 °C. A real chip
+  differs by its making and its warmth, and the run takes the figure.
+  Its own current is drawn all the time while it runs: the emulator does
+  not tell a chip that sleeps from one that runs.
+- A pin's current is the current through its resistance. The current of
+  `VCC` is the chip's own and what its pins give from `VCC`; the current
+  of `GND` is the chip's own and what its pins take to `GND`.
+
+**Ohms and colours.**
+
+- A resistor's `value` is its ohms: a number, with `R`, `k`, `K`, `M`, or
+  `m` after it or in place of its point, and `Ω`, `ohm`, or `ohms` after
+  all: `330`, `4k7`, `4.7k`, `10K`, `1M`, `330R`, `0R`, `2R2`, `4.7 kΩ`.
+  `k` and `K` are a thousand, `M` a million, `m` a thousandth, and `R`
+  one. A value that is no such text is an error of the file at the part's
+  `value`, with the part's line, in a run of a board with a supply; the
+  board checks, pictures, and exports as before. A resistor of 0 ohms is
+  taken as 0.001 Ω.
+- A resistor without a `value` has no ohms that are known. A run of its
+  board works out no current, and `currents` says which resistors have
+  none. That is no finding.
+- A light's colour is the first of these words in its `value`, in any
+  case. A light whose `value` names none of them and that has no `volts`
+  is taken as red, the visible colour with the least forward voltage, so
+  that its current is not taken too low, and the report says it beside
+  the light.
+
+| Colour words | Forward voltage at 20 mA |
+| --- | --- |
+| `red`, `orange`, `amber` | 2.0 V |
+| `yellow` | 2.1 V |
+| `green` | 2.2 V |
+| `blue`, `white` | 3.2 V |
+| `ultraviolet`, `uv` | 3.4 V |
+| `infrared`, `ir` | 1.2 V |
+
+- These are typical of the data sheets of small lights of each material:
+  aluminium gallium indium phosphide from red to yellow, gallium phosphide
+  for the yellowish green that is the common green of a small light,
+  indium gallium nitride for blue, white, and ultraviolet, and gallium
+  arsenide for infrared. A green of indium gallium nitride, at about
+  3.2 V, is given as `"volts": 3.2`.
+
+**The heat a part takes.**
+
+| Size of a resistor's footprint | Watts |
+| --- | --- |
+| `01005` | 0.031 |
+| `0201` | 0.05 |
+| `0402` | 0.063 |
+| `0603` | 0.1 |
+| `0805` | 0.125 |
+| `1206` | 0.25 |
+| `1210` | 0.5 |
+| `2010` | 0.75 |
+| `2512` | 1 |
+| `axial`, through the board | 0.25 |
+
+- The sizes on the board's side are rated as the general-purpose
+  thick-film chip resistors are (the RC series, RC0402, RC0603, and the
+  rest, at 70 °C); through the board, as the common resistor of 6 mm. The
+  size is the first piece of the footprint's name, between `_`, `-`, `.`,
+  or `/`, that is one of the sizes, with letters before it or without
+  (`0603`, `res0603`, `R_0603_1608Metric.kicad_mod`), or that begins with
+  `axial`. A footprint whose name holds no size, and one of pads, hold the
+  resistor to no heat, and the report says so beside the part: `watts`
+  gives its rating.
+
+| Package of a regulator | Its resistance to the air | Watts |
+| --- | --- | --- |
+| `sot23` with 3 pads | 330 °C/W | 0.3 |
+| `sot23` with 5 or 6 pads, `sot25` | 250 °C/W | 0.4 |
+| `sot89` | 160 °C/W | 0.6 |
+| `sot223` | 100 °C/W | 1 |
+| `to92` | 200 °C/W | 0.5 |
+| `to252`, `dpak` | 80 °C/W | 1.25 |
+| `to263`, `d2pak` | 50 °C/W | 2 |
+| `to220` | 62.5 °C/W | 1.6 |
+
+- What a package takes is the heat that warms the inside of a regulator
+  from 25 °C around it to 125 °C, the most that regulators are made to
+  run at, through the package's resistance to the air: round figures of
+  the data sheets of parts in each package, on a board with little
+  copper beyond the pads, in still air. More copper, a heat sink, or the
+  part's own data sheet is given as `watts`. The package is the
+  footprint's family, as the name begins (`sot23_5` is a `sot23` of five
+  pads); a package that is not here holds the regulator to no heat, and
+  the report says so beside the part.
+
+### What is too much
+
+A part asked for more than its rating is the finding **`over rating`**, at
+the part or at its pin, with the time the run first reached a state in
+which it was so. The message names the part, what it was asked, and its
+rating, and ends with the plain fix where there is one.
+
+- A light above its `amps`. The fix is the resistance in series that
+  keeps it at its `amps`, from the voltage across its way while it
+  carries nothing: "A resistor of at least 150 ohms in series with D1
+  keeps it at 20 mA." Where one resistor alone is on its way, between it
+  and a net of no other part, the fix names that resistor and the ohms it
+  needs. The resistance is rounded up to two figures. What drives the
+  way is taken to have no resistance of its own, so that the fix holds
+  for a pin that drops less than its typical figure.
+- A resistor above its `watts`, with the smallest size on the board's side
+  in the table that takes the heat, or that it needs a resistor made for
+  more than the table's sizes take.
+- A pin of a microcontroller above its absolute maximum: a current above
+  40 mA, with the fix of keeping it at its recommended current or less by
+  more resistance in what it drives; or a voltage beyond its supply and
+  0.5 V, or below −0.5 V, with the fix of a divider or a part that shifts
+  the level.
+- A microcontroller's `VCC` or `GND` above 200 mA, and its supply above
+  6 V, at its `VCC`.
+- A regulator above its `amps`, or turning into heat more than its package
+  or its `watts` takes, with what it gives and what it drops: the fix is a
+  regulator made for more, less on its output, a lower input, a package
+  that takes the heat (the smallest of the table that does), or a
+  regulator that switches.
+- A supply above its `amps`.
+
+What is not a finding:
+
+- A pin above its recommended current and not above its absolute maximum.
+  The report says it beside the pin: the data sheet gives the pin's levels
+  only up to that current.
+- What is over a rating in a state where two drivers hold a net to
+  different levels. The `conflict` is found, and is the cause: the
+  currents of that state are those of a short, and they are in the report
+  all the same.
+- A part over its rating again. As every finding, each kind is found once
+  at each place: the first state in which a part is over its rating is the
+  one found, and the most it carried is in `currents`.
+
+### What the report says of the currents
+
+The report of a run whose board has a supply has `currents`:
+
+The board of criterion 1 with a battery of 220 mAh in place of its supply,
+run as there:
+
+```json
+"currents": {
+  "supplies": { "J1": { "amps": 0.0281, "at": 0.5, "average": 0.0152, "hours": 14.5 } },
+  "parts": {
+    "U1": { "amps": 0.0281, "at": 0.5, "pins": { "PB5": { "amps": 0.00877, "at": 0.264569 }, "PD3": { "amps": 0.00877, "at": 0.5 }, "PD2": { "amps": 0.000143, "at": 0.5 } } },
+    "R1": { "amps": 0.00877, "watts": 0.0254, "at": 0.264569 },
+    "D1": { "amps": 0.00877, "watts": 0.0165, "at": 0.264569, "note": "Its colour is not named in its \"value\", so it is taken as red, at 2 V at 20 mA: name its colour, as \"value\": \"green\", or give its \"volts\"." },
+    "R2": { "amps": 0.00877, "watts": 0.0254, "at": 0.5 },
+    "D2": { "amps": 0.00877, "watts": 0.0165, "at": 0.5, "note": "Its colour is not named in its \"value\", so it is taken as red, at 2 V at 20 mA: name its colour, as \"value\": \"green\", or give its \"volts\"." },
+    "SW1": { "amps": 0.000143, "at": 0.5 }
+  }
+}
+```
+
+- `supplies` has each supply: the most current it gave (`amps`), with the
+  time `at` of the state in which it first gave that much; its `average`
+  over the run, the current of each state weighted by the time the run
+  spent in it; and with a `capacity`, `hours`: how long the battery lasts
+  at that average, its capacity over it.
+- `parts` has each other part with a model, in the order of the file: the
+  most current it carried (`amps`), with its `at`, and for a resistor, a
+  light, and a regulator its power in that state (`watts`), which a
+  resistor turns into heat, a light into heat and light, and a regulator
+  into heat. A regulator's current is what it gives. A microcontroller's,
+  a logic part's, a clock's, a reset's, and an `i2c` part's is what comes
+  in at its `VCC`, and `pins` has each other pin of it that carried a
+  current, with its most and its `at`. A part that carried nothing has
+  `"amps": 0` and no `at`.
+- A `note` stands beside a part or a pin where the solve took something
+  the reader is to know: a pin above its recommended current, a light
+  whose colour is not named, a part held to no heat, a regulator in
+  dropout, a light that its levels light and that carries no current,
+  each with the time it was first so.
+- A number is given to three figures, and a time to a millionth of a
+  second.
+- A run whose currents are not worked out, as for a resistor without a
+  value, has `currents` with a `note` that says why, and nothing else. A
+  run with states that were not worked out has a `note` that says for how
+  long.
+- A run of no time, as of a board whose microcontroller has no power,
+  has the currents of the board as it stands, and no `average`.
+- A measured pin in `analog` that read the circuit's voltage has that
+  voltage as `volts`, of the last time it was measured.
+- `notModelled` of a run whose currents are worked out is: "What changes
+  in time within a state (a capacitor that charges, the rush of current
+  when the power comes on), signals that alternate, temperature, the
+  timing of parts other than the microcontroller, and whether the copper
+  joins the nets."
+
+**How long a battery lasts.** `hours` is the capacity over the average of
+this run, as if the board did what it did in the run for as long as the
+battery lasts: run it for long enough to pass through what it does. The
+microcontroller is taken as running all the time, so firmware that
+sleeps lasts longer than the hours say; a battery gives less than its
+capacity at a high current, in the cold, and near its end, so it lasts
+less. The hours compare two designs; they are no promise.
 
 ## Logic of one's own
 
@@ -447,7 +830,9 @@ watches the board and tries it.
   as a finding of the check is shown. `no power` means that nothing runs,
   and the view says so. The findings of [the buses](#the-buses) are lines
   like the others. Nothing else of a bus is shown yet: the view shows no
-  traffic, sends no text to the serial input, and gives no voltage.
+  traffic, sends no text to the serial input, and gives no voltage. The
+  findings of [the currents](#the-currents-of-a-run) are lines like the
+  others, and nothing else of the currents is shown yet.
 - **Changes of the files.** When the board file, the firmware file, or
   the netlist of a logic part changes on disk during a run, the run
   starts again with the new files. A firmware file or a netlist that is
@@ -527,9 +912,12 @@ What a run in the view is, where the list above leaves it open (decided
   entry.
 - *Where a finding is.* A finding at a pin (`floating`, `unknown`, `no
   power`, `no pull-up` at the chip's pin of the bus, `not on the bus` at
-  the pin of the part) is at the pad of that pin; one at a part (`no
-  resistor`, `unsettled` of a logic part, and `same address` at the
-  second of the two parts) on the middle of the part; a `conflict` at
+  the pin of the part, `over rating` of a pin of the microcontroller or
+  of its `VCC` or `GND`) is at the pad of that pin; one at a part (`no
+  resistor`, `unsettled` of a logic part or of the solve of the
+  currents, `same address` at the second of the two parts, and `over
+  rating` of a light, a resistor, a regulator, or a supply) on the middle
+  of the part; a `conflict` at
   the pad of the pin of the microcontroller among the pins that hold the
   net, and at the first of them when the microcontroller is none of them,
   as on a board that has none. A finding whose pad the
@@ -654,7 +1042,9 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 - It exits with 0 when the board ran and nothing was found, and with 1 for
   a finding, an error of the file, a firmware or a netlist that cannot be
   read or run, a request that is refused, or a board with neither a
-  microcontroller nor logic.
+  microcontroller nor logic. A resistor's `value` that is no number of
+  ohms, on a board with a supply, is an error of the file and is printed
+  as one (`errors`, each with its `path` and `line`).
 
 ```json
 {
@@ -694,6 +1084,10 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   new: a button wired to the level its pin already has, or to nothing.
 - No list is longer than 200 entries; beyond that the report gives the
   count.
+- A run of a board with a supply has `currents`, and the `notModelled`
+  of a solve at rest where they are worked out:
+  [what the report says of the currents](#what-the-report-says-of-the-currents).
+  The report above is that of a board whose currents are not worked out.
 
 A run with a bus, text sent, or a pin measured has more in its report.
 Each of these is there only when there is something to say, so the
@@ -737,9 +1131,11 @@ report of a board without them is as above.
   addressed because the chip has no I2C hardware that is run, or because
   the board has no microcontroller, has a `note` that says so.
 - `analog` has each pin that was given a voltage or was measured: the
-  `volts` it was given, the reference it was last read `against`, how
+  `volts` it was given, or else the circuit's voltage it was last read
+  at, the reference it was last read `against`, how
   many `times` it was measured, and what it last `reads`. A pin that was
-  measured and given no voltage has `"reads": 0` and a `note`. A pin that
+  measured with neither a voltage given nor one of the circuit has
+  `"reads": 0` and a `note`. A pin that
   was given a voltage and never measured has `"times": 0`.
 - A time in these lists is in seconds to a millionth, as everywhere.
 
@@ -761,6 +1157,10 @@ report of a board without them is as above.
 - The circuit, the models of parts, the reading of firmware files, and the
   report are BaseHalf's own, in `platform/basehalfBoards`, and run without
   the adapter in tests, with a microcontroller that is played by a script.
+- So is the solve of the currents: the equations of a state and their
+  elimination, the lights and regulators as pieces of straight lines, the
+  figures of the parts with their sources, and the reading of ohms and
+  colours. No library and no simulator is taken.
 - Time is the microcontroller's own, counted in its clock's cycles. Nothing
   reads the time of day.
 - A run is a **runner**: it is advanced to a time, a button is pressed and
@@ -795,6 +1195,16 @@ report of a board without them is as above.
 - The serial input takes bytes one at a time: a byte that arrives before
   the firmware read the one before takes its place, where the chip keeps
   two.
+- The currents are those at rest in each state, with the typical figures
+  of the parts. A run keeps the figures of 100,000 states at most, and a
+  state beyond them is worked out again each time it is reached. The
+  solve adds a few hundredths at most to a run's time on the machine
+  ([measured](#verification)).
+- Not found: a supply too low for a part (a chip below the voltage its
+  clock needs, a regulator's output that sags), the sum of the currents of
+  a group of pins that the data sheets limit below the chip's own 200 mA,
+  a light's reverse voltage, and the heat of a part other than a
+  resistor and a regulator.
 
 ## Acceptance criteria
 
@@ -944,6 +1354,62 @@ report of a board without them is as above.
     bus` with the pad of the part's pin, and `same address` with the
     middle of the second part.
 
+31. The solve, on circuits written by hand with answers worked out by
+    hand: a divider of two resistors; a light with its resistor, and
+    without one on a pin; a light the wrong way round, which carries
+    nothing; two lights side by side, of which only the one of the lower
+    threshold conducts; a regulator in regulation, in dropout, and giving
+    nothing; a pull-up against a pin that drives low; two supplies at one
+    voltage and at two; a net that no source reaches; and a solve that is
+    cut short, which is `unsettled` and never runs on.
+32. The board of criterion 1 run as there, with R1 and R2 of 330 ohms
+    and its lights of no colour: `currents` has each light at (5 V less
+    its threshold of 1.8 V) over the pin's 25 Ω, 330 Ω, and the light's
+    10 Ω, 8.77 mA, from the time it first lit; the chip's own 10.4 mA at
+    16 MHz and 5 V; the button with the pull-up's 0.143 mA while it is
+    pressed; the supply's most, with both lights on and the button down,
+    and its average over the two seconds, the time in each state
+    weighted; the note beside each light that it is taken as red; no
+    finding; exit 0. The same request gives the same report, byte for
+    byte. With a `capacity` of 220, `hours` is 220 over the average in
+    milliamperes.
+33. The ATtiny85 board of criterion 9 behind its regulator, with its
+    resistors given their ohms: its light at (3.3 V less 1.8 V) over the
+    pin's 37.75 Ω at 3.3 V, 330 Ω, and 10 Ω, 3.97 mA; the chip's own
+    3.3 mA at 8 MHz and 3.3 V; the regulator's current with the heat of
+    its 1.7 V of drop; no finding; exit 0.
+34. Faults planted in those boards, each with exit 1: the light's resistor
+    of 10 ohms on the ATmega328P is `over rating` at the light, 71.1 mA,
+    with the fix "R1 is 10 ohms: at 150 ohms or more it keeps D1 at
+    20 mA.", and at the chip's pin, above its 40 mA; the light straight on
+    the pin is `no resistor` and `over rating` at the light and at the
+    pin, 91.4 mA, with the fix "A resistor of at least 150 ohms in series
+    with D1 keeps it at 20 mA."; a resistor of 3.3 ohms on the
+    ATtiny85's 3.3 V asks the regulator for 1 A, which is `over rating`
+    at the regulator, 1.7 W above the 0.4 W of its package, and at the
+    resistor, above the 1 W of its 2512. The pin of the ATtiny85 that
+    drives a light with 10 ohms carries 26 mA, above its recommended
+    current and not its absolute maximum: a note beside the pin, and no
+    finding of the pin.
+35. A pin the chip measures on a divider of two resistors from the supply
+    reads the divider's voltage, and `analog` has it as `volts`; a
+    voltage given in the request takes its place; a pin whose net no
+    source reaches reads 0 with D165's note.
+36. A resistor whose `value` is `pull-up` is an error of the file at
+    `parts[i].value` in a run of a board with a supply, and the board
+    checks as before. A resistor without a value leaves `currents` with
+    its note, and the rest of the report as it was without currents.
+37. A board without a supply reports as before, byte for byte. Criteria
+    1 to 30 hold with no word changed, but for `currents`, the
+    `notModelled` of the runs whose currents are worked out, and the
+    fields of a light that the error of a field it does not take lists.
+38. In the view, an `over rating` is a line of the strip, with the pad of
+    the pin as its place for a pin, and the middle of the part for a
+    part.
+39. The solve adds a small share to the machine's time of each running
+    board of the tests (measured), and the board view's runs of those
+    boards keep real time.
+
 ## Verification
 
 - Unit tests of the circuit with a microcontroller played by a script:
@@ -981,6 +1447,19 @@ report of a board without them is as above.
 - A unit test of the window's side for criterion 30: the findings of a
   run of a board with three parts at one address, two lines without
   their resistors, and one part swapped, as lines with their places.
+- Unit tests of the solve with circuits written by hand and answers worked
+  out by hand: criterion 31. Unit tests of the reading of ohms, colours,
+  sizes, packages, and the model's fields, with each error.
+- Unit tests of the currents of a run with a microcontroller played by a
+  script that goes through states: each state worked out once, the most
+  with its time, the time-weighted average, a battery's hours, each
+  finding with its fix, the notes, a measured pin on a divider, a
+  resistor without a value, and a board without a supply.
+- A test of the command with the engine's microcontroller and the firmware
+  of the running tests: criteria 32 to 37. A unit test of the window's
+  side: criterion 38. Criterion 37 is also the tests of criteria 1 to 30,
+  which pass with no expectation changed but where a report rightly has
+  its currents.
 - Unit tests of the window's side: what the worker does with a run, with
   its clock and its timers played by the test (slices, catching up, the
   two seconds, what it tells and how often, each way a run ends; a board
@@ -1073,6 +1552,20 @@ report of a board without them is as above.
   down on the reset, and the lights ran; a netlist written again ran
   from 0 after 0.2 s, and the line was there again at 0.51 to 0.53 s of
   that run.
+- Measured on 2026-11-29 on the same machine, the currents (D168): the
+  runner alone in Node, each run with its currents and without, the
+  median of five. The board of criterion 1 ran its 2 s in 1.06 s of the
+  machine's either way, 0.1% more with the currents, which is within the
+  spread of the runs; the ATtiny85 board of criterion 33, 2 s in 0.26 s,
+  no more. The counter of criterion 14 with its resistors given their
+  ohms, advanced a thousandth of a second at a time: at 1 kHz, 20 s in
+  0.020 s, 6% more; at 1 MHz, where an output changes 250,000 times a
+  second, 2 s in 1.80 s, 1.8% more, so it keeps real time as before. A
+  state is worked out once: the chip of the board of criterion 1 changes
+  its pins 3,982 times in its two seconds through 11 sets of what they
+  do, and that of the ATtiny85 2,012 times through 7.
+  The smoke suite `boards` ran its board of the bus with its currents in
+  the window, and found nothing on it.
 
 ## Unresolved
 

@@ -1,0 +1,259 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { promises as fs } from 'fs';
+import { tmpdir } from 'os';
+import { join } from '../../../../base/common/path.js';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
+import { readBaseHalfBoardFirmware } from '../../common/basehalfBoardFirmware.js';
+import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
+import { BASEHALF_BOARD_RUN_NOT_MODELLED, BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST, IBaseHalfBoardRunReport, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
+import { runBaseHalfBoardCommand } from '../../node/basehalfBoardCommand.js';
+import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
+import { MEASURED_FIRMWARE, SPI_ANALOG_FIRMWARE, TINY_FIRMWARE } from '../common/basehalfBoardTestFirmware.js';
+
+/**
+ * The currents of a run with the engine's own microcontroller
+ * (docs/specs/board-running.md, "The currents of a run", criteria 32 to
+ * 37): the firmware of the running tests on their boards with their
+ * resistors given their ohms, through the command, and the faults that
+ * destroy a first board planted in them.
+ */
+suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', function () {
+	ensureNoDisposablesAreLeakedInTestSuite();
+	this.timeout(60000);
+
+	let folder: string;
+
+	/** The board of the measured firmware, as in the test of criterion 1: an ATmega328P at 16 MHz and 5 V, two lights with their resistors, a button. */
+	const measured = `{
+		"board": 1,
+		"outline": { "rect": [46, 30], "round": 2 },
+		"parts": [
+			{ "name": "J1", "footprint": "pinrow2", "at": [-20, 0], "rotate": 90, "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VCC": 5, "GND": 0 } } },
+			{ "name": "U1", "footprint": "tqfp32", "at": [0, 0], "value": "ATmega328P",
+				"pins": { "PD3": 1, "GND": 3, "VCC": 4, "PB1": 13, "PB5": 17, "PD1": 31, "PD2": 32 },
+				"model": { "is": "atmega328p", "clock": 16000000, "firmware": "measured.hex" } },
+			{ "name": "R1", "footprint": "0603", "at": [10, 8], "value": "330", "model": "resistor" },
+			{ "name": "D1", "footprint": "0603", "at": [14, 8], "pins": { "A": 1, "K": 2 }, "model": "led" },
+			{ "name": "R2", "footprint": "0603", "at": [10, 4], "value": "330", "model": "resistor" },
+			{ "name": "D2", "footprint": "0603", "at": [14, 4], "pins": { "A": 1, "K": 2 }, "model": "led" },
+			{ "name": "SW1", "footprint": { "pads": [{ "pin": 1, "at": [-2.2, 0], "size": [1.2, 1.8] }, { "pin": 2, "at": [2.2, 0], "size": [1.2, 1.8] }] }, "at": [10, -8], "model": "button" },
+			{ "name": "TP1", "footprint": "pinrow2", "at": [-10, 10], "value": "test" }
+		],
+		"nets": [
+			{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] },
+			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "D1.K", "D2.K", "SW1.2"] },
+			{ "name": "LED", "pins": ["U1.PB5", "R1.1"] },
+			{ "name": "LED_A", "pins": ["R1.2", "D1.A"] },
+			{ "name": "PRESSED", "pins": ["U1.PD3", "R2.1"] },
+			{ "name": "PRESSED_A", "pins": ["R2.2", "D2.A"] },
+			{ "name": "BUTTON", "pins": ["U1.PD2", "SW1.1"] },
+			{ "name": "WAVE", "pins": ["U1.PB1", "TP1.1"] },
+			{ "name": "TX", "pins": ["U1.PD1", "TP1.2"] }
+		]
+	}`;
+
+	/** The ATtiny85 blinker behind a regulator of 3.3 V, as in the test of criterion 9, with its resistors given their ohms and its lights their colours. */
+	const tiny = `{
+		"board": 1,
+		"outline": { "rect": [30, 20], "round": 2 },
+		"parts": [
+			{ "name": "J1", "footprint": "pinrow2", "at": [-11, 0], "rotate": 90, "pins": { "VBUS": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 } } },
+			{ "name": "U1", "footprint": "sot23_5", "at": [-5, 0], "pins": { "VIN": 1, "GND": 2, "EN": 3, "VOUT": 5 }, "model": { "is": "regulator", "volts": 3.3 } },
+			{ "name": "U2", "footprint": "soic8", "at": [3, 0], "value": "ATtiny85",
+				"pins": { "PB5": 1, "PB3": 2, "PB4": 3, "GND": 4, "PB0": 5, "PB1": 6, "PB2": 7, "VCC": 8 },
+				"model": { "is": "attiny85", "clock": 8000000, "firmware": "tiny.hex" } },
+			{ "name": "R3", "footprint": "0603", "at": [10, 6], "value": "330", "model": "resistor" },
+			{ "name": "D1", "footprint": "0603", "at": [10, 3], "value": "red", "pins": { "A": 1, "K": 2 }, "model": "led" },
+			{ "name": "R5", "footprint": "0603", "at": [10, -3], "value": "330", "model": "resistor" },
+			{ "name": "D2", "footprint": "0603", "at": [10, -6], "value": "green", "pins": { "A": 1, "K": 2 }, "model": "led" },
+			{ "name": "R6", "footprint": "0603", "at": [-3, 7], "value": "10k", "model": "resistor" },
+			{ "name": "SW1", "footprint": { "pads": [{ "pin": 1, "at": [-2.2, 0], "size": [1.2, 1.8] }, { "pin": 2, "at": [2.2, 0], "size": [1.2, 1.8] }] }, "at": [-3, -7], "model": "button" }
+		],
+		"nets": [
+			{ "name": "VBUS", "pins": ["J1.VBUS", "U1.VIN", "U1.EN"] },
+			{ "name": "3V3", "pins": ["U1.VOUT", "U2.VCC"] },
+			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U2.GND", "D1.K", "D2.K", "SW1.2", "R6.2"] },
+			{ "name": "WAVE", "pins": ["U2.PB0", "R6.1"] },
+			{ "name": "LED", "pins": ["U2.PB4", "R3.1"] },
+			{ "name": "LED_A", "pins": ["R3.2", "D1.A"] },
+			{ "name": "PRESSED", "pins": ["U2.PB1", "R5.1"] },
+			{ "name": "PRESSED_A", "pins": ["R5.2", "D2.A"] },
+			{ "name": "BUTTON", "pins": ["U2.PB3", "SW1.1"] }
+		]
+	}`;
+
+	/** An ATmega328P that measures PC0 and sends what it read: PC0 on a divider of two resistors of 10 k from the supply. */
+	const divider = `{
+		"board": 1,
+		"outline": { "rect": [50, 34], "round": 2 },
+		"parts": [
+			{ "name": "J1", "footprint": "pinrow2", "at": [-21, 0], "rotate": 90, "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VCC": 5, "GND": 0 } } },
+			{ "name": "U1", "footprint": "tqfp32", "at": [0, 0], "value": "ATmega328P",
+				"pins": { "GND": 3, "VCC": 4, "PB2": 14, "PB3": 15, "PB4": 16, "PB5": 17, "PC0": 23, "PD1": 31 },
+				"model": { "is": "atmega328p", "clock": 16000000, "firmware": "spi-analog.hex" } },
+			{ "name": "R1", "footprint": "0603", "at": [12, 10], "value": "10k", "model": "resistor" },
+			{ "name": "R2", "footprint": "0603", "at": [6, 10], "value": "10k", "model": "resistor" },
+			{ "name": "R3", "footprint": "0603", "at": [6, 6], "value": "10k", "model": "resistor" },
+			{ "name": "J2", "footprint": "pinrow4", "at": [14, -6], "value": "to the memory" },
+			{ "name": "TP1", "footprint": "pinrow2", "at": [-12, 12], "value": "sense, serial" }
+		],
+		"nets": [
+			{ "name": "5V", "pins": ["J1.VCC", "U1.VCC", "R1.1", "R2.1"] },
+			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "R3.2"] },
+			{ "name": "SS", "pins": ["U1.PB2", "J2.1"] },
+			{ "name": "MOSI", "pins": ["U1.PB3", "J2.2"] },
+			{ "name": "MISO", "pins": ["U1.PB4", "J2.3", "R1.2"] },
+			{ "name": "SCK", "pins": ["U1.PB5", "J2.4"] },
+			{ "name": "SENSE", "pins": ["U1.PC0", "TP1.1", "R2.2", "R3.1"] },
+			{ "name": "TX", "pins": ["U1.PD1", "TP1.2"] }
+		]
+	}`;
+
+	suiteSetup(async () => {
+		folder = await fs.mkdtemp(join(tmpdir(), 'basehalf-board-currents-'));
+		await fs.writeFile(join(folder, 'measured.hex'), MEASURED_FIRMWARE);
+		await fs.writeFile(join(folder, 'tiny.hex'), TINY_FIRMWARE);
+		await fs.writeFile(join(folder, 'spi-analog.hex'), SPI_ANALOG_FIRMWARE);
+		await fs.writeFile(join(folder, 'measured.board.json'), measured);
+		await fs.writeFile(join(folder, 'tiny.board.json'), tiny);
+		await fs.writeFile(join(folder, 'divider.board.json'), divider);
+		// A battery of 220 mAh in place of the supply.
+		await fs.writeFile(join(folder, 'battery.board.json'), measured.replace('"volts": { "VCC": 5, "GND": 0 } }', '"volts": { "VCC": 5, "GND": 0 }, "capacity": 220 }'));
+		// The planted faults: a resistor of 10 ohms in series with the light; the light straight on its pin; a resistor of 3.3 ohms on the
+		// regulator's output, which asks it for 1 A, with the regulator's current given and without; the ATtiny85's light with 10 ohms.
+		await fs.writeFile(join(folder, 'ten-ohms.board.json'), measured.replace('"at": [10, 8], "value": "330"', '"at": [10, 8], "value": "10"'));
+		await fs.writeFile(join(folder, 'bare.board.json'), measured.replace('{ "name": "LED", "pins": ["U1.PB5", "R1.1"] },', '{ "name": "LED", "pins": ["U1.PB5", "D1.A"] },').replace('{ "name": "LED_A", "pins": ["R1.2", "D1.A"] },', ''));
+		const oneAmp = tiny.replace('{ "name": "SW1"', '{ "name": "R7", "footprint": "2512", "at": [-8, -4], "value": "3R3", "model": "resistor" },\n{ "name": "SW1"')
+			.replace('"U1.VOUT", "U2.VCC"', '"U1.VOUT", "U2.VCC", "R7.1"').replace('"SW1.2", "R6.2"', '"SW1.2", "R6.2", "R7.2"');
+		await fs.writeFile(join(folder, 'one-amp.board.json'), oneAmp);
+		await fs.writeFile(join(folder, 'one-amp-rated.board.json'), oneAmp.replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.6 }'));
+		await fs.writeFile(join(folder, 'tiny-ten-ohms.board.json'), tiny.replace('"at": [10, 6], "value": "330"', '"at": [10, 6], "value": "10"'));
+		// A value that is no number of ohms, and the board without its supply.
+		await fs.writeFile(join(folder, 'pull-up.board.json'), measured.replace('"at": [10, 8], "value": "330"', '"at": [10, 8], "value": "pull-up"'));
+		await fs.writeFile(join(folder, 'unsupplied.board.json'), measured.replace('"model": { "is": "supply", "volts": { "VCC": 5, "GND": 0 } }', '"value": "header"'));
+	});
+
+	suiteTeardown(async () => {
+		await fs.rm(folder, { recursive: true, force: true });
+	});
+
+	const run = async (request: object) => {
+		const result = await runBaseHalfBoardCommand(JSON.stringify(request), folder);
+		return { exitCode: result.exitCode, report: result.output as IBaseHalfBoardRunReport & { readonly errors?: readonly { readonly path: string; readonly line: number; readonly message: string }[] } };
+	};
+	const press = [{ part: 'SW1', at: 0.5, for: 0.1 }];
+	const unnamed = 'Its colour is not named in its "value", so it is taken as red, at 2 V at 20 mA: name its colour, as "value": "green", or give its "volts".';
+
+	test('the measured firmware: each light\'s current, the chip\'s own, the pull-up in the pressed button, the supply\'s most and average, and a battery\'s hours', async () => {
+		const { exitCode, report } = await run({ run: 'measured.board.json', for: 2, press });
+		// Each light: (5 V - 1.8 V) / (25 + 330 + 10 ohms) = 8.76712 mA. The chip's own at 16 MHz and 5 V: 0.13 * 16 * 5 = 10.4 mA. The pull-up
+		// in the pressed button: 5 / 35000.1 = 0.142857 mA. The most, with both lights on and the button down from 0.5 s: 28.0771 mA.
+		assert.deepStrictEqual([exitCode, report.ok, report.findings, report.notModelled, report.currents], [0, true, [], BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST, {
+			supplies: { J1: { amps: 0.0281, at: 0.5, average: 0.0152 } },
+			parts: {
+				U1: { amps: 0.0281, at: 0.5, pins: { PB5: { amps: 0.00877, at: 0.264569 }, PD3: { amps: 0.00877, at: 0.5 }, PD2: { amps: 0.000143, at: 0.5 } } },
+				R1: { amps: 0.00877, watts: 0.0254, at: 0.264569 },
+				D1: { amps: 0.00877, watts: 0.0165, at: 0.264569, note: unnamed },
+				R2: { amps: 0.00877, watts: 0.0254, at: 0.5 },
+				D2: { amps: 0.00877, watts: 0.0165, at: 0.5, note: unnamed },
+				SW1: { amps: 0.000143, at: 0.5 }
+			}
+		}]);
+		// The same request says the same, byte for byte. A battery of 220 mAh lasts 220 / 15.2 = 14.5 hours at the average.
+		assert.strictEqual(JSON.stringify((await run({ run: 'measured.board.json', for: 2, press })).report), JSON.stringify(report));
+		assert.deepStrictEqual((await run({ run: 'battery.board.json', for: 2, press })).report.currents?.supplies, { J1: { amps: 0.0281, at: 0.5, average: 0.0152, hours: 14.5 } });
+	});
+
+	test('the ATtiny85 blinker behind its regulator: its light\'s current, the chip\'s own, the regulator\'s heat, and the supply\'s average', async () => {
+		const { exitCode, report } = await run({ run: 'tiny.board.json', for: 2, press });
+		// At 3.3 V a pin drives through 37.75 ohms: the red light (3.3 - 1.8) / (37.75 + 330 + 10) = 3.97088 mA, the green (3.3 - 2.0) / 377.75 =
+		// 3.44143 mA, the wave into 10 k 3.3 / 10037.75 = 0.328759 mA, the pull-up 3.3 / 35000.1 = 0.0942854 mA, and the chip's own
+		// 0.125 * 8 * 3.3 = 3.3 mA. The regulator gives the chip's 7.59964 mA with the red light and the wave, and turns
+		// (5 - 3.3) * 7.59964 mA + 5 * 0.055 mA = 13.2 mW into heat; the supply gives that and its 0.055 mA.
+		assert.deepStrictEqual([exitCode, report.findings, report.currents], [0, [], {
+			supplies: { J1: { amps: 0.00765, at: 0.250994, average: 0.00568 } },
+			parts: {
+				U1: { amps: 0.0076, watts: 0.0132, at: 0.250994 },
+				U2: { amps: 0.0076, at: 0.250994, pins: { PB0: { amps: 0.000329, at: 0.000994 }, PB1: { amps: 0.00344, at: 0.5 }, PB4: { amps: 0.00397, at: 0.249995 }, PB3: { amps: 0.0000943, at: 0.5 } } },
+				R3: { amps: 0.00397, watts: 0.0052, at: 0.249995 },
+				D1: { amps: 0.00397, watts: 0.00731, at: 0.249995 },
+				R5: { amps: 0.00344, watts: 0.00391, at: 0.5 },
+				D2: { amps: 0.00344, watts: 0.007, at: 0.5 },
+				R6: { amps: 0.000329, watts: 0.00108, at: 0.000994 },
+				SW1: { amps: 0.0000943, at: 0.5 }
+			}
+		}]);
+		// A runner advanced in step, as the window advances it, works out the same currents.
+		const engine = await loadBaseHalfBoardEngine();
+		const reading = readBaseHalfBoard(tiny, name => engine.footprint(name));
+		const runner = startBaseHalfBoardRun(baseHalfBoardCircuitOf(reading.board!), readBaseHalfBoardFirmware(TINY_FIRMWARE).bytes!, engine.chip);
+		for (let piece = 1; piece <= 200; piece++) {
+			runner.advance(piece / 100);
+			if (piece === 50) {
+				runner.press('SW1');
+			} else if (piece === 60) {
+				runner.release('SW1');
+			}
+		}
+		assert.deepStrictEqual(runner.report().currents, report.currents);
+	});
+
+	test('the planted faults: a resistor of 10 ohms in series with a light, a light straight on a pin, and a regulator asked for 1 A', async () => {
+		// (5 - 1.8) / (25 + 10 + 10) = 71.1111 mA, above the light's 20 mA and the pin's 40.
+		const ten = await run({ run: 'ten-ohms.board.json', for: 1 });
+		assert.deepStrictEqual([ten.exitCode, ten.report.findings], [1, [
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 71.1 mA, above its most current of 20 mA. R1 is 10 ohms: at 150 ohms or more it keeps D1 at 20 mA.', at: 0.264569 },
+			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 71.1 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.264569 }
+		]]);
+		// (5 - 1.8) / (25 + 10) = 91.4286 mA.
+		const bare = await run({ run: 'bare.board.json', for: 1 });
+		assert.deepStrictEqual([bare.exitCode, bare.report.findings], [1, [
+			{ kind: 'no resistor', where: 'D1', message: '"D1" is lit with no resistor on its way: its two sides are driven high and low.', at: 0.264569 },
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 91.4 mA, above its most current of 20 mA. A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', at: 0.264569 },
+			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 91.4 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.264569 }
+		]]);
+		// 3.3 V into 3.3 ohms is 1 A: the regulator drops 1.7 V at it, 1.71 W with its own current, more than a sot23_5 takes, and the resistor
+		// turns 3.3 W into heat, more than its 2512's 1 W. From the start: the chip has not yet driven a pin.
+		const heat = 'turns 1.71 W into heat, its 1.7 V from its input to its output at 1 A, above the 0.4 W a sot23_5 takes';
+		const cool = 'A lower input, less current, a package that takes the heat (a d2pak takes 2 W), or a regulator that switches keeps it cool.';
+		const resistor = { kind: 'over rating', where: 'R7', message: 'R7 turns 3.3 W into heat, above the 1 W of a resistor in a 2512. It needs a resistor made for 3.3 W or more, more than the sizes of the table take.', at: 0 };
+		const amp = await run({ run: 'one-amp.board.json', for: 1 });
+		assert.deepStrictEqual([amp.exitCode, amp.report.findings, amp.report.currents?.parts?.U1, amp.report.currents?.supplies], [1, [
+			{ kind: 'over rating', where: 'U1', message: `U1 ${heat}. ${cool}`, at: 0 }, resistor
+		], { amps: 1.01, watts: 1.71, at: 0.250994 }, { J1: { amps: 1.01, at: 0.250994, average: 1.01 } }]);
+		const rated = await run({ run: 'one-amp-rated.board.json', for: 1 });
+		assert.deepStrictEqual([rated.exitCode, rated.report.findings], [1, [
+			{ kind: 'over rating', where: 'U1', message: `U1 gives 1 A, above its most current of 600 mA, and ${heat}. A regulator made for 1 A or more, or less on its output, keeps it in its rating. ${cool}`, at: 0 }, resistor
+		]]);
+		// The ATtiny85's light with 10 ohms: (3.3 - 1.8) / (37.75 + 10 + 10) = 25.974 mA: the light is over its 20 mA, and the pin is above its
+		// recommended 5.75 mA at 3.3 V and within its 40 mA, which is said beside it and is no finding.
+		const tinyTen = await run({ run: 'tiny-ten-ohms.board.json', for: 1 });
+		assert.deepStrictEqual([tinyTen.exitCode, tinyTen.report.findings, tinyTen.report.currents?.parts?.U2.pins?.PB4], [1, [
+			{ kind: 'over rating', where: 'D1', message: 'D1 carries 26 mA, above its most current of 20 mA. R3 is 10 ohms: at 65 ohms or more it keeps D1 at 20 mA.', at: 0.249995 }
+		], { amps: 0.026, at: 0.249995, note: 'Above its recommended 5.75 mA at 3.3 V from 0.249995 s, and within its absolute maximum of 40 mA: the data sheet gives the pin\'s levels only up to its recommended current.' }]);
+	});
+
+	test('the chip measures the divider on its pin and sends what it read; a voltage given takes the divider\'s place', async () => {
+		const { exitCode, report } = await run({ run: 'divider.board.json', for: 0.1 });
+		// 2.5 V against 5 V is 512 of 1024.
+		assert.deepStrictEqual([exitCode, report.serial[0].text, report.analog, report.findings], [0, '0512\n', { 'U1.PC0': { volts: 2.5, against: 5, times: 1, reads: 512 } }, []]);
+		const given = await run({ run: 'divider.board.json', for: 0.1, analog: { 'U1.PC0': 1.65 } });
+		assert.deepStrictEqual([given.report.serial[0].text, given.report.analog], ['0337\n', { 'U1.PC0': { volts: 1.65, against: 5, times: 1, reads: 337 } }]);
+	});
+
+	test('a value that is no number of ohms is an error of the file in a run, and the board checks as before; a board without a supply runs as before', async () => {
+		const pullUp = await run({ run: 'pull-up.board.json', for: 1 });
+		assert.deepStrictEqual([pullUp.exitCode, pullUp.report.errors], [1, [{ path: 'parts[2].value', line: 9, message: 'The "value" of a resistor is its ohms in a run of a board with a supply: a number with R, k, or M after it or in place of its point, as "330", "4k7", "4.7k", "10K", "1M", "330R", or "0R"; "pull-up" is none of these.' }]]);
+		const checked = await runBaseHalfBoardCommand(JSON.stringify({ check: 'pull-up.board.json' }), folder);
+		assert.strictEqual((checked.output as { readonly ok: boolean }).ok, true);
+		// Without a supply nothing has power, and the report has no currents.
+		const unsupplied = await run({ run: 'unsupplied.board.json', for: 1 });
+		assert.deepStrictEqual([unsupplied.exitCode, Object.keys(unsupplied.report), unsupplied.report.notModelled], [1, ['ok', 'ran', 'chip', 'serial', 'lights', 'nets', 'findings', 'notModelled'], BASEHALF_BOARD_RUN_NOT_MODELLED]);
+	});
+});

@@ -54,6 +54,8 @@ suite('BaseHalf boards: a board runs logic of its own (D164)', function () {
 			serial: [],
 			lights: { D1: { times: 12, frequency: 62.5, duty: 0.447 }, D2: { times: 11, frequency: 62.5, duty: 0.055 } },
 			nets: { HIGH_BIT: { rises: 12, frequency: 62.5, duty: 0.447 }, FULL: { rises: 11, frequency: 62.5, duty: 0.055 } },
+			// The board has a supply and its resistors no ohms: its currents are not worked out, and that is said (D168).
+			currents: { note: 'R1, R2, and R3 have no "value", so their ohms are not known and no current is worked out: give each its ohms, as "value": "330".' },
 			findings: [],
 			notModelled: report.notModelled,
 			presses: [{ part: 'SW1', at: 0.01, changed: true }]

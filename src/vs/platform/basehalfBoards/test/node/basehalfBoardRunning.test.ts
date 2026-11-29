@@ -11,7 +11,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
 import { readBaseHalfBoardFirmware } from '../../common/basehalfBoardFirmware.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
-import { BASEHALF_BOARD_RUN_NOT_MODELLED, IBaseHalfBoardRunReport, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST, IBaseHalfBoardRunReport, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
 import { runBaseHalfBoardCommand } from '../../node/basehalfBoardCommand.js';
 import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
 import { MEASURED_FIRMWARE, MEASURED_FIRMWARE_WITHOUT_PULL_UP, TINY_FIRMWARE } from '../common/basehalfBoardTestFirmware.js';
@@ -108,6 +108,8 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		return { exitCode: result.exitCode, report: result.output as IBaseHalfBoardRunReport & { readonly error?: string; readonly errors?: readonly { readonly path: string; readonly message: string }[] } };
 	};
 	const press = [{ part: 'SW1', at: 0.5, for: 0.1 }];
+	/** What the report says beside a light whose value names no colour. */
+	const UNNAMED = 'Its colour is not named in its "value", so it is taken as red, at 2 V at 20 mA: name its colour, as "value": "green", or give its "volts".';
 
 	test('the measured firmware on its board: the text, the wave, the light four times, the second light while the button is down', async () => {
 		const { exitCode, report } = await run({ run: 'measured.board.json', for: 2, press });
@@ -119,8 +121,20 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 			lights: { D1: { times: 4, on: [[0.264569, 0.514569], [0.764569, 1.014569], [1.264569, 1.514569], [1.764569, 2]] }, D2: { times: 1, on: [[0.5, 0.600001]] } },
 			nets: { LED: { rises: 4, frequency: 2, duty: 0.493 }, PRESSED: { rises: 1 }, WAVE: { rises: 1985, frequency: 1000, duty: 0.496 }, TX: { rises: 0 } },
 			presses: [{ part: 'SW1', at: 0.5, changed: true }],
+			// The board has a supply and its resistors their ohms, so its currents are worked out (D168).
+			currents: {
+				supplies: { J1: { amps: 0.0281, at: 0.5, average: 0.0152 } },
+				parts: {
+					U1: { amps: 0.0281, at: 0.5, pins: { PB5: { amps: 0.00877, at: 0.264569 }, PD3: { amps: 0.00877, at: 0.5 }, PD2: { amps: 0.000143, at: 0.5 } } },
+					R1: { amps: 0.00877, watts: 0.0254, at: 0.264569 },
+					D1: { amps: 0.00877, watts: 0.0165, at: 0.264569, note: UNNAMED },
+					R2: { amps: 0.00877, watts: 0.0254, at: 0.5 },
+					D2: { amps: 0.00877, watts: 0.0165, at: 0.5, note: UNNAMED },
+					SW1: { amps: 0.000143, at: 0.5 }
+				}
+			},
 			findings: [],
-			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED
+			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST
 		}]);
 		// The same request says the same, to the last figure.
 		assert.deepStrictEqual((await run({ run: 'measured.board.json', for: 2, press })).report, report);

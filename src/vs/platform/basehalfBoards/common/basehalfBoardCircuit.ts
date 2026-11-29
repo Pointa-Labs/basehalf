@@ -6,21 +6,37 @@
 /**
  * The circuit of a board that is run (docs/specs/board-running.md, "The
  * circuit"): digital nets, with what drives them and what holds them weakly.
- * It knows no voltage and no current. A net is high, low, or neither; a
+ * It knows no voltage and no current; the currents of a run are worked out
+ * from it in basehalfBoardCurrents.ts. A net is high, low, or neither; a
  * supply, a regulator, and an output pin drive a net; a level reaches a net
  * weakly through a resistor and from a pull-up; a pressed button makes two
  * nets one; a light is on while its anode reaches a high and its cathode a
  * low.
  */
 
-/** What a part does in the circuit. */
+/**
+ * What a part does in the circuit. The fields after the first ones of each
+ * model are what the currents of a run take (docs/specs/board-running.md,
+ * "The currents of a run"): each is the file's own where it gives one.
+ */
 export type BaseHalfBoardModel =
-	/** Drives each of its named pins: high for a voltage above 0, low for 0. */
-	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number> }
-	/** Drives `VOUT` high while `VIN` is high and `GND` low. */
-	| { readonly is: 'regulator'; readonly volts: number }
-	| { readonly is: 'resistor' }
-	| { readonly is: 'led' }
+	/**
+	 * Drives each of its named pins: high for a voltage above 0, low for 0.
+	 * `ohms`: its inside resistance, in series with each pin above 0 V;
+	 * `amps`: the most it gives; `capacity`: what a battery holds, in
+	 * milliampere-hours.
+	 */
+	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number }
+	/**
+	 * Drives `VOUT` high while `VIN` is high and `GND` low. `amps`: the most
+	 * it gives; `dropout` in volts and `quiescent`, its own current, in
+	 * amperes; `watts`: the heat it takes.
+	 */
+	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly quiescent?: number; readonly watts?: number }
+	/** Its ohms are its part's `value`; `watts` is the heat it takes. */
+	| { readonly is: 'resistor'; readonly watts?: number }
+	/** `volts`: its forward voltage at 20 mA, where its part's `value` names no colour or another; `amps`: its most current. */
+	| { readonly is: 'led'; readonly volts?: number; readonly amps?: number }
 	/** Joins its two pins while it is pressed: pads 1 and 2, or the two pins `between` names. */
 	| { readonly is: 'button'; readonly between?: readonly [string, string] }
 	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined }
@@ -84,6 +100,31 @@ export interface IBaseHalfBoardCircuit {
 	readonly parts: readonly IBaseHalfBoardCircuitPart[];
 	/** The names of the nets, which are nodes; a pin in no net is a node of its own and is not listed. */
 	readonly nets: readonly string[];
+	/**
+	 * What the currents of a run take of the parts beside their models, for
+	 * a board with a supply (docs/specs/board-running.md, "The currents of a
+	 * run"): a run of a circuit without it is a run of levels alone.
+	 */
+	readonly electrical?: IBaseHalfBoardElectrical;
+}
+
+/**
+ * What the solve of the currents takes of a part beside its model, from its
+ * `value` and its footprint, and what the report says beside it; read in
+ * basehalfBoardRatings.ts.
+ */
+export type BaseHalfBoardPartFigures =
+	/** `size`: the size of its footprint its `watts` are by, where the model gives none. */
+	| { readonly is: 'resistor'; readonly ohms: number; readonly watts: number | undefined; readonly size: string | undefined; readonly note?: string }
+	| { readonly is: 'led'; readonly volts: number; readonly amps: number; readonly note?: string }
+	/** `package`: the package its `watts` are by, where the model gives none. */
+	| { readonly is: 'regulator'; readonly dropout: number; readonly quiescent: number; readonly amps: number | undefined; readonly watts: number | undefined; readonly package: string | undefined; readonly note?: string }
+	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined };
+
+/** The figures of a board's parts, by their names, and the resistors whose ohms are not known for want of a `value`. */
+export interface IBaseHalfBoardElectrical {
+	readonly parts: ReadonlyMap<string, BaseHalfBoardPartFigures>;
+	readonly unknown: readonly string[];
 }
 
 /** The node of a pin that is in no net. No net has such a name. */
@@ -97,7 +138,7 @@ export type BaseHalfBoardPinState = 'high' | 'low' | 'input' | 'pullup';
 /** What a net is at: high, low, held by nothing, or held both ways weakly. */
 export type BaseHalfBoardLevel = 'high' | 'low' | 'none' | 'unknown';
 
-export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address';
+export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating';
 
 /** What a solving of the circuit found wrong, without the time, which the run adds. */
 export interface IBaseHalfBoardCircuitFinding {
