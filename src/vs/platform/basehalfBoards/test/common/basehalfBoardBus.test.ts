@@ -214,9 +214,9 @@ suite('BaseHalf boards: the buses of a board that is run, its serial input, and 
 		const heard: unknown[] = [];
 		const script: IStep[] = [{ at: 100, does: events => heard.push(read(events, 72, 1)) }];
 		const swapped = startBaseHalfBoardRun(board({ U3: [device(72, { 0: 3 }), { VCC: '5V', GND: 'GND', SDA: 'SCL', SCL: 'SDA' }] }), new Uint8Array(4), scripted(script));
-		// Before any time has passed, at the pins of the part.
+		// Before any time has passed, at the pins of the part, and at 0, since the board is so from its start (D175).
 		assert.deepStrictEqual(swapped.findings, [{
-			kind: 'not on the bus', where: 'U3.SDA', pins: ['U3.SDA', 'U3.SCL'],
+			kind: 'not on the bus', where: 'U3.SDA', at: 0, pins: ['U3.SDA', 'U3.SCL'],
 			message: 'The two lines of "U3" are swapped: its SDA is on the net "SCL", where U1.PC5, the SCL of the bus, is, and its SCL is on the net "SDA", where U1.PC4, the SDA of the bus, is. "U3" is not on the bus and never answers.'
 		}]);
 		swapped.advance(1);
@@ -226,8 +226,8 @@ suite('BaseHalf boards: the buses of a board that is run, its serial input, and 
 		// Its SDA on another net, and its SCL in no net of the file.
 		const other = run(board({ U3: [device(72), { VCC: '5V', GND: 'GND', SDA: 'SPARE', SCL: '~U3.SCL' }] }), script);
 		assert.deepStrictEqual(other.findings, [
-			{ kind: 'not on the bus', where: 'U3.SDA', message: 'U3.SDA is on the net "SPARE", and U1.PC4, the SDA of the bus, is on the net "SDA". "U3" is not on the bus and never answers.' },
-			{ kind: 'not on the bus', where: 'U3.SCL', message: 'U3.SCL is in no net, and U1.PC5, the SCL of the bus, is on the net "SCL". "U3" is not on the bus and never answers.' }
+			{ kind: 'not on the bus', where: 'U3.SDA', at: 0, message: 'U3.SDA is on the net "SPARE", and U1.PC4, the SDA of the bus, is on the net "SDA". "U3" is not on the bus and never answers.' },
+			{ kind: 'not on the bus', where: 'U3.SCL', at: 0, message: 'U3.SCL is in no net, and U1.PC5, the SCL of the bus, is on the net "SCL". "U3" is not on the bus and never answers.' }
 		]);
 		// The chip's own pin in no net: the part is on a net the bus is not on.
 		const loose = run(board({ U1: [chip, { VCC: '5V', GND: 'GND', PC5: 'SCL' }] }), script);
@@ -239,13 +239,13 @@ suite('BaseHalf boards: the buses of a board that is run, its serial input, and 
 		const script: IStep[] = [{ at: 100, does: events => heard.push(write(events, 72, [0, 0x0f]), write(events, 72, [1], false), read(events, 72, 1)) }];
 		const lines = { VCC: '5V', GND: 'GND', SDA: 'SDA', SCL: 'SCL' };
 		const two = run(board({ U3: [device(72, { 1: 0b1100 }), lines], U4: [device(72, { 1: 0b1010 }), lines], U5: [device(73), lines] }), script);
-		assert.deepStrictEqual(two.findings, [{ kind: 'same address', where: 'U4', message: '"U4" and "U3" both have the address 72 (0x48) on the bus of "U1": both answer at once, and what the chip reads is the two mixed.' }]);
+		assert.deepStrictEqual(two.findings, [{ kind: 'same address', where: 'U4', at: 0, message: '"U4" and "U3" both have the address 72 (0x48) on the bus of "U1": both answer at once, and what the chip reads is the two mixed.' }]);
 		// Both take what is written, and what is read has only the bits both have.
 		assert.deepStrictEqual([heard, two.devices!.U3.registers, two.devices!.U4.registers, two.devices!.U5.addressed], [[[true, true, true], [true, true], [true, 0b1000]], { 0: 0x0f }, { 0: 0x0f }, 0]);
 
 		// The supply pin of the part in no net: it is on the bus, and answers nothing.
 		const dark = run(board({ U3: [device(72, { 0: 3 }), { GND: 'GND', SDA: 'SDA', SCL: 'SCL' }] }), [{ at: 100, does: events => heard.push(read(events, 72, 1)) }]);
-		assert.deepStrictEqual([heard.at(-1), dark.findings, dark.devices!.U3.addressed], [[false, 255], [{ kind: 'no power', where: 'U3.VCC', message: 'U3.VCC does not reach a high level, so the part on the I2C bus has no power and does not run.' }], 0]);
+		assert.deepStrictEqual([heard.at(-1), dark.findings, dark.devices!.U3.addressed], [[false, 255], [{ kind: 'no power', where: 'U3.VCC', at: 0, message: 'U3.VCC does not reach a high level, so the part on the I2C bus has no power and does not run.' }], 0]);
 	});
 
 	test('a part on a board whose chip has no I2C hardware that is run, or that has no chip, is never addressed, and the report says so beside it', () => {
@@ -363,7 +363,23 @@ suite('BaseHalf boards: the buses of a board that is run, its serial input, and 
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": { "16": 1, "0x10": 2 } }'), [['parts[0].model.registers.0x10', 'The register 16 is given twice.']]);
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": { "0": 256 } }'), [['parts[0].model.registers.0', 'A register holds one byte: a whole number from 0 to 255, or a text in sixteens ("0x80").']]);
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": [1, 2] }'), [['parts[0].model.registers', '"registers" is what the part\'s registers hold at the start, each by its number: { "is": "i2c", "address": 72, "registers": { "0": 25 } }.']]);
-		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "speed": 1 }'), [['parts[0].model.speed', '"speed" is not a field here. The fields are "is", "address", "registers".']]);
+		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "speed": 1 }'), [['parts[0].model.speed', '"speed" is not a field here. The fields are "is", "address", "registers", "amps".']]);
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72 }', '{ "SDA": 1, "GND": 3, "VCC": 4 }'), [['parts[0].model', 'A part on the I2C bus needs the pin "SCL", and the part has none of that name: name it in "pins".']]);
+	});
+
+	test('a part on the I2C bus, a clock, a reset, and logic say the current they draw from their supply, larger than 0 (D175)', () => {
+		const modelOf = (model: string, pins: string) => readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [20, 20] }, "parts": [ { "name": "U3", "footprint": "sot223", "at": [0, 0], "pins": ${pins}, "model": ${model} } ], "nets": [] }`, testFootprints);
+		const bus = '{ "SDA": 1, "SCL": 2, "GND": 3, "VCC": 4 }', out = '{ "OUT": 1, "GND": 3, "VCC": 4 }';
+		const amps = [
+			modelOf('{ "is": "i2c", "address": 72, "amps": 0.0001 }', bus),
+			modelOf('{ "is": "clock", "hertz": 1000, "amps": 0.002 }', out),
+			modelOf('{ "is": "reset", "seconds": 0.01, "amps": 0.00002 }', out),
+			modelOf('{ "is": "logic", "netlist": "top.json", "amps": 0.0005 }', '{ "GND": 3, "VCC": 4 }')
+		].map(read => (read.board?.parts[0].model as { readonly amps?: number } | undefined)?.amps);
+		assert.deepStrictEqual(amps, [0.0001, 0.002, 0.00002, 0.0005]);
+		// Without it the model has none, and the part draws the round figure where the currents are worked out.
+		assert.strictEqual((modelOf('{ "is": "i2c", "address": 72 }', bus).board?.parts[0].model as { readonly amps?: number }).amps, undefined);
+		assert.deepStrictEqual(modelOf('{ "is": "i2c", "address": 72, "amps": 0 }', bus).errors?.map(error => [error.path, error.message]), [['parts[0].model.amps', '"amps" is larger than 0; it is 0.']]);
+		assert.deepStrictEqual(modelOf('{ "is": "clock", "hertz": 1000, "amps": -1 }', out).errors?.map(error => [error.path, error.message]), [['parts[0].model.amps', '"amps" is larger than 0; it is -1.']]);
 	});
 });

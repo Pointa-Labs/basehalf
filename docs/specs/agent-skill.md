@@ -54,9 +54,13 @@ pours, D168: the currents of a run, D169: `holeGap`, the least gap
 between two holes, D170: what an agent who built a night light from
 the text alone could not find in it, D171: `silkWidth`, printed lines
 cut where nothing is printed, and a light's cathode as its pad 1,
-D172: what a `vary` finds between its poses, and D173: the figures of
+D172: what a `vary` finds between its poses, D173: the figures of
 parts as their makers' data sheets give them, a regulator's dropout at its
-most current, `junction`, `ambient`, and `ccDetects`)
+most current, `junction`, `ambient`, and `ccDetects`, and D175: what an
+agent who built a battery sensor from the text alone had to guess, among
+them how each kind of footprint is numbered, a pin on several pads, one
+table of every model with what it draws, what `clock` and `hours` are,
+and what the span of a frequency is)
 
 ## Problem
 

@@ -227,7 +227,7 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 			{ path: 'nets[0].pins[0]', line: 10, message: 'A pin is written as the name of its part, a dot, and the pin: "R1.1" or "U1.VIN".' }
 		]);
 		assert.deepStrictEqual(errors(small({ parts: '{ "name": "U1", "footprint": "sot223", "at": [0, 0], "pins": { "GND": 7 } }', nets: '' })), [
-			{ path: 'parts[0].pins.GND', line: 6, message: 'The footprint has no pad numbered 7; its pads are 1, 2, 3, 4.' }
+			{ path: 'parts[0].pins.GND', line: 6, message: 'The footprint has no pad numbered 7; its pads are 1, 2, 3, 4. Give "GND" the numbers of its pads among them.' }
 		]);
 	});
 

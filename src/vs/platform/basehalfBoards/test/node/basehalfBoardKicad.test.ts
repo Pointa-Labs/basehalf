@@ -177,7 +177,8 @@ suite('BaseHalf boards: footprints from KiCad files and a KiCad board out (D166)
 
 	test('criterion 18: export to a .kicad_pcb writes the board and its project, and the board read back has every pad, segment, via, and the outline where the layout has them', async () => {
 		const result = await run({ export: 'device.board.json', out: 'kicad/device.kicad_pcb' });
-		assert.deepStrictEqual([result.exitCode, result.output], [0, { ok: true, written: 'kicad/device.kicad_pcb', files: ['device.kicad_pcb', 'device.kicad_pro'] }]);
+		// VBUS asks traces of 0.3 mm, so KiCad's rules of that width are written beside the project (D175).
+		assert.deepStrictEqual([result.exitCode, result.output], [0, { ok: true, written: 'kicad/device.kicad_pcb', files: ['device.kicad_pcb', 'device.kicad_pro', 'device.kicad_dru'] }]);
 		const text = await fs.readFile(join(folder, 'kicad', 'device.kicad_pcb'), 'utf8');
 		const read = readBaseHalfBoardSexp(text);
 		assert.ok(read.value, read.problem);
@@ -273,15 +274,20 @@ suite('BaseHalf boards: footprints from KiCad files and a KiCad board out (D166)
 			rules: project.board.design_settings.rules,
 			settings: project.board.design_settings.meta,
 			classes: project.net_settings.classes.map((one: Record<string, unknown>) => [one.name, one.clearance, one.track_width, one.via_diameter, one.via_drill]),
+			patterns: project.net_settings.netclass_patterns,
 			netSettings: project.net_settings.meta
 		}, {
 			meta: { filename: 'device.kicad_pro', version: 1 },
 			// The board gives no rules, so they are the defaults: the least width a net asks is the default width, as no net asks less.
 			rules: { min_clearance: 0.15, min_copper_edge_clearance: 0.3, min_hole_clearance: 0.3, min_hole_to_hole: 0.25, min_through_hole_diameter: 0.3, min_track_width: 0.2, min_via_annular_width: 0.15, min_via_diameter: 0.6 },
 			settings: { filename: 'board_design_settings.json', version: 2 },
-			classes: [['Default', 0.15, 0.2, 0.6, 0.3]],
+			// A class for the width VBUS asks, with the board's clearance and via, and VBUS in it by its name (D175).
+			classes: [['Default', 0.15, 0.2, 0.6, 0.3], ['Width 0.3 mm', 0.15, 0.3, 0.6, 0.3]],
+			patterns: [{ netclass: 'Width 0.3 mm', pattern: 'VBUS' }],
 			netSettings: { version: 3 }
 		});
+		// KiCad's rule that holds the traces of the class to its width, which its check does not do by the class alone.
+		assert.strictEqual(await fs.readFile(join(folder, 'kicad', 'device.kicad_dru'), 'utf8'), '(version 1)\n(rule "Width 0.3 mm"\n\t(condition "A.NetClass == \'Width 0.3 mm\'")\n\t(constraint track_width (min 0.3mm)))\n');
 		// The least gap between two holes that a board gives, `holeGap`, is KiCad's rule for it (D169).
 		await fs.writeFile(join(folder, 'apart.board.json'), BOARD.replace('"holes": [', '"rules": { "holeGap": 0.3 },\n\t"holes": ['));
 		await run({ export: 'apart.board.json', out: 'kicad/apart.kicad_pcb' });
@@ -291,7 +297,7 @@ suite('BaseHalf boards: footprints from KiCad files and a KiCad board out (D166)
 	test('criterion 18: the same board writes the same bytes twice, in any folder', async () => {
 		await run({ export: 'device.board.json', out: 'one/device.kicad_pcb' });
 		await run({ export: 'device.board.json', out: 'two/device.kicad_pcb' });
-		for (const name of ['device.kicad_pcb', 'device.kicad_pro']) {
+		for (const name of ['device.kicad_pcb', 'device.kicad_pro', 'device.kicad_dru']) {
 			assert.ok((await fs.readFile(join(folder, 'one', name))).equals(await fs.readFile(join(folder, 'two', name))), name);
 		}
 		// No time, and identifiers made from names: each identifier is there once.
@@ -303,7 +309,7 @@ suite('BaseHalf boards: footprints from KiCad files and a KiCad board out (D166)
 	test('criterion 18: a board that is not ok is written with what was drawn, says its report, and ends with 1; a board file with an error writes nothing', async () => {
 		const onto = await run({ export: 'onto.board.json', out: 'onto/onto.kicad_pcb' });
 		const report = onto.output as { ok: boolean; findings: readonly { kind: string }[]; written: string; files: readonly string[] };
-		assert.deepStrictEqual([onto.exitCode, report.ok, report.findings.some(finding => finding.kind === 'parts'), report.written, report.files], [1, false, true, 'onto/onto.kicad_pcb', ['onto.kicad_pcb', 'onto.kicad_pro']]);
+		assert.deepStrictEqual([onto.exitCode, report.ok, report.findings.some(finding => finding.kind === 'parts'), report.written, report.files], [1, false, true, 'onto/onto.kicad_pcb', ['onto.kicad_pcb', 'onto.kicad_pro', 'onto.kicad_dru']]);
 		assert.ok((await fs.readFile(join(folder, 'onto', 'onto.kicad_pcb'), 'utf8')).includes('(segment'));
 		const refused = await run({ export: 'refused.board.json', out: 'refused/refused.kicad_pcb' });
 		assert.deepStrictEqual([refused.exitCode, (refused.output as { ok: boolean }).ok], [1, false]);

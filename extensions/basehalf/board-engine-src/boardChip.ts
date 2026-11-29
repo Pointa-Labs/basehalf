@@ -154,6 +154,8 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	if (usart && on.serial) {
 		const sends = on.serial.out;
 		usart.onByteTransmit = byte => events.serial(sends, usart.baudRate, byte);
+		// Turning the transmitter or the receiver on or off changes what their pins do, which the port does not tell.
+		usart.onConfigurationChange = () => events.pinsChanged();
 	}
 	// What was sent to the serial input and has not arrived: each byte takes the time of one character, at the speed
 	// and in the form the firmware has set when it begins. A byte that arrives while the receiver is off is lost.
@@ -247,6 +249,10 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 				return 'high';
 			}
 			const pin = pins.get(name);
+			// While the receiver is on, its pin is an input whatever the port's direction says, with the port's pull-up where its bit is set.
+			if (pin && usart && name === on.serial?.in && usart.rxEnable) {
+				return cpu.data[pin.port.portConfig.PORT] & (1 << pin.bit) ? 'pullup' : 'input';
+			}
 			// While the I2C hardware is on, its two pins drive nothing: they read, with the pin's pull-up where the port's bit is set.
 			if (pin && twiPins.includes(name) && cpu.data[twiConfig.TWCR] & TWEN) {
 				const state = pin.port.pinState(pin.bit);
@@ -269,6 +275,8 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 				cpu.tick();
 			}
 		},
+		// The serial receiver reads its pin at every moment while it is on (D175).
+		reading: () => usart && on.serial && usart.rxEnable ? [on.serial.in] : [],
 		...usart ? {
 			receive(bytes: readonly number[]): void {
 				arriving.push(...bytes);

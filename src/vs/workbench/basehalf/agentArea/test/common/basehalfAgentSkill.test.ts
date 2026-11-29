@@ -331,7 +331,21 @@ suite('BaseHalfAgentSkill', () => {
 				// The lines printed beside the parts, a light's mark, and the name of a footprint file's footprint in the list of parts (boards, "Printed lines", D171).
 				'`silkWidth` (the least width of a line printed beside a part, 0.15', 'as a factory prints them', 'nearer than 0.1 mm to a pad or a hole without copper', 'or lie off the board', 'an outline may come out in pieces',
 				'A light\'s cathode is the pad its footprint\'s printed lines mark', 'reads that mark as the cathode', '"pins": { "K": 1, "A": 2 }', '`led0603`', 'mark pad 2', 'The same holds for a diode',
-				'`notes`', 'marks its anode\'s pad', 'puts the light in the wrong way round', 'the name a footprint file gives its footprint'
+				'`notes`', 'marks its anode\'s pad', 'puts the light in the wrong way round', 'the name a footprint file gives its footprint',
+				// What an agent who built a battery sensor had to guess (boards and board running, D175): the TQFP of the ATmega328P, a piece
+				// beside the others, how each kind of footprint is numbered, a pin on several pads, every model with what it draws, what
+				// `clock` and `hours` are, the span of a frequency, bytes of the chip's hardware, the time of a finding before the run, the
+				// serial receiver, two spokes, the net classes of the KiCad project, and the folder of a picture.
+				'`tqfp32` (the TQFP of 7 by 7 mm that the ATmega328P comes in)', 'changes nothing beside the name\'s other pieces', '`w` or `h` alone sets both',
+				'How the pads are numbered', 'A package with pads on four sides', 'A header of two rows (`pinrow6_rows2`) is numbered across', '`"rotate": -90`',
+				'"pins": { "MISO": 1, "VCC": 2, "SCK": 3, "MOSI": 4, "RST": 5, "GND": 6 }', '"GND": [3, 5, 21]', 'It is one pin', 'which `unconnected` lists',
+				'Every model, the pins it needs, what it takes, and the current it draws', '| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`, `registers`, `amps` | 1 mA |',
+				'| `logic` | `VCC`, `GND`, and the ports of its netlist you name | `netlist`, `top`, `amps` | 1 mA |', '"amps": 0.0001', 'errs toward a battery that lasts less',
+				'the frequency the chip runs at on the board', 'runs with all of its timing scaled by the ratio', 'sends at half its baud (4807 for 9600)',
+				'`from` and `to`', 'reported as bytes', 'with a `note` that says how many bytes went out on it', '0 for what is so before the run begins',
+				'the serial receiver is on and its pin, `PD0`', 'not what is left of the battery after the run', 'four spokes where they have room and at least two, or none',
+				'KiCad\'s check asks two', 'a net class for each width a net asks', '`main.kicad_dru`', 'The folder of `out` is made where it is not there',
+				'an answer with an `error` is never `ok`'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: section.includes('soic8_w5.3mm'),

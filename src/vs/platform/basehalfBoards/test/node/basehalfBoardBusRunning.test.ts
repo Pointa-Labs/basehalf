@@ -128,6 +128,15 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 		// MOSI and MISO as one net, as a bus is tried before its part is there.
 		await fs.writeFile(join(folder, 'looped.board.json'), memory.replace('"U1.PB3", "J2.2"', '"U1.PB3", "U1.PB4", "J2.2"').replace('{ "name": "MISO", "pins": ["U1.PB4", "J2.3", "R1.2"] },', '{ "name": "PULL", "pins": ["J2.3", "R1.2"] },'));
 		await fs.writeFile(join(folder, 'tiny.board.json'), tiny);
+		// D175: the sensor's supply current from its data sheet; the chip's ground and supply on all of their pads of its TQFP;
+		// its serial input in no net, and held high by a resistor to the supply.
+		await fs.writeFile(join(folder, 'drawn.board.json'), sensor.replace('"registers": { "0": 3, "1": "0x80" } }', '"registers": { "0": 3, "1": "0x80" }, "amps": 0.0001 }'));
+		await fs.writeFile(join(folder, 'pads.board.json'), sensor.replace('"GND": 3, "VCC": 4,', '"GND": [3, 5, 21], "VCC": [4, 6],'));
+		await fs.writeFile(join(folder, 'deaf.board.json'), sensor.replace('{ "name": "RX", "pins": ["U1.PD0", "TP1.1"] },', ''));
+		await fs.writeFile(join(folder, 'held.board.json'), sensor
+			.replace('{ "name": "TP1"', '{ "name": "R6", "footprint": "0603", "at": [-12, 6], "value": "10k", "model": "resistor" },\n\t\t\t{ "name": "TP1"')
+			.replace('"R4.1", "R5.1"]', '"R4.1", "R5.1", "R6.1"]')
+			.replace('"pins": ["U1.PD0", "TP1.1"]', '"pins": ["U1.PD0", "TP1.1", "R6.2"]'));
 	});
 
 	suiteTeardown(async () => {
@@ -150,7 +159,8 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 			serialIn: [{ pin: 'U1.PD0', at: 0.3, text: 'on\n', taken: 3 }],
 			// Register 0 holds 3: three times, 20 ms each.
 			lights: { D1: { times: 3, on: [[0.000775, 0.020775], [0.040776, 0.060777], [0.080778, 0.100779]] } },
-			nets: { LED: { rises: 3, frequency: 25, duty: 0.12 }, TX: { rises: 0 } },
+			// Three blinks at 25 Hz in the first 80 ms, on half of that span (D175); the serial pin's bytes are in `serial`.
+			nets: { LED: { rises: 3, frequency: 25, duty: 0.5, from: 0.000775, to: 0.080778 }, TX: { rises: 0, note: 'U1.PD1 sent 3 bytes of the serial port, which are in "serial": a run gives what the chip\'s serial and bus hardware sends as bytes, and does not move its line bit by bit.' } },
 			// At 100 kHz a start takes 10 millionths of a second and an address or a byte 90.
 			i2c: {
 				sda: 'U1.PC4', scl: 'U1.PC5', hertz: 100000, count: 3, transfers: [
@@ -180,6 +190,25 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 		assert.deepStrictEqual((await run({ run: 'sensor.board.json', for: 0.5, serial: said })).report, report);
 	});
 
+	test('a part on the bus draws the current its model gives, and a chip on all of its pads of ground and supply runs as on one of each (D175)', async () => {
+		const plain = (await run({ run: 'sensor.board.json', for: 0.5, serial: said })).report;
+		const drawn = (await run({ run: 'drawn.board.json', for: 0.5, serial: said })).report;
+		// A tenth of a milliampere in place of 1 mA: the supply gives 0.9 mA less, at its most and on average.
+		assert.deepStrictEqual([drawn.ok, drawn.currents?.parts?.U3, plain.currents?.parts?.U3, drawn.currents?.supplies?.J1.amps], [true, { amps: 0.0001, at: 0 }, { amps: 0.001, at: 0 }, 0.0185]);
+		assert.ok(Math.abs(plain.currents!.supplies!.J1.average! - drawn.currents!.supplies!.J1.average! - 0.0009) < 0.00006, `${plain.currents!.supplies!.J1.average} and ${drawn.currents!.supplies!.J1.average}`);
+		// GND on pads 3, 5, and 21 and VCC on 4 and 6 are one pin each: the same report, to the last figure.
+		assert.deepStrictEqual((await run({ run: 'pads.board.json', for: 0.5, serial: said })).report, plain);
+	});
+
+	test('the serial receiver reads its pin while it is on: in no net it is floating from the moment the firmware turns it on, and held it is not (D175)', async () => {
+		const deaf = await run({ run: 'deaf.board.json', for: 0.5, serial: said });
+		assert.deepStrictEqual([deaf.exitCode, deaf.report.findings.map(finding => [finding.kind, finding.where, finding.at < 0.00001])], [1, [['floating', 'U1.PD0', true]]]);
+		assert.strictEqual(deaf.report.findings[0].message, 'The serial receiver of "U1" is on and reads U1.PD0, which is in no net, and nothing holds it to a level: no driver, no resistor to one, and no pull-up, so the receiver takes noise for bytes. Turn on the pin\'s own pull-up before the receiver, give its net a resistor to the supply, or connect it to the part that sends to it.');
+		// A resistor to the supply holds it high; on its test point alone, as criterion 23's board has it, it is driven from off the board.
+		const held = await run({ run: 'held.board.json', for: 0.5, serial: said });
+		assert.deepStrictEqual([held.exitCode, held.report.findings, held.report.serial[0].text], [0, [], 'ON\n']);
+	});
+
 	test('what cannot be right on the bus is found: no pull-ups, a part that is not on the lines of the bus, two parts with one address, a part without power', async () => {
 		/** What a fault leaves of the run: the firmware's one transfer is not acknowledged, so the light never comes on, and the serial port works on. */
 		const left = (report: IBaseHalfBoardRunReport) => [report.serial[0].text, report.lights.D1.times, report.i2c?.transfers.map(transfer => [transfer.address, transfer.is, transfer.acknowledged, transfer.bytes]), report.devices?.U3.addressed];
@@ -193,12 +222,12 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 
 		const swapped = await run({ run: 'swapped.board.json', for: 0.5, serial: said });
 		assert.deepStrictEqual([swapped.exitCode, left(swapped.report), swapped.report.findings], [1, nobody, [
-			{ kind: 'not on the bus', where: 'U3.SDA', message: 'The two lines of "U3" are swapped: its SDA is on the net "SCL", where U1.PC5, the SCL of the bus, is, and its SCL is on the net "SDA", where U1.PC4, the SDA of the bus, is. "U3" is not on the bus and never answers.' }
+			{ kind: 'not on the bus', where: 'U3.SDA', at: 0, message: 'The two lines of "U3" are swapped: its SDA is on the net "SCL", where U1.PC5, the SCL of the bus, is, and its SCL is on the net "SDA", where U1.PC4, the SDA of the bus, is. "U3" is not on the bus and never answers.' }
 		]]);
 
 		const off = await run({ run: 'off-the-bus.board.json', for: 0.5, serial: said });
 		assert.deepStrictEqual([off.exitCode, left(off.report), off.report.findings], [1, nobody, [
-			{ kind: 'not on the bus', where: 'U3.SDA', message: 'U3.SDA is in no net, and U1.PC4, the SDA of the bus, is on the net "SDA". "U3" is not on the bus and never answers.' }
+			{ kind: 'not on the bus', where: 'U3.SDA', at: 0, message: 'U3.SDA is in no net, and U1.PC4, the SDA of the bus, is on the net "SDA". "U3" is not on the bus and never answers.' }
 		]]);
 
 		// Both answer: the firmware reads 3 with only the bits a register of 0 also has, which is none, and does not blink.
@@ -206,7 +235,7 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 		assert.deepStrictEqual([two.exitCode, two.report.lights.D1.times, two.report.i2c?.transfers.map(transfer => [transfer.acknowledged, transfer.bytes]), two.report.devices?.U4, two.report.findings], [1, 0,
 			[[true, [0]], [true, [0, 0]], [true, [2, 1]]],
 			{ address: 72, addressed: 3, writes: 1, written: [{ at: 0.000491, register: 2, bytes: [1] }], registers: { 2: 1 } },
-			[{ kind: 'same address', where: 'U4', message: '"U4" and "U3" both have the address 72 (0x48) on the bus of "U1": both answer at once, and what the chip reads is the two mixed.' }]]);
+			[{ kind: 'same address', where: 'U4', at: 0, message: '"U4" and "U3" both have the address 72 (0x48) on the bus of "U1": both answer at once, and what the chip reads is the two mixed.' }]]);
 
 		const dark = await run({ run: 'dark.board.json', for: 0.5, serial: said });
 		assert.deepStrictEqual([dark.exitCode, left(dark.report), dark.report.findings.map(finding => [finding.kind, finding.where])], [1, nobody, [['no power', 'U3.VCC']]]);
@@ -229,8 +258,13 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 			chip: { part: 'U1', is: 'atmega328p', clock: 16000000 },
 			serial: [{ pin: 'U1.PD1', baud: 9615, text: '0337\n' }],
 			lights: {},
-			// The lines of a bus stay as the port leaves them.
-			nets: { SS: { rises: 0 }, MOSI: { rises: 0 }, SCK: { rises: 0 }, TX: { rises: 0 } },
+			// The lines of a bus stay as the port leaves them, and say where their bytes are (D175).
+			nets: {
+				SS: { rises: 0 },
+				MOSI: { rises: 0, note: 'U1.PB3 is a line of the SPI bus, whose 3 bytes are in "spi": a run gives what the chip\'s serial and bus hardware sends as bytes, and does not move its line bit by bit.' },
+				SCK: { rises: 0, note: 'U1.PB5 is a line of the SPI bus, whose 3 bytes are in "spi": a run gives what the chip\'s serial and bus hardware sends as bytes, and does not move its line bit by bit.' },
+				TX: { rises: 0, note: 'U1.PD1 sent 5 bytes of the serial port, which are in "serial": a run gives what the chip\'s serial and bus hardware sends as bytes, and does not move its line bit by bit.' }
+			},
 			spi: {
 				mosi: 'U1.PB3', miso: 'U1.PB4', sck: 'U1.PB5', hertz: 1000000, count: 3,
 				bytes: [{ at: 0.000002, out: 0x9f, in: 255 }, { at: 0.00001, out: 0xa5, in: 255 }, { at: 0.000019, out: 255, in: 255 }]

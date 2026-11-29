@@ -219,7 +219,12 @@ export function baseHalfBoardLightVolts(curve: readonly (readonly [number, numbe
 	const [fromVolts, fromAmps] = curve[piece], [toVolts, toAmps] = curve[piece + 1];
 	return fromVolts + (toVolts - fromVolts) * (amps - fromAmps) / (toAmps - fromAmps);
 }
-/** The own current of a clock, a reset, logic, and a part on the I2C bus while it has power, and the output resistance of what it drives. */
+/**
+ * The own current of a clock, a reset, logic, and a part on the I2C bus
+ * while it has power, where its model gives no `amps` (D175): a round
+ * figure, read from no data sheet, which errs toward a battery that lasts
+ * less; and the output resistance of what it drives.
+ */
 export const BASEHALF_BOARD_SMALL_PART_AMPS = 0.001;
 export const BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS = 25;
 /**

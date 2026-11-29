@@ -310,9 +310,10 @@ export function printBaseHalfBoardFootprintLines(footprint: IBaseHalfBoardFootpr
  * Nothing where the lines lie as much beside both, as an outline around both
  * pads does, or where the footprint prints none.
  */
-export function baseHalfBoardMarkedPin(footprint: IBaseHalfBoardFootprint, first: string, second: string): string | undefined {
-	const shapes = (pin: string) => footprint.pads.filter(pad => pad.pin === pin).map(padShape);
-	const firsts = shapes(first), seconds = shapes(second);
+export function baseHalfBoardMarkedPin(footprint: IBaseHalfBoardFootprint, first: string, second: string, firstPads: readonly string[] = [first], secondPads: readonly string[] = [second]): string | undefined {
+	// A pin of several pads is all of them (D175).
+	const shapes = (pins: readonly string[]) => footprint.pads.filter(pad => pins.includes(pad.pin)).map(padShape);
+	const firsts = shapes(firstPads), seconds = shapes(secondPads);
 	if (firsts.length === 0 || seconds.length === 0) {
 		return undefined;
 	}
@@ -361,7 +362,7 @@ export function baseHalfBoardNotes(board: IBaseHalfBoard): IBaseHalfBoardNote[] 
 		}
 		// The model names its pins, or the footprint numbers its pads so.
 		const cathode = part.pins.get('K') ?? 'K', anode = part.pins.get('A') ?? 'A';
-		if (cathode === anode || baseHalfBoardMarkedPin(part.footprint, cathode, anode) !== anode) {
+		if (cathode === anode || baseHalfBoardMarkedPin(part.footprint, cathode, anode, part.pinPads.get('K'), part.pinPads.get('A')) !== anode) {
 			continue;
 		}
 		// The pads are given to the pins anew only where the file names them; numbers of the footprint's own stay where they are.

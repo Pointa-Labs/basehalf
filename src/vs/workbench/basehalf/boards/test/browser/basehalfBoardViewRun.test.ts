@@ -251,7 +251,7 @@ suite('BaseHalf boards: a board runs in its view (D163, D164)', () => {
 		// No power: the line says which pin lacks its level, the time reads so, and a button is not pressed.
 		const dark = await createRunView(store, TEST_RUN_BOARD_TEXT.replace('"pins": ["J1.VCC", "U1.VCC"]', '"pins": ["J1.VCC", "R2.1"]'));
 		const unpowered = await dark.run();
-		unpowered.started(false, [{ kind: 'no power', where: 'U1.VCC', message: 'U1.VCC does not reach a high level, so the microcontroller has no power and does not run.', pins: ['U1.VCC'] }]);
+		unpowered.started(false, [{ kind: 'no power', where: 'U1.VCC', at: 0, message: 'U1.VCC does not reach a high level, so the microcontroller has no power and does not run.', pins: ['U1.VCC'] }]);
 		dark.pointer('pointerdown', ...dark.place(-6, -6));
 		dark.pointer('pointerup', ...dark.place(-6, -6));
 		await timeout(30);

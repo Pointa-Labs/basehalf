@@ -12,12 +12,19 @@ board written out as a KiCad board with its project; and the fourth part,
 D167: copper areas, poured after routing; and D169: the least gap between
 two holes, `holeGap`; and D171: the lines printed beside the parts as a
 factory prints them, `silkWidth`, a footprint file's own name in
-`parts.csv`, and a light's cathode as its pad 1)
+`parts.csv`, and a light's cathode as its pad 1; and D175, after an agent
+built a battery sensor from the skill's text alone: TQFP and LQFP fitted to
+their outlines, the words of a piece that changes nothing beside the
+others, a header of two rows numbered across and `son` counter to the
+clock, a pin on several pads, a picture into a folder that is not there, a
+pour that joins a pad by two spokes or none, and a net's width as a net
+class and a rule of KiCad's)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
 [D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
 [D169](../decisions.md#d169--two-holes-of-a-board-keep-a-least-distance-between-their-walls-new-2026-11-29),
-[D171](../decisions.md#d171--the-lines-printed-on-a-board-are-what-a-factory-prints-and-a-lights-cathode-is-its-pad-1-new-2026-11-29)
+[D171](../decisions.md#d171--the-lines-printed-on-a-board-are-what-a-factory-prints-and-a-lights-cathode-is-its-pad-1-new-2026-11-29),
+[D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -187,6 +194,15 @@ cathode ([a light's mark](#a-lights-mark)).
   (the maker's number, for buying it), `height` (of its body above the
   board, for a world), `body`, `pins`, which gives names to the numbers of
   its footprint's pads, and `place`.
+- `pins` gives each name the number of its pad, `"VIN": 1`, or a list of
+  the numbers of its pads, `"GND": [3, 5, 21]`, for a pin of a chip that
+  is on several pads, as the ground of an ATmega328P in its TQFP is. A name
+  of a list is one pin: a net that names it joins every pad of the list,
+  and a run knows it as one pin. A number is a whole number or letters and
+  digits in quotes, each a pad of the footprint, and a list holds a pad
+  once. Two names that share a pad name one pin, and give it the same
+  pads. A name that is the number of a pad names that pad's pin: its pads
+  are that pad, or a list that holds it. (Decided 2026-11-29, D175.)
 - `body` is the part's own body seen from the top, for a part with a
   `height`: its width along `x` and its depth along `y` in the footprint's
   directions, `[5, 2.5]`, about the footprint's origin, or
@@ -231,7 +247,9 @@ cathode ([a light's mark](#a-lights-mark)).
   also start with a digit, as `5V` and `3V3` do.
 - A pin of a net is written as the name of its part, a dot, and the pin:
   the name `pins` gives it, or the number of its pad. A pin named by its
-  name and by its number is one pin.
+  name and by its number is one pin, and so is a pin named by any number of
+  its list: `U2.GND`, `U2.3`, and `U2.21` are one pin of `"GND": [3, 5,
+  21]`, which is in one net at most.
 - `open` is a list of pins, each written as a pin of a net is, that are
   left without a connection on purpose. The report does not list them as
   `unconnected` ([building](#building)). A pin is in `open` once, and a pin
@@ -243,7 +261,9 @@ cathode ([a light's mark](#a-lights-mark)).
 
 Errors of the file are as a world file's: what is not JSON, a field the
 format does not have, a value of the wrong kind, a name used twice, a pin
-that names no part or no pad of its part, a pin in two nets, a pin in a net
+that names no part or no pad of its part, a name of `pins` given a pad
+that is not there, a pad twice, an empty list, or the pads of another
+name in part, a pin in two nets, a pin in a net
 and in `open`, a net of one pin, a footprint the library does not have, a
 name of a footprint that is not read whole
 ([footprints by name](#footprints-by-name)), and a footprint file that is
@@ -255,14 +275,24 @@ its place and its line, and nothing is built. A board of more parts, nets,
 or pours than the [limits](#limits) allow is such an error, at `parts`, at
 `nets`, or at `pours`.
 
+The errors of `pins` say what to write as well as what is wrong (D175):
+"\"GND\" is given true: give it the number of its pad, as \"GND\": 3, or a
+list of the numbers of its pads, as \"GND\": [3, 5, 21]." A pin given
+twice is told to be given once, with all of its pads in a list; a pad that
+the footprint does not have is told with the pads it has; and two names
+that share a pad are told to give it the same pads, or the pad to one of
+them.
+
 ### Footprints by name
 
 A name of a footprint is read by the library's grammar: the family, its
 count of pins or its size, and after `_` pieces that each change one size
 (`pinrow6_p2mm`). BaseHalf keeps no list of names of its own. It keeps, for
 the plain names of the table below, the sizes that fit the standard part
-where the library's do not. (Decided 2026-11-29; the sizes of BaseHalf's own
-were added the same day, see the note under D162.)
+where the library's do not, and for a header of two rows, `msop`, and `son`
+the numbers that real ones have. (Decided 2026-11-29; the sizes of
+BaseHalf's own were added the same day, see the note under D162, and those
+of TQFP and LQFP and the numbers of headers and of `son` with D175.)
 
 - The library is taken at one exact version, so a name gives the same pads
   until BaseHalf changes that version, and a test holds the pads of every
@@ -298,16 +328,46 @@ were added the same day, see the note under D162.)
   the lines printed beside the part, and the outline of the place the part
   takes; it leaves out the text the library would print and the notes for
   a factory's drawing.
-- **Where pin 1 is.** A footprint with two rows of pads stands with its
-  rows upright: pin 1 is the upper pad of the left row, the numbers go down
-  the left row and up the right row, counter to the clock seen from the
-  top, as the drawings of the packages number them. `sot23` has pins 1 and
-  2 on the left and 3 on the right; `sot223` and `sot89` have 1, 2, 3 from
-  the top down on the left, and the tab of `sot223` is pad 4 on the right.
-  A chip of two pads and a diode have pad 1 on the left. A row of pins has
-  pin 1 on the left. What a footprint has is what
-  [the command](#the-command-for-agents) shows of it, and that is looked at
-  before a part is connected.
+- **How the pads are numbered,** each kind as the drawings of its packages
+  and its connectors number it (the list said since D175), seen from the
+  top:
+  - A chip of two pads, a diode, and a light: pad 1 on the left.
+  - A package with two rows of pads (`soic`, `tssop`, `msop`, `ssop`,
+    `dip`, `son`, `sot23_6`): it stands with its rows upright; pin 1 is the
+    upper pad of the left row, and the numbers go down the left row and up
+    the right row, counter to the clock. `sot23` has pins 1 and 2 on the
+    left and 3 on the right; `sot223` and `sot89` have 1, 2, 3 from the top
+    down on the left, and the tab of `sot223` is pad 4 on the right. A few
+    families lie on their side, with their rows along `x` (`wson`), and are
+    numbered counter to the clock all the same, pin 1 at the left of the
+    lower row.
+  - A package with pads on four sides (`tqfp`, `lqfp`, `qfp`, `qfn`,
+    `quad`): pin 1 is the upper pad of the left side, and the numbers go
+    down the left side, along the bottom to the right, up the right side,
+    and along the top to the left, counter to the clock.
+  - A row of pins (`pinrow4`, `jst`, `fpc`): pin 1 on the left.
+  - A header of two rows (`pinrow6_rows2`, and the library's other names
+    of the family, `pinheader` and `headermodule`): numbered across, as a
+    real header and KiCad's are, pin 1 at the left of the lower row, pin 2
+    above it, the odd pins along the lower row and the even ones along the
+    upper, from left to right; pin 1 has the square pad. It is KiCad's
+    header of two rows turned a quarter turn counter to the clock, as a row
+    of one is KiCad's row of one turned so: with `"rotate": -90` it stands
+    as KiCad draws it and as pinouts print it, pin 1 at the upper left, pin
+    2 to its right, and pin 3 under pin 1. A header with two pins in each of
+    three or more rows (`pinrow6_rows3`) stands upright already and is
+    numbered as KiCad draws it: pin 1 at the upper left, pin 2 to its right.
+    A header of three or more rows and columns is numbered row by row from
+    the upper left, as the library numbers it, which no drawing was held
+    against. A name that gives the library's own `pinnumbering` keeps the
+    library's numbers.
+  - A footprint file numbers its pads itself
+    ([footprints from KiCad files](#footprints-from-kicad-files)).
+
+  The numbers of a header of two rows, and those of `msop` and `son`, are
+  given by the places of the pads after the library made them (D162, D175).
+  What a footprint has is what [the command](#the-command-for-agents) shows
+  of it, and that is looked at before a part is connected.
 - **The pad its lines mark.** Of the footprints of two pads, the lines the
   library prints close on the side of pad 1 for the chips (`0603`,
   `cap0805`, `diode0603`) and the diodes (`sod323`, `sma`), and on the side
@@ -338,6 +398,19 @@ say `ok`.)
   for a version of the library that reads pieces otherwise. Its price is
   that a size may not be written out where it is the usual one
   (`pinrow4_p2.54mm`).
+- **A piece beside the others.** Of a name with several pieces after the
+  first, a piece is taken away from the name as it is, so that what it
+  changes is what it changes beside the others. Where it changes nothing
+  there, the engine asks the library once more, for the plain name with
+  that piece alone, and the words say which it is (D175): "The piece
+  "w7mm" of the footprint "tqfp32_w7mm_h7mm" changes nothing beside its
+  other pieces, "h7mm": alone it changes the footprint, so another piece
+  sets the same size. Leave one of them out." where the piece alone
+  changes the footprint, and "The piece "bogus3" of the footprint
+  "soic8_pw0.5mm_bogus3" changes nothing, beside its other pieces,
+  "pw0.5mm", or alone: the library of footprints does not read it, or it
+  says what the footprint has without it. Leave it out." where it does
+  not. A name with one piece after the first keeps the words above.
 - **The first piece is read to its end.** For a family that is counted, the
   library takes the number a first piece starts with and passes over what
   follows it. The engine holds the first piece against the family and the
@@ -348,7 +421,12 @@ say `ok`.)
   piece and before the pieces of the file. So a piece of the file changes
   one size of BaseHalf's pattern (`soic8_pw0.5mm`), and a piece that says
   what BaseHalf's pattern has is an error as every piece is that changes
-  nothing.
+  nothing. A piece of the file takes the place of the piece of BaseHalf's
+  that sets the same size: in the families with pads on four sides
+  (`tqfp`, `lqfp`), `w` and `h` set the distances of the two pairs of
+  rows, and one of them given alone sets both, so the file's `w` or `h`
+  takes the place of BaseHalf's `w` (`tqfp32_h7mm` is 7 by 7 mm, as the
+  library reads it).
 
 #### The plain names and the standard parts
 
@@ -359,15 +437,20 @@ that are published, on 2026-11-29. How a name was judged:
    at density level B for the package, or when a maker's drawing of the
    package gives one. The numbers held are a pad's length along the lead,
    its width across the lead, the distance between the middles of the two
-   rows of pads, and the pitch.
+   rows of pads, and the pitch. For the packages with pads on four sides
+   (D175) the pattern of IPC-7351 at density level B is worked out by its
+   equations from the outline of the package, and is held against KiCad
+   10.0.7's own footprint of that outline, which KiCad's generator works
+   out by the same standard; "rows" is then the distance between the
+   middles of two opposite rows.
 2. The library's plain name is kept where each of these numbers is within
    0.1 mm of one published pattern. For chips of two pads, whose makers
    print ranges, and patterns that differ among themselves by more than
    that, it is kept where each number lies within what the makers'
    patterns span, widened by 0.1 mm.
-3. Where it is not kept, and IPC-7351 level B is stated, or the drawings of
-   two makers agree within 0.1 mm in every number, BaseHalf gives the
-   plain name that pattern. A count of pins of the same outline, for which
+3. Where it is not kept, and IPC-7351 level B is stated, or worked out and
+   KiCad's footprint has it, or the drawings of two makers agree within
+   0.1 mm in every number, BaseHalf gives the plain name that pattern. A count of pins of the same outline, for which
    one maker's drawing gives that same pattern, gets it too (`soic14`,
    `tssop8`, `tssop20`); the table says where this is so.
 4. Where neither holds, the name stays the library's and is marked "not
@@ -404,6 +487,16 @@ diode, of the two pads).
 | `tssop20` | 1.5 × 0.45 | 5.8 | 0.65 | 1.45 × 0.3 at 4.45, pitch 0.5 | TI PW0020A (onsemi 948E 1.26 × 0.36 at 5.80) | BaseHalf's, by one maker's drawing |
 | `msop8` | 1.63 × 0.4 | 4.33 | 0.65 | the same sizes; pins 5 to 8 counted from the top of the right row | TI DGK0008A 1.4 × 0.45 at 4.4; NXP SOT505-1 1.15 × 0.45 at 4.35; onsemi 846A-02 0.80 × 0.48 at 4.45; each numbers the pins counter to the clock | the numbers BaseHalf's; the sizes the library's, not verified |
 | `msop10` | 1.45 × 0.3 | 4.4 | 0.5 | 1.63 × 0.33 at 4.33; pins 6 to 10 counted from the top of the right row | TI DGS0010A; Skyworks Si5351 1.40 × 0.30 at 4.40 (NXP SOT552-1 1.4 × 0.27 at 4.50) | BaseHalf's |
+| `son8` and every `son` | 0.52 × 0.35 | 2.8 | 0.5 | the same sizes; the pins of the right row counted from its top | KiCad 10.0.7's footprints of SON packages, each from a maker's drawing, number the right row from the bottom, counter to the clock | the numbers BaseHalf's; the sizes the library's, not verified |
+| `tqfp32` | 1.475 × 0.55 | 8.325 | 0.8 | the same pads at 10.875 | IPC-7351 level B worked out from Microchip C04-074B, the ATmega328P's TQFP of 7 × 7 mm (MS-026 ABA); KiCad's TQFP-32_7x7mm_P0.8mm the same | BaseHalf's |
+| `lqfp32` | 1.475 × 0.55 | 8.325 | 0.8 | 1.5 × 0.3 at 7.3, pitch 0.5 | the same outline 1.4 mm thick (MS-026 BBA), so the same pattern (KiCad's LQFP-32_7x7mm_P0.8mm, from NXP SOT358-1, 1.5 × 0.5 at 8.35) | BaseHalf's |
+| `tqfp44`, `lqfp44` | 1.475 × 0.55 | 11.325 | 0.8 | 1.475 × 0.3 at 8.775 and 1.5 × 0.3 at 8.8, pitch 0.5 | worked out for 10 × 10 mm (MS-026 ACB and BCB); KiCad's TQFP-44_10x10mm_P0.8mm and LQFP-44_10x10mm_P0.8mm the same | BaseHalf's |
+| `tqfp48`, `lqfp48` | 1.475 × 0.3 | 8.325 | 0.5 | 1.475 × 0.3 at 9.275 and 1.5 × 0.3 at 9.3 | worked out for 7 × 7 mm at 0.5 (MS-026 ABC and BBC); KiCad's TQFP-48_7x7mm_P0.5mm and LQFP-48_7x7mm_P0.5mm the same | BaseHalf's |
+| `tqfp64`, `lqfp64` | 1.475 × 0.3 and 1.5 × 0.3 | 11.275 and 11.3 | 0.5 | the same | worked out for 10 × 10 mm (MS-026 ACD): 1.475 × 0.3 at 11.325, KiCad's TQFP-64_10x10mm_P0.5mm | the library's |
+| `tqfp80`, `lqfp80` | 1.475 × 0.3 and 1.5 × 0.3 | 13.275 and 13.3 | 0.5 | the same | worked out for 12 × 12 mm (MS-026 ADD): 1.475 × 0.3 at 13.325, KiCad's TQFP-80_12x12mm_P0.5mm | the library's |
+| `tqfp100`, `lqfp100` | 1.475 × 0.3 | 15.325 | 0.5 | 1.475 × 0.3 at 15.775 and 1.5 × 0.3 at 15.8 | worked out for 14 × 14 mm (MS-026 AED and BED); KiCad's TQFP-100_14x14mm_P0.5mm the same (its LQFP-100_14x14mm_P0.5mm, from NXP SOT407-1, 1.6 × 0.3 at 15.35) | BaseHalf's |
+| `tqfp144` | 1.475 × 0.3 | 21.325 | 0.5 | 1.6 × 0.25 at 21.4 | worked out for 20 × 20 mm (MS-026 AFB); KiCad's TQFP-144_20x20mm_P0.5mm the same | BaseHalf's |
+| `lqfp144` | 1.5 × 0.3 | 21.3 | 0.5 | the same | as `tqfp144` (MS-026 BFB), KiCad's LQFP-144_20x20mm_P0.5mm | the library's |
 | `sod123` | 0.9 × 1.2 | 3.3 | | the same | onsemi 425 0.91 × 1.22 at 3.27 (Diodes SOD123 0.9 × 0.95 at 3.15) | the library's |
 | `sod323` | 0.6 × 0.45 | 2.1 | | the same | Diodes SOD323 0.59 × 0.45 at 2.11 (onsemi 477 0.63 × 0.83 at 2.23; NXP SOD323 0.6 × 0.6 at 2.2) | the library's |
 | `dip8` | holes of 0.8 in round pads of 1.6, the pad of pin 1 square | 7.62 | 2.54 | the same | pitch and rows: TI P (R-PDIP-T8) and Microchip C04-018. Hole and pad: no drawing of the plastic package gives them; TI JG0008A, the ceramic package of the same pitch and rows, has holes of 1.0 in pads of 1.6, and the leads of the plastic one are up to 0.53 by 0.25 (TI) and 0.56 by 0.38 (Microchip) | the library's; hole and pad not verified |
@@ -412,26 +505,39 @@ diode, of the two pads).
 - **Not held against anything:** every other family and every other count
   of pins. `soic` and `tssop` of another count than the table's have the
   library's sizes (`tssop24` has a pitch of 0.5), and so have `ssop`,
-  `vssop`, `sop8`, `qfn`, and the rest.
+  `vssop`, `sop8`, `qfn`, `qfp`, whose outlines of one count differ in their
+  leads, and the rest; so has a TQFP or an LQFP of a count the table does
+  not name.
 - **A wide SOIC** is `ms013` for 16 pins. For another count it is written
   with its sizes: in `soic`, `w` is the distance between the outer ends of
   the two rows of pads, `pl` the length of a pad along the lead, `pw` its
   width, and `p` the pitch, so the pattern of `ms013` with 20 pins is
   `soic20_w11.3mm_pl1.9mm`. In `tssop`, `ms012`, and `ms013`, `w` is the
   distance between the inner ends of the rows. In `msop` the middles of the
-  rows are `w + pl - 0.4` apart. (Measured at the version taken.)
+  rows are `w + pl - 0.4` apart. In `tqfp` and `lqfp` the inner ends of the
+  left and the right row are `w - 0.2` apart, and those of the upper and
+  the lower row `h - 0.2`; `w` or `h` alone sets both. (Measured at the
+  version taken.)
 - **What BaseHalf's sizes are, as pieces:** `soic8`, `soic14`, and `soic16`
   are read as `_w6.95mm_pl1.55mm_pw0.6mm`; `ms012` as `_w3.85mm_pl1.55mm`;
   `ms013` as `_pl1.9mm`; `tssop8`, `tssop14`, `tssop16`, and `tssop20` as
   `_p0.65mm_w4.3mm_pl1.5mm_pw0.45mm`; `msop10` as
-  `_w3.35mm_pl1.45mm_pw0.3mm`. The library can say each of these patterns
+  `_w3.35mm_pl1.45mm_pw0.3mm`; `tqfp32` and `tqfp48` as `_w7.05mm`,
+  `tqfp100` as `_w14.05mm`, `tqfp144` as `_w20.05mm_pl1.475mm_pw0.3mm`,
+  `tqfp44` as `_w10.05mm_p0.8mm_pw0.55mm`, `lqfp32` as
+  `_w7.05mm_p0.8mm_pl1.475mm_pw0.55mm`, `lqfp44` as
+  `_w10.05mm_p0.8mm_pl1.475mm_pw0.55mm`, `lqfp48` as `_w7.05mm_pl1.475mm`,
+  `lqfp100` as `_w14.05mm_pl1.475mm`, and `tqfp` alone, which the library
+  reads as 64 pins with pads 0.25 mm square, as `_p0.5mm_pl1.475mm_pw0.3mm`,
+  the pads of `tqfp64`. The library can say each of these patterns
   exactly, so none is written as pads of BaseHalf's own. The numbers of
-  every `msop` are put right after the library made the pads: pin
-  `n` of the right row becomes pin `count + count / 2 + 1 - n`.
-- **Seen and not changed,** because no document was held against them:
-  `son` counts the right row from the top as `msop` did; a narrow `soic`
-  of the library's sizes has pads that end 0.25 mm short of the least lead
-  span of the outline (5.8), which is how `soic8` was found.
+  every `msop` and every `son` are put right after the library made the
+  pads: the right row is counted from its bottom, so that the last pin is
+  beside pin 1; a pad that is in neither row, as one under the package,
+  keeps its number.
+- **Seen and not changed,** because no document was held against them: a
+  narrow `soic` of the library's sizes has pads that end 0.25 mm short of
+  the least lead span of the outline (5.8), which is how `soic8` was found.
 
 Sources, each read on 2026-11-29:
 
@@ -468,6 +574,39 @@ Sources, each read on 2026-11-29:
   KEMET, C1002_X7R.
 - Harwin, drawing M20-999; Samtec, "Recommended PCB Layout" of HTSW
   (revision B) and the catalogue page F-226 of TSW and HTSW.
+
+Read on 2026-11-29 for the packages with pads on four sides, the numbers
+of `son`, and the headers of two rows (D175):
+
+- Microchip, drawing C04-074B, "32-Lead Plastic Thin Quad Flatpack (PT) -
+  7x7x1.0 mm Body, 2.00 mm [TQFP]", as the data sheet of the ATmega328P
+  (DS40002061B, p. 636) prints it: 32 leads at a pitch of 0.80 mm, 9.00 mm
+  from end to end (basic), feet of 0.45 to 0.75 mm, leads 0.30 to 0.45 mm
+  wide; it names no JEDEC outline. JEDEC's MS-026 was not read; KiCad's
+  footprints name its variations.
+- IPC-7351's equations at density level B, as they are published: the
+  land's outer ends `Z = Lmin + 2 JT + sqrt(CL² + F² + P²)`, its inner ends
+  `G = Smax − 2 JH − sqrt(CS² + F² + P²)` with `S` the span between the
+  heels and its tolerance by its root mean square, and its width
+  `X = Wmin + 2 JS + sqrt(CW² + F² + P²)`, with toe `JT` 0.35, heel `JH`
+  0.35, and side `JS` 0.03 for a pitch above 0.625 mm and −0.02 at or below
+  it, 0.1 for the board's making `F` and 0.05 for the part's placing `P`,
+  each end rounded to 0.05 mm. IPC's own document was not read. From
+  C04-074B they give `Z` 9.8, `G` 6.85, and `X` 0.55: pads 1.475 × 0.55
+  on rows 8.325 apart.
+- KiCad 10.0.7's own footprints, read on the machine and not kept:
+  `TQFP-32_7x7mm_P0.8mm`, `TQFP-44_10x10mm_P0.8mm`, `TQFP-48_7x7mm_P0.5mm`,
+  `TQFP-64_10x10mm_P0.5mm`, `TQFP-80_12x12mm_P0.5mm`,
+  `TQFP-100_14x14mm_P0.5mm`, `TQFP-144_20x20mm_P0.5mm`, and the LQFP of
+  32, 44, 48, 64, 80, 100, and 144 pins in `Package_QFP`, each with the
+  outline it names; `SON-8-1EP_3x2mm_P0.5mm` in `Package_SON` for the
+  numbers of a SON; `PinHeader_2x03_P2.54mm_Vertical` in
+  `Connector_PinHeader_2.54mm` for the numbers of a header of two rows.
+  The outlines of KiCad's TQFP and of its LQFP of 44, 48, and 144 pins are
+  MS-026's, with leads 1 mm beyond the body on each side and the feet of
+  C04-074B, and at a pitch of 0.5 mm leads of 0.17 to 0.27 mm, a width
+  that was not read here; the equations give each of their pads to the
+  thousandth.
 
 ### Footprints from KiCad files
 
@@ -726,7 +865,10 @@ the report says of the board beyond that does not change `ok`.
   each once, written as a finding writes a pin: by the name the file gives
   it, or the number of its pad. It is not a finding: a pin may be left
   without a connection. It is there so that a pin that was forgotten, or
-  whose number was mistaken, is seen.
+  whose number was mistaken, is seen. A name of a list of pads is one pin
+  here too, said once; a pad that no list holds is a pin of its own, so a
+  pad left out of a pin's list, as pad 21 of `"GND": [3, 5]`, is in
+  `unconnected` by its number while the pin of the list is in its net.
 - `places` has an entry for each part, in the order of the file: its name,
   its side, and the box around the place it takes, which is the outline
   the **parts** finding tests. Two parts on one side whose boxes do not
@@ -837,6 +979,15 @@ in the order of the list:
    is not made. It begins 0.01 mm within its pad, so that it joins the pad
    by more than a touch, and is copper of the pour only outside that. The
    pour has a hole where a pad of its net has one.
+
+   A pad is joined by two spokes or more, or by none (D175): where a pad
+   would have one spoke, it is not made, and the pad is one the pour does
+   not reach, in `unreached`; its traces join it, since every net is still
+   routed. KiCad 10.0.7's check asks two spokes of every pad that a zone
+   joins by spokes, and counts no pad that has none. A spoke that is made
+   for meeting another pad's spoke, and not for ending in the pour, stands
+   only while that pad keeps the spoke it meets; the spokes are taken away
+   so until no pad has one alone.
 6. **Islands**: a piece of the pour that touches no copper of its net on its
    side (a pad, a trace, a via, or an earlier pour of the net) is taken
    away. What is left are its islands.
@@ -895,8 +1046,9 @@ the bottom.)
 - `unreached` is there for a pour that does not reach every pad of its
   net that lies in it: those pads, each once, written as a finding writes a
   pin, in the order of the layout. Its copper does not touch them: no spoke
-  of theirs was made, or, for a pour that joins its pads solid, its copper
-  does not come to them. It is no finding and does not change `ok`: the
+  of theirs was made, or only one would have been, which is not made
+  (D175), or, for a pour that joins its pads solid, its copper does not
+  come to them. It is no finding and does not change `ok`: the
   nets are routed as they are without pours, so such a pad is joined to
   its net by its traces, and `connected` and `unconnected` say whether it
   is. It says that the plane does not reach the pad. A pin among the fine
@@ -1005,7 +1157,11 @@ read no board file.
 - `{"picture": "main.board.json", "out": "main.png"}` writes a picture of
   the board seen from the top, and prints `{ "ok": true, "written":
   "main.png" }`, as the command for worlds does. A board that is not `ok`
-  is pictured all the same, and the report is printed with `written`.
+  is pictured all the same, and the report is printed with `written`. The
+  folder of `out` is made when it is not there, as `export` makes its
+  own. A picture that cannot be written all the same is said in `error`,
+  with the report, `"written": null`, and `"ok": false`, whatever the board
+  is: an answer with an `error` is never `ok` (D175).
   [The picture of a board](#the-picture-of-a-board) says what it shows. Its
   options:
   - `side` is `top` (the default) or `bottom`, the board seen from below,
@@ -1049,7 +1205,9 @@ read no board file.
 - `{"export": "main.board.json", "out": "main.kicad_pcb"}`, an `out` whose
   name ends in `.kicad_pcb`, writes [a KiCad board](#a-kicad-board) and
   beside it a KiCad project of the same name, `main.kicad_pro`, which
-  holds the board's rules. It is the board for a person, or a
+  holds the board's rules, and for a board whose nets ask widths of their
+  own `main.kicad_dru`, KiCad's rules of those widths (D175). It is the
+  board for a person, or a
   professional program of boards, to go on with where BaseHalf stops:
   more layers, a hand at the copper. Its pours go with it as KiCad's zones.
   It is written for a
@@ -1058,10 +1216,13 @@ read no board file.
   KiCad shows what is left as connections to make. A board file with an
   error writes nothing. It prints `{ "ok": true, "written":
   "main.kicad_pcb", "files": ["main.kicad_pcb", "main.kicad_pro"] }` for
-  a board that is right, and the report with `written` and `files` for
+  a board that is right, with `main.kicad_dru` after them where it is
+  written, and the report with `written` and `files` for
   one that is not, and exits as `check` does; the folder of `out` is made
   when it is not there. An `out` that ends in `.kicad_pro` is refused in
-  words that say the project is written beside the board.
+  words that say the project is written beside the board. Files that
+  cannot be written are said as a picture that cannot be, with `"ok":
+  false`.
 - `{"footprint": "soic8"}` prints what a footprint is, without a board:
 
   ```json
@@ -1126,7 +1287,8 @@ read no board file.
     maker's drawing, before it connects the part.
   - With `"out": "soic8.png"` it also writes
     [a picture of the footprint](#the-picture-of-a-footprint), and says it
-    as `written`; `size` is as for a board. `unwritten` is there for a
+    as `written`; `size` is as for a board, and so is the folder of `out`,
+    which is made where it is not there. `unwritten` is there for a
     footprint of which some pins found no room in the picture, and lists
     them.
 - `{"footprints": true}` lists what the library reads: `chips`, the sizes
@@ -1316,7 +1478,14 @@ the board the check passed. (Decided 2026-11-29, D166.)
   BaseHalf's fill and its check holds it, and makes a fill of its own of the
   same zone when it is asked to fill the zones again. A pad whose spokes
   BaseHalf turns otherwise than KiCad would by default has their angle as
-  its `thermal_bridge_angle`.
+  its `thermal_bridge_angle`. A pad that lies in pours of its net and that
+  none of them joins, every pad of the report's `unreached` but one that
+  another pour joins on its other side, has `(zone_connect 0)`, no
+  connection to the zones, so that KiCad's own fill of the zone leaves it
+  as BaseHalf's fill does, and KiCad's check, which asks two spokes of a
+  pad that a zone joins, holds it to nothing a zone gives it; its traces
+  join it (D175). KiCad 10.0.7's own fill gave pad 2 of C7 of the trial
+  board one spoke where it had none.
 - **The same board gives the same bytes**: no time is written, each
   identifier is made from the name of what it identifies (the part, the
   pad, the piece of copper), every number is given to the millionth of a
@@ -1349,9 +1518,27 @@ so that KiCad's own check holds the board to them:
   KiCad holds the lines of two parts to each other by the same rule, and
   BaseHalf does not (D171).
 
-A net's own `width` is in its traces and not in a rule: KiCad's check holds
-every trace to the least width, and draws a new trace of any net at the
-width of `Default`.
+A net's own `width` goes with it as a net class and a rule of KiCad's own
+(D175), so that KiCad's router draws a new trace of the net so wide and its
+check holds the net's traces to it:
+
+- **The classes.** For each width that a net of the file asks other than
+  the board's `width`, in the order the nets first ask it, the project has
+  a net class named for it, `Width 0.3 mm`, with that trace width and the
+  board's `clearance` and via, and the sizes of the rest as `Default`'s.
+  Its nets are given to it by `netclass_patterns`, one pattern for each
+  net, the net's name, in the order of the file, which KiCad's Board Setup
+  shows and changes; KiCad 10.0.7 reads them so. Every other net is in
+  `Default`.
+- **The rules.** KiCad's check holds a trace to the board's least width and
+  not to its class's, so a class alone would draw the widths and hold none.
+  Beside the project, `main.kicad_dru`, the file KiCad reads for the rules
+  of a project, has for each class a rule of its name whose condition is
+  that a trace is of the class, `A.NetClass == 'Width 0.3 mm'`, and whose
+  constraint is the least `track_width`, `0.3mm`; it begins with `(version
+  1)`.
+- A board whose nets ask no width of their own writes no class and no
+  rules file: the same two files as before D175, byte for byte.
 
 How the format was established, since KiCad's documentation of its formats
 is the one of KiCad 6 and 7: from KiCad's source (`pcbnew/pcb_io/kicad_sexpr/`
@@ -1637,7 +1824,8 @@ world's card and in the world view
   `extensions/basehalf/board-worker-src/`, built into
   `extensions/basehalf/board-worker-out/boardWorker.js` (124 KiB on
   2026-11-29, 137 KiB with the pours, 164 KiB with the currents of a run
-  and `holeGap`, and 168 KiB with the printed lines). It holds BaseHalf's
+  and `holeGap`, 168 KiB with the printed lines, and 184 KiB with D173 and
+  D175). It holds BaseHalf's
   own part of the engine, the reader with the reader of KiCad footprint
   files, the layout with the printed lines, how a pour is made, the check,
   the picture, and the circuit and the runner of a board that is run, and
@@ -1840,6 +2028,42 @@ world's card and in the world view
     1; with its cathode on pad 1 it has none, and on `led0603`, which marks
     pad 2, it has one with its cathode on pad 1. A note changes neither
     `ok` nor the findings.
+29. Every TQFP and LQFP of the table gives the pads the table says, to the
+    thousandth, pin 1 the upper pad of the left side and the numbers counter
+    to the clock; `tqfp32` has its pads 4.1625 mm from its middle, where
+    the library had 5.4375; `tqfp` alone has the pads of `tqfp64`;
+    `tqfp32_w7mm`, `tqfp32_h7mm`, and `tqfp32_w7mm_h8mm` are read, the first
+    two 7 by 7 mm.
+30. `tqfp32_w7mm_h7mm` is an error that names the other piece and says that
+    alone the piece changes the footprint; `soic8_pw0.5mm_bogus3` an error
+    that says the piece changes nothing beside the others or alone; a name
+    with one piece after the first keeps the words of criterion 12.
+31. `pinrow6_rows2` has pin 1 at the left of the lower row, pin 2 above it,
+    pin 3 to the right of pin 1, and its square pad on pin 1; turned by
+    -90 degrees its pads are where KiCad's `PinHeader_2x03_P2.54mm_Vertical`
+    has them, about their middle; `pinrow6_rows3` is numbered as KiCad's
+    upright; a name with `pinnumbering` keeps the library's numbers; `son8`
+    has pin 5 at the lower right and pin 8 beside pin 1.
+32. `"pins": { "GND": [3, 5, 21] }` is read; a net that names `U1.GND`
+    joins the three pads, which the layout puts in that net and the check
+    holds as one net; `U1.21` names the same pin, so a second net that names
+    it is an error; a pad of the footprint that no list holds and no net
+    names is in `unconnected` by its number, and the pin of the list once by
+    its name where no net names it. A list that is empty, a pad twice, a pad
+    the footprint has not, a pin given twice, and two names that share part
+    of their pads are errors of the file whose words say what to write.
+33. A picture into a folder that is not there writes the picture and makes
+    the folder; a picture or a footprint's picture that cannot be written
+    answers `"ok": false` with its `error`, and so does an export.
+34. No pad of a pour has exactly one spoke: a pad that would is in
+    `unreached`, and has `(zone_connect 0)` in the KiCad board. KiCad 10's
+    check of the trial board of D175, exported with its pours, finds no
+    `starved_thermal`, with BaseHalf's fill and with KiCad's own.
+35. The KiCad project of a board whose nets ask a width of 0.3 mm has the
+    class `Width 0.3 mm` with those nets, and `main.kicad_dru` its rule;
+    KiCad 10's check finds a trace of such a net that is made narrower, and
+    reads each net's class as the project gives it. A board whose nets ask
+    no width writes the same files as before.
 
 ## Verification
 
@@ -2100,6 +2324,36 @@ world's card and in the world view
   builds it before the Node tests, and without it those tests fail with a
   sentence that names the command
   ([verification and delivery](../harness/verification-and-delivery.md)).
+- A test of every TQFP and LQFP of the table with the bundle loaded, its
+  pads against the table's numbers to the thousandth, and of the names of
+  criterion 30 with their words; a test of the headers' numbers and of
+  `son`'s: criteria 29 to 31.
+- Unit tests of the reader on lists of pads, with each error and its words,
+  of the layout, the check, the report's `unconnected`, and the circuit of
+  a run of such a pin; a test of the command with a picture into a missing
+  folder and one that cannot be written: criteria 32 and 33.
+- Tests of pours with the engine's operations on polygons: a pad whose
+  neighbours leave room for one spoke alone has none and is in
+  `unreached`, and a pad with two keeps them; the KiCad project with its
+  classes and its rules file, read back: criteria 34 and 35.
+- By hand, with KiCad 10.0.7 on 2026-11-29, criteria 34 and 35: the trial
+  board of D175 exported, checked with `kicad-cli pcb drc --severity-all`,
+  and read with KiCad's `pcbnew` module for the class of each net; and a
+  copy of its KiCad board with a trace of `BAT` made 0.25 mm wide, which the
+  check finds with the rules file and does not without it. Before D175 the
+  check found `starved_thermal` at pad 2 of C7, with BaseHalf's fill and
+  with KiCad's own; after it, nothing unconnected and no violation either
+  way. A count of the spokes of each pad of `GND` in BaseHalf's fill of that
+  board found four pads of one spoke before, C2, C6, and C7 on the top and
+  J2 on the bottom, of which KiCad's check had named C7 alone; after, none,
+  and each of the four in `unreached`. KiCad's `pcbnew` module read `BAT`
+  and `3V3` in the class `Width 0.3 mm`, and every other net in `Default`.
+  The measured board with `GND` poured on both sides, exported again, and
+  filled again by KiCad: its check no longer finds the pad of the socket
+  that KiCad's own fill joined by one spoke (the verification of pours
+  above), and finds the four pads of the socket near its own holes as
+  before; the trial board of D166 so exported has nothing, with KiCad's
+  fill and with BaseHalf's.
 
 ## Unresolved
 
@@ -2125,8 +2379,6 @@ world's card and in the world view
   sides.
 - An area of a footprint that keeps copper out, as under the antenna of a
   module: the router and the check would need such areas.
-- A net's own width as a rule KiCad checks, by a net class for each width
-  and a rule of KiCad's own for each.
 - Reading a KiCad board back as a board file, which this part does not do.
 - Leaving a net to its pour: a net whose pads a pour joins is still routed,
   so a ground plane adds copper to the traces of `GND` and replaces none.
@@ -2140,9 +2392,13 @@ world's card and in the world view
 - A pour of hatched copper, an area that keeps copper out, and a pour of
   another net inside a hole of an earlier pour that the earlier one does
   not reach.
-- Whether a pad that one spoke joins is right: KiCad's own check asks two
-  spokes of each pad by default, and BaseHalf says a pad unreached only when
-  it has none.
+- A pad of `unreached` with a hole, which a pour of the other side joins:
+  KiCad's connection to a zone is one for all of a pad's layers, so such a
+  pad keeps it, and KiCad's own fill may give it spokes on the side where
+  BaseHalf's gives none.
+- How a header of three or more rows and columns is numbered, and whether
+  the libraries' connectors with rows of their own (`rj45`,
+  `mountedpcbmodule`) are numbered as their makers number them.
 - The holes of pads in the router: it takes a pad as copper and is not told
   of its hole, so a via of the pad's own net that it lays against the pad
   has only the two rings between the holes, and a via of another net

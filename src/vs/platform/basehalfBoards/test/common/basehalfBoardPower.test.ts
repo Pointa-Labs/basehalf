@@ -93,7 +93,7 @@ suite('BaseHalf boards: a regulator\'s enable, a USB-C sink, and set (D170)', ()
 
 	test('a regulator whose enable is held low gives nothing, which its note says; one whose enable is left open is floating before the run', () => {
 		const low = run(board(text => text.replace('"J1.VBUS", "U2.VIN", "U2.EN"', '"J1.VBUS", "U2.VIN"').replace('"U1.GND", "D1.K"', '"U1.GND", "D1.K", "U2.EN"')));
-		assert.deepStrictEqual([low.ok, low.ran, kinds(low), low.currents?.parts?.U2], [false, 0, [['no power', 'U1.VCC', undefined]], {
+		assert.deepStrictEqual([low.ok, low.ran, kinds(low), low.currents?.parts?.U2], [false, 0, [['no power', 'U1.VCC', 0]], {
 			amps: 0, note: 'From 0 s it gives nothing: its enable U2.EN is at 0 V, below the 1.5 V from which it gives.'
 		}]);
 		const open = run(board(text => text.replace('"J1.VBUS", "U2.VIN", "U2.EN"', '"J1.VBUS", "U2.VIN"')));
@@ -128,7 +128,7 @@ suite('BaseHalf boards: a regulator\'s enable, a USB-C sink, and set (D170)', ()
 		assert.deepStrictEqual(ten.findings.map(finding => [finding.kind, finding.where, finding.message]), [
 			['no pull-down', 'J1.CC1', 'J1.CC1 has 10 kilohms to the ground through R1, outside the 4.08 kilohms to 6.12 kilohms of a sink\'s Rd, and J1.CC2 has its resistor: a USB-C plug meets one CC pin, by the way round it is put in, so a charger gives VBUS one way round and not the other. A resistor of 5.1 kilohms from J1.CC1 to the ground lets it give either way round.']
 		]);
-		assert.deepStrictEqual([kinds(run(board(), new Map([['rd', 4700]]))), kinds(run(board(), new Map([['rd', 22000]])))], [[], [['no pull-down', 'J1.CC2', undefined]]]);
+		assert.deepStrictEqual([kinds(run(board(), new Map([['rd', 4700]]))), kinds(run(board(), new Map([['rd', 22000]])))], [[], [['no pull-down', 'J1.CC2', 0]]]);
 	});
 
 	test('a CC pin\'s Rd is its whole resistance to the ground, within 20%, or within 10% for a sink that detects the current a source advertises (D173)', () => {

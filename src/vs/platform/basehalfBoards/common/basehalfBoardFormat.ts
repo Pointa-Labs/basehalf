@@ -157,8 +157,14 @@ export interface IBaseHalfBoardPart {
 	 * about `at` from the footprint's origin.
 	 */
 	readonly body?: { readonly size: BaseHalfBoardVec2; readonly at: BaseHalfBoardVec2 };
-	/** The names the file gives to pins, each with the number of its pad. */
+	/**
+	 * The names the file gives to pins, each with the number of its pad: for
+	 * a pin of several pads, the first of them in the footprint's order, the
+	 * number by which the pin is known.
+	 */
 	readonly pins: ReadonlyMap<string, string>;
+	/** Each name of `pins` with the numbers of all of its pads, in the footprint's order: one, or the list the file gives (D175). */
+	readonly pinPads: ReadonlyMap<string, readonly string[]>;
 	/** Whether something is put on the part's pads: a part that is not placed gets no paste and stands in neither list. */
 	readonly placed: boolean;
 	/** What the part does in the circuit of a board that is run, or nothing for a part that is not in it. */
@@ -170,8 +176,10 @@ export interface IBaseHalfBoardNetPin {
 	/** The pin as the file writes it: `U1.VIN`. */
 	readonly text: string;
 	readonly part: string;
-	/** The number of the pin's pad. */
+	/** The number of the pin's pad: for a pin of several pads, the first of them in the footprint's order. */
 	readonly pin: string;
+	/** The numbers of all of the pin's pads, in the footprint's order: `pin` alone, or every pad of the list `pins` gives it. */
+	readonly pads: readonly string[];
 }
 
 export interface IBaseHalfBoardNet {

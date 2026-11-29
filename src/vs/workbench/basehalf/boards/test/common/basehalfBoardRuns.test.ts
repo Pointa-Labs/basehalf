@@ -304,7 +304,7 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		dark.machine.pass(1000);
 		assert.deepStrictEqual([dark.runs.count, dark.machine.timers.length, dark.machine.told.map(one => one.reply)], [1, 0, [{
 			type: 'basehalf.board.run.started', id: 7, chip: { part: 'U1', is: 'attiny85', clock: 1000 }, powered: false,
-			findings: [{ kind: 'no power', where: 'U1.VCC', message: 'U1.VCC does not reach a high level, so the microcontroller has no power and does not run.', pins: ['U1.VCC'] }]
+			findings: [{ kind: 'no power', where: 'U1.VCC', at: 0, message: 'U1.VCC does not reach a high level, so the microcontroller has no power and does not run.', pins: ['U1.VCC'] }]
 		}]]);
 		dark.runs.press(7, 'SW1', true);
 		dark.runs.stop(7);
@@ -451,7 +451,7 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		const { machine, runs } = startLogic(TEST_LOGIC_BOARD_TEXT.replace('"X1.VCC", "U1.VCC", "U1.en"', '"X1.VCC", "U1.en"'), { 'logic/counter.json': { text: COUNTER_NETLIST } });
 		assert.deepStrictEqual([machine.told.map(told => told.reply), runs.count, machine.timers.length], [[{
 			type: 'basehalf.board.run.started', id: 7, powered: true,
-			findings: [{ kind: 'no power', where: 'U1.VCC', message: 'U1.VCC does not reach a high level, so the logic has no power and does not run.', pins: ['U1.VCC'] }]
+			findings: [{ kind: 'no power', where: 'U1.VCC', at: 0, message: 'U1.VCC does not reach a high level, so the logic has no power and does not run.', pins: ['U1.VCC'] }]
 		}], 1, 1]);
 		runs.press(7, 'SW1', true);
 		machine.pass(100);

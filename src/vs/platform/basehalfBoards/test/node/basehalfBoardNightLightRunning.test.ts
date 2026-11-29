@@ -174,10 +174,10 @@ suite('BaseHalf boards: the night light of a trial, run with its currents (D170)
 		const both = await run({ run: 'usb.board.json', for: 1 });
 		assert.deepStrictEqual([both.exitCode, both.report.findings, both.report.lights.D1.times, both.report.currents?.parts?.D1.amps], [0, [], 1, 0.00622]);
 		const none = await run({ run: 'usb-no-cc.board.json', for: 1 });
-		assert.deepStrictEqual([none.exitCode, none.report.ran, kinds(none.report), none.report.lights.D1.times], [1, 0, [['no pull-down', 'J1.CC1', undefined], ['no pull-down', 'J1.CC2', undefined], ['no power', 'U2.VCC', undefined]], 0]);
+		assert.deepStrictEqual([none.exitCode, none.report.ran, kinds(none.report), none.report.lights.D1.times], [1, 0, [['no pull-down', 'J1.CC1', 0], ['no pull-down', 'J1.CC2', 0], ['no power', 'U2.VCC', 0]], 0]);
 		const one = await run({ run: 'usb-one-cc.board.json', for: 1 });
-		assert.deepStrictEqual([one.exitCode, kinds(one.report), one.report.lights.D1.times], [1, [['no pull-down', 'J1.CC2', undefined]], 1]);
+		assert.deepStrictEqual([one.exitCode, kinds(one.report), one.report.lights.D1.times], [1, [['no pull-down', 'J1.CC2', 0]], 1]);
 		const held = await run({ run: 'usb-enable-low.board.json', for: 1 });
-		assert.deepStrictEqual([held.exitCode, kinds(held.report), held.report.currents?.parts?.U1.note], [1, [['no power', 'U2.VCC', undefined]], 'From 0 s it gives nothing: its enable U1.EN is at 0 V, below the 1.5 V from which it gives.']);
+		assert.deepStrictEqual([held.exitCode, kinds(held.report), held.report.currents?.parts?.U1.note], [1, [['no power', 'U2.VCC', 0]], 'From 0 s it gives nothing: its enable U1.EN is at 0 V, below the 1.5 V from which it gives.']);
 	});
 });

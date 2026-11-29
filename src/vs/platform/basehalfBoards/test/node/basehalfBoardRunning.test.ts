@@ -119,7 +119,11 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 			chip: { part: 'U1', is: 'atmega328p', clock: 16000000 },
 			serial: [{ pin: 'U1.PD1', baud: 9615, text: 'hello from avr\nDU' }],
 			lights: { D1: { times: 4, on: [[0.264569, 0.514569], [0.764569, 1.014569], [1.264569, 1.514569], [1.764569, 2]] }, D2: { times: 1, on: [[0.5, 0.600001]] } },
-			nets: { LED: { rises: 4, frequency: 2, duty: 0.493 }, PRESSED: { rises: 1 }, WAVE: { rises: 1985, frequency: 1000, duty: 0.496 }, TX: { rises: 0 } },
+			// A frequency and its duty are of the span from the first rise to the last (D175), and the serial pin says where its bytes are.
+			nets: {
+				LED: { rises: 4, frequency: 2, duty: 0.5, from: 0.264569, to: 1.764569 }, PRESSED: { rises: 1 }, WAVE: { rises: 1985, frequency: 1000, duty: 0.5, from: 0.015068, to: 1.999068 },
+				TX: { rises: 0, note: 'U1.PD1 sent 17 bytes of the serial port, which are in "serial": a run gives what the chip\'s serial and bus hardware sends as bytes, and does not move its line bit by bit.' }
+			},
 			presses: [{ part: 'SW1', at: 0.5, changed: true }],
 			// The board has a supply and its resistors their ohms, so its currents are worked out (D168).
 			currents: {
@@ -157,7 +161,7 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 		assert.deepStrictEqual([exitCode, report.chip, report.lights, report.nets, report.findings], [0,
 			{ part: 'U2', is: 'attiny85', clock: 8000000 },
 			{ D1: { times: 4, on: [[0.249995, 0.499995], [0.749995, 0.999995], [1.249995, 1.499995], [1.749995, 1.999995]] }, D2: { times: 1, on: [[0.5, 0.6]] } },
-			{ WAVE: { rises: 1000, frequency: 500, duty: 0.5 }, LED: { rises: 4, frequency: 2, duty: 0.5 }, PRESSED: { rises: 1 } },
+			{ WAVE: { rises: 1000, frequency: 500, duty: 0.5, from: 0.000994, to: 1.998994 }, LED: { rises: 4, frequency: 2, duty: 0.5, from: 0.249995, to: 1.749995 }, PRESSED: { rises: 1 } },
 			[]]);
 	});
 

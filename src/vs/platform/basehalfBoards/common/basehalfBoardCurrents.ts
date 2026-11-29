@@ -266,7 +266,8 @@ export class BaseHalfBoardCurrents {
 							this.kept.add(nodeOf(part, pin));
 						}
 					} else {
-						this.drivers.push({ part, ownOhms: nominal / BASEHALF_BOARD_SMALL_PART_AMPS, outputOhms: BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, nominal });
+						// What a small part draws from its supply: its model's `amps`, or the round figure (D175).
+						this.drivers.push({ part, ownOhms: nominal / (model.amps ?? BASEHALF_BOARD_SMALL_PART_AMPS), outputOhms: BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, nominal });
 						if (model.is !== 'i2c' && !setup.quiet.has(part.name)) {
 							this.others.push(part);
 						}
