@@ -37,7 +37,8 @@ suite('BaseHalf boards: the board view of Card Detail (D162)', () => {
 			zoom: root.querySelector('[data-testid="board-zoom-value"]')?.textContent,
 			sides: ['top', 'bottom'].map(side => root.querySelector(`[data-testid="board-side-${side}"]`)?.getAttribute('aria-pressed')),
 			name: stage.getAttribute('aria-label'),
-			lookForChecks: root.getAttribute('data-board-look')
+			lookForChecks: root.getAttribute('data-board-look'),
+			tracesForChecks: root.getAttribute('data-board-traces')
 		}, {
 			builds: [`view:${BOARD_RESOURCE.toString()}`],
 			// The view asks for the board as it was built, and for no picture.
@@ -51,7 +52,9 @@ suite('BaseHalf boards: the board view of Card Detail (D162)', () => {
 			zoom: '100%',
 			sides: ['true', 'false'],
 			name: 'Board main.board.json',
-			lookForChecks: 'top 0 0 33.6'
+			lookForChecks: 'top 0 0 33.6',
+			// Where the traces of the top lie, the middle of the longest piece first: the trace of A, and the piece of B on the top.
+			tracesForChecks: '0,0 -5.825,-1'
 		});
 		// The view takes the keyboard without a ring, and gives the engine its key back when it closes.
 		view.focus();
@@ -115,8 +118,9 @@ suite('BaseHalf boards: the board view of Card Detail (D162)', () => {
 		assert.deepStrictEqual({
 			look: painter.look && [painter.look.side, painter.look.center, round(painter.look.scale)],
 			sides: ['top', 'bottom'].map(side => root.querySelector(`[data-testid="board-side-${side}"]`)?.getAttribute('aria-pressed')),
-			attribute: root.getAttribute('data-board-side')
-		}, { look: ['bottom', [0, 0], 33.6], sides: ['false', 'true'], attribute: 'bottom' });
+			attribute: root.getAttribute('data-board-side'),
+			traces: root.getAttribute('data-board-traces')
+		}, { look: ['bottom', [0, 0], 33.6], sides: ['false', 'true'], attribute: 'bottom', traces: '-2.5,-4.4 -5.825,-3.2 0.825,-3.7' });
 		// From the bottom the part of the bottom is met where it is drawn: below the middle of the view is y greater than 0 now.
 		pointer('pointerdown', 400, 300 - 3 * 33.6);
 		pointer('pointerup', 400, 300 - 3 * 33.6);

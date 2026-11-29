@@ -1888,11 +1888,22 @@ world's card and in the world view
   starts and when the libraries are loaded, and by the count of the
   window's workers; criterion 7, with the picture read back from the card;
   criterion 8, with the record read from the workspace, the trace of GND
-  found by clicking the traces of the top, and the pad J2.GND met from
-  both sides; criterion 9; a world that names a board, on its card; and
-  criterion 20, a card that shows the changed picture after its footprint
-  file changes (263 ms on 2026-11-29), says when the file is gone, and
-  shows the board again when it is back.
+  found by clicking the traces of the top where the view says they lie
+  (the middles of their pieces, in millimetres of the board, which the
+  window reaches through the look the view says it has), so that it does
+  not depend on how many of the screen's pixels make one of the view, the
+  rim of the selected net counted in pixels of the view, and the pad
+  J2.GND met from both sides; criterion 9; a world that names a board, on
+  its card; and criterion 20, a card that shows the changed picture after
+  its footprint file changes (263 ms on 2026-11-29), says when the file
+  is gone, and shows the board again when it is back.
+- Run on 2026-11-29 with the window at 1 and at 2 of the screen's pixels
+  to one of the view, and as it opens of itself: the click met GND at the
+  third of the 107 places of the top's traces each time, and the rim of
+  GND was 2,285 white points of the view more at 1 and 3,874 at 2, where
+  the step asks more than 500. Before, the step found the traces by their
+  colour in the screen's pixels, and found none on a screen of 1, where a
+  trace of 0.2 mm is 3.5 of them wide.
 - Measured on 2026-11-29 on one machine, in the window: the card of the
   measured board showed its changed picture 666 and 679 ms after the file
   was rewritten; the first card of a window showed its picture 0.9 to 3 s

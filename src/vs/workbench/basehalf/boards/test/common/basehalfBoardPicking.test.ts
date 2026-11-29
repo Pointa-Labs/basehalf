@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BaseHalfBoardSide } from '../../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
-import { BaseHalfBoardHit, pickBaseHalfBoard } from '../../common/basehalfBoardPicking.js';
+import { BaseHalfBoardHit, baseHalfBoardTracePlaces, pickBaseHalfBoard } from '../../common/basehalfBoardPicking.js';
 import { TEST_BOARD_COPPER, testBoard } from './basehalfBoardTestData.js';
 
 suite('BaseHalf boards: what lies under a place of a board (D162)', () => {
@@ -43,6 +43,14 @@ suite('BaseHalf boards: what lies under a place of a board (D162)', () => {
 			board: undefined,
 			besideTheBoard: undefined
 		});
+	});
+
+	test('where the traces of a side lie, the middle of the longest piece first, and what a click there meets', () => {
+		const places = (side: BaseHalfBoardSide) => baseHalfBoardTracePlaces(TEST_BOARD_COPPER, side).map(at => at.map(value => Math.round(value * 1e4) / 1e4));
+		// The top: the trace of A from -4.175 to 4.175 on y = 0, and the piece of B from the pad R1.1 down to its via. The bottom: the
+		// three pieces of B, of 6.65, 2.4, and 1.4 mm. A click at each meets the trace's net.
+		assert.deepStrictEqual([places('top'), places('bottom')], [[[0, 0], [-5.825, -1]], [[-2.5, -4.4], [-5.825, -3.2], [0.825, -3.7]]]);
+		assert.deepStrictEqual([places('top').map(([x, y]) => pick('top', x, y)), places('bottom').map(([x, y]) => pick('bottom', x, y))], [['copper A', 'copper B'], ['copper B', 'copper B', 'copper B']]);
 	});
 
 	test('a click a few pixels beside a thin trace still meets it, and one farther away does not', () => {

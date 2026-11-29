@@ -52,7 +52,7 @@ import {
 	sideBaseHalfBoardLook,
 	zoomBaseHalfBoardLook
 } from '../common/basehalfBoardLook.js';
-import { pickBaseHalfBoard } from '../common/basehalfBoardPicking.js';
+import { baseHalfBoardTracePlaces, pickBaseHalfBoard } from '../common/basehalfBoardPicking.js';
 import {
 	addBaseHalfBoardSerial,
 	baseHalfBoardButtonAt,
@@ -380,6 +380,7 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.side = side;
 		this.controls.setSide(side);
 		this.root.setAttribute('data-board-side', side);
+		this.recordTraces();
 		if (this.look) {
 			this.look = sideBaseHalfBoardLook(this.look, side);
 			this.lookChanged();
@@ -505,6 +506,7 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.builtText = text;
 		this.builtShared = shared;
 		this.builds++;
+		this.recordTraces();
 		this.hideFirstPicture();
 		this.fileErrors.classList.add('hidden');
 		this.notice.classList.add('hidden');
@@ -552,6 +554,21 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 
 	private setState(state: BoardViewState): void {
 		this.root.setAttribute('data-board-state', state);
+	}
+
+	/**
+	 * What a check of the window reads to point at a trace: where the traces
+	 * of the side that is looked at lie, in the board's millimetres, which it
+	 * takes to the window through the look the view says it has, whatever the
+	 * size of the screen's pixels.
+	 */
+	private recordTraces(): void {
+		if (!this.board) {
+			this.root.removeAttribute('data-board-traces');
+			return;
+		}
+		const round = (value: number) => Math.round(value * 1e4) / 1e4;
+		this.root.setAttribute('data-board-traces', baseHalfBoardTracePlaces(this.board.copper, this.side).map(at => at.map(round).join(',')).join(' '));
 	}
 
 	/** After a second of work the view says that it is drawing the copper, over the board of the last build. */
@@ -643,6 +660,7 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		this.setWorking(false);
 		this.hideFirstPicture();
 		this.board = undefined;
+		this.recordTraces();
 		this.builtText = undefined;
 		this.builtShared = undefined;
 		this.problems = [];
