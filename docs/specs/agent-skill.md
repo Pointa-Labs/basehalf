@@ -50,7 +50,8 @@ board file, and `basehalf --board`, for worlds what two agents who
 built parts from the text alone had to guess or could not do, D163:
 running a board, D165: the buses of a board that is run, D166:
 footprints from KiCad files and a board written out for KiCad, D167:
-pours, and D168: the currents of a run)
+pours, D168: the currents of a run, and D169: `holeGap`, the least gap
+between two holes)
 
 ## Problem
 
@@ -263,10 +264,11 @@ same folder with the same bytes ([the published copy](#the-published-copy)).
     ([boards](boards.md)): that the file holds parts, where they stand, and
     nets, and no trace, and that the engine draws the copper and checks it;
     one example; the outline, the rules with what they are when left out,
-    holes, what a part and a net hold, footprints by name, as pads, and as
-    a KiCad footprint file the agent gets from the maker or a library,
-    keeps in the workspace, and names by its path, and how a pin is
-    written; that the outline lies about the origin, that a
+    among them `holeGap`, the least gap between two holes, and the holes it
+    does not hold, holes, what a part and a net hold, footprints by name, as
+    pads, and as a KiCad footprint file the agent gets from the maker or a
+    library, keeps in the workspace, and names by its path, and how a pin
+    is written; that the outline lies about the origin, that a
     part of the bottom is mirrored, where pin 1 is, pins left open and
     parts not placed; that a footprint is looked at and held against the
     part's datasheet before it is connected; that the agent places the

@@ -52,9 +52,15 @@ export interface IBaseHalfBoardRules {
 	readonly via: BaseHalfBoardVec2;
 	/** The least distance of copper from the board's edge and from a hole. */
 	readonly edge: number;
+	/**
+	 * The least gap between the walls of two drilled holes: of vias, of pads,
+	 * and without copper. Two holes of one footprint are not held to it.
+	 */
+	readonly holeGap: number;
 }
 
-export const BASEHALF_BOARD_DEFAULT_RULES: IBaseHalfBoardRules = { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3 };
+/** The rules of a board whose file gives none. `holeGap` is KiCad's default for a board (D169). */
+export const BASEHALF_BOARD_DEFAULT_RULES: IBaseHalfBoardRules = { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3, holeGap: 0.25 };
 
 /** The thickness of a board whose file gives none. */
 export const BASEHALF_BOARD_DEFAULT_THICKNESS = 1.6;

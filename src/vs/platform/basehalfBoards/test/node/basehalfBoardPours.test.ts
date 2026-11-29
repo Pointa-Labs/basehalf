@@ -255,9 +255,10 @@ suite('BaseHalf boards: pours (D167)', function () {
 
 		// The islands of each side, and the pads of GND that the pour of the top does not reach: the socket's pins of
 		// ground among its fine pins, whose gaps and those of the shield's pads beside them leave no room for a spoke.
-		// Their traces join them, so the board is ok. On the measured board the traces of the top cut off two pieces
-		// of the pour that touch pads of GND.
-		const boards = [['trial', [1, 1], ['J1.GND', 'J1.GND2']], ['measured', [3, 1], ['J1.GND_A', 'J1.GND_B']]] as const;
+		// Their traces join them, so the board is ok. On the measured board the traces of the top cut off three pieces
+		// of the pour that touch copper of GND: the third, of 0.27 square millimetres beside the socket, since the
+		// router keeps the holes of the vias of VBUS apart there (D169).
+		const boards = [['trial', [1, 1], ['J1.GND', 'J1.GND2']], ['measured', [4, 1], ['J1.GND_A', 'J1.GND_B']]] as const;
 		for (const [name, islands, unreached] of boards) {
 			test(`the ${name} board with GND poured on both sides is ok, says the pads its pour does not reach, is pictured from both sides, and goes out to a factory and to KiCad`, async () => {
 				const check = await run({ check: `${name}.board.json` });

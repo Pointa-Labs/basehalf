@@ -5,7 +5,7 @@
 
 import { IBaseHalfBoardCopper } from './basehalfBoardCopper.js';
 import { BaseHalfBoardSide, BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
-import { BASEHALF_BOARD_TOLERANCE, IBaseHalfBoardBox, IBaseHalfBoardGap, IBaseHalfBoardShape, baseHalfBoardBoxesNear, baseHalfBoardInsideGap, baseHalfBoardShapeBox, baseHalfBoardShapeGap, roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
+import { BASEHALF_BOARD_TOLERANCE, IBaseHalfBoardBox, IBaseHalfBoardGap, IBaseHalfBoardShape, baseHalfBoardBoxesNear, baseHalfBoardInsideGap, baseHalfBoardRoundedRect, baseHalfBoardShapeBox, baseHalfBoardShapeGap, roundBaseHalfBoardNumber } from './basehalfBoardGeometry.js';
 import { IBaseHalfBoardLayout, baseHalfBoardPadShape } from './basehalfBoardLayout.js';
 import { BaseHalfBoardPolygonSides } from './basehalfBoardPolygons.js';
 
@@ -329,6 +329,9 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 		}
 	}
 
+	// --- inside: no two drilled holes nearer each other than `holeGap`, wall to wall (D169)
+	findings.push(...holesTooNear(layout, copper));
+
 	// --- parts: none in another's place, none over the edge
 	const bodies = layout.parts.map(part => {
 		const shape: IBaseHalfBoardShape = { points: part.body, radius: 0 };
@@ -372,6 +375,72 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 	// The pads of a pour's net that lie in it and that its copper does not touch: what the report says of each pour.
 	const unreached = copper.pours?.map((poured, index) => poured.pads.filter(pad => !joined.get(index)?.has(pad)));
 	return { nets, findings, extents: { top: extent('top'), bottom: extent('bottom') }, ...unreached ? { pours: unreached } : {} };
+}
+
+/** A hole drilled through the board, as the distance between holes is measured. */
+interface IDrilledHole {
+	/** How a finding names the hole, at the start of a sentence. */
+	readonly label: string;
+	/** How a finding names the hole after another that it names the same: the hole of another via of one net. */
+	readonly again?: string;
+	readonly net: string | undefined;
+	/** The part whose footprint has the hole, or nothing for a via and a hole of the board. */
+	readonly part: string | undefined;
+	readonly shape: IBaseHalfBoardShape;
+	readonly box: IBaseHalfBoardBox;
+}
+
+/**
+ * Every two drilled holes that are nearer each other than the rules'
+ * `holeGap`, wall to wall, as findings of `inside` (Boards, "Building", step
+ * 4, D169): the holes of vias and of pads, and those without copper. Two
+ * holes of one footprint are where its maker drew them, and are not held
+ * against each other.
+ */
+function holesTooNear(layout: IBaseHalfBoardLayout, copper: IBaseHalfBoardCopper): IBaseHalfBoardFinding[] {
+	const least = layout.rules.holeGap;
+	const tolerance = BASEHALF_BOARD_TOLERANCE;
+	const drilled: IDrilledHole[] = [];
+	const add = (hole: Omit<IDrilledHole, 'box'>) => drilled.push({ ...hole, box: baseHalfBoardShapeBox(hole.shape) });
+	// The pads first and the vias next, as the pieces of copper are; the holes without copper last, as a finding of copper names them.
+	for (const pad of layout.pads) {
+		if (pad.drill) {
+			// A round hole is a circle and a slot a rounded slot, turned with its pad.
+			add({ label: `The hole of the pad ${pad.name}`, net: pad.net, part: pad.part, shape: baseHalfBoardRoundedRect(pad.at, pad.drill, Math.min(pad.drill[0], pad.drill[1]) / 2, pad.rotate) });
+		}
+	}
+	for (const net of copper.nets) {
+		for (const via of net.vias) {
+			add({ label: `The hole of a via of the net "${net.net}"`, again: `the hole of another via of the net "${net.net}"`, net: net.net, part: undefined, shape: { points: [via.at], radius: via.drill / 2 } });
+		}
+	}
+	for (const hole of layout.holes) {
+		add({ label: hole.part === undefined ? `The hole "${hole.name}"` : `A hole of "${hole.part}"`, net: undefined, part: hole.part, shape: { points: [hole.at], radius: hole.diameter / 2 } });
+	}
+	const findings: IBaseHalfBoardFinding[] = [];
+	for (let a = 0; a < drilled.length; a++) {
+		for (let b = a + 1; b < drilled.length; b++) {
+			const one = drilled[a], other = drilled[b];
+			if ((one.part !== undefined && one.part === other.part) || !baseHalfBoardBoxesNear(one.box, other.box, least + tolerance)) {
+				continue;
+			}
+			const gap = baseHalfBoardShapeGap(one.shape, other.shape);
+			if (gap.gap >= least - tolerance) {
+				continue;
+			}
+			const second = other.label === one.label && other.again ? other.again : lower(other.label);
+			findings.push({
+				kind: 'inside',
+				nets: [...new Set([one.net, other.net].filter((net): net is string => net !== undefined))],
+				parts: [...new Set([one.part, other.part].filter((part): part is string => part !== undefined))],
+				at: place(gap.at), side: undefined,
+				message: gap.gap < -tolerance
+					? `${one.label} overlaps ${second}.`
+					: `${one.label} is ${mm(gap.gap)} from ${second}; the least distance between holes is ${mm(least)}.`
+			});
+		}
+	}
+	return findings;
 }
 
 /**

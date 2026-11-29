@@ -76,7 +76,8 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 				{ "name": "LED", "pins": ["R1.2", "D1.A"], "width": 0.3 },
 			],
 		}`);
-		assert.deepStrictEqual(read.rules, { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3 });
+		// The least gap between two holes is KiCad's default for a board where the file gives none (D169).
+		assert.deepStrictEqual(read.rules, { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3, holeGap: 0.25 });
 		assert.strictEqual(read.thickness, 1.6);
 		assert.deepStrictEqual(read.outline, { kind: 'rect', size: [46, 30], center: [0, 0], round: 2 });
 		assert.deepStrictEqual(read.holes.map(hole => [hole.name, hole.at, hole.diameter, hole.line, hole.path]), [['m1', [-20, -12.5], 2.7, 7, 'holes[0]']]);
@@ -157,16 +158,23 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 		assert.deepStrictEqual(errors(small({ nets: '{ "name": "A", "pins": ["R1.2", "R2.1"], "class": "power" }' })), [
 			{ path: 'nets[0].class', line: 10, message: '"class" is not a field here. The fields are "name", "pins", "width".' }
 		]);
+		// The holes of the board are a list of the file; the least gap between two holes is `holeGap` of the rules (D169).
+		assert.deepStrictEqual(errors(small({ top: '"rules": { "holes": 0.25 },' })), [
+			{ path: 'rules.holes', line: 4, message: '"holes" is not a field here. The fields are "clearance", "width", "via", "edge", "holeGap".' }
+		]);
 	});
 
 	test('a value of the wrong kind is an error at its place', () => {
 		assert.deepStrictEqual(errors(small({ top: '"thickness": true,' })), [{ path: 'thickness', line: 4, message: '"thickness" is a number, or an expression in quotes.' }]);
 		assert.deepStrictEqual(errors(small({ top: '"layers": 4,' })), [{ path: 'layers', line: 4, message: '"layers" is 2: a board of this version has copper on its two sides and nowhere between them.' }]);
-		assert.deepStrictEqual(errors(small({ top: '"rules": { "clearance": 0, "via": [0.3, 0.6], "edge": -1 },' })), [
+		assert.deepStrictEqual(errors(small({ top: '"rules": { "clearance": 0, "via": [0.3, 0.6], "edge": -1, "holeGap": -0.1 },' })), [
 			{ path: 'rules.clearance', line: 4, message: '"clearance" is larger than 0; it is 0.' },
 			{ path: 'rules.via', line: 4, message: '"via" is the pad and the drill of a via, as diameters: the drill is larger than 0 and the pad larger than the drill.' },
-			{ path: 'rules.edge', line: 4, message: '"edge" is not less than 0; it is -1.' }
+			{ path: 'rules.edge', line: 4, message: '"edge" is not less than 0; it is -1.' },
+			{ path: 'rules.holeGap', line: 4, message: '"holeGap" is not less than 0; it is -0.1.' }
 		]);
+		// The least gap between two holes may be given, as an expression too, and may be 0.
+		assert.deepStrictEqual([board(small({ top: '"rules": { "holeGap": "0.5 / 2 + 0.25" },' })).rules.holeGap, board(small({ top: '"rules": { "holeGap": 0, "edge": 0 },' })).rules], [0.5, { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0, holeGap: 0 }]);
 		assert.deepStrictEqual(errors(small({ parts: '{ "name": "R1", "footprint": "0603", "at": [0], "side": "back", "value": 330 }', nets: '' })), [
 			{ path: 'parts[0].at', line: 6, message: '"at" is a list of 2 numbers.' },
 			{ path: 'parts[0].side', line: 6, message: '"side" is "top" or "bottom".' },

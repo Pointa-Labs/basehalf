@@ -243,11 +243,15 @@ suite('BaseHalf boards: footprints from KiCad files and a KiCad board out (D166)
 		}, {
 			meta: { filename: 'device.kicad_pro', version: 1 },
 			// The board gives no rules, so they are the defaults: the least width a net asks is the default width, as no net asks less.
-			rules: { min_clearance: 0.15, min_copper_edge_clearance: 0.3, min_hole_clearance: 0.3, min_through_hole_diameter: 0.3, min_track_width: 0.2, min_via_annular_width: 0.15, min_via_diameter: 0.6 },
+			rules: { min_clearance: 0.15, min_copper_edge_clearance: 0.3, min_hole_clearance: 0.3, min_hole_to_hole: 0.25, min_through_hole_diameter: 0.3, min_track_width: 0.2, min_via_annular_width: 0.15, min_via_diameter: 0.6 },
 			settings: { filename: 'board_design_settings.json', version: 2 },
 			classes: [['Default', 0.15, 0.2, 0.6, 0.3]],
 			netSettings: { version: 3 }
 		});
+		// The least gap between two holes that a board gives, `holeGap`, is KiCad's rule for it (D169).
+		await fs.writeFile(join(folder, 'apart.board.json'), BOARD.replace('"holes": [', '"rules": { "holeGap": 0.3 },\n\t"holes": ['));
+		await run({ export: 'apart.board.json', out: 'kicad/apart.kicad_pcb' });
+		assert.strictEqual(JSON.parse(await fs.readFile(join(folder, 'kicad', 'apart.kicad_pro'), 'utf8')).board.design_settings.rules.min_hole_to_hole, 0.3);
 	});
 
 	test('criterion 18: the same board writes the same bytes twice, in any folder', async () => {

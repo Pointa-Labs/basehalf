@@ -356,7 +356,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	private readRules(node: Node): IBaseHalfBoardRules | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, 'rules', ['clearance', 'width', 'via', 'edge']);
+		const fields = this.fields(node, 'rules', ['clearance', 'width', 'via', 'edge', 'holeGap']);
 		if (!fields) {
 			return undefined;
 		}
@@ -371,18 +371,25 @@ class BoardReader extends BaseHalfWorldFileReader {
 				via = this.fail('rules.via', viaNode, '"via" is the pad and the drill of a via, as diameters: the drill is larger than 0 and the pad larger than the drill.');
 			}
 		}
-		let edge: number | undefined = defaults.edge;
-		const edgeNode = fields.get('edge');
-		if (edgeNode) {
-			edge = this.number(edgeNode, 'rules.edge');
-			if (edge !== undefined && edge < 0) {
-				edge = this.fail('rules.edge', edgeNode, `"edge" is not less than 0; it is ${edge}.`);
-			}
-		}
-		if (this.errors.length > before || clearance === undefined || width === undefined || !via || edge === undefined) {
+		const edge = this.notNegative(fields, 'edge', defaults.edge);
+		const holeGap = this.notNegative(fields, 'holeGap', defaults.holeGap);
+		if (this.errors.length > before || clearance === undefined || width === undefined || !via || edge === undefined || holeGap === undefined) {
 			return undefined;
 		}
-		return { clearance, width, via, edge };
+		return { clearance, width, via, edge, holeGap };
+	}
+
+	/** A distance of the rules that may be 0: the one the file gives, or the default where it gives none. */
+	private notNegative(fields: Fields, name: string, otherwise: number): number | undefined {
+		const node = fields.get(name);
+		if (!node) {
+			return otherwise;
+		}
+		const value = this.number(node, `rules.${name}`);
+		if (value !== undefined && value < 0) {
+			return this.fail(`rules.${name}`, node, `"${name}" is not less than 0; it is ${value}.`);
+		}
+		return value;
 	}
 
 	private readHole(node: Node, path: string, names: Set<string>): IBaseHalfBoardHole | undefined {
