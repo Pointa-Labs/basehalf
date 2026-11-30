@@ -11736,3 +11736,123 @@ their drop at no current; the lights of the board view's two tests of a part ove
    microsteps; the typical figures still read from no data sheet (a small DC gear motor's but its mass, a step
    driver's draw, a micro servo's travel, draw, and rotor, a small MOSFET's, a small part's 1 mA); a servo's current
    from its motor under its load; the materials ABS, acrylic, and FR4; a control pressed as a force on its cap.
+
+## D197 — The laws the engine did not keep yet, each proved against its closed form and made to hold where the solver lets it (NEW, 2026-11-30)
+
+**Decision.** Each mechanical law that [world physics, "The laws it keeps"](specs/world-physics.md#the-laws-it-keeps)
+marked "not yet" or "partly", in D196's order, and the board's balance of power in
+[running a board, "The laws it keeps"](specs/board-running.md#the-laws-it-keeps), has a closed-form scene as a test of
+its own, was measured, and was fixed at its cause where the cause is the engine's:
+- **Newton and Euler.** Two free balls keep their momentum and part at their bounce's share of the speed they met at; a
+  free box keeps its angular momentum about each principal axis and turns over about its middle one; a disc on a pivot
+  of two hinges precesses at m g r / (I ω). Rapier's gyroscopic forces are its own and on (a body's
+  `gyroscopic_forces_enabled` is true by default in Rapier's 3D build), and nothing was changed.
+- **Rolling.** A ball rolls with 5/7 g sin θ and slides where μ is below (2/7) tan θ; a cylinder rolls with 2/3 g sin θ
+  at 10° and steeper. Below that, Rapier's contact of a cylinder turns it on: kept partly.
+- **Coulomb's two coefficients.** An object's `friction`, a material's, and a pair's are one coefficient or
+  `{ "static": μs, "dynamic": μd }`. The solver holds the static one; the run gives back the difference while a contact
+  slides, once it has slipped 0.01 mm since it last stood. A belt holds with the static and carries with the dynamic. The
+  materials take their static figures from the table D196 read, read again: aluminium 0.61 and 0.47, steel and stainless
+  steel 0.65 and 0.42, brass 0.51 and 0.44; nylon 0.4, wood 0.4, and glass 0.6 one coefficient for both, their rows
+  giving one figure.
+- **Joints that do not drift, and a chain's energy.** A chain stays on Rapier's impulse joints, and a chain of two or more
+  hinges takes the substeps its own swing needs, decided by the engine from its masses, never by a file; only its island
+  takes them.
+- **A four-bar linkage.** A world's `pins` join two objects about a line where their joints do not: the pin that closes
+  a loop of links.
+- **A spring by Hooke.** A world's `springs` are parts between two bodies, by their rate, free length, and own damping.
+- **Power in is power out.** The run counts each part's power in a state by all its elements; a sensor's output stage,
+  held over its ground alone, gave its load power that no supply gave, and is fed by its own supply.
+[World physics](specs/world-physics.md) and [running a board](specs/board-running.md) are the specifications.
+
+**Why.** The owner, 2026-11-30: "我们是不是得把引擎修得符合所有这种力学定律呢？" and "机械臂、关节链、齿轮啮合、吸盘、夹爪这些应该都是物理
+引擎要做的事儿吧？只要它符合物理定律，它一定可以啮合的呀". Those are the owner's words; the rest of this decision and its reasons are
+the author's:
+- Mechanisms come from laws: an arm, a linkage, and a gripper are bodies, joints, contact, and friction, and they can be
+  trusted only where each of those keeps its law against a closed form.
+- Where the cause of a failure is Rapier's own and rapier.js gives no way to change it, the law is kept as far as the
+  solver lets it, its limit measured and written down, as the invariant's "an approximation is a law too" asks.
+
+**What each failure came from.**
+- **A multibody pendulum that creeps down without a swing** (D196's measurement): every hinge of a rapier.js 0.20
+  multibody has a damping of 0.1 N·m·s a radian, measured as the same 0.1000 on pendulums of 0.04, 0.25, 0.4, and
+  4 kg·m² from the rate their swing falls at; a pendulum of 0.2 m and 0.1 kg is 4.4 times critically damped by it. It is
+  Rapier's own figure, which nothing in rapier.js's JavaScript sets, and its JavaScript gives a multibody joint no motor
+  and no limit of a hinge. Not a parameter of ours, and not a use of the API.
+- **A double pendulum that lost 12% of its energy in 10 s**: the solver keeps a joint by pushing its bodies back
+  together after each substep, and a swinging body moved along the line of its speed, off its circle: the push takes
+  energy in proportion to the square of the angle a body turns in a substep. More substeps take less; but Rapier's single
+  precision grows a turning body's speed by some 1e-7 of itself in each substep, more the more there are.
+- **A free body's angular momentum, kept to 0.4% in 10 s and not 0.1%**: the same single precision. A body turning with
+  no force gains some 1e-7 of its speed in each substep, at any speed and any step, at four substeps 0.4% in 10 s and at
+  16 1.6%; its linear speed is exact. Rapier's per-substep gyroscopic correction, which takes a body's turn into its
+  principal axes and back, is where its source puts the only change of a free body's turn.
+- **A cylinder that rolled 16% fast at 2°**: the change of its spin showed its contact's force acting some 0.06 to
+  0.15 mm behind its axis as it rolls, which turns it on as a motor would; the points Rapier gives of the contact lag its
+  lowest line by 0.2 to 0.4 mm and are not where its solver's force acts. A round cylinder, a mesh under it, a stiffer
+  contact, another length unit, and a shape set again each step changed nothing; a correction of the force's turn about
+  the points Rapier gives was tried and turned the cylinder back too far, so it is not kept.
+- **A block that slid at 30° though its static friction holds to 33°**: Rapier lets a contact it has just made slip 1 mm/s
+  for a step or two while it settles; the run gave back the difference to the dynamic coefficient on any slip, and the
+  block that settled broke loose. A contact slides once it has slipped 0.01 mm since it last stood, as a real dry contact
+  slips some micrometres before it slides.
+- **A sensor's output gave power from nothing**: each output was a source over the sensor's ground, apart from its supply.
+- **A gyroscope spun up in one step** by a torque on its spin joint, whose reaction falls on a gimbal ring of 1 g, came
+  out of it with its rings whirling: Rapier's joints carry no such blow through so light a body. The precession's test
+  spins the disc alone, on the solver, which a run of a world cannot ask; a world spins a disc by a motor.
+
+**How the details were set.**
+- **A chain's substeps.** The joints' loss falls with the substeps and the single precision's gain grows with them; on
+  double pendulums of rods of 100, 200, and 500 mm the two balance where a substep turns the fastest swing by some
+  0.0003 radians, so a chain takes as many substeps as do that, from four to 64: the swing of each hinge under gravity
+  with all that hangs from it, √(M g d / I). It keeps those three within 0.28, 0.20, and 0.23% of 2 m g L over 10 s.
+  The rule follows the balance of two errors, and a chain of another make may sit off it by some tenths of a percent.
+- **Impulse joints, not multibody ones**: a multibody chain cannot be made right from rapier.js 0.20, its damping and its
+  missing motors and limits being Rapier's JavaScript's. Undoing its damping by a torque the run gives was considered: the
+  damping is taken implicitly in each substep, so a torque given once a step leaves it as an added inertia of 0.1 N·m·s
+  times the step, a quarter of a small link's own.
+- **Island substeps**: Rapier runs the island of a body with more solver iterations as that many substeps, so the run
+  asks them of the chain's bodies alone, and works its islands out after each step to weigh their contacts' forces by
+  their own substeps, (n + 1) / n.
+- **A spring's force** is given once a step, taken where its ends will be (n − 1) / 2n of the step on, n the substeps of
+  its island: the step then keeps the area of the spring's motion, where a force taken where the ends stand gives the
+  swing 16% more energy a second at 3 Hz, and Rapier's own spring joint, a soft constraint, took 63% of it in 10 s. The
+  step follows a spring well below some 150 Hz on the mass it moves, roughly up to 300, and not above, where its swing
+  grows: a spring above 150 Hz is said in the report's notes, a part that stiff being a joint.
+- **Two coefficients as one field**: `friction` stays a number for one coefficient, and is `{ "static", "dynamic" }`
+  for two, so every file of one coefficient reads as before.
+- **Pins in the world's coordinates**: a pin joins two objects at one place, which one point and one axis say; the
+  world's parameters at the start put the two links where it joins them.
+- **The sensor's output** is held over its `VCC` by its supply less what its curve gives: the same voltage over its
+  ground while its supply is what it is made for, the current from its supply.
+
+**Measured**, on 2026-11-30 in Node 24:
+- Newton and Euler: momentum within 2e-8 N·s, the balls parting at −1.25 and 0.25 m/s as by hand; angular momentum within
+  0.42, 0.30, and 0.35% over 10 s about the three axes; a disc of 1 kg at 600 rad/s on a pivot of two rings precessing at
+  1.2974 rad/s against 1.2992 by hand, at its chain's 33 substeps, its spin grown 1.3% in 4 s.
+- Rolling: a ball within 0.08%; a cylinder within 0.33 and 0.48% at 10° and 20°; sliding within 0.2%.
+- Coulomb: steel on steel held at 32° and sliding with 0.4200 at 36° and 40°; a pair of 0.6 and 0.4 held at 29°,
+  sliding with 0.4000; a rising pull set the block off at 1.014 of μs N, and it slid against 0.39999 m g.
+- Chains: a double pendulum of rods of 200 mm within 0.20% of 2 m g L over 10 s at 29 substeps, its joints within
+  0.00044 mm; four links held level by their motors, no joint moving by 1e-12° from 1 s to 60 s, their ends within
+  0.00014 mm.
+- A four-bar linkage within 0.0085° of Freudenstein over three turns; a spring's period within 0.002%, its swing 9.999 of
+  10 mm after 10 s, and with damping falling at 2.007 a second against 2.
+- Power: a board of fourteen parts in a state, the supply's 4.18 W against what its parts deliver and lose within 3e-9 of
+  it.
+- Speed, before and after in turn, under a load average of some 20: the 36 boxes, 5 s in 3.22 and 3.24 s, 20 s in 12.70
+  and 12.71 s; the sorter, 6 s in 2.21 s both. The double pendulum, 10 s in 0.15 s at four substeps and 0.36 s at 29; in
+  Rapier alone, impulse joints 68 ms at four and 258 ms at 29, multibody joints 59 ms at four.
+
+**Tests.** New: the laws of the physics (`basehalfWorldLaws.test.ts`: two balls, a free box, a disc on a pivot, rolling,
+a block on a slope of two coefficients, a rising pull, a double pendulum, four links held by their motors, a four-bar
+linkage, a spring); two coefficients, pins, and springs read (`basehalfWorldRunFile.test.ts`); the balance of power and a
+sensor's output fed by its supply (`basehalfBoardPowerBalance.test.ts`). Rewritten with right expectations: steel on
+steel, now held below 33.0° and sliding with 0.42 above it (`basehalfWorldMaterials.test.ts`); the reader's list of a
+world's fields and the words of a wrong `friction` (`basehalfWorldReader.test.ts`, `basehalfWorldRunFile.test.ts`,
+`basehalfWorldBodies.test.ts`).
+
+**Not done here**, in the specifications' Unresolved: an Atwood machine; a gear pair through its teeth in contact;
+suction; a magnet's pull; an RC time constant, a capacitor's own state in the circuit; a diode's curve in a winding's
+freewheel; a cylinder rolling on its side; Rapier's single precision and its clamp of a turn to 7,500 rpm; a chain in
+reduced coordinates, once rapier.js gives a multibody its damping, a motor, and a limit.

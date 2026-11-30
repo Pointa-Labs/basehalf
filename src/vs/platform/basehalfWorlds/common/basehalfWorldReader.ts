@@ -8,7 +8,7 @@ import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
 import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair, IBaseHalfWorldPin, IBaseHalfWorldSpring } from './basehalfWorldFormat.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 
 /**
@@ -81,7 +81,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails', 'lights', 'heats', 'gravity', 'pairs']);
+		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails', 'lights', 'heats', 'gravity', 'pairs', 'pins', 'springs']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -119,6 +119,8 @@ class WorldReader extends BaseHalfWorldFileReader {
 		}
 		this.readRun(top, parameters, objects);
 		const pairs = this.readPairs(top.get('pairs'), objects);
+		const pins = this.readPins(top.get('pins'), objects);
+		const springs = this.readSprings(top.get('springs'), objects);
 		// The pull of gravity in a run, in millimetres per second squared (docs/specs/world-physics.md, "Units and the step").
 		const gravityNode = top.get('gravity');
 		const gravity = gravityNode ? this.vec3(gravityNode, 'gravity') : undefined;
@@ -128,9 +130,138 @@ class WorldReader extends BaseHalfWorldFileReader {
 		return {
 			world: {
 				parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, ...this.ranges.size > 0 ? { ranges: this.ranges } : {}, objects,
-				...gravity ? { gravity } : {}, ...this.frictions.size > 0 ? { frictions: this.frictions } : {}, ...pairs.length > 0 ? { pairs } : {}
+				...gravity ? { gravity } : {}, ...this.frictions.size > 0 ? { frictions: this.frictions } : {}, ...pairs.length > 0 ? { pairs } : {},
+				...pins.length > 0 ? { pins } : {}, ...springs.length > 0 ? { springs } : {}
 			}
 		};
+	}
+
+	/**
+	 * A coefficient of friction, or two (docs/specs/world-physics.md,
+	 * "Surfaces", D197): one number, for a surface that sticks and slides
+	 * alike, or `{ "static": 0.61, "dynamic": 0.47 }`, the first at rest and
+	 * the second while it slides, not above the first.
+	 */
+	private readFriction(node: Node, path: string, one: string): { readonly friction: number; readonly sliding?: number } | undefined {
+		if (node.type === 'object') {
+			const fields = this.fields(node, path, ['static', 'dynamic']);
+			if (!fields) {
+				return undefined;
+			}
+			const staticNode = this.required(fields, 'static', path, node);
+			const dynamicNode = this.required(fields, 'dynamic', path, node);
+			const atRest = staticNode ? this.number(staticNode, `${path}.static`) : undefined;
+			const sliding = dynamicNode ? this.number(dynamicNode, `${path}.dynamic`) : undefined;
+			if (staticNode && atRest !== undefined && !(atRest >= 0)) {
+				return this.fail(`${path}.static`, staticNode, '"static" is the coefficient of friction at rest, by which a surface sticks: 0 or more.');
+			}
+			if (dynamicNode && sliding !== undefined && !(sliding >= 0 && (atRest === undefined || sliding <= atRest))) {
+				return this.fail(`${path}.dynamic`, dynamicNode, `"dynamic" is the coefficient of friction while the surface slides: 0 or more, and not above "static"${atRest !== undefined ? ` (${atRest})` : ''}, since a surface slides with no more friction than holds it.`);
+			}
+			return atRest !== undefined && sliding !== undefined ? { friction: atRest, sliding } : undefined;
+		}
+		const friction = this.number(node, path);
+		if (friction !== undefined && !(friction >= 0)) {
+			return this.fail(path, node, one);
+		}
+		return friction !== undefined ? { friction } : undefined;
+	}
+
+	/** Two objects of the file, by name, each once, as a pin's or a spring's `objects`. */
+	private twoObjects(node: Node, path: string, named: readonly string[], example: string, what: string): [string, string] | undefined {
+		const texts = (node.type === 'array' ? node.children ?? [] : []).map(item => item.type === 'string' ? item.value as string : '');
+		if (texts.length !== 2 || texts.some(text => !named.includes(text)) || texts[0] === texts[1]) {
+			return this.fail(path, node, `"objects" names the two objects of the world ${what}, as ${example}${named.length > 0 ? `; the objects are ${named.map(each => `"${each}"`).join(', ')}` : ''}.`);
+		}
+		return [texts[0], texts[1]];
+	}
+
+	/**
+	 * The pins of the world (docs/specs/world-physics.md, "Pins", D197): each
+	 * joins two objects about a line, a point of it and its direction in the
+	 * world where the objects stand at the start.
+	 */
+	private readPins(node: Node | undefined, objects: readonly IBaseHalfWorldObject[]): IBaseHalfWorldPin[] {
+		const example = '{ "objects": ["coupler", "rocker"], "at": [120, 0, 40], "axis": "y" }';
+		if (!node) {
+			return [];
+		}
+		if (node.type !== 'array') {
+			this.fail('pins', node, `"pins" is a list, such as [${example}].`);
+			return [];
+		}
+		const named = objects.map(object => object.name);
+		const pins: IBaseHalfWorldPin[] = [];
+		(node.children ?? []).forEach((child, index) => {
+			const path = `pins[${index}]`;
+			const fields = child.type === 'object' ? this.fields(child, path, ['objects', 'at', 'axis']) : this.fail(path, child, `A pin is an object in braces: ${example}.`);
+			if (!fields) {
+				return;
+			}
+			const objectsNode = this.required(fields, 'objects', path, child);
+			const atNode = this.required(fields, 'at', path, child);
+			const axisNode = this.required(fields, 'axis', path, child);
+			const names = objectsNode ? this.twoObjects(objectsNode, `${path}.objects`, named, '["coupler", "rocker"]', 'that the pin joins') : undefined;
+			const at = atNode ? this.vec3(atNode, `${path}.at`) : undefined;
+			const axis = axisNode ? this.direction(axisNode, `${path}.axis`) : undefined;
+			if (names && at && axis) {
+				pins.push({ objects: names, at, axis, path });
+			}
+		});
+		return pins;
+	}
+
+	/**
+	 * The springs of the world (docs/specs/world-physics.md, "Springs", D197):
+	 * each joins two objects from a point of the first to a point of the
+	 * second, in the world where the objects stand at the start, with its
+	 * rate, its free length, and its own damping.
+	 */
+	private readSprings(node: Node | undefined, objects: readonly IBaseHalfWorldObject[]): IBaseHalfWorldSpring[] {
+		const example = '{ "objects": ["frame", "carriage"], "from": [0, 0, 0], "to": [0, 0, 40], "rate": 0.5, "length": 30 }';
+		if (!node) {
+			return [];
+		}
+		if (node.type !== 'array') {
+			this.fail('springs', node, `"springs" is a list, such as [${example}].`);
+			return [];
+		}
+		const named = objects.map(object => object.name);
+		const springs: IBaseHalfWorldSpring[] = [];
+		(node.children ?? []).forEach((child, index) => {
+			const path = `springs[${index}]`;
+			const fields = child.type === 'object' ? this.fields(child, path, ['objects', 'from', 'to', 'rate', 'length', 'damping']) : this.fail(path, child, `A spring is an object in braces: ${example}.`);
+			if (!fields) {
+				return;
+			}
+			const objectsNode = this.required(fields, 'objects', path, child);
+			const fromNode = this.required(fields, 'from', path, child);
+			const toNode = this.required(fields, 'to', path, child);
+			const names = objectsNode ? this.twoObjects(objectsNode, `${path}.objects`, named, '["frame", "carriage"]', 'that the spring joins, the one its "from" is on first') : undefined;
+			const from = fromNode ? this.vec3(fromNode, `${path}.from`) : undefined;
+			const to = toNode ? this.vec3(toNode, `${path}.to`) : undefined;
+			const rate = this.positive(fields, 'rate', path, child);
+			const lengthNode = this.required(fields, 'length', path, child);
+			let free: number | undefined;
+			if (lengthNode) {
+				free = this.number(lengthNode, `${path}.length`);
+				if (free !== undefined && !(free >= 0)) {
+					free = this.fail(`${path}.length`, lengthNode, '"length" is the spring\'s free length, in millimetres, 0 or more: how long it is with no force on it.');
+				}
+			}
+			let damping: number | undefined = 0;
+			const dampingNode = fields.get('damping');
+			if (dampingNode) {
+				damping = this.number(dampingNode, `${path}.damping`);
+				if (damping !== undefined && !(damping >= 0)) {
+					damping = this.fail(`${path}.damping`, dampingNode, '"damping" is the spring\'s own damping, in newton-seconds a millimetre, 0 or more: 0 unless given.');
+				}
+			}
+			if (names && from && to && rate !== undefined && free !== undefined && damping !== undefined) {
+				springs.push({ objects: names, from, to, rate, length: free, damping, path });
+			}
+		});
+		return springs;
 	}
 
 	/**
@@ -171,15 +302,9 @@ class WorldReader extends BaseHalfWorldFileReader {
 					given.add([...texts].sort().join('\n'));
 				}
 			}
-			let friction: number | undefined;
-			if (frictionNode) {
-				friction = this.number(frictionNode, `${path}.friction`);
-				if (friction !== undefined && !(friction >= 0)) {
-					friction = this.fail(`${path}.friction`, frictionNode, '"friction" is the coefficient of friction where the two touch, 0 or more, in place of the mean of their two surfaces\' own.');
-				}
-			}
+			const friction = frictionNode ? this.readFriction(frictionNode, `${path}.friction`, '"friction" is the coefficient of friction where the two touch, 0 or more, in place of the mean of their two surfaces\' own; or { "static": 0.61, "dynamic": 0.47 }, the first at rest and the second while they slide.') : undefined;
 			if (names && friction !== undefined) {
-				pairs.push({ objects: names, friction });
+				pairs.push({ objects: names, friction: friction.friction, ...friction.sliding !== undefined ? { sliding: friction.sliding } : {} });
 			}
 		});
 		return pairs;
@@ -442,8 +567,8 @@ class WorldReader extends BaseHalfWorldFileReader {
 	 * touches, what it hangs from, and a belt's surface. What names another
 	 * object is held to the file's objects once they are all read.
 	 */
-	private readObjectPhysics(fields: Fields, path: string, owner: Node): Pick<IBaseHalfWorldObject, 'moves' | 'mass' | 'friction' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'part'> {
-		const read: { -readonly [K in 'moves' | 'mass' | 'friction' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'part']?: IBaseHalfWorldObject[K] } = {};
+	private readObjectPhysics(fields: Fields, path: string, owner: Node): Pick<IBaseHalfWorldObject, 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'part'> {
+		const read: { -readonly [K in 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'part']?: IBaseHalfWorldObject[K] } = {};
 		// Its material, of those whose figures were read from published sources (D196).
 		const materialNode = fields.get('material');
 		if (materialNode && (materialNode.type !== 'string' || !baseHalfWorldMaterial(materialNode.value))) {
@@ -473,11 +598,12 @@ class WorldReader extends BaseHalfWorldFileReader {
 		}
 		const frictionNode = fields.get('friction');
 		if (frictionNode) {
-			const friction = this.number(frictionNode, `${path}.friction`);
-			if (friction !== undefined && !(friction >= 0)) {
-				this.fail(`${path}.friction`, frictionNode, '"friction" is the coefficient of friction of the object\'s surface, 0 or more: 0.5 unless given.');
-			} else if (friction !== undefined) {
-				read.friction = friction;
+			const friction = this.readFriction(frictionNode, `${path}.friction`, '"friction" is the coefficient of friction of the object\'s surface, 0 or more: 0.5 unless given; or { "static": 0.61, "dynamic": 0.47 }, the first at rest and the second while it slides.');
+			if (friction !== undefined) {
+				read.friction = friction.friction;
+				if (friction.sliding !== undefined) {
+					read.sliding = friction.sliding;
+				}
 			}
 		}
 		const bounceNode = fields.get('bounce');

@@ -169,7 +169,7 @@ suite('BaseHalf worlds: the bodies of a running world (D195)', function () {
 		const refused = await runBaseHalfWorldCommand(JSON.stringify({ run: 'wrong.world.json' }), folder);
 		assert.deepStrictEqual((refused.output as { errors: readonly { path: string; message: string }[] }).errors.map(error => [error.path, error.message]), [
 			['pairs[0].objects', '"objects" names the two objects of the world whose surfaces touch with this friction, as ["box", "plate"]; the objects are "ramp", "box".'],
-			['pairs[1].friction', '"friction" is the coefficient of friction where the two touch, 0 or more, in place of the mean of their two surfaces\' own.']
+			['pairs[1].friction', '"friction" is the coefficient of friction where the two touch, 0 or more, in place of the mean of their two surfaces\' own; or { "static": 0.61, "dynamic": 0.47 }, the first at rest and the second while they slide.']
 		]);
 	});
 

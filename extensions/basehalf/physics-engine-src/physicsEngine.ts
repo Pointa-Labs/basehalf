@@ -11,14 +11,50 @@
 // the one that is deterministic across machines.
 
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import type { BaseHalfPhysicsVec3, IBaseHalfPhysicsBodyDesc, IBaseHalfPhysicsContact, IBaseHalfPhysicsJointDesc, IBaseHalfPhysicsMotor, IBaseHalfPhysicsPose, IBaseHalfPhysicsVelocity, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
+import type { BaseHalfPhysicsVec3, IBaseHalfPhysicsBodyDesc, IBaseHalfPhysicsContact, IBaseHalfPhysicsJointDesc, IBaseHalfPhysicsMotor, IBaseHalfPhysicsPose, IBaseHalfPhysicsSpringDesc, IBaseHalfPhysicsVelocity, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 
 /** Two shapes touch where they lie within this of each other, in metres: a contact that Rapier foresees farther apart carries nothing yet. */
 const TOUCHING = 1e-5;
 /** The penetration of contacts that the solver leaves, as a share of the machine's length unit: Rapier's own share of its unit. */
 const ALLOWED_ERROR = 0.001;
+/**
+ * A contact breaks loose, and slides with its dynamic friction, once it has
+ * slipped this far since it last stood, in metres (D197): the pre-sliding
+ * slip of a dry contact, some micrometres; a contact Rapier has just made
+ * slips one or two while it settles.
+ */
+const BREAK_LOOSE = 1e-5;
+/** A contact stands while it slips slower than this, in metres a second: Rapier lets one at rest creep some tenths of a micrometre a second. */
+const STILL = 1e-5;
 
 const vector = (value: BaseHalfPhysicsVec3) => ({ x: value[0], y: value[1], z: value[2] });
+
+type Vec = [number, number, number];
+const sub = (a: { readonly x: number; readonly y: number; readonly z: number }, b: { readonly x: number; readonly y: number; readonly z: number }): Vec => [a.x - b.x, a.y - b.y, a.z - b.z];
+const dot3 = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a: readonly number[], b: readonly number[]): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const scale3 = (a: readonly number[], by: number): Vec => [a[0] * by, a[1] * by, a[2] * by];
+
+/** The surface of a shape: its static and its dynamic coefficient, and how Rapier combines them with another's. */
+interface ISurface {
+	readonly friction: number;
+	readonly sliding: number;
+	/** A copy for a pair's friction, whose coefficients multiply the other side's. */
+	readonly multiply?: boolean;
+	/** A belt's, whose friction the run gives itself. */
+	readonly gripless?: boolean;
+}
+
+/** A spring, its points in the coordinates of its bodies. */
+interface ISpring {
+	readonly from: number | undefined;
+	readonly body: number;
+	readonly fromAt: Vec;
+	readonly bodyAt: Vec;
+	readonly rate: number;
+	readonly length: number;
+	readonly damping: number;
+}
 
 /** A point turned by a unit quaternion. */
 function rotate(q: { readonly x: number; readonly y: number; readonly z: number; readonly w: number }, p: { readonly x: number; readonly y: number; readonly z: number }): [number, number, number] {
@@ -65,6 +101,19 @@ class World implements IBaseHalfPhysicsWorld {
 	private readonly events = new RAPIER.EventQueue(true);
 	/** The force of each pair of shapes in the last step, by the pair of their colliders: a vector of the world in newtons, from the lower shape toward the higher. */
 	private forces = new Map<string, readonly [number, number, number]>();
+	/** Each shape's surface, by its collider's handle (D197). */
+	private readonly surfaces = new Map<number, ISurface>();
+	/** The shapes that slide with less friction than they stick with, whose contacts the run gives the difference (D197). */
+	private corrected: RAPIER.Collider[] = [];
+	/** The substeps each body asks for its island, by its handle, where it asks more than the world's (D197). */
+	private readonly ownSubsteps = new Map<number, number>();
+	/** The substeps of the island of each body after the last step, by its handle, where they are more than the world's. */
+	private islandSubsteps = new Map<number, number>();
+	private readonly springs: ISpring[] = [];
+	/** How far each pair of shapes that slides with less friction than it sticks with has slipped since it last stood, in metres, by the pair. */
+	private slipped = new Map<string, number>();
+	/** What the contacts of the last step leave to be given in the next: forces at points and torques, on bodies by their handles. */
+	private pending: { readonly body: number; readonly force?: Vec; readonly at?: Vec; readonly torque?: Vec }[] = [];
 
 	constructor(private readonly options: IBaseHalfPhysicsWorldOptions) {
 		this.world = new RAPIER.World(vector(options.gravity));
@@ -125,6 +174,7 @@ class World implements IBaseHalfPhysicsWorld {
 		const body = this.world.createRigidBody(kind);
 		const index = this.bodies.length;
 		this.bodies.push(body);
+		this.bodyIndex.set(body.handle, index);
 		const shapes: number[] = [];
 		for (const each of desc.shapes) {
 			const shape = each.shape;
@@ -153,6 +203,8 @@ class World implements IBaseHalfPhysicsWorld {
 			collider.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
 			collider.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(0);
 			collider.setRestitution(each.bounce);
+			// Rapier holds one coefficient: the static one, by which a contact sticks; while it slides, the run gives back the
+			// difference to the dynamic one (D197).
 			if (each.gripless) {
 				collider.setFriction(0).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
 			} else {
@@ -167,6 +219,11 @@ class World implements IBaseHalfPhysicsWorld {
 			shapes.push(id);
 			if (desc.kind !== 'fixed') {
 				this.moving.push(made);
+			}
+			const sliding = Math.min(each.sliding ?? each.friction, each.friction);
+			this.surfaces.set(made.handle, { friction: each.gripless ? 0 : each.friction, sliding: each.gripless ? 0 : sliding, gripless: each.gripless });
+			if (sliding < each.friction && !each.gripless) {
+				this.corrected.push(made);
 			}
 		}
 		return { body: index, shapes };
@@ -210,10 +267,11 @@ class World implements IBaseHalfPhysicsWorld {
 		}
 	}
 
-	pair(one: readonly number[], other: readonly number[], friction: number): void {
+	pair(one: readonly number[], other: readonly number[], friction: number, sliding = friction): void {
 		// Rapier holds a friction for each shape and a rule by which two combine, and no friction of a pair: each shape of the
 		// pair has a copy on its body, of no mass, whose friction is the root of the pair's, and two copies multiply theirs.
 		const pair = this.pairs++;
+		const dynamic = Math.min(sliding, friction);
 		const copy = (shape: number, side: 0 | 1) => {
 			const original = this.colliders[shape];
 			const desc = this.descs[shape].setFriction(Math.sqrt(friction)).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply);
@@ -223,6 +281,10 @@ class World implements IBaseHalfPhysicsWorld {
 			this.copiesOfShape.set(shape, [...this.copiesOfShape.get(shape) ?? [], made.handle]);
 			if (this.moving.includes(original)) {
 				this.moving.push(made);
+			}
+			this.surfaces.set(made.handle, { friction: Math.sqrt(friction), sliding: Math.sqrt(dynamic), multiply: true });
+			if (dynamic < friction) {
+				this.corrected.push(made);
 			}
 		};
 		one.forEach(shape => copy(shape, 0));
@@ -261,8 +323,127 @@ class World implements IBaseHalfPhysicsWorld {
 		made.setNextKinematicRotation({ x: pose.turn[0], y: pose.turn[1], z: pose.turn[2], w: pose.turn[3] });
 	}
 
+	substeps(body: number, substeps: number): void {
+		// Rapier runs the island of a body with more solver iterations as many substeps more (D197): what a chain of hinges needs to
+		// keep its energy, and no more for the rest of the world.
+		const made = this.bodies[body];
+		if (substeps > this.options.substeps) {
+			made.setAdditionalSolverIterations(substeps - this.options.substeps);
+			this.ownSubsteps.set(made.handle, substeps);
+		} else {
+			made.setAdditionalSolverIterations(0);
+			this.ownSubsteps.delete(made.handle);
+		}
+	}
+
+	spring(desc: IBaseHalfPhysicsSpringDesc): number {
+		// Every body starts unturned where the world's origin is: a point of the world is its point less where the body stands.
+		const local = (body: number | undefined, at: BaseHalfPhysicsVec3): Vec => {
+			if (body === undefined) {
+				return [at[0], at[1], at[2]];
+			}
+			const stands = this.bodies[body].translation();
+			return [at[0] - stands.x, at[1] - stands.y, at[2] - stands.z];
+		};
+		this.springs.push({ from: desc.from, body: desc.body, fromAt: local(desc.from, desc.fromAt), bodyAt: local(desc.body, desc.bodyAt), rate: desc.rate, length: desc.length, damping: desc.damping });
+		return this.springs.length - 1;
+	}
+
+	/** Where a point of a body's own coordinates is now, and how fast it moves; a point of the world's own stands. */
+	private pointOf(body: number | undefined, at: Vec): { readonly at: Vec; readonly velocity: Vec } {
+		if (body === undefined) {
+			return { at, velocity: [0, 0, 0] };
+		}
+		const made = this.bodies[body];
+		const stands = made.translation();
+		const turned = rotate(made.rotation(), { x: at[0], y: at[1], z: at[2] });
+		const point: Vec = [stands.x + turned[0], stands.y + turned[1], stands.z + turned[2]];
+		const velocity = made.velocityAtPoint(vector(point));
+		return { at: point, velocity: [velocity.x, velocity.y, velocity.z] };
+	}
+
+	springState(spring: number): { readonly length: number; readonly force: number } {
+		const each = this.springs[spring];
+		const a = this.pointOf(each.from, each.fromAt), b = this.pointOf(each.body, each.bodyAt);
+		const way = sub(vector(b.at), vector(a.at));
+		const length = Math.hypot(...way);
+		const growing = length > 0 ? dot3(sub(vector(b.velocity), vector(a.velocity)), way) / length : 0;
+		return { length, force: each.rate * (length - each.length) + each.damping * growing };
+	}
+
+	/**
+	 * The force of each spring for the next step (D197). The force is given
+	 * once a step and held through its substeps, in which a body's speed
+	 * changes before its place does: so a body's place moves by its speed
+	 * and (n + 1) / 2n of what the force adds over the step, for n substeps.
+	 * A force taken where the body stands at the step's start would put more
+	 * into a spring than it takes back, and its swing would grow; taken where
+	 * each point will be (n - 1) / 2n of the step on, the step keeps the area
+	 * of the spring's motion, which is to say its energy, as a swing without
+	 * a solver keeps it.
+	 */
+	private pushSprings(): void {
+		for (const each of this.springs) {
+			const a = this.pointOf(each.from, each.fromAt), b = this.pointOf(each.body, each.bodyAt);
+			const n = Math.max(this.substepsOf(each.from), this.substepsOf(each.body));
+			const ahead = this.options.step * (n - 1) / (2 * n);
+			const aheadA: Vec = [a.at[0] + ahead * a.velocity[0], a.at[1] + ahead * a.velocity[1], a.at[2] + ahead * a.velocity[2]];
+			const aheadB: Vec = [b.at[0] + ahead * b.velocity[0], b.at[1] + ahead * b.velocity[1], b.at[2] + ahead * b.velocity[2]];
+			const way = sub(vector(aheadB), vector(aheadA));
+			const length = Math.hypot(...way);
+			if (!(length > 0)) {
+				continue;
+			}
+			const along = scale3(way, 1 / length);
+			const growing = dot3(sub(vector(b.velocity), vector(a.velocity)), along);
+			// It pulls its points together while it is longer than it is free, and pushes them apart while it is shorter.
+			const force = each.rate * (length - each.length) + each.damping * growing;
+			if (each.from !== undefined) {
+				this.addForce(each.from, scale3(along, force), a.at, undefined);
+			}
+			this.addForce(each.body, scale3(along, -force), b.at, undefined);
+		}
+	}
+
+	/** The substeps of the island a body was in at the last step: the world's, or more. */
+	private substepsOf(body: number | undefined): number {
+		return body === undefined ? this.options.substeps : this.islandSubsteps.get(this.bodies[body].handle) ?? this.options.substeps;
+	}
+
+	private addForce(body: number, force: Vec | undefined, at: Vec | undefined, torque: Vec | undefined): void {
+		const made = this.bodies[body];
+		if (!made.isDynamic()) {
+			return;
+		}
+		if (force) {
+			if (at) {
+				made.addForceAtPoint(vector(force), vector(at), true);
+			} else {
+				made.addForce(vector(force), true);
+			}
+		}
+		if (torque) {
+			made.addTorque(vector(torque), true);
+		}
+		this.pushed.add(made);
+	}
+
 	step(): void {
+		// Before the first step, an island is what its joints join.
+		if (!this.stepped) {
+			this.stepped = true;
+			this.findIslands();
+		}
+		this.pushSprings();
+		for (const each of this.pending) {
+			const index = this.bodyIndex.get(each.body);
+			if (index !== undefined) {
+				this.addForce(index, each.force, each.at, each.torque);
+			}
+		}
+		this.pending = [];
 		this.world.step(this.events, this.hooks);
+		this.findIslands();
 		this.takeForces();
 		// A force is given for one step.
 		for (const body of this.pushed) {
@@ -270,6 +451,202 @@ class World implements IBaseHalfPhysicsWorld {
 			body.resetTorques(false);
 		}
 		this.pushed.clear();
+		this.correctContacts();
+	}
+
+	/** The place of each body in the list, by its handle. */
+	private readonly bodyIndex = new Map<number, number>();
+	private stepped = false;
+
+	/**
+	 * The islands of the last step where a body asks more substeps than the
+	 * world's (D197): the bodies that a joint joins or that touch are one
+	 * island, as Rapier makes them, and an island takes the most substeps of
+	 * its bodies. What a step's contacts weigh depends on it.
+	 */
+	private findIslands(): void {
+		if (this.ownSubsteps.size === 0) {
+			if (this.islandSubsteps.size > 0) {
+				this.islandSubsteps = new Map();
+			}
+			return;
+		}
+		const parent = new Map<number, number>();
+		const root = (handle: number): number => {
+			let at = handle;
+			while (parent.has(at) && parent.get(at) !== at) {
+				at = parent.get(at)!;
+			}
+			return at;
+		};
+		const join = (a: RAPIER.RigidBody, b: RAPIER.RigidBody) => {
+			if (!a.isDynamic() || !b.isDynamic()) {
+				return;
+			}
+			const ra = root(a.handle), rb = root(b.handle);
+			if (ra !== rb) {
+				parent.set(Math.max(ra, rb), Math.min(ra, rb));
+			}
+		};
+		for (const joint of this.joints) {
+			join(joint.body1(), joint.body2());
+		}
+		for (const collider of this.moving) {
+			this.world.contactPairsWith(collider, other => {
+				let touches = false;
+				this.world.contactPair(collider, other, manifold => {
+					touches ||= manifold.numContacts() > 0;
+				});
+				if (touches) {
+					join(collider.parent()!, other.parent()!);
+				}
+			});
+		}
+		const most = new Map<number, number>();
+		for (const [handle, substeps] of this.ownSubsteps) {
+			const top = root(handle);
+			most.set(top, Math.max(most.get(top) ?? this.options.substeps, substeps));
+		}
+		const islands = new Map<number, number>();
+		for (const body of this.bodies) {
+			const substeps = most.get(root(body.handle));
+			if (substeps !== undefined) {
+				islands.set(body.handle, substeps);
+			}
+		}
+		this.islandSubsteps = islands;
+	}
+
+	/** Rapier's impulses of a contact over a step add up to its force over the step and one substep's more: the share of them that is the step's, for the substeps of the pair's island. */
+	private shareOf(one: RAPIER.Collider, other: RAPIER.Collider): number {
+		if (this.islandSubsteps.size === 0) {
+			return this.share;
+		}
+		const n = Math.max(this.islandSubsteps.get(one.parent()!.handle) ?? this.options.substeps, this.islandSubsteps.get(other.parent()!.handle) ?? this.options.substeps);
+		return n / (n + 1);
+	}
+
+	/** How two surfaces' coefficients combine, as Rapier combines their frictions: the mean, or for a pair's copies, the product. */
+	private combined(one: ISurface, other: ISurface): { readonly friction: number; readonly sliding: number } | undefined {
+		if (one.gripless || other.gripless) {
+			return undefined;
+		}
+		return one.multiply && other.multiply
+			? { friction: one.friction * other.friction, sliding: one.sliding * other.sliding }
+			: { friction: (one.friction + other.friction) / 2, sliding: (one.sliding + other.sliding) / 2 };
+	}
+
+	/**
+	 * Sliding friction, which the solver's own law of contact leaves out,
+	 * worked out from the step's contacts and given in the next step (D197).
+	 * Rapier holds one coefficient, the static one, by which a contact
+	 * sticks. A contact breaks loose once it has slipped `BREAK_LOOSE` since
+	 * it last stood, as a real one slips some micrometres before it slides
+	 * (its pre-sliding slip): Rapier lets a contact it has just made slip by
+	 * a micrometre or two while it settles, which is no sliding. While it
+	 * slides, its friction is the dynamic one: the difference is given back
+	 * along the slip, equal and opposite on the two bodies, at most what would
+	 * stop the slip in a step, so that a contact that comes to rest sticks.
+	 */
+	private correctContacts(): void {
+		if (this.corrected.length === 0) {
+			return;
+		}
+		const seen = new Set<string>();
+		const dt = this.options.step;
+		const slipped = new Map<string, number>();
+		for (const collider of this.corrected) {
+			this.world.contactPairsWith(collider, other => {
+				const key = this.pairKey(collider.handle, other.handle);
+				if (seen.has(key)) {
+					return;
+				}
+				seen.add(key);
+				const pushed = this.forces.get(key);
+				const pressed = pushed ? Math.hypot(pushed[0], pushed[1], pushed[2]) : 0;
+				const surfaces = this.combined(this.surfaces.get(collider.handle)!, this.surfaces.get(other.handle)!);
+				if (!(pressed > 0) || !surfaces || !(surfaces.sliding < surfaces.friction)) {
+					return;
+				}
+				// The contact's points in the world and its line from `collider` toward `other`.
+				const points: Vec[] = [];
+				let line: Vec | undefined;
+				this.world.contactPair(collider, other, (manifold, flipped) => {
+					if (manifold.numContacts() === 0) {
+						return;
+					}
+					const normal = manifold.normal();
+					line ??= flipped ? [-normal.x, -normal.y, -normal.z] : [normal.x, normal.y, normal.z];
+					for (let index = 0; index < manifold.numSolverContacts(); index++) {
+						const at = manifold.solverContactPoint(index);
+						if (at) {
+							points.push([at.x, at.y, at.z]);
+						}
+					}
+					if (manifold.numSolverContacts() === 0) {
+						// A pair with a mesh of triangles has no points of the solver: its points are those of its contacts, in the world.
+						const own = flipped ? other : collider;
+						const at = own.translation(), turn = own.rotation();
+						for (let index = 0; index < manifold.numContacts(); index++) {
+							const local = manifold.localContactPoint1(index);
+							if (local) {
+								const turned = rotate(turn, local);
+								points.push([at.x + turned[0], at.y + turned[1], at.z + turned[2]]);
+							}
+						}
+					}
+				});
+				if (!line || points.length === 0) {
+					return;
+				}
+				const n = line;
+				const point: Vec = [0, 0, 0];
+				for (const each of points) {
+					point[0] += each[0] / points.length;
+					point[1] += each[1] / points.length;
+					point[2] += each[2] / points.length;
+				}
+				const one = collider.parent()!, two = other.parent()!;
+				const velocityOne = one.velocityAtPoint(vector(point)), velocityTwo = two.velocityAtPoint(vector(point));
+				const relative = sub(velocityOne, velocityTwo);
+				const slip = sub(vector(relative), vector(scale3(n, dot3(n, relative))));
+				const speed = Math.hypot(...slip);
+				if (!(speed > STILL)) {
+					return;
+				}
+				// How far it has slipped since it last stood: below its pre-sliding slip it still sticks.
+				const far = (this.slipped.get(key) ?? 0) + speed * dt;
+				slipped.set(key, far);
+				if (far < BREAK_LOOSE) {
+					return;
+				}
+				const way = scale3(slip, 1 / speed);
+				// The mass the contact's point has along the slip: what a force there moves it by.
+				let yielding = 0;
+				for (const body of [one, two]) {
+					if (!body.isDynamic()) {
+						continue;
+					}
+					const reach = sub(vector(point), body.worldCom());
+					const lever = cross3(reach, way);
+					const inverse = body.effectiveWorldInvInertia();
+					const e = inverse.elements;
+					const turned: Vec = [e[0] * lever[0] + e[1] * lever[1] + e[2] * lever[2], e[1] * lever[0] + e[3] * lever[1] + e[4] * lever[2], e[2] * lever[0] + e[4] * lever[1] + e[5] * lever[2]];
+					yielding += body.invMass() + dot3(lever, turned);
+				}
+				if (!(yielding > 0)) {
+					return;
+				}
+				const back = Math.min((surfaces.friction - surfaces.sliding) * pressed, speed / (yielding * dt));
+				if (one.isDynamic()) {
+					this.pending.push({ body: one.handle, force: scale3(way, back), at: point });
+				}
+				if (two.isDynamic()) {
+					this.pending.push({ body: two.handle, force: scale3(way, -back), at: point });
+				}
+			});
+		}
+		this.slipped = slipped;
 	}
 
 	pose(body: number): IBaseHalfPhysicsPose {
@@ -295,7 +672,8 @@ class World implements IBaseHalfPhysicsWorld {
 			// The solver's force is that on the first collider's body; from the lower shape toward the higher, the other's.
 			const total = event.totalForce();
 			const way = one < other ? -1 : 1;
-			forces.set(this.pairKey(event.collider1(), event.collider2()), [way * total.x * this.share, way * total.y * this.share, way * total.z * this.share]);
+			const share = this.shareOf(this.world.getCollider(event.collider1()), this.world.getCollider(event.collider2()));
+			forces.set(this.pairKey(event.collider1(), event.collider2()), [way * total.x * share, way * total.y * share, way * total.z * share]);
 		});
 		this.forces = forces;
 	}
@@ -376,7 +754,7 @@ class World implements IBaseHalfPhysicsWorld {
 					});
 				}
 				const size = Math.hypot(normal[0], normal[1], normal[2]) || 1;
-				const force = pushed ? Math.hypot(pushed[0], pushed[1], pushed[2]) : impulse * this.share / this.options.step;
+				const force = pushed ? Math.hypot(pushed[0], pushed[1], pushed[2]) : impulse * this.shareOf(first, second) / this.options.step;
 				const middle: [number, number, number] = count > 0 ? [point[0] / count, point[1] / count, point[2] / count] : [NaN, NaN, NaN];
 				const spread = points.length > 0 ? points.reduce((sum, each) => sum + Math.hypot(each[0] - middle[0], each[1] - middle[1], each[2] - middle[2]), 0) / points.length : 0;
 				found.push({
@@ -418,6 +796,7 @@ class World implements IBaseHalfPhysicsWorld {
 			this.bodies = this.bodies.map(body => restored.getRigidBody(body.handle));
 			this.colliders = this.colliders.map(collider => restored.getCollider(collider.handle));
 			this.moving = this.moving.map(collider => restored.getCollider(collider.handle));
+			this.corrected = this.corrected.map(collider => restored.getCollider(collider.handle));
 			this.joints = this.joints.map(joint => restored.getImpulseJoint(joint.handle) as RAPIER.UnitImpulseJoint);
 			this.anchor = this.anchor && restored.getRigidBody(this.anchor.handle);
 		} else {

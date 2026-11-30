@@ -136,7 +136,10 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 			return failed.errors.map(error => `${error.path}: ${error.message}`);
 		};
 		assert.deepStrictEqual(wrong([box({ moves: 'loose' })]), ['objects[1].moves: "moves" is "free", for a part that lies loose and falls, slides, and is carried, or "placed", for one that is moved where its placement puts it and that nothing pushes back; an object without it stands fixed, or is moved by the joints its placement names.']);
-		assert.deepStrictEqual(wrong([box({ friction: -1 })]), ['objects[1].friction: "friction" is the coefficient of friction of the object\'s surface, 0 or more: 0.5 unless given.']);
+		assert.deepStrictEqual(wrong([box({ friction: -1 })]), ['objects[1].friction: "friction" is the coefficient of friction of the object\'s surface, 0 or more: 0.5 unless given; or { "static": 0.61, "dynamic": 0.47 }, the first at rest and the second while it slides.']);
+		// Two coefficients (D197): the dynamic one no more than the static one, and both given.
+		assert.deepStrictEqual(wrong([box({ friction: { static: 0.4, dynamic: 0.5 } })]), ['objects[1].friction.dynamic: "dynamic" is the coefficient of friction while the surface slides: 0 or more, and not above "static" (0.4), since a surface slides with no more friction than holds it.']);
+		assert.deepStrictEqual(wrong([box({ friction: { static: 0.4 } })]), ['objects[1].friction.dynamic: "dynamic" is missing.']);
 		assert.deepStrictEqual(wrong([box({ bounce: 2 })]), ['objects[1].bounce: "bounce" is the share of its speed a body keeps along the line of an impact, from 0 to 1: 0 unless given.']);
 		assert.deepStrictEqual(wrong([box({ collides: 'no' })]), ['objects[1].collides: "collides" is false for an object that touches nothing in a run and has no mass there, as a mark or a point a trail follows.']);
 		assert.deepStrictEqual(wrong([box({ surface: { joint: 'width', along: [1, 0, 0] } })]), ['objects[1].surface.joint: "joint" names the parameter of this file that is the travel of the belt\'s surface, in millimetres, which a drive moves: "belt", "roller".']);
@@ -148,6 +151,36 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.SW1', output: 'A', touch: 'box' }] }), ['senses[0].output: "output" goes with a sensor\'s reading; a touch closes a button.']);
 		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.SW1', closed: 'belt > 1', by: ['box'] }] }), ['senses[0].by: "by" goes with a sense of bodies: "touch", "accelerometer", "gyroscope", "distance", or "force".']);
 		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U5', distance: 'box', axis: [0, 0, 1] }] }), ['senses[0].axis: A distance sensor looks "toward" a direction of its object.']);
+	});
+
+	test('two coefficients of friction, pins, and springs are read beside the world, and each error of them is at its place (D197)', () => {
+		const link = (name: string, extra: object = {}) => ({ name, ...extra, steps: [{ name: 'bar', do: 'box', from: [0, -3, -3], to: [30, 3, 3] }] });
+		const world = (more: Record<string, unknown>) => JSON.stringify({ world: 1, objects: [link('frame'), link('arm', { friction: { static: 0.61, dynamic: 0.47 } }), link('lever', { friction: 0.3 })], ...more });
+		const reading = readBaseHalfWorld(world({
+			pairs: [{ objects: ['arm', 'lever'], friction: { static: 0.6, dynamic: 0.4 } }],
+			pins: [{ objects: ['arm', 'lever'], at: [30, 0, 0], axis: 'y' }],
+			springs: [{ objects: ['frame', 'arm'], from: [0, 0, 10], to: [20, 0, 10], rate: 0.5, length: 15 }, { objects: ['frame', 'lever'], from: [0, 0, 0], to: [10, 0, 0], rate: 2, length: 8, damping: 0.001 }]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		const [, arm, lever] = reading.world!.objects;
+		assert.deepStrictEqual([arm.friction, arm.sliding, lever.friction, lever.sliding], [0.61, 0.47, 0.3, undefined]);
+		assert.deepStrictEqual(reading.world!.pairs, [{ objects: ['arm', 'lever'], friction: 0.6, sliding: 0.4 }]);
+		assert.deepStrictEqual(reading.world!.pins, [{ objects: ['arm', 'lever'], at: [30, 0, 0], axis: [0, 1, 0], path: 'pins[0]' }]);
+		assert.deepStrictEqual(reading.world!.springs, [
+			{ objects: ['frame', 'arm'], from: [0, 0, 10], to: [20, 0, 10], rate: 0.5, length: 15, damping: 0, path: 'springs[0]' },
+			{ objects: ['frame', 'lever'], from: [0, 0, 0], to: [10, 0, 0], rate: 2, length: 8, damping: 0.001, path: 'springs[1]' }
+		]);
+		const wrong = (more: Record<string, unknown>) => readBaseHalfWorld(world(more)).errors?.map(error => `${error.path}: ${error.message}`);
+		assert.deepStrictEqual(wrong({ pins: [{ objects: ['arm', 'arm'], at: [30, 0, 0], axis: [0, 0, 0] }] }), [
+			'pins[0].objects: "objects" names the two objects of the world that the pin joins, as ["coupler", "rocker"]; the objects are "frame", "arm", "lever".',
+			'pins[0].axis: "axis" is a direction, so not all of its numbers are 0.'
+		]);
+		assert.deepStrictEqual(wrong({ springs: [{ objects: ['frame', 'arm'], from: [0, 0, 0], to: [1, 0, 0], rate: 0, length: -1, damping: -2 }] }), [
+			'springs[0].rate: "rate" is larger than 0; it is 0.',
+			'springs[0].length: "length" is the spring\'s free length, in millimetres, 0 or more: how long it is with no force on it.',
+			'springs[0].damping: "damping" is the spring\'s own damping, in newton-seconds a millimetre, 0 or more: 0 unless given.'
+		]);
+		assert.deepStrictEqual(wrong({ springs: [{ objects: ['frame', 'arm'], from: [0, 0, 0], to: [1, 0, 0], rate: 1 }] }), ['springs[0].length: "length" is missing.']);
 	});
 
 	test('an object of the world that shows a light of a board is read beside the world, and each error of one is at its place (D184)', () => {
