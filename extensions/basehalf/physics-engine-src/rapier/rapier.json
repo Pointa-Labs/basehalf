@@ -15,8 +15,8 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2138664,
-		"sha256": "6e10f7d6f12fedd3c8dd88a9626fd433ba4ec6ec95836f5039948c74f7011110"
+		"bytes": 2163651,
+		"sha256": "1c3ac9ac7bfa6b6fe7158f0067ab779cdecb4884cf31855ccf1ae7dd7209fe6f"
 	},
 	"javascript": {
 		"file": "rapier.js",
@@ -24,7 +24,8 @@
 		"sha256": "a6b04ad7043fdebda9b74f44d45f777de35f8502c7317a281f332fe83c51656c"
 	},
 	"patches": {
-		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052"
+		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052",
+		"0002-contacts-at-each-substep.diff": "e1779b70bf9a89517e773339b730924d9998282a1ce25b546fb4f22a7fc7e380"
 	},
 	"sources": {
 		"Cargo.toml": "c2f6f6c01abc6576cb69b753c8d9c36fb7342c1e1da6f087c4f2a9fcb0559400",

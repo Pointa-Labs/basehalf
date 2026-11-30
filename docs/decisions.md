@@ -12206,3 +12206,77 @@ scripts, run once: the reports compared byte for byte, and the recorder of the s
 - Binaryen's optimizer, not installed: the module is 4% larger than npm's;
 - the owner's review of foldhash and unicode-ident (dependency policy, "Awaiting review");
 - the compiler is not pinned by the build; the record names it, and another one gave the same reports here.
+
+## D203 — A contact of two convex shapes that turn against each other is worked out again at each substep, as the narrow phase works it out (NEW, 2026-12-01)
+
+**Decision.**
+- **A contact worked out again at each substep.** BaseHalf's Rapier (D201) takes a second patch,
+  `build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff`. A contact of two convex colliders without subshapes,
+  whose bodies turned against each other by more than 0.01° since the step's start, is worked out again by parry at each
+  substep after the first and in each relax pass, as the two shapes stand there: its separation, by which the separation of
+  every point of the pair, as the solver follows it from the step's start, is raised or lowered; and, for a pair not in touch
+  at the step's start (no point of the narrow phase's at most 0 apart), parry's normal, with the lever arms the narrow phase
+  froze. A pair in touch keeps the narrow phase's normal. Every other contact is as Rapier has it.
+- **Parry is asked as the narrow phase asks it.** Two support maps, neither of them a ball, are worked out by GJK, and by EPA
+  for shapes in each other, started from the normal the narrow phase found for the pair, as Rapier's narrow phase
+  (`contact_manifold_pfm_pfm`) starts them from its normal of the step before; balls and other shapes by
+  `parry::query::contact`.
+
+[World physics, "Gears"](specs/world-physics.md#gears) and "Rapier, built from its source", are the specification, and
+`build/basehalf/rapier/README.md` holds the round's findings and the tries' numbers.
+
+**Why.** The reasons are the author's:
+- D200 found where a gear pair's power goes at speed: Rapier works a pair's contact out once a step and follows its points
+  through the step's substeps along the normal of the step's start, and teeth at speed carry the points off the facets they
+  were found on, so that flanks pushed while their gap was open. D202's trial, the contact worked out again at each substep,
+  cut the motor's torque of the pair of module 5 at 600 rpm from 1.036 to 0.193 N·m, its load asking 0.05, and was not
+  applied: a wheel on a slope of 0.5° turned 16° more than it rolled, and a cylinder sliding at 30° with a friction of 0.1
+  was 7% slow.
+- Each part of the trial broke one of them: parry's separation the wheel (13.4° with it alone), parry's normal the sliding
+  cylinder (4.1% slow with it alone).
+- The cause was how parry was asked. `parry::query::contact` starts GJK, and the EPA that follows it for shapes in each
+  other, from the direction between the two shapes' origins. Of a cylinder lying in touch on a face, at the poses of each
+  substep, it is exact to a millionth of a millimetre at the median, but in about one query in a hundred it gives the
+  cylinder 0.004 to 0.047 mm less deep than it is, where the cylinder is 0.002 to 0.03 mm deep, and in 0.5 to 1% a normal
+  turned by more than 0.1°, up to 9.3°. The narrow phase's manifold errs less in depth (0.013 mm at most for the wheel),
+  though its normal too turns by over 0.1° in 3% of the wheel's steps, and it is worked out once a step, where the trial
+  asked parry again at each substep after the first and in each relax pass. Asked as the narrow phase asks it, from its normal, both tests pass, and the gears keep their gain.
+- A pair in touch keeps the narrow phase's normal. It found that normal from the shapes' features, a pair in touch does not
+  turn it within the step, and the friction's directions, which stay those of the step's start, stay square to it. With
+  parry's normal for every pair, the sliding cylinder was 0.55% slow, within its test's 1%; with this rule it is exact,
+  and the gear of module 5 at 600 rpm takes the same 0.193 N·m: the normal that matters there is a foreseen pair's.
+
+**Found.**
+- The manifold of a cylinder lying on a face has three points: the two ends of its line of contact and the point GJK found,
+  whose feature is unknown, which here lay at one end, twice there.
+- The plain change the round began from, a pair in touch keeping the narrow phase's normal and taking parry's separation as
+  before, leaves the wheel as it was with the separation alone (13.4°): the wheel is in touch throughout.
+
+**Measured**, on 2026-12-01 in Node 24, with the scripts of `.build/d203/` named in the README: the wheel of
+`basehalfWorldBodies.test.ts` (2 s), the sliding cylinder of `basehalfWorldLaws.test.ts`, and D198's gear scenes (10 s at
+module 5 with the motor's stall at 10 N·m, 5 s at module 1, teeth of no friction; the free gear for 1 s, how far its middle
+strays from its plane once it lies on the floor):
+
+| Try | Wheel on 0.5°: turned past its way (2° allowed) | Cylinder sliding at 30°, μ 0.1 (4.055 m/s² by hand, 1%) | Module 5, 600 rpm | Module 1, 600 rpm | Free gear, module 5 and 1 |
+| --- | --- | --- | --- | --- | --- |
+| none | 0.14° | 4.056 | 1.036 N·m | 0.056 N·m | 3.78 and 0.75 mm |
+| D202's trial | 16.24° | 3.763 | 0.193 | 0.054 | 0.43 and 0.30 |
+| its separation alone | 13.43° | 4.056 | | | |
+| its normal alone | 0.13° | 3.891 | | | |
+| parry asked from the narrow phase's normal | 0.13° | 4.033 | 0.187 | 0.054 | 0.57 and 0.68 |
+| a pair in touch keeps the narrow phase's normal | 13.43° | 4.056 | 0.186 | 0.054 | 5.11 and 0.13 |
+| both, taken | 0.15° | 4.056 | 0.193 | 0.054 | 0.34 and 0.51 |
+
+With steel's friction, the pair of module 5 at 600 rpm takes 0.525 N·m against 2.49. The pair of module 5 runs 10 s in
+5.16 s against 4.65 s without the patch, 11% slower, on the developer's machine.
+
+**Tests.** None changed: the two cylinder tests D202's trial failed hold the patch. With it, the worlds' node tests pass,
+237 of 237; the boards' node tests, 466 of 466.
+
+**Not done here:**
+- the rest of the gear pair's loss at module 5 and 600 rpm, 0.193 N·m against the load's 0.05; a test that holds the pair's
+  torque at 600 rpm;
+- the workbench's node tests and the smoke, not run with the patch;
+- whether a pair in touch should turn its friction's directions with a normal it takes, which no pair in touch does now;
+- the cost, one query of parry for each pair that turned, at each substep after the first and in each relax pass: 11% on
+  the pair of module 5, more where many convex pairs turn.

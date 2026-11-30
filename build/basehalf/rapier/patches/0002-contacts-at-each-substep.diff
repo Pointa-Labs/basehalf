@@ -1,0 +1,472 @@
+--- a/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs
++++ b/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs
+@@ -1,3 +1,6 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: a contact of two
++// convex shapes that turned against each other is worked out again at each substep, as the two shapes stand there: its
++// separation, and for a pair not in touch at the step's start its normal.
+ use super::{
+     ContactConstraintNormalPartSlim, ContactConstraintTangentPartSlim,
+     ContactConstraintTwistPartSlim,
+@@ -14,6 +17,17 @@
+ use num::Zero;
+ use simba::simd::{SimdBool, SimdPartialOrd, SimdValue};
+ 
++/// BaseHalf (0002): half the turn, in radians, of two bodies against each other since the step's start, from which a
++/// contact of their convex shapes is worked out again at a substep (see `shapes_as_they_stand`): a turn of 0.01°.
++const TURN_LEAST: Real = 8.7e-5;
++
++/// BaseHalf (0002): what places a pair's colliders at a substep: the manifolds the solver reads, with their pairs, and the
++/// colliders, whose positions are those of the step's start while the solver runs.
++pub(crate) struct ShapesAtSubsteps<'a> {
++    pub store: &'a ManifoldStore<'a>,
++    pub colliders: &'a crate::geometry::ColliderSet,
++}
++
+ #[derive(Copy, Clone, Debug)]
+ pub struct TwistContactPointInfos<N: ScalarType> {
+     // This is different from the Coulomb version because it doesn’t
+@@ -52,6 +66,14 @@
+     /// The pair's restitution coefficient (needed by `refresh` to recompute the
+     /// restitution rhs seed).
+     restitution: N,
++    /// BaseHalf (0002): each lane's poses of its two solver bodies at the step's start, by which `shapes_as_they_stand`
++    /// moves their colliders to where they stand at a substep.
++    start_poses: [[crate::math::Pose; 2]; SIMD_WIDTH],
++    /// BaseHalf (0002): each point's lever arms on its two bodies, in the world, as the narrow phase froze them.
++    arms: [[N::Vector; 2]; MAX_MANIFOLD_POINTS],
++    /// BaseHalf (0002): whether each lane's pair was in touch at the step's start, a point of the narrow phase's at most 0
++    /// apart; such a pair keeps the narrow phase's normal through the step (see `shapes_as_they_stand`).
++    touch: [bool; SIMD_WIDTH],
+ }
+ 
+ impl ContactWithTwistFrictionBuilder<SimdReal> {
+@@ -153,6 +175,10 @@
+         out_constraint.ii2 = poses2.ii;
+         out_builder.local_n1 = poses1.rotation.inverse() * force_dir1;
+         out_builder.restitution = restitution;
++        out_builder.start_poses = array![|ii| [
++            solver_bodies.get_pose(ids1[ii]).pose(),
++            solver_bodies.get_pose(ids2[ii]).pose()
++        ]];
+         out_constraint.solver_vel1 = ids1;
+         out_constraint.solver_vel2 = ids2;
+         out_constraint.manifold_id = manifold_id;
+@@ -224,6 +250,11 @@
+             let p1 = poses1.transform_point(solver_contact.anchor1);
+             let p2 = poses2.transform_point(solver_contact.anchor2);
+             let dist = (p1 - p2).gdot(force_dir1);
++            // BaseHalf (0002): a lane is in touch when one of its own points is.
++            for ii in 0..SIMD_WIDTH {
++                out_builder.touch[ii] =
++                    (k > 0 && out_builder.touch[ii]) || (k < counts[ii] && dist.extract(ii) <= 0.0);
++            }
+ 
+             // World-space lever arms frozen at the pair's last full narrow-phase
+             // update (anchor freezing, see `ContactData::solver_dp1`),
+@@ -235,6 +266,7 @@
+ 
+             // Each body's frozen contact point, riding its own rigid motion.
+             let point = world_com1 + dp1;
++            out_builder.arms[k] = [dp1, dp2];
+             points[k] = point;
+ 
+             friction_center += point * weight;
+@@ -426,6 +458,7 @@
+         bodies: &SolverBodies,
+         _multibodies: &MultibodyJointSet,
+         constraint: &mut ContactWithTwistFriction<SimdReal>,
++        shapes: Option<&ShapesAtSubsteps>,
+     ) {
+         // Contacts touching a fixed body (world-attached side ⇒ solver-vel id `u32::MAX`)
+         // use a stiffer "static" softness. Blend per lane with a 0/1 mask.
+@@ -451,9 +484,6 @@
+         let poses1 = bodies.gather_transforms(constraint.solver_vel1);
+         let poses2 = bodies.gather_transforms(constraint.solver_vel2);
+         let all_infos = &self.infos[..constraint.num_contacts as usize];
+-        let normal_parts = &mut constraint.normal_part[..constraint.num_contacts as usize];
+-        let tangent_part = &mut constraint.tangent_part;
+-        let twist_part = &mut constraint.twist_part;
+ 
+         #[cfg(feature = "dim2")]
+         let tangents1 = constraint.dir1.orthonormal_basis();
+@@ -463,15 +493,59 @@
+             constraint.dir1.gcross(constraint.tangent1),
+         ];
+ 
++        // BaseHalf (0002): at the first substep the bodies stand where the narrow phase found the points.
++        let shapes = shapes.filter(|_| solved_dt > 0.0);
+         let solved_dt = SimdReal::splat(solved_dt);
+         let tangent_delta = self.tangent_vel * solved_dt;
+ 
+-        for (info, normal_part) in all_infos.iter().zip(normal_parts.iter_mut()) {
++        // BaseHalf (0002): each point's separation as the substep starts, followed from the step's start, then raised
++        // or lowered by what it falls short of the shapes' own (see `shapes_as_they_stand`).
++        let mut dists = [SimdReal::zero(); MAX_MANIFOLD_POINTS];
++        for (k, info) in all_infos.iter().enumerate() {
+             // NOTE: the tangent velocity is equivalent to an additional movement of the first body’s surface.
+             let p1 = poses1.transform_point(info.local_p1) + tangent_delta;
+             let p2 = poses2.transform_point(info.local_p2);
+-            let dist = info.dist + (p1 - p2).gdot(constraint.dir1);
++            dists[k] = info.dist + (p1 - p2).gdot(constraint.dir1);
++        }
++        let worked_out = self.shapes_as_they_stand(params, bodies, constraint, &dists, shapes);
++        let shortfall = worked_out.map_or(SimdReal::zero(), |w| w.0);
++        // BaseHalf (0002): a pair worked out again that was not in touch at the step's start pushes along the normal of its
++        // shapes as they stand, by the lever arms the narrow phase froze (on a line of action, or under a rolling body, the
++        // point of contact stays where it was in the world); one in touch keeps the narrow phase's normal. The friction's
++        // directions stay those of the step's start.
++        if let Some((_, force_dir, fresh)) = worked_out {
++            let n_f = constraint.dir1 + (force_dir - constraint.dir1) * fresh;
++            constraint.dir1 = n_f;
++            let imsum = constraint.im1 + constraint.im2;
++            for k in 0..all_infos.len() {
++                let [dp1, dp2] = self.arms[k];
++                let torque_dir1 = dp1.gcross(n_f);
++                let torque_dir2 = dp2.gcross(-n_f);
++                let ii_torque_dir1 = constraint.ii1.transform_vector(torque_dir1);
++                let ii_torque_dir2 = constraint.ii2.transform_vector(torque_dir2);
++                let r = utils::simd_inv(
++                    n_f.gdot(imsum.component_mul(&n_f))
++                        + ii_torque_dir1.gdot(torque_dir1)
++                        + ii_torque_dir2.gdot(torque_dir2),
++                );
++                let np = &mut constraint.normal_part[k];
++                // An inactive slot keeps its zero effective mass.
++                let fresh_active = fresh
++                    * SimdReal::splat(1.0).select(np.r.simd_gt(SimdReal::zero()), SimdReal::zero());
++                np.torque_dir1 = np.torque_dir1 + (torque_dir1 - np.torque_dir1) * fresh_active;
++                np.torque_dir2 = np.torque_dir2 + (torque_dir2 - np.torque_dir2) * fresh_active;
++                np.ii_torque_dir1 = np.ii_torque_dir1 + (ii_torque_dir1 - np.ii_torque_dir1) * fresh_active;
++                np.ii_torque_dir2 = np.ii_torque_dir2 + (ii_torque_dir2 - np.ii_torque_dir2) * fresh_active;
++                np.r = np.r + (r - np.r) * fresh_active;
++            }
++        }
++        let normal_parts = &mut constraint.normal_part[..constraint.num_contacts as usize];
++        let tangent_part = &mut constraint.tangent_part;
++        let twist_part = &mut constraint.twist_part;
+ 
++        for (k, normal_part) in normal_parts.iter_mut().enumerate() {
++            let dist = dists[k] + shortfall;
++
+             // Normal part.
+             {
+                 // NOTE: `info.restitution_seed` is deliberately NOT part of the substep
+@@ -513,6 +587,130 @@
+         }
+ 
+         constraint.cfm_factor = cfm_factor;
++    }
++
++    /// BaseHalf (0002): the contact of each lane's two shapes as they stand at the bodies' current poses, worked out again
++    /// by parry: what the separation of the lane's points, as `update` follows them from the step's start, falls short of
++    /// the shapes' own; the shapes' normal; and whether the lane takes that normal (1) or keeps the narrow phase's (0): a
++    /// lane takes it only when it was worked out again and its pair was not in touch at the step's start.
++    ///
++    /// The narrow phase works a pair's points out once a step; within the step the solver follows each point by the two
++    /// points where it was found, riding their bodies, along the normal of the step's start, with the lever arms of the
++    /// step's start. Shapes that turn and slide against each other carry those points off the features they were found
++    /// on (teeth at speed slide a millimetre a step): their separation falls short of the shapes' own or runs past it,
++    /// and a point foreseen from apart pushed while its gap was still open (D200, D202). A lane is worked out again only
++    /// for two convex colliders without subshapes, whose one manifold is the pair's, and only once the two bodies have
++    /// turned against each other since the step's start; any other keeps what the narrow phase found. Two shapes are asked
++    /// as the narrow phase asks them, from the normal it found (D203).
++    fn shapes_as_they_stand(
++        &self,
++        params: &IntegrationParameters,
++        bodies: &SolverBodies,
++        constraint: &ContactWithTwistFriction<SimdReal>,
++        dists: &[SimdReal; MAX_MANIFOLD_POINTS],
++        shapes: Option<&ShapesAtSubsteps>,
++    ) -> Option<(SimdReal, <SimdReal as ScalarType>::Vector, SimdReal)> {
++        let shapes = shapes?;
++        let num = constraint.num_contacts as usize;
++        let prediction = params.prediction_distance();
++        let mut normals = [crate::math::Vector::ZERO; SIMD_WIDTH];
++        let mut fresh = [0.0 as Real; SIMD_WIDTH];
++        let shortfall = SimdReal::from(array![|ii| {
++            let id = constraint.manifold_id[ii];
++            // The lane's least followed separation, over its active points.
++            let mut least = Real::MAX;
++            for k in 0..num {
++                if constraint.normal_part[k].r.extract(ii) != 0.0 {
++                    least = least.min(dists[k].extract(ii));
++                }
++            }
++            if id.is_padding() || least == Real::MAX {
++                return 0.0;
++            }
++            let pair = shapes.store.pair(id);
++            let manifold = shapes.store.get(id);
++            normals[ii] = -manifold.data.normal;
++            if !pair.solver_clusters.is_empty()
++                || manifold.subshape_pos1().is_some()
++                || manifold.subshape_pos2().is_some()
++            {
++                return 0.0;
++            }
++            let (Some(co1), Some(co2)) = (
++                shapes.colliders.get(pair.collider1),
++                shapes.colliders.get(pair.collider2),
++            ) else {
++                return 0.0;
++            };
++            if !co1.shape().is_convex() || !co2.shape().is_convex() {
++                return 0.0;
++            }
++            // Each collider moved with its solver body since the step's start (a world-attached side stays put).
++            let [start1, start2] = self.start_poses[ii];
++            let now1 = bodies.get_pose(constraint.solver_vel1[ii]).pose();
++            let now2 = bodies.get_pose(constraint.solver_vel2[ii]).pose();
++            // Two bodies that have not turned against each other keep the points the narrow phase found: followed
++            // along the normal of the step's start, their separation is the shapes' own.
++            let turn = (start1.rotation.inverse() * start2.rotation).inverse()
++                * (now1.rotation.inverse() * now2.rotation);
++            if turn.xyz().length() < TURN_LEAST {
++                return 0.0;
++            }
++            let pos1 = now1 * start1.inverse() * *co1.position();
++            let pos2 = now2 * start2.inverse() * *co2.position();
++            // Two support maps, neither of them a ball, are worked out as the narrow phase works them out
++            // (`contact_manifold_pfm_pfm`): GJK, and EPA for shapes in each other, started from the normal it found.
++            // `parry::query::contact` starts them from the direction between the shapes' origins, and of a cylinder in
++            // touch along a line it gave a depth too small by up to 0.05 mm, or a normal turned by up to 9°, in about
++            // one query in a hundred (D203). Balls, and any other shapes, are asked as before.
++            let worked: Result<Option<(Real, crate::math::Vector)>, ()> = match (
++                co1.shape().as_ball(),
++                co2.shape().as_ball(),
++                co1.shape().as_support_map(),
++                co2.shape().as_support_map(),
++            ) {
++                (None, None, Some(s1), Some(s2)) => {
++                    let pos12 = pos1.inv_mul(&pos2);
++                    match parry::query::details::contact_support_map_support_map_with_params(
++                        &pos12,
++                        s1,
++                        s2,
++                        prediction,
++                        &mut parry::query::gjk::VoronoiSimplex::new(),
++                        manifold.local_n1.try_normalize(),
++                    ) {
++                        parry::query::gjk::GJKResult::ClosestPoints(p1, p2_1, n1) => {
++                            Ok(Some(((p2_1 - p1).dot(n1), pos1.rotation * n1)))
++                        }
++                        parry::query::gjk::GJKResult::NoIntersection(_) => Ok(None),
++                        _ => Err(()),
++                    }
++                }
++                _ => match parry::query::contact(&pos1, co1.shape(), &pos2, co2.shape(), prediction) {
++                    Ok(Some(contact)) => Ok(Some((contact.dist, contact.normal1))),
++                    Ok(None) => Ok(None),
++                    Err(_) => Err(()),
++                },
++            };
++            match worked {
++                Ok(Some((dist, normal1))) => {
++                    normals[ii] = -normal1;
++                    // A pair in touch at the step's start keeps the narrow phase's normal, which it found from the
++                    // shapes' features, and with it the friction's directions square to it; one foreseen from apart
++                    // takes the shapes' normal.
++                    fresh[ii] = if self.touch[ii] { 0.0 } else { 1.0 };
++                    dist - co1.contact_skin() - co2.contact_skin() - least
++                }
++                // Farther apart than the prediction distance: at least that far.
++                Ok(None) => (prediction - least).max(0.0),
++                Err(_) => 0.0,
++            }
++        }]);
++        Some((
++            shortfall,
++            <SimdReal as ScalarType>::Vector::from(gather![|ii| normals[ii].into()]),
++            SimdReal::from(fresh),
++        ))
+     }
+ 
+     /// Relax-pass refresh: recompute the unbiased rhs (speculative term included)
+@@ -526,18 +724,28 @@
+         solved_dt: Real,
+         bodies: &SolverBodies,
+         constraint: &mut ContactWithTwistFriction<SimdReal>,
++        shapes: Option<&ShapesAtSubsteps>,
+     ) {
+         let inv_dt = SimdReal::splat(params.inv_dt());
+         let poses1 = bodies.gather_transforms(constraint.solver_vel1);
+         let poses2 = bodies.gather_transforms(constraint.solver_vel2);
+         let all_infos = &self.infos[..constraint.num_contacts as usize];
+-        let normal_parts = &mut constraint.normal_part[..constraint.num_contacts as usize];
+         let tangent_delta = self.tangent_vel * SimdReal::splat(solved_dt);
+ 
+-        for (info, normal_part) in all_infos.iter().zip(normal_parts.iter_mut()) {
++        // BaseHalf (0002): as in `update`.
++        let mut dists = [SimdReal::zero(); MAX_MANIFOLD_POINTS];
++        for (k, info) in all_infos.iter().enumerate() {
+             let p1 = poses1.transform_point(info.local_p1) + tangent_delta;
+             let p2 = poses2.transform_point(info.local_p2);
+-            let dist = info.dist + (p1 - p2).gdot(constraint.dir1);
++            dists[k] = info.dist + (p1 - p2).gdot(constraint.dir1);
++        }
++        let shortfall = self
++            .shapes_as_they_stand(params, bodies, constraint, &dists, shapes)
++            .map_or(SimdReal::zero(), |w| w.0);
++        let normal_parts = &mut constraint.normal_part[..constraint.num_contacts as usize];
++
++        for (k, normal_part) in normal_parts.iter_mut().enumerate() {
++            let dist = dists[k] + shortfall;
+             // See `update`: the restitution seed is applied by `apply_restitution`, not here.
+             normal_part.rhs = dist.simd_max(SimdReal::zero()) * inv_dt;
+             normal_part.cfm_factor = SimdReal::splat(1.0);
+--- a/src/dynamics/solver/manifold_store.rs
++++ b/src/dynamics/solver/manifold_store.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: a manifold's
++// pair is read by the contact constraints.
+ //! Raw view resolving [`ContactRef`]s to contact manifolds for the solvers.
+ 
+ use crate::data::graph::Edge;
+@@ -90,6 +92,12 @@
+         }
+     }
+ 
++    /// BaseHalf (0002): resolves the pair of a manifold for reading (its colliders and whether it is clustered).
++    #[inline]
++    pub(crate) fn pair(&self, r: ContactRef) -> &crate::geometry::ContactPair {
++        unsafe { &*self.pair_ptr(r.edge) }
++    }
++
+     /// Resolves a manifold for reading.
+     #[inline]
+     pub(crate) fn get(&self, r: ContactRef) -> &ContactManifold {
+--- a/src/dynamics/solver/staged_island_solver/init.rs
++++ b/src/dynamics/solver/staged_island_solver/init.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the solver
++// is given the colliders, whose shapes the contact constraints place at each substep.
+ //! Per-step assembly and launch: substep solve-groups, the SIMD chunk layout
+ //! over the persistent contact buckets, and the worker spawn/inline run.
+ 
+@@ -44,6 +46,8 @@
+         joint_indices: &[JointIndex],
+         joint_assembly_epoch: u32,
+         multibodies: &mut MultibodyJointSet,
++        // BaseHalf (0002): the colliders, read by the contact constraints to place their shapes at a substep.
++        colliders: &crate::geometry::ColliderSet,
+         // The narrow-phase's per-body masks of persistent contact solver colors,
+         // used to color the joints in the same color space as the contacts.
+         contact_color_masks: &[u128],
+@@ -492,6 +496,7 @@
+             use_twist,
+             bodies: bodies as *mut _,
+             multibodies: multibodies as *mut _,
++            colliders: colliders as *const _,
+             #[cfg(feature = "dim3")]
+             any_gyroscopic: &self.any_gyroscopic as *const _,
+             any_ccd_active: &self.any_ccd_active as *const _,
+--- a/src/dynamics/solver/staged_island_solver/mod.rs
++++ b/src/dynamics/solver/staged_island_solver/mod.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the solver's
++// shared context holds the colliders.
+ //! Intra-island parallel solver: contacts are colored so same-color
+ //! constraints touch pairwise-disjoint bodies (SIMD-packed per color); persistent workers claim
+ //! batches between spin-barrier stages; joints/multibody solve in worker-0-exclusive stages.
+@@ -198,6 +200,8 @@
+ 
+     bodies: *mut RigidBodySet,
+     multibodies: *mut MultibodyJointSet,
++    /// BaseHalf (0002): the colliders, at the step's start, read by the contact constraints at each substep.
++    colliders: *const crate::geometry::ColliderSet,
+     /// Set by the body-copy stage when any island body has gyroscopic forces
+     /// enabled (3D); gates the per-substep gyroscopic pass. Published before
+     /// the first substep barrier, read after it.
+--- a/src/dynamics/solver/staged_island_solver/solve.rs
++++ b/src/dynamics/solver/staged_island_solver/solve.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the relax
++// pass places the shapes at each substep.
+ //! One solve pass of a substep: joint colors, worker-0 joint overflow, contact
+ //! colors, then the worker-0 contact overflow (all completion-gated stages).
+ 
+@@ -72,7 +74,12 @@
+                 // from the current poses (reusing pre-integration separations
+                 // destabilizes stack rocking).
+                 let builder = unsafe { &*ctx.twist_builders.add(chunk_id) };
+-                builder.refresh_rhs_wo_bias(params, solved_dt, solver_bodies, c);
++                // BaseHalf (0002): the shapes placed at the substep's end.
++                let shapes = crate::dynamics::solver::contact_constraint::ShapesAtSubsteps {
++                    store: ctx.store,
++                    colliders: unsafe { &*ctx.colliders },
++                };
++                builder.refresh_rhs_wo_bias(params, solved_dt, solver_bodies, c, Some(&shapes));
+             }
+             c.solve(solver_bodies, true, solve_friction);
+         }
+--- a/src/dynamics/solver/staged_island_solver/worker.rs
++++ b/src/dynamics/solver/staged_island_solver/worker.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the contact
++// constraints are given the colliders at each substep.
+ //! The stage machine executed by every worker: solver-body init, constraint
+ //! generation, the per-group substep loop, and the impulse/rigid-body
+ //! writeback stages.
+@@ -211,6 +213,12 @@
+         let mut gparams = *ctx.base_params;
+         gparams.dt = group.dt;
+         let params = &gparams;
++        // BaseHalf (0002): what places a pair's shapes at a substep.
++        #[cfg(feature = "dim3")]
++        let shapes = crate::dynamics::solver::contact_constraint::ShapesAtSubsteps {
++            store: ctx.store,
++            colliders: unsafe { &*ctx.colliders },
++        };
+         let num_substeps = group.num_substeps;
+         // This group's claim domains; single-group they span everything, except `group_bodies`
+         // (island slots only — the omitted padding tail slots hold zero velocities and
+@@ -360,9 +368,14 @@
+                         #[cfg(feature = "dim3")]
+                         if ctx.use_twist {
+                             let builder = unsafe { &*ctx.twist_builders.add(chunk_id) };
+-                            builder.update(params, solved_dt, solver_bodies, multibodies, unsafe {
+-                                &mut *ctx.twist_constraints.add(chunk_id)
+-                            });
++                            builder.update(
++                                params,
++                                solved_dt,
++                                solver_bodies,
++                                multibodies,
++                                unsafe { &mut *ctx.twist_constraints.add(chunk_id) },
++                                Some(&shapes),
++                            );
+                         }
+                         if !ctx.use_twist {
+                             let builder = unsafe { &*ctx.coulomb_builders.add(chunk_id) };
+@@ -462,6 +475,7 @@
+                                     solver_bodies,
+                                     multibodies,
+                                     constraint,
++                                    Some(&shapes),
+                                 );
+                                 constraint.warmstart(solver_bodies);
+                             }
+@@ -502,6 +516,7 @@
+                                 solver_bodies,
+                                 multibodies,
+                                 constraint,
++                                Some(&shapes),
+                             );
+                             constraint.warmstart(solver_bodies);
+                         }
+--- a/src/pipeline/physics_pipeline/solve.rs
++++ b/src/pipeline/physics_pipeline/solve.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the pipeline
++// gives the solver the colliders.
+ //! Per-substep pipeline stages: broad/narrow-phase collision detection and the
+ //! island build + staged velocity constraint solve.
+ 
+@@ -384,6 +386,7 @@
+                 &self.joint_constraint_indices,
+                 joint_assembly_epoch,
+                 multibody_joints,
++                colliders,
+                 unsafe { contact_color_masks.as_slice() },
+             );
+         }

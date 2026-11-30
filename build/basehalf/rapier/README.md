@@ -120,6 +120,7 @@ before and after.
 | Patch | What it changes | Why |
 | --- | --- | --- |
 | `0001-multibody-hinges.diff` | `src/dynamics/joint/multibody_joint/multibody_joint.rs`, `typescript/src/dynamics/multibody_joint.rs`, `typescript/src.ts/dynamics/multibody_joint.ts` | A joint of a multibody had a damping of 0.1 in Rapier's units on each free angular coordinate, which nothing in JavaScript changed, and no motor or limit in JavaScript (D196, D197). A joint now has no damping until it is given one, `setDamping` and `damping` of a multibody's joint read and set it, and a hinge's or a slide's multibody joint takes its limits (`setLimits`) and its motor (`configureMotorModel`, `configureMotor`, `configureMotorVelocity`, `configureMotorPosition`, `setMotorMaxForce`) as an impulse joint does. The engine uses no multibody joint yet, and every report is the same to the byte with it (D201). |
+| `0002-contacts-at-each-substep.diff` | `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs`, `src/dynamics/solver/manifold_store.rs`, `src/dynamics/solver/staged_island_solver/init.rs`, `mod.rs`, `solve.rs`, and `worker.rs` there, `src/pipeline/physics_pipeline/solve.rs` | Rapier works a pair's contact out once a step and follows its points through the step's substeps along the normal of the step's start, so that teeth at speed, which carry the points off the facets they were found on, pushed while their gap was open (D200, D202). A contact of two convex colliders without subshapes whose bodies turned against each other since the step's start is worked out again at each substep after the first and in each relax pass: its separation, by parry, as the two shapes stand, and, for a pair not in touch at the step's start, parry's normal. Parry is asked as the narrow phase asks it, from the normal the narrow phase found; asked from the direction between the shapes' origins it got a cylinder in touch wrong in one query in a hundred (D203). A gear pair of module 5 at 600 rpm takes 0.193 N·m of its motor against 1.036, its load asking 0.05. |
 
 ## Work in progress: a contact through a step's substeps (D202)
 
@@ -191,3 +192,80 @@ copy it into `patches/`; the scripts and logs named below were in `.build/d202/`
   the friction's directions turned with the normal; and the cost, one query of parry for each lane and substep twice.
   The rest of the gap to the narrow phase every 0.25 ms (0.47 against 0.27), and from there to the load's 0.05: D200's
   step of 0.1 ms gave 0.22.
+
+### D203: which part of D202's patch breaks a cylinder
+
+D203 applies the patch, changed as the last finding below says, as `patches/0002-contacts-at-each-substep.diff`; D202's
+paragraphs above say what it was before.
+
+This round's scripts and logs are in `.build/d203/` of the worktree it was made in (outside the repository): `try.sh`
+builds with one trial patch and runs `cylinders.mjs` (the wheel of `basehalfWorldBodies.test.ts` and the six rolling laws
+of `basehalfWorldLaws.test.ts`, through the command), `gears.sh` runs D202's gear measurements, and `results.txt` holds
+every line. The trial patches are `t-*.diff` there.
+
+- **Reproduced** with `0002-contacts-at-each-substep.diff` as D202 left it: the wheel on 0.5° rolls 184.218 mm and turns
+  368.07° (16.24° more than its way over its radius, 2° allowed); the cylinder at 30° with μ 0.1 accelerates at
+  3.763 m/s², 7.2% under 4.055. Without the patch: 0.14° and 4.056.
+- **Which part** (`t-sep.diff` and `t-normal.diff`, the patch with one of its two parts switched off):
+  - parry's separation alone, the normal of the step's start kept: the wheel turns 13.43° more than it rolls (fails);
+    the sliding cylinder 4.056 (passes);
+  - parry's normal alone, the followed separation kept: the wheel 0.13° (passes); the sliding cylinder 3.891, 4.1%
+    slow (fails).
+  - So the wheel is broken by the separation, and the sliding cylinder by the normal; with both, each is worse.
+    The balls and the rolling cylinders (μ 0.5 at 20° and 30°) pass with each part.
+- **Why: parry's `contact` of a cylinder in touch is wrong in about one query in a hundred** (`parry.mjs`: the wheel
+  and the sliding cylinder run as the engine is, and parry asked at the poses of each step's start and of the starts of
+  its second, third, and fourth substeps, against the exact answer of a cylinder on a plane). It is exact to a millionth
+  of a millimetre at the median, but in 1% of the queries it gives the cylinder 0.004 to 0.019 mm less deep than it is
+  (up to 0.047 mm; the cylinder is 0.002 to 0.03 mm deep), nearly always less deep (at the first percentile 0.00008 mm
+  deeper); and in 0.5 to 1% a normal turned by more than 0.1°, up to 9.3°. The narrow phase's manifold, at the poses of
+  each step's start, errs less in depth (the wheel's least point 0.005 mm too shallow at the 99th percentile, 0.013 mm at
+  most; the sliding cylinder's 0.0015 and 0.007), though its normal turned by more than 0.1° in 3% of the wheel's steps
+  (up to 9.6°) and 1.2% of the sliding cylinder's (up to 1.2°), and it is worked out once a step, where the patch asks
+  parry again at each substep after the first and in each relax pass. `parry::query::contact` starts GJK, and the EPA that follows it for shapes in each other, from the direction
+  between the two shapes' origins (for the ramp, its middle, up to 2 m away), where the narrow phase
+  (`contact_manifold_pfm_pfm`) starts it from the normal it found the step before. A depth that comes out too small lifts
+  the points of the pair for that substep; a normal turned by degrees pushes the cylinder along the ramp. (The manifold
+  of a cylinder lying on a face has three points: the two ends of its line, and the point GJK found, by feature 0.)
+- **Try `t-warm.diff`: parry asked as the narrow phase asks it.** For two support maps neither of which is a ball,
+  `contact_support_map_support_map_with_params` with the manifold's `local_n1` as the starting direction, in place of
+  `parry::query::contact` (balls, and other shapes, as before); the rest of D202's patch as it was. The wheel turns
+  0.13° more than it rolls (passes), the sliding cylinder 4.033 m/s², 0.55% slow (passes, within 1%); the balls and
+  the rolling cylinders as before. The wheel rolls 189.0 mm in 2 s, against 197.6 without the patch (by hand
+  2/3 g sin 0.5° gives 114 mm: Rapier's cylinder is fast on a gentle slope, D199's limit).
+- **Try `t-touch.diff`: the brief's plain change, with parry asked as before.** A pair in touch at the step's start (a
+  point of the narrow phase at most 0 apart) keeps the narrow phase's normal and takes parry's separation; a pair foreseen
+  from apart takes both. The wheel 13.43° (fails, as with the separation alone: it is in touch throughout), the sliding
+  cylinder 4.056 (passes). Gears (`gears.sh`): module 5 at 600 rpm 0.186 N·m, module 1 0.054; the free gear of module 5
+  wanders 5.1 mm off its plane (3.8 without the patch).
+- **Try `t-touch-warm.diff`: the same, with parry asked as the narrow phase asks it.** The wheel 0.15° (passes), the
+  sliding cylinder 4.056 (+0.01%, passes); balls and rolling cylinders as before.
+- **The gears of each try** (`gears.sh`, D198's scenes, teeth of no friction; the motor's torque against the load's
+  0.05 N·m; the free gear's landing, and how far its middle strays from its plane once down):
+
+  | Try | Module 5, 600 rpm | Module 1, 600 rpm | Free gear, module 5 | Free gear, module 1 |
+  | --- | --- | --- | --- | --- |
+  | none (the engine as it is) | 1.036 N·m | 0.056 | 0.4 s, 3.78 mm | 0.2 s, 0.75 mm |
+  | D202's patch | 0.193 | 0.054 | 0.3 s, 0.43 mm | 0.2 s, 0.30 mm |
+  | `t-warm.diff` | 0.187 | 0.054 | 0.4 s, 0.57 mm | 0.2 s, 0.68 mm |
+  | `t-touch.diff` | 0.186 | 0.054 | 0.4 s, 5.11 mm | 0.2 s, 0.13 mm |
+  | `t-touch-warm.diff` | 0.193 | 0.054 | 0.3 s, 0.34 mm | 0.2 s, 0.51 mm |
+
+  (Landing: the first tenth of a second at which the middle is within half a module of where it rests.)
+- **Taken: `t-touch-warm.diff`.** Both tries with parry asked from the narrow phase's normal pass every measure; the one
+  that also keeps the narrow phase's normal for a pair in touch leaves the sliding cylinder exact (0.01% against 0.55%)
+  and the free gear nearer its plane, and keeps the gears' gain. A pair in touch has the narrow phase's normal from the
+  features it found, and its normal does not turn in the step, so the friction's directions of the step's start stay
+  square to it; a pair foreseen from apart takes parry's normal as D202's patch did.
+- **Applied** as `patches/0002-contacts-at-each-substep.diff` (the try's code, its switches taken out, its comments
+  saying what it changes and why), and built at `/tmp/basehalf-rapier`: the module 2,163,651 bytes. The same numbers as
+  the try: the wheel 0.15°, the sliding cylinder 4.056, the gears 0.193 and 0.054 N·m. The worlds' node tests
+  (`worlds-tests.log`): 237 passing, none failing.
+- **Left.** The rest of the loss at module 5 and 600 rpm (0.193 N·m against the load's 0.05); a test that holds the pair's torque at 600 rpm; the workbench's node tests and the smoke with
+  the patch; whether a pair in touch that took parry's normal would need its friction's directions turned with it (none
+  takes it now); the cost of a query of parry for each pair that turned, at each substep after the first and in each relax
+  pass.
+- **The boards' node tests** with the patch (`boards-tests.log`): 466 passing, none failing.
+- **Steel's friction and the cost**, measured alone on an idle machine: the pair of module 5 at 600 rpm with teeth of
+  steel takes 0.525 N·m against 2.49 without the patch (D202's 0.568); 10 s of the pair of module 5 at 600 rpm run in
+  5.15 and 5.17 s against 4.64 and 4.65 s, 11% slower.

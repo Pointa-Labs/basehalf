@@ -81,6 +81,8 @@ export const unicodeFilter = Object.freeze<string[]>([
 	// BaseHalf: Rapier as its build writes it, and the manifest of its bindings as rapier.js wrote it (D201)
 	'!extensions/basehalf/physics-engine-src/rapier/**',
 	'!build/basehalf/rapier/Cargo.toml',
+	// BaseHalf: a patch of Rapier carries Rapier's own lines around each change as they are, its characters with them (D203)
+	'!build/basehalf/rapier/patches/*.diff',
 ]);
 
 export const indentationFilter = Object.freeze<string[]>([
