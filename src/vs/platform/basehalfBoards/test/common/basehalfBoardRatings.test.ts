@@ -64,7 +64,7 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 	});
 
 	test('the heat a regulator\'s package takes: the degrees its inside may rise above the air over its resistance to it, and the range of a USB-C sink\'s Rd (D173)', () => {
-		const regulator = (thermal: number | undefined, junction = 125) => ({ is: 'regulator' as const, dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal, junction, package: 'sot23_5' });
+		const regulator = (thermal: number | undefined, junction = 125) => ({ is: 'regulator' as const, dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: 0.6, quiescent: 0.000055, thermal, junction, package: 'sot23_5' });
 		const watts = (value: number | undefined) => value === undefined ? undefined : Number(value.toPrecision(3));
 		// A SOT25 of 184 degrees a watt: (125 - 25) / 184 = 0.543 W; at 60 degrees 65 / 184 = 0.353 W; to 150 inside 125 / 184 = 0.679 W; none in air as warm as its inside may be.
 		assert.deepStrictEqual([watts(baseHalfBoardRegulatorWatts(regulator(184), 25)), watts(baseHalfBoardRegulatorWatts(regulator(184), 60)), watts(baseHalfBoardRegulatorWatts(regulator(184, 150), 25)), baseHalfBoardRegulatorWatts(regulator(184), 125), baseHalfBoardRegulatorWatts(regulator(undefined), 25)],
@@ -137,10 +137,12 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		const { electrical } = baseHalfBoardElectricalOf(read(board()));
 		assert.deepStrictEqual(electrical && Object.fromEntries(electrical.parts), {
 			J1: { is: 'supply', ohms: 0, amps: undefined, capacity: 220 },
-			// The AP2112K-3.3's figures: 0.25 V of dropout at its 600 mA, its own 55 uA, and 125 degrees inside at most; a sot223's 100 degrees a watt.
-			U1: { is: 'regulator', dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal: 100, junction: 125, package: 'sot223' },
+			// A typical LDO's figures, its part giving none: 0.25 V of dropout at 600 mA and its own 55 uA, each said as assumed; no
+			// rating of its own, so no current and no heat it is held to (D196).
+			U1: { is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: undefined, junction: 125, package: undefined },
 			R1: { is: 'resistor', ohms: 330, watts: 0.1, size: '0603' },
-			D1: { is: 'led', volts: 2.2, amps: 0.02 }
+			// A green light's forward voltage, typical of its colour; no most current of its own.
+			D1: { is: 'led', volts: 2.2, amps: undefined }
 		});
 		// The circuit of the board carries them for a run.
 		assert.deepStrictEqual(baseHalfBoardCircuitOf(read(board())).electrical?.parts.get('R1'), { is: 'resistor', ohms: 330, watts: 0.1, size: '0603' });
@@ -152,13 +154,13 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		assert.deepStrictEqual([figures.get('R1'), figures.get('D1'), figures.get('U1')], [
 			{ is: 'resistor', ohms: 330, watts: 0.25, size: undefined },
 			{ is: 'led', volts: 3.1, amps: 0.03 },
-			{ is: 'regulator', dropout: 1.1, amps: 0.8, quiescent: 0.005, thermal: 100, junction: 125, package: undefined }
+			{ is: 'regulator', dropout: 1.1, dropoutLeast: 0, amps: 0.8, rated: 0.8, quiescent: 0.005, thermal: 100, junction: 125, package: undefined }
 		]);
 		// A part's own most temperature inside: to 150 degrees a sot223 takes 125 / 100 = 1.25 W, and "watts" of 1 W are 125 / 1 = 125 degrees a watt.
 		const hot = (more: string) => baseHalfBoardElectricalOf(read(board().replace('"model": { "is": "regulator", "volts": 3.3 }', `"model": { "is": "regulator", "volts": 3.3, "junction": 150${more} }`))).electrical!.parts.get('U1');
 		assert.deepStrictEqual([hot(''), hot(', "watts": 1')], [
-			{ is: 'regulator', dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal: 100, junction: 150, package: 'sot223' },
-			{ is: 'regulator', dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal: 125, junction: 150, package: undefined }
+			{ is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: 100, junction: 150, package: 'sot223' },
+			{ is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: 125, junction: 150, package: undefined }
 		]);
 	});
 
@@ -168,10 +170,14 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 			.replace('"name": "R1", "footprint": "0603"', `"name": "R1", "footprint": ${pads(2)}`);
 		const figures = baseHalfBoardElectricalOf(read(text)).electrical!.parts;
 		assert.deepStrictEqual([figures.get('D1'), figures.get('R1'), figures.get('U1')], [
-			{ is: 'led', volts: 2, amps: 0.02, note: 'Its colour is not named in its "value", so it is taken as red, at 2 V at 20 mA: name its colour, as "value": "green", or give its "volts".' },
+			{ is: 'led', volts: 2, amps: undefined, note: 'Its colour is not named in its "value", so it is taken as red, at 2 V at 20 mA: name its colour, as "value": "green", or give its "volts".' },
 			{ is: 'resistor', ohms: 1000, watts: undefined, size: undefined, note: 'Its footprint names no size of resistor, so its heat is held to no rating: give its "watts" in its model, as { "is": "resistor", "watts": 0.25 }.' },
-			{ is: 'regulator', dropout: 0.25, amps: 0.6, quiescent: 0.000055, thermal: undefined, junction: 125, package: undefined, note: 'Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its package takes on this board with 25 °C around it.' }
+			// A regulator of no package of the table that gives no rating of its own is held to no heat, and needs no note of its package.
+			{ is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: undefined, junction: 125, package: undefined }
 		]);
+		// One that gives its own most temperature inside is held to its heat, which a package of no table leaves to its "watts".
+		const own = baseHalfBoardElectricalOf(read(text.replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "junction": 125 }'))).electrical!.parts.get('U1');
+		assert.deepStrictEqual(own, { is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: undefined, junction: 125, package: undefined, note: 'Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its package takes on this board with 25 \u00b0C around it.' });
 	});
 
 	test('a value that is no number of ohms is an error of the file at the value in a run, a resistor without a value leaves its ohms not known, and a board without a supply needs neither', () => {

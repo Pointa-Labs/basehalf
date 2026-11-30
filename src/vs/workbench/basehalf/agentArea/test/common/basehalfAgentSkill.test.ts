@@ -521,13 +521,17 @@ suite('BaseHalfAgentSkill', () => {
 				// a regulator's enable, a USB-C sink, a chip's supply against its clock, and that pins are trusted.
 				'while it carries 1 mA or more', '`dim`', 'conducts gradually', '| red, orange, amber | 1.74 V | 1.83 V | 2.0 V |', '| blue, white | 2.57 V | 2.80 V | 3.3 V |', '| infrared | 1.04 V | 1.12 V | 1.2 V |',
 				'work a resistor out by hand', '66.5 ohms', 'a true green of indium gallium nitride is given by its datasheet\'s forward voltage, as `"volts": 3.2`', '"set": { "ldr": 200000 }', '"ohms": "ldr"', '"parameters": { "ldr": 5000 }', '"set": { "cells": 2.4 }',
-				'33.5 at 3.3 V', 'an `attiny85` 0.125 mA', '3 mA at 8 MHz and 3 V', '"enable": "EN"', '"enableVolts": 1.2', 'tie it to `VIN`', '"cc": ["CC1", "CC2"]', 'its Rd of 5.1 kilohms', '`no pull-down`', 'one way round of the plug',
+				'33.5 at 3.3 V', 'an `attiny85` 0.125 mA', '3 mA at 8 MHz and 3 V', '"enable": "EN"', 'a typical LDO\'s 1.5 V where you give none', 'tie it to `VIN`', '"cc": ["CC1", "CC2"]', 'its Rd of 5.1 kilohms', '`no pull-down`', 'one way round of the plug',
 				'`low supply`', '2.7 V at any clock up to 10 MHz', '3.78 V at 16 MHz', 'never holds `pins` against a datasheet', 'Check every name in `pins`',
 				// The figures held against the makers' datasheets (board running, D173): a pin's resistance, a nitride light, a regulator's
 				// dropout in proportion to its current, its heat by its package and the air, a sink's Rd as a whole, and a supply above 5.5 V.
-				'35 ohms at 3 V and below', '9.6 mA at 16 MHz', '0.18 V for blue', 'carries 3.6 mA', 'from the dropout line of its datasheet', 'it drops in proportion to its current',
-				'from one lithium cell of 3.5 V it holds 3.3 V', '`junction`', '150 for the AP2112', 'with 25 °C around it', '"ambient": 60', 'the whole resistance from the pin to the ground', '"ccDetects": true',
+				'35 ohms at 3 V and below', '9.6 mA at 16 MHz', '0.18 V for blue', 'carries 3.6 mA', 'from its dropout line, a voltage at a current', 'it drops in proportion to its current',
+				'From one lithium cell of 3.5 V a typical LDO of 3.3 V holds its output', '`junction`', '`dropoutLeast`', 'as an AMS1117\'s 1.1 V', 'with 25 °C around it', '"ambient": 60', 'the whole resistance from the pin to the ground', '"ccDetects": true',
 				'a chip\'s supply above 5.5 V and within 6 V',
+				// A part's figures are its own (board running, "Part files" and "Typical figures and a part's own ratings", D196).
+				'**A part\'s figures are its own, from its datasheet.**', '`figures`', '`assumed`', '`unchecked`', 'No named part stands in for yours',
+				'**A part file** holds one real part\'s figures', '"model": { "file": "parts/AMS1117-3.3.part.json" }', 'with a place in `from` for every figure of `model`',
+				'a figure given in both is an error', 'its package against the footprint', 'leave it out, and the report says it was assumed',
 				// What an agent who built a battery sensor had to guess of its run (board running, D175): every model with what it
 				// draws, what `clock` and `hours` are, the span of a frequency, bytes of the chip's hardware, the time of a finding
 				// before the run, and the serial receiver.
@@ -581,22 +585,22 @@ suite('BaseHalfAgentSkill', () => {
 			untold: [
 				'"range"', 'has no ends', '720 for two turns', '"carriage": "x + 12"', 'connector its wires plug into', 'the connector of its coils has no model', '`between`',
 				'`motor`', '`bridge`', '`stepper`', '`servo`', '`mosfet`', '`potentiometer`', '`encoder`', '`volts` 6', '`rpm` 200', '`stall` 1', '`noLoad` 0.1', '`seconds` 0.05',
-				'`ohms` 0.18', '`amps` 1.5', '`steps` 200', '`microsteps`', '`amps` 0.5', '`pulse` [544, 2400]', '`angle` 180', '`speed` 0.1', '`volts` 2.5', '`wiper` 0.5',
-				'none of these was read from one', 'the board needs a `supply`', 'as the DRV8833 does', 'both high brake', 'by the A4988\'s table', 'EN` low, as on the common carriers',
+				'`ohms` 0.18', '`diodeVolts` 0.8', '`steps` 200', '`microsteps`', '`amps` 0.5', '`pulse` [544, 2400]', '`angle` 180', '`speed` 0.1', '`volts` 2.5', '`wiper` 0.5',
+				'Give each part its own figures from its datasheet, in its model or in its part file', 'the board needs a `supply`', 'as the DRV8833 does', 'both high brake', 'by a typical step driver\'s table, the A4988\'s', 'EN` low, as on the common carriers',
 				'1472 microseconds', 'set the timer\'s mode before its compare value', 'with a `note` beside it in `currents`',
 				'teeth times their pitch (20 x 2 = 40 mm)', 'by its lead (8 mm)', 'by 360 degrees', 'a joint is driven by one drive', '`stalled`', '`lost steps`',
 				'home a stepper to a switch, not to the frame', '"10 <= x <= 12"', '"x > 0.5"', '`A` leads `B` going forward', 'at the very step of a stepper',
 				// Its bodies under physics, actuators under load, and senses of the bodies (D193).
-				'`"moves": "free"`', '`"moves": "placed"`', '`"collides": false`', 'or as water where it has neither', '`friction` is 0.5 and `bounce` 0 unless given', '"gravity": [0, 0, -9810]',
+				'`"moves": "free"`', '`"moves": "placed"`', '`"collides": false`', 'or as water where it has none', '`"material"` is one of', '`"part": "pcb.M1"`, weighs that part\'s `mass`', '`friction` is the material\'s or 0.5, and `bounce` 0, unless given', '"gravity": [0, 0, -9810]',
 				'`"surface": { "joint": "belt", "along": [1, 0, 0] }`', 'up to its friction times how hard it is pressed', 'Its ends hold by force', '`"friction": 0.05`',
-				'`torque` 0.4, its holding torque', '`detent` a twentieth of `torque`', '`torque` 0.18, its stall torque', '`rated`, the N\u00b7m its gearbox takes', 'turns slower and draws more',
+				'`torque` 0.4, its holding torque', '`detent` 0.022, its detent torque', '`torque` 0.1765, its stall torque', '`rated`, the N\u00b7m its gearbox takes', 'turns slower and draws more',
 				'fall back four full steps at a time', 'its rotor\'s inertia over the square of its ratio', 'by that body', 'by its load', 'the belt slips under it by its friction',
 				'"touch": "binFloor"', '`"accelerometer"`', '`"gyroscope"`', '`"distance"`', '`"force"`', '`every`', '`delay`', '`noise`', '`bias`',
 				'`objects` in the report', '`contacts` has each pair', '`notes` say what the run made of the files', 'a gearbox `over rating`', 'a millisecond at a time',
 				// The bodies, the sensors, the bridges, and the report of D195.
 				'is fixed to the body of the object it is on', '"pairs": [{ "objects": ["box", "endStop"], "friction": 0 }]', 'what lies on its top', 'touches it by a side or has left it',
 				'some micrometres under a body\'s weight', 'catches on the second\'s edge', '`AIN1`, `AIN2`, `AOUT1`, `AOUT2`', 'what the bridge\'s diodes carry on', 'held, its shaft turning less than a tenth of a degree in 0.2 s',
-				'**An analog sensor** is a part of its own', 'GP2Y0A41SK0F', 'ADXL335', 'ADXRS620', '`"curve"`', '"output": "XOUT"', 'it reads what it reads at the start', 'do not write a sensor as one',
+				'**An analog sensor** is a part of its own', 'GP2Y0A41SK0F', 'ADXL335', '"model": { "file": "parts/ADXL335.part.json" }', 'the run knows no sensor by its name', '`"curve"`', '"output": "XOUT"', 'it reads what it reads at the start', 'do not write a sensor as one',
 				'the centre of its mass', 'its `turn` at the end', '`mass` in grams', 'each its centre and its turn, six numbers', '2001 at most', '"pictures": [{ "at": 2.5', 'not what speeds up its motor\'s own rotor',
 				'"controls"', 'by the object or by the part', 'its actuators are free',
 				'"lights": [{ "object": "runLamp", "part": "pcb.D3" }]', 'a lamp of a board\'s `led`', 'a button that lights up', 'runs the world in its view with Run', 'press each control with the pointer on its body', 'give a light a `height`', 'turn a joint that no drive moves by its slider', 'as G-code to a printer',
@@ -607,7 +611,7 @@ suite('BaseHalfAgentSkill', () => {
 				'`turning`', '`stalls`', '`fastest`', '`ignored`', '`lost`', '`no power`', 'exits with 0 only when neither the world nor a board found anything', 'the same files and request give the same report',
 				'Not modelled', 'at the end of the millisecond',
 				// A MOSFET's switching, junction, and heat (world running, D191).
-				'`switching` 0.0000001, the seconds its drain takes to rise or fall', '`junction` 150, the most', '`watts`, the heat it takes with 25',
+				'`switching` 0.0000001, the seconds its drain takes to rise or fall', '`junction`, the most \u00b0C of its junction', 'its own ratings, none unless given',
 				'Its heat is held as a regulator\'s', 'half the voltage it switches times its current times its `switching`, twice each period', 'a `to220` without a heat sink 62.5',
 				'a junction above its `junction` is `over rating`', 'turns 0.86 W into heat, its junction at 79', '(175 for the IRLB8721)', 'with a heat sink the `watts` it lets it take'
 			].filter(word => !section.includes(word)),
@@ -701,14 +705,14 @@ suite('BaseHalfAgentSkill', () => {
 				'A key or a power switch that turns the whole board on and off', 'in the supply\'s line', 'holds a regulator\'s `enable` to the ground while the key is off', '"press": [{ "part": "J8", "at": 0.1, "for": 5 }]', 'a control that latches', 'a TPS709\'s EN takes 7 V at most',
 				// A button closed at rest, a diode, the input of a regulator, what is watched, and a divider's level.
 				'`"normally": "closed"`', '| `diode` | `A`, `K` | `volts`, `amps`, `reverseVolts` |', '0.93 V at 1 A unless given', 'carries nothing back', 'a flyback diode', 'keeps a battery put in backwards from the board',
-				'`inputVolts` (the most voltage of its input over its `GND`', 'a TPS70950\'s 32', 'its `inputVolts`, a diode above its `amps` or its `reverseVolts`',
+				'`inputVolts` (the absolute maximum of its input)', 'as a TPS70950\'s 32', 'its `inputVolts`, a diode above its `amps` or its `reverseVolts`',
 				'`changes`, how many there were', 'the first 199 changes', 'with `kept` where it holds fewer', 'high at 0.6 of the way or more', 'held low by 100 kilohms is high', 'or a motor driver told to drive has none',
 				// What running a board says of D195: `set` with an expression, the reference pin, DIDR0, the enable, and where the way stops.
 				'an expression of numbers in quotes', 'its `AREF` pin', 'DIDR0', 'never `unknown`', 'not one on its own input\'s net', 'where the way from the supply stops', 'a diode in backwards'
 			].filter(word => !board.includes(word)),
 			untoldOfWorldRuns: [
 				'`henries`, its winding\'s inductance', '0.47 ms through a bridge', 'by the wave\'s mean', 'mean what they say', 'some 168 of its 200 rpm',
-				'`inputVolts` 11.8', '`inputVolts` 35', '"inputVolts": 50', 'is `no power` at its `VM` the first time its inputs tell it to drive', 'slips under it by its friction',
+				'`"inputVolts": 11.8`', '"inputVolts": 50', 'is `no power` at its `VM` the first time its inputs tell it to drive', 'slips under it by its friction',
 				'{ "object": "keySwitch", "part": "pcb.J8", "latch": true }', 'letting go does nothing', '`held`', 'The board runs from the start without power', 'coasts its motor',
 				'"firmware": { "pcb": "build/probe.hex" }', 'needs no copy of its board file', '`steady`', 'within 1%', 'the current with the belt at full speed'
 			].filter(word => !world.includes(word))

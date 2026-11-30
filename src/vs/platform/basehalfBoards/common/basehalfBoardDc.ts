@@ -33,8 +33,9 @@ export type BaseHalfBoardDcElement =
 	| { readonly is: 'light'; readonly a: string; readonly k: string; readonly curve: readonly (readonly [number, number])[] }
 	/**
 	 * Holds `vout` at `volts` above `gnd` while `vin` less what it drops at
-	 * its current, its current times `dropoutOhms`, is at least `volts` above
-	 * `gnd`; below that it is in dropout, `dropoutOhms` from `vin` to `vout`;
+	 * its current, `dropoutVolts` and its current times `dropoutOhms`, is at
+	 * least `volts` above `gnd`; below that it is in dropout, `dropoutVolts`
+	 * and `dropoutOhms` in a row from `vin` to `vout` (D196);
 	 * with `vin` not above `gnd`, or a current that would run back from
 	 * `vout` to `vin`, it gives nothing. What it gives comes in at `vin`, and
 	 * while it gives, its own `quiescent` current flows from `vin` to `gnd`.
@@ -42,7 +43,7 @@ export type BaseHalfBoardDcElement =
 	 * while the voltage of that node over `gnd` is below the enable's
 	 * `volts`, or no source reaches it; the enable carries no current.
 	 */
-	| { readonly is: 'regulator'; readonly vin: string; readonly gnd: string; readonly vout: string; readonly volts: number; readonly dropoutOhms: number; readonly quiescent: number; readonly enable?: { readonly node: string; readonly volts: number } };
+	| { readonly is: 'regulator'; readonly vin: string; readonly gnd: string; readonly vout: string; readonly volts: number; readonly dropoutVolts: number; readonly dropoutOhms: number; readonly quiescent: number; readonly enable?: { readonly node: string; readonly volts: number } };
 
 /**
  * What a light or a regulator does in a guess: a light is off or on a piece
@@ -313,7 +314,7 @@ function sameStructure(one: readonly BaseHalfBoardDcElement[], other: readonly B
 				}
 				break;
 			case 'regulator':
-				if (b.is !== 'regulator' || a.vin !== b.vin || a.gnd !== b.gnd || a.vout !== b.vout || a.volts !== b.volts || a.dropoutOhms !== b.dropoutOhms || a.quiescent !== b.quiescent
+				if (b.is !== 'regulator' || a.vin !== b.vin || a.gnd !== b.gnd || a.vout !== b.vout || a.volts !== b.volts || a.dropoutVolts !== b.dropoutVolts || a.dropoutOhms !== b.dropoutOhms || a.quiescent !== b.quiescent
 					|| a.enable?.node !== b.enable?.node || a.enable?.volts !== b.enable?.volts) {
 					return false;
 				}
@@ -447,7 +448,7 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 	switch (mode) {
 		case 'regulating': {
 			// Its input less what it drops at the current it gives: it holds its output while that is not below it.
-			const head = input - element.dropoutOhms * Math.max(0, amps);
+			const head = input - element.dropoutVolts - element.dropoutOhms * Math.max(0, amps);
 			return !usable || held ? { by: held ? below : 1, to: 'off' } : head < element.volts - VOLTS_STEP ? { by: element.volts - head, to: 'dropout' } : undefined;
 		}
 		case 'dropout': {
@@ -542,7 +543,7 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'regulating') {
 			[plus, minus, volts] = [element.vout, element.gnd, element.volts];
 		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'dropout' && element.dropoutOhms === 0) {
-			[plus, minus, volts] = [element.vin, element.vout, 0];
+			[plus, minus, volts] = [element.vin, element.vout, element.dropoutVolts];
 		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'dropout') {
 			// In dropout it is a resistance from its input to its output, which holds no voltage of its own: its current is an
 			// unknown all the same.
@@ -642,7 +643,7 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 						stamp(row, at(element.vout), 1);
 						stamp(row, at(element.gnd), -1);
 					} else {
-						// In dropout its input less its output is its resistance times what it gives, -J.
+						// In dropout its input less its output is what it drops at no current and its resistance times what it gives, -J.
 						stamp(row, at(element.vin), 1);
 						stamp(row, at(element.vout), -1);
 						stamp(row, row, element.dropoutOhms);
@@ -735,6 +736,8 @@ function solveWith(plan: IPlan, elements: readonly BaseHalfBoardDcElement[], mod
 				give(at[index * 3 + 1], regulator.quiescent);
 				if (row[index] >= 0 && modes[index] === 'regulating') {
 					right[row[index]] = regulator.volts;
+				} else if (row[index] >= 0 && modes[index] === 'dropout') {
+					right[row[index]] = regulator.dropoutVolts;
 				}
 				break;
 			}

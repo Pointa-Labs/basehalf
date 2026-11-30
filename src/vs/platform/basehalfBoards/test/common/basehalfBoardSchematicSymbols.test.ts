@@ -65,8 +65,9 @@ const SYMBOLS_BOARD = {
 		{ name: 'SW1', footprint: 'pushbutton', at: [20, 10], value: 'START', model: { is: 'button', between: [1, 3] } },
 		{ name: 'SW2', footprint: 'pushbutton', at: [20, -10], value: '6x6 tactile' },
 		{ name: 'S1', footprint: 'pinrow3', at: [25, 0], value: 'SG90', pins: { SIG: 1, VCC: 2, GND: 3 }, model: { is: 'servo' } },
-		{ name: 'U2', footprint: 'pinrow3', at: [-20, -15], value: 'GP2Y0A41SK0F', pins: { VCC: 1, GND: 2, OUT: 3 }, model: 'sensor' },
-		{ name: 'U3', footprint: 'pinrow5', at: [-20, 15], value: 'ADXL335', pins: { VCC: 1, GND: 2, XOUT: 3, YOUT: 4, ZOUT: 5 }, model: 'sensor' }
+		// Each sensor with its own figures, as the engine knows none by its name (D196).
+		{ name: 'U2', footprint: 'pinrow3', at: [-20, -15], value: 'GP2Y0A41SK0F', pins: { VCC: 1, GND: 2, OUT: 3 }, model: { is: 'sensor', senses: 'distance', curve: [[40, 2.72], [300, 0.43]] } },
+		{ name: 'U3', footprint: 'pinrow5', at: [-20, 15], value: 'ADXL335', pins: { VCC: 1, GND: 2, XOUT: 3, YOUT: 4, ZOUT: 5 }, model: { is: 'sensor', senses: 'acceleration', curve: [[-3.6, 0.42], [3.6, 2.58]], supply: 3, outputs: ['XOUT', 'YOUT', 'ZOUT'] } }
 	],
 	nets: [
 		{ name: '5V', pins: ['J1.VCC', 'U1.VCC', 'U1.AVCC', 'S1.VCC', 'U2.VCC', 'U3.VCC'] },

@@ -25,7 +25,7 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 	/** A red light of one piece: 2 V at 20 mA, from its threshold of 1.8 V at no current, so it is 10 ohms above it. */
 	const red = (a: string, k: string): BaseHalfBoardDcElement => ({ is: 'light', a, k, curve: [[1.8, 0], [2, 0.02]] });
 	/** The AP2112K-3.3 by its data sheet: 0.25 V of dropout at its 600 mA, in proportion to its current, 0.416667 ohms. */
-	const regulator = (vin: string, vout: string): BaseHalfBoardDcElement => ({ is: 'regulator', vin, gnd: G, vout, volts: 3.3, dropoutOhms: 0.25 / 0.6, quiescent: 0.000055 });
+	const regulator = (vin: string, vout: string): BaseHalfBoardDcElement => ({ is: 'regulator', vin, gnd: G, vout, volts: 3.3, dropoutVolts: 0, dropoutOhms: 0.25 / 0.6, quiescent: 0.000055 });
 
 	function solved(elements: readonly BaseHalfBoardDcElement[]): IBaseHalfBoardDcSolution {
 		const result = solveBaseHalfBoardDc(elements);
@@ -73,7 +73,7 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 		const off = solved([source('VIN', 0), regulator('VIN', 'OUT'), resistor('OUT', G, 330)]);
 		assert.deepStrictEqual([off.volts.get('OUT'), off.amps[1], off.amps[0], off.modes[1]], [0, 0, 0, 'off']);
 		// A dropout of 0 is no resistance: in dropout its output is its input.
-		const none = solved([source('VIN', 3), { is: 'regulator', vin: 'VIN', gnd: G, vout: 'OUT', volts: 3.3, dropoutOhms: 0, quiescent: 0 }, resistor('OUT', G, 30)]);
+		const none = solved([source('VIN', 3), { is: 'regulator', vin: 'VIN', gnd: G, vout: 'OUT', volts: 3.3, dropoutVolts: 0, dropoutOhms: 0, quiescent: 0 }, resistor('OUT', G, 30)]);
 		assert.deepStrictEqual([none.volts.get('OUT'), to(none.amps[1]), none.modes[1]], [3, 0.1, 'dropout']);
 	});
 
@@ -193,7 +193,7 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 			const elements: BaseHalfBoardDcElement[] = [source('BAT', 2.5 + next() * 3, next() * 3)];
 			const regulators = 1 + Math.floor(next() * 2);
 			for (let index = 0; index < regulators; index++) {
-				elements.push({ is: 'regulator', vin: index === 0 ? 'BAT' : 'OUT0', gnd: G, vout: `OUT${index}`, volts: 1.8 + next() * 1.5, dropoutOhms: next() < 0.2 ? 0 : next() * 2, quiescent: next() * 0.0001 });
+				elements.push({ is: 'regulator', vin: index === 0 ? 'BAT' : 'OUT0', gnd: G, vout: `OUT${index}`, volts: 1.8 + next() * 1.5, dropoutVolts: 0, dropoutOhms: next() < 0.2 ? 0 : next() * 2, quiescent: next() * 0.0001 });
 				elements.push(resistor(`OUT${index}`, G, 5 + next() * 500));
 			}
 			const lights = 1 + Math.floor(next() * 4);
@@ -228,7 +228,7 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 			// A battery with an inside resistance, a regulator, lights from both, and a motor's winding through a bridge's
 			// switches: its turning is a source of its own, whose voltage changes from one solve to the next as in a run.
 			const battery = 4 + next() * 3, inside = next() * 2;
-			const regulator = { volts: 2.5 + next() * 1.5, dropoutOhms: next() * 2, quiescent: next() * 0.0001 };
+			const regulator = { volts: 2.5 + next() * 1.5, dropoutVolts: 0, dropoutOhms: next() * 2, quiescent: next() * 0.0001 };
 			const winding = 2 + next() * 10, bridge = next() * 2;
 			const lights = Array.from({ length: 1 + Math.floor(next() * 4) }, () => ({ from: next() < 0.5 ? 'BAT' : 'OUT', ohms: 20 + next() * 500, curve: baseHalfBoardLightCurve(families[Math.floor(next() * families.length)]) }));
 			const elements = (turning: number): BaseHalfBoardDcElement[] => [
@@ -254,7 +254,7 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 	});
 
 	test('a regulator with an enable gives nothing while its enable is below its level or no source reaches it, and gives once it is above', () => {
-		const enabled = (node: string, volts = 1.5): BaseHalfBoardDcElement => ({ is: 'regulator', vin: 'VIN', gnd: G, vout: 'OUT', volts: 3.3, dropoutOhms: 0.25 / 0.6, quiescent: 0.000055, enable: { node, volts } });
+		const enabled = (node: string, volts = 1.5): BaseHalfBoardDcElement => ({ is: 'regulator', vin: 'VIN', gnd: G, vout: 'OUT', volts: 3.3, dropoutVolts: 0, dropoutOhms: 0.25 / 0.6, quiescent: 0.000055, enable: { node, volts } });
 		// The enable on its input: it holds 3.3 V, 10 mA into 330 ohms.
 		const on = solved([source('VIN', 5), enabled('VIN'), resistor('OUT', G, 330)]);
 		assert.deepStrictEqual([on.volts.get('OUT'), to(on.amps[1]), on.modes[1]], [3.3, 0.01, 'regulating']);

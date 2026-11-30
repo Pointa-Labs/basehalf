@@ -8,7 +8,7 @@ import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BASEHALF_BOARD_CHIP_PINS } from '../../basehalfBoards/common/basehalfBoardCircuit.js';
 import { readBaseHalfBoardFirmware } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
-import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
+import { baseHalfBoardNamedFiles } from '../../basehalfBoards/common/basehalfBoardPartFiles.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST } from '../../basehalfBoards/common/basehalfBoardRatings.js';
 import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardRunLeastEvery } from '../../basehalfBoards/common/basehalfBoardRun.js';
 import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles } from '../../basehalfBoards/common/basehalfBoardRunFiles.js';
@@ -231,7 +231,7 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		if (boardText === undefined) {
 			throw new Refused(`${named} is not there or cannot be read.`);
 		}
-		const boardShared = await gatherBaseHalfWorldShared(boardText, boardFile, readText, baseHalfBoardFootprintFileNames(boardText));
+		const boardShared = await gatherBaseHalfWorldShared(boardText, boardFile, readText, baseHalfBoardNamedFiles(boardText));
 		// The board is read, and what is wrong with it said, in the words the window's worker says too.
 		const read = readBaseHalfWorldRunBoard(object.name, object.board, boardText, name => engine.footprint(name), { ...boardShared, set: sharedSet }, otherFirmware.get(object.name));
 		if (!read.board) {

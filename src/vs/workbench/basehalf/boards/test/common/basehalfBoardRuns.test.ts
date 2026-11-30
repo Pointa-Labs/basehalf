@@ -162,7 +162,9 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 
 	test('the findings of the currents are told as the others are, and a resistor whose value is no number of ohms ends a run in words (D168)', () => {
 		// The two lights share a resistor of 10 ohms on PB4: 40 mA in each, 80 mA from the pin, from the first quarter of a second.
-		const hot = TEST_RUN_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "10", "model": "resistor" }');
+		// Each light is held to the 20 mA its data sheet would give as its most, its own "amps" (D196).
+		const hot = TEST_RUN_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "10", "model": "resistor" }')
+			.replace(/"pins": \{ "A": 1, "K": 2 \}, "model": "led"/g, '"pins": { "A": 1, "K": 2 }, "model": { "is": "led", "amps": 0.02 }');
 		const { machine, runs } = start(blink, {}, hot);
 		machine.pass(400);
 		assert.deepStrictEqual(machine.frames.flatMap(told => told.frame.findings).map(finding => [finding.kind, finding.where, finding.at, finding.pins]), [

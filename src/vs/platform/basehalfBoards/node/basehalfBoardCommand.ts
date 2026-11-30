@@ -16,7 +16,8 @@ import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
 import { BASEHALF_BOARD_ROUTING_TIME, BASEHALF_BOARD_ROUTING_TIME_MOST, BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
 import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, BASEHALF_BOARD_KICAD_RULES_SUFFIX, baseHalfBoardKicadSideRules, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject, writeBaseHalfBoardKicadRules } from '../common/basehalfBoardKicadBoard.js';
-import { baseHalfBoardFootprintFileNames, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from '../common/basehalfBoardKicadFootprint.js';
+import { isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from '../common/basehalfBoardKicadFootprint.js';
+import { baseHalfBoardNamedFiles } from '../common/basehalfBoardPartFiles.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
@@ -390,7 +391,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		} catch {
 			return undefined;
 		}
-	}, baseHalfBoardFootprintFileNames(text));
+	}, baseHalfBoardNamedFiles(text));
 	// A run may give the board's parameters other numbers; the file stays as it is.
 	const reading = readBaseHalfBoard(text, name => engine.footprint(name), shared, request.kind === 'run' ? request.set : undefined);
 	if (!reading.board) {

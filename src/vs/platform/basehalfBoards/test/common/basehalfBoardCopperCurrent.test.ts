@@ -233,10 +233,13 @@ suite('BaseHalf boards: the copper of a net and its current, and a MOSFET\'s hea
 		assert.deepStrictEqual([report.currents?.parts?.['Q1']?.watts, report.currents?.parts?.['Q1']?.junction], [0.0962, 31]);
 		// Nets wide enough for the current are no finding.
 		assert.deepStrictEqual(run(text(', "width": 1.6')).findings, []);
-		// A MOSFET of 0.5 ohms without "watts", held by its SOT-223's 100 °C/W: 12 / 4.1 = 2.93 A, 2.93² × 0.5 = 4.28 W, and
-		// 25 + 428 = 453 °C at its junction, above the 150 it is held to without a "junction" of its own.
-		const hot = run(text(', "width": 1.6', '"ohms": 0.5'));
+		// A MOSFET of 0.5 ohms and its own "junction" of 150, without "watts", held by its SOT-223's 100 °C/W: 12 / 4.1 = 2.93 A,
+		// 2.93² × 0.5 = 4.28 W, and 25 + 428 = 453 °C at its junction, above its 150.
+		const hot = run(text(', "width": 1.6', '"ohms": 0.5, "junction": 150'));
 		assert.deepStrictEqual(hot.findings.map(finding => [finding.kind, finding.where, finding.at, finding.message]), [['over rating', 'Q1', 0.01, 'Q1 turns 4.28 W into heat, its 0.5 ohms at 2.93 A, which puts its junction at 453 \u00b0C with 25 \u00b0C around it, above the 150 \u00b0C it takes, through the 100 \u00b0C/W of a sot223 to the air. A MOSFET of less on-resistance, a heat sink, with the "watts" it lets the part take, or less current keeps it in its rating.']]);
+		// Without a "junction" or "watts" of its own its heat is held to nothing, and the report says so (D196).
+		const unheld = run(text(', "width": 1.6', '"ohms": 0.5'));
+		assert.deepStrictEqual([unheld.findings, unheld.figures?.Q1?.unchecked?.junction], [[], 'its heat is not held: give the most temperature of its junction, "junction", or the heat it takes, "watts"']);
 	});
 
 	test('the reader takes a MOSFET\'s heat and the copper\'s rules, and refuses what is no number above 0 or a junction of 25 or less', () => {

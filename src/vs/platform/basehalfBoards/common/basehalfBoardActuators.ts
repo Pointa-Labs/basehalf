@@ -29,12 +29,14 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 	// A fan names the body it cools and the loss it adds to it (docs/specs/world-running.md, "Heat").
 	// Its winding's inductance, and the most voltage of a driver's motor supply (D187).
 	// Under physics, its stall torque from its data sheet and the most its gearbox takes (D193).
-	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'cools', 'loss', 'henries', 'torque', 'rated'],
-	bridge: ['ohms', 'amps', 'inputVolts'],
+	// Its mass, which the object of the world that is its body weighs (D196).
+	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'cools', 'loss', 'henries', 'torque', 'rated', 'mass'],
+	// The drop of its switches' diodes, by which a winding's current goes on through it (D196).
+	bridge: ['ohms', 'amps', 'inputVolts', 'diodeVolts'],
 	// Under physics, its holding torque, the speed at which its torque falls to none, its rotor, and its detent torque (D193).
-	stepper: ['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent'],
+	stepper: ['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent', 'mass'],
 	// Under physics, its stall torque and its rotor through its gears (D193).
-	servo: ['pulse', 'angle', 'speed', 'amps', 'torque', 'inertia'],
+	servo: ['pulse', 'angle', 'speed', 'amps', 'torque', 'inertia', 'mass'],
 	// Its heat: the time it takes to switch, its junction's most, and the heat it takes (D191).
 	mosfet: ['volts', 'ohms', 'amps', 'switching', 'junction', 'watts'],
 	potentiometer: ['ohms', 'wiper'],
@@ -42,28 +44,34 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 };
 
 /**
- * The figures a part takes where its model gives none. Most were read from
- * no maker's document: each is a round figure typical of its kind as the
- * author knew them, to be held against a data sheet before a release relies
- * on it (docs/specs/world-running.md, "Unresolved"). A small DC gear motor of
- * 6 V, whose winding's time constant, its inductance over its resistance, is
- * 0.5 ms; a stepper of 200 steps whose driver and motor draw half an ampere;
- * a hobby servo of the SG90's class, at the widths most firmware sends for 0
- * and 180 degrees; a small logic-level MOSFET. The bridge's are the
- * DRV8833's, read on 2026-11-30 (D187) from Texas Instruments' SLVSAR1E: the
- * mean of its high-side and low-side switches, 200 and 160 milliohms typical
- * at 5 V (section 6.5), its continuous output current for each bridge
- * (section 6.3), and the absolute maximum of its VM (section 6.1); and the
- * stepper's input is the A4988's absolute maximum of its load supply
- * (Allegro 4988-DS Rev. 8, p. 2).
+ * The typical figures of each kind of actuator (D196): what a part that
+ * gives none of a figure its run cannot go without is run with, each said in
+ * the report as assumed with the field that gives the part's own. They are
+ * no part's own, and no rating is checked against them. A typical small DC
+ * gear motor of 6 V, whose winding's time constant, its inductance over its
+ * resistance, is 0.5 ms, round figures read from no data sheet, its mass
+ * taken from Pololu's micro metal gearmotor (product #1101, 9.5 g); a typical
+ * step driver and its NEMA 17 motor, the motor's holding torque of 0.4 N m,
+ * rotor of 54 g cm^2, detent of 0.022 N m, and mass of 280 g taken from
+ * MotionKing's catalogue MK1301 Rev. 05 (p. 9, its 17HS4401), the driver's
+ * draw of half an ampere and the speed of 1500 rpm at which its torque falls
+ * to none round figures; a typical micro servo, its stall torque of
+ * 1.8 kgf cm (0.1765 N m), its 0.1 s for 60 degrees, and its 9 g taken from
+ * Tower Pro's SG90 page, its travel, draw, and rotor round figures, and its
+ * pulse the widths most firmware sends for 0 and 180 degrees; a typical small
+ * logic-level MOSFET, round figures; and a typical bridge's switches, the
+ * mean of the high-side and low-side switches of Texas Instruments'
+ * SLVSAR1E (section 6.5, 200 and 160 milliohms at 5 V), and its diodes'
+ * drop while a coasting motor's current goes on through them, the body
+ * diode's 0.8 V at 1 A of Texas Instruments' SLVSCY9B (section 6.5, p. 5).
  */
-export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05, winding: 0.0005 } as const;
-export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, amps: 1.5, inputVolts: 11.8 } as const;
-export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5, inputVolts: 35, torque: 0.4, rpm: 1500, inertia: 54 } as const;
-export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25, torque: 0.18, inertia: 3000 } as const;
+export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05, winding: 0.0005, mass: 9.5 } as const;
+export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, diodeVolts: 0.8 } as const;
+export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5, torque: 0.4, rpm: 1500, inertia: 54, detent: 0.022, mass: 280 } as const;
+export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25, torque: 0.1765, inertia: 3000, mass: 9 } as const;
 /** A servo pushes with its stall torque from this far from where it is told, in degrees (docs/specs/world-physics.md, "A servo"). */
 export const BASEHALF_BOARD_SERVO_BAND = 5;
-export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05, amps: 3 } as const;
+export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05 } as const;
 export const BASEHALF_BOARD_POTENTIOMETER_WIPER = 0.5;
 
 /** The microsteps a step driver takes. */
@@ -147,17 +155,13 @@ export function baseHalfBoardMotorFigures(model: Extract<BaseHalfBoardModel, { i
  * A stepper's figures under physics (docs/specs/world-physics.md, "A
  * stepper"): its holding torque in N·m, the speed at which its torque falls
  * to none in rpm, its rotor in kg·m^2, its full steps a turn, and its detent
- * torque in N·m, which holds its shaft while its coils carry nothing: a
- * twentieth of its holding torque unless given, as a data sheet's 0.02 N·m
- * of a motor of 0.4.
+ * torque in N·m, which holds its shaft while its coils carry nothing: each
+ * its own, or the typical stepper's, said as assumed (D196).
  */
 export function baseHalfBoardStepperFigures(model: Extract<BaseHalfBoardModel, { is: 'stepper' }>): { readonly torque: number; readonly rpm: number; readonly rotor: number; readonly steps: number; readonly detent: number } {
 	const torque = model.torque ?? BASEHALF_BOARD_STEPPER.torque;
-	return { torque, rpm: model.rpm ?? BASEHALF_BOARD_STEPPER.rpm, rotor: (model.inertia ?? BASEHALF_BOARD_STEPPER.inertia) * 1e-7, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, detent: model.detent ?? torque * BASEHALF_BOARD_STEPPER_DETENT };
+	return { torque, rpm: model.rpm ?? BASEHALF_BOARD_STEPPER.rpm, rotor: (model.inertia ?? BASEHALF_BOARD_STEPPER.inertia) * 1e-7, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, detent: model.detent ?? BASEHALF_BOARD_STEPPER.detent };
 }
-
-/** A stepper's detent torque as a share of its holding torque, where its data sheet gives none. */
-export const BASEHALF_BOARD_STEPPER_DETENT = 0.05;
 
 /** A servo's figures under physics (docs/specs/world-physics.md, "A servo"): its stall torque in N·m, its speed at no load in degrees a second, its rotor through its gears in kg·m^2, and its travel in degrees. */
 export function baseHalfBoardServoFigures(model: Extract<BaseHalfBoardModel, { is: 'servo' }>): { readonly torque: number; readonly rate: number; readonly rotor: number; readonly travel: number } {

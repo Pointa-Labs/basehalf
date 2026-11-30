@@ -201,15 +201,19 @@ suite('BaseHalf boards: a part runs while it has power, at every moment of a run
 		assert.deepStrictEqual([switched.ok, switched.findings, switched.chip?.powered, switched.lights.D1.on], [true, [], [[0.2, 1]], [[0.45, 1]]]);
 	});
 
-	test('a regulator fed above the input its data sheet allows is over its rating: the AP2112\'s 6.5 V where its model gives none, and its own "inputVolts"', () => {
+	test('a regulator fed above the input its data sheet allows is over its rating, held to its own "inputVolts" alone: one that gives none is held to none, and the report says so (D196)', () => {
 		const fed = (model: string) => board([
 			'{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VIN": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VIN": 12, "GND": 0 } } }',
 			`{ "name": "U2", "footprint": "sot223", "at": AT, "value": "regulator", "pins": { "GND": 1, "VOUT": 2, "VIN": 3, "EN": 4 }, "model": ${model} }`,
 			chipPart, ...light
 		], { VIN: ['J1.VIN', 'U2.VIN', 'U2.EN'], '5V': ['U2.VOUT', 'U1.VCC'], GND: ['J1.GND', 'U2.GND', 'U1.GND', 'D1.K'], ...lightNets });
-		const over = run(fed('{ "is": "regulator", "volts": 5, "enable": "EN" }'), [], 0.5);
-		assert.deepStrictEqual([kinds(over), over.findings[0].message], [[['over rating', 'U2', 0]],
-			'U2 has 12 V on its input over its GND, above the 6.5 V it takes (the AP2112\'s absolute maximum, which a regulator whose model gives no "inputVolts" is held to). A regulator made for that input, with its "inputVolts" from its data sheet, or a lower input keeps it in its rating.']);
+		// No figure of another part stands in for its own: without "inputVolts" its input is held to nothing, and the report says so.
+		const unheld = run(fed('{ "is": "regulator", "volts": 5, "enable": "EN" }'), [], 0.5);
+		assert.deepStrictEqual([unheld.findings, unheld.figures?.U2?.unchecked?.inputVolts], [[], 'the most voltage of its input is not held']);
+		assert.ok(!JSON.stringify(unheld).includes('AP2112'));
+		const over = run(fed('{ "is": "regulator", "volts": 5, "enable": "EN", "inputVolts": 6.5 }'), [], 0.5);
+		assert.deepStrictEqual([kinds(over), over.findings[0].message, over.figures?.U2?.unchecked?.inputVolts], [[['over rating', 'U2', 0]],
+			'U2 has 12 V on its input over its GND, above the 6.5 V of its "inputVolts". A regulator made for that input, with its "inputVolts" from its data sheet, or a lower input keeps it in its rating.', undefined]);
 		assert.deepStrictEqual(run(fed('{ "is": "regulator", "volts": 5, "enable": "EN", "inputVolts": 30 }'), [], 0.5).findings, []);
 		const low = run(fed('{ "is": "regulator", "volts": 5, "enable": "EN", "inputVolts": 10 }'), [], 0.5);
 		assert.match(low.findings[0].message, /^U2 has 12 V on its input over its GND, above the 10 V of its "inputVolts"\./);
@@ -263,7 +267,7 @@ suite('BaseHalf boards: a part runs while it has power, at every moment of a run
 		assert.deepStrictEqual(never.findings.map(finding => [finding.kind, finding.where, finding.at]), [['no power', 'U1.VCC', 0], ['no power', 'X1.VCC', 0]]);
 	});
 
-	test('a motor driver and a step driver fed above the input their data sheets allow are over their ratings: the DRV8833\'s 11.8 V and the A4988\'s 35 V where their models give none', () => {
+	test('a motor driver and a step driver fed above the input their data sheets allow are over their ratings, held to their own "inputVolts" alone (D196)', () => {
 		const fed = (volts: number, bridge: string, stepper: string) => board([
 			`{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VM": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VM": ${volts}, "GND": 0 } } }`,
 			'{ "name": "J2", "footprint": "pinrow2", "at": AT, "pins": { "V5": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "V5": 5, "GND": 0 } } }',
@@ -272,21 +276,26 @@ suite('BaseHalf boards: a part runs while it has power, at every moment of a run
 			`{ "name": "U3", "footprint": ${pads(4)}, "at": AT, "pins": { "STEP": 1, "DIR": 2, "VM": 3, "GND": 4 }, "model": ${stepper} }`,
 			'{ "name": "M1", "footprint": "pinrow2", "at": AT, "model": "motor" }'
 		], { VM: ['J1.VM', 'U2.VM', 'U3.VM'], '5V': ['J2.V5', 'U1.VCC'], IN: ['U1.PB5', 'U2.IN1', 'U2.IN2', 'U3.STEP', 'U3.DIR'], A: ['U2.OUT1', 'M1.1'], B: ['U2.OUT2', 'M1.2'], GND: ['J1.GND', 'J2.GND', 'U1.GND', 'U2.GND', 'U3.GND'] });
-		const over = run(fed(36, '"bridge"', '"stepper"'), [], 0.1);
+		// Their own absolute maxima, from their data sheets: Texas Instruments' SLVSAR1E, 11.8 V (section 6.1), and Allegro's A4988, 35 V (p. 2).
+		const over = run(fed(36, '{ "is": "bridge", "inputVolts": 11.8 }', '{ "is": "stepper", "inputVolts": 35 }'), [], 0.1);
 		assert.deepStrictEqual(over.findings.map(finding => [finding.kind, finding.where, finding.message]), [
-			['over rating', 'U2', 'U2 has 36 V on its VM over its GND, above the 11.8 V it takes (the DRV8833\'s absolute maximum, which a bridge whose model gives no "inputVolts" is held to). A motor driver made for that supply, with its "inputVolts" from its data sheet, or a lower supply keeps it in its rating.'],
-			['over rating', 'U3', 'U3 has 36 V on its VM over its GND, above the 35 V it takes (the A4988\'s absolute maximum of its motor supply, which a stepper whose model gives no "inputVolts" is held to). A step driver made for that supply, with its "inputVolts" from its data sheet, or a lower supply keeps it in its rating.']
+			['over rating', 'U2', 'U2 has 36 V on its VM over its GND, above the 11.8 V of its "inputVolts". A motor driver made for that supply, with its "inputVolts" from its data sheet, or a lower supply keeps it in its rating.'],
+			['over rating', 'U3', 'U3 has 36 V on its VM over its GND, above the 35 V of its "inputVolts". A step driver made for that supply, with its "inputVolts" from its data sheet, or a lower supply keeps it in its rating.']
 		]);
+		// Without their own, nothing holds them, and the report says which ratings it did not check.
+		const unheld = run(fed(36, '"bridge"', '"stepper"'), [], 0.1);
+		assert.deepStrictEqual([unheld.findings, unheld.figures?.U2?.unchecked, unheld.figures?.U3?.unchecked], [[], { amps: 'the most current of an output is not held', inputVolts: 'the most voltage of its VM is not held' }, { inputVolts: 'the most voltage of its VM is not held' }]);
 		assert.deepStrictEqual(run(fed(36, '{ "is": "bridge", "inputVolts": 50 }', '{ "is": "stepper", "inputVolts": 45 }'), [], 0.1).findings, []);
 		assert.deepStrictEqual(run(fed(12, '{ "is": "bridge", "inputVolts": 50 }', '"stepper"'), [], 0.1).findings, []);
 	});
 
 	test('a diode above its rated current, or with more than its reverse voltage across it backward, is over its rating', () => {
 		// 5 V through a 1N4001 and 1 ohm: some 4 A, above its 1 A; 60 V across one backward, above its 50 V.
-		const diode = (volts: number, reversed: boolean, ohms: string) => board([
+		const diode = (volts: number, reversed: boolean, ohms: string, model = '{ "is": "diode", "amps": 1, "reverseVolts": 50 }') => board([
 			`{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "V": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "V": ${volts}, "GND": 0 } } }`,
 			'{ "name": "J2", "footprint": "pinrow2", "at": AT, "pins": { "V5": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "V5": 5, "GND": 0 } } }',
-			`{ "name": "D2", "footprint": ${pads(2)}, "at": AT, "value": "1N4001", "pins": { "A": 1, "K": 2 }, "model": "diode" }`,
+			// Its own ratings, from its data sheet: Diodes Incorporated's DS28002, 1 A forward and 50 V backward (p. 2).
+			`{ "name": "D2", "footprint": ${pads(2)}, "at": AT, "value": "1N4001", "pins": { "A": 1, "K": 2 }, "model": ${model} }`,
 			`{ "name": "R5", "footprint": "0603", "at": AT, "value": "${ohms}", "model": { "is": "resistor", "watts": 100 } }`,
 			chipPart
 		], { V: ['J1.V', reversed ? 'D2.K' : 'D2.A'], MID: [reversed ? 'D2.A' : 'D2.K', 'R5.1'], '5V': ['J2.V5', 'U1.VCC'], GND: ['J1.GND', 'J2.GND', 'R5.2', 'U1.GND'] }, ['U1.PB5']);
@@ -296,6 +305,9 @@ suite('BaseHalf boards: a part runs while it has power, at every moment of a run
 		const backward = run(diode(60, true, '1k'), [], 0.1);
 		assert.deepStrictEqual([backward.findings.map(finding => [finding.kind, finding.where]), backward.currents?.parts?.D2.amps], [[['over rating', 'D2']], 0]);
 		assert.match(backward.findings[0].message, /^D2 has 60 V across it backward, above/);
+		// A diode that gives no ratings of its own is held to none, and runs on a typical rectifier's curve, said as assumed (D196).
+		const typical = run(diode(5, false, '1', '"diode"'), [], 0.1);
+		assert.deepStrictEqual([typical.findings, typical.figures?.D2], [[], { assumed: { volts: '0.93 V at 1 A: a typical silicon rectifier\'s' }, unchecked: { amps: 'its forward current is not held', reverseVolts: 'the voltage across it backward is not held' } }]);
 	});
 
 	test('what this round reads of a file is held to what it may be, at its field', () => {

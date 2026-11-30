@@ -196,8 +196,6 @@ export const BASEHALF_BOARD_BUTTON_OHMS = 0.1;
 export const BASEHALF_BOARD_ZERO_OHMS = 0.001;
 /** The current a light is given its forward voltage at. */
 export const BASEHALF_BOARD_LIGHT_AT = 0.02;
-/** The most current of a light whose model gives none. */
-export const BASEHALF_BOARD_LIGHT_AMPS = 0.02;
 /** The least current at which a light is lit where the currents are worked out: what makes a common indicator light seen. */
 export const BASEHALF_BOARD_LIGHT_LIT = 0.001;
 
@@ -268,24 +266,23 @@ export function baseHalfBoardLightVolts(curve: readonly (readonly [number, numbe
 export const BASEHALF_BOARD_SMALL_PART_AMPS = 0.001;
 export const BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS = 25;
 /**
- * A regulator whose model gives none, by Diodes Incorporated's DS39724, the
- * data sheet of the AP2112: its typical dropout of 0.25 V at its most
- * current of 600 mA, which it drops in proportion to its current (0.125 V
- * at 300 mA, 5 mV at 10 mA), and its own current of 55 microamperes.
+ * The figures of a typical small LDO, which a regulator whose part gives
+ * none of them is run with, each said in the report as assumed (D196): its
+ * dropout of 0.25 V at 600 mA, in proportion to its current, and its own
+ * current of 55 microamperes, taken from a data sheet of such a part,
+ * Diodes Incorporated's DS39724 Rev. 2-2 (p. 8 of 18), and no part's own.
  */
 export const BASEHALF_BOARD_REGULATOR_DROPOUT = 0.25;
 export const BASEHALF_BOARD_REGULATOR_AMPS = 0.6;
 export const BASEHALF_BOARD_REGULATOR_QUIESCENT = 0.000055;
-/**
- * The most voltage of a regulator's input over its ground, where its model
- * gives no `inputVolts`: the AP2112's absolute maximum of 6.5 V (DS39724,
- * p. 3, Absolute Maximum Ratings; its Recommended Operating Conditions run
- * it from 2.5 to 6.0 V), D187.
- */
-export const BASEHALF_BOARD_REGULATOR_INPUT_VOLTS = 6.5;
-/** The voltage over its ground from which a regulator's enable turns it on, where its model gives none: the AP2112's EN input high threshold. */
+/** The voltage over its ground from which a typical LDO's enable turns it on, taken from the same data sheet (p. 8 of 18); said as assumed where a regulator names its enable and gives no `enableVolts`. */
 export const BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS = 1.5;
-/** The most temperature of a regulator's inside, in degrees Celsius, where its model gives none: what regulators are made to run at. */
+/**
+ * The most temperature of a regulator's inside, in degrees Celsius, that
+ * turns its `watts` at 25 degrees into the heat it takes in other air where
+ * its model gives `watts` and no `junction`: what regulators are made to run
+ * at, said as assumed.
+ */
 export const BASEHALF_BOARD_REGULATOR_JUNCTION = 125;
 /** The temperature of the air around a board, in degrees Celsius, where a run gives none; a part's `watts` is the heat it takes in it. */
 export const BASEHALF_BOARD_AMBIENT = 25;
@@ -344,9 +341,11 @@ export const BASEHALF_BOARD_PACKAGE_THERMAL: readonly (readonly [string, number]
 ];
 
 /**
- * The most temperature of a MOSFET's junction, in degrees Celsius, where its
- * model gives none: the most of the common silicon MOSFETs' data sheets
- * (D191). A part made for 175, as the IRLB8721, gives its own.
+ * The most temperature of a MOSFET's junction, in degrees Celsius, that turns
+ * its `watts` at 25 degrees into the heat it takes in other air where its
+ * model gives `watts` and no `junction`: the most of the common silicon
+ * MOSFETs' data sheets (D191), said as assumed. A MOSFET whose model gives
+ * neither is held to no heat (D196).
  */
 export const BASEHALF_BOARD_MOSFET_JUNCTION = 150;
 
@@ -358,7 +357,7 @@ export const BASEHALF_BOARD_MOSFET_JUNCTION = 150;
  */
 export const BASEHALF_BOARD_MOSFET_SWITCHING = 1e-7;
 
-/** The heat a regulator takes in air of a temperature: the degrees its inside may rise above the air over its package's resistance to it, and none where the air is as warm as its inside may be. */
+/** The heat a regulator takes in air of a temperature: the degrees its inside may rise above the air over its package's resistance to it, none where the air is as warm as its inside may be, and nothing for one held to no heat. */
 export function baseHalfBoardRegulatorWatts(figures: Extract<BaseHalfBoardPartFigures, { is: 'regulator' }>, ambient: number): number | undefined {
 	return figures.thermal === undefined ? undefined : Math.max(0, figures.junction - ambient) / figures.thermal;
 }
@@ -462,21 +461,25 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 				const named = baseHalfBoardLightColour(part.value);
 				const volts = model.volts ?? named?.volts ?? BASEHALF_BOARD_LIGHT_COLOURS.find(([word]) => word === BASEHALF_BOARD_LIGHT_COLOUR_UNNAMED)![1];
 				parts.set(part.name, {
-					is: 'led', volts, amps: model.amps ?? BASEHALF_BOARD_LIGHT_AMPS,
+					is: 'led', volts, amps: model.amps,
 					...model.volts === undefined && !named ? { note: `Its colour is not named in its "value", so it is taken as ${BASEHALF_BOARD_LIGHT_COLOUR_UNNAMED}, at ${volts} V at 20 mA: name its colour, as "value": "green", or give its "volts".` } : {}
 				});
 				break;
 			}
 			case 'regulator': {
+				// Its heat is held to its own rating (D196): its most temperature inside, through its package's resistance to the air, the
+				// package's own by its footprint or what gives the model's watts at 25 degrees. A model that gives neither is held to none.
 				const junction = model.junction ?? BASEHALF_BOARD_REGULATOR_JUNCTION;
-				const found = model.watts === undefined ? baseHalfBoardRegulatorPackage(part.footprintName, part.footprint.pads.length) : undefined;
-				// The heat it takes, as its package's resistance to the air: the package's own, or what gives the model's watts at 25 degrees.
-				const thermal = model.watts !== undefined ? (junction - BASEHALF_BOARD_AMBIENT) / model.watts : BASEHALF_BOARD_PACKAGE_THERMAL.find(([name]) => name === found)?.[1];
+				const rated = model.junction !== undefined || model.watts !== undefined;
+				const found = rated && model.watts === undefined ? baseHalfBoardRegulatorPackage(part.footprintName, part.footprint.pads.length) : undefined;
+				const thermal = !rated ? undefined : model.watts !== undefined ? (junction - BASEHALF_BOARD_AMBIENT) / model.watts : BASEHALF_BOARD_PACKAGE_THERMAL.find(([name]) => name === found)?.[1];
+				// Its drop is a line of its current, from what it drops at no current to its dropout at the current it is given at (D196).
+				const dropout = model.dropout ?? BASEHALF_BOARD_REGULATOR_DROPOUT;
 				parts.set(part.name, {
-					is: 'regulator', dropout: model.dropout ?? BASEHALF_BOARD_REGULATOR_DROPOUT, amps: model.amps ?? BASEHALF_BOARD_REGULATOR_AMPS, quiescent: model.quiescent ?? BASEHALF_BOARD_REGULATOR_QUIESCENT,
+					is: 'regulator', dropout, dropoutLeast: model.dropoutLeast ?? 0, amps: model.amps ?? BASEHALF_BOARD_REGULATOR_AMPS, rated: model.amps, quiescent: model.quiescent ?? BASEHALF_BOARD_REGULATOR_QUIESCENT,
 					thermal, junction, package: model.watts === undefined && thermal !== undefined ? found : undefined,
 					...model.enable !== undefined ? { enable: { pin: model.enable, volts: model.enableVolts ?? BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS } } : {},
-					...thermal === undefined ? { note: `Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its package takes on this board with 25 \u00b0C around it.` } : {}
+					...rated && thermal === undefined ? { note: `Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its package takes on this board with 25 \u00b0C around it.` } : {}
 				});
 				break;
 			}
@@ -484,13 +487,15 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 				parts.set(part.name, { is: 'supply', ohms: model.ohms ?? 0, amps: model.amps, capacity: model.capacity });
 				break;
 			case 'mosfet': {
-				// Its heat warms its junction through its package's resistance to the air, as a regulator's warms its inside (D191).
+				// Its heat warms its junction through its package's resistance to the air, as a regulator's warms its inside (D191), and
+				// is held to its own rating: a model that gives neither its "junction" nor its "watts" is held to none (D196).
 				const junction = model.junction ?? BASEHALF_BOARD_MOSFET_JUNCTION;
-				const found = model.watts === undefined ? baseHalfBoardRegulatorPackage(part.footprintName, part.footprint.pads.length) : undefined;
-				const thermal = model.watts !== undefined ? (junction - BASEHALF_BOARD_AMBIENT) / model.watts : BASEHALF_BOARD_PACKAGE_THERMAL.find(([name]) => name === found)?.[1];
+				const rated = model.junction !== undefined || model.watts !== undefined;
+				const found = rated && model.watts === undefined ? baseHalfBoardRegulatorPackage(part.footprintName, part.footprint.pads.length) : undefined;
+				const thermal = !rated ? undefined : model.watts !== undefined ? (junction - BASEHALF_BOARD_AMBIENT) / model.watts : BASEHALF_BOARD_PACKAGE_THERMAL.find(([name]) => name === found)?.[1];
 				parts.set(part.name, {
 					is: 'mosfet', thermal, junction, package: model.watts === undefined && thermal !== undefined ? found : undefined, switching: model.switching ?? BASEHALF_BOARD_MOSFET_SWITCHING,
-					...thermal === undefined ? { note: `Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its data sheet says it takes with 25 \u00b0C around it.` } : {}
+					...rated && thermal === undefined ? { note: `Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its data sheet says it takes with 25 \u00b0C around it.` } : {}
 				});
 				break;
 			}

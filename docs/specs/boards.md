@@ -232,6 +232,10 @@ cathode ([a light's mark](#a-lights-mark)).
   (the maker's number, for buying it), `height` (of its body above the
   board, for a world), `body`, `leads`, `pins`, which gives names to the
   numbers of its footprint's pads, and `place`.
+- A part whose `model` names a part file, `{ "file": "parts/AMS1117-3.3.part.json" }`,
+  takes its pins from the part file where it gives them, and gives no `pins`
+  of its own; the part file's package is held against its footprint
+  ([running a board, "Part files"](board-running.md#part-files), D196).
 - `pins` gives each name the number of its pad, `"VIN": 1`, or a list of
   the numbers of its pads, `"GND": [3, 5, 21]`, for a pin of a chip that
   is on several pads, as the ground of an ATmega328P in its TQFP is. A name

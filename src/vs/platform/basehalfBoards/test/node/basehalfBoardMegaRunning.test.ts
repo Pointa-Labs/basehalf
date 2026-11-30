@@ -161,6 +161,11 @@ suite('BaseHalf boards: a board runs an ATmega2560 (D183)', function () {
 					SW2: { amps: 0.000139, at: 1 }
 				}
 			},
+			// The lights' forward voltages, typical of their colours, and no most current of their own (D196).
+			figures: {
+				D1: { assumed: { volts: '2 V at 20 mA: typical of its colour' }, unchecked: { amps: 'its most current is not held' } },
+				D2: { assumed: { volts: '2.2 V at 20 mA: typical of its colour' }, unchecked: { amps: 'its most current is not held' } }
+			},
 			findings: [],
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST,
 			presses: [{ part: 'SW1', at: 0.5, changed: true }, { part: 'SW2', at: 1, changed: true }]

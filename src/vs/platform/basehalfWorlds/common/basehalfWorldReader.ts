@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { BASEHALF_WORLD_MATERIALS, baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
@@ -317,7 +318,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener', 'moves', 'mass', 'friction', 'bounce', 'collides', 'on', 'surface']);
+		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener', 'moves', 'mass', 'friction', 'bounce', 'collides', 'on', 'surface', 'material', 'part']);
 		if (!fields) {
 			return undefined;
 		}
@@ -441,8 +442,26 @@ class WorldReader extends BaseHalfWorldFileReader {
 	 * touches, what it hangs from, and a belt's surface. What names another
 	 * object is held to the file's objects once they are all read.
 	 */
-	private readObjectPhysics(fields: Fields, path: string, owner: Node): Pick<IBaseHalfWorldObject, 'moves' | 'mass' | 'friction' | 'bounce' | 'collides' | 'on' | 'surface'> {
-		const read: { -readonly [K in 'moves' | 'mass' | 'friction' | 'bounce' | 'collides' | 'on' | 'surface']?: IBaseHalfWorldObject[K] } = {};
+	private readObjectPhysics(fields: Fields, path: string, owner: Node): Pick<IBaseHalfWorldObject, 'moves' | 'mass' | 'friction' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'part'> {
+		const read: { -readonly [K in 'moves' | 'mass' | 'friction' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'part']?: IBaseHalfWorldObject[K] } = {};
+		// Its material, of those whose figures were read from published sources (D196).
+		const materialNode = fields.get('material');
+		if (materialNode && (materialNode.type !== 'string' || !baseHalfWorldMaterial(materialNode.value))) {
+			this.fail(`${path}.material`, materialNode, `"material" is what the object is made of: one of ${BASEHALF_WORLD_MATERIALS.map(material => `"${material.name}"`).join(', ')}, each with its density and its friction; an object of another gives its "density" and its "friction".`);
+		} else if (materialNode) {
+			read.material = materialNode.value as string;
+		}
+		// The part of a board whose body it is, off the board, which it weighs (D196); that it names a board's part is held once all objects are read.
+		const partNode = fields.get('part');
+		if (partNode) {
+			const text = partNode.type === 'string' ? partNode.value as string : '';
+			const dot = text.indexOf('.');
+			if (dot <= 0 || !BASEHALF_WORLD_NAME.test(text.slice(0, dot)) || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(text.slice(dot + 1))) {
+				this.fail(`${path}.part`, partNode, '"part" names the part of a board of the world whose body this object is, as the motor whose case it is: the board\'s object, a dot, and the part, as "pcb.M1".');
+			} else {
+				read.part = { object: text.slice(0, dot), part: text.slice(dot + 1) };
+			}
+		}
 		const movesNode = fields.get('moves');
 		if (movesNode && (movesNode.type !== 'string' || (movesNode.value !== 'free' && movesNode.value !== 'placed'))) {
 			this.fail(`${path}.moves`, movesNode, '"moves" is "free", for a part that lies loose and falls, slides, and is carried, or "placed", for one that is moved where its placement puts it and that nothing pushes back; an object without it stands fixed, or is moved by the joints its placement names.');
@@ -1026,6 +1045,14 @@ class WorldReader extends BaseHalfWorldFileReader {
 		// What an object hangs from is another object of the file (D193).
 		const objectNodes = top.get('objects')?.children ?? [];
 		for (const object of objects) {
+			// The part an object is the body of is a part of a board the world holds (D196).
+			if (object.part !== undefined && !boards.has(object.part.object)) {
+				const node = objectNodes.find(child => child.type === 'object' && propertyOf(child, 'name')?.value === object.name);
+				const partNode = node ? propertyOf(node, 'part') : undefined;
+				this.fail(`${object.path}.part`, partNode ?? node ?? top.get('objects')!, boards.size > 0
+					? `"${object.part.object}" is no object of the world that is a board; ${boards.size === 1 ? 'the one that is is' : 'those that are are'} ${[...boards].map(name => `"${name}"`).join(', ')}.`
+					: `"${object.part.object}" is no object of the world that is a board, and the world has none: an object that is a board is written with "board".`);
+			}
 			if (object.on !== undefined && (object.on === object.name || !named.has(object.on))) {
 				const node = objectNodes.find(child => child.type === 'object' && propertyOf(child, 'name')?.value === object.name);
 				const onNode = node ? propertyOf(node, 'on') : undefined;

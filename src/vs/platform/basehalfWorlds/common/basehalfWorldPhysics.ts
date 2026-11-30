@@ -5,6 +5,7 @@
 
 import { baseHalfWorldExpressionNames } from './basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
+import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { IBaseHalfWorldMassProperties, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
 import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
 import { baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from './basehalfWorldTrails.js';
@@ -95,6 +96,12 @@ export interface IBaseHalfWorldPhysicsSetup {
 	 * run's notes hold the shapes of its solver to.
 	 */
 	readonly shared?: readonly (readonly [string, string])[];
+	/**
+	 * What the objects that are the bodies of parts of boards weigh, in grams,
+	 * by their names, each with whether it is the typical mass of its part's
+	 * kind (D196): the part's own mass, or the typical one, said in a note.
+	 */
+	readonly masses?: ReadonlyMap<string, { readonly grams: number; readonly typical?: string }>;
 }
 
 /** What an object is in the run (docs/specs/world-physics.md, "What each object is"): `none` for one that touches nothing, and for one that has no solid. */
@@ -694,7 +701,8 @@ export class BaseHalfWorldPhysics {
 			for (let index = 0; index < vertices.length; index++) {
 				vertices[index] = mesh.positions[index] * MM;
 			}
-			const friction = info.object.friction ?? BASEHALF_WORLD_FRICTION, bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
+			// Its surface's friction is its own, or its material's, or a typical surface's, said in a note (D196).
+			const friction = info.object.friction ?? baseHalfWorldMaterial(info.object.material)?.friction ?? BASEHALF_WORLD_FRICTION, bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
 			const gripless = info.object.surface !== undefined;
 			let shape: BaseHalfPhysicsShape;
 			const primitive = primitiveOf(info.object, info.start);
@@ -721,10 +729,18 @@ export class BaseHalfWorldPhysics {
 			if (!(volume > 0)) {
 				return undefined;
 			}
-			const density = info.object.density ?? info.mesh?.density;
-			const grams = info.object.mass ?? volume / 1000 * (density ?? BASEHALF_WORLD_WATER);
-			if (info.object.mass === undefined && density === undefined) {
-				this.notes.push({ object: info.object.name, message: `${info.object.name} has no "density" or "mass", and weighs as water: ${Number((grams).toPrecision(4))} g.` });
+			// What it weighs: its own mass; the mass of the part of a board whose body it is (D196); its solid at its own density, its
+			// material's, or its part file's; and else as water, said in a note.
+			const ofPart = setup.masses?.get(info.object.name);
+			const density = info.object.density ?? baseHalfWorldMaterial(info.object.material)?.density ?? info.mesh?.density;
+			const grams = info.object.mass ?? ofPart?.grams ?? volume / 1000 * (density ?? BASEHALF_WORLD_WATER);
+			if (info.object.mass === undefined && ofPart?.typical !== undefined) {
+				this.notes.push({ object: info.object.name, message: `${info.object.name} weighs ${Number(grams.toPrecision(4))} g, ${ofPart.typical}: give its part's "mass" from its data sheet.` });
+			} else if (info.object.mass === undefined && ofPart === undefined && density === undefined) {
+				this.notes.push({ object: info.object.name, message: `${info.object.name} has no "material", "density", or "mass", and weighs as water: ${Number((grams).toPrecision(4))} g.` });
+			}
+			if (info.object.friction === undefined && info.object.material !== undefined && baseHalfWorldMaterial(info.object.material)?.friction === undefined && !this.notes.some(note => note.object === info.object.name && note.message.includes('friction'))) {
+				this.notes.push({ object: info.object.name, message: `${info.object.name} is of ${info.object.material}, whose friction no table read gives, and its surface takes a typical ${BASEHALF_WORLD_FRICTION}: give its "friction".` });
 			}
 			// In kilograms and metres: the centre from millimetres, the inertia of grams times mm^2 to kg m^2.
 			const scaledMass = baseHalfWorldMassScaled({ ...solid, volume }, grams / 1000);

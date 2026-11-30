@@ -410,6 +410,71 @@ The first two points are owned by
 See public decisions D26–D28, D33, D45, D58, D63, D64, D67, D75, and D76.
 D25 and D29 to D34 describe the plugin platform that D76 removed.
 
+## The engine of worlds and boards
+
+The owner, 2026-11-30: "我们造的是一个有真实物理效果、有真实电路效果、能交互的3D世界引擎。"
+What BaseHalf builds is an engine of interactive 3D worlds with real physics
+and real circuits. Every rule below follows from that sentence, and a change
+to a world, a board, or their runs is held to all of them (D196).
+
+- **A file says what exists, never what happens.** A world file and a board
+  file give geometry, materials, parts, the figures of parts, joints,
+  connections, and firmware. No field of either prescribes an outcome: where
+  a part goes, when a switch closes, or how far one joint moves for another.
+- **What happens comes only from physical law,** at the engine's level of
+  description:
+  - rigid bodies with their masses, contact, and friction;
+  - lumped circuits, each part by its own law;
+  - lumped heat;
+  - the chip executing its instructions in time.
+- **Every item has its own mass and follows the same law.** The owner,
+  2026-11-30: "难道不是所有的物品都是各有质量，每个部件都要符合物理定律吗？"
+  A gear, a screw, a board, a motor's body, and a part that lies loose are
+  bodies alike: each weighs what its material or its data sheet makes it,
+  falls under gravity, and is held only by what holds it.
+- **Parts are data the user brings.** The engine is laws, part models by
+  kind, standards (footprints by package, fasteners, gears by module and
+  teeth), the materials' physical constants, and the chips it executes. A
+  specific part is a part file or a board's own figures, written from that
+  part's data sheet with the place of each figure; the engine holds no
+  catalogue of named parts.
+- **No invented figures.** A figure a run cannot go without that a part does
+  not give is the typical figure of its kind, said in the report as assumed,
+  with the field that gives the part's own. A figure only needed to hold a
+  part to a rating is the part's own or none: a rating the part does not give
+  is not checked, and the report says so. No figure of one named part stands
+  in for another.
+- **A part hides its inside only as the real part does,** with that part's
+  figures: a gear motor's gearbox, a servo's loop, a step driver's current
+  control, a sensor's curve.
+- **An approximation is a law too.** Where the engine works coarser than the
+  world (rigid bodies, lumped circuits), its approximation keeps energy and
+  momentum, acts equally and oppositely, is tested against closed forms, and
+  has its limits written in its specification.
+- **The outside acts only at the machine's boundary, physically:** a
+  person's press as a force on a control, the operator's serial line as bits
+  on a pin, and the air as its temperature. Nothing else reaches in.
+- **Where physics cannot decide what a file left out, the engine says so**
+  and invents nothing.
+- **The engine states the laws it keeps, and proves each one.** The owner,
+  2026-11-30: "我们是不是得把引擎修得符合所有这种力学定律呢？" Yes. Each law
+  the engine keeps is a row of a table, with its scope, its closed-form
+  scene and tolerance, and the test of its own that holds it:
+  [world physics, "The laws it keeps"](../specs/world-physics.md#the-laws-it-keeps)
+  for mechanics and [running a board, "The laws it keeps"](../specs/board-running.md#the-laws-it-keeps)
+  for circuits and heat. A law is not kept until its own test shows it. A
+  mechanism follows from the laws: fixing one machine's case after a trial
+  is not the method, and the laws not yet kept come before new mechanisms.
+
+What the formats and runs still do that these rules forbid is listed, field
+by field, in D196's audit, each with the physical form that replaces it; a
+round that removes one updates the audit.
+
+See public decisions D193, D195, and D196, and the specifications
+[world physics](../specs/world-physics.md),
+[running a world](../specs/world-running.md), and
+[running a board](../specs/board-running.md).
+
 ## Completion standard
 
 Work lands as coherent, product-quality modules rather than an MVP shell. A
