@@ -147,7 +147,7 @@ export interface IBaseHalfWorldRunReport {
 	readonly notModelled: string;
 }
 
-export const BASEHALF_WORLD_RUN_NOT_MODELLED = 'Bodies are rigid, and a contact gives a little: some micrometres under a body\'s weight, more under the push of a stalled motor. A body catches where it slides from one fixed object onto another that is not lower. Friction is one coefficient for sticking and sliding. A coupling of two joints is felt at its actuator by inertia and weight, and not by what touches its second joint. The heat of motors and drivers, a stepper\'s coils, and wires between boards are not modelled.';
+export const BASEHALF_WORLD_RUN_NOT_MODELLED = 'Bodies are rigid, and a contact gives a little: some micrometres under a body\'s weight, more under the push of a stalled motor. A body catches where it slides from one fixed object onto another that is not lower. A cylinder that rolls on its side rolls by the solver\'s contact of a cylinder, which turns it on a little, most on a gentle slope. A body turns no faster than 7,500 rpm. A coupling of two joints is felt at its actuator by inertia and weight, and not by what touches its second joint. The heat of motors and drivers, a stepper\'s coils, and wires between boards are not modelled.';
 /** What a world with trails does not model of them, after the rest. */
 export const BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS = 'A trail is the path of a point: what it lays, its width, its height, and the solid it makes, are not modelled.';
 

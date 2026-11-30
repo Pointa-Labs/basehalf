@@ -227,8 +227,10 @@ export interface IBaseHalfWorldObject {
 	readonly moves?: 'free' | 'placed';
 	/** What it weighs, in grams, in place of what its density gives. */
 	readonly mass?: number;
-	/** The coefficient of friction of its surface. */
+	/** The coefficient of friction of its surface at rest: the one coefficient where the file gives one. */
 	readonly friction?: number;
+	/** Its coefficient while it slides, not above `friction`, where the file gives it apart (D197). */
+	readonly sliding?: number;
 	/** The share of its speed it keeps along the line of an impact. */
 	readonly bounce?: number;
 	/** `false` for an object that touches nothing in a run and has no mass there. */
@@ -299,14 +301,58 @@ export interface IBaseHalfWorld {
 	readonly frictions?: ReadonlyMap<string, number>;
 	/** The friction of pairs of objects where they touch, in place of the mean of their two surfaces' (docs/specs/world-physics.md, "Surfaces", D195). Nothing while the file has none. */
 	readonly pairs?: readonly IBaseHalfWorldPair[];
+	/** The pins that join two objects about a line where their joints do not, as the pin that closes a loop of links (docs/specs/world-physics.md, "Pins", D197). Nothing while the file has none. */
+	readonly pins?: readonly IBaseHalfWorldPin[];
+	/** The springs between two objects (docs/specs/world-physics.md, "Springs", D197). Nothing while the file has none. */
+	readonly springs?: readonly IBaseHalfWorldSpring[];
 }
 
 /** Two objects whose surfaces touch with a friction of their own (docs/specs/world-physics.md, "Surfaces", D195). */
 export interface IBaseHalfWorldPair {
 	/** The two objects, by name: two of the file's own. */
 	readonly objects: readonly [string, string];
-	/** The coefficient of friction where they touch, 0 or more. */
+	/** The coefficient of friction where they touch at rest, 0 or more: the one coefficient where the file gives one. */
 	readonly friction: number;
+	/** The coefficient while they slide, not above `friction`, where the file gives it apart (D197). */
+	readonly sliding?: number;
+}
+
+/**
+ * A pin (docs/specs/world-physics.md, "Pins", D197): a hinge that joins two
+ * objects about a line, where the joints their placements name do not join
+ * them, as the pin that closes a loop of links. It has no parameter: how far
+ * it turns follows from the joints of the loop.
+ */
+export interface IBaseHalfWorldPin {
+	/** The two objects, by name: two of the file's own. */
+	readonly objects: readonly [string, string];
+	/** A point of its line, in the world's millimetres where the objects stand at the start. */
+	readonly at: BaseHalfWorldVec3;
+	/** The direction of its line, in the world. */
+	readonly axis: BaseHalfWorldVec3;
+	/** Where it is in the file, such as `pins[0]`. */
+	readonly path: string;
+}
+
+/**
+ * A spring between two objects, by Hooke (docs/specs/world-physics.md,
+ * "Springs", D197): what exists, its rate, its free length, and its own
+ * damping, never a force to apply.
+ */
+export interface IBaseHalfWorldSpring {
+	/** The two objects it joins, by name: two of the file's own. */
+	readonly objects: readonly [string, string];
+	/** Its ends on the first object and on the second, in the world's millimetres where the objects stand at the start. */
+	readonly from: BaseHalfWorldVec3;
+	readonly to: BaseHalfWorldVec3;
+	/** Its rate, in newtons a millimetre. */
+	readonly rate: number;
+	/** Its free length, in millimetres. */
+	readonly length: number;
+	/** Its own damping, in newton-seconds a millimetre: 0 unless given. */
+	readonly damping: number;
+	/** Where it is in the file, such as `springs[0]`. */
+	readonly path: string;
 }
 
 /** A part of a board the world holds, as a drive, a sense, and a control name it: the board's object and the part's name. */

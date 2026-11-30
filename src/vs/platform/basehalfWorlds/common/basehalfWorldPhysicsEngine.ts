@@ -34,8 +34,16 @@ export type BaseHalfPhysicsShape =
 /** A shape of a body with its surface. */
 export interface IBaseHalfPhysicsShapeDesc {
 	readonly shape: BaseHalfPhysicsShape;
-	/** The coefficient of friction of its surface; two surfaces take the mean of theirs. */
+	/**
+	 * The coefficient of friction of its surface at rest, its static one;
+	 * two surfaces take the mean of theirs.
+	 */
 	readonly friction: number;
+	/**
+	 * Its coefficient while it slides, its dynamic one, not above its static
+	 * one (D197): `friction` unless given. Two surfaces take the mean of theirs.
+	 */
+	readonly sliding?: number;
 	/** Its restitution; two surfaces take the mean of theirs. */
 	readonly bounce: number;
 	/** A surface whose friction the run gives itself (a belt): the solver gives it none with anything. */
@@ -60,6 +68,27 @@ export interface IBaseHalfPhysicsBodyDesc {
 	readonly gravity?: number;
 	/** Whether a fast body is kept from passing through what it meets in one step. */
 	readonly ccd?: boolean;
+}
+
+/**
+ * A spring between two bodies, by Hooke (D197): its force along the line
+ * between its two points is its rate times how much longer than its free
+ * length it is, and its damping times how fast it grows, equal and opposite
+ * on the two. Its points are in the world where the bodies stand when it is
+ * made.
+ */
+export interface IBaseHalfPhysicsSpringDesc {
+	/** The body of its first point, or nothing for the world itself. */
+	readonly from: number | undefined;
+	readonly body: number;
+	readonly fromAt: BaseHalfPhysicsVec3;
+	readonly bodyAt: BaseHalfPhysicsVec3;
+	/** Newtons a metre. */
+	readonly rate: number;
+	/** Its free length, in metres. */
+	readonly length: number;
+	/** Newton-seconds a metre. */
+	readonly damping: number;
 }
 
 /** A joint between two bodies, at its place and along its axis in the world, made where both bodies stand. */
@@ -128,11 +157,22 @@ export interface IBaseHalfPhysicsWorld {
 	apart(a: number, b: number): void;
 	/**
 	 * The friction of the shapes of one list where they touch those of the
-	 * other, in place of the mean of their own (D195): the coefficient of the
-	 * pair. Given before the first step; a pair of shapes that never touch is
+	 * other, in place of the mean of their own (D195): the coefficients of the
+	 * pair at rest and while it slides (D197), the second `friction` unless
+	 * given. Given before the first step; a pair of shapes that never touch is
 	 * left so.
 	 */
-	pair(one: readonly number[], other: readonly number[], friction: number): void;
+	pair(one: readonly number[], other: readonly number[], friction: number, sliding?: number): void;
+	/**
+	 * The substeps of the solver a body's island takes, where it needs more
+	 * than the world's (D197): the island of the bodies it is joined to or
+	 * touches takes the most of theirs.
+	 */
+	substeps(body: number, substeps: number): void;
+	/** Makes a spring, from the next step on, and answers it. */
+	spring(desc: IBaseHalfPhysicsSpringDesc): number;
+	/** A spring now: its length in metres, and the force it pulls its two points together with, in newtons (a push is less than 0). */
+	springState(spring: number): { readonly length: number; readonly force: number };
 	/** Adds a force at a point of the world, and a torque, to a body for the next step. */
 	push(body: number, force: BaseHalfPhysicsVec3, at: BaseHalfPhysicsVec3 | undefined, torque: BaseHalfPhysicsVec3 | undefined): void;
 	/** Where a kinematic body is to stand at the end of the next step. */

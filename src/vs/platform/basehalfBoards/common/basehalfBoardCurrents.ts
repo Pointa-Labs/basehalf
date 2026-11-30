@@ -52,6 +52,19 @@ export interface IBaseHalfBoardRunPartCurrent {
 	readonly note?: string;
 }
 
+/**
+ * The power of a part in a state at rest (docs/specs/board-running.md,
+ * "Power in is power out", D197), in watts, from the voltages and currents of
+ * its elements: what a supply gives from its cells or its source, what a
+ * motor delivers to its shaft (less than 0 where its shaft drives it), and
+ * what turns into heat and light in the part.
+ */
+export interface IBaseHalfBoardPartPower {
+	readonly given: number;
+	readonly delivered: number;
+	readonly lost: number;
+}
+
 /** The currents of a run in its report: of its supplies and of its other parts, or a note of why they are not worked out. */
 export interface IBaseHalfBoardRunCurrents {
 	readonly supplies?: Readonly<Record<string, IBaseHalfBoardRunSupplyCurrent>>;
@@ -1133,6 +1146,66 @@ export class BaseHalfBoardCurrents {
 		return amps;
 	}
 
+	/**
+	 * The power of each part in the state the run is in, at rest
+	 * (docs/specs/board-running.md, "Power in is power out", D197): by its
+	 * elements, each the power its voltages and currents give it, a supply's
+	 * cells or a motor's turning apart from what it loses in its own
+	 * resistance: nothing where the state is not worked out. What the
+	 * supplies give is what the parts deliver and lose, as Kirchhoff's two
+	 * laws make it, for every element of every part is counted.
+	 */
+	power(): ReadonlyMap<string, IBaseHalfBoardPartPower> | undefined {
+		const state = this.current;
+		if (!state?.supplies || !state.placed || !state.amps || !state.modes) {
+			return undefined;
+		}
+		const volt = (node: string) => state.volts.get(node) ?? 0;
+		const powers = new Map<string, { given: number; delivered: number; lost: number }>();
+		state.placed.forEach(({ element, tag }, index) => {
+			const amps = state.amps![index];
+			let each = powers.get(tag.part);
+			if (!each) {
+				each = { given: 0, delivered: 0, lost: 0 };
+				powers.set(tag.part, each);
+			}
+			switch (element.is) {
+				case 'resistor':
+					each.lost += amps * amps * element.ohms;
+					break;
+				case 'light':
+					each.lost += (volt(element.a) - volt(element.k)) * amps;
+					break;
+				case 'regulator':
+					// What comes in at its input, less what it gives at its output: its drop and its own current, as heat. A regulator that
+					// gives nothing takes a tenth of a nanoampere at 12 V from its input, which no figure of a run holds.
+					if (state.modes![index] !== 'off') {
+						each.lost += (volt(element.vin) - volt(element.gnd)) * (amps + element.quiescent) - (volt(element.vout) - volt(element.gnd)) * amps;
+					}
+					break;
+				case 'source': {
+					// Its own voltage gives its current out of its plus, and its resistance in a row with it turns some into heat.
+					const own = element.volts * amps, heat = amps * amps * element.ohms;
+					if (tag.role === 'supply') {
+						each.given += own;
+					} else if (tag.role === 'motor') {
+						// A motor's turning stands against what drives it: what its current carries against it goes to its shaft.
+						each.delivered -= own;
+					} else if (own > 0) {
+						// A source that is no supply and gives: power from nothing, which no part but a supply has.
+						each.given += own;
+					} else {
+						// A sensor's output stage, which its own supply feeds (D197): the drop from its VCC to its output, as heat.
+						each.lost -= own;
+					}
+					each.lost += heat;
+					break;
+				}
+			}
+		});
+		return powers;
+	}
+
 	/** The supply voltage of the microcontroller in the state the run is in, its `VCC` over its `GND`. */
 	chipSupply(): number | undefined {
 		const chip = this.setup.chip;
@@ -1201,14 +1274,17 @@ export class BaseHalfBoardCurrents {
 				all.push({ element: { is: 'resistor', a: nodeOf(part, 'D'), b: nodeOf(part, 'S'), ohms }, tag: { part: part.name, role: 'mosfet' } });
 			}
 		}
-		// Each output of a sensor that has power: what its curve gives for what it reads, over its ground, through its resistance (D195).
+		// Each output of a sensor that has power: what its curve gives for what it reads, through its resistance (D195). Its output
+		// stage is fed by the sensor's own supply, so what it gives its load comes in at its VCC (D197): its voltage is held over its
+		// VCC, below it by the supply less what its curve gives, which is what its curve gives over its ground while its supply is
+		// what the sensor is made for. Over its ground, it would give its load a power that no supply gave.
 		for (const { part, model, supply } of this.actuated.sensors) {
 			if (levels.level(nodeOf(part, 'VCC')) !== 'high' || levels.level(nodeOf(part, 'GND')) !== 'low') {
 				continue;
 			}
 			for (const output of model.outputs) {
 				const volts = baseHalfBoardSensorVolts(model.curve, model.supply, variables?.get(`${part.name}.${output}`) ?? model.reads, supply);
-				all.push({ element: { is: 'source', plus: nodeOf(part, output), minus: nodeOf(part, 'GND'), volts, ohms: model.ohms }, tag: { part: part.name, pin: output, role: 'sensor' } });
+				all.push({ element: { is: 'source', plus: nodeOf(part, output), minus: nodeOf(part, 'VCC'), volts: volts - supply, ohms: model.ohms }, tag: { part: part.name, pin: output, role: 'sensor' } });
 			}
 		}
 		for (const { part, ohms } of potentiometers) {

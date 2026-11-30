@@ -7,7 +7,7 @@ import { baseHalfWorldExpressionNames } from './basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { IBaseHalfWorldMassProperties, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
-import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
+import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
 import { baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from './basehalfWorldTrails.js';
 
 /**
@@ -69,6 +69,44 @@ const ROTOR_RADIANS_A_METRE = 10;
 const HAND_HERTZ = 20;
 /** A joint stands at an end within this share of its range. */
 const AT_END = 1e-6;
+/**
+ * A chain of hinges takes as many substeps as turn its fastest swing by no
+ * more than this in one, in radians (D197). Its joints take energy in each
+ * substep, less the more substeps there are, and the solver's single
+ * precision gives a turning body some 1e-7 of its speed in each, more the
+ * more there are: measured on double pendulums of rods of 100, 200, and
+ * 500 mm, the two balance where a substep turns the swing by some 0.0003 of
+ * a radian. So a double pendulum of rods of 200 mm, whose lower rod swings
+ * at 8.6 radians a second, takes 29 substeps and keeps its energy within
+ * 0.2% over 10 s, where at the world's four it lost 11%.
+ */
+const CHAIN_SWING_A_SUBSTEP = 3e-4;
+/** The most substeps a chain takes. */
+const CHAIN_SUBSTEPS_MOST = 64;
+/**
+ * A spring rings faster than the run's step follows where its angular
+ * frequency on the mass it moves is more than this many radians in a step
+ * (D197): some 150 Hz; above 2, some 300 Hz, its swing grows.
+ */
+const SPRING_RINGS_MOST = 1;
+
+/**
+ * The solver's figures for a world of a gravity, in millimetres per second
+ * squared, and of a length unit, in metres: those every run takes, which a
+ * test of the solver's laws takes too (D197).
+ */
+export function baseHalfWorldSolverOptions(gravity: BaseHalfWorldVec3, lengthUnit: number): IBaseHalfPhysicsWorldOptions {
+	return { gravity: scaled(gravity, MM), step: BASEHALF_WORLD_PHYSICS_STEP, substeps: SUBSTEPS, contacts: CONTACT_HERTZ, prediction: PREDICTION, lengthUnit };
+}
+
+/**
+ * The substeps a chain of hinges takes for its fastest swing, in radians a
+ * second (docs/specs/world-physics.md, "Chains", D197): as many as turn it by
+ * no more than `CHAIN_SWING_A_SUBSTEP` in one, from the world's four to 64.
+ */
+export function baseHalfWorldChainSubsteps(swing: number): number {
+	return Math.min(CHAIN_SUBSTEPS_MOST, Math.max(SUBSTEPS, Math.ceil(swing * BASEHALF_WORLD_PHYSICS_STEP / CHAIN_SWING_A_SUBSTEP)));
+}
 
 export interface IBaseHalfWorldPhysicsMesh {
 	/** The corners of the triangles, in the world's millimetres, where the object stands at the start. */
@@ -337,6 +375,12 @@ interface IShaft {
 	motor: BaseHalfWorldShaftMotor | undefined;
 }
 
+/** The friction of a surface: its coefficient at rest, and while it slides (D197). */
+interface ISurfaceFriction {
+	readonly friction: number;
+	readonly sliding: number;
+}
+
 /** A belt: its shapes, which the solver gives no friction, its joint, and the direction its top runs in, in the world. */
 interface IBelt {
 	readonly object: string;
@@ -344,8 +388,25 @@ interface IBelt {
 	readonly along: BaseHalfWorldVec3;
 	/** The outward normal of its top, its own +z, in the world. */
 	readonly up: BaseHalfWorldVec3;
-	readonly friction: number;
+	readonly friction: ISurfaceFriction;
 	readonly shapes: ReadonlySet<number>;
+}
+
+/**
+ * The friction of an object's surface (docs/specs/world-physics.md,
+ * "Surfaces", D197): its own, or its material's, or a typical surface's; at
+ * rest and while it slides, the second the first where nothing gives it
+ * apart.
+ */
+function surfaceFrictionOf(object: IBaseHalfWorldObject | undefined): ISurfaceFriction {
+	if (object?.friction !== undefined) {
+		return { friction: object.friction, sliding: object.sliding ?? object.friction };
+	}
+	const material = baseHalfWorldMaterial(object?.material);
+	if (material?.friction !== undefined) {
+		return { friction: material.friction, sliding: material.sliding ?? material.friction };
+	}
+	return { friction: BASEHALF_WORLD_FRICTION, sliding: BASEHALF_WORLD_FRICTION };
 }
 
 /**
@@ -478,8 +539,8 @@ export class BaseHalfWorldPhysics {
 	private readonly belts: IBelt[] = [];
 	/** What the solver's shape of each moving object that is no ball, box, or cylinder is: its hull, or its convex pieces (D195). */
 	private readonly shapeKinds = new Map<string, 'hull' | 'convex pieces'>();
-	/** The friction of each pair of objects the file gives, by the two names, each way round (D195). */
-	private readonly pairFrictions = new Map<string, number>();
+	/** The friction of each pair of objects the file gives, by the two names, each way round (D195, D197). */
+	private readonly pairFrictions = new Map<string, ISurfaceFriction>();
 	private readonly placedBodies: IBody[] = [];
 	private readonly ghosts: { readonly object: string; readonly placement: IBaseHalfWorldWrittenPlacement; readonly start: BaseHalfWorldPhysicsMatrix }[] = [];
 	private readonly gravity: BaseHalfWorldVec3;
@@ -491,6 +552,12 @@ export class BaseHalfWorldPhysics {
 	private readonly poses = new Map<number, { readonly at: BaseHalfPhysicsVec3; readonly turn: BaseHalfPhysicsQuat }>();
 	/** Each placed body's start-to-now move, by its solver's number, for a view between steps. */
 	private readonly placedMoves = new Map<number, BaseHalfWorldPhysicsMatrix>();
+	/** The pins of the world as the solver joins them: the body each hangs from (nothing for the ground) and the body it joins (D197). */
+	private readonly pins: { readonly from: number | undefined; readonly body: number }[] = [];
+	/** The springs of the world as the solver holds them, each by its place in the file (D197). */
+	private readonly springIds: { readonly name: string; readonly id: number }[] = [];
+	/** The substeps of each body of a chain of hinges, by its solver's number, where they are more than the world's (D197). */
+	private readonly chainSteps = new Map<number, number>();
 
 	constructor(setup: IBaseHalfWorldPhysicsSetup) {
 		const { world, meshes, engine } = setup;
@@ -571,7 +638,7 @@ export class BaseHalfWorldPhysics {
 			}
 		}
 		this.lengthUnit = Number.isFinite(smallest) ? Math.min(BASEHALF_WORLD_LENGTH_UNIT_MOST, Math.max(BASEHALF_WORLD_LENGTH_UNIT_LEAST, smallest)) : BASEHALF_WORLD_LENGTH_UNIT_MOST;
-		this.solver = engine.world({ gravity: scaled(this.gravity, MM), step: BASEHALF_WORLD_PHYSICS_STEP, substeps: SUBSTEPS, contacts: CONTACT_HERTZ, prediction: PREDICTION, lengthUnit: this.lengthUnit });
+		this.solver = engine.world(baseHalfWorldSolverOptions(this.gravity, this.lengthUnit));
 
 		// Each moving object's motion for each of its joints, at the start: the move of the world when the joint alone moves by a step.
 		const stepOf = (joint: string) => {
@@ -701,8 +768,8 @@ export class BaseHalfWorldPhysics {
 			for (let index = 0; index < vertices.length; index++) {
 				vertices[index] = mesh.positions[index] * MM;
 			}
-			// Its surface's friction is its own, or its material's, or a typical surface's, said in a note (D196).
-			const friction = info.object.friction ?? baseHalfWorldMaterial(info.object.material)?.friction ?? BASEHALF_WORLD_FRICTION, bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
+			// Its surface's friction is its own, or its material's, or a typical surface's, said in a note (D196): at rest and sliding (D197).
+			const { friction, sliding } = surfaceFrictionOf(info.object), bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
 			const gripless = info.object.surface !== undefined;
 			let shape: BaseHalfPhysicsShape;
 			const primitive = primitiveOf(info.object, info.start);
@@ -717,7 +784,7 @@ export class BaseHalfWorldPhysics {
 				shape = hull > 0 && volume < CONVEX_SHARE * hull && mesh.triangles.length / 3 <= PIECES_MOST ? { kind: 'pieces', vertices, triangles: mesh.triangles } : { kind: 'hull', points: vertices };
 				this.shapeKinds.set(info.object.name, shape.kind === 'pieces' ? 'convex pieces' : 'hull');
 			}
-			return [{ shape, friction, bounce, gripless, object: info.object.name }];
+			return [{ shape, friction, sliding, bounce, gripless, object: info.object.name }];
 		};
 		const massOf = (info: IObjectInfo): IBaseHalfWorldMassProperties | undefined => {
 			const mesh = info.mesh;
@@ -778,7 +845,7 @@ export class BaseHalfWorldPhysics {
 			const principal = baseHalfWorldPrincipalInertia(together.inertia);
 			const made = this.solver.body({
 				kind,
-				shapes: shapes.map(({ shape, friction, bounce, gripless }) => ({ shape, friction, bounce, gripless })),
+				shapes: shapes.map(({ shape, friction, sliding, bounce, gripless }) => ({ shape, friction, sliding, bounce, gripless })),
 				...kind === 'dynamic' ? { mass: { mass: together.volume, centre: together.centre, inertia: principal.moments, axes: principal.axes }, gravity: gravityShare, ccd: role === 'free' } : {}
 			});
 			made.shapes.forEach((shape, index) => this.objectOfShape[shape] = shapes[index].object);
@@ -796,7 +863,7 @@ export class BaseHalfWorldPhysics {
 					if (belt) {
 						(belt.shapes as Set<number>).add(made.shapes[index]);
 					} else {
-						this.belts.push({ object: shape.object, joint: surface.joint, along: unit(turnBy(info.start, surface.along)), up: unit(turnBy(info.start, [0, 0, 1])), friction: info.object.friction ?? BASEHALF_WORLD_FRICTION, shapes: new Set([made.shapes[index]]) });
+						this.belts.push({ object: shape.object, joint: surface.joint, along: unit(turnBy(info.start, surface.along)), up: unit(turnBy(info.start, [0, 0, 1])), friction: surfaceFrictionOf(info.object), shapes: new Set([made.shapes[index]]) });
 					}
 				}
 			});
@@ -884,6 +951,10 @@ export class BaseHalfWorldPhysics {
 			const drive = driveOf.get(joint);
 			this.dofs.set(joint, { name: joint, kind: screw.kind, joint: id, body: body.id, from: parentId, axis: screw.axis, point, rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: drive?.actuator, friction: world.frictions?.get(joint) ?? 0, held: undefined });
 		}
+
+		// The pins that close loops of links, before what shares space is found: two bodies a pin joins touch each other nowhere, as
+		// two a joint joins, and two links pinned together share the space of their pin.
+		this.makePins(world);
 
 		// Each actuator's shaft: its joint's, or a rotor of its own, and the joints that follow it.
 		setup.actuators.forEach((actuator, index) => {
@@ -976,16 +1047,19 @@ export class BaseHalfWorldPhysics {
 		// The friction of each pair the file gives, in place of the mean of the two surfaces' own (D195); a belt's is the run's own.
 		for (const pair of world.pairs ?? []) {
 			const [a, b] = pair.objects;
-			this.pairFrictions.set(`${a}\n${b}`, pair.friction);
-			this.pairFrictions.set(`${b}\n${a}`, pair.friction);
+			const both = { friction: pair.friction, sliding: pair.sliding ?? pair.friction };
+			this.pairFrictions.set(`${a}\n${b}`, both);
+			this.pairFrictions.set(`${b}\n${a}`, both);
 			if (this.belts.some(belt => belt.object === a || belt.object === b) || depths.has(`${a}\n${b}`) || depths.has(`${b}\n${a}`)) {
 				continue;
 			}
 			const one = shapesByObject.get(a) ?? [], other = shapesByObject.get(b) ?? [];
 			if (one.length > 0 && other.length > 0) {
-				this.solver.pair(one, other, pair.friction);
+				this.solver.pair(one, other, both.friction, both.sliding);
 			}
 		}
+		this.makeSprings(world);
+		this.chainSubsteps();
 		this.moving = world.objects.map(object => object.name).filter(name => {
 			const role = this.roles.get(name);
 			return role === 'jointed' || role === 'free' || role === 'placed' || this.ghosts.some(ghost => ghost.object === name);
@@ -993,6 +1067,192 @@ export class BaseHalfWorldPhysics {
 		for (const body of this.bodies) {
 			this.poses.set(body.id, this.solver.pose(body.id));
 		}
+	}
+
+	/** The two bodies of a pin's or a spring's objects, or a note of why it joins nothing. */
+	private bodiesOf(objects: readonly [string, string], what: string): readonly [IBody, IBody] | undefined {
+		const [a, b] = objects.map(name => this.bodyOfObject.get(name));
+		const none = objects.find((_, index) => !(index === 0 ? a : b));
+		if (none !== undefined || !a || !b) {
+			this.notes.push({ object: none ?? objects[0], message: `${what} joins ${none}, which is no body of the run, and joins nothing.` });
+			return undefined;
+		}
+		if (a === b) {
+			this.notes.push({ object: objects[0], message: `${what} joins ${objects[0]} and ${objects[1]}, which are one body, and joins nothing.` });
+			return undefined;
+		}
+		if (a.role === 'fixed' && b.role === 'fixed') {
+			this.notes.push({ object: objects[0], message: `${what} joins ${objects[0]} and ${objects[1]}, which both stand, and moves nothing.` });
+			return undefined;
+		}
+		return [a, b];
+	}
+
+	/**
+	 * The pins of the world (docs/specs/world-physics.md, "Pins", D197): each
+	 * a hinge of the solver between the bodies of its two objects, where they
+	 * stand at the start, as the pin that closes a loop of links.
+	 */
+	private makePins(world: IBaseHalfWorld): void {
+		for (const pin of world.pins ?? []) {
+			const both = this.bodiesOf(pin.objects, `The pin at ${pin.path}`);
+			if (!both) {
+				continue;
+			}
+			const [from, body] = both[1].role === 'fixed' ? [both[1], both[0]] : both;
+			const fromId = from.role === 'fixed' ? undefined : from.id;
+			this.solver.joint({ kind: 'hinge', from: fromId, body: body.id, at: scaled(pin.at, MM), axis: pin.axis });
+			this.pins.push({ from: fromId, body: body.id });
+		}
+	}
+
+	/**
+	 * The springs of the world (docs/specs/world-physics.md, "Springs", D197):
+	 * each a spring of the solver between the bodies of its two objects, from
+	 * its point on the first to its point on the second, in the solver's
+	 * units: newtons a metre, metres, newton-seconds a metre.
+	 */
+	private makeSprings(world: IBaseHalfWorld): void {
+		for (const spring of world.springs ?? []) {
+			const both = this.bodiesOf(spring.objects, `The spring at ${spring.path}`);
+			if (!both) {
+				continue;
+			}
+			// The solver's spring has a body at its second end; its first may be the world itself.
+			const [from, fromAt, body, bodyAt] = both[1].role === 'fixed' ? [both[1], spring.to, both[0], spring.from] : [both[0], spring.from, both[1], spring.to];
+			const id = this.solver.spring({ from: from.role === 'fixed' ? undefined : from.id, body: body.id, fromAt: scaled(fromAt, MM), bodyAt: scaled(bodyAt, MM), rate: spring.rate / MM, length: spring.length * MM, damping: spring.damping / MM });
+			this.springIds.push({ name: spring.path, id });
+			// A spring that rings faster than the run's step follows, on the mass it moves between its two bodies, is said: its
+			// swing is followed roughly from some 150 Hz and grows from some 300 (docs/specs/world-physics.md, "Springs").
+			const masses = [from, body].filter(each => each.role !== 'fixed' && each.mass > 0).map(each => each.mass);
+			const moved = masses.length === 2 ? masses[0] * masses[1] / (masses[0] + masses[1]) : masses[0];
+			const ringing = moved > 0 ? Math.sqrt(spring.rate / MM / moved) : 0;
+			if (ringing * BASEHALF_WORLD_PHYSICS_STEP > SPRING_RINGS_MOST) {
+				this.notes.push({ object: spring.objects[0], message: `The spring at ${spring.path} rings at ${Number((ringing / (2 * Math.PI)).toPrecision(3))} Hz on the ${Number((moved * 1000).toPrecision(3))} g it moves, faster than the run's step of a millisecond follows a spring, some 150 Hz: its swing is followed roughly, and above some 300 Hz it grows. A part as stiff as that is a joint.` });
+			}
+		}
+	}
+
+	/**
+	 * The substeps of each chain of hinges (docs/specs/world-physics.md,
+	 * "Chains", D197). The solver keeps a joint by pushing its bodies back
+	 * together after each substep, where a body that swings moved along the
+	 * line of its speed, off its circle: the push takes energy, a share of the
+	 * square of how far the body turned in the substep. A single hinge loses
+	 * little of it; a chain, whose links throw their energy back and forth,
+	 * lost 12% of it in 10 s at the world's four substeps. So the bodies that
+	 * joints and pins join, where two or more hinges are among them, take as
+	 * many substeps as turn their fastest swing by no more than
+	 * `CHAIN_SWING_A_SUBSTEP`: of each hinge, the swing under gravity of all
+	 * that hangs from it, as a pendulum, √(M g d / I). Only their island takes
+	 * them.
+	 */
+	private chainSubsteps(): void {
+		const moving = new Map(this.bodies.filter(body => body.role === 'jointed' || body.role === 'free').map(body => [body.id, body]));
+		const parent = new Map<number, number>();
+		const root = (id: number): number => {
+			let at = id;
+			while (parent.has(at) && parent.get(at) !== at) {
+				at = parent.get(at)!;
+			}
+			return at;
+		};
+		const join = (a: number, b: number) => {
+			const ra = root(a), rb = root(b);
+			if (ra !== rb) {
+				parent.set(Math.max(ra, rb), Math.min(ra, rb));
+			}
+		};
+		const children = new Map<number, number[]>();
+		for (const dof of this.dofs.values()) {
+			if (dof.kind !== 'rotor' && dof.from !== undefined && moving.has(dof.from)) {
+				join(dof.body, dof.from);
+				children.set(dof.from, [...children.get(dof.from) ?? [], dof.body]);
+			}
+		}
+		for (const pin of this.pins) {
+			if (pin.from !== undefined && moving.has(pin.from)) {
+				join(pin.body, pin.from);
+			}
+		}
+		// How fast each hinge swings under gravity, with all that hangs from it, as a pendulum.
+		const g = scaled(this.gravity, MM);
+		const swingOf = (dof: IDof): number => {
+			const below: IBody[] = [];
+			const visit = (id: number) => {
+				const body = moving.get(id);
+				if (body && !below.includes(body)) {
+					below.push(body);
+					(children.get(id) ?? []).forEach(visit);
+				}
+			};
+			visit(dof.body);
+			const mass = below.reduce((sum, body) => sum + body.mass, 0);
+			if (!(mass > 0)) {
+				return 0;
+			}
+			const centre = scaled(below.reduce<[number, number, number]>((sum, body) => [sum[0] + body.centre[0] * body.mass, sum[1] + body.centre[1] * body.mass, sum[2] + body.centre[2] * body.mass], [0, 0, 0]), 1 / mass);
+			const reach = Math.hypot(...cross(minus(centre, dof.point), dof.axis)) * MM;
+			const inertia = below.reduce((sum, body) => sum + this.momentAbout(body, dof.point, dof.axis), 0);
+			const across = minus(g, scaled(dof.axis, dot(g, dof.axis)));
+			return inertia > 0 ? Math.sqrt(mass * Math.hypot(...across) * reach / inertia) : 0;
+		};
+		const groups = new Map<number, { hinges: number; swing: number }>();
+		for (const dof of this.dofs.values()) {
+			if (dof.kind !== 'hinge' || !moving.has(dof.body)) {
+				continue;
+			}
+			const group = groups.get(root(dof.body)) ?? { hinges: 0, swing: 0 };
+			group.hinges++;
+			group.swing = Math.max(group.swing, swingOf(dof));
+			groups.set(root(dof.body), group);
+		}
+		for (const pin of this.pins) {
+			const group = groups.get(root(pin.body));
+			if (group) {
+				group.hinges++;
+			}
+		}
+		for (const [top, group] of groups) {
+			if (group.hinges < 2) {
+				continue;
+			}
+			const substeps = baseHalfWorldChainSubsteps(group.swing);
+			if (substeps > SUBSTEPS) {
+				for (const id of moving.keys()) {
+					if (root(id) === top) {
+						this.solver.substeps(id, substeps);
+						this.chainSteps.set(id, substeps);
+					}
+				}
+			}
+		}
+	}
+
+	/** A body's moment of inertia about a line, through a point along a direction, in kg·m^2: its own about its centre and its mass's at its reach. */
+	private momentAbout(body: IBody, point: BaseHalfWorldVec3, axis: BaseHalfWorldVec3): number {
+		const reach = Math.hypot(...cross(minus(body.centre, point), axis)) * MM;
+		const frame = matrixOfPose([0, 0, 0], body.axes);
+		let own = 0;
+		for (let index = 0; index < 3; index++) {
+			const along = frame[index] * axis[0] + frame[4 + index] * axis[1] + frame[8 + index] * axis[2];
+			own += body.moments[index] * along * along;
+		}
+		return own + body.mass * reach * reach;
+	}
+
+	/** The substeps of the solver an object's body takes: the world's, or its chain's (D197). */
+	substepsOf(object: string): number {
+		const body = this.bodyOfObject.get(object);
+		return (body && this.chainSteps.get(body.id)) ?? SUBSTEPS;
+	}
+
+	/** Each spring of the world now, by its place in the file: its length in millimetres and the force it pulls its two ends together with, in newtons. */
+	springs(): readonly { readonly name: string; readonly length: number; readonly force: number }[] {
+		return this.springIds.map(({ name, id }) => {
+			const state = this.solver.springState(id);
+			return { name, length: state.length / MM, force: state.force };
+		});
 	}
 
 	/** What an object is by its file alone: fixed, moved by its joints, free, or placed. */
@@ -1157,9 +1417,10 @@ export class BaseHalfWorldPhysics {
 			const normal = contact.normal;
 			const tangential = minus(relative, scaled(normal, dot(relative, normal)));
 			const slip = Math.hypot(tangential[0], tangential[1], tangential[2]);
-			const objectFriction = this.world.objects.find(each => each.name === object)?.friction ?? BASEHALF_WORLD_FRICTION;
-			const mu = this.pairFrictions.get(`${belt.object}\n${object}`) ?? (belt.friction + objectFriction) / 2;
-			const most = mu * contact.force;
+			// At most its friction at rest while it holds, and its friction while it slides once it slips (D197).
+			const objectFriction = surfaceFrictionOf(this.world.objects.find(each => each.name === object));
+			const mu = this.pairFrictions.get(`${belt.object}\n${object}`) ?? { friction: (belt.friction.friction + objectFriction.friction) / 2, sliding: (belt.friction.sliding + objectFriction.sliding) / 2 };
+			const most = mu.friction * contact.force;
 			// The body as it stands: where its centre is, and its inertia turned with it, by which a push at the patch moves the patch.
 			const pose = this.solver.pose(body.id);
 			const turnNow = matrixOfPose([0, 0, 0], pose.turn);
@@ -1182,7 +1443,8 @@ export class BaseHalfWorldPhysics {
 				const way = scaled(tangential, 1 / slip);
 				const lever = cross(reach, way);
 				const share = 1 / (1 / body.mass + inverseInertia(lever));
-				const size = Math.min(most, share * slip / dt);
+				const needed = share * slip / dt;
+				const size = needed <= most ? needed : mu.sliding * contact.force;
 				force = scaled(way, -size);
 			}
 			// And the patch's turn about its line, held by the friction over the patch's reach.

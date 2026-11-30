@@ -70,19 +70,20 @@ suite('BaseHalf worlds: materials and the mass of a part\'s body (D196)', functi
 		assert.match(unknown.errors![0].message, /^"material" is what the object is made of: one of "PLA", "PETG", "nylon", "aluminium", "steel", "stainless steel", "brass", "wood", "rubber", "glass"/);
 	});
 
-	test('a block of steel on a plate of steel holds below the angle whose tangent is steel\'s 0.42, and slides above it as Coulomb\'s law gives', async () => {
-		// atan(0.42) = 22.8 degrees. Below it the block stays; above it, it slides down the plate, which falls along its -y as the plate
-		// is turned about x, at g (sin a - 0.42 cos a): in 0.4 s, 47.8 mm at 26 degrees and 106.9 mm at 30. Measured on 2026-11-30: 0.01 mm
-		// at 22 degrees, 48.13 mm at 26, and 107.32 mm at 30, within 1% of the law.
+	test('a block of steel on a plate of steel holds below the angle whose tangent is steel\'s static 0.65, and slides above it with its dynamic 0.42 (D197)', async () => {
+		// atan(0.65) = 33.0 degrees. Below it the block, let go resting on the plate, stays; above it, it slides down the plate, which
+		// falls along its -y as the plate is turned about x, at g (sin a - 0.42 cos a): in 0.4 s from rest, 194.6 mm at 36 degrees and
+		// 252.0 mm at 40, on a plate long enough for it.
+		const long = (tilt: number) => ({ name: 'plate', rotate: [tilt, 0, 0], material: 'steel', steps: [{ name: 'slab', do: 'box', from: [-100, -400, -10], to: [100, 100, 0] }] });
 		const slid = async (tilt: number) => {
-			const report = await run(`slope-${tilt}.world.json`, { world: 1, objects: [plate(tilt, 'steel'), cube({ material: 'steel', rotate: [tilt, 0, 0], at: [0, 0, 0.01] })] }, { for: 0.4 });
+			const report = await run(`slope-${tilt}.world.json`, { world: 1, objects: [long(tilt), cube({ material: 'steel', rotate: [tilt, 0, 0], at: [0, 0, 0] })] }, { for: 0.4 });
 			const cubeReport = report.objects!['cube'];
 			return Math.hypot(cubeReport.end[0] - cubeReport.start[0], cubeReport.end[1] - cubeReport.start[1], cubeReport.end[2] - cubeReport.start[2]);
 		};
 		const law = (tilt: number) => 0.5 * 9.81 * (Math.sin(tilt * Math.PI / 180) - 0.42 * Math.cos(tilt * Math.PI / 180)) * 0.4 * 0.4 * 1000;
-		const held = await slid(22);
+		const held = await slid(32);
 		assert.ok(held < 0.1, `held ${held}`);
-		for (const tilt of [26, 30]) {
+		for (const tilt of [36, 40]) {
 			const distance = await slid(tilt);
 			assert.ok(Math.abs(distance - law(tilt)) <= 0.03 * law(tilt), `at ${tilt} degrees it slid ${distance} mm, where the law gives ${law(tilt)}`);
 		}

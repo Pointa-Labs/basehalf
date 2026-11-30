@@ -52,7 +52,9 @@ and D196: a part's figures are its own or plainly none, from a part file
 written from its data sheet or from its board, the typical figures of its
 kind said in the report as assumed, its ratings held to its own figures
 alone, a regulator's dropout as a line of its current, and the laws the run
-keeps, each with its test)
+keeps, each with its test; and D197: power in is power out and the losses,
+each part's power counted by its elements, and a sensor's output fed by its
+own supply)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -68,7 +70,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30),
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
 [D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30),
-[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30)
+[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
+[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -893,6 +896,12 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
 - **In the circuit.** While its `VCC` and its `GND` have power, it draws its
   `amps`, and each output is the voltage its curve gives for what it reads,
   over its `GND`, through its `ohms`; without power its outputs are open.
+  Its output stage is fed by its own supply (D197): what an output gives
+  its load comes in at its `VCC`, the output held below its `VCC` by its
+  supply less what its curve gives, which is what the curve gives over its
+  `GND` while its supply is what it is made for. An output held over its
+  `GND` alone gave its load a power that no supply gave, 0.39 mW into 10 kΩ
+  at 2 V.
   Its outputs carry a level weakly from its supply and its ground, as a
   potentiometer's wiper does. A pin of the chip measures them
   ([what the chip measures](#what-the-chip-measures)).
@@ -1988,6 +1997,21 @@ the way round it is put in.
 - Not modelled: the current a source offers on CC, D+ and D−, a board that
   is itself the source, and a cable whose plug is on the board.
 
+### Power in is power out
+
+What each part of a state at rest takes is counted by all its elements
+(D197), from their voltages and currents in the solve: what a supply gives
+from its cells or its source; what a motor delivers to its shaft, its
+turning's voltage times the current that drives it against it; and what
+turns into heat and light in each part, a resistance's current squared
+times it, a light's or a diode's voltage times its current, a regulator's
+input less its output, a supply's and a winding's own resistance, a sensor's
+output stage. What the supplies give is what every part delivers and loses,
+by Kirchhoff's two laws, and no part but a supply gives power: a sensor's
+output stage is fed by its own supply ([an analog sensor](#an-analog-sensor)).
+The run counts it for each state; the report's `watts` stay what a part
+turns into heat where it heats.
+
 ### What the report says of the currents
 
 The report of a run whose board has a supply has `currents`:
@@ -2772,7 +2796,7 @@ A row not yet kept is the next round's work, before any new part model
 | A winding's freewheel decay | a winding whose bridge lets go, through its diodes | its current falling by its time constant toward the supply and two drops, to zero | `basehalfBoardChipFigures.test.ts` (a bridge at 90% that coasts on its diodes) | partly: a diode's drop is one voltage, not its curve |
 | An LDO's dropout | a regulator whose input is too low | a drop in proportion to the current (0.42 ohms) and one near one voltage at every current (1.1 V at 88 and 518 mA), worked by hand, to three figures | `basehalfBoardPartFile.test.ts`; `basehalfBoardDc.test.ts` | kept |
 | A diode's curve | a diode forward, and nothing back | 5 V through a 1N4001's curve and 100 ohms, worked by hand, within 0.01 V | `basehalfBoardPowerOverTime.test.ts` (a diode drops its forward voltage on its curve) | kept |
-| Power in is power out and the losses | each state at rest | the power the supplies give against the sum each part takes, to a millionth | none yet: the solve keeps it, and no test of its own sums it | not yet |
+| Power in is power out and the losses | each state at rest | what the supplies give against what every part delivers and loses, each part by all its elements, to a millionth; no part but a supply gives | `basehalfBoardPowerBalance.test.ts` (a supply with its own resistance, a regulator, a chip, a light, a bridge and a turning motor, a MOSFET and its load, a pressed button, a potentiometer, and a sensor and its load): measured within 3e-9 of the supply's 4.18 W, as the solve works a voltage out to a thousand-millionth of a volt | kept: a sensor's output, held over its ground alone, gave power from nothing, and is fed by its own supply (D197) |
 | A body's energy balance and Newton's cooling | a body's one temperature, heated and losing to the air | T(t) = T∞ + (T0 − T∞) e^(−tG/C) at each sample, to a hundredth of a degree; the energy a heater gives is its power times its time on | `basehalfBoardHeat.test.ts` (a body heated from the air follows its closed form) | kept |
 
 ## Limits
@@ -3786,8 +3810,12 @@ A row not yet kept is the next round's work, before any new part model
 
 - (D196) The laws not yet kept, before any new part model, in the order of
   [the laws it keeps](#the-laws-it-keeps): a capacitor that charges within
-  a state, an RC time constant; a test of its own that power in is power out
-  and the losses; a winding's freewheel through its diodes' curve.
+  a state, an RC time constant; a winding's freewheel through its diodes'
+  curve. Power in is power out and the losses is kept (D197).
+- (D197) A part's own draw that its model has no element for is no power of
+  the run: a bridge draws no current of its own from its `VM` in its model,
+  only what its switches pass, so what a supply gives there is short of the
+  real part's by its own current.
 - (D196) Some typical figures are round figures read from no data sheet: a
   typical small DC gear motor's winding, speed, and currents; a step
   driver's draw and the speed at which a stepper's torque falls to none; a

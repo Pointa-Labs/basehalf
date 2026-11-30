@@ -10,10 +10,15 @@ a stall that is driven and held, senses that set a board's analog sensors,
 and the report by each body's centre and turn; D196: the laws the physics
 keeps, each with its test, materials with their densities and frictions
 from published tables, the body of a board's part weighing that part's
-mass, and the plan of the laws and mechanisms not yet kept)
+mass, and the plan of the laws and mechanisms not yet kept; D197: Newton
+and Euler for free bodies and a gyroscope, rolling, Coulomb's two
+coefficients, a chain's energy and joints that do not drift, a loop of links
+closed by a pin, and a spring by Hooke, each proved against its closed form,
+with what the solver keeps of each and why)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
-[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30)
+[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
+[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -36,7 +41,8 @@ carriage stops at a block because the block is there.
 no field that turns it on: a world that runs is this. A world file says
 what its bodies are where the plain default is not what it means: a part
 that lies loose (`"moves": "free"`), what it weighs (`mass`), its surface
-(`friction`, `bounce`), and a belt (`surface`). The earlier rules that the
+(`friction`, `bounce`), a belt (`surface`), a pin that closes a loop of links
+(`pins`), and a spring (`springs`, D197). The earlier rules that the
 physics replaces are gone: a drive that slips is a box on a belt that friction
 cannot hold, a stall at a joint's end is the force of the end, and a stepper
 loses its steps where the load is greater than its torque.
@@ -75,16 +81,24 @@ and contact.
 - The report says where free bodies went, what came to touch what, and what
   stalled by its load; the view draws each body where the physics has it,
   every frame.
+- (D197) Each mechanical law the physics keeps is proved against its closed
+  form by a test of its own: Newton and Euler for free bodies and a body on
+  a pivot, rolling, Coulomb's two coefficients, a chain's energy and joints
+  that do not drift, a loop of links, and a spring; and where the solver
+  keeps a law only so far, its limit is measured and written down.
 
 ## Non-goals
 
 Meant, each with its own part of this specification first:
 
-- Bodies that bend: a belt's stretch, a spring that is a part, a cable.
+- Bodies that bend: a belt's stretch, a cable. A spring is a part of the
+  world between two bodies ([springs](#springs), D197), not a body that bends.
 - Two joints held by a ratio both ways where both carry moving parts (a
-  gantry on two screws of two motors, two fingers of a gripper), a chain of
-  joints in reduced coordinates, a joint of two or three axes (a ball joint),
-  and loops of links (a four-bar linkage).
+  gantry on two screws of two motors, two fingers of a gripper), and a joint
+  of two or three axes (a ball joint). A chain of joints is solved as the
+  bodies and joints it is, with the substeps its swing needs
+  ([chains](#chains), D197), and a loop of links closes by a pin
+  ([pins](#pins), D197).
 - A gripper that holds a part by suction or a magnet.
 - Sensor chips on a bus (an I2C accelerometer, a time-of-flight distance
   sensor): a sense is read now through an analog part.
@@ -105,7 +119,8 @@ Never meant:
 - **The step** is the run's millisecond (world-running.md, "The run"): the
   physics is stepped once at the end of each step of a millisecond, after
   every board ran to it, with fixed steps only. Rapier's solver takes four
-  substeps of it.
+  substeps of it, and the island of a chain of hinges as many more as its
+  swing needs ([chains](#chains), D197).
 - **Gravity** is the world's `gravity`, in millimetres per second squared,
   `[0, 0, -9810]` unless given: `z` is up (worlds.md, "Terms").
   `"gravity": [0, 0, 0]` runs a world without it.
@@ -202,32 +217,32 @@ density and its surface's friction are the material's, physical constants
 read from published sources on 2026-11-30, each in the table with its
 source. An object's own `density`, `mass`, and `friction` take their place.
 
-| Material | Density, g/cm³ | From | Friction | From |
-| --- | --- | --- | --- | --- |
-| `PLA` | 1.24 | NatureWorks, Ingeo 3D850 technical data sheet (NW3D850_090716V1), p. 1, by ASTM D792 | none read | |
-| `PETG` | 1.27 | Eastman, Eastar copolyester 6763 product data sheet (2021-02-18), by ISO 1183 | none read | |
-| `nylon` | 1.13 | BASF, Ultramid B3S (a PA6) processing data sheet (09/2026), p. 2, by ISO 1183 | 0.4 | nylon on steel, 0.4 sticking |
-| `aluminium` | 2.7 | USDA Forest Products Laboratory, Wood Handbook FPL-GTR-282 (2021), ch. 4, p. 4-11 | 0.47 | aluminium on mild steel, 0.61 sticking and 0.47 sliding |
-| `steel` | 7.8 | Wood Handbook, the same page | 0.42 | steel on steel, 0.5 to 0.8 sticking and 0.42 sliding |
-| `stainless steel` | 8.03 | Cleveland-Cliffs, 304/304L product data bulletin (May 2021), p. 4 | 0.42 | the table's steel on steel, taken by a stainless steel as a steel |
-| `brass` | 8.53 | Aurubis, CuZn30 (C26000) material data sheet (EN_2026_01), p. 1 | 0.44 | brass on steel, 0.51 sticking and 0.44 sliding |
-| `wood` | 0.717 | Wood Handbook, ch. 4, Table 4-6a: beech at 12% moisture | 0.4 | wood on metal, 0.2 to 0.6 sticking |
-| `rubber` | 0.93 | TSE Industries, Natural Rubber Material Properties: a typical compound | none read against steel | |
-| `glass` | 2.5 | AGC, Planibel technical data sheet (11/2024), p. 4, section 3.2: soda-lime glass at 18 °C | 0.6 | glass on metal, 0.5 to 0.7 sticking |
+| Material | Density, g/cm³ | From | Friction at rest | Sliding | From |
+| --- | --- | --- | --- | --- | --- |
+| `PLA` | 1.24 | NatureWorks, Ingeo 3D850 technical data sheet (NW3D850_090716V1), p. 1, by ASTM D792 | none read | | |
+| `PETG` | 1.27 | Eastman, Eastar copolyester 6763 product data sheet (2021-02-18), by ISO 1183 | none read | | |
+| `nylon` | 1.13 | BASF, Ultramid B3S (a PA6) processing data sheet (09/2026), p. 2, by ISO 1183 | 0.4 | 0.4 | nylon on steel, 0.4, no sliding figure |
+| `aluminium` | 2.7 | USDA Forest Products Laboratory, Wood Handbook FPL-GTR-282 (2021), ch. 4, p. 4-11 | 0.61 | 0.47 | aluminium on mild steel, 0.61 static and 0.47 sliding |
+| `steel` | 7.8 | Wood Handbook, the same page | 0.65 | 0.42 | steel on steel, 0.5 to 0.8 static and 0.42 sliding |
+| `stainless steel` | 8.03 | Cleveland-Cliffs, 304/304L product data bulletin (May 2021), p. 4 | 0.65 | 0.42 | the table's steel on steel, taken by a stainless steel as a steel |
+| `brass` | 8.53 | Aurubis, CuZn30 (C26000) material data sheet (EN_2026_01), p. 1 | 0.51 | 0.44 | brass on steel, 0.51 static and 0.44 sliding |
+| `wood` | 0.717 | Wood Handbook, ch. 4, Table 4-6a: beech at 12% moisture | 0.4 | 0.4 | wood on clean metal, 0.2 to 0.6 static, no sliding figure |
+| `rubber` | 0.93 | TSE Industries, Natural Rubber Material Properties: a typical compound | none read against steel | | |
+| `glass` | 2.5 | AGC, Planibel technical data sheet (11/2024), p. 4, section 3.2: soda-lime glass at 18 °C | 0.6 | 0.6 | glass on metal, 0.5 to 0.7 static, no sliding figure |
 
-- **Friction** is a material's coefficient of dry friction against steel,
+- **Friction** is a material's coefficients of dry friction against steel,
   the counterface the tables give most, from The Engineering ToolBox's table
-  "Friction - Coefficients for Common Materials and Surfaces": the sliding
-  one where the table gives it, else the sticking one, the middle of a
-  range. Until a contact has a coefficient for sticking and one for sliding
-  ([the laws it keeps](#the-laws-it-keeps)), the engine has one, so a
-  material gives one. A material no table read gives against steel (PLA,
-  PETG, rubber) gives none: its surface takes the typical 0.5, which the
-  report's `notes` say. Two surfaces meet with the mean of their two, as
-  before; a pair the tables give by name, as rubber on rubber (1.16
-  sticking), glass on glass (0.9 to 1.0 sticking, 0.4 sliding), aluminium on
-  aluminium (1.05 to 1.35 sticking, 0.4 sliding), or nylon on nylon (0.15 to
-  0.25 sticking), is given its own with `pairs`.
+  "Friction - Coefficients for Common Materials and Surfaces", read again on
+  2026-11-30 for D197: at rest, its static one, the middle of a range; while
+  it slides, its sliding one where the table gives it, else the one
+  coefficient for both (nylon, wood, and glass, whose rows give one figure).
+  A material no table read gives against steel (PLA, PETG, rubber) gives
+  none: its surface takes the typical 0.5 for both, which the report's
+  `notes` say. Two surfaces meet with the mean of their two, each
+  coefficient alike; a pair the tables give by name, as rubber on rubber
+  (1.16 static), glass on glass (0.9 to 1.0 static, 0.4 sliding), aluminium
+  on aluminium (1.05 to 1.35 static, 0.4 sliding), or nylon on nylon (0.15
+  to 0.25 static), is given its own with `pairs`.
 - `material` is one of the names of the table; another is an error of the
   file at the field, which names those there are. ABS, acrylic, and FR4,
   whose densities were not read from a maker's data sheet in this round, are
@@ -236,10 +251,13 @@ source. An object's own `density`, `mass`, and `friction` take their place.
 
 ### Surfaces
 
-- `friction` is the coefficient of friction of the object's surface: its
-  own, or its material's, or a typical 0.5: the same for sticking and for
-  sliding (Rapier holds one coefficient). Two surfaces in contact have the
-  mean of their two.
+- `friction` is the friction of the object's surface (D197): one number, a
+  coefficient for sticking and sliding alike, or two, `{ "static": 0.61,
+  "dynamic": 0.47 }`, the first at rest and the second while it slides, not
+  above the first; its own, or its material's, or a typical 0.5. Two
+  surfaces in contact have the mean of their two, each coefficient alike.
+  How the run keeps two coefficients is [Coulomb's two
+  coefficients](#coulombs-two-coefficients).
 - `bounce` is the share of its speed that a body keeps along the line of an
   impact, 0 unless given (restitution). Two surfaces have the mean of their
   two.
@@ -258,13 +276,46 @@ source. An object's own `density`, `mass`, and `friction` take their place.
   two surfaces':
 
   ```json
-  "pairs": [{ "objects": ["box", "endStop"], "friction": 0 }]
+  "pairs": [{ "objects": ["box", "endStop"], "friction": 0 }, { "objects": ["cube", "plate"], "friction": { "static": 0.6, "dynamic": 0.4 } }]
   ```
 
-  Each names two objects of the world, once; the friction is 0 or more. A
-  belt's is the run's friction toward its surface's speed, with the pair's
-  coefficient. A pair that names an object twice, one the world does not
-  have, or a pair given twice is an error of the file at its place.
+  Each names two objects of the world, once; the friction is 0 or more, one
+  coefficient or two as an object's (D197). A belt's is the run's friction
+  toward its surface's speed, with the pair's coefficients. A pair that
+  names an object twice, one the world does not have, or a pair given twice
+  is an error of the file at its place.
+
+### Coulomb's two coefficients
+
+A contact sticks with its static coefficient and slides with its dynamic
+one (D197). Rapier holds one coefficient for a contact, so:
+
+- **The solver holds the static one.** Each shape's friction in Rapier is
+  its static coefficient: a contact sticks while the force that holds it is
+  within the static coefficient times how hard it is pressed, as Rapier's
+  own friction holds it.
+- **The run gives back the difference while it slides.** After each step,
+  for each contact whose two surfaces slide with less than they stick with,
+  the run takes how fast its two bodies slip past each other at the
+  contact's point, along its surface; while they slip, it gives the next
+  step a force along the slip, equal and opposite on the two bodies, of the
+  difference of the two coefficients times the force they press with: what
+  the solver's friction holds beyond the dynamic one. It gives no more than
+  what would stop the slip in a step, by the mass the contact's point has
+  along the slip, so that a contact that comes to rest sticks again.
+- **It breaks loose after a slip of 0.01 mm.** A real dry contact slips some
+  micrometres before it slides (its pre-sliding slip), and Rapier lets a
+  contact it has just made slip a micrometre or two while it settles, which
+  is no sliding: a contact slides with its dynamic coefficient once it has
+  slipped 0.01 mm since it last stood, slipping slower than 0.01 mm/s.
+- So a block at rest on a slope holds below the angle whose tangent is its
+  static coefficient; above it, it slides with its dynamic one; and a block
+  that slides on a slope steeper than the angle of its dynamic coefficient
+  slides on, as a real one does: one let go a little above such a slope
+  lands sliding.
+- A belt's own friction is the run's (below): it holds what lies on it with
+  the static coefficient times how hard it is pressed, and once that cannot
+  hold it, it carries it with the dynamic one.
 
 ### A belt
 
@@ -281,8 +332,9 @@ An object may be a belt: its body stands fixed, and its surface moves.
 - `along` is the direction its top runs in, in the object's own coordinates:
   a forward move of the joint moves the surface along it.
 - What lies on the belt is carried by friction toward the surface's speed,
-  at most the mean friction of the two surfaces (or their pair's) times the
-  force it presses with: a box rides the belt, and slips beneath where an
+  at most the mean static friction of the two surfaces (or their pair's)
+  times the force it presses with, and with the mean dynamic one once that
+  cannot hold it (D197): a box rides the belt, and slips beneath where an
   end stop or a pusher holds it. The force that carries it is the belt's
   load, which its motor feels, in the same step.
 - **Only its top carries** (D195): a body that touches the belt where the
@@ -346,6 +398,117 @@ against each other: a **slide** along a line, or a **hinge** about a line.
   much as is needed, up to that much. 0 unless given.
 - A joint that no drive moves moves as the forces on it move it: a lid falls
   shut, a pendulum swings, a knob stays where its friction holds it.
+
+### Pins
+
+A pin (D197) joins two objects about a line where the joints their placements
+name do not join them: the pin that closes a loop of links, as a four-bar
+linkage's coupler to its rocker.
+
+```json
+"pins": [{ "objects": ["coupler", "rocker"], "at": [117.5, 0, -68.9], "axis": "y" }]
+```
+
+- `objects` names two objects of the world's own file, each once; `at` is a
+  point of the pin's line and `axis` its direction (a letter, or three
+  numbers), in the world where the objects stand at the start: the
+  parameters' values must put the two where the pin joins them.
+- In the run a pin is a hinge of the solver between the bodies of its two
+  objects, as a joint is, made where they stand at the start. It has no
+  parameter of its own: how far it turns follows from the joints of its
+  loop, which the report gives. Two bodies a pin joins touch each other
+  nowhere, as two a joint joins, and two links pinned together share the
+  space of their pin without a note.
+- A pin of an object that is no body of the run (it touches nothing, or has
+  no solid), of two objects of one body, or of two that both stand joins
+  nothing, and the report's `notes` say so.
+- An error of the file, each at its place: `objects` that are not two of the
+  file's, the same object twice, an `axis` of no direction, a field a pin
+  does not have.
+
+### Springs
+
+A spring (D197) is a part of the world between two bodies: what exists of
+it, its rate, its free length, and its own damping, never a force to apply.
+
+```json
+"springs": [{ "objects": ["frame", "carriage"], "from": [-50, 0, 0], "to": [10, 0, 0], "rate": 0.04, "length": 50, "damping": 0 }]
+```
+
+- `objects` names its two objects; `from` is its end on the first and `to`
+  its end on the second, in the world's millimetres where the objects stand
+  at the start. Each end moves with its object's body; an end on an object
+  that stands is a point of the world.
+- `rate` is its rate in newtons a millimetre, larger than 0; `length` its
+  free length in millimetres, 0 or more, which a file gives, as a spring's
+  maker does; `damping` its own damping in newton-seconds a millimetre, 0
+  unless given.
+- **Hooke's law.** It pulls its two ends together with its rate times how
+  much longer than its free length it is, and pushes them apart while it is
+  shorter, along the line between them, equal and opposite on the two
+  bodies, and its damping adds its damping times how fast it grows.
+- **How the run gives it.** The run gives a spring's force once a step and
+  holds it through the step's substeps, in which a body's speed changes
+  before its place does: over a step of n substeps, a body's place moves by
+  its speed and (n + 1) / 2n of what the force adds to it. A force taken
+  where the ends stand at the step's start would put more into the spring
+  than it takes back, and its energy would grow by some 16% a second at
+  3 Hz; taken
+  where each end will be (n − 1) / 2n of the step on, the step keeps the
+  area of the spring's motion, and so its energy, as a mass on a spring
+  without a solver keeps it. Measured on a mass of 100 g on 40 N/m: its
+  period within 0.002% of 2π √(m / k), and its swing after 10 s within 0.01%
+  of where it started. Rapier's own spring joint, which its solver takes as
+  a soft constraint, lost 63% of the energy of the same swing in 10 s.
+- **How stiff it may be.** The run's step follows a spring that rings below
+  some 150 Hz well: its rate over the mass it moves, √(k / m), below a
+  radian a millisecond, the mass the reduced mass of its two bodies where
+  both move; up to some 300 Hz roughly, and above, its swing grows. A spring
+  that rings above 150 Hz is said in the report's `notes`, with its
+  frequency and the mass it moves: a part as stiff as that is a joint.
+- A spring of an object that is no body of the run, of two objects of one
+  body, or of two that both stand moves nothing, and the report's `notes`
+  say so. An error of the file, each at its place: `objects` that are not
+  two of the file's, a `rate` that is not above 0, a `length` or a
+  `damping` below 0, a field a spring does not have, and a `length`
+  left out.
+
+### Chains
+
+A chain of hinges (D197) is the bodies that joints and pins join, where two
+or more hinges are among them: an arm, a double pendulum, a gyroscope's
+gimbal, a loop of links.
+
+- **Its joints are the solver's impulse joints,** each a hinge or a slide
+  that the solver holds by pushing its two bodies back together in each
+  substep. Rapier's multibody joints, which hold a chain in reduced
+  coordinates, are not used: in rapier.js 0.20 each hinge of one has a
+  damping of 0.1 N·m·s a radian that nothing in its JavaScript changes,
+  measured on pendulums of 0.04 to 4 kg·m² as the same 0.1000 (a pendulum
+  of 0.2 m and 0.1 kg is damped 4.4 times critically, and creeps down to
+  hang without a swing), and its JavaScript gives a multibody joint no
+  motor and no limit of a hinge.
+- **It takes the substeps its swing needs.** A body that swings moves along
+  the line of its speed in a substep, off its circle, and the solver's push
+  back onto it takes energy, in proportion to the square of how far the body
+  turned in the substep; the solver's single precision gives a turning body
+  some 1e-7 of its speed in each substep ([limits](#limits)), more the more
+  substeps there are. Measured on double pendulums of rods of 100, 200, and
+  500 mm, the two balance where a substep turns the swing by some 0.0003 of
+  a radian. So a chain takes as many substeps as turn its fastest swing by
+  no more than 0.0003 radians in one, from the world's four to 64: the
+  swing of each of its hinges under gravity with all that hangs from it, as
+  a pendulum, √(M g d / I), with M its mass, d the reach of its centre from
+  the hinge's line, and I its moment about it. A double pendulum of rods of
+  200 mm and 100 g swings at 8.6 radians a second about its lower hinge and
+  takes 29 substeps; a hinge whose line is upright has no swing under
+  gravity.
+- **Only its island takes them.** Rapier runs the island of a body that asks
+  for more solver iterations (the bodies a joint joins or that touch it) as
+  that many substeps; the rest of the world steps at four. What a contact's
+  force is in the report follows its island's substeps.
+- Nothing in a file sets the substeps: they are the engine's, from the
+  chain's own figures.
 
 ## Actuators
 
@@ -582,10 +745,13 @@ beside what it had:
 - `notModelled`: "Bodies are rigid, and a contact gives a little: some
   micrometres under a body's weight, more under the push of a stalled
   motor. A body catches where it slides from one fixed object onto another
-  that is not lower. Friction is one coefficient for sticking and
-  sliding. A coupling of two joints is felt at its actuator by inertia and
-  weight, and not by what touches its second joint. The heat of motors and
-  drivers, a stepper's coils, and wires between boards are not modelled."
+  that is not lower. A cylinder that rolls on its side rolls by the solver's
+  contact of a cylinder, which turns it on a little, most on a gentle slope.
+  A body turns no faster than 7,500 rpm. A coupling of two joints is felt at
+  its actuator by inertia and weight, and not by what touches its second
+  joint. The heat of motors and drivers, a stepper's coils, and wires
+  between boards are not modelled." (D197: friction is no longer one
+  coefficient.)
 
 ## The view
 
@@ -632,8 +798,18 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 - The sorter of criterion 10, its firmware at 16 MHz and six bodies: 6 s of
   the world in 2.75 s. The trial's conveyor (D187), 7 s in 4.5 s; its
   printer (D190), its job of 17 lines with homing, 20 s in 12.5 s.
-- The solver's bundle is 2.89 MB, its WebAssembly inlined, loaded once by a
-  process and once by the window's worker for the first world that runs.
+- The solver's bundle is 2.90 MB (2,903,387 bytes with D197's laws), its
+  WebAssembly inlined, loaded once by a process and once by the window's
+  worker for the first world that runs.
+- (D197) What the laws of D197 cost, measured on 2026-11-30 under a load
+  average of some 20, so slower than the figures above, before and after
+  them in turn: the 36 boxes, 5 s of the world in 3.22 s before and 3.24 s
+  after, 20 s in 12.70 and 12.71; the sorter of criterion 10, 6 s in 2.21 s
+  before and after. Neither has a chain, a spring, or a surface of two
+  coefficients, and they cost nothing. A chain pays for its substeps: the
+  double pendulum of 200 mm, 10 s in 0.15 s at four substeps and 0.36 s at
+  its 29; in Rapier alone, 68 ms at four and 258 ms at 29, where a multibody
+  chain took 59 ms at four.
 
 ## The laws it keeps
 
@@ -646,21 +822,21 @@ mechanism ([unresolved](#unresolved)).
 
 | Law | Scope | Closed-form scene and tolerance | Test that holds it | Kept |
 | --- | --- | --- | --- | --- |
-| Newton and Euler for a rigid body | a free body with no force from outside | its momentum and its angular momentum kept within 0.1% over 10 s; a spinning top's precession at m g r / (I ω), within 2% | none yet | not yet |
+| Newton and Euler for a rigid body | free bodies with no force from outside, and a body on a pivot | two balls that meet with no gravity keep their momentum within 1e-6 N·s and part at their bounce's share of the speed they met at, to 0.1 mm/s (1, 0.5, 0); a free box keeps its angular momentum within 0.5% over 10 s turning about each principal axis, and turns over about its middle one alone; a disc on a pivot of two hinges precesses at m g r / (I ω) within 2% over 4 s | `basehalfWorldLaws.test.ts` (two free balls; a free box; a disc on a pivot): measured 2e-8 N·s; 0.42, 0.30, 0.35%; 0.14% slow | kept: Rapier's gyroscopic forces are its own and on (D197); its single precision grows a turning body's speed by some 1e-7 of itself in each substep, 0.4% in 10 s at four |
 | Gravity | every body | a box falls as g t² / 2, within 1 mm and 1 mm/s (criterion 2) | `basehalfWorldPhysics.test.ts` (a box dropped from 100 mm) | kept |
-| Joints that do not drift | hinges and slides, and chains of them | a chain's joints stay together within 0.02 mm, and an arm held still stays within 0.1°, over 10 s | none yet; measured in D196: a double pendulum of two links of 0.2 m keeps its joints within 0.02 mm over 10 s | partly |
+| Joints that do not drift | hinges and slides, and chains of them | a chain of four links held level by its motors moves no joint by 0.001° from 1 s to 60 s, its links' ends together within 0.02 mm; a double pendulum's joints together within 0.02 mm over 10 s | `basehalfWorldLaws.test.ts` (a chain of four links; a double pendulum): measured no move to 1e-12°, 0.00014 mm; 0.00044 mm | kept |
 | Contact that does not sink beyond its tolerance | bodies at rest on each other | a box rests within 0.1 mm of where it rests by hand; a stack of four blocks of 33 g sinks less than 0.05 mm | `basehalfWorldPhysics.test.ts`; `basehalfWorldBodies.test.ts` (a stack of four blocks) | kept |
-| Coulomb friction with two coefficients | a contact that sticks or slides | at rest below atan(μs), sliding above it with g (sin θ − μd cos θ), within 0.5% of the friction; a pull that rises slowly shows stick and then slip | `basehalfWorldPhysics.test.ts` (a box on a slope); `basehalfWorldMaterials.test.ts` (steel on steel: held at 22°, sliding at 26° and 30° within 3% of g (sin θ − μ cos θ), measured within 1%), with one coefficient for both | partly: one coefficient |
+| Coulomb friction with two coefficients | a contact that sticks or slides | at rest below atan(μs), sliding above it with g (sin θ − μd cos θ), the friction it slides with within 1% of μd; a pull that rises slowly holds until it passes μs N, within 2%, and the block then slides against μd N, within 0.5% | `basehalfWorldLaws.test.ts` (a block on a slope, of a material and of a pair; a rising pull): measured 0.4200 and 0.4000 sliding, set off at 1.014 μs N, sliding against 0.39999 m g; `basehalfWorldMaterials.test.ts` (steel on steel held at 32°, sliding at 36° and 40°) | kept: the solver holds the static coefficient and the run gives back the difference while a contact slides (D197) |
 | Restitution | an impact | a ball of bounce 0.5 rises to a quarter of its height, within 0.02 of it (criterion 5) | `basehalfWorldPhysics.test.ts` (a ball dropped) | kept |
-| Rolling without slipping | a ball or a wheel on a slope | a ball rolls down with 5/7 g sin θ, a cylinder with 2/3, within 1% | `basehalfWorldBodies.test.ts` shows a wheel rolling on a slope of half a degree, and holds no rate | partly |
-| Energy kept, and lost only to friction and damping | a conservative system | a pendulum keeps its energy within 0.5% over three and a half periods (criterion 4); a double pendulum within 1% over 10 s | `basehalfWorldPhysics.test.ts` (a pendulum); measured in D196: a double pendulum loses 12% of its fall over 10 s at four substeps, 1% at 32 | partly: one link |
+| Rolling without slipping | a ball or a cylinder on a slope | a ball rolls down with 5/7 g sin θ, a cylinder with 2/3, within 1%, where μ is at least (2/7) tan θ or (1/3) tan θ, and each slides with g (sin θ − μ cos θ) where it is not | `basehalfWorldLaws.test.ts` (a ball and a cylinder): measured a ball at 10° and 30° within 0.08%, a cylinder at 10° and 20° within 0.5%, sliding within 0.2% | partly: a cylinder lying on its side rolls by Rapier's contact of a cylinder, whose force acts some 0.1 mm behind its axis as it rolls and turns it on: within 1% at 10° and steeper, 2.5% fast at 5°, up to 16% at 2°, and on the level its speed wanders by some 5%; a ball is exact |
+| Energy kept, and lost only to friction and damping | a conservative system | a pendulum keeps its energy within 0.5% over three and a half periods (criterion 4); a double pendulum within 0.5% of 2 m g L over 10 s | `basehalfWorldPhysics.test.ts` (a pendulum); `basehalfWorldLaws.test.ts` (a double pendulum of rods of 200 mm): measured 0.20% at its chain's 29 substeps, where four lost 11% | kept, at the substeps of its chain ([chains](#chains)): measured on rods of 100, 200, and 500 mm within 0.28, 0.20, and 0.23% |
 | An Atwood machine | two masses on a rope over a pulley | they move with (m1 − m2) g / (m1 + m2 + I/r²), within 1% | none yet: no rope | not yet |
-| A four-bar linkage | a closed loop of four hinges | its output angle by the Freudenstein equation, within 0.1° | none yet: no loop closes | not yet |
+| A four-bar linkage | a closed loop of four hinges | its rocker's angle by the Freudenstein equation, within 0.1°, over three turns of its crank | `basehalfWorldLaws.test.ts` (a four-bar linkage closed by a pin): measured within 0.0085° | kept: a loop closes by a pin ([pins](#pins), D197) |
 | A stack at rest | bodies on each other | a stack stands, and sinks within its tolerance | `basehalfWorldBodies.test.ts` (a stack of four blocks) | kept |
 | A gear pair through its teeth in contact | two gears of their standard on hinges, their teeth touching | the driven gear turns by the ratio of the teeth, steadily, at the speeds machines use, within 0.1% over 60 s | none yet: no gear by its standard | not yet |
 | Suction | a cup that seals on a body | it holds with its vacuum times its area, and slips sideways above its friction times that | none yet: Rapier has no such force | not yet |
 | A magnet's pull | a magnet near a body of steel | its pull against its distance, as its data sheet's curve | none yet: Rapier has no such force | not yet |
-| A spring, by Hooke | a spring between two bodies | F = k x; a mass on it rings at √(k/m) / 2π, within 1% | none yet: a file has no spring | not yet |
+| A spring, by Hooke | a spring between two bodies | a mass on it swings with T = 2π √(m/k) within 0.1%; without damping its swing kept within 0.25% over 10 s, and with it falling as e^(−c t / 2m), its rate within 2% | `basehalfWorldLaws.test.ts` (a mass on a spring): measured its period within 0.002%, its swing 9.999 of 10 mm after 10 s, and its fall at 2.007 a second against 2 | kept ([springs](#springs), D197) |
 
 ## Limits
 
@@ -679,7 +855,34 @@ mechanism ([unresolved](#unresolved)).
   contact of a round shape is clipped by its faces), and rapier.js 0.20 has
   no way to change a contact's normal. A surface a body slides over is one
   object, or the second lies lower.
-- Contact friction is one coefficient for sticking and for sliding.
+- **A cylinder that rolls on its side** (D197, not fixed) rolls by Rapier's
+  contact of a cylinder: as it rolls, its contact's force acts behind its
+  axis, which the change of its spin measured as some 0.06 to 0.15 mm on a
+  cylinder of 20 mm at 2°, and turns it on as a motor would. On a slope of
+  10° or steeper it rolls within 1% of 2/3 g sin θ; at 5° 2.5% fast, at 2°
+  up to 16%, and rolled on the level its speed wanders by some 5%. A ball
+  rolls exactly. The points Rapier gives of a cylinder's contact lag its
+  lowest line by 0.2 to 0.4 mm and are not where its solver's force acts, so
+  the engine cannot take the force back to its line; a round cylinder, a
+  mesh under it, a stiffer contact, and another length unit change nothing,
+  and rapier.js 0.20 lets no contact be changed.
+- **Single precision** (D197). Rapier computes in single precision, and its
+  gyroscopic correction of each substep grows a turning body's speed by some
+  1e-7 of itself: a free body turning keeps its angular momentum within 0.4%
+  over 10 s at four substeps, and a disc spinning at 600 rad/s in a chain of
+  33 substeps gained 1.3% of its speed in 4 s, which slows its precession by
+  as much. Linear momentum is exact. It is what bounds a chain's substeps
+  ([chains](#chains)).
+- **A body turns no faster than π/4 radians in a step** (D197): 785 rad/s,
+  7,500 rpm. Rapier clamps a body's turn rate so, to keep its foresight of
+  contacts sure, unless the body allows fast turns, which rapier.js 0.20
+  cannot say: a spindle or a fan of a world that would turn faster turns at
+  7,500 rpm.
+- A contact breaks loose and slides with its dynamic coefficient once it has
+  slipped 0.01 mm since it last stood (D197): a block on a slope just above
+  the angle of its static coefficient sets off some tens of milliseconds
+  late.
+- A spring rings no faster than some 300 Hz of the run's step (D197).
 - Two joints that one actuator drives are one degree of freedom; what
   touches the second is not felt at the actuator.
 - A hinge whose range goes beyond a turn from its start has no ends.
@@ -766,6 +969,34 @@ mechanism ([unresolved](#unresolved)).
     assumed; a board that is none of the world's is an error of the file, and
     a part that is no motor, stepper, or servo is refused when the world
     runs.
+24. (D197) Two free balls that meet with no gravity keep their momentum, and
+    part at their bounce's share of the speed they met at: as fast at 1, at
+    half at 0.5, together at 0. A free box keeps its angular momentum within
+    0.5% over 10 s turning about each of its principal axes, and turns over
+    about its middle one alone. A disc spinning on a pivot of two hinges
+    precesses at m g r / (I ω) within 2%.
+25. (D197) A ball rolls down a slope with 5/7 g sin θ and a cylinder at 10°
+    and 20° with 2/3 g sin θ, within 1%, where μ is at least (2/7) tan θ or
+    (1/3) tan θ; each slides with g (sin θ − μ cos θ) where it is not.
+26. (D197) An object's `friction`, a material's, and a pair's have a static
+    and a dynamic coefficient: a block at rest holds below atan(μs) and above
+    it slides with μd, within 1%; a pull that rises slowly holds it until it
+    passes μs N and then slides it against μd N; a dynamic coefficient above
+    the static one, or one of the two left out, is an error of the file at
+    its place.
+27. (D197) A chain of two or more hinges takes the substeps of its swing:
+    a double pendulum of rods of 200 mm takes 29 and keeps its energy within
+    0.5% of 2 m g L over 10 s, its joints together within 0.02 mm; a chain of
+    four links held level by its motors moves no joint by 0.001° from 1 s to
+    60 s.
+28. (D197) A four-bar linkage, its loop closed by a pin, keeps the
+    Freudenstein equation within 0.1° over three turns of its crank; a pin
+    and a spring are read, and each error of one is at its place.
+29. (D197) A mass on a spring swings with T = 2π √(m / k) within 0.1%; its
+    swing is kept within 0.25% over 10 s without damping, and falls as
+    e^(−c t / 2m) with it.
+30. (D197) The 36 boxes and the sorter run as fast as before the laws of
+    D197.
 
 ## Verification
 
@@ -785,6 +1016,12 @@ mechanism ([unresolved](#unresolved)).
   14 to 18 and 21; of the actuators under physics
   (`basehalfWorldPhysicsRun.test.ts`, `basehalfWorldRun.test.ts`): criteria
   19 to 21 (D195).
+- Node tests of the laws (`basehalfWorldLaws.test.ts`): criteria 24 to 29,
+  the scenes that a push of one step sets going built on the solver, the
+  others world files run through the command or the physics of a run; the
+  reader's tests of two coefficients, pins, and springs
+  (`basehalfWorldRunFile.test.ts`); the speed of criterion 30 measured
+  before and after (D197).
 
 ## Unresolved
 
@@ -793,28 +1030,25 @@ first, each with its test against its closed form, then the mechanisms,
 which follow from the laws.
 
 1. **The laws not yet kept**, in the order of [the laws it
-   keeps](#the-laws-it-keeps):
-   - Newton and Euler for a rigid body: momentum and angular momentum with
-     no force from outside, and a top's precession;
-   - joints that do not drift, and energy kept by a chain: measured in D196,
-     a double pendulum of impulse joints at four substeps keeps its joints
-     within 0.02 mm and loses 12% of its fall in 10 s (6% at 8 substeps, 1%
-     at 32); rapier.js 0.20's multibody joints, which keep a chain in
-     reduced coordinates, made a single pendulum creep down without swinging
-     whatever the step, and its JavaScript gives them no motor and no limit
-     of a hinge: a chain becomes one multibody once that is measured right
-     or worked round, and else takes more substeps;
-   - Coulomb friction with two coefficients, at rest below atan(μs) and
-     sliding with μd: Rapier holds one coefficient, so the contact holds the
-     sticking one and the run gives back the difference while it slides;
-   - rolling without slipping at its closed-form rate;
+   keeps](#the-laws-it-keeps). D197 kept Newton and Euler, joints that do
+   not drift, a chain's energy, Coulomb's two coefficients, a four-bar
+   linkage, and a spring, and rolling but a cylinder's; left:
    - an Atwood machine, which needs a rope over a pulley;
-   - a four-bar linkage by the Freudenstein equation, which needs a joint
-     that closes a loop;
    - a gear pair through its teeth in contact;
    - the laws Rapier lacks, as laws and not as one product's design:
      suction, its vacuum times its area while the cup seals; a magnet's pull
-     against its distance; a spring by Hooke.
+     against its distance;
+   - a cylinder that rolls on its side ([limits](#limits)): rapier.js does
+     not say where its solver's force of a cylinder's contact acts, nor let a
+     contact be changed;
+   - Rapier's single precision, which grows a turning body's speed by some
+     1e-7 of itself in each substep, and its clamp of a body's turn to π/4 a
+     step, which rapier.js 0.20 cannot lift for a body;
+   - a chain in reduced coordinates: rapier.js 0.20's multibody hinge has a
+     damping of 0.1 N·m·s a radian that nothing in its JavaScript changes,
+     and no motor or limit; a later rapier.js that gives them would solve a
+     chain at the world's four substeps, a quarter of the time of a chain's
+     29.
 2. **The mechanisms, from the laws.** The owner, 2026-11-30: "机械臂、关节链、齿轮啮合、吸盘、夹爪这些应该都是物理引擎要做的事儿吧？只要它符合物理定律，它一定可以啮合的呀".
    - Arms, chains of joints, linkages, cams, and two-finger grippers are the
      physics' own work: bodies on joints and in contact with friction, with
