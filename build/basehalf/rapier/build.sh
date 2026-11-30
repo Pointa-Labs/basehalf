@@ -24,6 +24,10 @@ FEATURES="serde-serialize debug-render profiler enhanced-determinism"
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
 WORK=$ROOT/.build/rapier
+# What is compiled lies at one absolute path on every machine and in every worktree: Cargo hashes the path of the crates it
+# compiles from a folder into their symbols, and their order in the module follows those, so another path gave another
+# module (the same functions in another order). BASEHALF_RAPIER_BUILD moves it, and then the module is not the record's.
+BUILD=${BASEHALF_RAPIER_BUILD:-/tmp/basehalf-rapier}
 OUT=$ROOT/extensions/basehalf/physics-engine-src/rapier
 CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
 TSC=$ROOT/node_modules/typescript/bin/tsc
@@ -64,7 +68,7 @@ sha256() {
 
 # A copy of what is compiled, BaseHalf's changes applied to it in the order of their names; the checkout is left as it is. The
 # root manifest comes along because crates/rapier3d takes its version, edition, and dependencies from it.
-COPY=$WORK/work
+COPY=$BUILD/work
 rm -rf "$COPY"
 mkdir -p "$COPY/crates" "$COPY/typescript/builds/rapier3d-deterministic"
 cp "$SOURCE/Cargo.toml" "$SOURCE/LICENSE" "$COPY/"
@@ -84,7 +88,7 @@ find "$COPY" -name '*.orig' -delete
 # folders they happen to be in, so that the same sources give the same module wherever they are built.
 cp "$HERE/Cargo.toml" "$HERE/Cargo.lock" "$COPY/typescript/builds/rapier3d-deterministic/"
 MANIFEST=$COPY/typescript/builds/rapier3d-deterministic/Cargo.toml
-export CARGO_TARGET_DIR="$WORK/target"
+export CARGO_TARGET_DIR="$BUILD/target"
 export RUSTFLAGS="--remap-path-prefix=$COPY=/rapier --remap-path-prefix=$CARGO_HOME/registry/src=/cargo/registry/src"
 echo "Compiling Rapier for $TARGET."
 cargo build --lib --release --locked --target "$TARGET" --manifest-path "$MANIFEST"

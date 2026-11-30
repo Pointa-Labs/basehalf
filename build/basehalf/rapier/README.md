@@ -49,8 +49,8 @@ It needs on `PATH`:
 Without `BASEHALF_RAPIER_SOURCE` it fetches the pinned commit into
 `.build/rapier/source`; with it, it uses that checkout. In both cases it stops
 unless the checkout is at the pinned commit. It copies what is compiled into
-`.build/rapier/work`, applies the patches there, and compiles with
-`cargo build --release --locked` into `.build/rapier/target`, so that the lock
+`/tmp/basehalf-rapier/work`, applies the patches there, and compiles with
+`cargo build --release --locked` into `/tmp/basehalf-rapier/target`, so that the lock
 cannot change. It stops when a crate's licence is outside the dependency
 policy and not named in `notices.mts` for review.
 
@@ -105,12 +105,12 @@ but for these, none of which changes what the module computes:
 ## BaseHalf's changes
 
 Each change is a patch in `patches/`, a diff against the pinned commit, applied
-in the order of the names to the copy in `.build/rapier/work`, never to the
+in the order of the names to the copy in `/tmp/basehalf-rapier/work`, never to the
 checkout. A patch adds, at the top of each file it changes, a line that says
 BaseHalf changed the file and names the patch, as section 4(b) of the Apache
 License 2.0 asks, and says in its own comments what it changes and why. The
 record names each patch with its hash, and the notices name the files changed.
-To make one: run the build, change the files in `.build/rapier/work`, and take
+To make one: run the build, change the files in `/tmp/basehalf-rapier/work`, and take
 `diff -ru` of the changed files against the checkout's into a new patch.
 
 A new version of Rapier is taken with each patch applied again or dropped
@@ -180,8 +180,9 @@ copy it into `patches/`; the scripts and logs named below were in `.build/d202/`
     accelerates at 3.76 m/s² against 4.06 by hand (1% allowed). With the arms riding the bodies a ball rolling at 10°
     was 1% fast as well. Not run with it: the boards' tests, the workbench's, the smoke.
 - **Built in this worktree** from the same sources, `patches/` holding `0001` alone, the module had the size of the one
-  checked in and another hash (`1ead93e4…` against `9abd1207…`): the copy's path, which the build remaps in the
-  module's messages, may still reach it another way. Not looked into; the round compared its runs with a module it
+  checked in and another hash (`1ead93e4…` against `9abd1207…`): Cargo hashes the path of the crates it compiles from
+  a folder into their symbols, and the functions' order in the module follows them. Since then the build compiles at one
+  path, `/tmp/basehalf-rapier`, in every worktree and on every machine, and two worktrees give one module. Before that, the round compared its runs with a module it
   built itself and with the one checked in, which gave the same motor torque (1.179 N·m).
 - **Left for the next round.** Why the cylinder's contact goes wrong when worked out at each substep: parry's
   `contact` of a cylinder in touch (a line of contact, a depth of a thousandth of a millimetre) may give a normal or a

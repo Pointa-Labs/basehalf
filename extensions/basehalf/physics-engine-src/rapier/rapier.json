@@ -16,7 +16,7 @@
 	"module": {
 		"file": "rapier.wasm",
 		"bytes": 2138664,
-		"sha256": "9abd1207d2fd3d8b7369a892f5ece6685260c5a677e7613da206bf8f3db9be64"
+		"sha256": "6e10f7d6f12fedd3c8dd88a9626fd433ba4ec6ec95836f5039948c74f7011110"
 	},
 	"javascript": {
 		"file": "rapier.js",
@@ -29,7 +29,7 @@
 	"sources": {
 		"Cargo.toml": "c2f6f6c01abc6576cb69b753c8d9c36fb7342c1e1da6f087c4f2a9fcb0559400",
 		"Cargo.lock": "4620b1d3c536fc6c0c78ae14513b0420a75b4d8201c7ce3f03f3299b013bb449",
-		"build.sh": "0795cf89fba7f19c0a09399eecddabbf09ee3e9c42c7cd9d3309aec83bae3031",
+		"build.sh": "1de7373a2b325a2ee47758cb6fdfa818d160b83d6c56f5ec56454c72d384337c",
 		"notices.mts": "b9bb99d91969f9aca9864d4f9562e8c762a222bb889d1dbc9d0d8556de42564d"
 	}
 }
