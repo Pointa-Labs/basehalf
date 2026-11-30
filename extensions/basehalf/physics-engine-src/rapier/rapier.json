@@ -1,0 +1,35 @@
+{
+	"rapier": {
+		"name": "Rapier (rapier3d 0.35.1) and its JavaScript bindings (rapier.js 0.20.0)",
+		"repository": "https://github.com/dimforge/rapier.git",
+		"tag": "js-v0.20.0",
+		"commit": "3e12c2679cb1940a876bde93af9cec0cf2f57944"
+	},
+	"rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+	"target": "wasm32-unknown-unknown",
+	"features": "serde-serialize debug-render profiler enhanced-determinism",
+	"rustflags": "--remap-path-prefix=<the copy>=/rapier --remap-path-prefix=<CARGO_HOME>/registry/src=/cargo/registry/src",
+	"wasmBindgen": "0.2.127",
+	"wasmOpt": "none",
+	"typescript": "6.0.0-dev.20260416",
+	"esbuild": "0.28.1",
+	"module": {
+		"file": "rapier.wasm",
+		"bytes": 2138664,
+		"sha256": "9abd1207d2fd3d8b7369a892f5ece6685260c5a677e7613da206bf8f3db9be64"
+	},
+	"javascript": {
+		"file": "rapier.js",
+		"bytes": 521301,
+		"sha256": "a6b04ad7043fdebda9b74f44d45f777de35f8502c7317a281f332fe83c51656c"
+	},
+	"patches": {
+		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052"
+	},
+	"sources": {
+		"Cargo.toml": "c2f6f6c01abc6576cb69b753c8d9c36fb7342c1e1da6f087c4f2a9fcb0559400",
+		"Cargo.lock": "4620b1d3c536fc6c0c78ae14513b0420a75b4d8201c7ce3f03f3299b013bb449",
+		"build.sh": "0795cf89fba7f19c0a09399eecddabbf09ee3e9c42c7cd9d3309aec83bae3031",
+		"notices.mts": "b9bb99d91969f9aca9864d4f9562e8c762a222bb889d1dbc9d0d8556de42564d"
+	}
+}

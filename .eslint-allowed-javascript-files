@@ -17,6 +17,7 @@ build/builtin/main.js
 build/basehalf/sign-update.mjs
 build/codex/generate-protocol.mjs
 eslint.config.js
+extensions/basehalf/physics-engine-src/rapier/rapier.js
 extensions/cpp/build/update-grammars.js
 extensions/css-language-features/server/test/index.js
 extensions/css-language-features/server/test/pathCompletionFixtures/.foo.js

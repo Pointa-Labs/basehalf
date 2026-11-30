@@ -78,6 +78,9 @@ export const unicodeFilter = Object.freeze<string[]>([
 
 	// BaseHalf: bundles of other projects' code, each recorded in the README beside it
 	'!src/vs/workbench/basehalf/markdown/common/vendor/**',
+	// BaseHalf: Rapier as its build writes it, and the manifest of its bindings as rapier.js wrote it (D201)
+	'!extensions/basehalf/physics-engine-src/rapier/**',
+	'!build/basehalf/rapier/Cargo.toml',
 ]);
 
 export const indentationFilter = Object.freeze<string[]>([
@@ -179,6 +182,10 @@ export const indentationFilter = Object.freeze<string[]>([
 	'!extensions/basehalf/world-kernel/basehalfWorldKernelNotices.txt',
 	// BaseHalf: changes to the kernel's sources, in the kernel's own style (D161)
 	'!build/basehalf/world-kernel/patches/*.diff',
+	// BaseHalf: Rapier as its build writes it, the lock of its crates as Cargo writes it, and changes to its sources in their own style (D201)
+	'!extensions/basehalf/physics-engine-src/rapier/**',
+	'!build/basehalf/rapier/Cargo.lock',
+	'!build/basehalf/rapier/patches/*.diff',
 ]);
 
 export const copyrightFilter = Object.freeze<string[]>([
@@ -246,6 +253,12 @@ export const copyrightFilter = Object.freeze<string[]>([
 	'!src/vs/workbench/basehalf/markdown/common/vendor/**',
 	// BaseHalf: changes to the kernel's sources, under the license of the files they change (D161)
 	'!build/basehalf/world-kernel/patches/*.diff',
+	// BaseHalf: Rapier as its build writes it, its crate's manifest and lock, which hold no comment of this form, and changes to its
+	// sources, under the license of the files they change (D201)
+	'!extensions/basehalf/physics-engine-src/rapier/**',
+	'!build/basehalf/rapier/Cargo.toml',
+	'!build/basehalf/rapier/Cargo.lock',
+	'!build/basehalf/rapier/patches/*.diff',
 ]);
 
 export const tsFormattingFilter = Object.freeze<string[]>([

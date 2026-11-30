@@ -7,10 +7,11 @@
 // running world, "The engine and where it is"): rigid bodies, their shapes,
 // hinges and slides, and a fixed step, behind the interface of src/. It is
 // built into one file that runs in Node and in a worker of a window alike,
-// with Rapier's WebAssembly within it, and it asks no network. Its build is
-// the one that is deterministic across machines.
+// with Rapier's WebAssembly within it, and it asks no network. Rapier is
+// BaseHalf's own build of its source, the one that is deterministic across
+// machines (D201, "Rapier, built from its source").
 
-import RAPIER from '@dimforge/rapier3d-deterministic-compat';
+import RAPIER from './rapier/rapier.js';
 import type { BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsBodyDesc, IBaseHalfPhysicsContact, IBaseHalfPhysicsJointDesc, IBaseHalfPhysicsMotor, IBaseHalfPhysicsPose, IBaseHalfPhysicsSpringDesc, IBaseHalfPhysicsVelocity, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 
 /**

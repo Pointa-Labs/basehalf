@@ -46,6 +46,7 @@
 src/vs/base/common/lit-html/**
 src/vs/base/common/signals-core/**
 src/vs/workbench/basehalf/markdown/common/vendor/**
+extensions/basehalf/physics-engine-src/rapier/**
 
 # BaseHalf: what sits beside the VS Code tree at the repository's root (D158). The
 # install package has its own linter, and the rest is not code of the tree or not

@@ -10,20 +10,11 @@ import { run } from '../esbuild-webview-common.mts';
 
 const srcDir = path.join(import.meta.dirname, 'physics-engine-src');
 const outDir = path.join(import.meta.dirname, 'physics-engine-out');
-const modules = path.join(import.meta.dirname, 'node_modules');
+/** Rapier as BaseHalf builds it from its source (build/basehalf/rapier/build.sh, D201), with the notices of all its module holds. */
+const rapierNotices = path.join(srcDir, 'rapier', 'rapierNotices.txt');
 
 /** What must never reach the bundle: a request of the network. Rapier's WebAssembly is within its JavaScript, read from there. */
 const FORBIDDEN = ['XMLHttpRequest', 'WebSocket', 'importScripts('];
-
-/** The package a file of `node_modules` belongs to, or nothing for a file of BaseHalf's own. */
-function packageOf(file: string): string | undefined {
-	const at = file.lastIndexOf('node_modules/');
-	if (at < 0) {
-		return undefined;
-	}
-	const parts = file.slice(at + 'node_modules/'.length).split('/');
-	return parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];
-}
 
 /** A build that is refused: the one who runs it reads why, and the build ends as a failed one. */
 function refuse(message: string): never {
@@ -44,6 +35,8 @@ run({
 	additionalOptions: {
 		conditions: ['browser', 'module', 'default'],
 		legalComments: 'eof',
+		// Rapier's module, its bytes within the bundle's JavaScript (the compat form of rapier.js), which its `init` is given.
+		loader: { '.wasm': 'binary' },
 		metafile: true,
 		plugins: [{
 			name: 'basehalf-physics-engine-inputs',
@@ -64,17 +57,13 @@ run({
 	}
 	// The bundle is a module, as the board engine's is: this folder says so for Node.
 	await fs.writeFile(path.join(outputDirectory, 'package.json'), '{\n\t"type": "module"\n}\n');
-	// Rapier is taken into the bundle and does not ship by itself (D122), so its notice goes beside it.
-	const named = [...new Set(inputs.map(packageOf).filter((name): name is string => name !== undefined))].sort();
-	const notices: string[] = [];
-	for (const name of named) {
-		const folder = path.join(modules, ...name.split('/'));
-		const version = JSON.parse(await fs.readFile(path.join(folder, 'package.json'), 'utf8')).version;
-		const file = (await fs.readdir(folder)).sort().find(entry => /^(licen[sc]e|copying|notice)/i.test(entry));
-		if (!file) {
-			refuse(`The package ${name} is in the physics engine's bundle and ships no license file.`);
-		}
-		notices.push(`${name} ${version}\n\n${(await fs.readFile(path.join(folder, file), 'utf8')).trim()}\n`);
+	// What the bundle holds is BaseHalf's and Rapier's, built from its source with the notices of all it holds: a package of
+	// node_modules would come with notices of its own, which nothing here gathers (D201).
+	const packages = inputs.filter(file => file.includes('node_modules/'));
+	if (packages.length > 0) {
+		await fs.rm(bundleFile, { force: true });
+		refuse(`The physics engine's bundle takes in files of node_modules, whose notices it does not carry: ${packages.join(', ')}.`);
 	}
-	await fs.writeFile(path.join(outputDirectory, 'physicsEngineNotices.txt'), notices.join('\n---\n\n'));
+	// Rapier is taken into the bundle and does not ship by itself (D122), so its notices go beside it.
+	await fs.copyFile(rapierNotices, path.join(outputDirectory, 'physicsEngineNotices.txt'));
 });
