@@ -12,6 +12,7 @@ import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches, baseHalfBoardWherePowerStops } from './basehalfBoardPower.js';
 import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
+import { baseHalfBoardFiguresSaid, IBaseHalfBoardRunFigures } from './basehalfBoardFiguresSaid.js';
 import { BaseHalfBoardSerialHost, IBaseHalfBoardLinesSend, IBaseHalfBoardRunStream, IBaseHalfBoardStreamNow } from './basehalfBoardSerialHost.js';
 import { BaseHalfBoardSteady, IBaseHalfBoardSteadyCharges } from './basehalfBoardSteady.js';
 import { BaseHalfBoardTrace } from './basehalfBoardTrace.js';
@@ -290,6 +291,8 @@ export interface IBaseHalfBoardRunReport {
 	readonly actuators?: Readonly<Record<string, IBaseHalfBoardRunActuator>>;
 	/** The bodies and the heaters, for a board with bodies (docs/specs/world-running.md, "In a board's report: heat"). */
 	readonly heat?: IBaseHalfBoardRunHeat;
+	/** The figures each part was run with that are no part's own, and the ratings it is held to none of, by the part's name (D196). */
+	readonly figures?: Readonly<Record<string, IBaseHalfBoardRunFigures>>;
 	readonly findings: readonly IBaseHalfBoardRunFinding[];
 	readonly notModelled: string;
 }
@@ -1914,6 +1917,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 			}
 		}
+		const figuresSaid = circuit.parts.map(part => [part.name, baseHalfBoardFiguresSaid(part, circuit.electrical?.parts.get(part.name), currents?.worked === true, options.world !== undefined)] as const).filter((entry): entry is readonly [string, IBaseHalfBoardRunFigures] => entry[1] !== undefined);
 		// Every net that a pin of the chip or an output of logic drove is said, one that never rose with no rise.
 		const netReport: Record<string, IBaseHalfBoardRunNet> = {};
 		for (const name of circuit.nets) {
@@ -1946,6 +1950,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			...currents ? { currents: currents.report(ran) } : {},
 			...actuators.names.length > 0 ? { actuators: withSteady(actuators.report(ran)) } : {},
 			...heat ? { heat: heat.report(ran, everySteps / STEPS_A_SECOND, currents?.worked === true) } : {},
+			// The figures each part was run with that are no part's own, and the ratings no figure of its own holds it to (D196).
+			...figuresSaid.length > 0 ? { figures: Object.fromEntries(figuresSaid) } : {},
 			findings: findings.map(found => found.finding),
 			notModelled: `${currents?.worked ? BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST : BASEHALF_BOARD_RUN_NOT_MODELLED}${heat ? ` ${BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT}` : ''}`
 		};

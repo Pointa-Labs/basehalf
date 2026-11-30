@@ -12,7 +12,7 @@ import { IBaseHalfBoardWinding, baseHalfBoardFreewheelAfter, baseHalfBoardWindin
 import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
 import { BaseHalfBoardMosfetHeat, IBaseHalfBoardMosfetFigures, IBaseHalfBoardMosfetMoment } from './basehalfBoardMosfetHeat.js';
 import { BaseHalfBoardCopperHold, IBaseHalfBoardCopperAt, baseHalfBoardCopperCarriesMore } from './basehalfBoardCopperCurrent.js';
-import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_REGULATOR_INPUT_VOLTS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 import { baseHalfBoardSensorVolts } from './basehalfBoardSensors.js';
 
 /**
@@ -95,20 +95,14 @@ interface ITag {
 	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact' | 'heater' | 'thermistor' | 'diode' | 'sensor';
 }
 
-/**
- * The drop of each diode of a bridge's switches while a winding's current goes
- * on through it, in volts (D195): the body diode of a small MOSFET carries an
- * ampere at some 0.7 to 1 V; a round figure, which no data sheet was read for.
- */
-const BASEHALF_BOARD_BRIDGE_DIODE_VOLTS = 0.8;
 
 /** The actuators and the sensed parts of a board, as the currents take them, each with its figures. */
 interface IActuated {
 	readonly motors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly henries: number }[];
-	readonly bridges: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly amps: number }[];
+	readonly bridges: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly amps: number | undefined }[];
 	/** A stepper and a servo draw what they draw from their supply, as a resistance that draws it at the supply that holds it. */
 	readonly draws: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly supply: 'VM' | 'VCC'; readonly ohms: number }[];
-	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number }[];
+	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number | undefined }[];
 	readonly potentiometers: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number }[];
 	/** The analog sensors (D195), each with the supply its net is held at, by which an output that is a share of its supply gives its voltage. */
 	readonly sensors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly model: Extract<BaseHalfBoardModel, { is: 'sensor' }>; readonly supply: number }[];
@@ -441,9 +435,9 @@ export class BaseHalfBoardCurrents {
 	private readonly ambient: number;
 
 	/** Each diode's rated current and most voltage backward, by its part (D187). */
-	private readonly diodes = new Map<string, { readonly amps: number; readonly reverseVolts: number }>();
+	private readonly diodes = new Map<string, { readonly amps: number | undefined; readonly reverseVolts: number | undefined }>();
 	/** The parts whose input is held to the most voltage it takes, a regulator's `VIN` and a driver's `VM` (D187). */
-	private readonly inputs: { readonly part: IBaseHalfBoardCircuitPart; readonly input: 'VIN' | 'VM'; readonly most: number; readonly given: boolean; readonly whose: string; readonly what: string; readonly fix: string }[] = [];
+	private readonly inputs: { readonly part: IBaseHalfBoardCircuitPart; readonly input: 'VIN' | 'VM'; readonly most: number; readonly fix: string }[] = [];
 	/** The current of each motor's winding now, from its pin 1 to its pin 2, and the moment the windings were last followed to (D187). */
 	private readonly windingNow = new Map<string, number>();
 	private windingAt = 0;
@@ -515,22 +509,25 @@ export class BaseHalfBoardCurrents {
 					break;
 				}
 				case 'bridge':
-					actuated.bridges.push({ part, ohms: model.ohms ?? BASEHALF_BOARD_BRIDGE.ohms, amps: model.amps ?? BASEHALF_BOARD_BRIDGE.amps });
+					// Its switches are a typical bridge's where its part gives none; its ratings are its own, or none (D196).
+					actuated.bridges.push({ part, ohms: model.ohms ?? BASEHALF_BOARD_BRIDGE.ohms, amps: model.amps });
 					// What its outputs do is a state's.
 					this.others.push(part);
-					this.inputs.push({ part, input: 'VM', most: model.inputVolts ?? BASEHALF_BOARD_BRIDGE.inputVolts, given: model.inputVolts !== undefined, whose: 'the DRV8833\'s absolute maximum', what: 'a bridge', fix: 'A motor driver made for that supply, with its "inputVolts" from its data sheet, or a lower supply keeps it in its rating.' });
+					if (model.inputVolts !== undefined) {
+						this.inputs.push({ part, input: 'VM', most: model.inputVolts, fix: 'A motor driver made for that supply, with its "inputVolts" from its data sheet, or a lower supply keeps it in its rating.' });
+					}
 					break;
 				case 'diode': {
 					// A diode is a curve, as a light is, from its forward voltage at its rated current (D187).
-					const amps = model.amps ?? BASEHALF_BOARD_DIODE.amps;
-					this.diodes.set(part.name, { amps, reverseVolts: model.reverseVolts ?? BASEHALF_BOARD_DIODE.reverseVolts });
-					this.fixed.push({ element: { is: 'light', a: nodeOf(part, 'A'), k: nodeOf(part, 'K'), curve: baseHalfBoardDiodeCurve(model.volts ?? BASEHALF_BOARD_DIODE.volts, amps) }, tag: { part: part.name, role: 'diode' } });
+					// Its curve is its own forward voltage at its current, or a typical rectifier's; its ratings are its own, or none (D196).
+					this.diodes.set(part.name, { amps: model.amps, reverseVolts: model.reverseVolts });
+					this.fixed.push({ element: { is: 'light', a: nodeOf(part, 'A'), k: nodeOf(part, 'K'), curve: baseHalfBoardDiodeCurve(model.volts ?? BASEHALF_BOARD_DIODE.volts, model.amps ?? BASEHALF_BOARD_DIODE.amps) }, tag: { part: part.name, role: 'diode' } });
 					break;
 				}
 				case 'stepper':
 				case 'servo': {
-					if (model.is === 'stepper') {
-						this.inputs.push({ part, input: 'VM', most: model.inputVolts ?? BASEHALF_BOARD_STEPPER.inputVolts, given: model.inputVolts !== undefined, whose: 'the A4988\'s absolute maximum of its motor supply', what: 'a stepper', fix: 'A step driver made for that supply, with its "inputVolts" from its data sheet, or a lower supply keeps it in its rating.' });
+					if (model.is === 'stepper' && model.inputVolts !== undefined) {
+						this.inputs.push({ part, input: 'VM', most: model.inputVolts, fix: 'A step driver made for that supply, with its "inputVolts" from its data sheet, or a lower supply keeps it in its rating.' });
 					}
 					const supply = model.is === 'stepper' ? 'VM' : 'VCC';
 					const amps = model.is === 'stepper' ? model.amps ?? BASEHALF_BOARD_STEPPER.amps : model.amps ?? BASEHALF_BOARD_SERVO.amps;
@@ -538,7 +535,7 @@ export class BaseHalfBoardCurrents {
 					break;
 				}
 				case 'mosfet':
-					actuated.mosfets.push({ part, volts: model.volts ?? BASEHALF_BOARD_MOSFET.volts, ohms: model.ohms ?? BASEHALF_BOARD_MOSFET.ohms, amps: model.amps ?? BASEHALF_BOARD_MOSFET.amps });
+					actuated.mosfets.push({ part, volts: model.volts ?? BASEHALF_BOARD_MOSFET.volts, ohms: model.ohms ?? BASEHALF_BOARD_MOSFET.ohms, amps: model.amps });
 					break;
 				case 'potentiometer':
 					if (figures?.is === 'potentiometer') {
@@ -580,9 +577,12 @@ export class BaseHalfBoardCurrents {
 				case 'regulator':
 					if (figures?.is === 'regulator') {
 						const enable = figures.enable && { node: nodeOf(part, figures.enable.pin), volts: figures.enable.volts };
-						// Its dropout is at its most current, and in proportion to its current: a resistance from its input to its output.
-						this.fixed.push({ element: { is: 'regulator', vin: nodeOf(part, 'VIN'), gnd: nodeOf(part, 'GND'), vout: nodeOf(part, 'VOUT'), volts: model.volts, dropoutOhms: figures.dropout / figures.amps, quiescent: figures.quiescent, ...enable ? { enable } : {} }, tag: { part: part.name, role: 'regulator' } });
-						this.inputs.push({ part, input: 'VIN', most: model.inputVolts ?? BASEHALF_BOARD_REGULATOR_INPUT_VOLTS, given: model.inputVolts !== undefined, whose: 'the AP2112\'s absolute maximum', what: 'a regulator', fix: 'A regulator made for that input, with its "inputVolts" from its data sheet, or a lower input keeps it in its rating.' });
+						// Its drop in dropout is a line of its current: what it drops at no current, and a resistance from its input to its
+						// output that brings it to its dropout at the current that is given at (D196).
+						this.fixed.push({ element: { is: 'regulator', vin: nodeOf(part, 'VIN'), gnd: nodeOf(part, 'GND'), vout: nodeOf(part, 'VOUT'), volts: model.volts, dropoutVolts: figures.dropoutLeast, dropoutOhms: Math.max(0, figures.dropout - figures.dropoutLeast) / figures.amps, quiescent: figures.quiescent, ...enable ? { enable } : {} }, tag: { part: part.name, role: 'regulator' } });
+						if (model.inputVolts !== undefined) {
+							this.inputs.push({ part, input: 'VIN', most: model.inputVolts, fix: 'A regulator made for that input, with its "inputVolts" from its data sheet, or a lower input keeps it in its rating.' });
+						}
 					}
 					break;
 				case 'resistor':
@@ -872,8 +872,9 @@ export class BaseHalfBoardCurrents {
 						continue;
 					}
 					const supply = Math.max(0, (solution.volts.get(nodeOf(part, 'VM')) ?? 0) - (solution.volts.get(nodeOf(part, 'GND')) ?? 0));
-					if (supply + 2 * BASEHALF_BOARD_BRIDGE_DIODE_VOLTS < forward) {
-						forward = back = supply + 2 * BASEHALF_BOARD_BRIDGE_DIODE_VOLTS;
+					const diode = (part.model.is === 'bridge' ? part.model.diodeVolts : undefined) ?? BASEHALF_BOARD_BRIDGE.diodeVolts;
+					if (supply + 2 * diode < forward) {
+						forward = back = supply + 2 * diode;
 						returns = placed.find(({ element: each, tag }) => tag.role === 'supply' && each.is === 'source' && each.plus === nodeOf(part, 'VM'))?.tag.part;
 					}
 				}
@@ -1379,7 +1380,7 @@ export class BaseHalfBoardCurrents {
 						const giving = solution.modes[index] !== 'off';
 						const figures = this.electrical.parts.get(tag.part);
 						if (solution.modes[index] === 'dropout' && figures?.is === 'regulator') {
-							this.say(tag.part, 'dropout', `In dropout from ${seconds(at)} s: its input of ${voltsText(vin - gnd)} is less than its ${voltsText(element.volts)} and the ${dropText(vin - vout)} it drops at ${ampsText(amps)} (${dropText(figures.dropout)} at ${ampsText(figures.amps)}), and it gives ${voltsText(vout - gnd)}.`, !fought);
+							this.say(tag.part, 'dropout', `In dropout from ${seconds(at)} s: its input of ${voltsText(vin - gnd)} is less than its ${voltsText(element.volts)} and the ${dropText(vin - vout)} it drops at ${ampsText(amps)} (${figures.dropoutLeast > 0 ? `${dropText(figures.dropoutLeast)} at no current and ` : ''}${dropText(figures.dropout)} at ${ampsText(figures.amps)}), and it gives ${voltsText(vout - gnd)}.`, !fought);
 						}
 						// Held off by its enable, where its input would let it give: said with the spans it was so (D187).
 						const enable = element.enable;
@@ -1873,15 +1874,15 @@ export class BaseHalfBoardCurrents {
 			const figures = plan.figures[index];
 			const now = { amps: plan.amps[slot], watts: plan.watts[slot] };
 			const over = plan.overs[index];
-			if (tag.role === 'light' && element.is === 'light' && figures?.is === 'led' && now.amps > figures.amps * OVER && !this.said.has(over)) {
-				this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}. ${this.lightFix(placed, index, element, figures)}`);
+			if (tag.role === 'light' && element.is === 'light' && figures?.is === 'led' && figures.amps !== undefined && now.amps > figures.amps * OVER && !this.said.has(over)) {
+				this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}. ${this.lightFix(placed, index, element, figures.amps)}`);
 			} else if (tag.role === 'resistor' && figures?.is === 'resistor' && figures.watts !== undefined && (now.watts ?? 0) > figures.watts * OVER && !this.said.has(over)) {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} turns ${wattsText(now.watts!)} into heat, above the ${wattsText(figures.watts)} ${figures.size === undefined ? 'of its "watts"' : `of a resistor in ${figures.size === 'axial' ? 'a through-hole footprint' : `a ${figures.size}`}`}. ${resistorFix(now.watts!)}`);
 			} else if (tag.role === 'regulator' && element.is === 'regulator' && figures?.is === 'regulator' && !this.said.has(over)) {
 				const overs: string[] = [];
 				const fixes: string[] = [];
-				if (now.amps > figures.amps * OVER) {
-					overs.push(`gives ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}`);
+				if (figures.rated !== undefined && now.amps > figures.rated * OVER) {
+					overs.push(`gives ${ampsText(now.amps)}, above its most current of ${ampsText(figures.rated)}`);
 					fixes.push(`A regulator made for ${ampsText(now.amps)} or more, or less on its output, keeps it in its rating.`);
 				}
 				// The heat it takes in the air of this run: what lets its inside rise from the air to its most.
@@ -1901,7 +1902,7 @@ export class BaseHalfBoardCurrents {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} gives ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}. A supply that gives more, or less on it, keeps it in its rating.`);
 			} else if (tag.role === 'mosfet' && !this.said.has(over)) {
 				const mosfet = this.actuated.mosfets.find(each => each.part.name === tag.part)!;
-				if (now.amps > mosfet.amps * OVER) {
+				if (mosfet.amps !== undefined && now.amps > mosfet.amps * OVER) {
 					this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(now.amps)}, above its most current of ${ampsText(mosfet.amps)}. A MOSFET made for more, or less on it, keeps it in its rating.`);
 				}
 			} else if (tag.role === 'heater' && !this.said.has(over)) {
@@ -1919,6 +1920,9 @@ export class BaseHalfBoardCurrents {
 		this.rateInputs(placed, currents, volt, plan, findings);
 		// An output of a bridge above its most current: a motor that is held draws most.
 		this.actuated.bridges.forEach(({ part, amps }, bridge) => {
+			if (amps === undefined) {
+				return;
+			}
 			for (const pin of plan.bridgePins[bridge]) {
 				const carries = plan.pinAmps[pin];
 				if (carries > amps * OVER && !this.said.has(`over|${part.name}`)) {
@@ -2024,13 +2028,13 @@ export class BaseHalfBoardCurrents {
 	 */
 	private rateInputs(placed: readonly IPlaced[], currents: readonly number[], volt: (node: string) => number | undefined, plan: IRecordPlan, findings: IBaseHalfBoardCurrentsFinding[]): void {
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
-		for (const { part, input, most, given, whose, what, fix } of this.inputs) {
+		// Each input is held to the part's own most voltage alone: a part that gives none is held to none (D196).
+		for (const { part, input, most, fix } of this.inputs) {
 			const high = volt(nodeOf(part, input)), low = volt(nodeOf(part, 'GND'));
 			if (high === undefined || low === undefined || !(high - low > most + 1e-9) || this.said.has(`over|${part.name}`)) {
 				continue;
 			}
-			const rating = given ? `the ${voltsText(most)} of its "inputVolts"` : `the ${voltsText(most)} it takes (${whose}, which ${what} whose model gives no "inputVolts" is held to)`;
-			this.find(findings, 'over rating', part.name, [], `${part.name} has ${voltsText(high - low)} on its ${input === 'VIN' ? 'input' : input} over its GND, above ${rating}. ${fix}`);
+			this.find(findings, 'over rating', part.name, [], `${part.name} has ${voltsText(high - low)} on its ${input === 'VIN' ? 'input' : input} over its GND, above the ${voltsText(most)} of its "inputVolts". ${fix}`);
 		}
 		for (const index of plan.diodes) {
 			const { element, tag } = placed[index];
@@ -2042,10 +2046,10 @@ export class BaseHalfBoardCurrents {
 			const forward = plan.set[slot] ? plan.amps[slot] : currents[index];
 			const anode = volt(element.a), cathode = volt(element.k);
 			const backward = anode !== undefined && cathode !== undefined ? cathode - anode : 0;
-			if (forward > diode.amps * OVER) {
+			if (diode.amps !== undefined && forward > diode.amps * OVER) {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(forward)} forward, above its rated ${ampsText(diode.amps)}. A diode made for more, or less current through it, keeps it in its rating.`);
-			} else if (backward > diode.reverseVolts + 1e-9) {
-				this.find(findings, 'over rating', tag.part, [], `${tag.part} has ${voltsText(backward)} across it backward, above the ${voltsText(diode.reverseVolts)} it takes. A diode made for more, as the 1N4007 of 1000 V, keeps it in its rating.`);
+			} else if (diode.reverseVolts !== undefined && backward > diode.reverseVolts + 1e-9) {
+				this.find(findings, 'over rating', tag.part, [], `${tag.part} has ${voltsText(backward)} across it backward, above the ${voltsText(diode.reverseVolts)} it takes. A diode made for more reverse voltage keeps it in its rating.`);
 			}
 		}
 	}
@@ -2057,15 +2061,15 @@ export class BaseHalfBoardCurrents {
 	 * is taken to have no resistance of its own. Where one resistor alone is
 	 * on its way, that resistor is named.
 	 */
-	private lightFix(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], index: number, light: Extract<BaseHalfBoardDcElement, { is: 'light' }>, figures: Extract<BaseHalfBoardPartFigures, { is: 'led' }>): string {
+	private lightFix(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], index: number, light: Extract<BaseHalfBoardDcElement, { is: 'light' }>, amps: number): string {
 		const drive = this.driveOf(placed, index, light);
-		const atMost = ampsText(figures.amps);
-		// What its curve has at its most current: its forward voltage, at the 20 mA it is made for.
-		const rated = baseHalfBoardLightVolts(light.curve, figures.amps);
+		const atMost = ampsText(amps);
+		// What its curve has at its most current.
+		const rated = baseHalfBoardLightVolts(light.curve, amps);
 		if (drive === undefined || !(drive > rated)) {
 			return `Less current through it, by a resistor in series, keeps it at ${atMost}.`;
 		}
-		const needed = upToTwoFigures((drive - rated) / figures.amps);
+		const needed = upToTwoFigures((drive - rated) / amps);
 		const own = placed[index].tag.part;
 		const alone = this.resistorAlone(light, own);
 		if (alone !== undefined) {

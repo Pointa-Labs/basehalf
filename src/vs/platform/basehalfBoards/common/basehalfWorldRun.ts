@@ -9,7 +9,7 @@ import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWo
 import { BASEHALF_WORLD_PHYSICS_STEP, BASEHALF_WORLD_PHYSICS_SUBSTEPS, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, IBaseHalfWorldPhysicsNote } from '../../basehalfWorlds/common/basehalfWorldPhysics.js';
 import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
-import { BASEHALF_BOARD_SERVO_BAND, IBaseHalfBoardActuatorMotion, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
+import { BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_SERVO_BAND, BASEHALF_BOARD_STEPPER, IBaseHalfBoardActuatorMotion, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
@@ -484,8 +484,19 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		}
 	}
 
+	// What the objects that are the bodies of parts of boards weigh: their parts' own masses, or the typical mass of their kind (D196).
+	const masses = new Map<string, { readonly grams: number; readonly typical?: string }>();
+	for (const object of world.objects) {
+		if (!object.part) {
+			continue;
+		}
+		const { part } = partOf(object.part, ['motor', 'stepper', 'servo'], 'an object is the body of a motor, a stepper, or a servo, which weighs its "mass"', object.path);
+		const model = part.model as Extract<BaseHalfBoardModel, { is: 'motor' | 'stepper' | 'servo' }>;
+		const typical = model.is === 'motor' ? { grams: BASEHALF_BOARD_MOTOR.mass, of: 'a typical small DC gear motor\'s' } : model.is === 'stepper' ? { grams: BASEHALF_BOARD_STEPPER.mass, of: 'a typical NEMA 17 stepper\'s' } : { grams: BASEHALF_BOARD_SERVO.mass, of: 'a typical micro servo\'s' };
+		masses.set(object.name, model.mass !== undefined ? { grams: model.mass } : { grams: typical.grams, typical: `the mass of ${typical.of}` });
+	}
 	// The physics: the model of the bodies, built once (docs/specs/world-physics.md, "The run").
-	const physics = new BaseHalfWorldPhysics({ world, meshes: physicsOf.meshes, actuators: physicsActuators, engine: physicsOf.engine, ...physicsOf.shared ? { shared: physicsOf.shared } : {} });
+	const physics = new BaseHalfWorldPhysics({ world, meshes: physicsOf.meshes, actuators: physicsActuators, engine: physicsOf.engine, ...physicsOf.shared ? { shared: physicsOf.shared } : {}, ...masses.size > 0 ? { masses } : {} });
 	const dt = BASEHALF_WORLD_PHYSICS_STEP;
 
 	// The joints: those the physics keeps, in the order of the file's parameters.

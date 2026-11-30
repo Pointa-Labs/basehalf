@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { Node } from '../../../base/common/json.js';
+import { Node, getNodeValue } from '../../../base/common/json.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE } from '../../basehalfWorlds/common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader } from '../../basehalfWorlds/common/basehalfWorldFileReader.js';
 import { BaseHalfWorldProfile } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
@@ -16,7 +16,8 @@ import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOut
 import { BASEHALF_BOARD_BODY_FIELDS, BASEHALF_BOARD_HEAT_FIELDS, BASEHALF_BOARD_HEAT_MODELS, BASEHALF_BOARD_KELVIN } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
 import { BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
-import { BASEHALF_BOARD_SENSED_QUANTITIES, BASEHALF_BOARD_SENSOR_FIELDS, BASEHALF_BOARD_SENSOR_OUTPUT, BASEHALF_BOARD_SENSORS, baseHalfBoardKnownSensor } from './basehalfBoardSensors.js';
+import { BASEHALF_BOARD_SENSED_QUANTITIES, BASEHALF_BOARD_SENSOR_FIELDS, BASEHALF_BOARD_SENSOR_OUTPUT } from './basehalfBoardSensors.js';
+import { BASEHALF_BOARD_PART_FILE_KINDS, BASEHALF_BOARD_PART_FILE_SUFFIX, BASEHALF_BOARD_PART_FILE_VERSION, baseHalfBoardPackagesMatch, isBaseHalfBoardPartFileName } from './basehalfBoardPartFiles.js';
 
 /**
  * Reads the text of a board file (docs/specs/boards.md, "The board file").
@@ -50,6 +51,25 @@ interface IPartPins {
 	readonly padsOfPin: ReadonlyMap<string, readonly string[]>;
 }
 
+/**
+ * A part file read and checked (docs/specs/board-running.md, "Part files",
+ * D196): the part it is, its data sheet, its package and pins where it gives
+ * them, its model's kind and figures as the file writes them, and the place
+ * of each figure in the data sheet.
+ */
+interface IPartFileRead {
+	readonly name: string;
+	readonly datasheet: string;
+	readonly package?: string;
+	readonly pins?: readonly (readonly [string, readonly string[]])[];
+	readonly is: string;
+	readonly values: Readonly<Record<string, unknown>>;
+	readonly from: ReadonlyMap<string, string>;
+}
+
+/** The fields of a model that are no figures of its data sheet: what it is, and the pins it names. */
+const NOT_FIGURES: readonly string[] = ['is', 'enable', 'outputs', 'between'];
+
 /** What a value of `pins` is, in words, for a value that is no number of a pad and no list of them. */
 function given(node: Node): string {
 	switch (node.type) {
@@ -82,6 +102,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 	private readonly named = new Map<string, IBaseHalfBoardFootprint | string>();
 	/** The footprint files that were read, by their paths, so that each is read once. */
 	private readonly files = new Map<string, BaseHalfBoardKicadFootprintReading>();
+	/** The part files that were read, by their paths, so that each is read once (D196). */
+	private readonly partFiles = new Map<string, { readonly read?: IPartFileRead; readonly errors: readonly { readonly path: string; readonly line: number; readonly message: string }[] }>();
 	/** The board's rules, which a footprint file's own clearance is held against. */
 	private rules: IBaseHalfBoardRules = BASEHALF_BOARD_DEFAULT_RULES;
 	/** The bodies of the board by name, which a heater, a thermistor, and a fan name (docs/specs/world-running.md, "Bodies"), with the node of each. */
@@ -351,16 +373,14 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	/**
 	 * An analog sensor (docs/specs/board-running.md, "An analog sensor",
-	 * D195): the figures of the known part its `value` names, with each that
-	 * its model gives in their place, or, for a part the run does not know,
-	 * what it `senses` and its `curve` at least. Its supply, its ground, and
-	 * its outputs are pins the part names.
+	 * D195): what it `senses` and its `curve` at least, from its data sheet,
+	 * in its model or its part file (D196); the run knows no sensor by its
+	 * name. Its supply, its ground, and its outputs are pins the part names.
 	 */
-	private readSensor(fields: Fields | undefined, path: string, node: Node, value: string | undefined, needs: (needed: readonly string[], who: string) => boolean): BaseHalfBoardModel | undefined {
-		const known = baseHalfBoardKnownSensor(value);
-		const example = '{ "is": "sensor", "senses": "distance", "curve": [[40, 2.65], [300, 0.4]] }';
+	private readSensor(fields: Fields | undefined, path: string, node: Node, needs: (needed: readonly string[], who: string) => boolean): BaseHalfBoardModel | undefined {
+		const example = '{ "is": "sensor", "senses": "distance", "curve": [[40, 2.72], [100, 1.27], [300, 0.43]] }';
 		const sensesNode = fields?.get('senses');
-		let senses = known?.figures.senses;
+		let senses: BaseHalfBoardSensedQuantity | undefined;
 		if (sensesNode) {
 			if (sensesNode.type !== 'string' || !(BASEHALF_BOARD_SENSED_QUANTITIES as readonly string[]).includes(sensesNode.value)) {
 				return this.fail(`${path}.senses`, sensesNode, `"senses" is what the sensor senses: ${quoted(BASEHALF_BOARD_SENSED_QUANTITIES)}, which a world's "accelerometer", "gyroscope", "distance", or "force" sets.`);
@@ -368,12 +388,12 @@ class BoardReader extends BaseHalfWorldFileReader {
 			senses = sensesNode.value as BaseHalfBoardSensedQuantity;
 		}
 		const curveNode = fields?.get('curve');
-		const curve = curveNode ? this.readSensorCurve(curveNode, `${path}.curve`) : known?.figures.curve;
+		const curve = curveNode ? this.readSensorCurve(curveNode, `${path}.curve`) : undefined;
 		if (curveNode && !curve) {
 			return undefined;
 		}
 		if (!senses || !curve) {
-			return this.fail(path, node, `A sensor whose part the run does not know (it knows ${quoted([...BASEHALF_BOARD_SENSORS.keys()])}, by its "value") gives what it "senses" and its "curve" from its data sheet: ${example}.`);
+			return this.fail(path, node, `A sensor gives what it "senses" and its "curve" from its data sheet, in its model or in its part file: ${example}.`);
 		}
 		let wrong = false;
 		const figure = (name: 'supply' | 'amps' | 'ohms' | 'every' | 'delay' | 'noise' | 'reads', positive: boolean): number | undefined => {
@@ -393,7 +413,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		};
 		const supply = figure('supply', true), amps = figure('amps', true), ohms = figure('ohms', true), every = figure('every', true), delay = figure('delay', false), noise = figure('noise', false), reads = figure('reads', false);
 		const outputsNode = fields?.get('outputs');
-		let outputs = known?.figures.outputs ?? [BASEHALF_BOARD_SENSOR_OUTPUT];
+		let outputs: readonly string[] = [BASEHALF_BOARD_SENSOR_OUTPUT];
 		if (outputsNode) {
 			const names = outputsNode.type === 'array' ? (outputsNode.children ?? []).map(child => child.type === 'string' ? child.value as string : undefined) : undefined;
 			if (!names || names.length === 0 || names.some(name => name === undefined || name === 'VCC' || name === 'GND') || new Set(names).size !== names.length) {
@@ -404,16 +424,14 @@ class BoardReader extends BaseHalfWorldFileReader {
 		if (wrong || !needs(['VCC', 'GND', ...outputs], 'A sensor')) {
 			return undefined;
 		}
-		const own = known?.figures;
-		// A part the run knows has its own supply, or none, for an output in volts; a file's curve is at its own "supply".
-		const supplyOf = supply ?? (curveNode ? undefined : own?.supply);
+		// What it draws and the resistance of its outputs are its own, or a typical small part's, said as assumed (D196).
+		const typical = [...amps === undefined ? ['amps' as const] : [], ...ohms === undefined ? ['ohms' as const] : []];
 		return {
-			is: 'sensor', senses, curve, ...supplyOf !== undefined ? { supply: supplyOf } : {}, outputs,
-			amps: amps ?? own?.amps ?? BASEHALF_BOARD_SMALL_PART_AMPS, ohms: ohms ?? own?.ohms ?? BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS,
-			reads: reads ?? (curveNode ? (senses === 'distance' ? curve[curve.length - 1][0] : 0) : own?.reads ?? 0),
-			...(every ?? own?.every) !== undefined ? { every: every ?? own!.every } : {},
-			...(delay ?? own?.delay) !== undefined ? { delay: delay ?? own!.delay } : {},
-			...(noise ?? own?.noise) !== undefined ? { noise: noise ?? own!.noise } : {}
+			is: 'sensor', senses, curve, ...supply !== undefined ? { supply } : {}, outputs,
+			amps: amps ?? BASEHALF_BOARD_SMALL_PART_AMPS, ohms: ohms ?? BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS,
+			reads: reads ?? (senses === 'distance' ? curve[curve.length - 1][0] : 0),
+			...every !== undefined ? { every } : {}, ...delay !== undefined ? { delay } : {}, ...noise !== undefined ? { noise } : {},
+			...typical.length > 0 ? { typical } : {}
 		};
 	}
 
@@ -759,7 +777,34 @@ class BoardReader extends BaseHalfWorldFileReader {
 		// A pad without a number is in no net, and no name in "pins" is given to it.
 		const padNumbers = new Set(footprint?.pads.map(pad => pad.pin).filter(pin => pin !== ''));
 		const order = [...padNumbers];
-		if (pinsNode && pinsNode.type !== 'object') {
+		// The part file a model names (D196), read first: its pins, from its data sheet, are the part's, and its package is the
+		// footprint's.
+		const modelNode = fields.get('model');
+		const fileNode = modelNode?.type === 'object' ? (modelNode.children ?? []).find(property => property.children?.[0]?.value === 'file')?.children?.[1] : undefined;
+		const partFile = fileNode ? this.partFile(fileNode, `${path}.model.file`) : undefined;
+		// A part file whose pins do not fit the footprint is said wrong there, and its model is not held to pins it could not have.
+		let pinsUnfit = false;
+		if (partFile?.package !== undefined && footprintName !== undefined && footprintNode && !baseHalfBoardPackagesMatch(partFile.package, footprintName)) {
+			this.fail(`${path}.footprint`, footprintNode, `The part file "${(fileNode!.value as string)}" says the part's package is "${partFile.package}", and the footprint "${footprintName}" is no footprint of it: give the footprint of that package.`);
+		}
+		if (partFile?.pins) {
+			// The part's pins are its part file's alone: pins the board gives beside them are said once, and the part keeps its part
+			// file's, so that nothing else is found wrong for want of them.
+			if (pinsNode) {
+				this.fail(`${path}.pins`, pinsNode, `The part's pins are those of its part file "${fileNode!.value as string}", from its data sheet: give them there, and not here.`);
+			}
+			for (const [pinName, numbers] of partFile.pins) {
+				const missing = footprint ? numbers.find(number => !padNumbers.has(number)) : undefined;
+				if (missing !== undefined) {
+					this.fail(`${path}.model.file`, fileNode!, `The part file "${fileNode!.value as string}" gives the pin "${pinName}" the pad ${missing}, and the footprint has no pad numbered ${missing}; its pads are ${order.join(', ')}.`);
+					pinsUnfit = true;
+					continue;
+				}
+				const sorted = footprint ? order.filter(number => numbers.includes(number)) : [...numbers];
+				pins.set(pinName, sorted[0]);
+				pinPads.set(pinName, sorted);
+			}
+		} else if (pinsNode && pinsNode.type !== 'object') {
 			this.fail(`${path}.pins`, pinsNode, '"pins" gives names to the pins of the part: an object in braces with each name and the number of its pad, or a list of the numbers of its pads for a pin on several pads, as { "VIN": 1, "GND": [2, 5] }.');
 		} else if (pinsNode) {
 			const said = new Set<string>();
@@ -814,8 +859,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 		}
 
-		const modelNode = fields.get('model');
-		const model = modelNode ? this.readModel(modelNode, `${path}.model`, pins, padNumbers, value) : undefined;
+		const model = !modelNode ? undefined : fileNode ? (partFile ? this.modelWithFile(modelNode, partFile, fileNode.value as string, `${path}.model`, pins, padNumbers, pinsUnfit) : undefined) : this.readModel(modelNode, `${path}.model`, pins, padNumbers);
 
 		if (this.errors.length > before || name === undefined || !footprint || !at || rotate === undefined) {
 			return undefined;
@@ -932,7 +976,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * object with `is` and what that model takes. A model that needs a pin its
 	 * part does not have is an error here.
 	 */
-	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>, value: string | undefined): BaseHalfBoardModel | undefined {
+	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>, anyPins = false): BaseHalfBoardModel | undefined {
 		const kinds = ['supply', 'regulator', 'resistor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
@@ -943,7 +987,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
 				diode: ['volts', 'amps', 'reverseVolts'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
@@ -956,7 +1000,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			return this.fail(path, node, what);
 		}
 		// A pin of the model is a pin the part names, or the number of one of its pads.
-		const has = (pin: string) => pins.has(pin) || pads.has(pin);
+		// A part file without pins is held to no pins: the board that names it gives them (D196).
+		const has = (pin: string) => anyPins || pins.has(pin) || pads.has(pin);
 		const needs = (needed: readonly string[], who: string): boolean => {
 			const missing = needed.filter(pin => !has(pin));
 			if (missing.length > 0) {
@@ -1078,7 +1123,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 				// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
 				// Its winding's inductance, by which its current follows (D187).
 				// Under physics, its stall torque and the most its gearbox takes, each from its data sheet (D193).
-				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'loss', 'henries', 'torque', 'rated'], ['noLoad']);
+				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'loss', 'henries', 'torque', 'rated', 'mass'], ['noLoad']);
 				const stall = given.stall ?? BASEHALF_BOARD_MOTOR.stall;
 				if (!wrong && (given.noLoad ?? BASEHALF_BOARD_MOTOR.noLoad) >= stall) {
 					return this.fail(`${path}.${given.noLoad !== undefined ? 'noLoad' : 'stall'}`, fields!.get(given.noLoad !== undefined ? 'noLoad' : 'stall')!, `A motor draws less turning free than held: "noLoad", its current with nothing on its shaft, is below "stall", its current with its shaft held, which is ${stall}.`);
@@ -1124,7 +1169,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'bridge': {
 				// The most voltage of its VM, its input (D187). A driver whose part names a pin of a second bridge has two (D195).
-				const given = figures(['ohms', 'amps', 'inputVolts']);
+				const given = figures(['ohms', 'amps', 'inputVolts', 'diodeVolts']);
 				const two = BASEHALF_BOARD_BRIDGE_TWO.some(channel => [channel.in1, channel.in2, channel.out1, channel.out2].some(has));
 				const bridges = (two ? BASEHALF_BOARD_BRIDGE_TWO : BASEHALF_BOARD_BRIDGE_ONE).flatMap(channel => [channel.in1, channel.in2, channel.out1, channel.out2]);
 				return needs([...bridges, ...BASEHALF_BOARD_MODEL_PINS.bridge], two ? 'A motor driver of two bridges' : 'A motor driver') && !wrong ? { is, ...given, ...two ? { channels: 2 as const } : {} } : undefined;
@@ -1139,7 +1184,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'stepper': {
 				// Under physics, its holding torque, the speed its torque falls to none at, its rotor in g·cm^2, and its detent torque (D193).
-				const given = figures(['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent']);
+				const given = figures(['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent', 'mass']);
 				if (!wrong && given.steps !== undefined && !Number.isInteger(given.steps)) {
 					return this.fail(`${path}.steps`, fields!.get('steps')!, `"steps" is the full steps of one turn of the motor, a whole number: 200 for a motor of 1.8 degrees a step; it is ${given.steps}.`);
 				}
@@ -1150,7 +1195,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'servo': {
 				// Under physics, its stall torque and its rotor through its gears in g·cm^2 (D193).
-				const given = figures(['angle', 'speed', 'amps', 'torque', 'inertia']);
+				const given = figures(['angle', 'speed', 'amps', 'torque', 'inertia', 'mass']);
 				const pulseNode = fields?.get('pulse');
 				const pulse = pulseNode ? this.vec2(pulseNode, `${path}.pulse`) : undefined;
 				if (pulseNode && pulse && !(pulse[0] > 0 && pulse[1] > pulse[0])) {
@@ -1168,10 +1213,22 @@ class BoardReader extends BaseHalfWorldFileReader {
 			case 'encoder':
 				return needs(BASEHALF_BOARD_MODEL_PINS.encoder, 'An encoder') ? { is } : undefined;
 			case 'sensor':
-				return this.readSensor(fields, path, node, value, needs);
+				return this.readSensor(fields, path, node, needs);
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
-				const given = figures(['amps', 'dropout', 'quiescent', 'watts', 'junction', 'enableVolts', 'inputVolts'], ['dropout', 'quiescent']);
+				const given = figures(['amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enableVolts', 'inputVolts'], ['dropout', 'dropoutLeast', 'quiescent']);
+				// The figures make physical sense together, so a figure in another unit is found (D196): a drop at no current not above
+				// the dropout, an own current below the most it gives, and an input that may be above its output.
+				const together = (field: string, sense: boolean, message: string) => !sense ? this.fail(`${path}.${field}`, fields!.get(field)!, message) : true;
+				if (!wrong && given.dropoutLeast !== undefined && given.dropout === undefined) {
+					return this.fail(`${path}.dropoutLeast`, fields!.get('dropoutLeast')!, '"dropoutLeast" is what the regulator drops at no current, which goes with its "dropout" at its "amps": give those too.');
+				}
+				if (!wrong && !(together('dropoutLeast', given.dropoutLeast === undefined || given.dropoutLeast <= given.dropout!, `"dropoutLeast", what it drops at no current, is not above its "dropout", ${given.dropout}; it is ${given.dropoutLeast}.`)
+					&& together('quiescent', given.quiescent === undefined || given.amps === undefined || given.quiescent < given.amps, `"quiescent", its own current in amperes, is below "amps", the most it gives, ${given.amps}; it is ${given.quiescent}: a current of microamperes is written as 0.000055.`)
+					&& together('inputVolts', given.inputVolts === undefined || volts === undefined || given.inputVolts > volts, `"inputVolts", the most voltage of its input, is above the ${volts} V it gives; it is ${given.inputVolts}.`)
+					&& together('dropout', given.dropout === undefined || volts === undefined || given.dropout < volts + 3, `"dropout" is what the regulator drops from its input to its output, in volts; it is ${given.dropout}: a drop of millivolts is written as 0.25.`))) {
+					return undefined;
+				}
 				// The most temperature of its inside is above the 25 degrees at which its "watts" are the heat it takes.
 				if (given.junction !== undefined && !(given.junction > 25)) {
 					return this.fail(`${path}.junction`, fields!.get('junction')!, `"junction" is the most temperature of the regulator's inside, in degrees Celsius, above 25: 150 for a part whose data sheet gives that; it is ${given.junction}.`);
@@ -1233,6 +1290,158 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return clock !== undefined && needs(['VCC', 'GND'], 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value } : undefined;
 			}
 		}
+	}
+
+	/**
+	 * A part file a model names, by its path from the folder of the board file
+	 * (docs/specs/board-running.md, "Part files", D196), read and checked once:
+	 * nothing, with an error at `file`, for a file that is not there or that
+	 * is wrong, its errors said with their places and lines in it.
+	 */
+	private partFile(node: Node, path: string): IPartFileRead | undefined {
+		const name = node.type === 'string' ? node.value as string : undefined;
+		if (name === undefined || !isBaseHalfBoardPartFileName(name)) {
+			return this.fail(path, node, `"file" is the path of a part file, whose name ends in ${BASEHALF_BOARD_PART_FILE_SUFFIX}, from the folder of this file: "parts/AMS1117-3.3.part.json".`);
+		}
+		const file = this.namedFile(name);
+		if (file.text === undefined) {
+			return this.fail(path, node, `The part file "${name}" ${BASEHALF_WORLD_FILE_NOT_THERE}.`);
+		}
+		let reading = this.partFiles.get(file.path);
+		if (!reading) {
+			reading = new BoardReader(file.text, this.footprints).readPartFile();
+			this.partFiles.set(file.path, reading);
+		}
+		if (!reading.read) {
+			const said = reading.errors.slice(0, 3).map(error => `${error.path ? `At "${error.path}", on` : 'On'} line ${error.line}: ${error.message}`).join(' ');
+			return this.fail(path, node, `The part file "${name}" is wrong. ${said}${reading.errors.length > 3 ? ` And ${reading.errors.length - 3} more.` : ''}`);
+		}
+		return reading.read;
+	}
+
+	/**
+	 * A model from a part file, with what the board gives beside it: the
+	 * figures of the board's own model that its part file does not give, as a
+	 * fan's body or a regulator's enable on this board. A figure the board and
+	 * its part file both give is an error: each figure is given once.
+	 */
+	private modelWithFile(node: Node, partFile: IPartFileRead, file: string, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>, anyPins: boolean): BaseHalfBoardModel | undefined {
+		const own: Record<string, unknown> = {};
+		for (const property of node.children ?? []) {
+			const key = String(property.children?.[0]?.value);
+			const valueNode = property.children?.[1];
+			if (key === 'file' || !valueNode) {
+				continue;
+			}
+			if (key === 'is' && valueNode.value === partFile.is) {
+				continue;
+			}
+			if (key === 'is') {
+				return this.fail(`${path}.is`, valueNode, `The part file "${file}" holds a part whose model is "${partFile.is}", and not "${String(valueNode.value)}".`);
+			}
+			if (Object.prototype.hasOwnProperty.call(partFile.values, key)) {
+				return this.fail(`${path}.${key}`, property, `"${key}" is given in the part file "${file}": a figure is given once, there or here.`);
+			}
+			own[key] = getNodeValue(valueNode);
+		}
+		// The two together are read as one model, as a model the board gives is: what is wrong of them together is said here.
+		const together = new BoardReader(JSON.stringify({ ...partFile.values, ...own }), this.footprints);
+		const root = together.parse();
+		const model = root ? together.readModel(root, path, pins, pads, anyPins) : undefined;
+		for (const error of together.errors) {
+			this.errors.push({ path: error.path, line: this.lineAt(node.offset), message: `With its part file "${file}": ${error.message}` });
+		}
+		return together.errors.length > 0 ? undefined : model;
+	}
+
+	/**
+	 * Reads this reader's text as a part file (docs/specs/board-running.md,
+	 * "Part files", D196): its version, the part's name, its data sheet, its
+	 * package and pins where it gives them, its model as a board's model is
+	 * read, and where in the data sheet each figure of the model is from.
+	 */
+	readPartFile(): { readonly read?: IPartFileRead; readonly errors: readonly { readonly path: string; readonly line: number; readonly message: string }[] } {
+		const root = this.parse();
+		const top = root && this.fields(root, '', ['part', 'name', 'maker', 'datasheet', 'package', 'pins', 'model', 'from']);
+		if (!root || !top) {
+			return { errors: this.errors };
+		}
+		const version = top.get('part');
+		if (!version) {
+			this.fail('part', root, `A part file says the version of its format: "part": ${BASEHALF_BOARD_PART_FILE_VERSION}.`);
+		} else if (version.value !== BASEHALF_BOARD_PART_FILE_VERSION) {
+			this.fail('part', version, `"part" is the version of the format of a part file, ${BASEHALF_BOARD_PART_FILE_VERSION}.`);
+		}
+		const text = (field: string, what: string): string | undefined => {
+			const node = top.get(field);
+			if (!node) {
+				return what ? this.fail(field, root, what) : undefined;
+			}
+			return node.type === 'string' && node.value.trim().length > 0 ? node.value as string : this.fail(field, node, `"${field}" is text in quotes.`);
+		};
+		const name = text('name', 'A part file names its part by its maker\'s number: "name": "AMS1117-3.3".');
+		const datasheet = text('datasheet', 'A part file names the data sheet its figures are from, by its maker, its number, and its date or revision, or the path of the manual in the workspace: "datasheet": "Advanced Monolithic Systems, AMS1117, 1 A Low Dropout Voltage Regulator".');
+		text('maker', '');
+		const packageName = text('package', '');
+		const pins = new Map<string, readonly string[]>();
+		const pinsNode = top.get('pins');
+		if (pinsNode && pinsNode.type !== 'object') {
+			this.fail('pins', pinsNode, '"pins" gives the part\'s pins by their names in its data sheet, each with the number of its pad in its package, or a list of them: { "GND": 1, "VOUT": 2, "VIN": 3 }.');
+		}
+		for (const property of pinsNode?.type === 'object' ? pinsNode.children ?? [] : []) {
+			const key = property.children?.[0], valueNode = property.children?.[1];
+			const pinName = String(key?.value);
+			if (!key || !valueNode) {
+				continue;
+			}
+			if (!NET_NAME.test(pinName) || pins.has(pinName)) {
+				this.fail(`pins.${pinName}`, key, pins.has(pinName) ? `The pin "${pinName}" is given twice.` : `"${pinName}" is no name of a pin, which is letters, digits, "-", and "_".`);
+				continue;
+			}
+			const numbers = this.padsOfName(valueNode, pinName, `pins.${pinName}`);
+			if (numbers) {
+				pins.set(pinName, numbers);
+			}
+		}
+		const modelNode = top.get('model');
+		const is = modelNode?.type === 'object' ? (modelNode.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1]?.value : undefined;
+		let model: BaseHalfBoardModel | undefined;
+		if (!modelNode) {
+			this.fail('model', root, 'A part file gives the part\'s "model": what it is, and its figures, as { "is": "regulator", "volts": 3.3, "dropout": 1.1, "amps": 0.8 }.');
+		} else if (typeof is !== 'string' || !BASEHALF_BOARD_PART_FILE_KINDS.includes(is)) {
+			this.fail('model', modelNode, `"model" is an object with "is", one of ${quoted(BASEHALF_BOARD_PART_FILE_KINDS)}, and the model's figures from the part's data sheet.`);
+		} else {
+			model = this.readModel(modelNode, 'model', new Map([...pins].map(([pin, pads]) => [pin, pads[0]])), new Set([...pins.values()].flat()), pins.size === 0);
+		}
+		// Each figure of the model says where in the data sheet it is from.
+		const figures = modelNode?.type === 'object' ? (modelNode.children ?? []).map(property => String(property.children?.[0]?.value)).filter(field => !NOT_FIGURES.includes(field)) : [];
+		const from = new Map<string, string>();
+		const fromNode = top.get('from');
+		if (fromNode && fromNode.type !== 'object') {
+			this.fail('from', fromNode, '"from" says where in the data sheet each figure of the model is from: { "dropout": "p. 3, Electrical Characteristics, Dropout Voltage" }.');
+		}
+		for (const property of fromNode?.type === 'object' ? fromNode.children ?? [] : []) {
+			const key = property.children?.[0], valueNode = property.children?.[1];
+			const field = String(key?.value);
+			if (!key || !valueNode) {
+				continue;
+			}
+			if (!figures.includes(field)) {
+				this.fail(`from.${field}`, key, `"${field}" is no figure of the model; "from" says where each of them is from: ${figures.length > 0 ? quoted(figures) : 'the model gives none'}.`);
+			} else if (valueNode.type !== 'string' || valueNode.value.trim().length === 0) {
+				this.fail(`from.${field}`, valueNode, `The place of "${field}" in the data sheet is text in quotes: "p. 3, Table 1".`);
+			} else {
+				from.set(field, valueNode.value as string);
+			}
+		}
+		const missing = figures.filter(field => !from.has(field));
+		if (missing.length > 0 && (!fromNode || fromNode.type === 'object')) {
+			this.fail('from', fromNode ?? root, `Each figure of a part file says where in its data sheet it is from, and ${quoted(missing)} ${missing.length === 1 ? 'does' : 'do'} not: give ${missing.length === 1 ? 'its place' : 'their places'} in "from", as "${missing[0]}": "p. 3, Table 1".`);
+		}
+		if (this.errors.length > 0 || !model || name === undefined || datasheet === undefined || modelNode === undefined) {
+			return { errors: this.errors };
+		}
+		return { errors: [], read: { name, datasheet, ...packageName !== undefined ? { package: packageName } : {}, ...pins.size > 0 ? { pins: [...pins] } : {}, is: is as string, values: getNodeValue(modelNode), from } };
 	}
 
 	/**

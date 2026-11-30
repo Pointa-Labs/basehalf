@@ -40,9 +40,13 @@ export type BaseHalfBoardModel =
 	 * in amperes; `watts`: the heat it takes with 25 degrees around it;
 	 * `junction`: the most temperature of its inside; `enableVolts`: the
 	 * voltage of its enable over its `GND` from which it gives; `inputVolts`:
-	 * the most voltage of its input over its `GND` (D187).
+	 * the most voltage of its input over its `GND` (D187). `dropoutLeast`:
+	 * what it drops at no current, so that its drop is a line of its current
+	 * from it to `dropout` at `amps`: 0 for a regulator whose drop is in
+	 * proportion to its current, and `dropout` itself for one whose drop is
+	 * near one voltage at every current (D196).
 	 */
-	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly quiescent?: number; readonly watts?: number; readonly junction?: number; readonly enable?: string; readonly enableVolts?: number; readonly inputVolts?: number }
+	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly dropoutLeast?: number; readonly quiescent?: number; readonly watts?: number; readonly junction?: number; readonly enable?: string; readonly enableVolts?: number; readonly inputVolts?: number }
 	/** Its ohms are its `ohms` where it gives them, as a sensor's, and otherwise its part's `value`; `watts` is the heat it takes. */
 	| { readonly is: 'resistor'; readonly watts?: number; readonly ohms?: number }
 	/** `volts`: its forward voltage at 20 mA, where its part's `value` names no colour or another; `amps`: its most current. */
@@ -81,18 +85,18 @@ export type BaseHalfBoardModel =
 	 * A fan names the body it `cools` and the `loss` it adds to the body's at
 	 * its `rpm`, in watts for a kelvin (docs/specs/world-running.md, "Heat").
 	 */
-	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number; readonly cools?: string; readonly loss?: number; readonly henries?: number; readonly torque?: number; readonly rated?: number }
+	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number; readonly cools?: string; readonly loss?: number; readonly henries?: number; readonly torque?: number; readonly rated?: number; readonly mass?: number }
 	/**
 	 * A motor driver of the H-bridge kind: `ohms` of each of its switches,
 	 * `amps` the most current of an output, and `inputVolts` the most of its
 	 * `VM` (D187); `channels` 2 for a driver of two bridges, as the DRV8833 is,
 	 * whose part names the pins of both (D195).
 	 */
-	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number; readonly channels?: 2 }
+	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number; readonly diodeVolts?: number; readonly channels?: 2 }
 	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, the `amps` it draws while enabled, and `inputVolts` the most of its `VM` (D187). */
-	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number; readonly torque?: number; readonly rpm?: number; readonly inertia?: number; readonly detent?: number }
+	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number; readonly torque?: number; readonly rpm?: number; readonly inertia?: number; readonly detent?: number; readonly mass?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
-	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number; readonly torque?: number; readonly inertia?: number }
+	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number; readonly torque?: number; readonly inertia?: number; readonly mass?: number }
 	/**
 	 * An N-channel MOSFET: the `volts` of its gate over its source from which
 	 * it conducts, its `ohms` then, and its most `amps`; and for its heat
@@ -118,7 +122,7 @@ export type BaseHalfBoardModel =
 	 * noise, where they are its own, which a sense of it takes unless the
 	 * sense gives its own.
 	 */
-	| { readonly is: 'sensor'; readonly senses: BaseHalfBoardSensedQuantity; readonly curve: readonly (readonly [number, number])[]; readonly supply?: number; readonly outputs: readonly string[]; readonly amps: number; readonly ohms: number; readonly reads: number; readonly every?: number; readonly delay?: number; readonly noise?: number }
+	| { readonly is: 'sensor'; readonly senses: BaseHalfBoardSensedQuantity; readonly curve: readonly (readonly [number, number])[]; readonly supply?: number; readonly outputs: readonly string[]; readonly amps: number; readonly ohms: number; readonly reads: number; readonly every?: number; readonly delay?: number; readonly noise?: number; readonly typical?: readonly ('amps' | 'ohms')[] }
 	/** An encoder: two contacts, from `A` and from `B` to `C`. */
 	| { readonly is: 'encoder' }
 	/**
@@ -288,18 +292,22 @@ export interface IBaseHalfBoardCircuit {
 export type BaseHalfBoardPartFigures =
 	/** `size`: the size of its footprint its `watts` are by, where the model gives none. */
 	| { readonly is: 'resistor'; readonly ohms: number; readonly watts: number | undefined; readonly size: string | undefined; readonly note?: string }
-	| { readonly is: 'led'; readonly volts: number; readonly amps: number; readonly note?: string }
+	/** `amps`: its most current, where its model gives it: a light is held to no current of a typical one (D196). */
+	| { readonly is: 'led'; readonly volts: number; readonly amps: number | undefined; readonly note?: string }
 	/**
-	 * `dropout`: what it drops at its most current `amps`, in proportion to
-	 * its current; `thermal`: the resistance of its package from its inside
-	 * to the air, in degrees Celsius for each watt, by which the heat it
-	 * takes is what lets its inside rise from the air to `junction`, its
-	 * most temperature: none where it is held to no heat; `package`: the
-	 * package its `thermal` is by, where the model gives no `watts`;
-	 * `enable`: its enable pin, by the name the model knows it by, with the
-	 * voltage from which it gives.
+	 * `dropout`: what it drops at the current `amps`, and `dropoutLeast`
+	 * what it drops at no current, on a line between (D196); `rated`: the
+	 * most current it gives, where its model gives it; `thermal`: the
+	 * resistance of its package from its inside to the air, in degrees
+	 * Celsius for each watt, by which the heat it takes is what lets its
+	 * inside rise from the air to `junction`, its most temperature: none
+	 * where it is held to no heat, as a regulator whose model gives neither
+	 * its `junction` nor its `watts` is (D196); `package`: the package its
+	 * `thermal` is by, where the model gives no `watts`; `enable`: its
+	 * enable pin, by the name the model knows it by, with the voltage from
+	 * which it gives.
 	 */
-	| { readonly is: 'regulator'; readonly dropout: number; readonly amps: number; readonly quiescent: number; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
+	| { readonly is: 'regulator'; readonly dropout: number; readonly dropoutLeast: number; readonly amps: number; readonly rated: number | undefined; readonly quiescent: number; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
 	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined }
 	/**
 	 * A MOSFET's heat (D191): `thermal`, the resistance of its package from

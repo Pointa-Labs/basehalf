@@ -47,7 +47,12 @@ copper of each net held to the current the run finds through it, and a
 MOSFET's heat, its conduction and its switching, held through its package
 to its junction's rating; and D194: the run seen in the schematic as well,
 with the level and the voltage of each net, the lights, the motors, and the
-current of each part, in [the schematic](schematic.md#a-run-in-the-schematic))
+current of each part, in [the schematic](schematic.md#a-run-in-the-schematic);
+and D196: a part's figures are its own or plainly none, from a part file
+written from its data sheet or from its board, the typical figures of its
+kind said in the report as assumed, its ratings held to its own figures
+alone, a regulator's dropout as a line of its current, and the laws the run
+keeps, each with its test)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -62,7 +67,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
 [D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30),
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
-[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30)
+[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30),
+[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -167,12 +173,13 @@ test point, a capacitor. A board without any model is a board as before.
 ```
 
 `model` is the name of a model, or an object with `is` and what that model
-takes:
+takes, or an object with `file`, the part file of the part
+([part files](#part-files), D196):
 
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
 | `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin; and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a USB-C receptacle `cc`, its two CC pins, with `ccDetects` ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
-| `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `quiescent`, `watts`, `junction`, `inputVolts` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
+| `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `dropoutLeast`, `quiescent`, `watts`, `junction`, `inputVolts` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
 | `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value` or as `ohms`, and `watts` | joins its two nets weakly |
 | `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
 | `diode` | `A`, `K` | for the currents `volts`, `amps`, `reverseVolts` ([a diode](#a-diode)) | carries a high from `A` to `K` and a low from `K` to `A`, weakly, and nothing back |
@@ -232,6 +239,133 @@ takes:
   its motors with `cools` cool
   ([running a world, "Heat"](world-running.md#heat), D185). A board runs
   its heat alone as it does in a world, and its report has `heat`.
+
+## Part files
+
+A specific part is data the user or an agent brings: the engine holds no
+catalogue of named parts (D196). A part file holds one real part's figures,
+each with the place in its data sheet it came from, and a part of a board
+names it in its model, as it names a footprint file:
+
+```json
+{ "name": "U1", "footprint": "sot223", "at": [-15, 0], "value": "AMS1117-3.3",
+  "model": { "file": "parts/AMS1117-3.3.part.json" } }
+```
+
+```json
+{
+  "part": 1,
+  "name": "AMS1117-3.3",
+  "maker": "Advanced Monolithic Systems",
+  "datasheet": "Advanced Monolithic Systems, AMS1117 1A Low Dropout Voltage Regulator",
+  "package": "SOT-223",
+  "pins": { "GND": 1, "VOUT": 2, "VIN": 3 },
+  "model": { "is": "regulator", "volts": 3.3, "dropout": 1.1, "dropoutLeast": 1.1, "amps": 0.8,
+             "quiescent": 0.005, "inputVolts": 15, "junction": 125 },
+  "from": {
+    "volts": "page 2 of 8, Electrical Characteristics: 3.300 V, typical",
+    "dropout": "page 3 of 8, Electrical Characteristics: 1.1 V typical at 0.8 A",
+    "dropoutLeast": "page 1 of 8: at most 1.3 V, decreasing at lower load currents; no lower figure is given",
+    "amps": "page 3 of 8: the dropout is given up to 0.8 A (note 4)",
+    "quiescent": "page 3 of 8, Electrical Characteristics: 5 mA typical",
+    "inputVolts": "page 2 of 8, Absolute Maximum Ratings: 15 V",
+    "junction": "page 2 of 8, Absolute Maximum Ratings: 125 °C"
+  }
+}
+```
+
+- **Its name** ends in `.part.json`, and the board names it by its path from
+  the board file's folder, as `"model": { "file": "parts/AMS1117-3.3.part.json" }`.
+  It is read with the files the board shares sizes with and its footprint
+  files, by the command and by the window alike, and a change of it starts a
+  run in the board view again as a change of the board does.
+- **Its fields**: `part`, the version of its format, 1; `name`, the part's
+  maker's number; `datasheet`, the document its figures are from, by its
+  maker, its number, and its date or revision, or the path of the manual in
+  the workspace (a PDF the user put there, which BaseHalf shows); `maker`
+  and `package` where it gives them; `pins`, the part's pins by their names
+  in its data sheet, each with the number of its pad, or a list of them, as a
+  board's `pins` are written; `model`, the part's model with `is` and its
+  figures, written as a board's model is; and `from`, where in the data sheet
+  each figure of the model is from, by the figure's field. The models a part
+  file may hold are those whose figures are a data sheet's: `regulator`,
+  `diode`, `led`, `mosfet`, `bridge`, `stepper`, `servo`, `motor`, `sensor`,
+  `potentiometer`, and `thermistor`. A chip the engine executes is no part
+  file's: its figures are the engine's own ([what a part is in the solve](#what-a-part-is-in-the-solve)).
+- **What BaseHalf checks of it**, each wrong thing an error of the board at
+  the model's `file`, which says the part file's own place and line:
+  - its format: its fields, its version, and text where text is written;
+  - its figures, as a board's model is read: each in the unit of its field
+    and in its range, and together in physical sense, so that a figure in
+    another unit is found (a regulator's own current not below the most it
+    gives, as 55 written for 55 microamperes; its dropout far above its
+    output, as 250 written for 250 millivolts; its input's most below its
+    output), and the figures the model needs (a regulator's `volts`, a
+    sensor's `senses` and `curve`);
+  - that each figure of its model says where in the data sheet it is from,
+    and that `from` names no figure the model does not give;
+  - its pins against the footprint the board gives the part: each pin's pad
+    is a pad of the footprint, and the model's pins are among its pins; a
+    pin whose pad the footprint lacks is said once, there, and not again as
+    a pin the model lacks;
+  - its package against that footprint: the footprint's name, or the name of
+    its footprint file, as letters and digits in lower case, begins with
+    the package's, the names one package goes by taken as one (a SOT25 is a
+    SOT-23-5, a TO-252 a DPAK). A footprint whose pads the board gives has
+    no name to hold it against.
+- **A part file and a board together.** The part takes the part file's
+  model and its pins. The board may give, beside `file`, what the part file
+  does not: what this board makes of the part, as the body a fan cools, a
+  thermistor's body, a regulator's enable pin. A figure given in both is an
+  error at the board's field: each figure is given once, in one place. The
+  part's `pins` on the board, where its part file gives pins, is an error
+  too, and the part keeps its part file's pins. What is wrong of the two
+  together, as a figure of one that needs one of the other, is an error at
+  the board's model.
+- **What the run says of it.** A figure the part file gives is the part's
+  own: the run assumes nothing of it and holds the part to its ratings.
+
+## Typical figures and a part's own ratings
+
+Each figure a run uses is the part's own, from its part file or its board,
+or else the typical figure of its kind, and never another named part's
+(D196):
+
+- **A figure a run cannot go without** that the part does not give (a
+  motor's winding, a regulator's dropout, a light's forward voltage): the run
+  takes the typical figure of the part's kind, which [what a part is in the
+  solve](#what-a-part-is-in-the-solve) and [running a world, "Actuators on a
+  board"](world-running.md#actuators-on-a-board) give, each with the data
+  sheet it was taken from where one was read. The report's `figures` lists
+  each figure assumed so, by its field.
+- **A figure only needed to hold a part to a rating** (the most current of a
+  light, a regulator, a diode, a MOSFET, or a bridge's output; the most
+  voltage of an input; the most temperature inside a regulator or a
+  MOSFET; the torque a gearbox passes): the part's own alone. A part that
+  does not give one is held to none, and the report's `figures` lists the
+  rating as not held, by the field that gives it. The ratings of a chip the
+  engine executes are its data sheet's, which the engine holds, and a
+  resistor's heat by the size of its footprint is the rating of that size of
+  chip resistor.
+- **What the report says**, in `figures`, by the part's name, only where a
+  part has one or the other, and only of figures the run uses: the circuit's
+  where the currents are worked out, and a stepper's and a servo's torque and
+  rotor in a world:
+
+  ```json
+  "figures": {
+    "U1": { "assumed": { "dropout": "0.25 V at 600 mA, in proportion to its current: a typical LDO's",
+                         "quiescent": "0.055 mA of its own: a typical LDO's" },
+            "unchecked": { "amps": "the most current it gives is not held",
+                           "inputVolts": "the most voltage of its input is not held",
+                           "junction": "its heat is not held: give the most temperature of its inside, \"junction\", with the heat its package takes on this board, \"watts\"" } }
+  }
+  ```
+
+  So a regulator fed 12 V whose part gives no `inputVolts` is no finding,
+  and its report says that nothing held its input; before D196 a typical
+  regulator's 6.5 V stood in for its own, said in a message as "the AP2112's
+  absolute maximum".
 
 ## The circuit
 
@@ -734,10 +868,10 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
   "pins": { "VCC": 1, "XOUT": 2, "YOUT": 3, "ZOUT": 4, "GND": 5 }, "model": "sensor" }
 ```
 
-- **What it is.** `"model": "sensor"` takes the figures of the part its
-  `value` names, among those the run knows; a part it does not know gives
-  `senses` and `curve` at least. Each field of the model takes the place of
-  the known part's:
+- **What it is.** `"model": "sensor"` with its figures, in its model or in
+  its part file ([part files](#part-files), D196): what it `senses` and its
+  `curve` at least. The run knows no sensor by its name: a part's `value`
+  names it and gives it no figures.
   - `senses`: what it senses: `acceleration` in g, `rotation` in degrees a
     second, `distance` in millimetres, `force` in newtons.
   - `curve`: what it senses against the volts of its output, from its data
@@ -747,8 +881,9 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
     supply and follows it: an ADXL335 of 3.3 V gives 1.1 times its curve at
     3 V. Without it, the output is in volts whatever its supply.
   - `outputs`: its pins that give the curve, `["OUT"]` unless given.
-  - `amps`: what it draws from its `VCC` while it has power, 0.001 unless
-    given; `ohms`: the resistance of each output, 25 unless given.
+  - `amps`: what it draws from its `VCC` while it has power, and `ohms`: the
+    resistance of each output: its own, or a typical small part's 1 mA and
+    25 ohms, said as assumed.
   - `reads`: what it reads while no sense sets it: 0, and a distance
     sensor's far end.
   - `every`, `delay`, `noise`: the time between its readings, the time a
@@ -765,16 +900,19 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
   `gyroscope`, a `distance`, or a `force` sets what it reads, at the output
   the sense names where it has several. On a board alone it reads its
   `reads`, which `set` may give through a parameter.
-- **The parts the run knows**, with their data sheets' figures. They were
-  written from the author's knowledge of each maker's data sheet, not
-  copied from the document; each is to be held against the PDF, at the page
-  named, before a release relies on it:
+- **Three part files of sensors**, which the tests hold and the skill shows
+  (D196): the three D195 had built into the engine by their names, written
+  then from memory, held against their data sheets on 2026-11-30. The
+  GP2Y0A41SK0F's curve is now its data sheet's figure of white paper, where
+  D195's was a line through two points of its table; the ADXL335's and the
+  ADXRS620's figures were as D195 had them, and the ADXRS620's 180 kilohms is
+  the resistance on its chip that its data sheet names on p. 9.
 
-| `value` names | Senses | Curve | Supply | Outputs | Draws | Each output | From |
+| Part | Senses | Curve | Supply | Outputs | Draws | Each output | From |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| GP2Y0A41SK0F | distance | 2.65 V at 40 mm to 0.4 V at 300 mm, in proportion to 1 / (L + 4.2 mm) | its volts, at 5 V | `OUT` | 12 mA | 25 Ω | Sharp's data sheet: Electro-optical Characteristics and the timing chart, p. 3 (0.4 V at 300 mm and 2.25 V more at 40 mm, typical; 12 mA; a measurement every 16.5 ms, its output 5 ms later at most); the curve against the inverse of the distance, p. 4 |
-| ADXL335 | acceleration | 1.5 V at 0 g, 0.3 V a g, ±3.6 g | 3 V | `XOUT`, `YOUT`, `ZOUT` | 0.35 mA | 32 kΩ | Analog Devices' data sheet, Specifications, Table 1, p. 3 |
-| ADXRS620 | rotation | 2.5 V at no rate, 6 mV a degree a second, ±300 | 5 V | `RATE` | 3.5 mA | 180 kΩ | Analog Devices' data sheet, Specifications, Table 1, p. 3 |
+| GP2Y0A41SK0F | distance | 2.72 V at 40 mm, 2.02 at 60, 1.56 at 80, 1.27 at 100, 0.87 at 150, 0.66 at 200, 0.43 at 300 | its volts, at 5 V | `OUT` | 12 mA | typical | Sharp's sheet OP13008EN: its Electro-optical Characteristics (p. 3: 0.4 V at 30 cm and 2.25 V more at 4 cm, typical; 12 mA), its timing chart (p. 3: a measurement every 16.5 ms, its output 5.0 ms later at most), and its example of the output against the distance (p. 4, white paper of 90%, read from the curve) |
+| ADXL335 | acceleration | 1.5 V at 0 g, 0.3 V a g, 3.6 g either way | 3 V | `XOUT`, `YOUT`, `ZOUT` | 0.35 mA | 32 kΩ | Analog Devices' data sheet Rev. B, Table 1, p. 3 (sensitivity 270 to 330 mV a g, zero g 1.35 to 1.65 V, both following the supply; RFILT 32 kΩ within 15%) |
+| ADXRS620 | rotation | 2.5 V at no rate, 6 mV a degree a second, 300 either way | 5 V | `RATE` | 3.5 mA | 180 kΩ | Analog Devices' data sheet Rev. B, Table 1, p. 3 (sensitivity 5.52 to 6.48 mV, null 2.2 to 2.8 V); the 180 kΩ of its output on its chip, p. 9, Setting Bandwidth |
 
 - **What is not modelled.** Its bandwidth (the ADXL335's filter of its
   32 kΩ and the capacitor on each output), its warm-up, the fold of a
@@ -782,8 +920,9 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
   input's own resistance of the chip's ADC against the source's.
 - An unknown `senses`, a `curve` of fewer than two points or whose sensed
   values do not rise, an output that is `VCC` or `GND` or named twice, a pin
-  of the model the part does not name, and a part it does not know without
-  `senses` and `curve` are errors of the file at the model.
+  of the model the part does not name, and a sensor without `senses` and
+  `curve` in its model or its part file are errors of the file at the
+  model.
 
 ## The ATmega2560
 
@@ -1056,12 +1195,15 @@ than its rating is a finding.
 
 ### What a part is in the solve
 
-Each figure is the model's own field where the file gives it, and
-otherwise the one said here, with its source: the place in a maker's
-document that it was read from on 2026-11-29
-([D173](../decisions.md#d173--the-figures-of-the-parts-a-board-runs-with-are-their-makers-each-with-its-place-a-pin-of-35-ω-at-3-v-the-curve-of-a-light-of-indium-gallium-nitride-a-regulators-dropout-in-proportion-to-its-current-and-its-heat-by-its-package-and-the-air-and-a-usb-c-sinks-rd-as-its-whole-resistance-new-2026-11-29)),
-or that none was read for it. The documents, by the letters the places
-below use:
+Each figure is the part's own, from its model's field or its part file,
+and otherwise the typical figure of its kind said here, with the document it
+was taken from (read on 2026-11-29 for
+[D173](../decisions.md#d173--the-figures-of-the-parts-a-board-runs-with-are-their-makers-each-with-its-place-a-pin-of-35-ω-at-3-v-the-curve-of-a-light-of-indium-gallium-nitride-a-regulators-dropout-in-proportion-to-its-current-and-its-heat-by-its-package-and-the-air-and-a-usb-c-sinks-rd-as-its-whole-resistance-new-2026-11-29)),
+or that none was read for it. A typical figure is no part's own: the report
+says it as assumed, and no rating is held to it ([typical figures and a
+part's own ratings](#typical-figures-and-a-parts-own-ratings), D196). The
+chips the engine executes are no part's typical figures: theirs are their
+own data sheets'. The documents, by the letters the places below use:
 
 | | Document |
 | --- | --- |
@@ -1086,43 +1228,49 @@ below use:
   that `set` runs the board at another voltage of its battery.
 - `regulator`: `VOUT` is held at `volts` above `GND` while `VIN` less what
   it drops at its current is at least `volts` above `GND`. What it drops is
-  in proportion to its current: `dropout` at `amps`, so a resistance of
-  `dropout` over `amps` from `VIN` to `VOUT`. Below that it is in
-  dropout, that resistance from `VIN` to `VOUT`; with `VIN` not above
-  `GND`, or a current that would run back from `VOUT` to `VIN`, it gives
-  nothing. What it gives at `VOUT` comes in at `VIN`, and while it gives,
+  a line of its current (D196): `dropoutLeast` at no current, rising to
+  `dropout` at `amps`, so a voltage of `dropoutLeast` and a resistance of
+  `dropout` less `dropoutLeast` over `amps` in a row from `VIN` to `VOUT`.
+  Below that it is in dropout, that voltage and that resistance from `VIN`
+  to `VOUT`; with `VIN` not above `GND`, or a current that would run back
+  from `VOUT` to `VIN`, it gives nothing. A regulator whose pass transistor
+  drops in proportion to its current, as a CMOS LDO's (the TPS709's data
+  sheet says its drop "approximately scales with the output current", SBVS186H
+  §7.3.2), has `dropoutLeast` 0, unless given; one that drops near one
+  voltage at every current, as the AMS1117's 1.1 V, gives that voltage as
+  both; one between, as the LM7805's some 1.4 V at no current and 2 V at 1 A
+  (SNOSBT0L, p. 6 and Fig. 11), gives the two. What it gives at `VOUT` comes in at `VIN`, and while it gives,
   its own current, `quiescent`, flows from `VIN` to `GND`. It turns into
   heat its current times its input less its output, and its own current
   times its input.
-  - `dropout` is what it drops from its input to its output at its most
-    current, `amps`, while its input is too low to hold its output: 0.25 V
-    at 600 mA unless given, the AP2112's typical dropout (D, its
-    Electrical Characteristics), 0.42 Ω, which its typical 0.125 V at
-    300 mA and 5 mV at 10 mA bear out (at most 0.4 V and 0.2 V, 0.67 Ω,
-    and 8 mV at 10 mA, 0.8 Ω). A data sheet gives a dropout at a
-    current, mostly the most: give the one as `dropout` and the other as
-    `amps`. So from one lithium cell of 3.5 V, with 20 mA of load, a
-    regulator of 3.3 V drops 8 mV and holds its output, as the AP2112
-    does, where a fixed dropout of 0.25 V had it give 3.25 V.
-  - `amps` is the most current it gives: 600 mA unless given, the
-    AP2112's (D p. 8).
-  - `quiescent` is 0.055 mA unless given: the AP2112's typical current with
-    no load (D p. 8, 0.08 mA at most).
+  - `dropout` is what it drops from its input to its output at the current
+    `amps`, while its input is too low to hold its output. A typical LDO's,
+    unless given: 0.25 V at 600 mA in proportion to its current, taken from
+    D (its Electrical Characteristics: 0.25 V at 600 mA, 0.125 V at 300 mA,
+    and 5 mV at 10 mA, typical), 0.42 Ω, said as assumed. A data sheet gives
+    a dropout at a current, mostly the most: give the one as `dropout` and
+    the other as `amps`. So from one lithium cell of 3.5 V, with 20 mA of
+    load, a typical LDO of 3.3 V drops 8 mV and holds its output.
+  - `amps` is the most current it gives, its own rating, and the current its
+    `dropout` is at; a regulator that gives none is held to no current, and
+    its dropout is at the typical 600 mA.
+  - `quiescent` is its own current: a typical LDO's 0.055 mA unless given,
+    taken from D (p. 8), said as assumed.
   - `junction` is the most temperature of its inside, in degrees Celsius,
-    above 25: 125 unless given, the most at which regulators are made to
-    run. A part's data sheet may allow more, as the AP2112's 150 °C, given
-    as `"junction": 150`.
-  - `watts` is the heat it takes with 25 °C around it: by its package,
-    below, unless given. In other air it takes what lets its inside rise
-    from the air to `junction`: its watts at 25 °C times `junction` less
-    the air, over `junction` less 25; none in air as warm as its inside
-    may be.
+    above 25, and `watts` the heat it takes with 25 °C around it: its own
+    rating of heat. A regulator that gives neither is held to no heat (D196).
+    One that gives `junction` takes the heat its package takes by its
+    footprint, below, said as assumed, since a data sheet gives it for no
+    one board; one that gives `watts` without `junction` turns them into the
+    heat it takes in other air by the 125 °C regulators are made to run at,
+    said as assumed. In other air it takes what lets its inside rise from the
+    air to `junction`: its watts at 25 °C times `junction` less the air, over
+    `junction` less 25; none in air as warm as its inside may be.
   - With `enable`, it gives nothing while its enable is below
     `enableVolts` ([a regulator's enable](#a-regulators-enable)).
   - `inputVolts` is the most voltage of its input over its `GND`, its
-    absolute maximum: 6.5 V unless given, the AP2112's (D p. 3, Absolute
-    Maximum Ratings; its Recommended Operating Conditions run it from 2.5 to
-    6.0 V). A regulator for a higher input gives its own from its data sheet.
+    absolute maximum from its data sheet: its own rating, and none unless
+    given (D196).
 - `resistor`: its ohms: the model's `ohms`, a number or an expression over
   the file's parameters, or else the part's `value`, below. So a sensor
   that is a resistor, a light-dependent resistor or a thermistor, is
@@ -1134,9 +1282,10 @@ below use:
   unless given.
 - `led`: its [curve](#a-lights-curve), from its forward voltage at 20 mA:
   the model's `volts`, at 20 mA as data sheets give it, or that of the
-  colour its `value` names, below. `amps` is its most current: 20 mA unless
-  given, the continuous current small lights are made for. It is lit while
-  it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)).
+  colour its `value` names, below, which is typical of its colour and said
+  as assumed. `amps` is its most current, its own rating: a light that gives
+  none is held to no current (D196). It is lit while it carries 1 mA or
+  more ([a light that is lit](#a-light-that-is-lit)).
 - `diode`: its curve, as a light's is, from its forward voltage `volts` at
   its rated current `amps` ([a diode](#a-diode)); it carries nothing back.
 - `button`: closed, a resistance of 0.1 Ω, the most contact resistance
@@ -1438,12 +1587,14 @@ point, and nothing backward.
   a diode carried beyond its `amps` drops more in a run than on the desk. One
   shape serves every diode, a Schottky's too, whose `volts` is lower: give
   `volts` at `amps` from the part's own data sheet.
-- `volts` is 0.93 V and `amps` 1 A unless given: the 1N4001's typical
-  forward voltage at its rated current (N Fig. 2; its table gives 1.0 V at
-  most at 1 A, p. 2). `amps` is its rated forward current, the most it
-  carries (N p. 2: 1.0 A), and `reverseVolts` the most voltage it takes
-  backward, 50 V unless given (N p. 2: the 1N4001's peak repetitive reverse
-  voltage; the 1N4007's is 1000 V).
+- `volts` at `amps` is a typical silicon rectifier's 0.93 V at 1 A unless
+  given, taken from N (Fig. 2; its table gives 1.0 V at most at 1 A, p. 2),
+  said as assumed. `amps` is its rated forward current, the most it carries,
+  and `reverseVolts` the most voltage it takes backward: its own ratings,
+  from its data sheet (the 1N4001's 1.0 A and 50 V, N p. 2), and none
+  unless given (D196). A Schottky rectifier gives its own: Vishay's SS34 is
+  0.5 V at most and 0.42 V typical at its 3 A, and takes 40 V backward
+  (document 88751, p. 2 and Fig. 3, p. 3).
 - It is no light: it is never lit, and its current and its power, its
   forward voltage times its current, are in `currents` as a light's are.
 - **Its uses.** In series with a supply it keeps a supply put in the wrong
@@ -1614,7 +1765,11 @@ the current it finds through it (D191).
 
 A part asked for more than its rating is the finding **`over rating`**, at
 the part or at its pin, with the time the run first reached a state in
-which it was so. The message names the part, what it was asked, and its
+which it was so. Each rating is the part's own, from its part file or its
+board: a part that gives no figure of a rating is held to none, and the
+report's `figures` says which it was not held to (D196). The ratings of the
+chips the engine executes are their own data sheets', and a resistor's heat
+the rating of the size of its footprint. The message names the part, what it was asked, and its
 rating, and ends with the plain fix where there is one.
 
 - A light above its `amps`. The fix is the resistance in series that
@@ -1635,7 +1790,7 @@ rating, and ends with the plain fix where there is one.
   the level.
 - A microcontroller's `VCC` or `GND` above its absolute maximum, 200 mA
   (800 mA on an ATmega2560), and its supply above 6 V, at its `VCC`.
-- A regulator above its `amps`, 600 mA unless given, or turning into heat
+- A regulator above its own `amps`, or turning into heat
   more than its package or its `watts` takes in the air of the run, with
   what it gives and what it drops, and the air and its `junction`: "U1
   turns 0.38 W into heat, its 1.7 V from its input to its output at
@@ -1646,12 +1801,11 @@ rating, and ends with the plain fix where there is one.
 - A supply above its `amps`.
 - A heater that turns more into heat than its rating, as a resistor above
   its `watts` is ([running a world, "Heat"](world-running.md#what-is-found)).
-- A regulator whose input is above its `inputVolts` over its `GND`, 6.5 V
-  unless given (the AP2112's absolute maximum, D p. 3): "U2 has 12 V on its
-  input, above the 6.5 V it takes (the AP2112's absolute maximum, which a
-  regulator whose model gives no "inputVolts" is held to)." with the fix of
-  a regulator made for that input, with its `inputVolts` from its data
-  sheet, or a lower input. A motor driver's and a step driver's `VM` above
+- A regulator whose input is above its own `inputVolts` over its `GND`:
+  "U2 has 12 V on its input over its GND, above the 6.5 V of its
+  "inputVolts"." with the fix of a regulator made for that input, with its
+  `inputVolts` from its data sheet, or a lower input. One that gives no
+  `inputVolts` is held to none, and the report's `figures` says so (D196). A motor driver's and a step driver's `VM` above
   theirs is the same finding at the driver
   ([running a world](world-running.md#actuators-on-a-board)).
 - A diode above its `amps` forward, or with more than its `reverseVolts`
@@ -1750,7 +1904,8 @@ drivers hold a net to different levels.
 - `enable` names the regulator's enable pin, by a name of `pins` or the
   number of a pad; the part has it, or the model is an error of the file.
   `enableVolts` is the voltage over its `GND` from which the enable turns
-  it on: 1.5 V unless given, the least voltage at which the AP2112 has its
+  it on: a typical LDO's 1.5 V unless given, said as assumed, the least
+  voltage at which D's part has its
   EN read high (D p. 8; it reads low up to 0.4 V, and between the two the
   part promises neither, which the run takes as off). A regulator of
   another enable gives its own. `enableVolts` without `enable` is an error
@@ -1772,8 +1927,9 @@ drivers hold a net to different levels.
   gives, at 0.000012 V at 0 s." An enable tied to `VIN`, or held high
   through a resistor, turns it on with its input; one tied to the ground,
   or driven low, holds it off, which is no finding, since a regulator may
-  be meant to be off. The enable carries no current: the AP2112 holds its
-  EN low inside through 3 MΩ (D p. 8), which the solve leaves out.
+  be meant to be off. The enable carries no current: a regulator may hold
+  its EN low inside through megohms, as D's holds it through 3 MΩ (p. 8),
+  which the solve leaves out.
 - An enable that no level reaches, in no net or on a net that nothing
   drives and no resistor holds, is the finding `floating` at that pin
   before the run: a real regulator whose enable is left open is off where
@@ -2598,6 +2754,27 @@ Where the time went, by function, in profiles of Node:
   nine tenths of a printer's run now, two thirds of it avr8js's
   instructions.
 
+## The laws it keeps
+
+The run of a board keeps these laws of circuits and heat, each at its level
+of description, and a law is kept only where a test of its own shows it
+against its closed form (D196; [architecture invariants, "The engine of
+worlds and boards"](../harness/architecture-invariants.md#the-engine-of-worlds-and-boards)).
+A row not yet kept is the next round's work, before any new part model
+([unresolved](#unresolved)).
+
+| Law | Scope | Closed-form scene and tolerance | Test that holds it | Kept |
+| --- | --- | --- | --- | --- |
+| Kirchhoff's two laws, with each part's own law | each state of the circuit at rest, by modified nodal analysis | dividers, a light through a resistor at its curve, a pin's resistance, worked by hand, to three figures | `basehalfBoardDc.test.ts`; `basehalfBoardCurrents.test.ts` | kept, at rest |
+| An RC time constant | a capacitor that charges within a state | the charge of a capacitor through a resistor, e^(−t/RC), within 1% | none yet: a capacitor carries no current | not yet |
+| An LR time constant | a motor's winding between two states | a winding of 3 mH and 6.36 ohms: 0.596 A of 0.943 A after 0.4717 ms (running a world, criterion 29), to three figures | `basehalfBoardPowerOverTime.test.ts` (a winding on a wave of 20 kHz); running a world's criterion 29 | kept |
+| A motor's torque-speed line | a DC motor under a load in a world | its speed and current at a load worked by hand on its line, within 2% | `basehalfWorldPhysicsRun.test.ts` (a motor that lifts a load) | kept |
+| A winding's freewheel decay | a winding whose bridge lets go, through its diodes | its current falling by its time constant toward the supply and two drops, to zero | `basehalfBoardChipFigures.test.ts` (a bridge at 90% that coasts on its diodes) | partly: a diode's drop is one voltage, not its curve |
+| An LDO's dropout | a regulator whose input is too low | a drop in proportion to the current (0.42 ohms) and one near one voltage at every current (1.1 V at 88 and 518 mA), worked by hand, to three figures | `basehalfBoardPartFile.test.ts`; `basehalfBoardDc.test.ts` | kept |
+| A diode's curve | a diode forward, and nothing back | 5 V through a 1N4001's curve and 100 ohms, worked by hand, within 0.01 V | `basehalfBoardPowerOverTime.test.ts` (a diode drops its forward voltage on its curve) | kept |
+| Power in is power out and the losses | each state at rest | the power the supplies give against the sum each part takes, to a millionth | none yet: the solve keeps it, and no test of its own sums it | not yet |
+| A body's energy balance and Newton's cooling | a body's one temperature, heated and losing to the air | T(t) = T∞ + (T0 − T∞) e^(−tG/C) at each sample, to a hundredth of a degree; the energy a heater gives is its power times its time on | `basehalfBoardHeat.test.ts` (a body heated from the air follows its closed form) | kept |
+
 ## Limits
 
 - One microcontroller, of the three named, and any number of logic parts
@@ -3229,12 +3406,32 @@ Where the time went, by function, in profiles of Node:
     in each gap and turns its motor at its speed worked by hand; a driver of
     two bridges drives each motor by its own inputs, one coasting while the
     other turns.
-90. (D195) An analog sensor takes its known part's figures by its `value`,
-    interpolates its curve, follows its supply where its output is a share of
-    it, draws its current, and reads its own while no sense sets it; a wrong
-    model is an error at its place.
+90. (D195, D196) An analog sensor takes its figures from its part file or
+    its board, the run knowing none by its name, interpolates its curve,
+    follows its supply where its output is a share of it, draws its current,
+    and reads its own while no sense sets it; a wrong model is an error at its
+    place.
 91. (D195) `set` takes an expression of numbers in quotes, and refuses one
     that names a parameter.
+92. (D196) A part file is read and checked where a board names it: a part
+    takes its model and its pins from it, and its errors are said at the
+    board's `file` with their places and lines in the part file: a figure
+    without its place, a place of no figure, a figure in another unit, its
+    version, a file that is not there, its package against the footprint, a
+    pin on a pad the footprint does not have, pins on the board beside it,
+    and a figure given in both.
+93. (D196) A regulator whose drop is near one voltage at every current, an
+    AMS1117 of 1.1 V, gives 2.9 V from 4 V at 88 mA and at 518 mA alike,
+    and holds its 3.3 V from 5 V; a typical LDO holds its 3.3 V from 4 V at
+    88 mA.
+94. (D196) A part that gives nothing runs on the typical figures of its
+    kind, and its report's `figures` lists each it assumed and each rating
+    it was not held to, by its field; a regulator fed 12 V without its own
+    `inputVolts` is no finding, and nothing of the report names another
+    part; with its own figures it is held to them: a regulator, a bridge, a
+    step driver, a diode, a light, and a MOSFET's heat.
+95. (D196) The three sensors' part files, held against their data sheets,
+    run as their curves say: 1.27 V at 100 mm from the GP2Y0A41SK0F.
 
 ## Verification
 
@@ -3577,18 +3774,30 @@ Where the time went, by function, in profiles of Node:
   tests of criteria 1 to 79 hold as they were, with the nets of the tests'
   boards that carry a motor's or a heater's current given a width that
   carries it (criterion 84).
+- D196: unit tests of part files, the dropout of a regulator near one
+  voltage at every current, and the report's `figures` of a part that gives
+  nothing (`basehalfBoardPartFile.test.ts`, criteria 92 to 94); the sensors
+  by their part files (`basehalfBoardSensor.test.ts`, criterion 95); the
+  ratings of a regulator, a bridge, a step driver, a diode, a light, and a
+  MOSFET's heat held to their own figures, rewritten from their tests of
+  D168, D187, and D191, each with a part that gives none.
 
 ## Unresolved
 
-- (D195) The figures of the analog sensors the run knows, the
-  GP2Y0A41SK0F, the ADXL335, and the ADXRS620, were written from the
-  author's knowledge of their data sheets, with the pages named, and are to
-  be held against the PDFs before a release relies on them; so is the drop
-  of 0.8 V of a bridge's diodes, a round figure.
-- (D195) The AMS1117's dropout, some 1 V at any current, which the model
-  scales with its current: a drop that does not scale is a voltage on the
-  right side of the solve's regulator in dropout and a change of its tests
-  of when it is in dropout, not done.
+- (D196) The laws not yet kept, before any new part model, in the order of
+  [the laws it keeps](#the-laws-it-keeps): a capacitor that charges within
+  a state, an RC time constant; a test of its own that power in is power out
+  and the losses; a winding's freewheel through its diodes' curve.
+- (D196) Some typical figures are round figures read from no data sheet: a
+  typical small DC gear motor's winding, speed, and currents; a step
+  driver's draw and the speed at which a stepper's torque falls to none; a
+  micro servo's travel, draw, and rotor; a small logic-level MOSFET's; a
+  small part's 1 mA. Each is said as assumed where a run takes it, and is
+  to be taken from a data sheet of a common part of its kind.
+- (D196) A part file's figures are numbers: an expression of the board's
+  parameters is the board's own model's. A part file holds no supply (a
+  battery's cells, their mass, and their inside resistance), and its
+  package is held against the footprint's name, not its pads' places.
 - (D195) A switching regulator (a buck): its efficiency, its input range,
   and what it draws from its input for what it gives. Not begun.
 - (D195) A timer's spike at its bottom comes within some cycles, since an

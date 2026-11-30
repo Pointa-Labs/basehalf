@@ -137,6 +137,11 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 					SW1: { amps: 0.000143, at: 0.5 }
 				}
 			},
+			// The lights' forward voltages, a typical red light's, and no most current of their own (D196).
+			figures: {
+				D1: { assumed: { volts: '2 V at 20 mA: typical of its colour' }, unchecked: { amps: 'its most current is not held' } },
+				D2: { assumed: { volts: '2 V at 20 mA: typical of its colour' }, unchecked: { amps: 'its most current is not held' } }
+			},
 			findings: [],
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST
 		}]);

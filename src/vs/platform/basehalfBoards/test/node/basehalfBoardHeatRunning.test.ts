@@ -146,10 +146,11 @@ suite('BaseHalf boards: a hot end held at its temperature by its firmware (D185)
 
 		const doubled = await run({ run: 'hotend.board.json', for: 0.1, set: { supply: 24 } });
 		assert.strictEqual(doubled.exitCode, 1);
-		// Its 6.58 A also puts the MOSFET's junction at 25 + 6.58² × 0.05 × 62.5 = 160 °C, and needs 4.04 mm of the heater's nets of 2 mm (D191).
-		assert.deepStrictEqual(doubled.report.findings.map(finding => [finding.kind, finding.where]), [['over rating', 'Q1'], ['over rating', 'J5'], ['over rating', 'J5.1'], ['over rating', 'J1.GND'], ['over rating', 'J5.2']]);
-		assert.deepStrictEqual(doubled.report.findings[1].message, 'J5 turns 156 W into heat with 23.7 V across it, above its rating of 40 W, made for 40 W at 12 V. A heater made for the voltage it is given, or a lower supply, keeps it in its rating.');
-		assert.match(doubled.report.findings[0].message, /^Q1 turns 2\.16 W into heat, its 0\.05 ohms at 6\.58 A, which puts its junction at 160 °C with 25 °C around it, above the 150 °C it takes/);
+		// Its 6.58 A needs 4.04 mm of the heater's nets of 2 mm (D191). The MOSFET, whose model gives no most temperature of its
+		// junction, is held to no heat (D196): the report says so.
+		assert.deepStrictEqual(doubled.report.findings.map(finding => [finding.kind, finding.where]), [['over rating', 'J5'], ['over rating', 'J5.1'], ['over rating', 'J1.GND'], ['over rating', 'J5.2']]);
+		assert.deepStrictEqual(doubled.report.findings[0].message, 'J5 turns 156 W into heat with 23.7 V across it, above its rating of 40 W, made for 40 W at 12 V. A heater made for the voltage it is given, or a lower supply, keeps it in its rating.');
+		assert.ok(doubled.report.figures?.Q1?.unchecked?.junction !== undefined);
 		// "every" is a whole number of milliseconds, and a board takes it.
 		assert.deepStrictEqual((await run({ run: 'hotend.board.json', for: 0.5, every: 0.05 })).report.heat!.bodies['hotend'].samples.length, 11);
 		assert.deepStrictEqual((await run({ run: 'hotend.board.json', for: 0.5, every: 0.0015 })).report, { ok: false, error: '"every" is the time between two samples of a body\'s temperature in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; without it the samples are 0.1 s apart, or further apart for a run of more than 20 s, 201 at most.' });

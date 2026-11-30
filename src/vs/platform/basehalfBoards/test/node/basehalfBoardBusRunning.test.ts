@@ -183,6 +183,11 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 					R5: { amps: 0 }
 				}
 			},
+			// What the run took of no part's own (D196): the light's forward voltage, typical of red, and the sensor's own current.
+			figures: {
+				D1: { assumed: { volts: '2 V at 20 mA: typical of its colour' }, unchecked: { amps: 'its most current is not held' } },
+				U3: { assumed: { amps: '1 mA drawn from VCC: a typical small part\'s' } }
+			},
 			findings: [],
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST
 		}]);

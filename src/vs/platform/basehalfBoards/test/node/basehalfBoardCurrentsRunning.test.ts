@@ -39,7 +39,7 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 				"pins": { "PD3": 1, "GND": 3, "VCC": 4, "PB1": 13, "PB5": 17, "PD1": 31, "PD2": 32 },
 				"model": { "is": "atmega328p", "clock": 16000000, "firmware": "measured.hex" } },
 			{ "name": "R1", "footprint": "0603", "at": [10, 8], "value": "330", "model": "resistor" },
-			{ "name": "D1", "footprint": "0603", "at": [14, 8], "pins": { "A": 1, "K": 2 }, "model": "led" },
+			{ "name": "D1", "footprint": "0603", "at": [14, 8], "pins": { "A": 1, "K": 2 }, "model": { "is": "led", "amps": 0.02 } },
 			{ "name": "R2", "footprint": "0603", "at": [10, 4], "value": "330", "model": "resistor" },
 			{ "name": "D2", "footprint": "0603", "at": [14, 4], "pins": { "A": 1, "K": 2 }, "model": "led" },
 			{ "name": "SW1", "footprint": { "pads": [{ "pin": 1, "at": [-2.2, 0], "size": [1.2, 1.8] }, { "pin": 2, "at": [2.2, 0], "size": [1.2, 1.8] }] }, "at": [10, -8], "model": "button" },
@@ -64,12 +64,12 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		"outline": { "rect": [30, 20], "round": 2 },
 		"parts": [
 			{ "name": "J1", "footprint": "pinrow2", "at": [-11, 0], "rotate": 90, "pins": { "VBUS": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 } } },
-			{ "name": "U1", "footprint": "sot23_5", "at": [-5, 0], "pins": { "VIN": 1, "GND": 2, "EN": 3, "VOUT": 5 }, "model": { "is": "regulator", "volts": 3.3 } },
+			{ "name": "U1", "footprint": "sot23_5", "at": [-5, 0], "pins": { "VIN": 1, "GND": 2, "EN": 3, "VOUT": 5 }, "model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 125 } },
 			{ "name": "U2", "footprint": "soic8", "at": [3, 0], "value": "ATtiny85",
 				"pins": { "PB5": 1, "PB3": 2, "PB4": 3, "GND": 4, "PB0": 5, "PB1": 6, "PB2": 7, "VCC": 8 },
 				"model": { "is": "attiny85", "clock": 8000000, "firmware": "tiny.hex" } },
 			{ "name": "R3", "footprint": "0603", "at": [10, 6], "value": "330", "model": "resistor" },
-			{ "name": "D1", "footprint": "0603", "at": [10, 3], "value": "red", "pins": { "A": 1, "K": 2 }, "model": "led" },
+			{ "name": "D1", "footprint": "0603", "at": [10, 3], "value": "red", "pins": { "A": 1, "K": 2 }, "model": { "is": "led", "amps": 0.02 } },
 			{ "name": "R5", "footprint": "0603", "at": [10, -3], "value": "330", "model": "resistor" },
 			{ "name": "D2", "footprint": "0603", "at": [10, -6], "value": "green", "pins": { "A": 1, "K": 2 }, "model": "led" },
 			{ "name": "R6", "footprint": "0603", "at": [-3, 7], "value": "10k", "model": "resistor" },
@@ -133,7 +133,7 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		const oneAmp = tiny.replace('{ "name": "SW1"', '{ "name": "R7", "footprint": "2512", "at": [-8, -4], "value": "3R3", "model": "resistor" },\n{ "name": "SW1"')
 			.replace('"U1.VOUT", "U2.VCC"', '"U1.VOUT", "U2.VCC", "R7.1"').replace('"SW1.2", "R6.2"', '"SW1.2", "R6.2", "R7.2"');
 		await fs.writeFile(join(folder, 'one-amp.board.json'), oneAmp);
-		await fs.writeFile(join(folder, 'one-amp-rated.board.json'), oneAmp.replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 1.5 }'));
+		await fs.writeFile(join(folder, 'one-amp-rated.board.json'), oneAmp.replace('"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 125 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 1.5, "junction": 125 }'));
 		// A load of 15 ohms on the regulator's output, which turns some 0.38 W into heat: within what a sot23_5 takes with 25 degrees
 		// around it, and not with 60.
 		await fs.writeFile(join(folder, 'warm.board.json'), tiny.replace('{ "name": "SW1"', '{ "name": "R7", "footprint": "2512", "at": [-8, -4], "value": "15", "model": "resistor" },\n{ "name": "SW1"')
@@ -229,7 +229,7 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 			{ kind: 'over rating', where: 'D1', message: 'D1 carries 96 mA, above its most current of 20 mA. A resistor of at least 150 ohms in series with D1 keeps it at 20 mA.', at: 0.264569 },
 			{ kind: 'over rating', where: 'U1.PB5', message: 'U1.PB5 carries 96 mA, above its absolute maximum of 40 mA. More resistance in what it drives keeps it at its recommended 20 mA or less.', at: 0.264569 }
 		]]);
-		// 3.3 V into 3.3 ohms is 1 A, above the AP2112K's 600 mA (D173): the regulator drops 0.416667 V at it, and holds its output from
+		// 3.3 V into 3.3 ohms is 1 A, above its own 600 mA (D173, D196): the regulator drops 0.416667 V at it, and holds its output from
 		// 5 V; it turns its 1.7 V at 1 A, 1.71 W with its own current, into heat, more than the (125 - 25) / 184 = 0.543 W a sot23_5 takes,
 		// and the resistor turns 3.3 W into heat, more than its 2512's 1 W. From the start: the chip has not yet driven a pin.
 		const heat = 'turns 1.71 W into heat, its 1.7 V from its input to its output at 1 A, above the 0.543 W a sot23_5 takes with 25 °C around it and 125 °C at most inside';
@@ -266,8 +266,8 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		assert.deepStrictEqual([warm.exitCode, warm.report.findings], [1, [
 			{ kind: 'over rating', where: 'U1', message: 'U1 turns 0.38 W into heat, its 1.7 V from its input to its output at 223 mA, above the 0.353 W a sot23_5 takes with 60 °C around it and 125 °C at most inside. A lower input, less current, a package that takes the heat (a sot89 takes 0.406 W), or a regulator that switches keeps it cool.', at: 0 }
 		]]);
-		// The AP2112K's own most, 150 degrees, takes (150 - 60) / 184 = 0.489 W with 60 around it.
-		await fs.writeFile(join(folder, 'warm-own.board.json'), (await fs.readFile(join(folder, 'warm.board.json'), 'utf8')).replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "junction": 150 }'));
+		// A most of 150 degrees inside, as the AP2112K's own, takes (150 - 60) / 184 = 0.489 W with 60 around it.
+		await fs.writeFile(join(folder, 'warm-own.board.json'), (await fs.readFile(join(folder, 'warm.board.json'), 'utf8')).replace('"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 125 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 150 }'));
 		assert.deepStrictEqual((await run({ run: 'warm-own.board.json', for: 0.1, ambient: 60 })).report.findings, []);
 		// The air is a number of degrees from -40 to 125.
 		for (const ambient of [126, -41, '60']) {

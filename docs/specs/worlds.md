@@ -1268,11 +1268,20 @@ does not say the gap is there.
 ## What a world weighs
 
 - An object may have `density`: what a cubic centimetre of it weighs, in
-  grams: 1.24 for a printed part of the usual plastic, 2.7 for aluminium,
-  7.85 for steel, 1.85 for a bare board. An object taken from a file
-  weighs what that file says, unless the world that uses it says
-  otherwise. A fastener weighs as steel, 7.85, unless its object says
-  otherwise ([fasteners](#fasteners)).
+  grams. It may instead be of a `material`, `"material": "aluminium"`,
+  whose density, with the friction of its surface in a run, is a physical
+  constant read from a published source ([world physics,
+  "Materials"](world-physics.md#materials), D196): `PLA`, `PETG`, `nylon`,
+  `aluminium`, `steel`, `stainless steel`, `brass`, `wood`, `rubber`, and
+  `glass`. Its own `density` or `mass` takes the place of its material's. An
+  object taken from a file weighs what that file says, unless the world that
+  uses it says otherwise. A fastener weighs as steel, 7.85, unless its object
+  says otherwise ([fasteners](#fasteners)).
+- An object may be the body of a part of a board the world holds, off the
+  board, as the case of a motor whose connector the board has:
+  `"part": "pcb.M1"`. In a run it weighs that part's mass ([world physics,
+  "Mass"](world-physics.md#mass), D196); `check`, `picture`, and `export`
+  read it and leave it out.
 - The report of a check gives each object that is a closed solid its
   `centre`, the middle of its mass for a body of one stuff, where the
   object stands in the world, and, with a density, its `mass` in grams.

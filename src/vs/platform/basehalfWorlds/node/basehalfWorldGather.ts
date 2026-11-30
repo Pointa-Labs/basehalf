@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
+import { baseHalfBoardNamedFiles } from '../../basehalfBoards/common/basehalfBoardPartFiles.js';
 import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { BaseHalfWorldBuilder } from '../common/basehalfWorldBuilder.js';
@@ -37,7 +37,7 @@ export function gatherBaseHalfWorldUsedFiles(world: IBaseHalfWorld, file: string
 		try {
 			const engine = await loadBaseHalfBoardEngine();
 			// A board is read with the files it shares sizes with and the footprint files its parts name.
-			return readBaseHalfBoardForWorld(board, name => engine.footprint(name), { ...await gatherBaseHalfWorldShared(board, usedPath, readText, baseHalfBoardFootprintFileNames(board)), set: sharedSet });
+			return readBaseHalfBoardForWorld(board, name => engine.footprint(name), { ...await gatherBaseHalfWorldShared(board, usedPath, readText, baseHalfBoardNamedFiles(board)), set: sharedSet });
 		} catch (error) {
 			if (error instanceof BaseHalfBoardEngineMissingError) {
 				return { problem: `cannot be read as a board: ${error.message}` };

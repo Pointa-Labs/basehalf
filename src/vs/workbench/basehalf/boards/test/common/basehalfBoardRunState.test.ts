@@ -140,8 +140,9 @@ suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => 
 	test('the findings of the currents are lines like the others: a part over its rating at its middle, a pin at its pad (D168)', () => {
 		// The two lights of the board share a resistor of 10 ohms on PB4. Each is on the red curve's piece from 40 mA (2.17010 V) to 50 mA
 		// (2.24979 V), 7.9691 ohms (D170): 5 - (25 + 10) 2 i = 2.17010 + 7.9691 (i - 40 mA), so i = 3.14866 / 77.9691 = 40.3834 mA in each
-		// light, and 80.8 mA through the pin.
-		const text = TEST_RUN_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "10", "model": "resistor" }');
+		// light, and 80.8 mA through the pin. Each light is held to the 20 mA its data sheet would give as its most, its own "amps" (D196).
+		const text = TEST_RUN_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "10", "model": "resistor" }')
+			.replace(/"pins": \{ "A": 1, "K": 2 \}, "model": "led"/g, '"pins": { "A": 1, "K": 2 }, "model": { "is": "led", "amps": 0.02 }');
 		const hot = testBoard({ nets: [] }, text);
 		const runner = startBaseHalfBoardRun(baseHalfBoardCircuitOf(readBaseHalfBoard(text, testFootprints).board!), new Uint8Array(4), scriptedTestChip([{ at: 100, pins: { PB4: 'high' } }]));
 		runner.advance(0.2);

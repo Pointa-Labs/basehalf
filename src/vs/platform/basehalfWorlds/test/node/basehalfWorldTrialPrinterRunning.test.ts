@@ -83,7 +83,9 @@ suite('BaseHalf worlds: the trial\'s printer prints its square on its moving bed
 	test('its firmware homes it, and its job sent a line at a time after each "ok" prints a square of two layers on the bed that moves under the nozzle, where in the world the nozzle went along a line', async () => {
 		const { report, text } = await run({ run: 'printer.world.json', for: 20, set: near, serial: [{ board: 'pcb', at: 0.05, file: 'cold.gcode', after: 'ok', wait: 30 }] });
 		const pcb = report.boards['pcb'];
-		assert.deepStrictEqual([report.findings, regulator(pcb)], [[], ['over rating U2']], text);
+		// Its regulator, whose file gives no "inputVolts", is held to none, and the board's report says so (D196): before, a typical
+		// regulator's 6.5 V stood in for its own, and it was over that rating.
+		assert.deepStrictEqual([report.findings, regulator(pcb), pcb.figures?.['U2']?.unchecked?.['inputVolts']], [[], [], 'the most voltage of its input is not held'], text);
 		// Each line went at the moment the line feed of the answer to the one before came; homing took three seconds.
 		const streamed = pcb.streamed![0];
 		assert.deepStrictEqual([streamed.pin, streamed.file, streamed.sent, streamed.unsent, streamed.waiting], ['U1.PE0', 'cold.gcode', 17, 0, undefined]);

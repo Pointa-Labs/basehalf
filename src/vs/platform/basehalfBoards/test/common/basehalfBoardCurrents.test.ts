@@ -40,7 +40,7 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 				"pins": { "VCC": 1, "GND": 2, "PB5": 3, "PD2": 4, "PD3": 5, "PC0": 6, "PC1": 7 },
 				"model": { "is": "atmega328p", "clock": ${CLOCK} } },
 			{ "name": "R1", "footprint": "0603", "at": [5, 8], "value": "330", "model": "resistor" },
-			{ "name": "D1", "footprint": "0603", "at": [9, 8], "value": "red", "pins": { "A": 1, "K": 2 }, "model": "led" },
+			{ "name": "D1", "footprint": "0603", "at": [9, 8], "value": "red", "pins": { "A": 1, "K": 2 }, "model": { "is": "led", "amps": 0.02 } },
 			{ "name": "R2", "footprint": "0603", "at": [5, -4], "value": "10k", "model": "resistor" },
 			{ "name": "R3", "footprint": "0603", "at": [9, -4], "value": "10k", "model": "resistor" },
 			{ "name": "SW1", "footprint": "0603", "at": [5, -9], "model": "button" },

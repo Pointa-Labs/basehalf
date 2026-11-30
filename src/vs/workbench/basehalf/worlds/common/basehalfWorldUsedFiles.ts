@@ -5,7 +5,7 @@
 
 import { relativePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
-import { baseHalfBoardFootprintFileNames } from '../../../../platform/basehalfBoards/common/basehalfBoardKicadFootprint.js';
+import { baseHalfBoardNamedFiles } from '../../../../platform/basehalfBoards/common/basehalfBoardPartFiles.js';
 import { baseHalfWorldUsedPath, gatherBaseHalfWorldFiles, IBaseHalfWorldUsedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { BaseHalfWorldReading, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
@@ -124,7 +124,7 @@ export class BaseHalfWorldFileReads {
 	 * for gives the path of the address again.
 	 */
 	async shared(text: string, path: string): Promise<IBaseHalfWorldSharedFiles | undefined> {
-		const footprints = baseHalfBoardFootprintFileNames(text);
+		const footprints = baseHalfBoardNamedFiles(text);
 		if (baseHalfWorldSharedNames(text).length === 0 && footprints.length === 0) {
 			return undefined;
 		}

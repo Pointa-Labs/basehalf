@@ -25,7 +25,10 @@ its expressions parsed once; and D191: a MOSFET's heat, by its
 junction's rating; and D193: every world runs under physics, its bodies with
 mass, gravity, friction, contacts, actuators under load, and senses of the
 bodies, as [world physics](world-physics.md) says, which takes the place of
-this specification's rules of a joint's ends and a drive's slip)
+this specification's rules of a joint's ends and a drive's slip; and D196:
+an actuator's figures are its own, from its part file or its board, each
+said as the data sheet quantity it is, or the typical figures of its kind
+said as assumed, its ratings its own alone, and its mass)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
@@ -34,7 +37,8 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
 [D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30),
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
-[D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30)
+[D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
+[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -171,11 +175,11 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 
 | `is` | Pins it needs | Fields, and what they are unless given | What it does |
 | --- | --- | --- | --- |
-| `motor` | pads 1 and 2 | `volts` 6, the rated voltage; `rpm` 200, its speed at `volts` with nothing on its shaft; `stall` 1, its current in amperes at `volts` with its shaft held; `noLoad` 0.1, its current at `volts` with nothing on its shaft; `seconds` 0.05, its time constant; `henries`, the inductance of its winding: what gives its winding a time constant of 0.5 ms, its resistance times 0.0005 (3 mH for these figures) | a DC motor: it turns forward while pin 1 is above pin 2, at the speed the voltage across it gives ([a DC motor](#a-dc-motor)) |
-| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it; for two bridges (D195), `AIN1`, `AIN2`, `AOUT1`, `AOUT2`, `BIN1`, `BIN2`, `BOUT1`, `BOUT2` in place of the first four | `ohms` 0.18, of each of its switches; `amps` 1.5, the most current of an output; `inputVolts` 11.8, the most voltage of `VM` over `GND` | a motor driver of the H-bridge kind, of one bridge or two ([a motor driver](#a-motor-driver)) |
-| `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts` 35, the most voltage of `VM` over `GND` | a step driver with its motor ([a stepper](#a-stepper)) |
-| `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves | a hobby servo ([a servo](#a-servo)) |
-| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps` 3, its most current; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction` 150, the most temperature of its junction; `watts`, the heat it takes with 25 °C around it, by its package unless given | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
+| `motor` | pads 1 and 2 | `volts` 6, the rated voltage; `rpm` 200, its speed at `volts` with nothing on its shaft; `stall` 1, its current in amperes at `volts` with its shaft held; `noLoad` 0.1, its current at `volts` with nothing on its shaft; `seconds` 0.05, its time constant; `henries`, the inductance of its winding: what gives its winding a time constant of 0.5 ms, its resistance times 0.0005 (3 mH for these figures); `mass` 9.5 g (D196) | a DC motor: it turns forward while pin 1 is above pin 2, at the speed the voltage across it gives ([a DC motor](#a-dc-motor)) |
+| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it; for two bridges (D195), `AIN1`, `AIN2`, `AOUT1`, `AOUT2`, `BIN1`, `BIN2`, `BOUT1`, `BOUT2` in place of the first four | `ohms` 0.18, of each of its switches; `diodeVolts` 0.8, the drop of each of its switches' diodes (D196); `amps`, the most current of an output, and `inputVolts`, the most voltage of `VM` over `GND`, its own ratings | a motor driver of the H-bridge kind, of one bridge or two ([a motor driver](#a-motor-driver)) |
+| `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts`, the most voltage of `VM` over `GND`, its own rating; `mass` 280 g (D196) | a step driver with its motor ([a stepper](#a-stepper)) |
+| `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves; `mass` 9 g (D196) | a hobby servo ([a servo](#a-servo)) |
+| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps`, its most current, its own rating; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction`, the most temperature of its junction, and `watts`, the heat it takes with 25 °C around it, its own rating of heat (D196) | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
 | `potentiometer` | pads 1, 2, and 3; 2 is the wiper | `ohms`, or the part's `value` read as a resistor's is; `wiper` 0.5, where the wiper stands where no sense moves it, from 0 at pad 1 to 1 at pad 3 | two resistors that meet at the wiper ([senses](#senses)) |
 | `encoder` | `A`, `B`, `C` | none | two contacts, from `A` and from `B` to `C`, which a joint closes in turn ([senses](#senses)) |
 | `sensor` | `VCC`, `GND`, and its outputs, `OUT` unless its model names them | its data sheet's figures, by the part its `value` names, or `senses` and `curve` at least ([running a board, "An analog sensor"](board-running.md#an-analog-sensor)) | an analog sensor whose outputs a world's `accelerometer`, `gyroscope`, `distance`, or `force` sets (D195; [world physics, "Senses"](world-physics.md#senses)) |
@@ -194,26 +198,61 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
   [control](#controls), and a joint closes it, through a [sense](#senses).
   A switch with three pins (common, closed at rest, open at rest) names the
   two it is wired by with `between`.
-- **The figures.** Each figure is the model's field where the file gives it,
-  and otherwise the one of the table. Most of them were read from no maker's
-  document: each is a round figure typical of its kind as the author knew
-  them (a small DC gear motor of 6 V, its winding's time constant among
-  them; a stepper of 200 steps; a hobby servo of the SG90's class; a small
-  logic-level MOSFET), so give the part's own from its data sheet
-  ([unresolved](#unresolved)). The bridge's were read on 2026-11-30 (D187)
-  from Texas Instruments' SLVSAR1E (July 2015), the data sheet of the
-  DRV8833: `ohms` 0.18 is the mean of its high-side and low-side switches,
-  200 and 160 mΩ typical at 5 V and 25 °C (§6.5, p. 6); `amps` 1.5 its
-  continuous output current for each bridge (§6.3, p. 5); and `inputVolts`
-  11.8 the absolute maximum of `VM` (§6.1, p. 5; it runs from 2.7 to 10.8 V,
-  §6.3). The stepper's `inputVolts` 35 is the A4988's absolute maximum of
-  its load supply (Allegro 4988-DS Rev. 8, April 2022, p. 2; it runs from 8
-  to 35 V, p. 4).
+- **The figures** (D196). Each figure is the part's own, from its model's
+  field or its part file ([running a board, "Part files"](board-running.md#part-files)),
+  and otherwise the typical figure of its kind in the table, which the
+  board's report says as assumed in its `figures`; a rating (`amps` of a
+  bridge's output and of a MOSFET, `inputVolts`, a MOSFET's `junction`, a
+  gearbox's `rated`) is the part's own alone, and a part that gives none is
+  held to none. Each field is the quantity a data sheet gives, so that an
+  agent transcribes a data sheet into it:
+  - a DC motor's `volts`, `rpm`, `stall`, `noLoad`, and `torque` are its
+    rated voltage, its no-load speed and current, and its stall current and
+    stall torque at that voltage, as a gear motor's sheet gives them at its
+    output shaft, its gearbox's ratio and efficiency within them; from them
+    its winding's resistance is `volts` over `stall`, its back-EMF constant
+    (`volts` less `noLoad` times its winding, over `rpm` in radians a second),
+    and its torque constant (`torque` over `stall` less `noLoad`); `seconds`
+    is its time constant, from which its rotor's inertia follows, `henries`
+    its winding's inductance, `rated` the most torque its gearbox takes, and
+    `mass` its mass in grams;
+  - a bridge's `ohms` is the mean of its high-side and low-side switches'
+    on-resistance at its supply, `diodeVolts` its switches' body diode's
+    forward voltage, `amps` its continuous output current, and `inputVolts`
+    the absolute maximum of its motor supply;
+  - a stepper's `steps` are its full steps a turn (200 for 1.8 degrees),
+    `torque` its holding torque, `detent` its detent torque, `inertia` its
+    rotor's inertia in g cm², `rpm` the speed at which its pull-out torque
+    falls to none, `amps` what its driver and motor draw from `VM`,
+    `inputVolts` its driver's absolute maximum, and `mass` its motor's mass;
+  - a servo's `pulse` and `angle` are the widths at the ends of its travel
+    and its travel, `speed` its seconds for 60 degrees, `torque` its stall
+    torque, `amps` what it draws while it moves, `inertia` its rotor through
+    its gears, and `mass` its mass;
+  - a MOSFET's `volts` is the gate voltage at which its on-resistance `ohms`
+    is given, `amps` its continuous drain current, `switching` its rise or
+    fall time at its gate's drive, `junction` its most junction temperature,
+    and `watts` its power dissipation at an ambient temperature of 25 °C.
+  The typical figures and where each is taken from: a typical small DC gear
+  motor's are round figures read from no data sheet, but its mass, Pololu's
+  micro metal gearmotor #1101's 9.5 g; a typical bridge's switches are Texas
+  Instruments' SLVSAR1E's (section 6.5: 200 and 160 milliohms at 5 V and
+  25 °C, their mean), and its diodes' 0.8 V the body diode's of its SLVSCY9B
+  (section 6.5, p. 5: 0.8 V typical at 1 A); a typical NEMA 17 stepper's
+  holding torque of 0.4 N m, detent of 0.022 N m, rotor of 54 g cm², and mass
+  of 280 g are MotionKing's 17HS4401's (catalogue MK1301 Rev. 05, p. 9),
+  and the driver's draw and the speed of 1500 rpm round figures; a typical
+  micro servo's stall torque of 0.1765 N m (1.8 kgf cm), its 0.1 s for 60
+  degrees, and its 9 g are Tower Pro's SG90's (its product page), its travel,
+  draw, and rotor round figures, and its `pulse` the widths most firmware
+  sends; a typical small logic-level MOSFET's are round figures. A part of
+  another kind gives its own, as the DRV8871 its `"inputVolts": 50`
+  (SLVSCY9B §6.1).
 - **`inputVolts`** of a bridge and of a stepper is the most voltage of its
-  `VM` over its `GND`: above it is `over rating` at the driver, as a
-  regulator's input above its own is ([running a board, "What is too
-  much"](board-running.md#what-is-too-much)). A driver for a higher supply
-  gives its own: a DRV8871 is `"inputVolts": 50`.
+  `VM` over its `GND`, the part's own: above it is `over rating` at the
+  driver, as a regulator's input above its own is ([running a board, "What
+  is too much"](board-running.md#what-is-too-much)); a driver that gives
+  none is held to none (D196).
 - A field that is no number above 0 (`noLoad` may be 0), a `noLoad` not below
   `stall`, `microsteps` that is not a power of 2 from 1 to 256, a `pulse` that
   is not two widths, the lower first, and a `wiper` outside 0 to 1 are errors
@@ -334,8 +373,9 @@ two outputs.
   way at its own drop. Where nothing carries it, it stops at once. Before
   D195 the current stopped at each gap, and a motor driven at 90% with fast
   decay turned at 466 rpm where its pulses and its diodes turn it at some
-  1030. The drop of 0.8 V is a round figure of the body diode of a small
-  MOSFET at an ampere, read from no data sheet.
+  1030. The drop is the bridge's own `diodeVolts`, or a typical bridge's
+  0.8 V, the body diode's of Texas Instruments' SLVSCY9B at 1 A (section 6.5,
+  p. 5), said as assumed (D196); the DRV8833's data sheet gives none.
 - **Two bridges** (D195). A driver whose part names the pins of a second
   bridge, by the DRV8833's names, has two: `AIN1` and `AIN2` drive `AOUT1`
   and `AOUT2`, and `BIN1` and `BIN2` drive `BOUT1` and `BOUT2`, each by the
@@ -2330,13 +2370,16 @@ after its key and START were pressed with the pointer:
 
 ## Unresolved
 
-- The figures of the actuators but the bridge's and the drivers' input
-  were read from no data sheet. Each is to be held against a maker's
-  document before a release relies on it: the motor's, its winding's time
-  constant among them, the stepper driver's current, the servo's against the
-  SG90's, and the MOSFET's.
+- (D196) The typical figures of a small DC gear motor (but its mass), a step
+  driver's draw and a stepper's speed of no torque, a micro servo's travel,
+  draw, and rotor, and a small MOSFET are round figures read from no data
+  sheet: each is said as assumed where a run takes it, and is to be taken
+  from a data sheet of a common part of its kind.
 - A servo's supply is held to no rating: its data sheet's voltage is a
-  range of operation rather than an absolute maximum, and none was read.
+  range of operation rather than an absolute maximum.
+- (D196) A step driver whose table of microsteps is not the typical one,
+  the DRV8825's of `MODE0` to `MODE2` (SLVSA73F, Table 1, p. 13), gives its
+  `microsteps`: a table of its own is no field.
 - A motor that slows under a load: the masses and the friction of what it
   drives, from the world's bodies, which have densities.
 - A sense of bodies that touch, which needs the kernel at each moment of a

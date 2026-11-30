@@ -11537,3 +11537,202 @@ reader's and a command's errors.
 
 The next round, in this worktree: arms, couplings of joints, a gripper, friction at rest and in motion, and the part
 figures of steppers and servos.
+
+## D196 — An engine of real physics and real circuits: the laws it keeps, a part's figures from its own data sheet or plainly none, and the mass of every object (NEW, 2026-11-30)
+
+**Decision.** The engine of worlds and boards keeps physical law, and says which laws it keeps:
+- **The invariant.** [Architecture invariants, "The engine of worlds and boards"](harness/architecture-invariants.md#the-engine-of-worlds-and-boards)
+  holds the engine to the owner's sentence and its consequences: a file says what exists, never what happens; what
+  happens comes only from physical law at the engine's level of description; every item has its own mass and follows
+  the same law; parts are data the user brings; no invented figures; a part hides its inside only as the real part
+  does; an approximation is a law too; the outside acts only at the machine's boundary; where physics cannot decide,
+  the engine says so; and the engine states the laws it keeps and proves each one.
+- **The laws, in tables.** [World physics, "The laws it keeps"](specs/world-physics.md#the-laws-it-keeps) and
+  [running a board, "The laws it keeps"](specs/board-running.md#the-laws-it-keeps) list each law with its scope, its
+  closed-form scene and tolerance, the test that holds it, and whether it is kept, partly kept, or not yet.
+- **The audit**, below: every field and rule of the two formats and their runs, each with its verdict, and for each
+  shortcut the physical form that replaces it. This round removes none of the shortcuts; each is the plan of the
+  next rounds.
+- **A part's figures are its own, or plainly none.** A part file (`parts/<name>.part.json`) holds one real part's
+  figures, each with its place in its data sheet; a board names it in a part's model, `{ "file": … }`, and BaseHalf
+  checks it: its format, its units and their physical sense, the figures its model needs, the place of each figure,
+  its pins against the footprint's pads, and its package against the footprint. A figure a run cannot go without that
+  a part does not give is the typical figure of its kind, said in the report's `figures` as assumed with the field
+  that gives it; a rating is the part's own or none, and a rating not held is said there too. The engine holds no
+  named part: D173's AP2112, D187's DRV8833 and A4988, the 1N4001, and D195's three sensors are typical figures of
+  their kinds, with the data sheets they were taken from named in the specifications, or example part files.
+- **A regulator's dropout is a line of its current**, `dropoutLeast` at no current to `dropout` at `amps`, so that a
+  regulator whose drop is near one voltage at every current, as the AMS1117's, is its own. A bridge gives its
+  diodes' drop as `diodeVolts`.
+- **Every object weighs what its material or its part makes it.** An object may be of a `material` (PLA, PETG, nylon,
+  aluminium, steel, stainless steel, brass, wood, rubber, glass), whose density and friction are physical constants
+  read from published sources; an object that is the body of a board's motor, stepper, or servo (`"part": "pcb.M1"`)
+  weighs that part's `mass`, its own or the typical one of its kind, said as assumed. An object of no material,
+  density, or mass weighs as water, as before, said as an assumption.
+[Running a board](specs/board-running.md), [running a world](specs/world-running.md), and
+[world physics](specs/world-physics.md) are the specifications.
+
+**Why.** The owner, 2026-11-30: "我们造的是一个有真实物理效果、有真实电路效果、能交互的3D世界引擎。" The owner's goal:
+"我们的目的是让用户在我们这个产品里面，就能拥有一个数字孪生的硬件原型，并且可以正常交互" and "你的目的是为了做一个工具，方便其他 AI
+去创造这样的硬件原型". On the rule of the engine: "你想一下更高层的事情，是不是所有东西都要符合物理规律呢？", "难道不是所有的物品都是
+各有质量，每个部件都要符合物理定律吗？", and "我们是不是得把引擎修得符合所有这种力学定律呢？". On parts: "我们是不是不需要什么库呀？因为
+用户本质上想要的是一个零件，能完成一部分功能，但是库绝对不是涵盖这个世界上所有的零件的。…比如用户想要一个电机、一个电池，那就是有一些基础
+数据。如果用户明确想用哪个公司哪个型号的，那用户会说的吧，或者用户会上传这个产品手册…归根结底，我们是造一个引擎，具体的东西是用户自己往上放
+的". On the mechanisms left for later: "机械臂、关节链、齿轮啮合、吸盘、夹爪这些应该都是物理引擎要做的事儿吧？只要它符合物理定律，它一定可以
+啮合的呀". And the rules of the round: "我们要修只修引擎的问题，不去修具体的项目的问题", and "不要为了做而做，我们差不多就结束了".
+These are the owner's words; the rest of this decision and its reasons are the author's:
+- A trial agent's board was held to another part's figure without a word: a TPS70950, whose data sheet allows 32 V on
+  its input, was found over a typical regulator's 6.5 V, said as "the AP2112's absolute maximum". A rating held to a
+  figure that is not the part's is a finding the part may not deserve, and one the part deserves may go unseen; a
+  rating not held, and said so, is the plain truth.
+- A catalogue of named parts can never hold every part, and a part's figures are data: they belong in a file the user
+  or an agent writes from the part's own data sheet, as a footprint file holds a footprint.
+- A law the engine claims without a test of its own is a claim: the tables hold each to its closed form, and show
+  where the engine is not yet what the owner's sentence says.
+
+**The audit.** Each field and rule of the world and board formats and their runs, against the invariant: a **law**
+at its level, an honest **abstraction** with its limits, or a **shortcut** to remove, with the form that replaces it.
+
+| Field or rule | Verdict | Replacement or limit |
+| --- | --- | --- |
+| An object's steps, `file`, `board`, `fastener`, `at`, `rotate`, `turn` | law: what exists | — |
+| `density`, `mass`, `material` (D196), `part` (D196) | law: what an object weighs | ABS, acrylic, and FR4 are no materials until a density is read |
+| `friction`, a pair's `friction` (`pairs`) | abstraction: Coulomb's law with one coefficient | a coefficient for sticking and one for sliding |
+| `bounce` | law: restitution | — |
+| `moves: "free"` | law: a loose body | — |
+| `moves: "placed"` | **shortcut**: prescribed motion | bodies by their joints and contacts; only a hand or a test fixture moves a body from outside, named so |
+| `collides: false` | abstraction: a mark that is no matter | it weighs nothing and touches nothing, as a label or a trail's point |
+| `on` with no joint | law: fastened to another object, one body | — |
+| An object with no joint and no `on` stands fixed | **shortcut**: fixed as if bolted to the world | fixed only where the world says it is fastened; everything else lies on what is under it |
+| A joint: a parameter with a `range`, its axis found from the placements | abstraction: a hinge or a slide, its ends by force | a placement that is no hinge or slide is placed (the shortcut above) |
+| A joint's `friction` | abstraction: a bearing's friction, one coefficient | the bearing's own law of friction |
+| `gravity` | law | — |
+| A belt's `surface`, moved by a joint | **shortcut**: a surface whose travel a drive moves by `per` | the belt's surface driven by the roller it runs on, its load the roller's torque |
+| `drives` with `per` | **shortcut**: a declared transmission | a motor turns its own shaft; beyond it only drawn mechanisms move anything: meshes, links, contact; a gear motor's gearbox, a servo, and a linear actuator stay as their parts are |
+| One actuator that drives several joints, the second placed | **shortcut** | meshes between the bodies |
+| `senses` with `closed` | **shortcut**: a condition says when a switch closes | `touch`: a body presses its lever with the switch's operating force |
+| `senses` with `wiper` and `cycles` | **shortcut**: an expression of joints written by hand | the part's own law by its data sheet: a potentiometer's travel, an encoder's cycles a turn, on its joint |
+| `senses` of bodies: `touch`, `accelerometer`, `gyroscope`, `distance`, `force`, with `every`, `delay`, `noise`, `bias` | law at its level, with the sensor's own curve and figures | — |
+| `controls` | abstraction: a person's press at the boundary closes the part's contact | a force on the control's cap that closes it by its operating force |
+| `latch` | abstraction: a key's mechanism | — |
+| `lights`, `heats`, `trails` | law: what is seen and recorded, no outcome | — |
+| The request's `press`, `serial`, `set`, `ambient`, `analog` | law: the outside at the boundary (a press, the serial line, the air, a voltage on a pin from outside) | — |
+| A board's parts, footprints, nets, pins, rules, outline, holes, pours, `firmware` | law: what exists | — |
+| `supply`, `resistor`, `led`, `diode`, `button`, `regulator`, `motor`, `bridge`, `mosfet`, `potentiometer`, `encoder`, `sensor`, `heater`, `thermistor` | law at its level: each part's own law | — |
+| `clock`, `reset`, `i2c` | abstraction: an ideal oscillator, an ideal reset, a part that holds registers | a part that does more than hold registers |
+| The chips (`atmega328p`, `attiny85`, `atmega2560`) and `logic` | law: the chip executes its instructions in time; gates | — |
+| `stepper`, `servo` | abstraction: a part that hides its inside as the real part does, a driver's control of its current, a servo's loop | its own figures from its data sheet |
+| A named part's figure taken for a part that gives none | **shortcut**, removed in D196 | the typical figure of its kind, said as assumed; a rating its own or none |
+| A known sensor by its `value` (D195) | **shortcut**, removed in D196 | the sensor's own figures, in its part file or its board |
+| A regulator's drop always in proportion to its current | **shortcut**, removed in D196 | the part's own line of its current |
+| A stepper's detent that stands for a lead screw's own friction (D193) | **shortcut** | a nut on its screw by the law of its thread, which locks itself where μ ≥ tan λ |
+| The physics in steps of a millisecond with four substeps; soft contacts and impulse joints | abstraction, with its limits in world physics | the laws not yet kept, with their tests |
+| A belt that carries by the run's friction toward its surface's speed | abstraction: friction applied by the run, its load on its motor | the belt as the bodies it is |
+| Bodies that share space at the start do not touch each other | abstraction: parts that share space on purpose, a screw in its nut | a part placed into another by mistake passes through it: `check` says where they share space |
+| The currents of a state at rest; the winding's current between states | law at its level, with its limits: no capacitor charges within a state | an RC time constant |
+| A body's one temperature, its heaters and its loss | law: lumped heat | heat between bodies |
+
+**How the details were set.**
+- **A part file and a board.** The part takes the part file's model and its pins, and the board gives beside `file`
+  only what the part file does not: what this board makes of the part (a fan's body, a thermistor's body). A figure in
+  both is an error, so that one place says each figure, as a footprint's pads are in one place. Its figures are read
+  as a board's model is read, by the same reader, so the two cannot differ; the model and the part file together are
+  read once more as one model, and what is wrong of the two together is said at the board. One mistake is one error:
+  `pins` the board gives beside the part file's are refused and the part keeps the part file's, and a pin of the part
+  file whose pad the footprint lacks is said there, not again as a pin its model lacks.
+- **Each figure's place.** `from` holds the place of each figure by its field, beside the model, rather than each
+  figure as an object of a value and a place: the model stays the board's model, read by the same code, and an agent
+  copies a model between the two without rewriting it.
+- **The checks of physical sense** are those a figure in the wrong unit fails: a regulator's own current not below the
+  most it gives (55 for 55 µA), a dropout far above its output (250 for 250 mV), an input's most below its output, a
+  drop at no current above its dropout.
+- **The package** is held against the footprint's name, as letters and digits in lower case, the names one package
+  goes by taken as one (a SOT25 is a SOT-23-5, a TO-252 a DPAK): the footprint's pads say no package.
+- **The report's `figures`** lists only what a run uses: the circuit's figures where the currents are worked out, and
+  a stepper's and a servo's torque and rotor in a world. A part whose figures are all its own is not listed.
+- **The heat of a regulator or a MOSFET** is held where the part gives its `junction` or its `watts`: its package's
+  resistance to the air is the typical one of its footprint, said as assumed, since a data sheet gives it for no one
+  board. A resistor's heat stays held by the size of its footprint, which is the rating of that size of chip
+  resistor, and a chip the engine executes keeps its own data sheet's ratings.
+- **A material's friction** is its coefficient against steel from one published table, The Engineering ToolBox's: the
+  sliding one where the table gives it, else the sticking one, the middle of a range. The engine has one coefficient
+  until the two of Coulomb's law are kept; two materials meet with the mean, as two surfaces did; a pair the tables
+  give by name is given with `pairs`. A material the table gives no figure of (PLA, PETG, rubber against steel) gives
+  none, and its surface takes the typical 0.5, said in the notes.
+- **The default density** stays water's, said as an assumption: a part of no material of the list is as likely
+  plastic as metal, and water's is the stated, round one.
+- **The bridge's diode drop** of D195, a round figure, is now the typical body diode's of a data sheet that gives one,
+  Texas Instruments' SLVSCY9B (0.8 V typical at 1 A): the DRV8833's sheet gives none.
+- **The stepper's typical figures** are the 17HS4401's of MotionKing's catalogue MK1301 Rev. 05 (p. 9): its holding
+  torque of 40 N cm and rotor of 54 g cm² were D193's round figures and agree; its detent of 2.2 N cm takes the place
+  of D193's twentieth of the holding torque. The typical micro servo's stall torque is the SG90's 1.8 kgf cm
+  (0.1765 N m) in place of 0.18.
+
+**Read on 2026-11-30**, each with the fetch and PDF tools, nothing saved into the repository:
+- regulators: Advanced Monolithic Systems' AMS1117 (a copy hosted by a distributor; 15 V most input, 1.1 V of dropout
+  at 0.8 A and decreasing at lower currents, 5 mA of its own, 125 °C); Texas Instruments' SNOSBT0L, the LM7805 (35 V,
+  2 V at 1 A and some 1.4 V at no current, Fig. 11); its SBVS186H, the TPS70950 (32 V on IN and 7 V on EN, 245 mV at
+  50 mA and 690 mV at 150 mA, in proportion to its current, §7.3.2); Diodes Incorporated's DS39724, the AP2112 (D173's
+  figures, confirmed);
+- drivers: Texas Instruments' SLVSAR1E (DRV8833: 11.8 V, 200 and 160 mΩ, 1.5 A, no diode drop given), SLVSCY9B
+  (DRV8871: 50 V, 307 and 258 mΩ, a body diode of 0.8 V at 1 A), SLVSA73F (DRV8825: 47 V, 0.2 Ω, its own table of
+  microsteps, Table 1, p. 13); Toshiba's TB6612FNG (15 V, 0.5 Ω both switches, 1 V diodes); Allegro's 4988-DS Rev. 8
+  (35 V, 320 mΩ, 1.2 V diodes at most, Table 1 of microsteps);
+- diodes and MOSFETs: Vishay's 88751 (SS34: 0.5 V at most at 3 A, 40 V); Alpha and Omega's AO3400A Rev. 3.1 (30 V,
+  5.7 A, 26.5 mΩ at most at 10 V, 1.4 W); Infineon's IRLZ44NPbF Rev. 2.1 (55 V, 47 A at its case, 25 mΩ at 5 V, 175 °C,
+  62 °C/W);
+- servos, steppers, and a gear motor: Tower Pro's SG90 and MG996R pages (the SG90's stall current is given nowhere;
+  the MG996R's 1400 mA of no stated voltage); MotionKing's 17HS4401; Kiatronics' 28BYJ-48; Pololu's micro metal
+  gearmotors Rev. 6.2 (#1101: 310 rpm, 100 mA, 1.6 A and 17 kg mm at 6 V, its gearbox held to 20 kg mm);
+- D195's sensors: Sharp's OP13008EN (the GP2Y0A41SK0F's curve, which D195 had as a line through two points, is 2.72 V
+  at 40 mm and 1.27 V at 100 mm on its figure, where D195 had 2.65 and 1.134); Analog Devices' ADXL335 Rev. B and
+  ADXRS620 Rev. B (as D195 had them; the ADXRS620's 180 kΩ is on its p. 9, not its Table 1);
+- materials and cells: the sources of the materials' table; Energizer's E91 (23 g) and 522 (45 g), Panasonic's
+  NCR18650B (48.5 g at most) and CR2032 (2.8 g), which a part file of a battery would hold, and which is not yet made.
+These figures went into the typical figures, the example part files, and the specifications; none is the engine's
+figure of a named part.
+
+**Measured.** rapier.js 0.20's multibody joints, which the next round's chains would use: a single pendulum of 0.2 m
+made of one crept down to hang without a swing within 3 s, at a step of a millisecond and of a sixtieth of a second
+alike, with a fixed root and with one moved nowhere; their JavaScript gives them no motor and no limit of a hinge.
+A double pendulum of impulse joints, as the engine joins bodies today, kept its joints within 0.02 mm over 10 s and
+lost 12% of its fall in that time at four substeps, 6% at 8, 2.9% at 16, and 1% at 32. A cube of steel on a plate of
+steel, through the command for 0.4 s, held at 20 and 22 degrees (0.01 mm), below the 22.8 whose tangent is steel's
+0.42, and slid 18.52 mm at 24, 48.13 at 26, and 107.32 at 30, where g (sin θ − 0.42 cos θ) gives 18.09, 47.78, and
+106.94: sliding friction of one coefficient is kept within 1% above 26 degrees and 2.4% near its angle.
+
+**Tests.** New: part files read and checked, a board that uses one, a regulator whose drop is near one voltage at
+every current, a part that gives nothing with its `figures`, and the old "AP2112's absolute maximum" gone
+(`basehalfBoardPartFile.test.ts`); materials, a slope of steel held below its friction's angle and sliding above it
+within 3% of the law, and the body of a board's motor (`basehalfWorldMaterials.test.ts`). Rewritten with right expectations: the sensors by their part files, at the
+GP2Y0A41SK0F's curve of its data sheet; the schematic's sensors with their own figures; the ratings of a regulator, a
+bridge, a step driver, a diode, a light, and a MOSFET's heat, each given its own figure and each once without it,
+whose rating is then not held; the figures of the parts of a board; the reports that now have `figures`; the trial
+printer's regulator, whose input is no longer held to another part's maximum; the DC solve's regulators, which carry
+their drop at no current; the lights of the board view's two tests of a part over its rating, which now give their own
+20 mA (`basehalfBoardRuns.test.ts`, `basehalfBoardRunState.test.ts`).
+
+**Unresolved**, in the order of the next rounds ([world physics, "Unresolved"](specs/world-physics.md#unresolved),
+[running a board, "Unresolved"](specs/board-running.md#unresolved)):
+1. The laws not yet kept, ahead of the mechanisms, each with its own test: Newton and Euler for a free body and a
+   top's precession; joints that do not drift and a chain's energy (a chain as one multibody once rapier.js's is
+   measured right or worked round, else more substeps); Coulomb's two coefficients; rolling at its closed-form rate;
+   an Atwood machine; a four-bar linkage by Freudenstein's equation; a gear pair through its teeth in contact; the
+   laws Rapier lacks: suction, a magnet's pull against its distance, a spring by Hooke; and of circuits, a capacitor's
+   RC within a state, a test that power in is power out and the losses, and a winding's freewheel through its diodes'
+   curve.
+2. The mechanisms, from the laws: arms, chains, linkages, cams, and two-finger grippers as bodies on joints and in
+   contact; gears, racks, and toothed pulleys first by contact between their real teeth, drawn by their standard, the
+   solver's step small enough to resolve a tooth and measured, and a law of the mesh only where contact is shown not
+   to resolve it, stated as an approximation; a screw's thread and a belt's teeth, which contact is least likely to
+   resolve, by the law of a thread as the expected outcome, to be measured, a lead screw locking itself where
+   μ ≥ tan λ; a gripper by suction or a magnet; and the arm of three or four joints with a suction gripper, driven by
+   a firmware the Arduino command line builds, as the fixture of that round.
+3. The shortcuts of the audit, each once its mechanism exists: `per`, the senses by a condition and by an expression,
+   `"moves": "placed"`, the second joint of an actuator, a belt's declared surface, and fixed only where fastened,
+   which needs every world of the tests and the skill to stand on a fastened ground and the give of a frame on its
+   feet measured: too large for this round.
+4. Besides: a part file of a battery (its cells, its mass, its inside resistance) and a step driver's own table of
+   microsteps; the typical figures still read from no data sheet (a small DC gear motor's but its mass, a step
+   driver's draw, a micro servo's travel, draw, and rotor, a small MOSFET's, a small part's 1 mA); a servo's current
+   from its motor under its load; the materials ABS, acrylic, and FR4; a control pressed as a force on its cap.

@@ -7,9 +7,13 @@ each body where the physics has it; D195: tolerances scaled to the machine,
 no body that sleeps, parts fixed to a loose body by `on`, a belt that carries
 by its top alone, the friction of a pair, a gearbox held to what it passes,
 a stall that is driven and held, senses that set a board's analog sensors,
-and the report by each body's centre and turn)
+and the report by each body's centre and turn; D196: the laws the physics
+keeps, each with its test, materials with their densities and frictions
+from published tables, the body of a board's part weighing that part's
+mass, and the plan of the laws and mechanisms not yet kept)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
-[D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30)
+[D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
+[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -170,19 +174,72 @@ millimetres taken to metres:
 ### Mass
 
 - A moving body's mass is its `mass` in grams where its object gives one;
-  else its solid's volume times its `density`, the density its part file
-  gives where the world that uses the part gives none; else its volume at
-  1 g a cubic centimetre, the density of water, and the report's `notes` say
-  which bodies were weighed so.
+  else, for the body of a part of a board, the part's mass (below); else its
+  solid's volume times its `density`, or its `material`'s density, or the
+  density its part file gives where the world that uses the part gives none;
+  else its volume at 1 g a cubic centimetre, the density of water, an
+  assumption the report's `notes` say of each body weighed so.
+- **The body of a part of a board** (D196). An object of the world with
+  `"part": "pcb.M1"` is the body of that part off its board, the case of a
+  motor, a stepper, or a servo, which its board file has as the connector
+  its wires plug into: it weighs the part's `mass`, from its part file or its
+  board, or the typical mass of its kind, which the report's `notes` say as
+  assumed (a typical small DC gear motor's 9.5 g, Pololu's micro metal
+  gearmotor #1101; a typical NEMA 17 stepper's 280 g, MotionKing's 17HS4401,
+  catalogue MK1301 Rev. 05, p. 9; a typical micro servo's 9 g, Tower Pro's
+  SG90). `part` names a part of a board the world holds, written as a
+  drive's part is: a board that is none of the world's is an error of the
+  file at the object's `part`, and a part that is no motor, stepper, or
+  servo is refused when the world runs.
 - Its centre and its inertia are its solid's, worked out from its triangles
   as for a body of one density, scaled to its mass.
 - A fixed body has no mass: nothing moves it.
 
+### Materials
+
+An object may be of a material, `"material": "aluminium"` (D196): its
+density and its surface's friction are the material's, physical constants
+read from published sources on 2026-11-30, each in the table with its
+source. An object's own `density`, `mass`, and `friction` take their place.
+
+| Material | Density, g/cm³ | From | Friction | From |
+| --- | --- | --- | --- | --- |
+| `PLA` | 1.24 | NatureWorks, Ingeo 3D850 technical data sheet (NW3D850_090716V1), p. 1, by ASTM D792 | none read | |
+| `PETG` | 1.27 | Eastman, Eastar copolyester 6763 product data sheet (2021-02-18), by ISO 1183 | none read | |
+| `nylon` | 1.13 | BASF, Ultramid B3S (a PA6) processing data sheet (09/2026), p. 2, by ISO 1183 | 0.4 | nylon on steel, 0.4 sticking |
+| `aluminium` | 2.7 | USDA Forest Products Laboratory, Wood Handbook FPL-GTR-282 (2021), ch. 4, p. 4-11 | 0.47 | aluminium on mild steel, 0.61 sticking and 0.47 sliding |
+| `steel` | 7.8 | Wood Handbook, the same page | 0.42 | steel on steel, 0.5 to 0.8 sticking and 0.42 sliding |
+| `stainless steel` | 8.03 | Cleveland-Cliffs, 304/304L product data bulletin (May 2021), p. 4 | 0.42 | the table's steel on steel, taken by a stainless steel as a steel |
+| `brass` | 8.53 | Aurubis, CuZn30 (C26000) material data sheet (EN_2026_01), p. 1 | 0.44 | brass on steel, 0.51 sticking and 0.44 sliding |
+| `wood` | 0.717 | Wood Handbook, ch. 4, Table 4-6a: beech at 12% moisture | 0.4 | wood on metal, 0.2 to 0.6 sticking |
+| `rubber` | 0.93 | TSE Industries, Natural Rubber Material Properties: a typical compound | none read against steel | |
+| `glass` | 2.5 | AGC, Planibel technical data sheet (11/2024), p. 4, section 3.2: soda-lime glass at 18 °C | 0.6 | glass on metal, 0.5 to 0.7 sticking |
+
+- **Friction** is a material's coefficient of dry friction against steel,
+  the counterface the tables give most, from The Engineering ToolBox's table
+  "Friction - Coefficients for Common Materials and Surfaces": the sliding
+  one where the table gives it, else the sticking one, the middle of a
+  range. Until a contact has a coefficient for sticking and one for sliding
+  ([the laws it keeps](#the-laws-it-keeps)), the engine has one, so a
+  material gives one. A material no table read gives against steel (PLA,
+  PETG, rubber) gives none: its surface takes the typical 0.5, which the
+  report's `notes` say. Two surfaces meet with the mean of their two, as
+  before; a pair the tables give by name, as rubber on rubber (1.16
+  sticking), glass on glass (0.9 to 1.0 sticking, 0.4 sliding), aluminium on
+  aluminium (1.05 to 1.35 sticking, 0.4 sliding), or nylon on nylon (0.15 to
+  0.25 sticking), is given its own with `pairs`.
+- `material` is one of the names of the table; another is an error of the
+  file at the field, which names those there are. ABS, acrylic, and FR4,
+  whose densities were not read from a maker's data sheet in this round, are
+  not in it ([unresolved](#unresolved)): an object of one gives its
+  `density`.
+
 ### Surfaces
 
-- `friction` is the coefficient of friction of the object's surface, 0.5
-  unless given: the same for sticking and for sliding (Rapier holds one
-  coefficient). Two surfaces in contact have the mean of their two.
+- `friction` is the coefficient of friction of the object's surface: its
+  own, or its material's, or a typical 0.5: the same for sticking and for
+  sliding (Rapier holds one coefficient). Two surfaces in contact have the
+  mean of their two.
 - `bounce` is the share of its speed that a body keeps along the line of an
   impact, 0 unless given (restitution). Two surfaces have the mean of their
   two.
@@ -578,6 +635,33 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 - The solver's bundle is 2.89 MB, its WebAssembly inlined, loaded once by a
   process and once by the window's worker for the first world that runs.
 
+## The laws it keeps
+
+The physics keeps these laws, each at the engine's level of description, and
+a law is kept only where a test of its own shows it against its closed form
+(D196; [architecture invariants, "The engine of worlds and
+boards"](../harness/architecture-invariants.md#the-engine-of-worlds-and-boards)).
+A mechanism follows from the laws: a row not yet kept comes before any new
+mechanism ([unresolved](#unresolved)).
+
+| Law | Scope | Closed-form scene and tolerance | Test that holds it | Kept |
+| --- | --- | --- | --- | --- |
+| Newton and Euler for a rigid body | a free body with no force from outside | its momentum and its angular momentum kept within 0.1% over 10 s; a spinning top's precession at m g r / (I ω), within 2% | none yet | not yet |
+| Gravity | every body | a box falls as g t² / 2, within 1 mm and 1 mm/s (criterion 2) | `basehalfWorldPhysics.test.ts` (a box dropped from 100 mm) | kept |
+| Joints that do not drift | hinges and slides, and chains of them | a chain's joints stay together within 0.02 mm, and an arm held still stays within 0.1°, over 10 s | none yet; measured in D196: a double pendulum of two links of 0.2 m keeps its joints within 0.02 mm over 10 s | partly |
+| Contact that does not sink beyond its tolerance | bodies at rest on each other | a box rests within 0.1 mm of where it rests by hand; a stack of four blocks of 33 g sinks less than 0.05 mm | `basehalfWorldPhysics.test.ts`; `basehalfWorldBodies.test.ts` (a stack of four blocks) | kept |
+| Coulomb friction with two coefficients | a contact that sticks or slides | at rest below atan(μs), sliding above it with g (sin θ − μd cos θ), within 0.5% of the friction; a pull that rises slowly shows stick and then slip | `basehalfWorldPhysics.test.ts` (a box on a slope); `basehalfWorldMaterials.test.ts` (steel on steel: held at 22°, sliding at 26° and 30° within 3% of g (sin θ − μ cos θ), measured within 1%), with one coefficient for both | partly: one coefficient |
+| Restitution | an impact | a ball of bounce 0.5 rises to a quarter of its height, within 0.02 of it (criterion 5) | `basehalfWorldPhysics.test.ts` (a ball dropped) | kept |
+| Rolling without slipping | a ball or a wheel on a slope | a ball rolls down with 5/7 g sin θ, a cylinder with 2/3, within 1% | `basehalfWorldBodies.test.ts` shows a wheel rolling on a slope of half a degree, and holds no rate | partly |
+| Energy kept, and lost only to friction and damping | a conservative system | a pendulum keeps its energy within 0.5% over three and a half periods (criterion 4); a double pendulum within 1% over 10 s | `basehalfWorldPhysics.test.ts` (a pendulum); measured in D196: a double pendulum loses 12% of its fall over 10 s at four substeps, 1% at 32 | partly: one link |
+| An Atwood machine | two masses on a rope over a pulley | they move with (m1 − m2) g / (m1 + m2 + I/r²), within 1% | none yet: no rope | not yet |
+| A four-bar linkage | a closed loop of four hinges | its output angle by the Freudenstein equation, within 0.1° | none yet: no loop closes | not yet |
+| A stack at rest | bodies on each other | a stack stands, and sinks within its tolerance | `basehalfWorldBodies.test.ts` (a stack of four blocks) | kept |
+| A gear pair through its teeth in contact | two gears of their standard on hinges, their teeth touching | the driven gear turns by the ratio of the teeth, steadily, at the speeds machines use, within 0.1% over 60 s | none yet: no gear by its standard | not yet |
+| Suction | a cup that seals on a body | it holds with its vacuum times its area, and slips sideways above its friction times that | none yet: Rapier has no such force | not yet |
+| A magnet's pull | a magnet near a body of steel | its pull against its distance, as its data sheet's curve | none yet: Rapier has no such force | not yet |
+| A spring, by Hooke | a spring between two bodies | F = k x; a mass on it rings at √(k/m) / 2π, within 1% | none yet: a file has no spring | not yet |
+
 ## Limits
 
 - A body is rigid; its shape that touches is its convex hull or its convex
@@ -612,8 +696,8 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 ## Acceptance criteria
 
 1. A world file with `gravity`, `moves`, `mass`, `friction`, `bounce`,
-   `collides`, `on`, a `surface`, a joint's `friction`, and each new sense
-   reads, and each wrong field is an error of the file at its place; a drive
+   `collides`, `on`, a `surface`, a joint's `friction`, a `material` and a
+   `part` (D196), and each new sense reads, and each wrong field is an error of the file at its place; a drive
    with `slips` is an error that says how a part slips now.
 2. A box of 50 mm dropped from 100 mm onto a plate comes to rest on it, within
    0.1 mm of where it rests by hand, and falls on its way as ½ g t², within
@@ -669,6 +753,19 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
     a gyroscope, and a distance sensor set the analog sensors of a board,
     a late one reading what it reads at the start until its first reading
     comes.
+22. (D196) An object of a material weighs its solid at the material's
+    density, and its surface takes the material's friction; an object of a
+    material whose friction no table gives takes a typical 0.5, which the
+    notes say; an object's own `density`, `mass`, and `friction` take their
+    place; an unknown material is an error of the file at its field. A
+    block of steel on a plate of steel holds at 22 degrees, below the 22.8
+    whose tangent is steel's 0.42, and at 26 and 30 slides as
+    g (sin θ − 0.42 cos θ) gives, within 3%.
+23. (D196) The body of a board's part, `"part": "pcb.M1"`, weighs the part's
+    own `mass`, or the typical mass of its kind, which the notes say as
+    assumed; a board that is none of the world's is an error of the file, and
+    a part that is no motor, stepper, or servo is refused when the world
+    runs.
 
 ## Verification
 
@@ -682,6 +779,8 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 - The same request twice, and a runner advanced in pieces: criterion 12.
 - A hand check in a real window, with screenshots and the frames a second
   with a few dozen bodies: criterion 13.
+- Node tests of materials and of the body of a board's part
+  (`basehalfWorldMaterials.test.ts`): criteria 22 and 23 (D196).
 - Node tests of the bodies of a run (`basehalfWorldBodies.test.ts`): criteria
   14 to 18 and 21; of the actuators under physics
   (`basehalfWorldPhysicsRun.test.ts`, `basehalfWorldRun.test.ts`): criteria
@@ -689,21 +788,93 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 
 ## Unresolved
 
+The plan of what comes next (D196), in its order: the laws not yet kept
+first, each with its test against its closed form, then the mechanisms,
+which follow from the laws.
+
+1. **The laws not yet kept**, in the order of [the laws it
+   keeps](#the-laws-it-keeps):
+   - Newton and Euler for a rigid body: momentum and angular momentum with
+     no force from outside, and a top's precession;
+   - joints that do not drift, and energy kept by a chain: measured in D196,
+     a double pendulum of impulse joints at four substeps keeps its joints
+     within 0.02 mm and loses 12% of its fall in 10 s (6% at 8 substeps, 1%
+     at 32); rapier.js 0.20's multibody joints, which keep a chain in
+     reduced coordinates, made a single pendulum creep down without swinging
+     whatever the step, and its JavaScript gives them no motor and no limit
+     of a hinge: a chain becomes one multibody once that is measured right
+     or worked round, and else takes more substeps;
+   - Coulomb friction with two coefficients, at rest below atan(μs) and
+     sliding with μd: Rapier holds one coefficient, so the contact holds the
+     sticking one and the run gives back the difference while it slides;
+   - rolling without slipping at its closed-form rate;
+   - an Atwood machine, which needs a rope over a pulley;
+   - a four-bar linkage by the Freudenstein equation, which needs a joint
+     that closes a loop;
+   - a gear pair through its teeth in contact;
+   - the laws Rapier lacks, as laws and not as one product's design:
+     suction, its vacuum times its area while the cup seals; a magnet's pull
+     against its distance; a spring by Hooke.
+2. **The mechanisms, from the laws.** The owner, 2026-11-30: "机械臂、关节链、齿轮啮合、吸盘、夹爪这些应该都是物理引擎要做的事儿吧？只要它符合物理定律，它一定可以啮合的呀".
+   - Arms, chains of joints, linkages, cams, and two-finger grippers are the
+     physics' own work: bodies on joints and in contact with friction, with
+     nothing designed for them. A chain of joints is one multibody.
+   - Gears, racks, and toothed pulleys: first pure contact between their
+     real teeth, drawn by their standard (module and teeth), with the
+     solver's step made small enough to resolve a tooth, its substeps
+     measured. Where contact holds the ratio, steadily, at the speeds
+     machines use, nothing is added for a mesh. Only where contact is shown
+     not to resolve it is a law of the mesh the fallback, stated as an
+     approximation: the ratio of the teeth, the torque through it less the
+     mesh's friction, its force equal and opposite at the pitch point along
+     the line of action, its radial part carried by the bearings.
+   - A screw's thread and a belt's teeth: contact is least likely to
+     resolve them, and the expected outcome, to be measured, is the law of a
+     thread: travel by the lead, and a lead screw that locks itself where
+     its friction μ is at least tan λ of its lead angle, as Shigley's
+     torque to raise a load, F d/2 (l + π μ d) / (π d − μ l).
+   - A gripper by suction or a magnet holds by those laws: a ray along its
+     axis finds the body within its reach, a closed grip breaks above the
+     force its law gives, and the board drives its pump or its coil.
+   - An arm of three or four joints with a suction gripper, driven by a
+     small firmware the Arduino command line builds, picks a block from one
+     place and puts it in another: the fixture of that round.
+3. **The shortcuts of the audit** (D196), each removed once the mechanism
+   that replaces it exists:
+   - a drive's `per`, a declared transmission: a motor turns its own shaft,
+     and beyond it only drawn mechanisms (meshes, links, contact) move
+     anything; a gear motor's own gearbox, a servo, and a linear actuator
+     stay as their parts are, with their data sheets' figures;
+   - a sense by a condition over joints (`"closed": "x <= 0.2"`): a switch
+     closes because a body presses its lever with its operating force, the
+     `touch` sense, so homing, end stops, and bin switches are contacts; and
+     a potentiometer's wiper and an encoder's cycles by the travel and the
+     cycles of the part's own data sheet, in place of an expression;
+   - `"moves": "placed"`: prescribed motion goes, but for what moves the
+     machine from outside, a person's hand and a test fixture's motion, named
+     so; an object that touches nothing stays a mark that weighs nothing;
+   - fixed only where fastened: an object with no joint stands fixed today,
+     as if bolted to the world. The rule is that the world says where a thing
+     is fastened (a bench, a floor, a wall), and everything else lies on what
+     is under it under gravity, so a machine can slide, rock, or tip over by
+     its own motion. It needs every world of the tests and the skill to have
+     a fastened ground, and the give of a frame standing on its feet
+     measured against the joints' and the sensors' readings: too large for
+     D196.
+
+Besides:
+
+
 - (D195) A block that slides over the seam between two fixed objects
   catches there ([limits](#limits)): contact modification, which rapier.js
   does not expose, or contacts that are not foreseen, would change it.
 - (D195) A servo's current from its motor under its load, with its stall
-  current, stall torque, and speed at no load from its data sheet (the
-  SG90's class), and a finding where its load passes its gears' rating: the
-  next round, with the figures of steppers and servos.
+  current and stall torque from its data sheet (Tower Pro gives the
+  MG996R's 1400 mA and the SG90's none), and a finding where its load passes
+  its gears' rating.
+- (D196) The materials ABS, acrylic, and FR4, whose densities were not read
+  from a maker's data sheet in this round, and a coefficient of PLA, PETG, or
+  FR4 against anything, which no table read gives.
 
-- The figures of the stepper (its holding torque, its pull-out speed, its
-  rotor) and of the servo (its stall torque, its rotor through its gears)
-  were read from no data sheet; each is a round figure of its kind as the
-  author knew them.
-- A coupling of two joints both ways, which rapier.js 0.20 has no constraint
-  for, and joints of a chain in reduced coordinates, whose motors and limits
-  rapier.js does not expose.
-- A gripper by suction or a magnet.
 - Contact modification, which rapier.js does not expose: a belt's surface
   speed is the run's friction toward it.
