@@ -32,6 +32,8 @@ export abstract class BaseHalfWorldFileReader {
 	protected readonly sharedParameters = new Map<string, string>();
 	/** The range of each of the file's own parameters that has one, the lowest value first (docs/specs/worlds.md, "The world file"). */
 	protected readonly ranges = new Map<string, readonly [number, number]>();
+	/** The friction of each joint that gives one: newtons of a slide, newton-metres of a hinge (docs/specs/world-physics.md, "Joints"). */
+	protected readonly frictions = new Map<string, number>();
 
 	/**
 	 * @param kind What the file is, as an error begins that is about the whole of it: `A world file`.
@@ -266,9 +268,19 @@ export abstract class BaseHalfWorldFileReader {
 		if (!this.takesRanges()) {
 			return this.fail(path, node, `"${name}" is a number, or an expression in quotes: a board's parameters have no range, which makes a parameter of a world a joint.`);
 		}
-		const fields = this.fields(node, path, ['value', 'range']);
+		const fields = this.fields(node, path, ['value', 'range', 'friction']);
 		if (!fields) {
 			return undefined;
+		}
+		// What holds the joint still and slows it, up to so much (D193).
+		const frictionNode = fields.get('friction');
+		if (frictionNode) {
+			const friction = this.number(frictionNode, `${path}.friction`);
+			if (friction !== undefined && !(friction >= 0)) {
+				this.fail(`${path}.friction`, frictionNode, `"friction" is the force of a slide in newtons, or the torque of a hinge in newton-metres, that holds the joint still and slows it: 0 or more.`);
+			} else if (friction !== undefined && friction > 0) {
+				this.frictions.set(name, friction);
+			}
 		}
 		const valueNode = this.required(fields, 'value', path, node);
 		const rangeNode = this.required(fields, 'range', path, node);

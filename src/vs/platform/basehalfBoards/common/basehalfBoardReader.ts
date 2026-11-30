@@ -983,7 +983,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			case 'motor': {
 				// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
 				// Its winding's inductance, by which its current follows (D187).
-				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'loss', 'henries'], ['noLoad']);
+				// Under physics, its stall torque and the most its gearbox takes, each from its data sheet (D193).
+				const given = figures(['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'loss', 'henries', 'torque', 'rated'], ['noLoad']);
 				const stall = given.stall ?? BASEHALF_BOARD_MOTOR.stall;
 				if (!wrong && (given.noLoad ?? BASEHALF_BOARD_MOTOR.noLoad) >= stall) {
 					return this.fail(`${path}.${given.noLoad !== undefined ? 'noLoad' : 'stall'}`, fields!.get(given.noLoad !== undefined ? 'noLoad' : 'stall')!, `A motor draws less turning free than held: "noLoad", its current with nothing on its shaft, is below "stall", its current with its shaft held, which is ${stall}.`);
@@ -1041,7 +1042,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs(BASEHALF_BOARD_MODEL_PINS.mosfet, 'A MOSFET') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'stepper': {
-				const given = figures(['steps', 'microsteps', 'amps', 'inputVolts']);
+				// Under physics, its holding torque, the speed its torque falls to none at, its rotor in g·cm^2, and its detent torque (D193).
+				const given = figures(['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent']);
 				if (!wrong && given.steps !== undefined && !Number.isInteger(given.steps)) {
 					return this.fail(`${path}.steps`, fields!.get('steps')!, `"steps" is the full steps of one turn of the motor, a whole number: 200 for a motor of 1.8 degrees a step; it is ${given.steps}.`);
 				}
@@ -1051,7 +1053,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs(BASEHALF_BOARD_MODEL_PINS.stepper, 'A stepper') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'servo': {
-				const given = figures(['angle', 'speed', 'amps']);
+				// Under physics, its stall torque and its rotor through its gears in g·cm^2 (D193).
+				const given = figures(['angle', 'speed', 'amps', 'torque', 'inertia']);
 				const pulseNode = fields?.get('pulse');
 				const pulse = pulseNode ? this.vec2(pulseNode, `${path}.pulse`) : undefined;
 				if (pulseNode && pulse && !(pulse[0] > 0 && pulse[1] > pulse[0])) {

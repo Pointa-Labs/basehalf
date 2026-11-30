@@ -11,6 +11,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { readBaseHalfBoard } from '../../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { readBaseHalfBoardSerialEntry } from '../../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
+import { IBaseHalfWorldBodySense } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { writeBaseHalfNoteBlock } from '../../../markdown/common/basehalfNoteWriter.js';
 import { BASEHALF_AGENT_BOARD_EXAMPLE, BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION } from '../../common/basehalfAgentBoardsSection.js';
@@ -567,8 +568,10 @@ suite('BaseHalfAgentSkill', () => {
 			afterTheBoardRun: body.indexOf(section) > body.indexOf(BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n')),
 			inTheLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('"drives"'),
 			worldErrors: world.errors,
-			drives: world.world?.drives?.map(drive => [drive.joint, drive.per, drive.slips]),
-			senses: world.world?.senses?.map(sense => [sense.part.part, sense.is, sense.text]),
+			drives: world.world?.drives?.map(drive => [drive.joint, drive.per]),
+			senses: world.world?.senses?.map(sense => [sense.part.part, sense.is, sense.is === 'closed' || sense.is === 'wiper' || sense.is === 'cycles' ? sense.text : (sense as IBaseHalfWorldBodySense).object]),
+			surface: world.world?.objects.find(object => object.surface)?.surface,
+			parcel: world.world?.objects.find(object => object.name === 'parcel')?.moves,
 			controls: world.world?.controls?.map(control => control.object),
 			boardErrors: board.errors,
 			models: board.board?.parts.map(part => part.model?.is),
@@ -579,8 +582,15 @@ suite('BaseHalfAgentSkill', () => {
 				'`ohms` 0.18', '`amps` 1.5', '`steps` 200', '`microsteps`', '`amps` 0.5', '`pulse` [544, 2400]', '`angle` 180', '`speed` 0.1', '`volts` 2.5', '`wiper` 0.5',
 				'none of these was read from one', 'the board needs a `supply`', 'as the DRV8833 does', 'both high brake', 'by the A4988\'s table', 'EN` low, as on the common carriers',
 				'1472 microseconds', 'set the timer\'s mode before its compare value', 'with a `note` beside it in `currents`',
-				'teeth times their pitch (20 x 2 = 40 mm)', 'by its lead (8 mm)', 'by 360 degrees', 'a joint is driven by one drive', '`stalled`', '`lost steps`', '`"slips": true`',
-				'home a stepper to a switch, not to the frame', '"10 <= x <= 12"', '"x > 0.5"', '`A` leads `B` going forward', 'at the very step of a stepper', 'Bodies that touch are not a sense yet',
+				'teeth times their pitch (20 x 2 = 40 mm)', 'by its lead (8 mm)', 'by 360 degrees', 'a joint is driven by one drive', '`stalled`', '`lost steps`',
+				'home a stepper to a switch, not to the frame', '"10 <= x <= 12"', '"x > 0.5"', '`A` leads `B` going forward', 'at the very step of a stepper',
+				// Its bodies under physics, actuators under load, and senses of the bodies (D193).
+				'`"moves": "free"`', '`"moves": "placed"`', '`"collides": false`', 'or as water where it has neither', '`friction` is 0.5 and `bounce` 0 unless given', '"gravity": [0, 0, -9810]',
+				'`"surface": { "joint": "belt", "along": [1, 0, 0] }`', 'up to its friction times how hard it is pressed', 'Its ends hold by force', '`"friction": 0.05`',
+				'`torque` 0.4, its holding torque', '`detent` a twentieth of `torque`', '`torque` 0.18, its stall torque', '`rated`, the N\u00b7m its gearbox takes', 'turns slower and draws more',
+				'fall back four full steps at a time', 'its rotor\'s inertia over the square of its ratio', 'by that body', 'by its load', 'the belt slips under it by its friction',
+				'"touch": "binFloor"', '`"accelerometer"`', '`"gyroscope"`', '`"distance"`', '`"force"`', '`every`', '`delay`', '`noise`', '`bias`',
+				'`objects` in the report', '`contacts` has each pair', '`notes` say what the run made of the files', 'a gearbox `over rating`', 'a millisecond at a time',
 				'"controls"', 'by the object or by the part', 'its actuators are free',
 				'"lights": [{ "object": "runLamp", "part": "pcb.D3" }]', 'a lamp of a board\'s `led`', 'a button that lights up', 'runs the world in its view with Run', 'press each control with the pointer on its body', 'give a light a `height`', 'turn a joint that no drive moves by its slider', 'as G-code to a printer',
 				// What a person sees of heat and trails, and every serial port (D189).
@@ -601,8 +611,10 @@ suite('BaseHalfAgentSkill', () => {
 			afterTheBoardRun: true,
 			inTheLaunchInstruction: false,
 			worldErrors: undefined,
-			drives: [['belt', 40, false], ['travel', 40, true]],
-			senses: [['J4', 'closed', 'travel >= 290']],
+			drives: [['belt', 40]],
+			senses: [['J4', 'touch', 'endPlate']],
+			surface: { joint: 'belt', along: [1, 0, 0] },
+			parcel: 'free',
 			controls: ['startButton'],
 			boardErrors: undefined,
 			models: ['bridge', 'motor', 'button', 'button'],
@@ -687,7 +699,7 @@ suite('BaseHalfAgentSkill', () => {
 			].filter(word => !board.includes(word)),
 			untoldOfWorldRuns: [
 				'`henries`, its winding\'s inductance', '0.47 ms through a bridge', 'by the wave\'s mean', 'mean what they say', 'some 166 of its 200 rpm',
-				'`inputVolts` 11.8', '`inputVolts` 35', '"inputVolts": 50', 'is `no power` at its `VM` the first time its inputs tell it to drive', 'has `slipped`',
+				'`inputVolts` 11.8', '`inputVolts` 35', '"inputVolts": 50', 'is `no power` at its `VM` the first time its inputs tell it to drive', 'slips under it by its friction',
 				'{ "object": "keySwitch", "part": "pcb.J8", "latch": true }', 'letting go does nothing', '`held`', 'The board runs from the start without power', 'coasts its motor',
 				'"firmware": { "pcb": "build/probe.hex" }', 'needs no copy of its board file', '`steady`', 'within 1%', 'the current with the belt at full speed'
 			].filter(word => !world.includes(word))

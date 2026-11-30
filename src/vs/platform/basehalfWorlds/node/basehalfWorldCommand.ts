@@ -6,12 +6,8 @@
 import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
-import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
-import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
-import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { BaseHalfWorldBuilder, BaseHalfWorldGapError, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
 import { BASEHALF_WORLD_THREADS, baseHalfWorldListed, describeBaseHalfWorldFastener, describeBaseHalfWorldHoles, isBaseHalfWorldThread, readBaseHalfWorldFastener } from '../common/basehalfWorldFasteners.js';
-import { gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, IBaseHalfWorld, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
 import { baseHalfWorldReport } from '../common/basehalfWorldReport.js';
@@ -20,9 +16,10 @@ import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, baseHal
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
+import { gatherBaseHalfWorldUsedFiles } from './basehalfWorldGather.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
 import { BASEHALF_WORLD_RUN_FIELDS, runBaseHalfWorldRunCommand } from './basehalfWorldRunCommand.js';
-import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
+import { gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
 import { BaseHalfWorldFlatPiece, IBaseHalfWorldFlatOutline, baseHalfWorldFlatArc, encodeBaseHalfWorldDxf, joinBaseHalfWorldFlatCircles } from '../common/basehalfWorldDxf.js';
 import { varyBaseHalfWorld } from '../common/basehalfWorldVary.js';
 
@@ -320,30 +317,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 	}
 	// The files the world uses are read as it is: from the folder of the file that names them. A number set from
 	// outside for a size the world shares is that size's number in each of them.
-	const gatherUsed = (world: IBaseHalfWorld, set: ReadonlyMap<string, number> | undefined) => {
-		const sharedSet = baseHalfWorldSharedSet(set, world.sharedParameters);
-		return gatherBaseHalfWorldFiles(world, request.file.replace(/\\/g, '/'), async usedPath => {
-			const usedText = await readText(usedPath);
-			return usedText === undefined ? undefined : readBaseHalfWorld(usedText, { shared: { ...await gatherBaseHalfWorldShared(usedText, usedPath, readText), set: sharedSet } });
-		}, async usedPath => {
-			const board = await readText(usedPath);
-			if (board === undefined) {
-				return undefined;
-			}
-			// A board is read with the library of footprints, which the board engine has. It is loaded here, for the
-			// first board a world names, so that a world without a board never loads it.
-			try {
-				const engine = await loadBaseHalfBoardEngine();
-				// A board is read with the files it shares sizes with and the footprint files its parts name.
-				return readBaseHalfBoardForWorld(board, name => engine.footprint(name), { ...await gatherBaseHalfWorldShared(board, usedPath, readText, baseHalfBoardFootprintFileNames(board)), set: sharedSet });
-			} catch (error) {
-				if (error instanceof BaseHalfBoardEngineMissingError) {
-					return { problem: `cannot be read as a board: ${error.message}` };
-				}
-				throw error;
-			}
-		});
-	};
+	const gatherUsed = (world: IBaseHalfWorld, set: ReadonlyMap<string, number> | undefined) => gatherBaseHalfWorldUsedFiles(world, request.file, readText, set);
 	const used = await gatherUsed(reading.world, request.set);
 	const builder = new BaseHalfWorldBuilder(await loadBaseHalfWorldKernel());
 	try {

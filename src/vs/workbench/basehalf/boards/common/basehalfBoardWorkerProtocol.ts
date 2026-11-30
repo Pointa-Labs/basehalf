@@ -36,6 +36,8 @@ export const BASEHALF_BOARD_WORKER_FAILED = 'basehalf.board.failed';
 export interface IBaseHalfBoardWorkerStart {
 	readonly type: 'basehalf.board.start';
 	readonly engineUrl: string;
+	/** Where the bundle of the physics of a running world is, which the worker loads for the first world it runs (D193). */
+	readonly physicsUrl: string;
 }
 
 export interface IBaseHalfBoardPictureRequest {

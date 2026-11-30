@@ -11,6 +11,8 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { IBaseHalfBoardRunReport } from '../../../basehalfBoards/common/basehalfBoardRun.js';
 import { IBaseHalfWorldRunReport } from '../../../basehalfBoards/common/basehalfWorldRun.js';
 import { runBaseHalfBoardCommand } from '../../../basehalfBoards/node/basehalfBoardCommand.js';
+import { assertBox, assertNear, assertPath } from '../../../basehalfBoards/test/node/basehalfWorldTestPhysics.js';
+import { IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailLayer } from '../../common/basehalfWorldTrails.js';
 import { runBaseHalfWorldCommand } from '../../node/basehalfWorldCommand.js';
 import { BASEHALF_WORLD_TRIAL_PRINTER, SMALL_GCODE_FIRMWARE, TRIAL_PRINTER_FIRMWARE } from './basehalfWorldTrialPrinter.js';
 
@@ -24,7 +26,7 @@ import { BASEHALF_WORLD_TRIAL_PRINTER, SMALL_GCODE_FIRMWARE, TRIAL_PRINTER_FIRMW
  * out, the note beside a MOSFET whose gate is never driven, and an export
  * into a folder that is not there.
  */
-suite('BaseHalf worlds: the trial\'s printer prints its square on its moving bed, sent its job a line at a time (D190)', function () {
+suite('BaseHalf worlds: the trial\'s printer prints its square on its moving bed, sent its job a line at a time (D190, D193)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
 	this.timeout(300000);
 
@@ -54,10 +56,28 @@ suite('BaseHalf worlds: the trial\'s printer prints its square on its moving bed
 
 	/** The board's findings that its files as the agent wrote them give: its regulator's input, which its model gives no rating (D187). */
 	const regulator = (report: IBaseHalfBoardRunReport) => report.findings.map(finding => `${finding.kind} ${finding.where}`);
-	/** The print on the bed: its two layers, short of their 80 mm by the half-steps of the extruder at the ends of the stretch. */
+	/**
+	 * The print on the bed: its two layers, short of their 80 mm by the half-steps of the extruder at the ends of the stretch. Under
+	 * physics its axes' rotors follow their steps within micrometres and ring about each corner by some, its bed's carriage of 2.4 kg
+	 * the most (D193): each corner within 0.02 mm, each layer within 0.1 mm.
+	 */
+	const square = (z: number) => [[100, 100, z], [120, 100, z], [120, 120, z], [100, 120, z], [100, 100, z]];
 	const print = {
-		object: 'hotend', on: 'bed', length: 159.888, box: [[100, 100, 0.2], [120, 120, 0.4]],
+		length: 159.888, box: [[100, 100, 0.2], [120, 120, 0.4]],
 		layers: [{ z: 0.2, length: 79.838, box: [[100, 100], [120, 120]] }, { z: 0.4, length: 79.85, box: [[100, 100], [120, 120]] }]
+	};
+	const assertPrint = (made: IBaseHalfWorldRunTrail) => {
+		assert.deepStrictEqual([made.object, made.on], ['hotend', 'bed']);
+		assertNear(made.length, print.length, 0.2);
+		assertBox(made.box!, print.box);
+		const layers = made.layers as readonly IBaseHalfWorldRunTrailLayer[];
+		assert.deepStrictEqual(layers.map(layer => layer.z), [0.2, 0.4]);
+		layers.forEach((layer, index) => {
+			assertNear(layer.length, print.layers[index].length, 0.1);
+			assertBox(layer.box, print.layers[index].box);
+		});
+		// One stretch through the two squares and the lift between them.
+		assertPath(made.path.polylines, [[...square(0.2), ...square(0.4)]]);
 	};
 
 	test('its firmware homes it, and its job sent a line at a time after each "ok" prints a square of two layers on the bed that moves under the nozzle, where in the world the nozzle went along a line', async () => {
@@ -70,13 +90,17 @@ suite('BaseHalf worlds: the trial\'s printer prints its square on its moving bed
 		assert.ok(streamed.lines.every((line, index) => line.answered !== undefined && (index === 0 || line.at === streamed.lines[index - 1].answered)), JSON.stringify(streamed.lines));
 		assert.deepStrictEqual(streamed.lines.slice(1, 4).map(line => [line.text, line.at, line.answered]), [['G90', 0.057159, 0.057701], ['G28', 0.057701, 3.29425], ['G92 E0', 3.29425, 3.2951]]);
 		// The print on the bed, in the bed's coordinates, as the job's G-code has it: the square from (100, 100) to (120, 120).
-		const { path, ...made } = report.trails!['print'];
-		assert.deepStrictEqual([made, path.polylines.length], [print, 1]);
+		assertPrint(report.trails!['print']);
 		// The nozzle in the world: along x at the bed's middle, where the bed's y moves under it.
-		assert.deepStrictEqual(report.trails!['hotend'].box, [[190, 205, 70.2], [210, 205, 70.4]]);
+		assertBox(report.trails!['hotend'].box, [[190, 205, 70.2], [210, 205, 70.4]]);
 		// The agent's own trail, of a point that followed the bed while a condition held: its second layer keeps its 80 mm,
 		// where the trial read 72.725 for its last 7.3 mm joined to the start of the lift.
-		assert.deepStrictEqual(report.trails!['tipOnBed'].layers, [{ z: -999.8, length: 79.838, box: [[100, 100], [120, 120]] }, { z: -999.6, length: 80, box: [[100, 100], [120, 120]] }]);
+		const tip = report.trails!['tipOnBed'].layers as readonly { z: number; length: number; box: readonly (readonly number[])[] }[];
+		assert.deepStrictEqual(tip.map(layer => layer.z), [-999.8, -999.6]);
+		assert.ok(Math.abs(tip[0].length - 79.838) <= 0.1 && Math.abs(tip[1].length - 80) <= 0.1, JSON.stringify(tip));
+		tip.forEach(layer => assertBox(layer.box, [[100, 100], [120, 120]]));
+		// Its nozzle touches the bed where Z is homed, at 0, as its file says: slowly, at the speed it homes at.
+		assert.ok(report.contacts!.every(contact => contact.a === 'bed' && contact.b === 'hotend' && contact.speed < 10), JSON.stringify(report.contacts));
 		// Its firmware drives the gates of its heaters and its fan low from its start: nothing is said beside them.
 		assert.deepStrictEqual(['QHE', 'QBED', 'QFAN'].map(part => pcb.currents?.parts?.[part].note), [undefined, undefined, undefined]);
 	});
@@ -89,8 +113,7 @@ suite('BaseHalf worlds: the trial\'s printer prints its square on its moving bed
 		// Each of the job's 23 lines was taken and answered, in its order: the square is printed.
 		assert.deepStrictEqual([streamed.sent, streamed.unsent, streamed.lines.length, streamed.lines.every(line => line.answered !== undefined && line.taken === undefined)], [23, 0, 23, true], text);
 		assert.deepStrictEqual([pcb.serial[0].text.match(/^ok$/gm)?.length, pcb.serialIn], [23, undefined]);
-		const { path, ...made } = report.trails!['print'];
-		assert.deepStrictEqual([made, path.polylines.length], [print, 1]);
+		assertPrint(report.trails!['print']);
 		// It never makes the pins of its heaters and its fan outputs: their MOSFETs never conducted, which is said beside each.
 		assert.deepStrictEqual(['QHE', 'QBED', 'QFAN'].map(part => pcb.currents?.parts?.[part].note), [
 			'Its gate is driven from U1.PL4, which the firmware never made an output in the run: the gate stayed at 0 V, below the 4.5 V from which it conducts, and it never conducted.',

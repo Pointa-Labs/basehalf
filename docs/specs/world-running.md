@@ -22,7 +22,10 @@ and D192: a world whose board drives its motor by a wave of 20 kHz keeps up
 with real time, every edge of the wave run and every report the same, and
 its expressions parsed once; and D191: a MOSFET's heat, by its
 `switching`, `junction`, and `watts`, held through its package to its
-junction's rating)
+junction's rating; and D193: every world runs under physics, its bodies with
+mass, gravity, friction, contacts, actuators under load, and senses of the
+bodies, as [world physics](world-physics.md) says, which takes the place of
+this specification's rules of a joint's ends and a drive's slip)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
@@ -30,8 +33,9 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30),
 [D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
 [D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30),
-[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30)
-Related: [worlds](worlds.md), [running a board](board-running.md),
+[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
+[D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30)
+Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
 
@@ -107,17 +111,13 @@ temperature that a part could follow, and a world kept no path of a point.
 
 Meant, each with its own part of this specification first:
 
-- Senses by two bodies that touch: a part that presses a switch where it
-  meets it, a light barrier that a body breaks. They need the kernel at each
-  moment; a sense here is a condition of joints.
+- Senses by two bodies that touch, and masses, forces, and friction of what
+  moves: since D193 in [world physics](world-physics.md).
 - Heat that flows from one body to another (a heat break between a hot end
   and its heat sink, a bed that warms the air of an enclosure), a body
   heated or read by two boards, and the heat of a motor or a driver.
 - What a trail lays: the width and the height of the filament, its volume,
   and the solid it makes.
-- Masses, forces, and friction of what moves: a motor that slows under a
-  load, a belt that slips by its friction, a stepper that loses steps because
-  it is stepped faster than its torque allows.
 - Wires between two boards. Two boards of one world meet only through it:
   what one moves, another senses.
 - A motor driver that steps from its own phases (the coils of a stepper
@@ -621,7 +621,6 @@ far the joint moves for each turn of the actuator.
 ```json
 "drives": [
   { "part": "pcb.M1", "joint": "belt", "per": 40 },
-  { "part": "pcb.M1", "joint": "box", "per": 40, "slips": true },
   { "part": "pcb.X", "joint": "x", "per": 40 },
   { "part": "pcb.S1", "joint": "arm", "per": 360 }
 ]
@@ -639,11 +638,13 @@ far the joint moves for each turn of the actuator.
   gear's ratio times 360. It is a number or an expression of the parameters,
   worked out once, and not 0; a negative `per` moves the joint back when the
   actuator turns forward. A servo's turn is 360 degrees of its travel.
-- One actuator may drive several joints: a roller and the box it carries, two
-  lead screws on one belt. A joint is driven by one drive at most.
-- `"slips": true` says that the drive slips at the joint's ends: a box on a
-  belt that stops against an end plate while the belt runs on under it. It is
-  `false` unless given.
+- One actuator may drive several joints: two rollers of one belt, two lead
+  screws on one belt. A joint is driven by one drive at most. How the
+  actuator moves its joints, against what they move, is
+  [world physics](world-physics.md), "Actuators".
+- `slips` is no field of a drive (D193): a part slips where friction cannot
+  hold it, as a box on a belt whose surface moves while an end stop holds
+  the box, which is an error of the file that says so.
 - An error of the file, each at its place: a `part` that is not written as
   an object, a dot, and a part, or whose object is none of the world's
   boards; a `joint` that is no parameter of the world's own file; a joint
@@ -654,38 +655,12 @@ far the joint moves for each turn of the actuator.
 
 ### At a joint's end
 
-Where a drive would carry a joint beyond an end of its range:
-
-- **A drive that does not slip** stops its actuator there, and every joint
-  the actuator drives stops with it, as a carriage on a lead screw stops the
-  screw. A DC motor stalls: it stands, and draws its stall current through
-  what drives it, which the currents of its board hold to their ratings. A
-  stepper loses the steps that would carry the joint further: the step that
-  reaches the end moves it to the end, and the steps after it move nothing.
-  A servo holds against the end. The actuator moves again as soon as it is
-  driven the other way.
-- **A drive that slips** leaves its actuator free: the motor turns on, and
-  the joint stays at its end until the actuator turns the other way.
-- A joint without ends never stops.
-- **A slip** at an end is said where the joint's ends are (D187): the entry
-  of `ends` for the time the joint came to that end has `slipped`, with the
-  time the drive first slipped there, `from`, the last, `to`, and how far
-  the actuator would have carried the joint beyond its end, `by`, in the
-  joint's unit: `{ "at": 2.903, "end": 300, "slipped": { "from": 2.903,
-  "to": 5, "by": 269.344744 } }` is a belt that ran 269 mm on under a box
-  against its end plate. A joint that starts at an end and is driven into
-  it has `slipped` on its entry of 0. It is no finding: the file says the
-  drive slips.
-- **Findings.** A DC motor or a servo that is driven against an end where
-  its drive does not slip is the finding `stalled` at the actuator, with the
-  joint, the end, and the current it draws there; a stepper that loses steps
-  there is the finding `lost steps` at the actuator, with the joint and the
-  end. Each is found once at each actuator, at the first time it is so. A
-  stepper that lost steps no longer stands where its firmware counts it, and
-  a stalled motor heats and strains what it drives; a design that stops at an
-  end by stalling on purpose has the finding all the same, and its report
-  says how long and how often. A joint driven to its end through a drive that
-  slips is no finding.
+A joint's ends hold by force, and what holds an actuator is said as
+[world physics](world-physics.md) says, "What stalls" (D193): an end, a body
+its joint's bodies touch, or its load; a DC motor or a servo driven and
+standing is `stalled`, a stepper held beyond its torque `lost steps`. A joint
+without ends never stops. The rules that stopped every joint of an actuator
+at an end, and that let a drive with `slips` run on there, are gone.
 
 ## Senses
 
@@ -1094,7 +1069,8 @@ What a run in the view is, where the list above leaves it open (decided
   for its microcontroller has Run all the same, and the run says why it
   cannot begin: a world with a drive or a microcontroller is meant to run,
   and the line says what to give. A world whose own file holds no board has
-  no Run.
+  no Run, unless it has a part that lies loose (`"moves": "free"`), which
+  runs under physics with no board (D193).
 - *The files of a run.* The world file and the files it uses, as the view
   reads them for a build; each board file that the world's own file names;
   and the firmware that each board's microcontroller names and the netlist
@@ -1520,11 +1496,8 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   `where` (the actuator, as `pcb.M1`), `at`, and its message. A board's own
   findings are in its report.
 - `ok` is that the world found nothing and every board's report is `ok`.
-- `notModelled`: "What moves has no mass, force, or friction: a motor turns
-  at the speed its voltage and its time constant give, a joint stops at its
-  ends, and a drive slips only where it says so. A sense is a condition of
-  joints, not of bodies that touch. The heat of motors and drivers, a
-  stepper's coils and its torque, and wires between boards are not modelled."
+- `notModelled`: as [world physics](world-physics.md) says, "What the report
+  says"
   A world with trails adds: "A trail is the path of a point: what it lays,
   its width, its height, and the solid it makes, are not modelled."
 - No list is longer than 200 entries; beyond that the report gives the
@@ -1881,10 +1854,8 @@ after its key and START were pressed with the pointer:
   points, and a serial line its newest 100,000 characters, with `sent`,
   how many it sent, where it sent more
   ([running a board, "The command for agents"](board-running.md#the-command-for-agents)).
-- A sense is a condition of joints. A joint's motion has no mass and no force:
-  a DC motor is unloaded but at the end of a joint that does not slip.
-- A stepper follows every step and loses steps only at an end. A servo moves
-  at its one speed.
+- The limits of the physics are [world physics](world-physics.md), "Limits"
+  (D193).
 - A joint's move ends where it stands still for 10 ms, and pushes of a stall
   less than 10 ms apart are one stall: a motor driven by a wave slower than
   100 Hz against an end has a stall in each pulse.
@@ -2093,8 +2064,8 @@ after its key and START were pressed with the pointer:
     `latch` that is neither true nor false is an error of the file.
 28. Said where it was silent (D187): a bridge whose `VM` is in no net is `no
     power` when the firmware first tells it to drive; a box against its end
-    plate has `slipped` on its entry of `ends`, from its arrival to the end
-    of the run, by how far the belt ran on; a bridge and a stepper fed above
+    plate stays while the belt slips under it by its friction, which its
+    motor feels (since D193, world physics, criterion 6); a bridge and a stepper fed above
     their `inputVolts`, and fed 36 V without it, are `over rating` with the
     DRV8833's 11.8 V and the A4988's 35 V ([running a board, criterion
     71](board-running.md#acceptance-criteria)).
@@ -2123,7 +2094,10 @@ after its key and START were pressed with the pointer:
     2 s while the belt runs stops the chip: the belt coasts to 2.746 s and
     stands after the key is on again. The agent's variant of its firmware
     that does not stop at the far switch, given by the request, runs the box
-    into the end stop at 231, where the belt slips until the jam stops it.
+    into the end stop at 231, where the belt slips under it until the jam
+    stops it. Since D193 the box lies loose on the belt, the far switch's
+    lever is a slide it pushes, and the timings are within some milliseconds
+    of these.
     The ramp's wave of 20 kHz begins at a duty of one count, each pulse a
     count long, and the motor's current at the ramp's start is a few
     milliamperes.

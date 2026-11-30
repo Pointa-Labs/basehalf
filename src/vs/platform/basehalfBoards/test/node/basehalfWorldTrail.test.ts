@@ -6,11 +6,14 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { IBaseHalfWorldPhysicsEngine } from '../../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { readBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldReader.js';
+import { loadBaseHalfWorldPhysics } from '../../../basehalfWorlds/node/basehalfWorldPhysicsLoader.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
 import { BaseHalfBoardChipMaker } from '../../common/basehalfBoardRun.js';
-import { BASEHALF_WORLD_RUN_NOT_MODELLED, BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS, runBaseHalfWorld, startBaseHalfWorldRun } from '../../common/basehalfWorldRun.js';
-import { circuitOf, playedChip } from './basehalfBoardTestPlayed.js';
+import { BASEHALF_WORLD_RUN_NOT_MODELLED, BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS, IBaseHalfWorldRunBoard, IBaseHalfWorldRunner, IBaseHalfWorldRunRequest, runBaseHalfWorld as runWorld, startBaseHalfWorldRun as startRun } from '../../common/basehalfWorldRun.js';
+import { circuitOf, playedChip } from '../common/basehalfBoardTestPlayed.js';
+import { assertBox, assertNear, assertPath, layersOf, TRAIL_WITHIN } from './basehalfWorldTestPhysics.js';
 
 /**
  * The trail a point of an object leaves while a world runs
@@ -18,8 +21,23 @@ import { circuitOf, playedChip } from './basehalfBoardTestPlayed.js';
  * three steppers and an extruder, a pen, and an arm on a hinge, their boards
  * played by a script.
  */
-suite('BaseHalf boards: the trail a point of an object leaves while a joint feeds (D185)', () => {
+suite('BaseHalf boards: the trail a point of an object leaves while a joint feeds (D185, D193)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	this.timeout(120000);
+
+	let engine: IBaseHalfWorldPhysicsEngine;
+	suiteSetup(async () => {
+		engine = await loadBaseHalfWorldPhysics();
+	});
+	/** The worlds here have no body that the run moves: their joints turn their steppers' rotors, and their points go where their placements put them (D193). */
+	const runBaseHalfWorld = (world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, request: IBaseHalfWorldRunRequest) => runWorld(world, boards, makeChip, { engine, meshes: new Map() }, request);
+	const started: IBaseHalfWorldRunner[] = [];
+	teardown(() => started.splice(0).forEach(runner => runner.dispose()));
+	const startBaseHalfWorldRun = (world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker) => {
+		const runner = startRun(world, boards, makeChip, { engine, meshes: new Map() });
+		started.push(runner);
+		return runner;
+	};
 
 	const chip: BaseHalfBoardModel = { is: 'chip', chip: 'atmega328p', clock: 1_000_000, firmware: undefined };
 	const firmware = new Uint8Array(2);
@@ -95,40 +113,50 @@ suite('BaseHalf boards: the trail a point of an object leaves while a joint feed
 	const square = [[0, 0, 0, 40], [side, 0, 0, feed], [0, side, 0, feed], [-side, 0, 0, feed], [0, -side, 0, feed], [0, 0, 0, -40]];
 	const twoLayers = [...square, [0, 0, 0.2 * 400, 0], ...square];
 
+
 	test('a nozzle that feeds while it draws a square of 20 mm at two heights leaves a trail of 160 mm in two layers of 80 mm, and the travel between is none of it', () => {
 		const report = runBaseHalfWorld(nozzleWorld('e'), [{ object: 'pcb', circuit: printer(), firmware }], moving(twoLayers), { for: 1.6, presses: [] });
 		const square = (z: number) => [[10, 10, z], [30, 10, z], [30, 30, z], [10, 30, z], [10, 10, z]];
-		assert.deepStrictEqual(report.trails, {
-			nozzle: {
-				length: 160, box: [[10, 10, 0.2], [30, 30, 0.4]],
-				layers: [{ z: 0.2, length: 80, box: [[10, 10], [30, 30]] }, { z: 0.4, length: 80, box: [[10, 10], [30, 30]] }],
-				path: { within: 0.05, polylines: [square(0.2), square(0.4)] }
-			}
+		const trail = report.trails!['nozzle'];
+		// Each corner is cut by the micrometres its rotors are behind: 80 mm a layer, within 0.05 mm.
+		assertNear(trail.length, 160, 0.1);
+		assertBox(trail.box, [[10, 10, 0.2], [30, 30, 0.4]]);
+		assert.deepStrictEqual(layersOf(trail).map(layer => layer.z), [0.2, 0.4]);
+		layersOf(trail).forEach(layer => {
+			assertNear(layer.length, 80, 0.05);
+			assertBox(layer.box, [[10, 10], [30, 30]]);
 		});
-		assert.deepStrictEqual([report.joints['z'].end, report.joints['e'].end, report.ok], [0.4, 80, true]);
+		assert.strictEqual(trail.path.within, 0.05);
+		assertPath(trail.path.polylines, [square(0.2), square(0.4)]);
+		assertNear(report.joints['z'].end, 0.4, 1e-4);
+		assertNear(report.joints['e'].end, 80, 1e-4);
+		assert.strictEqual(report.ok, true);
 		assert.strictEqual(report.notModelled, `${BASEHALF_WORLD_RUN_NOT_MODELLED} ${BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS}`);
 		// A square turned by 45 degrees: the steps of x and y in turn are smoothed out, and each side is its diagonal.
 		const diamond = [[0, 0, 0, 40], [side, side, 0, feed], [side, -side, 0, feed], [-side, -side, 0, feed], [-side, side, 0, feed]];
 		const turned = runBaseHalfWorld(nozzleWorld('e', 40), [{ object: 'pcb', circuit: printer(), firmware }], moving(diamond), { for: 0.8, presses: [] });
-		assert.strictEqual(turned.trails!['nozzle'].length, Math.round(4 * Math.hypot(20, 20) * 1000) / 1000);
-		assert.deepStrictEqual([turned.trails!['nozzle'].box, turned.ok], [[[10, 20, 0.2], [50, 60, 0.2]], true]);
+		assertNear(turned.trails!['nozzle'].length, 4 * Math.hypot(20, 20), 0.1);
+		assertBox(turned.trails!['nozzle'].box, [[10, 20, 0.2], [50, 60, 0.2]]);
+		assert.strictEqual(turned.ok, true);
 	});
 
 	test('a trail made while a condition holds: a pen draws while it is down, and not while it is lifted', () => {
-		// x on one driver, the pen on another: down on the paper at 0, lifted to 5.
+		// x on one driver, the pen on another: down on the paper at 0, lifted to 5. The pen is down within 0.05 mm of the paper: its
+		// rotor stands within micrometres of where its steps put it, and a condition of exactly 0 would hang on them.
 		const moves = [[side, 0, 0, 0], [0, 0, 0, 400], [-side / 2, 0, 0, 0], [0, 0, 0, -400], [0, side / 2, 0, 0]];
 		const pen = world({
 			world: 1,
 			parameters: { x: { value: 0, range: [0, 100] }, y: { value: 0, range: [0, 100] }, pen: { value: 0, range: [0, 10] } },
 			objects: [{ name: 'pcb', board: 'plotter.board.json' }, { name: 'holder', at: ['x', 'y', 'pen'], steps: [{ name: 'body', do: 'cylinder', from: [0, 0, 0], to: [0, 0, 40], radius: 5 }] }],
 			drives: [{ part: 'pcb.DX', joint: 'x', per: 40 }, { part: 'pcb.DY', joint: 'y', per: 40 }, { part: 'pcb.DE', joint: 'pen', per: 40 }],
-			trails: [{ object: 'holder', while: 'pen <= 0' }]
+			trails: [{ object: 'holder', while: 'pen <= 0.05' }]
 		});
 		const report = runBaseHalfWorld(pen, [{ object: 'pcb', circuit: printer(), firmware }], moving(moves), { for: 1, presses: [] });
-		assert.deepStrictEqual(report.trails!['holder'], {
-			length: 30, box: [[0, 0, 0], [20, 10, 0]], layers: [{ z: 0, length: 30, box: [[0, 0], [20, 10]] }],
-			path: { within: 0.05, polylines: [[[0, 0, 0], [20, 0, 0]], [[10, 0, 0], [10, 10, 0]]] }
-		});
+		const trail = report.trails!['holder'];
+		assertNear(trail.length, 30, 0.05);
+		assertBox(trail.box, [[0, 0, 0], [20, 10, 0]]);
+		assert.deepStrictEqual(layersOf(trail).map(layer => layer.z), [0]);
+		assertPath(trail.path.polylines, [[[0, 0, 0], [20, 0, 0]], [[10, 0, 0], [10, 10, 0]]]);
 	});
 
 	test('a point of an arm on a hinge leaves an arc where the placement puts it, its layer one of no height', () => {
@@ -170,14 +198,13 @@ suite('BaseHalf boards: the trail a point of an object leaves while a joint feed
 			runner.trail('nozzle');
 		}
 		assert.deepStrictEqual(runner.trail('nozzle')!.polylines.length, 2);
-		const { boards, findings, notModelled, ...rest } = runner.report();
-		assert.strictEqual(JSON.stringify({ ...rest, boards, findings, notModelled }), JSON.stringify(once));
+		const { boards, findings, notes, notModelled, ...rest } = runner.report();
+		assert.strictEqual(JSON.stringify({ ...rest, boards, findings, ...notes ? { notes } : {}, notModelled }), JSON.stringify(once));
 		assert.strictEqual(JSON.stringify(runBaseHalfWorld(nozzleWorld('e'), [{ object: 'pcb', circuit: printer(), firmware }], moving(twoLayers), { for: 1.6, presses: [] })), JSON.stringify(once));
 	});
 
 	test('the runner gives what a trail grew by from a point on: the points kept for good, at most as many as asked, and the stretch being made, which make the report\'s path (D189)', () => {
-		// The square at two heights, and then a line of 5,120 steps, longer than a piece of 4,096 points: the point kept where
-		// two pieces meet lies on the line, and the end of the line takes its place.
+		// The square at two heights, and then a line of 5,120 steps, 64 mm.
 		const long = [...twoLayers, [0, 0, 0.2 * 400, 0], [0, 0, 0, 40], [side * 3.2, 0, 0, feed * 3], [0, 0, 0, -40]];
 		const runner = startBaseHalfWorldRun(nozzleWorld('e'), [{ object: 'pcb', circuit: printer(), firmware }], moving(long));
 		assert.deepStrictEqual([runner.trailGrown('nozzle', 0, 10), runner.trailGrown('none', 0, 10)], [{ points: [], begins: [], kept: 0, open: [], opens: false }, undefined]);
@@ -207,7 +234,7 @@ suite('BaseHalf boards: the trail a point of an object leaves while a joint feed
 				const open = grown.open.map(round);
 				const polyline = now[now.length - 1];
 				assert.deepStrictEqual([now.length, open[0], open.at(-1)], [told.length + (grown.opens ? 1 : 0), polyline[grown.opens ? 0 : told[told.length - 1].length], polyline.at(-1)]);
-				assert.ok(open.every(([x, y]) => x === 10 || x === 30 || y === 10 || y === 30), JSON.stringify(open));
+				assert.ok(open.every(([x, y]) => [x, y].some(value => Math.abs(value - 10) <= TRAIL_WITHIN || Math.abs(value - 30) <= TRAIL_WITHIN)), JSON.stringify(open));
 			}
 		}
 		const rest = runner.trailGrown('nozzle', kept, 1000)!;
@@ -218,8 +245,8 @@ suite('BaseHalf boards: the trail a point of an object leaves while a joint feed
 			told[told.length - 1].push(round(point));
 		});
 		const square = (z: number) => [[10, 10, z], [30, 10, z], [30, 30, z], [10, 30, z], [10, 10, z]];
-		// Every point told once, in its polyline, and the point where two pieces of the line met never among them.
-		assert.deepStrictEqual(told, [square(0.2), square(0.4), [[10, 10, 0.6], [74, 10, 0.6]]]);
+		// Every point told once, in its polyline: the squares, and the line, each point of it on it.
+		assertPath(told, [square(0.2), square(0.4), [[10, 10, 0.6], [74, 10, 0.6]]]);
 		assert.deepStrictEqual([most, standing > 50, rest.open, runner.report().trails!['nozzle'].path.polylines], [3, true, [], told]);
 	});
 

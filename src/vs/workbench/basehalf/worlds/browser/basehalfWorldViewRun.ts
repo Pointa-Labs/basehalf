@@ -26,7 +26,7 @@ import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/ba
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileOperationResult, toFileOperationResult } from '../../../../platform/files/common/files.js';
 import { addBaseHalfBoardSerial, baseHalfBoardRunTimeText, baseHalfBoardSerialShown, IBaseHalfBoardSerialLine } from '../common/basehalfRunText.js';
-import { IBaseHalfWorldRunBodyData, IBaseHalfWorldRunBoardData, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFindingData, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunNumber, IBaseHalfWorldRunStartedData, IBaseHalfWorldRunStreamData } from '../common/basehalfWorldRunData.js';
+import { IBaseHalfWorldRunBodyData, IBaseHalfWorldRunBoardData, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFindingData, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunMeshData, IBaseHalfWorldRunNumber, IBaseHalfWorldRunStartedData, IBaseHalfWorldRunStreamData } from '../common/basehalfWorldRunData.js';
 import { IBaseHalfWorldRun, IBaseHalfWorldRunService } from '../common/basehalfWorldRunService.js';
 import {
 	baseHalfWorldBodilessLightsLine,
@@ -53,7 +53,7 @@ import {
 } from '../common/basehalfWorldRunState.js';
 import { BaseHalfWorldDrawnTrail } from '../common/basehalfWorldRunTrails.js';
 import { IBaseHalfWorldFileRead } from '../common/basehalfWorldUsedFiles.js';
-import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
+import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix, baseHalfWorldMatrixAfter } from '../common/basehalfWorldJoints.js';
 import { baseHalfWorldPointInView, IBaseHalfWorldLook, IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
 import type { BaseHalfWorldView } from './basehalfWorldView.js';
 import { IBaseHalfWorldViewGrab } from './basehalfWorldViewGestures.js';
@@ -146,6 +146,9 @@ export class BaseHalfWorldViewRun extends Disposable {
 	private lamps: ReadonlyMap<string, readonly string[]> = new Map();
 	/** The objects of the world that show a body of a board, each with the body as `pcb.hotend` (docs/specs/world-running.md, "Heats"). */
 	private heats: ReadonlyMap<string, string> = new Map();
+	/** How each body stood when the run began, by its place, from where the world is drawn, and the places of the bodies the run moves (D193). */
+	private movesAtRun: readonly (BaseHalfWorldMatrix | undefined)[] = [];
+	private movingBodies: readonly number[] = [];
 	/** The bodies of the boards of the run as it began, with the most each takes, and the air of the run. */
 	private bodies: readonly IBaseHalfWorldRunBodyData[] = [];
 	private air = BASEHALF_BOARD_AMBIENT;
@@ -399,6 +402,10 @@ export class BaseHalfWorldViewRun extends Disposable {
 			return;
 		}
 		this.setState('waiting');
+		// A new start puts the bodies back where they stood at Run, as it puts the joints a drive moves (D193).
+		if (again) {
+			this.view.joints.setRunMoves(undefined);
+		}
 		const driven = baseHalfWorldDrivenJoints(world);
 		this.view.joints.setRun(driven);
 		this.view.showProblems();
@@ -483,8 +490,28 @@ export class BaseHalfWorldViewRun extends Disposable {
 		if (replaced()) {
 			return;
 		}
+		// The bodies of the run: each object's triangles where the view has it now, which the physics starts from (D193).
+		const moves = this.view.shownMoves();
+		this.movesAtRun = [...moves];
+		const meshes: IBaseHalfWorldRunMeshData[] = [];
+		const objects = this.view.shownObjects();
+		this.view.shownMeshes().forEach((mesh, index) => {
+			const object = objects[index];
+			if (!mesh || !object) {
+				return;
+			}
+			const move = moves[index];
+			const positions = new Float32Array(mesh.positions.length);
+			for (let corner = 0; corner < positions.length; corner += 3) {
+				const point = move ? applyBaseHalfWorldMatrix(move, [mesh.positions[corner], mesh.positions[corner + 1], mesh.positions[corner + 2]]) : [mesh.positions[corner], mesh.positions[corner + 1], mesh.positions[corner + 2]];
+				positions[corner] = point[0];
+				positions[corner + 1] = point[1];
+				positions[corner + 2] = point[2];
+			}
+			meshes.push({ object: object.name, positions, triangles: mesh.triangles.slice(), ...object.density !== undefined ? { density: object.density } : {} });
+		});
 		let began = false;
-		this.run = this.runService.run({ world: posed.world, boards: given }, {
+		this.run = this.runService.run({ world: posed.world, boards: given, meshes }, {
 			started: run => {
 				if (!replaced()) {
 					began = true;
@@ -553,6 +580,9 @@ export class BaseHalfWorldViewRun extends Disposable {
 	private started(run: IBaseHalfWorldRunStartedData): void {
 		this.boards = run.boards;
 		this.bodies = run.bodies;
+		// The bodies each frame's poses place, by their places in the view (D193).
+		const objects = this.view.shownObjects();
+		this.movingBodies = run.moving.map(name => objects.findIndex(object => object.name === name));
 		this.air = run.air;
 		this.setState('running');
 		this.view.controls.setRunTime(baseHalfBoardRunTimeText(0, 0));
@@ -580,8 +610,18 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.view.root.setAttribute('data-world-run-time', `${frame.time} ${frame.behind}`);
 		const joints = Object.entries(frame.joints);
 		if (joints.length > 0) {
-			// All at once: the pose is worked out once for the next frame.
+			// All at once, for the sliders; the bodies are where the physics has them.
 			this.view.joints.values.set(new Map(joints));
+		}
+		// Each moving body where the run's physics has it: its move from where it stood at Run, after that (D193).
+		if (frame.poses) {
+			const moves = [...this.movesAtRun];
+			this.movingBodies.forEach((body, index) => {
+				if (body >= 0) {
+					moves[body] = baseHalfWorldMatrixAfter(this.movesAtRun[body], frame.poses!.subarray(index * 12, index * 12 + 12));
+				}
+			});
+			this.view.joints.setRunMoves(moves);
 		}
 		let lit = false;
 		for (const [board, lights] of Object.entries(frame.lights)) {

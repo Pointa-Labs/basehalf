@@ -36,7 +36,7 @@ const CONVEYOR = `{
 		{ "name": "pcb", "board": "conveyor.board.json", "at": [-80, 0, 0] },
 		{ "name": "runLamp", "color": "#2fa84f", "at": [40, -40, 0], "steps": [{ "name": "lens", "do": "box", "from": [0, 0, 0], "to": [10, 10, 10] }] }
 	],
-	"drives": [{ "part": "pcb.J2", "joint": "belt", "per": 40 }, { "part": "pcb.J2", "joint": "travel", "per": 40, "slips": true }],
+	"drives": [{ "part": "pcb.J2", "joint": "belt", "per": 40 }, { "part": "pcb.J2", "joint": "travel", "per": 40 }],
 	"senses": [{ "part": "pcb.J4", "closed": "travel >= 290" }, { "part": "pcb.RV1", "wiper": "knob / 270" }],
 	"controls": [{ "object": "startButton", "part": "pcb.J3" }],
 	"lights": [{ "object": "runLamp", "part": "pcb.D2" }]
@@ -56,7 +56,8 @@ const STARTED: IBaseHalfWorldRunStartedData = {
 	numbers: [{ of: 'pcb.J4', kind: 'closed', value: 0 }, { of: 'pcb.RV1', kind: 'wiper', value: 0 }, { of: 'belt', kind: 'joint', value: 0 }, { of: 'pcb.J2', kind: 'rpm', value: 0 }],
 	findings: [],
 	bodies: [],
-	air: 25
+	air: 25,
+	moving: []
 };
 
 function frameOf(more: Partial<IBaseHalfWorldRunFrameData>): IBaseHalfWorldRunFrameData {
@@ -296,7 +297,8 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		numbers: [{ of: 'pcb.hotend', kind: 'celsius', value: 25, on: false }, { of: 'pcb.bed', kind: 'celsius', value: 55, on: false }, { of: 'e', kind: 'joint', value: 0 }],
 		findings: [],
 		bodies: [{ of: 'pcb.hotend', most: 285 }, { of: 'pcb.bed' }],
-		air: 25
+		air: 25,
+		moving: []
 	};
 	/** Points as a frame tells them: four numbers each, the last 1 where the point begins a polyline. */
 	const told = (...points: readonly (readonly number[])[]) => new Float32Array(points.flat());

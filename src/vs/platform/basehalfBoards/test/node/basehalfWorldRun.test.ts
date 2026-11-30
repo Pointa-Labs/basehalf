@@ -6,24 +6,49 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { IBaseHalfWorldPhysicsEngine } from '../../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { readBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldReader.js';
+import { loadBaseHalfWorldPhysics } from '../../../basehalfWorlds/node/basehalfWorldPhysicsLoader.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
 import { BaseHalfBoardChipMaker } from '../../common/basehalfBoardRun.js';
-import { BaseHalfWorldRunError, IBaseHalfWorldRunReport, runBaseHalfWorld, startBaseHalfWorldRun } from '../../common/basehalfWorldRun.js';
-import { circuitOf, playedChip } from './basehalfBoardTestPlayed.js';
+import { BaseHalfWorldRunError, IBaseHalfWorldRunBoard, IBaseHalfWorldRunOptions, IBaseHalfWorldRunReport, IBaseHalfWorldRunRequest, runBaseHalfWorld as runWorld, startBaseHalfWorldRun as startRun } from '../../common/basehalfWorldRun.js';
+import { circuitOf, playedChip } from '../common/basehalfBoardTestPlayed.js';
+import { meshesOfBoxes } from './basehalfWorldTestPhysics.js';
 
-suite('BaseHalf boards: the run of a world, its boards played by a script (D182)', () => {
+/**
+ * The run of a world whose boards a script plays (docs/specs/world-running.md,
+ * "Verification"), under physics (docs/specs/world-physics.md, D193): a
+ * control that starts a belt that carries a box to a switch it presses, a
+ * carriage that stalls at its end, a stepper homed to its switch and one that
+ * loses its steps at its end, the same run in pieces, two boards that meet
+ * through the world, a knob and an encoder, a servo at its end, what cannot
+ * be run, the runner, and a hand that sets a joint. Where the physics moves
+ * a joint that moves no body, its actuator turns its own rotor.
+ */
+suite('BaseHalf boards: the run of a world, its boards played by a script (D182, D193)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	this.timeout(120000);
+
+	let engine: IBaseHalfWorldPhysicsEngine;
+	suiteSetup(async () => {
+		engine = await loadBaseHalfWorldPhysics();
+	});
 
 	const chip: BaseHalfBoardModel = { is: 'chip', chip: 'atmega328p', clock: 1_000_000, firmware: undefined };
 	const firmware = new Uint8Array(2);
 	const supply: [BaseHalfBoardModel, Record<string, string>] = [{ is: 'supply', volts: new Map([['M', 6], ['L', 5], ['GND', 0]]) }, { M: '6V', L: '5V', GND: 'GND' }];
 
-	function world(json: object, set?: ReadonlyMap<string, number>): IBaseHalfWorld {
+	/** A world from its JSON, with the boxes of its objects as its bodies. */
+	interface IWorldJson { readonly objects: readonly object[]; readonly [field: string]: unknown }
+	interface IWorldOf { readonly world: IBaseHalfWorld; readonly json: IWorldJson }
+	function world(json: IWorldJson, set?: ReadonlyMap<string, number>): IWorldOf {
 		const reading = readBaseHalfWorld(JSON.stringify(json), { set });
 		assert.deepStrictEqual(reading.errors, undefined);
-		return reading.world!;
+		return { world: reading.world!, json };
 	}
+	const physicsOf = (of: IWorldOf) => ({ engine, meshes: meshesOfBoxes(of.json.objects) });
+	const runBaseHalfWorld = (of: IWorldOf, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, request: IBaseHalfWorldRunRequest, options?: IBaseHalfWorldRunOptions) => runWorld(of.world, boards, makeChip, physicsOf(of), request, options);
+	const startBaseHalfWorldRun = (of: IWorldOf, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, options?: IBaseHalfWorldRunOptions) => startRun(of.world, boards, makeChip, physicsOf(of), options);
 
 	/** A conveyor's board: a start button and an end switch on the chip, and a bridge that drives the belt's motor. */
 	const conveyorBoard = (): IBaseHalfBoardCircuit => circuitOf({
@@ -58,48 +83,66 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		});
 	};
 
-	/** A belt without ends, and the box it carries, which stops against its end plate at 300 while the belt runs on under it. */
-	const conveyor = (sensed = 'box >= 290') => world({
+	/**
+	 * A belt whose surface its motor moves at 40 mm a turn, a box of 100 g on
+	 * it with its far face at 40, and the end plate at 300 whose face is the
+	 * end switch's, of an operating force of 0.2 N: the box closes it by its
+	 * touch while the belt pushes it there, with its friction of 0.49 N.
+	 */
+	const conveyor = () => world({
 		world: 1,
-		parameters: { belt: 0, box: { value: 0, range: [0, 300] } },
-		objects: [{ name: 'pcb', board: 'conveyor.board.json' }, { name: 'startButton', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [10, 10, 4] }] }],
-		drives: [{ part: 'pcb.M1', joint: 'belt', per: 40 }, { part: 'pcb.M1', joint: 'box', per: 40, slips: true }],
-		senses: [{ part: 'pcb.SW2', closed: sensed }],
+		parameters: { belt: 0 },
+		objects: [
+			{ name: 'pcb', board: 'conveyor.board.json' },
+			{ name: 'top', surface: { joint: 'belt', along: [1, 0, 0] }, steps: [{ name: 'plate', do: 'box', from: [-20, -40, -10], to: [320, 40, 0] }] },
+			{ name: 'box', moves: 'free', mass: 100, steps: [{ name: 'body', do: 'box', from: [0, -20, 0], to: [40, 20, 40] }] },
+			{ name: 'end', steps: [{ name: 'plate', do: 'box', from: [300, -40, 2], to: [310, 40, 50] }] },
+			{ name: 'startButton', steps: [{ name: 'cap', do: 'box', from: [0, 100, 0], to: [10, 110, 4] }] }
+		],
+		drives: [{ part: 'pcb.M1', joint: 'belt', per: 40 }],
+		senses: [{ part: 'pcb.SW2', touch: 'end', by: ['box'], force: 0.2 }],
 		controls: [{ object: 'startButton', part: 'pcb.SW1' }]
 	});
 
 	const press = [{ part: 'startButton', at: 0.1, for: 0.1 }];
 
-	test('a press of a control starts the motor, which moves the belt and the box until the box reaches the switch, which the chip reads and stops at', () => {
+	test('a press of a control starts the motor, whose belt carries the box until it presses the end switch, which the chip reads and brakes at', () => {
 		const report = runBaseHalfWorld(conveyor(), [{ object: 'pcb', circuit: conveyorBoard(), firmware }], conveyorChip(true), { for: 4, presses: press });
 		assert.deepStrictEqual(report.presses, [{ part: 'pcb.SW1', at: 0.1, changed: true }]);
-		const { belt, box } = report.joints;
-		// The chip reads the press at its next millisecond and runs the motor: both joints move together from then on.
-		assert.deepStrictEqual([belt.moves, box.moves].map(moves => (moves as readonly { from: number }[]).map(move => move.from)), [[0.102], [0.102]]);
-		// The box closes the switch at 290 and the bridge brakes within the millisecond the chip reads it in: it stops before
-		// its end plate, and the belt with it.
-		const closed = report.senses!['pcb.SW2'];
-		assert.deepStrictEqual([closed.is, (closed as { times: number }).times], ['closed', 1]);
-		assert.ok(box.end > 290 && box.end < 300, String(box.end));
-		assert.strictEqual(belt.end, box.end);
+		const belt = report.joints['belt'], box = report.objects!['box'];
+		// The chip reads the press at its next millisecond, 0.101 s, and runs the motor: the belt moves in the step from then on.
+		assert.deepStrictEqual((belt.moves as readonly { from: number }[]).map(move => move.from), [0.101]);
+		// The box goes 260 mm on the belt to the end plate at about the belt's speed, 200 rpm at 40 mm a turn at no load: 133 mm/s.
+		const closed = report.senses!['pcb.SW2'] as { is: string; closed: readonly (readonly [number, number])[]; times: number };
+		assert.deepStrictEqual([closed.is, closed.times], ['touch', 1]);
+		const [at, opened] = closed.closed[0];
+		assert.ok(at > 0.101 + 260 / 133.3 && at < 0.101 + 260 / 133.3 + 0.1, String(at));
+		// It stands at the plate, its far face at 300, give or take the give of the contact.
+		assert.ok(Math.abs(box.end[0] - 260) < 0.2 && Math.abs(box.end[1]) < 0.5, JSON.stringify(box.end));
+		// The bridge brakes within the millisecond the chip reads the switch in, and the belt stands within a tenth of a second; the switch
+		// opens a moment before, as the belt stops pushing the box against the plate with more than its 0.2 N.
 		assert.deepStrictEqual(report.boards['pcb'].nets['IN2'], { rises: 1 });
+		const stopped = (belt.moves as readonly { to: number; end: number }[])[0];
+		assert.ok(stopped.to - at < 0.15 && opened > at && opened <= stopped.to, JSON.stringify([closed, belt.moves]));
 		assert.deepStrictEqual([report.ok, report.findings], [true, []]);
 		// The motor turned as far as the belt went, at 40 mm a turn.
 		assert.strictEqual(Math.round((report.boards['pcb'].actuators!['M1'] as { turns: number }).turns * 40 * 1e3) / 1e3, Math.round(belt.end * 1e3) / 1e3);
-		// Its samples rise from the press on, and stand still after the brake.
+		// The belt's samples rise from the press on, and stand still after the brake.
 		assert.deepStrictEqual(belt.samples.slice(0, 2), [0, 0]);
 		assert.deepStrictEqual(belt.samples.slice(-3), [belt.end, belt.end, belt.end]);
 	});
 
-	test('a box against its end plate stays there while the belt runs on under it: the drive slips, which its end says, and nothing is found', () => {
+	test('a box against its end plate stays there while the belt runs on under it: friction lets it slip, and the motor feels its friction', () => {
 		const report = runBaseHalfWorld(conveyor(), [{ object: 'pcb', circuit: conveyorBoard(), firmware }], conveyorChip(false), { for: 4, presses: press });
-		const { belt, box } = report.joints;
-		assert.strictEqual(box.end, 300);
-		assert.ok(belt.end > 400, String(belt.end));
-		const arrived = box.ends!.find(end => end.end === 300)!;
-		assert.ok(arrived.at > 2 && arrived.at < 2.5 && arrived.left === undefined, JSON.stringify(box.ends));
-		// The drive slipped there from the box's arrival to the end of the run, as far as the belt ran on under it (D187).
-		assert.deepStrictEqual([arrived.slipped?.from, arrived.slipped?.to, Math.abs(arrived.slipped!.by - (belt.end - 300)) < 1e-6], [arrived.at, 4, true]);
+		const box = report.objects!['box'], belt = report.joints['belt'];
+		assert.ok(Math.abs(box.end[0] - 260) < 0.2 && belt.end > 500, JSON.stringify([box.end, belt.end]));
+		// It presses the switch from its arrival to the end, with the friction the belt slips under it with.
+		const closed = report.senses!['pcb.SW2'] as { closed: readonly (readonly [number, number])[]; times: number };
+		assert.deepStrictEqual([closed.times, closed.closed[0][1]], [1, 4]);
+		// The belt's friction on the box, 0.5 × 0.1 kg × 9.81 = 0.49 N at the belt's 6.37 mm, is 3.12 mN·m at the shaft: 12.1 mA of its
+		// constant of 0.2578 N·m an ampere, and over its winding and the bridge's 6.36 Ω, 0.077 V of its turning, 2.9 rpm of its 199.
+		const motor = report.boards['pcb'].actuators!['M1'] as { rpm: number };
+		assert.ok(Math.abs(motor.rpm - (199 - 2.9)) < 1, JSON.stringify(motor));
 		assert.deepStrictEqual([report.ok, report.findings, (report.boards['pcb'].actuators!['M1'] as { stalls?: unknown }).stalls], [true, [], undefined]);
 	});
 
@@ -116,12 +159,16 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 				io.set('PD6', 'low');
 			}
 		}), { for: 4, presses: [] });
-		assert.strictEqual(report.joints['x'].end, 60);
+		// 60 mm at 8 mm a turn is 7.5 turns: at its 200 rpm with its rotor alone, 2.25 s and a little to gather speed.
+		assert.ok(Math.abs(report.joints['x'].end - 60) < 0.01, String(report.joints['x'].end));
 		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where]), [['stalled', 'pcb.M1']]);
 		const at = report.findings[0].at;
-		assert.ok(at > 2.2 && at < 2.4, String(at));
-		assert.match(report.findings[0].message, /^pcb\.M1 drives the joint "x" into its end at 60 from [0-9.]+ s, and stalls there with its shaft held, and draws up to 0\.943 A there while it is driven so\./);
-		assert.deepStrictEqual((report.boards['pcb'].actuators!['M1'] as { stalls: unknown }).stalls, [[at, 4]]);
+		assert.ok(at > 2.25 && at < 2.35, String(at));
+		// Its stall current: 6 V less the bridge's drop over its winding of 6 Ω.
+		assert.match(report.findings[0].message, /^pcb\.M1 is driven and stands from [0-9.]+ s: the end of the joint "x" at 60 holds it, drawing 0\.9[0-9]+ A\./);
+		const stalls = (report.boards['pcb'].actuators!['M1'] as { stalls: readonly (readonly [number, number])[] }).stalls;
+		assert.deepStrictEqual([stalls.length, stalls[0][1]], [1, 4]);
+		assert.ok(Math.abs(stalls[0][0] - at) <= 0.011, JSON.stringify(stalls));
 		assert.strictEqual(report.ok, false);
 	});
 
@@ -161,20 +208,26 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 
 	test('a stepper homed at 10 kHz to its switch: the switch closes at the step that reaches it, and the chip stops there', () => {
 		const report = runBaseHalfWorld(axis('x <= 0.2'), [{ object: 'pcb', circuit: axisBoard(), firmware }], homing(), { for: 0.2, presses: [] });
-		// 10 - 0.2 mm at 40 mm a turn of 3200 microsteps is 784 steps, a tenth of a millisecond apart from 0.
-		assert.strictEqual(report.joints['x'].end, 0.2);
+		// 10 - 0.2 mm at 40 mm a turn of 3200 microsteps is 784 steps, a tenth of a millisecond apart from 0. Its switch follows its steps,
+		// which its rotor follows within micrometres (D193): it closes at the 784th, at 0.0783 s, where the chip stops, and the rotor at 0.2.
 		assert.deepStrictEqual(report.senses!['pcb.SW1'], { is: 'closed', closed: [[0.0783, 0.2]], times: 1 });
 		assert.deepStrictEqual(report.boards['pcb'].actuators!['U2'], { is: 'stepper', microsteps: 16, steps: { forward: 0, back: 784 }, turns: -0.245, fastest: { hertz: 10000, at: 0 }, ignored: 0, lost: 0 });
+		assert.ok(Math.abs(report.joints['x'].end - 0.2) < 0.001, String(report.joints['x'].end));
 		assert.deepStrictEqual([report.ok, report.findings], [true, []]);
 	});
 
-	test('a stepper stepped on into its end loses the steps beyond it: the finding "lost steps"', () => {
+	test('a stepper stepped on into its end loses the steps beyond it: the finding "lost steps", by its end', () => {
 		const report = runBaseHalfWorld(axis('x <= -1'), [{ object: 'pcb', circuit: axisBoard(), firmware }], homing(), { for: 0.09995, presses: [] });
-		assert.strictEqual(report.joints['x'].end, 0);
-		// The 800th step reaches 0, at 0.0799 s; the steps from the 801st, at 0.08 s, move nothing.
-		assert.deepStrictEqual(report.joints['x'].ends, [{ at: 0.0799, end: 0 }]);
-		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where, finding.at]), [['lost steps', 'pcb.U2', 0.08]]);
-		assert.deepStrictEqual((report.boards['pcb'].actuators!['U2'] as { lost: number }).lost, 1000 - 800);
+		// The 800th step reaches 0, at 0.0799 s, and its rotor its end; its told place runs on, and 2 full steps of 16 microsteps past it, at the
+		// 832nd step at 0.0831 s, the rotor falls back four full steps, at the step of the physics that ends at 0.084 s.
+		assert.strictEqual(report.joints['x'].least, 0);
+		assert.ok(report.joints['x'].ends!.length >= 1 && report.joints['x'].ends![0].end === 0, JSON.stringify(report.joints['x'].ends));
+		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where, finding.at]), [['lost steps', 'pcb.U2', 0.084]]);
+		assert.match(report.findings[0].message, /the end of the joint "x" at 0 holds its rotor/);
+		// Of the 1000 steps, 800 reach the end; of the 200 past it, the rotor lost three times four full steps, 192, and the rest it is told beyond
+		// its end by less than two full steps, within four full steps of 0.8 mm, where it stands against its end or near it.
+		assert.strictEqual((report.boards['pcb'].actuators!['U2'] as { lost: number }).lost, 192);
+		assert.ok(report.joints['x'].end >= 0 && report.joints['x'].end < 0.8, String(report.joints['x'].end));
 		assert.strictEqual(report.ok, false);
 	});
 
@@ -195,8 +248,9 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		runner.release('startButton');
 		pieceTo(3);
 		// The report of the batch says its presses after the senses, before the boards.
-		const { boards, findings, notModelled, ...rest } = runner.report();
-		const pieces = { ...rest, presses: [{ part: 'pcb.SW1', at: 0.1, changed }], boards, findings, notModelled };
+		const { boards, findings, notes, notModelled, ...rest } = runner.report();
+		runner.dispose();
+		const pieces = { ...rest, presses: [{ part: 'pcb.SW1', at: 0.1, changed }], boards, findings, ...notes ? { notes } : {}, notModelled };
 		assert.strictEqual(JSON.stringify(pieces), JSON.stringify(once));
 		assert.strictEqual(JSON.stringify(runBaseHalfWorld(conveyor(), [{ object: 'pcb', circuit: conveyorBoard(), firmware }], conveyorChip(true), { for: 3, presses: press })), JSON.stringify(once));
 	});
@@ -243,7 +297,7 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 				drives: [{ part: 'axis.U2', joint: 'x', per: 40 }], senses: [{ part: 'sensor.SW1', closed: 'x <= 5' }]
 			}), ordered, maker, { for: 0.1, presses: [] });
 		};
-		// 10 - 5 mm is 400 steps: the 400th at 0.0399 s.
+		// 10 - 5 mm is 400 steps: the 400th at 0.0399 s, at which the switch closes, as it follows the steps (D193).
 		const after = both('axis'), before = both('sensor');
 		assert.deepStrictEqual(after.senses!['sensor.SW1'], { is: 'closed', closed: [[0.0399, 0.1]], times: 1 });
 		assert.deepStrictEqual(before.senses!['sensor.SW1'], { is: 'closed', closed: [[0.0399, 0.1]], times: 1 });
@@ -281,10 +335,11 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		assert.deepStrictEqual(middle.senses!['pcb.RV1'], { is: 'wiper', start: 0.5, end: 0.5, least: 0.5, most: 0.5 });
 		const encoder = middle.senses!['pcb.ENC1'] as { end: number; edges: number };
 		assert.strictEqual(encoder.edges, Math.floor(encoder.end * 4));
-		assert.ok(encoder.end > 10, String(encoder.end));
+		// The roller turns at its 200 rpm, 3.3 turns a second, after it gathers speed: four cycles a turn.
+		assert.ok(encoder.end > 12 && encoder.end < 13.4, String(encoder.end));
 	});
 
-	test('a servo commanded past the end of its arm\'s joint holds there, straining: the finding "stalled"', () => {
+	test('a servo commanded past the end of its arm\'s joint holds there, straining: the finding "stalled", by its end', () => {
 		const board = circuitOf({
 			J1: supply,
 			U1: [chip, { VCC: '5V', GND: 'GND', PB1: 'SIG' }],
@@ -297,15 +352,18 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 			objects: [{ name: 'pcb', board: 'arm.board.json' }],
 			drives: [{ part: 'pcb.S1', joint: 'arm', per: 360 }]
 		}), [{ object: 'pcb', circuit: board, firmware }], played, { for: 0.3, presses: [] });
-		// From the middle of its travel, 90 degrees, with the arm at 45: 45 degrees more at 600 a second, from 0.0024 s.
-		assert.strictEqual(report.joints['arm'].end, 90);
-		assert.deepStrictEqual(report.joints['arm'].ends, [{ at: 0.078, end: 90 }]);
-		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where, finding.at]), [['stalled', 'pcb.S1', 0.078]]);
-		assert.strictEqual((report.boards['pcb'].actuators!['S1'] as { angle: number }).angle, 135);
+		// From the middle of its travel, 90 degrees, with the arm at 45: 45 degrees more at its 600 a second, from 0.0024 s.
+		assert.ok(Math.abs(report.joints['arm'].end - 90) < 0.05, String(report.joints['arm'].end));
+		// Its rotor of 3000 g·cm² gathers its speed in J ω / τ = 3e-4 × 10.47 / 0.18 = 17.5 ms: the arm reaches its end at 0.0948 s.
+		const end = report.joints['arm'].ends!.find(each => Math.abs(each.end - 90) < 1e-9)!;
+		assert.ok(Math.abs(end.at - (0.0024 + 45 / 600 + 3e-4 * 600 * Math.PI / 180 / 0.18)) <= 0.002, JSON.stringify(report.joints['arm'].ends));
+		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where]), [['stalled', 'pcb.S1']]);
+		assert.match(report.findings[0].message, /the end of the joint "arm" at 90 holds it/);
+		assert.ok(Math.abs((report.boards['pcb'].actuators!['S1'] as { angle: number }).angle - 135) < 1e-3, JSON.stringify(report.boards['pcb'].actuators));
 	});
 
 	test('a world that cannot be run is refused in words that say what is wrong and what there is', () => {
-		const refused = (json: object, circuit: IBaseHalfBoardCircuit = conveyorBoard()) => {
+		const refused = (json: IWorldJson, circuit: IBaseHalfBoardCircuit = conveyorBoard()) => {
 			try {
 				runBaseHalfWorld(world(json), [{ object: 'pcb', circuit, firmware }], conveyorChip(true), { for: 1, presses: [] });
 			} catch (error) {
@@ -315,13 +373,14 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 			return undefined;
 		};
 		const objects = [{ name: 'pcb', board: 'conveyor.board.json' }];
-		assert.strictEqual(refused({ world: 1, objects: [{ name: 'cap', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }] }), 'The world holds no board to run: a world runs the boards it holds, each an object written with "board".');
 		assert.strictEqual(refused({ world: 1, parameters: { x: 0 }, objects, drives: [{ part: 'pcb.SW1', joint: 'x', per: 8 }] }), 'drives[0]: "pcb.SW1" is a part whose model is "button", and a drive is moved by a motor, a stepper, or a servo.');
 		assert.strictEqual(refused({ world: 1, parameters: { x: 0 }, objects, drives: [{ part: 'pcb.M9', joint: 'x', per: 8 }] }), 'drives[0]: "pcb.M9" is no part with a model on the board of "pcb", and a drive is moved by a motor, a stepper, or a servo.');
 		assert.strictEqual(refused({ world: 1, parameters: { x: 0 }, objects, senses: [{ part: 'pcb.M1', closed: 'x > 1' }] }), 'senses[0]: "pcb.M1" is a part whose model is "motor", and a sense of "closed" sets a button, which is closed while its condition holds.');
 		assert.strictEqual(refused({ world: 1, parameters: { x: 0 }, objects, senses: [{ part: 'pcb.SW2', wiper: 'x' }] }), 'senses[0]: "pcb.SW2" is a part whose model is "button", and a sense of "wiper" sets a potentiometer, whose wiper it moves.');
 		assert.strictEqual(refused({ world: 1, objects: [...objects, { name: 'cap', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }], controls: [{ object: 'cap', part: 'pcb.M1' }] }), 'controls[0]: "pcb.M1" is a part whose model is "motor", and a control presses a button.');
 		assert.strictEqual(refused({ world: 1, objects: [...objects, { name: 'lamp', steps: [{ name: 'lens', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }], lights: [{ object: 'lamp', part: 'pcb.SW1' }] }), 'lights[0]: "pcb.SW1" is a part whose model is "button", and a light of the world shows a part whose model is "led".');
+		// A sense of bodies sets the part its kind sets: a touch a button, a sensor the wiper of its analog output (D193).
+		assert.strictEqual(refused({ world: 1, objects: [...objects, { name: 'plate', steps: [{ name: 'body', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }], senses: [{ part: 'pcb.M1', touch: 'plate' }] }), 'senses[0]: "pcb.M1" is a part whose model is "motor", and a sense of "touch" sets a button, which is closed while bodies press on its object.');
 		// An object that shows a body shows one of its board's (D189).
 		const block = { world: 1, objects: [...objects, { name: 'block', steps: [{ name: 'body', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }] };
 		const heated: IBaseHalfBoardCircuit = { ...conveyorBoard(), bodies: new Map([['hotend', { capacity: 2, loss: 0.065, most: 285 }], ['bed', { capacity: 350, loss: 1 }]]) };
@@ -330,21 +389,33 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		assert.strictEqual(refused({ ...block, heats: [{ object: 'block', body: 'pcb.bed' }] }, heated), undefined);
 	});
 
+	test('a world without a board runs its bodies alone', () => {
+		const report = runWorld(world({ world: 1, objects: [{ name: 'cap', moves: 'free', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [10, 10, 10] }] }] }).world, [], conveyorChip(true), { engine, meshes: meshesOfBoxes([{ name: 'cap', steps: [{ do: 'box', from: [0, 0, 0], to: [10, 10, 10] }] }]) }, { for: 0.1, presses: [] });
+		// Nothing holds it: it falls g t² / 2, 49 mm in 0.1 s.
+		assert.ok(Math.abs(report.objects!['cap'].end[2] - -9810 * 0.01 / 2) < 1, JSON.stringify(report.objects!['cap']));
+		assert.deepStrictEqual([report.ok, report.boards, report.findings], [true, {}, []]);
+	});
+
 	test('the runner gives the values of every joint together, the senses, and each board\'s runner, at any moment', () => {
 		const runner = startBaseHalfWorldRun(conveyor(), [{ object: 'pcb', circuit: conveyorBoard(), firmware }], conveyorChip(false));
-		assert.deepStrictEqual([...runner.values()], [['box', 0], ['belt', 0]]);
-		assert.deepStrictEqual([runner.joints, [...runner.senses], runner.boards.map(board => board.object)], [['belt', 'box'], [['pcb.SW2', false]], ['pcb']]);
+		assert.deepStrictEqual([...runner.values()], [['belt', 0]]);
+		assert.deepStrictEqual([runner.joints, [...runner.senses], runner.boards.map(board => board.object), runner.moving], [['belt'], [['pcb.SW2', false]], ['pcb'], ['box']]);
 		runner.advance(0.1);
 		runner.press('pcb.SW1');
 		runner.advance(1);
 		const values = runner.values();
-		assert.ok(values.get('belt')! > 50 && values.get('belt') === values.get('box'));
+		assert.ok(values.get('belt')! > 100, String(values.get('belt')));
 		assert.ok(runner.boards[0].runner.actuator('M1')!.speed! > 3);
+		// The box where the physics has it: a move from its start of 12 numbers, along the belt.
+		const poses = runner.poses();
+		assert.strictEqual(poses.length, 12);
+		assert.ok(poses[3] > 100, String(poses[3]));
 		const report: IBaseHalfWorldRunReport = runner.report();
 		assert.strictEqual(report.ran, 1);
 		// A runner that has reported runs no further.
 		runner.advance(2);
 		assert.strictEqual(runner.time, 1);
+		runner.dispose();
 	});
 
 	test('a hand sets a joint that no drive moves, at once and within its range, and what senses it follows; a joint a drive moves is the run\'s own (D184)', () => {
@@ -383,6 +454,7 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182)
 		assert.strictEqual(runner.set(new Map([['knob', 135]])), false);
 		runner.advance(0.2);
 		const report = runner.report();
+		runner.dispose();
 		// The chip read the wiper where the knob was set, from then on.
 		assert.deepStrictEqual([report.boards['pcb'].analog!['U1.PC0'].reads, report.senses!['pcb.SW1']], [512, { is: 'closed', closed: [[0.1, 0.2]], times: 1 }]);
 		assert.deepStrictEqual(report.joints['knob'], { start: 0, end: 135, least: 0, most: 135, travel: 135, moves: [{ from: 0.1, to: 0.1, start: 0, end: 135 }], ends: [{ at: 0, end: 0, left: 0.1 }], samples: [0, 0, 135] });

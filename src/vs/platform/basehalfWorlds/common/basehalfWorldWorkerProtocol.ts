@@ -176,6 +176,8 @@ export interface IBaseHalfWorldBuiltObjectData {
 	readonly faceColors?: readonly (string | undefined)[];
 	/** The file and the object this object was taken from, for one that names a file. */
 	readonly from: { readonly file: string; readonly object: string } | undefined;
+	/** Its density, its part file's where the world gives none, which a run's physics weighs it by (D193). */
+	readonly density?: number;
 	/** Why the object could not be taken from its file, in words. */
 	readonly error: string | undefined;
 	readonly steps: readonly IBaseHalfWorldStepResult[];

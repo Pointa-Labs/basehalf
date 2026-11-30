@@ -8,3 +8,4 @@ board-worker-out/
 world-view-vendor-out/
 node_modules/
 *.tsbuildinfo
+physics-engine-out/

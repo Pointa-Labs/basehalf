@@ -105,7 +105,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 
 	test('a world of a later format is not read', () => {
 		assert.deepStrictEqual(errors('{ "world": 2, "objects": [], "later": true }').map(error => error.message),
-			['"later" is not a field here. The fields are "world", "shared", "parameters", "objects", "drives", "senses", "controls", "trails", "lights", "heats".', 'This world was written for a later BaseHalf (version 2 of the format); this one reads version 1.']);
+			['"later" is not a field here. The fields are "world", "shared", "parameters", "objects", "drives", "senses", "controls", "trails", "lights", "heats", "gravity".', 'This world was written for a later BaseHalf (version 2 of the format); this one reads version 1.']);
 		assert.deepStrictEqual(errors('{ "objects": [] }')[0].message, 'A world file says its version: "world": 1.');
 	});
 
@@ -153,7 +153,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 		assert.deepStrictEqual(place('"open": { "value": 0, "range": [0, 60, 120] }'), [['parameters.open.range', 3, '"range" is the lowest and the highest value "open" is meant to take, the lowest first: two numbers or expressions, such as [0, 120].']]);
 		assert.deepStrictEqual(place('"open": { "value": 130, "range": [0, 120] }'), [['parameters.open.value', 3, '"open" is 130, outside its range from 0 to 120.']]);
 		assert.deepStrictEqual(place('"open": { "range": [0, 120] }'), [['parameters.open.value', 3, '"value" is missing.']]);
-		assert.deepStrictEqual(place('"open": { "value": 0, "range": [0, 120], "step": 1 }'), [['parameters.open.step', 3, '"step" is not a field here. The fields are "value", "range".']]);
+		assert.deepStrictEqual(place('"open": { "value": 0, "range": [0, 120], "step": 1 }'), [['parameters.open.step', 3, '"step" is not a field here. The fields are "value", "range", "friction".']]);
 		assert.deepStrictEqual(place('"open": { "value": 0, "range": [0, "far"] }'), [['parameters.open.range[1]', 3, '"far" cannot be worked out: no parameter is named "far".']]);
 	});
 

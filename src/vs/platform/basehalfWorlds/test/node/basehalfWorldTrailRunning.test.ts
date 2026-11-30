@@ -10,6 +10,7 @@ import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IBaseHalfWorldRunReport } from '../../../basehalfBoards/common/basehalfWorldRun.js';
 import { THERMOSTAT_FIRMWARE } from '../../../basehalfBoards/test/node/basehalfBoardHeatFirmware.js';
+import { assertNear, assertTrail } from '../../../basehalfBoards/test/node/basehalfWorldTestPhysics.js';
 import { runBaseHalfWorldCommand } from '../../node/basehalfWorldCommand.js';
 import { SQUARE_FIRMWARE } from './basehalfWorldTrailFirmware.js';
 
@@ -21,7 +22,7 @@ import { SQUARE_FIRMWARE } from './basehalfWorldTrailFirmware.js';
  * trail while the extruder feeds; and the hot end of the tests of heat as a
  * second board of the same world.
  */
-suite('BaseHalf worlds: the trail of a nozzle that firmware moves, and a hot end beside it (D185)', function () {
+suite('BaseHalf worlds: the trail of a nozzle that firmware moves, and a hot end beside it (D185, D193)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
 	this.timeout(120000);
 
@@ -126,15 +127,18 @@ suite('BaseHalf worlds: the trail of a nozzle that firmware moves, and a hot end
 		assert.strictEqual(exitCode, 0, text);
 		assert.deepStrictEqual(report.boards['pcb'].serial[0].text, 'layer 1\r\nlayer 2\r\ndone\r\n');
 		const square = (z: number) => [[10, 10, z], [30, 10, z], [30, 30, z], [10, 30, z], [10, 10, z]];
-		assert.deepStrictEqual(report.trails, {
-			nozzle: {
-				length: 160, box: [[10, 10, 0.2], [30, 30, 0.4]],
-				layers: [{ z: 0.2, length: 80, box: [[10, 10], [30, 30]] }, { z: 0.4, length: 80, box: [[10, 10], [30, 30]] }],
-				path: { within: 0.05, polylines: [square(0.2), square(0.4)] }
-			}
-		});
+		// Under physics its rotors follow its steps within micrometres and ring about a corner, and the next side begins in the millisecond
+		// the last ends in, at whose end the trail takes its point (D193): each corner within 0.05 mm, the path's own tolerance, and each
+		// layer 80 mm within 0.1 mm.
+		assert.deepStrictEqual(Object.keys(report.trails!), ['nozzle']);
+		assertTrail(report.trails!['nozzle'], {
+			length: 160, box: [[10, 10, 0.2], [30, 30, 0.4]],
+			layers: [{ z: 0.2, length: 80, box: [[10, 10], [30, 30]] }, { z: 0.4, length: 80, box: [[10, 10], [30, 30]] }],
+			path: { within: 0.05, polylines: [square(0.2), square(0.4)] }
+		}, 0.1, 0.05);
 		// The filament fed: 4 sides of 62 sixteenths and 40 more, drawn back by 40 between the layers, at 93 sixteenths a millimetre.
-		assert.deepStrictEqual([report.joints['e'].end, report.joints['z'].end], [Math.round(2 * 248 / 93 * 1e6) / 1e6, 0.4]);
+		assertNear(report.joints['e'].end, 2 * 248 / 93, 1e-4);
+		assertNear(report.joints['z'].end, 0.4, 1e-4);
 		const extruder = report.boards['pcb'].actuators!['UE'] as { steps: { forward: number; back: number }; lost: number };
 		assert.deepStrictEqual([extruder.steps, extruder.lost], [{ forward: 2 * 288, back: 80 }, 0]);
 		// The hot end's board runs beside it, in the same time: its block heats from 25 degrees by its closed form.

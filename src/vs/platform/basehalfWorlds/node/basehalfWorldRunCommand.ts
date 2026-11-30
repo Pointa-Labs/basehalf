@@ -20,14 +20,18 @@ import { baseHalfWorldUsedPath } from '../common/basehalfWorldFiles.js';
 import { isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
+import { buildBaseHalfWorldMeshes } from './basehalfWorldGather.js';
+import { BaseHalfWorldPhysicsMissingError, loadBaseHalfWorldPhysics } from './basehalfWorldPhysicsLoader.js';
 
 /**
  * The form of `basehalf --world` that runs a world (docs/specs/world-running.md,
  * "The command for agents"): the world is read with the boards it holds,
  * each board's firmware and netlists from the board file's folder, and the
- * run of the world reports what its joints, its actuators, its senses, and
- * its boards did. It builds no solid, and loads the libraries of boards for
- * the boards' footprints and their chip.
+ * run of the world reports what its joints, its bodies, its actuators, its
+ * senses, and its boards did. It builds the world's solids with the kernel
+ * for the shapes and the masses of its bodies (docs/specs/world-physics.md),
+ * loads the solver of its physics, and the libraries of boards for the
+ * boards' footprints and their chip.
  */
 
 /** The fields of the form. */
@@ -43,7 +47,7 @@ export async function runBaseHalfWorldRunCommand(fields: Readonly<Record<string,
 		if (error instanceof Refused || error instanceof BaseHalfWorldRunError) {
 			return { exitCode: 1, output: { ok: false, error: error.message } };
 		}
-		if (error instanceof BaseHalfBoardEngineMissingError) {
+		if (error instanceof BaseHalfBoardEngineMissingError || error instanceof BaseHalfWorldPhysicsMissingError) {
 			return { exitCode: 1, output: { ok: false, error: error.message } };
 		}
 		throw error;
@@ -221,6 +225,9 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		throw new Refused(second);
 	}
 	const sent = read.sends.map(send => ({ ...send, board: send.board!, ...send.pin !== undefined ? { pin: send.pin.slice(send.pin.indexOf('.') + 1) } : {} }));
-	const report = runBaseHalfWorld(world, boards, engine.chip, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent }, { ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST });
+	// The bodies of the run are the world's solids where they stand at the start, built as `check` builds them (D193).
+	const meshes = await buildBaseHalfWorldMeshes(world, worldFile, readText, set);
+	const physics = await loadBaseHalfWorldPhysics();
+	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent }, { ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST });
 	return { exitCode: report.ok ? 0 : 1, output: report };
 }

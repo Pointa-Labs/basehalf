@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardActuators, IBaseHalfBoardActuatorNow, IBaseHalfBoardRunActuator, IBaseHalfBoardRunWorld, baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
+import { BaseHalfBoardActuators, IBaseHalfBoardActuatorMotion, IBaseHalfBoardActuatorNow, IBaseHalfBoardRunActuator, IBaseHalfBoardRunWorld, baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer, IBaseHalfBoardRunDevice, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
 import { IBaseHalfBoardBodyNow, IBaseHalfBoardRunHeat } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
@@ -494,6 +494,24 @@ export interface IBaseHalfBoardRunner {
 	 * part that the sense is not for is not set.
 	 */
 	sense(part: string, value: BaseHalfBoardSensed, at: number): void;
+	/**
+	 * In a world (docs/specs/world-physics.md, "The run"): what a motor's
+	 * winding carried since this was last asked, in ampere-seconds, which the
+	 * world's physics turns into its torque.
+	 */
+	charge(part: string): number;
+	/**
+	 * In a world: what the actuators do as the world's physics has them at a
+	 * moment, by their parts; a motor's speed is what its turning puts against
+	 * the circuit from then on, as `sense` sets what a part reads.
+	 */
+	move(motions: ReadonlyMap<string, IBaseHalfBoardActuatorMotion>, at: number): void;
+	/** In a world: full steps a stepper lost, by its load or what holds it. */
+	lose(part: string, fullSteps: number): void;
+	/** Whether a stepper is enabled and has power now, so that it holds its rotor. */
+	holds(part: string): boolean;
+	/** Where a servo is told to go now, in degrees of its travel, while it has its supply. */
+	told(part: string): number | undefined;
 	/** Ends the run where it is, and says what the board did. A runner that has reported runs no further. */
 	report(): IBaseHalfBoardRunReport;
 }
@@ -2087,6 +2105,31 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		},
 		bodies: heat?.bodies ?? [],
 		body: name => heat?.now(name),
+		// What the winding carried up to the end of the last step of a millisecond, to which the board's run followed it.
+		charge: part => actuators.charge(part),
+		move: (motions, at) => {
+			if (reported) {
+				return;
+			}
+			const apply = () => {
+				let changed = false;
+				for (const [part, motion] of motions) {
+					changed = actuators.setMotion(part, motion, at) || changed;
+				}
+				return changed;
+			};
+			if (busy > 0 || inChip) {
+				pending.push(apply);
+				return;
+			}
+			if (apply() && !neverPowered) {
+				moment = Math.max(time, chipTime());
+				solve();
+			}
+		},
+		lose: (part, steps) => actuators.lose(part, steps),
+		holds: part => actuators.holds(part, node => current().level(node)),
+		told: part => actuators.told(part, node => current().level(node)),
 		sense: (part, value, at) => {
 			if (reported) {
 				return;

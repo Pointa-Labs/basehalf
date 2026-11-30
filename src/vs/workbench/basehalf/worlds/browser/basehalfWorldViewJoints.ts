@@ -92,6 +92,12 @@ export class BaseHalfWorldViewJoints extends Disposable {
 	private poses = 0;
 	/** While the world runs: the joints that a drive moves, which the run alone sets; nothing while it does not. */
 	private runDriven: ReadonlySet<string> | undefined;
+	/**
+	 * Where the run's physics has each body, by its place, while the world
+	 * runs and after Stop until a hand moves a joint (D193): in place of the
+	 * moves of the placements, since a free body has no joint to be posed by.
+	 */
+	private physicsMoves: readonly (BaseHalfWorldMatrix | undefined)[] | undefined;
 	/** While the world runs: the objects whose steps the joints change, which are moved by their placement alone. */
 	remade: readonly string[] = [];
 	/** The pose whose shared space is asked once it has stood still, while the world runs. */
@@ -106,7 +112,13 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		this.gapLabel = append(view.root, $('.basehalf-world-view-gap-label.hidden'));
 		this.gapLabel.setAttribute('data-testid', 'world-gap-label');
 		this.gapLabel.setAttribute('aria-hidden', 'true');
-		this._register(this.values.onDidChange(() => this.schedulePose()));
+		this._register(this.values.onDidChange(() => {
+			// A hand that moves a joint after the run poses the world by its placements again.
+			if (!this.runDriven && this.physicsMoves) {
+				this.physicsMoves = undefined;
+			}
+			this.schedulePose();
+		}));
 		this._register(toDisposable(() => {
 			for (const shown of this.elements.values()) {
 				shown.store.dispose();
@@ -122,7 +134,17 @@ export class BaseHalfWorldViewJoints extends Disposable {
 
 	/** How each body is moved from where the file's world has it, by its place; none while no pose moves it, or while a built pose is shown. */
 	get moves(): readonly (BaseHalfWorldMatrix | undefined)[] {
-		return this.shownMoves;
+		return this.physicsMoves ?? this.shownMoves;
+	}
+
+	/**
+	 * Where the run's physics has each body, by its place (D193), drawn in the
+	 * next frame; nothing puts the world back to the poses of its placements.
+	 */
+	setRunMoves(moves: readonly (BaseHalfWorldMatrix | undefined)[] | undefined): void {
+		this.physicsMoves = moves;
+		this.view.poseChanged(false);
+		this.view.requestDraw();
 	}
 
 	/** The bodies of a pose that was built, in place of the file's; nothing while no built pose is shown. */
@@ -165,6 +187,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		this.shownKey = undefined;
 		this.builtPose = undefined;
 		this.poseSpaces = undefined;
+		this.physicsMoves = undefined;
 		this.applyPose();
 		this.showFound();
 	}
@@ -174,6 +197,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		this.check.clear();
 		this.world = undefined;
 		this.read = undefined;
+		this.physicsMoves = undefined;
 		this.values.setJoints([]);
 		this.found.clear();
 		this.shownKey = undefined;
@@ -218,10 +242,18 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		this.view.jointsSetByHand(own);
 	}
 
-	/** Puts the world back as the file has it. Answers whether a joint was moved. */
+	/** Puts the world back as the file has it, the bodies a run left where they stopped among it (D193). Answers whether a joint or a body was moved. */
 	reset(): boolean {
+		const posedByRun = !this.runDriven && this.physicsMoves !== undefined;
+		if (posedByRun) {
+			this.physicsMoves = undefined;
+		}
 		if (!this.values.previewing) {
-			return false;
+			if (posedByRun) {
+				this.schedulePose();
+				this.view.poseChanged(false);
+			}
+			return posedByRun;
 		}
 		this.values.reset();
 		return true;
@@ -437,6 +469,11 @@ export class BaseHalfWorldViewJoints extends Disposable {
 	 * comes. At values with which the file is no world, nothing new is shown.
 	 */
 	private applyPose(): void {
+		// The run's physics poses the bodies while it has them (D193): the placements pose nothing then.
+		if (this.physicsMoves) {
+			this.afterPose();
+			return;
+		}
 		const world = this.world;
 		const moved = this.values.movedValues();
 		const started = getWindow(this.view.root).performance.now();

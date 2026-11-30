@@ -38,6 +38,21 @@ export interface IBaseHalfWorldRunBoardFiles {
 export interface IBaseHalfWorldRunFiles {
 	readonly world: IBaseHalfWorld;
 	readonly boards: readonly IBaseHalfWorldRunBoardFiles[];
+	/**
+	 * The triangles of each object's body where the view has it when Run is
+	 * pressed, in the world's millimetres (docs/specs/world-physics.md, "The
+	 * view"): the shapes and the masses of the run's bodies.
+	 */
+	readonly meshes: readonly IBaseHalfWorldRunMeshData[];
+}
+
+/** The triangles of an object's body: its corners, three numbers each, and its triangles, three corners each. */
+export interface IBaseHalfWorldRunMeshData {
+	readonly object: string;
+	readonly positions: Float32Array;
+	readonly triangles: Uint32Array;
+	/** The density its build has, a part file's where the world gives none (D193). */
+	readonly density?: number;
 }
 
 /** A board of a running world, as the run began. */
@@ -59,7 +74,7 @@ export interface IBaseHalfWorldRunBoardData {
  * from 0 to 1; the cycles of an encoder; the value of a joint without ends;
  * and the speed of a DC motor, in turns a minute.
  */
-export type BaseHalfWorldRunNumberKind = 'celsius' | 'closed' | 'wiper' | 'cycles' | 'joint' | 'rpm';
+export type BaseHalfWorldRunNumberKind = 'celsius' | 'closed' | 'wiper' | 'cycles' | 'joint' | 'rpm' | 'touch' | 'accelerometer' | 'gyroscope' | 'distance' | 'force';
 
 /** A row of the list of what a run says beyond its joints and lights. */
 export interface IBaseHalfWorldRunNumber {
@@ -111,6 +126,8 @@ export interface IBaseHalfWorldRunStartedData {
 	/** The bodies of the boards, in the order of the boards and of each board file, and the air of the run in degrees Celsius: what an object that shows a body is drawn against (D189). */
 	readonly bodies: readonly IBaseHalfWorldRunBodyData[];
 	readonly air: number;
+	/** The objects that move in the run, in the order of the file: those each frame's `poses` place (D193). */
+	readonly moving: readonly string[];
 }
 
 /**
@@ -150,6 +167,13 @@ export interface IBaseHalfWorldRunFrameData {
 	readonly trails: Readonly<Record<string, IBaseHalfWorldRunTrailData>>;
 	/** The lines sent a line at a time whose sending changed, each as it stands now: none where nothing changed (D190). */
 	readonly streams?: readonly IBaseHalfWorldRunStreamData[];
+	/**
+	 * Where each moving object is, as the run's physics has it, where some
+	 * moved since the window was last told (D193): twelve numbers each, the
+	 * turn and the move in millimetres from where the world is drawn, by
+	 * rows, in the order of the start's `moving`.
+	 */
+	readonly poses?: Float32Array;
 }
 
 /** The window is told what changed of a running world at most this often, in milliseconds: what moves is seen at the rate of the screen. */
