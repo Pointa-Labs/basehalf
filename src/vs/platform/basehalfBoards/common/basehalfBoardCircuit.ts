@@ -88,8 +88,14 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
 	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number }
-	/** An N-channel MOSFET: the `volts` of its gate over its source from which it conducts, its `ohms` then, and its most `amps`. */
-	| { readonly is: 'mosfet'; readonly volts?: number; readonly ohms?: number; readonly amps?: number }
+	/**
+	 * An N-channel MOSFET: the `volts` of its gate over its source from which
+	 * it conducts, its `ohms` then, and its most `amps`; and for its heat
+	 * (D191) the `switching` time of its drain in seconds, the most
+	 * temperature of its `junction`, and the `watts` it takes with 25 degrees
+	 * Celsius around it, by its package where the model gives none.
+	 */
+	| { readonly is: 'mosfet'; readonly volts?: number; readonly ohms?: number; readonly amps?: number; readonly switching?: number; readonly junction?: number; readonly watts?: number }
 	/** A potentiometer, its wiper on pad 2: its whole `ohms` where it gives them, and where its `wiper` stands while no sense moves it. */
 	| { readonly is: 'potentiometer'; readonly ohms?: number; readonly wiper?: number }
 	/** An encoder: two contacts, from `A` and from `B` to `C`. */
@@ -241,6 +247,15 @@ export type BaseHalfBoardPartFigures =
 	 */
 	| { readonly is: 'regulator'; readonly dropout: number; readonly amps: number; readonly quiescent: number; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
 	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined }
+	/**
+	 * A MOSFET's heat (D191): `thermal`, the resistance of its package from
+	 * its junction to the air, by which its junction warms above the air,
+	 * none where it is held to no heat; `junction`, the most temperature of
+	 * its junction; `package`, the package its `thermal` is by, where the model
+	 * gives no `watts`; and `switching`, the time its drain takes to rise or
+	 * fall, in seconds.
+	 */
+	| { readonly is: 'mosfet'; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly switching: number; readonly note?: string }
 	/** The whole resistance of a potentiometer, from pad 1 to pad 3 (docs/specs/world-running.md, "Actuators on a board"). */
 	| { readonly is: 'potentiometer'; readonly ohms: number };
 

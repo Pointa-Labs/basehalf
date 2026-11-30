@@ -27,7 +27,7 @@ suite('BaseHalf worlds: the trail of a nozzle that firmware moves, and a hot end
 
 	let folder: string;
 
-	/** Four step drivers at a sixteenth, on the pins of the sketch. */
+	/** Four step drivers at a sixteenth, on the pins of the sketch; their supply's nets, of 2 A at rest, 0.8 mm wide (D191). */
 	const printerBoard = `{
 		"board": 1,
 		"outline": { "rect": [90, 60] },
@@ -41,9 +41,9 @@ suite('BaseHalf worlds: the trail of a nozzle that firmware moves, and a hot end
 			{ "name": "J8", "footprint": "pinrow2", "at": [-40, 14], "value": "serial", "pins": { "RX": 1, "TX": 2 } }
 		],
 		"nets": [
-			{ "name": "VM", "pins": ["J1.VM", "UX.VM", "UY.VM", "UZ.VM", "UE.VM"] },
+			{ "name": "VM", "pins": ["J1.VM", "UX.VM", "UY.VM", "UZ.VM", "UE.VM"], "width": 0.8 },
 			{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] },
-			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "UX.GND", "UY.GND", "UZ.GND", "UE.GND"] },
+			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "UX.GND", "UY.GND", "UZ.GND", "UE.GND"], "width": 0.8 },
 			{ "name": "XSTEP", "pins": ["U1.PD2", "UX.STEP"] },
 			{ "name": "XDIR", "pins": ["U1.PD5", "UX.DIR"] },
 			{ "name": "YSTEP", "pins": ["U1.PD3", "UY.STEP"] },
@@ -57,7 +57,7 @@ suite('BaseHalf worlds: the trail of a nozzle that firmware moves, and a hot end
 		]
 	}`;
 
-	/** The hot end of the tests of heat: a heater of 12 V and 40 W, a thermistor of 100 kilohms under 4.7 kilohms, and its block. */
+	/** The hot end of the tests of heat: a heater of 12 V and 40 W, a thermistor of 100 kilohms under 4.7 kilohms, and its block; its MOSFET in a TO-220 and the nets of the heater's 3.3 A 1.6 mm wide (D191). */
 	const hotEndBoard = `{
 		"board": 1,
 		"outline": { "rect": [70, 44] },
@@ -65,18 +65,18 @@ suite('BaseHalf worlds: the trail of a nozzle that firmware moves, and a hot end
 		"parts": [
 			{ "name": "J1", "footprint": "pinrow3", "at": [-30, 0], "rotate": 90, "value": "supply 12 V and 5 V", "pins": { "VM": 1, "VCC": 2, "GND": 3 }, "model": { "is": "supply", "volts": { "VM": 12, "VCC": 5, "GND": 0 } } },
 			{ "name": "U1", "footprint": "dip28", "at": [-8, 0], "value": "ATmega328P", "pins": { "PD0": 2, "PD1": 3, "VCC": 7, "GND": 8, "PB0": 14, "PB1": 15, "PC0": 23 }, "model": { "is": "atmega328p", "clock": 16000000, "firmware": "thermostat.hex" } },
-			{ "name": "Q1", "footprint": "sot23", "at": [10, 8], "value": "N-channel MOSFET", "pins": { "G": 1, "S": 2, "D": 3 }, "model": { "is": "mosfet", "amps": 10 } },
+			{ "name": "Q1", "footprint": "to220", "at": [10, 8], "value": "N-channel MOSFET", "pins": { "G": 1, "D": 2, "S": 3 }, "model": { "is": "mosfet", "amps": 10 } },
 			{ "name": "J5", "footprint": "pinrow2", "at": [24, 8], "value": "heater cartridge 12 V 40 W", "model": { "is": "heater", "watts": 40, "volts": 12, "body": "hotend" } },
 			{ "name": "R1", "footprint": "0603", "at": [10, -8], "value": "4.7k", "model": "resistor" },
 			{ "name": "J6", "footprint": "pinrow2", "at": [24, -8], "value": "thermistor 100k 3950", "model": { "is": "thermistor", "ohms": 100000, "beta": 3950, "body": "hotend" } },
 			{ "name": "J8", "footprint": "pinrow2", "at": [-30, 14], "value": "serial", "pins": { "RX": 1, "TX": 2 } }
 		],
 		"nets": [
-			{ "name": "VM", "pins": ["J1.VM", "J5.1"] },
+			{ "name": "VM", "pins": ["J1.VM", "J5.1"], "width": 1.6 },
 			{ "name": "5V", "pins": ["J1.VCC", "U1.VCC", "R1.1"] },
-			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "Q1.S", "J6.2"] },
+			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "Q1.S", "J6.2"], "width": 1.6 },
 			{ "name": "HEAT_GATE", "pins": ["U1.PB0", "Q1.G"] },
-			{ "name": "HEAT", "pins": ["Q1.D", "J5.2"] },
+			{ "name": "HEAT", "pins": ["Q1.D", "J5.2"], "width": 1.6 },
 			{ "name": "TEMP", "pins": ["U1.PC0", "R1.2", "J6.1"] },
 			{ "name": "RX", "pins": ["U1.PD0", "J8.RX"] },
 			{ "name": "TX", "pins": ["U1.PD1", "J8.TX"] }

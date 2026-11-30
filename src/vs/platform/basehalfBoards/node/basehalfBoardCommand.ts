@@ -9,6 +9,7 @@ import { basename, dirname, isAbsolute, join, resolve } from '../../../base/comm
 import { encodeBaseHalfWorldPng } from '../../basehalfWorlds/common/basehalfWorldPng.js';
 import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIPS } from '../common/basehalfBoardCircuit.js';
 import { baseHalfBoardCircuitOf } from '../common/basehalfBoardCircuitOf.js';
+import { baseHalfBoardCopperAt } from '../common/basehalfBoardCopperAt.js';
 import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoardEngine.js';
 import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
@@ -467,8 +468,19 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			}
 			firmware = read.bytes;
 		}
+		// The copper of each net is held to its current: a net with a pour is measured on the board's copper, which is built for it,
+		// once, when a pin of such a net first carries more than its width carries (D191).
+		const board = reading.board;
+		const copper = baseHalfBoardCopperAt(board, () => {
+			try {
+				const built = buildBaseHalfBoard(board, engine, { now: () => performance.now() });
+				return built.routing.finished ? { layout: built.layout, copper: built.copper } : undefined;
+			} catch {
+				return undefined;
+			}
+		});
 		try {
-			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial, analog: request.analog }, { netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST });
+			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial, analog: request.analog }, { netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, copper });
 			return { exitCode: ran.ok ? 0 : 1, output: ran };
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };

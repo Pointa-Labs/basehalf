@@ -482,7 +482,12 @@ const PRINTER_FIRMWARE = [
 	':00000001FF'
 ].join('\n');
 
-/** The board: a supply, the chip, four step drivers, and for the hot end and the bed each a heater on a MOSFET and a thermistor under its pull-up. */
+/**
+ * The board: a supply, the chip, four step drivers, and for the hot end and the bed each a heater on a MOSFET and a
+ * thermistor under its pull-up. Its nets are as wide as their currents need with both heaters on (D191): 15.3 A of the
+ * supply, 3.33 A of the hot end, and 9.93 A of the bed, whose MOSFETs of 0.0087 ohms in TO-220s turn 0.1 and 0.86 W
+ * into heat.
+ */
 const PRINTER_BOARD = `{
 	"board": 1,
 	"outline": { "rect": [90, 64], "round": 2 },
@@ -499,20 +504,20 @@ const PRINTER_BOARD = `{
 		{ "name": "UY", "footprint": "pinrow4", "at": [8, 14], "height": 6, "value": "Y step driver", "pins": { "STEP": 1, "DIR": 2, "VM": 3, "GND": 4 }, "model": { "is": "stepper", "microsteps": 16 } },
 		{ "name": "UZ", "footprint": "pinrow4", "at": [8, 4], "height": 6, "value": "Z step driver", "pins": { "STEP": 1, "DIR": 2, "VM": 3, "GND": 4 }, "model": { "is": "stepper", "microsteps": 16 } },
 		{ "name": "UE", "footprint": "pinrow4", "at": [8, -6], "height": 6, "value": "extruder step driver", "pins": { "STEP": 1, "DIR": 2, "VM": 3, "GND": 4 }, "model": { "is": "stepper", "microsteps": 16 } },
-		{ "name": "Q1", "footprint": "sot23", "at": [24, -16], "value": "hot end MOSFET", "pins": { "G": 1, "S": 2, "D": 3 }, "model": { "is": "mosfet", "amps": 10 } },
+		{ "name": "Q1", "footprint": "to220", "at": [24, -16], "value": "hot end MOSFET", "pins": { "G": 1, "D": 2, "S": 3 }, "model": { "is": "mosfet", "ohms": 0.0087, "amps": 10 } },
 		{ "name": "J5", "footprint": "pinrow2", "at": [34, -16], "height": 8, "value": "hot end heater 12 V 40 W", "model": { "is": "heater", "watts": 40, "volts": 12, "body": "hotend" } },
 		{ "name": "R1", "footprint": "0603", "at": [24, -22], "value": "4.7k", "model": "resistor" },
 		{ "name": "J6", "footprint": "pinrow2", "at": [34, -22], "height": 8, "value": "hot end thermistor 100k 3950", "model": { "is": "thermistor", "ohms": 100000, "beta": 3950, "body": "hotend" } },
-		{ "name": "Q2", "footprint": "sot23", "at": [24, 22], "value": "bed MOSFET", "pins": { "G": 1, "S": 2, "D": 3 }, "model": { "is": "mosfet", "amps": 15 } },
+		{ "name": "Q2", "footprint": "to220", "at": [24, 22], "value": "bed MOSFET", "pins": { "G": 1, "D": 2, "S": 3 }, "model": { "is": "mosfet", "ohms": 0.0087, "amps": 15 } },
 		{ "name": "J9", "footprint": "pinrow2", "at": [34, 22], "height": 8, "value": "bed heater 12 V 120 W", "model": { "is": "heater", "watts": 120, "volts": 12, "body": "bed" } },
 		{ "name": "R2", "footprint": "0603", "at": [24, 16], "value": "4.7k", "model": "resistor" },
 		{ "name": "J10", "footprint": "pinrow2", "at": [34, 16], "height": 8, "value": "bed thermistor 100k 3950", "model": { "is": "thermistor", "ohms": 100000, "beta": 3950, "body": "bed" } },
 		{ "name": "J8", "footprint": "pinrow2", "at": [-40, 18], "height": 8, "value": "serial", "pins": { "RX": 1, "TX": 2 } }
 	],
 	"nets": [
-		{ "name": "VM", "pins": ["J1.VM", "UX.VM", "UY.VM", "UZ.VM", "UE.VM", "J5.1", "J9.1"] },
+		{ "name": "VM", "pins": ["J1.VM", "UX.VM", "UY.VM", "UZ.VM", "UE.VM", "J5.1", "J9.1"], "width": 13 },
 		{ "name": "5V", "pins": ["J1.VCC", "U1.VCC", "R1.1", "R2.1"] },
-		{ "name": "GND", "pins": ["J1.GND", "U1.GND", "UX.GND", "UY.GND", "UZ.GND", "UE.GND", "Q1.S", "Q2.S", "J6.2", "J10.2"] },
+		{ "name": "GND", "pins": ["J1.GND", "U1.GND", "UX.GND", "UY.GND", "UZ.GND", "UE.GND", "Q1.S", "Q2.S", "J6.2", "J10.2"], "width": 13 },
 		{ "name": "XSTEP", "pins": ["U1.PD2", "UX.STEP"] },
 		{ "name": "XDIR", "pins": ["U1.PD5", "UX.DIR"] },
 		{ "name": "YSTEP", "pins": ["U1.PD3", "UY.STEP"] },
@@ -522,10 +527,10 @@ const PRINTER_BOARD = `{
 		{ "name": "ESTEP", "pins": ["U1.PB4", "UE.STEP"] },
 		{ "name": "EDIR", "pins": ["U1.PB5", "UE.DIR"] },
 		{ "name": "HOTEND_GATE", "pins": ["U1.PB0", "Q1.G"] },
-		{ "name": "HOTEND_HEAT", "pins": ["Q1.D", "J5.2"] },
+		{ "name": "HOTEND_HEAT", "pins": ["Q1.D", "J5.2"], "width": 1.6 },
 		{ "name": "HOTEND_TEMP", "pins": ["U1.PC0", "R1.2", "J6.1"] },
 		{ "name": "BED_GATE", "pins": ["U1.PB1", "Q2.G"] },
-		{ "name": "BED_HEAT", "pins": ["Q2.D", "J9.2"] },
+		{ "name": "BED_HEAT", "pins": ["Q2.D", "J9.2"], "width": 7.2 },
 		{ "name": "BED_TEMP", "pins": ["U1.PC1", "R2.2", "J10.1"] },
 		{ "name": "RX", "pins": ["U1.PD0", "J8.RX"] },
 		{ "name": "TX", "pins": ["U1.PD1", "J8.TX"] }

@@ -77,7 +77,8 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 			],
 		}`);
 		// The least gap between two holes is KiCad's default for a board where the file gives none (D169), and the least width of a printed line what factories state (D171).
-		assert.deepStrictEqual(read.rules, { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3, holeGap: 0.25, silkWidth: 0.15 });
+		// The copper's thickness and the rise it may warm by at its current, which a run holds it to (D191).
+		assert.deepStrictEqual(read.rules, { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3, holeGap: 0.25, silkWidth: 0.15, copper: 0.035, rise: 10 });
 		assert.strictEqual(read.thickness, 1.6);
 		assert.deepStrictEqual(read.outline, { kind: 'rect', size: [46, 30], center: [0, 0], round: 2 });
 		assert.deepStrictEqual(read.holes.map(hole => [hole.name, hole.at, hole.diameter, hole.line, hole.path]), [['m1', [-20, -12.5], 2.7, 7, 'holes[0]']]);
@@ -167,7 +168,7 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 		]);
 		// The holes of the board are a list of the file; the least gap between two holes is `holeGap` of the rules (D169).
 		assert.deepStrictEqual(errors(small({ top: '"rules": { "holes": 0.25 },' })), [
-			{ path: 'rules.holes', line: 4, message: '"holes" is not a field here. The fields are "clearance", "width", "via", "edge", "holeGap", "silkWidth".' }
+			{ path: 'rules.holes', line: 4, message: '"holes" is not a field here. The fields are "clearance", "width", "via", "edge", "holeGap", "silkWidth", "copper", "rise".' }
 		]);
 	});
 
@@ -182,7 +183,7 @@ suite('BaseHalf boards: reading a board file (D162)', () => {
 			{ path: 'rules.silkWidth', line: 4, message: '"silkWidth" is not less than 0; it is -0.15.' }
 		]);
 		// The least gap between two holes may be given, as an expression too, and may be 0; so may the least width of a printed line (D171).
-		assert.deepStrictEqual([board(small({ top: '"rules": { "holeGap": "0.5 / 2 + 0.25" },' })).rules.holeGap, board(small({ top: '"rules": { "holeGap": 0, "edge": 0, "silkWidth": 0 },' })).rules], [0.5, { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0, holeGap: 0, silkWidth: 0 }]);
+		assert.deepStrictEqual([board(small({ top: '"rules": { "holeGap": "0.5 / 2 + 0.25" },' })).rules.holeGap, board(small({ top: '"rules": { "holeGap": 0, "edge": 0, "silkWidth": 0 },' })).rules], [0.5, { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0, holeGap: 0, silkWidth: 0, copper: 0.035, rise: 10 }]);
 		assert.strictEqual(board(small({ top: '"rules": { "silkWidth": "2 * 0.09" },' })).rules.silkWidth, 0.18);
 		assert.deepStrictEqual(errors(small({ parts: '{ "name": "R1", "footprint": "0603", "at": [0], "side": "back", "value": 330 }', nets: '' })), [
 			{ path: 'parts[0].at', line: 6, message: '"at" is a list of 2 numbers.' },

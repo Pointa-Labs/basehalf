@@ -7,9 +7,10 @@ import { IBaseHalfBoardCheck, IBaseHalfBoardFinding } from './basehalfBoardCheck
 import { IBaseHalfBoardCopper, IBaseHalfBoardNetCopper, IBaseHalfBoardRouteObstacle, IBaseHalfBoardTrace, IBaseHalfBoardVia, widenBaseHalfBoardCopper } from './basehalfBoardCopper.js';
 import type { IBaseHalfBoardEngine, IBaseHalfBoardRouteFarther, IBaseHalfBoardRoutePath, IBaseHalfBoardRouting } from './basehalfBoardEngine.js';
 import { BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
-import { BASEHALF_BOARD_TOLERANCE } from './basehalfBoardGeometry.js';
+import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardShapeBox } from './basehalfBoardGeometry.js';
 import { IBaseHalfBoardBreak, baseHalfBoardCopperKey, holdBaseHalfBoardCopper } from './basehalfBoardHold.js';
-import { IBaseHalfBoardLaidNet, IBaseHalfBoardLayout } from './basehalfBoardLayout.js';
+import { IBaseHalfBoardLaidNet, IBaseHalfBoardLayout, baseHalfBoardPadShape } from './basehalfBoardLayout.js';
+import { IBaseHalfBoardRefusedRoute } from './basehalfBoardRefusals.js';
 
 /**
  * How the copper of a board is drawn (docs/specs/boards.md, "Drawing the
@@ -34,6 +35,38 @@ export interface IBaseHalfBoardUnrouted {
 	readonly ways: readonly (readonly number[])[];
 	/** The last rule its copper broke, for copper that broke the rules. */
 	readonly last?: IBaseHalfBoardBreak;
+	/** The pad that was left out of a net of more pads for a route the router refused, which its finding is at (D191). */
+	readonly at?: number;
+}
+
+/** A pad left out of a net of more pads for a route the router refused, and the route's other pad (D191). */
+interface ILeftOut {
+	readonly pad: number;
+	readonly other: number;
+	/** Whether the other pad was left out first and came back, the router having refused a route from it: then this is the one. */
+	readonly swapped: boolean;
+}
+
+/**
+ * How much room a pad has: the gap between the box around its copper and the
+ * box around the nearest pad of another net or of no net on one of its
+ * sides. Of a route the router refuses, the pad with less room is the one it
+ * is likelier not to reach (D191).
+ */
+function roomOf(layout: IBaseHalfBoardLayout, pad: number): number {
+	const own = layout.pads[pad];
+	const box = baseHalfBoardShapeBox(baseHalfBoardPadShape(own));
+	let least = Infinity;
+	layout.pads.forEach((other, index) => {
+		if (index === pad || (other.net !== undefined && other.net === own.net) || !other.sides.some(side => own.sides.includes(side))) {
+			return;
+		}
+		const near = baseHalfBoardShapeBox(baseHalfBoardPadShape(other));
+		const dx = Math.max(0, near.min[0] - box.max[0], box.min[0] - near.max[0]);
+		const dy = Math.max(0, near.min[1] - box.max[1], box.min[1] - near.max[1]);
+		least = Math.min(least, Math.hypot(dx, dy));
+	});
+	return least;
 }
 
 export interface IBaseHalfBoardRouted {
@@ -181,6 +214,54 @@ export function routeBaseHalfBoard(layout: IBaseHalfBoardLayout, nets: readonly 
 		const grown = new Grown();
 		/** How many times each net of the turn was drawn again. */
 		const times = new Map<string, number>();
+		/** The pads left out of each net of more pads for a route the router refused (D191). */
+		const leftOut = new Map<string, ILeftOut[]>();
+		/**
+		 * Leaves out what the router refused, and gives the nets to ask for
+		 * again: a net of two pads whole, and of a net of more pads the pad of
+		 * the route it cannot reach; nothing where none of what it refused is
+		 * a net of this drawing.
+		 */
+		const refuse = (refused: readonly IBaseHalfBoardRefusedRoute[]): IBaseHalfBoardLaidNet[] | undefined => {
+			const next = [...pending];
+			let changed = false;
+			for (const route of refused) {
+				const index = next.findIndex(net => net.name === route.net);
+				if (index < 0) {
+					continue;
+				}
+				const net = next[index];
+				const pads = route.pads;
+				changed = true;
+				const entries = leftOut.get(net.name) ?? [];
+				// A pad left out before whose route's other pad the router refuses now: that other pad is the one it cannot reach.
+				const back = pads ? entries.findIndex(entry => !entry.swapped && pads.includes(entry.other) && !pads.includes(entry.pad)) : -1;
+				// Else a route of a net of two pads is the net, and so is a route named without its pads.
+				if (!pads || (back < 0 && (net.pads.length <= 2 || !pads.every(pad => net.pads.includes(pad))))) {
+					next.splice(index, 1);
+					unrouted.push({ net: net.name, why: 'path', ways: [pads ?? net.pads] });
+					for (const out of entries) {
+						unrouted.push({ net: net.name, why: 'path', ways: [[out.pad, out.other]], at: out.pad });
+					}
+					leftOut.delete(net.name);
+					continue;
+				}
+				leftOut.set(net.name, entries);
+				let without: readonly number[];
+				if (back >= 0) {
+					const entry = entries[back];
+					entries[back] = { pad: entry.other, other: entry.pad, swapped: true };
+					without = [...net.pads.filter(pad => pad !== entry.other), entry.pad].sort((a, b) => a - b);
+				} else {
+					// The pad with less room around it; the first the router named of two with as much.
+					const out = roomOf(layout, pads[1]) < roomOf(layout, pads[0]) ? pads[1] : pads[0];
+					entries.push({ pad: out, other: out === pads[0] ? pads[1] : pads[0], swapped: false });
+					without = net.pads.filter(pad => pad !== out);
+				}
+				next[index] = { ...net, pads: without };
+			}
+			return changed ? next : undefined;
+		};
 		let first = true;
 		while (pending.length > 0) {
 			const time = turns++ === 0 ? options.time : options.time - (options.now() - started);
@@ -199,6 +280,14 @@ export function routeBaseHalfBoard(layout: IBaseHalfBoardLayout, nets: readonly 
 			});
 			if (routing.late) {
 				return finish({ copper: { nets: [] }, finished: false, reason: routing.reason, late: true });
+			}
+			// A route the router refused is refused alone: what it refused is left out, and the router is asked again (D191).
+			if (routing.refused && routing.refused.length > 0) {
+				const next = refuse(routing.refused);
+				if (next) {
+					pending = next;
+					continue;
+				}
 			}
 			if (!routing.finished && !routing.left) {
 				// The router gave up for a reason that names no net.
@@ -262,6 +351,12 @@ export function routeBaseHalfBoard(layout: IBaseHalfBoardLayout, nets: readonly 
 			pending = next;
 			first = false;
 		}
+		// Each pad left out of its net is a route the router refused, said at that pad.
+		for (const [net, entries] of leftOut) {
+			for (const out of entries) {
+				unrouted.push({ net, why: 'path', ways: [[out.pad, out.other]], at: out.pad });
+			}
+		}
 	}
 	const copper: IBaseHalfBoardCopper = { nets: [...kept].sort((a, b) => (order.get(a.net) ?? Infinity) - (order.get(b.net) ?? Infinity)) };
 	return finish({ copper, finished: true, reason: undefined });
@@ -308,8 +403,10 @@ export function baseHalfBoardUnroutedFindings(layout: IBaseHalfBoardLayout, unro
 			const pins = [...new Set(net.ways.flat().map(pin))];
 			const parts = [...new Set(net.ways.flat().map(pad => layout.pads[pad].part))];
 			const apart = check.findings.find(finding => finding.kind === 'connected' && finding.nets.includes(net.net));
+			// A pad left out of a net of more pads is where the router was stopped, as far as it says (D191).
+			const at = net.at !== undefined ? place(layout.pads[net.at].at) : apart?.at ?? place(layout.pads[net.ways.flat()[1] ?? net.ways.flat()[0]].at);
 			findings.push({
-				kind: 'routed', nets: [net.net], parts, at: apart?.at ?? place(layout.pads[net.ways.flat()[1] ?? net.ways.flat()[0]].at), side: undefined,
+				kind: 'routed', nets: [net.net], parts, at, side: net.at !== undefined && layout.pads[net.at].sides.length === 1 ? layout.pads[net.at].sides[0] : undefined,
 				message: `The net "${net.net}" could not be routed: the router found no way between ${listed(pins)} that keeps the rules. Give it room around these pins: ${either(['move the parts beside them apart', 'turn one', 'widen the board', ...narrower])}, and check again.`
 			});
 			continue;

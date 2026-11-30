@@ -87,6 +87,31 @@ suite('BaseHalf boards: the plain names and the standard parts (D162)', function
 		assert.deepStrictEqual([pads('tssop24')[0], describeBaseHalfBoardFootprint(footprint('tssop24')).pitch], [['1', -2.225, 2.75, 1.45, 0.3], 0.5]);
 	});
 
+	test('criterion 51: a TO-220 has its three leads 2.54 mm apart in holes of 1.1, and an SSOP of 14 to 28 pins the pattern of its JEDEC outline at 0.65 (D191)', () => {
+		// The library had them 2.6 mm apart in holes of 1.0.
+		assert.deepStrictEqual(pads('to220'), [['1', -2.54, -1, 1.9, 1.9], ['2', 0, -1, 1.9, 1.9], ['3', 2.54, -1, 1.9, 1.9]]);
+		assert.deepStrictEqual([footprint('to220').pads.map(pad => pad.drill), describeBaseHalfBoardFootprint(footprint('to220')).pitch], [[[1.1, 1.1], [1.1, 1.1], [1.1, 1.1]], 2.54]);
+		// What the library was given, and where the sizes are from; a count of its own keeps the library's sizes.
+		const named = engine.namedFootprint('to220') as IBaseHalfBoardNamedFootprint;
+		assert.deepStrictEqual([named.read, named.standard], ['to220_w12.7mm_id1.1mm', 'JEDEC TO-220AB, its leads 2.54 mm apart, in holes of 1.1 mm as the common footprint of the outline has them after Vishay\'s drawing 66542']);
+		assert.strictEqual((engine.namedFootprint('to220_5') as IBaseHalfBoardNamedFootprint).standard, undefined);
+		// Its pitch and its count are what it has: pieces that change nothing.
+		for (const name of ['to220_p2.54mm', 'to220_3']) {
+			assert.ok(/ changes nothing: /.test(engine.footprint(name) as string), name);
+		}
+		// MO-150: 1.9 by 0.4 on rows 7.0 apart.
+		for (const count of [14, 16, 20, 24, 28]) {
+			assert.deepStrictEqual(pads(`ssop${count}`), twoRows(count, 1.9, 0.4, 7, 0.65), `ssop${count}`);
+		}
+		// The SSOP of 8 pins is the library's, at 1.27.
+		assert.deepStrictEqual([pads('ssop8')[0], describeBaseHalfBoardFootprint(footprint('ssop8')).pitch], [['1', -2.05, 1.905, 1.1, 0.51], 1.27]);
+	});
+
+	test('criterion 52: a footprint whose pads of two pins meet is refused in words that name the two pins (D191)', () => {
+		const meet = (name: string, one: number, two: number) => `The footprint "${name}" cannot be used: its pads of the pins ${one} and ${two} meet, which joins the two pins in copper that no net can tell apart. Give the part's pads from its data sheet as { "pads": [...] }, or sizes that part them.`;
+		assert.deepStrictEqual(['lcc20', 'lga14', 'smdpads3'].map(name => engine.footprint(name)), [meet('lcc20', 1, 2), meet('lga14', 1, 14), meet('smdpads3', 1, 2)]);
+	});
+
 	test('BaseHalf\'s: an MSOP is numbered counter to the clock, and the one of 10 pins has the makers\' pattern', () => {
 		// The library counts the right row from the top, so that pin 5 of eight lay beside pin 1.
 		assert.deepStrictEqual(pads('msop8'), twoRows(8, 1.63, 0.4, 4.33, 0.65));
@@ -261,10 +286,14 @@ suite('BaseHalf boards: the plain names and the standard parts (D162)', function
 			assert.ok(typeof engine.footprint(family.example) !== 'string', family.example);
 			// A piece that is not read is refused: by the library itself in the few families that hold a name against their own sizes, and by the engine in the rest.
 			assert.strictEqual(typeof engine.footprint(`${family.example}_bogus3`), 'string', `${family.example}_bogus3`);
-			// Each piece that is listed changes the footprint when it is changed.
+			// Each piece that is listed changes the footprint when it is changed: the engine reads it, or refuses the pads of two pins it
+			// moved onto each other (D191), as a pad of `crystal4` 1.5 times as high meets the pad above it.
 			for (const [piece, value] of Object.entries(family.pieces)) {
 				const changed = typeof value === 'number' ? [`${piece}${value === 0 ? 1 : Number((Math.abs(value) * 1.5).toFixed(6))}mm`, `${piece}${Math.round(value) + 1}`] : [piece];
-				assert.ok(changed.some(one => typeof engine.footprint(`${family.example}_${one}`) !== 'string'), `${family.example}_${piece}`);
+				assert.ok(changed.some(one => {
+					const read = engine.footprint(`${family.example}_${one}`);
+					return typeof read !== 'string' || / meet, which joins the two pins /.test(read);
+				}), `${family.example}_${piece}`);
 			}
 		}
 	});

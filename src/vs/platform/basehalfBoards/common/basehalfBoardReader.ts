@@ -525,7 +525,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 
 	private readRules(node: Node): IBaseHalfBoardRules | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, 'rules', ['clearance', 'width', 'via', 'edge', 'holeGap', 'silkWidth']);
+		const fields = this.fields(node, 'rules', ['clearance', 'width', 'via', 'edge', 'holeGap', 'silkWidth', 'copper', 'rise']);
 		if (!fields) {
 			return undefined;
 		}
@@ -544,10 +544,13 @@ class BoardReader extends BaseHalfWorldFileReader {
 		const holeGap = this.notNegative(fields, 'holeGap', defaults.holeGap);
 		// 0 prints every line at the width its footprint gives it (Boards, "Printed lines").
 		const silkWidth = this.notNegative(fields, 'silkWidth', defaults.silkWidth);
-		if (this.errors.length > before || clearance === undefined || width === undefined || !via || edge === undefined || holeGap === undefined || silkWidth === undefined) {
+		// The copper's thickness and the rise it may warm by at its current, which a run holds it to (D191).
+		const copper = fields.has('copper') ? this.positive(fields, 'copper', 'rules', node) : defaults.copper;
+		const rise = fields.has('rise') ? this.positive(fields, 'rise', 'rules', node) : defaults.rise;
+		if (this.errors.length > before || clearance === undefined || width === undefined || !via || edge === undefined || holeGap === undefined || silkWidth === undefined || copper === undefined || rise === undefined) {
 			return undefined;
 		}
-		return { clearance, width, via, edge, holeGap, silkWidth };
+		return { clearance, width, via, edge, holeGap, silkWidth, copper, rise };
 	}
 
 	/** A distance of the rules that may be 0: the one the file gives, or the default where it gives none. */
@@ -1030,7 +1033,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs(BASEHALF_BOARD_MODEL_PINS.bridge, 'A motor driver') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'mosfet': {
-				const given = figures(['volts', 'ohms', 'amps']);
+				// Its heat: the time its drain takes to switch, the most temperature of its junction, and the heat it takes (D191).
+				const given = figures(['volts', 'ohms', 'amps', 'switching', 'junction', 'watts']);
+				if (!wrong && given.junction !== undefined && !(given.junction > 25)) {
+					return this.fail(`${path}.junction`, fields!.get('junction')!, `"junction" is the most temperature of the MOSFET's junction, in degrees Celsius, above 25: 175 for a part whose data sheet gives that; it is ${given.junction}.`);
+				}
 				return needs(BASEHALF_BOARD_MODEL_PINS.mosfet, 'A MOSFET') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'stepper': {

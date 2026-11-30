@@ -13,6 +13,7 @@ import { holdBaseHalfBoardCopper } from '../../common/basehalfBoardHold.js';
 import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from '../../common/basehalfBoardLayout.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../../common/basehalfBoardReport.js';
+import { baseHalfBoardRouterWords, readBaseHalfBoardRefusal } from '../../common/basehalfBoardRefusals.js';
 import { BASEHALF_BOARD_DRAWN_AGAIN, baseHalfBoardTurns, routeBaseHalfBoard } from '../../common/basehalfBoardRouting.js';
 import { testFootprints } from './basehalfBoardTestFootprints.js';
 
@@ -211,6 +212,81 @@ suite('BaseHalf boards: drawing the copper, held to the rules (D188)', () => {
 			['routed', ['B'], ['R1', 'R2'], [3, -0.15], 'The net "B" could not be routed within the rules between R1.1 and R2.2: each time the router drew it, its copper came nearer than the rules allow, at last 0.1 mm from a trace of the net "A" on the top, where the least gap is 0.15 mm. It needs 0.05 mm more room there: move the parts there apart (R2), turn one, or widen the board, and check again.'],
 			['connected', ['B'], ['R2'], [5.825, 0], 'The net "B" is in 2 pieces that no copper joins: R1.1 | R2.2.']
 		]);
+	});
+
+	/** What a router says when it stops for the routes it refused: no copper, and each route with its net and its two pads (D191). */
+	const refusing = (...routes: { readonly net: string; readonly pads: readonly [number, number] }[]): IBaseHalfBoardRouting => ({
+		copper: { nets: [] }, finished: false, reason: `The router refused a route of the net "${routes[0].net}".`, refused: routes
+	});
+
+	test('a route the router refuses of a net of two pads leaves that net out, and the other nets are drawn: a finding of `routed` with the route\'s pins (D191)', () => {
+		const { text, layout } = board(`${A}, ${B}`);
+		const answer = (nets: readonly string[]) => nets.includes('B') ? refusing({ net: 'B', pads: [0, 3] }) : drawn([{ net: 'A', ways: [{ pads: [1, 2], traces: [trace(STRAIGHT)] }] }]);
+		const { engine, told } = router(answer);
+		const routed = routeBaseHalfBoard(layout, layout.nets, engine, { time: 60000, now });
+		assert.deepStrictEqual([told.map(one => one.nets), routed.routing.finished, routed.routing.copper.nets.map(net => net.net), routed.unrouted], [[['A', 'B'], ['A']], true, ['A'], [{ net: 'B', why: 'path', ways: [[0, 3]] }]]);
+		const report = baseHalfBoardReport(build(text, router(answer).engine));
+		assert.deepStrictEqual([report.ok, report.routing, report.findings.map(finding => [finding.kind, finding.nets, finding.parts, finding.at, finding.message])], [false, undefined, [
+			['routed', ['B'], ['R1', 'R2'], [5.825, 0], 'The net "B" could not be routed: the router found no way between R1.1 and R2.2 that keeps the rules. Give it room around these pins: move the parts beside them apart, turn one, or widen the board, and check again.'],
+			['connected', ['B'], ['R2'], [5.825, 0], 'The net "B" is in 2 pieces that no copper joins: R1.1 | R2.2.']
+		]]);
+	});
+
+	test('a route the router refuses of a net of more pads leaves out its pad with less room alone, and the rest of the net is drawn (D191)', () => {
+		// The net C joins R1.1, R2.2, and R3.1, the pads 0, 3, and 4; R4 stands 0.25 mm above R3, so R3.1 has less room than R1.1.
+		const parts = ', { "name": "R3", "footprint": "0603", "at": [0, 3] }, { "name": "R4", "footprint": "0603", "at": [0, 4.2] }';
+		const { text, layout } = board(`${A}, { "name": "C", "pins": ["R1.1", "R2.2", "R3.1"] }`, parts);
+		const answer = (_nets: readonly string[], turn: number) => turn % 2 === 0 ? refusing({ net: 'C', pads: [0, 4] }) : drawn([
+			{ net: 'A', ways: [{ pads: [1, 2], traces: [trace(STRAIGHT)] }] },
+			// C below everything, 3 mm down.
+			{ net: 'C', ways: [{ pads: [0, 3], traces: [trace([[-5.825, 0], [-5.825, -3], [5.825, -3], [5.825, 0]])] }] }
+		]);
+		const { engine, told } = router(answer);
+		const routed = routeBaseHalfBoard(layout, layout.nets, engine, { time: 60000, now });
+		// The router is asked again for C without R3.1, whose pad is the layout's fifth.
+		assert.deepStrictEqual(told.map(one => one.nets), [['A', 'C'], ['A', 'C']]);
+		assert.deepStrictEqual([routed.routing.copper.nets.map(net => net.net), routed.unrouted], [['A', 'C'], [{ net: 'C', why: 'path', ways: [[4, 0]], at: 4 }]]);
+		const report = baseHalfBoardReport(build(text, router(answer).engine));
+		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.nets, finding.parts, finding.at, finding.side, finding.message]), [
+			['routed', ['C'], ['R3', 'R1'], [-0.825, 3], 'top', 'The net "C" could not be routed: the router found no way between R3.1 and R1.1 that keeps the rules. Give it room around these pins: move the parts beside them apart, turn one, or widen the board, and check again.'],
+			['connected', ['C'], ['R3'], [-0.825, 3], undefined, 'The net "C" is in 2 pieces that no copper joins: R1.1, R2.2 | R3.1.']
+		]);
+	});
+
+	test('where the router then refuses a route from the other pad of the route, that is the pad it cannot reach: the first comes back, and the other is left out; and where it refuses the route between the two pads left, the rest of the net is left out (D191)', () => {
+		const parts = ', { "name": "R3", "footprint": "0603", "at": [0, 3] }, { "name": "R4", "footprint": "0603", "at": [0, 4.2] }';
+		const { layout } = board(`${A}, { "name": "C", "pins": ["R1.1", "R2.2", "R3.1"] }`, parts);
+		const { engine, told } = router((_nets, turn) => turn === 0 ? refusing({ net: 'C', pads: [0, 4] }) : turn === 1 ? refusing({ net: 'C', pads: [0, 3] }) : drawn([
+			{ net: 'A', ways: [{ pads: [1, 2], traces: [trace(STRAIGHT)] }] },
+			// From R2.2 up, under R3.2, and up into R3.1.
+			{ net: 'C', ways: [{ pads: [3, 4], traces: [trace([[5.825, 0], [5.825, 2], [-0.825, 2], [-0.825, 3]])] }] }
+		]));
+		const routed = routeBaseHalfBoard(layout, layout.nets, engine, { time: 60000, now });
+		assert.strictEqual(told.length, 3);
+		assert.deepStrictEqual(routed.unrouted, [{ net: 'C', why: 'path', ways: [[0, 4]], at: 0 }]);
+		// Where it then refuses the route between the two pads left, the rest of the net is left out as a net of two pads is.
+		const again = router((_nets, turn) => turn === 0 ? refusing({ net: 'C', pads: [0, 4] }) : turn === 1 ? refusing({ net: 'C', pads: [0, 3] }) : turn === 2 ? refusing({ net: 'C', pads: [3, 4] }) : drawn([
+			{ net: 'A', ways: [{ pads: [1, 2], traces: [trace(STRAIGHT)] }] }
+		]));
+		const none = routeBaseHalfBoard(layout, layout.nets, again.engine, { time: 60000, now });
+		assert.deepStrictEqual([again.told.map(one => one.nets), none.routing.copper.nets.map(net => net.net), none.unrouted], [
+			[['A', 'C'], ['A', 'C'], ['A', 'C'], ['A']], ['A'], [{ net: 'C', why: 'path', ways: [[3, 4]] }, { net: 'C', why: 'path', ways: [[0, 4]], at: 0 }]
+		]);
+	});
+
+	test('the router\'s sentences are read for the routes they refuse, by the pads they name or the routes the router made, and its own names of pads are written as pins (D191)', () => {
+		const parts = ', { "name": "R3", "footprint": "0603", "at": [0, 3] }';
+		const { layout } = board(`${A}, { "name": "C", "pins": ["R1.1", "R2.2", "R3.1"] }`, parts);
+		// Before it routes, the routes of a precheck, five at most and how many more.
+		assert.deepStrictEqual(readBaseHalfBoardRefusal('Static reachability precheck failed: 2 route(s) have no legal path under the current reservation and start-region rules A (pad_1->pad_2), C_mst1 (pad_0->pad_4), +3 more', layout), {
+			routes: [{ net: 'A', pads: [1, 2] }, { net: 'C', pads: [0, 4] }], more: 3
+		});
+		// While it routes, a route by its connection, whose pads the routes the router made give.
+		assert.deepStrictEqual(readBaseHalfBoardRefusal('No path for 26 (C_mst0) after allowing movable routes to be rerouted', layout, new Map([['C_mst0', [3, 4]]])), { routes: [{ net: 'C', pads: [3, 4] }], more: 0 });
+		assert.deepStrictEqual(readBaseHalfBoardRefusal('No path for 3 (A) after allowing movable routes to be rerouted', layout), { routes: [{ net: 'A', pads: undefined }], more: 0 });
+		// A sentence that names no route of a net of the board is none.
+		assert.strictEqual(readBaseHalfBoardRefusal('Start port 512 has no incident regions', layout), undefined);
+		assert.strictEqual(baseHalfBoardRouterWords('Cell count exceeds at pad_4 near hole_0 and laid_2', { ...layout, holes: [{ name: 'H1', part: undefined, at: [0, 0], diameter: 1 }] }), 'Cell count exceeds at R3.1 near the hole "H1" and the copper laid before routing');
 	});
 
 	test('a net the router finds no path for is a finding of `routed`, and the other nets of its turn are drawn', () => {

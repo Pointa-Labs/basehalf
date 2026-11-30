@@ -266,7 +266,7 @@ const CONVEYOR_FIRMWARE = [
 	':00000001FF'
 ].join('\n');
 
-/** The board: a supply, the chip, a bridge, the motor's connector, the start and stop buttons and the end switch, and two lights. */
+/** The board: a supply, the chip, a bridge, the motor's connector, the start and stop buttons and the end switch, and two lights; the nets of the motor's 0.78 A are 0.3 mm wide (D191). */
 const CONVEYOR_BOARD = `{
 	"board": 1,
 	"outline": { "rect": [70, 44], "round": 2 },
@@ -288,16 +288,16 @@ const CONVEYOR_BOARD = `{
 		{ "name": "D2", "footprint": "0805", "at": [-18, -19.5], "height": 1, "value": "green, run", "pins": { "K": 1, "A": 2 }, "model": "led" }
 	],
 	"nets": [
-		{ "name": "VM", "pins": ["J1.VM", "U2.VM"] },
+		{ "name": "VM", "pins": ["J1.VM", "U2.VM"], "width": 0.3 },
 		{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] },
-		{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U2.GND", "J3.2", "J4.2", "J6.2", "D1.K", "D2.K", "J7.K1", "J7.K2"] },
+		{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U2.GND", "J3.2", "J4.2", "J6.2", "D1.K", "D2.K", "J7.K1", "J7.K2"], "width": 0.3 },
 		{ "name": "START", "pins": ["U1.PD2", "J3.1"] },
 		{ "name": "END", "pins": ["U1.PD3", "J4.1"] },
 		{ "name": "STOP", "pins": ["U1.PD4", "J6.1"] },
 		{ "name": "IN1", "pins": ["U1.PD5", "U2.IN1"] },
 		{ "name": "IN2", "pins": ["U1.PD6", "U2.IN2"] },
-		{ "name": "MA", "pins": ["U2.OUT1", "J2.1"] },
-		{ "name": "MB", "pins": ["U2.OUT2", "J2.2"] },
+		{ "name": "MA", "pins": ["U2.OUT1", "J2.1"], "width": 0.3 },
+		{ "name": "MB", "pins": ["U2.OUT2", "J2.2"], "width": 0.3 },
 		{ "name": "RX", "pins": ["U1.PD0", "J5.RX"] },
 		{ "name": "TX", "pins": ["U1.PD1", "J5.TX"] },
 		{ "name": "DONE", "pins": ["U1.PB5", "R1.1"] },

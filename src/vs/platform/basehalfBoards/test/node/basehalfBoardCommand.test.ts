@@ -308,7 +308,7 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		assert.deepStrictEqual(family('sot223'), { family: 'sot223', example: 'sot223', pads: 4, pieces: { w: 8.5, h: 6.9, pl: 2, pw: 1.5, p: 2.3, tabpw: 3.8, taboffset: 0 } });
 		assert.deepStrictEqual(family('pinrow')?.example, 'pinrow6');
 		// A family that cuts the board, and the kinds of chips, which are read by a size and not by a count, have no example.
-		assert.deepStrictEqual(list.families.filter(one => one.example === null).map(one => one.family), ['cap', 'diode', 'led', 'm2host', 'mountedpcbmodule', 'pad', 'res', 'vson']);
+		assert.deepStrictEqual(list.families.filter(one => one.example === null).map(one => one.family), ['cap', 'diode', 'led', 'lga', 'm2host', 'mountedpcbmodule', 'pad', 'res', 'smdpads', 'vson']);
 		assert.deepStrictEqual(await run({ footprints: 'all' }), { exitCode: 1, output: { ok: false, error: '"footprints" is true: it lists the families of footprints the library reads.' } });
 	});
 

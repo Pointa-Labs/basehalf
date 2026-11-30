@@ -27,7 +27,13 @@ the router that the check refused: the router asked the board's own
 distances, each net drawn at the width it asks, the widest first, what the
 router gives held to the rules before it is drawn and drawn again where it
 breaks them, a net that cannot be routed within them a finding of its own,
-and the copper of a board the same whatever was routed before it)
+and the copper of a board the same whatever was routed before it; and D191,
+after an agent built a printer's board from the skill's text alone, whose
+check drew no copper because the router refused one route: a route the
+router refuses is refused alone and said by its pins, the TO-220 and the
+SSOP held to the pitch of their outlines, a footprint whose pads of two pins
+meet refused, and the board's `rise` and `copper`, by which a run holds the
+copper of each net to its current)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
 [D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
@@ -36,7 +42,8 @@ Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-
 [D175](../decisions.md#d175--what-an-agent-who-built-a-battery-sensor-could-not-find-tqfp-and-lqfp-fitted-to-their-outlines-headers-numbered-across-a-pin-on-several-pads-the-current-of-a-small-part-a-serial-input-that-floats-a-frequency-and-its-duty-over-one-span-a-pour-joined-by-two-spokes-or-none-and-a-nets-width-in-kicad-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
 [D177](../decisions.md#d177--a-pour-may-carry-its-net-in-place-of-traces-each-pad-joined-to-it-by-its-hole-its-copper-or-a-via-beside-the-pad-new-2026-11-29),
-[D188](../decisions.md#d188--the-router-is-held-to-the-boards-rules-it-is-asked-the-boards-own-distances-draws-each-net-at-its-width-and-what-breaks-a-rule-is-drawn-again-or-is-a-finding-of-its-own-new-2026-11-30)
+[D188](../decisions.md#d188--the-router-is-held-to-the-boards-rules-it-is-asked-the-boards-own-distances-draws-each-net-at-its-width-and-what-breaks-a-rule-is-drawn-again-or-is-a-finding-of-its-own-new-2026-11-30),
+[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30)
 Related: [worlds](worlds.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -197,7 +204,15 @@ cathode ([a light's mark](#a-lights-mark)).
   (`silkWidth`, 0.15, the least width factories state they print; a
   thinner line of a footprint is printed this wide, D171,
   [printed lines](#printed-lines)). `edge`, `holeGap`, and `silkWidth` may
-  be 0, and none is less.
+  be 0, and none is less. Two more rules are of the current the copper
+  carries, which a run holds it to (D191; [running a board, "The copper of a
+  net and its current"](board-running.md#the-copper-of-a-net-and-its-current)):
+  `copper`, the thickness of the copper of both sides, 0.035 unless given
+  (the 1 oz/ft² that factories make the outer layers of a board with unless
+  they are asked for more; 0.07 is 2 oz), and `rise`, the most the copper may
+  warm above the air at its current, in degrees Celsius, 10 unless given.
+  Each is larger than 0. Neither changes the copper, the check, or what a
+  factory takes: the thickness is ordered from the factory with the files.
   `holes` is no field of the rules: it is the list of the board's holes,
   below. `holeGap` holds between every two holes drilled through the
   board: the holes of vias, the holes of pads, and the holes without
@@ -303,7 +318,8 @@ that is not there, a pad twice, an empty list, or the pads of another
 name in part, a pin in two nets, a pin in a net and in `open`, a net of
 one pin, `leads` on a part that has no leads, a footprint the library
 does not have, a name of a footprint that is not read whole
-([footprints by name](#footprints-by-name)), and a footprint file that is
+([footprints by name](#footprints-by-name)), a footprint by name whose
+pads of two pins meet ([leads on a pitch](#leads-on-a-pitch)), and a footprint file that is
 not there, cannot be read, or holds what a board of this version does not
 ([footprints from KiCad files](#footprints-from-kicad-files)), and of a
 pour, a net that is not a net of the board, a value of its own that the
@@ -541,13 +557,16 @@ diode, of the two pads).
 | `sod323` | 0.6 × 0.45 | 2.1 | | the same | Diodes SOD323 0.59 × 0.45 at 2.11 (onsemi 477 0.63 × 0.83 at 2.23; NXP SOD323 0.6 × 0.6 at 2.2) | the library's |
 | `dip8` | holes of 0.8 in round pads of 1.6, the pad of pin 1 square | 7.62 | 2.54 | the same | pitch and rows: TI P (R-PDIP-T8) and Microchip C04-018. Hole and pad: no drawing of the plastic package gives them; TI JG0008A, the ceramic package of the same pitch and rows, has holes of 1.0 in pads of 1.6, and the leads of the plastic one are up to 0.53 by 0.25 (TI) and 0.56 by 0.38 (Microchip) | the library's; hole and pad not verified |
 | `pinrow4` and every `pinrow` | holes of 1.0 in round pads of 1.5, the pad of pin 1 square | | 2.54 | the same | hole: Harwin M20-999 1.02 ± 0.05; Samtec HTSW 1.02; for posts 0.64 square. No drawing gives a pad | the library's; the pad not verified |
+| `to220` | holes of 1.1 in round pads of 1.9 | | 2.54 | holes of 1.0 at a pitch of 2.6 | JEDEC TO-220AB, its leads 2.54 apart (0.100 in) as the makers' drawings give them; the common footprint of the outline standing, after Vishay's drawing 66542 of the package: holes of 1.1 in pads of 1.905 by 2 at 2.54 (D191) | BaseHalf's |
+| `ssop14`, `ssop16`, `ssop20`, `ssop24`, `ssop28` | 1.9 × 0.4 | 7.0 | 0.65 | 1.1 × 0.51 at 4.1, pitch 1.27 | JEDEC MO-150, the SSOP of a body 5.3 mm wide, by the common footprints of its variations AB, AE, AG, and AH (bodies of 5.3 by 6.2, 7.2, 8.2, and 10.2 mm for 14, 20, 24, and 28 pins), the same pads at each count; Microchip's land pattern of its SS package of 20 and 28 pins, 1.75 × 0.45 at 7.2, is within 0.2 mm of it (D191) | BaseHalf's, by the common footprints of the outline |
 
 - **Not held against anything:** every other family and every other count
   of pins. `soic` and `tssop` of another count than the table's have the
-  library's sizes (`tssop24` has a pitch of 0.5), and so have `ssop`,
-  `vssop`, `sop8`, `qfn`, `qfp`, whose outlines of one count differ in their
-  leads, and the rest; so has a TQFP or an LQFP of a count the table does
-  not name.
+  library's sizes (`tssop24` has a pitch of 0.5), and so have `ssop` of
+  other counts than the table's, `vssop`, `sop8`, `qfn`, `qfp`, whose
+  outlines of one count differ in their leads, and the rest; so has a TQFP
+  or an LQFP of a count the table does not name. Their pitches were held
+  against their outlines (D191, [leads on a pitch](#leads-on-a-pitch)).
 - **A wide SOIC** is `ms013` for 16 pins. For another count it is written
   with its sizes: in `soic`, `w` is the distance between the outer ends of
   the two rows of pads, `pl` the length of a pad along the lead, `pw` its
@@ -569,8 +588,18 @@ diode, of the two pads).
   `_w10.05mm_p0.8mm_pl1.475mm_pw0.55mm`, `lqfp48` as `_w7.05mm_pl1.475mm`,
   `lqfp100` as `_w14.05mm_pl1.475mm`, and `tqfp` alone, which the library
   reads as 64 pins with pads 0.25 mm square, as `_p0.5mm_pl1.475mm_pw0.3mm`,
-  the pads of `tqfp64`. The library can say each of these patterns
-  exactly, so none is written as pads of BaseHalf's own. The numbers of
+  the pads of `tqfp64`; `to220` as `_w12.7mm_id1.1mm` and `ssop14`,
+  `ssop16`, `ssop20`, `ssop24`, and `ssop28` as
+  `_p0.65mm_w6.8mm_pl1.9mm_pw0.4mm` (D191). The library sets the pitch of
+  `to220` from `w`, the width of the body it prints, and not from `p`, which
+  it reads and passes over: 0.4 of `w` over the gaps between the pins, and
+  at least 2.5, so `w12.7mm` gives 2.54 and `to220_p2.54mm` is a piece that
+  changes nothing. A `to220` with a count of its own (`to220_5`) keeps the
+  library's sizes: no JEDEC outline of five leads in a row has them 2.54
+  apart, and such a part is written as its maker's pads. In `ssop`, the
+  middles of the two rows are `w + 0.2` apart. The library can say each of
+  these patterns exactly, so none is written as pads of BaseHalf's own. The
+  numbers of
   every `msop` and every `son` are put right after the library made the
   pads: the right row is counted from its bottom, so that the last pin is
   beside pin 1; a pad that is in neither row, as one under the package,
@@ -647,6 +676,71 @@ of `son`, and the headers of two rows (D175):
   C04-074B, and at a pitch of 0.5 mm leads of 0.17 to 0.27 mm, a width
   that was not read here; the equations give each of their pads to the
   thousandth.
+
+#### Leads on a pitch
+
+A part's leads stand at the pitch of its outline, and a footprint whose
+pads are another pitch does not take the part: the leads of a TO-220 are
+2.54 mm apart, and pads 2.6 apart bend them, or do not take them. So every
+family of the library whose pads lie at a pitch was held, at its plain name
+and at the counts of the table above, against the outline it is named for:
+its JEDEC outline or its maker's drawing, as the author knows them and as
+the footprints of an open library of the outlines have them, read on the
+machine and not kept (D191). The pitch is the distance between the middles of two
+leads that stand next to each other in a row. Changed, in the table above:
+`to220`, from 2.6 to 2.54 with holes of 1.1 in place of 1.0, and `ssop` of
+14 to 28 pins, from the 1.27 of a SOIC to the 0.65 of MO-150 with the pads
+of its pattern. Refused, below: `lcc`, `lga`, and `smdpads` at their plain
+sizes. Kept, each the pitch of its outline:
+
+| Family | Pitch | The outline |
+| --- | --- | --- |
+| `dip` | 2.54, rows 7.62 apart | JEDEC MS-001, the plastic DIP of 0.100 in |
+| `pinrow`, `headermodule`, `breakoutheaders`, `smdpinheader`, `stampboard`, `stampreceiver` | 2.54 | headers of 0.100 in |
+| `jst`; `_sh`, `_zh`, `_xh` | 2.0; 1.0, 1.5, 2.5 | JST's PH, SH, ZH, and XH series |
+| `to220f` | 2.54 | TO-220F, the full pack of the TO-220, standing |
+| `to92`, `to92l`; `to92s` | 1.27 between leads next to each other, the middle one 1.27 back; 1.27 in a row | JEDEC TO-92 (TO-226AA, NXP's SOT54), TO-92L, and TO-92S |
+| `to252`, `dpak` | 2.29 | JEDEC TO-252, 2.28 (0.090 in); the 0.01 is less than the 0.1 mm of the table's rule |
+| `to263`, `d2pak` | 2.54 | JEDEC TO-263 |
+| `sot23`, `sot23_5`, `sot25`, `sot6`, `sot23w`, `sot457` | 0.95 | JEDEC TO-236 and MO-178; SC-74 |
+| `sot223` | 2.3 | JEDEC TO-261 |
+| `sot89` | 1.5 | JEDEC TO-243 |
+| `sot143` | 1.9, and 1.7 from the wide pin 1 | NXP SOT143B |
+| `sot323`, `sot343`, `sot363` | 0.65; 1.3 between the leads of a side of `sot343` | SC-70, of four leads in SOT-343 |
+| `sot563`, `sot886`, `sot963`; `sot723` | 0.5, 0.5, 0.35; 0.8 between the two leads of its side | the makers' drawings that the common footprints of them cite (Toshiba's of the SOT-723) |
+| `soic`, `sop8`, `ms012`, `ms013` | 1.27 | JEDEC MS-012 and MS-013 |
+| `ssop` of 8 pins | 1.27 | Fujitsu's SSOP of 8 pins, 3.9 by 5.05 mm; its pads were not held |
+| `tssop`, `msop8`, `vssop` | 0.65 | JEDEC MO-153 and MO-187; TI's VSSOP (DGK) of 8 pins |
+| `msop10`, `son`, `wson`, `qfn`, `quad`, `mlp`, `tqfp`, `lqfp`, `qfp`, `dfn`, `bga`, `fpc` | as their names give it (0.5, 0.8, 1.27) | the table above, and the pitch of each outline the name gives |
+| `crystal4` | 2.2 by 1.7 | the crystal of 3.2 by 2.5 mm with four pads |
+| `led5050` | 1.7 | the RGB light of 5 by 5 mm with six pads |
+| `usba`, `usbmicro`, `usbcmidmount` | 2.5, 2.0, 2.5; 0.65; 0.5 | the USB receptacles of standard A, micro-B, and C |
+| `hc49` | 4.88 | HC-49/U, 0.192 in |
+| `pushbutton` | 6.5 by 4.5 | the tactile switch of 6 mm, as Omron's B3F |
+| `axial` | 2.54, the resistor standing | the resistor of DIN 0207 standing, its body 6.3 by 2.5 mm; a resistor lying flat is `axial_p10.16mm` |
+| `radial`, `electrolytic` | 5.0; 7.5 for its can of 10.5 | a can of 10 mm at 7.5; a can's pitch is its maker's, given with `p` and `d` |
+
+Not verified, since their makers' drawings differ: `potentiometer` (10
+between the outer pins, the wiper 4 to their side), `rj45` (1.02 in two
+rows 1.78 apart, where an Amphenol jack has 1.27 in rows 2.54
+apart), `smdpushbutton`, and `smdslideswitch`: such a part is written as its
+maker's pads or file.
+
+- **Pads of two pins that meet.** A footprint by name whose pads of two
+  different pins overlap or touch is refused as one the library does not
+  have, in words that name the two pins and say what to give: "The
+  footprint "lcc20" cannot be used: its pads of the pins 1 and 2 meet,
+  which joins the two pins in copper that no net can tell apart. Give the
+  part's pads from its data sheet as { "pads": [...] }, or sizes that part
+  them." The first two pins in the order of the pads are named. The check
+  does not hold two pads of one footprint against each other (they are
+  where their footprint puts them), so such pads would join two nets with
+  no finding. At their plain sizes the
+  library's `lcc` lays pads 0.6 mm wide at a pitch of 0.5, where no JEDEC
+  chip carrier is (MS-004 is 1.27); its `lga14` lays the corner pads of
+  two sides on each other; and `smdpads` lays pads 1 mm wide at a pitch of
+  1. A pad is held as the shape the check holds it as
+  ([building](#building)).
 
 ### Footprints from KiCad files
 
@@ -917,7 +1011,10 @@ report says of the board beyond that does not change `ok`.
 - `routing` is there only for a board whose copper was not drawn to the
   end, and says why: the time, or a failure of the router that names no
   net. Such a board is not `ok`. A net without a path is a finding of
-  `routed`, and the other nets are drawn (D188).
+  `routed`, and the other nets are drawn (D188), and so is a route the
+  router refuses before it routes, which until D191 left the whole board
+  without copper and said why in `routing` with the router's own names of
+  pads.
 - A box is `[x1, y1, x2, y2]`, its least and its greatest `x` and `y`, in
   millimetres to the thousandth. `box` is the box around the board's
   outline.
@@ -1002,6 +1099,39 @@ failed. (Decided 2026-11-30, D188.)
   copper, and the other nets of its turn are drawn without it: the router
   says so after it has moved the ways of the other nets to make room, and
   alone, among their copper kept as it is, the net would have less room.
+- **A route the router refuses** (D191). The router joins a net by routes,
+  each between two of its pads: a net of n pads by n − 1 of them. Before it
+  routes, it holds each route to what the copper around its two ends leaves
+  it (its own check of what each route can reach, which it calls a
+  precheck), and while it routes it may find no way for one; either way it
+  stops, draws nothing of any net, and names the routes it refused, each by
+  the two pads it was given to join. The engine reads from what it says
+  each route and its two pads, and asks again without what it refused, so
+  that a refused route refuses that route alone and every other net is
+  drawn:
+  - A route of a net of two pads is the net: the net is left out of its
+    turn, and has no copper.
+  - Of a net of more pads the route alone is left out: one of its two pads
+    is left out of the net, and the router joins the rest. The pad left out
+    is the one the router cannot reach. The engine first leaves out the pad
+    with less room around it, the one whose nearest pad of another net or
+    of no net is nearer, by the gap between the boxes around the copper of
+    the two (the first the router names, of two with as much). Where the
+    router then refuses a route of the same net from the other pad of the
+    route, that one is the pad it cannot reach: the first comes back into
+    the net, and the other is left out. A pad left out stays out for the
+    rest of its net's turn, when the net is drawn again too. Where two pads
+    of the net are left and the router refuses the route between them, and
+    that is not the route from the other pad that brings the first back,
+    the rest of the net is left out as a net of two pads is.
+  - A drawing whose router refuses a route takes another run of the router,
+    within the time routing is given ([limits](#limits)).
+  - A net that the router refuses while it is drawn again, for copper that
+    broke a rule, is a net without a path as well (the printer's board of
+    D191: `E_DIR`, from `PK7` of the ATmega2560's TQFP, between a pin of
+    ground and another signal, came nearer the pins beside it than the
+    rules allow when it was drawn and when it was drawn again, and the
+    router refused it the third time).
 - **A finding of `routed`.** Each such net that the check finds not
   connected is a finding of its own, of the kind `routed`, before the
   findings of the check, and the board is not `ok`. It names the net, the
@@ -1024,7 +1154,10 @@ failed. (Decided 2026-11-30, D188.)
     Give it room around these pins: move the parts beside them apart, turn
     one, or widen the board, and check again." Its `at` is the pin that the
     check's finding of `connected` names, and its `parts` the parts of the
-    net's pins.
+    net's pins. For a route the router refused, the pins are the route's
+    two, by their parts' names (`U1.PK7` and `UE.DIR`), and for a pad left
+    out of a net of more pads its `at` is that pad and its `parts` the
+    route's (D191).
   - A net that asks a width of its own, wider than the board's `width`,
     is also told ", or give the net a smaller width than its 0.8 mm" before
     "and check again": a trace of its width may be what does not fit.
@@ -1032,6 +1165,11 @@ failed. (Decided 2026-11-30, D188.)
   not know why copper is missing, and says which pins are apart. A net
   that is connected all the same, by the copper of a pour, has no finding
   of `routed`.
+- **No names of the router's own.** The router names a pad by a name the
+  engine gave it, and no message of BaseHalf's has such a name: what is
+  said of a refused route names its pins, and a reason in `routing`, of a
+  router that gave up for a reason that names no net, has each pad the
+  router names written as its pin (D191).
 - **Time.** Every turn, and every time a net is drawn again, is within the
   time routing is given ([limits](#limits)); a board whose time runs out is
   reported as before, without copper.
@@ -2157,9 +2295,10 @@ world's card and in the world view
   `extensions/basehalf/board-worker-out/boardWorker.js` (124 KiB on
   2026-11-29, 137 KiB with the pours, 164 KiB with the currents of a run
   and `holeGap`, 168 KiB with the printed lines, 184 KiB with D173 and
-  D175, 193 KiB with D177, and 227 KiB with D188). It holds BaseHalf's
-  own part of the engine, the reader with the reader of KiCad footprint
-  files, the layout with the printed lines, the turns of the copper and the
+  D175, 193 KiB with D177, 227 KiB with D188, 283 KiB before D191, and
+  297 KiB with it). It holds BaseHalf's own part of the engine, the reader
+  with the reader of KiCad footprint files, the layout with the printed
+  lines, the turns of the copper and the
   hold of what the router gives (`basehalfBoardRouting.ts` and
   `basehalfBoardHold.ts`), how a pour is made, the fanout of a carried net,
   the check,
@@ -2222,6 +2361,24 @@ world's card and in the world view
   by the distance the engine says; copper drawn before is given as the
   fanout is, a via as a circle of its pad and a trace as a rectangle with
   its two round ends, grown by what the engine says.
+- What the module gives of a route the router refused (D191): each route
+  the router names when it stops, by its two pads, and how many more it
+  refused and did not name. The router says them in a sentence of its own:
+  before it routes, "Static reachability precheck failed: 1 route(s) have
+  no legal path under the current reservation and start-region rules
+  E_DIR (pad_81->pad_175)", naming five routes at most and how many more,
+  and while it routes, "No path for 26 (TRAP) after allowing movable
+  routes to be rerouted". A route is named by the name of its connection,
+  the net's name or the net's name and `_mst` and a number for a net of
+  more pads, and its two pads by the names the module gave them,
+  `pad_` and their place in the layout; where the sentence names a
+  connection and not its pads, the module takes them from the routes the
+  router made of the nets, which it keeps as `srjWithPointPairs`. The
+  engine's own code decides what is left out and asks again, so that it is
+  tested with a router that a test plays, as the turns are. Until D191 the
+  module took a net named in parentheses and left out the whole net, and a
+  precheck that named a route of a net in other words, or a net of more
+  pads by its route, left the board without copper.
 - What the engine asks of the router for `holeGap` (D169). The router has a
   rule of its own for the distance between the holes of two vias, which is
   0.1 mm when it is not given, and is given `holeGap` and 0.01 mm: on the
@@ -2507,6 +2664,32 @@ world's card and in the world view
     back, which took 35.5 s, takes a quarter of that or less, and its
     routing, which took 33.6 s, less than 15 s on a machine that other work
     keeps busy.
+49. The printer's board of D191 with its net `E_DIR` put back on `U1.PK7`
+    builds with copper: `E_DIR` is a finding of `routed` that names
+    `U1.PK7` and `UE.DIR`, every other net is drawn, the report has no
+    `routing`, and no message of it holds a name of the router's own
+    (`pad_`). The copper drawn leaves pad 81 of `U1.GND` in an island of
+    the bottom's pour that its traces cut off, which the check finds as
+    `connected`, as it finds any island; the board as its agent left it,
+    with `E_DIR` on `U1.PA1`, is ok.
+50. A route the router refuses, before it routes or while it routes: of a
+    net of two pads, the net is left out and the other nets of the turn are
+    drawn; of a net of more pads, its pad with less room is left out and the
+    rest of the net is drawn, and where the router then refuses a route from
+    the route's other pad, the first pad is back in the net and the other
+    is out, and where it refuses the route between the two pads left, the
+    rest of the net is left out; each is a finding of `routed` in D188's
+    words with the route's two pins, at the pad left out. A reason that
+    names no net names its pads as pins.
+51. `to220` has its three pads 2.54 mm apart, with holes of 1.1 mm, where
+    the library had 2.6 and 1.0, and `to220_p2.54mm` is a piece that changes
+    nothing; `ssop14`, `ssop16`, `ssop20`, `ssop24`, and `ssop28` have the
+    pads of the table, 0.65 mm apart; `ssop8` keeps the library's pads.
+52. `lcc20`, `lga14`, and `smdpads3` are refused, each in words that name
+    the two pins whose pads meet; the example of every other family that
+    `footprints` lists has no two pads of two pins that meet.
+53. `rules` without `copper` and `rise` have 0.035 and 10; either 0 or less
+    is an error of the file at its place.
 
 ## Verification
 
@@ -2983,6 +3166,20 @@ world's card and in the world view
   boards one `starved_thermal`, a pad of ground whose two spokes reach two
   islands of the pour of the top, which the board as left had before D188
   too.
+- Unit tests of the drawing of the copper with a router that a test plays
+  (D191): a route it refuses of a net of two pads, before it routes and
+  while it routes, which leaves that net out with its finding and draws the
+  others; of a net of three pads, the pad with less room left out and the
+  rest drawn; a refusal of the other pad of the route after it, which puts
+  the first back and leaves the other out, and of the route between the
+  two pads left, which leaves the rest out; and the reading of the router's
+  sentences, of the precheck's with several routes and "more", and of a
+  sentence that names a connection of a net of more pads, with no name of
+  the router's own in any message. Tests with the engine's libraries: the
+  printer's board of D191, copied into the tests' files, as its agent left
+  it and with `E_DIR` on `PK7` (criterion 49); the footprints of criteria 51
+  and 52, with the examples of every family; and the earlier trials' boards
+  and the tests' boards, as before.
 
 ## Unresolved
 
@@ -3056,9 +3253,20 @@ world's card and in the world view
   pins next to it, the net is a finding of `routed`. Whether a net may be
   narrower where it meets a pad, as boards are drawn by hand, would be a
   rule of its own.
-- Where the router stopped, for a net it found no path for: it does not
-  say, so the finding names all of the net's pins and places itself at one
-  of them.
+- Where the router stopped, for a net it found no path for: it says the
+  route it refused, by its two pads (D191), and not where between them its
+  search ended, so the finding names the route's two pins and places itself
+  at one of them. Which of a route's two pads it cannot reach is found by
+  asking again, a run of the router more each time, where the router's own
+  search could say it.
+- The pads of `ssop8`, which no outline of 8 pins at 1.27 mm was found to
+  have; the land pattern IPC-7351 gives MO-150 by its own document, which
+  was not read (the common footprints of the outline, and Microchip's land
+  pattern of its SS package, differ by up to 0.2 mm); and a pattern of
+  JEDEC's chip carriers (MS-004, at 1.27 mm) for `lcc`, which is refused at
+  the library's sizes.
+- The pad of pin 1 of `to220`, which the common footprints draw square and
+  the library round, and its pads round where theirs are 1.905 by 2 mm.
 - Two spokes of one pad that reach two islands of a pour: KiCad's check
   finds such a pad `starved_thermal`, one spoke to each island, where
   BaseHalf counts two spokes (a pad of ground of the conveyor's board, as

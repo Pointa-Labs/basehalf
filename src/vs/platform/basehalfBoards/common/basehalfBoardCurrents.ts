@@ -10,6 +10,8 @@ import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve } from './basehalfBoardDi
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
 import { IBaseHalfBoardWinding, baseHalfBoardWindingAfter, baseHalfBoardWindings, baseHalfBoardWound } from './basehalfBoardWinding.js';
 import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
+import { BaseHalfBoardMosfetHeat, IBaseHalfBoardMosfetFigures, IBaseHalfBoardMosfetMoment } from './basehalfBoardMosfetHeat.js';
+import { BaseHalfBoardCopperHold, IBaseHalfBoardCopperAt, IBaseHalfBoardPinCurrent } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_REGULATOR_INPUT_VOLTS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 
 /**
@@ -42,6 +44,8 @@ export interface IBaseHalfBoardRunPinCurrent {
 export interface IBaseHalfBoardRunPartCurrent {
 	readonly amps: number;
 	readonly watts?: number;
+	/** The temperature of a MOSFET's junction in the state of its most heat, in degrees Celsius (D191). */
+	readonly junction?: number;
 	readonly at?: number;
 	readonly pins?: Readonly<Record<string, IBaseHalfBoardRunPinCurrent>>;
 	readonly note?: string;
@@ -137,6 +141,8 @@ interface IState {
 	readonly drawn?: ReadonlyMap<string, number>;
 	/** Each regulator that its enable holds off in it, with its enable's pin and voltage over its ground, and the voltage from which it gives (D187). */
 	readonly enableOff?: ReadonlyMap<string, IEnableOff>;
+	/** What each MOSFET does in it, whose heat is followed from state to state (D191). */
+	readonly mosfets?: readonly IBaseHalfBoardMosfetMoment[];
 }
 
 interface IEnableOff {
@@ -293,12 +299,22 @@ export class BaseHalfBoardCurrents {
 	/** What each winding carried since its motor was last followed, in ampere-seconds, and from when: its mean current turns the motor (D187). */
 	private readonly windingSum = new Map<string, number>();
 	private sumFrom = 0;
+	/** The heat of the MOSFETs, from state to state: their conduction and their switching, held to their junctions (D191). */
+	private readonly mosfetHeat: BaseHalfBoardMosfetHeat | undefined;
+	/** The copper of each net held at each of its pins to the most current the pin puts into it or takes from it (D191). */
+	private readonly copperHold: BaseHalfBoardCopperHold | undefined;
+	/** The pin of each part on each net, as a finding names it, by the part and the net. */
+	private readonly pinOn = new Map<string, string>();
 
 	constructor(
 		private readonly circuit: IBaseHalfBoardCircuit,
 		private readonly electrical: IBaseHalfBoardElectrical,
-		/** The microcontroller; the clocks whose edges change no current; and the air around the board, 25 degrees Celsius unless given. Whether the chip has power is a state's (D187). */
-		private readonly setup: { readonly chip: IBaseHalfBoardCircuitPart | undefined; readonly quiet: ReadonlySet<string>; readonly ambient?: number }
+		/**
+		 * The microcontroller; the clocks whose edges change no current; the air around the board, 25 degrees Celsius unless
+		 * given; and the copper of the board's nets at their pins, by which each net's copper is held to its current (D191).
+		 * Whether the chip has power is a state's (D187).
+		 */
+		private readonly setup: { readonly chip: IBaseHalfBoardCircuitPart | undefined; readonly quiet: ReadonlySet<string>; readonly ambient?: number; readonly copper?: IBaseHalfBoardCopperAt }
 	) {
 		this.ambient = setup.ambient ?? BASEHALF_BOARD_AMBIENT;
 		this.worked = electrical.unknown.length === 0;
@@ -428,6 +444,25 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		this.charge = this.supplies.map(() => 0);
+		// A MOSFET's heat is followed where its figures are known (D191).
+		const mosfetFigures = new Map<string, IBaseHalfBoardMosfetFigures>();
+		for (const { part, ohms } of actuated.mosfets) {
+			const heat = electrical.parts.get(part.name);
+			if (heat?.is === 'mosfet') {
+				mosfetFigures.set(part.name, { ohms, thermal: heat.thermal, junction: heat.junction, package: heat.package, switching: heat.switching });
+			}
+		}
+		this.mosfetHeat = mosfetFigures.size > 0 ? new BaseHalfBoardMosfetHeat(mosfetFigures, this.ambient) : undefined;
+		// Each part's pin on each net, the first the part names there, by which a current into the net is said at its pin.
+		this.copperHold = setup.copper ? new BaseHalfBoardCopperHold(setup.copper) : undefined;
+		for (const part of circuit.parts) {
+			for (const [pin, node] of part.nodes) {
+				const key = `${part.name}\u0000${node}`;
+				if (!this.pinOn.has(key)) {
+					this.pinOn.set(key, `${part.name}.${pin}`);
+				}
+			}
+		}
 		// The voltage of every node is kept with its state: what the run says of a net that both levels reach is by it (D187).
 		for (const node of this.onNode.keys()) {
 			this.kept.add(node);
@@ -506,6 +541,10 @@ export class BaseHalfBoardCurrents {
 		this.current = state;
 		this.since = at;
 		this.windingAt = at;
+		// The heat of each MOSFET in this state, and a switch since the state before (D191).
+		if (this.mosfetHeat && state.mosfets) {
+			this.mosfetHeat.enter(at, state.mosfets, (part, message) => this.find(findings, 'over rating', part, [], message), natural && !state.fought);
+		}
 		// A regulator that its enable holds off in this state gives nothing while the run is in it (D187).
 		for (const [part, entry] of this.heldOff) {
 			const last = entry.spans[entry.spans.length - 1];
@@ -957,10 +996,16 @@ export class BaseHalfBoardCurrents {
 				drawn.set(tag.part, Math.abs(solution.amps[index]));
 			}
 		});
+		// What each MOSFET does in it: whether it conducts, its current, and the voltage across it (D191).
+		const mosfetMoments: IBaseHalfBoardMosfetMoment[] = this.mosfetHeat ? mosfets.map(({ part }) => {
+			const index = placed.findIndex(each => each.tag.role === 'mosfet' && each.tag.part === part.name);
+			const drain = volt(nodeOf(part, 'D')), source = volt(nodeOf(part, 'S'));
+			return { part: part.name, on: index >= 0, amps: index >= 0 ? Math.abs(solution.amps[index]) : 0, volts: drain !== undefined && source !== undefined ? drain - source : undefined };
+		}) : [];
 		const kept: IState = {
 			supplies: supplied, volts, lit, ...motors.size > 0 ? { motors } : {}, ...heaters.size > 0 ? { heaters } : {},
 			placed, amps: solution.amps, modes: solution.modes, fought, conducting, ...windings ? { windings } : {}, ...drawn.size > 0 ? { drawn } : {},
-			...enableOff.size > 0 ? { enableOff } : {}
+			...enableOff.size > 0 ? { enableOff } : {}, ...mosfetMoments.length > 0 ? { mosfets: mosfetMoments } : {}
 		};
 		if (!windings) {
 			this.record(kept, solution.amps, at, findings, false);
@@ -1105,6 +1150,66 @@ export class BaseHalfBoardCurrents {
 		}
 		if (!state.fought) {
 			this.rate(at, placed, currents, volt, carried, pinCarried, into, findings);
+			this.holdCopper(placed, currents, state.modes!, findings);
+		}
+	}
+
+	/**
+	 * Holds the copper of each net at each pin to the current the pin puts
+	 * into it or takes from it at this moment (D191): what each part's
+	 * elements give each of its nets, as the solve has them.
+	 */
+	private holdCopper(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], currents: readonly number[], modes: readonly BaseHalfBoardDcMode[], findings: IBaseHalfBoardCurrentsFinding[]): void {
+		const hold = this.copperHold;
+		if (!hold) {
+			return;
+		}
+		const into = new Map<string, number>();
+		const add = (part: string, node: string, amps: number) => {
+			if (node !== BASEHALF_BOARD_GROUND && !node.startsWith('~') && amps !== 0) {
+				const key = `${part}\u0000${node}`;
+				into.set(key, (into.get(key) ?? 0) + amps);
+			}
+		};
+		placed.forEach(({ element, tag }, index) => {
+			const amps = currents[index];
+			switch (element.is) {
+				case 'resistor':
+					add(tag.part, element.a, -amps);
+					add(tag.part, element.b, amps);
+					break;
+				case 'source':
+					add(tag.part, element.plus, amps);
+					add(tag.part, element.minus, -amps);
+					break;
+				case 'light':
+					add(tag.part, element.a, -amps);
+					add(tag.part, element.k, amps);
+					break;
+				case 'regulator': {
+					// What it gives comes in at its input; while it gives, its own current flows from its input to its ground.
+					const own = modes[index] !== 'off' ? element.quiescent : 0;
+					add(tag.part, element.vout, amps);
+					add(tag.part, element.vin, -(amps + own));
+					add(tag.part, element.gnd, own);
+					break;
+				}
+			}
+		});
+		// Each net with the currents of its pins at this moment, held at once: a net is found at its narrowest pin.
+		const byNet = new Map<string, IBaseHalfBoardPinCurrent[]>();
+		for (const [key, amps] of into) {
+			const split = key.indexOf('\u0000');
+			const part = key.slice(0, split), node = key.slice(split + 1);
+			const pins = byNet.get(node) ?? [];
+			byNet.set(node, pins);
+			pins.push({ part, pin: this.pinOn.get(key) ?? `${part}.${node}`, amps: Math.abs(amps) });
+		}
+		for (const [net, pins] of byNet) {
+			const found = hold.carry(net, pins);
+			if (found) {
+				this.find(findings, 'over rating', found.pin, [found.pin], found.message);
+			}
 		}
 	}
 
@@ -1428,18 +1533,33 @@ export class BaseHalfBoardCurrents {
 			if (off && off.spans.length > 0) {
 				notes.push(heldOffNote(off.why, off.since, off.spans, ran));
 			}
+			// A MOSFET's heat: the most it had in a state, and its junction then (D191).
+			const mosfet = part.model.is === 'mosfet' ? this.mosfetHeat?.report(part.name) : undefined;
+			if (mosfet?.note) {
+				notes.push(mosfet.note);
+			}
 			parts[part.name] = {
 				amps: figure(most.amps),
 				...heats && most.watts !== undefined && most.amps > 0 ? { watts: figure(most.watts) } : {},
+				...mosfet ? { watts: mosfet.watts, ...mosfet.junction !== undefined ? { junction: mosfet.junction } : {} } : {},
 				...most.at !== undefined ? { at: seconds(most.at) } : {},
 				...Object.keys(pins).length > 0 ? { pins } : {},
 				...notes.length > 0 ? { note: notes.join(' ') } : {}
 			};
 		}
 		const unworked = seconds(this.unworkedTime);
+		const said: string[] = [];
+		if (unworked > 0) {
+			said.push(`For ${unworked} s of the run the circuit was in states whose currents are not worked out, and they are left out of the averages.`);
+		}
+		// The pins of nets with pours whose copper was not measured, for want of the board's copper (D191).
+		const unmeasured = this.copperHold?.notMeasured() ?? [];
+		if (unmeasured.length > 0) {
+			said.push(`The copper of a net with a pour at ${listed(unmeasured)} was not measured against ${unmeasured.length === 1 ? 'its' : 'their'} current: the board's copper was not drawn for the run.`);
+		}
 		return {
 			supplies, parts,
-			...unworked > 0 ? { note: `For ${unworked} s of the run the circuit was in states whose currents are not worked out, and they are left out of the averages.` } : {}
+			...said.length > 0 ? { note: said.join(' ') } : {}
 		};
 	}
 }

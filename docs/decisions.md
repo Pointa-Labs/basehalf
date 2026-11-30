@@ -10747,3 +10747,164 @@ before it says anything, as one that takes a display's commands, could not be re
   version of its text is set at the merge.
 - Not done here: what a trail lays, drawn by the width and the height of the filament; a body's temperature shown by its
   own range where it has no `most`; and a trail picked by a click.
+
+## D191 — A route the router refuses is refused alone, footprints keep the pitch of their outlines, and a run holds the copper of each net to its current and a MOSFET to its heat (NEW, 2026-11-30)
+
+**Decision.** Four changes, each where an agent's board was wrong or unheld:
+- A route the router refuses, before it routes (its precheck) or while it routes, is refused alone. The engine reads
+  each refused route and its two pads from what the router says, leaves out a net of two pads, or of a net of more pads
+  the pad with less room around it (and the other pad of the route instead where the router then refuses a route from
+  it), and asks the router again; every other net is drawn. Each is a finding of `routed` in D188's words with the
+  route's two pins by their parts' names, at the pad left out. No message holds a name of the router's own: its names
+  of pads are written as pins, of holes by their names.
+- Every family of the footprint library whose pads lie at a pitch was held against its standard outline. `to220` has
+  its leads 2.54 mm apart in holes of 1.1, where the library had 2.6 and 1.0, and `ssop14` to `ssop28` the pads of
+  JEDEC MO-150 at 0.65, where the library had a SOIC's 1.27. A footprint by name whose pads of two pins meet is refused
+  in words that name the two pins: `lcc`, `lga14`, and `smdpads3` at their plain sizes.
+- A run holds the copper of each net to the most current a pin of it carries: the width the curves of IPC-2221 give
+  for an outer layer, the board's `copper` (0.035 mm unless given), and its `rise` (10 °C unless given), against the
+  net's `width`, or, for a net with a pour at a pin whose current needs more than its least copper, the narrowest
+  cross-section of the built board's copper within 5 mm of the pin. Copper too narrow is `over rating` once for the
+  net, at the pin where it is narrowest for its current, with the width it needs.
+- A MOSFET's heat is its current squared times its `ohms` in each state and, where a wave switches it, half the
+  voltage it switches times its current times its `switching`, twice each period, at the rate of the wave. Its
+  junction is at the run's `ambient` and its heat times its package's resistance to the air (D168's table, or its
+  `watts`), held to its `junction` (150 °C unless given) as `over rating`, and the report gives each MOSFET's `watts`
+  and `junction`.
+
+[Boards, "Drawing the copper"](specs/boards.md#drawing-the-copper) and ["Leads on a pitch"](specs/boards.md#leads-on-a-pitch),
+and [running a board, "A MOSFET's heat"](specs/board-running.md#a-mosfets-heat) and ["The copper of a net and its
+current"](specs/board-running.md#the-copper-of-a-net-and-its-current) are the specification.
+
+**Why.** An agent built the board of a low-cost printer from the skill's text alone on 2026-11-30: 120 by 90 mm, an
+ATmega2560 in its TQFP of 100 pins, four A4988 carriers, a hot end of 40 W and a bed of 120 W on 12 V, each switched to
+ground by an IRLB8721 in a TO-220, a fan by an AO3400A, a regulator to 5 V, 58 nets, ground carried by the bottom's
+plane. Four things went wrong or went unsaid:
+- With its net `E_DIR` on `PK7`, a check of 26.1 s drew no copper at all: 55 findings of `connected`, and the only
+  sign of why was `routing`, in the router's own names of pads: "Static reachability precheck failed: 1 route(s) have
+  no legal path under the current reservation and start-region rules E_DIR (pad_81->pad_175)". The agent moved the
+  net to `PA1`. The router holds each route to what the copper around its two ends leaves it before it routes, and
+  stops with that sentence, naming five routes at most and how many more; D188 read only the router's sentence of a
+  net without a path while it routes, and a precheck's sentence left the board without copper. `PK7` is pad 82 of the
+  TQFP, between pad 81, of ground, and pad 83, `PK6`. The router ran eight times: its turn of 0.25 mm drew `E_DIR`
+  with 35 other nets, its copper broke a rule then and when it was drawn again twice, the third time it was drawn
+  again the precheck refused it, and all of the copper was dropped.
+- Its TO-220s had their pads 2.6 mm apart, where the leads of a TO-220 are 2.54 apart. The library sets the pitch of
+  `to220` from `w`, the width of the body it prints (0.4 of `w` over the gaps between the pins, at least 2.5), and
+  reads `p` and passes over it, so its default body of 13 mm gives 2.6 and nothing the file could say gave 2.54.
+- Nothing held its copper to its current: the bed's 9.9 A and the 13.3 A of ground at the supply's connector ran
+  through traces of 1.5 mm and the spokes of a plane.
+- Nothing said its MOSFETs' heat: the bed's IRLB8721 turns about 0.86 W into heat in a TO-220 without a heat sink.
+
+The owner leaves the professional details to the author; this decision and its reasons are the author's.
+
+**How the details were set.**
+- **Leaving out the route.** The router draws nothing when it refuses a route, so the engine has to ask it again
+  without it. A route of a net of two pads is the net. Of a net of more pads only one route is refused, so one pad is
+  left out and the rest of the net is drawn, which keeps the copper of every pin that has room and says the one that
+  has none. The router refuses a route where the copper around one end leaves it no way out, so the end with less room
+  is taken first: the pad whose nearest pad of another net or of none is nearer, by the gap between the boxes around
+  them. Where the router then refuses a route from the route's other pad, that pad is the one it cannot reach, and the
+  two change places. On the printer's board `E_DIR` is a net of two pads, so the net is left out, and with it left
+  out its turn has nothing more to draw.
+- **What the router says.** Its sentence is read for each route it names, by the name of the route's connection (the
+  net's name, or the net's name and `_mst` and a number for a route of a net of more pads) and its two pads, which the
+  engine names `pad_` and their place in the layout. A sentence of a route without its pads takes them from the routes
+  the router made of the nets, which it keeps in a field of its own. Every other sentence of a router that gives up is
+  said in `routing` as before, with each of the engine's names of a pad written as its pin.
+- **The pitches.** Each family with leads in a row was held against its outline, at its plain name and at the counts
+  of the table of standard patterns: JEDEC's outlines and the makers' drawings as the author knows them, and the
+  footprints of an open library of the outlines, read on the machine and not kept. Changed: `to220` (by `w12.7mm` and
+  `id1.1mm`, the body of 12.7 mm giving 2.54) and `ssop14` to `ssop28` (MO-150, pads of 1.9 by 0.4 on rows 7.0 apart,
+  the same at each count, within 0.2 mm of Microchip's land pattern of its SS package). Kept: every other family, each
+  the pitch of its outline, in a table of the specification. Not verified, since their makers differ:
+  `potentiometer`, `rj45`, `smdpushbutton`, `smdslideswitch`. `ssop8` keeps the library's 1.27: the one SSOP of 8 pins
+  at that pitch was read, and no pads were held against it.
+- **Pads that meet.** A footprint whose pads of two pins overlap or touch joins two nets in copper, and the check does
+  not hold two pads of one footprint against each other, so the engine refuses the name, as it refuses one the library
+  does not have. At their plain sizes the library's `lcc` lays pads 0.6 mm wide at a pitch of 0.5, its `lga14` lays the
+  corner pads of two sides on each other, and `smdpads` lays pads 1 mm wide at a pitch of 1.
+- **IPC-2221's curves.** Its chart of the current a conductor carries against its cross-section for a rise in its
+  temperature is the rule boards are laid out by, and its curves are known by one equation, I = k × ΔT^0.44 ×
+  A^0.725, A in square mils, k 0.048 for an outer layer and 0.024 for an inner one. A board of BaseHalf has two layers,
+  both outer. IPC's own document was not read. IPC-2152, which replaced the chart in 2009, was not taken: its curves
+  depend on the board's thickness, the planes in it, and the copper around a trace, which a board file does not say.
+- **The defaults.** `copper` 0.035 mm, the 1 oz a factory makes a board with unless 2 oz is ordered; `rise` 10 °C, the
+  rise boards are commonly laid out for. Then 0.875 A needs 0.25 mm, 1 A 0.30, 3.33 A 1.58, and 10 A 7.19.
+- **The current at a pin.** At each state of the run, the current each pin of a part with a model puts into its net or
+  takes from it. The most of a net's pins is the most its copper carries next to a pin, so a net is held once, at the
+  pin where its copper is narrowest for its current, with the other pins that are measured and too narrow in the same
+  finding. A net without a pour is as wide as its `width` at every pin: D188 draws every trace of a net at its width.
+- **The copper of a net with a pour.** A pour carries current beside the traces as far as its copper lies there, so a
+  pin whose current needs more than the narrower of the net's `width` and its pours' `width` is measured on the copper
+  the check holds: the cut of least length that parts the pin's pads from the net's other pads and from the copper
+  beyond 5 mm of them, on a grid of 0.05 mm, both sides joined at vias and at the holes of pads, each step to its eight
+  neighbours weighed so that a cut's cost is its length, exactly along the grid and at 45 degrees, as the router draws,
+  and up to 8.2% more at the angles between, less up to a step at the copper's edges; worked out as a flow of most
+  value. Within 5 mm a pin's current is still in the copper beside it, as at the neck of a pad between pins of other
+  nets; beyond, the current of a pin of many spreads over the net. The run builds the board for it, once, at the first
+  such pin, in the command; a world's run does not, and says that such pins were not measured.
+- **A MOSFET's heat.** Its conduction in a state, and the energy of its switches counted at each turn-on, which ends a
+  period of its wave. A state's heat is held as if it lasted, at the rate of the wave as if it conducted all of the
+  period: a junction follows the mean of a wave much faster than itself, and a state that lasts heats it the most. Its
+  `switching` is 0.1 µs unless given, the order of a small logic-level MOSFET's drain switched from a pin through some
+  100 ohms, for which no data sheet was read. Its `junction` is 150 °C unless given, the most of the common silicon
+  MOSFETs' data sheets; the IRLB8721 is rated for 175. Its package's resistance to the air is D168's table (`to220` 62.5 °C/W,
+  `sot23` 330, `dpak` 80, `d2pak` 50, `sot223` 100, `sot89` 160), or, with `watts`, the most power its data sheet lets
+  it take with 25 °C around it, which makes the resistance `junction` less 25 over `watts`.
+
+**Considered.**
+- Leaving out the whole net of a refused route of a net of more pads, as D188 did for a net without a path. Its other
+  pins would have no copper where they have room, and the finding would not say which pin had none.
+- Asking the router again with the same route. Its precheck proves that no path keeps its rules; the same rules give
+  the same answer.
+- IPC-2152's curves, above. Measuring every net on the drawn copper: a net without a pour is as wide as its `width`,
+  and every run would build its board, which takes the routing's time.
+- A junction that warms over time by its package's transient resistance: the curve is in each data sheet and not in a
+  file, and the steady state errs toward a hotter junction, which a design keeps within anyway.
+- Giving `to220` its pitch by its `p` piece, which the library passes over.
+
+**Consequences.** Measured on 2026-11-30 on one machine that other sessions kept busy:
+- The printer's board with `E_DIR` on `PK7`: before, no copper, 55 findings of `connected`, and the router's sentence
+  in `routing`, in 26.1 s; now 54 vias and 1968.987 mm of copper, `E_DIR` a finding of `routed` between `U1.PK7` and
+  `UE.DIR` at [25.65, 15.11], and a finding of `connected` of ground, whose pad 81 of `U1` the copper drawn leaves in an
+  island of the bottom's plane that its traces cut off, in 30.0 to 31.8 s, and no name of the router's own anywhere.
+- The board as its agent left it, `E_DIR` on `PA1` and its TO-220s now at 2.54 with holes of 1.1: `ok`, 54 vias and
+  2014.325 mm of copper, in 18.6 to 19.0 s (its agent's last check of it was `ok` in 18 s).
+- A run of it for 0.05 s whose firmware switches both heaters on, in 19.6 to 20.4 s, of which the build is 18.9 s
+  (11.4 s routing) and the six measures of copper 1.3 s (14 to 728 ms each): `HE_SW` at `QHE.D` carries 3.33 A, which
+  needs 1.58 mm, on traces of 1.2; `V12` at `J1.V12` 3.35 A, which needs 1.59, on 1.5; the bed's 9.93 A needs 7.12 mm,
+  where `BED_SW` has 1.47 at `JBED.2` and `QBED.D` (its pour of the top in two islands, its trace of the bottom
+  between them), `VBED` 4.52 at `JBED.1` and `J1.VBED`, and ground 3.03 at `QBED.S`, the spokes of the plane, and 9.79
+  at `J1.GND` for 13.3 A, which needs 10.6; and its regulator's input as before. `QBED` turns 0.858 W into heat, its
+  junction at 78.6 °C, and `QHE` 0.0962 W at 31 °C: by hand 12 / 1.2087 = 9.928 A, 9.928² × 0.0087 = 0.858 W, and
+  25 + 0.858 × 62.5 = 78.6 °C.
+- KiCad 10.0.7's check of the KiCad board of the board as left, as BaseHalf writes it now and as the trial wrote it:
+  the same findings in each, 113 and 112 of `hole_clearance`, one of `clearance` between the pours of `BED_SW` and
+  ground at 0.499999 mm, 9 of `silk_overlap`, and no unconnected item. The `hole_clearance` are vias' holes 0.36 to
+  0.49 mm from copper of other nets: the KiCad board's `min_hole_clearance` is the board's `edge`, 0.5 on this board,
+  and KiCad holds every hole to it, where BaseHalf holds `edge` against holes without copper and a via by its pad.
+  That is as it was before this decision and is left open. With `E_DIR` on `PK7`, two unconnected items, the net and
+  the island.
+- The boards of the earlier trials (the blinkers, the bar, the night lights, the sensor, and the conveyor) are `ok`
+  with the copper they had (the sensor 25 vias and 461.159 mm, the conveyor 23 and 703.811 mm), and their runs have no
+  finding of this decision: no net of theirs carries more than its width, and the conveyor's AO3400A carries no current
+  in them.
+- The tests' boards whose nets carried more than their width were given the width: the conveyor of the world tests
+  (0.78 A on 0.2 mm, which needs 0.212) and of the window's worker (0.83 A) 0.3 mm; the printer of the trail tests,
+  its drivers' 2 A, 0.8 mm; the hot ends of the trail tests and of the tests of heat, their 3.3 A, 1.6 and 2 mm, and
+  their MOSFET of 0.05 ohms in a TO-220, where in a SOT-23 its 0.54 W put its junction at 203 °C; and the smoke's
+  conveyor, 0.3 mm, and its printer, both of whose heaters are on together: the supply's 15.3 A, 13 mm, the bed's
+  9.93 A, 7.2, the hot end's 1.6, and its two MOSFETs of 0.0087 ohms in TO-220s. The boards of the tests of currents
+  that carry 1 A on 0.2 mm have that finding.
+- The board worker's bundle is 303,960 bytes, where it was 289,383; the engine's bundle is 3,400,920 bytes and the
+  world worker's 194,470 after it.
+- A board file may have `copper` and `rise` in its `rules`, and a `mosfet` its `switching`, `junction`, and `watts`; a
+  file with any of them was an error before.
+- The skill says the rules of the copper, the pitch of the names with leads and the names refused, what a refused
+  route is and what to do, the copper of each net against its current, and a MOSFET's heat with the bed's figures; the
+  published copy follows it at version 22.
+- Not done here: the copper of a net with a pour in a world's run, which builds no board; a check of a via's barrel and
+  a pad's hole against their current; IPC's own documents and the IRLB8721's data sheet, which were not read here: its
+  0.0087 ohms are the trial's figure and its 175 °C the author's knowledge of the part, and a MOSFET's on-resistance is
+  higher with its gate at the board's 5 V than at the 10 V such a figure is commonly given for.

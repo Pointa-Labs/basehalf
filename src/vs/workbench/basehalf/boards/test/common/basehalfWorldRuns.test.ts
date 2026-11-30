@@ -99,6 +99,7 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 
 	/** The pads of a part written into the board file, one for each of its pins in a row. */
 	const pads = (count: number) => `{ "pads": [${Array.from({ length: count }, (_, index) => `{ "pin": ${index + 1}, "at": [${index * 1.27}, 0], "size": [0.6, 1.2] }`).join(', ')}] }`;
+	/** The conveyor's board, the nets of its motor's current of 0.83 A 0.3 mm wide (D191). */
 	const BOARD = `{
 		"board": 1,
 		"outline": { "rect": [70, 44] },
@@ -114,15 +115,15 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 			{ "name": "D1", "footprint": "0603", "at": [8, -16], "height": 0.6, "pins": { "K": 1, "A": 2 }, "model": "led" }
 		],
 		"nets": [
-			{ "name": "VM", "pins": ["J1.VM", "U2.VM"] },
+			{ "name": "VM", "pins": ["J1.VM", "U2.VM"], "width": 0.3 },
 			{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] },
-			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U2.GND", "J3.2", "J4.2", "D1.K"] },
+			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U2.GND", "J3.2", "J4.2", "D1.K"], "width": 0.3 },
 			{ "name": "START", "pins": ["U1.PD2", "J3.1"] },
 			{ "name": "END", "pins": ["U1.PD3", "J4.1"] },
 			{ "name": "IN1", "pins": ["U1.PD5", "U2.IN1"] },
 			{ "name": "IN2", "pins": ["U1.PD6", "U2.IN2"] },
-			{ "name": "MA", "pins": ["U2.OUT1", "J2.1"] },
-			{ "name": "MB", "pins": ["U2.OUT2", "J2.2"] },
+			{ "name": "MA", "pins": ["U2.OUT1", "J2.1"], "width": 0.3 },
+			{ "name": "MB", "pins": ["U2.OUT2", "J2.2"], "width": 0.3 },
 			{ "name": "LIGHT", "pins": ["U1.PB5", "R1.1"] },
 			{ "name": "LIGHT_A", "pins": ["R1.2", "D1.A"] }
 		]
