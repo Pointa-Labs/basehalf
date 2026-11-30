@@ -11938,3 +11938,73 @@ no test holds a law not kept.
 
 **Not done here**, in the specifications' Unresolved: the contact of convex pieces of a few millimetres; a gear pair through
 its teeth, and with it a rack, a toothed belt, and a nut on a screw; a gear taken from another file touching by its teeth.
+
+## D199 — Rapier works in millimetres, so convex pieces of a few millimetres touch where they are, and a gear pair keeps its ratio through its teeth (NEW, 2026-11-30)
+
+**Decision.**
+- **The solver's unit of length is the millimetre.** `extensions/basehalf/physics-engine-src/physicsEngine.ts`, the one
+  module that reaches Rapier, converts what the run gives it and what Rapier answers: lengths, places, speeds, and forces
+  times 1000, torques and inertias times a million, masses in kilograms as they are. The interface of `src/` stays in SI,
+  and the files and the report in millimetres and grams. Rapier's own `lengthUnit` is 1000, a metre in its millimetres, so
+  that what it scales by it is what it was in metres: the depth a contact is left at, the distance from which contacts are
+  foreseen, and how fast a contact pushes two shapes apart.
+- **Contact that does not sink is kept by hulls and convex pieces of a few millimetres** as by boxes, and a test holds it.
+- **A gear pair through its teeth in contact keeps its ratio and its phase**, at module 1 and 5 and at 60 and 600 rpm, and
+  a rack moves its pinion's pitch line; a test holds both. The torque that reaches the motor is not kept where the speed
+  ripples. No mesh law was added, and the skill keeps a transmission as a drive's `per` until the next round decides.
+- **D197's rules stand unchanged**: the substeps of a chain (by its swing in radians a substep) and of teeth (by the teeth
+  that pass in a step), and the share n / (n + 1) of a contact's impulses over a step, are numbers of no unit.
+[World physics, "Units and the step"](specs/world-physics.md#units-and-the-step) is the specification.
+
+**Why.** The rest of this decision and its reasons are the author's:
+- D198 found the contact of convex pieces of a few millimetres wrong, and that of boxes, and of hulls from 20 mm, right. A
+  tolerance of a fixed size in the solver's own unit gives that pattern, and running every length times 1000 tests it
+  without touching Rapier's source. The probe found it so, and the change is in one module, with nothing for a file to say.
+- Millimetres over centimetres, which were clean in the probe too: the millimetre is the unit of the files and the report,
+  and a tolerance of a fixed size in the solver's unit is a thousandth of its size in metres rather than a hundredth.
+  Single precision is relative, so a machine of a metre is held as finely in millimetres as in metres.
+- `lengthUnit` at 1000 keeps every length Rapier scales by it. It also bounds how fast a joint's end pushes back a shaft,
+  in radians a second, now a thousand times higher than in metres, where a lower bound let a servo's arm pass its end
+  (D195).
+
+**Probe**, on 2026-11-30 in Node 24, by the round's script: D198's cases through the physics bundle, with every length,
+gravity, and inertia times k and Rapier's `lengthUnit` k.
+
+| Case | Metres (k = 1, as before) | k = 100 | Millimetres (k = 1000) |
+| --- | --- | --- | --- |
+| Cubes of 3, 5, 8, 12, 16 mm as hulls, let go 0.001 mm over a hull cube, after 0.5 s | the cube of 3 mm fell through; the rest 0.0028 mm deep | all 0.0027 to 0.0028 mm deep | all 0.0027 to 0.0028 mm deep |
+| The same over a box | 3 and 8 mm fell through; 5 and 12 mm sank 0.63 and 1.34 mm and were thrown 0.38 and 1.88 mm sideways; 16 mm thrown 0.024 mm | all 0.0027 to 0.0028 mm deep, within 0.0007 mm sideways | the same |
+| Rays passing 0.01, 0.05, 0.1, 0.2, 0.3, 0.5 mm beside a plate of 1 by 2 by 10 mm as a hull | met it to 0.2 mm | met none | met it at 0.01 mm only |
+| Two teeth of module 1, 10 mm wide, their flanks parallel 0.02 and 0.005 mm in each other, and 0.003 to 0.3 mm apart | found 1.2 mm deep along (0, −1, 0) at every gap to 0.1 mm | 0.020 and 0.005 mm deep along the flanks' normal (0.98, 0.18, 0); none apart | the same |
+
+**Measured with the engine in millimetres**, over 60 s, D198's pair of 20 and 40 steel teeth on hinges, the pinion driven
+by a motor's line, the gear loaded by 0.1 N·m, so 0.05 N·m at the pinion, by D198's scripts:
+
+| Pair | Speed | Mean ratio | Ripple, RMS | Phase within | Teeth in each other, deepest | Motor's mean torque; with teeth of no friction | In metres (D198) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| module 1 | 60 rpm | 2.0000077 | 9.6% | 0.10° | 0.031 mm | 0.090 N·m; 0.084 | jammed |
+| module 1 | 600 rpm | 2.0000005 | 2.0% | 0.16° | 0.029 mm | 0.067 N·m; 0.056 | 7.8% slow, 629 teeth skipped |
+| module 5 | 60 rpm | 1.9999952 | 0.6% | 0.12° | 0.003 mm | 0.058 N·m; 0.052 | ripple 68%, 0.27 N·m |
+| module 5 | 600 rpm, a stall of 10 N·m | 2.0000013 | 1.2% | 0.10° | 0.021 mm | 2.5 N·m; 1.03 | ripple 38%, 5.6 N·m |
+
+A rack under the pinion at 60 rpm, loaded with 5 N, moved the pitch line within 7e-5 over 1.5 s and held its phase within
+0.02 mm, where in metres it slipped 3.5 teeth. The runs took 97, 102, 24, and 33 s, where in metres 92, 107, 24, and 26 s.
+
+**A limit measured again.** A cylinder that rolls on its side (D197) rolls by Rapier's contact of a cylinder, whose force
+acts behind its axis; measured both ways from its way at 0.1, 0.3, and 0.5 s, its excess over 2/3 g sin θ at 2, 5, 10, 20,
+and 30° is 22.3, 5.5, 0.3, −0.5, and −0.3% in metres and 20.7, 5.9, 1.2, 0.1, and 0.04% in millimetres. In millimetres a
+ball rolls within 0.09% of 5/7 g sin θ, and a ball and a cylinder slide within 0.01% of g (sin θ − μ cos θ).
+
+**Tests.**
+- New, `basehalfWorldPhysics.test.ts`: cubes of 3 to 16 mm as hulls, one on a block of its size and one on it, rest
+  within 0.01 and 0.02 mm, unthrown and unturned; in metres the cube of 3 mm fell 595 mm.
+- New, `basehalfWorldGears.test.ts`: the pair of module 1 at 600 rpm for 1 s and the rack at 60 rpm for 1.5 s keep their
+  ratio within 0.1% and slip less than half a tooth; in metres the pair turned at 0.915 of its ratio and slipped 94°.
+- Changed, `basehalfWorldLaws.test.ts`: the cylinder that rolls at 10°, 1.2% fast in millimetres against the law's 1%, is
+  replaced by one at 30°; at 20° it stays.
+
+**Not done here**, in the specification's Unresolved: where the teeth's contact takes power where the speed ripples (the
+motor giving 67% more than the load over the ratio at module 1 and 60 rpm, 21 times at module 5 and 600 rpm, with teeth
+of no friction); a gear with no axle placed in mesh, and one lifted out of mesh, not measured again; a ray that meets a
+shape it passes 0.01 mm outside; the skill's sentence that teeth do not hold their ratio, and whether a drawn pair takes
+the place of a drive's `per`.

@@ -377,7 +377,7 @@ suite('BaseHalfAgentSkill', () => {
 				'`z = 0` is the face of the part it goes in from', '`at` the `from` of its hole', 'weighs as steel', 'which is no interference', 'past the floor of its hole',
 				'{"fastener": "M3x10 ISO 4762"}',
 				// Gears and racks by their standard, and that their teeth do not yet hold a ratio in a run (D198).
-				'"gear": { "module": 1, "teeth": 20, "width": 10, "bore": 5 }', '"rack": { "module": 1', 'do not yet hold their ratio in a run',
+				'"gear": { "module": 1, "teeth": 20, "width": 10, "bore": 5 }', '"rack": { "module": 1', 'hold their ratio through their teeth in a run', 'a motor\'s current through drawn gears reads high',
 				// What a person sees of a world in its view, and the joint a parameter with a range is (D181).
 				'is a joint', '"open": { "value": 0, "range": [0, 110] }', 'moves a joint with its slider', 'Write', 'hide an object or see through it', 'a section', '`"vary": "open"`, the name alone']
 				.filter(word => !section.includes(word)),

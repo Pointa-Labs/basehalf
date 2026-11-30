@@ -17,9 +17,9 @@ import { loadBaseHalfWorldPhysics } from '../../node/basehalfWorldPhysicsLoader.
  * Spur gears and racks by their standard (docs/specs/worlds.md, "Gears",
  * D198): read by their figures, drawn with their involute teeth, built by
  * the kernel, and in a run a body with its mass that touches by its teeth
- * and falls without a joint. Whether a pair holds its ratio through its
- * teeth in contact was measured and is not yet kept (docs/specs/world-physics.md,
- * "The laws it keeps"), so no test here asks it.
+ * and falls without a joint. A pair, and a rack and its pinion, through
+ * their teeth in contact keep their ratio and their phase (D199;
+ * docs/specs/world-physics.md, "The laws it keeps").
  */
 suite('BaseHalf worlds: gears by their standard, and their bodies in a run (D198)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -94,5 +94,48 @@ suite('BaseHalf worlds: gears by their standard, and their bodies in a run (D198
 		physics.dispose();
 		assert.ok(Math.abs(start - place.centre[2] - 49.05) < 1, String(start - place.centre[2]));
 		assert.ok(place.turn.every(value => Math.abs(value) < 1e-6), JSON.stringify(place.turn));
+	});
+
+	test('through their teeth alone a pair of 20 and 40 teeth keeps its ratio and its phase, and a rack moves the pinion\'s pitch line (D199)', async () => {
+		// Steel gears of module 1 on hinges along y, 30 mm apart, the gear turned half its pitch so that a space faces the pinion's
+		// tooth, and loaded by its hinge's friction of 0.1 N·m; a rack of 100 teeth on a slide along x under the pinion, its pitch
+		// line at the pinion's pitch circle, loaded by 5 N. The pinion is driven by a motor's line of a stall torque of 1 N·m at its
+		// no-load speed. Past the first 0.2 s, the gear turns half the pinion's angle and the rack the pinion's pitch radius times
+		// its angle, each within 0.1%, and neither slips by half a tooth (4.5 degrees of the gear, 1.57 mm of the rack).
+		const pinion = (name: string, angle: string, at: readonly number[], teeth: number, rotate: readonly number[]) => ({ name, gear: { module: 1, teeth, width: 10, bore: 5 }, material: 'steel', rotate, at, turn: { around: 'y', at, angle } });
+		const floor = { name: 'floor', steps: [{ name: 'plate', do: 'box', from: [-60, -20, -5], to: [120, 30, 0] }] };
+		const measure = async (scene: 'pair' | 'rack', seconds: number, rpm: number) => {
+			const objects = scene === 'pair'
+				? [floor, pinion('pinion', 'a', [0, 0, 100], 20, [-90, 0, 0]), pinion('gear', 'b', [30, 0, 100], 40, [-90, 4.5, 0])]
+				: [floor, pinion('pinion', 'a', [0, 0, 100], 20, [-90, 0, 0]), { name: 'rack', rack: { module: 1, teeth: 100, width: 10, height: 10 }, material: 'steel', rotate: [90, 0, 0], at: [`-30 * ${Math.PI} + b`, 10, 90] }];
+			const parameters = scene === 'pair'
+				? { a: { value: 0, range: [-400, 400] }, b: { value: 0, range: [-400, 400], friction: 0.1 } }
+				: { a: { value: 0, range: [-400, 400] }, b: { value: 0, range: [-250, 10], friction: 5 } };
+			const reading = readBaseHalfWorld(JSON.stringify({ world: 1, parameters, objects }));
+			assert.deepStrictEqual(reading.errors, undefined);
+			const { meshes } = await buildBaseHalfWorldMeshes(reading.world!, 'gears.world.json', async () => undefined, undefined);
+			const physics = new BaseHalfWorldPhysics({ world: reading.world!, meshes, actuators: [{ name: 'M1', drives: [{ joint: 'a', per: 360 }], rotor: 5e-6 }], engine });
+			const noLoad = rpm * 2 * Math.PI / 60;
+			let first: readonly [number, number] = [0, 0], slipped = 0;
+			// The driven side's travel for the pinion's: half its angle the other way, or its pitch radius of 10 mm times its angle.
+			const driven = (a: number) => scene === 'pair' ? -a / 2 : -a * Math.PI / 180 * 10;
+			for (let step = 0; step < seconds * 1000; step++) {
+				physics.motor(0, { position: 0, speed: noLoad, stiffness: 0, damping: 1 / noLoad, most: 1 });
+				physics.step();
+				const now: readonly [number, number] = [physics.value('a'), physics.value('b')];
+				if (step === 200) {
+					first = now;
+				} else if (step > 200) {
+					slipped = Math.max(slipped, Math.abs(now[1] - first[1] - driven(now[0] - first[0])));
+				}
+			}
+			const turned = [physics.value('a') - first[0], physics.value('b') - first[1]];
+			physics.dispose();
+			return { ratio: turned[1] / driven(turned[0]), slipped, turned: turned[0] };
+		};
+		const pair = await measure('pair', 1, 600);
+		assert.ok(pair.turned > 2000 && Math.abs(pair.ratio - 1) <= 1e-3 && pair.slipped < 4.5, JSON.stringify(pair));
+		const rack = await measure('rack', 1.5, 60);
+		assert.ok(rack.turned > 300 && Math.abs(rack.ratio - 1) <= 1e-3 && rack.slipped < Math.PI / 2, JSON.stringify(rack));
 	});
 });
