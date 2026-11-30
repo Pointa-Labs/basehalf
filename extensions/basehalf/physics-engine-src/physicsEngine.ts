@@ -11,8 +11,19 @@
 // the one that is deterministic across machines.
 
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
-import type { BaseHalfPhysicsVec3, IBaseHalfPhysicsBodyDesc, IBaseHalfPhysicsContact, IBaseHalfPhysicsJointDesc, IBaseHalfPhysicsMotor, IBaseHalfPhysicsPose, IBaseHalfPhysicsSpringDesc, IBaseHalfPhysicsVelocity, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
+import type { BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsBodyDesc, IBaseHalfPhysicsContact, IBaseHalfPhysicsJointDesc, IBaseHalfPhysicsMotor, IBaseHalfPhysicsPose, IBaseHalfPhysicsSpringDesc, IBaseHalfPhysicsVelocity, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 
+/**
+ * The solver's units of length in a metre (D199): Rapier works in
+ * millimetres, while the world is given and answers in SI, converted here
+ * alone. Rapier's test of two convex shapes holds tolerances of a fixed size
+ * in its own unit: with lengths in metres it found convex pieces of a few
+ * millimetres where they were not (D198), teeth 0.1 mm apart 1.2 mm in each
+ * other and cubes of 3 to 16 mm sunk, thrown, or fallen through, and in
+ * millimetres it finds them where they are. Masses stay in kilograms, so in
+ * the solver a force is in millinewtons and a torque in micronewton-metres.
+ */
+const SCALE = 1000;
 /** Two shapes touch where they lie within this of each other, in metres: a contact that Rapier foresees farther apart carries nothing yet. */
 const TOUCHING = 1e-5;
 /** The penetration of contacts that the solver leaves, as a share of the machine's length unit: Rapier's own share of its unit. */
@@ -28,6 +39,24 @@ const BREAK_LOOSE = 1e-5;
 const STILL = 1e-5;
 
 const vector = (value: BaseHalfPhysicsVec3) => ({ x: value[0], y: value[1], z: value[2] });
+/** A vector of the world in the solver's units: a length, a speed, or a force times `SCALE`, a torque times its square. */
+const toSolver = (value: BaseHalfPhysicsVec3, by = SCALE) => ({ x: value[0] * by, y: value[1] * by, z: value[2] * by });
+/** A vector of the solver back in SI. */
+const fromSolver = (value: { readonly x: number; readonly y: number; readonly z: number }, by = SCALE): [number, number, number] => [value.x / by, value.y / by, value.z / by];
+const scaledPoints = (points: Float32Array) => points.map(each => each * SCALE);
+
+/** A shape of the world as the solver takes it, its lengths in the solver's units. */
+function solverShape(shape: BaseHalfPhysicsShape): RAPIER.ColliderDesc | null {
+	switch (shape.kind) {
+		// A mesh's triangles share their corners, and its flat faces have no edges inside them that a body bumps on as it slides over.
+		case 'mesh': return RAPIER.ColliderDesc.trimesh(scaledPoints(shape.vertices), shape.triangles, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES);
+		case 'hull': return RAPIER.ColliderDesc.convexHull(scaledPoints(shape.points));
+		case 'pieces': return RAPIER.ColliderDesc.convexDecomposition(scaledPoints(shape.vertices), shape.triangles);
+		case 'ball': return RAPIER.ColliderDesc.ball(shape.radius * SCALE).setTranslation(shape.middle[0] * SCALE, shape.middle[1] * SCALE, shape.middle[2] * SCALE);
+		case 'box': return RAPIER.ColliderDesc.cuboid(shape.half[0] * SCALE, shape.half[1] * SCALE, shape.half[2] * SCALE).setTranslation(shape.middle[0] * SCALE, shape.middle[1] * SCALE, shape.middle[2] * SCALE).setRotation({ x: shape.turn[0], y: shape.turn[1], z: shape.turn[2], w: shape.turn[3] });
+		case 'cylinder': return RAPIER.ColliderDesc.cylinder(shape.half * SCALE, shape.radius * SCALE).setTranslation(shape.middle[0] * SCALE, shape.middle[1] * SCALE, shape.middle[2] * SCALE).setRotation({ x: shape.turn[0], y: shape.turn[1], z: shape.turn[2], w: shape.turn[3] });
+	}
+}
 
 type Vec = [number, number, number];
 const sub = (a: { readonly x: number; readonly y: number; readonly z: number }, b: { readonly x: number; readonly y: number; readonly z: number }): Vec => [a.x - b.x, a.y - b.y, a.z - b.z];
@@ -45,7 +74,7 @@ interface ISurface {
 	readonly gripless?: boolean;
 }
 
-/** A spring, its points in the coordinates of its bodies. */
+/** A spring in the solver's units, its points in the coordinates of its bodies. */
 interface ISpring {
 	readonly from: number | undefined;
 	readonly body: number;
@@ -99,7 +128,7 @@ class World implements IBaseHalfPhysicsWorld {
 	private readonly hooks: RAPIER.PhysicsHooks;
 	/** The solver's events of the forces of contacts in a step, which hold the force of every pair, those with a mesh of triangles among them. */
 	private readonly events = new RAPIER.EventQueue(true);
-	/** The force of each pair of shapes in the last step, by the pair of their colliders: a vector of the world in newtons, from the lower shape toward the higher. */
+	/** The force of each pair of shapes in the last step, by the pair of their colliders: a vector of the world in the solver's millinewtons, from the lower shape toward the higher. */
 	private forces = new Map<string, readonly [number, number, number]>();
 	/** Each shape's surface, by its collider's handle (D197). */
 	private readonly surfaces = new Map<number, ISurface>();
@@ -107,16 +136,18 @@ class World implements IBaseHalfPhysicsWorld {
 	private corrected: RAPIER.Collider[] = [];
 	/** The substeps each body asks for its island, by its handle, where it asks more than the world's (D197). */
 	private readonly ownSubsteps = new Map<number, number>();
+	/** Whether each joint is a slide, whose travel is a length, or a hinge, whose travel is an angle. */
+	private readonly slides: boolean[] = [];
 	/** The substeps of the island of each body after the last step, by its handle, where they are more than the world's. */
 	private islandSubsteps = new Map<number, number>();
 	private readonly springs: ISpring[] = [];
-	/** How far each pair of shapes that slides with less friction than it sticks with has slipped since it last stood, in metres, by the pair. */
+	/** How far each pair of shapes that slides with less friction than it sticks with has slipped since it last stood, in the solver's millimetres, by the pair. */
 	private slipped = new Map<string, number>();
 	/** What the contacts of the last step leave to be given in the next: forces at points and torques, on bodies by their handles. */
 	private pending: { readonly body: number; readonly force?: Vec; readonly at?: Vec; readonly torque?: Vec }[] = [];
 
 	constructor(private readonly options: IBaseHalfPhysicsWorldOptions) {
-		this.world = new RAPIER.World(vector(options.gravity));
+		this.world = new RAPIER.World(toSolver(options.gravity));
 		this.configure();
 		// Rapier's impulses of a contact over a step add up to its force over the step and a share more for its last
 		// substep: measured on bodies at rest, pressed, and on a slope, the force times (n + 1) / n for n substeps.
@@ -136,15 +167,17 @@ class World implements IBaseHalfPhysicsWorld {
 
 	/** The world's step and its solver's figures. */
 	private configure(): void {
-		this.world.gravity = vector(this.options.gravity);
+		this.world.gravity = toSolver(this.options.gravity);
 		this.world.timestep = this.options.step;
 		this.world.numSolverIterations = this.options.substeps;
 		this.world.integrationParameters.contact_natural_frequency = this.options.contacts;
 		// The penetration Rapier leaves is a thousandth of the machine's own size, its length unit, where Rapier's own length unit of
-		// a metre leaves a millimetre (D195). Rapier's length unit stays a metre: it also bounds how fast a joint's end pushes back a
-		// shaft that passed it, in radians a second as in metres, and at a machine's size a servo's arm passed its end by 0.07 degrees and
-		// rang 0.02 degrees beyond it on its way back. The distance at which contacts are foreseen is given in metres.
-		this.world.lengthUnit = 1;
+		// a metre leaves a millimetre (D195). Rapier's length unit stays a metre, `SCALE` of the solver's millimetres, so that what it
+		// scales stays what it was in metres: the penetration left, the distance at which contacts are foreseen, both given in metres,
+		// and how fast a contact pushes two shapes apart. It also bounds how fast a joint's end pushes back a shaft that passed it, in
+		// radians a second as in its unit: at a machine's size a servo's arm passed its end by 0.07 degrees and rang 0.02 degrees
+		// beyond it on its way back (D195), and at a metre in millimetres that bound is a thousand times what it was in metres (D199).
+		this.world.lengthUnit = SCALE;
 		this.world.integrationParameters.normalizedAllowedLinearError = ALLOWED_ERROR * this.options.lengthUnit;
 		this.world.integrationParameters.normalizedPredictionDistance = this.options.prediction;
 	}
@@ -168,8 +201,9 @@ class World implements IBaseHalfPhysicsWorld {
 			kind.setCcdEnabled(true);
 		}
 		if (desc.mass) {
+			// The mass in kilograms, its centre in the solver's units, its inertia in kilograms times their square.
 			const { mass, centre, inertia, axes } = desc.mass;
-			kind.setAdditionalMassProperties(mass, vector(centre), vector(inertia), { x: axes[0], y: axes[1], z: axes[2], w: axes[3] });
+			kind.setAdditionalMassProperties(mass, toSolver(centre), toSolver(inertia, SCALE * SCALE), { x: axes[0], y: axes[1], z: axes[2], w: axes[3] });
 		}
 		const body = this.world.createRigidBody(kind);
 		const index = this.bodies.length;
@@ -178,19 +212,10 @@ class World implements IBaseHalfPhysicsWorld {
 		const shapes: number[] = [];
 		for (const each of desc.shapes) {
 			const shape = each.shape;
-			let collider: RAPIER.ColliderDesc | null;
-			switch (shape.kind) {
-				// A mesh's triangles share their corners, and its flat faces have no edges inside them that a body bumps on as it slides over.
-				case 'mesh': collider = RAPIER.ColliderDesc.trimesh(shape.vertices, shape.triangles, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES); break;
-				case 'hull': collider = RAPIER.ColliderDesc.convexHull(shape.points); break;
-				case 'pieces': collider = RAPIER.ColliderDesc.convexDecomposition(shape.vertices, shape.triangles); break;
-				case 'ball': collider = RAPIER.ColliderDesc.ball(shape.radius).setTranslation(shape.middle[0], shape.middle[1], shape.middle[2]); break;
-				case 'box': collider = RAPIER.ColliderDesc.cuboid(shape.half[0], shape.half[1], shape.half[2]).setTranslation(shape.middle[0], shape.middle[1], shape.middle[2]).setRotation({ x: shape.turn[0], y: shape.turn[1], z: shape.turn[2], w: shape.turn[3] }); break;
-				case 'cylinder': collider = RAPIER.ColliderDesc.cylinder(shape.half, shape.radius).setTranslation(shape.middle[0], shape.middle[1], shape.middle[2]).setRotation({ x: shape.turn[0], y: shape.turn[1], z: shape.turn[2], w: shape.turn[3] }); break;
-			}
+			let collider = solverShape(shape);
 			// Points that make no hull, as a flat part, or a mesh that falls into no pieces: its hull, or its corners.
 			if (!collider && (shape.kind === 'hull' || shape.kind === 'pieces')) {
-				collider = RAPIER.ColliderDesc.convexHull(shape.kind === 'hull' ? shape.points : shape.vertices);
+				collider = RAPIER.ColliderDesc.convexHull(scaledPoints(shape.kind === 'hull' ? shape.points : shape.vertices));
 			}
 			if (!collider) {
 				continue;
@@ -236,23 +261,31 @@ class World implements IBaseHalfPhysicsWorld {
 		// where each stands.
 		const local = (of: RAPIER.RigidBody) => {
 			const at = of.translation();
-			return { x: desc.at[0] - at.x, y: desc.at[1] - at.y, z: desc.at[2] - at.z };
+			return { x: desc.at[0] * SCALE - at.x, y: desc.at[1] * SCALE - at.y, z: desc.at[2] * SCALE - at.z };
 		};
-		const data = desc.kind === 'hinge' ? RAPIER.JointData.revolute(local(from), local(body), vector(desc.axis)) : RAPIER.JointData.prismatic(local(from), local(body), vector(desc.axis));
+		const slide = desc.kind === 'slide';
+		const data = slide ? RAPIER.JointData.prismatic(local(from), local(body), vector(desc.axis)) : RAPIER.JointData.revolute(local(from), local(body), vector(desc.axis));
 		const joint = this.world.createImpulseJoint(data, from, body, true) as RAPIER.UnitImpulseJoint;
 		joint.setContactsEnabled(false);
 		if (desc.limits) {
-			joint.setLimits(desc.limits[0], desc.limits[1]);
+			// A slide's ends are lengths; a hinge's, angles.
+			const by = slide ? SCALE : 1;
+			joint.setLimits(desc.limits[0] * by, desc.limits[1] * by);
 		}
 		joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
 		this.joints.push(joint);
+		this.slides.push(slide);
 		return this.joints.length - 1;
 	}
 
 	motor(joint: number, motor: IBaseHalfPhysicsMotor): void {
 		const made = this.joints[joint];
-		made.configureMotor(motor.position, motor.speed, motor.stiffness, motor.damping);
-		made.setMotorMaxForce(motor.most);
+		// A slide's travel is a length and its force times `SCALE`, so its stiffness and damping are the same numbers; a hinge's travel
+		// is an angle and its torque times the square of `SCALE`, as are its stiffness and damping.
+		const travel = this.slides[joint] ? SCALE : 1;
+		const force = this.slides[joint] ? SCALE : SCALE * SCALE;
+		made.configureMotor(motor.position * travel, motor.speed * travel, motor.stiffness * force / travel, motor.damping * force / travel);
+		made.setMotorMaxForce(motor.most * force);
 	}
 
 	apart(a: number, b: number): void {
@@ -307,19 +340,19 @@ class World implements IBaseHalfPhysicsWorld {
 	push(body: number, force: BaseHalfPhysicsVec3, at: BaseHalfPhysicsVec3 | undefined, torque: BaseHalfPhysicsVec3 | undefined): void {
 		const made = this.bodies[body];
 		if (at) {
-			made.addForceAtPoint(vector(force), vector(at), true);
+			made.addForceAtPoint(toSolver(force), toSolver(at), true);
 		} else {
-			made.addForce(vector(force), true);
+			made.addForce(toSolver(force), true);
 		}
 		if (torque) {
-			made.addTorque(vector(torque), true);
+			made.addTorque(toSolver(torque, SCALE * SCALE), true);
 		}
 		this.pushed.add(made);
 	}
 
 	place(body: number, pose: IBaseHalfPhysicsPose): void {
 		const made = this.bodies[body];
-		made.setNextKinematicTranslation(vector(pose.at));
+		made.setNextKinematicTranslation(toSolver(pose.at));
 		made.setNextKinematicRotation({ x: pose.turn[0], y: pose.turn[1], z: pose.turn[2], w: pose.turn[3] });
 	}
 
@@ -340,12 +373,13 @@ class World implements IBaseHalfPhysicsWorld {
 		// Every body starts unturned where the world's origin is: a point of the world is its point less where the body stands.
 		const local = (body: number | undefined, at: BaseHalfPhysicsVec3): Vec => {
 			if (body === undefined) {
-				return [at[0], at[1], at[2]];
+				return [at[0] * SCALE, at[1] * SCALE, at[2] * SCALE];
 			}
 			const stands = this.bodies[body].translation();
-			return [at[0] - stands.x, at[1] - stands.y, at[2] - stands.z];
+			return [at[0] * SCALE - stands.x, at[1] * SCALE - stands.y, at[2] * SCALE - stands.z];
 		};
-		this.springs.push({ from: desc.from, body: desc.body, fromAt: local(desc.from, desc.fromAt), bodyAt: local(desc.body, desc.bodyAt), rate: desc.rate, length: desc.length, damping: desc.damping });
+		// Its rate and damping, a force a length, are the same numbers in the solver's units.
+		this.springs.push({ from: desc.from, body: desc.body, fromAt: local(desc.from, desc.fromAt), bodyAt: local(desc.body, desc.bodyAt), rate: desc.rate, length: desc.length * SCALE, damping: desc.damping });
 		return this.springs.length - 1;
 	}
 
@@ -368,7 +402,7 @@ class World implements IBaseHalfPhysicsWorld {
 		const way = sub(vector(b.at), vector(a.at));
 		const length = Math.hypot(...way);
 		const growing = length > 0 ? dot3(sub(vector(b.velocity), vector(a.velocity)), way) / length : 0;
-		return { length, force: each.rate * (length - each.length) + each.damping * growing };
+		return { length: length / SCALE, force: (each.rate * (length - each.length) + each.damping * growing) / SCALE };
 	}
 
 	/**
@@ -611,13 +645,13 @@ class World implements IBaseHalfPhysicsWorld {
 				const relative = sub(velocityOne, velocityTwo);
 				const slip = sub(vector(relative), vector(scale3(n, dot3(n, relative))));
 				const speed = Math.hypot(...slip);
-				if (!(speed > STILL)) {
+				if (!(speed > STILL * SCALE)) {
 					return;
 				}
-				// How far it has slipped since it last stood: below its pre-sliding slip it still sticks.
+				// How far it has slipped since it last stood, in the solver's units: below its pre-sliding slip it still sticks.
 				const far = (this.slipped.get(key) ?? 0) + speed * dt;
 				slipped.set(key, far);
-				if (far < BREAK_LOOSE) {
+				if (far < BREAK_LOOSE * SCALE) {
 					return;
 				}
 				const way = scale3(slip, 1 / speed);
@@ -651,14 +685,14 @@ class World implements IBaseHalfPhysicsWorld {
 
 	pose(body: number): IBaseHalfPhysicsPose {
 		const made = this.bodies[body];
-		const at = made.translation(), turn = made.rotation();
-		return { at: [at.x, at.y, at.z], turn: [turn.x, turn.y, turn.z, turn.w] };
+		const turn = made.rotation();
+		return { at: fromSolver(made.translation()), turn: [turn.x, turn.y, turn.z, turn.w] };
 	}
 
 	velocity(body: number): IBaseHalfPhysicsVelocity {
 		const made = this.bodies[body];
-		const linear = made.linvel(), angular = made.angvel();
-		return { linear: [linear.x, linear.y, linear.z], angular: [angular.x, angular.y, angular.z] };
+		const angular = made.angvel();
+		return { linear: fromSolver(made.linvel()), angular: [angular.x, angular.y, angular.z] };
 	}
 
 	/** The forces of the step's contacts, by their pairs of shapes, from the lower toward the higher. */
@@ -730,7 +764,7 @@ class World implements IBaseHalfPhysicsWorld {
 					}
 				});
 				const pushed = this.forces.get(key);
-				if (!(nearest <= TOUCHING) && impulse === 0 && !pushed) {
+				if (!(nearest <= TOUCHING * SCALE) && impulse === 0 && !pushed) {
 					return;
 				}
 				// A pair with a mesh of triangles has no points of the solver: its points are those of its contacts, in the world.
@@ -757,13 +791,14 @@ class World implements IBaseHalfPhysicsWorld {
 				const force = pushed ? Math.hypot(pushed[0], pushed[1], pushed[2]) : impulse * this.shareOf(first, second) / this.options.step;
 				const middle: [number, number, number] = count > 0 ? [point[0] / count, point[1] / count, point[2] / count] : [NaN, NaN, NaN];
 				const spread = points.length > 0 ? points.reduce((sum, each) => sum + Math.hypot(each[0] - middle[0], each[1] - middle[1], each[2] - middle[2]), 0) / points.length : 0;
+				// Its force, place, depth, and patch back in SI.
 				found.push({
 					a: Math.min(a, b), b: Math.max(a, b),
-					force,
+					force: force / SCALE,
 					normal: [normal[0] / size, normal[1] / size, normal[2] / size],
-					point: middle,
-					depth: Math.max(0, depth),
-					spread
+					point: [middle[0] / SCALE, middle[1] / SCALE, middle[2] / SCALE],
+					depth: Math.max(0, depth) / SCALE,
+					spread: spread / SCALE
 				});
 			});
 		}
@@ -773,9 +808,9 @@ class World implements IBaseHalfPhysicsWorld {
 
 	ray(from: BaseHalfPhysicsVec3, toward: BaseHalfPhysicsVec3, most: number, passes: readonly number[]): { readonly distance: number; readonly shape: number } | undefined {
 		const passed = new Set(passes.flatMap(shape => [this.colliders[shape].handle, ...this.copiesOfShape.get(shape) ?? []]));
-		const hit = this.world.castRay(new RAPIER.Ray(vector(from), vector(toward)), most, true, undefined, undefined, undefined, undefined, collider => !passed.has(collider.handle));
+		const hit = this.world.castRay(new RAPIER.Ray(toSolver(from), vector(toward)), most * SCALE, true, undefined, undefined, undefined, undefined, collider => !passed.has(collider.handle));
 		const shape = hit ? this.shapeOf.get(hit.collider.handle) : undefined;
-		return hit && shape !== undefined ? { distance: hit.timeOfImpact, shape } : undefined;
+		return hit && shape !== undefined ? { distance: hit.timeOfImpact / SCALE, shape } : undefined;
 	}
 
 	overlaps(depth: number): readonly IBaseHalfPhysicsContact[] {
@@ -807,8 +842,7 @@ class World implements IBaseHalfPhysicsWorld {
 	}
 
 	velocityAt(body: number, at: BaseHalfPhysicsVec3): BaseHalfPhysicsVec3 {
-		const velocity = this.bodies[body].velocityAtPoint(vector(at));
-		return [velocity.x, velocity.y, velocity.z];
+		return fromSolver(this.bodies[body].velocityAtPoint(toSolver(at)));
 	}
 
 	snapshot(): Uint8Array {

@@ -142,4 +142,27 @@ suite('BaseHalf worlds: the physics of a running world against closed forms (D19
 		const rebound = Math.max(...heights.slice(landed));
 		assert.ok(Math.abs(rebound - 25) <= 0.02 * 100, `it rose to ${rebound} mm`);
 	});
+
+	test('cubes of 3 to 16 mm that touch by their hulls rest on a block and on each other where they rest by hand, as boxes do (D199)', async () => {
+		// Each cube is two boxes, so it touches by its hull: one is let go 0.001 mm over a block of its size, and one 0.001 mm over it.
+		// Each comes to rest sunk by the give of the contacts under it, the lower some 0.007 mm and the upper 0.013. With the solver's
+		// lengths in metres, cubes of 3, 5, and 12 mm fell through the block or off it, and those of 8 and 16 mm were thrown
+		// 2 to 6 mm sideways (docs/specs/world-physics.md, "Limits").
+		const gap = 0.001;
+		for (const size of [3, 5, 8, 12, 16]) {
+			const cube = (name: string, z: number) => ({
+				name, moves: 'free', density: 7.8, at: [0, 0, z], steps: [
+					{ name: 'low', do: 'box', from: [-size / 2, -size / 2, 0], to: [size / 2, size / 2, size / 2] },
+					{ name: 'high', do: 'box', from: [-size / 2, -size / 2, size / 2], to: [size / 2, size / 2, size] }
+				]
+			});
+			const block = { name: 'block', steps: [{ name: 'block', do: 'box', from: [-size / 2, -size / 2, -size], to: [size / 2, size / 2, 0] }] };
+			const report = await run(`hulls-${size}.world.json`, { world: 1, objects: [block, cube('lower', gap), cube('upper', size + 2 * gap)] }, { for: 0.5, every: 0.05 });
+			for (const [name, middle, sinks] of [['lower', size / 2, 0.01], ['upper', 1.5 * size, 0.02]] as const) {
+				const end = report.objects![name].end;
+				assert.ok(Math.abs(end[2] - middle) <= sinks && Math.hypot(end[0], end[1]) <= 0.01, `the ${name} cube of ${size} mm ends at ${JSON.stringify(end)}, by hand ${middle}`);
+				assert.ok(report.objects![name].turned < 0.1, `the ${name} cube of ${size} mm turned ${report.objects![name].turned} degrees`);
+			}
+		}
+	});
 });
