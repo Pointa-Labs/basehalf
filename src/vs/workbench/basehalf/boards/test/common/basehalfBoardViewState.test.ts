@@ -111,6 +111,31 @@ suite('BaseHalf boards: what the board view holds of a built board (D162)', () =
 		assert.strictEqual(baseHalfAgentSelectionFor({ ...input, board: told, text: { path: 'note.md', firstLine: 1, lastLine: 1, text: 'words' } }).selected, 'text');
 	});
 
+	test('a selection made in the schematic is recorded as one made in the board view, with `view: "schematic"` and no point, and is kept through a build without one (D194)', () => {
+		const told = (selection: IBaseHalfBoardSelection | undefined) => baseHalfAgentSelectionFor({ ...input, board: baseHalfBoardSelectionForAgents('main.board.json', selection, 'schematic') });
+		// A selection made in the board view, with its point, shown in the schematic: the point is a place of the board, not of the schematic.
+		assert.deepStrictEqual([told({ part: 'R1' }), told({ net: 'B', pin: 'R1.1', point: [-5.825, 0.3] }), told({ pin: 'J1.2' }), told(undefined)], [
+			{ selected: 'board', path: 'main.board.json', view: 'schematic', part: 'R1' },
+			{ selected: 'board', path: 'main.board.json', view: 'schematic', net: 'B', pin: 'R1.1' },
+			{ selected: 'board', path: 'main.board.json', view: 'schematic', pin: 'J1.2' },
+			{ selected: 'board', path: 'main.board.json', view: 'schematic' }
+		]);
+		assert.strictEqual(serializeBaseHalfAgentSelection(told({ net: 'B', pin: 'R1.1' })), [
+			'# What the user selected last in BaseHalf. BaseHalf rewrites this file; see the basehalf skill.',
+			'selected: "board"',
+			'path: "main.board.json"',
+			'view: "schematic"',
+			'net: "B"',
+			'pin: "R1.1"',
+			''
+		].join('\n'));
+		assert.deepStrictEqual([baseHalfAgentSelectionLabel(told({ part: 'R1' })), baseHalfAgentSelectionLabel(told({ net: 'B', pin: 'R1.1' }))], [{ icon: 'board', text: 'R1' }, { icon: 'board', text: 'B: R1.1' }]);
+		// The same board keeps it as it is; a pad put into another net is kept with that net, and still without a point.
+		const pad: IBaseHalfBoardSelection = { net: 'B', pin: 'R1.1' };
+		const moved = testBoard(TEST_BOARD_COPPER, TEST_BOARD_TEXT.replace('["R1.2", "R2.1"]', '["R1.1", "R1.2", "R2.1"]').replace('["R1.1", "C1.1"]', '["C1.1", "C1.2"]'));
+		assert.deepStrictEqual([keepBaseHalfBoardSelection(pad, board) === pad, keepBaseHalfBoardSelection(pad, moved)], [true, { net: 'A', pin: 'R1.1' }]);
+	});
+
 	test('a selected part or net stays selected through a build while the board has one of its name', () => {
 		const part: IBaseHalfBoardSelection = { part: 'R1', point: [-5, 0.3] };
 		const net: IBaseHalfBoardSelection = { net: 'A', point: [0, 0] };
@@ -131,8 +156,9 @@ suite('BaseHalf boards: what the board view holds of a built board (D162)', () =
 
 	test('the strip has a line for each finding, in the words of the report, with its place; a net that is not connected is its finding', () => {
 		const problems = baseHalfBoardProblems(board, undefined);
+		// The line names the nets and parts of its finding, by which the schematic finds it (D194).
 		assert.deepStrictEqual(problems, [
-			{ id: 'connected|C|J1|', text: 'The net "C" is in 2 pieces that no copper joins: R2.2 | J1.SIG.', at: [-1.27, 3] }
+			{ id: 'connected|C|J1|', text: 'The net "C" is in 2 pieces that no copper joins: R2.2 | J1.SIG.', at: [-1.27, 3], nets: ['C'], parts: ['J1'] }
 		]);
 		// Why the copper was not drawn to the end is the first line, and has no place.
 		assert.deepStrictEqual(baseHalfBoardProblems(board, 'The router found no path for the net "C"; the other nets were drawn without it.').map(problem => [problem.id, problem.at]), [['routing', undefined], ['connected|C|J1|', [-1.27, 3]]]);

@@ -112,12 +112,13 @@ suite('BaseHalf boards: the pictures of boards for their cards (D162)', () => {
 		const kept = await entry();
 		assert.deepStrictEqual({
 			// The mark of the byte order is no part of the file's text.
-			builds: engine.builds.map(build => ({ key: build.key, text: build.text, wanted: build.wanted })),
+			builds: engine.builds.map(build => ({ key: build.key, text: build.text, wanted: { ...build.wanted, schematic: typeof build.wanted.schematic } })),
 			made: { ...made, picture: made.picture && { ...made.picture, resource: made.picture.resource.with({ query: '' }).toString(), query: made.picture.resource.query === `basehalfBoardPicture=${encodeURIComponent(kept!.version)}` } },
 			entry: { ...kept, version: /^2:\d+-10\+\d+-13:10-200$/.test(kept!.version) },
 			known: [service.peek(BOARD, '10-200') === made, service.peek(BOARD, '11-200'), service.last(BOARD) === made]
 		}, {
-			builds: [{ key: `card:${BOARD.toString()}`, text: '{ "board": 1 }', wanted: { picture: { width: 960, height: 720, side: 'top', clear: true } } }],
+			// The card asks for the schematic too, which the worker lays out before the copper: Card Detail opened meanwhile shows it at once.
+			builds: [{ key: `card:${BOARD.toString()}`, text: '{ "board": 1 }', wanted: { picture: { width: 960, height: 720, side: 'top', clear: true }, schematic: 'function' } }],
 			made: { picture: { resource: PICTURE.toString(), query: true, width: 8, height: 6, frame: [46, 30] }, ok: true, unconnected: 0, findings: 0 },
 			// The version is the engine's, by the time and the size of its two bundles, and the file's.
 			entry: { version: true, picture: { width: 8, height: 6, frame: [46, 30] }, ok: true, unconnected: 0, findings: 0 },

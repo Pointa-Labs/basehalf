@@ -407,6 +407,11 @@ with its project, for a board that a person or a professional program of
 boards goes on with. Its example is read by BaseHalf's own reader of board
 files in a test. It says that the record of what the user selected names a
 part, or a net and the pin of a pad, of an open board (`selected: "board"`).
+It says that BaseHalf draws each board's schematic from its parts and nets,
+with nothing in the file for it, gives the `schematic` form of `basehalf
+--board` that writes it as a PNG or an SVG with what each part is drawn as,
+and says that a selection made in the schematic has `view: "schematic"` and
+no `point` (D194; [the schematic](schematic.md)).
 
 ### `running.md`
 

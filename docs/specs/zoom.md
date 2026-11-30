@@ -153,7 +153,9 @@ Pressed in the real window on 2026-11-22, with the window at 100%:
   Out, and Fit World to View, which act while the view has the keyboard;
   another key given to them in Keyboard Shortcuts zooms the world too.
   The board view has Zoom Board In, Zoom Board Out, and Fit Board to View
-  in the same way ([boards](boards.md#the-board-view)).
+  in the same way ([boards](boards.md#the-board-view)), and so has a
+  board's schematic, which they zoom and fit while it has the keyboard
+  ([the schematic](schematic.md#the-projection), D194).
 - The window's zoom is the base's, with the base's steps: a key changes its
   level by one, a factor of 1.2. Nothing of this specification adds steps to
   it.

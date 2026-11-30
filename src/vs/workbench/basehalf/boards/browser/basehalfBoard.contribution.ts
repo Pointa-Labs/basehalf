@@ -14,6 +14,7 @@ import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase 
 import { IBaseHalfCardDetailSurfaceRegistryService } from '../../cardDetail/browser/basehalfCardDetailSurface.js';
 import { IBaseHalfCardProjectionRegistryService } from '../../cardDetail/common/basehalfCardDetail.js';
 import { BASEHALF_BOARD_PROJECTION_ID } from '../common/basehalfBoards.js';
+import { BASEHALF_BOARD_SCHEMATIC_PROJECTION_ID, BaseHalfBoardSchematicView } from './basehalfBoardSchematicView.js';
 import { BaseHalfBoardView, BaseHalfBoardViewFocusContext } from './basehalfBoardView.js';
 import { BASEHALF_BOARD_FIT_COMMAND_ID, BASEHALF_BOARD_ZOOM_IN_COMMAND_ID, BASEHALF_BOARD_ZOOM_OUT_COMMAND_ID } from './basehalfBoardViewControls.js';
 // The world view runs its worlds through the worker of boards: the service it reaches is registered here.
@@ -21,7 +22,8 @@ import './basehalfWorldRunService.js';
 
 /**
  * The board view of Card Detail (docs/specs/boards.md, "The board view"): a
- * board file opens in it, and keeps Source as its other projection. Its
+ * board file opens in it, and has its schematic and Source as its other
+ * projections (docs/specs/schematic.md). Its
  * descriptor and how it is drawn are registered from here, as the world view
  * registers its own, before the window restores Card Detail. Registering
  * loads nothing of the engine: its worker starts with the first board that
@@ -50,6 +52,21 @@ export class BaseHalfBoardContribution extends Disposable implements IWorkbenchC
 			create: (parent, _state, host) => {
 				const element = append(parent, $('.basehalf-card-detail-surface'));
 				return { host: element, instance: instantiationService.createInstance(BaseHalfBoardView, element, host, undefined) };
+			}
+		}));
+		// The schematic, which BaseHalf draws from the board's parts and nets, between the board and its source
+		// (docs/specs/schematic.md, "The projection").
+		this._register(projectionRegistryService.registerProjection({
+			id: BASEHALF_BOARD_SCHEMATIC_PROJECTION_ID,
+			label: localize('basehalf.board.schematicProjection', "Schematic"),
+			icon: 'codicon-symbol-structure',
+			selector: { fileNameSuffixes: [BASEHALF_BOARD_FILE_SUFFIX] },
+			order: 250
+		}));
+		this._register(surfaceRegistryService.registerProvider(BASEHALF_BOARD_SCHEMATIC_PROJECTION_ID, {
+			create: (parent, _state, host) => {
+				const element = append(parent, $('.basehalf-card-detail-surface'));
+				return { host: element, instance: instantiationService.createInstance(BaseHalfBoardSchematicView, element, host, undefined) };
 			}
 		}));
 	}

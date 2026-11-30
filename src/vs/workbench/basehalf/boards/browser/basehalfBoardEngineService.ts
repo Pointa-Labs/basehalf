@@ -17,7 +17,8 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { createBlobWorker } from '../../../../platform/webWorker/browser/webWorkerServiceImpl.js';
 import { IBaseHalfWorldRunFiles } from '../../worlds/common/basehalfWorldRunData.js';
 import { IBaseHalfWorldRun, IBaseHalfWorldRunEvents } from '../../worlds/common/basehalfWorldRunService.js';
-import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, BaseHalfBoardBuildReply, BaseHalfBoardRunFrame, BaseHalfBoardRunReply, BaseHalfBoardRunStarted, BaseHalfBoardWorkerRequest, BaseHalfBoardWorldRunReply, IBaseHalfBoardBuildRequest, IBaseHalfBoardBuiltData, IBaseHalfBoardPictureData, IBaseHalfBoardPictureRequest, IBaseHalfBoardWorkerStart, isBaseHalfBoardBuildReply, isBaseHalfBoardRunReply, isBaseHalfBoardWorldRunReply } from '../common/basehalfBoardWorkerProtocol.js';
+import { baseHalfWorldTextKey } from '../../worlds/common/basehalfWorldTextKey.js';
+import { BASEHALF_BOARD_WORKER_FAILED, BASEHALF_BOARD_WORKER_LOADED, BASEHALF_BOARD_WORKER_READY, BaseHalfBoardBuildReply, BaseHalfBoardRunFrame, BaseHalfBoardRunReply, BaseHalfBoardRunStarted, BaseHalfBoardWorkerRequest, BaseHalfBoardWorldRunReply, IBaseHalfBoardBuildRequest, IBaseHalfBoardBuiltData, IBaseHalfBoardPictureData, IBaseHalfBoardPictureRequest, IBaseHalfBoardSchematicReply, IBaseHalfBoardWorkerStart, isBaseHalfBoardBuildReply, isBaseHalfBoardRunReply, isBaseHalfBoardSchematicReply, isBaseHalfBoardWorldRunReply } from '../common/basehalfBoardWorkerProtocol.js';
 
 export const IBaseHalfBoardEngineService = createDecorator<IBaseHalfBoardEngineService>('baseHalfBoardEngineService');
 
@@ -28,6 +29,13 @@ export interface IBaseHalfBoardWanted {
 	readonly board?: boolean;
 	/** The files the board shares sizes with, already read, with which the engine reads the board (docs/specs/worlds.md, "Sizes that files share"). */
 	readonly shared?: IBaseHalfWorldSharedFiles;
+	/**
+	 * Asks for the board's schematic, which is told here as soon as the worker
+	 * has laid it out, before the copper is drawn (docs/specs/schematic.md,
+	 * "Where it runs"); also when a build of the same text that is under way
+	 * lays it out first.
+	 */
+	readonly schematic?: (schematic: IBaseHalfBoardSchematicReply) => void;
 }
 
 /** A board file as the engine read and built it. */
@@ -139,6 +147,8 @@ interface IWaiting {
 	readonly request: IBaseHalfBoardBuildRequest;
 	readonly resolve: (built: IBaseHalfBoardBuilt | undefined) => void;
 	readonly reject: (error: Error) => void;
+	/** Who is told the schematic, for a build that asks for it; told once. */
+	schematic?: (schematic: IBaseHalfBoardSchematicReply) => void;
 }
 
 /** A run that the service holds: who hears of it, and the worker it runs in once it was sent there. */
@@ -183,9 +193,9 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 
 	build(key: string, text: string, wanted: IBaseHalfBoardWanted): Promise<IBaseHalfBoardBuilt | undefined> {
 		this.idle.clear();
-		const request: IBaseHalfBoardBuildRequest = { type: 'basehalf.board.build', id: this.nextId++, text, shared: wanted.shared && wanted.shared.texts.size > 0 ? wanted.shared : undefined, picture: wanted.picture, board: wanted.board ?? false };
+		const request: IBaseHalfBoardBuildRequest = { type: 'basehalf.board.build', id: this.nextId++, text, shared: wanted.shared && wanted.shared.texts.size > 0 ? wanted.shared : undefined, picture: wanted.picture, board: wanted.board ?? false, ...(wanted.schematic ? { schematic: true } : {}) };
 		return new Promise((resolve, reject) => {
-			const entry: IWaiting = { key, request, resolve, reject };
+			const entry: IWaiting = { key, request, resolve, reject, ...(wanted.schematic ? { schematic: wanted.schematic } : {}) };
 			// A newer build of the same key takes the place of one that has not begun.
 			const older = this.waiting.findIndex(waiting => waiting.key === key);
 			if (older >= 0) {
@@ -409,6 +419,26 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 		this.next();
 	}
 
+	/**
+	 * A schematic the worker laid out for the build it is at: told to that
+	 * build, and to each build of the same text that waits for one, which
+	 * then need not wait for the copper of the build before it.
+	 */
+	private schematicAnswer(reply: IBaseHalfBoardSchematicReply): void {
+		const running = this.running;
+		if (!running || running.request.id !== reply.id) {
+			return;
+		}
+		const text = baseHalfWorldTextKey(running.request.text, running.request.shared);
+		for (const entry of [running, ...this.waiting]) {
+			if (entry.schematic && (entry === running || baseHalfWorldTextKey(entry.request.text, entry.request.shared) === text)) {
+				const tell = entry.schematic;
+				entry.schematic = undefined;
+				tell(reply);
+			}
+		}
+	}
+
 	private answer(reply: BaseHalfBoardBuildReply): void {
 		if (reply.type === 'basehalf.board.built') {
 			this.finish(reply.id, { errors: reply.errors, ok: reply.ok, unconnected: reply.unconnected, findings: reply.findings, routing: reply.routing, holds: reply.holds, board: reply.board, picture: reply.picture, took: reply.took }, undefined);
@@ -447,6 +477,8 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 					resolve(worker);
 				} else if (data?.type === BASEHALF_BOARD_WORKER_FAILED) {
 					fail(new Error(String(data.message)));
+				} else if (isBaseHalfBoardSchematicReply(data)) {
+					this.schematicAnswer(data);
 				} else if (isBaseHalfBoardBuildReply(data)) {
 					this.answer(data);
 				} else if (isBaseHalfBoardRunReply(data)) {

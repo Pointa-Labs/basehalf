@@ -21,6 +21,8 @@ import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
+import { BASEHALF_SCHEMATIC_PICTURE_MOST, baseHalfBoardSchematicPictureSize, drawBaseHalfBoardSchematicPicture, writeBaseHalfBoardSchematicSvg } from '../common/basehalfBoardSchematicPicture.js';
+import { layOutBaseHalfBoardSchematic } from '../common/basehalfBoardSchematicLayout.js';
 import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { BaseHalfBoardSerialEntry, readBaseHalfBoardSerialEntry } from '../common/basehalfBoardSerialHost.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
@@ -48,6 +50,7 @@ type Request =
 	| { readonly kind: 'check'; readonly file: string }
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly side: BaseHalfBoardSide; readonly size: Size; readonly region: readonly [number, number, number, number] | undefined; readonly nets: boolean }
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
+	| { readonly kind: 'schematic'; readonly file: string; readonly out: string; readonly size: Size | undefined; readonly region: readonly [number, number, number, number] | undefined }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
 	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined; readonly every: number | undefined };
@@ -59,16 +62,17 @@ function listed(names: readonly string[]): string {
 	return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
 }
 
-const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, {"footprints": true}, or {"run": "<file>"}.';
+const USAGE = 'Give one JSON object: {"check": "<file>"}, {"picture": "<file>", "out": "<file>.png"}, {"schematic": "<file>", "out": "<file>.png"}, {"export": "<file>", "out": "<folder>"}, {"footprint": "<name>"}, {"footprints": true}, or {"run": "<file>"}.';
 
 /** The names of the two lists that `export` writes beside the factory's files. */
 export const BASEHALF_BOARD_PARTS_LIST = 'parts.csv';
 export const BASEHALF_BOARD_POSITIONS_LIST = 'positions.csv';
 
-const KINDS = ['check', 'picture', 'export', 'footprint', 'footprints', 'run'] as const;
+const KINDS = ['check', 'picture', 'schematic', 'export', 'footprint', 'footprints', 'run'] as const;
 const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	check: ['check'],
 	picture: ['picture', 'out', 'side', 'size', 'region', 'nets'],
+	schematic: ['schematic', 'out', 'size', 'region'],
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
@@ -189,6 +193,17 @@ function parseRequest(argument: string): Request {
 		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined };
 	}
 	const out = fields['out'];
+	if (kind === 'schematic') {
+		// A picture or SVG of the schematic BaseHalf draws from the board's parts and nets (D194).
+		if (typeof out !== 'string' || !/\.(png|svg)$/i.test(out) || out.length <= '.png'.length) {
+			throw new RequestError('"out" names the schematic to write: a picture whose name ends in .png, or an SVG whose name ends in .svg.');
+		}
+		const region = fields['region'];
+		if (region !== undefined && !(Array.isArray(region) && region.length === 4 && region.every(one => typeof one === 'number' && Number.isFinite(one)) && region[2] > region[0] && region[3] > region[1])) {
+			throw new RequestError('"region" is a box of the schematic\'s sheet in steps, [x1, y1, x2, y2], with x2 larger than x1 and y2 larger than y1: the box of a symbol in "symbols" is one.');
+		}
+		return { kind, file, out, size: fields['size'] === undefined ? undefined : pictureSize(fields['size']), region: region === undefined ? undefined : [region[0], region[1], region[2], region[3]] };
+	}
 	if (kind === 'export') {
 		if (typeof out !== 'string' || out.length === 0) {
 			throw new RequestError('"out" names the folder to write into.');
@@ -368,6 +383,9 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	const reading = readBaseHalfBoard(text, name => engine.footprint(name), shared, request.kind === 'run' ? request.set : undefined);
 	if (!reading.board) {
 		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
+	}
+	if (request.kind === 'schematic') {
+		return writeSchematic(reading.board, request, path);
 	}
 	if (request.kind === 'run') {
 		// A run is of the circuit the file's nets make, and draws no copper.
@@ -562,4 +580,32 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		return { exitCode: 1, output: { ...report, ok: false, written: null, error: `${request.out} cannot be written into: ${(error as Error).message}.` } };
 	}
 	return { exitCode: 0, output: { ok: true, written: request.out, files: files.map(file => file.name) } };
+}
+
+/**
+ * Writes the schematic of a board as a PNG or as SVG (docs/specs/schematic.md,
+ * "The picture for agents"): laid out from the board's parts and nets, with
+ * no copper drawn, so it is answered at once. It says what each part is
+ * drawn as and the box of its symbol on the sheet, which is a `region`.
+ */
+async function writeSchematic(board: Parameters<typeof layOutBaseHalfBoardSchematic>[0], request: Request & { kind: 'schematic' }, path: (name: string) => string): Promise<IBaseHalfBoardCommandResult> {
+	const schematic = layOutBaseHalfBoardSchematic(board);
+	const size = request.size ?? baseHalfBoardSchematicPictureSize(schematic, request.region);
+	const round = (value: number) => Math.round(value * 100) / 100;
+	const output = {
+		size, sheet: schematic.size,
+		symbols: Object.fromEntries(schematic.symbols.map(symbol => [symbol.part, { is: symbol.is, box: symbol.place.map(round) }]))
+	};
+	const svg = request.out.toLowerCase().endsWith('.svg');
+	try {
+		const bytes = svg
+			? new TextEncoder().encode(writeBaseHalfBoardSchematicSvg(schematic, { width: size[0], height: size[1], ...(request.region ? { region: request.region } : {}) }))
+			: encodeBaseHalfWorldPng(drawBaseHalfBoardSchematicPicture(schematic, { width: Math.min(size[0], BASEHALF_SCHEMATIC_PICTURE_MOST), height: Math.min(size[1], BASEHALF_SCHEMATIC_PICTURE_MOST), ...(request.region ? { region: request.region } : {}) }), raw => deflateSync(raw));
+		// The folder of the picture is made where it is not there, as `export` makes its own (D175).
+		await fs.mkdir(dirname(path(request.out)), { recursive: true });
+		await fs.writeFile(path(request.out), bytes);
+	} catch (error) {
+		return { exitCode: 1, output: { ok: false, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.`, ...output } };
+	}
+	return { exitCode: 0, output: { ok: true, written: request.out, ...output } };
 }

@@ -83,7 +83,8 @@ scope.onmessage = event => {
 			return;
 		case 'basehalf.board.build':
 			try {
-				const { reply, transfer } = builds!.build(request);
+				// The schematic is said as soon as it is laid out, before the copper is drawn.
+				const { reply, transfer } = builds!.build(request, early => scope.postMessage(early));
 				scope.postMessage(reply, transfer);
 			} catch (error) {
 				// The engine failed in a way no file accounts for: what it kept of this text is not kept.

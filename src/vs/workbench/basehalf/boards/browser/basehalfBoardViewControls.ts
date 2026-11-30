@@ -17,6 +17,13 @@ export const BASEHALF_BOARD_ZOOM_IN_COMMAND_ID = 'basehalf.board.zoomIn';
 export const BASEHALF_BOARD_ZOOM_OUT_COMMAND_ID = 'basehalf.board.zoomOut';
 export const BASEHALF_BOARD_FIT_COMMAND_ID = 'basehalf.board.fit';
 
+/** A view of a board that the keys that zoom act on while it has the keyboard: the board view or the schematic. */
+export interface IBaseHalfBoardKeyboardView {
+	/** One step larger for 1, one smaller for -1, about the middle of the view. */
+	zoomBy(steps: number): void;
+	fit(): void;
+}
+
 export interface IBaseHalfBoardViewControlsTarget {
 	/** One step larger for 1, one smaller for -1, about the middle of the view. */
 	zoomBy(steps: number): void;
@@ -52,10 +59,12 @@ export class BaseHalfBoardViewControls extends Disposable {
 	constructor(
 		parent: HTMLElement,
 		target: IBaseHalfBoardViewControlsTarget,
+		/** Whether the view looks at a side of the board, as the board view does and the schematic does not. */
+		sides: boolean,
 		@IKeybindingService private readonly keybindingService: IKeybindingService
 	) {
 		super();
-		this.controls = appendBaseHalfViewControls(parent, localize('basehalf.board.viewControls', "Board view controls"));
+		this.controls = appendBaseHalfViewControls(parent, sides ? localize('basehalf.board.viewControls', "Board view controls") : localize('basehalf.board.schematicControls', "Schematic controls"));
 		this.controls.classList.add('basehalf-board-view-controls');
 		this.iconButton('basehalf-board-view-zoom-out', 'codicon-remove', localize('basehalf.board.zoomOut', "Zoom Out"), BASEHALF_BOARD_ZOOM_OUT_COMMAND_ID, () => target.zoomBy(-1));
 		this.value = append(this.controls, $('span.basehalf-board-view-zoom-value'));
@@ -77,6 +86,12 @@ export class BaseHalfBoardViewControls extends Disposable {
 			top: side('top', localize('basehalf.board.top', "Top")),
 			bottom: side('bottom', localize('basehalf.board.bottom', "Bottom"))
 		};
+		// The schematic has no side: neither button, nor the gap before them.
+		if (!sides) {
+			for (const element of [this.sides.top, this.sides.bottom, this.sides.top.previousElementSibling]) {
+				element?.classList.add('hidden');
+			}
+		}
 		this.runGap = append(this.controls, $('span.basehalf-board-view-controls-gap'));
 		this.runGap.setAttribute('aria-hidden', 'true');
 		// Run shows its word, so it has no hover.

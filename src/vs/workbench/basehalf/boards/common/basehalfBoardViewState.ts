@@ -29,8 +29,8 @@ export interface IBaseHalfBoardSelection {
 	readonly net?: string;
 	/** The pin of the selected pad, as a finding names it: `U1.VIN`. */
 	readonly pin?: string;
-	/** Where the click hit, in the board's millimetres. */
-	readonly point: BaseHalfBoardVec2;
+	/** Where the click hit, in the board's millimetres: nothing for a selection made in the schematic, which hits no place of the board (D194). */
+	readonly point?: BaseHalfBoardVec2;
 }
 
 /** What a click that met something of the board selects. */
@@ -67,9 +67,9 @@ export function keepBaseHalfBoardSelection(selection: IBaseHalfBoardSelection | 
 	if (selection.pin !== undefined) {
 		const pad = board.layout.pads.find(candidate => candidate.name === selection.pin);
 		if (pad) {
-			return pad.net === selection.net ? selection : { ...(pad.net !== undefined ? { net: pad.net } : {}), pin: selection.pin, point: selection.point };
+			return pad.net === selection.net ? selection : { ...(pad.net !== undefined ? { net: pad.net } : {}), pin: selection.pin, ...(selection.point ? { point: selection.point } : {}) };
 		}
-		return hasNet(selection.net) ? { net: selection.net, point: selection.point } : undefined;
+		return hasNet(selection.net) ? { net: selection.net, ...(selection.point ? { point: selection.point } : {}) } : undefined;
 	}
 	return hasNet(selection.net) ? selection : undefined;
 }
@@ -77,16 +77,20 @@ export function keepBaseHalfBoardSelection(selection: IBaseHalfBoardSelection | 
 /**
  * What agents see of a board in its view (the selection agents can see): the
  * board by its path, and the part, or the net and the pin, of what is
- * selected on it, with the point that was clicked.
+ * selected on it, with the point that was clicked. The schematic tells the
+ * same of the one selection with `view: "schematic"` and no point: a click
+ * there hits no place of the board (docs/specs/schematic.md, "Pointing").
  */
-export function baseHalfBoardSelectionForAgents(path: string, selection: IBaseHalfBoardSelection | undefined): IBaseHalfAgentSelectionBoard {
+export function baseHalfBoardSelectionForAgents(path: string, selection: IBaseHalfBoardSelection | undefined, view?: 'schematic'): IBaseHalfAgentSelectionBoard {
+	const shown = view ? { view } : {};
+	const point = !view && selection?.point ? { point: selection.point } : {};
 	if (!selection) {
-		return { path, board: {} };
+		return { path, board: { ...shown } };
 	}
 	if (selection.part !== undefined) {
-		return { path, board: { part: selection.part, point: selection.point } };
+		return { path, board: { part: selection.part, ...shown, ...point } };
 	}
-	return { path, board: { ...(selection.net !== undefined ? { net: selection.net } : {}), ...(selection.pin !== undefined ? { pin: selection.pin } : {}), point: selection.point } };
+	return { path, board: { ...(selection.net !== undefined ? { net: selection.net } : {}), ...(selection.pin !== undefined ? { pin: selection.pin } : {}), ...shown, ...point } };
 }
 
 /** What the bottom of the view says of the selection: its name first, and what else is to say of it after. */
@@ -123,6 +127,10 @@ export interface IBaseHalfBoardProblem {
 	readonly at?: BaseHalfBoardVec2;
 	/** The side it is on; nothing for what goes through the board. */
 	readonly side?: BaseHalfBoardSide;
+	/** The nets, the parts, and the pins it is about, by which the schematic finds it (docs/specs/schematic.md, "What is not right"). */
+	readonly nets?: readonly string[];
+	readonly parts?: readonly string[];
+	readonly pins?: readonly string[];
 }
 
 function idOfFinding(finding: IBaseHalfBoardFinding): string {
@@ -149,7 +157,7 @@ export function baseHalfBoardProblems(board: IBaseHalfBoardBuiltData | undefined
 		const id = idOfFinding(finding);
 		const count = seen.get(id) ?? 0;
 		seen.set(id, count + 1);
-		problems.push({ id: count === 0 ? id : `${id}|${count}`, text: finding.message, at: finding.at, ...(finding.side ? { side: finding.side } : {}) });
+		problems.push({ id: count === 0 ? id : `${id}|${count}`, text: finding.message, at: finding.at, ...(finding.side ? { side: finding.side } : {}), nets: finding.nets, parts: finding.parts });
 	}
 	for (const net of board.check.nets) {
 		if (!net.connected && !board.check.findings.some(finding => finding.kind === 'connected' && finding.nets.includes(net.name))) {

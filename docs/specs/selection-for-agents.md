@@ -6,14 +6,16 @@ installed, 2026-10-26 for D83; a toggle's child, 2026-11-02 for D110; the
 Changes view, 2026-11-04 for D119; the setting that shares the selection,
 2026-11-21 for D147; a part of a world, and the file of a part taken from
 another world file, 2026-11-29 for D161; a part or a net of a board,
-2026-11-29 for D162)
+2026-11-29 for D162; a part or a net of a board's schematic, 2026-11-30 for
+D194)
 Decisions: [D57](../decisions.md#d57--agents-can-read-what-the-user-selected-and-the-window-shows-it-new-2026-10-14),
 [D63](../decisions.md#d63--a-generated-file-is-its-card-new-2026-10-22),
 [D81](../decisions.md),
 [D83](../decisions.md#d83--the-agent-skill-is-a-link-to-basehalfs-own-copy-which-follows-each-release-and-its-offer-stays-until-it-is-answered-new-2026-10-26),
 [D110](../decisions.md#d110--what-rich-shows-of-a-note-is-what-its-file-keeps-and-rich-offers-nothing-the-file-cannot-keep-new-2026-11-02),
 [D147](../decisions.md#d147--a-folder-opens-with-the-arrangement-of-its-agent-area-and-every-session-starts-anew-new-2026-11-21),
-[D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29)
+[D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
+[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30)
 Related: [agent skill](agent-skill.md),
 [BaseHalf's Settings](settings-pages.md#agent-area),
 [PDFs and books](documents-and-books.md),
@@ -96,6 +98,8 @@ says what differs in this record.
 | Opened a board in its board view and selected nothing on it ([boards](boards.md#the-board-view)) | the board | the board's icon and name, as its caption shows them |
 | Selected a part in the board view | the board, the part, and the point that was clicked | the board's icon and the name of the part |
 | Selected a pad, a trace, or a via in the board view | the board, the net, for a pad its pin, and the point that was clicked; for a pad that no net names, the pin alone | the board's icon, and the name of the net, with the pin after it for a pad |
+| Opened a board's schematic and selected nothing in it ([the schematic](schematic.md#pointing)) | the board | the board's icon and name |
+| Selected a symbol, a pin, a wire, a label, or a flag in the schematic | the board and the part, or the net and for a pin its pin, with the schematic as the view; no point | as for the board view |
 | Selected two or more cards | every selected card | "N cards selected" |
 
 - **Only selecting changes it.** Moving the pointer, scrolling, zooming, and
@@ -126,7 +130,9 @@ says what differs in this record.
   view alone, in the same way: moving, zooming, and turning the board over
   change nothing, a click on nothing and Escape record the board again,
   and after a build a part or a net stays recorded while the board has one
-  of its name, a pad with the net it is in then. Text in a
+  of its name, a pad with the net it is in then. The board view and the
+  schematic show one selection, and each records it as the view it is made
+  in while that view is shown. Text in a
   PDF or a book is recorded once its selection has not changed for 30 ms
   ([PDFs and books](documents-and-books.md#what-agents-can-see)); when it
   ends, the document's card is recorded again.
@@ -246,6 +252,20 @@ text: "核心概念\nIR（原始需求）：用户想要什么（业务导向、
   net: "GND"
   pin: "U1.GND"
   point: [-7.15, -2.3]
+  ```
+
+  While the schematic is shown ([the schematic](schematic.md#pointing)),
+  `board` adds `view: "schematic"` after `path`, and has no `point`: a click
+  in the schematic hits no place of the board. A part or a net is the same
+  in both views; the view tells an agent that the user pointed at the
+  circuit, which BaseHalf draws, and not at the copper (D194).
+
+  ```yaml
+  selected: "board"
+  path: "main.board.json"
+  view: "schematic"
+  net: "LED"
+  pin: "R5.2"
   ```
 - `path` names the folder, the card, the world, the board, or the note of the text,
   relative to the workspace folder, with forward slashes, as the entries of an upstream list
@@ -412,6 +432,9 @@ record: without the skill there is no record.
   and the pin, and the place of the board under the pointer, worked out
   in the window from the shapes the engine answered. It tells it again
   when a build ends a selection or puts a selected pad into another net.
+  The schematic tells the same of the one selection the two views share,
+  with its view and without a point, at each change of it, whichever view
+  made it (D194).
 - What a view of Card Detail told counts only while that view is the one
   shown and the file is the one Card Detail shows
   (`baseHalfAgentSelectionOfDetail`).
@@ -500,7 +523,9 @@ entry of the offer are each added anew when the one replaces the other.
      `part`, a selected trace `net`, a selected pad `net` and `pin`, and a
      pad that no net names `pin` alone, each with `point` as two numbers
      rounded to 0.001; the label names the part, the net, or the net and
-     the pin (`boards/test/common/basehalfBoardViewState.test.ts`);
+     the pin (`boards/test/common/basehalfBoardViewState.test.ts`); a
+     selection in the schematic adds `view: "schematic"` and no `point`
+     (`boards/test/browser/basehalfBoardSchematicView.test.ts`);
    - the narrowing of lines: one item of a list, a selection from inside one
      item to inside the next, a selection from a heading into a list, text
      found on several lines, a link read as its text, and a selection that

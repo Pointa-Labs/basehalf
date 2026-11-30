@@ -45,7 +45,9 @@ worked out exactly, and no wave followed by its share of time; and D191,
 after an agent built a printer's board from the skill's text alone: the
 copper of each net held to the current the run finds through it, and a
 MOSFET's heat, its conduction and its switching, held through its package
-to its junction's rating)
+to its junction's rating; and D194: the run seen in the schematic as well,
+with the level and the voltage of each net, the lights, the motors, and the
+current of each part, in [the schematic](schematic.md#a-run-in-the-schematic))
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -59,8 +61,9 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D187](../decisions.md#d187--a-part-runs-while-it-has-power-at-every-moment-of-a-run-controls-latch-buttons-may-be-closed-at-rest-and-what-a-run-left-silent-is-said-new-2026-11-30),
 [D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
 [D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30),
-[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30)
-Related: [boards](boards.md), [worlds](worlds.md),
+[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
+[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30)
+Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
 
@@ -114,9 +117,11 @@ read with nothing driving it.
 
 Meant, each with its own part of this specification first:
 
-- In the board view: pressing a button of the board with the keyboard, the
-  level of a net while the board runs, text sent to the board's serial
-  port, a voltage given to a pin, and the traffic of a bus.
+- In the board view: pressing a button of the board with the keyboard,
+  text sent to the board's serial port, a voltage given to a pin, and the
+  traffic of a bus. The level and the voltage of a net while the board
+  runs, and the current of a part, are shown in the schematic
+  ([the schematic](schematic.md#a-run-in-the-schematic), D194).
 - A part on the SPI bus, and a part by its maker's number that does more
   than hold registers.
 - The lines of a bus moved bit by bit: a bus that firmware makes by
@@ -868,8 +873,10 @@ than its rating is a finding.
   other numbers with `set`, so that one file runs at two values of a
   sensor or of a battery, and the temperature of the air around the board
   with `ambient` ([the command](#the-command-for-agents)). The board view
-  runs in air of 25 °C, shows the findings as lines of its strip, and
-  nothing else of the currents yet.
+  runs in air of 25 °C and shows the findings as lines of its strip; the
+  schematic shows the voltage of each net and, under the pointer, the
+  current of each part ([the schematic](schematic.md#a-run-in-the-schematic),
+  D194).
 - **The air** around the board, 25 °C unless the request gives another,
   is what the heat a regulator takes is rated in
   ([what a part is in the solve](#what-a-part-is-in-the-solve)), and what
@@ -1907,6 +1914,11 @@ watches the board and tries it.
   firmware, with logic or without. Nothing runs before Run is pressed.
   Stop ends the run, and so does closing the view, and so does another
   view of the file shown in its place, as a player stops then.
+- **The schematic.** The run is the board's, not the view's: the schematic
+  has the same Run, which is Stop while the board runs, and shows the same
+  run. Switching between Board and Schematic leaves the board running; a
+  view other than the two, Source, ends it
+  ([the schematic](schematic.md#a-run-in-the-schematic), D194).
 - **Time.** While it runs, the board's own time follows real time one to
   one from the press of Run, and the view shows it beside the control,
   for a board without a microcontroller as for one with. The emulator is
@@ -2112,7 +2124,13 @@ What a run in the view is, where the list above leaves it open (decided
   itself, since a timer of no time waits 4 ms once timers follow each
   other, a quarter of the time of a board that is behind. The worker
   tells the window what changed at most 30 times a second, and the time
-  at least 10 times a second. What is not known is asked of the runner
+  at least 10 times a second. What changed includes, for the schematic,
+  the nets whose level or voltage changed and the parts whose current,
+  speed, or angle changed, each to three figures, and all of them with the
+  first frame; a net that rose twice or more since the frame before is
+  told by its share of the time high instead, which the run takes from
+  every change of the net's level it works out, as a light's share is
+  taken (D194). What is not known is asked of the runner
   when the worker looks at what changed, and told with that frame only
   when it differs from what was told last. It does not end for want of work while a
   board runs. A view has one run at a time; two views, should the window

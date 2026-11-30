@@ -73,7 +73,11 @@ export function baseHalfBoardButtonAt(board: IBaseHalfBoardBuiltData, side: Base
  */
 export function baseHalfBoardRunProblems(board: IBaseHalfBoardBuiltData | undefined, chip: string | undefined, findings: readonly IBaseHalfBoardRunnerFinding[]): IBaseHalfBoardProblem[] {
 	return findings.map(finding => {
-		const problem = { id: `run|${finding.kind}|${finding.where}`, text: finding.message };
+		const problem = {
+			id: `run|${finding.kind}|${finding.where}`, text: finding.message,
+			// What the schematic finds it by: its pins, or the part it is at.
+			...(finding.pins.length > 0 ? { pins: finding.pins } : { parts: [finding.where] })
+		};
 		if (!board) {
 			return problem;
 		}

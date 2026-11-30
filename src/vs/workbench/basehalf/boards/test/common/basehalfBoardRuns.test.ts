@@ -350,7 +350,8 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		machine.pass(500);
 		const before = machine.frames;
 		assert.deepStrictEqual({
-			time: [before.length >= 5, before.at(-1)!.frame.time > 0.45, Math.max(...before.map(told => told.frame.behind)) < 0.02],
+			// The time is told at least ten times a second: the last telling is at most a tenth of a second old.
+			time: [before.length >= 5, before.at(-1)!.frame.time > 0.4, Math.max(...before.map(told => told.frame.behind)) < 0.02],
 			// An output that is not known drives nothing: no light is lit, and it is no finding.
 			lights: [machine.strength('D1'), machine.strength('D2')],
 			findings: before.flatMap(told => told.frame.findings),
@@ -474,6 +475,89 @@ suite('BaseHalf boards: a run in the window\'s worker (D163, D164)', () => {
 		runs.press(7, 'SW1', false);
 		machine.pass(900);
 		assert.deepStrictEqual([machine.strength('D1'), machine.strength('D2'), machine.frames.at(-1)!.frame.time > 0.95, machine.frames.flatMap(told => told.frame.findings)], [0, 0, true, []]);
+	});
+
+	test('the schematic is told each net\'s level and voltage and each part\'s current when it changed, a net that switches fast by its share of the time high, and nothing of what stays (D194)', () => {
+		// R1 of 330 ohms, so that the currents are worked out. The lights' pin goes high at each quarter of a second and low at each half.
+		const valued = TEST_RUN_BOARD_TEXT.replace('{ "name": "R1", "footprint": "0603", "at": [8, 6], "model": "resistor" }', '{ "name": "R1", "footprint": "0603", "at": [8, 6], "value": "330", "model": "resistor" }');
+		const { machine, runs } = start(blink, {}, valued);
+		machine.pass(1000);
+		const told = machine.frames.filter(one => one.frame.nets !== undefined || one.frame.parts !== undefined);
+		const off = { J1: { amps: 0 }, U1: { amps: 0 }, R1: { amps: 0 }, D1: { amps: 0 }, D2: { amps: 0 } };
+		const on = { J1: { amps: 0.00894 }, U1: { amps: 0.00894 }, R1: { amps: 0.00894 }, D1: { amps: 0.00447 }, D2: { amps: 0.00447 } };
+		const changes = told.filter(one => one.frame.nets !== undefined);
+		assert.deepStrictEqual({
+			// Of the frames of a second, seven tell the schematic anything: the first; each of the three changes of the lights' pin,
+			// within a frame; and the frame after each, whose mean current is the whole of what the parts carry.
+			frames: [machine.frames.length > 10, told.map(one => Math.round(one.frame.time * 4) / 4), changes.slice(1).every(one => one.frame.time % 0.25 < 0.02)],
+			// The first tells every net and every part that carries; a change, what it changed. The pin drops a little under its
+			// load, and the lights' anodes stand at their forward voltage: 2.95 V over 330 ohms is 8.94 mA, half of it in each light.
+			nets: changes.map(one => one.frame.nets),
+			first: told[0].frame.parts,
+			steady: told.filter(one => one.frame.nets === undefined).map(one => one.frame.parts),
+			// A part's current is its mean over the frame, as a meter reads it: in the frame of a change, a share of the whole.
+			partial: changes.slice(1).map(one => one.frame.parts!.R1.amps! > 0 && one.frame.parts!.R1.amps! < 0.00894)
+		}, {
+			frames: [true, [0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75], true],
+			nets: [
+				{ '5V': { level: 'high', volts: 5 }, GND: { level: 'low', volts: 0 }, LED: { level: 'low', volts: 0 }, LED_A: { level: 'low', volts: 0 }, BUTTON: { level: 'high', volts: 5 } },
+				{ LED: { level: 'high', volts: 4.78 }, LED_A: { level: 'high', volts: 1.83 } },
+				{ LED: { level: 'low', volts: 0 }, LED_A: { level: 'low', volts: 0 } },
+				{ LED: { level: 'high', volts: 4.78 }, LED_A: { level: 'high', volts: 1.83 } }
+			],
+			first: off,
+			steady: [on, off, on],
+			partial: [true, true, true]
+		});
+		runs.stop(7);
+
+		// The lights' pin on for two thousandths of every hundredth of a second: its net is told by its share of the time high,
+		// and R1 by its mean current, a fifth of the 8.94 mA it carries while the pin is high.
+		const wave = [{ at: 0, pins: pins({ PB4: 'low' }) }, ...Array.from({ length: 300 }, (_, index) => [{ at: 10 * index + 3, pins: pins({ PB4: 'high' }) }, { at: 10 * index + 5, pins: pins({ PB4: 'low' }) }]).flat()];
+		const dimmed = start(wave, {}, valued);
+		dimmed.machine.pass(1500);
+		const lastOf = <T>(pick: (frame: BaseHalfBoardRunFrame) => T | undefined) => dimmed.machine.frames.map(one => pick(one.frame)).filter(value => value !== undefined).at(-1);
+		assert.deepStrictEqual([lastOf(frame => frame.nets?.LED), Math.abs(lastOf(frame => frame.parts?.R1?.amps)! / 0.00894 - 0.2) < 0.02], [{ high: 0.2 }, true]);
+		dimmed.runs.stop(7);
+
+		// A step driver on the lights' pin: a step at each rising edge, 500 a second at the chip's thousand cycles a second, is
+		// 2.5 turns a second of a motor of 200 steps a turn, told as 150 rpm; and 0 once the steps stop at 1 s.
+		const driverPads = JSON.stringify([1, 2, 3, 4, 5].map(pin => ({ pin, at: [(pin - 3) * 1.27, 0], size: [0.6, 1.2] })));
+		const driver = `{ "name": "U2", "footprint": { "pads": ${driverPads} }, "at": [5, -8], "pins": { "STEP": 1, "DIR": 2, "EN": 3, "VM": 4, "GND": 5 }, "model": { "is": "stepper" } }`;
+		const stepped = TEST_RUN_BOARD_TEXT
+			.replace('{ "name": "R2", "footprint": "0603", "at": [8, 0] }', `{ "name": "R2", "footprint": "0603", "at": [8, 0] },\n${driver}`)
+			.replace('"pins": ["U1.PB4", "R1.1"]', '"pins": ["U1.PB4", "R1.1", "U2.STEP"]')
+			.replace('"pins": ["J1.VCC", "U1.VCC"]', '"pins": ["J1.VCC", "U1.VCC", "U2.VM"]')
+			.replace('"SW1.2"]', '"SW1.2", "U2.EN", "U2.GND"]')
+			.replace('"pins": ["U1.PB3", "SW1.1"]', '"pins": ["U1.PB3", "SW1.1", "U2.DIR"]');
+		const steps = [{ at: 0, pins: pins({ PB4: 'low', PB3: 'pullup' }) }, ...Array.from({ length: 1000 }, (_, index) => ({ at: index + 1, pins: pins({ PB4: index % 2 === 0 ? 'high' : 'low' }) }))];
+		const stepping = start(steps, {}, stepped);
+		stepping.machine.pass(800);
+		const turning = stepping.machine.frames.flatMap(one => one.frame.parts?.U2?.rpm !== undefined ? [one.frame.parts.U2.rpm] : []);
+		stepping.machine.pass(700);
+		const rpmAt = (until: number) => stepping.machine.frames.filter(one => one.at <= until).flatMap(one => one.frame.parts?.U2?.rpm !== undefined ? [one.frame.parts.U2.rpm] : []).at(-1);
+		assert.deepStrictEqual([turning.length > 0, Math.abs(rpmAt(800)! - 150) <= 15, rpmAt(1500)], [true, true, 0]);
+		stepping.runs.stop(7);
+
+		// A clock of 1 kHz switches faster than the eye follows: it is told once, high half of the time, and never by its level, which
+		// changes between any two frames. Once the counter is reset and let go, its highest bit is high half of the time and its
+		// output `full` for one count of sixteen, each told while its share changes, and the nets after their resistors with them.
+		const logic = startLogic(TEST_LOGIC_BOARD_TEXT, { 'logic/counter.json': { text: COUNTER_NETLIST } });
+		logic.machine.pass(300);
+		logic.runs.press(7, 'SW1', true);
+		logic.machine.pass(200);
+		logic.runs.press(7, 'SW1', false);
+		logic.machine.pass(1500);
+		const nets = logic.machine.frames.flatMap(one => Object.entries(one.frame.nets ?? {}).map(([net, state]) => ({ net, state, time: one.frame.time })));
+		const last = (net: string) => nets.filter(one => one.net === net).at(-1)!.state;
+		assert.deepStrictEqual({
+			clock: nets.filter(one => one.net === 'CLK').map(one => one.state),
+			reset: nets.filter(one => one.net === 'RST').map(one => one.state.level),
+			high: [Math.abs(last('HIGH_BIT').high! - 0.5) <= 0.03, last('D1_A').high === last('HIGH_BIT').high, Math.abs(last('FULL').high! - 1 / 16) <= 0.02],
+			// The shares settle: in the last half second the highest bit is told at most a few times.
+			settled: nets.filter(one => one.net === 'HIGH_BIT' && one.time > 1.5).length <= 5
+		}, { clock: [{ high: 0.5 }], reset: ['low', 'high', 'low'], high: [true, true, true], settled: true });
+		logic.runs.stop(7);
 	});
 
 	test('a board that takes the machine long is run in shorter pieces, so that a slice ends in time, and in whole pieces again when the machine is free', () => {

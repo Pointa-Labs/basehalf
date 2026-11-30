@@ -284,7 +284,9 @@ export class BaseHalfBoardPictureService extends Disposable implements IBaseHalf
 			try {
 				built = await this.engineService.build(`card:${resource.toString()}`, own, {
 					picture: { width: BASEHALF_BOARD_PICTURE_WIDTH, height: Math.round(BASEHALF_BOARD_PICTURE_WIDTH / BASEHALF_BOARD_CARD_RATIO), side: 'top', clear: true },
-					...(shared ? { shared } : {})
+					...(shared ? { shared } : {}),
+					// The schematic is laid out before the copper, so that Card Detail opened meanwhile shows it at once (D194).
+					schematic: () => undefined
 				});
 			} catch (error) {
 				this.logService.warn(`[BaseHalf] the engine did not build ${resource.toString()}: ${getErrorMessage(error)}`);

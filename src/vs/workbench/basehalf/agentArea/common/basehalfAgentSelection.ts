@@ -105,6 +105,8 @@ export interface IBaseHalfAgentSelectionBoardPart {
 	readonly pin?: string;
 	/** Where the click hit, in the board's millimetres, to a thousandth. */
 	readonly point?: readonly [number, number];
+	/** The view the selection was made in, where it is the board's schematic: a click there hits no place of the board, and has no point (D194). */
+	readonly view?: 'schematic';
 }
 
 /** A board open in the board view of Card Detail, and what is selected on it (boards, "The board view"). */
@@ -241,16 +243,18 @@ export function baseHalfAgentSelectionFor(input: IBaseHalfAgentSelectionInput): 
 	}
 	// A board in its view is recorded as a board, with the part or the net that is selected on it (boards, "The board view").
 	if (input.board) {
-		const { part, net, pin, point } = input.board.board;
+		const { part, net, pin, point, view } = input.board.board;
 		const caption = input.detail?.path === input.board.path ? input.detail.caption : undefined;
 		const selected = part !== undefined || net !== undefined || pin !== undefined;
 		return {
 			selected: 'board',
 			path: input.board.path,
 			...(caption ? { caption } : {}),
+			// The schematic names itself, and a click there has no point on the board (D194).
+			...(view ? { view } : {}),
 			// A part, or a net with the pin of a pad: never both.
 			...(part !== undefined ? { part } : { ...(net !== undefined ? { net } : {}), ...(pin !== undefined ? { pin } : {}) }),
-			...(selected && point ? { point: [roundToThousandth(point[0]), roundToThousandth(point[1])] as const } : {})
+			...(selected && point && !view ? { point: [roundToThousandth(point[0]), roundToThousandth(point[1])] as const } : {})
 		};
 	}
 	const card = (selected: IBaseHalfAgentSelectionCard): BaseHalfAgentSelection => ({
@@ -345,6 +349,9 @@ export function serializeBaseHalfAgentSelection(selection: BaseHalfAgentSelectio
 			break;
 		case 'board':
 			lines.push(`path: ${quote(selection.path)}`);
+			if (selection.view !== undefined) {
+				lines.push(`view: ${quote(selection.view)}`);
+			}
 			if (selection.part !== undefined) {
 				lines.push(`part: ${quote(selection.part)}`);
 			}
