@@ -152,6 +152,6 @@ suite('BaseHalf boards: a hot end held at its temperature by its firmware (D185)
 		assert.match(doubled.report.findings[0].message, /^Q1 turns 2\.16 W into heat, its 0\.05 ohms at 6\.58 A, which puts its junction at 160 °C with 25 °C around it, above the 150 °C it takes/);
 		// "every" is a whole number of milliseconds, and a board takes it.
 		assert.deepStrictEqual((await run({ run: 'hotend.board.json', for: 0.5, every: 0.05 })).report.heat!.bodies['hotend'].samples.length, 11);
-		assert.deepStrictEqual((await run({ run: 'hotend.board.json', for: 0.5, every: 0.0015 })).report, { ok: false, error: '"every" is the time between two samples of a body\'s temperature in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; it is 0.1 unless given.' });
+		assert.deepStrictEqual((await run({ run: 'hotend.board.json', for: 0.5, every: 0.0015 })).report, { ok: false, error: '"every" is the time between two samples of a body\'s temperature in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; without it the samples are 0.1 s apart, or further apart for a run of more than 20 s, 201 at most.' });
 	});
 });

@@ -72,7 +72,8 @@ suite('BaseHalf boards: the printer\'s board of a trial, its routes, its copper,
 			'The net "E_DIR" could not be routed: the router found no way between U1.PK7 and UE.DIR that keeps the rules. Give it room around these pins: move the parts beside them apart, turn one, or widen the board, and check again.',
 			'The net "E_DIR" is in 2 pieces that no copper joins: U1.PK7 | UE.DIR.'
 		]);
-		assert.ok(report.findings[1].message.endsWith(' | U1.GND.'), report.findings[1].message);
+		// The pad of the pin on several pads that is cut off is named by its number (D195).
+		assert.ok(report.findings[1].message.endsWith(' | U1.GND (pad 81).'), report.findings[1].message);
 		// No name of the router's own is in what the report says.
 		assert.deepStrictEqual(JSON.stringify(report).match(/\b(pad|hole|laid)_\d+/g), null);
 	});

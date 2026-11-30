@@ -135,9 +135,10 @@ these that tells:
    `diode` a diode, `button` a switch, `motor` a motor, `mosfet` an
    N-channel MOSFET, `potentiometer` a potentiometer, `heater` a heater,
    `thermistor` a thermistor, `regulator` a regulator, `bridge` an H-bridge,
-   `stepper` a step driver, `servo` a servo, `atmega328p`, `attiny85`, and
-   `atmega2560` a microcontroller, `logic` a box of logic, and `clock`,
-   `reset`, `i2c`, and `encoder` boxes of their pins. `supply` is a battery
+   `stepper` a step driver, `servo` a servo, `sensor` an analog sensor,
+   `atmega328p`, `attiny85`, and `atmega2560` a microcontroller, `logic` a
+   box of logic, and `clock`, `reset`, `i2c`, and `encoder` boxes of their
+   pins. `supply` is a battery
    where it gives `capacity` or its `value` names a battery or a cell, and a
    connector otherwise. `resistor` is a resistor, unless its `value` names a
    fuse, a lamp, a heater, or a thermistor (`NTC`, or `PTC` without a
@@ -151,8 +152,12 @@ these that tells:
    inductance (`10uH`) an inductor; a frequency (`16MHz`) a crystal; ohms as
    a resistor's value is read ([running a board](board-running.md#what-a-part-is-in-the-solve))
    a resistor; the words zener or TVS, or a maker's family of them (`BZX`,
-   `BZT`, `MMSZ`, `SMAJ`, `SMBJ`, `P6KE`), a Zener diode; a P-channel part
-   (`P-channel`, `PMOS`, and the makers' numbers `AO3401`, `IRLML6402`,
+   `BZT`, `MMSZ`, `SMAJ`, `SMBJ`, `P6KE`), a Zener diode; a frequency on a
+   part of three or four pads whose name begins with `Y` or `X` a crystal
+   with its case, where no pin is named as a supply or an output (`OUT`,
+   `EN`, `OE`), as an oscillator's are; a part of four pads named `SW` or
+   `S` whose value or footprint says tact, push, or button a push button; a
+   P-channel part (`P-channel`, `PMOS`, and the makers' numbers `AO3401`, `IRLML6402`,
    `Si2301`, `BSS84`, `IRF9540`) a P-channel MOSFET; `PNP`, `2N3906`, `BC557`,
    or `S8550` a PNP transistor; a battery or a cell a battery.
 4. Its footprint's name: an electrolytic or tantalum package is a polarized
@@ -174,13 +179,36 @@ its name says button, push, or tact, or names none of switch, stop, limit,
 micro, key, toggle, slide, or reed; it is a switch otherwise. Both are drawn
 open at rest, or closed at rest for `"normally": "closed"`.
 
+**Pads a part joins inside** (D195). A push button or a switch of four pads
+and a crystal of four pads have pads that the part itself joins, and each
+two such pads are drawn as one pin, its pads' numbers written together
+(`1,2`): the button is then a switch of two ends and the crystal a crystal
+with its case, each among the wires as a part of two or three pins is, and
+not a box of four pins.
+
+- A push button's or a switch's two ends are the pads its contact parts. A
+  tactile switch of 6 mm joins pads 1 and 2 inside and pads 3 and 4, so
+  those are its ends; where the run's `between` names two pads of one of
+  those pairs, its ends are the other pairs that part them, 1 and 4 with 2
+  and 3, or 1 and 3 with 2 and 4.
+- A crystal's case is its two pads on a ground net, else the two whose
+  names say a ground or a case (`GND`, `G1`, `CASE`), else pads 2 and 4,
+  as a crystal of four pads in a package of 3.2 by 2.5 mm or smaller has
+  them, with its crystal on pads 1 and 3. Its case is drawn below it, to
+  the ground's flag where its pads are on the ground, and its name and
+  value above it.
+- Two pads are drawn as one pin where they are on one net, or one of them
+  is on none or is `open`: the end takes the net of the one in a net. A
+  part whose joined pads are on two nets is drawn as its file has it, a box
+  of four pins, which shows the two nets it joins.
+
 | Kind | Drawn as (IEC 60617) | Pins |
 | --- | --- | --- |
 | resistor | a rectangle | two ends |
 | capacitor | two plates | two ends |
 | polarized capacitor | a plate and a curved plate, `+` by pad 1 | two ends |
 | inductor | four arcs | two ends |
-| crystal | a rectangle between two plates; a case pin to the ground where it has one | two ends, and its case |
+| crystal | a rectangle between two plates; a case pin to the ground where it has one, the two case pads of a crystal of four pads one pin | two ends, and its case |
 | fuse | a rectangle with a line through it | two ends |
 | potentiometer | a rectangle with an arrow at its wiper | two ends, the wiper (pad 2) |
 | thermistor | a rectangle crossed by a line that bends | two ends |
@@ -191,12 +219,13 @@ open at rest, or closed at rest for `"normally": "closed"`.
 | light | a diode with two arrows going out of it | `A`, `K` |
 | NPN and PNP transistor | a base bar, a collector, an emitter with its arrow, in a circle | `B`, `C`, `E` |
 | N and P MOSFET | a gate beside three short pieces of channel, its arrow in or out, in a circle | `G`, `D`, `S` |
-| push button | a contact lever under a press, open or closed at rest | two ends |
+| push button | a contact lever under a press, open or closed at rest; of four pads, each end two pads | two ends |
 | switch | a contact lever, open or closed at rest | two ends |
 | battery | a long and a short plate, `+` by the long | two ends |
 | DC motor | a circle with M | two ends |
 | stepper motor | a circle with M and two coils | `1A`, `1B`, `2A`, `2B` |
-| servo | a circle with M and its signal | `SIG`, `VCC`, `GND` |
+| servo | a box with its arm on its pivot and the arc of its travel, an arrow at each end of it, its three wires named inside it, and no M: a servo goes to an angle and holds it | `SIG` to the left, `VCC` on top, `GND` below |
+| sensor | a box with its supply on top, its ground below, its outputs on the right, and the mark of what it senses: an acceleration an arrow with g, a rotation an arc with its arrow, a distance a measure between two bars, a force an arrow onto a plate ([running a board, "An analog sensor"](board-running.md#an-analog-sensor)) | `VCC`, `GND`, its outputs |
 | test point | a small circle on its pin | one |
 | regulator, H-bridge, step driver, microcontroller, chip, module | a box with its pins named | as the box |
 | connector | a narrow box with its pins in the order of their pads | as its pads |
@@ -229,7 +258,10 @@ name inside the box and its number on the stem, in a smaller type.
   the left and `VOUT` on the right; an H-bridge `IN1`, `IN2`, its enable, and
   its other inputs on the left, `OUT1` and `OUT2` on the right, and `VM` on
   top; a step driver `STEP`, `DIR`, its enable, the pins of its microsteps,
-  and its reset and sleep on the left, the coils' pins on the right. An input
+  and its reset and sleep on the left, the coils' pins on the right; an
+  analog sensor `VCC` on top, `GND` at the bottom, and every other pin, each
+  an output (`OUT`, `XOUT`, `YOUT`, `ZOUT`, `RATE`), on the right, with the
+  mark of what it senses on its left under its name (D195). An input
   is a pin named as one: `IN…`, `EN`, `CS`, `CLK`, `SCK`, `SCL`, `STEP`,
   `DIR`, `MS…`, `RST`, `RESET`, `SLP`, `SLEEP`, `RX…`, `SDI`, `MOSI`, `SIG`,
   `ILIM`; an output `OUT…`, `TX…`, `SDO`, `MISO`, `Q…`, a coil's `1A`…; and
@@ -270,7 +302,8 @@ board gives the same sheet, on any machine.
 ### Heads and what hangs from them
 
 - A **head** is a part with a box or a connector for its symbol, and every
-  part of more than three pins. The others are **attached parts**.
+  part of more than three pins, two pads a part joins inside counting as
+  one pin. The others are **attached parts**.
 - From each signal pin of a head, its net is drawn as a **branch** away from
   the head: a wire out of the pin, along which the net's attached parts
   stand.
@@ -493,7 +526,10 @@ writes it as SVG.
   number from 64 to 4096: the sheet at 24 points a step unless given, and
   smaller where a side would be larger than 4096. `region` is a box of the
   sheet in steps, `[x1, y1, x2, y2]`, which the picture shows fitted into
-  its size.
+  its size. A shape that lies wholly beside the region covers none of it
+  (D195): before, a filled shape beside the box asked for a row of no
+  width, and a region taken from the report's own `symbols` was refused
+  with "Invalid typed array length".
 - The PNG is drawn without a graphics library, as the board's picture is:
   white, the lines and texts black, flags grey, a type of dots with capitals
   and small letters. The SVG holds the same lines, circles, and paths, and
@@ -553,6 +589,15 @@ writes it as SVG.
     twice, byte for byte, and prints what each part is drawn as.
 12. The schematic of the printer's board is laid out in the worker in less
     than a second.
+13. A push button of four pads is drawn as a switch of two ends and a
+    crystal of four pads as a crystal with its case to the ground, each two
+    pads the part joins inside one pin; a button whose joined pads are on
+    two nets keeps its four pins. A servo is a box with its arm, the arc of
+    its travel, and its three wires named, and no M; an analog sensor a box
+    with its supply on top, its ground below, its outputs on the right, and
+    the mark of what it senses (D195).
+14. (D195) A region of the sheet around each symbol, as `symbols` gives its
+    box, is drawn.
 
 ## Verification
 
@@ -569,6 +614,12 @@ writes it as SVG.
   a frame carries what changed: criteria 6 to 10.
 - A test of the command in a folder of its own, of both forms, each run
   twice: criterion 11.
+- Unit tests of buttons and crystals of four pads, their pads joined by
+  their nets, by the run's `between`, and by the names of their pins, of a
+  servo, and of sensors of each kind, laid out on one board and held to the
+  rules of the layout: criterion 13.
+- A unit test that draws a region around each symbol of a board of every
+  kind: criterion 14.
 - The time of the layout of the printer's board, measured in the worker's
   code under Node and recorded in D194: criterion 12.
 - By hand in the real window, recorded in D194: the two trial boards at
@@ -585,8 +636,10 @@ writes it as SVG.
 - A chip of many pins as several units, and a sheet in several sheets.
 - A bus drawn as one thick line for many nets of a chip to one part, as the
   coils of a step driver to their connector.
-- Which pins of a crystal of four pads are its crystal, where its case pins
-  are not on the ground.
+- Which pads of a crystal of four pads are its case where none of them is
+  on the ground and none is named so: pads 2 and 4 are taken (D195), as the
+  crystals of four pads in small packages have them, and a crystal whose
+  case is on other pads is drawn so.
 - A part of two pins between two pins of one chip on one side, as a motor
   across an H-bridge's outputs, drawn beside them with two wires; it is
   drawn in series with a label at its far end.

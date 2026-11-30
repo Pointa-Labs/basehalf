@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import type { BaseHalfBoardSensedQuantity } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
 import {
 	BaseHalfBoardSchematicBox,
@@ -396,7 +397,42 @@ export function baseHalfBoardSchematicTransistor(part: IBaseHalfBoardSchematicPa
 	});
 }
 
-/** A potentiometer standing, its ends on top and below and its wiper, pad 2, to the left; or a servo, its signal to the left. */
+/** The point of an arc about `at` of `radius` at `degrees`, counter to the clock from `x` as the sheet is seen, `y` downward. */
+function onArc(at: BaseHalfBoardVec2, radius: number, degrees: number): BaseHalfBoardVec2 {
+	const turn = degrees * Math.PI / 180;
+	return [at[0] + radius * Math.cos(turn), at[1] - radius * Math.sin(turn)];
+}
+
+/** A point a quarter of a step from a point of an arc at `degrees`, along it: toward its greater angles for `way` 1, its lesser for -1. */
+function alongArc(point: BaseHalfBoardVec2, degrees: number, way: 1 | -1): BaseHalfBoardVec2 {
+	const turn = degrees * Math.PI / 180;
+	return [point[0] - way * 0.25 * Math.sin(turn), point[1] - way * 0.25 * Math.cos(turn)];
+}
+
+/** Where a servo's arm turns, in its box: the middle of the arc of its travel. */
+const SERVO_PIVOT: BaseHalfBoardVec2 = [2, 0.55];
+
+/**
+ * A servo's body (D195): a box of four steps with its arm on its pivot and
+ * the arc of its travel, an arrow at each end of it, by which it is told
+ * apart from a motor that turns on: a servo goes to an angle and holds it.
+ */
+function servoBody(): BaseHalfBoardSchematicShape[] {
+	const pivot = SERVO_PIVOT;
+	const [from, to] = [onArc(pivot, 0.65, 35), onArc(pivot, 0.65, 145)];
+	return [
+		rect(-1, -2, 3, 2),
+		arc(pivot[0], pivot[1], 0.65, 35, 145), arrowhead(alongArc(from, 35, 1), from, 0.25, 0.12), arrowhead(alongArc(to, 145, -1), to, 0.25, 0.12),
+		line(pivot, onArc(pivot, 0.55, 60)), circle(pivot[0], pivot[1], 0.12, true)
+	];
+}
+
+/**
+ * A potentiometer standing, its ends on top and below and its wiper, pad 2,
+ * to the left; or a servo, a box with its signal to the left, its supply on
+ * top, and its ground below, each of its three wires named inside it as a
+ * box names its pins (D195).
+ */
 export function baseHalfBoardSchematicThreeEnded(part: IBaseHalfBoardSchematicPart): IBaseHalfBoardSchematicSymbol {
 	const byName = (name: string) => part.pins.find(pin => pin.name.toUpperCase() === name);
 	const lines = [part.name, ...baseHalfBoardSchematicValueLines(part.part.value)];
@@ -409,22 +445,30 @@ export function baseHalfBoardSchematicThreeEnded(part: IBaseHalfBoardSchematicPa
 		left = byName('SIG') ?? part.pins[0];
 		top = byName('VCC') ?? part.pins[1];
 		bottom = byName('GND') ?? part.pins[2];
-		shapes.push(circle(0, 0, 1), text('M', 0, 0.29, 'center', 'sign'), line([-2, 0], [-1, 0]), line([0, -2], [0, -1]), line([0, 1], [0, 2]));
-		body = [-1, -1, 1, 1];
+		shapes.push(...servoBody(), line([-2, 0], [-1, 0]), line([1, -3], [1, -2]), line([1, 2], [1, 3]));
+		body = [-1, -2, 3, 2];
 		lines.push('');
-		motor = { at: [0, 0], radius: 1.3, text: [1.6, 0], align: 'left' };
+		motor = { at: SERVO_PIVOT, radius: 0.9, text: [3.45, 0], align: 'left' };
+		// Its wires' names inside its box at their pins, and their numbers on their stems, as a box has them.
+		const small = BASEHALF_SCHEMATIC_TEXT.small;
+		shapes.push(
+			text(left.name, -0.7, height / 2, 'left', 'pin name'), text(top.name, 1, -2 + 0.3 + height, 'center', 'pin name'), text(bottom.name, 1, 2 - 0.3, 'center', 'pin name'),
+			text(left.numbers.join(','), -1.5, -0.15, 'center', 'pin number'),
+			text(top.numbers.join(','), 1.2, -2.5 + small.height / 2, 'left', 'pin number'),
+			text(bottom.numbers.join(','), 1.2, 2.5 + small.height / 2, 'left', 'pin number')
+		);
 	} else {
 		top = part.pins.find(pin => pin.numbers.includes('1')) ?? part.pins[0];
 		left = part.pins.find(pin => pin.numbers.includes('2')) ?? part.pins[1];
 		bottom = part.pins.find(pin => pin !== top && pin !== left) ?? part.pins[2];
 		shapes.push(rect(-0.4, -1, 0.4, 1), line([0, -2], [0, -1]), line([0, 1], [0, 2]), line([-2, 0], [-0.75, 0]), arrowhead([-2, 0], [-0.42, 0], 0.33));
 		body = [-0.4, -1, 0.4, 1];
+		shapes.push(
+			text(left.numbers.join(','), -1.5, -0.2, 'center', 'pin number'),
+			text(top.numbers.join(','), -0.25, -1.35, 'right', 'pin number'),
+			text(bottom.numbers.join(','), -0.25, 1.65, 'right', 'pin number')
+		);
 	}
-	shapes.push(
-		text(left.numbers.join(','), -1.5, -0.2, 'center', 'pin number'),
-		text(top.numbers.join(','), -0.25, -1.35, 'right', 'pin number'),
-		text(bottom.numbers.join(','), -0.25, 1.65, 'right', 'pin number')
-	);
 	const x = body[2] + 0.45;
 	lines.forEach((value, index) => {
 		if (value) {
@@ -434,18 +478,24 @@ export function baseHalfBoardSchematicThreeEnded(part: IBaseHalfBoardSchematicPa
 	if (motor) {
 		motor = { ...motor, text: [x, -((lines.length - 1) * BASEHALF_SCHEMATIC_LINE) / 2 + height / 2 + (lines.length - 1) * BASEHALF_SCHEMATIC_LINE] };
 	}
+	const servo = part.is === 'servo';
 	return finish(part, {
 		shapes,
 		pins: [
-			{ pin: left, at: [-2, 0], base: [part.is === 'servo' ? -1 : -0.42, 0], direction: 'left' },
-			{ pin: top, at: [0, -2], base: [0, -1], direction: 'up' },
-			{ pin: bottom, at: [0, 2], base: [0, 1], direction: 'down' }
+			{ pin: left, at: [-2, 0], base: [servo ? -1 : -0.42, 0], direction: 'left' },
+			{ pin: top, at: servo ? [1, -3] : [0, -2], base: servo ? [1, -2] : [0, -1], direction: 'up' },
+			{ pin: bottom, at: servo ? [1, 3] : [0, 2], base: servo ? [1, 2] : [0, 1], direction: 'down' }
 		],
 		body, motor
 	});
 }
 
-/** A crystal of three pins: its crystal across, and its case below, as a resonator with its middle pin to the ground has it. */
+/**
+ * A crystal of three pins, or of four whose case pads are one pin: its
+ * crystal across, and its case below, as a resonator with its middle pin to
+ * the ground has it. Its name and its value stand above it, clear of the
+ * ground's flag at the end of its case (D195).
+ */
 export function baseHalfBoardSchematicResonator(part: IBaseHalfBoardSchematicPart, ground: ReadonlySet<string>): IBaseHalfBoardSchematicSymbol {
 	const kase = part.pins.find(pin => pin.net !== undefined && ground.has(pin.net)) ?? part.pins[1];
 	const [left, right] = part.pins.filter(pin => pin !== kase);
@@ -453,9 +503,10 @@ export function baseHalfBoardSchematicResonator(part: IBaseHalfBoardSchematicPar
 		line([-0.6, -0.7], [-0.6, 0.7]), line([0.6, -0.7], [0.6, 0.7]), rect(-0.3, -0.6, 0.3, 0.6),
 		line([-2, 0], [-0.6, 0]), line([0.6, 0], [2, 0]), line([0, 0.6], [0, 2]),
 		text(left.numbers.join(','), -1.5, -0.2, 'center', 'pin number'), text(right.numbers.join(','), 1.5, -0.2, 'center', 'pin number'),
-		text(kase.numbers.join(','), -0.25, 1.65, 'right', 'pin number'), text(part.name, 0, -1.0, 'center', 'name')
+		text(kase.numbers.join(','), -0.25, 1.65, 'right', 'pin number')
 	];
-	baseHalfBoardSchematicValueLines(part.part.value).forEach((value, index) => shapes.push(text(value, 0.35, 2.75 + index * BASEHALF_SCHEMATIC_LINE, 'left', 'value')));
+	const lines = [part.name, ...baseHalfBoardSchematicValueLines(part.part.value)];
+	lines.forEach((value, index) => shapes.push(text(value, 0, -1.0 - (lines.length - 1 - index) * BASEHALF_SCHEMATIC_LINE, 'center', index === 0 ? 'name' : 'value')));
 	return finish(part, {
 		shapes,
 		pins: [{ pin: left, at: [-2, 0], base: [-0.6, 0], direction: 'left' }, { pin: right, at: [2, 0], base: [0.6, 0], direction: 'right' }, { pin: kase, at: [0, 2], base: [0, 0.6], direction: 'down' }],
@@ -466,6 +517,43 @@ export function baseHalfBoardSchematicResonator(part: IBaseHalfBoardSchematicPar
 //#endregion
 
 //#region Boxes
+
+/** The width and the height a sensor's mark takes in its box, in steps. */
+export const SENSOR_MARK = 1.8;
+
+/** What a sensor's model says it senses, where it says one the schematic draws. */
+function senseOf(part: IBaseHalfBoardSchematicPart): BaseHalfBoardSensedQuantity | undefined {
+	const model = part.part.model;
+	return model?.is === 'sensor' ? model.senses : undefined;
+}
+
+/**
+ * The mark of what a sensor senses, about `at`, within a square of
+ * {@link SENSOR_MARK} (D195): an acceleration an arrow with g beside it, a
+ * rotation an arc with its arrow, a distance a measure between two bars,
+ * and a force an arrow onto a plate. None where its model says none.
+ */
+export function baseHalfBoardSchematicSensorMark(senses: BaseHalfBoardSensedQuantity | undefined, at: BaseHalfBoardVec2): BaseHalfBoardSchematicShape[] {
+	const [x, y] = at;
+	switch (senses) {
+		case 'acceleration':
+			return [line([x - 0.3, y + 0.7], [x - 0.3, y - 0.55]), arrowhead([x - 0.3, y + 0.7], [x - 0.3, y - 0.75]), text('g', x + 0.35, y + 0.2, 'center', 'sign')];
+		case 'rotation': {
+			// The arrow at the end of the arc goes on the way the arc goes.
+			const end = onArc(at, 0.6, 320);
+			return [arc(x, y, 0.6, 40, 320), arrowhead(alongArc(end, 320, -1), end, 0.25, 0.12)];
+		}
+		case 'distance':
+			return [
+				line([x - 0.8, y - 0.5], [x - 0.8, y + 0.5]), line([x + 0.8, y - 0.5], [x + 0.8, y + 0.5]), line([x - 0.55, y], [x + 0.55, y]),
+				arrowhead([x, y], [x - 0.8, y], 0.25, 0.12), arrowhead([x, y], [x + 0.8, y], 0.25, 0.12)
+			];
+		case 'force':
+			return [line([x, y - 0.75], [x, y + 0.05]), arrowhead([x, y - 0.75], [x, y + 0.3]), line([x - 0.6, y + 0.35], [x + 0.6, y + 0.35]), line([x - 0.6, y + 0.55], [x + 0.6, y + 0.55])];
+		default:
+			return [];
+	}
+}
 
 /** A pin of a box where it stands: its side, and how far along the side from the box's upper left corner, in steps. */
 export interface IBaseHalfBoardSchematicBoxPin {
@@ -520,6 +608,13 @@ export function baseHalfBoardSchematicBox(part: IBaseHalfBoardSchematicPart, wid
 	}
 	const lines = [part.name, ...baseHalfBoardSchematicValueLines(part.part.value)];
 	let motor: IDrawn['motor'];
+	if (part.is === 'sensor') {
+		// The mark of what it senses, under its title and beside the names of the pins on its left (D195).
+		const leftNames = Math.max(0, ...pins.filter(each => each.side === 'left').map(each => baseHalfBoardSchematicTextWidth(each.pin.name, 'normal') + 0.4));
+		const titleBottom = title.top + normal.height + (title.rows - 1) * BASEHALF_SCHEMATIC_LINE + normal.descent;
+		const bottomNames = pins.some(each => each.side === 'down') ? 0.3 + normal.height + 0.1 : 0;
+		shapes.push(...baseHalfBoardSchematicSensorMark(senseOf(part), [0.3 + leftNames + SENSOR_MARK / 2, (titleBottom + height - bottomNames) / 2]));
+	}
 	if (part.is === 'connector' || part.is === 'stepper motor') {
 		// A connector's name stands above it and its value under it.
 		shapes.push(text(part.name, width / 2, -0.4, 'center', 'name'));

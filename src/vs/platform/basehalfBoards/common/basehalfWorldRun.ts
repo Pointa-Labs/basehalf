@@ -10,10 +10,10 @@ import { BASEHALF_WORLD_PHYSICS_STEP, BASEHALF_WORLD_PHYSICS_SUBSTEPS, BaseHalfW
 import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
 import { BASEHALF_BOARD_SERVO_BAND, IBaseHalfBoardActuatorMotion, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
-import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
-import { BASEHALF_BOARD_RUN_LIST_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_STEP, BaseHalfBoardChipMaker, BaseHalfBoardSensed, IBaseHalfBoardRunReport, IBaseHalfBoardRunner, IBaseHalfBoardSend, startBaseHalfBoardRun } from './basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_LIST_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_STEP, BaseHalfBoardChipMaker, baseHalfBoardRunEvery, BaseHalfBoardSensed, IBaseHalfBoardRunReport, IBaseHalfBoardRunner, IBaseHalfBoardSend, startBaseHalfBoardRun } from './basehalfBoardRun.js';
 import { IBaseHalfBoardLinesSend } from './basehalfBoardSerialHost.js';
 
 /**
@@ -45,6 +45,8 @@ export interface IBaseHalfWorldRunBoard {
 export interface IBaseHalfWorldRunPhysics {
 	readonly engine: IBaseHalfWorldPhysicsEngine;
 	readonly meshes: ReadonlyMap<string, IBaseHalfWorldPhysicsMesh>;
+	/** The pairs of objects whose solids share space at the start, as `check` finds them, where they are known (D195). */
+	readonly shared?: readonly (readonly [string, string])[];
 }
 
 export interface IBaseHalfWorldRunOptions {
@@ -92,13 +94,25 @@ export type IBaseHalfWorldRunSense =
 	| { readonly is: 'wiper' | 'accelerometer' | 'gyroscope' | 'distance' | 'force'; readonly start: number; readonly end: number; readonly least: number; readonly most: number }
 	| { readonly is: 'cycles'; readonly end: number; readonly edges: number };
 
-/** What the report says of a free object (docs/specs/world-physics.md, "What the report says"): where its origin stood at the start and at the end, how far it went, how far it turned, and its samples. */
+/**
+ * What the report says of a body that lies loose, by its first object
+ * (docs/specs/world-physics.md, "What the report says", D195): what it
+ * weighs, in grams, and the objects fixed to it; where the centre of its mass
+ * stood at the start and at the end, in the world's millimetres; how it
+ * turned from the start at the end, as a turn about an axis, a vector along
+ * the axis as long as the angle in degrees; how far its centre went; how far
+ * it turned, in degrees; and its samples, each its centre and its turn, six
+ * numbers.
+ */
 export interface IBaseHalfWorldRunObject {
+	readonly mass: number;
+	readonly parts?: readonly string[];
 	readonly start: BaseHalfWorldVec3;
 	readonly end: BaseHalfWorldVec3;
+	readonly turn: BaseHalfWorldVec3;
 	readonly travel: number;
 	readonly turned: number;
-	readonly samples: readonly BaseHalfWorldVec3[];
+	readonly samples: readonly (readonly number[])[];
 }
 
 /** Two bodies that came to touch after the start: the spans they touched, how fast they met, and the most force they pressed with. */
@@ -133,22 +147,28 @@ export interface IBaseHalfWorldRunReport {
 	readonly notModelled: string;
 }
 
-export const BASEHALF_WORLD_RUN_NOT_MODELLED = 'Bodies are rigid, and a contact gives a little: some hundredths of a millimetre under a body\'s weight, some tenths under the push of a stalled motor. Friction is one coefficient for sticking and sliding. A coupling of two joints is felt at its actuator by inertia and weight, and not by what touches its second joint. The heat of motors and drivers, a stepper\'s coils, and wires between boards are not modelled.';
+export const BASEHALF_WORLD_RUN_NOT_MODELLED = 'Bodies are rigid, and a contact gives a little: some micrometres under a body\'s weight, more under the push of a stalled motor. A body catches where it slides from one fixed object onto another that is not lower. Friction is one coefficient for sticking and sliding. A coupling of two joints is felt at its actuator by inertia and weight, and not by what touches its second joint. The heat of motors and drivers, a stepper\'s coils, and wires between boards are not modelled.';
 /** What a world with trails does not model of them, after the rest. */
 export const BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS = 'A trail is the path of a point: what it lays, its width, its height, and the solid it makes, are not modelled.';
 
 /** A joint that stands still for this long, in seconds, has ended its move. */
 const REST = 0.01;
-/** The samples of a joint in the report, at most, the first with them. */
-const SAMPLES_MOST = 201;
+/** The samples of a joint and of a body in the report, at most, the first with them: what a request's `every` may ask (D195). */
+const SAMPLES_MOST = BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST;
 /** The steps in a second. */
 const STEPS_A_SECOND = Math.round(1 / BASEHALF_BOARD_RUN_STEP);
 /** A joint moves in a step where its value changes by more than this, in its own unit: what the solver's arithmetic leaves of a joint at rest is less. */
 const MOVES = 1e-6;
-/** An actuator that stands this long while it is driven is stalled, in seconds; pushes less than this apart are one stall. */
-const STALL = 0.01;
-/** A shaft stands while it turns slower than this share of its speed at no load. */
-const STANDS = 0.01;
+/**
+ * An actuator is stalled where it is driven one way and its shaft turns less
+ * than STALL_TURN, in radians, for STALL seconds or more (D195): driven and
+ * held. A shaft that passes through no speed as its drive turns it round, as
+ * a balancing robot's wheels do, turns more in that time.
+ */
+const STALL = 0.2;
+const STALL_TURN = 0.1 * Math.PI / 180;
+/** The steps of a millisecond over which a gearbox's torque is held to its rating (D195). */
+const GEARBOX_STEPS = 10;
 /** What a joint rings by and is no move of its own, in its own unit: the give of a contact or a limit against a light body, some micrometres. */
 const JITTER = 0.02;
 /** A motor is driven against what holds it where its torque is more than its friction by this share of its stall torque. */
@@ -240,12 +260,16 @@ const SENSED_MODEL: Readonly<Record<IBaseHalfWorldSense['is'], { readonly model:
 	closed: { model: 'button', what: 'a button, which is closed while its condition holds' },
 	touch: { model: 'button', what: 'a button, which is closed while bodies press on its object' },
 	wiper: { model: 'potentiometer', what: 'a potentiometer, whose wiper it moves' },
-	accelerometer: { model: 'potentiometer', what: 'a potentiometer, the analog output whose wiper it sets' },
-	gyroscope: { model: 'potentiometer', what: 'a potentiometer, the analog output whose wiper it sets' },
-	distance: { model: 'potentiometer', what: 'a potentiometer, the analog output whose wiper it sets' },
-	force: { model: 'potentiometer', what: 'a potentiometer, the analog output whose wiper it sets' },
+	accelerometer: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", which it reads for' },
+	gyroscope: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", which it reads for' },
+	distance: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", which it reads for' },
+	force: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", which it reads for' },
 	cycles: { model: 'encoder', what: 'an encoder, whose contacts it turns' }
 };
+
+/** What an analog sensor senses for each form of a sense that reads one, and the form of a sense for each (D195). */
+const SENSED_QUANTITY: Readonly<Record<Exclude<IBaseHalfWorldBodySense['is'], 'touch'>, BaseHalfBoardSensedQuantity>> = { accelerometer: 'acceleration', gyroscope: 'rotation', distance: 'distance', force: 'force' };
+const BODY_FORM_OF: Readonly<Record<BaseHalfBoardSensedQuantity, string>> = { acceleration: '"accelerometer"', rotation: '"gyroscope"', distance: '"distance"', force: '"force"' };
 
 /** Whether a sense reads the bodies, rather than an expression of the joints. */
 function isBodySense(sense: IBaseHalfWorldSense): sense is IBaseHalfWorldBodySense {
@@ -290,6 +314,15 @@ function sequence(seed: number): () => number {
 interface ISense {
 	readonly sense: IBaseHalfWorldSense;
 	readonly board: number;
+	/** What it is said by in the report: its part, and the output of a sensor of several outputs, as `pcb.U3.XOUT` (D195). */
+	readonly name: string;
+	/** Of an analog sensor: the output it sets, and the figures it reads with, the sense's own or else its part's (D195). */
+	readonly output: string | undefined;
+	readonly every: number | undefined;
+	readonly delay: number | undefined;
+	readonly noise: number | undefined;
+	/** Of a distance sensor, the farthest its curve reaches, in millimetres: what it reads where it meets nothing. */
+	readonly far: number;
 	/** What it holds now: a switch closed, a wiper's place, an encoder's cycles with its contacts. */
 	last: boolean | number | undefined;
 	contacts: readonly [boolean, boolean] | undefined;
@@ -373,10 +406,17 @@ interface IActuator {
 	/** A servo's: its stall torque, its speed at no load in radians a second, its travel in degrees, and where it is told to go in degrees of its travel. */
 	readonly servoTorque: number;
 	readonly travel: number;
-	/** Since when it stands while it is driven, and whether it was said. */
+	/** Since when it stands while it is driven, the angle of its shaft then, and the way it is driven; and whether it was said. */
 	standingSince: number | undefined;
+	standingAngle: number;
+	standingWay: number;
 	said: boolean;
 	ratedSaid: boolean;
+	/** A motor's torque in the step, and its shaft's speed before it, by which what its gearbox passes is worked out (D195). */
+	torque: number;
+	speedBefore: number;
+	/** What its gearbox passed in each of the last steps, the newest last: its rating holds their mean (D195). */
+	readonly passed: number[];
 }
 
 /**
@@ -420,7 +460,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				holding: stepper?.torque ?? 0, detent: stepper?.detent ?? 0, held: false, pullOut: stepper ? stepper.rpm / 60 * 2 * Math.PI : 0, rotor: motor?.rotor ?? stepper?.rotor ?? servo?.rotor ?? 0, fullSteps: stepper?.steps ?? 0,
 				told: 0, toldBefore: 0, toldHigh: 0, toldLow: 0,
 				servoTorque: servo?.torque ?? 0, travel: servo?.travel ?? 0,
-				standingSince: undefined, said: false, ratedSaid: false
+				standingSince: undefined, standingAngle: 0, standingWay: 0, said: false, ratedSaid: false, torque: 0, speedBefore: 0, passed: []
 			});
 			physicsActuators.push({ name: named, drives: [], rotor: actuators[place].rotor });
 		}
@@ -445,7 +485,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	}
 
 	// The physics: the model of the bodies, built once (docs/specs/world-physics.md, "The run").
-	const physics = new BaseHalfWorldPhysics({ world, meshes: physicsOf.meshes, actuators: physicsActuators, engine: physicsOf.engine });
+	const physics = new BaseHalfWorldPhysics({ world, meshes: physicsOf.meshes, actuators: physicsActuators, engine: physicsOf.engine, ...physicsOf.shared ? { shared: physicsOf.shared } : {} });
 	const dt = BASEHALF_WORLD_PHYSICS_STEP;
 
 	// The joints: those the physics keeps, in the order of the file's parameters.
@@ -513,14 +553,32 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 
 	const senses: ISense[] = [];
 	(world.senses ?? []).forEach((sense, place) => {
-		const { index } = partOf(sense.part, [SENSED_MODEL[sense.is].model], `a sense of "${sense.is}" sets ${SENSED_MODEL[sense.is].what}`, sense.path);
+		const { index, part } = partOf(sense.part, [SENSED_MODEL[sense.is].model], `a sense of "${sense.is}" sets ${SENSED_MODEL[sense.is].what}`, sense.path);
 		if (isBodySense(sense)) {
 			const role = physics.roles.get(sense.object);
 			if (role === undefined || role === 'none') {
 				throw new BaseHalfWorldRunError(`${sense.path}: "${sense.object}" is no body of the run: ${role === 'none' ? 'it touches nothing or has no solid' : 'there is no such object'}.`);
 			}
 		}
-		senses.push({ sense, board: index, last: undefined, contacts: undefined, closed: [], times: 0, start: undefined, least: Infinity, most: -Infinity, edges: 0, queue: [], random: sequence(0x5EED + place * 7919), velocity: undefined });
+		// An analog sensor reads what its part senses, at the output the sense names or its one output (D195).
+		const model = part.model.is === 'sensor' ? part.model : undefined;
+		let output: string | undefined;
+		if (model && isBodySense(sense)) {
+			const quantity = SENSED_QUANTITY[sense.is as Exclude<IBaseHalfWorldBodySense['is'], 'touch'>];
+			if (model.senses !== quantity) {
+				throw new BaseHalfWorldRunError(`${sense.path}: "${partText(sense.part)}" is a sensor of ${model.senses}, and a sense of "${sense.is}" reads ${quantity}: give it the sense of its kind, ${BODY_FORM_OF[model.senses]}.`);
+			}
+			output = sense.output ?? (model.outputs.length === 1 ? model.outputs[0] : undefined);
+			if (output === undefined || !model.outputs.includes(output)) {
+				throw new BaseHalfWorldRunError(`${sense.path}: ${sense.output !== undefined ? `"${sense.output}" is no output of "${partText(sense.part)}"` : `"${partText(sense.part)}" has several outputs`}; name the one the sense sets with "output": ${model.outputs.map(each => `"${each}"`).join(', ')}.`);
+			}
+		}
+		const name = `${partText(sense.part)}${isBodySense(sense) && sense.output !== undefined ? `.${sense.output}` : ''}`;
+		const far = model ? model.curve[model.curve.length - 1][0] : 0;
+		senses.push({
+			sense, board: index, name, output, every: sense.every ?? model?.every, delay: sense.delay ?? model?.delay, noise: sense.noise ?? model?.noise, far,
+			last: undefined, contacts: undefined, closed: [], times: 0, start: undefined, least: Infinity, most: -Infinity, edges: 0, queue: [], random: sequence(0x5EED + place * 7919), velocity: undefined
+		});
 	});
 
 	// The senses of the joints a stepper drives, by it, and of what is worked out from them: they follow its steps at once, as the
@@ -618,7 +676,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			return (angular[0] * axis[0] + angular[1] * axis[1] + angular[2] * axis[2]) * 180 / Math.PI;
 		}
 		if (sense.is === 'distance') {
-			const far = Math.max(sense.range[0], sense.range[1]);
+			// As far as its curve reaches: what it meets nowhere within it reads its far end.
+			const far = entry.far;
 			const hit = physics.ray(object, physics.pointOf(object, sense.at), axis, far);
 			return hit ? hit.distance : far;
 		}
@@ -650,15 +709,13 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		if (sense.is === 'wiper') {
 			return { holds: Math.min(1, Math.max(0, reading as number)), sensed: { is: 'wiper', wiper: reading as number } };
 		}
-		// An analog sensor: where its reading lies in its range is its output's share of its supply.
-		const range = isBodySense(sense) ? sense.range : [0, 1];
-		const share = Math.min(1, Math.max(0, ((reading as number) - range[0]) / (range[1] - range[0])));
-		return { holds: share, sensed: { is: 'wiper', wiper: share } };
+		// An analog sensor reads it at its output, which its curve turns into a voltage (D195).
+		return { holds: reading as number, sensed: { is: 'reads', output: entry.output!, reads: reading as number } };
 	};
 
 	/** A normal noise of a sense, by its own sequence (Box and Muller). */
 	const noiseOf = (entry: ISense): number => {
-		const deviation = entry.sense.noise ?? 0;
+		const deviation = entry.noise ?? 0;
 		if (!(deviation > 0)) {
 			return 0;
 		}
@@ -669,7 +726,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	/** Works a sense out again at a time, and sets its part where what it holds changed: by its period, its delay, its noise, and its bias. */
 	const update = (entry: ISense, at: number, first = false) => {
 		const sense = entry.sense;
-		const period = Math.max(1, Math.round((sense.every ?? dt) / dt));
+		const period = Math.max(1, Math.round((entry.every ?? dt) / dt));
 		const step = Math.round(at / dt);
 		if (!first && step % period !== 0 && sense.is !== 'closed') {
 			return;
@@ -678,7 +735,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		if (typeof reading === 'number') {
 			reading += (sense.bias ?? 0) + noiseOf(entry);
 		}
-		const delay = sense.delay ?? 0;
+		const delay = entry.delay ?? 0;
 		if (delay > 0 && typeof reading === 'number') {
 			entry.queue.push({ at: at + delay, reading });
 			let latest: number | undefined;
@@ -689,7 +746,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				if (!first) {
 					return;
 				}
-				latest = isBodySense(sense) ? sense.range[0] : 0;
+				// Before its first reading comes out, its output is what it reads at the start: it read so before the run (D195).
+				latest = reading;
 			}
 			reading = latest;
 		}
@@ -963,9 +1021,10 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 
 	// --- free objects and contacts, for the report
 
-	interface IFree { readonly name: string; readonly start: BaseHalfWorldVec3; travel: number; last: BaseHalfWorldVec3; readonly samples: BaseHalfWorldVec3[] }
-	const free: IFree[] = world.objects.filter(object => physics.roles.get(object.name) === 'free').map(object => {
-		const start = physics.pointOf(object.name, [0, 0, 0]);
+	// Each body that lies loose, by its first object: the objects fixed to it are its parts (D195).
+	interface IFree { readonly name: string; readonly start: BaseHalfWorldVec3; travel: number; last: BaseHalfWorldVec3; readonly samples: number[][] }
+	const free: IFree[] = world.objects.filter(object => physics.roles.get(object.name) === 'free' && !physics.attachedTo.has(object.name)).map(object => {
+		const start = physics.placeOf(object.name).centre;
 		return { name: object.name, start, travel: 0, last: start, samples: [] };
 	});
 	interface IContact { readonly a: string; readonly b: string; readonly from: number[]; readonly to: (number | undefined)[]; speed: number; force: number; touching: boolean; lastAt: number }
@@ -983,8 +1042,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		}
 		for (const entry of free) {
 			if (entry.samples.length < SAMPLES_MOST) {
-				const at = physics.pointOf(entry.name, [0, 0, 0]);
-				entry.samples.push([millimetres(at[0]), millimetres(at[1]), millimetres(at[2])]);
+				const place = physics.placeOf(entry.name);
+				entry.samples.push([...place.centre.map(millimetres), ...place.turn.map(millimetres)]);
 			}
 		}
 	};
@@ -1011,10 +1070,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			const torque = actuator.torqueConstant * amps;
 			physics.torque(actuator.index, torque);
 			physics.motor(actuator.index, { position: 0, speed: 0, stiffness: 0, damping: 1e3, most: actuator.friction });
-			if (actuator.rated !== undefined && Math.abs(torque) > actuator.rated && !actuator.ratedSaid) {
-				actuator.ratedSaid = true;
-				find('over rating', actuator.name, time, `${actuator.name} gives its gearbox ${Number(Math.abs(torque).toPrecision(3))} N·m from ${seconds(time)} s, more than the ${actuator.rated} N·m it takes ("rated"): a gearbox above its rating wears or breaks. A load within it, or a motor that stalls below it, keeps it whole.`);
-			}
+			actuator.torque = torque;
+			actuator.speedBefore = physics.shaft(actuator.index).speed;
 			return amps;
 		}
 		if (actuator.is === 'stepper') {
@@ -1064,10 +1121,37 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		return 0;
 	};
 
+	/**
+	 * What a motor's gearbox passes to its load in the step (D195): its
+	 * torque, less what accelerated its own rotor and what its friction took.
+	 * At a start with nothing on its shaft that is little, though its current
+	 * gives its stall torque.
+	 */
+	const gearboxTorque = (actuator: IActuator, speed: number): number => {
+		const rotor = actuator.rotor * (speed - actuator.speedBefore) / dt;
+		const passed = actuator.torque - rotor;
+		if (Math.abs(speed) > 1e-9) {
+			return passed - Math.sign(speed) * actuator.friction;
+		}
+		return Math.sign(passed) * Math.max(0, Math.abs(passed) - actuator.friction);
+	};
 	/** What an actuator does after a step of the physics: its motion for its board, and whether it stalls or loses steps. */
 	const followActuator = (actuator: IActuator, amps: number, at: number): IBaseHalfBoardActuatorMotion => {
 		const shaft = physics.shaft(actuator.index);
 		const runner = boards[actuator.board].runner;
+		if (actuator.is === 'motor' && actuator.rated !== undefined && !actuator.ratedSaid) {
+			// Held over 10 ms, as what a gearbox bears: one step's push of a contact is no load it bears.
+			actuator.passed.push(gearboxTorque(actuator, shaft.speed));
+			if (actuator.passed.length > GEARBOX_STEPS) {
+				actuator.passed.shift();
+			}
+			const passed = actuator.passed.reduce((sum, each) => sum + each, 0) / actuator.passed.length;
+			if (actuator.passed.length === GEARBOX_STEPS && Math.abs(passed) > actuator.rated) {
+				actuator.ratedSaid = true;
+				const from = at - GEARBOX_STEPS * dt;
+				find('over rating', actuator.name, from, `${actuator.name} passes its load ${Number(Math.abs(passed).toPrecision(3))} N·m through its gearbox over 10 ms from ${seconds(from)} s, more than the ${actuator.rated} N·m it takes ("rated"): a gearbox above its rating wears or breaks. What only speeds up the motor's own rotor is not passed. A load within it, or a motor that stalls below it, keeps it whole.`);
+			}
+		}
 		let driven = false;
 		/** The way it pushes its shaft. */
 		let pushWay = 0;
@@ -1104,22 +1188,24 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				}
 			}
 		}
-		const stands = Math.abs(shaft.speed) < actuator.noLoadSpeed * STANDS;
-		const standing = actuator.is !== 'stepper' && driven && stands;
-		// Driven and standing for 10 ms is a stall: a motor that starts stands for a step or two.
-		const held = standing && actuator.standingSince !== undefined && at - actuator.standingSince >= STALL - 1e-9;
-		if (standing) {
-			actuator.standingSince ??= at - dt;
-			if (!actuator.said && at - actuator.standingSince >= STALL - 1e-9) {
-				actuator.said = true;
-				const draws = actuator.is === 'motor' ? `, drawing ${Number(Math.abs(amps).toPrecision(3))} A` : '';
-				find('stalled', actuator.name, actuator.standingSince, `${actuator.name} is driven and stands from ${seconds(actuator.standingSince)} s: ${heldBy(actuator, pushWay)} holds it${draws}. ${actuator.is === 'servo' ? 'A servo held so strains and heats; a command its load lets it reach keeps it from straining.' : 'A stalled motor heats and strains what it drives; a switch the firmware reads stops it before, or a lighter load lets it turn.'}`);
+		// Driven one way, with its shaft within a tenth of a degree of where it stood, for 0.2 s: a stall, driven and held (D195).
+		if (actuator.is !== 'stepper' && driven) {
+			if (actuator.standingSince === undefined || pushWay !== actuator.standingWay || Math.abs(shaft.angle - actuator.standingAngle) > STALL_TURN) {
+				actuator.standingSince = at - dt;
+				actuator.standingAngle = shaft.angle;
+				actuator.standingWay = pushWay;
 			}
 		} else {
 			actuator.standingSince = undefined;
 		}
-		const turns = actuator.is === 'servo' ? shaft.angle / (2 * Math.PI) : shaft.angle / (2 * Math.PI);
-		return { turns, speed: shaft.speed / (2 * Math.PI), held };
+		const held = actuator.standingSince !== undefined && at - actuator.standingSince >= STALL - 1e-9;
+		if (held && !actuator.said) {
+			actuator.said = true;
+			const draws = actuator.is === 'motor' ? `, drawing ${Number(Math.abs(amps).toPrecision(3))} A` : '';
+			find('stalled', actuator.name, actuator.standingSince!, `${actuator.name} is driven and held from ${seconds(actuator.standingSince!)} s: ${heldBy(actuator, pushWay)} holds it, and its shaft turned less than a tenth of a degree in ${STALL} s${draws}. ${actuator.is === 'servo' ? 'A servo held so strains and heats; a command its load lets it reach keeps it from straining.' : 'A stalled motor heats and strains what it drives; a switch the firmware reads stops it before, or a lighter load lets it turn.'}`);
+		}
+		const turns = shaft.angle / (2 * Math.PI);
+		return { turns, speed: shaft.speed / (2 * Math.PI), held, ...held ? { since: actuator.standingSince } : {} };
 	};
 	/** What holds an actuator's joint, in words, as it pushes it one way: an end it pushes into, a body its joint's bodies touch, or its load. */
 	const heldBy = (actuator: IActuator, way: number): string => {
@@ -1182,7 +1268,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			actuator.toldHigh = actuator.toldLow = actuator.told;
 		}
 		for (const entry of free) {
-			const now = physics.pointOf(entry.name, [0, 0, 0]);
+			const now = physics.placeOf(entry.name).centre;
 			entry.travel += distance(entry.last, now);
 			entry.last = now;
 		}
@@ -1264,17 +1350,20 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		}
 		const objectReport: Record<string, IBaseHalfWorldRunObject> = {};
 		for (const entry of free) {
-			const end = physics.pointOf(entry.name, [0, 0, 0]);
-			const turn = physics.move(entry.name);
-			const turned = Math.acos(Math.max(-1, Math.min(1, (turn[0] + turn[5] + turn[10] - 1) / 2))) * 180 / Math.PI;
+			const place = physics.placeOf(entry.name);
+			const turned = Math.hypot(...place.turn);
+			const parts = physics.partsOf(entry.name);
 			objectReport[entry.name] = {
-				start: entry.start.map(millimetres) as unknown as BaseHalfWorldVec3, end: end.map(millimetres) as unknown as BaseHalfWorldVec3,
+				mass: Number(((physics.massOf(entry.name) ?? 0) * 1000).toPrecision(4)) + 0,
+				...parts.length > 0 ? { parts } : {},
+				start: entry.start.map(millimetres) as unknown as BaseHalfWorldVec3, end: place.centre.map(millimetres) as unknown as BaseHalfWorldVec3,
+				turn: place.turn.map(millimetres) as unknown as BaseHalfWorldVec3,
 				travel: millimetres(entry.travel), turned: Math.round(turned * 1000) / 1000 + 0, samples: entry.samples
 			};
 		}
 		const senseReport: Record<string, IBaseHalfWorldRunSense> = {};
 		for (const entry of senses) {
-			const name = partText(entry.sense.part);
+			const name = entry.name;
 			const is = entry.sense.is;
 			if (is === 'closed' || is === 'touch') {
 				senseReport[name] = { is, closed: entry.closed.map(([from, to]) => [seconds(from), seconds(to ?? ran)] as const), times: entry.times };
@@ -1412,7 +1501,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			return set;
 		},
 		get senses() {
-			return new Map(senses.map(entry => [partText(entry.sense.part), entry.last as boolean | number]));
+			return new Map(senses.map(entry => [entry.name, entry.last as boolean | number]));
 		},
 		get findings() {
 			return [...findings];
@@ -1447,23 +1536,42 @@ export interface IBaseHalfWorldRunRequest {
  * request, and reports what it did: the batch the command runs, as
  * `runBaseHalfBoard` is a board's.
  */
-export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, physics: IBaseHalfWorldRunPhysics, request: IBaseHalfWorldRunRequest, options: IBaseHalfWorldRunOptions = {}): IBaseHalfWorldRunReport {
+/**
+ * Moments of a run at which where its objects stand is taken, as a picture of
+ * the world then is drawn from (docs/specs/world-running.md, "The command for
+ * agents", D195): at each of `at`, `take` is given the moment, the objects
+ * that move, how each moved from where the world is drawn, as twelve numbers
+ * each by rows in millimetres in the order of `moving`, and the joints'
+ * values. A moment of the end of the run is taken at the end; one beyond it
+ * is not taken.
+ */
+export interface IBaseHalfWorldRunMoments {
+	readonly at: readonly number[];
+	take(at: number, moving: readonly string[], poses: Float64Array, values: ReadonlyMap<string, number>): void;
+}
+
+export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, physics: IBaseHalfWorldRunPhysics, request: IBaseHalfWorldRunRequest, options: IBaseHalfWorldRunOptions = {}, moments?: IBaseHalfWorldRunMoments): IBaseHalfWorldRunReport {
 	if (!(request.for > 0) || request.for > BASEHALF_BOARD_RUN_LONGEST) {
 		throw new BaseHalfWorldRunError(`A world runs for more than 0 and at most ${BASEHALF_BOARD_RUN_LONGEST} seconds of its own time.`);
 	}
-	const runner = startBaseHalfWorldRun(world, boards, makeChip, physics, { ...options, every: Math.max(options.every ?? 0.1, Math.ceil(request.for / (SAMPLES_MOST - 1) * STEPS_A_SECOND) / STEPS_A_SECOND) });
+	// Samples as far apart as the request asks; without `every`, 201 at most (D195).
+	const runner = startBaseHalfWorldRun(world, boards, makeChip, physics, { ...options, every: baseHalfBoardRunEvery(request.for, options.every) });
 	try {
 		const presses: { part: string; at: number; changed: boolean; held?: boolean }[] = [];
-		// The moments a control changes or text is sent, in order: at one moment a press is let go before one is pressed, and text is sent last.
-		const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly board?: string; readonly text?: string; readonly lines?: IBaseHalfBoardLinesSend; readonly pin?: string }[] = [
+		// The moments a control changes or text is sent, in order: at one moment a press is let go before one is pressed, and text is sent last;
+		// where the objects stand is taken after them (D195).
+		const changes: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly board?: string; readonly text?: string; readonly lines?: IBaseHalfBoardLinesSend; readonly pin?: string; readonly take?: boolean }[] = [
 			...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
-			...(request.serial ?? []).map(send => hasKey(send, { lines: true }) ? { at: send.at, board: send.board, lines: send, pin: send.pin } : { at: send.at, board: send.board, text: send.text, pin: send.pin })
+			...(request.serial ?? []).map(send => hasKey(send, { lines: true }) ? { at: send.at, board: send.board, lines: send, pin: send.pin } : { at: send.at, board: send.board, text: send.text, pin: send.pin }),
+			...(moments?.at ?? []).map(at => ({ at, take: true }))
 		].filter(moment => moment.at < request.for);
-		const order = (moment: typeof moments[number]) => moment.text !== undefined || moment.lines ? 2 : Number(moment.down);
-		moments.sort((a, b) => a.at - b.at || order(a) - order(b));
-		for (const moment of moments) {
+		const order = (moment: typeof changes[number]) => moment.take ? 3 : moment.text !== undefined || moment.lines ? 2 : Number(moment.down);
+		changes.sort((a, b) => a.at - b.at || order(a) - order(b));
+		for (const moment of changes) {
 			runner.advance(moment.at);
-			if (moment.lines) {
+			if (moment.take) {
+				moments!.take(moment.at, runner.moving, runner.poses(), runner.values());
+			} else if (moment.lines) {
 				runner.stream(moment.board!, moment.lines, moment.pin);
 			} else if (moment.text !== undefined) {
 				runner.send(moment.board!, moment.text, moment.pin);
@@ -1478,6 +1586,11 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 			}
 		}
 		runner.advance(request.for);
+		for (const at of moments?.at ?? []) {
+			if (at === request.for) {
+				moments!.take(at, runner.moving, runner.poses(), runner.values());
+			}
+		}
 		const { boards: boardReports, findings, notes, notModelled, ...report } = runner.report();
 		// The presses are said after the senses, before what each board did.
 		return { ...report, ...presses.length > 0 ? { presses } : {}, boards: boardReports, findings, ...notes ? { notes } : {}, notModelled };

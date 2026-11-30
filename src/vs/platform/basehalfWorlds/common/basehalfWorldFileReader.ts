@@ -286,23 +286,28 @@ export abstract class BaseHalfWorldFileReader {
 		const rangeNode = this.required(fields, 'range', path, node);
 		const value = valueNode ? this.number(valueNode, `${path}.value`) : undefined;
 		if (!rangeNode || value === undefined) {
-			return undefined;
+			return value;
 		}
+		// A range that is wrong is said at its place, and the parameter keeps its value, so that what names it brings no error
+		// of its own after this one (D195).
 		const what = `"range" is the lowest and the highest value "${name}" is meant to take, the lowest first: two numbers or expressions, such as [0, 120].`;
 		const ends = rangeNode.type === 'array' && (rangeNode.children ?? []).length === 2 ? rangeNode.children! : undefined;
 		if (!ends) {
-			return this.fail(`${path}.range`, rangeNode, what);
+			this.fail(`${path}.range`, rangeNode, what);
+			return value;
 		}
 		const lowest = this.number(ends[0], `${path}.range[0]`);
 		const highest = this.number(ends[1], `${path}.range[1]`);
 		if (lowest === undefined || highest === undefined) {
-			return undefined;
+			return value;
 		}
 		if (!(lowest < highest)) {
-			return this.fail(`${path}.range`, rangeNode, `${what} It is from ${lowest} to ${highest}.`);
+			this.fail(`${path}.range`, rangeNode, `${what} It is from ${lowest} to ${highest}${lowest === highest ? ': a part that is not to move against another has no joint, and stands fixed to the object it is "on"' : ''}.`);
+			return value;
 		}
 		if (value < lowest || value > highest) {
-			return this.fail(`${path}.value`, valueNode!, `"${name}" is ${value}, outside its range from ${lowest} to ${highest}.`);
+			this.fail(`${path}.value`, valueNode!, `"${name}" is ${value}, outside its range from ${lowest} to ${highest}.`);
+			return value;
 		}
 		this.ranges.set(name, [lowest, highest]);
 		return value;

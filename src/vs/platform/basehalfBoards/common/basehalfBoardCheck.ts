@@ -296,7 +296,9 @@ export function checkBaseHalfBoard(layout: IBaseHalfBoardLayout, copper: IBaseHa
 			return { name: net.name, connected: true, pieces: [] };
 		}
 		const apart = [...groups.values()];
-		const names = apart.map(members => [...new Set(members.map(pad => layout.pads[pad].name))]);
+		// A pin on several pads that the copper parts is named with each of its pads, so that the pad cut off is seen (D195).
+		const split = new Set([...new Set(net.pads.map(pad => layout.pads[pad].name))].filter(name => apart.filter(members => members.some(pad => layout.pads[pad].name === name)).length > 1));
+		const names = apart.map(members => [...new Set(members.map(pad => split.has(layout.pads[pad].name) ? `${layout.pads[pad].name} (pad ${layout.pads[pad].pin})` : layout.pads[pad].name))]);
 		findings.push({
 			kind: 'connected', nets: [net.name], parts: [...new Set(apart.slice(1).flat().map(pad => layout.pads[pad].part))], at: place(layout.pads[apart[1][0]].at), side: undefined,
 			message: `The net "${net.name}" is in ${apart.length} pieces that no copper joins: ${names.map(group => group.join(', ')).join(' | ')}.`

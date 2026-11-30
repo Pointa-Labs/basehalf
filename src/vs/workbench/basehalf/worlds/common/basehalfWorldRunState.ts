@@ -154,12 +154,12 @@ export function baseHalfWorldRunNumberText(number: IBaseHalfWorldRunNumber): str
 		case 'celsius': return localize('basehalf.world.run.celsius', "{0} \u00b0C", number.value.toFixed(1));
 		case 'closed':
 		case 'touch': return number.value ? localize('basehalf.world.run.closed', "closed") : localize('basehalf.world.run.open', "open");
-		// An analog sensor's output is a share of its supply, as a wiper's (D193).
-		case 'wiper':
-		case 'accelerometer':
-		case 'gyroscope':
-		case 'distance':
-		case 'force': return String(number.value);
+		case 'wiper': return String(number.value);
+		// What an analog sensor reads, in its unit (D195).
+		case 'accelerometer': return localize('basehalf.world.run.acceleration', "{0} g", String(number.value));
+		case 'gyroscope': return localize('basehalf.world.run.rotation', "{0} \u00b0/s", String(number.value));
+		case 'distance': return localize('basehalf.world.run.distance', "{0} mm", String(number.value));
+		case 'force': return localize('basehalf.world.run.force', "{0} N", String(number.value));
 		case 'cycles': return localize('basehalf.world.run.cycles', "{0} cycles", String(number.value));
 		case 'joint': return String(number.value);
 		case 'rpm': return localize('basehalf.world.run.rpm', "{0} rpm", number.value.toFixed(1));

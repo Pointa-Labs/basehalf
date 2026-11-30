@@ -9,7 +9,7 @@ import type { BaseHalfBoardChipMaker, IBaseHalfBoardRunner } from '../../../../p
 import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
-import type { BaseHalfWorldVec3, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import type { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBodySense } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import type { IBaseHalfWorldPhysicsMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPhysics.js';
 import type { IBaseHalfWorldPhysicsEngine } from '../../../../platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BASEHALF_WORLD_RUN_FRAME_MS, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST, type IBaseHalfWorldRunFindingData, type IBaseHalfWorldRunNumber, type IBaseHalfWorldRunSerialData, type IBaseHalfWorldRunStreamData, type IBaseHalfWorldRunTrailData } from '../../worlds/common/basehalfWorldRunData.js';
@@ -103,7 +103,9 @@ function numbersOf(world: IBaseHalfWorld, runner: IBaseHalfWorldRunner, driven: 
 				return { of: `${entry.board.object}.${entry.body}`, kind: 'celsius', value: figures(now?.celsius ?? BASEHALF_BOARD_AMBIENT, 1), on };
 			}),
 			...senses.map((sense): IBaseHalfWorldRunNumber => {
-				const of = `${sense.part.object}.${sense.part.part}`;
+				// A sensor of several outputs is said by the output each sense sets (D195).
+				const output = sense.is === 'closed' || sense.is === 'wiper' || sense.is === 'cycles' ? undefined : (sense as IBaseHalfWorldBodySense).output;
+				const of = `${sense.part.object}.${sense.part.part}${output !== undefined ? `.${output}` : ''}`;
 				const now = held.get(of);
 				return { of, kind: sense.is, value: sense.is === 'closed' || sense.is === 'touch' ? Number(now === true) : figures(Number(now ?? 0), 3) };
 			}),

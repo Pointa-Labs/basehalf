@@ -31,6 +31,8 @@ export const BASEHALF_BOARD_POUR_WIDTH = 0.25;
 
 /** How long the drawing of the copper may take, in milliseconds (Boards, "Limits"). */
 export const BASEHALF_BOARD_ROUTING_TIME = 60000;
+/** The most time a check may give the drawing of the copper, in milliseconds: ten minutes, as a run's longest (D195). */
+export const BASEHALF_BOARD_ROUTING_TIME_MOST = 600000;
 
 /** Whether a file of this name is a board file. */
 export function isBaseHalfBoardFileName(name: string): boolean {

@@ -35,6 +35,17 @@ export interface IBaseHalfBoardWinding {
 	readonly tau: number;
 	/** For each element, how much its current changes for each ampere more through the winding: none for the winding's own element. */
 	readonly shares: Float64Array;
+	/**
+	 * Where its way is open: the way its current goes on through diodes, as
+	 * through a bridge's diodes while it coasts or a diode across the motor
+	 * (D195). `forward` is the voltage the diodes hold against a current from
+	 * pin 1 to pin 2, `back` against one the other way, Infinity where no
+	 * diode carries it; `turning`, the voltage of the motor's turning; `ohms`,
+	 * its winding's; `tau`, its inductance over them; and the supply each way
+	 * gives its current back to, where it goes through a bridge's diodes into
+	 * the supply's own rail.
+	 */
+	readonly freewheel?: { readonly forward: number; readonly back: number; readonly turning: number; readonly ohms: number; readonly tau: number; readonly forwardReturns?: string; readonly backReturns?: string };
 }
 
 /**
@@ -82,11 +93,35 @@ export function baseHalfBoardWindingAfter(from: number, atRest: number, tau: num
 	return { now: atRest + (from - atRest) * decay, area: (from - atRest) * tau * (1 - decay) };
 }
 
+/**
+ * A winding's current after a time on its diodes (D195): its way is open, so
+ * its current goes on through the diodes that its way meets, which hold the
+ * voltage of their way against it, and falls toward that voltage less the
+ * motor's turning over its winding, by its time constant, and stops at 0,
+ * where the diodes carry nothing back. `charge` is what it carried in that
+ * time, in ampere-seconds.
+ */
+export function baseHalfBoardFreewheelAfter(from: number, freewheel: NonNullable<IBaseHalfBoardWinding['freewheel']>, time: number): { readonly now: number; readonly charge: number } {
+	const way = Math.sign(from);
+	const clamp = way > 0 ? freewheel.forward : freewheel.back;
+	if (way === 0 || !Number.isFinite(clamp) || !(freewheel.tau > 0) || !(time > 0)) {
+		return { now: way !== 0 && Number.isFinite(clamp) ? from : 0, charge: 0 };
+	}
+	// The motor: its pin 1 over its pin 2 is its turning, its winding's drop, and its inductance's; the diodes hold that at -clamp.
+	const toward = (-way * clamp - freewheel.turning) / freewheel.ohms;
+	// It goes toward a current of the other way, and stops where it passes 0.
+	const stops = Math.sign(toward) !== way ? freewheel.tau * Math.log((from - toward) / -toward) : Infinity;
+	const span = Math.min(stops, time);
+	const decay = Math.exp(-span / freewheel.tau);
+	const charge = toward * span + (from - toward) * freewheel.tau * (1 - decay);
+	return { now: span === stops ? 0 : toward + (from - toward) * decay, charge };
+}
+
 /** The currents of a state's elements with each winding where it is now: its current at rest and its share of each winding's distance from its own. */
 export function baseHalfBoardWound(amps: readonly number[], windings: readonly IBaseHalfBoardWinding[], now: ReadonlyMap<string, number>): number[] {
 	const wound = [...amps];
 	for (const winding of windings) {
-		const current = winding.tau > 0 ? now.get(winding.part) ?? 0 : winding.atRest;
+		const current = winding.tau > 0 || winding.freewheel ? now.get(winding.part) ?? 0 : winding.atRest;
 		const away = current - winding.atRest;
 		if (away !== 0) {
 			for (let at = 0; at < wound.length; at++) {

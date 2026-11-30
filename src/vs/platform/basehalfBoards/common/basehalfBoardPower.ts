@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardBridgeChannels, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 
 /**
  * Power over time (docs/specs/board-running.md, "Power over time", D187): a
@@ -117,7 +117,7 @@ function couldReach(circuit: IBaseHalfBoardCircuit): ICould {
 				drivers.push({ needs: powered, nodes: [nodeOf('OUT')], both: true });
 				break;
 			case 'bridge':
-				drivers.push({ needs: () => high.has(nodeOf('VM')) && low.has(nodeOf('GND')), nodes: [nodeOf('OUT1'), nodeOf('OUT2')], both: true });
+				drivers.push({ needs: () => high.has(nodeOf('VM')) && low.has(nodeOf('GND')), nodes: baseHalfBoardBridgeChannels(model).flatMap(channel => [nodeOf(channel.out1), nodeOf(channel.out2)]), both: true });
 				break;
 			case 'button':
 				switches.push([nodeOf('1'), nodeOf('2')]);
@@ -136,6 +136,12 @@ function couldReach(circuit: IBaseHalfBoardCircuit): ICould {
 				break;
 			case 'potentiometer':
 				weak.push([nodeOf('1'), nodeOf('2')], [nodeOf('2'), nodeOf('3')]);
+				break;
+			case 'sensor':
+				// Each output lies between its supply and its ground (D195).
+				for (const output of model.outputs) {
+					weak.push([nodeOf('VCC'), nodeOf(output)], [nodeOf(output), nodeOf('GND')]);
+				}
 				break;
 			case 'diode':
 				highWays.push([nodeOf('A'), nodeOf('K')]);
@@ -243,4 +249,98 @@ export class BaseHalfBoardPowerSpans {
 	get ever(): boolean {
 		return this.ran || this.on;
 	}
+}
+
+/**
+ * Where the way from a supply to a part's supply pin stops (D195): the part
+ * nearest the pin, going back from it along what carries current, that has
+ * power on its far side and passes none to its near one, with why: a
+ * regulator that gives nothing, by its input or its enable; a diode put in
+ * backwards, or whose anode is not above its cathode; a switch that is open;
+ * a supply that gives nothing, or less than the part runs from. Nothing where
+ * no such part is found. `volts` is a node's voltage over the ground where the
+ * currents are worked out, and nothing for one that no source reaches; where
+ * they are not, `high` says the nodes that reach a high level, and the words
+ * say levels. `closed` says whether a button joins its pins now.
+ */
+export function baseHalfBoardWherePowerStops(circuit: IBaseHalfBoardCircuit, part: IBaseHalfBoardCircuitPart, look: { readonly volts: (node: string) => number | undefined; readonly high?: undefined } | { readonly high: (node: string) => boolean; readonly volts?: undefined }, closed: (button: string) => boolean): string | undefined {
+	const nodeOf = (of: IBaseHalfBoardCircuitPart, pin: string) => of.nodes.get(pin) ?? baseHalfBoardLoneNode(of.name, pin);
+	const text = (value: number) => `${Number(value.toPrecision(3)) + 0} V`;
+	const volts = look.volts;
+	const high = look.high;
+	/** A node that has power: more than the least a part runs from, or a high level. */
+	const live = (node: string) => volts ? (volts(node) ?? 0) >= BASEHALF_BOARD_CHIP_RUN_VOLTS : !!high?.(node);
+	const at = (node: string) => !volts ? (live(node) ? 'has a high level' : 'has no high level') : volts(node) === undefined ? 'nothing reaches it' : `is at ${text(volts(node)!)}`;
+	const seen = new Set<string>();
+	const queue = [nodeOf(part, 'VCC')];
+	while (queue.length > 0) {
+		const node = queue.shift()!;
+		if (seen.has(node)) {
+			continue;
+		}
+		seen.add(node);
+		for (const each of circuit.parts) {
+			const model = each.model;
+			const pinsOn = [...each.nodes].filter(([, on]) => on === node).map(([pin]) => pin);
+			if (pinsOn.length === 0 || each === part) {
+				continue;
+			}
+			if (model.is === 'regulator' && pinsOn.includes('VOUT')) {
+				const input = nodeOf(each, 'VIN'), ground = nodeOf(each, 'GND');
+				if (!live(input)) {
+					queue.push(input);
+					continue;
+				}
+				const enable = model.enable !== undefined ? nodeOf(each, model.enable) : undefined;
+				const least = model.enableVolts ?? 1.5;
+				if (enable !== undefined && (volts ? (volts(enable) ?? 0) - (volts(ground) ?? 0) < least : !live(enable))) {
+					return `${each.name}, which gives nothing at ${each.name}.VOUT: its enable ${each.name}.${model.enable} ${volts ? `is at ${text((volts(enable) ?? 0) - (volts(ground) ?? 0))}, below the ${least} V from which it gives` : 'has no high level'}`;
+				}
+				const over = volts ? (volts(input) ?? 0) - (volts(ground) ?? 0) : undefined;
+				return `${each.name}, which gives nothing at ${each.name}.VOUT: its input ${each.name}.VIN ${over === undefined ? 'has a high level' : `is ${text(over)} over its ground`}${over !== undefined && over < model.volts ? `, below the ${model.volts} V it gives and what it drops` : ''}`;
+			}
+			if (model.is === 'diode') {
+				const anode = nodeOf(each, 'A'), cathode = nodeOf(each, 'K');
+				const far = pinsOn.includes('K') ? anode : cathode;
+				if (!live(far)) {
+					queue.push(far);
+					continue;
+				}
+				return far === cathode
+					? `${each.name}, which is in backwards: its cathode ${each.name}.K is on the side of the supply, where it ${at(cathode)}, and a diode carries only from its anode to its cathode`
+					: `${each.name}, which carries nothing: its anode ${each.name}.A ${at(anode)}, and its cathode ${each.name}.K, on the way to ${part.name}, ${at(cathode)}`;
+			}
+			if (model.is === 'button') {
+				const [one, other] = model.between ?? ['1', '2'];
+				const far = pinsOn.includes(one) ? nodeOf(each, other) : nodeOf(each, one);
+				if (!live(far)) {
+					queue.push(far);
+				} else if (!closed(each.name)) {
+					return `${each.name}, which is open: the way from ${far} goes through it`;
+				}
+				continue;
+			}
+			const gives = model.is === 'supply' ? pinsOn.find(pin => (model.volts.get(pin) ?? 0) > 0) : undefined;
+			if (model.is === 'supply' && gives !== undefined) {
+				const own = model.volts.get(gives)!;
+				const now = volts?.(nodeOf(each, gives));
+				if (own < BASEHALF_BOARD_CHIP_RUN_VOLTS) {
+					return `${each.name}, which gives ${text(own)} at ${each.name}.${gives}, less than the ${BASEHALF_BOARD_CHIP_RUN_VOLTS} V that ${part.name} runs from`;
+				}
+				// A supply of its own resistance that gives what is asked of it drops it within.
+				return now !== undefined && now > 1e-3 && model.ohms !== undefined
+					? `${each.name}, whose ${Number(model.ohms.toPrecision(3))} ohms within leave ${text(now)} of its ${text(own)} at ${each.name}.${gives} for the current it gives`
+					: `${each.name}, which gives nothing at ${each.name}.${gives}${model.cc ? ': a charger gives VBUS only to a sink whose CC pins have their resistors to the ground' : ''}`;
+			}
+			// What carries current both ways goes on to its other pins.
+			if (model.is === 'resistor' || model.is === 'heater' || model.is === 'thermistor' || model.is === 'potentiometer' || model.is === 'motor') {
+				for (const [, other] of each.nodes) {
+					if (other !== node && !live(other)) {
+						queue.push(other);
+					}
+				}
+			}
+		}
+	}
+	return undefined;
 }

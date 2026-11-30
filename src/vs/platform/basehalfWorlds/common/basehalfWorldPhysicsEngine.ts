@@ -126,6 +126,13 @@ export interface IBaseHalfPhysicsWorld {
 	motor(joint: number, motor: IBaseHalfPhysicsMotor): void;
 	/** The two shapes never touch. */
 	apart(a: number, b: number): void;
+	/**
+	 * The friction of the shapes of one list where they touch those of the
+	 * other, in place of the mean of their own (D195): the coefficient of the
+	 * pair. Given before the first step; a pair of shapes that never touch is
+	 * left so.
+	 */
+	pair(one: readonly number[], other: readonly number[], friction: number): void;
 	/** Adds a force at a point of the world, and a torque, to a body for the next step. */
 	push(body: number, force: BaseHalfPhysicsVec3, at: BaseHalfPhysicsVec3 | undefined, torque: BaseHalfPhysicsVec3 | undefined): void;
 	/** Where a kinematic body is to stand at the end of the next step. */
@@ -161,6 +168,11 @@ export interface IBaseHalfPhysicsWorldOptions {
 	readonly contacts: number;
 	/** How far apart two shapes are foreseen to touch, in metres. */
 	readonly prediction: number;
+	/**
+	 * The size of the machine's moving parts, in metres (D195): the depth of
+	 * a contact the solver leaves uncorrected is a thousandth of it.
+	 */
+	readonly lengthUnit: number;
 }
 
 /** The solver, which the bundle gives once it is ready. */

@@ -259,7 +259,7 @@ export const SORTER_BOARD = `{
 		{ "name": "J4", "footprint": "pinrow2", "at": [10, -10], "value": "pusher home switch", "model": "button" },
 		{ "name": "J5", "footprint": "pinrow2", "at": [18, -10], "value": "pusher out switch", "model": "button" },
 		{ "name": "J6", "footprint": "pinrow2", "at": [26, -10], "value": "bin switch", "model": "button" },
-		{ "name": "J7", "footprint": "pinrow3", "at": [36, -10], "rotate": 90, "value": "light barrier, analog out", "model": { "is": "potentiometer", "ohms": 10000 } },
+		{ "name": "J7", "footprint": "pinrow3", "at": [36, -10], "rotate": 90, "value": "light barrier, analog out", "pins": { "GND": 1, "OUT": 2, "VCC": 3 }, "model": { "is": "sensor", "senses": "distance", "curve": [[0, 0], [200, 5]], "supply": 5 } },
 		{ "name": "J8", "footprint": "pinrow2", "at": [36, 10], "value": "serial", "pins": { "RX": 1, "TX": 2 } },
 		{ "name": "R1", "footprint": "0603", "at": [0, -20], "value": "330", "model": "resistor" },
 		{ "name": "D1", "footprint": "0603", "at": [6, -20], "value": "green", "pins": { "K": 1, "A": 2 }, "model": "led" }
@@ -320,6 +320,6 @@ export const SORTER_WORLD = {
 		{ part: 'pcb.J4', closed: 'push <= 0.5' },
 		{ part: 'pcb.J5', closed: 'push >= 145' },
 		{ part: 'pcb.J6', touch: 'binFloor', by: ['part'], force: 0.2 },
-		{ part: 'pcb.J7', distance: 'eye', toward: [0, 1, 0], range: [0, 200] }
+		{ part: 'pcb.J7', distance: 'eye', toward: [0, 1, 0] }
 	]
 };

@@ -49,6 +49,27 @@ export function baseHalfWorldMeshPart(mesh: IBaseHalfWorldMesh, keep: (triangle:
 }
 
 /**
+ * A mesh moved as a run moved its object (docs/specs/world-running.md, "The
+ * command for agents", D195): by a turn and a move of twelve numbers by rows,
+ * each row of the turn followed by the move along its axis, from `at` in
+ * `move`. Its corners and its edges are moved, and its directions turned.
+ */
+export function baseHalfWorldMovedMesh(mesh: IBaseHalfWorldMesh, move: ArrayLike<number>, at = 0): IBaseHalfWorldMesh {
+	const point = (from: Float32Array, moved: boolean): Float32Array => {
+		const to = new Float32Array(from.length);
+		for (let index = 0; index < from.length; index += 3) {
+			const x = from[index], y = from[index + 1], z = from[index + 2];
+			for (let row = 0; row < 3; row++) {
+				const m = at + row * 4;
+				to[index + row] = move[m] * x + move[m + 1] * y + move[m + 2] * z + (moved ? move[m + 3] : 0);
+			}
+		}
+		return to;
+	};
+	return { positions: point(mesh.positions, true), normals: point(mesh.normals, false), triangles: mesh.triangles, triangleFaces: mesh.triangleFaces, edges: point(mesh.edges, true) };
+}
+
+/**
  * A body as the bodies a picture draws: one, or, where faces have a colour
  * of their own (the parts of a board), one for each colour. The faces
  * without one are drawn in the body's, and the edges are drawn once.

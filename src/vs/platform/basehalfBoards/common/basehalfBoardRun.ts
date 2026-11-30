@@ -10,7 +10,7 @@ import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, Ba
 import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
-import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches } from './basehalfBoardPower.js';
+import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches, baseHalfBoardWherePowerStops } from './basehalfBoardPower.js';
 import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
 import { BaseHalfBoardSerialHost, IBaseHalfBoardLinesSend, IBaseHalfBoardRunStream, IBaseHalfBoardStreamNow } from './basehalfBoardSerialHost.js';
 import { BaseHalfBoardSteady, IBaseHalfBoardSteadyCharges } from './basehalfBoardSteady.js';
@@ -55,12 +55,13 @@ export interface IBaseHalfBoardChipEvents {
 	/** The chip's own SPI hardware, as the master, sends a byte at a speed in hertz. Answers the byte that comes in. */
 	spi(out: number, hertz: number): number;
 	/**
-	 * The chip measures a voltage against a reference in volts, or against
-	 * its supply when it gives none, in so many steps: the voltage of a pin,
-	 * by the pin's name, or one inside the chip, in volts. Answers the
-	 * reading: a whole number from 0 up to one less than the steps.
+	 * The chip measures a voltage against a reference in volts, against the
+	 * voltage of its reference pin by that pin's name (`{ pin: "AREF" }`, D195),
+	 * or against its supply when it gives none, in so many steps: the voltage
+	 * of a pin, by the pin's name, or one inside the chip, in volts. Answers
+	 * the reading: a whole number from 0 up to one less than the steps.
 	 */
-	measure(of: string | number, reference: number | undefined, steps: number): number;
+	measure(of: string | number, reference: number | { readonly pin: string } | undefined, steps: number): number;
 	/**
 	 * A byte that was sent to the chip's serial input has arrived. Its
 	 * receiver took it, or was off and lost it. `port` is the serial port's
@@ -296,12 +297,14 @@ export interface IBaseHalfBoardRunReport {
 /**
  * What a world sets of an input part of a board (docs/specs/world-running.md,
  * "Senses"): a button closed or open, where a potentiometer's wiper stands,
- * and how many cycles an encoder has made.
+ * how many cycles an encoder has made, and what an output of an analog sensor
+ * reads, in its unit (D195).
  */
 export type BaseHalfBoardSensed =
 	| { readonly is: 'closed'; readonly closed: boolean }
 	| { readonly is: 'wiper'; readonly wiper: number }
-	| { readonly is: 'cycles'; readonly cycles: number };
+	| { readonly is: 'cycles'; readonly cycles: number }
+	| { readonly is: 'reads'; readonly output: string; readonly reads: number };
 
 /** The steps in a second, by which the end of a step is worked out from its count without adding up a millisecond's error. */
 const STEPS_A_SECOND = 1000;
@@ -523,8 +526,21 @@ export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes in time wit
 export const BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT = 'A body has one temperature through all of it, which its thermistors read at once, and it gives its heat to the air alone.';
 /** The time between two samples of a body's temperature in a report, in seconds, unless a request gives another. */
 export const BASEHALF_BOARD_RUN_EVERY = 0.1;
-/** The samples of a body in a report, at most, the first with them: a run that would take more takes them further apart. */
+/** The samples of a body in a report, at most, the first with them, where the request gives no `every`: a longer run takes them further apart. */
 export const BASEHALF_BOARD_RUN_SAMPLES_MOST = 201;
+/** The samples a request's `every` may ask, at most, the first with them: an `every` that asks more is refused (D195). */
+export const BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST = 2001;
+
+/** The least `every` that a run of a time may ask, in whole milliseconds, so that it has no more samples than a request may ask (D195). */
+export function baseHalfBoardRunLeastEvery(time: number): number {
+	return Math.ceil(time / (BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST - 1) * 1000 - 1e-9) / 1000;
+}
+
+/** The time between two samples of a run: the request's `every` as it asks, and otherwise 0.1 s, further apart for a run that would take more than 201 (D195). */
+export function baseHalfBoardRunEvery(time: number, every: number | undefined): number {
+	return every ?? Math.max(BASEHALF_BOARD_RUN_EVERY, Math.ceil(time / (BASEHALF_BOARD_RUN_SAMPLES_MOST - 1) * STEPS_A_SECOND_OF_RUN) / STEPS_A_SECOND_OF_RUN);
+}
+const STEPS_A_SECOND_OF_RUN = 1000;
 
 /** Whether two sets hold the same names. */
 function sameSet(one: ReadonlySet<string>, other: ReadonlySet<string>): boolean {
@@ -694,7 +710,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	// board's to say, as it is drawn with every supply giving: an enable on the VBUS of a receptacle that gives nothing is not open.
 	const drawn = circuit === board ? state : solveBaseHalfBoardCircuit(board, new Map(), closedAtRest);
 	for (const part of circuit.parts) {
-		if (part.model.is === 'regulator' && part.model.enable !== undefined && drawn.level(nodeOf(part, part.model.enable)) === 'none') {
+		// An enable on its own input's net follows its input, and one of a regulator whose input has no level is of a part
+		// without power, whose input is no input that floats (D195).
+		if (part.model.is === 'regulator' && part.model.enable !== undefined && drawn.level(nodeOf(part, part.model.enable)) === 'none'
+			&& nodeOf(part, part.model.enable) !== nodeOf(part, 'VIN') && drawn.level(nodeOf(part, 'VIN')) !== 'none') {
 			const where = `${part.name}.${part.model.enable}`;
 			found({ kind: 'floating', where, message: `${where}, the enable of the regulator "${part.name}", is ${said(nodeOf(part, part.model.enable))}, which nothing holds to a level: a real regulator whose enable is left open is off where it holds the enable low inside, as the AP2112 does through 3 megohms, and may be on or off where it does not; the run takes it as off, so it gives nothing. Tie it to ${part.name}.VIN to keep it on, or hold it with a resistor and drive it from a pin.` }, [where]);
 		}
@@ -707,9 +726,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		for (const [pin, wanted] of [['VCC', 'high'], ['GND', 'low']] as const) {
 			if (state.level(nodeOf(part, pin)) !== wanted) {
 				const where = `${part.name}.${pin}`;
+				// Where the way from the supply stops, by the levels at the start (D195).
+				const stops = pin === 'VCC' && !ever ? baseHalfBoardWherePowerStops(circuit, part, { high: node => state.level(node) === 'high' }, name => closedAtRest.has(name)) : undefined;
 				const message = ever
 					? `${where} does not reach a ${wanted} level at any moment of the run, so ${what} had no power and never ran: what could give it power, a switch or a regulator's enable, never did.`
-					: `${where} does not reach a ${wanted} level, so ${what} has no power and does not run.`;
+					: `${where} does not reach a ${wanted} level, so ${what} has no power and does not run.${stops ? ` The way from the supply stops at ${stops}.` : ''}`;
 				found({ kind: 'no power', where, message }, [where]);
 			}
 		}
@@ -1444,8 +1465,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				return came;
 			},
 			measure: (what, reference, steps) => {
-				// The chip's supply is its VCC over its GND in the state of its currents, where they are worked out.
-				const against = reference ?? currents?.chipSupply() ?? supplyVolts;
+				// The chip's supply is its VCC over its GND in the state of its currents, where they are worked out; the voltage of
+				// its reference pin, which the firmware chose, is that pin's over its GND there (D195).
+				let refNote: string | undefined;
+				let against: number | undefined;
+				if (typeof reference === 'object') {
+					const pin = chipPart.nodes.has(reference.pin) ? currents?.volts(nodeOfChipPin(reference.pin)) : undefined;
+					const ground = currents?.volts(nodeOfChipPin('GND')) ?? 0;
+					against = pin !== undefined && pin - ground > 0 ? pin - ground : undefined;
+					refNote = against === undefined ? `The firmware measures against ${chipPin(reference.pin)}, the reference from outside the chip, which ${!chipPart.nodes.has(reference.pin) ? 'the part does not name in "pins"' : !currents ? 'has no voltage, since the currents of the board are not worked out' : 'no source reaches'}, so ${chipPart.name}'s readings are 0: give the pin its voltage on the board, or choose the chip's supply or its own reference in the firmware.` : undefined;
+				} else {
+					against = reference ?? currents?.chipSupply() ?? supplyVolts;
+				}
 				// A voltage that is a whole count of steps is that count, whatever its last binary digits say.
 				const reading = (volts: number) => against === undefined ? 0 : Math.min(steps - 1, Math.max(0, Math.floor(volts / against * steps + 1e-9)));
 				if (typeof what === 'number') {
@@ -1462,8 +1493,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				of.times++;
 				of.reads = volts === undefined ? 0 : reading(volts);
 				of.note = volts === undefined ? `No voltage was given for ${at}, so it reads 0: give one with "analog" in the request, as { "${at}": 1.65 }.`
-					: against === undefined ? `The supply voltage of "${chipPart.name}" is not known, since no supply and no regulator holds its VCC, so ${at} reads 0.`
-						: undefined;
+					: refNote ?? (against === undefined ? `The supply voltage of "${chipPart.name}" is not known, since no supply and no regulator holds its VCC, so ${at} reads 0.`
+						: undefined);
 				return of.reads;
 			},
 			received: (_byte, taken, port = 0) => {
@@ -1497,6 +1528,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	let downAt: number | undefined;
 	let lacked: readonly string[] | undefined;
 	let shortOf: number | undefined;
+	/** Where the way from the supply stopped at the moment the chip's supply was at its most, which `shortOf` says (D195). */
+	let shortStops: string | undefined;
 	/** The chip before the one that runs now, whose EEPROM the next keeps. */
 	let lastChip: IBaseHalfBoardChip | undefined;
 	/** A power-up: a chip from its reset, as at the start of a run, whose working memory is 0. */
@@ -1545,6 +1578,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				if (pins.length > 0) {
 					lacked = pins.map(pin => `${chipPart.name}.${pin}`);
 				} else {
+					if (!(supply! <= (shortOf ?? -Infinity))) {
+						shortStops = currents ? baseHalfBoardWherePowerStops(circuit, chipPart, { volts: node => currents!.volts(node) }, name => pressed.has(name)) : undefined;
+					}
 					shortOf = Math.max(shortOf ?? 0, supply!);
 				}
 			}
@@ -1757,6 +1793,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			changed = close(baseHalfBoardContact(part, 'B'), b) || changed;
 		} else if (value.is === 'wiper' && model?.is === 'potentiometer') {
 			return actuators.setWiper(part, value.wiper);
+		} else if (value.is === 'reads' && model?.is === 'sensor') {
+			return actuators.setSensed(`${part}.${value.output}`, value.reads);
 		}
 		if (changed) {
 			repress();
@@ -1827,7 +1865,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				: undefined;
 			if (why) {
 				const where = `${chipPart.name}.VCC`;
-				found({ kind: 'no power', where, at: 0, message: `${chipPart.name} had no power at any moment of the run: ${why}, so the microcontroller never ran.` }, [where]);
+				// Where the way from the supply stopped at the moment its supply was at its most (D195).
+				found({ kind: 'no power', where, at: 0, message: `${chipPart.name} had no power at any moment of the run: ${why}, so the microcontroller never ran.${shortStops ? ` The way from the supply stops at ${shortStops}.` : ''}` }, [where]);
 			} else {
 				for (const where of lacked ?? [`${chipPart.name}.VCC`]) {
 					const wanted = where.endsWith('.GND') ? 'low' : 'high';
@@ -2173,8 +2212,8 @@ function sendsLines(send: IBaseHalfBoardSend | IBaseHalfBoardLinesSend): send is
  * reported without a run.
  */
 export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, request: IBaseHalfBoardRunRequest, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunReport {
-	// A body has 201 samples at most: a longer run takes them further apart, as a world's joints (docs/specs/world-running.md, "In a board's report: heat").
-	const every = Math.max(options.every ?? BASEHALF_BOARD_RUN_EVERY, Math.ceil(request.for / (BASEHALF_BOARD_RUN_SAMPLES_MOST - 1) * STEPS_A_SECOND) / STEPS_A_SECOND);
+	// A body is sampled as often as the request asks; without `every`, 201 samples at most, further apart for a longer run, as a world's joints (D195).
+	const every = baseHalfBoardRunEvery(request.for, options.every);
 	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, { ...options, every, ...request.analog ? { analog: request.analog } : {} });
 	const presses: { part: string; at: number; changed: boolean }[] = [];
 	// The moments a button changes or text is sent, in order; the chip runs from one to the next. At one moment a button is let go before one is pressed, and text is sent last.

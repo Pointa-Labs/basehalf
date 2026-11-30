@@ -15,6 +15,8 @@ import type { BaseHalfPhysicsVec3, IBaseHalfPhysicsBodyDesc, IBaseHalfPhysicsCon
 
 /** Two shapes touch where they lie within this of each other, in metres: a contact that Rapier foresees farther apart carries nothing yet. */
 const TOUCHING = 1e-5;
+/** The penetration of contacts that the solver leaves, as a share of the machine's length unit: Rapier's own share of its unit. */
+const ALLOWED_ERROR = 0.001;
 
 const vector = (value: BaseHalfPhysicsVec3) => ({ x: value[0], y: value[1], z: value[2] });
 
@@ -37,8 +39,22 @@ class World implements IBaseHalfPhysicsWorld {
 	private joints: RAPIER.UnitImpulseJoint[] = [];
 	/** The body the world's joints hang from, made with the first of them. */
 	private anchor: RAPIER.RigidBody | undefined;
-	/** The pairs of shapes that never touch, by their handles. */
-	private readonly apartPairs = new Set<string>();
+	/** The pairs of shapes that never touch: for each shape's handle, the handles of those it does not touch. */
+	private readonly apartPairs = new Map<number, Set<number>>();
+	/** Each shape's description, by which a copy of it is made for a pair's friction. */
+	private readonly descs: RAPIER.ColliderDesc[] = [];
+	/**
+	 * The copies of shapes that touch with a pair's friction (D195): for each
+	 * copy's handle, its pair, its side of the pair, and the handle of the
+	 * shape it copies. A copy touches the copies of the other side of its pair
+	 * alone, and the two shapes it stands for touch only so.
+	 */
+	private readonly copies = new Map<number, { readonly pair: number; readonly side: 0 | 1; readonly of: number }>();
+	/** For each shape's handle, the handles of the shapes it touches by copies of the two, with their pair's friction. */
+	private readonly paired = new Map<number, Set<number>>();
+	/** The handles of each shape's copies, by its place. */
+	private readonly copiesOfShape = new Map<number, number[]>();
+	private pairs = 0;
 	/** The bodies pushed for the next step, whose forces go after it. */
 	private readonly pushed = new Set<RAPIER.RigidBody>();
 	/** Of the moving bodies, the shapes, by which the shapes that touch are found. */
@@ -47,7 +63,7 @@ class World implements IBaseHalfPhysicsWorld {
 	private readonly hooks: RAPIER.PhysicsHooks;
 	/** The solver's events of the forces of contacts in a step, which hold the force of every pair, those with a mesh of triangles among them. */
 	private readonly events = new RAPIER.EventQueue(true);
-	/** The force of each pair of shapes in the last step, by their pair: a vector of the world in newtons, from the lower shape toward the higher. */
+	/** The force of each pair of shapes in the last step, by the pair of their colliders: a vector of the world in newtons, from the lower shape toward the higher. */
 	private forces = new Map<string, readonly [number, number, number]>();
 
 	constructor(private readonly options: IBaseHalfPhysicsWorldOptions) {
@@ -57,7 +73,14 @@ class World implements IBaseHalfPhysicsWorld {
 		// substep: measured on bodies at rest, pressed, and on a slope, the force times (n + 1) / n for n substeps.
 		this.share = options.substeps / (options.substeps + 1);
 		this.hooks = {
-			filterContactPair: (one, other) => this.apartPairs.has(this.pairKey(one, other)) ? null : RAPIER.SolverFlags.COMPUTE_IMPULSE,
+			filterContactPair: (one, other) => {
+				const a = this.copies.get(one), b = this.copies.get(other);
+				if (a || b) {
+					// A pair's copies touch the other side's alone, where the shapes they stand for are not kept apart.
+					return a && b && a.pair === b.pair && a.side !== b.side && !this.apartPairs.get(a.of)?.has(b.of) ? RAPIER.SolverFlags.COMPUTE_IMPULSE : null;
+				}
+				return this.apartPairs.get(one)?.has(other) || this.paired.get(one)?.has(other) ? null : RAPIER.SolverFlags.COMPUTE_IMPULSE;
+			},
 			filterIntersectionPair: () => true
 		};
 	}
@@ -68,6 +91,12 @@ class World implements IBaseHalfPhysicsWorld {
 		this.world.timestep = this.options.step;
 		this.world.numSolverIterations = this.options.substeps;
 		this.world.integrationParameters.contact_natural_frequency = this.options.contacts;
+		// The penetration Rapier leaves is a thousandth of the machine's own size, its length unit, where Rapier's own length unit of
+		// a metre leaves a millimetre (D195). Rapier's length unit stays a metre: it also bounds how fast a joint's end pushes back a
+		// shaft that passed it, in radians a second as in metres, and at a machine's size a servo's arm passed its end by 0.07 degrees and
+		// rang 0.02 degrees beyond it on its way back. The distance at which contacts are foreseen is given in metres.
+		this.world.lengthUnit = 1;
+		this.world.integrationParameters.normalizedAllowedLinearError = ALLOWED_ERROR * this.options.lengthUnit;
 		this.world.integrationParameters.normalizedPredictionDistance = this.options.prediction;
 	}
 
@@ -76,7 +105,13 @@ class World implements IBaseHalfPhysicsWorld {
 	}
 
 	body(desc: IBaseHalfPhysicsBodyDesc): { readonly body: number; readonly shapes: readonly number[] } {
-		const kind = desc.kind === 'fixed' ? RAPIER.RigidBodyDesc.fixed() : desc.kind === 'kinematic' ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic();
+		// The ground is a body that is moved nowhere, Rapier's kinematic body, and not its fixed one: a contact with a fixed body
+		// gives some 2 mm a newton whatever its stiffness (a block of 33 g sank 0.069 mm, a stack of four 0.28 mm), where one with
+		// a body that is moved nowhere gives what the stiffness of contacts asks, 0.0027 mm (D195).
+		const kind = desc.kind === 'dynamic' ? RAPIER.RigidBodyDesc.dynamic() : RAPIER.RigidBodyDesc.kinematicPositionBased();
+		// No body sleeps: Rapier stops one that has moved slower than its bounds for a while, which a wheel rolling down a gentle slope,
+		// or a robot that balances, does while a force is on it.
+		kind.setCanSleep(false);
 		if (desc.gravity !== undefined) {
 			kind.setGravityScale(desc.gravity);
 		}
@@ -110,8 +145,12 @@ class World implements IBaseHalfPhysicsWorld {
 			if (!collider) {
 				continue;
 			}
-			// A body's mass is its own, given with it: its shapes weigh nothing of their own. Every pair says its force.
+			// A body's mass is its own, given with it: its shapes weigh nothing of their own. Every pair says its force. Every shape
+			// asks the hook of its pairs, by which Rapier works each pair's contacts out again at every step: without it, it keeps a
+			// pair's points while the two moved less than some 5% of the length unit against each other, and a block slid off a belt
+			// on points left under it (D195).
 			collider.setDensity(0);
+			collider.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
 			collider.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(0);
 			collider.setRestitution(each.bounce);
 			if (each.gripless) {
@@ -122,6 +161,7 @@ class World implements IBaseHalfPhysicsWorld {
 			const made = this.world.createCollider(collider, body);
 			const id = this.colliders.length;
 			this.colliders.push(made);
+			this.descs.push(collider);
 			this.shapeOf.set(made.handle, id);
 			this.bodyOfShape.push(index);
 			shapes.push(id);
@@ -159,10 +199,47 @@ class World implements IBaseHalfPhysicsWorld {
 	}
 
 	apart(a: number, b: number): void {
-		const one = this.colliders[a], other = this.colliders[b];
-		one.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
-		other.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
-		this.apartPairs.add(this.pairKey(one.handle, other.handle));
+		const one = this.colliders[a].handle, other = this.colliders[b].handle;
+		for (const [from, to] of [[one, other], [other, one]]) {
+			let set = this.apartPairs.get(from);
+			if (!set) {
+				set = new Set();
+				this.apartPairs.set(from, set);
+			}
+			set.add(to);
+		}
+	}
+
+	pair(one: readonly number[], other: readonly number[], friction: number): void {
+		// Rapier holds a friction for each shape and a rule by which two combine, and no friction of a pair: each shape of the
+		// pair has a copy on its body, of no mass, whose friction is the root of the pair's, and two copies multiply theirs.
+		const pair = this.pairs++;
+		const copy = (shape: number, side: 0 | 1) => {
+			const original = this.colliders[shape];
+			const desc = this.descs[shape].setFriction(Math.sqrt(friction)).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Multiply);
+			const made = this.world.createCollider(desc, original.parent()!);
+			this.copies.set(made.handle, { pair, side, of: original.handle });
+			this.shapeOf.set(made.handle, shape);
+			this.copiesOfShape.set(shape, [...this.copiesOfShape.get(shape) ?? [], made.handle]);
+			if (this.moving.includes(original)) {
+				this.moving.push(made);
+			}
+		};
+		one.forEach(shape => copy(shape, 0));
+		other.forEach(shape => copy(shape, 1));
+		for (const a of one) {
+			for (const b of other) {
+				const [x, y] = [this.colliders[a].handle, this.colliders[b].handle];
+				for (const [from, to] of [[x, y], [y, x]]) {
+					let set = this.paired.get(from);
+					if (!set) {
+						set = new Set();
+						this.paired.set(from, set);
+					}
+					set.add(to);
+				}
+			}
+		}
 	}
 
 	push(body: number, force: BaseHalfPhysicsVec3, at: BaseHalfPhysicsVec3 | undefined, torque: BaseHalfPhysicsVec3 | undefined): void {
@@ -218,7 +295,7 @@ class World implements IBaseHalfPhysicsWorld {
 			// The solver's force is that on the first collider's body; from the lower shape toward the higher, the other's.
 			const total = event.totalForce();
 			const way = one < other ? -1 : 1;
-			forces.set(`${Math.min(one, other)} ${Math.max(one, other)}`, [way * total.x * this.share, way * total.y * this.share, way * total.z * this.share]);
+			forces.set(this.pairKey(event.collider1(), event.collider2()), [way * total.x * this.share, way * total.y * this.share, way * total.z * this.share]);
 		});
 		this.forces = forces;
 	}
@@ -233,7 +310,8 @@ class World implements IBaseHalfPhysicsWorld {
 				if (b === undefined) {
 					return;
 				}
-				const key = this.pairKey(a, b);
+				// Two shapes touch by their own colliders or by the copies of a pair's friction, never both.
+				const key = this.pairKey(collider.handle, other.handle);
 				if (seen.has(key)) {
 					return;
 				}
@@ -316,7 +394,7 @@ class World implements IBaseHalfPhysicsWorld {
 	}
 
 	ray(from: BaseHalfPhysicsVec3, toward: BaseHalfPhysicsVec3, most: number, passes: readonly number[]): { readonly distance: number; readonly shape: number } | undefined {
-		const passed = new Set(passes.map(shape => this.colliders[shape].handle));
+		const passed = new Set(passes.flatMap(shape => [this.colliders[shape].handle, ...this.copiesOfShape.get(shape) ?? []]));
 		const hit = this.world.castRay(new RAPIER.Ray(vector(from), vector(toward)), most, true, undefined, undefined, undefined, undefined, collider => !passed.has(collider.handle));
 		const shape = hit ? this.shapeOf.get(hit.collider.handle) : undefined;
 		return hit && shape !== undefined ? { distance: hit.timeOfImpact, shape } : undefined;

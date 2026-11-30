@@ -124,6 +124,45 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 		runner.report();
 	});
 
+	test('a driver of two bridges, as the DRV8833, drives each motor by its own inputs: one turns forward and one back, and one coasts while the other turns (D195)', () => {
+		const circuit = circuitOf({
+			J1: [{ is: 'supply', volts: new Map([['V', 6], ['L', 5], ['GND', 0]]) }, { V: '6V', L: '5V', GND: 'GND' }],
+			U1: [chip, { VCC: '5V', GND: 'GND', PD2: 'AIN1', PD3: 'AIN2', PD4: 'BIN1', PD5: 'BIN2' }],
+			U2: [{ is: 'bridge', channels: 2 }, { AIN1: 'AIN1', AIN2: 'AIN2', AOUT1: 'A1', AOUT2: 'A2', BIN1: 'BIN1', BIN2: 'BIN2', BOUT1: 'B1', BOUT2: 'B2', VM: '6V', GND: 'GND' }],
+			M1: [{ is: 'motor' }, { 1: 'A1', 2: 'A2' }],
+			M2: [{ is: 'motor' }, { 1: 'B1', 2: 'B2' }]
+		});
+		// For a second A forward and B back; then A goes on and B's inputs are both low: B coasts on the bridge's diodes and stops.
+		const played = playedChip(['PD2', 'PD3', 'PD4', 'PD5'], 1000, (cycle, io) => {
+			if (cycle === 0) {
+				io.set('PD2', 'high');
+				io.set('PD3', 'low');
+				io.set('PD4', 'low');
+				io.set('PD5', 'high');
+			} else if (cycle === 1_000_000) {
+				io.set('PD5', 'low');
+			}
+		});
+		const runner = startBaseHalfBoardRun(circuit, new Uint8Array(2), played);
+		runner.advance(0.9);
+		const rpm = (part: string) => runner.actuator(part)!.speed! * 60;
+		// Each as the one bridge of the test above, 198.7 rpm on its 6 V, the one back the other way.
+		assert.ok(Math.abs(rpm('M1') - 198.7) < 0.5 && Math.abs(rpm('M2') + 198.7) < 0.5, JSON.stringify([rpm('M1'), rpm('M2')]));
+		assert.deepStrictEqual([runner.level('A1'), runner.level('A2'), runner.level('B1'), runner.level('B2')], ['high', 'low', 'low', 'high']);
+		runner.advance(2);
+		// B's outputs are open, and its motor stood by its friction within its 50 ms; A turns on.
+		assert.ok(Math.abs(rpm('M1') - 198.7) < 0.5 && rpm('M2') === 0, JSON.stringify([rpm('M1'), rpm('M2')]));
+		assert.deepStrictEqual([runner.level('B1'), runner.level('B2')], ['none', 'none']);
+		const report = runner.report();
+		assert.deepStrictEqual(report.findings, []);
+		// A model of two bridges is read where the part names the pins of both, and one that names the pins of half of the second is an error.
+		const read = (pins: Record<string, number>) => readBaseHalfBoard(JSON.stringify({ board: 1, outline: { rect: [40, 40] }, parts: [{ name: 'X1', footprint: { pads: Array.from({ length: 10 }, (_, index) => ({ pin: index + 1, at: [index * 2, 0], size: [1, 1] })) }, at: [0, 0], pins, model: 'bridge' }] }), testFootprints);
+		const both = { AIN1: 1, AIN2: 2, AOUT1: 3, AOUT2: 4, BIN1: 5, BIN2: 6, BOUT1: 7, BOUT2: 8, VM: 9, GND: 10 };
+		assert.deepStrictEqual(read(both).board?.parts[0].model, { is: 'bridge', channels: 2 });
+		const { BOUT2: _left, ...half } = both;
+		assert.deepStrictEqual(read(half).errors?.map(each => `${each.path}: ${each.message}`), ['parts[0].model: A motor driver of two bridges needs the pin "BOUT2", and the part has none of that name: name it in "pins".']);
+	});
+
 	test('a stepper moves a microstep at each rising edge of STEP while enabled, in DIR, by its pins of microsteps', () => {
 		const board = (ms: Record<string, string>) => circuitOf({
 			J1: [{ is: 'supply', volts: new Map([['V', 12], ['L', 5], ['GND', 0]]) }, { V: '12V', L: '5V', GND: 'GND' }],

@@ -11,10 +11,12 @@ import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfW
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
-import { BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_BODY_FIELDS, BASEHALF_BOARD_HEAT_FIELDS, BASEHALF_BOARD_HEAT_MODELS, BASEHALF_BOARD_KELVIN } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
+import { BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_SENSED_QUANTITIES, BASEHALF_BOARD_SENSOR_FIELDS, BASEHALF_BOARD_SENSOR_OUTPUT, BASEHALF_BOARD_SENSORS, baseHalfBoardKnownSensor } from './basehalfBoardSensors.js';
 
 /**
  * Reads the text of a board file (docs/specs/boards.md, "The board file").
@@ -345,6 +347,98 @@ class BoardReader extends BaseHalfWorldFileReader {
 		}
 		const named = [...this.bodyNodes.keys()];
 		return this.fail(path, node, `"${path.slice(path.lastIndexOf('.') + 1)}" names a body of the board's "bodies", in quotes${named.length > 0 ? `; its bodies are ${quoted(named)}` : ', and the board has none: give it "bodies", as "bodies": { "hotend": { "capacity": 13, "loss": 0.065 } }'}.`);
+	}
+
+	/**
+	 * An analog sensor (docs/specs/board-running.md, "An analog sensor",
+	 * D195): the figures of the known part its `value` names, with each that
+	 * its model gives in their place, or, for a part the run does not know,
+	 * what it `senses` and its `curve` at least. Its supply, its ground, and
+	 * its outputs are pins the part names.
+	 */
+	private readSensor(fields: Fields | undefined, path: string, node: Node, value: string | undefined, needs: (needed: readonly string[], who: string) => boolean): BaseHalfBoardModel | undefined {
+		const known = baseHalfBoardKnownSensor(value);
+		const example = '{ "is": "sensor", "senses": "distance", "curve": [[40, 2.65], [300, 0.4]] }';
+		const sensesNode = fields?.get('senses');
+		let senses = known?.figures.senses;
+		if (sensesNode) {
+			if (sensesNode.type !== 'string' || !(BASEHALF_BOARD_SENSED_QUANTITIES as readonly string[]).includes(sensesNode.value)) {
+				return this.fail(`${path}.senses`, sensesNode, `"senses" is what the sensor senses: ${quoted(BASEHALF_BOARD_SENSED_QUANTITIES)}, which a world's "accelerometer", "gyroscope", "distance", or "force" sets.`);
+			}
+			senses = sensesNode.value as BaseHalfBoardSensedQuantity;
+		}
+		const curveNode = fields?.get('curve');
+		const curve = curveNode ? this.readSensorCurve(curveNode, `${path}.curve`) : known?.figures.curve;
+		if (curveNode && !curve) {
+			return undefined;
+		}
+		if (!senses || !curve) {
+			return this.fail(path, node, `A sensor whose part the run does not know (it knows ${quoted([...BASEHALF_BOARD_SENSORS.keys()])}, by its "value") gives what it "senses" and its "curve" from its data sheet: ${example}.`);
+		}
+		let wrong = false;
+		const figure = (name: 'supply' | 'amps' | 'ohms' | 'every' | 'delay' | 'noise' | 'reads', positive: boolean): number | undefined => {
+			const figureNode = fields?.get(name);
+			if (!figureNode) {
+				return undefined;
+			}
+			const figured = this.number(figureNode, `${path}.${name}`);
+			if (figured === undefined) {
+				wrong = true;
+			} else if (name !== 'reads' && (positive ? !(figured > 0) : !(figured >= 0))) {
+				wrong = true;
+				this.fail(`${path}.${name}`, figureNode, `"${name}" is ${positive ? 'larger than 0' : 'not less than 0'}; it is ${figured}.`);
+				return undefined;
+			}
+			return figured;
+		};
+		const supply = figure('supply', true), amps = figure('amps', true), ohms = figure('ohms', true), every = figure('every', true), delay = figure('delay', false), noise = figure('noise', false), reads = figure('reads', false);
+		const outputsNode = fields?.get('outputs');
+		let outputs = known?.figures.outputs ?? [BASEHALF_BOARD_SENSOR_OUTPUT];
+		if (outputsNode) {
+			const names = outputsNode.type === 'array' ? (outputsNode.children ?? []).map(child => child.type === 'string' ? child.value as string : undefined) : undefined;
+			if (!names || names.length === 0 || names.some(name => name === undefined || name === 'VCC' || name === 'GND') || new Set(names).size !== names.length) {
+				return this.fail(`${path}.outputs`, outputsNode, '"outputs" names the pins of the sensor that give its curve, each once, and none of them its "VCC" or its "GND": ["XOUT", "YOUT", "ZOUT"].');
+			}
+			outputs = names as string[];
+		}
+		if (wrong || !needs(['VCC', 'GND', ...outputs], 'A sensor')) {
+			return undefined;
+		}
+		const own = known?.figures;
+		// A part the run knows has its own supply, or none, for an output in volts; a file's curve is at its own "supply".
+		const supplyOf = supply ?? (curveNode ? undefined : own?.supply);
+		return {
+			is: 'sensor', senses, curve, ...supplyOf !== undefined ? { supply: supplyOf } : {}, outputs,
+			amps: amps ?? own?.amps ?? BASEHALF_BOARD_SMALL_PART_AMPS, ohms: ohms ?? own?.ohms ?? BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS,
+			reads: reads ?? (curveNode ? (senses === 'distance' ? curve[curve.length - 1][0] : 0) : own?.reads ?? 0),
+			...(every ?? own?.every) !== undefined ? { every: every ?? own!.every } : {},
+			...(delay ?? own?.delay) !== undefined ? { delay: delay ?? own!.delay } : {},
+			...(noise ?? own?.noise) !== undefined ? { noise: noise ?? own!.noise } : {}
+		};
+	}
+
+	/** A sensor's curve: at least two points, each what it senses and the volts of its output there, what it senses rising. */
+	private readSensorCurve(node: Node, path: string): readonly (readonly [number, number])[] | undefined {
+		if (node.type !== 'array' || (node.children ?? []).length < 2) {
+			return this.fail(path, node, '"curve" is what the sensor senses against the volts of its output, from its data sheet, at least two points, what it senses rising: [[40, 2.65], [100, 1.13], [300, 0.4]].');
+		}
+		const points: (readonly [number, number])[] = [];
+		for (const [index, child] of (node.children ?? []).entries()) {
+			const at = `${path}[${index}]`;
+			const pair = this.numbers(child, at, 2);
+			if (!pair) {
+				return undefined;
+			}
+			const before = points[points.length - 1];
+			if (before && !(pair[0] > before[0])) {
+				return this.fail(at, child, `What the sensor senses rises from point to point of its curve: ${pair[0]} comes after ${before[0]}.`);
+			}
+			if (!(pair[1] >= 0)) {
+				return this.fail(at, child, `The volts of the sensor's output are not less than 0; they are ${pair[1]}.`);
+			}
+			points.push([pair[0], pair[1]]);
+		}
+		return points;
 	}
 
 	/**
@@ -721,7 +815,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 		}
 
 		const modelNode = fields.get('model');
-		const model = modelNode ? this.readModel(modelNode, `${path}.model`, pins, padNumbers) : undefined;
+		const model = modelNode ? this.readModel(modelNode, `${path}.model`, pins, padNumbers, value) : undefined;
 
 		if (this.errors.length > before || name === undefined || !footprint || !at || rotate === undefined) {
 			return undefined;
@@ -838,8 +932,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * object with `is` and what that model takes. A model that needs a pin its
 	 * part does not have is an error here.
 	 */
-	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, ...BASEHALF_BOARD_HEAT_MODELS];
+	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>, value: string | undefined): BaseHalfBoardModel | undefined {
+		const kinds = ['supply', 'regulator', 'resistor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -851,7 +945,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const own: Readonly<Record<string, readonly string[]>> = {
 				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
 				diode: ['volts', 'amps', 'reverseVolts'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
-				...BASEHALF_BOARD_HEAT_FIELDS
+				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
 			if (typeof is === 'string' && kinds.includes(is) && !fields) {
@@ -1029,9 +1123,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 					? { is, ...body !== undefined ? { body } : {}, ...given, ...table ? { table } : {} } : undefined;
 			}
 			case 'bridge': {
-				// The most voltage of its VM, its input (D187).
+				// The most voltage of its VM, its input (D187). A driver whose part names a pin of a second bridge has two (D195).
 				const given = figures(['ohms', 'amps', 'inputVolts']);
-				return needs(BASEHALF_BOARD_MODEL_PINS.bridge, 'A motor driver') && !wrong ? { is, ...given } : undefined;
+				const two = BASEHALF_BOARD_BRIDGE_TWO.some(channel => [channel.in1, channel.in2, channel.out1, channel.out2].some(has));
+				const bridges = (two ? BASEHALF_BOARD_BRIDGE_TWO : BASEHALF_BOARD_BRIDGE_ONE).flatMap(channel => [channel.in1, channel.in2, channel.out1, channel.out2]);
+				return needs([...bridges, ...BASEHALF_BOARD_MODEL_PINS.bridge], two ? 'A motor driver of two bridges' : 'A motor driver') && !wrong ? { is, ...given, ...two ? { channels: 2 as const } : {} } : undefined;
 			}
 			case 'mosfet': {
 				// Its heat: the time its drain takes to switch, the most temperature of its junction, and the heat it takes (D191).
@@ -1071,6 +1167,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'encoder':
 				return needs(BASEHALF_BOARD_MODEL_PINS.encoder, 'An encoder') ? { is } : undefined;
+			case 'sensor':
+				return this.readSensor(fields, path, node, value, needs);
 			case 'regulator': {
 				const volts = fields ? this.positive(fields, 'volts', path, node) : this.fail(path, node, 'A regulator says the voltage it gives: { "is": "regulator", "volts": 3.3 }.');
 				const given = figures(['amps', 'dropout', 'quiescent', 'watts', 'junction', 'enableVolts', 'inputVolts'], ['dropout', 'quiescent']);

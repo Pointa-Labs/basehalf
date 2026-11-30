@@ -158,14 +158,19 @@ suite('BaseHalf boards: the night light of a trial, run with its currents (D170)
 	});
 
 	test('set gives the board\'s parameters other numbers for a run, and is refused in words where it cannot', async () => {
-		assert.deepStrictEqual((await run({ run: 'cells.board.json', set: { ldr: 'dark' } })).report.error, '"set" gives parameters of the board file other numbers for this run, such as {"ldr": 200000}.');
-		assert.deepStrictEqual((await run({ run: 'cells.board.json', set: {} })).report.error, '"set" gives parameters of the board file other numbers for this run, such as {"ldr": 200000}.');
+		const words = '"set" gives parameters of the board file other numbers for this run, each a number or an expression of numbers in quotes, such as {"ldr": 200000, "tilt": "0.5 + 0.1 * sin(5)"}.';
+		assert.deepStrictEqual((await run({ run: 'cells.board.json', set: { ldr: 'dark' } })).report.error, `${words} "dark" of "ldr" cannot be worked out: no parameter is named "dark"; an expression of "set" is of numbers alone.`);
+		assert.deepStrictEqual((await run({ run: 'cells.board.json', set: {} })).report.error, words);
+		assert.deepStrictEqual((await run({ run: 'cells.board.json', set: { ldr: [1] } })).report.error, words);
+		// An expression of numbers is worked out, as the file's are (D195): 200 k in the dark, 5 k in the light.
+		assert.deepStrictEqual((await run({ run: 'cells.board.json', for: 0.01, set: { ldr: '2 * 100000' } })).report.lights.D1.times, (await run({ run: 'cells.board.json', for: 0.01, set: { ldr: 200000 } })).report.lights.D1.times);
+		assert.deepStrictEqual((await run({ run: 'cells.board.json', for: 0.01, set: { ldr: '5000 * cos(0)' } })).report.lights.D1.times, (await run({ run: 'cells.board.json', for: 0.01, set: { ldr: 5000 } })).report.lights.D1.times);
 		const unknown = await run({ run: 'cells.board.json', set: { light: 1 } });
 		assert.deepStrictEqual([unknown.exitCode, unknown.report.errors], [1, [{ path: 'set.light', line: 1, message: 'The file has no parameter named "light"; it has "cells", "ldr".' }]]);
 		// The file is as it was: the next run without set is in the dark again.
 		assert.deepStrictEqual((await run({ run: 'cells.board.json', for: 0.01 })).report.lights.D1.times, 1);
 		// "set" goes with "run" only.
-		assert.deepStrictEqual((await run({ check: 'cells.board.json', set: { ldr: 5000 } })).report.error, '"set" does not go with "check". Its fields are "check".');
+		assert.deepStrictEqual((await run({ check: 'cells.board.json', set: { ldr: 5000 } })).report.error, '"set" does not go with "check". Its fields are "check", "time".');
 	});
 
 	test('the board fed by USB-C: with both CC resistors it runs, with none it has no power, with one it works one way round, and its enable held low holds it off', async () => {

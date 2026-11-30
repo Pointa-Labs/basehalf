@@ -9,7 +9,9 @@ import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../
 import { BaseHalfWorldBuilder } from '../common/basehalfWorldBuilder.js';
 import { IBaseHalfWorldUsedFiles, gatherBaseHalfWorldFiles } from '../common/basehalfWorldFiles.js';
 import { IBaseHalfWorld } from '../common/basehalfWorldFormat.js';
+import { baseHalfWorldColor } from '../common/basehalfWorldMeshFiles.js';
 import { IBaseHalfWorldPhysicsMesh } from '../common/basehalfWorldPhysics.js';
+import { IBaseHalfWorldPictureBody, baseHalfWorldPictureBodies } from '../common/basehalfWorldPicture.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
@@ -49,21 +51,30 @@ export function gatherBaseHalfWorldUsedFiles(world: IBaseHalfWorld, file: string
  * The triangles of each object's built solid where it stands at the start of
  * a run, in the world's millimetres (docs/specs/world-physics.md, "The shape
  * that touches"): the world is built with the kernel as `check` builds it.
- * An object that does not build has none.
+ * An object that does not build has none. With them, the pairs of objects
+ * whose solids share space there, as `check` finds them (D195); and where
+ * `pictured`, what a picture of the run draws of each object, its triangles
+ * with their edges and colours, as `picture` draws them (D195).
  */
-export async function buildBaseHalfWorldMeshes(world: IBaseHalfWorld, file: string, readText: (path: string) => Promise<string | undefined>, set: ReadonlyMap<string, number> | undefined): Promise<Map<string, IBaseHalfWorldPhysicsMesh>> {
+export async function buildBaseHalfWorldMeshes(world: IBaseHalfWorld, file: string, readText: (path: string) => Promise<string | undefined>, set: ReadonlyMap<string, number> | undefined, pictured = false): Promise<{ readonly meshes: Map<string, IBaseHalfWorldPhysicsMesh>; readonly shared: readonly (readonly [string, string])[]; readonly bodies?: ReadonlyMap<string, readonly IBaseHalfWorldPictureBody[]> }> {
 	const used = await gatherBaseHalfWorldUsedFiles(world, file, readText, set);
 	const builder = new BaseHalfWorldBuilder(await loadBaseHalfWorldKernel());
 	try {
 		const build = builder.build(world, used);
 		const meshes = new Map<string, IBaseHalfWorldPhysicsMesh>();
+		const bodies = new Map<string, readonly IBaseHalfWorldPictureBody[]>();
 		for (const object of build.objects) {
 			const mesh = object.body !== undefined ? builder.mesh(object) : undefined;
 			if (mesh && mesh.triangles.length > 0) {
 				meshes.set(object.name, { positions: mesh.positions, triangles: mesh.triangles, ...object.density !== undefined ? { density: object.density } : {} });
+				if (pictured) {
+					bodies.set(object.name, baseHalfWorldPictureBodies(mesh, baseHalfWorldColor(object.color), object.faceColors, baseHalfWorldColor));
+				}
 			}
 		}
-		return meshes;
+		// The objects whose solids share space, as `check` finds them, which the run's notes are held to (D195).
+		const shared = builder.interferences(build).map(pair => [pair.a, pair.b] as const);
+		return { meshes, shared, ...pictured ? { bodies } : {} };
 	} finally {
 		builder.dispose();
 	}

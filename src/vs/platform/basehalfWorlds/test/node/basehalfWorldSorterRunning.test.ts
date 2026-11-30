@@ -63,12 +63,14 @@ suite('BaseHalf worlds: a sorter pushes a part off its belt into its bin, whose 
 		assert.ok(landed.from[0] > pushed.from[0], JSON.stringify(report.contacts));
 		assert.strictEqual(landed.to[landed.to.length - 1], 6);
 		// The bin's switch closed when the part landed, which may bounce a few times as a real switch does, and stays closed;
-		// the firmware lit its light at the first closing, within its loop.
+		// the firmware lit its light at a closing it read within its loop: the first after the 150 ms it waits at the brake, which
+		// holds its loop while the part falls.
 		const caught = report.senses!['pcb.J6'] as { is: string; closed: readonly (readonly [number, number])[]; times: number };
 		assert.strictEqual(caught.is, 'touch');
 		assert.ok(Math.abs(caught.closed[0][0] - landed.from[0]) <= 0.002, JSON.stringify([caught, landed]));
 		assert.strictEqual(caught.closed[caught.closed.length - 1][1], 6);
-		assert.ok(Math.abs(board.lights['D1'].on![0][0] - caught.closed[0][0]) <= 0.002, JSON.stringify(board.lights));
+		const lit = board.lights['D1'].on![0][0];
+		assert.ok(lit >= caught.closed[0][0] && caught.closed.some(([from]) => Math.abs(lit - from) <= 0.002), JSON.stringify([board.lights, caught]));
 		// The pusher went out to its far switch and came back home.
 		assert.ok(report.joints['push'].most >= 145, JSON.stringify(report.joints['push']));
 		assert.ok(report.joints['push'].end < 1, JSON.stringify(report.joints['push']));

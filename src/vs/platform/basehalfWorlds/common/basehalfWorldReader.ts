@@ -7,7 +7,7 @@ import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
 import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair } from './basehalfWorldFormat.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 
 /**
@@ -80,7 +80,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails', 'lights', 'heats', 'gravity']);
+		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails', 'lights', 'heats', 'gravity', 'pairs']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -117,6 +117,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			});
 		}
 		this.readRun(top, parameters, objects);
+		const pairs = this.readPairs(top.get('pairs'), objects);
 		// The pull of gravity in a run, in millimetres per second squared (docs/specs/world-physics.md, "Units and the step").
 		const gravityNode = top.get('gravity');
 		const gravity = gravityNode ? this.vec3(gravityNode, 'gravity') : undefined;
@@ -126,9 +127,61 @@ class WorldReader extends BaseHalfWorldFileReader {
 		return {
 			world: {
 				parameters: this.parameters, ...this.sharedParameters.size > 0 ? { sharedParameters: this.sharedParameters } : {}, ...this.ranges.size > 0 ? { ranges: this.ranges } : {}, objects,
-				...gravity ? { gravity } : {}, ...this.frictions.size > 0 ? { frictions: this.frictions } : {}
+				...gravity ? { gravity } : {}, ...this.frictions.size > 0 ? { frictions: this.frictions } : {}, ...pairs.length > 0 ? { pairs } : {}
 			}
 		};
+	}
+
+	/**
+	 * The pairs of objects whose surfaces touch with a friction of their own
+	 * (docs/specs/world-physics.md, "Surfaces", D195): two objects of the file
+	 * and the coefficient of friction where they touch, in place of the mean
+	 * of their two surfaces' own.
+	 */
+	private readPairs(node: Node | undefined, objects: readonly IBaseHalfWorldObject[]): IBaseHalfWorldPair[] {
+		const example = '{ "objects": ["box", "plate"], "friction": 0 }';
+		if (!node) {
+			return [];
+		}
+		if (node.type !== 'array') {
+			this.fail('pairs', node, `"pairs" is a list, such as [${example}].`);
+			return [];
+		}
+		const named = objects.map(object => object.name);
+		const given = new Set<string>();
+		const pairs: IBaseHalfWorldPair[] = [];
+		(node.children ?? []).forEach((child, index) => {
+			const path = `pairs[${index}]`;
+			const fields = child.type === 'object' ? this.fields(child, path, ['objects', 'friction']) : this.fail(path, child, `A pair is an object in braces: ${example}.`);
+			if (!fields) {
+				return;
+			}
+			const objectsNode = this.required(fields, 'objects', path, child);
+			const frictionNode = this.required(fields, 'friction', path, child);
+			let names: [string, string] | undefined;
+			if (objectsNode) {
+				const texts = (objectsNode.type === 'array' ? objectsNode.children ?? [] : []).map(item => item.type === 'string' ? item.value as string : '');
+				if (texts.length !== 2 || texts.some(text => !named.includes(text)) || texts[0] === texts[1]) {
+					this.fail(`${path}.objects`, objectsNode, `"objects" names the two objects of the world whose surfaces touch with this friction, as ["box", "plate"]${named.length > 0 ? `; the objects are ${named.map(each => `"${each}"`).join(', ')}` : ''}.`);
+				} else if (given.has([...texts].sort().join('\n'))) {
+					this.fail(`${path}.objects`, objectsNode, `"${texts[0]}" and "${texts[1]}" have a friction of their own before this pair: a pair is given once.`);
+				} else {
+					names = [texts[0], texts[1]];
+					given.add([...texts].sort().join('\n'));
+				}
+			}
+			let friction: number | undefined;
+			if (frictionNode) {
+				friction = this.number(frictionNode, `${path}.friction`);
+				if (friction !== undefined && !(friction >= 0)) {
+					friction = this.fail(`${path}.friction`, frictionNode, '"friction" is the coefficient of friction where the two touch, 0 or more, in place of the mean of their two surfaces\' own.');
+				}
+			}
+			if (names && friction !== undefined) {
+				pairs.push({ objects: names, friction });
+			}
+		});
+		return pairs;
 	}
 
 	private vec3(node: Node, path: string): BaseHalfWorldVec3 | undefined {
@@ -1053,7 +1106,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		const sensed = new Set<string>();
 		list('senses', '{ "part": "pcb.XMIN", "closed": "x <= 0.2" }').forEach((node, index) => {
 			const path = `senses[${index}]`;
-			const fields = node.type === 'object' ? this.fields(node, path, ['part', 'closed', 'wiper', 'cycles', 'touch', 'accelerometer', 'gyroscope', 'distance', 'force', 'by', 'at', 'axis', 'toward', 'range', 'every', 'delay', 'noise', 'bias']) : this.fail(path, node, 'A sense is an object in braces: { "part": "pcb.XMIN", "closed": "x <= 0.2" }.');
+			const fields = node.type === 'object' ? this.fields(node, path, ['part', 'output', 'closed', 'wiper', 'cycles', 'touch', 'accelerometer', 'gyroscope', 'distance', 'force', 'by', 'at', 'axis', 'toward', 'every', 'delay', 'noise', 'bias']) : this.fail(path, node, 'A sense is an object in braces: { "part": "pcb.XMIN", "closed": "x <= 0.2" }.');
 			if (!fields) {
 				return;
 			}
@@ -1063,7 +1116,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			const forceForm = fields.has('force') && !fields.has('touch');
 			if (forms.length + (forceForm ? 1 : 0) !== 1) {
 				const second = forms[1] ?? 'force';
-				this.fail(forms.length === 0 && !forceForm ? path : `${path}.${second}`, forms.length === 0 && !forceForm ? node : fields.get(second)!, 'A sense has one of "closed", a condition of the joints for a button; "wiper", where a potentiometer\'s wiper stands; "cycles", how far an encoder has turned; "touch", an object that bodies press, for a button; and "accelerometer", "gyroscope", "distance", or "force", an object a sensor reads, for the wiper of its analog output.');
+				this.fail(forms.length === 0 && !forceForm ? path : `${path}.${second}`, forms.length === 0 && !forceForm ? node : fields.get(second)!, 'A sense has one of "closed", a condition of the joints for a button; "wiper", where a potentiometer\'s wiper stands; "cycles", how far an encoder has turned; "touch", an object that bodies press, for a button; and "accelerometer", "gyroscope", "distance", or "force", an object that an analog sensor of a board reads, for the part whose model is "sensor".');
 				return;
 			}
 			// The figures of a sensor: its period, its delay, its noise, and its bias (D193).
@@ -1090,19 +1143,27 @@ class WorldReader extends BaseHalfWorldFileReader {
 			const bodyForm = forceForm ? 'force' as const : forms[0] === 'touch' || forms[0] === 'accelerometer' || forms[0] === 'gyroscope' || forms[0] === 'distance' ? forms[0] : undefined;
 			if (bodyForm) {
 				const sense = this.readBodySense(bodyForm, fields, path, node, named);
-				if (sense && part && sensed.has(`${part.object}.${part.part}`)) {
-					this.fail(`${path}.part`, fields.get('part')!, `"${part.object}.${part.part}" is sensed by a sense before this one: a part is sensed once.`);
+				// A sensor of several outputs is sensed once at each (D195).
+				const outputNode = fields.get('output');
+				const output = outputNode?.type === 'string' && outputNode.value.length > 0 ? outputNode.value as string : undefined;
+				if (outputNode && (bodyForm === 'touch' || output === undefined)) {
+					this.fail(`${path}.output`, outputNode, bodyForm === 'touch' ? '"output" goes with a sensor\'s reading; a touch closes a button.' : '"output" names the pin of the sensor this sense sets, as "XOUT".');
+					return;
+				}
+				const key = `${part?.object}.${part?.part}${output !== undefined ? `.${output}` : ''}`;
+				if (sense && part && sensed.has(key)) {
+					this.fail(`${path}.part`, fields.get('part')!, `"${key}" is sensed by a sense before this one: a part, or an output of a sensor, is sensed once.`);
 					return;
 				}
 				if (sense && part) {
-					sensed.add(`${part.object}.${part.part}`);
-					senses.push({ line: this.lineAt(node.offset), path, part, ...sense, ...figures });
+					sensed.add(key);
+					senses.push({ line: this.lineAt(node.offset), path, part, ...sense, ...output !== undefined ? { output } : {}, ...figures });
 				}
 				return;
 			}
-			for (const name of ['by', 'at', 'axis', 'toward', 'range'] as const) {
+			for (const name of ['by', 'at', 'axis', 'toward', 'output'] as const) {
 				if (fields.has(name)) {
-					this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" goes with a sense of bodies: "touch", "accelerometer", "gyroscope", "distance", or "force".`);
+					this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" goes with a sense of bodies: ${name === 'output' ? '"accelerometer", "gyroscope", "distance", or "force"' : '"touch", "accelerometer", "gyroscope", "distance", or "force"'}.`);
 					return;
 				}
 			}
@@ -1325,7 +1386,8 @@ class WorldReader extends BaseHalfWorldFileReader {
 	/**
 	 * A sense of bodies (docs/specs/world-physics.md, "Senses"): the object it
 	 * reads, and of a touch the objects that press it and its operating force;
-	 * of a sensor its point, its axis, and the range of its reading.
+	 * of a sensor its point and its axis. What a sensor's reading gives is its
+	 * part's curve (D195).
 	 */
 	private readBodySense(is: 'touch' | 'accelerometer' | 'gyroscope' | 'distance' | 'force', fields: Fields, path: string, owner: Node, named: ReadonlySet<string>): Omit<IBaseHalfWorldBodySense, 'line' | 'path' | 'part'> | undefined {
 		const objectNode = fields.get(is)!;
@@ -1348,7 +1410,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			return direction ? this.direction(node, `${path}.${name}`) : this.vec3(node, `${path}.${name}`);
 		};
 		if (is === 'touch') {
-			for (const name of ['at', 'axis', 'toward', 'range'] as const) {
+			for (const name of ['at', 'axis', 'toward'] as const) {
 				if (fields.has(name)) {
 					return this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" goes with a sensor's reading; a touch has "by" and "force".`);
 				}
@@ -1370,7 +1432,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			if (forceNode && force === undefined) {
 				return undefined;
 			}
-			return { is, object, ...by ? { by } : {}, ...force !== undefined ? { force } : {}, at: [0, 0, 0], axis: [0, 0, 1], range: [0, 1] };
+			return { is, object, ...by ? { by } : {}, ...force !== undefined ? { force } : {}, at: [0, 0, 0], axis: [0, 0, 1] };
 		}
 		if (fields.has('by')) {
 			return this.fail(`${path}.by`, fields.get('by')!, '"by" goes with a touch.');
@@ -1383,16 +1445,10 @@ class WorldReader extends BaseHalfWorldFileReader {
 		}
 		const at = vec('at', [0, 0, 0], false);
 		const axis = is === 'distance' ? vec('toward', [0, 0, 1], true) : vec('axis', [0, 0, 1], true);
-		const rangeNode = this.required(fields, 'range', path, owner);
-		const units: Readonly<Record<'touch' | 'accelerometer' | 'gyroscope' | 'distance' | 'force', string>> = { touch: '', accelerometer: 'in g, such as [-2, 2]', gyroscope: 'in degrees a second, such as [-250, 250]', distance: 'in millimetres, such as [20, 800]', force: 'in newtons, such as [0, 50]' };
-		const range = rangeNode ? this.numbers(rangeNode, `${path}.range`, 2) : undefined;
-		if (rangeNode && range && !(range[0] !== range[1])) {
-			return this.fail(`${path}.range`, rangeNode, `"range" is the reading at the output's 0 and at its full scale, two numbers apart, ${units[is]}.`);
-		}
-		if (!at || !axis || !range) {
+		if (!at || !axis) {
 			return undefined;
 		}
-		return { is, object, at, axis, range: [range[0], range[1]] };
+		return { is, object, at, axis };
 	}
 
 	/**

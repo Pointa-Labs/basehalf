@@ -6,6 +6,7 @@
 import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { basename, dirname, isAbsolute, join, resolve } from '../../../base/common/path.js';
+import { baseHalfWorldSetNumbers } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
 import { encodeBaseHalfWorldPng } from '../../basehalfWorlds/common/basehalfWorldPng.js';
 import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIPS } from '../common/basehalfBoardCircuit.js';
 import { baseHalfBoardCircuitOf } from '../common/basehalfBoardCircuitOf.js';
@@ -13,7 +14,7 @@ import { baseHalfBoardCopperAt } from '../common/basehalfBoardCopperAt.js';
 import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoardEngine.js';
 import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
-import { BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
+import { BASEHALF_BOARD_ROUTING_TIME, BASEHALF_BOARD_ROUTING_TIME_MOST, BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
 import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, BASEHALF_BOARD_KICAD_RULES_SUFFIX, baseHalfBoardKicadSideRules, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject, writeBaseHalfBoardKicadRules } from '../common/basehalfBoardKicadBoard.js';
 import { baseHalfBoardFootprintFileNames, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from '../common/basehalfBoardKicadFootprint.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
@@ -23,7 +24,7 @@ import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BASEHALF_SCHEMATIC_PICTURE_MOST, baseHalfBoardSchematicPictureSize, drawBaseHalfBoardSchematicPicture, writeBaseHalfBoardSchematicSvg } from '../common/basehalfBoardSchematicPicture.js';
 import { layOutBaseHalfBoardSchematic } from '../common/basehalfBoardSchematicLayout.js';
-import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, baseHalfBoardRunLeastEvery, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { BaseHalfBoardSerialEntry, readBaseHalfBoardSerialEntry } from '../common/basehalfBoardSerialHost.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
 import { baseHalfBoardSecondStream, readBaseHalfBoardSerialSends } from './basehalfBoardSerialFiles.js';
@@ -47,7 +48,7 @@ export interface IBaseHalfBoardCommandResult {
 type Size = readonly [number, number];
 
 type Request =
-	| { readonly kind: 'check'; readonly file: string }
+	| { readonly kind: 'check'; readonly file: string; readonly time: number | undefined }
 	| { readonly kind: 'picture'; readonly file: string; readonly out: string; readonly side: BaseHalfBoardSide; readonly size: Size; readonly region: readonly [number, number, number, number] | undefined; readonly nets: boolean }
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
 	| { readonly kind: 'schematic'; readonly file: string; readonly out: string; readonly size: Size | undefined; readonly region: readonly [number, number, number, number] | undefined }
@@ -70,7 +71,7 @@ export const BASEHALF_BOARD_POSITIONS_LIST = 'positions.csv';
 
 const KINDS = ['check', 'picture', 'schematic', 'export', 'footprint', 'footprints', 'run'] as const;
 const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
-	check: ['check'],
+	check: ['check', 'time'],
 	picture: ['picture', 'out', 'side', 'size', 'region', 'nets'],
 	schematic: ['schematic', 'out', 'size', 'region'],
 	export: ['export', 'out'],
@@ -132,7 +133,13 @@ function parseRequest(argument: string): Request {
 		throw new RequestError(`"${kind}" names a board file, whose name ends in .board.json.`);
 	}
 	if (kind === 'check') {
-		return { kind, file };
+		// The time the drawing of the copper is given, in seconds: a board whose copper is drawn within it has the same copper
+		// whatever time it was given, so a dense board may be given more (D195).
+		const time = fields['time'];
+		if (time !== undefined && !(typeof time === 'number' && time >= 1 && time <= BASEHALF_BOARD_ROUTING_TIME_MOST / 1000)) {
+			throw new RequestError(`"time" is how long the drawing of the copper is given, in seconds: from 1 to ${BASEHALF_BOARD_ROUTING_TIME_MOST / 1000}; it is ${BASEHALF_BOARD_ROUTING_TIME / 1000} unless given. A board whose copper is drawn within it has the same copper whatever time it is given.`);
+		}
+		return { kind, file, time: time as number | undefined };
 	}
 	if (kind === 'run') {
 		const time = fields['for'] ?? 1;
@@ -174,11 +181,12 @@ function parseRequest(argument: string): Request {
 		let set: Map<string, number> | undefined;
 		const setField = fields['set'];
 		if (setField !== undefined) {
-			const entries = typeof setField === 'object' && setField !== null && !Array.isArray(setField) ? Object.entries(setField) : [];
-			if (entries.length === 0 || !entries.every(([, value]) => typeof value === 'number' && Number.isFinite(value))) {
-				throw new RequestError('"set" gives parameters of the board file other numbers for this run, such as {"ldr": 200000}.');
+			// A number, or an expression of numbers in quotes (D195).
+			const numbers = baseHalfWorldSetNumbers(setField);
+			if (numbers.wrong !== undefined) {
+				throw new RequestError(`"set" gives parameters of the board file other numbers for this run, each a number or an expression of numbers in quotes, such as {"ldr": 200000, "tilt": "0.5 + 0.1 * sin(5)"}.${numbers.wrong}`);
 			}
-			set = new Map(entries as [string, number][]);
+			set = numbers.set;
 		}
 		// The air around the board, in which the heat a regulator takes is rated.
 		const ambient = fields['ambient'];
@@ -188,7 +196,11 @@ function parseRequest(argument: string): Request {
 		// The time between two samples of a body's temperature, as for the joints of a world (docs/specs/world-running.md, "In a board's report: heat").
 		const every = fields['every'];
 		if (every !== undefined && !(typeof every === 'number' && every >= 0.001 && Math.abs(every * 1000 - Math.round(every * 1000)) < 1e-9 && every <= time)) {
-			throw new RequestError('"every" is the time between two samples of a body\'s temperature in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; it is 0.1 unless given.');
+			throw new RequestError('"every" is the time between two samples of a body\'s temperature in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; without it the samples are 0.1 s apart, or further apart for a run of more than 20 s, 201 at most.');
+		}
+		// The samples are as far apart as `every` asks, 2001 at most (D195).
+		if (every !== undefined && time / every + 1 > BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST + 1e-9) {
+			throw new RequestError(`"every" of ${every} s asks ${Math.floor(time / every + 1e-9) + 1} samples of a run of ${time} s, and a report holds ${BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST} at most: an "every" of ${baseHalfBoardRunLeastEvery(time)} s or more, or a shorter run, keeps within them.`);
 		}
 		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined };
 	}
@@ -511,7 +523,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 	}
 	let build;
 	try {
-		build = buildBaseHalfBoard(reading.board, engine, { now: () => performance.now() });
+		build = buildBaseHalfBoard(reading.board, engine, { now: () => performance.now(), ...request.kind === 'check' && request.time !== undefined ? { time: request.time * 1000 } : {} });
 	} catch (error) {
 		// The engine failed in a way no file accounts for, as the operations on polygons can (Boards, "Pours"): said in words.
 		return { exitCode: 1, output: { ok: false, error: `The board engine failed: ${error instanceof Error ? error.message : String(error)}` } };

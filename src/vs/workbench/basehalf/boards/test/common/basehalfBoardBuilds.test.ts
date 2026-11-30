@@ -84,7 +84,8 @@ suite('BaseHalf boards: what the worker keeps of a build (D162)', () => {
 		const { router, built } = createBuilds();
 		router.answer = late;
 		const first = built(TEST_BOARD_TEXT, { board: true });
-		assert.deepStrictEqual([router.asked, first.ok, first.routing, first.holds, first.board?.copper.nets], [1, false, 'The copper was not drawn within 60 seconds.', false, []]);
+		// The board says it in its own words, with each net it did not draw a finding of `routed` (D195).
+		assert.deepStrictEqual([router.asked, first.ok, first.routing, first.holds, first.board?.copper.nets], [1, false, 'The copper was not drawn to the end within the 60 s the drawing is given: the nets drawn so far are kept, and each net that was not drawn is a finding of "routed".', false, []]);
 		// The same text again: the router is asked again, and this time it finishes.
 		router.answer = drawn;
 		const second = built(TEST_BOARD_TEXT, { board: true });

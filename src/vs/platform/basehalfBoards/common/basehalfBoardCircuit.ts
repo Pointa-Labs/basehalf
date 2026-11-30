@@ -82,8 +82,13 @@ export type BaseHalfBoardModel =
 	 * its `rpm`, in watts for a kelvin (docs/specs/world-running.md, "Heat").
 	 */
 	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number; readonly cools?: string; readonly loss?: number; readonly henries?: number; readonly torque?: number; readonly rated?: number }
-	/** A motor driver of the H-bridge kind: `ohms` of each of its switches, `amps` the most current of an output, and `inputVolts` the most of its `VM` (D187). */
-	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number }
+	/**
+	 * A motor driver of the H-bridge kind: `ohms` of each of its switches,
+	 * `amps` the most current of an output, and `inputVolts` the most of its
+	 * `VM` (D187); `channels` 2 for a driver of two bridges, as the DRV8833 is,
+	 * whose part names the pins of both (D195).
+	 */
+	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number; readonly channels?: 2 }
 	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, the `amps` it draws while enabled, and `inputVolts` the most of its `VM` (D187). */
 	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number; readonly torque?: number; readonly rpm?: number; readonly inertia?: number; readonly detent?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
@@ -98,6 +103,22 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'mosfet'; readonly volts?: number; readonly ohms?: number; readonly amps?: number; readonly switching?: number; readonly junction?: number; readonly watts?: number }
 	/** A potentiometer, its wiper on pad 2: its whole `ohms` where it gives them, and where its `wiper` stands while no sense moves it. */
 	| { readonly is: 'potentiometer'; readonly ohms?: number; readonly wiper?: number }
+	/**
+	 * An analog sensor (docs/specs/board-running.md, "An analog sensor",
+	 * D195), with its figures as the file and a known part of its `value`
+	 * give them (basehalfBoardSensors.ts): what it `senses`, in g, degrees a
+	 * second, millimetres, or newtons; its `curve` from its data sheet, what it
+	 * senses against the volts of its output, which the run interpolates and
+	 * holds at its ends; `supply`, the supply its curve is at, where its output
+	 * is a share of its supply and follows it, and nothing where its output is
+	 * in volts; its `outputs`, its pins that give the curve; what it draws from
+	 * its `VCC`, `amps`; the resistance of each output, `ohms`; what it reads
+	 * while no sense sets it, `reads`; and the time between its readings, the
+	 * time a reading takes to reach its output, and the deviation of its
+	 * noise, where they are its own, which a sense of it takes unless the
+	 * sense gives its own.
+	 */
+	| { readonly is: 'sensor'; readonly senses: BaseHalfBoardSensedQuantity; readonly curve: readonly (readonly [number, number])[]; readonly supply?: number; readonly outputs: readonly string[]; readonly amps: number; readonly ohms: number; readonly reads: number; readonly every?: number; readonly delay?: number; readonly noise?: number }
 	/** An encoder: two contacts, from `A` and from `B` to `C`. */
 	| { readonly is: 'encoder' }
 	/**
@@ -113,6 +134,9 @@ export type BaseHalfBoardModel =
 	 * with its `beta` in kelvin, or its maker's `table` of degrees and ohms.
 	 */
 	| { readonly is: 'thermistor'; readonly body?: string; readonly ohms?: number; readonly beta?: number; readonly table?: readonly (readonly [number, number])[] };
+
+/** What an analog sensor senses (D195): an acceleration in g, a rotation in degrees a second, a distance in millimetres, a force in newtons. */
+export type BaseHalfBoardSensedQuantity = 'acceleration' | 'rotation' | 'distance' | 'force';
 
 /**
  * A body of a board that its heaters heat, its thermistors read, and its
@@ -182,16 +206,46 @@ export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardMod
 	button: ['1', '2'],
 	// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
 	motor: ['1', '2'],
-	bridge: ['IN1', 'IN2', 'OUT1', 'OUT2', 'VM', 'GND'],
+	// And the pins of its channels (D195).
+	bridge: ['VM', 'GND'],
 	stepper: ['STEP', 'DIR', 'VM', 'GND'],
 	servo: ['SIG', 'VCC', 'GND'],
 	mosfet: ['G', 'D', 'S'],
 	potentiometer: ['1', '2', '3'],
+	// Its outputs too, which its model names (D195).
+	sensor: ['VCC', 'GND'],
 	encoder: ['A', 'B', 'C'],
 	// Heat (docs/specs/world-running.md, "Heat").
 	heater: ['1', '2'],
 	thermistor: ['1', '2']
 };
+
+/** A bridge of a motor driver: its two inputs and its two outputs, by the names of its pins (D195). */
+export interface IBaseHalfBoardBridgeChannel {
+	readonly in1: string;
+	readonly in2: string;
+	readonly out1: string;
+	readonly out2: string;
+}
+
+/**
+ * The bridges of a motor driver (D195): one, `IN1`, `IN2`, `OUT1`, and
+ * `OUT2`; or two, by the DRV8833's names, `AIN1`, `AIN2`, `AOUT1`, `AOUT2`
+ * and `BIN1`, `BIN2`, `BOUT1`, `BOUT2`, which share its `VM`, its `GND`, and
+ * its enable.
+ */
+export const BASEHALF_BOARD_BRIDGE_ONE: readonly IBaseHalfBoardBridgeChannel[] = [{ in1: 'IN1', in2: 'IN2', out1: 'OUT1', out2: 'OUT2' }];
+export const BASEHALF_BOARD_BRIDGE_TWO: readonly IBaseHalfBoardBridgeChannel[] = [{ in1: 'AIN1', in2: 'AIN2', out1: 'AOUT1', out2: 'AOUT2' }, { in1: 'BIN1', in2: 'BIN2', out1: 'BOUT1', out2: 'BOUT2' }];
+
+/** The bridges of a motor driver's model. */
+export function baseHalfBoardBridgeChannels(model: Extract<BaseHalfBoardModel, { is: 'bridge' }>): readonly IBaseHalfBoardBridgeChannel[] {
+	return model.channels === 2 ? BASEHALF_BOARD_BRIDGE_TWO : BASEHALF_BOARD_BRIDGE_ONE;
+}
+
+/** The pins of a motor driver's bridges, in their order. */
+export function baseHalfBoardBridgePins(model: Extract<BaseHalfBoardModel, { is: 'bridge' }>): readonly string[] {
+	return baseHalfBoardBridgeChannels(model).flatMap(channel => [channel.in1, channel.in2, channel.out1, channel.out2]);
+}
 
 /** The pins a model takes where its part names them, and does without where it does not: a bridge's enable, a step driver's enable and its pins of microsteps. */
 export const BASEHALF_BOARD_MODEL_OPTIONAL_PINS: Readonly<Partial<Record<BaseHalfBoardModel['is'], readonly string[]>>> = {
@@ -393,9 +447,10 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 			for (const [pin, volts] of model.volts) {
 				drive(nodeOf(part, pin), volts > 0, `${part.name}.${pin}`);
 			}
-		} else if (model.is === 'resistor' || model.is === 'motor' || model.is === 'potentiometer' || model.is === 'heater' || model.is === 'thermistor') {
-			// A motor's winding, the two halves of a potentiometer, a heater, and a thermistor carry a level weakly, as a resistor does.
-			const ways = model.is === 'potentiometer' ? [['1', '2'], ['2', '3']] : [['1', '2']];
+		} else if (model.is === 'resistor' || model.is === 'motor' || model.is === 'potentiometer' || model.is === 'heater' || model.is === 'thermistor' || model.is === 'sensor') {
+			// A motor's winding, the two halves of a potentiometer, a heater, and a thermistor carry a level weakly, as a resistor does;
+			// an analog sensor's output, a voltage between its supply and its ground, is held weakly by both (D195).
+			const ways = model.is === 'potentiometer' ? [['1', '2'], ['2', '3']] : model.is === 'sensor' ? model.outputs.flatMap(output => [['VCC', output], [output, 'GND']]) : [['1', '2']];
 			for (const [one, other] of ways) {
 				const a = nodeOf(part, one), b = nodeOf(part, other);
 				through.set(a, [...through.get(a) ?? [], b]);

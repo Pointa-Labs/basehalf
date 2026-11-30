@@ -179,6 +179,10 @@ class SchematicRaster {
 		}
 		const top = Math.max(0, Math.floor(y1)), bottom = Math.min(this.height - 1, Math.ceil(y2));
 		const left = Math.max(0, Math.floor(x1)), right = Math.min(this.width - 1, Math.ceil(x2));
+		// A polygon wholly beside the picture, as one outside the box of a region, covers nothing of it (D195).
+		if (right < left || bottom < top) {
+			return;
+		}
 		const SAMPLES = 4;
 		for (let y = top; y <= bottom; y++) {
 			const covers = new Float32Array(right - left + 1);

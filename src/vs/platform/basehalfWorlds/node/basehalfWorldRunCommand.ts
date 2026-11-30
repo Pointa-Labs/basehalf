@@ -4,12 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { promises as fs } from 'fs';
+import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BASEHALF_BOARD_CHIP_PINS } from '../../basehalfBoards/common/basehalfBoardCircuit.js';
 import { readBaseHalfBoardFirmware } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST } from '../../basehalfBoards/common/basehalfBoardRatings.js';
-import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST } from '../../basehalfBoards/common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardRunLeastEvery } from '../../basehalfBoards/common/basehalfBoardRun.js';
 import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles } from '../../basehalfBoards/common/basehalfBoardRunFiles.js';
 import { readBaseHalfBoardSerialEntry } from '../../basehalfBoards/common/basehalfBoardSerialHost.js';
 import { BaseHalfWorldRunError, IBaseHalfWorldRunBoard, runBaseHalfWorld } from '../../basehalfBoards/common/basehalfWorldRun.js';
@@ -18,6 +19,10 @@ import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../
 import { baseHalfBoardSecondStream, readBaseHalfBoardSerialSends } from '../../basehalfBoards/node/basehalfBoardSerialFiles.js';
 import { baseHalfWorldUsedPath } from '../common/basehalfWorldFiles.js';
 import { isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE } from '../common/basehalfWorldMeshFiles.js';
+import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, IBaseHalfWorldPictureBody, baseHalfWorldMovedMesh, drawBaseHalfWorldPicture } from '../common/basehalfWorldPicture.js';
+import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
+import { baseHalfWorldSetNumbers } from '../common/basehalfWorldExpressions.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
 import { buildBaseHalfWorldMeshes } from './basehalfWorldGather.js';
@@ -35,9 +40,80 @@ import { BaseHalfWorldPhysicsMissingError, loadBaseHalfWorldPhysics } from './ba
  */
 
 /** The fields of the form. */
-export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'press', 'serial', 'set', 'ambient', 'every', 'firmware'];
+export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'press', 'serial', 'set', 'ambient', 'every', 'firmware', 'pictures'];
+
+/** The most pictures a run draws (D195). */
+export const BASEHALF_WORLD_RUN_PICTURES_MOST = 50;
+
+/** The fields of a picture of a run: its moment and its file, and what `picture` takes of how it is drawn. */
+const PICTURE_FIELDS = ['at', 'out', 'view', 'size', 'objects', 'hide'];
 
 class Refused extends Error { }
+
+/** A picture of the world at a moment of the run (D195). */
+interface IRunPicture {
+	readonly at: number;
+	readonly out: string;
+	readonly view: BaseHalfWorldView;
+	readonly size: readonly [number, number];
+	readonly objects: readonly string[] | undefined;
+	readonly hide: readonly string[] | undefined;
+}
+
+/** The pictures a request asks of the run, each a moment of it and the file it is written to, drawn as `picture` draws the world (D195). */
+function readPictures(field: unknown, time: number): readonly IRunPicture[] {
+	if (field === undefined) {
+		return [];
+	}
+	if (!Array.isArray(field) || field.length === 0 || field.length > BASEHALF_WORLD_RUN_PICTURES_MOST) {
+		throw new Refused(`"pictures" is a list of pictures of the world at moments of the run, ${BASEHALF_WORLD_RUN_PICTURES_MOST} at most, each with "at", the moment in seconds, and "out", the .png it is written to, and as "picture" takes them "view", "size", and "objects" or "hide": [{"at": 1.5, "out": "run-1.5.png", "view": "front"}].`);
+	}
+	const pictures: IRunPicture[] = [];
+	field.forEach((entry: unknown, index) => {
+		const name = `pictures[${index}]`;
+		if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+			throw new Refused(`${name} is a picture in braces, with "at" and "out": {"at": 1.5, "out": "run-1.5.png"}.`);
+		}
+		const fields = entry as Record<string, unknown>;
+		const unknown = Object.keys(fields).find(key => !PICTURE_FIELDS.includes(key));
+		if (unknown !== undefined) {
+			throw new Refused(`${name}: "${unknown}" is no field of a picture of a run. Its fields are ${PICTURE_FIELDS.map(key => `"${key}"`).join(', ')}.`);
+		}
+		const at = fields['at'];
+		if (typeof at !== 'number' || !(at >= 0 && at <= time)) {
+			throw new Refused(`${name}: "at" is the moment of the run the picture is of, in seconds: from 0 to the time of the run, ${time}.`);
+		}
+		const out = fields['out'];
+		if (typeof out !== 'string' || !(out.toLowerCase().endsWith('.png') && out.length > 4)) {
+			throw new Refused(`${name}: "out" names the picture to write, a file whose name ends in .png.`);
+		}
+		const twin = pictures.findIndex(picture => picture.out === out);
+		if (twin >= 0) {
+			throw new Refused(`${name}: "out" is ${out}, which pictures[${twin}] writes too: each picture is a file of its own.`);
+		}
+		const view = fields['view'] ?? 'iso';
+		if (typeof view !== 'string' || !(BASEHALF_WORLD_VIEWS as readonly string[]).includes(view)) {
+			throw new Refused(`${name}: "view" is one of ${BASEHALF_WORLD_VIEWS.map(each => `"${each}"`).join(', ')}.`);
+		}
+		const size = fields['size'] ?? [1200, 900];
+		if (!Array.isArray(size) || size.length !== 2 || !size.every(side => Number.isInteger(side) && side >= 64 && side <= 4096)) {
+			throw new Refused(`${name}: "size" is the width and the height of the picture, each a whole number from 64 to 4096.`);
+		}
+		const names = (key: 'objects' | 'hide'): readonly string[] | undefined => {
+			const value = fields[key];
+			if (value !== undefined && (!Array.isArray(value) || value.length === 0 || !value.every(each => typeof each === 'string'))) {
+				throw new Refused(`${name}: "${key}" is a list of the names of objects, such as ["lid"].`);
+			}
+			return value as string[] | undefined;
+		};
+		const objects = names('objects'), hide = names('hide');
+		if (objects && hide) {
+			throw new Refused(`${name}: "objects" names the only objects that are drawn, and "hide" the ones that are not; give one of the two.`);
+		}
+		pictures.push({ at, out, view: view as BaseHalfWorldView, size: [size[0], size[1]], objects, hide });
+	});
+	return pictures;
+}
 
 /** Runs the request whose fields are given, from the folder `cwd`. */
 export async function runBaseHalfWorldRunCommand(fields: Readonly<Record<string, unknown>>, cwd: string): Promise<{ readonly exitCode: number; readonly output: object }> {
@@ -85,11 +161,12 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	let set: Map<string, number> | undefined;
 	const setField = fields['set'];
 	if (setField !== undefined) {
-		const entries = typeof setField === 'object' && setField !== null && !Array.isArray(setField) ? Object.entries(setField) : [];
-		if (entries.length === 0 || !entries.every(([, value]) => typeof value === 'number' && Number.isFinite(value))) {
-			throw new Refused('"set" gives parameters of the world other numbers for this run, a joint\'s start among them, such as {"x": 100}.');
+		// A number, or an expression of numbers in quotes (D195).
+		const numbers = baseHalfWorldSetNumbers(setField);
+		if (numbers.wrong !== undefined) {
+			throw new Refused(`"set" gives parameters of the world other numbers for this run, a joint's start among them, each a number or an expression of numbers in quotes, such as {"x": 100, "tilt": "atan(5 / 120)"}.${numbers.wrong}`);
 		}
-		set = new Map(entries as [string, number][]);
+		set = numbers.set;
 	}
 	const ambient = fields['ambient'];
 	if (ambient !== undefined && (typeof ambient !== 'number' || !(ambient >= BASEHALF_BOARD_AMBIENT_LEAST && ambient <= BASEHALF_BOARD_AMBIENT_MOST))) {
@@ -97,7 +174,11 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	}
 	const every = fields['every'];
 	if (every !== undefined && !(typeof every === 'number' && every >= 0.001 && Math.abs(every * 1000 - Math.round(every * 1000)) < 1e-9 && every <= time)) {
-		throw new Refused(`"every" is the time between two samples of a joint in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; it is 0.1 unless given.`);
+		throw new Refused(`"every" is the time between two samples of a joint and of a body in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; without it the samples are 0.1 s apart, or further apart for a run of more than 20 s, 201 at most.`);
+	}
+	// The samples are as far apart as `every` asks, 2001 at most (D195).
+	if (every !== undefined && time / every + 1 > BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST + 1e-9) {
+		throw new Refused(`"every" of ${every} s asks ${Math.floor(time / every + 1e-9) + 1} samples of a run of ${time} s, and a report holds ${BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST} at most: an "every" of ${baseHalfBoardRunLeastEvery(time)} s or more, or a shorter run, keeps within them.`);
 	}
 
 	// Another firmware for a board of the world, by its object: a variant of a machine needs no copy of its board file (D187).
@@ -107,6 +188,8 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		throw new Refused('"firmware" gives boards of the world other firmware, each by the board\'s object with the path of an Intel HEX file from the folder the command runs in, whose name ends in .hex: {"pcb": "build/probe.hex"}.');
 	}
 	const otherFirmware = new Map(Object.entries((firmwareField ?? {}) as Record<string, string>));
+	// Pictures of the world at moments of the run, drawn as "picture" draws it, each object where the run has it (D195).
+	const pictures = readPictures(fields['pictures'], time);
 	const path = (name: string) => isAbsolute(name) ? name : resolve(cwd, name);
 	const readText = async (name: string) => {
 		try {
@@ -226,8 +309,49 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	}
 	const sent = read.sends.map(send => ({ ...send, board: send.board!, ...send.pin !== undefined ? { pin: send.pin.slice(send.pin.indexOf('.') + 1) } : {} }));
 	// The bodies of the run are the world's solids where they stand at the start, built as `check` builds them (D193).
-	const meshes = await buildBaseHalfWorldMeshes(world, worldFile, readText, set);
+	const { meshes, shared: sharing, bodies } = await buildBaseHalfWorldMeshes(world, worldFile, readText, set, pictures.length > 0);
+	// What each picture draws: the objects it names, or every one but those it hides, of those that have a body.
+	const drawn = pictures.map((picture, index) => {
+		const all = world.objects.map(object => object.name);
+		for (const name of picture.objects ?? picture.hide ?? []) {
+			if (!all.includes(name)) {
+				throw new Refused(`pictures[${index}]: the world has no object named "${name}"; it has ${all.map(each => `"${each}"`).join(', ')}.`);
+			}
+		}
+		const meant = all.filter(name => (picture.objects ? picture.objects.includes(name) : !picture.hide?.includes(name)) && bodies?.has(name));
+		if (meant.length === 0) {
+			throw new Refused(`pictures[${index}] draws no object that has a body: ${picture.objects ? 'those it names have none' : 'it hides all that have one'}.`);
+		}
+		return meant;
+	});
+	// Where the objects that move stand at each moment of a picture, taken as the run goes (D195).
+	const taken = new Map<number, { readonly moving: readonly string[]; readonly poses: Float64Array }>();
+	const moments = [...new Set(pictures.map(picture => picture.at))].sort((a, b) => a - b);
 	const physics = await loadBaseHalfWorldPhysics();
-	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent }, { ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST });
-	return { exitCode: report.ok ? 0 : 1, output: report };
+	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes, shared: sharing }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent },
+		{ ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST },
+		moments.length > 0 ? { at: moments, take: (at, moving, poses) => taken.set(at, { moving, poses }) } : undefined);
+	if (pictures.length === 0) {
+		return { exitCode: report.ok ? 0 : 1, output: report };
+	}
+	// Each picture of the world as the run had it at its moment: what moves where it stood then, the rest where it stands.
+	const written: string[] = [];
+	for (const [index, picture] of pictures.entries()) {
+		const at = taken.get(picture.at)!;
+		const placed: IBaseHalfWorldPictureBody[] = drawn[index].flatMap(name => {
+			const own = bodies!.get(name)!;
+			const place = at.moving.indexOf(name);
+			return place < 0 ? own : own.map(body => ({ mesh: baseHalfWorldMovedMesh(body.mesh, at.poses, place * 12), color: body.color }));
+		});
+		const image = drawBaseHalfWorldPicture(placed, { width: picture.size[0], height: picture.size[1], view: picture.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE, legend: true });
+		try {
+			// The folder of the file is made where it is not there, as the picture's of a world is.
+			await fs.mkdir(dirname(path(picture.out)), { recursive: true });
+			await fs.writeFile(path(picture.out), encodeBaseHalfWorldPng(image, raw => deflateSync(raw)));
+		} catch (error) {
+			return { exitCode: 1, output: { ...report, ok: false, written, error: `${picture.out} cannot be written: ${(error as Error).message}.` } };
+		}
+		written.push(picture.out);
+	}
+	return { exitCode: report.ok ? 0 : 1, output: { ...report, written } };
 }

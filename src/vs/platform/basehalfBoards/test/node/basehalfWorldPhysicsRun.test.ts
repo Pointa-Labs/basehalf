@@ -90,6 +90,20 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 		assert.deepStrictEqual([loaded.ok, loaded.findings], [true, []]);
 	});
 
+	test('a gearbox is held to the torque it passes to its load, not to what speeds up its motor\'s own rotor (D195)', () => {
+		// A gearbox rated 0.05 N·m. At the start, along a slide, the motor gives its stall torque of 0.258 N·m, nearly all of
+		// which speeds up its own rotor of 5.54 × 10⁻⁴ kg·m²: what speeds up the carriage of 8 kg through a screw of 8 mm, its
+		// 1.3 × 10⁻⁵ kg·m² at the shaft, passes the gearbox, some 0.005 N·m. That is no finding.
+		const rated: BaseHalfBoardModel = { is: 'motor', rated: 0.05 };
+		const along = runBaseHalfWorld(lift('x'), [{ object: 'pcb', circuit: motorBoard(rated), firmware: undefined }], noChip, { engine, meshes: liftMeshes() }, { for: 0.5, presses: [] });
+		assert.deepStrictEqual(along.findings, []);
+		// Up the screw the gearbox passes the weight's 0.0999 N·m from the start, held over 10 ms: more than its 0.05.
+		const up = runBaseHalfWorld(lift('z'), [{ object: 'pcb', circuit: motorBoard(rated), firmware: undefined }], noChip, { engine, meshes: liftMeshes() }, { for: 0.5, presses: [] });
+		assert.deepStrictEqual(up.findings.map(finding => [finding.kind, finding.where]), [['over rating', 'pcb.M1']]);
+		const passed = Number(/passes its load ([0-9.]+) N·m through its gearbox over 10 ms/.exec(up.findings[0].message)?.[1]);
+		assert.ok(Math.abs(passed - 0.0999) <= 0.1 * 0.0999, up.findings[0].message);
+	});
+
 	test('a DC motor whose carriage meets a block stalls by the block, drawing its stall current', () => {
 		const blocked = lift('x', [{ name: 'block', steps: [{ name: 'wall', do: 'box', from: [70, -60, 0], to: [90, 60, 100] }] }]);
 		const report = runBaseHalfWorld(blocked, [{ object: 'pcb', circuit: motorBoard(), firmware: undefined }], noChip, { engine, meshes: liftMeshes({ block: boxMesh([70, -60, 0], [90, 60, 100]) }) }, { for: 2, presses: [] });
@@ -100,7 +114,7 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 		assert.ok(stalled, JSON.stringify(report.findings));
 		assert.strictEqual(stalled.where, 'pcb.M1');
 		// Its stall current: 6 V over its winding of 6 Ω, less what the little it still turns against the block makes.
-		assert.match(stalled.message, /block, which carriage meets, holds it, drawing (0\.99\d*|1) A/);
+		assert.match(stalled.message, /block, which carriage meets, holds it, and its shaft turned less than a tenth of a degree in 0\.2 s, drawing (0\.99\d*|1) A/);
 		assert.ok(report.contacts!.some(contact => contact.a === 'carriage' && contact.b === 'block' || contact.a === 'block' && contact.b === 'carriage'), JSON.stringify(report.contacts));
 		assert.strictEqual(report.ok, false);
 	});
@@ -192,11 +206,13 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 		objects: [
 			{ name: 'belt', friction: 0.5, surface: { joint: 'belt', along: [1, 0, 0] }, steps: [{ name: 'top', do: 'box', from: [-300, -50, -10], to: [300, 50, 0] }] },
 			{ name: 'box', moves: 'free', mass: grams, friction: 0.5, at: [-250, 0, 0], steps: [{ name: 'cube', do: 'box', from: [-20, -20, 0], to: [20, 20, 40] }] },
-			// A smooth stop, which carries none of the box's weight by its friction.
-			...stop ? [{ name: 'stop', friction: 0, steps: [{ name: 'plate', do: 'box', from: [100, -60, 0], to: [110, 60, 60] }] }] : [],
+			...stop ? [{ name: 'stop', steps: [{ name: 'plate', do: 'box', from: [100, -60, 0], to: [110, 60, 60] }] }] : [],
 			{ name: 'pcb', board: 'belt.board.json' }
 		],
-		drives: [{ part: 'pcb.M1', joint: 'belt', per: 'pi * 24' }]
+		drives: [{ part: 'pcb.M1', joint: 'belt', per: 'pi * 24' }],
+		// A stop smooth to the box, a pair of no friction (D195), which carries none of the box's weight by its friction: a stop of no
+		// friction of its own has the mean of its 0 and the box's 0.5 with it.
+		...stop ? { pairs: [{ objects: ['box', 'stop'], friction: 0 }] } : {}
 	});
 	const conveyorMeshes = (stop: boolean) => new Map(Object.entries({ belt: boxMesh([-300, -50, -10], [300, 50, 0]), box: boxMesh([-270, -20, 0], [-230, 20, 40]), ...stop ? { stop: boxMesh([100, -60, 0], [110, 60, 60]) } : {} }));
 
@@ -225,10 +241,15 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 	});
 
 	test('an accelerometer reads 1 g up at rest and none falling, a gyroscope the turn rate of its arm, and their noise is the same in two runs (criterion 11)', () => {
-		// The sensors' analog outputs are potentiometers' wipers, from their range's first end at 0 to its second at 1.
+		// The sensors are analog sensors of the board (D195), each with a straight curve over its range at the 5 V it is fed.
+		const sensor = (senses: string, curve: readonly (readonly [number, number])[], figures: object = {}): BaseHalfBoardModel => ({ is: 'sensor', senses, curve, supply: 5, outputs: ['OUT'], amps: 0.001, ohms: 25, reads: 0, ...figures } as BaseHalfBoardModel);
 		const sensors = (): IBaseHalfBoardCircuit => circuitOf({
 			J1: supply(), M1: [{ is: 'motor' }, { 1: 'VM', 2: 'GND' }],
-			RV1: [{ is: 'potentiometer' }, { 1: 'GND', 2: 'ACC', 3: '5V' }], RV2: [{ is: 'potentiometer' }, { 1: 'GND', 2: 'GYRO', 3: '5V' }], RV3: [{ is: 'potentiometer' }, { 1: 'GND', 2: 'NOISY', 3: '5V' }]
+			U1: [sensor('acceleration', [[-2, 0], [2, 5]]), { VCC: '5V', GND: 'GND', OUT: 'ACC' }],
+			U2: [sensor('rotation', [[-2000, 0], [2000, 5]]), { VCC: '5V', GND: 'GND', OUT: 'GYRO' }],
+			U3: [sensor('acceleration', [[-2, 0], [2, 5]]), { VCC: '5V', GND: 'GND', OUT: 'NOISY' }],
+			// A sensor whose readings come 20 ms late: before its first comes out, it reads what it read at the start.
+			U4: [sensor('acceleration', [[-2, 0], [2, 5]], { delay: 0.02 }), { VCC: '5V', GND: 'GND', OUT: 'LATE' }]
 		});
 		const json = {
 			world: 1,
@@ -239,33 +260,39 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 				{ name: 'box', moves: 'free', mass: 100, at: [0, 0, 49.05], steps: [{ name: 'body', do: 'box', from: [-20, -20, 0], to: [20, 20, 40] }] },
 				// An arm that the motor turns about z, 200 rpm at no load: 1200 degrees a second.
 				{ name: 'arm', density: 2.7, turn: { around: 'z', at: [300, 0, 0], angle: 'spin' }, steps: [{ name: 'bar', do: 'box', from: [300, -5, 10], to: [340, 5, 20] }] },
+				// A block that rests on the floor from the start, which the late sensor is on: 1 g up from the start.
+				{ name: 'block', steps: [{ name: 'body', do: 'box', from: [-60, -60, 0], to: [-40, -40, 20] }] },
 				{ name: 'pcb', board: 'sensors.board.json' }
 			],
 			drives: [{ part: 'pcb.M1', joint: 'spin', per: 360 }],
 			senses: [
-				{ part: 'pcb.RV1', accelerometer: 'box', axis: [0, 0, 1], range: [-2, 2] },
-				{ part: 'pcb.RV2', gyroscope: 'arm', axis: [0, 0, 1], range: [-2000, 2000] },
-				{ part: 'pcb.RV3', accelerometer: 'box', axis: [0, 0, 1], range: [-2, 2], every: 0.01, noise: 0.05, bias: 0.1 }
+				{ part: 'pcb.U1', accelerometer: 'box', axis: [0, 0, 1] },
+				{ part: 'pcb.U2', gyroscope: 'arm', axis: [0, 0, 1] },
+				{ part: 'pcb.U3', accelerometer: 'box', axis: [0, 0, 1], every: 0.01, noise: 0.05, bias: 0.1 },
+				{ part: 'pcb.U4', accelerometer: 'block', axis: [0, 0, 1] }
 			]
 		};
 		const meshes = new Map(Object.entries({
-			floor: boxMesh([-100, -100, -10], [100, 100, 0]), box: boxMesh([-20, -20, 49.05], [20, 20, 89.05]), arm: boxMesh([300, -5, 10], [340, 5, 20])
+			floor: boxMesh([-100, -100, -10], [100, 100, 0]), box: boxMesh([-20, -20, 49.05], [20, 20, 89.05]), arm: boxMesh([300, -5, 10], [340, 5, 20]), block: boxMesh([-60, -60, 0], [-40, -40, 20])
 		}));
 		const runner = startBaseHalfWorldRun(world(json), [{ object: 'pcb', circuit: sensors(), firmware: undefined }], noChip, { engine, meshes });
-		const shareOf = (part: string) => runner.senses.get(part) as number;
-		// Falling: it feels nothing, 0 g, the middle of [-2, 2].
+		const reads = (part: string) => runner.senses.get(part) as number;
+		// The late one reads its 1 g from the start, before its first reading comes out 20 ms later.
+		runner.advance(0.005);
+		assert.ok(Math.abs(reads('pcb.U4') - 1) < 0.01, String(reads('pcb.U4')));
+		// Falling: it feels nothing, 0 g.
 		runner.advance(0.05);
-		assert.ok(Math.abs(shareOf('pcb.RV1') - 0.5) < 0.005, String(shareOf('pcb.RV1')));
-		// At rest on the floor: 1 g up, three quarters of the way; the arm at its 1200 degrees a second, 0.8 of [-2000, 2000]. (Where
-		// the box lands, its impact reads beyond the range, which holds the output at its ends.)
+		assert.ok(Math.abs(reads('pcb.U1')) < 0.02, String(reads('pcb.U1')));
+		// At rest on the floor: 1 g up; the arm at its 1200 degrees a second.
 		runner.advance(0.55);
-		assert.ok(Math.abs(shareOf('pcb.RV1') - 0.75) < 0.005, String(shareOf('pcb.RV1')));
-		assert.ok(Math.abs(shareOf('pcb.RV2') - (2000 + 1200) / 4000) < 0.01, String(shareOf('pcb.RV2')));
+		assert.ok(Math.abs(reads('pcb.U1') - 1) < 0.02, String(reads('pcb.U1')));
+		assert.ok(Math.abs(reads('pcb.U2') - 1200) < 0.01 * 1200, String(reads('pcb.U2')));
 		// The noisy one reads every 10 ms, 1 g and its bias of 0.1 g, give or take its noise of 0.05 g: within four of its deviations.
-		const noisy = shareOf('pcb.RV3') * 4 - 2;
+		const noisy = reads('pcb.U3');
 		assert.ok(Math.abs(noisy - 1.1) < 4 * 0.05 && noisy !== 1.1, String(noisy));
 		const once = runner.report();
 		runner.dispose();
+		assert.deepStrictEqual(Object.keys(once.senses!), ['pcb.U1', 'pcb.U2', 'pcb.U3', 'pcb.U4']);
 		const again = runBaseHalfWorld(world(json), [{ object: 'pcb', circuit: sensors(), firmware: undefined }], noChip, { engine, meshes }, { for: 0.55, presses: [] });
 		assert.strictEqual(JSON.stringify(again.senses), JSON.stringify(once.senses));
 	});

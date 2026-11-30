@@ -87,7 +87,9 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 	 * A belt whose surface its motor moves at 40 mm a turn, a box of 100 g on
 	 * it with its far face at 40, and the end plate at 300 whose face is the
 	 * end switch's, of an operating force of 0.2 N: the box closes it by its
-	 * touch while the belt pushes it there, with its friction of 0.49 N.
+	 * touch while the belt pushes it there, with its friction of 0.49 N. The
+	 * plate is smooth to the box, a pair of no friction (D195): it holds none
+	 * of the box's weight, which the belt's friction is worked out from.
 	 */
 	const conveyor = () => world({
 		world: 1,
@@ -101,7 +103,8 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 		],
 		drives: [{ part: 'pcb.M1', joint: 'belt', per: 40 }],
 		senses: [{ part: 'pcb.SW2', touch: 'end', by: ['box'], force: 0.2 }],
-		controls: [{ object: 'startButton', part: 'pcb.SW1' }]
+		controls: [{ object: 'startButton', part: 'pcb.SW1' }],
+		pairs: [{ objects: ['box', 'end'], friction: 0 }]
 	});
 
 	const press = [{ part: 'startButton', at: 0.1, for: 0.1 }];
@@ -117,8 +120,8 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 		assert.deepStrictEqual([closed.is, closed.times], ['touch', 1]);
 		const [at, opened] = closed.closed[0];
 		assert.ok(at > 0.101 + 260 / 133.3 && at < 0.101 + 260 / 133.3 + 0.1, String(at));
-		// It stands at the plate, its far face at 300, give or take the give of the contact.
-		assert.ok(Math.abs(box.end[0] - 260) < 0.2 && Math.abs(box.end[1]) < 0.5, JSON.stringify(box.end));
+		// It stands at the plate, its far face at 300, give or take the give of the contact: its centre at 280 (D195).
+		assert.ok(Math.abs(box.end[0] - 280) < 0.2 && Math.abs(box.end[1]) < 0.5, JSON.stringify(box.end));
 		// The bridge brakes within the millisecond the chip reads the switch in, and the belt stands within a tenth of a second; the switch
 		// opens a moment before, as the belt stops pushing the box against the plate with more than its 0.2 N.
 		assert.deepStrictEqual(report.boards['pcb'].nets['IN2'], { rises: 1 });
@@ -135,7 +138,7 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 	test('a box against its end plate stays there while the belt runs on under it: friction lets it slip, and the motor feels its friction', () => {
 		const report = runBaseHalfWorld(conveyor(), [{ object: 'pcb', circuit: conveyorBoard(), firmware }], conveyorChip(false), { for: 4, presses: press });
 		const box = report.objects!['box'], belt = report.joints['belt'];
-		assert.ok(Math.abs(box.end[0] - 260) < 0.2 && belt.end > 500, JSON.stringify([box.end, belt.end]));
+		assert.ok(Math.abs(box.end[0] - 280) < 0.2 && belt.end > 500, JSON.stringify([box.end, belt.end]));
 		// It presses the switch from its arrival to the end, with the friction the belt slips under it with.
 		const closed = report.senses!['pcb.SW2'] as { closed: readonly (readonly [number, number])[]; times: number };
 		assert.deepStrictEqual([closed.times, closed.closed[0][1]], [1, 4]);
@@ -144,6 +147,31 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 		const motor = report.boards['pcb'].actuators!['M1'] as { rpm: number };
 		assert.ok(Math.abs(motor.rpm - (199 - 2.9)) < 1, JSON.stringify(motor));
 		assert.deepStrictEqual([report.ok, report.findings, (report.boards['pcb'].actuators!['M1'] as { stalls?: unknown }).stalls], [true, [], undefined]);
+	});
+
+	test('a motor reversed under a heavy flywheel passes through no speed and is no stall: a stall is driven and held (D195)', () => {
+		// A steel plate of 200 by 200 by 20 mm, 6.28 kg, turned about its middle: 0.0419 kg·m². Driven one way for 2 s and the
+		// other for 2 s, the motor brakes it with some 0.46 N·m and turns it back, through no speed: its speed is within 1% of
+		// its own at no load for some 40 ms there, which a rule of "driven and standing for 10 ms" took for a stall at each
+		// reversal. Driven and held is driven one way with the shaft within a tenth of a degree for 0.2 s.
+		const flywheel = world({
+			world: 1,
+			parameters: { spin: 0 },
+			objects: [
+				{ name: 'pcb', board: 'conveyor.board.json' },
+				{ name: 'flywheel', density: 7.85, turn: { around: 'z', at: [0, 0, 0], angle: 'spin' }, steps: [{ name: 'plate', do: 'box', from: [-100, -100, 0], to: [100, 100, 20] }] }
+			],
+			drives: [{ part: 'pcb.M1', joint: 'spin', per: 360 }]
+		});
+		const report = runBaseHalfWorld(flywheel, [{ object: 'pcb', circuit: conveyorBoard(), firmware }], playedChip(['PD5', 'PD6'], 1000, (cycle, io) => {
+			const forward = Math.floor(cycle / 2e6) % 2 === 0;
+			io.set('PD5', forward ? 'high' : 'low');
+			io.set('PD6', forward ? 'low' : 'high');
+		}), { for: 4, presses: [] });
+		const spin = report.joints['spin'];
+		// It turned one way, came back through its turn, and the report has no stall.
+		assert.ok(spin.most > 100 && spin.end < spin.most - 100, JSON.stringify([spin.most, spin.end]));
+		assert.deepStrictEqual([report.findings, (report.boards['pcb'].actuators!['M1'] as { stalls?: unknown }).stalls], [[], undefined]);
 	});
 
 	test('a carriage driven into its end stalls its motor, which draws its stall current there: the finding "stalled"', () => {
@@ -165,7 +193,7 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 		const at = report.findings[0].at;
 		assert.ok(at > 2.25 && at < 2.35, String(at));
 		// Its stall current: 6 V less the bridge's drop over its winding of 6 Ω.
-		assert.match(report.findings[0].message, /^pcb\.M1 is driven and stands from [0-9.]+ s: the end of the joint "x" at 60 holds it, drawing 0\.9[0-9]+ A\./);
+		assert.match(report.findings[0].message, /^pcb\.M1 is driven and held from [0-9.]+ s: the end of the joint "x" at 60 holds it, and its shaft turned less than a tenth of a degree in 0\.2 s, drawing 0\.9[0-9]+ A\./);
 		const stalls = (report.boards['pcb'].actuators!['M1'] as { stalls: readonly (readonly [number, number])[] }).stalls;
 		assert.deepStrictEqual([stalls.length, stalls[0][1]], [1, 4]);
 		assert.ok(Math.abs(stalls[0][0] - at) <= 0.011, JSON.stringify(stalls));
@@ -391,8 +419,8 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 
 	test('a world without a board runs its bodies alone', () => {
 		const report = runWorld(world({ world: 1, objects: [{ name: 'cap', moves: 'free', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [10, 10, 10] }] }] }).world, [], conveyorChip(true), { engine, meshes: meshesOfBoxes([{ name: 'cap', steps: [{ do: 'box', from: [0, 0, 0], to: [10, 10, 10] }] }]) }, { for: 0.1, presses: [] });
-		// Nothing holds it: it falls g t² / 2, 49 mm in 0.1 s.
-		assert.ok(Math.abs(report.objects!['cap'].end[2] - -9810 * 0.01 / 2) < 1, JSON.stringify(report.objects!['cap']));
+		// Nothing holds it: it falls g t² / 2, 49 mm in 0.1 s, its centre from 5 mm (D195).
+		assert.ok(Math.abs(report.objects!['cap'].end[2] - (5 - 9810 * 0.01 / 2)) < 1, JSON.stringify(report.objects!['cap']));
 		assert.deepStrictEqual([report.ok, report.boards, report.findings], [true, {}, []]);
 	});
 

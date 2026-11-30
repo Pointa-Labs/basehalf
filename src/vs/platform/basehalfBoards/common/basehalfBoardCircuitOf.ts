@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BASEHALF_BOARD_MODEL_OPTIONAL_PINS, BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_MODEL_OPTIONAL_PINS, BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardBridgePins, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoard } from './basehalfBoardFormat.js';
 import { baseHalfBoardElectricalOf } from './basehalfBoardRatings.js';
 
@@ -32,12 +32,25 @@ export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCir
 			continue;
 		}
 		// The pins the model knows the part by: those it needs, a supply's own with its CC pins, a regulator's with its
-		// enable, and for a microcontroller every pin the part names.
-		const known = model.is === 'supply' ? [...model.volts.keys(), ...model.cc ?? []]
-			: model.is === 'regulator' && model.enable !== undefined ? [...BASEHALF_BOARD_MODEL_PINS.regulator, model.enable]
-				: model.is === 'chip' || model.is === 'logic' ? [...part.pins.keys()]
-					// A bridge's enable and a step driver's enable and pins of microsteps are known where the part names them.
-					: [...BASEHALF_BOARD_MODEL_PINS[model.is], ...(BASEHALF_BOARD_MODEL_OPTIONAL_PINS[model.is] ?? []).filter(pin => part.pins.has(pin))];
+		// enable, a sensor's with its outputs, and for a microcontroller every pin the part names.
+		// A bridge's enable and a step driver's enable and pins of microsteps are known where the part names them.
+		const optional = (BASEHALF_BOARD_MODEL_OPTIONAL_PINS[model.is] ?? []).filter(pin => part.pins.has(pin));
+		let known: string[];
+		if (model.is === 'supply') {
+			known = [...model.volts.keys(), ...model.cc ?? []];
+		} else if (model.is === 'regulator' && model.enable !== undefined) {
+			known = [...BASEHALF_BOARD_MODEL_PINS.regulator, model.enable];
+		} else if (model.is === 'chip' || model.is === 'logic') {
+			known = [...part.pins.keys()];
+		} else if (model.is === 'sensor') {
+			// A sensor's outputs, which its model names (D195).
+			known = [...BASEHALF_BOARD_MODEL_PINS.sensor, ...model.outputs];
+		} else if (model.is === 'bridge') {
+			// A motor driver's bridges, one or two (D195).
+			known = [...BASEHALF_BOARD_MODEL_PINS.bridge, ...baseHalfBoardBridgePins(model), ...optional];
+		} else {
+			known = [...BASEHALF_BOARD_MODEL_PINS[model.is], ...optional];
+		}
 		const nodes = new Map<string, string>();
 		// A button that says which two pins it joins has those where the model knows pads 1 and 2.
 		const meant = model.is === 'button' && model.between ? new Map([['1', model.between[0]], ['2', model.between[1]]]) : undefined;

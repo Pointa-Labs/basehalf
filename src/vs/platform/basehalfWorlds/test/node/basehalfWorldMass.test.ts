@@ -67,6 +67,10 @@ suite('BaseHalf worlds: what a world weighs, and where the middle of its mass is
 		await fs.writeFile(join(folder, 'plain.world.json'), '{ "world": 1, "objects": [ { "name": "a", "steps": [ { "name": "b", "do": "box", "from": [0, 0, 0], "to": [1, 2, 3] } ] } ] }');
 		const plain = await check({ check: 'plain.world.json' });
 		assert.deepStrictEqual([plain.mass, plain.objects[0].centre, plain.objects[0].mass], [undefined, [0.5, 1, 1.5], undefined]);
+		// An object that gives its `mass` weighs that, whatever its volume, and is no unweighed object (D195).
+		await fs.writeFile(join(folder, 'given.world.json'), '{ "world": 1, "objects": [ { "name": "a", "mass": 50, "steps": [ { "name": "b", "do": "box", "from": [0, 0, 0], "to": [1, 2, 3] } ] }, { "name": "c", "density": 1, "steps": [ { "name": "d", "do": "box", "from": [10, 0, 0], "to": [20, 10, 10] } ] } ] }');
+		const given = await check({ check: 'given.world.json' });
+		assert.deepStrictEqual([given.objects.map(object => object.mass), given.mass], [[50, 1], { grams: 51, centre: [Number(((50 * 0.5 + 1 * 15) / 51).toFixed(4)), Number(((50 * 1 + 1 * 5) / 51).toFixed(4)), Number(((50 * 1.5 + 1 * 5) / 51).toFixed(4))] }]);
 		await fs.writeFile(join(folder, 'wrong.world.json'), '{ "world": 1, "objects": [ { "name": "a", "density": 0, "steps": [ { "name": "b", "do": "box", "from": [0, 0, 0], "to": [1, 2, 3] } ] } ] }');
 		assert.deepStrictEqual((await check({ check: 'wrong.world.json' })).errors?.map(error => error.path), ['objects[0].density']);
 	});

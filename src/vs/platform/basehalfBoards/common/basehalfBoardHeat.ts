@@ -38,8 +38,8 @@ export const BASEHALF_BOARD_THERMISTOR_AT = 25;
  */
 export const BASEHALF_BOARD_THERMISTOR_SHARE = 0.001;
 
-/** The samples of a body in a report, at most, the first with them, as a joint's. */
-const SAMPLES_MOST = 201;
+/** The samples of a body in a report, at most, the first with them, as a joint's: what a request's `every` may ask (D195). */
+const SAMPLES_MOST = 2001;
 
 /** A heater's resistance, and its rating where it has one: its watts, or the power of its volts across its ohms. */
 export function baseHalfBoardHeaterFigures(model: Extract<BaseHalfBoardModel, { is: 'heater' }>): { readonly ohms: number; readonly rating: number | undefined } {

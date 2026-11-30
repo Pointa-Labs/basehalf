@@ -240,7 +240,11 @@ cathode ([a light's mark](#a-lights-mark)).
   digits in quotes, each a pad of the footprint, and a list holds a pad
   once. Two names that share a pad name one pin, and give it the same
   pads. A name that is the number of a pad names that pad's pin: its pads
-  are that pad, or a list that holds it. (Decided 2026-11-29, D175.)
+  are that pad, or a list that holds it. (Decided 2026-11-29, D175.) Where
+  the copper parts the pads of such a pin, the check's `connected` names
+  each of its pads with its number, `U4.GND (pad 13)`, so that the pad cut
+  off is seen (D195); before, it named the pin alone, which every piece
+  had.
 - `body` is the part's own body seen from the top, for a part with a
   `height`: its width along `x` and its depth along `y` in the footprint's
   directions, `[5, 2.5]`, about the footprint's origin, or
@@ -1164,6 +1168,18 @@ failed. (Decided 2026-11-30, D188.)
   - A net that asks a width of its own, wider than the board's `width`,
     is also told ", or give the net a smaller width than its 0.8 mm" before
     "and check again": a trace of its width may be what does not fit.
+  - **A part's own pitch** (D195). Where what the net came near is a pad
+    of the same part as one of the net's own pads, beside it, the room is
+    the part's own pitch, which no move of a part changes: a trace that
+    ends on its pad keeps the least gap from the pad beside only up to a
+    width, the pad's own across the line between them and twice what the
+    gap between the pads leaves beyond the least gap. Where the net is
+    wider, the finding says so: "Its width of 0.6 mm does not reach U1.1
+    between the pads of U1, which stand 0.25 mm apart: a trace on its pad
+    keeps 0.15 mm from the pad beside only at a width of 0.45 mm or less,
+    and no move of a part gives it more room there. Give the net a width of
+    0.45 mm or less, and check again." Before D195 it was told to move the
+    parts there apart, where the limit was a fine-pitch chip's own pads.
   The check's own finding of `connected` of the net stays: the check does
   not know why copper is missing, and says which pins are apart. A net
   that is connected all the same, by the copper of a pour, has no finding
@@ -1174,8 +1190,16 @@ failed. (Decided 2026-11-30, D188.)
   router that gave up for a reason that names no net, has each pad the
   router names written as its pin (D191).
 - **Time.** Every turn, and every time a net is drawn again, is within the
-  time routing is given ([limits](#limits)); a board whose time runs out is
-  reported as before, without copper.
+  time routing is given ([limits](#limits)). Where it runs out (D195), the
+  copper of the turns it finished is kept, and each net it did not draw is
+  a finding of `routed` at the first of its pads, with its pins: "The net
+  "B" was not routed between R1.1 and R2.2: the time the drawing is given
+  ran out before it was drawn. More room around the pins where nets crowd,
+  fewer nets of a width of their own, or a check given more time, as
+  "time": 120, lets it finish." `routing` says that it was not drawn to
+  the end within that time. Before D195 such a board had no copper at all,
+  and its report said only "The copper was not drawn within 27 seconds.",
+  with every net unconnected and no place.
 - **The same copper.** The router keeps what it worked out in a store of
   its own for the process it runs in. The store is emptied before each
   turn, so that a board's copper is what its file gives, whatever was
@@ -1586,7 +1610,12 @@ board's schematic as a picture, or as SVG for an `out` that ends in `.svg`
 ([the schematic](schematic.md#the-picture-for-agents), D194).
 
 - `{"check": "main.board.json"}` builds the board and prints the report. It
-  exits with 0 when the board is `ok` and with 1 otherwise.
+  exits with 0 when the board is `ok` and with 1 otherwise. `"time": 120`
+  gives the drawing of the copper that many seconds, from 1 to 600, in
+  place of its 60 (D195): a board whose copper is drawn within the time has
+  the same copper whatever time it was given, since the router draws a
+  turn the same way however long it may take, so a dense board may be given
+  more without a board that is drawn changing. The window gives 60.
 - `{"picture": "main.board.json", "out": "main.png"}` writes a picture of
   the board seen from the top, and prints `{ "ok": true, "written":
   "main.png" }`, as the command for worlds does. A board that is not `ok`
@@ -2452,9 +2481,11 @@ written as a picture by the command.
 - One pour carries a net, and a side carries one net: no plane is joined
   to another by vias of its own, and no net is carried by two sides.
 - Routing a board is given 60 seconds, every turn of it and every time a
-  net is drawn again ([drawing the copper](#drawing-the-copper)); a board
-  that takes longer is reported with the nets that were not finished. A
-  net is drawn again three times at most.
+  net is drawn again ([drawing the copper](#drawing-the-copper)), or what a
+  check's `time` gives, up to 600 (D195); a board that takes longer keeps
+  the copper of its finished turns, and each net it did not draw is a
+  finding of `routed` with its pins. A net is drawn again three times at
+  most.
 - One window builds one board at a time, in a worker, and the newest change
   of a file replaces a build that has not begun. A board that the router
   works long at holds up the cards behind it, which show their sign of

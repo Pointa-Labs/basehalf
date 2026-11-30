@@ -99,10 +99,11 @@ suite('BaseHalf boards: a heater, a thermistor, and the body they are in, worked
 		runner.advance(30);
 		assert.ok(Math.abs(runner.body('hotend')!.celsius - (25 + (heated - 25) * Math.exp(-0.5))) < 1e-6);
 		const report = runner.report();
-		// 201 samples a tenth of a second apart, each the closed form to a hundredth.
+		// 301 samples a tenth of a second apart, a sample every 0.1 s as asked for the whole run (D195), each the closed form to a
+		// hundredth: rising for 20 s, and falling after.
 		const samples = report.heat!.bodies['hotend'].samples;
-		assert.strictEqual(samples.length, 201);
-		samples.forEach((sample, index) => assert.ok(Math.abs(sample - (25 + power / 0.1 * (1 - Math.exp(-index * 0.1 / 20)))) <= 0.005 + 1e-9, `${index}: ${sample}`));
+		assert.strictEqual(samples.length, 301);
+		samples.forEach((sample, index) => assert.ok(Math.abs(sample - (index <= 200 ? 25 + power / 0.1 * (1 - Math.exp(-index * 0.1 / 20)) : 25 + (heated - 25) * Math.exp(-(index - 200) * 0.1 / 20))) <= 0.005 + 1e-9, `${index}: ${sample}`));
 		assert.deepStrictEqual(report.heat!.heaters, { H1: { body: 'hotend', on: 0.667, joules: Number((power * 20).toPrecision(3)) } });
 		assert.deepStrictEqual([report.heat!.bodies['hotend'].start, report.heat!.bodies['hotend'].most, report.heat!.bodies['hotend'].at, report.heat!.every], [25, 270.97, 20, 0.1]);
 		// The heater's current and power are in the currents, as a resistor's: 3.29 A and 38.9 W.

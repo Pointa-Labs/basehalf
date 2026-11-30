@@ -23,7 +23,7 @@ export type BaseHalfBoardSchematicKind =
 	| 'push button' | 'switch'
 	| 'battery' | 'DC motor' | 'stepper motor' | 'servo'
 	| 'test point'
-	| 'regulator' | 'H-bridge' | 'step driver' | 'microcontroller' | 'logic' | 'chip' | 'connector';
+	| 'regulator' | 'H-bridge' | 'step driver' | 'microcontroller' | 'logic' | 'sensor' | 'chip' | 'connector';
 
 /** Which way a pin points out of its symbol, or a flag or a label out of its pin. */
 export type BaseHalfBoardSchematicDirection = 'left' | 'right' | 'up' | 'down';

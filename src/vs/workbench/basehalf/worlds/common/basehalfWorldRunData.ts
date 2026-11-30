@@ -71,8 +71,9 @@ export interface IBaseHalfWorldRunBoardData {
  * world view", "The numbers of the run"): the temperature of a body of a
  * board, in degrees Celsius (D189); a switch that a sense closes, 1 while it
  * is closed and 0 while it is open; the place of a potentiometer's wiper,
- * from 0 to 1; the cycles of an encoder; the value of a joint without ends;
- * and the speed of a DC motor, in turns a minute.
+ * from 0 to 1; what an analog sensor reads, in g, degrees a second,
+ * millimetres, or newtons (D195); the cycles of an encoder; the value of a
+ * joint without ends; and the speed of a DC motor, in turns a minute.
  */
 export type BaseHalfWorldRunNumberKind = 'celsius' | 'closed' | 'wiper' | 'cycles' | 'joint' | 'rpm' | 'touch' | 'accelerometer' | 'gyroscope' | 'distance' | 'force';
 

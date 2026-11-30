@@ -94,8 +94,13 @@ suite('BaseHalf worlds: what the view holds of a run of its world (D184)', () =>
 			baseHalfWorldRunNumberText({ of: 'pcb.RV1', kind: 'wiper', value: 0.5 }),
 			baseHalfWorldRunNumberText({ of: 'pcb.ENC1', kind: 'cycles', value: 12.25 }),
 			baseHalfWorldRunNumberText({ of: 'belt', kind: 'joint', value: 4180.375 }),
-			baseHalfWorldRunNumberText({ of: 'pcb.J2', kind: 'rpm', value: 192 })
-		], ['closed', 'open', '0.5', '12.25 cycles', '4180.375', '192.0 rpm']);
+			baseHalfWorldRunNumberText({ of: 'pcb.J2', kind: 'rpm', value: 192 }),
+			// What an analog sensor reads, in its unit (D195).
+			baseHalfWorldRunNumberText({ of: 'pcb.U3.ZOUT', kind: 'accelerometer', value: 0.998 }),
+			baseHalfWorldRunNumberText({ of: 'pcb.U4', kind: 'gyroscope', value: -12.5 }),
+			baseHalfWorldRunNumberText({ of: 'pcb.U5', kind: 'distance', value: 85.2 }),
+			baseHalfWorldRunNumberText({ of: 'pcb.U6', kind: 'force', value: 2.1 })
+		], ['closed', 'open', '0.5', '12.25 cycles', '4180.375', '192.0 rpm', '0.998 g', '-12.5 \u00b0/s', '85.2 mm', '2.1 N']);
 		assert.deepStrictEqual([baseHalfWorldBodilessLightsLine('pcb', ['D1']), baseHalfWorldBodilessLightsLine('pcb', ['D1', 'D2'])], [
 			'pcb: D1 has no body, and is not drawn lit: give it a height',
 			'pcb: D1, D2 have no body, and are not drawn lit: give each a height'
