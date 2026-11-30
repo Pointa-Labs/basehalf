@@ -478,6 +478,43 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		runs.stop(6);
 	});
 
+	test('lines sent to a port go a line at a time after each answer, the window told how many were sent and the line that waits in the frames that changed it, and a stop sends no more (D190)', () => {
+		const { machine, runs, received } = start();
+		machine.pass(50);
+		// The board sends back what it takes: a line that begins with "ok" comes back as its own answer.
+		runs.stream(3, 'pcb', undefined, [{ line: 1, text: 'ok 1' }, { line: 2, text: 'ok 2' }, { line: 4, text: 'ok 4' }], 'ok', 'job.gcode');
+		machine.pass(300);
+		assert.deepStrictEqual(received.map(([, ...bytes]) => String.fromCharCode(...bytes)), ['ok 1\n', 'ok 2\n', 'ok 4\n']);
+		const told = machine.frames.flatMap(each => each.frame.streams ?? []);
+		assert.deepStrictEqual(told.at(-1), { board: 'pcb', pin: 'U1.PD0', sent: 3, lines: 3, ended: 'answered' });
+		assert.ok(told.length >= 1 && told.every((each, index) => index === 0 || JSON.stringify(each) !== JSON.stringify(told[index - 1])), JSON.stringify(told));
+		// A line whose echo is no answer waits, which the window is told; a stop sends no more, and the window is told that.
+		runs.stream(3, 'pcb', 'PD0', [{ line: 1, text: 'G28' }, { line: 2, text: 'G1 X1' }], 'ok', 'two.gcode');
+		machine.pass(100);
+		assert.deepStrictEqual(machine.frames.flatMap(each => each.frame.streams ?? []).at(-1), { board: 'pcb', pin: 'U1.PD0', sent: 1, lines: 2, waiting: { line: 1, text: 'G28' } });
+		runs.stopStream(3, 'pcb', 'PD0');
+		machine.pass(100);
+		assert.deepStrictEqual(machine.frames.flatMap(each => each.frame.streams ?? []).at(-1), { board: 'pcb', pin: 'U1.PD0', sent: 1, lines: 2, waiting: { line: 1, text: 'G28' }, ended: 'stopped' });
+		assert.strictEqual(received.length, 4);
+		runs.stop(3);
+	});
+
+	test('a trail is told by its name, and one made on an object in that object\'s coordinates (D190)', function () {
+		this.timeout(10_000);
+		const machine = new Machine();
+		machine.cycleCost = 0.000001;
+		const named = { ...PRINTER, objects: [...PRINTER.objects, { name: 'bed', at: [0, 'y', 0], steps: [{ name: 'plate', do: 'box', from: [0, 0, -3], to: [200, 200, 0] }] }], trails: [{ name: 'print', object: 'nozzle', while: 'e', on: 'bed' }, { object: 'nozzle', while: 'e' }] };
+		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(0, 40)));
+		runs.start({ type: 'basehalf.board.world.run', id: 7, files: { world: world(named), boards: printerFiles } });
+		machine.pass(200);
+		const told = (name: string) => machine.frames.flatMap(each => each.frame.trails[name] ? [...each.frame.trails[name].kept, ...each.frame.trails[name].open] : []);
+		// On the bed, which moves with y, the nozzle stands at its y less the bed's: every point of the print has y 0, where in the world it goes up and down.
+		const print = told('print');
+		assert.ok(print.length > 0 && print.filter((_, index) => index % 4 === 1).every(y => y === 0), JSON.stringify(print.slice(0, 12)));
+		assert.ok(told('nozzle').filter((_, index) => index % 4 === 1).some(y => y !== 10));
+		runs.stop(7);
+	});
+
 	test('what cannot begin is said in the command\'s words, and holds nothing', () => {
 		const ended = (json: object, boards?: readonly IBaseHalfWorldRunBoardFiles[]) => {
 			const { machine, runs } = start(json, boards);

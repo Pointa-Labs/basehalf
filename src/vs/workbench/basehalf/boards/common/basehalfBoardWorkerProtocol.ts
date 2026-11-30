@@ -10,6 +10,7 @@ import type { BaseHalfBoardSide, IBaseHalfBoardFileError, IBaseHalfBoardPart } f
 import type { IBaseHalfBoardLayout } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
 import type { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import type { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
+import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 import type { IBaseHalfWorldRunFiles, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunStartedData } from '../../worlds/common/basehalfWorldRunData.js';
 
@@ -129,6 +130,31 @@ export interface IBaseHalfBoardWorldSendRequest {
 	readonly pin?: string;
 }
 
+/**
+ * Lines for a serial port of a board of a running world, sent a line at a
+ * time, each after the board answers the one before with a line that begins
+ * with `after` (docs/specs/world-running.md, "A file sent to a port", D190):
+ * at the port whose receiving pin `pin` names by the chip's own name, or at
+ * its first. `file` is the name of the file they are of.
+ */
+export interface IBaseHalfBoardWorldStreamRequest {
+	readonly type: 'basehalf.board.world.stream';
+	readonly id: number;
+	readonly board: string;
+	readonly pin?: string;
+	readonly lines: readonly IBaseHalfBoardStreamLine[];
+	readonly after: string;
+	readonly file: string;
+}
+
+/** No more of the lines that go to a port of a board of a running world is sent. */
+export interface IBaseHalfBoardWorldUnstreamRequest {
+	readonly type: 'basehalf.board.world.unstream';
+	readonly id: number;
+	readonly board: string;
+	readonly pin?: string;
+}
+
 /** Joints of a running world that no drive moves, set by a hand, by name. */
 export interface IBaseHalfBoardWorldSetRequest {
 	readonly type: 'basehalf.board.world.set';
@@ -142,7 +168,7 @@ export interface IBaseHalfBoardWorldStopRequest {
 	readonly id: number;
 }
 
-export type BaseHalfBoardWorldRequest = IBaseHalfBoardWorldRunRequest | IBaseHalfBoardWorldPressRequest | IBaseHalfBoardWorldSendRequest | IBaseHalfBoardWorldSetRequest | IBaseHalfBoardWorldStopRequest;
+export type BaseHalfBoardWorldRequest = IBaseHalfBoardWorldRunRequest | IBaseHalfBoardWorldPressRequest | IBaseHalfBoardWorldSendRequest | IBaseHalfBoardWorldStreamRequest | IBaseHalfBoardWorldUnstreamRequest | IBaseHalfBoardWorldSetRequest | IBaseHalfBoardWorldStopRequest;
 
 export type BaseHalfBoardWorkerRequest = IBaseHalfBoardWorkerStart | IBaseHalfBoardBuildRequest | IBaseHalfBoardRunRequest | IBaseHalfBoardRunPressRequest | IBaseHalfBoardRunStopRequest | BaseHalfBoardWorldRequest;
 

@@ -91,6 +91,8 @@ export interface IBaseHalfWorldSceneTrail {
 	/** The first point that changed since the scene was last told of these numbers: it takes them again from there on. */
 	readonly changed: number;
 	readonly color: BaseHalfWorldColor;
+	/** For a trail made on an object, whose points are in that object's own coordinates: the placement of the object where it is shown, which the trail is drawn through (D190). */
+	readonly place?: BaseHalfWorldMatrix;
 }
 
 /** An object drawn by how hot its body is (D189): the body by its place, and how far it is drawn toward the colour of heat, from 0 to 1. */
@@ -606,6 +608,15 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			shown.geometry.instanceCount = trail.count;
 			shown.mesh.visible = trail.count > 0;
 			shown.mesh.material.uniforms.paint.value = trail.color.map(part => part / 255);
+			// A trail made on an object is drawn where the object stands, through its placement (D190).
+			const place = trail.place;
+			shown.mesh.matrixAutoUpdate = false;
+			if (place) {
+				shown.mesh.matrix.set(place[0], place[1], place[2], place[3], place[4], place[5], place[6], place[7], place[8], place[9], place[10], place[11], 0, 0, 0, 1);
+			} else {
+				shown.mesh.matrix.identity();
+			}
+			shown.mesh.matrixWorldNeedsUpdate = true;
 			drawn.push(shown);
 		}
 		for (const gone of this.trails.filter(each => !drawn.includes(each))) {

@@ -20,8 +20,10 @@ import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
-import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, IBaseHalfBoardPress, IBaseHalfBoardSend, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
+import { BaseHalfBoardSerialEntry, readBaseHalfBoardSerialEntry } from '../common/basehalfBoardSerialHost.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
+import { baseHalfBoardSecondStream, readBaseHalfBoardSerialSends } from './basehalfBoardSerialFiles.js';
 import { gatherBaseHalfWorldShared } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_NOTHING_TO_RUN, BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles, readBaseHalfBoardNetlists } from '../common/basehalfBoardRunFiles.js';
 
@@ -47,7 +49,7 @@ type Request =
 	| { readonly kind: 'export'; readonly file: string; readonly out: string }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly IBaseHalfBoardSend[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined; readonly every: number | undefined };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined; readonly every: number | undefined };
 
 class RequestError extends Error { }
 
@@ -147,23 +149,18 @@ function parseRequest(argument: string): Request {
 		if (!Array.isArray(watch) || watch.length > 32 || !watch.every(one => typeof one === 'string' && one.length > 0)) {
 			throw new RequestError('"watch" is what is watched as it changes, 32 names at most: nets by their names, and signals of logic as "PART.signal": ["LED", "U3.count"].');
 		}
-		const serial = fields['serial'] ?? [];
-		const sends = (one: unknown): one is { at: number; text: string; pin?: unknown } => typeof one === 'object' && one !== null
-			&& typeof (one as { at?: unknown }).at === 'number' && (one as { at: number }).at >= 0
-			&& typeof (one as { text?: unknown }).text === 'string' && (one as { text: string }).text.length > 0;
-		if (!Array.isArray(serial) || !serial.every(sends)) {
+		// Each text of "serial": a text at a time, or a file or lines a line at a time after each answer (D190).
+		const serialField = fields['serial'] ?? [];
+		if (!Array.isArray(serialField)) {
 			throw new RequestError('"serial" is a list of texts sent to the microcontroller\'s serial input, each with when, in seconds: [{"at": 0.2, "text": "on\\n"}].');
 		}
-		for (const one of serial) {
-			const wide = [...one.text].find(letter => letter.charCodeAt(0) > 0xff || letter.length > 1);
-			if (wide !== undefined) {
-				throw new RequestError(`"serial" sends each character as one byte, by its code, and "${wide}" in ${JSON.stringify(one.text)} has a code above 255.`);
+		const serial = serialField.map(one => {
+			const read = readBaseHalfBoardSerialEntry(one, false);
+			if (!read.entry) {
+				throw new RequestError(read.problem);
 			}
-			// The receiving pin of the port a text arrives at, on a chip of several serial ports.
-			if (one.pin !== undefined && (typeof one.pin !== 'string' || one.pin.indexOf('.') <= 0)) {
-				throw new RequestError('"pin" of a text of "serial" is the receiving pin of one of the microcontroller\'s serial ports, as "PART.PIN": {"at": 0.2, "text": "on\\n", "pin": "U1.PJ0"}.');
-			}
-		}
+			return read.entry;
+		});
 		const analog = fields['analog'] ?? {};
 		if (typeof analog !== 'object' || analog === null || Array.isArray(analog) || !Object.values(analog).every(volts => typeof volts === 'number' && volts >= 0 && Number.isFinite(volts))) {
 			throw new RequestError('"analog" gives voltages to pins the microcontroller measures, each as "PART.PIN" with its volts, 0 or more: {"U1.PC0": 1.65}.');
@@ -188,8 +185,7 @@ function parseRequest(argument: string): Request {
 		if (every !== undefined && !(typeof every === 'number' && every >= 0.001 && Math.abs(every * 1000 - Math.round(every * 1000)) < 1e-9 && every <= time)) {
 			throw new RequestError('"every" is the time between two samples of a body\'s temperature in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; it is 0.1 unless given.');
 		}
-		const sent = serial.map(one => ({ at: one.at, text: one.text, ...typeof one.pin === 'string' ? { pin: one.pin } : {} }));
-		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial: sent, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined };
+		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined };
 	}
 	const out = fields['out'];
 	if (kind === 'export') {
@@ -405,7 +401,16 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 				return { exitCode: 1, output: { ok: false, error: `"serial" sends text to "${send.pin}", which is no receiving pin of a serial port of "${chip!.name}": an ${chipKind} receives on ${listed(receiving)}.` } };
 			}
 		}
-		const serial = request.serial.map(send => send.pin === undefined ? send : { ...send, pin: send.pin.slice(send.pin.indexOf('.') + 1) });
+		// A file is read from the folder the command runs in, and its lines are sent a line at a time where "after" says so (D190).
+		const sending = await readBaseHalfBoardSerialSends(request.serial, path);
+		if (!sending.sends) {
+			return { exitCode: 1, output: { ok: false, error: sending.problem } };
+		}
+		const second = baseHalfBoardSecondStream(sending.sends, send => send.pin ?? receiving[0]);
+		if (second !== undefined) {
+			return { exitCode: 1, output: { ok: false, error: second } };
+		}
+		const serial = sending.sends.map(send => send.pin === undefined ? send : { ...send, pin: send.pin.slice(send.pin.indexOf('.') + 1) });
 		for (const pin of request.analog.keys()) {
 			const measured = chipKind ? BASEHALF_BOARD_CHIP_PINS[chipKind].analog : [];
 			const dot = pin.indexOf('.');

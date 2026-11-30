@@ -33,14 +33,16 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * booleans keep the lines along which two cylinders with parallel axes cross
  * (D179). 11: a parameter may be written with a range, which made the file an
  * error before (D181). 12: a world may have `heats`, and a trail `color`,
- * which made the file an error before (D189).
+ * which made the file an error before (D189). 13: a trail may have `on` and
+ * `name`, and an object several trails, which made the file an error before
+ * (D190).
  *
  * A BaseHalf that is installed tells its entries from another's by its
  * commit, which is part of the version. One run from its source has no
  * commit: there this number is raised when the reader or the engine comes
  * to say something else of a file.
  */
-const PICTURE_FORMAT = 12;
+const PICTURE_FORMAT = 13;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the

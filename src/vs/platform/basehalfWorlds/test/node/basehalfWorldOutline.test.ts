@@ -95,7 +95,8 @@ suite('BaseHalf worlds: the flat outline at a section, for cutting (D161)', func
 	test('what is no flat outline is refused in words: no plane, a plane that meets nothing, a round face cut at a slant', async () => {
 		assert.strictEqual((await run({ export: 'plate.world.json', out: 'plate.dxf' })).output.error, 'A .dxf file is the flat outline of the bodies where a plane cuts them: give "section" with it, as {"z": 1.5}.');
 		assert.strictEqual((await run({ export: 'plate.world.json', out: 'plate.step', section: { z: 1.5 } })).output.error, '"section" goes with a .dxf file, the flat outline at that plane; the other files hold the whole bodies.');
-		assert.deepStrictEqual((await run({ export: 'plate.world.json', out: 'none.dxf', section: { z: 12 } })).output, { ok: true, written: null, error: 'The plane z = 12 meets no body, so nothing was written.' });
+		// An answer with an error is never ok, whatever the world is (D190).
+		assert.deepStrictEqual((await run({ export: 'plate.world.json', out: 'none.dxf', section: { z: 12 } })).output, { ok: false, written: null, error: 'The plane z = 12 meets no body, so nothing was written.' });
 		// The peg leans: a plane square to z cuts its side in an ellipse.
 		assert.strictEqual((await run({ export: 'plate.world.json', out: 'peg.dxf', section: { z: 25 } })).output.error,
 			'The outline of "peg" at z = 25 has a curve that is no part of a circle, where the plane cuts the face "rod.side": a plane that cuts a round face at a slant leaves no arc, and a .dxf of it is not written. Cut it square to the face\'s axis.');

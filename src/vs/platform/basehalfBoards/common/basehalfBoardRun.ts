@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { hasKey } from '../../../base/common/types.js';
 import { BaseHalfBoardActuators, IBaseHalfBoardActuatorNow, IBaseHalfBoardRunActuator, IBaseHalfBoardRunWorld, baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer, IBaseHalfBoardRunDevice, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
 import { IBaseHalfBoardBodyNow, IBaseHalfBoardRunHeat } from './basehalfBoardHeat.js';
@@ -11,6 +12,7 @@ import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoar
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches } from './basehalfBoardPower.js';
 import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
+import { BaseHalfBoardSerialHost, IBaseHalfBoardLinesSend, IBaseHalfBoardRunStream, IBaseHalfBoardStreamNow } from './basehalfBoardSerialHost.js';
 import { BaseHalfBoardSteady, IBaseHalfBoardSteadyCharges } from './basehalfBoardSteady.js';
 import { BaseHalfBoardTrace } from './basehalfBoardTrace.js';
 
@@ -144,8 +146,8 @@ export interface IBaseHalfBoardRunRequest {
 	/** How long the board runs, in seconds of the chip's time. */
 	readonly for: number;
 	readonly presses: readonly IBaseHalfBoardPress[];
-	/** What is sent to the chip's serial input, and when. */
-	readonly serial?: readonly IBaseHalfBoardSend[];
+	/** What is sent to the chip's serial input, and when: texts at a time, and lines a line at a time after each answer (D190). */
+	readonly serial?: readonly (IBaseHalfBoardSend | IBaseHalfBoardLinesSend)[];
 	/** The voltage given to each pin the chip measures, by the pin as `PART.PIN`. */
 	readonly analog?: ReadonlyMap<string, number>;
 }
@@ -166,6 +168,8 @@ const FAST = 50;
 export const BASEHALF_BOARD_RUN_EDGES_MOST = 20_000_000;
 /** After how many rounds of the logic and the circuit changing each other a moment is said not to settle. */
 const ROUNDS = 100;
+/** The characters of a line that a port sends which are kept to tell an answer by its beginning (D190). */
+const LINE_MOST = 4096;
 
 export interface IBaseHalfBoardRunFinding {
 	readonly kind: BaseHalfBoardRunFindingKind;
@@ -266,6 +270,8 @@ export interface IBaseHalfBoardRunReport {
 	readonly serial: readonly { readonly pin: string; readonly baud: number; readonly text: string; readonly sent?: number }[];
 	/** Each text that was sent to the chip's serial input, with how many of its bytes the receiver took. */
 	readonly serialIn?: readonly { readonly pin: string; readonly at: number; readonly text: string; readonly taken: number }[];
+	/** The lines sent a line at a time, each after the board's answer to the one before, for each port that was sent some (D190). */
+	readonly streamed?: readonly IBaseHalfBoardRunStream[];
 	readonly lights: Readonly<Record<string, IBaseHalfBoardRunLight>>;
 	readonly nets: Readonly<Record<string, IBaseHalfBoardRunNet>>;
 	/** What the chip's own bus hardware sent, once it sent something. */
@@ -411,6 +417,18 @@ export interface IBaseHalfBoardRunner {
 	 * a chip take nothing.
 	 */
 	send(text: string, pin?: string): boolean;
+	/**
+	 * Sends lines a line at a time from now on, at the port whose receiving
+	 * pin `pin` names, or at the first (docs/specs/board-running.md, "A line
+	 * at a time, as a host sends", D190): the first now, and each after it
+	 * when the board's answer to the one before comes. Lines that go to the
+	 * port already are stopped. Answers whether the chip has such a port.
+	 */
+	stream(lines: Omit<IBaseHalfBoardLinesSend, 'at' | 'pin'>, pin?: string): boolean;
+	/** No more of the lines that go to a port is sent, as a person stops the sending. */
+	stopStream(pin?: string): void;
+	/** Where the lines sent a line at a time stand now, by the port's receiving pin as `U1.PE0`, in the order they began. */
+	readonly streams: readonly (IBaseHalfBoardStreamNow & { readonly pin: string })[];
 	/** Whether a light is on now: while it carries 1 mA or more where the currents are worked out, and by its levels where they are not. */
 	lit(light: string): boolean;
 	/** How long a light was on from the start up to `time`, in seconds: the share of a span it was on is the difference over the span. */
@@ -810,6 +828,12 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	// arrived yet the text it is of, by the port's place in the chip's list of its ports.
 	const sent: { readonly at: number; readonly text: string; readonly pin: string; taken: number }[] = [];
 	const arriving: { taken: number }[][] = (chipPins?.serial ?? []).map(() => []);
+	// What each port sends is read a line at a time, as a host reads it, and the lines that go to a port a line at a time are
+	// sent after each answer (D190): by each port's place in the chip's list of its ports.
+	const portOfOut = new Map((chipPins?.serial ?? []).map((port, index) => [port.out, index]));
+	const linesSoFar: string[] = (chipPins?.serial ?? []).map(() => '');
+	const hosts: (BaseHalfBoardSerialHost | undefined)[] = (chipPins?.serial ?? []).map(() => undefined);
+	const streamed: BaseHalfBoardSerialHost[] = [];
 
 	const lights = new Map<string, BaseHalfBoardTrace>(circuit.parts.filter(part => part.model.is === 'led').map(part => [part.name, new BaseHalfBoardTrace(true, BASEHALF_BOARD_RUN_LIST_MOST)]));
 	const serial = new Map<string, { baud: number; text: string; sent: number }>();
@@ -911,6 +935,29 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	/** The chip's own time now, in seconds of the board's. */
 	const chipTime = () => chip ? (chipBase + chip.cycles) / clock : 0;
 	const now = () => inChip && chip ? chipTime() : moment;
+	/** The place of a serial port in the chip's list of its ports, by its receiving pin as the chip names it, or the first; nothing for a pin that is none. */
+	const portOf = (pin: string | undefined): number | undefined => {
+		const port = pin === undefined ? 0 : chipPins?.serial?.findIndex(each => each.in === pin) ?? -1;
+		return chipPins?.serial?.[port] ? port : undefined;
+	};
+	/**
+	 * Gives the bytes of a text to a port's receiver from now on, a character
+	 * a byte, each in its turn; answers what counts how many of them the
+	 * receiver takes, and whether the chip has power to take them. A chip
+	 * without power takes nothing: the text is said with none of its bytes
+	 * taken (D187).
+	 */
+	const give = (text: string, port: number): { readonly at: number; readonly text: string; readonly pin: string; taken: number; readonly given: boolean } => {
+		const pin = chipPins!.serial![port].in;
+		if (!chip?.receive || !chipOn) {
+			return { at: seconds(Math.max(time, moment)), text, pin, taken: 0, given: false };
+		}
+		const bytes = [...text].map(letter => letter.charCodeAt(0) & 0xff);
+		const sending = { at: seconds(Math.max(time, chipTime())), text, pin, taken: 0, given: true };
+		arriving[port].push(...bytes.map(() => sending));
+		chip.receive(bytes, port);
+		return sending;
+	};
 	/** Whether the circuit as it was last worked out is behind what a quiet clock has done since. */
 	let behind = false;
 	/** The lights that are lit now: by their currents where the state's are worked out, and by the levels otherwise. */
@@ -1266,6 +1313,17 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					line.text = line.text.slice(-serialMost);
 				}
 				serial.set(where, line);
+				// A line of the port ends at its line feed, without a carriage return before it: an answer to lines that go to it (D190).
+				const port = portOfOut.get(pin);
+				if (port !== undefined) {
+					if (byte === 0x0a) {
+						const ended = linesSoFar[port].endsWith('\r') ? linesSoFar[port].slice(0, -1) : linesSoFar[port];
+						linesSoFar[port] = '';
+						hosts[port]?.answer(ended, now());
+					} else if (linesSoFar[port].length < LINE_MOST) {
+						linesSoFar[port] += String.fromCharCode(byte);
+					}
+				}
 			},
 			i2cStart: hertz => i2c.start(Math.round(hertz)),
 			i2cAddress: (address, read) => i2c.address(address, read, seconds(now()), carries()),
@@ -1361,6 +1419,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		downAt = at;
 		chipPower.down(at);
 		arriving.forEach(port => port.length = 0);
+		linesSoFar.fill('');
 		i2c.stop();
 		floating = new Set();
 		between = new Map();
@@ -1732,6 +1791,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			...logics.some(each => !each.never) ? { logic: Object.fromEntries(logics.filter(each => !each.never).map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges, ...poweredOf(each.power, false) }])) } : {},
 			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text, ...line.sent > serialMost ? { sent: line.sent } : {} })),
 			...sent.length > 0 ? { serialIn: sent.map(each => ({ pin: chipPin(each.pin), at: each.at, text: each.text, taken: each.taken })) } : {},
+			...streamed.length > 0 ? { streamed: streamed.map(host => host.report()) } : {},
 			lights: lightReport,
 			nets: netReport,
 			...i2c.used && chipPins?.i2c ? { i2c: { sda: chipPin(chipPins.i2c.sda), scl: chipPin(chipPins.i2c.scl), ...i2c.report() } } : {},
@@ -1808,6 +1868,25 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				// What a world set for a time to come is applied at its time; then the end of a step of following what follows
 				// time (docs/specs/world-running.md, "The run"); both before a clock's edge at the same time.
 				const sensed = scheduled[0];
+				// A line's wait that runs out is a moment of the run, before what comes after it (D190).
+				let waitEnds = Infinity;
+				for (const host of hosts) {
+					const deadline = host?.deadline;
+					if (deadline !== undefined && deadline < waitEnds) {
+						waitEnds = deadline;
+					}
+				}
+				const stepsEnd = actuators.follows ? step / STEPS_A_SECOND : Infinity;
+				if (waitEnds <= to && waitEnds <= at && waitEnds <= (sensed?.at ?? Infinity) && waitEnds <= stepsEnd) {
+					runChip(waitEnds);
+					moment = waitEnds;
+					for (const host of hosts) {
+						if (host?.deadline === waitEnds) {
+							host.runOut(waitEnds);
+						}
+					}
+					continue;
+				}
 				if (sensed && sensed.at <= at && sensed.at <= to) {
 					scheduled.shift();
 					runChip(sensed.at);
@@ -1843,22 +1922,36 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		release: part => change(part, false),
 		send: (text, pin) => {
 			// The port whose receiving pin it names, or the first.
-			const port = pin === undefined ? 0 : chipPins?.serial?.findIndex(each => each.in === pin) ?? -1;
-			const of = chipPins?.serial?.[port];
-			if (!of || reported || neverPowered) {
+			const port = portOf(pin);
+			if (port === undefined || reported || neverPowered) {
 				return false;
 			}
-			// A chip without power takes nothing: the text is said with none of its bytes taken (D187).
-			if (!chip?.receive || !chipOn) {
-				sent.push({ at: seconds(Math.max(time, moment)), text, pin: of.in, taken: 0 });
-				return false;
-			}
-			const bytes = [...text].map(letter => letter.charCodeAt(0) & 0xff);
-			const sending = { at: seconds(Math.max(time, chipTime())), text, pin: of.in, taken: 0 };
+			const sending = give(text, port);
 			sent.push(sending);
-			arriving[port].push(...bytes.map(() => sending));
-			chip.receive(bytes, port);
+			return sending.given;
+		},
+		stream: (lines, pin) => {
+			const port = portOf(pin);
+			if (port === undefined || reported || neverPowered) {
+				return false;
+			}
+			// Lines that go to the port already are stopped: a port is sent one file at a time.
+			hosts[port]?.stop();
+			const where = chipPin(chipPins!.serial![port].in);
+			const host = new BaseHalfBoardSerialHost({ ...lines, at: now() }, where, text => give(text, port), (at, message) => found({ kind: 'no answer', where, at: seconds(at), message }, [where]));
+			hosts[port] = host;
+			streamed.push(host);
+			host.start(Math.max(time, now()));
 			return true;
+		},
+		stopStream: pin => {
+			const port = portOf(pin);
+			if (port !== undefined) {
+				hosts[port]?.stop();
+			}
+		},
+		get streams() {
+			return streamed.map(host => ({ pin: host.pin, ...host.now() }));
 		},
 		lit: light => {
 			current();
@@ -1933,16 +2026,19 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, { ...options, every, ...request.analog ? { analog: request.analog } : {} });
 	const presses: { part: string; at: number; changed: boolean }[] = [];
 	// The moments a button changes or text is sent, in order; the chip runs from one to the next. At one moment a button is let go before one is pressed, and text is sent last.
-	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly text?: string; readonly pin?: string }[] = [
+	// Lines sent a line at a time begin at their moment, and go on after each answer (D190).
+	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly text?: string; readonly lines?: IBaseHalfBoardLinesSend; readonly pin?: string }[] = [
 		...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
-		...(request.serial ?? []).map(send => ({ at: send.at, text: send.text, pin: send.pin }))
+		...(request.serial ?? []).map(send => hasKey(send, { lines: true }) ? { at: send.at, lines: send, pin: send.pin } : { at: send.at, text: send.text, pin: send.pin })
 	].filter(moment => moment.at < request.for);
-	const order = (moment: typeof moments[number]) => moment.text !== undefined ? 2 : Number(moment.down);
+	const order = (moment: typeof moments[number]) => moment.text !== undefined || moment.lines ? 2 : Number(moment.down);
 	// The sort keeps the order of the request for what is equal.
 	moments.sort((a, b) => a.at - b.at || order(a) - order(b));
 	for (const moment of moments) {
 		runner.advance(moment.at);
-		if (moment.text !== undefined) {
+		if (moment.lines) {
+			runner.stream(moment.lines, moment.pin);
+		} else if (moment.text !== undefined) {
 			runner.send(moment.text, moment.pin);
 		} else if (moment.down) {
 			presses.push({ part: moment.part!, at: moment.at, changed: runner.press(moment.part!) });

@@ -503,6 +503,19 @@ of it is on; an object drawn by its body's temperature, which `heats` names
 and which needs the body's `most`; each trail drawn as it grows, in its
 `color`, and kept after Stop; and a field for each serial port of a board's
 chip. Its fragment of `heats` is read by the reader of worlds in a test.
+Since D190 "Running a world" also says: a trail made `on` an object that
+moves, in that object's coordinates and drawn moving with it, as a print on
+a moving bed; several trails of one object, each by its `name`; that a
+stretch of a feed goes from one forward move to the next whatever the time
+between them, ended by a travel, a move back, or the end of the run, and
+begins and ends part of a step's way inside a firmware's moves; that a
+layer keeps all of its length; `serial` with `lines` or `file`, `after`,
+`wait`, and `pin`, the report's `streamed`, and the finding `no answer`;
+that a person sends a file from the view's `Send File…`; and when a
+MOSFET's `note` comes. "Running a board" says the same of `serial` in a
+board's run, and "Worlds" that `picture` and `export` make the folder of
+`out` and that an answer with an `error` is `"ok": false`. Its fragments of
+JSON are read by BaseHalf's readers in a test.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by

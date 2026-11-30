@@ -3,13 +3,15 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { hasKey } from '../../../base/common/types.js';
 import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
-import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldSense, IBaseHalfWorldTrail } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
-import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldWrittenPlace } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
+import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldSense, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept, baseHalfWorldWrittenPlace, baseHalfWorldWrittenPlaceBack } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
 import { baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_RUN_LIST_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_STEP, BaseHalfBoardChipMaker, BaseHalfBoardSensed, IBaseHalfBoardRunReport, IBaseHalfBoardRunner, IBaseHalfBoardSend, startBaseHalfBoardRun } from './basehalfBoardRun.js';
+import { IBaseHalfBoardLinesSend } from './basehalfBoardSerialHost.js';
 
 /**
  * The run of a world (docs/specs/world-running.md): every board the world
@@ -128,8 +130,16 @@ export interface IBaseHalfWorldRunner {
 	release(target: string): boolean;
 	/** The parts that controls that latch hold pressed now, each as `pcb.J8` (D187). */
 	readonly latched: ReadonlySet<string>;
-	/** Sends text to a board's serial input, by the board's object. Answers whether the board took it. */
-	send(object: string, text: string): boolean;
+	/** Sends text to a board's serial input, by the board's object, at the port whose receiving pin `pin` names by the chip's own name (`PJ0`), or at its first. Answers whether the board took it. */
+	send(object: string, text: string, pin?: string): boolean;
+	/**
+	 * Sends lines to a board's serial port a line at a time from now on, by
+	 * the board's object and the port's receiving pin, each after the board's
+	 * answer to the one before (D190). Answers whether the board has the port.
+	 */
+	stream(object: string, lines: Omit<IBaseHalfBoardLinesSend, 'at' | 'pin'>, pin?: string): boolean;
+	/** No more of the lines that go to a board's port is sent. */
+	stopStream(object: string, pin?: string): void;
 	/**
 	 * Sets joints that no drive moves now, as a hand turns a knob or opens a
 	 * lid (docs/specs/world-running.md, "The runner"): each stands at its
@@ -142,12 +152,12 @@ export interface IBaseHalfWorldRunner {
 	readonly senses: ReadonlyMap<string, boolean | number>;
 	/** What the world found so far, in the order it was found: its own; a board's are its runner's. */
 	readonly findings: readonly IBaseHalfWorldRunFinding[];
-	/** The objects that leave a trail, in the order of the file's trails (docs/specs/world-running.md, "Trails"). */
+	/** The trails by their names, in the order of the file's trails: each its object's name unless it has one of its own (docs/specs/world-running.md, "Trails", D190). */
 	readonly trails: readonly string[];
-	/** A trail's path so far, by its object: the polylines kept with the stretch being made, its length, and whether it is being made now. */
-	trail(object: string): IBaseHalfWorldRunTrailNow | undefined;
-	/** What a trail's path grew by from its `from`th point kept for good on, by its object: at most `most` points kept for good, and the stretch being made after them (D189). */
-	trailGrown(object: string, from: number, most: number): IBaseHalfWorldRunTrailGrown | undefined;
+	/** A trail's path so far, by its name: the polylines kept with the stretch being made, its length, and whether it is being made now. */
+	trail(name: string): IBaseHalfWorldRunTrailNow | undefined;
+	/** What a trail's path grew by from its `from`th point kept for good on, by its name: at most `most` points kept for good, and the stretch being made after them (D189). */
+	trailGrown(name: string, from: number, most: number): IBaseHalfWorldRunTrailGrown | undefined;
 	report(): IBaseHalfWorldRunReport;
 }
 
@@ -209,16 +219,44 @@ interface IDrive {
 	readonly slips: boolean;
 }
 
+/** A piece of a feed's way: the points of the way between two forward moves of its joint, the way they make, and where the second put the point (D190). */
+interface IFeedPiece {
+	readonly points: readonly BaseHalfWorldVec3[];
+	readonly way: number;
+	readonly end: BaseHalfWorldVec3;
+}
+
 /** A trail while the world runs: what it reads, and its path. */
 interface ITrail {
 	readonly trail: IBaseHalfWorldTrail;
+	/** Its name, its object's unless it has one of its own (D190). */
+	readonly name: string;
 	readonly path: BaseHalfWorldTrailPath;
-	/** The joints it reads: of its object's placement, the parameters worked out for it, and its `while`. */
+	/** The joints it reads: of its object's placement and of its `on` object's, the parameters worked out for them, and its `while`. */
 	readonly reads: readonly IJoint[];
-	/** For a trail made while a joint moves forward: that joint; the time it last moved forward in the stretch being made; and the points of the way since, which are the trail where it moves forward again within 10 ms. */
+	/**
+	 * For a trail made while a joint feeds (D190): that joint; where the point
+	 * was last taken; the way since the joint last moved forward, its points,
+	 * how many it may have before they are kept to the path's tolerance, and
+	 * how long it is; the way of the last piece of the stretch being made; and
+	 * a piece that waits for the piece after it to be measured by.
+	 */
 	readonly feed: IJoint | undefined;
-	last: number | undefined;
+	at: BaseHalfWorldVec3 | undefined;
 	pending: BaseHalfWorldVec3[];
+	pendingMost: number;
+	pendingWay: number;
+	lastWay: number | undefined;
+	held: IFeedPiece | undefined;
+}
+
+/** The points of the way since a feed last moved forward that are kept whole; more are kept to the tolerance of a path, which holds what a trail could take of them. */
+const PENDING_MOST = 4096;
+/** A way of a feed's piece as long as twice the way it is measured by is no longer than it, to a millionth of the world's unit: the sums of steps differ by less (D190). */
+const WAY_NEAR = 1e-6;
+
+function distance(a: BaseHalfWorldVec3, b: BaseHalfWorldVec3): number {
+	return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 }
 
 /**
@@ -344,8 +382,9 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	// `while`, directly or through the parameters worked out from them.
 	const trails: ITrail[] = [];
 	for (const trail of world.trails ?? []) {
-		const placement = trail.placement;
-		const texts = [...placement.at, ...placement.rotate, ...placement.turns.flatMap(turn => [...turn.at, ...turn.axis, turn.angle]), ...trail.while.is === 'condition' ? [trail.while.condition] : []]
+		// The object it is made on is placed by its joints too (D190).
+		const placements = [trail.placement, ...trail.on ? [trail.on.placement] : []];
+		const texts = [...placements.flatMap(placement => [...placement.at, ...placement.rotate, ...placement.turns.flatMap(turn => [...turn.at, ...turn.axis, turn.angle])]), ...trail.while.is === 'condition' ? [trail.while.condition] : []]
 			.filter((written): written is string => typeof written === 'string');
 		const reads = new Set<IJoint>();
 		for (const text of texts) {
@@ -360,7 +399,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		if (feed) {
 			reads.add(feed);
 		}
-		trails.push({ trail, path: new BaseHalfWorldTrailPath(), reads: [...reads], feed, last: undefined, pending: [] });
+		trails.push({ trail, name: baseHalfWorldTrailName(trail), path: new BaseHalfWorldTrailPath(), reads: [...reads], feed, at: undefined, pending: [], pendingMost: PENDING_MOST, pendingWay: 0, lastWay: undefined, held: undefined });
 	}
 
 	// The joints the report says: those the drives move and those the senses read, in the order of the file's parameters.
@@ -505,17 +544,55 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			throw error;
 		}
 	};
-	/** Where a trail's point is, with the joints as they stand: where its object's placement puts it. */
-	const trailPoint = (entry: ITrail): BaseHalfWorldVec3 => trailLookup(entry, lookup =>
-		baseHalfWorldWrittenPlace(entry.trail.placement, written => typeof written === 'number' ? written : evaluateBaseHalfWorldExpression(written, lookup))(entry.trail.point));
 	/**
-	 * A trail after the joints it reads moved at a time, by how far each moved
-	 * (docs/specs/world-running.md, "Trails"). One made while a condition holds
-	 * goes on where it holds. One made while a joint moves forward goes on at
-	 * each forward move of that joint, with the way since the one before where
-	 * that was 10 ms ago or less; a move back, or a longer pause, ends it.
+	 * Where a trail's point is, with the joints as they stand: where its
+	 * object's placement puts it, and for a trail made on an object, taken
+	 * back through that object's placement into its own coordinates (D190).
 	 */
-	const updateTrail = (entry: ITrail, moved: ReadonlyMap<IJoint, number>, at: number) => {
+	const trailPoint = (entry: ITrail): BaseHalfWorldVec3 => trailLookup(entry, lookup => {
+		const value = (written: BaseHalfWorldWritten) => typeof written === 'number' ? written : evaluateBaseHalfWorldExpression(written, lookup);
+		const point = baseHalfWorldWrittenPlace(entry.trail.placement, value)(entry.trail.point);
+		const on = entry.trail.on;
+		return on ? baseHalfWorldWrittenPlaceBack(on.placement, value)(point) : point;
+	});
+	/** A piece of a feed's way is the trail: its points are the stretch's, and its way the stretch's last piece. */
+	const takePiece = (entry: ITrail, piece: IFeedPiece) => {
+		for (const point of piece.points) {
+			entry.path.add(point);
+		}
+		entry.path.add(piece.end);
+		entry.lastWay = piece.way;
+	};
+	/** A piece of a feed's way is no trail: the stretch ends at the forward move before it, and the next begins at the one that ends it. */
+	const breakAt = (entry: ITrail, piece: IFeedPiece) => {
+		entry.path.end();
+		entry.path.add(piece.end);
+		entry.lastWay = undefined;
+	};
+	/** A feed's stretch ends where its joint last moved forward: what waits to be measured is not of it, and the forward move that ends a piece that waits begins a stretch of its own. */
+	const endFeed = (entry: ITrail) => {
+		if (entry.held) {
+			breakAt(entry, entry.held);
+			entry.held = undefined;
+		}
+		entry.path.end();
+		entry.pending = [];
+		entry.pendingMost = PENDING_MOST;
+		entry.pendingWay = 0;
+		entry.lastWay = undefined;
+	};
+	/**
+	 * A trail after the joints it reads moved, by how far each moved
+	 * (docs/specs/world-running.md, "Trails"). One made while a condition holds
+	 * goes on where it holds. One made while a joint feeds goes from each
+	 * forward move of that joint to the next, whatever the time between them
+	 * (D190): the way of the point between two forward moves is the trail
+	 * where it is no longer than twice the way between the two before them, or
+	 * than twice the way between the two after them, which a piece that the
+	 * one before does not measure waits for; a longer way, as a travel, ends
+	 * the stretch, and so does a move back.
+	 */
+	const updateTrail = (entry: ITrail, moved: ReadonlyMap<IJoint, number>) => {
 		const path = entry.path;
 		const made = entry.trail.while;
 		if (made.is === 'condition') {
@@ -530,25 +607,52 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			return;
 		}
 		const by = moved.get(entry.feed) ?? 0;
-		const within = path.open && entry.last !== undefined && at - entry.last <= REST;
-		if (by > 0) {
-			if (within) {
-				for (const point of entry.pending) {
-					path.add(point);
-				}
-			} else {
-				path.end();
+		const point = trailPoint(entry);
+		const step = entry.at ? distance(entry.at, point) : 0;
+		entry.at = point;
+		if (by < 0) {
+			// A move back, as a retraction: the stretch ended at the last forward move, and the way since is travel.
+			endFeed(entry);
+			return;
+		}
+		if (!path.open) {
+			if (by > 0) {
+				path.add(point);
+				entry.lastWay = undefined;
 			}
-			entry.pending = [];
-			path.add(trailPoint(entry));
-			entry.last = at;
-		} else if (by < 0 || (path.open && !within)) {
-			// A move back, as a retraction, or a pause: the stretch ended at the last forward move, and the way since is travel.
-			path.end();
-			entry.pending = [];
-			entry.last = undefined;
-		} else if (path.open) {
-			entry.pending.push(trailPoint(entry));
+			return;
+		}
+		if (by === 0) {
+			if (step > 0) {
+				entry.pending.push(point);
+				entry.pendingWay += step;
+				// A long way without the feed is kept to the tolerance of a path, which is all the trail could take of it: again
+				// once it has twice the points it kept, so that a way of many turns is not worked out anew at each point.
+				if (entry.pending.length > entry.pendingMost) {
+					entry.pending = baseHalfWorldTrailKept(entry.pending);
+					entry.pendingMost = Math.max(PENDING_MOST, 2 * entry.pending.length);
+				}
+			}
+			return;
+		}
+		const piece: IFeedPiece = { points: entry.pending, way: entry.pendingWay + step, end: point };
+		entry.pending = [];
+		entry.pendingMost = PENDING_MOST;
+		entry.pendingWay = 0;
+		const held = entry.held;
+		entry.held = undefined;
+		if (held) {
+			// The piece that waited is measured by this one, which comes after it.
+			if (held.way <= 2 * piece.way + WAY_NEAR) {
+				takePiece(entry, held);
+			} else {
+				breakAt(entry, held);
+			}
+		}
+		if (entry.lastWay !== undefined && piece.way <= 2 * entry.lastWay + WAY_NEAR) {
+			takePiece(entry, piece);
+		} else {
+			entry.held = piece;
 		}
 	};
 
@@ -612,7 +716,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		if (moved.size > 0) {
 			for (const entry of trails) {
 				if (entry.reads.some(joint => moved.has(joint))) {
-					updateTrail(entry, moved, at);
+					updateTrail(entry, moved);
 				}
 			}
 		}
@@ -647,7 +751,9 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	}
 	for (const entry of trails) {
 		if (entry.trail.while.is === 'condition') {
-			updateTrail(entry, new Map(), 0);
+			updateTrail(entry, new Map());
+		} else {
+			entry.at = trailPoint(entry);
 		}
 	}
 	const sample = () => {
@@ -734,11 +840,18 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				senseReport[name] = { is: 'cycles', end: value(entry.last as number), edges: entry.edges };
 			}
 		}
-		// A stretch that goes on to the end ends there; the way after the last forward move of a feed is no part of it.
+		// A stretch that goes on to the end ends there; the way after the last forward move of a feed is no part of it. Each
+		// trail is said by its name, with its object where it has a name of its own, and the object it is made on (D190).
 		const trailReport: Record<string, IBaseHalfWorldRunTrail> = {};
 		for (const entry of trails) {
-			entry.pending = [];
-			trailReport[entry.trail.object] = entry.path.report();
+			if (entry.feed) {
+				endFeed(entry);
+			}
+			trailReport[entry.name] = {
+				...entry.trail.name !== undefined ? { object: entry.trail.object } : {},
+				...entry.trail.on ? { on: entry.trail.on.object } : {},
+				...entry.path.report()
+			};
 		}
 		const ok = findings.length === 0 && Object.values(boardReports).every(board => board.ok);
 		return {
@@ -805,9 +918,19 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		get latched() {
 			return new Set(latched);
 		},
-		send: (object, text) => {
+		send: (object, text, pin) => {
 			const index = indexOf.get(object);
-			return index !== undefined && boards[index].runner.send(text);
+			return index !== undefined && boards[index].runner.send(text, pin);
+		},
+		stream: (object, lines, pin) => {
+			const index = indexOf.get(object);
+			return index !== undefined && boards[index].runner.stream(lines, pin);
+		},
+		stopStream: (object, pin) => {
+			const index = indexOf.get(object);
+			if (index !== undefined) {
+				boards[index].runner.stopStream(pin);
+			}
 		},
 		set: values => {
 			let moved = false;
@@ -827,22 +950,24 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		get findings() {
 			return [...findings];
 		},
-		trails: trails.map(entry => entry.trail.object),
-		trailGrown: (object, from, most) => trails.find(each => each.trail.object === object)?.path.grown(from, most),
-		trail: object => {
-			const entry = trails.find(each => each.trail.object === object);
-			const made = entry?.trail.while;
-			return entry && entry.path.now(made?.is === 'condition' ? entry.path.open : entry.path.open && entry.last !== undefined && time - entry.last <= REST);
+		trails: trails.map(entry => entry.name),
+		trailGrown: (name, from, most) => trails.find(each => each.name === name)?.path.grown(from, most),
+		trail: name => {
+			const entry = trails.find(each => each.name === name);
+			// A feed's stretch is being made while the way since its last forward move is no longer than twice its last piece (D190).
+			const making = entry?.trail.while.is === 'condition' ? entry.path.open
+				: !!entry && entry.path.open && !entry.held && (entry.lastWay === undefined || entry.pendingWay <= 2 * entry.lastWay + WAY_NEAR);
+			return entry && entry.path.now(making);
 		},
 		report: () => reportedRun ??= report()
 	};
 }
 
-/** What a batch run of a world is asked: for how long, the presses of its controls, and what is sent to its boards. */
+/** What a batch run of a world is asked: for how long, the presses of its controls, and what is sent to its boards, texts at a time and lines a line at a time (D190). */
 export interface IBaseHalfWorldRunRequest {
 	readonly for: number;
 	readonly presses: readonly { readonly part: string; readonly at: number; readonly for: number }[];
-	readonly serial?: readonly (IBaseHalfBoardSend & { readonly board: string })[];
+	readonly serial?: readonly ((IBaseHalfBoardSend | IBaseHalfBoardLinesSend) & { readonly board: string })[];
 }
 
 /**
@@ -857,16 +982,19 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 	const runner = startBaseHalfWorldRun(world, boards, makeChip, { ...options, every: Math.max(options.every ?? 0.1, Math.ceil(request.for / (SAMPLES_MOST - 1) * STEPS_A_SECOND) / STEPS_A_SECOND) });
 	const presses: { part: string; at: number; changed: boolean; held?: boolean }[] = [];
 	// The moments a control changes or text is sent, in order: at one moment a press is let go before one is pressed, and text is sent last.
-	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly board?: string; readonly text?: string }[] = [
+	// Lines sent a line at a time begin at their moment, and go on after each answer (D190).
+	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly board?: string; readonly text?: string; readonly lines?: IBaseHalfBoardLinesSend; readonly pin?: string }[] = [
 		...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
-		...(request.serial ?? []).map(send => ({ at: send.at, board: send.board, text: send.text }))
+		...(request.serial ?? []).map(send => hasKey(send, { lines: true }) ? { at: send.at, board: send.board, lines: send, pin: send.pin } : { at: send.at, board: send.board, text: send.text, pin: send.pin })
 	].filter(moment => moment.at < request.for);
-	const order = (moment: typeof moments[number]) => moment.text !== undefined ? 2 : Number(moment.down);
+	const order = (moment: typeof moments[number]) => moment.text !== undefined || moment.lines ? 2 : Number(moment.down);
 	moments.sort((a, b) => a.at - b.at || order(a) - order(b));
 	for (const moment of moments) {
 		runner.advance(moment.at);
-		if (moment.text !== undefined) {
-			runner.send(moment.board!, moment.text);
+		if (moment.lines) {
+			runner.stream(moment.board!, moment.lines, moment.pin);
+		} else if (moment.text !== undefined) {
+			runner.send(moment.board!, moment.text, moment.pin);
 		} else if (moment.down) {
 			// A press is said by the part it presses, also where the request named the control's object.
 			const control = world.controls?.find(each => each.object === moment.part);

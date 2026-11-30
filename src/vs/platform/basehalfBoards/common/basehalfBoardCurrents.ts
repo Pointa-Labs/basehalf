@@ -293,6 +293,10 @@ export class BaseHalfBoardCurrents {
 	/** What each winding carried since its motor was last followed, in ampere-seconds, and from when: its mean current turns the motor (D187). */
 	private readonly windingSum = new Map<string, number>();
 	private sumFrom = 0;
+	/** The pins of the chip, as the states the run entered had them; those that were an output in one; and the MOSFETs that conducted in one (D190). */
+	private chipPins: readonly string[] | undefined;
+	private readonly drove = new Set<string>();
+	private readonly everConducted = new Set<string>();
 
 	constructor(
 		private readonly circuit: IBaseHalfBoardCircuit,
@@ -506,6 +510,18 @@ export class BaseHalfBoardCurrents {
 		this.current = state;
 		this.since = at;
 		this.windingAt = at;
+		// What the chip's pins drove and which MOSFETs conducted, for what is said beside a MOSFET whose gate was never driven (D190).
+		if (pins) {
+			this.chipPins ??= [...pins.keys()];
+			for (const [pin, does] of pins) {
+				if (does === 'high' || does === 'low') {
+					this.drove.add(pin);
+				}
+			}
+		}
+		for (const name of state.conducting ?? []) {
+			this.everConducted.add(name);
+		}
 		// A regulator that its enable holds off in this state gives nothing while the run is in it (D187).
 		for (const [part, entry] of this.heldOff) {
 			const last = entry.spans[entry.spans.length - 1];
@@ -1378,6 +1394,64 @@ export class BaseHalfBoardCurrents {
 		}
 	}
 
+	/**
+	 * What is said beside a MOSFET that never conducted in the run, whose gate
+	 * is on a pin of the chip, or reaches one through resistors, that the
+	 * firmware never made an output (docs/specs/world-running.md, "A MOSFET",
+	 * D190): by the MOSFET's name. A pin that drove low the whole run is the
+	 * firmware's choice, and is said nothing of.
+	 */
+	private undrivenGates(): ReadonlyMap<string, string> {
+		const said = new Map<string, string>();
+		const chip = this.circuit.parts.find(part => part.model.is === 'chip');
+		const pins = this.chipPins;
+		if (!chip || !pins) {
+			return said;
+		}
+		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+		// What is on each net: a way goes on from a net only through its resistors, and only from a net that holds nothing but
+		// resistors, the chip's own pins, and gates.
+		const on = new Map<string, { readonly part: IBaseHalfBoardCircuitPart; readonly pin: string }[]>();
+		for (const part of this.circuit.parts) {
+			for (const [pin, node] of part.nodes) {
+				on.set(node, [...on.get(node) ?? [], { part, pin }]);
+			}
+		}
+		const passes = (node: string) => (on.get(node) ?? []).every(({ part, pin }) => part.model.is === 'resistor' || (part === chip && pins.includes(pin)) || (part.model.is === 'mosfet' && pin === 'G'));
+		for (const { part, volts } of this.actuated.mosfets) {
+			if (this.everConducted.has(part.name)) {
+				continue;
+			}
+			const reached: string[] = [];
+			const seen = new Set<string>();
+			const ways = [nodeOf(part, 'G')];
+			for (let node = ways.pop(); node !== undefined; node = ways.pop()) {
+				if (seen.has(node)) {
+					continue;
+				}
+				seen.add(node);
+				for (const each of on.get(node) ?? []) {
+					if (each.part === chip && pins.includes(each.pin)) {
+						reached.push(each.pin);
+					} else if (each.part.model.is === 'resistor' && passes(node)) {
+						const other = nodeOf(each.part, each.pin === '1' ? '2' : '1');
+						if (passes(other) || (on.get(other) ?? []).some(({ part: there, pin }) => there === chip && pins.includes(pin))) {
+							ways.push(other);
+						}
+					}
+				}
+			}
+			if (reached.length === 0 || reached.some(pin => this.drove.has(pin))) {
+				continue;
+			}
+			const named = [...new Set(reached)].map(pin => `${chip.name}.${pin}`);
+			const gate = this.volts(nodeOf(part, 'G')), source = this.volts(nodeOf(part, 'S'));
+			const stayed = gate !== undefined && source !== undefined ? `at ${voltsText(gate - source)}` : 'held by nothing';
+			said.set(part.name, `Its gate is driven from ${listed(named)}, which the firmware never made ${named.length === 1 ? 'an output' : 'outputs'} in the run: the gate stayed ${stayed}, below the ${voltsText(volts)} from which it conducts, and it never conducted.`);
+		}
+		return said;
+	}
+
 	/** A note beside a part, once for each thing it says. */
 	private say(part: string, what: string, note: string, when: boolean): void {
 		const key = `say|${what}|${part}`;
@@ -1410,6 +1484,7 @@ export class BaseHalfBoardCurrents {
 			};
 		});
 		const parts: Record<string, IBaseHalfBoardRunPartCurrent> = {};
+		const gates = this.undrivenGates();
 		for (const part of this.circuit.parts) {
 			if (part.model.is === 'supply') {
 				continue;
@@ -1427,6 +1502,10 @@ export class BaseHalfBoardCurrents {
 			const off = this.heldOff.get(part.name);
 			if (off && off.spans.length > 0) {
 				notes.push(heldOffNote(off.why, off.since, off.spans, ran));
+			}
+			const gate = gates.get(part.name);
+			if (gate) {
+				notes.push(gate);
 			}
 			parts[part.name] = {
 				amps: figure(most.amps),

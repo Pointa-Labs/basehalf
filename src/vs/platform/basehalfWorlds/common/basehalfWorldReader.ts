@@ -1027,25 +1027,51 @@ class WorldReader extends BaseHalfWorldFileReader {
 		});
 
 		// The trails (docs/specs/world-running.md, "Trails"): a point of an object of the file, while a joint of the file moves
-		// forward or a condition of the joints holds, with where the object stands as the file writes it.
+		// forward or a condition of the joints holds, with where the object stands as the file writes it; in the world, or on
+		// another object, by a name of its own or its object's (D190).
 		const trails: IBaseHalfWorldTrail[] = [];
-		const trailing = new Set<string>();
+		/** The names the trails have so far, each with whether a trail took it as its own `name` or as its object's. */
+		const trailNames = new Map<string, 'name' | 'object'>();
 		const objectNodes = top.get('objects')?.children ?? [];
 		list('trails', '{ "object": "nozzle", "point": [0, 0, -30], "while": "e" }').forEach((node, index) => {
 			const path = `trails[${index}]`;
-			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'point', 'while', 'color']) : this.fail(path, node, 'A trail is an object in braces: { "object": "nozzle", "point": [0, 0, -30], "while": "e" }.');
+			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'point', 'while', 'color', 'on', 'name']) : this.fail(path, node, 'A trail is an object in braces: { "object": "nozzle", "point": [0, 0, -30], "while": "e" }.');
 			if (!fields) {
 				return;
+			}
+			const nameNode = fields.get('name');
+			let name: string | undefined;
+			if (nameNode && (nameNode.type !== 'string' || !BASEHALF_WORLD_NAME.test(nameNode.value))) {
+				this.fail(`${path}.name`, nameNode, 'The name of a trail is letters, digits, "-", and "_", and starts with a letter: the report and the view say the trail by it.');
+			} else if (nameNode && trailNames.has(nameNode.value)) {
+				this.fail(`${path}.name`, nameNode, `The name "${nameNode.value}" is a trail's before this one${trailNames.get(nameNode.value) === 'object' ? ', which is named by its object' : ''}: no two trails have one name.`);
+			} else if (nameNode) {
+				name = nameNode.value as string;
+				trailNames.set(name, 'name');
 			}
 			const objectNode = this.required(fields, 'object', path, node);
 			let object: string | undefined;
 			if (objectNode && (objectNode.type !== 'string' || !named.has(objectNode.value))) {
 				this.fail(`${path}.object`, objectNode, '"object" names the object of the world whose point leaves the trail: a nozzle, a pen.');
-			} else if (objectNode && trailing.has(objectNode.value)) {
-				this.fail(`${path}.object`, objectNode, `"${objectNode.value}" makes a trail before this one: an object makes one trail at most.`);
+			} else if (objectNode && !nameNode && trailNames.has(objectNode.value)) {
+				// A trail without a name of its own is named by its object, which a trail before it has as its name.
+				this.fail(`${path}.object`, objectNode, `A trail before this one is named "${objectNode.value}", the name the report gives a trail of "${objectNode.value}" without a "name" of its own: an object may make several trails, each but one with a "name", as { "name": "print", "object": "${objectNode.value}", … }.`);
 			} else if (objectNode) {
 				object = objectNode.value as string;
-				trailing.add(object);
+				if (!nameNode) {
+					trailNames.set(object, 'object');
+				}
+			}
+			// The object the trail is made on, whose own coordinates its path is in (D190).
+			const onNode = fields.get('on');
+			let on: IBaseHalfWorldTrail['on'];
+			if (onNode && (onNode.type !== 'string' || !named.has(onNode.value))) {
+				this.fail(`${path}.on`, onNode, `"on" names the object of the world the trail is made on, whose own coordinates its path is in, as a bed that moves under a nozzle${named.size > 0 ? `; the objects are ${[...named].map(each => `"${each}"`).join(', ')}` : ''}.`);
+			} else if (onNode && onNode.value === object) {
+				this.fail(`${path}.on`, onNode, `"${onNode.value}" is the trail's own object, in which its point stands still: "on" names another object, as the bed the point moves over.`);
+			} else if (onNode) {
+				const onFile = objectNodes.find(child => child.type === 'object' && propertyOf(child, 'name')?.value === onNode.value);
+				on = onFile ? { object: onNode.value as string, placement: this.writtenPlacement(onFile) } : undefined;
 			}
 			const pointNode = fields.get('point');
 			const point = pointNode ? this.vec3(pointNode, `${path}.point`) : [0, 0, 0] as const;
@@ -1075,8 +1101,8 @@ class WorldReader extends BaseHalfWorldFileReader {
 				color = (colorNode.value as string).toLowerCase();
 			}
 			const objectFile = object === undefined ? undefined : objectNodes.find(child => child.type === 'object' && propertyOf(child, 'name')?.value === object);
-			if (object !== undefined && point && made && objectFile && (!colorNode || color !== undefined)) {
-				trails.push({ line: this.lineAt(node.offset), path, object, point, while: made, placement: this.writtenPlacement(objectFile), ...color !== undefined ? { color } : {} });
+			if (object !== undefined && point && made && objectFile && (!colorNode || color !== undefined) && (!nameNode || name !== undefined) && (!onNode || on !== undefined)) {
+				trails.push({ line: this.lineAt(node.offset), path, ...name !== undefined ? { name } : {}, object, point, while: made, placement: this.writtenPlacement(objectFile), ...on ? { on } : {}, ...color !== undefined ? { color } : {} });
 			}
 		});
 

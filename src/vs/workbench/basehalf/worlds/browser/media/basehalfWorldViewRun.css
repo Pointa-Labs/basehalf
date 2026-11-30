@@ -149,3 +149,60 @@
 .monaco-workbench .basehalf-world-view-run-heater.on {
 	visibility: visible;
 }
+
+/* The field of a port and, beside it, the button that sends a file a line at a time; under them, what was sent of the file (D190). */
+.monaco-workbench .basehalf-world-view-serial-send {
+	display: flex;
+	align-items: center;
+	gap: var(--vscode-spacing-size40);
+}
+
+.monaco-workbench .basehalf-world-view-serial-send input.basehalf-world-view-serial-field {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.monaco-workbench .basehalf-world-view-serial.quiet .basehalf-world-view-serial-send {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.monaco-workbench .basehalf-world-view button.basehalf-world-view-serial-file {
+	flex: none;
+	height: 24px;
+	box-sizing: border-box;
+	margin: 2px 0 1px;
+	padding: 0 var(--vscode-spacing-size80);
+	color: var(--vscode-button-secondaryForeground);
+	background: var(--vscode-button-secondaryBackground);
+	border: 0;
+	border-radius: var(--vscode-cornerRadius-small);
+	font-size: var(--vscode-bodyFontSize-small);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-world-view button.basehalf-world-view-serial-file:hover {
+	background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.monaco-workbench .basehalf-world-view button.basehalf-world-view-serial-file:focus-visible {
+	outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}
+
+/* What was sent of a file changes with each line of it while the world runs: it takes the entry's width and does not
+ * widen it, and each of its two lines, how many were sent and the line that waits, is cut at its end where the entry is
+ * narrower. After the run, when it no longer changes and the field is gone, it is whole. */
+.monaco-workbench .basehalf-world-view-serial-status {
+	contain: inline-size;
+	overflow: hidden;
+	color: var(--vscode-descriptionForeground);
+	font-family: var(--monaco-monospace-font);
+	white-space: pre;
+	text-overflow: ellipsis;
+}
+
+.monaco-workbench .basehalf-world-view-serial-send.hidden + .basehalf-world-view-serial-status {
+	contain: none;
+}

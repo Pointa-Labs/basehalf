@@ -243,11 +243,12 @@ suite('BaseHalf boards: the trail a point of an object leaves while a joint feed
 			error({ object: 'nozzle' })
 		], [
 			['trails[0].object: "object" names the object of the world whose point leaves the trail: a nozzle, a pen.'],
-			['trails[1].object: "nozzle" makes a trail before this one: an object makes one trail at most.'],
+			// An object may make several trails, each but one with a name of its own (D190).
+			['trails[1].object: A trail before this one is named "nozzle", the name the report gives a trail of "nozzle" without a "name" of its own: an object may make several trails, each but one with a "name", as { "name": "print", "object": "nozzle", … }.'],
 			['trails[0].while: "while" names a joint of this file, for a trail made while it moves forward, as "e", or is a condition of the joints, for one made while it holds, as "pen <= 1"; the file\'s parameters are "x", "e", "pen".'],
 			['trails[0].while: "q < 1" cannot be worked out: no parameter is named "q".'],
 			['trails[0].point: "point" is a list of 3 numbers.'],
-			['trails[0].width: "width" is not a field here. The fields are "object", "point", "while", "color".'],
+			['trails[0].width: "width" is not a field here. The fields are "object", "point", "while", "color", "on", "name".'],
 			['trails: "trails" is a list, such as [{ "object": "nozzle", "point": [0, 0, -30], "while": "e" }].']
 		]);
 	});
