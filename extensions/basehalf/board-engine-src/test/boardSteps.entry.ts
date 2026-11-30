@@ -1,0 +1,103 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+// The page of the test of a chip's steps (D192): a chip of the engine, made as a board's run makes it, runs firmware and
+// tells each of its events with the cycle it came at. test.boardSteps.mts bundles this twice, once as the engine is built
+// and once with avr8js's own steps in place of those that make a timer's counts in place, and the two must tell the same.
+
+import type { BaseHalfBoardChipKind } from '../../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
+import { readBaseHalfBoardFirmware } from '../../../../src/vs/platform/basehalfBoards/common/basehalfBoardFirmware.js';
+import type { IBaseHalfBoardChip } from '../../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
+import { TRIAL_CONVEYOR_FIRMWARE } from '../../../../src/vs/platform/basehalfWorlds/test/node/basehalfWorldTrialConveyor.js';
+import { makeChip } from '../boardChip.js';
+import { TIMERS_FIRMWARE_2560, TIMERS_FIRMWARE_328P } from './boardStepsFirmware.js';
+
+/** A level given to an input pin at a cycle. */
+interface IGiven {
+	readonly at: number;
+	readonly pin: string;
+	readonly high: boolean;
+}
+
+/** A run of the test: a chip, its firmware, how long, and what its inputs read. */
+interface ICase {
+	readonly name: string;
+	readonly kind: BaseHalfBoardChipKind;
+	readonly firmware: string;
+	readonly cycles: number;
+	readonly given: readonly IGiven[];
+}
+
+const MHZ_16 = 16e6;
+
+/**
+ * The runs: the firmware of each timer in each of its modes on both chips,
+ * and the trial's conveyor, whose START (PD2, low while pressed) is pressed
+ * at 50 ms for 30 ms, so that it ramps its belt by a wave of 20 kHz, with
+ * its serial text at 115200 baud.
+ */
+export const STEPS_CASES: readonly ICase[] = [
+	{ name: 'timers, ATmega328P', kind: 'atmega328p', firmware: TIMERS_FIRMWARE_328P, cycles: 0.045 * MHZ_16, given: [] },
+	{ name: 'timers, ATmega2560', kind: 'atmega2560', firmware: TIMERS_FIRMWARE_2560, cycles: 0.05 * MHZ_16, given: [] },
+	{
+		name: 'the trial\'s conveyor, ramping', kind: 'atmega328p', firmware: TRIAL_CONVEYOR_FIRMWARE, cycles: 0.35 * MHZ_16, given: [
+			...['PD2', 'PD3', 'PD4', 'PD7'].map(pin => ({ at: 0, pin, high: true })),
+			{ at: 0.05 * MHZ_16, pin: 'PD2', high: false },
+			{ at: 0.08 * MHZ_16, pin: 'PD2', high: true }
+		]
+	}
+];
+
+/** Runs a case on a chip of the engine, and answers each event it told as a line that begins with its cycle. */
+export function runSteps(name: string): string[] {
+	const run = STEPS_CASES.find(each => each.name === name);
+	if (!run) {
+		throw new Error(`No case "${name}".`);
+	}
+	const firmware = readBaseHalfBoardFirmware(run.firmware);
+	if (!firmware.bytes) {
+		throw new Error(firmware.problem);
+	}
+	const told: string[] = [];
+	// The chip, once it is made: an event it tells while it is made is at cycle 0.
+	const made: { chip?: IBaseHalfBoardChip } = {};
+	const tell = (what: string) => told.push(`${made.chip?.cycles ?? 0} ${what}`);
+	const chip = made.chip = makeChip(run.kind, MHZ_16, firmware.bytes, {
+		pinsChanged: pins => tell(`pins ${(pins ?? made.chip?.pins ?? []).map(pin => `${pin}=${made.chip?.pin(pin)}`).join(' ')}`),
+		read: pins => tell(`read ${pins.join(' ')}`),
+		serial: (pin, baud, byte) => tell(`serial ${pin} ${baud} ${byte}`),
+		i2cStart: hertz => tell(`i2c start ${hertz}`),
+		i2cAddress: (address, read) => {
+			tell(`i2c address ${address} ${read}`);
+			return false;
+		},
+		i2cWrite: byte => {
+			tell(`i2c write ${byte}`);
+			return false;
+		},
+		i2cRead: acknowledged => {
+			tell(`i2c read ${acknowledged}`);
+			return 0xff;
+		},
+		i2cStop: () => tell('i2c stop'),
+		spi: (out, hertz) => {
+			tell(`spi ${out} ${hertz}`);
+			return 0;
+		},
+		measure: (of, reference, steps) => {
+			tell(`measure ${of} ${reference} ${steps}`);
+			return 0;
+		},
+		received: (byte, taken, port) => tell(`received ${byte} ${taken} ${port}`)
+	});
+	for (const { at, pin, high } of [...run.given].sort((one, other) => one.at - other.at)) {
+		chip.run(at);
+		chip.setInput(pin, high);
+		tell(`given ${pin} ${high}`);
+	}
+	chip.run(run.cycles);
+	tell('end');
+	return told;
+}

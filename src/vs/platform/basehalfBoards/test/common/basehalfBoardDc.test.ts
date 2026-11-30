@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BASEHALF_BOARD_GROUND as G, BaseHalfBoardDcElement, BaseHalfBoardDcMode, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from '../../common/basehalfBoardDc.js';
+import { BASEHALF_BOARD_GROUND as G, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from '../../common/basehalfBoardDc.js';
 import { baseHalfBoardLightCurve } from '../../common/basehalfBoardRatings.js';
 
 /**
@@ -212,6 +212,44 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 				assert.deepStrictEqual(again.problem, undefined, `circuit ${circuit}, guess ${guess.join()}`);
 				assert.deepStrictEqual([again.solution!.amps.map(amps => to(amps, 9)), again.solution!.modes], [answer.amps.map(amps => to(amps, 9)), answer.modes], `circuit ${circuit}, guess ${guess.join()}`);
 			}
+		}
+	});
+
+	test('a solve by the plans of its structures gives each answer to the last bit of a solve of its own, while a source of its own changes its voltage, and a plan is taken only for elements of its structure (D192)', () => {
+		let seed = 17;
+		const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+		const families = [1.2, 2, 2.2, 3.3];
+		const plans = new BaseHalfBoardDcPlans();
+		const nodes = [G, 'BAT', 'OUT', 'M', 'N', 'A0', 'A1', 'A2', 'A3', 'NONE'];
+		const answer = (result: ReturnType<typeof solveBaseHalfBoardDc>) => result.solution
+			? { amps: result.solution.amps, modes: result.solution.modes, volts: nodes.map(node => result.solution!.volts.get(node)), rounds: result.solution.rounds }
+			: { problem: result.problem };
+		for (let circuit = 0; circuit < 40; circuit++) {
+			// A battery with an inside resistance, a regulator, lights from both, and a motor's winding through a bridge's
+			// switches: its turning is a source of its own, whose voltage changes from one solve to the next as in a run.
+			const battery = 4 + next() * 3, inside = next() * 2;
+			const regulator = { volts: 2.5 + next() * 1.5, dropoutOhms: next() * 2, quiescent: next() * 0.0001 };
+			const winding = 2 + next() * 10, bridge = next() * 2;
+			const lights = Array.from({ length: 1 + Math.floor(next() * 4) }, () => ({ from: next() < 0.5 ? 'BAT' : 'OUT', ohms: 20 + next() * 500, curve: baseHalfBoardLightCurve(families[Math.floor(next() * families.length)]) }));
+			const elements = (turning: number): BaseHalfBoardDcElement[] => [
+				source('BAT', battery, inside),
+				{ is: 'regulator', vin: 'BAT', gnd: G, vout: 'OUT', ...regulator },
+				resistor('OUT', G, 200),
+				resistor('BAT', 'M', bridge),
+				{ is: 'source', plus: 'M', minus: 'N', volts: turning, ohms: winding },
+				resistor('N', G, bridge),
+				...lights.flatMap(({ from, ohms, curve }, light): BaseHalfBoardDcElement[] => [resistor(from, `A${light}`, ohms), { is: 'light', a: `A${light}`, k: G, curve }])
+			];
+			for (let step = 0; step < 30; step++) {
+				const turning = battery * (step / 30) * (0.9 + next() * 0.2);
+				const own = solveBaseHalfBoardDc(elements(turning));
+				const planned = solveBaseHalfBoardDc(elements(turning), { plans, shape: `circuit ${circuit}` });
+				assert.deepStrictEqual(answer(planned), answer(own), `circuit ${circuit}, step ${step}`);
+				assert.strictEqual(planned.solution?.plan !== undefined, own.solution !== undefined);
+			}
+			// Under one shape, another structure: the plan of the first is not taken, and the answer is its own.
+			const other = [...elements(1), resistor('A0', G, 1000)];
+			assert.deepStrictEqual(answer(solveBaseHalfBoardDc(other, { plans, shape: `circuit ${circuit}` })), answer(solveBaseHalfBoardDc(other)), `circuit ${circuit}, another structure`);
 		}
 	});
 

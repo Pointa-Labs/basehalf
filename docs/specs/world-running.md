@@ -1555,6 +1555,33 @@ round's base, while other worktrees' agents kept the machine busy (a load of
   192,727, with this round's modules of power, windings, diodes, and steady
   stretches.
 
+Waves that keep up (D192), measured on 2026-11-30 on the same machine, in
+Node, against the same runs on this round's base, the median of three, while
+other worktrees' agents kept the machine busy (a load of 11 to 30):
+
+| What runs | The run's time | The machine's | At the base | Share of real time |
+| --- | --- | --- | --- | --- |
+| The trial's conveyor board, its belt on a wave of 20 kHz from 0.5 s, through the command | 3 s | 1.78 s | 4.61 s | 0.59 |
+| The trial's conveyor in its world as its test asks, through the command | 7 s | 3.14 s | 6.79 s | 0.45 |
+| The same world through its runner, a millisecond at a time | 3 s | 1.52 s | 4.41 s | 0.51 |
+| A trial's printer through its runner with a host that sends its G-code, heating and printing | 330 s | 71.7 s | 93.6 s | 0.22 |
+
+- Each change of the circuit is worked out as before, and what was worked
+  out before is taken where working it out again gives the same to the
+  last bit: the levels of each set of what drives them, a state solved
+  again by the kept steps of its elimination, its windings by that plan,
+  and a timer's count made in place where nothing falls in it
+  ([running a board, "How a run keeps up"](board-running.md#how-a-run-keeps-up),
+  which has the profiles). No wave is followed by its share of time.
+- A world's expressions, a sense's condition among them, are parsed once
+  and kept, 10,000 texts at most, and worked out from what was kept, with
+  the value or the error that working them out while parsing them gives
+  (criterion 42): a run of a world works its senses out again at each move
+  of a joint.
+- The board worker's bundle is 297,621 bytes, where it was 289,383 before
+  D192; the world worker's 195,395, where it was 193,968, with its
+  expressions kept parsed; the engine's 3,398,129, where it was 3,396,705.
+
 ### In the window
 
 Measured on 2026-11-30 in a real window of 1440 by 900 points on a screen
@@ -1613,6 +1640,23 @@ machine while other worktrees' agents kept it busy (a load average of 13 to
   is 193,010, where it was 191,771: its reader reads `heats` and a trail's
   `color`. The bundle of three.js is 560,469 bytes, where it was 560,341:
   it gives the view the instanced buffers a trail is drawn with.
+
+A wave of 20 kHz in the window (D192), measured on 2026-11-30 in a real
+window of 1440 by 900 points on a screen of 120 frames a second, on one
+machine while other worktrees' agents kept it busy (a load average of 11 to
+23), with the panel beside the world, the trial's conveyor of criterion 31
+after its key and START were pressed with the pointer:
+
+| What runs | Pictures a second | Behind real time, most (middle) |
+| --- | --- | --- |
+| Its first 1.3 s after START, while the belt ramps | 41.5 | 0.030 s (0.014 s) |
+| 2.6 s after START: the ramp, the belt at full speed, and its stop at the far switch | 46.0 | 0.026 s (0.006 s) |
+| At this round's base, its first 1.3 s after START | 35.9 | 0.893 s (0.462 s) |
+| At the base, the 1.5 s after them | 38.6 | 1.862 s (1.454 s) |
+
+- The screen drew its 120 frames a second throughout, none of them later
+  than 10.4 ms after the one before. At the base the belt's run was behind
+  real time by as much as it ran slower, and the view said so.
 
 ## Limits
 
@@ -1866,6 +1910,15 @@ machine while other worktrees' agents kept it busy (a load average of 13 to
     turns at some 166 rpm on its wave where it turned near 200; its stall
     says the current it draws held, up to 0.943 A, which its pulses reach a
     part of.
+42. An expression of a world worked out from what was kept of it (D192) has
+    the value, or the error, that working it out while parsing it gives:
+    3,000 texts drawn at random from the grammar of
+    [worlds](worlds.md), a third of them with a character taken out or put
+    in, which reach a value and each error the evaluator says, the first
+    time and again; and a condition the same.
+43. In a real window the trial's conveyor of criterion 31 is at most 0.1 s
+    behind real time while its belt ramps by its wave of 20 kHz and runs
+    ([in the window](#in-the-window), D192).
 
 ## Verification
 
@@ -1941,6 +1994,15 @@ machine while other worktrees' agents kept it busy (a load average of 13 to
   and its two firmwares as the lines of their HEX files beside their source
   and the versions of the command line, its core, and its compiler
   (criteria 30 and 31).
+- D192: a unit test of the expressions kept parsed against working them out
+  while parsing them (criterion 42,
+  `platform/basehalfWorlds/test/common/basehalfWorldExpressions.test.ts`);
+  every report of the tests of worlds and boards, of the trial's conveyor,
+  and of a trial's printer the same as at this round's base, byte for byte,
+  and the test of a chip's steps
+  ([running a board, "Verification"](board-running.md#verification)); and a
+  hand check of the conveyor in a real window, with screenshots and its
+  measures in [speed](#in-the-window) (criterion 43).
 
 ## Unresolved
 

@@ -65,11 +65,172 @@ function tokenize(text: string): Token[] {
 	return tokens;
 }
 
+/** An expression parsed, which works its value out from the parameters by the steps of the evaluator, in their order. */
+type Compiled = (parameter: (name: string) => number | undefined) => number;
+
+/**
+ * The expressions parsed before, by their texts (D192): a run of a world
+ * works its senses and its trails out again at each move of a joint, many
+ * thousand times a second, and an expression is parsed once. A text that
+ * does not parse is kept as none, and the evaluator says why of it.
+ */
+const parsed = new Map<string, Compiled | null>();
+/** How many texts are kept parsed; one beyond them is parsed each time it is worked out. */
+const PARSED_MOST = 10_000;
+
+/** An expression of a well-formed text, or nothing where the text has an error that parsing finds. */
+function compile(text: string): Compiled | undefined {
+	let tokens: Token[];
+	try {
+		tokens = tokenize(text);
+	} catch {
+		return undefined;
+	}
+	if (tokens.length === 0) {
+		return undefined;
+	}
+	let position = 0;
+	let wrong = false;
+	const none: Compiled = () => 0;
+	const peekSymbol = (): string | undefined => {
+		const token = tokens[position];
+		return token?.kind === 'symbol' ? token.symbol : undefined;
+	};
+	const expect = (symbol: string): void => {
+		if (peekSymbol() !== symbol) {
+			wrong = true;
+			return;
+		}
+		position++;
+	};
+	const primary = (): Compiled => {
+		const token = tokens[position];
+		if (!token) {
+			wrong = true;
+			return none;
+		}
+		position++;
+		if (token.kind === 'number') {
+			const value = token.value;
+			return () => value;
+		}
+		if (token.kind === 'symbol') {
+			if (token.symbol === '(') {
+				const inner = sum();
+				expect(')');
+				return inner;
+			}
+			if (token.symbol === '-') {
+				const inner = primary();
+				return parameter => -inner(parameter);
+			}
+			if (token.symbol === '+') {
+				return primary();
+			}
+			wrong = true;
+			return none;
+		}
+		if (token.name === 'pi') {
+			return () => Math.PI;
+		}
+		if (Object.hasOwn(FUNCTIONS, token.name)) {
+			const fn = FUNCTIONS[token.name];
+			expect('(');
+			const values: Compiled[] = [sum()];
+			while (peekSymbol() === ',') {
+				position++;
+				values.push(sum());
+			}
+			expect(')');
+			if (fn.count !== undefined && values.length !== fn.count) {
+				wrong = true;
+				return none;
+			}
+			return parameter => fn.apply(values.map(value => value(parameter)));
+		}
+		const name = token.name;
+		return parameter => {
+			const value = parameter(name);
+			if (value === undefined) {
+				throw new BaseHalfWorldExpressionError(`no parameter is named "${name}"`);
+			}
+			return value;
+		};
+	};
+	const product = (): Compiled => {
+		let value = primary();
+		for (; ;) {
+			const symbol = peekSymbol();
+			if (symbol === '*') {
+				position++;
+				const left = value, right = primary();
+				value = parameter => left(parameter) * right(parameter);
+			} else if (symbol === '/') {
+				position++;
+				const left = value, right = primary();
+				value = parameter => {
+					const dividend = left(parameter);
+					const divisor = right(parameter);
+					if (divisor === 0) {
+						throw new BaseHalfWorldExpressionError('the expression divides by 0');
+					}
+					return dividend / divisor;
+				};
+			} else {
+				return value;
+			}
+		}
+	};
+	function sum(): Compiled {
+		let value = product();
+		for (; ;) {
+			const symbol = peekSymbol();
+			if (symbol === '+') {
+				position++;
+				const left = value, right = product();
+				value = parameter => left(parameter) + right(parameter);
+			} else if (symbol === '-') {
+				position++;
+				const left = value, right = product();
+				value = parameter => left(parameter) - right(parameter);
+			} else {
+				return value;
+			}
+		}
+	}
+	const whole = sum();
+	return wrong || position < tokens.length ? undefined : whole;
+}
+
 /**
  * Works out an expression. `parameter` gives the value of a parameter, or
  * `undefined` for a name that is none.
  */
 export function evaluateBaseHalfWorldExpression(text: string, parameter: (name: string) => number | undefined): number {
+	let known = parsed.get(text);
+	if (known === undefined) {
+		known = compile(text) ?? null;
+		if (parsed.size < PARSED_MOST) {
+			parsed.set(text, known);
+		}
+	}
+	if (known) {
+		const value = known(parameter);
+		if (!Number.isFinite(value)) {
+			throw new BaseHalfWorldExpressionError('the expression has no finite value');
+		}
+		return value;
+	}
+	return evaluateBaseHalfWorldExpressionParsing(text, parameter);
+}
+
+/**
+ * Works out an expression while it parses it, which says where a text that
+ * does not parse goes wrong. It is how every expression was worked out
+ * before D192, and the tests hold the expressions kept parsed to it, value
+ * for value and error for error.
+ */
+export function evaluateBaseHalfWorldExpressionParsing(text: string, parameter: (name: string) => number | undefined): number {
 	const tokens = tokenize(text);
 	if (tokens.length === 0) {
 		throw new BaseHalfWorldExpressionError('the expression is empty');
@@ -183,6 +344,8 @@ export function evaluateBaseHalfWorldExpression(text: string, parameter: (name: 
 
 /** The comparisons a condition is made of (docs/specs/world-running.md, "Senses"). */
 const COMPARISON = /(<=|>=|<|>)/;
+/** Each condition's text split at its comparisons, as it was first split (D192). */
+const splitConditions = new Map<string, readonly string[]>();
 
 /**
  * Works out a condition: two expressions with `<`, `<=`, `>`, or `>=`
@@ -191,7 +354,13 @@ const COMPARISON = /(<=|>=|<|>)/;
  * expression.
  */
 export function evaluateBaseHalfWorldCondition(text: string, parameter: (name: string) => number | undefined): boolean {
-	const pieces = text.split(COMPARISON);
+	let pieces = splitConditions.get(text);
+	if (!pieces) {
+		pieces = text.split(COMPARISON);
+		if (splitConditions.size < PARSED_MOST) {
+			splitConditions.set(text, pieces);
+		}
+	}
 	if (pieces.length !== 3 && pieces.length !== 5) {
 		throw new BaseHalfWorldExpressionError(pieces.length === 1
 			? 'a condition compares two values, as "x <= 0.2", or three, as "10 <= x <= 12"'

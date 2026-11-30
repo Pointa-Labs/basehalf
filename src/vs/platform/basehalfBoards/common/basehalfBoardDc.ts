@@ -60,14 +60,22 @@ interface ILine {
 	readonly to: number;
 }
 
+/** The lines of each curve, worked out once: a curve does not change (D192). */
+const curveLines = new WeakMap<readonly (readonly [number, number])[], readonly ILine[]>();
+
 /** The lines of the pieces of a curve. */
-function linesOf(curve: readonly (readonly [number, number])[]): ILine[] {
+function linesOf(curve: readonly (readonly [number, number])[]): readonly ILine[] {
+	const known = curveLines.get(curve);
+	if (known) {
+		return known;
+	}
 	const lines: ILine[] = [];
 	for (let piece = 0; piece < curve.length - 1; piece++) {
 		const [fromVolts, fromAmps] = curve[piece], [toVolts, toAmps] = curve[piece + 1];
 		const ohms = (toVolts - fromVolts) / (toAmps - fromAmps);
 		lines.push({ threshold: fromVolts - ohms * fromAmps, ohms, from: fromAmps, to: piece === curve.length - 2 ? Infinity : toAmps });
 	}
+	curveLines.set(curve, lines);
 	return lines;
 }
 
@@ -89,15 +97,27 @@ function pieceOfVolts(curve: readonly (readonly [number, number])[], volts: numb
 	return piece;
 }
 
+/** The voltages of the nodes of a solve, by their names: from the ground, and nothing for a node that no source reaches. */
+export interface IBaseHalfBoardDcVolts {
+	get(node: string): number | undefined;
+	has(node: string): boolean;
+}
+
 export interface IBaseHalfBoardDcSolution {
 	/** The voltage of each node that a source reaches, from the ground; a node that none reaches is not here. */
-	readonly volts: ReadonlyMap<string, number>;
+	readonly volts: IBaseHalfBoardDcVolts;
 	/** The current of each element, in the order the elements were given. */
 	readonly amps: readonly number[];
 	/** The piece of each element: that of a light and of a regulator, and `on` for the others. */
 	readonly modes: readonly BaseHalfBoardDcMode[];
 	/** How many sets of equations were solved before no guess was contradicted. */
 	readonly rounds: number;
+	/**
+	 * The set of equations it was solved by, where the caller keeps plans:
+	 * two solutions with the same have elements of one structure on the same
+	 * pieces, and differ only in the values of their sources (D192).
+	 */
+	readonly plan?: object;
 }
 
 /** Why a circuit could not be worked out. */
@@ -159,9 +179,30 @@ class Joined {
 	}
 }
 
+/**
+ * The voltages of a solve's nodes: the ground's 0, and each unknown node's
+ * from its place among the unknowns (D192). It reads them where they were
+ * worked out, so that a solve makes no map of them.
+ */
+class SolvedVolts implements IBaseHalfBoardDcVolts {
+	constructor(private readonly nodes: ReadonlyMap<string, number>, private readonly values: Float64Array) { }
+
+	get(node: string): number | undefined {
+		if (node === BASEHALF_BOARD_GROUND) {
+			return 0;
+		}
+		const index = this.nodes.get(node);
+		return index === undefined ? undefined : this.values[index];
+	}
+
+	has(node: string): boolean {
+		return node === BASEHALF_BOARD_GROUND || this.nodes.has(node);
+	}
+}
+
 /** One set of linear equations for a guess, solved: the voltages of the nodes a source reaches, and the currents. */
 interface IWorked {
-	readonly volts: Map<string, number>;
+	readonly volts: IBaseHalfBoardDcVolts;
 	readonly amps: number[];
 	/** For each regulator, whether its input and its ground are reached, without which it gives nothing. */
 	readonly usable: boolean[];
@@ -169,12 +210,122 @@ interface IWorked {
 }
 
 /**
+ * What one set of equations for a guess is, apart from the voltages of the
+ * sources that hold theirs through a resistance, as a motor's turning does
+ * (D192): which nodes a source reaches, which regulators give, the sources
+ * that hold a voltage with no resistance, the unknowns, and the matrix of
+ * the equations after its elimination, with each step the elimination took.
+ * The right side of the equations of another circuit of this structure is
+ * then taken through the same steps, in the same order, and its answer is
+ * the one a whole solve of it gives, to the last digit.
+ */
+interface IPlan {
+	/** The elements it was worked out for, by which another circuit is known to have its structure. */
+	readonly elements: readonly BaseHalfBoardDcElement[];
+	/** Two sources that hold a node at two voltages, where they do. */
+	readonly problem?: BaseHalfBoardDcProblem;
+	readonly usable: boolean[];
+	readonly nodes: ReadonlyMap<string, number>;
+	readonly branch: readonly (number | undefined)[];
+	readonly size: number;
+	/**
+	 * For each element: what it puts on the right side (`RIGHT_*`), the row
+	 * of its current where it is an unknown, and the places of its ends among
+	 * the unknowns, three to an element (a resistor's, a source's, and a
+	 * light's two, and a regulator's input, ground, and output), with
+	 * `AT_GROUND` for the ground and `AT_NONE` for a node no source reaches.
+	 */
+	readonly right: Uint8Array;
+	readonly row: Int32Array;
+	readonly at: Int32Array;
+	/** The matrix after the elimination, its upper triangle and the row each pivot came from; nothing where it has no single answer. */
+	readonly upper: Float64Array | undefined;
+	readonly swapped: Int32Array;
+	/** For each pivot, from `starts[pivot]` up to `starts[pivot + 1]`: the rows below it less a factor of its row. */
+	readonly starts: Int32Array;
+	readonly rows: Int32Array;
+	readonly factors: Float64Array;
+	/** The right side and the unknowns of a solve by the plan, made once and written anew at each (D192). */
+	readonly scratch: { readonly right: Float64Array; readonly values: Float64Array };
+}
+
+/** What an element puts on the right side of its equations. */
+const RIGHT_NONE = 0, RIGHT_HOLDS = 1, RIGHT_GIVES = 2, RIGHT_LINE = 3, RIGHT_REGULATOR = 4;
+/** The place among the unknowns of the ground, and of a node that no source reaches. */
+const AT_GROUND = -1, AT_NONE = -2;
+
+/**
+ * The plans of the sets of equations a caller solves again and again (D192):
+ * the states of a board's run, worked out again at each speed of its motors,
+ * whose equations differ only in the voltage of a motor's turning. Each plan
+ * is kept by a shape the caller names and the pieces of its guess, and is
+ * taken only for elements of its structure.
+ */
+export class BaseHalfBoardDcPlans {
+	private readonly plans = new Map<string, IPlan>();
+
+	/** `most`: how many plans are kept; one beyond them is worked out each time it is needed. */
+	constructor(private readonly most = 20_000) { }
+
+	/** The plan kept for a shape and pieces, where its structure is that of `elements`. */
+	get(key: string, elements: readonly BaseHalfBoardDcElement[]): IPlan | undefined {
+		const plan = this.plans.get(key);
+		return plan && sameStructure(plan.elements, elements) ? plan : undefined;
+	}
+
+	set(key: string, plan: IPlan): void {
+		if (this.plans.size < this.most || this.plans.has(key)) {
+			this.plans.set(key, plan);
+		}
+	}
+}
+
+/** Whether two lists of elements give one structure of equations: the same in all but the voltages of sources that hold theirs through a resistance. */
+function sameStructure(one: readonly BaseHalfBoardDcElement[], other: readonly BaseHalfBoardDcElement[]): boolean {
+	if (one.length !== other.length) {
+		return false;
+	}
+	for (let index = 0; index < one.length; index++) {
+		const a = one[index], b = other[index];
+		if (a === b) {
+			continue;
+		}
+		switch (a.is) {
+			case 'resistor':
+				if (b.is !== 'resistor' || a.a !== b.a || a.b !== b.b || a.ohms !== b.ohms) {
+					return false;
+				}
+				break;
+			case 'source':
+				if (b.is !== 'source' || a.plus !== b.plus || a.minus !== b.minus || a.ohms !== b.ohms || (a.ohms === 0 && a.volts !== b.volts) || !(a.ohms >= 0)) {
+					return false;
+				}
+				break;
+			case 'light':
+				if (b.is !== 'light' || a.a !== b.a || a.k !== b.k || a.curve !== b.curve) {
+					return false;
+				}
+				break;
+			case 'regulator':
+				if (b.is !== 'regulator' || a.vin !== b.vin || a.gnd !== b.gnd || a.vout !== b.vout || a.volts !== b.volts || a.dropoutOhms !== b.dropoutOhms || a.quiescent !== b.quiescent
+					|| a.enable?.node !== b.enable?.node || a.enable?.volts !== b.enable?.volts) {
+					return false;
+				}
+				break;
+		}
+	}
+	return true;
+}
+
+/**
  * Works out a circuit at rest. `guess` is the piece of each element to begin
  * with, as a solve before found it, and `rounds` how many sets of equations
  * are solved at most before the circuit is said not to come to rest: four
- * for each light and regulator, and eight more, unless given.
+ * for each light and regulator, and eight more, unless given. With `plans`
+ * and `shape`, each set of equations takes the plan of its structure where
+ * one is kept, and keeps its own (D192): the answer is the same either way.
  */
-export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[], options: { readonly guess?: readonly BaseHalfBoardDcMode[]; readonly rounds?: number } = {}): BaseHalfBoardDcResult {
+export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[], options: { readonly guess?: readonly BaseHalfBoardDcMode[]; readonly rounds?: number; readonly plans?: BaseHalfBoardDcPlans; readonly shape?: string } = {}): BaseHalfBoardDcResult {
 	const lines = elements.map(element => element.is === 'light' ? linesOf(element.curve) : undefined);
 	const modes: BaseHalfBoardDcMode[] = elements.map((element, index) => {
 		const guessed = options.guess?.[index];
@@ -184,11 +335,29 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
 	});
 	const pieces = elements.flatMap((element, index) => element.is === 'light' || element.is === 'regulator' ? [index] : []);
 	const rounds = options.rounds ?? 4 * pieces.length + 8;
-	const seen = new Set<string>();
-	const changed = new Set<number>();
+	// The guesses seen and the elements whose guess changed, made at the first change (D192).
+	let seen: Set<string> | undefined;
+	let changed: Set<number> | undefined;
 	let oneAtATime = false;
+	const { plans, shape } = options;
 	for (let round = 1; ; round++) {
-		const worked = work(elements, modes, lines);
+		// The structure of this set of equations, kept where the caller keeps plans by the pieces of its lights and regulators,
+		// the one thing of it that a guess changes, and its answer.
+		let key: string | undefined;
+		if (plans && shape !== undefined) {
+			key = `${shape}#`;
+			for (const index of pieces) {
+				key += `${modes[index]},`;
+			}
+		}
+		let plan = key !== undefined ? plans!.get(key, elements) : undefined;
+		if (!plan) {
+			plan = planOf(elements, modes, lines);
+			if (key !== undefined) {
+				plans!.set(key, plan);
+			}
+		}
+		const worked = solveWith(plan, elements, modes, lines);
 		if (worked.problem) {
 			return { problem: worked.problem };
 		}
@@ -201,29 +370,31 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
 			}
 		}
 		if (wrong.length === 0) {
-			return { solution: { volts: worked.volts, amps: worked.amps, modes, rounds: round } };
+			return { solution: { volts: worked.volts, amps: worked.amps, modes, rounds: round, ...key !== undefined ? { plan } : {} } };
 		}
+		const seenSoFar = seen ??= new Set<string>();
+		const changedSoFar = changed ??= new Set<number>();
 		if (round >= rounds) {
-			return { problem: { is: 'unsettled', elements: [...new Set([...changed, ...wrong.map(each => each.index)])].sort((a, b) => a - b) } };
+			return { problem: { is: 'unsettled', elements: [...new Set([...changedSoFar, ...wrong.map(each => each.index)])].sort((a, b) => a - b) } };
 		}
-		seen.add(modes.join());
+		seenSoFar.add(modes.join());
 		if (!oneAtATime) {
 			const before = [...modes];
 			for (const each of wrong) {
 				modes[each.index] = each.to;
 			}
 			// Guesses that come back would come back again: from then on one is changed at a time.
-			if (seen.has(modes.join())) {
+			if (seenSoFar.has(modes.join())) {
 				modes.splice(0, modes.length, ...before);
 				oneAtATime = true;
 			} else {
-				wrong.forEach(each => changed.add(each.index));
+				wrong.forEach(each => changedSoFar.add(each.index));
 			}
 		}
 		if (oneAtATime) {
 			const most = wrong.reduce((best, each) => each.by > best.by ? each : best);
 			modes[most.index] = most.to;
-			changed.add(most.index);
+			changedSoFar.add(most.index);
 		}
 	}
 }
@@ -291,8 +462,16 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 	}
 }
 
-/** Solves the equations of one guess: the voltages of the nodes a source reaches, and each element's current; or the two sources that hold a node at two voltages. */
-function work(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseHalfBoardDcMode[], lines: readonly (readonly ILine[] | undefined)[]): IWorked | { readonly problem: BaseHalfBoardDcProblem } {
+/**
+ * The structure of the equations of one guess (D192): which nodes a source
+ * reaches, which regulators give, the sources that hold a voltage with no
+ * resistance (or the two that hold a node at two voltages), the unknowns,
+ * and the matrix after its elimination, with each step of the elimination.
+ * Nothing here takes a voltage of a source that holds its own through a
+ * resistance, or the threshold of a light's piece: those are of the right
+ * side, which `solveWith` works out.
+ */
+function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseHalfBoardDcMode[], lines: readonly (readonly ILine[] | undefined)[]): IPlan {
 	// Which nodes a source reaches, through what conducts. A regulator conducts once its input and its ground are reached
 	// without it, and one may feed another.
 	const reached = new Joined();
@@ -334,6 +513,7 @@ function work(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseH
 		}
 	});
 	const grounded = (node: string) => reached.same(node, BASEHALF_BOARD_GROUND);
+	const none = { elements, usable, nodes: new Map<string, number>(), branch: [], size: 0, right: new Uint8Array(0), row: new Int32Array(0), at: new Int32Array(0), upper: undefined, swapped: new Int32Array(0), starts: new Int32Array(0), rows: new Int32Array(0), factors: new Float64Array(0), scratch: { right: new Float64Array(0), values: new Float64Array(0) } };
 
 	// The sources that hold a voltage with no resistance: one that holds what others hold already adds nothing, and one
 	// that would hold a node at another voltage is a conflict.
@@ -362,7 +542,7 @@ function work(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseH
 			const already = held.over(plus) - held.over(minus);
 			if (Math.abs(already - volts) > VOLTS_STEP) {
 				const first = holder.get(plus) ?? holder.get(minus) ?? index;
-				return { problem: { is: 'conflict', node: element.is === 'regulator' ? element.vout : plus, first, second: index, volts: [already, volts] } };
+				return { ...none, problem: { is: 'conflict', node: element.is === 'regulator' ? element.vout : plus, first, second: index, volts: [already, volts] } };
 			}
 			continue;
 		}
@@ -394,17 +574,10 @@ function work(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseH
 	}
 	const size = nodes.size + branches;
 	const matrix = new Float64Array(size * size);
-	const right = new Float64Array(size);
 	const at = (node: string) => nodes.get(node);
 	const stamp = (row: number | undefined, column: number | undefined, value: number) => {
 		if (row !== undefined && column !== undefined) {
 			matrix[row * size + column] += value;
-		}
-	};
-	const give = (node: string, amps: number) => {
-		const row = at(node);
-		if (row !== undefined) {
-			right[row] += amps;
 		}
 	};
 	/** A conductance between two nodes. */
@@ -430,12 +603,9 @@ function work(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseH
 					stamp(at(element.minus), row, -1);
 					stamp(row, at(element.plus), 1);
 					stamp(row, at(element.minus), -1);
-					right[row] = element.volts;
 				} else if (element.ohms > 0) {
 					// Through its resistance: a conductance, and the current it would give into a short.
 					conduct(element.plus, element.minus, 1 / element.ohms);
-					give(element.plus, element.volts / element.ohms);
-					give(element.minus, -element.volts / element.ohms);
 				}
 				break;
 			case 'light': {
@@ -443,88 +613,196 @@ function work(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseH
 				const line = lineOf(index);
 				if (line && element.a !== element.k) {
 					conduct(element.a, element.k, 1 / line.ohms);
-					give(element.a, line.threshold / line.ohms);
-					give(element.k, -line.threshold / line.ohms);
 				}
 				break;
 			}
 			case 'regulator':
-				if (usable[index] && modes[index] !== 'off') {
-					// Its own current, from its input to its ground.
-					give(element.vin, -element.quiescent);
-					give(element.gnd, element.quiescent);
-					if (branch[index] !== undefined) {
-						// The current J that leaves `vout` into it comes out of `vin`: it gives -J.
-						const row = nodes.size + branch[index]!;
-						stamp(at(element.vout), row, 1);
-						stamp(at(element.vin), row, -1);
-						if (modes[index] === 'regulating') {
-							stamp(row, at(element.vout), 1);
-							stamp(row, at(element.gnd), -1);
-							right[row] = element.volts;
-						} else {
-							// In dropout its input less its output is its resistance times what it gives, -J.
-							stamp(row, at(element.vin), 1);
-							stamp(row, at(element.vout), -1);
-							stamp(row, row, element.dropoutOhms);
-						}
+				if (usable[index] && modes[index] !== 'off' && branch[index] !== undefined) {
+					// The current J that leaves `vout` into it comes out of `vin`: it gives -J.
+					const row = nodes.size + branch[index]!;
+					stamp(at(element.vout), row, 1);
+					stamp(at(element.vin), row, -1);
+					if (modes[index] === 'regulating') {
+						stamp(row, at(element.vout), 1);
+						stamp(row, at(element.gnd), -1);
+					} else {
+						// In dropout its input less its output is its resistance times what it gives, -J.
+						stamp(row, at(element.vin), 1);
+						stamp(row, at(element.vout), -1);
+						stamp(row, row, element.dropoutOhms);
 					}
 				}
 				break;
 		}
 	});
-	const values = eliminate(matrix, right, size);
-	if (!values) {
+	// What each element puts on the right side, and where its ends are among the unknowns.
+	const right = new Uint8Array(elements.length);
+	const row = new Int32Array(elements.length).fill(-1);
+	const ends = new Int32Array(elements.length * 3).fill(AT_NONE);
+	const place = (index: number, end: number, node: string) => {
+		ends[index * 3 + end] = node === BASEHALF_BOARD_GROUND ? AT_GROUND : nodes.get(node) ?? AT_NONE;
+	};
+	elements.forEach((element, index) => {
+		if (branch[index] !== undefined) {
+			row[index] = nodes.size + branch[index]!;
+		}
+		switch (element.is) {
+			case 'resistor':
+				place(index, 0, element.a);
+				place(index, 1, element.b);
+				break;
+			case 'source':
+				place(index, 0, element.plus);
+				place(index, 1, element.minus);
+				right[index] = branch[index] !== undefined ? RIGHT_HOLDS : element.ohms > 0 ? RIGHT_GIVES : RIGHT_NONE;
+				break;
+			case 'light':
+				place(index, 0, element.a);
+				place(index, 1, element.k);
+				right[index] = lineOf(index) && element.a !== element.k ? RIGHT_LINE : RIGHT_NONE;
+				break;
+			case 'regulator':
+				place(index, 0, element.vin);
+				place(index, 1, element.gnd);
+				place(index, 2, element.vout);
+				right[index] = usable[index] && modes[index] !== 'off' ? RIGHT_REGULATOR : RIGHT_NONE;
+				break;
+		}
+	});
+	return { elements, usable, nodes, branch, size, right, row, at: ends, ...eliminate(matrix, size), scratch: { right: new Float64Array(size), values: new Float64Array(size) } };
+}
+
+/**
+ * Solves the equations of one guess by its plan: the voltages of the nodes a
+ * source reaches, and each element's current; or the two sources that hold a
+ * node at two voltages. The right side is built element by element, and
+ * taken through the steps of the elimination, in the order a whole solve
+ * takes them.
+ */
+function solveWith(plan: IPlan, elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseHalfBoardDcMode[], lines: readonly (readonly ILine[] | undefined)[]): IWorked | { readonly problem: BaseHalfBoardDcProblem } {
+	if (plan.problem) {
+		return { problem: plan.problem };
+	}
+	const { usable, nodes, size, upper, row, at } = plan;
+	if (!upper) {
 		return { problem: { is: 'unsettled', elements: [] } };
 	}
-
-	const volts = new Map<string, number>([[BASEHALF_BOARD_GROUND, 0]]);
-	for (const [node, index] of nodes) {
-		volts.set(node, Math.round(values[index] * STEPS_A_VOLT) / STEPS_A_VOLT);
+	const right = plan.scratch.right.fill(0);
+	/** Adds a current that an element gives into the node at a place among the unknowns, where it is one. */
+	const give = (place: number, amps: number) => {
+		if (place >= 0) {
+			right[place] += amps;
+		}
+	};
+	for (let index = 0; index < elements.length; index++) {
+		const element = elements[index];
+		switch (plan.right[index]) {
+			case RIGHT_HOLDS:
+				right[row[index]] = (element as Extract<BaseHalfBoardDcElement, { is: 'source' }>).volts;
+				break;
+			case RIGHT_GIVES: {
+				const source = element as Extract<BaseHalfBoardDcElement, { is: 'source' }>;
+				give(at[index * 3], source.volts / source.ohms);
+				give(at[index * 3 + 1], -source.volts / source.ohms);
+				break;
+			}
+			case RIGHT_LINE: {
+				const line = lines[index]![modes[index] as number];
+				give(at[index * 3], line.threshold / line.ohms);
+				give(at[index * 3 + 1], -line.threshold / line.ohms);
+				break;
+			}
+			case RIGHT_REGULATOR: {
+				// Its own current, from its input to its ground.
+				const regulator = element as Extract<BaseHalfBoardDcElement, { is: 'regulator' }>;
+				give(at[index * 3], -regulator.quiescent);
+				give(at[index * 3 + 1], regulator.quiescent);
+				if (row[index] >= 0 && modes[index] === 'regulating') {
+					right[row[index]] = regulator.volts;
+				}
+				break;
+			}
+		}
 	}
-	const voltage = (node: string) => volts.get(node);
-	const amps = elements.map((element, index): number => {
+	// The right side through the steps of the elimination, and the unknowns from the last row up.
+	const { swapped, starts, rows, factors } = plan;
+	for (let pivot = 0; pivot < size; pivot++) {
+		const best = swapped[pivot];
+		if (best !== pivot) {
+			const swap = right[pivot];
+			right[pivot] = right[best];
+			right[best] = swap;
+		}
+		for (let step = starts[pivot]; step < starts[pivot + 1]; step++) {
+			right[rows[step]] -= factors[step] * right[pivot];
+		}
+	}
+	const values = plan.scratch.values;
+	for (let line = size - 1; line >= 0; line--) {
+		let sum = right[line];
+		for (let column = line + 1; column < size; column++) {
+			sum -= upper[line * size + column] * values[column];
+		}
+		values[line] = sum / upper[line * size + line];
+	}
+
+	// The voltages of the nodes, to a thousand-millionth of a volt, and the current of each element by them.
+	const rounded = new Float64Array(nodes.size);
+	for (let index = 0; index < nodes.size; index++) {
+		rounded[index] = Math.round(values[index] * STEPS_A_VOLT) / STEPS_A_VOLT;
+	}
+	const voltage = (place: number) => place >= 0 ? rounded[place] : place === AT_GROUND ? 0 : undefined;
+	const amps = new Array<number>(elements.length);
+	for (let index = 0; index < elements.length; index++) {
+		const element = elements[index];
 		let value = 0;
 		switch (element.is) {
 			case 'resistor': {
-				const a = voltage(element.a), b = voltage(element.b);
+				const a = voltage(at[index * 3]), b = voltage(at[index * 3 + 1]);
 				value = a !== undefined && b !== undefined && element.a !== element.b ? (a - b) / element.ohms : 0;
 				break;
 			}
 			case 'source': {
-				const plus = voltage(element.plus), minus = voltage(element.minus);
-				value = branch[index] !== undefined ? -values[nodes.size + branch[index]!]
+				const plus = voltage(at[index * 3]), minus = voltage(at[index * 3 + 1]);
+				value = row[index] >= 0 ? -values[row[index]]
 					: element.ohms > 0 && plus !== undefined && minus !== undefined ? (element.volts - (plus - minus)) / element.ohms : 0;
 				break;
 			}
 			case 'light': {
-				const a = voltage(element.a), k = voltage(element.k);
-				const line = lineOf(index);
+				const a = voltage(at[index * 3]), k = voltage(at[index * 3 + 1]);
+				const mode = modes[index];
+				const line = typeof mode === 'number' ? lines[index]?.[mode] : undefined;
 				value = line && a !== undefined && k !== undefined && element.a !== element.k ? (a - k - line.threshold) / line.ohms : 0;
 				break;
 			}
 			case 'regulator':
-				value = branch[index] !== undefined ? -values[nodes.size + branch[index]!] : 0;
+				value = row[index] >= 0 ? -values[row[index]] : 0;
 				break;
 		}
-		return Math.abs(value) < AMPS_LEAST ? 0 : value;
-	});
-	return { volts, amps, usable };
+		amps[index] = Math.abs(value) < AMPS_LEAST ? 0 : value;
+	}
+	return { volts: new SolvedVolts(nodes, rounded), amps, usable };
 }
 
 /**
- * Solves a square set of linear equations, written row by row, by
- * elimination with the largest pivot of each column. Nothing when it has no
- * single answer. The equations of a circuit are sparse: a row of zeros
- * below a pivot is passed over.
+ * Eliminates a square set of linear equations, written row by row, with the
+ * largest pivot of each column, and keeps each step: for each pivot the row
+ * it was swapped with, and each row below it less a factor of its row. The
+ * matrix after it is upper triangular. Nothing when it has no single answer.
+ * The equations of a circuit are sparse: a row of zeros below a pivot is
+ * passed over.
  */
-function eliminate(matrix: Float64Array, right: Float64Array, size: number): Float64Array | undefined {
+function eliminate(matrix: Float64Array, size: number): Pick<IPlan, 'upper' | 'swapped' | 'starts' | 'rows' | 'factors'> {
 	let scale = 0;
 	for (let index = 0; index < matrix.length; index++) {
 		scale = Math.max(scale, Math.abs(matrix[index]));
 	}
 	const least = Math.max(scale, 1) * 1e-13;
 	const columns: number[] = [];
+	const swapped = new Int32Array(size);
+	const starts = new Int32Array(size + 1);
+	const rows: number[] = [];
+	const factors: number[] = [];
 	for (let pivot = 0; pivot < size; pivot++) {
 		let best = pivot;
 		for (let row = pivot + 1; row < size; row++) {
@@ -533,17 +811,16 @@ function eliminate(matrix: Float64Array, right: Float64Array, size: number): Flo
 			}
 		}
 		if (!(Math.abs(matrix[best * size + pivot]) > least)) {
-			return undefined;
+			return { upper: undefined, swapped, starts, rows: new Int32Array(0), factors: new Float64Array(0) };
 		}
+		swapped[pivot] = best;
+		starts[pivot] = rows.length;
 		if (best !== pivot) {
 			for (let column = 0; column < size; column++) {
 				const swap = matrix[pivot * size + column];
 				matrix[pivot * size + column] = matrix[best * size + column];
 				matrix[best * size + column] = swap;
 			}
-			const swap = right[pivot];
-			right[pivot] = right[best];
-			right[best] = swap;
 		}
 		// The columns of the pivot's row that are not 0, to the right of it.
 		columns.length = 0;
@@ -563,16 +840,10 @@ function eliminate(matrix: Float64Array, right: Float64Array, size: number): Flo
 			for (const column of columns) {
 				matrix[row * size + column] -= factor * matrix[pivot * size + column];
 			}
-			right[row] -= factor * right[pivot];
+			rows.push(row);
+			factors.push(factor);
 		}
 	}
-	const values = new Float64Array(size);
-	for (let row = size - 1; row >= 0; row--) {
-		let sum = right[row];
-		for (let column = row + 1; column < size; column++) {
-			sum -= matrix[row * size + column] * values[column];
-		}
-		values[row] = sum / matrix[row * size + row];
-	}
-	return values;
+	starts[size] = rows.length;
+	return { upper: matrix, swapped, starts, rows: Int32Array.from(rows), factors: Float64Array.from(factors) };
 }

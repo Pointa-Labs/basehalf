@@ -2107,6 +2107,102 @@ report of a board without them is as above.
   prints its report. The board view advances one in step with real time,
   which only the window's worker reads; what the board does at a time of
   its own is the same in both.
+- **A timer's count in place** (D192): the engine's chip makes the count
+  of a timer in which nothing falls itself, as avr8js's own count would,
+  and leaves every other count and event to avr8js
+  ([how a run keeps up](#how-a-run-keeps-up)).
+
+## How a run keeps up
+
+A run is the twin of the board on the desk, watched at work in real time
+([D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30)).
+A wave that a timer makes, as one of 20 kHz that drives a motor through a
+bridge, changes a pin 40,000 times a second, and at each change the run
+works its circuit out: its levels, the state of its currents, the windings
+followed to it, and the most of each part at the two ends of each span.
+Each of these is worked out where it is new and taken where it is not, and
+what is taken is what working it out again gives, to the last bit, so a
+request gives the report it gave before, byte for byte:
+
+- **Levels by what drives them.** The levels of a set of what the drivers
+  do (each pin of the chip, each output of the other parts, each button,
+  and the MOSFETs that conduct) are worked out once and kept, for 10,000
+  sets at most; a set beyond them is worked out each time it comes. A wave
+  between two states takes the levels of each from what is kept. The
+  chip's pins are read again where the chip said which changed, and every
+  pin where it did not say or the chip is new.
+- **A state solved again by its plan.** A state of a board with a motor is
+  worked out again at each change, as the motor's speed changed with it
+  (D187). Its elements are those it had but for the voltage of the motor's
+  turning, so its equations have the structure they had: the steps of the
+  first elimination of each structure on each set of pieces are kept (the
+  row each pivot came from, and each row less a factor of the pivot's) and
+  taken again on the new right side in their order. That is the
+  elimination's own arithmetic, so the answer is the one it gives, bit for
+  bit. 20,000 plans are kept at most, each taken only for elements of its
+  own structure. A state's windings are taken by the plan of its solve,
+  which names one state on one set of pieces, and the values that follow
+  time, as a motor's turning, are compared as numbers, as their texts
+  would be.
+- **The record in its places.** A state is recorded at the start and at
+  the end of each span, and the most of each part is kept in places laid
+  out once for its structure, beside the figures it is held to.
+- **A timer's count in place.** avr8js counts a timer through an event of
+  the processor's list of clock events: the event counts what passed since
+  the timer last counted, looks for a compare and an overflow on the way,
+  and puts a new event in the list at the next tick of its prescaler, which
+  for a timer without one is after every instruction. The engine's chip
+  takes the first event of the list at each step, one at a step, as avr8js
+  takes it. Where it is a timer's count in which no compare, no overflow,
+  no top, and no bottom falls, and before which nothing was written to the
+  timer's count or its clock, the step moves the count as avr8js's count
+  would and puts the same event back where avr8js puts the new one; every
+  other count and event is avr8js's own. So each event, and the interrupt
+  it raises, comes at the instruction it came at.
+- **Every edge.** No wave is followed by its share of time over a span, and
+  no edge is left out: a board whose waves the machine cannot follow runs
+  slower than real time, every edge of it, and the view says how far
+  behind it is.
+
+Measured on 2026-11-30 on one machine while other worktrees' agents kept it
+busy (a load of 11 to 30), in Node, against the same runs on this round's
+base, the median of three:
+
+| What runs | The run's time | The machine's at the base | The machine's now | Times as fast as real time now |
+| --- | --- | --- | --- | --- |
+| The trial's conveyor board through the command, its key on and START pressed at 0.5 s: the belt ramps for a second by its wave of 20 kHz and runs | 3 s | 4.61 s | 1.78 s | 1.69 |
+| The trial's conveyor in its world through the command, as its test asks | 7 s | 6.79 s | 3.14 s | 2.23 |
+| The same world through its runner, a millisecond at a time, as the window's worker runs it | 3 s | 4.41 s | 1.52 s | 1.98 |
+| Of it, the ramp | 1 s | 3.25 s | 0.93 s | 1.08 |
+| Of it, the belt at full speed | 1.5 s | 0.93 s | 0.47 s | 3.2 |
+| A trial's printer, an ATmega2560 whose six timers count, through its runner with a host that sends its G-code at each `ok`: it heats its hot end and its bed, then prints a square of two layers | 330 s | 93.6 s | 71.7 s | 4.60 |
+| Of it, the print | 30 s | 8.17 s | 6.22 s | 4.82 |
+
+In a real window of 1440 by 900 points, the conveyor's world ran at most
+0.030 s behind real time (0.014 s in the middle) over the first 1.3 s after
+START, and 0.026 s (0.006 s) over 2.6 s of its ramp and run, drawing 41.5
+and 46.0 pictures a second; at the base it fell 0.893 s behind in the
+first 1.3 s, and as much as 1.862 s in the 1.5 s after them
+([running a world, "In the window"](world-running.md#in-the-window)).
+
+Where the time went, by function, in profiles of Node:
+
+- **The conveyor's ramp**, a second of it, in a profile of its own. At the
+  base, 2.85 s of the machine's: three quarters of it the circuit at each of the wave's edges,
+  of which the solve of its currents worked anew took 0.92 s (the joining
+  of its nodes, its matrix, and its elimination), its levels worked anew
+  0.36 s, and what each part carried, its most, its ratings, and its
+  windings some 0.6 s; the chip took 0.51 s, most of it its timer's count
+  after every instruction. Now, 1.07 s: the chip 0.36 s, its steps 0.17 s
+  and its instructions 0.14 s; the circuit 0.61 s, of which
+  the solve by its plan took 0.12 s, the record and the ratings 0.15 s,
+  and the levels by what drives them 0.06 s.
+- **The printer's print**, its 30 s. At the base, 9.07 s: the chip's
+  instructions 3.79 s, its six timers' counts and its steps some 3.8 s,
+  and the circuit 1.12 s. Now, 6.89 s: the instructions 4.03 s, the steps
+  with the counts in place 2.14 s, and the circuit 0.45 s. The chip is
+  nine tenths of a printer's run now, two thirds of it avr8js's
+  instructions.
 
 ## Limits
 
@@ -2114,6 +2210,12 @@ report of a board without them is as above.
   and clocks. A design of some hundred gates runs at more than half a
   million clock cycles a second; one of thousands is slower in
   proportion.
+- A wave is run edge by edge (D192): a board whose waves change its pins
+  more often than the machine works them out, as several waves of 20 kHz
+  on one board, runs slower than real time in its view, every edge of it.
+  The trial's conveyor, with one, ramps its belt at 1.08 times real time
+  in Node on a busy machine, and keeps up in the window
+  ([how a run keeps up](#how-a-run-keeps-up)).
 - In the board view, a board whose clocks ask more of the machine than
   it gives runs slower than real time, every edge of it, and reads as
   two seconds behind for as long as it runs: a counter of four bits keeps
@@ -2125,7 +2227,10 @@ report of a board without them is as above.
   seconds takes about 22 seconds of the machine's, and of an ATmega2560
   whose six timers all count, 16 to 33 seconds
   ([measured](#verification)), so one of 600 seconds takes some 4 to
-  6 minutes. A run in the board view has no end of its own.
+  6 minutes. A trial's printer, an ATmega2560 whose six timers count,
+  heating and printing, ran 330 s in 71.7 s of the machine's after D192
+  ([how a run keeps up](#how-a-run-keeps-up)), so 600 s of it take some
+  2 to 3 minutes. A run in the board view has no end of its own.
 - Firmware as Intel HEX.
 - On a bus: the chip's own I2C and SPI hardware of the ATmega328P and the
   ATmega2560, as the master; one kind of part, on I2C, with an address of seven bits and
@@ -2644,6 +2749,29 @@ report of a board without them is as above.
     most, worked by hand from its winding's 3 mH and the 6.36 ohms of its
     way. Criteria 1 to 65 hold with no word changed, but for the reports of
     the actuators' currents that running a world's D187 changes.
+76. How a run keeps up (D192): the same request gives the same report as
+    before D192, byte for byte: each of the 361 runs of `basehalf --board`
+    and `basehalf --world` that the tests of boards and worlds make, the
+    trial's conveyor through seven requests of its board and its world,
+    and a trial's printer run in its world for 330 s, heating and then
+    printing a square from a host that sends its G-code.
+77. The engine's chip tells each event at the cycle at which avr8js alone
+    tells it: firmware that runs each timer of the ATmega328P and of the
+    ATmega2560 in each of its modes (normal, CTC, fast PWM of 8 bits and to
+    ICR, phase correct, phase and frequency correct), with a compare at 0
+    and near its top, writes and reads of a count, and its clock changed,
+    and the trial's conveyor ramping its belt by its wave of 20 kHz. A
+    count in place that passes a top, a bottom, or a third compare, or an
+    event put in the list at another place, tells another cycle.
+78. A solve by the plans of its structures gives each answer of a solve of
+    its own, to the last bit, while a source of its own changes its
+    voltage, and takes no plan of another structure kept under the same
+    shape.
+79. The trial's conveyor runs its board for 3 s, a second of it ramping,
+    and its world for 7 s at least 1.5 times as fast as real time through
+    the command, and a trial's printer heats and prints at least 1.5 times
+    as fast through its runner, in Node, on the machine of the measure,
+    while other work runs on it ([how a run keeps up](#how-a-run-keeps-up)).
 
 ## Verification
 
@@ -2942,6 +3070,27 @@ report of a board without them is as above.
   command with firmware the Arduino command line built from a sketch, kept
   as the lines of its HEX file beside its source and the versions of the
   command line, its core, and its compiler: criterion 66.
+- How a run keeps up (D192): the reports of the commands compared byte for
+  byte before and after. A copy of the build's two commands that writes
+  each run's request, exit code, and output to a file, run under the tests
+  of boards and worlds on this round's base and on its code: 361 runs, the
+  same to the byte. The seven requests of the trial's conveyor, and the
+  report of the trial's printer after 330 s, the same.
+  `npm run basehalf:test-board-steps`
+  (`extensions/basehalf/test.boardSteps.mts`, which the smoke runs first)
+  bundles the engine's chip twice, as it is built and with avr8js's own
+  steps in the place of its counts in place, runs in both the firmware of
+  criterion 77, kept as the lines of its two HEX files beside its source in
+  `board-engine-src/test/boardStepsFirmware.ts` (built by arduino-cli 1.5.1
+  with the core arduino:avr 1.8.8), and the trial's conveyor, and holds
+  each event of the one and its cycle to the other's: 2,606, 4,092, and
+  18,503 events, the same. A count in place planted to pass its top, its
+  bottom, or a third compare, and a list that puts an event after those of
+  its cycle, each fail it. Unit tests of the solve by plans
+  (criterion 78), and of the expressions of a world
+  ([running a world](world-running.md#verification), criterion 42).
+- Measured on 2026-11-30 on the same machine (D192): the table of
+  [how a run keeps up](#how-a-run-keeps-up), its profiles, and the window.
 
 ## Unresolved
 

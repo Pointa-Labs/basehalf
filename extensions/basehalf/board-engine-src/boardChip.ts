@@ -14,6 +14,7 @@
 import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, ADCReference, ATtinyTimer1, AVRADC, AVREEPROM, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, EEPROMMemoryBackend, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, avrInstruction, eepromConfig, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
 import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardChipKind, type BaseHalfBoardPinState } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
+import { keepBaseHalfBoardTimerCounts } from './boardClock.js';
 
 /** The registers of a serial port, as avr8js has them for the first. */
 type USARTConfig = typeof usart0Config;
@@ -286,10 +287,14 @@ function putCompareAfterBottom(cpu: CPU, timer: AVRTimer, config: AVRTimerConfig
 	};
 }
 
+/** The timers made on each processor, whose counts its steps make in place where nothing falls in them (D192). */
+const timersOf = new WeakMap<CPU, AVRTimer[]>();
+
 /** A timer of the chip, with its compare in fast PWM after its bottom. */
 function timerOf(cpu: CPU, config: AVRTimerConfig): AVRTimer {
 	const timer = new AVRTimer(cpu, config);
 	putCompareAfterBottom(cpu, timer, config);
+	timersOf.set(cpu, [...timersOf.get(cpu) ?? [], timer]);
 	return timer;
 }
 
@@ -383,6 +388,8 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	const program = new Uint8Array(table.flash).fill(0xff);
 	program.set(firmware);
 	const cpu = new CPU(new Uint16Array(program.buffer), table.memory);
+	// Its steps, which make its timers' counts in place where nothing falls in them (D192).
+	const steps = keepBaseHalfBoardTimerCounts(cpu);
 
 	const pins = new Map<string, { readonly port: AVRIOPort; readonly bit: number }>();
 	for (const [letter, { config, pins: count }] of Object.entries(table.ports)) {
@@ -417,6 +424,7 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 		};
 	}
 	const { usarts = [], twi, spi, adc, eeprom } = table.build(cpu, clock, after && eeproms.get(after));
+	steps.keep(timersOf.get(cpu) ?? []);
 	const on = BASEHALF_BOARD_CHIP_PINS[kind];
 	// Each serial port with its pins, and what was sent to its input and has not arrived: each byte takes the time of one
 	// character, at the speed and in the form the firmware has set for that port when it begins. A byte that arrives while
@@ -519,7 +527,7 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 		if (!cpu.pc22Bits) {
 			while (cpu.cycles < untilCycle && !stopped) {
 				avrInstruction(cpu);
-				cpu.tick();
+				steps.tick();
 			}
 			return;
 		}
@@ -537,12 +545,12 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 					if (opcode === RETI) {
 						data[SREG] |= INTERRUPTS;
 					}
-					cpu.tick();
+					steps.tick();
 					continue;
 				}
 			}
 			avrInstruction(cpu);
-			cpu.tick();
+			steps.tick();
 		}
 	};
 
