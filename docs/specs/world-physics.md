@@ -1351,7 +1351,7 @@ mechanism ([unresolved](#unresolved)).
   requests compared byte for byte, and the tests of worlds, boards, and the
   workbench's node tests run with a recorder in front of each build that
   hashed every call to the solver, its arguments, and its answer; criterion
-  35 by the physics' bundle's build, which refuses a package of
+  36 by the physics' bundle's build, which refuses a package of
   `node_modules` in the bundle and copies the notices.
 
 ## Unresolved
