@@ -590,6 +590,7 @@ const esbuildMediaScripts: { script: string; tsconfig: string }[] = [
 	{ script: 'basehalf/esbuild.boardWorker.mts', tsconfig: 'basehalf/board-worker-src/tsconfig.json' },
 	{ script: 'basehalf/esbuild.worldEngine.mts', tsconfig: 'basehalf/world-engine-src/tsconfig.json' },
 	{ script: 'basehalf/esbuild.worldViewVendor.mts', tsconfig: 'basehalf/world-view-vendor-src/tsconfig.json' },
+	{ script: 'basehalf/esbuild.physicsEngine.mts', tsconfig: 'basehalf/physics-engine-src/tsconfig.json' },
 	{ script: 'ipynb/esbuild.notebook.mts', tsconfig: 'ipynb/notebook-src/tsconfig.json' },
 	{ script: 'markdown-language-features/esbuild.notebook.mts', tsconfig: 'markdown-language-features/notebook/tsconfig.json' },
 	{ script: 'markdown-language-features/esbuild.webview.mts', tsconfig: 'markdown-language-features/preview-src/tsconfig.json' },

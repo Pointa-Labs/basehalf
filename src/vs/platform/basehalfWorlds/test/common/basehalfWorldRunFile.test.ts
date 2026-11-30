@@ -6,6 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition } from '../../common/basehalfWorldExpressions.js';
+import { IBaseHalfWorldBodySense } from '../../common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
 
 suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that runs (D182, D184)', () => {
@@ -46,17 +47,17 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 
 	test('drives, senses, and controls are read beside the world, with the expressions a run works out again', () => {
 		const reading = readBaseHalfWorld(file({
-			drives: [{ part: 'pcb.M1', joint: 'belt', per: 'pitch * 20' }, { part: 'pcb.M1', joint: 'roller', per: 360, slips: false }],
+			drives: [{ part: 'pcb.M1', joint: 'belt', per: 'pitch * 20' }, { part: 'pcb.M1', joint: 'roller', per: 360 }],
 			senses: [{ part: 'pcb.SW2', closed: 'offset >= 300' }, { part: 'pcb.RV1', wiper: 'belt / 300' }, { part: 'pcb.ENC1', cycles: 'roller / 360 * 20' }],
 			controls: [{ object: 'startButton', part: 'pcb.SW1' }]
 		}));
 		const world = reading.world!;
 		assert.deepStrictEqual(reading.errors, undefined);
-		assert.deepStrictEqual(world.drives!.map(drive => [drive.path, drive.part, drive.joint, drive.per, drive.slips]), [
-			['drives[0]', { object: 'pcb', part: 'M1' }, 'belt', 40, false],
-			['drives[1]', { object: 'pcb', part: 'M1' }, 'roller', 360, false]
+		assert.deepStrictEqual(world.drives!.map(drive => [drive.path, drive.part, drive.joint, drive.per]), [
+			['drives[0]', { object: 'pcb', part: 'M1' }, 'belt', 40],
+			['drives[1]', { object: 'pcb', part: 'M1' }, 'roller', 360]
 		]);
-		assert.deepStrictEqual(world.senses!.map(sense => [sense.part.part, sense.is, sense.text]), [['SW2', 'closed', 'offset >= 300'], ['RV1', 'wiper', 'belt / 300'], ['ENC1', 'cycles', 'roller / 360 * 20']]);
+		assert.deepStrictEqual(world.senses!.map(sense => [sense.part.part, sense.is, sense.is === 'closed' || sense.is === 'wiper' || sense.is === 'cycles' ? sense.text : undefined]), [['SW2', 'closed', 'offset >= 300'], ['RV1', 'wiper', 'belt / 300'], ['ENC1', 'cycles', 'roller / 360 * 20']]);
 		assert.deepStrictEqual(world.controls!.map(control => [control.object, control.part]), [['startButton', { object: 'pcb', part: 'SW1' }]]);
 		assert.deepStrictEqual([...world.expressions!], [['offset', 'belt + 12']]);
 		assert.deepStrictEqual([...world.ranges!], [['belt', [0, 300]]]);
@@ -64,9 +65,10 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		assert.strictEqual(readBaseHalfWorld(file({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40 }] }), { set: new Map([['offset', 5]]) }).world!.expressions, undefined);
 	});
 
-	test('a world without them reads as before, with none of their fields', () => {
+	test('a world without them reads as before, with none of their fields; one with a range keeps its expressions, which its physics works out at each value (D193)', () => {
 		const world = readBaseHalfWorld(file({})).world!;
-		assert.deepStrictEqual(Object.keys(world), ['parameters', 'ranges', 'objects']);
+		assert.deepStrictEqual(Object.keys(world), ['parameters', 'ranges', 'objects', 'expressions']);
+		assert.deepStrictEqual([...world.expressions!], [['offset', 'belt + 12']]);
 	});
 
 	test('each error of a drive, a sense, and a control is at its place, in words that say what is written there', () => {
@@ -76,10 +78,12 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'width', per: 40 }] }), ['drives[0].joint: "joint" names a parameter of this file that the drive moves: "belt", "roller", "pitch", "offset".']);
 		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40 }, { part: 'pcb.M2', joint: 'belt', per: 8 }] }), ['drives[1].joint: "belt" is driven by a drive before this one: a joint is moved by one drive at most.']);
 		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 'pitch - 2' }] }), ['drives[0].per: "per" is how far the joint moves for each turn of the actuator, in the joint\'s own unit, and not 0: the lead of a screw, or the teeth of a pulley times their pitch.']);
-		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40, slips: 'yes' }] }), ['drives[0].slips: "slips" is true for a drive that slips at the joint\'s ends, as a belt under a box against its end plate, and false or left out for one that holds.']);
+		// A drive no longer slips by a rule: friction lets a part slip (D193).
+		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40, slips: true }] }), ['drives[0].slips: "slips" is no field of a drive: a part slips where friction cannot hold it, as a box on a belt whose "surface" moves while an end stop holds the box, and a joint stops at its ends by their force.']);
 		assert.deepStrictEqual(errors({ drives: [{ part: 'pcb.M1', joint: 'belt', per: 40, ratio: 2 }] }).map(error => error.split(':')[0]), ['drives[0].ratio']);
-		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2' }] }), ['senses[0]: A sense has one of "closed", a condition of the joints for a button, "wiper", where a potentiometer\'s wiper stands, and "cycles", how far an encoder has turned.']);
-		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt > 1', wiper: 'belt' }] }), ['senses[0].wiper: A sense has one of "closed", a condition of the joints for a button, "wiper", where a potentiometer\'s wiper stands, and "cycles", how far an encoder has turned.']);
+		const forms = 'A sense has one of "closed", a condition of the joints for a button; "wiper", where a potentiometer\'s wiper stands; "cycles", how far an encoder has turned; "touch", an object that bodies press, for a button; and "accelerometer", "gyroscope", "distance", or "force", an object a sensor reads, for the wiper of its analog output.';
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2' }] }), [`senses[0]: ${forms}`]);
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt > 1', wiper: 'belt' }] }), [`senses[0].wiper: ${forms}`]);
 		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt' }] }), ['senses[0].closed: "belt" cannot be worked out: a condition compares two values, as "x <= 0.2", or three, as "10 <= x <= 12".']);
 		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'x <= 0.2' }] }), ['senses[0].closed: "x <= 0.2" cannot be worked out: no parameter is named "x".']);
 		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.RV1', wiper: 3 }] }), ['senses[0].wiper: "wiper" is an expression of the joints in quotes, such as "knob / 270".']);
@@ -88,6 +92,57 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		assert.deepStrictEqual(errors({ controls: [{ object: 'startButton', part: 'pcb.SW1' }, { object: 'startButton', part: 'pcb.SW3' }] }), ['controls[1].object: "startButton" is a control before this one: an object is a control of one part at most.']);
 		// Each has its line.
 		assert.strictEqual(readBaseHalfWorld(file({ drives: [{ part: 'M1', joint: 'belt', per: 40 }] })).errors![0].line > 1, true);
+	});
+
+	test('the physics of the objects, the world\'s gravity, a joint\'s friction, and the senses of bodies are read, and each error of them is at its place (D193)', () => {
+		const physics = (objects: object[], run: Record<string, unknown> = {}, parameters: Record<string, unknown> = { belt: { value: 0, range: [0, 300], friction: 0.2 }, roller: 0 }) => JSON.stringify({
+			world: 1, parameters,
+			objects: [{ name: 'pcb', board: 'main.board.json' }, ...objects],
+			...run
+		});
+		const box = (fields: object) => ({ name: 'box', ...fields, steps: [{ name: 'body', do: 'box', from: [0, 0, 0], to: [40, 40, 40] }] });
+		const reading = readBaseHalfWorld(physics([
+			{ name: 'conveyor', friction: 0.8, surface: { joint: 'belt', along: [1, 0, 0] }, steps: [{ name: 'top', do: 'box', from: [0, -50, -10], to: [300, 50, 0] }] },
+			box({ moves: 'free', mass: 50, friction: 0.6, bounce: 0.1 }),
+			{ name: 'wheel', on: 'box', turn: { around: 'y', at: [0, 0, 0], angle: 'roller' }, steps: [{ name: 'rim', do: 'cylinder', from: [0, -5, 0], to: [0, 5, 0], radius: 10 }] },
+			{ name: 'mark', collides: false, moves: 'placed', at: ['belt', 0, 0], steps: [{ name: 'dot', do: 'sphere', center: [0, 0, 0], radius: 1 }] }
+		], {
+			gravity: [0, 0, -1620],
+			senses: [
+				{ part: 'pcb.SW1', touch: 'conveyor', by: ['box'], force: 0.2 },
+				{ part: 'pcb.U3', accelerometer: 'box', axis: [0, 0, 1], range: [-2, 2], every: 0.01, delay: 0.002, noise: 0.01, bias: 0.02 },
+				{ part: 'pcb.U4', gyroscope: 'box', range: [-250, 250] },
+				{ part: 'pcb.U5', distance: 'conveyor', at: [150, -60, 20], toward: [0, 1, 0], range: [20, 800] },
+				{ part: 'pcb.U6', force: 'conveyor', axis: [0, 0, -1], range: [0, 50] }
+			]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		const world = reading.world!;
+		const [conveyor, box1, wheel, mark] = world.objects.slice(1);
+		assert.deepStrictEqual([conveyor.friction, conveyor.surface], [0.8, { joint: 'belt', along: [1, 0, 0] }]);
+		assert.deepStrictEqual([box1.moves, box1.mass, box1.friction, box1.bounce], ['free', 50, 0.6, 0.1]);
+		assert.deepStrictEqual([wheel.on, mark.collides, mark.moves], ['box', false, 'placed']);
+		assert.deepStrictEqual([world.gravity, [...world.frictions!]], [[0, 0, -1620], [['belt', 0.2]]]);
+		assert.deepStrictEqual(world.senses!.map(sense => [sense.is, sense.is === 'closed' || sense.is === 'wiper' || sense.is === 'cycles' ? undefined : (sense as IBaseHalfWorldBodySense).object]), [['touch', 'conveyor'], ['accelerometer', 'box'], ['gyroscope', 'box'], ['distance', 'conveyor'], ['force', 'conveyor']]);
+		const [touch, accelerometer, , distance] = world.senses! as readonly IBaseHalfWorldBodySense[];
+		assert.deepStrictEqual([touch.by, touch.force], [['box'], 0.2]);
+		assert.deepStrictEqual([accelerometer.every, accelerometer.delay, accelerometer.noise, accelerometer.bias, accelerometer.axis, accelerometer.range], [0.01, 0.002, 0.01, 0.02, [0, 0, 1], [-2, 2]]);
+		assert.deepStrictEqual([distance.at, distance.axis, distance.range], [[150, -60, 20], [0, 1, 0], [20, 800]]);
+		const wrong = (objects: object[], run: Record<string, unknown> = {}) => {
+			const failed = readBaseHalfWorld(physics(objects, run));
+			assert.strictEqual(failed.world, undefined);
+			return failed.errors.map(error => `${error.path}: ${error.message}`);
+		};
+		assert.deepStrictEqual(wrong([box({ moves: 'loose' })]), ['objects[1].moves: "moves" is "free", for a part that lies loose and falls, slides, and is carried, or "placed", for one that is moved where its placement puts it and that nothing pushes back; an object without it stands fixed, or is moved by the joints its placement names.']);
+		assert.deepStrictEqual(wrong([box({ friction: -1 })]), ['objects[1].friction: "friction" is the coefficient of friction of the object\'s surface, 0 or more: 0.5 unless given.']);
+		assert.deepStrictEqual(wrong([box({ bounce: 2 })]), ['objects[1].bounce: "bounce" is the share of its speed a body keeps along the line of an impact, from 0 to 1: 0 unless given.']);
+		assert.deepStrictEqual(wrong([box({ collides: 'no' })]), ['objects[1].collides: "collides" is false for an object that touches nothing in a run and has no mass there, as a mark or a point a trail follows.']);
+		assert.deepStrictEqual(wrong([box({ surface: { joint: 'width', along: [1, 0, 0] } })]), ['objects[1].surface.joint: "joint" names the parameter of this file that is the travel of the belt\'s surface, in millimetres, which a drive moves: "belt", "roller".']);
+		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.SW1', touch: 'lid' }] }), ['senses[0].touch: "touch" names the object that bodies press, as the lever of a switch or the floor of a bin; the objects are "pcb", "box".']);
+		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U3', accelerometer: 'box' }] }), ['senses[0].range: "range" is missing.']);
+		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U3', accelerometer: 'box', range: [-2, 2], every: 0.0005 }] }), ['senses[0].every: "every" is the time between two readings of the sensor, in seconds: a whole number of milliseconds, 0.001 or more.']);
+		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.SW1', closed: 'belt > 1', by: ['box'] }] }), ['senses[0].by: "by" goes with a sense of bodies: "touch", "accelerometer", "gyroscope", "distance", or "force".']);
+		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U5', distance: 'box', axis: [0, 0, 1], range: [0, 100] }] }), ['senses[0].axis: A distance sensor looks "toward" a direction of its object.']);
 	});
 
 	test('an object of the world that shows a light of a board is read beside the world, and each error of one is at its place (D184)', () => {

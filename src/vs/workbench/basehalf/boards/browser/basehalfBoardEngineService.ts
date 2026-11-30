@@ -136,6 +136,8 @@ export const BASEHALF_BOARD_ENGINE_LOADED_MARK = 'basehalf/boardEngine/didLoadLi
 /** The worker's bundle and the bundle of the engine's libraries, from the root of the application. */
 export const BASEHALF_BOARD_WORKER_MODULE: AppResourcePath = 'vs/../../extensions/basehalf/board-worker-out/boardWorker.js';
 export const BASEHALF_BOARD_ENGINE_MODULE: AppResourcePath = 'vs/../../extensions/basehalf/board-engine-out/boardEngine.js';
+/** The bundle of the physics of a running world, which the worker loads for the first world it runs (D193). */
+export const BASEHALF_WORLD_PHYSICS_MODULE: AppResourcePath = 'vs/../../extensions/basehalf/physics-engine-out/physicsEngine.js';
 
 /** The worker ends after it was not used for this long; the libraries are loaded again when it is next needed. */
 const WORKER_IDLE_MS = 5 * 60_000;
@@ -467,7 +469,7 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 			worker.onmessage = event => {
 				const data = event.data as { readonly type?: unknown; readonly message?: unknown } | undefined;
 				if (data?.type === BASEHALF_BOARD_WORKER_LOADED) {
-					const begin: IBaseHalfBoardWorkerStart = { type: 'basehalf.board.start', engineUrl: FileAccess.asBrowserUri(BASEHALF_BOARD_ENGINE_MODULE).toString(true) };
+					const begin: IBaseHalfBoardWorkerStart = { type: 'basehalf.board.start', engineUrl: FileAccess.asBrowserUri(BASEHALF_BOARD_ENGINE_MODULE).toString(true), physicsUrl: FileAccess.asBrowserUri(BASEHALF_WORLD_PHYSICS_MODULE).toString(true) };
 					worker.postMessage(begin);
 				} else if (data?.type === BASEHALF_BOARD_WORKER_READY) {
 					started = true;

@@ -17,6 +17,7 @@
 // (Worlds, "Sizes that files share"), and a world is run as the window read it.
 
 import type { IBaseHalfBoardEngine } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
+import type { IBaseHalfWorldPhysicsEngine } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BaseHalfBoardBuilds } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardBuilds.js';
 import { BaseHalfBoardRuns, type IBaseHalfRunClock } from '../../../src/vs/workbench/basehalf/boards/common/basehalfBoardRuns.js';
 import { BaseHalfWorldRuns } from '../../../src/vs/workbench/basehalf/boards/common/basehalfWorldRuns.js';
@@ -77,7 +78,12 @@ scope.onmessage = event => {
 						}
 					};
 					runs = new BaseHalfBoardRuns({ ...clock, post: reply => scope.postMessage(reply), built: (text, shared) => builds?.kept(text, shared) }, name => engine.footprint(name), engine.chip);
-					worlds = new BaseHalfWorldRuns({ ...clock, post: reply => scope.postMessage(reply) }, name => engine.footprint(name), engine.chip);
+					// The physics of a running world is a bundle of its own too, loaded for the first world that runs (D193).
+					const physicsUrl = request.physicsUrl;
+					let physics: Promise<IBaseHalfWorldPhysicsEngine> | undefined;
+					// eslint-disable-next-line no-restricted-syntax
+					const loadPhysics = () => physics ??= import(physicsUrl).then((loaded: { readonly physicsEngine: Promise<IBaseHalfWorldPhysicsEngine> }) => loaded.physicsEngine);
+					worlds = new BaseHalfWorldRuns({ ...clock, post: reply => scope.postMessage(reply) }, name => engine.footprint(name), engine.chip, loadPhysics);
 					scope.postMessage({ type: BASEHALF_BOARD_WORKER_READY });
 				}, error => scope.postMessage({ type: BASEHALF_BOARD_WORKER_FAILED, message: String(error?.message ?? error) }));
 			return;

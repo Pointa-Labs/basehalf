@@ -264,7 +264,7 @@ export class BaseHalfWorldWorkerBuilds {
 			if (mesh) {
 				transfer.push(mesh.positions.buffer, mesh.normals.buffer, mesh.triangles.buffer, mesh.triangleFaces.buffer, mesh.edges.buffer);
 			}
-			return { name: object.name, color: object.color, faceColors: object.faceColors, from: object.from, error: object.error, steps: object.steps, faces: object.faces.map(baseHalfWorldFaceNameText), bounds: object.bounds, mesh };
+			return { name: object.name, color: object.color, faceColors: object.faceColors, from: object.from, ...object.density !== undefined ? { density: object.density } : {}, error: object.error, steps: object.steps, faces: object.faces.map(baseHalfWorldFaceNameText), bounds: object.bounds, mesh };
 		});
 		let picture: { width: number; height: number; pixels: Uint8ClampedArray } | undefined;
 		if (request.picture && meshes.size > 0) {

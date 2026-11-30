@@ -81,13 +81,13 @@ export type BaseHalfBoardModel =
 	 * A fan names the body it `cools` and the `loss` it adds to the body's at
 	 * its `rpm`, in watts for a kelvin (docs/specs/world-running.md, "Heat").
 	 */
-	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number; readonly cools?: string; readonly loss?: number; readonly henries?: number }
+	| { readonly is: 'motor'; readonly volts?: number; readonly rpm?: number; readonly stall?: number; readonly noLoad?: number; readonly seconds?: number; readonly cools?: string; readonly loss?: number; readonly henries?: number; readonly torque?: number; readonly rated?: number }
 	/** A motor driver of the H-bridge kind: `ohms` of each of its switches, `amps` the most current of an output, and `inputVolts` the most of its `VM` (D187). */
 	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number }
 	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, the `amps` it draws while enabled, and `inputVolts` the most of its `VM` (D187). */
-	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number }
+	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number; readonly torque?: number; readonly rpm?: number; readonly inertia?: number; readonly detent?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
-	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number }
+	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number; readonly torque?: number; readonly inertia?: number }
 	/**
 	 * An N-channel MOSFET: the `volts` of its gate over its source from which
 	 * it conducts, its `ohms` then, and its most `amps`; and for its heat

@@ -10,6 +10,8 @@ import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoar
 import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
 import type { BaseHalfWorldVec3, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import type { IBaseHalfWorldPhysicsMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPhysics.js';
+import type { IBaseHalfWorldPhysicsEngine } from '../../../../platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BASEHALF_WORLD_RUN_FRAME_MS, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST, type IBaseHalfWorldRunFindingData, type IBaseHalfWorldRunNumber, type IBaseHalfWorldRunSerialData, type IBaseHalfWorldRunStreamData, type IBaseHalfWorldRunTrailData } from '../../worlds/common/basehalfWorldRunData.js';
 import { BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_PIECE, BASEHALF_BOARD_RUN_REST_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfRunButtons, BaseHalfRunLight, baseHalfRunMessageOf, type IBaseHalfRunClock, type IBaseHalfRunSlicing, sliceBaseHalfRun } from './basehalfBoardRuns.js';
 import type { BaseHalfBoardWorldRunReply, IBaseHalfBoardWorldRunRequest } from './basehalfBoardWorkerProtocol.js';
@@ -66,6 +68,8 @@ interface IWorldRun extends IBaseHalfRunSlicing {
 	readonly trails: { readonly name: string; told: number; open: Float32Array }[];
 	/** What the window was told of each port's lines sent a line at a time, by the board's object and the port's pin (D190). */
 	readonly streams: Map<string, string>;
+	/** Where the moving objects were when the window was last told, as twelve numbers each (D193). */
+	poses: Float32Array;
 }
 
 /** A value of a number of the run to the figures the view shows. */
@@ -101,7 +105,7 @@ function numbersOf(world: IBaseHalfWorld, runner: IBaseHalfWorldRunner, driven: 
 			...senses.map((sense): IBaseHalfWorldRunNumber => {
 				const of = `${sense.part.object}.${sense.part.part}`;
 				const now = held.get(of);
-				return { of, kind: sense.is, value: sense.is === 'closed' ? Number(now === true) : figures(Number(now ?? 0), 3) };
+				return { of, kind: sense.is, value: sense.is === 'closed' || sense.is === 'touch' ? Number(now === true) : figures(Number(now ?? 0), 3) };
 			}),
 			...free.map((name): IBaseHalfWorldRunNumber => ({ of: name, kind: 'joint', value: figures(values?.get(name) ?? 0, 3) })),
 			...motors.map(({ board, part }): IBaseHalfWorldRunNumber => ({ of: `${board.object}.${part}`, kind: 'rpm', value: figures((board.runner.actuator(part)?.speed ?? 0) * 60, 1) }))
@@ -134,14 +138,23 @@ function samePoints(a: Float32Array, b: Float32Array): boolean {
 	return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
+
+/** A joint moves in a frame where it moved more than this since it was last told, in its own unit (D193). */
+export const BASEHALF_WORLD_RUN_JOINT_TOLD = 1e-4;
+
 export class BaseHalfWorldRuns {
 
 	private readonly runs = new Map<number, IWorldRun>();
 
+	/** The runs whose physics is being loaded, by their numbers: one stopped meanwhile does not begin. */
+	private readonly starting = new Set<number>();
+
 	constructor(
 		private readonly host: IBaseHalfWorldRunsHost,
 		private readonly footprints: BaseHalfBoardFootprintLibrary,
-		private readonly makeChip: BaseHalfBoardChipMaker
+		private readonly makeChip: BaseHalfBoardChipMaker,
+		/** The solver of the physics, loaded for the first world that runs (D193). */
+		private readonly physics: () => Promise<IBaseHalfWorldPhysicsEngine>
 	) { }
 
 	/** How many runs of worlds the worker holds. */
@@ -149,11 +162,25 @@ export class BaseHalfWorldRuns {
 		return this.runs.size;
 	}
 
-	/** Starts a run, and says that it has begun or why it cannot. */
-	start(request: IBaseHalfBoardWorldRunRequest): void {
-		const ended = (message: string) => this.host.post({ type: 'basehalf.board.world.ended', id: request.id, message });
+	/** Starts a run once its physics is loaded, and says that it has begun or why it cannot. */
+	start(request: IBaseHalfBoardWorldRunRequest): Promise<void> {
 		// A run that is started again under its number takes the place of the one before.
 		this.stop(request.id);
+		this.starting.add(request.id);
+		return this.physics().then(engine => {
+			if (this.starting.delete(request.id)) {
+				this.begin(request, engine);
+			}
+		}, error => {
+			if (this.starting.delete(request.id)) {
+				this.host.post({ type: 'basehalf.board.world.ended', id: request.id, message: `The physics engine could not be loaded: ${String((error as Error)?.message ?? error)}` });
+			}
+		});
+	}
+
+	/** Begins a run with its physics, and says that it has begun or why it cannot. */
+	private begin(request: IBaseHalfBoardWorldRunRequest, engine: IBaseHalfWorldPhysicsEngine): void {
+		const ended = (message: string) => this.host.post({ type: 'basehalf.board.world.ended', id: request.id, message });
 		const { world } = request.files;
 		let runner: IBaseHalfWorldRunner;
 		const boards: IBaseHalfWorldRunBoard[] = [];
@@ -176,7 +203,9 @@ export class BaseHalfWorldRuns {
 				}
 				boards.push(run.board);
 			}
-			runner = startBaseHalfWorldRun(world, boards, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST });
+			// The bodies are the view's, where it had them when Run was pressed (D193).
+			const meshes = new Map<string, IBaseHalfWorldPhysicsMesh>(request.files.meshes.map(mesh => [mesh.object, { positions: mesh.positions, triangles: mesh.triangles, ...mesh.density !== undefined ? { density: mesh.density } : {} }]));
+			runner = startBaseHalfWorldRun(world, boards, this.makeChip, { engine, meshes }, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST });
 		} catch (error) {
 			// A world that cannot be run, and a program larger than its chip's memory, are refused in words.
 			ended(baseHalfRunMessageOf(error));
@@ -198,7 +227,8 @@ export class BaseHalfWorldRuns {
 			numbersNow: numbersOf(world, runner, driven),
 			numbers: new Map(),
 			trails: runner.trails.map(name => ({ name, told: 0, open: new Float32Array(0) })),
-			streams: new Map()
+			streams: new Map(),
+			poses: Float32Array.from(runner.poses())
 		};
 		const numbers = run.numbersNow();
 		for (const number of numbers) {
@@ -212,7 +242,8 @@ export class BaseHalfWorldRuns {
 			numbers,
 			findings: [...this.worldFindings(runner.findings), ...run.boards.flatMap(board => this.boardFindings(board.object, board.runner.findings))],
 			bodies,
-			air: BASEHALF_BOARD_AMBIENT
+			air: BASEHALF_BOARD_AMBIENT,
+			moving: runner.moving
 		});
 		run.timer = this.host.setTimeout(() => this.step(run), 0);
 	}
@@ -282,8 +313,9 @@ export class BaseHalfWorldRuns {
 		}
 	}
 
-	/** Ends a run. Nothing is said of it afterwards, and no timer of it is left. */
+	/** Ends a run. Nothing is said of it afterwards, and no timer of it is left, nor its physics. */
 	stop(id: number): void {
+		this.starting.delete(id);
 		const run = this.runs.get(id);
 		if (run) {
 			this.runs.delete(id);
@@ -292,6 +324,7 @@ export class BaseHalfWorldRuns {
 				run.timer = undefined;
 			}
 			run.buttons.clear();
+			run.runner.dispose();
 		}
 	}
 
@@ -348,7 +381,10 @@ export class BaseHalfWorldRuns {
 		const joints: Record<string, number> = {};
 		for (const name of run.driven) {
 			const value = values.get(name);
-			if (value !== undefined && value !== run.joints.get(name)) {
+			// A joint is told where it moved more than a ten-thousandth of its unit since it was last told: what the physics' solver
+			// leaves a joint at rest with is less (D193).
+			const last = run.joints.get(name);
+			if (value !== undefined && (last === undefined || Math.abs(value - last) > BASEHALF_WORLD_RUN_JOINT_TOLD)) {
 				run.joints.set(name, value);
 				joints[name] = value;
 			}
@@ -428,7 +464,13 @@ export class BaseHalfWorldRuns {
 				}
 			});
 		}
-		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && streams.length === 0 && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+		// Where each moving object is, where one moved since the window was last told (D193).
+		const poses = Float32Array.from(runner.poses());
+		const moved = poses.some((each, index) => each !== run.poses[index]);
+		if (moved) {
+			run.poses = poses;
+		}
+		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && streams.length === 0 && !moved && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
 			return;
 		}
 		run.toldAt = now;
@@ -436,7 +478,8 @@ export class BaseHalfWorldRuns {
 			type: 'basehalf.board.world.frame', id: run.id,
 			time: Math.round(runner.time * 1000) / 1000,
 			behind: Math.round(Math.max(0, (now - run.origin) / 1000 - runner.time) * 1000) / 1000,
-			joints, lights, serial, findings, numbers, trails, streams
+			joints, lights, serial, findings, numbers, trails, streams,
+			...moved ? { poses } : {}
 		});
 	}
 }

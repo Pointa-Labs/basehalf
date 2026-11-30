@@ -37,7 +37,8 @@ export interface IBaseHalfWorldRunnableBoard {
 /**
  * The boards a world runs, when it can run: its own file holds a board, and
  * it has a drive or one of its boards has a microcontroller or logic of its
- * own. A board whose microcontroller names no firmware leaves it able to run:
+ * own; or it has a part that lies loose (`"moves": "free"`), which runs under
+ * physics with the boards it holds, or none (D193). A board whose microcontroller names no firmware leaves it able to run:
  * its run says why it cannot begin. `boards` gives the text of each board
  * file by the path of its address, as the view read it; `path` is the path of
  * the world file's address.
@@ -52,7 +53,9 @@ export function baseHalfWorldRunnable(world: IBaseHalfWorld | undefined, path: s
 		return [{ object: object.name, file: object.board, path: address, text, names: text !== undefined ? baseHalfBoardRunNames(text) : { netlists: [] } }];
 	});
 	const runs = (world?.drives?.length ?? 0) > 0 || held.some(board => board.names.chip !== undefined || board.names.netlists.length > 0);
-	return held.length > 0 && runs ? held : undefined;
+	// A world with a part that lies loose runs under physics without a board, as its parts fall and are carried (D193).
+	const loose = (world?.objects ?? []).some(object => object.moves === 'free');
+	return held.length > 0 && runs ? held : loose ? held : undefined;
 }
 
 /** The joints of a world that a drive moves, which a run alone sets while it runs. */
@@ -149,8 +152,14 @@ export function baseHalfWorldRunFindingLine(finding: IBaseHalfWorldRunFindingDat
 export function baseHalfWorldRunNumberText(number: IBaseHalfWorldRunNumber): string {
 	switch (number.kind) {
 		case 'celsius': return localize('basehalf.world.run.celsius', "{0} \u00b0C", number.value.toFixed(1));
-		case 'closed': return number.value ? localize('basehalf.world.run.closed', "closed") : localize('basehalf.world.run.open', "open");
-		case 'wiper': return String(number.value);
+		case 'closed':
+		case 'touch': return number.value ? localize('basehalf.world.run.closed', "closed") : localize('basehalf.world.run.open', "open");
+		// An analog sensor's output is a share of its supply, as a wiper's (D193).
+		case 'wiper':
+		case 'accelerometer':
+		case 'gyroscope':
+		case 'distance':
+		case 'force': return String(number.value);
 		case 'cycles': return localize('basehalf.world.run.cycles', "{0} cycles", String(number.value));
 		case 'joint': return String(number.value);
 		case 'rpm': return localize('basehalf.world.run.rpm', "{0} rpm", number.value.toFixed(1));

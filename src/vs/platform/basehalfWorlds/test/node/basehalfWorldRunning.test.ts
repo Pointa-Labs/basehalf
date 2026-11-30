@@ -14,12 +14,13 @@ import { CONVEYOR_FIRMWARE, HOMING_FIRMWARE, KNOB_FIRMWARE } from './basehalfWor
 
 /**
  * A world that runs, through the command, with firmware a compiler wrote for
- * an ATmega328P (docs/specs/world-running.md, criteria 5 to 8): a conveyor
- * whose button starts its belt and whose end switch stops it, a printer's
- * axis homed by its stepper, a servo that a knob turns, and two boards in one
- * world.
+ * an ATmega328P (docs/specs/world-running.md, criteria 5 to 8), under
+ * physics (docs/specs/world-physics.md, D193): a conveyor whose button starts
+ * its belt, which carries a loose parcel to the end switch it presses, which
+ * stops it; a printer's axis homed by its stepper; a servo that a knob turns;
+ * and two boards in one world.
  */
-suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move (D182)', function () {
+suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move (D182, D193)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
 	this.timeout(120000);
 
@@ -105,17 +106,24 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		]
 	}`;
 
+	/**
+	 * The conveyor under physics (D193): its frame's top is the belt's surface,
+	 * which its motor moves at 40 mm a turn, the parcel of 100 g lies loose on
+	 * it with its far face at 30, and the end switch is the face of the end
+	 * plate at 320, which the parcel presses with the belt's push.
+	 */
 	const conveyor = {
 		world: 1,
-		parameters: { belt: 0, travel: { value: 0, range: [0, 300] } },
+		parameters: { belt: 0 },
 		objects: [
-			{ name: 'frame', steps: [{ name: 'rail', do: 'box', from: [-20, -30, -10], to: [340, 30, 0] }] },
-			{ name: 'parcel', at: ['travel', 0, 0], steps: [{ name: 'body', do: 'box', from: [0, -15, 0], to: [30, 15, 30] }] },
+			{ name: 'frame', surface: { joint: 'belt', along: [1, 0, 0] }, steps: [{ name: 'rail', do: 'box', from: [-20, -30, -10], to: [340, 30, 0] }] },
+			{ name: 'parcel', moves: 'free', mass: 100, steps: [{ name: 'body', do: 'box', from: [0, -15, 0], to: [30, 15, 30] }] },
+			{ name: 'endPlate', steps: [{ name: 'plate', do: 'box', from: [320, -30, 2], to: [330, 30, 40] }] },
 			{ name: 'startButton', at: [-30, 40, 0], steps: [{ name: 'cap', do: 'cylinder', from: [0, 0, 0], to: [0, 0, 6], radius: 6 }] },
 			{ name: 'pcb', board: 'conveyor.board.json', at: [-60, 60, 0] }
 		],
-		drives: [{ part: 'pcb.J2', joint: 'belt', per: 40 }, { part: 'pcb.J2', joint: 'travel', per: 40, slips: true }],
-		senses: [{ part: 'pcb.J4', closed: 'travel >= 290' }],
+		drives: [{ part: 'pcb.J2', joint: 'belt', per: 40 }],
+		senses: [{ part: 'pcb.J4', touch: 'endPlate', by: ['parcel'], force: 0.2 }],
 		controls: [{ object: 'startButton', part: 'pcb.J3' }]
 	};
 	const axis = (closed: string) => ({
@@ -151,7 +159,13 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 			'machine.world.json': JSON.stringify({
 				world: 1,
 				parameters: { ...conveyor.parameters, ...axis('x <= 0.5').parameters },
-				objects: [...conveyor.objects, { name: 'axisBoard', board: 'axis.board.json', at: [200, 60, 0] }],
+				// The axis beside the belt, 100 mm away, where its carriage meets nothing of it.
+				objects: [
+					...conveyor.objects,
+					{ name: 'rail', at: [0, 100, 0], steps: [{ name: 'bar', do: 'box', from: [-20, -10, -10], to: [260, 10, 0] }] },
+					{ name: 'carriage', at: ['x', 100, 0], steps: [{ name: 'block', do: 'box', from: [0, -15, 0], to: [40, 15, 20] }] },
+					{ name: 'axisBoard', board: 'axis.board.json', at: [200, 160, 0] }
+				],
 				drives: [...conveyor.drives, { part: 'axisBoard.U2', joint: 'x', per: 40 }],
 				senses: [...conveyor.senses, { part: 'axisBoard.J3', closed: 'x <= 0.5' }],
 				controls: conveyor.controls
@@ -171,21 +185,24 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		return { exitCode: result.exitCode, report: result.output as IBaseHalfWorldRunReport & { error?: string }, text: JSON.stringify(result.output) };
 	}
 
-	test('the conveyor: its start button runs the belt by a wave on its bridge, the parcel closes the end switch, and the firmware brakes it there', async () => {
+	test('the conveyor: its start button runs the belt by a wave on its bridge, the parcel presses the end switch, and the firmware brakes it there', async () => {
 		const { exitCode, report, text } = await run({ run: 'conveyor.world.json', for: 4, press: [{ part: 'startButton', at: 0.5, for: 0.1 }] });
 		assert.strictEqual(exitCode, 0, text);
 		const board = report.boards['pcb'];
 		assert.deepStrictEqual(board.serial, [{ pin: 'U1.PD1', baud: 9615, text: 'start\r\nend\r\n' }]);
 		assert.deepStrictEqual(report.presses, [{ part: 'pcb.J3', at: 0.5, changed: true }]);
-		const { belt, travel } = report.joints;
-		// It begins within a millisecond of the press and runs until the switch at 290, which the firmware reads within some
-		// microseconds, and the brake stops it within the next 5 mm.
-		const moved = (travel.moves as readonly { from: number; to: number }[])[0];
-		assert.ok(moved.from > 0.5 && moved.from < 0.502, String(moved.from));
+		const belt = report.joints['belt'], parcel = report.objects!['parcel'];
+		// It begins within a millisecond of the press, and the belt carries the parcel 290 mm to the end plate, where it presses the
+		// switch, which the firmware reads within some microseconds; the brake stops the belt within the next 5 mm, which it slips
+		// under the parcel.
+		const moved = (belt.moves as readonly { from: number; to: number }[])[0];
+		assert.ok(moved.from >= 0.5 && moved.from < 0.502, String(moved.from));
 		const closed = report.senses!['pcb.J4'] as { readonly closed: readonly (readonly [number, number])[]; readonly times: number };
-		assert.deepStrictEqual([closed.times, closed.closed[0][1]], [1, 4]);
-		assert.ok(travel.end > 290 && travel.end < 295.5, String(travel.end));
-		assert.strictEqual(belt.end, travel.end);
+		assert.strictEqual(closed.times, 1);
+		assert.ok(Math.abs(parcel.end[0] - 290) < 0.2 && Math.abs(parcel.end[1]) < 0.5, JSON.stringify(parcel.end));
+		assert.ok(belt.end > 290 && belt.end < 295.5, String(belt.end));
+		// The switch opens as the braked belt stops pushing the parcel against the plate with more than its 0.2 N, before it stands.
+		assert.ok(closed.closed[0][1] > closed.closed[0][0] && closed.closed[0][1] <= moved.to, JSON.stringify([closed, belt.moves]));
 		// The light is lit while the belt runs, from the press until the firmware reads the switch.
 		const lit = board.lights['D1'].on![0];
 		assert.ok(lit[0] > 0.5 && lit[0] < 0.501 && lit[1] > closed.closed[0][0] && lit[1] < closed.closed[0][0] + 0.0001, JSON.stringify(board.lights));
@@ -195,41 +212,50 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		assert.ok(board.nets['IN1'].rises > 2200, JSON.stringify(board.nets['IN1']));
 		const motor = board.actuators!['J2'] as { most: { rpm: number }; turns: number; steady: { rpm: number; amps: number } };
 		assert.ok(motor.most.rpm > 160 && motor.most.rpm < 170, String(motor.most.rpm));
-		assert.deepStrictEqual([Math.abs(motor.steady.rpm - motor.most.rpm) < 1, motor.steady.amps], [true, 0.1]);
+		assert.deepStrictEqual([Math.abs(motor.steady.rpm - motor.most.rpm) < 1, Math.abs(motor.steady.amps - 0.1) <= 0.001], [true, true]);
 		assert.strictEqual(Math.round(motor.turns * 40 * 1e3), Math.round(belt.end * 1e3));
 		// The motor drew its most at the end of its first pulse, from rest: toward 6 V over its 6 ohms and the bridge's two
 		// switches, 0.9434 A, by the time constant of its way, 3 mH over 6.36 ohms: 0.9434 x (1 - e^(-0.817 / 0.4717)) = 0.7765 A,
 		// less the little its first turning took from it (D187).
 		assert.deepStrictEqual(board.currents?.parts?.['J2'], { amps: 0.776, at: 0.501642 });
+		// The parcel met the plate at the belt's speed, 166 rpm at 40 mm a turn: 110.6 mm/s.
+		const met = report.contacts!.find(contact => contact.a === 'endPlate' && contact.b === 'parcel')!;
+		assert.ok(Math.abs(met.speed - 166 * 40 / 60) < 2 && Math.abs(met.from[0] - closed.closed[0][0]) < 0.002, JSON.stringify(report.contacts));
 		assert.deepStrictEqual([report.ok, report.findings, board.findings], [true, [], []]);
 		// The same request gives the same report, byte for byte.
 		assert.strictEqual((await run({ run: 'conveyor.world.json', for: 4, press: [{ part: 'startButton', at: 0.5, for: 0.1 }] })).text, text);
 	});
 
 	test('with no switch that stops it, the parcel stays at its end plate while the belt runs on under it; a belt with an end stalls the motor there', async () => {
-		// The end switch where the parcel never comes: the firmware runs the belt on, and the parcel's drive slips.
-		await fs.writeFile(join(folder, 'slip.world.json'), JSON.stringify({ ...conveyor, senses: [{ part: 'pcb.J4', closed: 'travel >= 400' }] }));
+		// The end switch where the parcel never comes: the firmware runs the belt on, and the parcel stays at the plate, which friction lets
+		// the belt slip under.
+		const elsewhere = { ...conveyor, objects: [...conveyor.objects, { name: 'farPlate', steps: [{ name: 'plate', do: 'box', from: [400, -30, 2], to: [410, 30, 40] }] }], senses: [{ part: 'pcb.J4', touch: 'farPlate', by: ['parcel'], force: 0.2 }] };
+		await fs.writeFile(join(folder, 'slip.world.json'), JSON.stringify(elsewhere));
 		const slip = await run({ run: 'slip.world.json', for: 5, press: [{ part: 'startButton', at: 0.5, for: 0.1 }] });
 		assert.strictEqual(slip.exitCode, 0, slip.text);
-		const { belt, travel } = slip.report.joints;
-		assert.deepStrictEqual([travel.end, travel.ends!.map(end => end.end), slip.report.findings], [300, [0, 300], []]);
-		// The belt runs on at the speed the wave's pulses give, some 166 rpm: 40 mm a turn for the 4.5 s after the press.
-		assert.ok(belt.end > 450, String(belt.end));
-		// The parcel's end says that its drive slipped there, from its arrival to the end of the run, and how far the belt ran on (D187).
-		const arrived = travel.ends![1];
-		assert.deepStrictEqual([arrived.slipped?.from, arrived.slipped?.to, Math.abs(arrived.slipped!.by - (belt.end - 300)) < 1e-5], [arrived.at, 5, true]);
+		const belt = slip.report.joints['belt'], parcel = slip.report.objects!['parcel'];
+		assert.ok(Math.abs(parcel.end[0] - 290) < 0.2 && belt.end > 450, JSON.stringify([parcel.end, belt.end]));
+		assert.deepStrictEqual(slip.report.findings, []);
+		// The belt's friction on the parcel, 0.5 × 0.1 kg × 9.81 = 0.49 N at the belt's 6.37 mm, is 3.12 mN·m at the shaft: 12.1 mA more
+		// of the motor's current, which turns a little slower under it.
+		const motor = slip.report.boards['pcb'].actuators!['J2'] as { rpm: number; steady: { amps: number } };
+		assert.ok(Math.abs(motor.steady.amps - (0.0994 + 0.0121)) <= 0.002 && motor.rpm < 165, JSON.stringify(motor));
 
-		// The belt with ends of its own, 200 mm apart, and a drive that does not slip: the motor stalls there under its wave, and
-		// draws its stall current through the bridge in each pulse.
-		await fs.writeFile(join(folder, 'stall.world.json'), JSON.stringify({ ...conveyor, parameters: { belt: { value: 0, range: [0, 200] }, travel: conveyor.parameters.travel }, senses: [{ part: 'pcb.J4', closed: 'travel >= 400' }] }));
+		// The belt with ends of its own, 200 mm apart: the motor stalls there under its wave by the end, and draws its stall current in
+		// each pulse, some 0.4 A on average over each millisecond.
+		await fs.writeFile(join(folder, 'stall.world.json'), JSON.stringify({ ...elsewhere, parameters: { belt: { value: 0, range: [0, 200] } } }));
 		const stall = await run({ run: 'stall.world.json', for: 5, press: [{ part: 'startButton', at: 0.5, for: 0.1 }] });
 		assert.strictEqual(stall.exitCode, 1);
 		const found = stall.report.findings;
 		assert.deepStrictEqual(found.map(finding => [finding.kind, finding.where, finding.at]), [['stalled', 'pcb.J2', stall.report.joints['belt'].ends![1].at]]);
-		assert.match(found[0].message, /draws up to 0\.943 A there/);
+		assert.match(found[0].message, /the end of the joint "belt" at 200 holds it, drawing 0\.[34][0-9]* A/);
 		// One stall, from the end to the end of the run: the gaps of the wave between its pulses are within it.
-		assert.deepStrictEqual((stall.report.boards['pcb'].actuators!['J2'] as { stalls: unknown }).stalls, [[found[0].at, 5]]);
-		assert.deepStrictEqual([stall.report.joints['belt'].end, stall.report.joints['travel'].end], [200, 200]);
+		const stalls = (stall.report.boards['pcb'].actuators!['J2'] as { stalls: readonly (readonly [number, number])[] }).stalls;
+		assert.deepStrictEqual([stalls.length, stalls[0][1]], [1, 5]);
+		assert.ok(stalls[0][0] - found[0].at <= 0.011, JSON.stringify(stalls));
+		assert.strictEqual(stall.report.joints['belt'].end, 200);
+		// The parcel went as far as the belt.
+		assert.ok(Math.abs(stall.report.objects!['parcel'].end[0] - 200) < 2, JSON.stringify(stall.report.objects!['parcel'].end));
 	});
 
 	test('the printer\'s axis: homed at 10 kHz to its switch at 0.5 mm, then 4000 steps away; driven past its end, it loses steps', async () => {
@@ -237,19 +263,26 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		assert.strictEqual(exitCode, 0, text);
 		assert.deepStrictEqual(report.boards['pcb'].serial[0].text, 'homed\r\ndone\r\n');
 		const x = report.joints['x'];
-		// 120 - 0.5 mm at 40 mm a turn of 3200 microsteps is 9560 steps; 4000 more is 50 mm.
-		assert.deepStrictEqual([x.start, x.least, x.end, (x.moves as unknown[]).length, x.samples.length], [120, 0.5, 50.5, 2, 9]);
+		// 120 - 0.5 mm at 40 mm a turn of 3200 microsteps is 9560 steps; 4000 more is 50 mm. Its switch follows its steps, at which the
+		// firmware stops; its carriage of 24 g rings about each place it stops at by some hundredths of a millimetre, and stands there.
+		assert.deepStrictEqual([x.start, x.samples.length], [120, 9]);
+		assert.ok(Math.abs(x.end - 50.5) < 0.001 && x.least > 0.4 && x.least <= 0.5, JSON.stringify(x));
+		const moves = x.moves as readonly { from: number; to: number; start: number; end: number }[];
+		assert.ok(Math.abs(moves[0].end - 0.5) < 0.1 && moves.some(move => move.start < 1 && move.end > 50), JSON.stringify(moves));
 		const stepper = report.boards['pcb'].actuators!['U2'] as { microsteps: number; steps: { forward: number; back: number }; fastest: { hertz: number }; lost: number };
 		assert.deepStrictEqual([stepper.microsteps, stepper.steps, stepper.lost], [16, { forward: 4000, back: 9560 }, 0]);
 		assert.ok(Math.abs(stepper.fastest.hertz - 10000) < 20, String(stepper.fastest.hertz));
 		assert.strictEqual((report.senses!['pcb.J3'] as { times: number }).times, 1);
 		assert.deepStrictEqual(report.boards['pcb'].currents?.parts?.['U2'], { amps: 0.5, at: 0 });
 
-		// With the switch where the carriage never comes, it is stepped on into the end at 0.
+		// With the switch where the carriage never comes, it is stepped on into the end at 0, where it falls back four full steps at a
+		// time, and comes to its end again.
 		const crash = await run({ run: 'crash.world.json', for: 1.5 });
 		assert.strictEqual(crash.exitCode, 1);
 		assert.deepStrictEqual(crash.report.findings.map(finding => [finding.kind, finding.where]), [['lost steps', 'pcb.U2']]);
-		assert.deepStrictEqual(crash.report.joints['x'].ends, [{ at: crash.report.joints['x'].ends![0].at, end: 0 }]);
+		assert.match(crash.report.findings[0].message, /the end of the joint "x" at 0 holds its rotor/);
+		const ends = crash.report.joints['x'].ends!;
+		assert.ok(ends.length > 1 && ends.every(end => end.end === 0), JSON.stringify(ends.slice(0, 3)));
 		assert.ok((crash.report.boards['pcb'].actuators!['U2'] as { lost: number }).lost > 4000);
 	});
 
@@ -260,9 +293,11 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		// stands, so it does not move.
 		assert.deepStrictEqual([middle.boards['pcb'].analog?.['U1.PC0'].reads, (middle.boards['pcb'].actuators!['J2'] as { width: number }).width, middle.joints['arm'].travel], [512, 1472, 0]);
 		assert.ok(Math.abs(full.joints['arm'].end - 180) < 0.1, String(full.joints['arm'].end));
-		assert.deepStrictEqual([none.joints['arm'].end, none.joints['arm'].ends], [0, [{ at: none.joints['arm'].ends![0].at, end: 0 }]]);
-		// From 90 to 0 at 600 degrees a second: 0.15 s after the first command.
-		assert.ok(none.joints['arm'].ends![0].at > 0.165 && none.joints['arm'].ends![0].at < 0.175, JSON.stringify(none.joints['arm'].ends));
+		// At its end, which the servo holds it against within some micrometres.
+		assert.deepStrictEqual([Math.abs(none.joints['arm'].end) < 1e-3, none.joints['arm'].ends], [true, [{ at: none.joints['arm'].ends![0].at, end: 0 }]]);
+		// From 90 to 0 at 600 degrees a second, 0.15 s after the first command, and the 17.5 ms its rotor of 3000 g·cm² takes to gather
+		// its speed of 10.47 rad/s by its 0.18 N·m.
+		assert.ok(none.joints['arm'].ends![0].at > 0.165 + 0.0175 - 0.005 && none.joints['arm'].ends![0].at < 0.175 + 0.0175, JSON.stringify(none.joints['arm'].ends));
 		assert.deepStrictEqual([middle.ok, full.ok, none.ok], [true, true, true]);
 	});
 
@@ -273,8 +308,8 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		assert.strictEqual(exitCode, 0, text);
 		assert.deepStrictEqual(Object.keys(report.boards), ['pcb', 'axisBoard']);
 		assert.deepStrictEqual([report.boards['pcb'].serial[0].text, report.boards['axisBoard'].serial[0].text], ['start\r\nend\r\n', 'homed\r\ndone\r\n']);
-		assert.strictEqual(report.joints['x'].end, 50.5);
-		assert.ok(report.joints['travel'].end > 290);
+		assert.ok(Math.abs(report.joints['x'].end - 50.5) < 0.001, String(report.joints['x'].end));
+		assert.ok(Math.abs(report.objects!['parcel'].end[0] - 290) < 0.2, JSON.stringify(report.objects!['parcel'].end));
 		// Two chips at 16 MHz, one of them stepped at 10 kHz with its currents worked out, the other a motor by a wave: 4 s of the
 		// world in less than 4 s of the machine's, the loading of the engine with them.
 		assert.ok(took < 4, `${took} s`);
@@ -294,8 +329,10 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		assert.strictEqual(await refused({ run: 'conveyor.world.json', watch: ['IN1'] }), '"watch" does not go with "run". Its fields are "run", "for", "press", "serial", "set", "ambient", "every", "firmware".');
 		await fs.writeFile(join(folder, 'wrong.world.json'), JSON.stringify({ ...conveyor, drives: [{ part: 'pcb.J4', joint: 'belt', per: 40 }] }));
 		assert.strictEqual(await refused({ run: 'wrong.world.json' }), 'drives[0]: "pcb.J4" is a part whose model is "button", and a drive is moved by a motor, a stepper, or a servo.');
-		await fs.writeFile(join(folder, 'lonely.world.json'), JSON.stringify({ world: 1, objects: [conveyor.objects[0]] }));
-		assert.strictEqual(await refused({ run: 'lonely.world.json' }), 'The world holds no board to run: a world runs the boards it holds, each an object written with "board".');
+		// A world without a board runs its bodies alone (D193).
+		await fs.writeFile(join(folder, 'lonely.world.json'), JSON.stringify({ world: 1, objects: [{ name: 'floor', steps: [{ name: 'slab', do: 'box', from: [-50, -50, -10], to: [50, 50, 0] }] }, conveyor.objects[1]] }));
+		const lonely = await run({ run: 'lonely.world.json', for: 0.2 });
+		assert.deepStrictEqual([lonely.exitCode, lonely.report.boards, Math.abs(lonely.report.objects!['parcel'].end[2]) < 0.1], [0, {}, true], lonely.text);
 		await fs.writeFile(join(folder, 'missing.world.json'), JSON.stringify({ world: 1, objects: [{ name: 'pcb', board: 'nothing.board.json' }] }));
 		assert.strictEqual(await refused({ run: 'missing.world.json' }), 'The board file nothing.board.json of "pcb" is not there or cannot be read.');
 		await fs.writeFile(join(folder, 'drive.world.json'), JSON.stringify({ ...conveyor, drives: [{ part: 'pcb', joint: 'belt', per: 40 }] }));

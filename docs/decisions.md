@@ -11152,6 +11152,80 @@ The owner leaves the professional details to the author; this decision and its r
   0.0087 ohms are the trial's figure and its 175 °C the author's knowledge of the part, and a MOSFET's on-resistance is
   higher with its gate at the board's 5 V than at the 10 V such a figure is commonly given for.
 
+## D193 — A world runs under physics: rigid bodies with mass that gravity pulls, that touch, slide, and are carried, moved by actuators under load, and sensed by touch and by sensors (NEW, 2026-11-30)
+
+**Decision.** Every world runs under rigid-body physics, with Rapier (`@dimforge/rapier3d-deterministic-compat` 0.20.0,
+Apache-2.0) behind one module of BaseHalf's and in a bundle of its own. Its objects are bodies by their roles: fixed
+where no joint moves them, moved by their joints, `"moves": "free"`, `"moves": "placed"`, or `"collides": false`; with
+mass from `mass`, `density`, or water's, friction and bounce, and a belt as a fixed `surface` that a joint moves. Gravity
+pulls, 9810 mm/s² down unless the file says. A slide or a hinge of each joint is found from the placements, and its ends
+hold by force. A DC motor turns by the torque of its current against its friction and its load, a stepper is pulled to
+its steps up to its torque at its speed and loses steps four full steps at a time beyond it, a servo turns by its own
+loop, each with its rotor's inertia through its transmission; what holds one is said: an end, a body, or its load. Senses
+read the bodies: `touch`, `accelerometer`, `gyroscope`, `distance`, and `force`, with `every`, `delay`, `noise`, and
+`bias`. The physics steps a millisecond at a time, and the same files and request give the same report, byte for byte.
+The report has free bodies' paths in `objects`, the bodies that met in `contacts`, and what the run made of the files in
+`notes`; the world view draws each moving body where the physics has it. [World physics](specs/world-physics.md) is the
+specification, with what changes in [running a world](specs/world-running.md).
+
+**Why.** The owner approved the engine, 2026-11-30: "Yes, use Rapier", and on the old tests: "不用管旧的测试数据，直接删掉就行。我们重要的是把这个引擎做好，而不是为了兼容那些旧数据". The rest
+of this decision and its reasons are the author's:
+- A world that ran moved its parts where their placements put them at the joints' values, and a joint was stopped at
+  its ends by a rule and slipped by another (`slips`): a parcel on a belt was a joint of the belt's motor. Nothing had
+  mass, nothing fell or was carried, and a motor was unloaded until an end. A machine's behaviour that comes from its
+  mechanics, a carriage too heavy for its motor, a part that slides off a pusher, a heavy gantry that falls when its
+  motor lets go, could not be found.
+- So physics is how every world runs, with no switch to turn it on, and the rules it does better are gone: a part
+  slips where friction cannot hold it, a joint stops at its ends by their force, a motor stalls by what holds it.
+  `slips` is no field of a drive; there is no reader of the old form.
+- Rapier because it is open under Apache-2.0, runs in Node and in a worker as WebAssembly with no download, has a build
+  that computes alike on every machine, and gives contacts, joints, and motors.
+
+**What it is made of.**
+- Inside the solver everything is SI, a length unit of a metre; the files stay in millimetres and degrees. Every body
+  starts unturned at the solver's origin, its pose its move from the start. A moving body touches by its convex hull,
+  by convex pieces where its solid fills less than 0.8 of the hull, and as a sphere, a box, or a cylinder where it is one
+  step of one; a fixed body by its triangles. Rapier's contacts are at 300 Hz, its prediction distance 2 mm, with the
+  internal edges of meshes fixed.
+- A belt's friction is the run's: toward the surface's speed through the patch's mass at its point and its turn, up to
+  the friction times the force, and its load goes onto its motor. The rollers its own motor turns touch it nowhere.
+- Objects that share space at the start touch each other nowhere in the run, which a note says, as a screw in its nut.
+- A slide's joint is anchored at its body's centre of mass, where a heavy body on an anchor aside crept along its axis.
+- A stepper is damped critically for its rotor and its load, and its spring holds the place its steps were told at the
+  mean of the substeps' starts, (n − 1) / 2n of the step, so that its rotor follows them neither ahead nor behind. With
+  its coils off its detent torque holds it, a twentieth of its holding torque unless given; when they hold again, they
+  hold it at the nearest place of their phase. A joint a stepper drives is sensed where its steps tell it, at the very
+  step, as a switch at an axis's end is.
+- A DC motor is driven against what holds it where its torque passes its friction by a tenth of its stall torque, so a
+  ramp's first pulses are no stall.
+- The run's steps are on a grid of milliseconds however it is advanced: a time within a nanosecond of a step's end is
+  its end. The window's run, advanced in slices of real time, skipped a step where a caller's arithmetic fell short of a
+  step's end, which a motor then made up as a step of six to ten milliseconds' current.
+- A joint that no actuator drives, pressed against its end, rings by micrometres, which the report does not count as
+  moves until it comes back 0.02 of its unit. A trail's feed goes by a stepper's steps; a layer is told by its height to
+  a hundredth of a millimetre, and a stretch breaks where its ways differ by more than 10 micrometres, so the rotors'
+  ringing breaks none.
+
+**Measured.** In Node on the developer's machine: 36 free boxes falling into a box, 5 s of the world in 1.45 s after 0.31 s of building,
+0.27 ms a step of a millisecond for 20 s of it; the sorter of its test, a firmware at 16 MHz and six bodies, 6 s in
+2.75 s. The bundle is 2.89 MB.
+
+**Tests.** New: the closed forms (a box dropped, a slope at its friction's angle, a pendulum's period and energy, a
+ball's bounce), the actuators under load (a motor on its torque line, a stall by a block, a stepper within and beyond
+its torque, a servo, a belt with light and heavy boxes), the sensors, a sorter whose firmware the Arduino command line
+built, and determinism. Rewritten with right expectations under physics: the run of a world played by a script, its
+power, its trails, the worlds run through the command, the trial's conveyor and printer as an agent writes them now, the
+worker's runs, and the reader's tests of the new fields. Deleted: the test that a drive with `slips` slips at an end,
+whose rule is gone (a parcel's slip under its belt is now friction's, tested so); the check that a trail of more than
+10,000 points is told over several frames, which a run under physics cannot reach (a trail takes a point a millisecond,
+and a run makes up at most 2 s); and the check that a line of 4,096 points keeps no point where two pieces meet, whose
+pieces no longer meet. The five files of tests of a world's run in `common` became tests in `node`, since the physics'
+bundle loads in Node.
+
+**Not done here.** Couplings of two joints both ways and chains in reduced coordinates, which rapier.js 0.20 does not
+expose; a gripper by suction or a magnet; friction that sticks harder than it slides, and a lead screw's own friction
+(its stepper's detent stands for it); the figures of the stepper and the servo, which were read from no data sheet.
+
 ## D194 — A board has a schematic that BaseHalf draws from its parts and nets, and that shows the circuit working while the board runs (NEW, 2026-11-30)
 
 **Decision.** A board file in Card Detail has a third projection, Schematic, between Board and Source. BaseHalf draws it

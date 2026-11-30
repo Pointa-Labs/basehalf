@@ -1,0 +1,1315 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import { baseHalfWorldExpressionNames } from './basehalfWorldExpressions.js';
+import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
+import { IBaseHalfWorldMassProperties, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
+import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
+import { baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from './basehalfWorldTrails.js';
+
+/**
+ * The physics of a running world (docs/specs/world-physics.md): its model,
+ * built once from the world as read and each object's triangles where it
+ * stands at the start (its bodies, their shapes and masses, the hinges and
+ * slides its joints are, each actuator's transmission, and its belts), and
+ * the state that steps. It knows no board: the run of a world gives each
+ * actuator's torque and motor before each step and takes the joints, the
+ * bodies, and what touches after it. Every body starts unturned at the
+ * origin of the solver's world, so that its pose is how it moved from where
+ * the world is drawn. Lengths are millimetres here and metres in the solver.
+ */
+
+/** The pull of gravity unless the world gives one, in millimetres per second squared: `z` is up. */
+export const BASEHALF_WORLD_GRAVITY: BaseHalfWorldVec3 = [0, 0, -9810];
+/** A surface's friction and bounce unless its object gives them. */
+export const BASEHALF_WORLD_FRICTION = 0.5;
+export const BASEHALF_WORLD_BOUNCE = 0;
+/** What a cubic centimetre of a moving body weighs where its object says nothing: water's, in grams. */
+export const BASEHALF_WORLD_WATER = 1;
+/** The time of a step of the physics, in seconds: the run's millisecond. */
+export const BASEHALF_WORLD_PHYSICS_STEP = 0.001;
+/** The substeps of the solver in a step. */
+/** The substeps of a step of the solver. */
+export const BASEHALF_WORLD_PHYSICS_SUBSTEPS = 4;
+const SUBSTEPS = BASEHALF_WORLD_PHYSICS_SUBSTEPS;
+/** How stiff a contact between two moving bodies is, in hertz: a stack of ten boxes stands at 300, and sinks and falls at Rapier's 30. */
+const CONTACT_HERTZ = 300;
+/** How far apart two shapes are foreseen to touch, in metres: at Rapier's 2 cm a box dropped flat lands thrown sideways by millimetres. */
+const PREDICTION = 0.002;
+/** Two bodies that lie deeper than this in each other at the start share space, in metres (docs/specs/world-physics.md, "Surfaces"). */
+const OVERLAP = 5e-5;
+/** A moving body whose solid fills less of its convex hull than this touches by its convex pieces. */
+const CONVEX_SHARE = 0.8;
+/** The most triangles of a moving body that are cut into convex pieces; one of more touches by its hull. */
+const PIECES_MOST = 20_000;
+/** The mass of a body that holds a joint's place and no object of its own, in kilograms, beside its actuator's rotor. */
+const LINK_LEAST = 1e-3;
+/** Millimetres in a metre. */
+const MM = 0.001;
+/** A rotor whose joints move no body is a slide of the solver of so many radians a metre: its speed stays far below the solver's bound of 400 m/s. */
+const ROTOR_RADIANS_A_METRE = 10;
+/** A hand holds a joint by a spring of this frequency, critically damped, in hertz. */
+const HAND_HERTZ = 20;
+/** A joint stands at an end within this share of its range. */
+const AT_END = 1e-6;
+
+export interface IBaseHalfWorldPhysicsMesh {
+	/** The corners of the triangles, in the world's millimetres, where the object stands at the start. */
+	readonly positions: Float32Array;
+	readonly triangles: Uint32Array;
+	/** Its density in grams a cubic centimetre as its build has it, its part file's where the world gives none. */
+	readonly density?: number;
+}
+
+/** An actuator, as the physics knows it: its drives, each a joint and its travel for a turn of the shaft, in the order of the file, and its rotor's inertia at its shaft in kg·m^2. */
+export interface IBaseHalfWorldPhysicsActuator {
+	readonly name: string;
+	readonly drives: readonly { readonly joint: string; readonly per: number }[];
+	readonly rotor: number;
+}
+
+export interface IBaseHalfWorldPhysicsSetup {
+	readonly world: IBaseHalfWorld;
+	readonly meshes: ReadonlyMap<string, IBaseHalfWorldPhysicsMesh>;
+	readonly actuators: readonly IBaseHalfWorldPhysicsActuator[];
+	readonly engine: IBaseHalfWorldPhysicsEngine;
+}
+
+/** What an object is in the run (docs/specs/world-physics.md, "What each object is"): `none` for one that touches nothing, and for one that has no solid. */
+export type BaseHalfWorldPhysicsRole = 'fixed' | 'jointed' | 'free' | 'placed' | 'none';
+
+/** A turn and a move as twelve numbers by rows, each row of the turn followed by the move along its axis, in millimetres: a point `p` goes to `R p + t`. */
+export type BaseHalfWorldPhysicsMatrix = readonly number[];
+
+/** Two objects that touch after a step: the force they press each other with, in newtons; the line from `a` toward `b`; the middle of their points, in millimetres; and how deep they lie in each other, in millimetres. */
+export interface IBaseHalfWorldPhysicsTouch {
+	readonly a: string;
+	readonly b: string;
+	readonly force: number;
+	readonly normal: BaseHalfWorldVec3;
+	readonly point: BaseHalfWorldVec3;
+	readonly depth: number;
+}
+
+/** What the model of the run made of an object that is no finding (docs/specs/world-physics.md, "What the report says"). */
+export interface IBaseHalfWorldPhysicsNote {
+	readonly object: string;
+	readonly message: string;
+}
+
+/** A motor of an actuator in the units of its shaft (radians, rad/s, N·m/rad, N·m·s/rad, N·m), or nothing for a shaft that turns free. */
+export type BaseHalfWorldShaftMotor = IBaseHalfPhysicsMotor;
+
+// --- turns and moves
+
+const IDENTITY: BaseHalfWorldPhysicsMatrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+
+/** `second` after `first`. */
+function then(first: BaseHalfWorldPhysicsMatrix, second: BaseHalfWorldPhysicsMatrix): number[] {
+	const result: number[] = [];
+	for (let row = 0; row < 3; row++) {
+		for (let column = 0; column < 4; column++) {
+			let value = column === 3 ? second[row * 4 + 3] : 0;
+			for (let k = 0; k < 3; k++) {
+				value += second[row * 4 + k] * first[k * 4 + column];
+			}
+			result.push(value);
+		}
+	}
+	return result;
+}
+
+function inverse(matrix: BaseHalfWorldPhysicsMatrix): number[] {
+	const result: number[] = [];
+	for (let row = 0; row < 3; row++) {
+		const t = -(matrix[row] * matrix[3] + matrix[4 + row] * matrix[7] + matrix[8 + row] * matrix[11]);
+		result.push(matrix[row], matrix[4 + row], matrix[8 + row], t);
+	}
+	return result;
+}
+
+function apply(matrix: BaseHalfWorldPhysicsMatrix, point: BaseHalfWorldVec3): [number, number, number] {
+	return [0, 1, 2].map(row => matrix[row * 4] * point[0] + matrix[row * 4 + 1] * point[1] + matrix[row * 4 + 2] * point[2] + matrix[row * 4 + 3]) as [number, number, number];
+}
+
+function turnBy(matrix: BaseHalfWorldPhysicsMatrix, direction: BaseHalfWorldVec3): [number, number, number] {
+	return [0, 1, 2].map(row => matrix[row * 4] * direction[0] + matrix[row * 4 + 1] * direction[1] + matrix[row * 4 + 2] * direction[2]) as [number, number, number];
+}
+
+/** The quaternion (x, y, z, w) of a matrix's turn. */
+function quaternionOfMatrix(m: BaseHalfWorldPhysicsMatrix): BaseHalfPhysicsQuat {
+	const r = (row: number, column: number) => m[row * 4 + column];
+	const trace = r(0, 0) + r(1, 1) + r(2, 2);
+	let x: number, y: number, z: number, w: number;
+	if (trace > 0) {
+		const s = Math.sqrt(trace + 1) * 2;
+		w = s / 4; x = (r(2, 1) - r(1, 2)) / s; y = (r(0, 2) - r(2, 0)) / s; z = (r(1, 0) - r(0, 1)) / s;
+	} else if (r(0, 0) > r(1, 1) && r(0, 0) > r(2, 2)) {
+		const s = Math.sqrt(1 + r(0, 0) - r(1, 1) - r(2, 2)) * 2;
+		w = (r(2, 1) - r(1, 2)) / s; x = s / 4; y = (r(0, 1) + r(1, 0)) / s; z = (r(0, 2) + r(2, 0)) / s;
+	} else if (r(1, 1) > r(2, 2)) {
+		const s = Math.sqrt(1 + r(1, 1) - r(0, 0) - r(2, 2)) * 2;
+		w = (r(0, 2) - r(2, 0)) / s; x = (r(0, 1) + r(1, 0)) / s; y = s / 4; z = (r(1, 2) + r(2, 1)) / s;
+	} else {
+		const s = Math.sqrt(1 + r(2, 2) - r(0, 0) - r(1, 1)) * 2;
+		w = (r(1, 0) - r(0, 1)) / s; x = (r(0, 2) + r(2, 0)) / s; y = (r(1, 2) + r(2, 1)) / s; z = s / 4;
+	}
+	const size = Math.hypot(x, y, z, w);
+	return [x / size, y / size, z / size, w / size];
+}
+
+/** The matrix of a pose of the solver: its turn, and its move in millimetres. */
+function matrixOfPose(at: BaseHalfPhysicsVec3, q: BaseHalfPhysicsQuat): number[] {
+	const [x, y, z, w] = q;
+	return [
+		1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), at[0] / MM,
+		2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), at[1] / MM,
+		2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y), at[2] / MM
+	];
+}
+
+function poseOfMatrix(matrix: BaseHalfWorldPhysicsMatrix): { readonly at: BaseHalfPhysicsVec3; readonly turn: BaseHalfPhysicsQuat } {
+	return { at: [matrix[3] * MM, matrix[7] * MM, matrix[11] * MM], turn: quaternionOfMatrix(matrix) };
+}
+
+function cross(a: BaseHalfWorldVec3, b: BaseHalfWorldVec3): [number, number, number] {
+	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function dot(a: BaseHalfWorldVec3, b: BaseHalfWorldVec3): number {
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function scaled(a: BaseHalfWorldVec3, by: number): [number, number, number] {
+	return [a[0] * by, a[1] * by, a[2] * by];
+}
+
+function minus(a: BaseHalfWorldVec3, b: BaseHalfWorldVec3): [number, number, number] {
+	return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function unit(a: BaseHalfWorldVec3): [number, number, number] {
+	const size = Math.hypot(a[0], a[1], a[2]);
+	return size > 0 ? [a[0] / size, a[1] / size, a[2] / size] : [0, 0, 0];
+}
+
+/** How a move of the world turns and moves its points: about a line or along a direction; nothing for one that is both, as a screw. */
+type Screw =
+	| { readonly kind: 'hinge'; readonly axis: BaseHalfWorldVec3; readonly point: BaseHalfWorldVec3; readonly angle: number }
+	| { readonly kind: 'slide'; readonly axis: BaseHalfWorldVec3; readonly length: number }
+	| { readonly kind: 'still' };
+
+function screwOf(move: BaseHalfWorldPhysicsMatrix): Screw | undefined {
+	const q = quaternionOfMatrix(move);
+	const t: BaseHalfWorldVec3 = [move[3], move[7], move[11]];
+	const angle = 2 * Math.atan2(Math.hypot(q[0], q[1], q[2]), q[3]);
+	if (Math.abs(angle) < 1e-10) {
+		const size = Math.hypot(t[0], t[1], t[2]);
+		return size < 1e-9 ? { kind: 'still' } : { kind: 'slide', axis: unit(t), length: size };
+	}
+	const axis = unit([q[0], q[1], q[2]]);
+	// A turn about a line moves no point along it: a move along it too is a screw, which is no hinge.
+	if (Math.abs(dot(t, axis)) > 1e-7 * Math.max(1, Math.hypot(t[0], t[1], t[2]))) {
+		return undefined;
+	}
+	// The point of the line nearest the origin: (t + cot(theta/2) (n × t)) / 2.
+	const cot = Math.cos(angle / 2) / Math.sin(angle / 2);
+	const nt = cross(axis, t);
+	return { kind: 'hinge', axis, point: [(t[0] + cot * nt[0]) / 2, (t[1] + cot * nt[1]) / 2, (t[2] + cot * nt[2]) / 2], angle };
+}
+
+/** Whether two moves of the world are the same, to a millionth of a millimetre and of a radian at the reach of 1 m. */
+function sameMove(a: BaseHalfWorldPhysicsMatrix, b: BaseHalfWorldPhysicsMatrix): boolean {
+	return a.every((value, index) => Math.abs(value - b[index]) <= (index % 4 === 3 ? 1e-6 : 1e-9));
+}
+
+/** The turn of a body about an axis of the world between two of its quaternions, from -pi to pi. */
+function angleBetween(from: BaseHalfPhysicsQuat, to: BaseHalfPhysicsQuat, axis: BaseHalfWorldVec3): number {
+	// to · from^-1, the turn of the world from one to the other.
+	const [ax, ay, az, aw] = [-from[0], -from[1], -from[2], from[3]];
+	const [bx, by, bz, bw] = to;
+	const x = bw * ax + bx * aw + by * az - bz * ay;
+	const y = bw * ay - bx * az + by * aw + bz * ax;
+	const z = bw * az + bx * ay - by * ax + bz * aw;
+	const w = bw * aw - bx * ax - by * ay - bz * az;
+	let angle = 2 * Math.atan2(x * axis[0] + y * axis[1] + z * axis[2], w);
+	if (angle > Math.PI) {
+		angle -= 2 * Math.PI;
+	} else if (angle < -Math.PI) {
+		angle += 2 * Math.PI;
+	}
+	return angle;
+}
+
+// --- the model
+
+/** A joint as the solver holds it: a hinge, a slide, or the rotor of an actuator whose joints move no body. */
+interface IDof {
+	readonly name: string;
+	readonly kind: 'hinge' | 'slide' | 'rotor';
+	/** The joint of the solver. */
+	readonly joint: number;
+	/** The body it moves, and the one it hangs from (nothing for the ground). */
+	readonly body: number;
+	readonly from: number | undefined;
+	/** Its axis in the world at the start, of length 1; a hinge's line goes through `point`, in millimetres. */
+	readonly axis: BaseHalfWorldVec3;
+	readonly point: BaseHalfWorldVec3;
+	/** The solver's coordinate for a unit of the joint: radians of a hinge, metres of a slide, and of a rotor its slide's metres. */
+	readonly rate: number;
+	/** Its coordinate in the solver since the start, a hinge's taken past a turn, and its speed over the last step. */
+	coordinate: number;
+	speed: number;
+	/** The turn of the hinge as the bodies stood after the last step, from which the next is taken. */
+	lastAngle: number;
+	/** The actuator that drives it, by its place; nothing for a joint no actuator drives. */
+	readonly actuator: number | undefined;
+	/** A joint that no actuator drives: its friction, and the value a hand holds it at. */
+	readonly friction: number;
+	held: number | undefined;
+}
+
+/** A joint that follows an actuator's shaft without a body of its own in the solver: the second of the actuator's joints, or a belt's travel. */
+interface IFollower {
+	readonly name: string;
+	readonly actuator: number;
+	/** The joint's travel for a turn of the shaft. */
+	readonly per: number;
+}
+
+/** A body of the solver and the objects it holds, each with where it stood at the start. */
+interface IBody {
+	readonly id: number;
+	readonly role: BaseHalfWorldPhysicsRole;
+	readonly objects: readonly string[];
+	/** Of a placed body: the placements that put it, of its first object, with its start, to be worked out at the joints' values. */
+	readonly placed?: { readonly placement: IBaseHalfWorldWrittenPlacement; readonly start: BaseHalfWorldPhysicsMatrix };
+	/** Its mass, in kilograms, and its centre at the start, in millimetres. */
+	readonly mass: number;
+	readonly centre: BaseHalfWorldVec3;
+	/** Its principal moments of inertia, kg·m^2, and their axes as the body stood at the start. */
+	readonly moments: BaseHalfWorldVec3;
+	readonly axes: BaseHalfPhysicsQuat;
+	/** The shapes of the solver it has. */
+	readonly shapes: readonly number[];
+}
+
+/** An actuator as the solver turns it: its shaft is a joint of a body, or a rotor of its own. */
+interface IShaft {
+	readonly actuator: IBaseHalfWorldPhysicsActuator;
+	/** The joint its shaft turns: its first drive's joint that moves a body, or a rotor of its own. */
+	readonly dof: IDof;
+	/** The solver's coordinate of its joint for a radian of its shaft. */
+	readonly ratio: number;
+	/** The shaft's turns of its joint at the start, for its angle. */
+	readonly drives: readonly { readonly joint: string; readonly per: number }[];
+	/** What is to be given in the next step: a torque, and a motor. */
+	torque: number;
+	motor: BaseHalfWorldShaftMotor | undefined;
+}
+
+/** A belt: its shapes, which the solver gives no friction, its joint, and the direction its top runs in, in the world. */
+interface IBelt {
+	readonly object: string;
+	readonly joint: string;
+	readonly along: BaseHalfWorldVec3;
+	readonly friction: number;
+	readonly shapes: ReadonlySet<number>;
+}
+
+/**
+ * The shape of an object that is one ball, box, or cylinder, where it stands
+ * at the start, in metres: the solid of a single step that adds, with no
+ * copies; nothing for any other object, which touches by its triangles.
+ */
+function primitiveOf(object: IBaseHalfWorldObject, start: BaseHalfWorldPhysicsMatrix): BaseHalfPhysicsShape | undefined {
+	const step = object.steps.length === 1 && !object.source && !object.board && !object.fastener ? object.steps[0] : undefined;
+	if (!step || !isBaseHalfWorldMaker(step) || step.mode !== 'add' || step.copies.length > 0) {
+		return undefined;
+	}
+	const turn = quaternionOfMatrix(start);
+	const world = (point: BaseHalfWorldVec3) => scaled(apply(start, point), MM);
+	if (step.do === 'sphere') {
+		return { kind: 'ball', middle: world(step.center), radius: step.radius * MM };
+	}
+	if (step.do === 'box') {
+		const middle: BaseHalfWorldVec3 = [(step.from[0] + step.to[0]) / 2, (step.from[1] + step.to[1]) / 2, (step.from[2] + step.to[2]) / 2];
+		const half: BaseHalfWorldVec3 = [Math.abs(step.to[0] - step.from[0]) / 2 * MM, Math.abs(step.to[1] - step.from[1]) / 2 * MM, Math.abs(step.to[2] - step.from[2]) / 2 * MM];
+		return { kind: 'box', middle: world(middle), half, turn };
+	}
+	if (step.do === 'cylinder') {
+		const axis = minus(step.to, step.from);
+		const length = Math.hypot(axis[0], axis[1], axis[2]);
+		if (!(length > 0)) {
+			return undefined;
+		}
+		// The solver's cylinder is along its own y: turned onto the axis, and then as the object is.
+		const n = unit(axis);
+		const y: BaseHalfWorldVec3 = [0, 1, 0];
+		const c = dot(y, n), k = cross(y, n);
+		const size = Math.hypot(k[0], k[1], k[2]);
+		const own: BaseHalfPhysicsQuat = size < 1e-12 ? (c > 0 ? [0, 0, 0, 1] : [1, 0, 0, 0]) : (() => {
+			const angle = Math.atan2(size, c), s = Math.sin(angle / 2);
+			return [k[0] / size * s, k[1] / size * s, k[2] / size * s, Math.cos(angle / 2)] as const;
+		})();
+		const middle: BaseHalfWorldVec3 = [(step.from[0] + step.to[0]) / 2, (step.from[1] + step.to[1]) / 2, (step.from[2] + step.to[2]) / 2];
+		return { kind: 'cylinder', middle: world(middle), half: length / 2 * MM, radius: step.radius * MM, turn: multiplyQuaternions(turn, own) };
+	}
+	return undefined;
+}
+
+/** `a · b`: the turn b, then a. */
+function multiplyQuaternions(a: BaseHalfPhysicsQuat, b: BaseHalfPhysicsQuat): BaseHalfPhysicsQuat {
+	const [ax, ay, az, aw] = a, [bx, by, bz, bw] = b;
+	return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
+}
+
+/** The value of each joint of the world, a joint without ends among them: the parameters with a range, and those that a drive or a belt names. */
+function jointsOf(world: IBaseHalfWorld): string[] {
+	const named = new Set<string>([...world.ranges?.keys() ?? [], ...(world.drives ?? []).map(drive => drive.joint), ...world.objects.flatMap(object => object.surface ? [object.surface.joint] : [])]);
+	return [...world.parameters.keys()].filter(name => named.has(name) && !world.sharedParameters?.has(name));
+}
+
+/** The joints each parameter worked out from them is worked out from. */
+function derivedFrom(world: IBaseHalfWorld, joints: ReadonlySet<string>): Map<string, Set<string>> {
+	const of = new Map<string, Set<string>>();
+	for (const [name, text] of world.expressions ?? []) {
+		if (joints.has(name)) {
+			continue;
+		}
+		const set = new Set<string>();
+		for (const used of baseHalfWorldExpressionNames(text)) {
+			if (joints.has(used)) {
+				set.add(used);
+			}
+			of.get(used)?.forEach(joint => set.add(joint));
+		}
+		if (set.size > 0) {
+			of.set(name, set);
+		}
+	}
+	return of;
+}
+
+/** The placement of an object as its file writes it, its numbers as they are where it writes none. */
+function writtenOf(object: IBaseHalfWorldObject): IBaseHalfWorldWrittenPlacement {
+	return object.placement ?? { at: object.at, rotate: object.rotate, turns: object.turns.map(turn => ({ at: turn.at, axis: turn.axis, angle: turn.angle })) };
+}
+
+/** The joints a placement names, directly or through a parameter worked out from them, in the order of the file. */
+function jointsOfPlacement(placement: IBaseHalfWorldWrittenPlacement, order: readonly string[], derived: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+	const texts = [...placement.at, ...placement.rotate, ...placement.turns.flatMap(turn => [...turn.at, ...turn.axis, turn.angle])].filter((written): written is string => typeof written === 'string');
+	const names = new Set<string>();
+	for (const text of texts) {
+		for (const used of baseHalfWorldExpressionNames(text)) {
+			if (order.includes(used)) {
+				names.add(used);
+			}
+			derived.get(used)?.forEach(joint => names.add(joint));
+		}
+	}
+	return order.filter(name => names.has(name));
+}
+
+/**
+ * The physics of a running world: built once, and stepped. Bodies, shapes,
+ * and joints are made in the order of the file, so that the same world
+ * makes the same solver's world.
+ */
+export class BaseHalfWorldPhysics {
+
+	/** What each object is in the run, by its name. */
+	readonly roles = new Map<string, BaseHalfWorldPhysicsRole>();
+	readonly notes: IBaseHalfWorldPhysicsNote[] = [];
+	/** The pairs of objects that shared space at the start, which do not touch each other in the run. */
+	readonly overlaps: (readonly [string, string, number])[] = [];
+	/** The joints of the world whose values the run keeps, in the order of the file. */
+	readonly joints: readonly string[];
+	/** The objects that move in the run, in the order of the file: what a view draws moved. */
+	readonly moving: readonly string[];
+
+	private readonly solver: IBaseHalfPhysicsWorld;
+	private readonly world: IBaseHalfWorld;
+	private readonly values = new Map<string, number>();
+	private readonly dofs = new Map<string, IDof>();
+	private readonly followers = new Map<string, IFollower>();
+	private readonly shafts: IShaft[] = [];
+	private readonly bodies: IBody[] = [];
+	private readonly bodyOfObject = new Map<string, IBody>();
+	/** The start placement of each object, by its name. */
+	private readonly starts = new Map<string, BaseHalfWorldPhysicsMatrix>();
+	private readonly objectOfShape: string[] = [];
+	private readonly shaftInertias = new Map<number, number>();
+	private readonly belts: IBelt[] = [];
+	private readonly placedBodies: IBody[] = [];
+	private readonly ghosts: { readonly object: string; readonly placement: IBaseHalfWorldWrittenPlacement; readonly start: BaseHalfWorldPhysicsMatrix }[] = [];
+	private readonly gravity: BaseHalfWorldVec3;
+	/** The touches after the last step, and the force of each belt's contact with each body the step before, by the pair of shapes. */
+	private lastContacts: readonly IBaseHalfPhysicsContact[] = [];
+	/** The loads of the belts in the last step on each actuator's shaft, in N·m. */
+	private readonly beltLoads = new Map<number, number>();
+	/** The pose of each body after the last step, by its solver's number. */
+	private readonly poses = new Map<number, { readonly at: BaseHalfPhysicsVec3; readonly turn: BaseHalfPhysicsQuat }>();
+	/** Each placed body's start-to-now move, by its solver's number, for a view between steps. */
+	private readonly placedMoves = new Map<number, BaseHalfWorldPhysicsMatrix>();
+
+	constructor(setup: IBaseHalfWorldPhysicsSetup) {
+		const { world, meshes, engine } = setup;
+		this.world = world;
+		this.gravity = world.gravity ?? BASEHALF_WORLD_GRAVITY;
+		this.solver = engine.world({ gravity: scaled(this.gravity, MM), step: BASEHALF_WORLD_PHYSICS_STEP, substeps: SUBSTEPS, contacts: CONTACT_HERTZ, prediction: PREDICTION });
+		const order = jointsOf(world);
+		this.joints = order;
+		for (const name of order) {
+			this.values.set(name, world.parameters.get(name)!);
+		}
+		const jointSet = new Set(order);
+		const derived = derivedFrom(world, jointSet);
+		const valueAt = (values: ReadonlyMap<string, number>) => baseHalfWorldValueAt(world, values);
+		const placementAt = (placement: IBaseHalfWorldWrittenPlacement, values: ReadonlyMap<string, number>) => baseHalfWorldWrittenPlaceMatrix(placement, valueAt(values));
+		const startValues = new Map(this.values);
+
+		// Which joint each actuator drives as its shaft, and which follow it (docs/specs/world-physics.md, "Actuators").
+		const driveOf = new Map<string, { readonly actuator: number; readonly per: number }>();
+		setup.actuators.forEach((actuator, index) => actuator.drives.forEach(drive => driveOf.set(drive.joint, { actuator: index, per: drive.per })));
+
+		// The objects, each with the joints its placement names.
+		interface IObjectInfo { readonly object: IBaseHalfWorldObject; readonly placement: IBaseHalfWorldWrittenPlacement; readonly joints: readonly string[]; readonly start: BaseHalfWorldPhysicsMatrix; readonly mass?: IBaseHalfWorldMassProperties; readonly mesh?: IBaseHalfWorldPhysicsMesh }
+		const infos: IObjectInfo[] = [];
+		for (const object of world.objects) {
+			const placement = writtenOf(object);
+			const joints = object.placement ? jointsOfPlacement(placement, order, derived) : [];
+			const start = placementAt(placement, startValues);
+			this.starts.set(object.name, start);
+			const mesh = meshes.get(object.name);
+			infos.push({ object, placement, joints, start, mesh });
+		}
+
+		// Each moving object's motion for each of its joints, at the start: the move of the world when the joint alone moves by a step.
+		const stepOf = (joint: string) => {
+			const range = world.ranges?.get(joint);
+			return range ? (range[1] - range[0]) / 10 : 10;
+		};
+		const moveFor = (info: IObjectInfo, joint: string, by: number, base: ReadonlyMap<string, number> = startValues) => {
+			const values = new Map(base);
+			values.set(joint, base.get(joint)! + by);
+			return then(inverse(placementAt(info.placement, base)), placementAt(info.placement, values));
+		};
+
+		// The joints a body of the solver turns: those that an actuator drives first, and those no actuator drives (docs/specs/world-physics.md, "Joints").
+		const isDof = (joint: string) => {
+			const drive = driveOf.get(joint);
+			if (!drive) {
+				return true;
+			}
+			const actuator = setup.actuators[drive.actuator];
+			// An actuator's joint is the first of its drives whose joint moves a body; the others follow it.
+			const first = actuator.drives.find(each => infos.some(info => info.joints.includes(each.joint) && this.movesByJoints(info.object)));
+			return first?.joint === joint;
+		};
+
+		// The links: objects that the same joints move alike, each by the joint that is its own, from the body it hangs from.
+		interface ILink { readonly infos: IObjectInfo[]; readonly joints: readonly string[]; readonly own: string | undefined; readonly screw: Screw | undefined; parent: ILink | 'ground' | string; key: string }
+		const links: ILink[] = [];
+		const linkOfObject = new Map<string, ILink>();
+		const keyOf = (info: IObjectInfo) => JSON.stringify([info.object.on ?? null, info.joints, info.joints.map(joint => moveFor(info, joint, stepOf(joint)).map(value => Math.round(value * 1e6) / 1e6))]);
+		for (const info of infos) {
+			const role = this.roleByFile(info);
+			if (role !== 'jointed') {
+				continue;
+			}
+			const key = keyOf(info);
+			const link = links.find(each => each.key === key);
+			if (link) {
+				link.infos.push(info);
+				linkOfObject.set(info.object.name, link);
+				continue;
+			}
+			const made: ILink = { infos: [info], joints: info.joints, own: undefined, screw: undefined, parent: 'ground', key };
+			links.push(made);
+			linkOfObject.set(info.object.name, made);
+		}
+		// Each link's parent and its own joint: the link of its joints but one that moves alike with them, or the object its `on` names.
+		const resolved: ILink[] = [];
+		const placedInfos: IObjectInfo[] = [];
+		for (const link of links) {
+			const first = link.infos[0];
+			const on = first.object.on;
+			let parent: ILink | 'ground' | string = 'ground';
+			let own: string | undefined;
+			if (on !== undefined) {
+				const parentLink = linkOfObject.get(on);
+				const parentJoints = parentLink ? parentLink.joints : [];
+				const rest = link.joints.filter(joint => !parentJoints.includes(joint));
+				parent = parentLink ?? on;
+				own = rest.length === 1 ? rest[0] : undefined;
+			} else if (link.joints.length === 1) {
+				own = link.joints[0];
+			} else {
+				// The joints but one, and a link of them that moves alike with them.
+				for (const joint of [...link.joints].reverse()) {
+					const others = link.joints.filter(each => each !== joint);
+					const candidate = links.find(each => each !== link && each.infos[0].object.on === undefined && each.joints.length === others.length && others.every(name => each.joints.includes(name))
+						&& others.every(name => sameMove(moveFor(each.infos[0], name, stepOf(name)), moveFor(first, name, stepOf(name)))));
+					if (candidate) {
+						parent = candidate;
+						own = joint;
+						break;
+					}
+				}
+			}
+			const screw = own !== undefined ? screwOf(moveFor(first, own, stepOf(own))) : undefined;
+			// A joint moves its link along a line or about it, in proportion to its value: twice its step is twice the move.
+			const proportional = own !== undefined && screw !== undefined && screw.kind !== 'still' && (() => {
+				const twice = screwOf(moveFor(first, own, 2 * stepOf(own)));
+				if (!twice || twice.kind !== screw.kind) {
+					return false;
+				}
+				if (screw.kind === 'slide' && twice.kind === 'slide') {
+					return Math.abs(twice.length - 2 * screw.length) <= 1e-6 * Math.max(1, screw.length) && dot(twice.axis, screw.axis) > 1 - 1e-9;
+				}
+				if (screw.kind === 'hinge' && twice.kind === 'hinge') {
+					const along = dot(twice.axis, screw.axis);
+					const sameLine = Math.hypot(...cross(minus(twice.point, screw.point), screw.axis)) <= 1e-6;
+					return along > 1 - 1e-9 && sameLine && Math.abs(twice.angle - 2 * screw.angle) <= 1e-7 * Math.max(1, Math.abs(screw.angle));
+				}
+				return false;
+			})();
+			if (own === undefined || !proportional) {
+				for (const info of link.infos) {
+					placedInfos.push(info);
+					this.notes.push({ object: info.object.name, message: `${info.object.name} is moved where its placement puts it, and nothing pushes it back: ${own === undefined ? `its joints (${link.joints.join(', ')}) are no chain of hinges and slides that the physics finds from the placements; "on" names the object it hangs from` : `its joint "${own}" moves it neither along a line nor about one in proportion to its value`}.` });
+				}
+				continue;
+			}
+			(link as { own: string | undefined }).own = own;
+			(link as { screw: Screw | undefined }).screw = screw;
+			link.parent = parent;
+			resolved.push(link);
+		}
+		// A link whose parent is placed is placed too, as is one whose own joint follows another's actuator, and one whose own
+		// joint an earlier link has: one joint is one coordinate of the solver, and what else it moves goes where it puts it.
+		let changed = true;
+		while (changed) {
+			changed = false;
+			for (const link of [...resolved]) {
+				const parentPlaced = typeof link.parent !== 'string' && !resolved.includes(link.parent);
+				const taken = resolved.find(each => each.own === link.own) !== link;
+				if (parentPlaced || taken || !isDof(link.own!)) {
+					resolved.splice(resolved.indexOf(link), 1);
+					placedInfos.push(...link.infos);
+					changed = true;
+				}
+			}
+		}
+
+		// The shapes of a body: a fixed one's triangles as they are, a moving one's hull or its convex pieces.
+		const shapesOf = (info: IObjectInfo, moving: boolean) => {
+			const mesh = info.mesh;
+			if (!mesh || info.object.collides === false) {
+				return [];
+			}
+			const vertices = new Float32Array(mesh.positions.length);
+			for (let index = 0; index < vertices.length; index++) {
+				vertices[index] = mesh.positions[index] * MM;
+			}
+			const friction = info.object.friction ?? BASEHALF_WORLD_FRICTION, bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
+			const gripless = info.object.surface !== undefined;
+			let shape: BaseHalfPhysicsShape;
+			const primitive = primitiveOf(info.object, info.start);
+			if (primitive) {
+				// An object of one ball, box, or cylinder touches by it, exactly (docs/specs/world-physics.md, "The shape that touches").
+				shape = primitive;
+			} else if (!moving) {
+				shape = { kind: 'mesh', vertices, triangles: mesh.triangles };
+			} else {
+				const volume = Math.abs(baseHalfWorldMassOfTriangles(mesh.positions, mesh.triangles).volume) * 1e-9;
+				const hull = engine.hullVolume(vertices);
+				shape = hull > 0 && volume < CONVEX_SHARE * hull && mesh.triangles.length / 3 <= PIECES_MOST ? { kind: 'pieces', vertices, triangles: mesh.triangles } : { kind: 'hull', points: vertices };
+			}
+			return [{ shape, friction, bounce, gripless, object: info.object.name }];
+		};
+		const massOf = (info: IObjectInfo): IBaseHalfWorldMassProperties | undefined => {
+			const mesh = info.mesh;
+			if (!mesh || info.object.collides === false) {
+				return undefined;
+			}
+			const solid = baseHalfWorldMassOfTriangles(mesh.positions, mesh.triangles);
+			const volume = Math.abs(solid.volume);
+			if (!(volume > 0)) {
+				return undefined;
+			}
+			const density = info.object.density ?? info.mesh?.density;
+			const grams = info.object.mass ?? volume / 1000 * (density ?? BASEHALF_WORLD_WATER);
+			if (info.object.mass === undefined && density === undefined) {
+				this.notes.push({ object: info.object.name, message: `${info.object.name} has no "density" or "mass", and weighs as water: ${Number((grams).toPrecision(4))} g.` });
+			}
+			// In kilograms and metres: the centre from millimetres, the inertia of grams times mm^2 to kg m^2.
+			const scaledMass = baseHalfWorldMassScaled({ ...solid, volume }, grams / 1000);
+			return { volume: scaledMass.volume, centre: scaled(scaledMass.centre, MM), inertia: scaledMass.inertia.map(value => value * 1e-6) as unknown as IBaseHalfWorldMassProperties['inertia'] };
+		};
+		const makeBody = (role: BaseHalfWorldPhysicsRole, kind: 'fixed' | 'dynamic' | 'kinematic', members: readonly IObjectInfo[], extra?: { readonly armature?: { readonly axis: BaseHalfWorldVec3; readonly inertia: number; readonly mass: number } }): IBody => {
+			const shapes = members.flatMap(info => shapesOf(info, kind !== 'fixed'));
+			const masses = kind === 'dynamic' ? members.map(massOf).filter((each): each is IBaseHalfWorldMassProperties => each !== undefined) : [];
+			let together = masses.length > 0 ? baseHalfWorldMassesTogether(masses) : { volume: 0, centre: scaled(members[0] ? apply(members[0].start, [0, 0, 0]) : [0, 0, 0], MM), inertia: [0, 0, 0, 0, 0, 0] as unknown as IBaseHalfWorldMassProperties['inertia'] };
+			let gravityShare = 1;
+			if (kind === 'dynamic') {
+				const armature = extra?.armature;
+				const ownMass = together.volume;
+				let mass = Math.max(ownMass, masses.length > 0 ? 0 : LINK_LEAST);
+				const inertia = [...together.inertia];
+				if (armature) {
+					// A rotor's inertia about a hinge, and its mass along a slide that weighs nothing (docs/specs/world-physics.md, "Actuators").
+					const n = armature.axis;
+					inertia[0] += armature.inertia * n[0] * n[0];
+					inertia[1] += armature.inertia * n[0] * n[1];
+					inertia[2] += armature.inertia * n[0] * n[2];
+					inertia[3] += armature.inertia * n[1] * n[1];
+					inertia[4] += armature.inertia * n[1] * n[2];
+					inertia[5] += armature.inertia * n[2] * n[2];
+					mass += armature.mass;
+				}
+				// A body without an object of its own still turns: its inertia is at least its rotor's or a gram's at a millimetre.
+				const least = mass * 1e-6;
+				if (inertia[0] < least) { inertia[0] = least; }
+				if (inertia[3] < least) { inertia[3] = least; }
+				if (inertia[5] < least) { inertia[5] = least; }
+				gravityShare = mass > 0 ? ownMass / mass : 1;
+				together = { volume: mass, centre: together.centre, inertia: inertia as unknown as IBaseHalfWorldMassProperties['inertia'] };
+			}
+			const principal = baseHalfWorldPrincipalInertia(together.inertia);
+			const made = this.solver.body({
+				kind,
+				shapes: shapes.map(({ shape, friction, bounce, gripless }) => ({ shape, friction, bounce, gripless })),
+				...kind === 'dynamic' ? { mass: { mass: together.volume, centre: together.centre, inertia: principal.moments, axes: principal.axes }, gravity: gravityShare, ccd: role === 'free' } : {}
+			});
+			made.shapes.forEach((shape, index) => this.objectOfShape[shape] = shapes[index].object);
+			const body: IBody = { id: made.body, role, objects: members.map(info => info.object.name), mass: kind === 'dynamic' ? together.volume : 0, centre: scaled(together.centre, 1 / MM), moments: principal.moments, axes: principal.axes, shapes: made.shapes };
+			this.bodies.push(body);
+			for (const info of members) {
+				this.bodyOfObject.set(info.object.name, body);
+				this.roles.set(info.object.name, role);
+			}
+			shapes.forEach((shape, index) => {
+				if (shape.gripless) {
+					const info = members.find(each => each.object.name === shape.object)!;
+					const surface = info.object.surface!;
+					const belt = this.belts.find(each => each.object === shape.object);
+					if (belt) {
+						(belt.shapes as Set<number>).add(made.shapes[index]);
+					} else {
+						this.belts.push({ object: shape.object, joint: surface.joint, along: unit(turnBy(info.start, surface.along)), friction: info.object.friction ?? BASEHALF_WORLD_FRICTION, shapes: new Set([made.shapes[index]]) });
+					}
+				}
+			});
+			return body;
+		};
+
+		// The ground: every fixed object, as one body, in the order of the file.
+		const fixed = infos.filter(info => this.roleByFile(info) === 'fixed');
+		makeBody('fixed', 'fixed', fixed);
+		for (const info of infos) {
+			if (info.object.collides === false || !info.mesh) {
+				this.roles.set(info.object.name, 'none');
+				if (!info.mesh && info.object.collides !== false) {
+					this.notes.push({ object: info.object.name, message: `${info.object.name} has no solid that was built, and is no body of the run.` });
+				}
+				if (info.joints.length > 0) {
+					this.ghosts.push({ object: info.object.name, placement: info.placement, start: info.start });
+				}
+			}
+		}
+
+		// The rotors of the actuators whose joints move no body, and the links, the free bodies, and the placed bodies, in the order of the file.
+		const armatureOf = (joint: string, axis: BaseHalfWorldVec3, kind: 'hinge' | 'slide', rate: number) => {
+			const drive = driveOf.get(joint);
+			if (!drive) {
+				return undefined;
+			}
+			const actuator = setup.actuators[drive.actuator];
+			// The joint's coordinate for a radian of the shaft: rate × per / 2pi. The rotor's inertia at the joint is its own over its square.
+			const ratio = rate * drive.per / (2 * Math.PI);
+			const reflected = actuator.rotor / (ratio * ratio);
+			return { axis, inertia: kind === 'hinge' ? reflected : 0, mass: kind === 'slide' ? reflected : 0 };
+		};
+		const madeLinks = new Map<ILink, IBody>();
+		for (const info of infos) {
+			if (info.object.collides === false || !info.mesh) {
+				continue;
+			}
+			const link = resolved.find(each => each.infos[0] === info);
+			if (link) {
+				const screw = link.screw as Exclude<Screw, { kind: 'still' }>;
+				const step = stepOf(link.own!);
+				const rate = screw.kind === 'hinge' ? screw.angle / step : screw.length * MM / step;
+				const body = makeBody('jointed', 'dynamic', link.infos, { armature: armatureOf(link.own!, screw.axis, screw.kind, rate) });
+				madeLinks.set(link, body);
+				continue;
+			}
+			const role = this.roleByFile(info);
+			if (role === 'free') {
+				if (info.joints.length > 0) {
+					this.notes.push({ object: info.object.name, message: `${info.object.name} moves free, and its placement's joints (${info.joints.join(', ')}) only say where it starts.` });
+				}
+				makeBody('free', 'dynamic', [info]);
+			} else if (role === 'placed' || placedInfos.includes(info)) {
+				const body = makeBody('placed', 'kinematic', [info]);
+				(body as { placed?: IBody['placed'] }).placed = { placement: info.placement, start: info.start };
+				this.placedBodies.push(body);
+			}
+		}
+
+		// The joints of the solver: each link by its own joint from the body it hangs from, in the order of the links.
+		for (const link of resolved) {
+			const body = madeLinks.get(link)!;
+			const screw = link.screw as Exclude<Screw, { kind: 'still' }>;
+			const joint = link.own!;
+			const step = stepOf(joint);
+			const rate = screw.kind === 'hinge' ? screw.angle / step : screw.length * MM / step;
+			const parent = link.parent === 'ground' ? undefined : typeof link.parent === 'string' ? this.bodyOfObject.get(link.parent) : madeLinks.get(link.parent);
+			const parentId = parent && parent.role !== 'fixed' ? parent.id : undefined;
+			const range = world.ranges?.get(joint);
+			const start = startValues.get(joint)!;
+			// Its ends, from where it starts: a hinge's within a turn either way, which the solver holds.
+			let limits: [number, number] | undefined = range ? [(range[0] - start) * rate, (range[1] - start) * rate] : undefined;
+			if (limits && screw.kind === 'hinge' && (limits[0] < -2 * Math.PI || limits[1] > 2 * Math.PI)) {
+				limits = undefined;
+				this.notes.push({ object: link.infos[0].object.name, message: `The hinge "${joint}" turns more than a turn from its start within its range, and has no ends in the run.` });
+			}
+			// A slide's axis is a direction, its place anywhere: through the body's centre of mass, where its constraints and its motor
+			// pull through the centre and the solver holds it at once, where from a point aside a heavy body creeps along its axis.
+			const point = screw.kind === 'hinge' ? screw.point : body.centre;
+			const id = this.solver.joint({ kind: screw.kind, from: parentId, body: body.id, at: scaled(point, MM), axis: screw.axis, ...limits ? { limits } : {} });
+			const drive = driveOf.get(joint);
+			this.dofs.set(joint, { name: joint, kind: screw.kind, joint: id, body: body.id, from: parentId, axis: screw.axis, point, rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: drive?.actuator, friction: world.frictions?.get(joint) ?? 0, held: undefined });
+		}
+
+		// Each actuator's shaft: its joint's, or a rotor of its own, and the joints that follow it.
+		setup.actuators.forEach((actuator, index) => {
+			const dof = actuator.drives.map(drive => this.dofs.get(drive.joint)).find((each): each is IDof => each !== undefined && each.actuator === index);
+			let shaftDof = dof;
+			if (!shaftDof) {
+				// A rotor: a slide of the solver of ROTOR_RADIANS_A_METRE radians a metre, its mass its inertia at that scale.
+				const first = actuator.drives[0];
+				const ratio = 1 / ROTOR_RADIANS_A_METRE;
+				const rotorMass = Math.max(actuator.rotor, 1e-9) / (ratio * ratio);
+				const made = this.solver.body({ kind: 'dynamic', shapes: [], mass: { mass: rotorMass, centre: [0, 0, 0], inertia: [1e-6, 1e-6, 1e-6], axes: [0, 0, 0, 1] }, gravity: 0 });
+				const range = world.ranges?.get(first.joint);
+				const start = startValues.get(first.joint)!;
+				const rate = 2 * Math.PI / first.per * ratio;
+				const limits: [number, number] | undefined = range ? [Math.min((range[0] - start) * rate, (range[1] - start) * rate), Math.max((range[0] - start) * rate, (range[1] - start) * rate)] : undefined;
+				const id = this.solver.joint({ kind: 'slide', from: undefined, body: made.body, at: [0, 0, 0], axis: [1, 0, 0], ...limits ? { limits } : {} });
+				shaftDof = { name: first.joint, kind: 'rotor', joint: id, body: made.body, from: undefined, axis: [1, 0, 0], point: [0, 0, 0], rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: index, friction: 0, held: undefined };
+				this.dofs.set(first.joint, shaftDof);
+			}
+			const ownDrive = actuator.drives.find(drive => drive.joint === shaftDof!.name)!;
+			const ratio = shaftDof.rate * ownDrive.per / (2 * Math.PI);
+			this.shafts.push({ actuator, dof: shaftDof, ratio, drives: actuator.drives, torque: 0, motor: undefined });
+			for (const drive of actuator.drives) {
+				if (drive.joint !== shaftDof.name) {
+					this.followers.set(drive.joint, { name: drive.joint, actuator: index, per: drive.per });
+				}
+			}
+		});
+
+		// A belt and the rollers that drive it are one mechanism: the bodies that its surface's actuator moves touch it nowhere, as the
+		// roller inside the loop of its belt (docs/specs/world-physics.md, "A belt").
+		const shapesByObject = new Map<string, number[]>();
+		this.objectOfShape.forEach((object, shape) => {
+			if (object !== undefined) {
+				shapesByObject.set(object, [...shapesByObject.get(object) ?? [], shape]);
+			}
+		});
+		for (const belt of this.belts) {
+			const drive = driveOf.get(belt.joint);
+			if (!drive) {
+				continue;
+			}
+			const own = new Set(setup.actuators[drive.actuator].drives.map(each => each.joint));
+			for (const info of infos) {
+				if (info.object.name === belt.object || !info.joints.some(joint => own.has(joint))) {
+					continue;
+				}
+				for (const one of shapesByObject.get(info.object.name) ?? []) {
+					for (const other of belt.shapes) {
+						this.solver.apart(one, other);
+					}
+				}
+			}
+		}
+
+		// What shares space at the start does not touch in the run, as a screw in its nut, a shaft in its bearing, or a carriage in its rail
+		// (docs/specs/world-physics.md, "Surfaces"): a note says each pair, the deepest of its shapes.
+		// Two objects that share space anywhere touch each other nowhere: every pair of their shapes is apart, the shallow ones too.
+		const depths = new Map<string, readonly [string, string, number]>();
+		for (const contact of this.solver.overlaps(OVERLAP)) {
+			const a = this.objectOfShape[contact.a], b = this.objectOfShape[contact.b];
+			if (a !== undefined && b !== undefined && a !== b) {
+				const key = `${a}\n${b}`;
+				const depth = contact.depth / MM;
+				if ((depths.get(key)?.[2] ?? -1) < depth) {
+					depths.set(key, [a, b, depth]);
+				}
+			}
+		}
+		for (const [a, b, depth] of depths.values()) {
+			for (const one of shapesByObject.get(a) ?? []) {
+				for (const other of shapesByObject.get(b) ?? []) {
+					this.solver.apart(one, other);
+				}
+			}
+			this.overlaps.push([a, b, depth]);
+			this.notes.push({ object: a, message: `${a} and ${b} share space at the start, ${Number(depth.toPrecision(3))} mm deep, and do not touch each other in the run, as a screw in its nut or a carriage on its rail: parts that are to meet stand apart at the start, or only touch (\`check\` says where they share space).` });
+		}
+		this.moving = world.objects.map(object => object.name).filter(name => {
+			const role = this.roles.get(name);
+			return role === 'jointed' || role === 'free' || role === 'placed' || this.ghosts.some(ghost => ghost.object === name);
+		});
+		for (const body of this.bodies) {
+			this.poses.set(body.id, this.solver.pose(body.id));
+		}
+	}
+
+	/** What an object is by its file alone: fixed, moved by its joints, free, or placed. */
+	private roleByFile(info: { readonly object: IBaseHalfWorldObject; readonly joints: readonly string[]; readonly mesh?: IBaseHalfWorldPhysicsMesh }): BaseHalfWorldPhysicsRole {
+		if (info.object.collides === false || !info.mesh) {
+			return 'none';
+		}
+		if (info.object.moves === 'free') {
+			return 'free';
+		}
+		if (info.object.moves === 'placed') {
+			return 'placed';
+		}
+		return info.joints.length > 0 ? 'jointed' : 'fixed';
+	}
+
+	private movesByJoints(object: IBaseHalfWorldObject): boolean {
+		return object.moves === undefined && object.collides !== false;
+	}
+
+	// --- the joints and the shafts
+
+	/** The value of a joint now, in its own unit. */
+	value(joint: string): number {
+		return this.values.get(joint) ?? this.world.parameters.get(joint) ?? 0;
+	}
+
+	/** The speed of a joint over the last step, in its own unit a second. */
+	speed(joint: string): number {
+		const dof = this.dofs.get(joint);
+		if (dof) {
+			return dof.speed / dof.rate;
+		}
+		const follower = this.followers.get(joint);
+		if (follower) {
+			return this.shafts[follower.actuator].dof.speed / this.shafts[follower.actuator].ratio * follower.per / (2 * Math.PI);
+		}
+		return 0;
+	}
+
+	/** Whether the run moves a joint: a joint of the solver, or one that follows an actuator. */
+	moves(joint: string): boolean {
+		return this.dofs.has(joint) || this.followers.has(joint);
+	}
+
+	/** An actuator's shaft, by its place: its angle from the start in radians and its speed in radians a second. */
+	shaft(actuator: number): { readonly angle: number; readonly speed: number } {
+		const shaft = this.shafts[actuator];
+		return { angle: shaft.dof.coordinate / shaft.ratio, speed: shaft.dof.speed / shaft.ratio };
+	}
+
+	/** The torque on an actuator's shaft in the next step, in N·m. */
+	torque(actuator: number, torque: number): void {
+		this.shafts[actuator].torque = torque;
+	}
+
+	/** The motor of an actuator's shaft from the next step on, in the shaft's units, or nothing for a shaft that turns free. */
+	motor(actuator: number, motor: BaseHalfWorldShaftMotor | undefined): void {
+		this.shafts[actuator].motor = motor;
+	}
+
+	/** The joint an actuator turns, and whether it stands at an end of its range now, and which. */
+	endOf(actuator: number): number | undefined {
+		const dof = this.shafts[actuator].dof;
+		const range = this.world.ranges?.get(dof.name);
+		if (!range) {
+			return undefined;
+		}
+		const value = this.value(dof.name), near = (range[1] - range[0]) * AT_END;
+		return Math.abs(value - range[0]) <= near ? range[0] : Math.abs(value - range[1]) <= near ? range[1] : undefined;
+	}
+
+	/** The objects an actuator's joint moves that touch other bodies now, each with what it touches. */
+	touchingOf(actuator: number): readonly (readonly [string, string])[] {
+		const body = this.shafts[actuator].dof.body;
+		const objects = new Set(this.bodies.find(each => each.id === body)?.objects ?? []);
+		return this.touches().filter(touch => objects.has(touch.a) !== objects.has(touch.b) && (objects.has(touch.a) || objects.has(touch.b)) && touch.force > 0)
+			.map(touch => objects.has(touch.a) ? [touch.a, touch.b] as const : [touch.b, touch.a] as const);
+	}
+
+	/** A hand holds a joint that no actuator drives at a value, within its range, from the next step on (docs/specs/world-running.md, "The runner"). Answers whether it is a joint a hand may set. */
+	hold(joint: string, to: number): boolean {
+		const range = this.world.ranges?.get(joint);
+		const value = range ? Math.min(range[1], Math.max(range[0], to)) : to;
+		const dof = this.dofs.get(joint);
+		if (dof) {
+			if (dof.actuator !== undefined) {
+				return false;
+			}
+			dof.held = value;
+			return true;
+		}
+		if (this.followers.has(joint) || !this.values.has(joint)) {
+			return false;
+		}
+		// A joint the physics holds no body for stands where it is set.
+		this.values.set(joint, value);
+		return true;
+	}
+
+	// --- the step
+
+	/** One step of the physics: each actuator's torque and motor, the belts' friction, the placed bodies, then the solver; and the joints taken. */
+	step(): void {
+		const dt = BASEHALF_WORLD_PHYSICS_STEP;
+		// The motors of the joints: an actuator's, a hand's, or a joint's friction.
+		for (const dof of this.dofs.values()) {
+			if (dof.actuator !== undefined) {
+				continue;
+			}
+			if (dof.held !== undefined) {
+				const target = (dof.held - this.startOf(dof.name)) * dof.rate;
+				const inertia = this.inertiaAt(dof);
+				const omega = 2 * Math.PI * HAND_HERTZ;
+				this.solver.motor(dof.joint, { position: target, speed: 0, stiffness: inertia * omega * omega, damping: 2 * inertia * omega, most: 1e6 });
+			} else {
+				this.solver.motor(dof.joint, { position: 0, speed: 0, stiffness: 0, damping: dof.friction > 0 ? 1e6 : 0, most: dof.friction });
+			}
+		}
+		for (const shaft of this.shafts) {
+			const dof = shaft.dof;
+			const motor = shaft.motor;
+			const ratio = shaft.ratio;
+			if (motor) {
+				this.solver.motor(dof.joint, { position: motor.position * ratio, speed: motor.speed * ratio, stiffness: motor.stiffness / (ratio * ratio), damping: motor.damping / (ratio * ratio), most: Math.abs(motor.most / ratio) });
+			} else {
+				this.solver.motor(dof.joint, { position: 0, speed: 0, stiffness: 0, damping: 0, most: 0 });
+			}
+			// A torque on the shaft, and the belts' load from the step before, as a force of its joint.
+			const load = this.beltLoads.get(this.shafts.indexOf(shaft)) ?? 0;
+			const force = (shaft.torque + load) / ratio;
+			if (force !== 0) {
+				this.pushJoint(dof, force);
+			}
+		}
+		// Each belt carries what lies on it toward its surface's speed, at most its friction times the force it presses with.
+		this.beltLoads.clear();
+		for (const contact of this.lastContacts) {
+			const beltA = this.belts.find(belt => belt.shapes.has(contact.a)), beltB = this.belts.find(belt => belt.shapes.has(contact.b));
+			const belt = beltA ?? beltB;
+			if (!belt || (beltA && beltB) || !(contact.force > 0)) {
+				continue;
+			}
+			const other = beltA ? contact.b : contact.a;
+			const object = this.objectOfShape[other];
+			const body = object !== undefined ? this.bodyOfObject.get(object) : undefined;
+			if (!body || (body.role !== 'free' && body.role !== 'jointed')) {
+				continue;
+			}
+			const surface = scaled(belt.along, this.speed(belt.joint) * MM);
+			const point = contact.point;
+			if (!Number.isFinite(point[0])) {
+				continue;
+			}
+			const velocity = this.solver.velocityAt(body.id, point);
+			const relative = minus(velocity, surface);
+			const normal = contact.normal;
+			const tangential = minus(relative, scaled(normal, dot(relative, normal)));
+			const slip = Math.hypot(tangential[0], tangential[1], tangential[2]);
+			const objectFriction = this.world.objects.find(each => each.name === object)?.friction ?? BASEHALF_WORLD_FRICTION;
+			const mu = (belt.friction + objectFriction) / 2;
+			const most = mu * contact.force;
+			// The body as it stands: where its centre is, and its inertia turned with it, by which a push at the patch moves the patch.
+			const pose = this.solver.pose(body.id);
+			const turnNow = matrixOfPose([0, 0, 0], pose.turn);
+			const centre = scaled(apply(matrixOfPose(pose.at, pose.turn), body.centre), MM);
+			const reach = minus(point, centre);
+			const inverseInertia = (axis: BaseHalfWorldVec3) => {
+				// axis · I^-1 · axis, with I's principal axes turned as the body is.
+				const principal = matrixOfPose([0, 0, 0], body.axes);
+				let sum = 0;
+				for (let k = 0; k < 3; k++) {
+					const direction = turnBy(turnNow, [principal[k], principal[4 + k], principal[8 + k]]);
+					const along = dot(direction, axis);
+					sum += along * along / Math.max(body.moments[k], 1e-12);
+				}
+				return sum;
+			};
+			let force: [number, number, number] = [0, 0, 0];
+			if (slip > 0) {
+				// So much as stops the patch's slip in a step, by the mass the patch has, at most the friction of what presses.
+				const way = scaled(tangential, 1 / slip);
+				const lever = cross(reach, way);
+				const share = 1 / (1 / body.mass + inverseInertia(lever));
+				const size = Math.min(most, share * slip / dt);
+				force = scaled(way, -size);
+			}
+			// And the patch's turn about its line, held by the friction over the patch's reach.
+			const spin = dot(this.solver.velocity(body.id).angular, normal);
+			let torque: [number, number, number] | undefined;
+			if (spin !== 0 && contact.spread > 0) {
+				const inertia = 1 / Math.max(inverseInertia(normal), 1e-12);
+				const size = Math.min(most * contact.spread, inertia * Math.abs(spin) / dt);
+				torque = scaled(normal, -Math.sign(spin) * size);
+			}
+			if (slip > 0 || torque) {
+				this.solver.push(body.id, force, point, torque);
+			}
+			// The force that carries the body is the belt's load, against its travel: felt at its actuator's shaft.
+			const follower = this.followers.get(belt.joint);
+			const actuator = follower?.actuator ?? this.dofs.get(belt.joint)?.actuator;
+			if (actuator !== undefined) {
+				const per = follower?.per ?? this.shafts[actuator].drives.find(drive => drive.joint === belt.joint)!.per;
+				const along = -dot(force, belt.along);
+				this.beltLoads.set(actuator, (this.beltLoads.get(actuator) ?? 0) + along * per * MM / (2 * Math.PI));
+			}
+		}
+		// The placed bodies stand where their placements put them at the joints' values at the end of the step.
+		const ahead = new Map(this.values);
+		for (const [name, value] of this.values) {
+			if (this.moves(name)) {
+				ahead.set(name, value + this.speed(name) * dt);
+			}
+		}
+		for (const body of this.placedBodies) {
+			const move = then(inverse(body.placed!.start), baseHalfWorldWrittenPlaceMatrix(body.placed!.placement, baseHalfWorldValueAt(this.world, ahead)));
+			const pose = poseOfMatrix(move);
+			this.solver.place(body.id, pose);
+			this.placedMoves.set(body.id, move);
+		}
+		this.solver.step();
+		for (const shaft of this.shafts) {
+			shaft.torque = 0;
+		}
+		this.lastContacts = this.solver.contacts();
+		this.cachedTouches = undefined;
+		for (const body of this.bodies) {
+			if (body.role !== 'fixed') {
+				this.poses.set(body.id, this.solver.pose(body.id));
+			}
+		}
+		// The joints from the bodies: a slide's move along its axis, a hinge's turn about it taken past a turn, a rotor's slide.
+		for (const dof of this.dofs.values()) {
+			const before = dof.coordinate;
+			dof.coordinate = this.coordinateOf(dof);
+			dof.speed = (dof.coordinate - before) / dt;
+			this.values.set(dof.name, this.startOf(dof.name) + dof.coordinate / dof.rate);
+		}
+		for (const follower of this.followers.values()) {
+			const angle = this.shaft(follower.actuator).angle;
+			this.values.set(follower.name, this.startOf(follower.name) + follower.per * angle / (2 * Math.PI));
+		}
+		// The placed bodies where their placements put them at the joints' values now: the solver took each through the step toward
+		// where the joints were bound at its start, which a joint that stopped in the step is not at.
+		if (this.placedBodies.length > 0) {
+			const now = baseHalfWorldValueAt(this.world, this.values);
+			for (const body of this.placedBodies) {
+				const move = then(inverse(body.placed!.start), baseHalfWorldWrittenPlaceMatrix(body.placed!.placement, now));
+				this.placedMoves.set(body.id, move);
+			}
+		}
+	}
+
+	private startOf(joint: string): number {
+		return this.world.parameters.get(joint) ?? 0;
+	}
+
+	/** A joint's coordinate in the solver now, from where its bodies stand. */
+	private coordinateOf(dof: IDof): number {
+		const body = this.solver.pose(dof.body);
+		const parent = dof.from === undefined ? undefined : this.solver.pose(dof.from);
+		if (dof.kind === 'rotor') {
+			return body.at[0];
+		}
+		if (dof.kind === 'slide') {
+			// parent^-1 · body: how the body moved in the frame its parent had at the start, along the axis it had then.
+			const move = parent ? multiplyMatrices(inverse(matrixOfPose(parent.at, parent.turn)), matrixOfPose(body.at, body.turn)) : matrixOfPose(body.at, body.turn);
+			return dot([move[3], move[7], move[11]], dof.axis) * MM;
+		}
+		// A hinge's turn: the body's turn against its parent's, about the axis as the parent stands now, taken past a turn.
+		const axis = parent ? turnBy(matrixOfPose([0, 0, 0], parent.turn), dof.axis) : dof.axis;
+		const angle = angleBetween(parent ? parent.turn : [0, 0, 0, 1], body.turn, axis);
+		let change = angle - dof.lastAngle;
+		if (change > Math.PI) {
+			change -= 2 * Math.PI;
+		} else if (change < -Math.PI) {
+			change += 2 * Math.PI;
+		}
+		dof.lastAngle = angle;
+		return dof.coordinate + change;
+	}
+
+	/** The inertia a joint's body has along its own coordinate, as its solver's mass or its moment about its axis would be, at the least a gram's. */
+	/** What a joint moves, as its coordinate has it: the moment of its body about a hinge, its own about its centre and its mass's at its reach, or its mass along a slide. */
+	private inertiaAt(dof: IDof): number {
+		const body = this.bodies.find(each => each.id === dof.body);
+		const mass = body?.mass ?? LINK_LEAST;
+		if (dof.kind === 'hinge') {
+			const reach = Math.hypot(...cross(minus(body?.centre ?? dof.point, dof.point), dof.axis)) * MM;
+			let own = 0;
+			if (body) {
+				// Its principal moments, each by the square of its axis's share of the hinge's.
+				const frame = matrixOfPose([0, 0, 0], body.axes);
+				for (let index = 0; index < 3; index++) {
+					const along = frame[index] * dof.axis[0] + frame[4 + index] * dof.axis[1] + frame[8 + index] * dof.axis[2];
+					own += body.moments[index] * along * along;
+				}
+			}
+			return Math.max(own + mass * reach * reach, 1e-9);
+		}
+		return Math.max(mass, 1e-6);
+	}
+
+	/** The inertia an actuator's shaft turns, in kg·m^2: its rotor's, and what its joint moves, as the shaft has them. */
+	shaftInertia(actuator: number): number {
+		let inertia = this.shaftInertias.get(actuator);
+		if (inertia === undefined) {
+			const shaft = this.shafts[actuator];
+			inertia = shaft.dof.kind === 'rotor' ? Math.max(shaft.actuator.rotor, 1e-9) : this.inertiaAt(shaft.dof) * shaft.ratio * shaft.ratio;
+			this.shaftInertias.set(actuator, inertia);
+		}
+		return inertia;
+	}
+
+	/** A force of a joint's own coordinate: along a slide or about a hinge, on its body and back on the one it hangs from. */
+	private pushJoint(dof: IDof, force: number): void {
+		if (dof.kind === 'rotor') {
+			this.solver.push(dof.body, [force, 0, 0], undefined, undefined);
+			return;
+		}
+		// The axis as the body it hangs from stands now.
+		const parent = dof.from === undefined ? undefined : this.solver.pose(dof.from);
+		const axis = parent ? turnBy(matrixOfPose([0, 0, 0], parent.turn), dof.axis) : dof.axis;
+		if (dof.kind === 'slide') {
+			this.solver.push(dof.body, scaled(axis, force), undefined, undefined);
+			if (dof.from !== undefined) {
+				this.solver.push(dof.from, scaled(axis, -force), undefined, undefined);
+			}
+		} else {
+			this.solver.push(dof.body, [0, 0, 0], undefined, scaled(axis, force));
+			if (dof.from !== undefined) {
+				this.solver.push(dof.from, [0, 0, 0], undefined, scaled(axis, -force));
+			}
+		}
+	}
+
+	// --- the bodies
+
+	private cachedTouches: IBaseHalfWorldPhysicsTouch[] | undefined;
+
+	/** The objects that touch after the last step, each pair once, in the order of the shapes. */
+	touches(): readonly IBaseHalfWorldPhysicsTouch[] {
+		if (this.cachedTouches) {
+			return this.cachedTouches;
+		}
+		const touches: IBaseHalfWorldPhysicsTouch[] = [];
+		for (const contact of this.lastContacts) {
+			const a = this.objectOfShape[contact.a], b = this.objectOfShape[contact.b];
+			if (a === undefined || b === undefined || a === b) {
+				continue;
+			}
+			touches.push({ a, b, force: contact.force, normal: contact.normal, point: scaled(contact.point, 1 / MM), depth: contact.depth / MM });
+		}
+		this.cachedTouches = touches;
+		return touches;
+	}
+
+	/** How an object moved from where it stood at the start, as a turn and a move in millimetres: the identity for one that stands. */
+	move(object: string): BaseHalfWorldPhysicsMatrix {
+		const body = this.bodyOfObject.get(object);
+		if (body && body.role !== 'fixed') {
+			const placed = this.placedMoves.get(body.id);
+			if (placed) {
+				return placed;
+			}
+			const pose = this.poses.get(body.id)!;
+			return matrixOfPose(pose.at, pose.turn);
+		}
+		const ghost = this.ghosts.find(each => each.object === object);
+		if (ghost) {
+			return then(inverse(ghost.start), baseHalfWorldWrittenPlaceMatrix(ghost.placement, baseHalfWorldValueAt(this.world, this.values)));
+		}
+		return IDENTITY;
+	}
+
+	/** Where an object stood at the start: its placement then. */
+	startOfObject(object: string): BaseHalfWorldPhysicsMatrix {
+		return this.starts.get(object) ?? IDENTITY;
+	}
+
+	/** Where an object's point is now, the point in the object's own coordinates, in the world's millimetres. */
+	pointOf(object: string, point: BaseHalfWorldVec3): [number, number, number] {
+		return apply(this.move(object), apply(this.startOfObject(object), point));
+	}
+
+	/** An object's turn now, the matrix of its own coordinates in the world: by which a direction of its own is turned. */
+	turnOfObject(object: string): BaseHalfWorldPhysicsMatrix {
+		return then(this.startOfObject(object), this.move(object));
+	}
+
+	/** The velocity of an object's body: its linear velocity at a point of the world, in millimetres a second, and its turn rate in radians a second. */
+	velocityOf(object: string, at: BaseHalfWorldVec3): { readonly linear: BaseHalfWorldVec3; readonly angular: BaseHalfWorldVec3 } {
+		const body = this.bodyOfObject.get(object);
+		if (!body || body.role === 'fixed') {
+			return { linear: [0, 0, 0], angular: [0, 0, 0] };
+		}
+		const linear = this.solver.velocityAt(body.id, scaled(at, MM));
+		return { linear: scaled(linear, 1 / MM), angular: this.solver.velocity(body.id).angular };
+	}
+
+	/** The pull of gravity, in millimetres per second squared. */
+	get gravityOfWorld(): BaseHalfWorldVec3 {
+		return this.gravity;
+	}
+
+	/**
+	 * Where a ray from a point of the world along a direction first meets a
+	 * body other than the object's own, within `most` millimetres: its
+	 * distance, and the object it meets. It passes the shapes of the object's
+	 * body where that moves, and the object's own shapes where it stands,
+	 * since every object that stands is a shape of the one ground.
+	 */
+	ray(object: string, from: BaseHalfWorldVec3, toward: BaseHalfWorldVec3, most: number): { readonly distance: number; readonly object: string } | undefined {
+		const body = this.bodyOfObject.get(object);
+		const passes = !body ? [] : body.role === 'fixed' ? body.shapes.filter(shape => this.objectOfShape[shape] === object) : body.shapes;
+		const hit = this.solver.ray(scaled(from, MM), unit(toward), most * MM, passes);
+		const met = hit ? this.objectOfShape[hit.shape] : undefined;
+		return hit && met !== undefined ? { distance: hit.distance / MM, object: met } : undefined;
+	}
+
+	/** The mass of an object's body in kilograms, or nothing for one that does not move. */
+	massOf(object: string): number | undefined {
+		const body = this.bodyOfObject.get(object);
+		return body && body.role !== 'fixed' && body.role !== 'placed' ? body.mass : undefined;
+	}
+
+	/** The state of the solver as bytes. */
+	snapshot(): Uint8Array {
+		return this.solver.snapshot();
+	}
+
+	dispose(): void {
+		this.solver.dispose();
+	}
+}
+
+/** `b` first, then `a`: the product a · b of two moves. */
+function multiplyMatrices(a: BaseHalfWorldPhysicsMatrix, b: BaseHalfWorldPhysicsMatrix): number[] {
+	return then(b, a);
+}
+
+/** The worked-out value of a number as its file writes it, for a placement. */
+export type BaseHalfWorldPhysicsValue = (written: BaseHalfWorldWritten) => number;

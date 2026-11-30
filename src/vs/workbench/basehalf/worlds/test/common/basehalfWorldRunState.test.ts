@@ -45,7 +45,7 @@ suite('BaseHalf worlds: what the view holds of a run of its world (D184)', () =>
 			{ name: 'startButton', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [10, 10, 4] }] },
 			{ name: 'pcb', board: 'boards/conveyor.board.json' }
 		],
-		drives: [{ part: 'pcb.J2', joint: 'belt', per: 40 }, { part: 'pcb.J2', joint: 'travel', per: 40, slips: true }],
+		drives: [{ part: 'pcb.J2', joint: 'belt', per: 40 }, { part: 'pcb.J2', joint: 'travel', per: 40 }],
 		senses: [{ part: 'pcb.J4', closed: 'travel >= 290' }],
 		controls: [{ object: 'startButton', part: 'pcb.J3' }]
 	};
@@ -63,8 +63,10 @@ suite('BaseHalf worlds: what the view holds of a run of its world (D184)', () =>
 			baseHalfWorldRunnable(still, '/w/a.world.json', new Map([['/w/plain.board.json', '{ "board": 1, "parts": [] }']])),
 			baseHalfWorldRunnable(still, '/w/a.world.json', new Map([['/w/plain.board.json', chipBoard]]))?.length,
 			baseHalfWorldRunnable(conveyor, '/w/conveyor.world.json', undefined)?.[0].text,
-			baseHalfWorldRunnable(world({ world: 1, objects: [{ name: 'box', steps: [{ name: 'b', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }] }), '/w/b.world.json', undefined)
-		], [undefined, 1, undefined, undefined]);
+			baseHalfWorldRunnable(world({ world: 1, objects: [{ name: 'box', steps: [{ name: 'b', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }] }), '/w/b.world.json', undefined),
+			// A part that lies loose runs under physics with no board (D193).
+			baseHalfWorldRunnable(world({ world: 1, objects: [{ name: 'box', moves: 'free', steps: [{ name: 'b', do: 'box', from: [0, 0, 0], to: [1, 1, 1] }] }] }), '/w/b.world.json', undefined)
+		], [undefined, 1, undefined, undefined, []]);
 		assert.deepStrictEqual([[...baseHalfWorldDrivenJoints(conveyor)], [...baseHalfWorldControls(conveyor)]], [['belt', 'travel'], [['startButton', 'pcb.J3']]]);
 	});
 

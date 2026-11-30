@@ -6,22 +6,33 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { IBaseHalfWorldPhysicsEngine } from '../../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { readBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldReader.js';
+import { loadBaseHalfWorldPhysics } from '../../../basehalfWorlds/node/basehalfWorldPhysicsLoader.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
 import { BaseHalfBoardChipMaker } from '../../common/basehalfBoardRun.js';
-import { runBaseHalfWorld, startBaseHalfWorldRun } from '../../common/basehalfWorldRun.js';
+import { IBaseHalfWorldRunBoard, IBaseHalfWorldRunRequest, runBaseHalfWorld as runWorld, startBaseHalfWorldRun as startRun } from '../../common/basehalfWorldRun.js';
 import { readBaseHalfWorldRunBoard } from '../../common/basehalfWorldRunBoards.js';
-import { testFootprints } from './basehalfBoardTestFootprints.js';
-import { circuitOf, playedChip } from './basehalfBoardTestPlayed.js';
+import { testFootprints } from '../common/basehalfBoardTestFootprints.js';
+import { circuitOf, playedChip } from '../common/basehalfBoardTestPlayed.js';
 
 /**
  * A world's controls that latch, a button closed at rest, power over time in
  * a world, and what a world's run said nothing of before
  * (docs/specs/world-running.md, criteria 27 to 30, D187), the board's chip
- * played by a script.
+ * played by a script, its run under physics (D193).
  */
-suite('BaseHalf boards: a key that latches powers a world\'s board, and what its run says (D187)', () => {
+suite('BaseHalf boards: a key that latches powers a world\'s board, and what its run says (D187, D193)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	this.timeout(120000);
+
+	let engine: IBaseHalfWorldPhysicsEngine;
+	suiteSetup(async () => {
+		engine = await loadBaseHalfWorldPhysics();
+	});
+	/** The worlds here have no body that the run moves: their joints turn their actuators' rotors (D193). */
+	const runBaseHalfWorld = (world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, request: IBaseHalfWorldRunRequest) => runWorld(world, boards, makeChip, { engine, meshes: new Map() }, request);
+	const startBaseHalfWorldRun = (world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker) => startRun(world, boards, makeChip, { engine, meshes: new Map() });
 
 	const chip: BaseHalfBoardModel = { is: 'chip', chip: 'atmega328p', clock: 1_000_000, firmware: undefined };
 	const firmware = new Uint8Array(2);
@@ -94,11 +105,12 @@ suite('BaseHalf boards: a key that latches powers a world\'s board, and what its
 		]);
 		const pcb = report.boards['pcb'];
 		assert.deepStrictEqual([report.ok, report.findings, pcb.findings, pcb.chip?.powered], [true, [], [], [[0.1, 1], [1.5, 3]]]);
-		// The motor runs from the press of the start button, which the chip reads at its next millisecond, and coasts from the key's
+		// The motor runs from the press of the start button, which the chip reads at its next millisecond, 0.301 s, in the step of the physics
+		// from then, and coasts from the key's
 		// turning off: its winding's current ends, and it slows by its friction alone. After the key is turned on again it stands.
 		const belt = report.joints['belt'];
 		const moves = belt.moves as readonly { from: number; to: number }[];
-		assert.deepStrictEqual([moves.length, moves[0].from], [1, 0.302]);
+		assert.deepStrictEqual([moves.length, moves[0].from], [1, 0.301]);
 		assert.ok(moves[0].to > 1 && moves[0].to < 1.5, JSON.stringify(moves));
 		assert.deepStrictEqual(pcb.nets['IN1'], { rises: 1 });
 
@@ -108,6 +120,7 @@ suite('BaseHalf boards: a key that latches powers a world\'s board, and what its
 		assert.deepStrictEqual([runner.release('keySwitch'), [...runner.latched], runner.boards[0].runner.powered], [false, ['pcb.SW3'], true]);
 		runner.advance(0.01);
 		assert.deepStrictEqual([runner.press('pcb.SW3'), [...runner.latched], runner.boards[0].runner.powered], [true, [], false]);
+		runner.dispose();
 	});
 
 	test('a stop button that is closed at rest opens while it is pressed, which the chip reads and brakes at', () => {
@@ -141,9 +154,11 @@ suite('BaseHalf boards: a key that latches powers a world\'s board, and what its
 		});
 		const turning = world({ world: 1, parameters: { x: 0 }, objects: [{ name: 'pcb', board: 'axis.board.json' }], drives: [{ part: 'pcb.U2', joint: 'x', per: 8 }] });
 		const report = runBaseHalfWorld(turning, [{ object: 'pcb', circuit: board, firmware }], stepping, { for: 1, presses: [] });
-		// From its second step, where its speed is first known, to its last: its 0.5 A while it is enabled, and the supply's 0.5 A
-		// and the chip's 0.65 mA at 1 MHz and 5 V.
-		assert.deepStrictEqual((report.boards['pcb'].actuators!['U2'] as { steady: unknown }).steady, { from: 0.101, to: 0.599, rpm: 300, amps: 0.5, supplies: { J1: 0.501 } });
+		// From where its rotor's speed is first steady, a few milliseconds after its first step, to its last: its 0.5 A while it is enabled,
+		// and the supply's 0.5 A and the chip's 0.65 mA at 1 MHz and 5 V.
+		const { from, to, ...steady } = (report.boards['pcb'].actuators!['U2'] as { steady: { from: number; to: number } }).steady;
+		assert.deepStrictEqual(steady, { rpm: 300, amps: 0.5, supplies: { J1: 0.501 } });
+		assert.ok(from >= 0.101 && from <= 0.11 && to >= 0.599 && to <= 0.6, JSON.stringify([from, to]));
 	});
 
 	test('a board of a world is given another firmware by its object, which its microcontroller runs in place of its own; a board without one is refused it in words', () => {

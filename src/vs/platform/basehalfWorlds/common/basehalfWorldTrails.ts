@@ -30,10 +30,10 @@ const PIECE = 4096;
 const ON_THE_LINE = 1e-6;
 /** The layers a report gives, at most; beyond that it gives their count. */
 const LAYERS_MOST = 200;
-/** A layer is told by its height to a thousandth of the world's unit. */
-const HEIGHT = 1000;
-/** Two points of the way are at one height where their heights are this near, in the world's unit, the first of a part of the way at one height and every point of it: a millionth (D190). */
-const ONE_HEIGHT = 1e-6;
+/** A layer is told by its height to a hundredth of the world's unit: a rotor rings about the height its steps put it at by some micrometres (D193). */
+const HEIGHT = 100;
+/** Two points of the way are at one height where their heights are this near, in the world's unit, the first of a part of the way at one height and every point of it: 5 micrometres, which a rotor rings by (D190, D193). */
+const ONE_HEIGHT = 0.005;
 
 /**
  * Where a placement written in a file puts a point, with each number worked
@@ -189,7 +189,7 @@ function keptAt(points: readonly BaseHalfWorldVec3[], within: number, carried = 
 	}
 	const keep = new Uint8Array(points.length);
 	keep[0] = keep[points.length - 1] = 1;
-	// The parts of the way at one height: each from its first point, as near to it in height as a millionth. The last part
+	// The parts of the way at one height: each from its first point, as near to it in height as 5 micrometres. The last part
 	// ends at the last point, which is kept; its first is kept where it is long enough, or where it may go on after.
 	let first = 0, way = carried;
 	for (let index = 1; index < points.length; index++) {

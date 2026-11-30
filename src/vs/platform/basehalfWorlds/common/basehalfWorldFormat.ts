@@ -216,6 +216,27 @@ export interface IBaseHalfWorldObject {
 	readonly board: string | undefined;
 	/** The fastener that this object is, by its standard, or nothing. */
 	readonly fastener?: BaseHalfWorldFastener;
+	/**
+	 * Where the object stands as its file writes it, for an object whose `at`,
+	 * `rotate`, or `turn` has an expression: what a run works out again at the
+	 * joints' values (docs/specs/world-physics.md, "Joints"). Nothing for an
+	 * object whose placement is numbers alone.
+	 */
+	readonly placement?: IBaseHalfWorldWrittenPlacement;
+	/** How it moves in a run where its placement does not say it (docs/specs/world-physics.md, "Bodies"): free, or placed. */
+	readonly moves?: 'free' | 'placed';
+	/** What it weighs, in grams, in place of what its density gives. */
+	readonly mass?: number;
+	/** The coefficient of friction of its surface. */
+	readonly friction?: number;
+	/** The share of its speed it keeps along the line of an impact. */
+	readonly bounce?: number;
+	/** `false` for an object that touches nothing in a run and has no mass there. */
+	readonly collides?: false;
+	/** The object it hangs from by its joints, where they alone do not say it. */
+	readonly on?: string;
+	/** A belt: its surface moves along `along`, in its own coordinates, as the joint moves (docs/specs/world-physics.md, "A belt"). */
+	readonly surface?: { readonly joint: string; readonly along: BaseHalfWorldVec3 };
 }
 
 /** A turn about the line through `at` along `axis` (of length 1) by `angle` degrees. */
@@ -268,6 +289,10 @@ export interface IBaseHalfWorld {
 	 * set from outside.
 	 */
 	readonly expressions?: ReadonlyMap<string, string>;
+	/** The pull of gravity in a run, in millimetres per second squared, where the file gives it (docs/specs/world-physics.md, "Units and the step"). */
+	readonly gravity?: BaseHalfWorldVec3;
+	/** The friction of each joint that has one: newtons of a slide, newton-metres of a hinge (docs/specs/world-physics.md, "Joints"). */
+	readonly frictions?: ReadonlyMap<string, number>;
 }
 
 /** A part of a board the world holds, as a drive, a sense, and a control name it: the board's object and the part's name. */
@@ -287,14 +312,22 @@ interface IBaseHalfWorldRunEntry {
 
 /**
  * A drive (docs/specs/world-running.md, "Drives"): an actuator of a board
- * moves a joint by `per` of the joint's unit for each turn it turns
- * forward. A drive that `slips` leaves its actuator free at the joint's ends.
+ * turns a joint by `per` of the joint's unit for each turn of its shaft,
+ * through the transmission the drive is (docs/specs/world-physics.md,
+ * "Actuators").
  */
 export interface IBaseHalfWorldDrive extends IBaseHalfWorldRunEntry {
 	readonly part: IBaseHalfWorldBoardPart;
 	readonly joint: string;
 	readonly per: number;
-	readonly slips: boolean;
+}
+
+/** What every sense may give of the sensor it is (docs/specs/world-physics.md, "Senses"): the time between two readings, the time a reading takes to come out, its noise, and its bias, each in seconds or in the unit of its reading. */
+interface IBaseHalfWorldSenseFigures {
+	readonly every?: number;
+	readonly delay?: number;
+	readonly noise?: number;
+	readonly bias?: number;
 }
 
 /**
@@ -303,12 +336,35 @@ export interface IBaseHalfWorldDrive extends IBaseHalfWorldRunEntry {
  * expression puts it, or an encoder turned by as many cycles as an
  * expression says.
  */
-export interface IBaseHalfWorldSense extends IBaseHalfWorldRunEntry {
+export interface IBaseHalfWorldExpressionSense extends IBaseHalfWorldRunEntry, IBaseHalfWorldSenseFigures {
 	readonly part: IBaseHalfWorldBoardPart;
 	readonly is: 'closed' | 'wiper' | 'cycles';
 	/** The condition or the expression, as the file writes it. */
 	readonly text: string;
 }
+
+/**
+ * A sense of bodies (docs/specs/world-physics.md, "Senses"): a button closed
+ * while bodies press on an object, or a potentiometer's wiper set to where a
+ * reading of an accelerometer, a gyroscope, a distance, or a force on an
+ * object lies in its range.
+ */
+export interface IBaseHalfWorldBodySense extends IBaseHalfWorldRunEntry, IBaseHalfWorldSenseFigures {
+	readonly part: IBaseHalfWorldBoardPart;
+	readonly is: 'touch' | 'accelerometer' | 'gyroscope' | 'distance' | 'force';
+	/** The object it reads. */
+	readonly object: string;
+	/** Of a touch: the objects that press it, or nothing for any; and the force it closes at, in newtons. */
+	readonly by?: readonly string[];
+	readonly force?: number;
+	/** The point of the object it reads at, and the axis it reads along, in the object's own coordinates; a distance's way out. */
+	readonly at: BaseHalfWorldVec3;
+	readonly axis: BaseHalfWorldVec3;
+	/** The reading at the wiper's 0 and at its 1. */
+	readonly range: readonly [number, number];
+}
+
+export type IBaseHalfWorldSense = IBaseHalfWorldExpressionSense | IBaseHalfWorldBodySense;
 
 /** A control (docs/specs/world-running.md, "Controls"): an object of the world that presses a button of a board while it is held. */
 export interface IBaseHalfWorldControl extends IBaseHalfWorldRunEntry {

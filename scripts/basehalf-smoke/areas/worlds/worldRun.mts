@@ -324,11 +324,12 @@ const CONVEYOR_WORLD = `{
 			{ "name": "post", "do": "box", "from": [-14, -6, 8], "to": [-6, 6, 12], "copies": [[336, 0, 0]] }
 		] },
 		{ "name": "bed", "color": "#2b2f36", "steps": [{ "name": "belt", "do": "box", "from": [-2, -35, 24], "to": [322, 35, 28] }] },
-		{ "name": "rollerIn", "color": "#c8ccd2", "turn": { "around": "y", "at": [-10, 0, 20], "angle": "roller" }, "steps": [
+		// The rollers turn touching nothing in a run: the belt runs over them, and the parcel rides the belt's own joint (D193).
+		{ "name": "rollerIn", "color": "#c8ccd2", "collides": false, "turn": { "around": "y", "at": [-10, 0, 20], "angle": "roller" }, "steps": [
 			{ "name": "drum", "do": "cylinder", "from": [-10, -36, 20], "to": [-10, 36, 20], "radius": 8 },
 			{ "name": "spoke", "do": "box", "from": [-11, -37, 13], "to": [-9, -36, 27] }
 		] },
-		{ "name": "rollerOut", "color": "#c8ccd2", "turn": { "around": "y", "at": [330, 0, 20], "angle": "roller" }, "steps": [
+		{ "name": "rollerOut", "color": "#c8ccd2", "collides": false, "turn": { "around": "y", "at": [330, 0, 20], "angle": "roller" }, "steps": [
 			{ "name": "drum", "do": "cylinder", "from": [330, -36, 20], "to": [330, 36, 20], "radius": 8 },
 			{ "name": "spoke", "do": "box", "from": [329, -37, 13], "to": [331, -36, 27] }
 		] },
@@ -341,7 +342,7 @@ const CONVEYOR_WORLD = `{
 		{ "name": "doneLamp", "color": "#e8a33d", "steps": [{ "name": "lens", "do": "cylinder", "from": [-65, -42, 30], "to": [-65, -42, 33], "radius": 4 }] },
 		{ "name": "pcb", "board": "conveyor.board.json", "at": [-80, 30, 0] }
 	],
-	"drives": [{ "part": "pcb.J2", "joint": "belt", "per": 40 }, { "part": "pcb.J2", "joint": "travel", "per": 40, "slips": true }],
+	"drives": [{ "part": "pcb.J2", "joint": "belt", "per": 40 }, { "part": "pcb.J2", "joint": "travel", "per": 40 }],
 	"senses": [{ "part": "pcb.J4", "closed": "travel >= 290" }],
 	"controls": [{ "object": "startButton", "part": "pcb.J3" }],
 	"lights": [{ "object": "runLamp", "part": "pcb.D2" }, { "object": "doneLamp", "part": "pcb.D1" }]

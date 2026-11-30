@@ -9,7 +9,9 @@ import { BaseHalfBoardChipMaker } from '../../../../../platform/basehalfBoards/c
 import { startBaseHalfWorldRun } from '../../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
 import { IBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { IBaseHalfWorldPhysicsEngine } from '../../../../../platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
+import { loadBaseHalfWorldPhysics } from '../../../../../platform/basehalfWorlds/node/basehalfWorldPhysicsLoader.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import { playedChip } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestPlayed.js';
 import { BASEHALF_WORLD_RUN_FRAME_MS, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFrameData } from '../../../worlds/common/basehalfWorldRunData.js';
@@ -28,8 +30,16 @@ import { BaseHalfWorldRuns, IBaseHalfWorldRunsHost } from '../../common/basehalf
  * time: the machine runs the board four times as fast as it is. A printer's
  * board heats a body and steps a nozzle that leaves a trail (D189).
  */
-suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', () => {
+suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189, D193)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	this.timeout(120000);
+
+	/** The solver of the physics, loaded once, as the worker loads it for the first world that runs (D193). */
+	let engine: IBaseHalfWorldPhysicsEngine;
+	suiteSetup(async () => {
+		engine = await loadBaseHalfWorldPhysics();
+	});
+	const physics = () => Promise.resolve(engine);
 
 	class Machine implements IBaseHalfWorldRunsHost {
 		time = 0;
@@ -136,7 +146,7 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 			{ name: 'pcb', board: 'conveyor.board.json' },
 			{ name: 'startButton', steps: [{ name: 'cap', do: 'box', from: [0, 0, 0], to: [10, 10, 4] }] }
 		],
-		drives: [{ part: 'pcb.J2', joint: 'belt', per: 40 }, { part: 'pcb.J2', joint: 'travel', per: 40, slips: true }],
+		drives: [{ part: 'pcb.J2', joint: 'belt', per: 40 }, { part: 'pcb.J2', joint: 'travel', per: 40 }],
 		senses: [{ part: 'pcb.J4', closed: 'travel >= 290' }],
 		controls: [{ object: 'startButton', part: 'pcb.J3' }]
 	};
@@ -193,16 +203,17 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		};
 	}
 
-	function start(json: object = WORLD, boards: readonly IBaseHalfWorldRunBoardFiles[] = [{ object: 'pcb', file: 'conveyor.board.json', text: BOARD, firmware: new Uint8Array(4) }]) {
+	/** A run of the world in the worker, begun once the physics is there; its objects have no bodies here, so its joints turn its motor's rotor. */
+	async function start(json: object = WORLD, boards: readonly IBaseHalfWorldRunBoardFiles[] = [{ object: 'pcb', file: 'conveyor.board.json', text: BOARD, firmware: new Uint8Array(4) }]) {
 		const machine = new Machine();
 		const received: number[][] = [];
-		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(conveyorChip(received)));
-		runs.start({ type: 'basehalf.board.world.run', id: 3, files: { world: world(json), boards } });
+		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(conveyorChip(received)), physics);
+		await runs.start({ type: 'basehalf.board.world.run', id: 3, files: { world: world(json), boards, meshes: [] } });
 		return { machine, runs, received };
 	}
 
-	test('a run begins and says its boards, the joints a drive moves, and its numbers; its time follows real time in slices', () => {
-		const { machine, runs } = start();
+	test('a run begins and says its boards, the joints a drive moves, and its numbers; its time follows real time in slices', async () => {
+		const { machine, runs } = await start();
 		assert.deepStrictEqual([machine.told.map(told => told.reply), runs.count], [[{
 			type: 'basehalf.board.world.started', id: 3,
 			boards: [{ object: 'pcb', chip: { part: 'U1', is: 'atmega328p', clock: 1000 }, powered: true, lights: ['D1'] }],
@@ -210,7 +221,9 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 			numbers: [{ of: 'pcb.J4', kind: 'closed', value: 0 }, { of: 'belt', kind: 'joint', value: 0 }, { of: 'pcb.J2', kind: 'rpm', value: 0 }],
 			findings: [],
 			bodies: [],
-			air: 25
+			air: 25,
+			// Its objects have no bodies here: no body moves (D193).
+			moving: []
 		}], 1]);
 		machine.pass(1000);
 		const frames = machine.frames;
@@ -231,8 +244,8 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		assert.strictEqual(machine.told.length, told);
 	});
 
-	test('a press of the control moves the belt and the parcel, told at most 60 times a second, until the end switch closes and the firmware brakes', () => {
-		const { machine, runs } = start();
+	test('a press of the control moves the belt and the parcel, told at most 60 times a second, until the end switch closes and the firmware brakes', async () => {
+		const { machine, runs } = await start();
 		machine.pass(100);
 		runs.press(3, 'startButton', true);
 		machine.pass(50);
@@ -241,8 +254,9 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		const frames = machine.frames;
 		const moving = frames.filter(told => told.frame.joints['travel'] !== undefined);
 		const gaps = moving.slice(1).map((told, index) => told.at - moving[index].at);
-		// The belt and the parcel are told together, each time they moved, and never more often than a frame of a world's run.
-		assert.ok(moving.length > 60 && moving.every(told => told.frame.joints['belt'] === told.frame.joints['travel']), String(moving.length));
+		// The belt and the parcel are told together, each time they moved, and never more often than a frame of a world's run: both follow
+		// the motor's shaft at 40 mm a turn.
+		assert.ok(moving.length > 60 && moving.every(told => Math.abs(told.frame.joints['belt'] - told.frame.joints['travel']) < 1e-6), String(moving.length));
 		assert.ok(Math.min(...gaps) >= BASEHALF_WORLD_RUN_FRAME_MS, String(Math.min(...gaps)));
 		// A world that has caught up rests until it is next looked at, so what moves is told about every frame of a world's run, not every other.
 		const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
@@ -263,7 +277,7 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		runs.stop(3);
 	});
 
-	test('a key that latches: its press in the window turns it on and its let-go leaves it so; the board behind it starts from its reset, and a second press turns it off (D187)', () => {
+	test('a key that latches: its press in the window turns it on and its let-go leaves it so; the board behind it starts from its reset, and a second press turns it off (D187)', async () => {
 		// A key in the line from the supply to the chip, as a control of the world that latches.
 		const keyed = BOARD
 			.replace('{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] }', '{ "name": "RAW", "pins": ["J1.VCC", "J5.1"] },\n{ "name": "5V", "pins": ["J5.2", "U1.VCC"] }')
@@ -273,7 +287,7 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 			objects: [...WORLD.objects, { name: 'keySwitch', steps: [{ name: 'barrel', do: 'box', from: [20, 0, 0], to: [30, 10, 4] }] }],
 			controls: [...WORLD.controls, { object: 'keySwitch', part: 'pcb.J5', latch: true }]
 		};
-		const { machine, runs } = start(json, [{ object: 'pcb', file: 'conveyor.board.json', text: keyed, firmware: new Uint8Array(4) }]);
+		const { machine, runs } = await start(json, [{ object: 'pcb', file: 'conveyor.board.json', text: keyed, firmware: new Uint8Array(4) }]);
 		// The board runs, though its chip has no power until the key is turned.
 		const started = machine.told[0].reply as Extract<BaseHalfBoardWorldRunReply, { type: 'basehalf.board.world.started' }>;
 		assert.deepStrictEqual(started.boards, [{ object: 'pcb', chip: { part: 'U1', is: 'atmega328p', clock: 1000 }, powered: true, lights: ['D1'] }]);
@@ -303,8 +317,8 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		runs.stop(3);
 	});
 
-	test('a release that the worker hears with its press lets the button go only when it was down for as long as it was held', () => {
-		const { machine, runs } = start();
+	test('a release that the worker hears with its press lets the button go only when it was down for as long as it was held', async () => {
+		const { machine, runs } = await start();
 		machine.pass(100);
 		// The window held the control for 200 ms, and the worker hears both at once: the belt runs for 200 ms of the run.
 		runs.press(3, 'startButton', true);
@@ -319,8 +333,8 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		assert.strictEqual(machine.timers.length, 0);
 	});
 
-	test('text reaches the port it is sent to, and what the board sends back is told by its board and its pin; a hand sets a joint no drive moves, which is never told', () => {
-		const { machine, runs, received } = start();
+	test('text reaches the port it is sent to, and what the board sends back is told by its board and its pin; a hand sets a joint no drive moves, which is never told', async () => {
+		const { machine, runs, received } = await start();
 		machine.pass(50);
 		runs.send(3, 'pcb', 'go\n');
 		runs.send(3, 'pcb', 'G28\n', 'PD0');
@@ -379,15 +393,15 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 	};
 	const printerFiles: readonly IBaseHalfWorldRunBoardFiles[] = [{ object: 'pcb', file: 'printer.board.json', text: PRINTER_BOARD, firmware: new Uint8Array(4) }];
 	/**
-	 * The printer's firmware, played a call each microsecond: its heater on for
-	 * the first `heating` seconds; and a zigzag of so many legs, each twelve
-	 * sixteenths of y up or down while the extruder feeds and one of x on,
-	 * a step taking two calls: a corner every leg, 0.15 mm from the line of
-	 * its neighbours, which the path keeps.
+	 * The printer's firmware, played a call each `every` microseconds: its
+	 * heater on for the first `heating` seconds; and a zigzag of so many legs,
+	 * each twelve sixteenths of y up or down while the extruder feeds and one
+	 * of x on, a step taking two calls: a corner every leg, 0.15 mm from the
+	 * line of its neighbours, which the path keeps.
 	 */
-	function printerChip(heating: number, legs: number): BaseHalfBoardChipMaker {
+	function printerChip(heating: number, legs: number, every = 1): BaseHalfBoardChipMaker {
 		let leg = 0, steps = 0, high = false;
-		return playedChip(['PD2', 'PD3', 'PD4', 'PD5', 'PD6', 'PD7', 'PB0'], 1, (cycle, io) => {
+		return playedChip(['PD2', 'PD3', 'PD4', 'PD5', 'PD6', 'PD7', 'PB0'], every, (cycle, io) => {
 			if (cycle === 0) {
 				leg = steps = 0;
 				high = false;
@@ -417,11 +431,11 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		});
 	}
 
-	test('each body of a board is a row of the numbers with its temperature to a tenth, and whether a heater of it was on since the last look, told when either changes (D189)', () => {
+	test('each body of a board is a row of the numbers with its temperature to a tenth, and whether a heater of it was on since the last look, told when either changes (D189)', async () => {
 		const machine = new Machine();
 		machine.cycleCost = 0.00025;
-		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(1.5, 0)));
-		runs.start({ type: 'basehalf.board.world.run', id: 5, files: { world: world(PRINTER), boards: printerFiles } });
+		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(1.5, 0)), physics);
+		await runs.start({ type: 'basehalf.board.world.run', id: 5, files: { world: world(PRINTER), boards: printerFiles, meshes: [] } });
 		const started = machine.told[0].reply;
 		assert.ok(started.type === 'basehalf.board.world.started');
 		// The bodies come first, in the order of the file, each at its start; and what an object that shows one is drawn against.
@@ -444,34 +458,46 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		runs.stop(5);
 	});
 
-	test('a trail\'s points are told as its path grows, each point kept for good once, at most 10,000 of a trail in a frame and the rest in the frames after, with the stretch being made; nothing is told of a trail that did not grow (D189)', function () {
-		// It runs a played chip through a zigzag of 12,000 legs twice, which takes about 2 s.
-		this.timeout(10_000);
+	test('a trail\'s points are told as its path grows, with the stretch being made, the path within its tolerance; nothing is told of a trail that did not grow (D189, D193)', async function () {
+		// A zigzag of 600 legs, a step each 40 microseconds, a leg each millisecond: under physics a trail takes its point at each step of
+		// the physics, a millisecond apart, and a run makes up at most 2 s, so that a frame tells at most some 2,000 of its points, well
+		// within the 10,000 a frame takes (D193).
+		this.timeout(20_000);
 		const machine = new Machine();
 		machine.cycleCost = 0.000001;
-		const legs = 12_000;
-		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(0, legs)));
-		runs.start({ type: 'basehalf.board.world.run', id: 6, files: { world: world(PRINTER), boards: printerFiles } });
-		// The window looks nowhere for a third of a second, and the run catches up at once: the zigzag is made in one slice.
-		machine.time += 350;
-		machine.pass(400);
+		const legs = 600;
+		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(0, legs, 40)), physics);
+		await runs.start({ type: 'basehalf.board.world.run', id: 6, files: { world: world(PRINTER), boards: printerFiles, meshes: [] } });
+		machine.pass(1000);
 		const told = machine.frames.filter(each => each.frame.trails['nozzle']);
 		const kept = told.map(each => each.frame.trails['nozzle'].kept.length / 4);
-		assert.ok(kept[0] === BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST && told[0].frame.trails['nozzle'].open.length === 0 && kept.slice(1).every(count => count < BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST), JSON.stringify(kept));
+		assert.ok(told.length > 10 && kept.every(count => count <= BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST), JSON.stringify(kept));
 		// The points told and the stretch last told make the path as the runner keeps it, in the numbers a frame tells.
 		const points: number[] = [];
 		for (const each of told) {
 			points.push(...each.frame.trails['nozzle'].kept);
 		}
 		const open = told.at(-1)!.frame.trails['nozzle'].open;
-		const runner = startBaseHalfWorldRun(world(PRINTER), [baseHalfWorldRunBoardOf('pcb', readBaseHalfWorldRunBoard('pcb', 'printer.board.json', PRINTER_BOARD, testFootprints, undefined).board!, new Uint8Array(4), () => ({})).board!], printerChip(0, legs));
-		runner.advance(0.4);
+		const runner = startBaseHalfWorldRun(world(PRINTER), [baseHalfWorldRunBoardOf('pcb', readBaseHalfWorldRunBoard('pcb', 'printer.board.json', PRINTER_BOARD, testFootprints, undefined).board!, new Uint8Array(4), () => ({})).board!], printerChip(0, legs, 40), { engine, meshes: new Map() });
+		runner.advance(1);
 		const path = runner.trail('nozzle')!.polylines;
+		runner.dispose();
 		assert.strictEqual(path.length, 1);
 		const all = [...points, ...open];
-		assert.deepStrictEqual([all.length / 4, all[3], all.slice(4).filter((_, index) => index % 4 === 3).every(begins => begins === 0)], [path[0].length, 1, true]);
-		assert.ok(path[0].every((point, index) => point.every((value, axis) => Math.fround(value) === all[index * 4 + axis])));
-		assert.ok(path[0].length > 10_000 + 100, String(path[0].length));
+		assert.deepStrictEqual([all[3], all.slice(4).filter((_, index) => index % 4 === 3).every(begins => begins === 0)], [1, true]);
+		// The stretch being made is kept to the tolerance again from where it stood when last asked (D189): the path told over the
+		// frames of the zigzag, asked each frame, and the runner's, asked once, are the same way within the path's 0.05 mm.
+		const way = Array.from({ length: all.length / 4 }, (_, index) => [all[index * 4], all[index * 4 + 1], all[index * 4 + 2]]);
+		const fromWay = (point: readonly number[], way: readonly (readonly number[])[]) => Math.min(...way.slice(1).map((end, index) => {
+			const start = way[index];
+			const along = end.map((value, axis) => value - start[axis]);
+			const size = along.reduce((sum, value) => sum + value * value, 0);
+			const share = size > 0 ? Math.max(0, Math.min(1, point.reduce((sum, value, axis) => sum + (value - start[axis]) * along[axis], 0) / size)) : 0;
+			return Math.hypot(...point.map((value, axis) => value - (start[axis] + share * along[axis])));
+		}));
+		assert.ok(way.every(point => fromWay(point, path[0]) <= 0.05 + 1e-6) && path[0].every(point => fromWay(point, way) <= 0.05 + 1e-6));
+		// A corner each two legs or so: some hundreds of points.
+		assert.ok(path[0].length > 200 && way.length > 200, JSON.stringify([path[0].length, way.length]));
 		// The zigzag is done: nothing more is told of the trail.
 		const frames = machine.frames.length;
 		machine.pass(300);
@@ -479,8 +505,8 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		runs.stop(6);
 	});
 
-	test('lines sent to a port go a line at a time after each answer, the window told how many were sent and the line that waits in the frames that changed it, and a stop sends no more (D190)', () => {
-		const { machine, runs, received } = start();
+	test('lines sent to a port go a line at a time after each answer, the window told how many were sent and the line that waits in the frames that changed it, and a stop sends no more (D190)', async () => {
+		const { machine, runs, received } = await start();
 		machine.pass(50);
 		// The board sends back what it takes: a line that begins with "ok" comes back as its own answer.
 		runs.stream(3, 'pcb', undefined, [{ line: 1, text: 'ok 1' }, { line: 2, text: 'ok 2' }, { line: 4, text: 'ok 4' }], 'ok', 'job.gcode');
@@ -500,13 +526,13 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		runs.stop(3);
 	});
 
-	test('a trail is told by its name, and one made on an object in that object\'s coordinates (D190)', function () {
+	test('a trail is told by its name, and one made on an object in that object\'s coordinates (D190)', async function () {
 		this.timeout(10_000);
 		const machine = new Machine();
 		machine.cycleCost = 0.000001;
 		const named = { ...PRINTER, objects: [...PRINTER.objects, { name: 'bed', at: [0, 'y', 0], steps: [{ name: 'plate', do: 'box', from: [0, 0, -3], to: [200, 200, 0] }] }], trails: [{ name: 'print', object: 'nozzle', while: 'e', on: 'bed' }, { object: 'nozzle', while: 'e' }] };
-		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(0, 40)));
-		runs.start({ type: 'basehalf.board.world.run', id: 7, files: { world: world(named), boards: printerFiles } });
+		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(0, 40)), physics);
+		await runs.start({ type: 'basehalf.board.world.run', id: 7, files: { world: world(named), boards: printerFiles, meshes: [] } });
 		machine.pass(200);
 		const told = (name: string) => machine.frames.flatMap(each => each.frame.trails[name] ? [...each.frame.trails[name].kept, ...each.frame.trails[name].open] : []);
 		// On the bed, which moves with y, the nozzle stands at its y less the bed's: every point of the print has y 0, where in the world it goes up and down.
@@ -516,18 +542,18 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189)', 
 		runs.stop(7);
 	});
 
-	test('what cannot begin is said in the command\'s words, and holds nothing', () => {
-		const ended = (json: object, boards?: readonly IBaseHalfWorldRunBoardFiles[]) => {
-			const { machine, runs } = start(json, boards);
+	test('what cannot begin is said in the command\'s words, and holds nothing', async () => {
+		const ended = async (json: object, boards?: readonly IBaseHalfWorldRunBoardFiles[]) => {
+			const { machine, runs } = await start(json, boards);
 			assert.deepStrictEqual([runs.count, machine.timers.length], [0, 0]);
 			const reply = machine.told[0].reply;
 			return reply.type === 'basehalf.board.world.ended' ? reply.message : JSON.stringify(reply);
 		};
-		assert.strictEqual(ended({ ...WORLD, drives: [{ part: 'pcb.J4', joint: 'belt', per: 40 }] }), 'drives[0]: "pcb.J4" is a part whose model is "button", and a drive is moved by a motor, a stepper, or a servo.');
-		assert.strictEqual(ended(WORLD, [{ object: 'pcb', file: 'conveyor.board.json', text: BOARD }]), 'No firmware is given for "pcb.U1".');
-		assert.strictEqual(ended(WORLD, [{ object: 'pcb', file: 'conveyor.board.json', text: BOARD.replace(', "firmware": "conveyor.hex"', ''), firmware: new Uint8Array(4) }]),
+		assert.strictEqual(await ended({ ...WORLD, drives: [{ part: 'pcb.J4', joint: 'belt', per: 40 }] }), 'drives[0]: "pcb.J4" is a part whose model is "button", and a drive is moved by a motor, a stepper, or a servo.');
+		assert.strictEqual(await ended(WORLD, [{ object: 'pcb', file: 'conveyor.board.json', text: BOARD }]), 'No firmware is given for "pcb.U1".');
+		assert.strictEqual(await ended(WORLD, [{ object: 'pcb', file: 'conveyor.board.json', text: BOARD.replace(', "firmware": "conveyor.hex"', ''), firmware: new Uint8Array(4) }]),
 			'No firmware is named for "pcb.U1": give "firmware" in the model of "U1" in conveyor.board.json.');
-		assert.match(ended(WORLD, [{ object: 'pcb', file: 'conveyor.board.json', text: BOARD.replace('"pinrow2", "at": [28, 12]', '"pinrow9", "at": [28, 12]'), firmware: new Uint8Array(4) }]),
+		assert.match(await ended(WORLD, [{ object: 'pcb', file: 'conveyor.board.json', text: BOARD.replace('"pinrow2", "at": [28, 12]', '"pinrow9", "at": [28, 12]'), firmware: new Uint8Array(4) }]),
 			/^The board file conveyor\.board\.json of "pcb" has an error on line 9: /);
 	});
 });

@@ -5,9 +5,11 @@
 
 import { hasKey } from '../../../base/common/types.js';
 import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
-import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldSense, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
-import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept, baseHalfWorldWrittenPlace, baseHalfWorldWrittenPlaceBack } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
-import { baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
+import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldBodySense, IBaseHalfWorldSense, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_PHYSICS_STEP, BASEHALF_WORLD_PHYSICS_SUBSTEPS, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, IBaseHalfWorldPhysicsNote } from '../../basehalfWorlds/common/basehalfWorldPhysics.js';
+import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
+import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
+import { BASEHALF_BOARD_SERVO_BAND, IBaseHalfBoardActuatorMotion, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
@@ -15,17 +17,18 @@ import { BASEHALF_BOARD_RUN_LIST_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOAR
 import { IBaseHalfBoardLinesSend } from './basehalfBoardSerialHost.js';
 
 /**
- * The run of a world (docs/specs/world-running.md): every board the world
- * holds runs its firmware, as its board's run does, and the joints on one
- * time base. An actuator of a board moves the joints its drives name, which
- * stop at their ends; the senses set the input parts of the boards from the
- * joints. The run goes on in steps of a millisecond, in each of which the
- * boards run in the order of the world's objects. It is here, beside the run
- * of a board, since a world runs through its boards and the engine of worlds
- * imports nothing of boards; the world file's drives, senses, and controls
- * are read by the reader of worlds. It reads no clock but the chips', so the
- * same files and request give the same report, however the runner was
- * advanced.
+ * The run of a world (docs/specs/world-running.md, docs/specs/world-physics.md):
+ * every board the world holds runs its firmware, as its board's run does,
+ * and the world's bodies move by its physics, on one time base. An actuator
+ * of a board gives its joint the torque of its current, its steps, or its
+ * pulses, through the transmission its drive is; the senses set the input
+ * parts of the boards from the joints and the bodies. The run goes on in
+ * steps of a millisecond: in each every board runs to the step's end, in the
+ * order of the world's objects, and then the physics steps. It is here,
+ * beside the run of a board, since a world runs through its boards and the
+ * engine of worlds imports nothing of boards; the model of the bodies is the
+ * engine of worlds'. It reads no clock but the chips', so the same files and
+ * request give the same report, however the runner was advanced.
  */
 
 /** A board the world holds, as its run takes it: the object that is the board, its circuit, its firmware, and the netlists of its logic. */
@@ -36,6 +39,12 @@ export interface IBaseHalfWorldRunBoard {
 	readonly netlists?: ReadonlyMap<string, IBaseHalfBoardNetlist>;
 	/** The copper of its nets at their pins, which its run holds to their currents (D191): of its nets without pours, in a world. */
 	readonly copper?: IBaseHalfBoardCopperAt;
+}
+
+/** The physics a world runs by (docs/specs/world-physics.md): the solver, and each object's triangles where it stands at the start, in millimetres. */
+export interface IBaseHalfWorldRunPhysics {
+	readonly engine: IBaseHalfWorldPhysicsEngine;
+	readonly meshes: ReadonlyMap<string, IBaseHalfWorldPhysicsMesh>;
 }
 
 export interface IBaseHalfWorldRunOptions {
@@ -50,12 +59,16 @@ export interface IBaseHalfWorldRunOptions {
 /** A world that cannot be run, in words that say what is wrong and what there is. */
 export class BaseHalfWorldRunError extends Error { }
 
-/** The kinds of what the world finds: an actuator held at a joint's end that does not slip. */
-export type BaseHalfWorldRunFindingKind = 'stalled' | 'lost steps';
+/**
+ * The kinds of what the world finds: an actuator that stands while it is
+ * driven, a stepper that loses steps, two bodies that share space at the
+ * start, and a gearbox driven above the torque it takes (D193).
+ */
+export type BaseHalfWorldRunFindingKind = 'stalled' | 'lost steps' | 'over rating';
 
 export interface IBaseHalfWorldRunFinding {
 	readonly kind: BaseHalfWorldRunFindingKind;
-	/** The actuator, as `pcb.M1`. */
+	/** The actuator, as `pcb.M1`, or the first of two objects. */
 	readonly where: string;
 	readonly at: number;
 	readonly message: string;
@@ -69,15 +82,34 @@ export interface IBaseHalfWorldRunJoint {
 	readonly most: number;
 	readonly travel: number;
 	readonly moves: readonly { readonly from: number; readonly to: number; readonly start: number; readonly end: number }[] | number;
-	/** Each time it came to an end, and left it; with `slipped` where a drive that slips ran on there: when, and how far beyond the end (D187). */
-	readonly ends?: readonly { readonly at: number; readonly end: number; readonly left?: number; readonly slipped?: { readonly from: number; readonly to: number; readonly by: number } }[];
+	/** Each time it came to an end, and left it. */
+	readonly ends?: readonly { readonly at: number; readonly end: number; readonly left?: number }[];
 	readonly samples: readonly number[];
 }
 
 export type IBaseHalfWorldRunSense =
-	| { readonly is: 'closed'; readonly closed: readonly (readonly [number, number])[]; readonly times: number }
-	| { readonly is: 'wiper'; readonly start: number; readonly end: number; readonly least: number; readonly most: number }
+	| { readonly is: 'closed' | 'touch'; readonly closed: readonly (readonly [number, number])[]; readonly times: number }
+	| { readonly is: 'wiper' | 'accelerometer' | 'gyroscope' | 'distance' | 'force'; readonly start: number; readonly end: number; readonly least: number; readonly most: number }
 	| { readonly is: 'cycles'; readonly end: number; readonly edges: number };
+
+/** What the report says of a free object (docs/specs/world-physics.md, "What the report says"): where its origin stood at the start and at the end, how far it went, how far it turned, and its samples. */
+export interface IBaseHalfWorldRunObject {
+	readonly start: BaseHalfWorldVec3;
+	readonly end: BaseHalfWorldVec3;
+	readonly travel: number;
+	readonly turned: number;
+	readonly samples: readonly BaseHalfWorldVec3[];
+}
+
+/** Two bodies that came to touch after the start: the spans they touched, how fast they met, and the most force they pressed with. */
+export interface IBaseHalfWorldRunContact {
+	readonly a: string;
+	readonly b: string;
+	readonly from: readonly number[];
+	readonly to: readonly number[];
+	readonly speed: number;
+	readonly force: number;
+}
 
 export interface IBaseHalfWorldRunReport {
 	readonly ok: boolean;
@@ -85,6 +117,10 @@ export interface IBaseHalfWorldRunReport {
 	/** The time between two samples of a joint, in seconds. */
 	readonly every: number;
 	readonly joints: Readonly<Record<string, IBaseHalfWorldRunJoint>>;
+	/** Each free object by its name (D193). */
+	readonly objects?: Readonly<Record<string, IBaseHalfWorldRunObject>>;
+	/** The pairs of bodies that came to touch after the start, in the order they first touched (D193). */
+	readonly contacts?: readonly IBaseHalfWorldRunContact[];
 	readonly senses?: Readonly<Record<string, IBaseHalfWorldRunSense>>;
 	/** Each trail by its object, for a world with trails (docs/specs/world-running.md, "Trails"). */
 	readonly trails?: Readonly<Record<string, IBaseHalfWorldRunTrail>>;
@@ -92,10 +128,12 @@ export interface IBaseHalfWorldRunReport {
 	readonly presses?: readonly { readonly part: string; readonly at: number; readonly changed: boolean; readonly held?: boolean }[];
 	readonly boards: Readonly<Record<string, IBaseHalfBoardRunReport>>;
 	readonly findings: readonly IBaseHalfWorldRunFinding[];
+	/** What the model of the run made of the files that is no finding (D193). */
+	readonly notes?: readonly string[];
 	readonly notModelled: string;
 }
 
-export const BASEHALF_WORLD_RUN_NOT_MODELLED = 'What moves has no mass, force, or friction: a motor turns at the speed its voltage and its time constant give, a joint stops at its ends, and a drive slips only where it says so. A sense is a condition of joints, not of bodies that touch. The heat of motors and drivers, a stepper\'s coils and its torque, and wires between boards are not modelled.';
+export const BASEHALF_WORLD_RUN_NOT_MODELLED = 'Bodies are rigid, and a contact gives a little: some hundredths of a millimetre under a body\'s weight, some tenths under the push of a stalled motor. Friction is one coefficient for sticking and sliding. A coupling of two joints is felt at its actuator by inertia and weight, and not by what touches its second joint. The heat of motors and drivers, a stepper\'s coils, and wires between boards are not modelled.';
 /** What a world with trails does not model of them, after the rest. */
 export const BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS = 'A trail is the path of a point: what it lays, its width, its height, and the solid it makes, are not modelled.';
 
@@ -105,23 +143,43 @@ const REST = 0.01;
 const SAMPLES_MOST = 201;
 /** The steps in a second. */
 const STEPS_A_SECOND = Math.round(1 / BASEHALF_BOARD_RUN_STEP);
+/** A joint moves in a step where its value changes by more than this, in its own unit: what the solver's arithmetic leaves of a joint at rest is less. */
+const MOVES = 1e-6;
+/** An actuator that stands this long while it is driven is stalled, in seconds; pushes less than this apart are one stall. */
+const STALL = 0.01;
+/** A shaft stands while it turns slower than this share of its speed at no load. */
+const STANDS = 0.01;
+/** What a joint rings by and is no move of its own, in its own unit: the give of a contact or a limit against a light body, some micrometres. */
+const JITTER = 0.02;
+/** A motor is driven against what holds it where its torque is more than its friction by this share of its stall torque. */
+const DRIVEN = 0.1;
+/** Two spans of a contact less than this apart are one, in seconds. */
+const CONTACT_JOIN = 0.01;
+/** One standard gravity, in millimetres per second squared, the unit of an accelerometer's reading. */
+const STANDARD_GRAVITY = 9806.65;
+/** A touch's operating force where the sense gives none, in newtons: a lever's switch. */
+const TOUCH_FORCE = 0.5;
 
 /**
  * A run of a world that is advanced step by step, as a board's runner is:
  * to a time, with a control pressed and let go and text sent at any moment
- * between, and asked at any moment what the joints, the boards, the
- * actuators, and the senses do now.
+ * between, and asked at any moment what the joints, the bodies, the boards,
+ * the actuators, and the senses do now.
  */
 export interface IBaseHalfWorldRunner {
 	/** The boards, by their objects' names, in the order of the world, each with its runner. */
 	readonly boards: readonly { readonly object: string; readonly runner: IBaseHalfBoardRunner }[];
 	/** The joints the run moves or senses, by their names, in the order of the file's parameters. */
 	readonly joints: readonly string[];
+	/** The objects that move in the run, in the order of the file: those a view draws where the physics has them (D193). */
+	readonly moving: readonly string[];
 	/** How long the world has run, in seconds: the time it was last advanced to. */
 	readonly time: number;
 	advance(to: number): void;
-	/** The values every joint of the world stands at now, by its name, together: what poses the world's bodies. */
+	/** The values every joint of the world stands at now, by its name, together. */
 	values(): ReadonlyMap<string, number>;
+	/** How each moving object moved from where the world is drawn, as twelve numbers each by rows in millimetres, in the order of `moving` (D193). */
+	poses(): Float64Array;
 	/**
 	 * Presses a control's part now, by the part as `pcb.SW1` or by the
 	 * control's object, and lets it go. Answers whether a net of its board
@@ -135,33 +193,30 @@ export interface IBaseHalfWorldRunner {
 	readonly latched: ReadonlySet<string>;
 	/** Sends text to a board's serial input, by the board's object, at the port whose receiving pin `pin` names by the chip's own name (`PJ0`), or at its first. Answers whether the board took it. */
 	send(object: string, text: string, pin?: string): boolean;
-	/**
-	 * Sends lines to a board's serial port a line at a time from now on, by
-	 * the board's object and the port's receiving pin, each after the board's
-	 * answer to the one before (D190). Answers whether the board has the port.
-	 */
+	/** Sends lines to a board's serial port a line at a time from now on, each after the board's answer to the one before (D190). Answers whether the board has the port. */
 	stream(object: string, lines: Omit<IBaseHalfBoardLinesSend, 'at' | 'pin'>, pin?: string): boolean;
 	/** No more of the lines that go to a board's port is sent. */
 	stopStream(object: string, pin?: string): void;
 	/**
-	 * Sets joints that no drive moves now, as a hand turns a knob or opens a
-	 * lid (docs/specs/world-running.md, "The runner"): each stands at its
-	 * value at once, within its range, and every sense that reads it is
-	 * worked out again. A joint that a drive moves, and a name that is no
-	 * joint, are not set. Answers whether a joint moved.
+	 * Sets joints that no actuator drives, as a hand turns a knob or opens a
+	 * lid: a hand moves each to its value and holds it there from the next
+	 * step on, within its range. A joint that an actuator drives, and a name
+	 * that is no joint, are not set. Answers whether a joint was set.
 	 */
 	set(values: ReadonlyMap<string, number>): boolean;
 	/** Whether each sense holds now: a switch closed, a wiper where it stands, an encoder's cycles, by its part as `pcb.XMIN`. */
 	readonly senses: ReadonlyMap<string, boolean | number>;
 	/** What the world found so far, in the order it was found: its own; a board's are its runner's. */
 	readonly findings: readonly IBaseHalfWorldRunFinding[];
-	/** The trails by their names, in the order of the file's trails: each its object's name unless it has one of its own (docs/specs/world-running.md, "Trails", D190). */
+	/** The trails by their names, in the order of the file's trails. */
 	readonly trails: readonly string[];
-	/** A trail's path so far, by its name: the polylines kept with the stretch being made, its length, and whether it is being made now. */
+	/** A trail's path so far, by its name. */
 	trail(name: string): IBaseHalfWorldRunTrailNow | undefined;
-	/** What a trail's path grew by from its `from`th point kept for good on, by its name: at most `most` points kept for good, and the stretch being made after them (D189). */
+	/** What a trail's path grew by from its `from`th point kept for good on, by its name (D189). */
 	trailGrown(name: string, from: number, most: number): IBaseHalfWorldRunTrailGrown | undefined;
 	report(): IBaseHalfWorldRunReport;
+	/** Lets the solver's memory go: a run that is done with, reported or not. */
+	dispose(): void;
 }
 
 function seconds(value: number): number {
@@ -172,6 +227,10 @@ function value(of: number): number {
 	return Math.round(of * 1e6) / 1e6 + 0;
 }
 
+function millimetres(of: number): number {
+	return Math.round(of * 1e3) / 1e3 + 0;
+}
+
 function partText(part: IBaseHalfWorldBoardPart): string {
 	return `${part.object}.${part.part}`;
 }
@@ -179,26 +238,53 @@ function partText(part: IBaseHalfWorldBoardPart): string {
 /** The model a sense is for, as its form names it. */
 const SENSED_MODEL: Readonly<Record<IBaseHalfWorldSense['is'], { readonly model: BaseHalfBoardModel['is']; readonly what: string }>> = {
 	closed: { model: 'button', what: 'a button, which is closed while its condition holds' },
+	touch: { model: 'button', what: 'a button, which is closed while bodies press on its object' },
 	wiper: { model: 'potentiometer', what: 'a potentiometer, whose wiper it moves' },
+	accelerometer: { model: 'potentiometer', what: 'a potentiometer, the analog output whose wiper it sets' },
+	gyroscope: { model: 'potentiometer', what: 'a potentiometer, the analog output whose wiper it sets' },
+	distance: { model: 'potentiometer', what: 'a potentiometer, the analog output whose wiper it sets' },
+	force: { model: 'potentiometer', what: 'a potentiometer, the analog output whose wiper it sets' },
 	cycles: { model: 'encoder', what: 'an encoder, whose contacts it turns' }
 };
+
+/** Whether a sense reads the bodies, rather than an expression of the joints. */
+function isBodySense(sense: IBaseHalfWorldSense): sense is IBaseHalfWorldBodySense {
+	return sense.is !== 'closed' && sense.is !== 'wiper' && sense.is !== 'cycles';
+}
 
 interface IJoint {
 	readonly name: string;
 	readonly range: readonly [number, number] | undefined;
 	value: number;
+	/** Where its way was last taken: it went on from there where it moved more than JITTER. And where its last move ended. */
+	kept: number;
+	rested: number;
+	/** When it began to go the way it goes from where it rests, and that way. */
+	stirred: { readonly at: number; readonly way: number } | undefined;
 	readonly start: number;
 	least: number;
 	most: number;
 	travel: number;
 	/** The move it is in, and those it made. */
-	moving: { from: number; start: number; at: number; last: number; way: number } | undefined;
+	moving: { from: number; start: number; at: number; last: number; way: number; farthest: number } | undefined;
 	readonly moves: { from: number; to: number; start: number; end: number }[];
 	moveCount: number;
-	readonly ends: { at: number; end: number; left?: number; slipped?: { from: number; to: number; by: number } }[];
+	readonly ends: { at: number; end: number; left?: number }[];
+	/** The end it stands at now, if any. */
+	atEnd: number | undefined;
 	readonly samples: number[];
-	/** The senses that read it, directly or through a parameter worked out from it. */
-	readonly senses: ISense[];
+}
+
+/** A sequence of numbers from a seed, the same for the same seed: Mulberry32. */
+function sequence(seed: number): () => number {
+	let state = seed >>> 0;
+	return () => {
+		state = (state + 0x6D2B79F5) >>> 0;
+		let t = state;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
 }
 
 interface ISense {
@@ -214,12 +300,12 @@ interface ISense {
 	least: number;
 	most: number;
 	edges: number;
-}
-
-interface IDrive {
-	readonly joint: IJoint;
-	readonly per: number;
-	readonly slips: boolean;
+	/** Its readings on their way out, for a sense with a delay, each with when it comes out. */
+	readonly queue: { readonly at: number; readonly reading: number }[];
+	/** Its noise, drawn from its own sequence. */
+	readonly random: () => number;
+	/** An accelerometer's velocity of its point at the step before, in millimetres a second. */
+	velocity: BaseHalfWorldVec3 | undefined;
 }
 
 /** A piece of a feed's way: the points of the way between two forward moves of its joint, the way they make, and where the second put the point (D190). */
@@ -232,19 +318,11 @@ interface IFeedPiece {
 /** A trail while the world runs: what it reads, and its path. */
 interface ITrail {
 	readonly trail: IBaseHalfWorldTrail;
-	/** Its name, its object's unless it has one of its own (D190). */
 	readonly name: string;
 	readonly path: BaseHalfWorldTrailPath;
-	/** The joints it reads: of its object's placement and of its `on` object's, the parameters worked out for them, and its `while`. */
-	readonly reads: readonly IJoint[];
-	/**
-	 * For a trail made while a joint feeds (D190): that joint; where the point
-	 * was last taken; the way since the joint last moved forward, its points,
-	 * how many it may have before they are kept to the path's tolerance, and
-	 * how long it is; the way of the last piece of the stretch being made; and
-	 * a piece that waits for the piece after it to be measured by.
-	 */
-	readonly feed: IJoint | undefined;
+	/** For a trail made while a joint feeds (D190): that joint's value when the point was last taken. */
+	readonly feed: string | undefined;
+	fed: number;
 	at: BaseHalfWorldVec3 | undefined;
 	pending: BaseHalfWorldVec3[];
 	pendingMost: number;
@@ -253,25 +331,61 @@ interface ITrail {
 	held: IFeedPiece | undefined;
 }
 
-/** The points of the way since a feed last moved forward that are kept whole; more are kept to the tolerance of a path, which holds what a trail could take of them. */
+/** The points of the way since a feed last moved forward that are kept whole; more are kept to the tolerance of a path. */
 const PENDING_MOST = 4096;
-/** A way of a feed's piece as long as twice the way it is measured by is no longer than it, to a millionth of the world's unit: the sums of steps differ by less (D190). */
-const WAY_NEAR = 1e-6;
+/**
+ * A way of a feed's piece as long as twice the way it is measured by is no
+ * longer than it, give or take 10 micrometres (D190): what a rotor rings
+ * about its steps at a stop (D193) decides no break.
+ */
+const WAY_NEAR = 0.01;
 
 function distance(a: BaseHalfWorldVec3, b: BaseHalfWorldVec3): number {
 	return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 }
 
+/** An actuator of a board as the run drives it: its board, its part, its kind and figures, and its state. */
+interface IActuator {
+	readonly name: string;
+	readonly board: number;
+	readonly part: string;
+	readonly is: 'motor' | 'stepper' | 'servo';
+	readonly index: number;
+	/** A motor's figures: its constant, its own friction, and its stall torque, all in N·m an ampere or N·m. */
+	readonly torqueConstant: number;
+	readonly friction: number;
+	readonly stallTorque: number;
+	readonly noLoadSpeed: number;
+	readonly rated: number | undefined;
+	/** A stepper's: its holding torque, its detent torque, its pull-out speed in radians a second, its rotor, its full steps, and where it is told to be in radians of its shaft. */
+	readonly holding: number;
+	readonly detent: number;
+	/** Whether its coils held it in the step before: where they did not, its rotor may have turned under its detent. */
+	held: boolean;
+	readonly pullOut: number;
+	readonly rotor: number;
+	readonly fullSteps: number;
+	told: number;
+	toldBefore: number;
+	/** The most and the least it was told in the step of the physics, for a feed that went forward and back in one. */
+	toldHigh: number;
+	toldLow: number;
+	/** A servo's: its stall torque, its speed at no load in radians a second, its travel in degrees, and where it is told to go in degrees of its travel. */
+	readonly servoTorque: number;
+	readonly travel: number;
+	/** Since when it stands while it is driven, and whether it was said. */
+	standingSince: number | undefined;
+	said: boolean;
+	ratedSaid: boolean;
+}
+
 /**
  * Starts a run of a world. Each board the world holds is given with its
- * circuit and its firmware; a world that cannot be run is refused with a
+ * circuit and its firmware, and the world's physics with the triangles of
+ * its objects; a world that cannot be run is refused with a
  * `BaseHalfWorldRunError` in words.
  */
-export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, options: IBaseHalfWorldRunOptions = {}): IBaseHalfWorldRunner {
-	const boardObjects = world.objects.filter(object => object.board !== undefined).map(object => object.name);
-	if (boardObjects.length === 0) {
-		throw new BaseHalfWorldRunError('The world holds no board to run: a world runs the boards it holds, each an object written with "board".');
-	}
+export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, physicsOf: IBaseHalfWorldRunPhysics, options: IBaseHalfWorldRunOptions = {}): IBaseHalfWorldRunner {
 	const indexOf = new Map(given.map((board, index) => [board.object, index]));
 	/** The part of a board an entry names, with its model, or the words of why it is not one of the kinds it is to be. */
 	const partOf = (part: IBaseHalfWorldBoardPart, kinds: readonly BaseHalfBoardModel['is'][], what: string, path: string) => {
@@ -286,28 +400,31 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		return { index, part: found };
 	};
 
-	// The joints: the parameters with a range, and those a drive moves without ends.
-	const joints = new Map<string, IJoint>();
-	const jointOf = (name: string) => {
-		let joint = joints.get(name);
-		if (!joint) {
-			const start = world.parameters.get(name)!;
-			const range = world.ranges?.get(name);
-			joint = { name, range, value: start, start, least: start, most: start, travel: 0, moving: undefined, moves: [], moveCount: 0, ends: [], samples: [], senses: [] };
-			if (range && (start === range[0] || start === range[1])) {
-				joint.ends.push({ at: 0, end: start });
-			}
-			joints.set(name, joint);
-		}
-		return joint;
-	};
-	for (const name of world.ranges?.keys() ?? []) {
-		jointOf(name);
-	}
-	const drives = new Map<string, IDrive[]>();
+	// The actuators, each with its drives in the order of the file: a transmission each (docs/specs/world-physics.md, "Actuators").
+	const actuators: IActuator[] = [];
+	const physicsActuators: IBaseHalfWorldPhysicsActuator[] = [];
 	for (const drive of world.drives ?? []) {
-		partOf(drive.part, ['motor', 'stepper', 'servo'], 'a drive is moved by a motor, a stepper, or a servo', drive.path);
-		drives.set(partText(drive.part), [...drives.get(partText(drive.part)) ?? [], { joint: jointOf(drive.joint), per: drive.per, slips: drive.slips }]);
+		const named = partText(drive.part);
+		const { index, part } = partOf(drive.part, ['motor', 'stepper', 'servo'], 'a drive is moved by a motor, a stepper, or a servo', drive.path);
+		let place = actuators.findIndex(each => each.name === named);
+		if (place < 0) {
+			const model = part.model;
+			const motor = model.is === 'motor' ? baseHalfBoardMotorFigures(model) : undefined;
+			const stepper = model.is === 'stepper' ? baseHalfBoardStepperFigures(model) : undefined;
+			const servo = model.is === 'servo' ? baseHalfBoardServoFigures(model) : undefined;
+			place = actuators.length;
+			actuators.push({
+				name: named, board: index, part: part.name, is: model.is as IActuator['is'], index: place,
+				torqueConstant: motor?.torqueConstant ?? 0, friction: motor?.friction ?? 0, stallTorque: motor ? motor.torqueConstant * motor.stall : 0, noLoadSpeed: motor ? motor.rpm / 60 * 2 * Math.PI : servo ? servo.rate * Math.PI / 180 : stepper ? stepper.rpm / 60 * 2 * Math.PI : 1,
+				rated: motor?.rated,
+				holding: stepper?.torque ?? 0, detent: stepper?.detent ?? 0, held: false, pullOut: stepper ? stepper.rpm / 60 * 2 * Math.PI : 0, rotor: motor?.rotor ?? stepper?.rotor ?? servo?.rotor ?? 0, fullSteps: stepper?.steps ?? 0,
+				told: 0, toldBefore: 0, toldHigh: 0, toldLow: 0,
+				servoTorque: servo?.torque ?? 0, travel: servo?.travel ?? 0,
+				standingSince: undefined, said: false, ratedSaid: false
+			});
+			physicsActuators.push({ name: named, drives: [], rotor: actuators[place].rotor });
+		}
+		(physicsActuators[place].drives as { joint: string; per: number }[]).push({ joint: drive.joint, per: drive.per });
 	}
 	for (const control of world.controls ?? []) {
 		partOf(control.part, ['button'], 'a control presses a button', control.path);
@@ -326,40 +443,67 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			throw new BaseHalfWorldRunError(`${heat.path}: "${heat.body.object}.${heat.body.body}" is no body of the board of "${heat.body.object}", ${bodies.length > 0 ? `whose bodies are ${bodies.map(name => `"${name}"`).join(', ')}` : 'which has none: a board file names the bodies its heaters heat in "bodies"'}.`);
 		}
 	}
-	/** The joints a drive moves, which nothing but the run sets. */
-	const driven = new Set([...drives.values()].flatMap(list => list.map(drive => drive.joint.name)));
 
-	// The parameters worked out from a joint, which a sense that names them reads at the joint's value.
-	const expressions = world.expressions ?? new Map<string, string>();
-	const fromJoints = new Map<string, Set<string>>();
-	for (const [name, text] of expressions) {
-		if (joints.has(name)) {
-			continue;
-		}
-		const of = new Set<string>();
-		for (const used of baseHalfWorldExpressionNames(text)) {
-			if (joints.has(used)) {
-				of.add(used);
-			}
-			fromJoints.get(used)?.forEach(joint => of.add(joint));
-		}
-		if (of.size > 0) {
-			fromJoints.set(name, of);
-		}
+	// The physics: the model of the bodies, built once (docs/specs/world-physics.md, "The run").
+	const physics = new BaseHalfWorldPhysics({ world, meshes: physicsOf.meshes, actuators: physicsActuators, engine: physicsOf.engine });
+	const dt = BASEHALF_WORLD_PHYSICS_STEP;
+
+	// The joints: those the physics keeps, in the order of the file's parameters.
+	const joints = new Map<string, IJoint>();
+	for (const name of physics.joints) {
+		const start = physics.value(name);
+		const range = world.ranges?.get(name);
+		joints.set(name, { name, range, value: start, kept: start, rested: start, stirred: undefined, start, least: start, most: start, travel: 0, moving: undefined, moves: [], moveCount: 0, ends: range && (start === range[0] || start === range[1]) ? [{ at: 0, end: start }] : [], atEnd: range && (start === range[0] || start === range[1]) ? start : undefined, samples: [] });
 	}
-	/** A parameter's value now: a joint's where it stands, one worked out from a joint worked out again, and the others as the file has them. */
-	const parameterNow = (memo: Map<string, number>) => {
+	// The joints a stepper drives, each by its actuator, its value at the start, and its travel for a turn of the shaft: what its steps tell it.
+	const toldOf = new Map<string, { readonly actuator: number; readonly start: number; readonly per: number }>();
+	physicsActuators.forEach((actuator, index) => {
+		if (actuators[index].is === 'stepper') {
+			for (const drive of actuator.drives) {
+				toldOf.set(drive.joint, { actuator: index, start: joints.get(drive.joint)?.value ?? world.parameters.get(drive.joint) ?? 0, per: drive.per });
+			}
+		}
+	});
+
+	/**
+	 * How far a trail's joint has fed: where a stepper drives it, where its
+	 * steps tell it, which its rotor follows within some micrometres and rings
+	 * about at a stop, and the material is laid by the steps; else where the
+	 * physics has it (docs/specs/world-physics.md, "Trails").
+	 */
+	const fedOf = (joint: string, most = false): number => {
+		const told = toldOf.get(joint);
+		if (told) {
+			const actuator = actuators[told.actuator];
+			// The most it fed in the step: its steps' highest place, or their lowest where a turn feeds it back. To a nanometre: a sum of
+			// steps is where they put it, and not a rounding of it either side of a switch's place.
+			const turned = !most ? actuator.told : told.per > 0 ? actuator.toldHigh : actuator.toldLow;
+			return Math.round((told.start + told.per * turned / (2 * Math.PI)) * 1e9) / 1e9;
+		}
+		return joints.get(joint)!.value;
+	};
+
+	const expressions = world.expressions ?? new Map<string, string>();
+	/**
+	 * A parameter's value now: a joint's where it stands, or where its stepper's
+	 * steps tell it, which its rotor follows within micrometres (D193); one
+	 * worked out from a joint worked out again; and the others as the file has
+	 * them.
+	 */
+	const lookupNow = () => {
+		const memo = new Map<string, number>();
 		const lookup = (name: string): number | undefined => {
 			const joint = joints.get(name);
 			if (joint) {
-				return joint.value;
+				return toldOf.has(name) ? fedOf(name) : joint.value;
 			}
-			if (!fromJoints.has(name)) {
+			const text = expressions.get(name);
+			if (text === undefined) {
 				return world.parameters.get(name);
 			}
 			let known = memo.get(name);
 			if (known === undefined) {
-				known = evaluateBaseHalfWorldExpression(expressions.get(name)!, lookup);
+				known = evaluateBaseHalfWorldExpression(text, lookup);
 				memo.set(name, known);
 			}
 			return known;
@@ -368,87 +512,189 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	};
 
 	const senses: ISense[] = [];
-	for (const sense of world.senses ?? []) {
+	(world.senses ?? []).forEach((sense, place) => {
 		const { index } = partOf(sense.part, [SENSED_MODEL[sense.is].model], `a sense of "${sense.is}" sets ${SENSED_MODEL[sense.is].what}`, sense.path);
-		const entry: ISense = { sense, board: index, last: undefined, contacts: undefined, closed: [], times: 0, start: undefined, least: Infinity, most: -Infinity, edges: 0 };
-		senses.push(entry);
-		for (const used of baseHalfWorldExpressionNames(sense.text)) {
-			const reads = joints.has(used) ? [used] : [...fromJoints.get(used) ?? []];
-			for (const joint of reads) {
-				if (!joints.get(joint)!.senses.includes(entry)) {
-					joints.get(joint)!.senses.push(entry);
-				}
+		if (isBodySense(sense)) {
+			const role = physics.roles.get(sense.object);
+			if (role === undefined || role === 'none') {
+				throw new BaseHalfWorldRunError(`${sense.path}: "${sense.object}" is no body of the run: ${role === 'none' ? 'it touches nothing or has no solid' : 'there is no such object'}.`);
 			}
 		}
+		senses.push({ sense, board: index, last: undefined, contacts: undefined, closed: [], times: 0, start: undefined, least: Infinity, most: -Infinity, edges: 0, queue: [], random: sequence(0x5EED + place * 7919), velocity: undefined });
+	});
+
+	// The senses of the joints a stepper drives, by it, and of what is worked out from them: they follow its steps at once, as the
+	// switch at an axis's end closes at the step that reaches it (docs/specs/world-physics.md, "Senses").
+	const sensesOfStepper = new Map<number, ISense[]>();
+	const jointsOfName = (name: string, seen = new Set<string>()): readonly string[] => {
+		if (seen.has(name)) {
+			return [];
+		}
+		seen.add(name);
+		const text = joints.has(name) ? undefined : expressions.get(name);
+		return text === undefined ? [name] : baseHalfWorldExpressionNames(text).flatMap(each => jointsOfName(each, seen));
+	};
+	for (const entry of senses) {
+		const sense = entry.sense;
+		if (isBodySense(sense)) {
+			continue;
+		}
+		const steppers = new Set(baseHalfWorldExpressionNames(sense.text).flatMap(name => jointsOfName(name)).map(joint => toldOf.get(joint)?.actuator).filter((each): each is number => each !== undefined));
+		for (const stepper of steppers) {
+			let list = sensesOfStepper.get(stepper);
+			if (!list) {
+				list = [];
+				sensesOfStepper.set(stepper, list);
+			}
+			list.push(entry);
+		}
 	}
-	// The trails (docs/specs/world-running.md, "Trails"): each reads the joints of its object's placement, and those of its
-	// `while`, directly or through the parameters worked out from them.
+
+	// The trails (docs/specs/world-running.md, "Trails"): each takes its point where the physics has its object.
 	const trails: ITrail[] = [];
 	for (const trail of world.trails ?? []) {
-		// The object it is made on is placed by its joints too (D190).
-		const placements = [trail.placement, ...trail.on ? [trail.on.placement] : []];
-		const texts = [...placements.flatMap(placement => [...placement.at, ...placement.rotate, ...placement.turns.flatMap(turn => [...turn.at, ...turn.axis, turn.angle])]), ...trail.while.is === 'condition' ? [trail.while.condition] : []]
-			.filter((written): written is string => typeof written === 'string');
-		const reads = new Set<IJoint>();
-		for (const text of texts) {
-			for (const used of baseHalfWorldExpressionNames(text)) {
-				for (const joint of joints.has(used) ? [used] : [...fromJoints.get(used) ?? []]) {
-					reads.add(joints.get(joint)!);
-				}
-			}
-		}
-		// A trail whose joint is none, as a parameter that no drive moves and that has no range, is never made.
-		const feed = trail.while.is === 'joint' ? joints.get(trail.while.joint) : undefined;
-		if (feed) {
-			reads.add(feed);
-		}
-		trails.push({ trail, name: baseHalfWorldTrailName(trail), path: new BaseHalfWorldTrailPath(), reads: [...reads], feed, at: undefined, pending: [], pendingMost: PENDING_MOST, pendingWay: 0, lastWay: undefined, held: undefined });
+		const feed = trail.while.is === 'joint' && joints.has(trail.while.joint) ? trail.while.joint : undefined;
+		trails.push({ trail, name: baseHalfWorldTrailName(trail), path: new BaseHalfWorldTrailPath(), feed, fed: feed !== undefined ? fedOf(feed) : 0, at: undefined, pending: [], pendingMost: PENDING_MOST, pendingWay: 0, lastWay: undefined, held: undefined });
 	}
 
-	// The joints the report says: those the drives move and those the senses read, in the order of the file's parameters.
-	const reported = [...world.parameters.keys()].filter(name => joints.has(name) && ([...drives.values()].some(list => list.some(drive => drive.joint.name === name)) || joints.get(name)!.senses.length > 0));
+	// The joints the report says: those the drives move, those the physics moves, and those the senses read, in the order of the file's parameters.
+	const reported = [...joints.keys()];
 
 	const findings: IBaseHalfWorldRunFinding[] = [];
-	/** The actuators already found held. */
-	const said = new Set<string>();
-	/** The motors and the servos that drive a joint, which may stall at its end. */
-	const stallable = new Map<string, { readonly board: number; readonly part: string; readonly linked: readonly IDrive[] }>();
-	for (const drive of world.drives ?? []) {
-		const named = partText(drive.part);
-		const { index, part } = partOf(drive.part, ['motor', 'stepper', 'servo'], 'a drive is moved by a motor, a stepper, or a servo', drive.path);
-		if (part.model.is !== 'stepper') {
-			stallable.set(named, { board: index, part: part.name, linked: drives.get(named)! });
-		}
-	}
 	let time = 0;
-	/** The board that runs now in the step, by its place in the order, and the end of the step; none outside a step. */
-	let running = -1;
-	let stepEnds = 0;
 	let reportedRun: IBaseHalfWorldRunReport | undefined;
 	const every = Math.max(BASEHALF_BOARD_RUN_STEP, Math.round((options.every ?? 0.1) * STEPS_A_SECOND) / STEPS_A_SECOND);
-
-	/** What a sense holds with the joints as they stand, and what is set on its part. */
-	const senseNow = (entry: ISense): { readonly holds: boolean | number; readonly sensed: BaseHalfBoardSensed } => {
-		const lookup = parameterNow(new Map());
-		try {
-			if (entry.sense.is === 'closed') {
-				const closed = evaluateBaseHalfWorldCondition(entry.sense.text, lookup);
-				return { holds: closed, sensed: { is: 'closed', closed } };
-			}
-			const number = evaluateBaseHalfWorldExpression(entry.sense.text, lookup);
-			return entry.sense.is === 'wiper' ? { holds: Math.min(1, Math.max(0, number)), sensed: { is: 'wiper', wiper: number } } : { holds: number, sensed: { is: 'cycles', cycles: number } };
-		} catch (error) {
-			if (error instanceof BaseHalfWorldExpressionError) {
-				throw new BaseHalfWorldRunError(`${entry.sense.path}: "${entry.sense.text}" cannot be worked out at ${[...joints.values()].map(joint => `${joint.name} = ${value(joint.value)}`).join(', ')}: ${error.message}.`);
-			}
-			throw error;
+	const find = (kind: BaseHalfWorldRunFindingKind, where: string, at: number, message: string) => {
+		if (findings.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+			findings.push({ kind, where, at: seconds(at), message });
 		}
 	};
 
-	/** Works a sense out again at a time, and sets its part where what it holds changed. */
-	const update = (entry: ISense, at: number) => {
-		const { holds, sensed } = senseNow(entry);
-		if (entry.sense.is === 'cycles') {
+	/** What a sense holds with the world as it stands, and what is set on its part. */
+	const readingOf = (entry: ISense): number | boolean => {
+		const sense = entry.sense;
+		if (!isBodySense(sense)) {
+			const lookup = lookupNow();
+			try {
+				return sense.is === 'closed' ? evaluateBaseHalfWorldCondition(sense.text, lookup) : evaluateBaseHalfWorldExpression(sense.text, lookup);
+			} catch (error) {
+				if (error instanceof BaseHalfWorldExpressionError) {
+					throw new BaseHalfWorldRunError(`${sense.path}: "${sense.text}" cannot be worked out at ${[...joints.values()].map(joint => `${joint.name} = ${value(joint.value)}`).join(', ')}: ${error.message}.`);
+				}
+				throw error;
+			}
+		}
+		return bodyReading(sense, entry);
+	};
+	/** A reading of the bodies (docs/specs/world-physics.md, "Senses"): a force in newtons, an acceleration in g, a turn rate in degrees a second, a distance in millimetres. */
+	const bodyReading = (sense: IBaseHalfWorldBodySense, entry: ISense): number => {
+		const object = sense.object;
+		if (sense.is === 'touch') {
+			let force = 0;
+			for (const touch of physics.touches()) {
+				const other = touch.a === object ? touch.b : touch.b === object ? touch.a : undefined;
+				if (other !== undefined && (!sense.by || sense.by.includes(other))) {
+					force += touch.force;
+				}
+			}
+			return force;
+		}
+		const turn = physics.turnOfObject(object);
+		const axisInWorld = [0, 1, 2].map(row => turn[row * 4] * sense.axis[0] + turn[row * 4 + 1] * sense.axis[1] + turn[row * 4 + 2] * sense.axis[2]) as [number, number, number];
+		const size = Math.hypot(axisInWorld[0], axisInWorld[1], axisInWorld[2]) || 1;
+		const axis: BaseHalfWorldVec3 = [axisInWorld[0] / size, axisInWorld[1] / size, axisInWorld[2] / size];
+		if (sense.is === 'accelerometer') {
+			// Its acceleration less gravity, at its own point: 1 g up at rest, and 0 falling.
+			const point = physics.pointOf(object, sense.at);
+			const velocity = physics.velocityOf(object, point).linear;
+			const before = entry.velocity ?? velocity;
+			entry.velocity = velocity;
+			const gravity = physics.gravityOfWorld;
+			const felt = [0, 1, 2].map(axisIndex => (velocity[axisIndex] - before[axisIndex]) / dt - gravity[axisIndex]) as [number, number, number];
+			return (felt[0] * axis[0] + felt[1] * axis[1] + felt[2] * axis[2]) / STANDARD_GRAVITY;
+		}
+		if (sense.is === 'gyroscope') {
+			const angular = physics.velocityOf(object, physics.pointOf(object, sense.at)).angular;
+			return (angular[0] * axis[0] + angular[1] * axis[1] + angular[2] * axis[2]) * 180 / Math.PI;
+		}
+		if (sense.is === 'distance') {
+			const far = Math.max(sense.range[0], sense.range[1]);
+			const hit = physics.ray(object, physics.pointOf(object, sense.at), axis, far);
+			return hit ? hit.distance : far;
+		}
+		// A force: what the bodies that touch it press on it with, along its axis.
+		let along = 0;
+		for (const touch of physics.touches()) {
+			if (touch.a === object || touch.b === object) {
+				// The force on b is along the line from a to b; on a, the other way.
+				const sign = touch.b === object ? 1 : -1;
+				along += sign * touch.force * (touch.normal[0] * axis[0] + touch.normal[1] * axis[1] + touch.normal[2] * axis[2]);
+			}
+		}
+		return along;
+	};
+
+	/** What a reading sets on a part: a button closed or open, a wiper's place, an encoder's cycles. */
+	const sensedOf = (entry: ISense, reading: number | boolean): { readonly holds: boolean | number; readonly sensed: BaseHalfBoardSensed } => {
+		const sense = entry.sense;
+		if (sense.is === 'closed') {
+			return { holds: reading as boolean, sensed: { is: 'closed', closed: reading as boolean } };
+		}
+		if (sense.is === 'touch') {
+			const closed = (reading as number) >= (sense.force ?? TOUCH_FORCE);
+			return { holds: closed, sensed: { is: 'closed', closed } };
+		}
+		if (sense.is === 'cycles') {
+			return { holds: reading as number, sensed: { is: 'cycles', cycles: reading as number } };
+		}
+		if (sense.is === 'wiper') {
+			return { holds: Math.min(1, Math.max(0, reading as number)), sensed: { is: 'wiper', wiper: reading as number } };
+		}
+		// An analog sensor: where its reading lies in its range is its output's share of its supply.
+		const range = isBodySense(sense) ? sense.range : [0, 1];
+		const share = Math.min(1, Math.max(0, ((reading as number) - range[0]) / (range[1] - range[0])));
+		return { holds: share, sensed: { is: 'wiper', wiper: share } };
+	};
+
+	/** A normal noise of a sense, by its own sequence (Box and Muller). */
+	const noiseOf = (entry: ISense): number => {
+		const deviation = entry.sense.noise ?? 0;
+		if (!(deviation > 0)) {
+			return 0;
+		}
+		const u = Math.max(entry.random(), 1e-12), v = entry.random();
+		return deviation * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+	};
+
+	/** Works a sense out again at a time, and sets its part where what it holds changed: by its period, its delay, its noise, and its bias. */
+	const update = (entry: ISense, at: number, first = false) => {
+		const sense = entry.sense;
+		const period = Math.max(1, Math.round((sense.every ?? dt) / dt));
+		const step = Math.round(at / dt);
+		if (!first && step % period !== 0 && sense.is !== 'closed') {
+			return;
+		}
+		let reading = readingOf(entry);
+		if (typeof reading === 'number') {
+			reading += (sense.bias ?? 0) + noiseOf(entry);
+		}
+		const delay = sense.delay ?? 0;
+		if (delay > 0 && typeof reading === 'number') {
+			entry.queue.push({ at: at + delay, reading });
+			let latest: number | undefined;
+			while (entry.queue.length > 0 && entry.queue[0].at <= at + 1e-9) {
+				latest = entry.queue.shift()!.reading;
+			}
+			if (latest === undefined) {
+				if (!first) {
+					return;
+				}
+				latest = isBodySense(sense) ? sense.range[0] : 0;
+			}
+			reading = latest;
+		}
+		const { holds, sensed } = sensedOf(entry, reading);
+		if (sense.is === 'cycles') {
 			const contacts = baseHalfBoardEncoderContacts(holds as number);
 			const changed = !entry.contacts || contacts[0] !== entry.contacts[0] || contacts[1] !== entry.contacts[1];
 			if (entry.contacts && changed) {
@@ -465,7 +711,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			}
 			entry.last = holds;
 		}
-		if (entry.sense.is === 'closed') {
+		if (sense.is === 'closed' || sense.is === 'touch') {
 			const open = entry.closed.length > 0 && entry.closed[entry.closed.length - 1][1] === undefined;
 			if (holds && !open) {
 				entry.times++;
@@ -475,90 +721,98 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			} else if (!holds && open) {
 				entry.closed[entry.closed.length - 1][1] = at;
 			}
-		} else if (entry.sense.is === 'wiper') {
+		} else if (sense.is !== 'cycles') {
 			entry.start ??= holds as number;
 			entry.least = Math.min(entry.least, holds as number);
 			entry.most = Math.max(entry.most, holds as number);
 		}
-		// A board that runs after the one that moved the joint, in this step, has the change at its time; one that ran
-		// before has it at the end of the step.
-		const runner = boards[entry.board].runner;
-		runner.sense(entry.sense.part.part, sensed, running >= 0 && entry.board < running ? stepEnds : at);
+		boards[entry.board].runner.sense(sense.part.part, sensed, at);
 	};
 
-	/**
-	 * A joint moves by so much at a time: it stops at its ends, and what reads
-	 * it is worked out again. Its value is kept to a thousand-millionth of its
-	 * unit, so that steps add up to the value they make: 784 steps of 0.0125
-	 * from 10 are 0.2, where a switch at 0.2 closes. Answers how far it moved.
-	 */
-	const moveJoint = (joint: IJoint, by: number, at: number): number => {
-		const sum = joint.value + by;
-		let to = Math.abs(sum) < 1e6 ? Math.round(sum * 1e9) / 1e9 : sum;
-		if (joint.range) {
-			to = Math.min(joint.range[1], Math.max(joint.range[0], to));
-		}
+	/** A joint at its new value from the physics, at a time: its moves, its ends, its travel. */
+	/** The joints an actuator drives. */
+	const drivenJoints = new Set(physicsActuators.flatMap(actuator => actuator.drives.map(drive => drive.joint)));
+	const setJoint = (joint: IJoint, to: number, at: number, from = at - dt) => {
 		const moved = to - joint.value;
-		if (moved === 0) {
-			return 0;
+		if (Math.abs(moved) <= MOVES) {
+			return false;
 		}
-		const wasAtEnd = joint.range !== undefined && (joint.value === joint.range[0] || joint.value === joint.range[1]);
 		joint.value = to;
-		joint.travel += Math.abs(moved);
 		joint.least = Math.min(joint.least, to);
 		joint.most = Math.max(joint.most, to);
-		// Its moves: a stretch one way without standing still for 10 ms.
-		const way = Math.sign(moved);
+		// What a joint that no actuator drives rings by, pressed against its end by a body, is no move of its own and no way it went
+		// (D193): it goes on the way it went until it comes back more than JITTER, and its travel is the way it went beyond that. A
+		// joint an actuator drives goes where it is driven, by its steps or its turning, and each of its moves is its own.
+		const jitter = drivenJoints.has(joint.name) ? 0 : JITTER;
+		if (Math.abs(to - joint.kept) > jitter) {
+			joint.travel += Math.abs(to - joint.kept);
+			joint.kept = to;
+		}
 		const move = joint.moving;
+		const way = move && Math.sign(moved) !== move.way && Math.abs(to - move.farthest) <= jitter ? move.way : Math.sign(moved);
 		if (move && (move.way !== way || at - move.at > REST)) {
 			closeMove(joint);
 		}
 		if (!joint.moving) {
-			joint.moving = { from: at, start: to - moved, at, last: to, way };
+			// It rings where it rests, and moves where it goes more than JITTER from there, from when it began to go so: the first
+			// step of the way it goes since it last turned.
+			if (!joint.stirred || joint.stirred.way !== Math.sign(moved)) {
+				joint.stirred = { at: from, way: Math.sign(moved) };
+			}
+			if (Math.abs(to - joint.rested) > jitter) {
+				joint.moving = { from: joint.stirred.at, start: joint.rested, at, last: to, way, farthest: to };
+				joint.stirred = undefined;
+			}
 		} else {
 			joint.moving.at = at;
 			joint.moving.last = to;
+			if ((to - joint.moving.farthest) * way > 0) {
+				joint.moving.farthest = to;
+			}
 		}
 		if (joint.range) {
-			const atEnd = to === joint.range[0] || to === joint.range[1];
-			if (wasAtEnd && !atEnd) {
+			const near = (joint.range[1] - joint.range[0]) * 1e-6;
+			const by = joint.atEnd === undefined ? near : Math.max(near, jitter);
+			const end = Math.abs(to - joint.range[0]) <= by ? joint.range[0] : Math.abs(to - joint.range[1]) <= by ? joint.range[1] : undefined;
+			if (end === undefined && joint.atEnd !== undefined) {
 				const last = joint.ends[joint.ends.length - 1];
 				if (last && last.left === undefined) {
 					last.left = at;
 				}
 			}
-			if (atEnd && joint.ends.length < BASEHALF_BOARD_RUN_LIST_MOST) {
-				joint.ends.push({ at, end: to });
+			if (end !== undefined && joint.atEnd !== end && joint.ends.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+				joint.ends.push({ at, end });
 			}
+			joint.atEnd = end;
 		}
-		for (const entry of joint.senses) {
-			update(entry, at);
-		}
-		return moved;
+		return true;
 	};
-	/** The parameters as they stand now, worked out at a trail's point, in the words of what cannot be. */
-	const trailLookup = <T>(entry: ITrail, work: (lookup: (name: string) => number | undefined) => T): T => {
-		try {
-			return work(parameterNow(new Map()));
-		} catch (error) {
-			if (error instanceof BaseHalfWorldExpressionError) {
-				throw new BaseHalfWorldRunError(`${entry.trail.path}: the trail of "${entry.trail.object}" cannot be worked out at ${[...joints.values()].map(joint => `${joint.name} = ${value(joint.value)}`).join(', ')}: ${error.message}.`);
-			}
-			throw error;
+	const closeMove = (joint: IJoint) => {
+		const move = joint.moving;
+		if (!move) {
+			return;
+		}
+		joint.moving = undefined;
+		joint.rested = move.last;
+		joint.moveCount++;
+		if (joint.moves.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+			joint.moves.push({ from: move.from, to: move.at, start: move.start, end: move.last });
 		}
 	};
-	/**
-	 * Where a trail's point is, with the joints as they stand: where its
-	 * object's placement puts it, and for a trail made on an object, taken
-	 * back through that object's placement into its own coordinates (D190).
-	 */
-	const trailPoint = (entry: ITrail): BaseHalfWorldVec3 => trailLookup(entry, lookup => {
-		const value = (written: BaseHalfWorldWritten) => typeof written === 'number' ? written : evaluateBaseHalfWorldExpression(written, lookup);
-		const point = baseHalfWorldWrittenPlace(entry.trail.placement, value)(entry.trail.point);
+
+	// --- trails
+
+	/** Where a trail's point is now: where the physics has its object, and for a trail made on an object, in that object's own coordinates (D190). */
+	const trailPoint = (entry: ITrail): BaseHalfWorldVec3 => {
+		const point = physics.pointOf(entry.trail.object, entry.trail.point);
 		const on = entry.trail.on;
-		return on ? baseHalfWorldWrittenPlaceBack(on.placement, value)(point) : point;
-	});
-	/** A piece of a feed's way is the trail: its points are the stretch's, and its way the stretch's last piece. */
+		if (!on) {
+			return point;
+		}
+		const turn = physics.turnOfObject(on.object);
+		const way = [point[0] - turn[3], point[1] - turn[7], point[2] - turn[11]];
+		return [0, 1, 2].map(axis => turn[axis] * way[0] + turn[4 + axis] * way[1] + turn[8 + axis] * way[2]) as [number, number, number];
+	};
 	const takePiece = (entry: ITrail, piece: IFeedPiece) => {
 		for (const point of piece.points) {
 			entry.path.add(point);
@@ -566,13 +820,11 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		entry.path.add(piece.end);
 		entry.lastWay = piece.way;
 	};
-	/** A piece of a feed's way is no trail: the stretch ends at the forward move before it, and the next begins at the one that ends it. */
 	const breakAt = (entry: ITrail, piece: IFeedPiece) => {
 		entry.path.end();
 		entry.path.add(piece.end);
 		entry.lastWay = undefined;
 	};
-	/** A feed's stretch ends where its joint last moved forward: what waits to be measured is not of it, and the forward move that ends a piece that waits begins a stretch of its own. */
 	const endFeed = (entry: ITrail) => {
 		if (entry.held) {
 			breakAt(entry, entry.held);
@@ -585,36 +837,58 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		entry.lastWay = undefined;
 	};
 	/**
-	 * A trail after the joints it reads moved, by how far each moved
-	 * (docs/specs/world-running.md, "Trails"). One made while a condition holds
-	 * goes on where it holds. One made while a joint feeds goes from each
-	 * forward move of that joint to the next, whatever the time between them
-	 * (D190): the way of the point between two forward moves is the trail
-	 * where it is no longer than twice the way between the two before them, or
-	 * than twice the way between the two after them, which a piece that the
-	 * one before does not measure waits for; a longer way, as a travel, ends
-	 * the stretch, and so does a move back.
+	 * A trail after a step of the physics (docs/specs/world-running.md,
+	 * "Trails"). One made while a condition holds goes on where it holds. One
+	 * made while a joint feeds goes from each forward move of that joint to
+	 * the next, whatever the time between them (D190).
 	 */
-	const updateTrail = (entry: ITrail, moved: ReadonlyMap<IJoint, number>) => {
+	const updateTrail = (entry: ITrail) => {
 		const path = entry.path;
 		const made = entry.trail.while;
 		if (made.is === 'condition') {
-			if (trailLookup(entry, lookup => evaluateBaseHalfWorldCondition(made.condition, lookup))) {
+			let holds: boolean;
+			try {
+				holds = evaluateBaseHalfWorldCondition(made.condition, lookupNow());
+			} catch (error) {
+				if (error instanceof BaseHalfWorldExpressionError) {
+					throw new BaseHalfWorldRunError(`${entry.trail.path}: the trail of "${entry.trail.object}" cannot be worked out: ${error.message}.`);
+				}
+				throw error;
+			}
+			if (holds) {
 				path.add(trailPoint(entry));
 			} else {
 				path.end();
 			}
 			return;
 		}
-		if (!entry.feed) {
+		if (entry.feed === undefined) {
 			return;
 		}
-		const by = moved.get(entry.feed) ?? 0;
+		const fedNow = fedOf(entry.feed);
 		const point = trailPoint(entry);
+		// A feed that went forward in the step and drew back after it, in the step's millisecond: its last forward move first, where the
+		// point is now, as a retraction follows the last step of a line at once.
+		const fedMost = fedOf(entry.feed, true);
+		if (fedMost - entry.fed > MOVES && fedNow < fedMost - MOVES) {
+			entry.fed = fedMost;
+			feedTrail(entry, 1, point);
+		}
+		const by = fedNow - entry.fed > MOVES ? 1 : fedNow - entry.fed < -MOVES ? -1 : 0;
+		if (by !== 0) {
+			entry.fed = fedNow;
+		}
+		feedTrail(entry, by, point);
+	};
+	/** A trail that a joint makes, after a step in which its feed moved forward, back, or not at all, with its point now. */
+	const feedTrail = (entry: ITrail, by: number, point: BaseHalfWorldVec3) => {
+		const path = entry.path;
 		const step = entry.at ? distance(entry.at, point) : 0;
+		if (by === 0 && step === 0) {
+			return;
+		}
 		entry.at = point;
 		if (by < 0) {
-			// A move back, as a retraction: the stretch ended at the last forward move, and the way since is travel.
 			endFeed(entry);
 			return;
 		}
@@ -629,8 +903,6 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			if (step > 0) {
 				entry.pending.push(point);
 				entry.pendingWay += step;
-				// A long way without the feed is kept to the tolerance of a path, which is all the trail could take of it: again
-				// once it has twice the points it kept, so that a way of many turns is not worked out anew at each point.
 				if (entry.pending.length > entry.pendingMost) {
 					entry.pending = baseHalfWorldTrailKept(entry.pending);
 					entry.pendingMost = Math.max(PENDING_MOST, 2 * entry.pending.length);
@@ -645,7 +917,6 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		const held = entry.held;
 		entry.held = undefined;
 		if (held) {
-			// The piece that waited is measured by this one, which comes after it.
 			if (held.way <= 2 * piece.way + WAY_NEAR) {
 				takePiece(entry, held);
 			} else {
@@ -659,106 +930,50 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		}
 	};
 
-	const closeMove = (joint: IJoint) => {
-		const move = joint.moving;
-		if (!move) {
-			return;
-		}
-		joint.moving = undefined;
-		joint.moveCount++;
-		if (joint.moves.length < BASEHALF_BOARD_RUN_LIST_MOST) {
-			joint.moves.push({ from: move.from, to: move.at, start: move.start, end: move.last });
-		}
-	};
+	// --- the boards, each with the world it runs in
 
-	/**
-	 * An actuator of a board would turn by so many turns at a time: the
-	 * joints its drives name move by it, each by its `per`, as far as the ends
-	 * of those that do not slip allow; the turns it is allowed are answered.
-	 */
-	const move = (board: number, part: string, by: number, at: number): number => {
-		const named = `${given[board].object}.${part}`;
-		const linked = drives.get(named);
-		if (!linked) {
-			return by;
-		}
-		let allowed = by;
-		let holding: IDrive | undefined;
-		for (const drive of linked) {
-			const range = drive.joint.range;
-			if (drive.slips || !range) {
-				continue;
-			}
-			const wanted = by * drive.per;
-			const room = wanted > 0 ? range[1] - drive.joint.value : range[0] - drive.joint.value;
-			const fits = Math.sign(room) === Math.sign(wanted) ? Math.min(Math.abs(room), Math.abs(wanted)) : 0;
-			const turns = Math.sign(by) * fits / Math.abs(drive.per);
-			if (Math.abs(turns) < Math.abs(allowed)) {
-				allowed = turns;
-				holding = drive;
-			}
-		}
-		const moved = new Map<IJoint, number>();
-		for (const drive of linked) {
-			const by = moveJoint(drive.joint, allowed * drive.per, at);
-			if (by !== 0) {
-				moved.set(drive.joint, by);
-			}
-			// A drive that slips ran on beyond the end its joint stands at: said on the entry of that end (D187).
-			const beyond = Math.abs(allowed * drive.per - by);
-			if (drive.slips && drive.joint.range && beyond > 1e-9) {
-				const entry = drive.joint.ends[drive.joint.ends.length - 1];
-				if (entry && entry.end === drive.joint.value && entry.left === undefined) {
-					entry.slipped ??= { from: at, to: at, by: 0 };
-					entry.slipped.to = at;
-					entry.slipped.by += beyond;
-				}
-			}
-		}
-		// A trail takes its point once every joint the actuator moves has moved.
-		if (moved.size > 0) {
-			for (const entry of trails) {
-				if (entry.reads.some(joint => moved.has(joint))) {
-					updateTrail(entry, moved);
-				}
-			}
-		}
-		// A stepper that is held loses the step, found once, at the first; a motor or a servo is found at the end of the
-		// step, where it is driven against the end, which one that coasts into it is not.
-		if (holding && Math.abs(allowed) < Math.abs(by) * (1 - 1e-9) && !said.has(named) && given[board].circuit.parts.find(each => each.name === part)?.model.is === 'stepper') {
-			said.add(named);
-			const end = (by * holding.per > 0 ? holding.joint.range![1] : holding.joint.range![0]);
-			find('lost steps', named, at, `${named} is stepped on toward the end of the joint "${holding.joint.name}" at ${value(end)} from ${seconds(at)} s, and loses the steps beyond it: the joint stops at its end, and from then on where it stands and where the firmware counts it differ. A switch before the end that the firmware reads, or a joint whose range reaches as far as it is stepped, keeps it from losing steps.`);
-		}
-		return allowed;
-	};
-
-	const find = (kind: BaseHalfWorldRunFindingKind, where: string, at: number, message: string) => {
-		if (findings.length < BASEHALF_BOARD_RUN_LIST_MOST) {
-			findings.push({ kind, where, at: seconds(at), message });
-		}
-	};
-
-	// The boards, each with the world it runs in.
+	const actuatorOf = (board: number, part: string) => actuators.find(each => each.board === board && each.part === part);
 	const boards = given.map((board, index) => ({
 		object: board.object,
 		runner: startBaseHalfBoardRun(board.circuit, board.firmware, makeChip, {
 			serialMost: options.serialMost, netlists: board.netlists, ambient: options.ambient, every, copper: board.copper,
-			world: { move: (part, by, at) => move(index, part, by, at) }
+			world: {
+				// A stepper's step moves where its rotor is told to be, in radians of its shaft (docs/specs/world-physics.md, "A stepper").
+				step: (part, by, at) => {
+					const actuator = actuatorOf(index, part);
+					if (actuator) {
+						actuator.told += by * 2 * Math.PI;
+						actuator.toldHigh = Math.max(actuator.toldHigh, actuator.told);
+						actuator.toldLow = Math.min(actuator.toldLow, actuator.told);
+						for (const entry of sensesOfStepper.get(actuator.index) ?? []) {
+							update(entry, at);
+						}
+					}
+				},
+				// A servo is told an angle of its travel: its shaft's angle from the middle of its travel.
+				command: (part, angle) => {
+					const actuator = actuatorOf(index, part);
+					if (actuator) {
+						actuator.told = (angle - actuator.travel / 2) * Math.PI / 180;
+					}
+				}
+			}
 		})
 	}));
-	// At the start every sense is worked out from the joints as the file has them, before anything runs, and so is a trail
-	// made while a condition holds.
-	for (const entry of senses) {
-		update(entry, 0);
-	}
-	for (const entry of trails) {
-		if (entry.trail.while.is === 'condition') {
-			updateTrail(entry, new Map());
-		} else {
-			entry.at = trailPoint(entry);
-		}
-	}
+
+	// --- free objects and contacts, for the report
+
+	interface IFree { readonly name: string; readonly start: BaseHalfWorldVec3; travel: number; last: BaseHalfWorldVec3; readonly samples: BaseHalfWorldVec3[] }
+	const free: IFree[] = world.objects.filter(object => physics.roles.get(object.name) === 'free').map(object => {
+		const start = physics.pointOf(object.name, [0, 0, 0]);
+		return { name: object.name, start, travel: 0, last: start, samples: [] };
+	});
+	interface IContact { readonly a: string; readonly b: string; readonly from: number[]; readonly to: (number | undefined)[]; speed: number; force: number; touching: boolean; lastAt: number }
+	const contacts: IContact[] = [];
+	const touchingAtStart = new Set<string>();
+	/** The velocities of the moving objects' origins at the step before, in millimetres a second, for how fast two met. */
+	let velocities = new Map<string, BaseHalfWorldVec3>();
+
 	const sample = () => {
 		for (const name of reported) {
 			const joint = joints.get(name)!;
@@ -766,34 +981,252 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				joint.samples.push(value(joint.value));
 			}
 		}
-	};
-	sample();
-
-	/** A motor or a servo driven against a joint's end that does not slip is said, at the end of a step, with the current it draws there. */
-	const tellStalls = () => {
-		for (const [named, { board, part, linked }] of stallable) {
-			if (said.has(named)) {
-				continue;
+		for (const entry of free) {
+			if (entry.samples.length < SAMPLES_MOST) {
+				const at = physics.pointOf(entry.name, [0, 0, 0]);
+				entry.samples.push([millimetres(at[0]), millimetres(at[1]), millimetres(at[2])]);
 			}
-			const now = boards[board].runner.actuator(part);
-			const holding = now?.held ? linked.find(drive => !drive.slips && drive.joint.range && (drive.joint.value === drive.joint.range[0] || drive.joint.value === drive.joint.range[1])) : undefined;
-			if (!now || !holding) {
-				continue;
-			}
-			said.add(named);
-			const at = now.heldSince ?? time;
-			const end = holding.joint.value;
-			// The current at rest its winding goes toward there: what it draws held, driven steadily; a wave's pulses come to a part of it (D187).
-			const held = now.rest ?? now.amps;
-			const draws = held !== undefined ? `, and draws up to ${Number(Math.abs(held).toPrecision(3))} A there while it is driven so` : '';
-			find('stalled', named, at, now.is === 'servo'
-				? `${named} is driven against the end of the joint "${holding.joint.name}" at ${value(end)} from ${seconds(at)} s, and holds there, straining: a servo that pushes against an end draws its current and heats. A command within the joint's range keeps it from straining.`
-				: `${named} drives the joint "${holding.joint.name}" into its end at ${value(end)} from ${seconds(at)} s, and stalls there with its shaft held${draws}. A switch before the end that the firmware reads stops it there, or a drive that slips at the end ("slips": true), as a belt under a box.`);
 		}
 	};
-	/** The end of a step: what stalled in it is said, and the joints are sampled where a sample is due, at each whole number of its spans from the start. */
+
+	// At the start every sense is worked out from the world as the file has it, before anything runs, and so is a trail.
+	for (const entry of senses) {
+		update(entry, 0, true);
+	}
+	for (const entry of trails) {
+		if (entry.trail.while.is === 'condition') {
+			updateTrail(entry);
+		} else {
+			entry.at = trailPoint(entry);
+		}
+	}
+	sample();
+
+	/** An actuator's torque and motor for the next step of the physics, from what its board did in the millisecond before (docs/specs/world-physics.md, "Actuators"). */
+	const drive = (actuator: IActuator) => {
+		const runner = boards[actuator.board].runner;
+		if (actuator.is === 'motor') {
+			// Its winding's mean current in the millisecond, times its constant; its friction holds its shaft up to what its no-load current does.
+			const amps = runner.charge(actuator.part) / dt;
+			const torque = actuator.torqueConstant * amps;
+			physics.torque(actuator.index, torque);
+			physics.motor(actuator.index, { position: 0, speed: 0, stiffness: 0, damping: 1e3, most: actuator.friction });
+			if (actuator.rated !== undefined && Math.abs(torque) > actuator.rated && !actuator.ratedSaid) {
+				actuator.ratedSaid = true;
+				find('over rating', actuator.name, time, `${actuator.name} gives its gearbox ${Number(Math.abs(torque).toPrecision(3))} N·m from ${seconds(time)} s, more than the ${actuator.rated} N·m it takes ("rated"): a gearbox above its rating wears or breaks. A load within it, or a motor that stalls below it, keeps it whole.`);
+			}
+			return amps;
+		}
+		if (actuator.is === 'stepper') {
+			const shaft = physics.shaft(actuator.index);
+			if (!runner.holds(actuator.part)) {
+				// Its coils carry nothing: its detent torque holds its shaft, as a friction, up to what turns it.
+				physics.motor(actuator.index, { position: 0, speed: 0, stiffness: 0, damping: 1e3, most: actuator.detent });
+				actuator.held = false;
+				actuator.toldBefore = actuator.told;
+				return 0;
+			}
+			if (!actuator.held) {
+				// Its coils hold it again where its driver's phase is: at the place of the phase nearest its rotor, four full steps apart,
+				// to which its rotor goes. Its steps count on from there; none of them are lost.
+				const cycle = 4 * 2 * Math.PI / actuator.fullSteps;
+				const by = cycle * Math.round((shaft.angle - actuator.told) / cycle);
+				actuator.told += by;
+				actuator.toldBefore += by;
+				actuator.toldHigh = actuator.toldLow = actuator.told;
+				actuator.held = true;
+			}
+			// Its magnets pull its rotor toward where it is told, as a spring of its holding torque times its teeth, up to its pull-out torque at its speed;
+			// its driver's control of its current damps it critically, for its rotor and what its joint moves.
+			const stiffness = actuator.holding * actuator.fullSteps / 4;
+			const torque = actuator.holding * Math.max(0, 1 - Math.abs(shaft.speed) / actuator.pullOut);
+			// The speed its steps went at in the step, and the place its spring holds through the step's n substeps: where the steps were
+			// at the mean of the substeps' starts, (n - 1) / 2n of the step, which the solver's spring measures from, so that the rotor
+			// that follows them is neither ahead of them nor behind.
+			const speed = (actuator.told - actuator.toldBefore) / dt;
+			const held = actuator.toldBefore + (actuator.told - actuator.toldBefore) * (BASEHALF_WORLD_PHYSICS_SUBSTEPS - 1) / (2 * BASEHALF_WORLD_PHYSICS_SUBSTEPS);
+			actuator.toldBefore = actuator.told;
+			physics.motor(actuator.index, { position: held, speed, stiffness, damping: 2 * Math.sqrt(stiffness * physics.shaftInertia(actuator.index)), most: torque });
+			return 0;
+		}
+		// A servo's own loop: its stall torque toward where it is told from 5 degrees off, less by its speed over its speed at no load.
+		const told = runner.told(actuator.part);
+		if (told === undefined) {
+			physics.motor(actuator.index, undefined);
+			return 0;
+		}
+		const shaft = physics.shaft(actuator.index);
+		const target = (told - actuator.travel / 2) * Math.PI / 180;
+		const band = BASEHALF_BOARD_SERVO_BAND * Math.PI / 180;
+		const push = Math.max(-actuator.servoTorque, Math.min(actuator.servoTorque, actuator.servoTorque * (target - shaft.angle) / band));
+		const damping = actuator.servoTorque / actuator.noLoadSpeed;
+		physics.motor(actuator.index, { position: 0, speed: push / damping, stiffness: 0, damping, most: 2 * actuator.servoTorque });
+		return 0;
+	};
+
+	/** What an actuator does after a step of the physics: its motion for its board, and whether it stalls or loses steps. */
+	const followActuator = (actuator: IActuator, amps: number, at: number): IBaseHalfBoardActuatorMotion => {
+		const shaft = physics.shaft(actuator.index);
+		const runner = boards[actuator.board].runner;
+		let driven = false;
+		/** The way it pushes its shaft. */
+		let pushWay = 0;
+		if (actuator.is === 'motor') {
+			// Driven by more than its friction by a tenth of its stall torque: a wave's first pulses that only just pass its friction,
+			// as a ramp's, leave it standing while they gather it, and that is no stall.
+			driven = Math.abs(actuator.torqueConstant * amps) > actuator.friction + DRIVEN * actuator.stallTorque;
+			pushWay = Math.sign(amps);
+		} else if (actuator.is === 'servo') {
+			const told = runner.told(actuator.part);
+			const off = told === undefined ? 0 : (told - actuator.travel / 2) * Math.PI / 180 - shaft.angle;
+			driven = told !== undefined && Math.abs(off) > BASEHALF_BOARD_SERVO_BAND * Math.PI / 180 / 2;
+			pushWay = Math.sign(off);
+		} else if (runner.holds(actuator.part)) {
+			// A stepper whose told place runs more than two full steps from its rotor falls to the next place its magnets hold, four full steps away.
+			const full = 2 * Math.PI / actuator.fullSteps;
+			let lost = 0;
+			const lostWay = Math.sign(actuator.told - shaft.angle);
+			while (actuator.told - shaft.angle > 2 * full) {
+				actuator.told -= 4 * full;
+				actuator.toldBefore -= 4 * full;
+				lost += 4;
+			}
+			while (shaft.angle - actuator.told > 2 * full) {
+				actuator.told += 4 * full;
+				actuator.toldBefore += 4 * full;
+				lost += 4;
+			}
+			if (lost > 0) {
+				runner.lose(actuator.part, lost);
+				if (!actuator.said) {
+					actuator.said = true;
+					find('lost steps', actuator.name, at, `${actuator.name} loses steps from ${seconds(at)} s: ${heldBy(actuator, lostWay)} holds its rotor more than its torque at its speed pulls, so it falls behind where it is told by four full steps at a time, and from then on where it stands and where the firmware counts it differ. A load its torque holds at that speed, a slower speed, or a stepper of more torque keeps its steps.`);
+				}
+			}
+		}
+		const stands = Math.abs(shaft.speed) < actuator.noLoadSpeed * STANDS;
+		const standing = actuator.is !== 'stepper' && driven && stands;
+		// Driven and standing for 10 ms is a stall: a motor that starts stands for a step or two.
+		const held = standing && actuator.standingSince !== undefined && at - actuator.standingSince >= STALL - 1e-9;
+		if (standing) {
+			actuator.standingSince ??= at - dt;
+			if (!actuator.said && at - actuator.standingSince >= STALL - 1e-9) {
+				actuator.said = true;
+				const draws = actuator.is === 'motor' ? `, drawing ${Number(Math.abs(amps).toPrecision(3))} A` : '';
+				find('stalled', actuator.name, actuator.standingSince, `${actuator.name} is driven and stands from ${seconds(actuator.standingSince)} s: ${heldBy(actuator, pushWay)} holds it${draws}. ${actuator.is === 'servo' ? 'A servo held so strains and heats; a command its load lets it reach keeps it from straining.' : 'A stalled motor heats and strains what it drives; a switch the firmware reads stops it before, or a lighter load lets it turn.'}`);
+			}
+		} else {
+			actuator.standingSince = undefined;
+		}
+		const turns = actuator.is === 'servo' ? shaft.angle / (2 * Math.PI) : shaft.angle / (2 * Math.PI);
+		return { turns, speed: shaft.speed / (2 * Math.PI), held };
+	};
+	/** What holds an actuator's joint, in words, as it pushes it one way: an end it pushes into, a body its joint's bodies touch, or its load. */
+	const heldBy = (actuator: IActuator, way: number): string => {
+		const end = physics.endOf(actuator.index);
+		const drive = physicsActuators[actuator.index].drives[0];
+		const range = drive ? world.ranges?.get(drive.joint) : undefined;
+		// The joint's way for the shaft's: the drive's `per` may turn it round.
+		const pushes = way * Math.sign(drive?.per ?? 1);
+		if (end !== undefined && range && ((end === range[1] && pushes > 0) || (end === range[0] && pushes < 0))) {
+			return `the end of the joint "${drive!.joint}" at ${value(end)}`;
+		}
+		const touching = physics.touchingOf(actuator.index);
+		if (touching.length > 0) {
+			const [own, other] = touching[0];
+			return `${other}, which ${own} meets,`;
+		}
+		return 'its load';
+	};
+
+	/** A step of the physics at the end of a step of the boards: the actuators drive, the bodies move, and what follows them is taken. */
+	const stepPhysics = (at: number) => {
+		const amps = actuators.map(drive);
+		physics.step();
+		// What touches in the first step touched from the start: a contact the report says begins after it.
+		if (at <= dt + 1e-9) {
+			for (const touch of physics.touches()) {
+				touchingAtStart.add(`${touch.a}\n${touch.b}`);
+			}
+		}
+		const motions = new Map<number, Map<string, IBaseHalfBoardActuatorMotion>>();
+		actuators.forEach((actuator, index) => {
+			const motion = followActuator(actuator, amps[index], at);
+			let ofBoard = motions.get(actuator.board);
+			if (!ofBoard) {
+				ofBoard = new Map();
+				motions.set(actuator.board, ofBoard);
+			}
+			ofBoard.set(actuator.part, motion);
+		});
+		for (const [board, ofBoard] of motions) {
+			boards[board].runner.move(ofBoard, at);
+		}
+		for (const joint of joints.values()) {
+			// A joint at an end stands there: what the solver gives of its value past it is the give of its limit, some nanometres.
+			const now = physics.value(joint.name);
+			setJoint(joint, joint.range ? Math.min(joint.range[1], Math.max(joint.range[0], now)) : now, at);
+		}
+		for (const joint of joints.values()) {
+			if (joint.moving && at - joint.moving.at > REST) {
+				closeMove(joint);
+			}
+		}
+		for (const entry of senses) {
+			update(entry, at);
+		}
+		for (const entry of trails) {
+			updateTrail(entry);
+		}
+		for (const actuator of actuators) {
+			actuator.toldHigh = actuator.toldLow = actuator.told;
+		}
+		for (const entry of free) {
+			const now = physics.pointOf(entry.name, [0, 0, 0]);
+			entry.travel += distance(entry.last, now);
+			entry.last = now;
+		}
+		// The contacts that begin after the start, with how fast the two met.
+		const touchingNow = new Set<string>();
+		for (const touch of physics.touches()) {
+			const key = `${touch.a}\n${touch.b}`;
+			touchingNow.add(key);
+			if (touchingAtStart.has(key)) {
+				continue;
+			}
+			let contact = contacts.find(each => each.a === touch.a && each.b === touch.b);
+			if (!contact) {
+				if (contacts.length >= BASEHALF_BOARD_RUN_LIST_MOST) {
+					continue;
+				}
+				const va = velocities.get(touch.a) ?? [0, 0, 0], vb = velocities.get(touch.b) ?? [0, 0, 0];
+				const speed = Math.abs((vb[0] - va[0]) * touch.normal[0] + (vb[1] - va[1]) * touch.normal[1] + (vb[2] - va[2]) * touch.normal[2]);
+				contact = { a: touch.a, b: touch.b, from: [at], to: [undefined], speed, force: 0, touching: true, lastAt: at };
+				contacts.push(contact);
+			} else if (!contact.touching) {
+				// A pair that parted less than 10 ms ago touches on in the same span.
+				if (at - contact.lastAt < CONTACT_JOIN) {
+					contact.to[contact.to.length - 1] = undefined;
+				} else if (contact.from.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+					contact.from.push(at);
+					contact.to.push(undefined);
+				}
+				contact.touching = true;
+			}
+			contact.force = Math.max(contact.force, touch.force);
+			contact.lastAt = at;
+		}
+		for (const contact of contacts) {
+			if (contact.touching && !touchingNow.has(`${contact.a}\n${contact.b}`)) {
+				contact.touching = false;
+				contact.to[contact.to.length - 1] = at;
+			}
+		}
+		velocities = new Map(physics.moving.map(name => [name, physics.velocityOf(name, physics.pointOf(name, [0, 0, 0])).linear]));
+	};
+	/** The end of a step: the physics steps, and the joints are sampled where a sample is due. */
 	const stepEnded = (at: number) => {
-		tellStalls();
+		stepPhysics(at);
 		if (Math.round(at * STEPS_A_SECOND) % Math.round(every * STEPS_A_SECOND) === 0) {
 			sample();
 		}
@@ -817,8 +1250,6 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		for (const board of boards) {
 			boardReports[board.object] = board.runner.report();
 		}
-		// What stalled in a step the run ended within is said too.
-		tellStalls();
 		const jointReport: Record<string, IBaseHalfWorldRunJoint> = {};
 		for (const name of reported) {
 			const joint = joints.get(name)!;
@@ -827,27 +1258,36 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			jointReport[name] = {
 				start: value(joint.start), end: value(joint.value), least: value(joint.least), most: value(joint.most), travel: value(joint.travel),
 				moves: joint.moveCount > BASEHALF_BOARD_RUN_LIST_MOST ? joint.moveCount : moves,
-				...joint.range ? { ends: joint.ends.map(end => ({ at: seconds(end.at), end: value(end.end), ...end.left !== undefined ? { left: seconds(end.left) } : {}, ...end.slipped ? { slipped: { from: seconds(end.slipped.from), to: seconds(end.slipped.to), by: value(end.slipped.by) } } : {} })) } : {},
+				...joint.range ? { ends: joint.ends.map(end => ({ at: seconds(end.at), end: value(end.end), ...end.left !== undefined ? { left: seconds(end.left) } : {} })) } : {},
 				samples: joint.samples
+			};
+		}
+		const objectReport: Record<string, IBaseHalfWorldRunObject> = {};
+		for (const entry of free) {
+			const end = physics.pointOf(entry.name, [0, 0, 0]);
+			const turn = physics.move(entry.name);
+			const turned = Math.acos(Math.max(-1, Math.min(1, (turn[0] + turn[5] + turn[10] - 1) / 2))) * 180 / Math.PI;
+			objectReport[entry.name] = {
+				start: entry.start.map(millimetres) as unknown as BaseHalfWorldVec3, end: end.map(millimetres) as unknown as BaseHalfWorldVec3,
+				travel: millimetres(entry.travel), turned: Math.round(turned * 1000) / 1000 + 0, samples: entry.samples
 			};
 		}
 		const senseReport: Record<string, IBaseHalfWorldRunSense> = {};
 		for (const entry of senses) {
 			const name = partText(entry.sense.part);
-			if (entry.sense.is === 'closed') {
-				senseReport[name] = { is: 'closed', closed: entry.closed.map(([from, to]) => [seconds(from), seconds(to ?? ran)] as const), times: entry.times };
-			} else if (entry.sense.is === 'wiper') {
-				const now = entry.last as number;
-				senseReport[name] = { is: 'wiper', start: value(entry.start ?? now), end: value(now), least: value(Math.min(entry.least, now)), most: value(Math.max(entry.most, now)) };
+			const is = entry.sense.is;
+			if (is === 'closed' || is === 'touch') {
+				senseReport[name] = { is, closed: entry.closed.map(([from, to]) => [seconds(from), seconds(to ?? ran)] as const), times: entry.times };
+			} else if (is === 'cycles') {
+				senseReport[name] = { is, end: value(entry.last as number), edges: entry.edges };
 			} else {
-				senseReport[name] = { is: 'cycles', end: value(entry.last as number), edges: entry.edges };
+				const now = entry.last as number;
+				senseReport[name] = { is, start: value(entry.start ?? now), end: value(now), least: value(Math.min(entry.least, now)), most: value(Math.max(entry.most, now)) };
 			}
 		}
-		// A stretch that goes on to the end ends there; the way after the last forward move of a feed is no part of it. Each
-		// trail is said by its name, with its object where it has a name of its own, and the object it is made on (D190).
 		const trailReport: Record<string, IBaseHalfWorldRunTrail> = {};
 		for (const entry of trails) {
-			if (entry.feed) {
+			if (entry.feed !== undefined) {
 				endFeed(entry);
 			}
 			trailReport[entry.name] = {
@@ -856,38 +1296,47 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				...entry.path.report()
 			};
 		}
+		const contactReport: IBaseHalfWorldRunContact[] = contacts.map(contact => ({
+			a: contact.a, b: contact.b, from: contact.from.map(seconds), to: contact.to.map(to => seconds(to ?? ran)),
+			speed: Math.round(contact.speed * 10) / 10 + 0, force: Number(contact.force.toPrecision(3)) + 0
+		}));
+		const notes = physics.notes.map((note: IBaseHalfWorldPhysicsNote) => note.message);
 		const ok = findings.length === 0 && Object.values(boardReports).every(board => board.ok);
 		return {
 			ok, ran, every,
 			joints: jointReport,
+			...free.length > 0 ? { objects: objectReport } : {},
+			...contactReport.length > 0 ? { contacts: contactReport } : {},
 			...senses.length > 0 ? { senses: senseReport } : {},
 			...trails.length > 0 ? { trails: trailReport } : {},
 			boards: boardReports,
 			findings: [...findings],
+			...notes.length > 0 ? { notes } : {},
 			notModelled: trails.length > 0 ? `${BASEHALF_WORLD_RUN_NOT_MODELLED} ${BASEHALF_WORLD_RUN_NOT_MODELLED_TRAILS}` : BASEHALF_WORLD_RUN_NOT_MODELLED
 		};
 	};
 
+	let disposed = false;
 	return {
 		boards,
-		joints: [...joints.keys()].sort((a, b) => [...world.parameters.keys()].indexOf(a) - [...world.parameters.keys()].indexOf(b)),
+		joints: reported,
+		moving: physics.moving,
 		get time() {
 			return time;
 		},
 		advance(to: number): void {
-			if (reportedRun || !(to > time)) {
+			if (reportedRun || disposed || !(to > time)) {
 				return;
 			}
 			while (time < to) {
-				// The step the run is in, on the grid of milliseconds from the start: the boards run in its order to its end.
-				const index = Math.floor(time * STEPS_A_SECOND + 1e-9);
-				stepEnds = (index + 1) / STEPS_A_SECOND;
-				const until = Math.min(to, stepEnds);
-				for (let board = 0; board < boards.length; board++) {
-					running = board;
-					boards[board].runner.advance(until);
+				// The step the run is in, on the grid of milliseconds from the start: the boards run in its order to its end, and then the physics.
+				// A time within a nanosecond of a step's end is its end, which the arithmetic of a caller's times may fall short of.
+				const index = Math.floor(time * STEPS_A_SECOND + 1e-6);
+				const stepEnds = (index + 1) / STEPS_A_SECOND;
+				const until = to >= stepEnds - 1e-9 ? stepEnds : to;
+				for (const board of boards) {
+					board.runner.advance(until);
 				}
-				running = -1;
 				time = until;
 				if (until === stepEnds) {
 					stepEnded(stepEnds);
@@ -895,12 +1344,16 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			}
 		},
 		values: () => new Map([...joints].map(([name, joint]) => [name, joint.value])),
+		poses: () => {
+			const poses = new Float64Array(physics.moving.length * 12);
+			physics.moving.forEach((name, index) => poses.set(physics.move(name), index * 12));
+			return poses;
+		},
 		press: target => {
 			const found = targetOf(target);
 			if (!found) {
 				return false;
 			}
-			// A control that latches turns over at each press, and stays (D187).
 			const named = `${given[found.board].object}.${found.part}`;
 			if (latching.has(named)) {
 				const down = !latched.has(named);
@@ -915,7 +1368,6 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		},
 		release: target => {
 			const found = targetOf(target);
-			// Letting go of a control that latches does nothing: it stays as the press left it.
 			return found && !latching.has(`${given[found.board].object}.${found.part}`) ? boards[found.board].runner.release(found.part) : false;
 		},
 		get latched() {
@@ -936,19 +1388,31 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			}
 		},
 		set: values => {
-			let moved = false;
+			let set = false;
+			let atOnce = false;
 			for (const [name, to] of values) {
 				const joint = joints.get(name);
-				// A joint that a drive moves is the run's own.
-				if (!joint || !Number.isFinite(to) || driven.has(name) || reportedRun) {
+				if (!Number.isFinite(to) || reportedRun || !joint || !physics.hold(name, to)) {
 					continue;
 				}
-				moved = moveJoint(joint, to - joint.value, time) !== 0 || moved;
+				if (physics.moves(name)) {
+					// A hand moves a body to where it is set over the next steps, as a hand does (docs/specs/world-physics.md, "Joints").
+					const within = joint.range ? Math.min(joint.range[1], Math.max(joint.range[0], to)) : to;
+					set = Math.abs(within - joint.value) > MOVES || set;
+				} else if (setJoint(joint, physics.value(name), time, time)) {
+					// A joint that moves no body is where it is set at once, and what senses it follows.
+					set = atOnce = true;
+				}
 			}
-			return moved;
+			if (atOnce) {
+				for (const entry of senses) {
+					update(entry, time);
+				}
+			}
+			return set;
 		},
 		get senses() {
-			return new Map(senses.map(entry => [partText(entry.sense.part), entry.sense.is === 'cycles' ? entry.last as number : entry.last as boolean | number]));
+			return new Map(senses.map(entry => [partText(entry.sense.part), entry.last as boolean | number]));
 		},
 		get findings() {
 			return [...findings];
@@ -957,12 +1421,17 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		trailGrown: (name, from, most) => trails.find(each => each.name === name)?.path.grown(from, most),
 		trail: name => {
 			const entry = trails.find(each => each.name === name);
-			// A feed's stretch is being made while the way since its last forward move is no longer than twice its last piece (D190).
 			const making = entry?.trail.while.is === 'condition' ? entry.path.open
 				: !!entry && entry.path.open && !entry.held && (entry.lastWay === undefined || entry.pendingWay <= 2 * entry.lastWay + WAY_NEAR);
 			return entry && entry.path.now(making);
 		},
-		report: () => reportedRun ??= report()
+		report: () => reportedRun ??= report(),
+		dispose: () => {
+			if (!disposed) {
+				disposed = true;
+				physics.dispose();
+			}
+		}
 	};
 }
 
@@ -978,40 +1447,41 @@ export interface IBaseHalfWorldRunRequest {
  * request, and reports what it did: the batch the command runs, as
  * `runBaseHalfBoard` is a board's.
  */
-export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, request: IBaseHalfWorldRunRequest, options: IBaseHalfWorldRunOptions = {}): IBaseHalfWorldRunReport {
+export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, physics: IBaseHalfWorldRunPhysics, request: IBaseHalfWorldRunRequest, options: IBaseHalfWorldRunOptions = {}): IBaseHalfWorldRunReport {
 	if (!(request.for > 0) || request.for > BASEHALF_BOARD_RUN_LONGEST) {
 		throw new BaseHalfWorldRunError(`A world runs for more than 0 and at most ${BASEHALF_BOARD_RUN_LONGEST} seconds of its own time.`);
 	}
-	const runner = startBaseHalfWorldRun(world, boards, makeChip, { ...options, every: Math.max(options.every ?? 0.1, Math.ceil(request.for / (SAMPLES_MOST - 1) * STEPS_A_SECOND) / STEPS_A_SECOND) });
-	const presses: { part: string; at: number; changed: boolean; held?: boolean }[] = [];
-	// The moments a control changes or text is sent, in order: at one moment a press is let go before one is pressed, and text is sent last.
-	// Lines sent a line at a time begin at their moment, and go on after each answer (D190).
-	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly board?: string; readonly text?: string; readonly lines?: IBaseHalfBoardLinesSend; readonly pin?: string }[] = [
-		...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
-		...(request.serial ?? []).map(send => hasKey(send, { lines: true }) ? { at: send.at, board: send.board, lines: send, pin: send.pin } : { at: send.at, board: send.board, text: send.text, pin: send.pin })
-	].filter(moment => moment.at < request.for);
-	const order = (moment: typeof moments[number]) => moment.text !== undefined || moment.lines ? 2 : Number(moment.down);
-	moments.sort((a, b) => a.at - b.at || order(a) - order(b));
-	for (const moment of moments) {
-		runner.advance(moment.at);
-		if (moment.lines) {
-			runner.stream(moment.board!, moment.lines, moment.pin);
-		} else if (moment.text !== undefined) {
-			runner.send(moment.board!, moment.text, moment.pin);
-		} else if (moment.down) {
-			// A press is said by the part it presses, also where the request named the control's object.
-			const control = world.controls?.find(each => each.object === moment.part);
-			const part = control ? partText(control.part) : moment.part!;
-			const changed = runner.press(moment.part!);
-			// A press of a control that latches says whether it holds its part after it (D187).
-			const latches = (world.controls ?? []).some(each => each.latch && partText(each.part) === part);
-			presses.push({ part, at: moment.at, changed, ...latches ? { held: runner.latched.has(part) } : {} });
-		} else {
-			runner.release(moment.part!);
+	const runner = startBaseHalfWorldRun(world, boards, makeChip, physics, { ...options, every: Math.max(options.every ?? 0.1, Math.ceil(request.for / (SAMPLES_MOST - 1) * STEPS_A_SECOND) / STEPS_A_SECOND) });
+	try {
+		const presses: { part: string; at: number; changed: boolean; held?: boolean }[] = [];
+		// The moments a control changes or text is sent, in order: at one moment a press is let go before one is pressed, and text is sent last.
+		const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly board?: string; readonly text?: string; readonly lines?: IBaseHalfBoardLinesSend; readonly pin?: string }[] = [
+			...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
+			...(request.serial ?? []).map(send => hasKey(send, { lines: true }) ? { at: send.at, board: send.board, lines: send, pin: send.pin } : { at: send.at, board: send.board, text: send.text, pin: send.pin })
+		].filter(moment => moment.at < request.for);
+		const order = (moment: typeof moments[number]) => moment.text !== undefined || moment.lines ? 2 : Number(moment.down);
+		moments.sort((a, b) => a.at - b.at || order(a) - order(b));
+		for (const moment of moments) {
+			runner.advance(moment.at);
+			if (moment.lines) {
+				runner.stream(moment.board!, moment.lines, moment.pin);
+			} else if (moment.text !== undefined) {
+				runner.send(moment.board!, moment.text, moment.pin);
+			} else if (moment.down) {
+				const control = world.controls?.find(each => each.object === moment.part);
+				const part = control ? partText(control.part) : moment.part!;
+				const changed = runner.press(moment.part!);
+				const latches = (world.controls ?? []).some(each => each.latch && partText(each.part) === part);
+				presses.push({ part, at: moment.at, changed, ...latches ? { held: runner.latched.has(part) } : {} });
+			} else {
+				runner.release(moment.part!);
+			}
 		}
+		runner.advance(request.for);
+		const { boards: boardReports, findings, notes, notModelled, ...report } = runner.report();
+		// The presses are said after the senses, before what each board did.
+		return { ...report, ...presses.length > 0 ? { presses } : {}, boards: boardReports, findings, ...notes ? { notes } : {}, notModelled };
+	} finally {
+		runner.dispose();
 	}
-	runner.advance(request.for);
-	const { boards: boardReports, findings, notModelled, ...report } = runner.report();
-	// The presses are said after the senses, before what each board did.
-	return { ...report, ...presses.length > 0 ? { presses } : {}, boards: boardReports, findings, notModelled };
 }

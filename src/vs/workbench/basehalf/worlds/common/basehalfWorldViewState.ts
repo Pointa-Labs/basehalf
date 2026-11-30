@@ -31,6 +31,8 @@ export interface IBaseHalfWorldViewObject {
 	 * the world is (worlds, "Objects from other files").
 	 */
 	readonly file?: string;
+	/** Its density as its build has it, which a run's physics weighs it by (D193). */
+	readonly density?: number;
 	/** Why the object could not be taken from its file, in words. */
 	readonly error?: string;
 }

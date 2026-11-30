@@ -47,9 +47,11 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=8192
       - run: npm run transpile-client
-      # The libraries of the board engine as one bundle, which is not kept in the repository and which the
-      # Node tests of platform/basehalfBoards load.
+      # The libraries of the board engine as one bundle, and the physics solver of a running world as another,
+      # which are not kept in the repository and which the Node tests of platform/basehalfBoards and
+      # platform/basehalfWorlds load (D193).
       - run: node extensions/basehalf/esbuild.boardEngine.mts
+      - run: node extensions/basehalf/esbuild.physicsEngine.mts
       - run: npm run test-node
 
   # The package of the install command (D156), a project of its own.

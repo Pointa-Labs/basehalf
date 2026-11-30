@@ -106,7 +106,9 @@ Three more things came out of the same measurements:
    - in `extensions/basehalf`, the libraries of the board engine (footprints, the
      router, and the writer of Gerber files, with what they need, and the
      microcontroller of a board that is run), which the engine's bundle
-     `board-engine-out/boardEngine.js` takes in (D162, D163);
+     `board-engine-out/boardEngine.js` takes in (D162, D163), and Rapier, the
+     physics of a running world, which `physics-engine-out/physicsEngine.js`
+     takes in (D193);
    - `@github/copilot`, `@github/copilot-sdk`, `@vscode/copilot-api`,
      `@anthropic-ai/sdk`, `@microsoft/dev-tunnels-*`, `ssh2`, and `zod`, of the agent
      host and of its tunnels;
@@ -122,7 +124,8 @@ Three more things came out of the same measurements:
    world view draws with, as `world-view-vendor-out/worldViewVendorNotices.txt`, those of
    the libraries of the board engine beside its bundle, as
    `board-engine-out/boardEngineNotices.txt`, which also lists the packages the router
-   carries within its own file with the license of each, and
+   carries within its own file with the license of each, that of Rapier beside the
+   physics' bundle, as `physics-engine-out/physicsEngineNotices.txt` (D193), and
    those of `yjs` and `lib0`, which the workbench bundles, in `ThirdPartyNotices.txt`.
 
 The list of rule 1 holds, since D142, JSON's language service

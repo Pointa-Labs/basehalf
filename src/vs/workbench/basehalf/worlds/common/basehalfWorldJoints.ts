@@ -149,6 +149,12 @@ export function baseHalfWorldPlacementMatrix(object: Pick<IBaseHalfWorldObject, 
 	return matrix;
 }
 
+/** A move done after another: `second` after `first`, or `second` alone where there is no `first` (D193). */
+export function baseHalfWorldMatrixAfter(first: BaseHalfWorldMatrix | undefined, second: ArrayLike<number>): number[] {
+	const after = Array.from(second);
+	return first ? then(first, after) : after;
+}
+
 /** What turns and moves a body from where one placement put it to where another puts it. */
 export function baseHalfWorldMatrixBetween(from: BaseHalfWorldMatrix, to: BaseHalfWorldMatrix): number[] {
 	return then(invertBaseHalfWorldMatrix(from), to);

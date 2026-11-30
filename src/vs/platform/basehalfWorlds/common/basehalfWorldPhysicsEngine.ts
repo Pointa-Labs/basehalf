@@ -1,0 +1,173 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/**
+ * The solver of a running world's physics, as the run of a world reaches it
+ * (docs/specs/world-physics.md, "The engine and where it is"): rigid bodies
+ * with their shapes, the hinges and slides that join them, and a step of a
+ * fixed time. The bundle `extensions/basehalf/physics-engine-out/physicsEngine.js`
+ * gives it with Rapier; this module imports nothing, so that every side of
+ * the engine can name it. Everything is in SI units: metres, kilograms,
+ * seconds, radians, newtons. A body, a shape, and a joint are numbers, given
+ * in the order they were made, so that the same calls make the same world.
+ */
+
+export type BaseHalfPhysicsVec3 = readonly [number, number, number];
+/** A turn as a unit quaternion: x, y, z, and w. */
+export type BaseHalfPhysicsQuat = readonly [number, number, number, number];
+
+/** The shape of a body that touches, in the coordinates of its body. */
+export type BaseHalfPhysicsShape =
+	/** Triangles as they are: for a fixed body, which needs no volume. */
+	| { readonly kind: 'mesh'; readonly vertices: Float32Array; readonly triangles: Uint32Array }
+	/** The convex hull of points. */
+	| { readonly kind: 'hull'; readonly points: Float32Array }
+	/** The convex pieces of a closed mesh. */
+	| { readonly kind: 'pieces'; readonly vertices: Float32Array; readonly triangles: Uint32Array }
+	/** A ball, a box of its half sizes, and a cylinder along its own y of its half height, each about its middle, turned. */
+	| { readonly kind: 'ball'; readonly middle: BaseHalfPhysicsVec3; readonly radius: number }
+	| { readonly kind: 'box'; readonly middle: BaseHalfPhysicsVec3; readonly half: BaseHalfPhysicsVec3; readonly turn: BaseHalfPhysicsQuat }
+	| { readonly kind: 'cylinder'; readonly middle: BaseHalfPhysicsVec3; readonly half: number; readonly radius: number; readonly turn: BaseHalfPhysicsQuat };
+
+/** A shape of a body with its surface. */
+export interface IBaseHalfPhysicsShapeDesc {
+	readonly shape: BaseHalfPhysicsShape;
+	/** The coefficient of friction of its surface; two surfaces take the mean of theirs. */
+	readonly friction: number;
+	/** Its restitution; two surfaces take the mean of theirs. */
+	readonly bounce: number;
+	/** A surface whose friction the run gives itself (a belt): the solver gives it none with anything. */
+	readonly gripless?: boolean;
+}
+
+/** The mass of a body: in kilograms, its centre in the body's coordinates, its principal moments of inertia (kg·m^2), and the turn of their axes. */
+export interface IBaseHalfPhysicsMass {
+	readonly mass: number;
+	readonly centre: BaseHalfPhysicsVec3;
+	readonly inertia: BaseHalfPhysicsVec3;
+	readonly axes: BaseHalfPhysicsQuat;
+}
+
+export interface IBaseHalfPhysicsBodyDesc {
+	/** Fixed: never moves. Dynamic: moves by forces. Kinematic: moved where it is told, pushing what it meets. */
+	readonly kind: 'fixed' | 'dynamic' | 'kinematic';
+	readonly shapes: readonly IBaseHalfPhysicsShapeDesc[];
+	/** For a dynamic body: its mass; its shapes have none of their own. */
+	readonly mass?: IBaseHalfPhysicsMass;
+	/** The share of gravity that pulls it: 1 unless given. */
+	readonly gravity?: number;
+	/** Whether a fast body is kept from passing through what it meets in one step. */
+	readonly ccd?: boolean;
+}
+
+/** A joint between two bodies, at its place and along its axis in the world, made where both bodies stand. */
+export interface IBaseHalfPhysicsJointDesc {
+	readonly kind: 'hinge' | 'slide';
+	/** The body it hangs from, or nothing for the world itself. */
+	readonly from: number | undefined;
+	readonly body: number;
+	/** A point of the line of a hinge, or any point of a slide, in the world. */
+	readonly at: BaseHalfPhysicsVec3;
+	/** Its direction, of length 1, in the world. */
+	readonly axis: BaseHalfPhysicsVec3;
+	/** Its ends, from where it is made: radians of a hinge, metres of a slide. */
+	readonly limits?: readonly [number, number];
+}
+
+/**
+ * What a joint's motor gives, in the joint's own coordinate: a force (or a
+ * torque) of `stiffness` times how far it is from `position`, and `damping`
+ * times how much slower it is than `speed`, up to `most` either way. A
+ * motor of 0 stiffness, a speed of 0, and a large damping holds the joint by
+ * friction up to `most`.
+ */
+export interface IBaseHalfPhysicsMotor {
+	readonly position: number;
+	readonly speed: number;
+	readonly stiffness: number;
+	readonly damping: number;
+	readonly most: number;
+}
+
+/** Two shapes that touch after a step. */
+export interface IBaseHalfPhysicsContact {
+	readonly a: number;
+	readonly b: number;
+	/** The force they pressed each other with along the contact's line in the step, in newtons. */
+	readonly force: number;
+	/** The line of the contact, from `a` toward `b`, of length 1. */
+	readonly normal: BaseHalfPhysicsVec3;
+	/** The middle of the points of the contact, in the world. */
+	readonly point: BaseHalfPhysicsVec3;
+	/** How deep the two lie in each other, in metres: 0 for two that touch. */
+	readonly depth: number;
+	/** How far the points of the contact lie from their middle, on the mean, in metres: the reach of its patch. */
+	readonly spread: number;
+}
+
+export interface IBaseHalfPhysicsPose {
+	readonly at: BaseHalfPhysicsVec3;
+	readonly turn: BaseHalfPhysicsQuat;
+}
+
+export interface IBaseHalfPhysicsVelocity {
+	readonly linear: BaseHalfPhysicsVec3;
+	readonly angular: BaseHalfPhysicsVec3;
+}
+
+/** A world of bodies that steps. Every body starts unturned at the world's origin: its pose is how it moved from where its shapes are given. */
+export interface IBaseHalfPhysicsWorld {
+	/** Makes a body, and answers it and its shapes, in their order. */
+	body(desc: IBaseHalfPhysicsBodyDesc): { readonly body: number; readonly shapes: readonly number[] };
+	joint(desc: IBaseHalfPhysicsJointDesc): number;
+	/** Sets a joint's motor, from the next step on. */
+	motor(joint: number, motor: IBaseHalfPhysicsMotor): void;
+	/** The two shapes never touch. */
+	apart(a: number, b: number): void;
+	/** Adds a force at a point of the world, and a torque, to a body for the next step. */
+	push(body: number, force: BaseHalfPhysicsVec3, at: BaseHalfPhysicsVec3 | undefined, torque: BaseHalfPhysicsVec3 | undefined): void;
+	/** Where a kinematic body is to stand at the end of the next step. */
+	place(body: number, pose: IBaseHalfPhysicsPose): void;
+	/** One step of the world's time. */
+	step(): void;
+	pose(body: number): IBaseHalfPhysicsPose;
+	velocity(body: number): IBaseHalfPhysicsVelocity;
+	/** The shapes that touch after the last step, each pair once, with the force of the step. */
+	contacts(): readonly IBaseHalfPhysicsContact[];
+	/** Where a ray from a point along a direction first meets a shape within `most` metres, other than the shapes it passes. */
+	ray(from: BaseHalfPhysicsVec3, toward: BaseHalfPhysicsVec3, most: number, passes: readonly number[]): { readonly distance: number; readonly shape: number } | undefined;
+	/**
+	 * The shapes that lie in each other deeper than `depth` metres where the
+	 * bodies stand now, before any step: the world is put back as it was.
+	 */
+	overlaps(depth: number): readonly IBaseHalfPhysicsContact[];
+	/** The velocity of the point of a body that is at a point of the world now. */
+	velocityAt(body: number, at: BaseHalfPhysicsVec3): BaseHalfPhysicsVec3;
+	/** The state of the world as bytes, which two worlds that are the same share. */
+	snapshot(): Uint8Array;
+	dispose(): void;
+}
+
+export interface IBaseHalfPhysicsWorldOptions {
+	/** In metres per second squared. */
+	readonly gravity: BaseHalfPhysicsVec3;
+	/** The time of a step, in seconds. */
+	readonly step: number;
+	/** The substeps of the solver in a step. */
+	readonly substeps: number;
+	/** How stiff a contact between two moving bodies is, as the frequency at which it would ring, in hertz. */
+	readonly contacts: number;
+	/** How far apart two shapes are foreseen to touch, in metres. */
+	readonly prediction: number;
+}
+
+/** The solver, which the bundle gives once it is ready. */
+export interface IBaseHalfWorldPhysicsEngine {
+	/** The solver and its version, as the report says them: "Rapier 0.20.0". */
+	readonly version: string;
+	world(options: IBaseHalfPhysicsWorldOptions): IBaseHalfPhysicsWorld;
+	/** The volume of the convex hull of points, three numbers each, in cubic metres; 0 for points that hold none. */
+	hullVolume(points: Float32Array): number;
+}

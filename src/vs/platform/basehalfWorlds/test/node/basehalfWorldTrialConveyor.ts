@@ -11,7 +11,11 @@
  * would now write: the key is a control that latches, its OFF contact a
  * button closed at rest, and the regulator and the motor driver have their
  * input ratings from their data sheets; two comments of the firmware's
- * source say what the board is. The firmware was compiled on 2026-11-30 by
+ * source say what the board is. Under physics (D193) the box lies loose on
+ * the belt, whose top is the surface its motor moves, and the far switch's
+ * lever is a slide that the box pushes: what an agent writes now, where the
+ * box was a joint the belt's drive moved and slipped at its end. The
+ * firmware was compiled on 2026-11-30 by
  * arduino-cli 1.5.1 with the AVR core arduino:avr 1.8.8 and its avr-gcc
  * 7.3.0-atmel3.6.1-arduino7, for an ATmega328P at 16 MHz (`--fqbn
  * arduino:avr:uno`), from the source beside it, and its HEX file without the
@@ -31,28 +35,29 @@ export const BASEHALF_WORLD_TRIAL_CONVEYOR: Readonly<Record<string, string>> = {
 		"roller_d": 24,
 		"belt_t": 1.5,
 		"roller": 0,
-		"travel": { "value": 0, "range": [0, 231] },
-		"lever": "min(8, max(0, travel - 223))"
+		"travel": 0,                                  // the belt's top, mm: its surface moves as the far roller turns
+		"lever": { "value": 0, "range": [0, 8], "friction": 0.05 }   // the microswitch's lever, pushed in by the box against its 0.05 N; it closes at 2 mm
 	},
 	"objects": [
 		{ "name": "frame", "file": "parts/frame.world.json" },
-		{ "name": "idler", "file": "parts/roller.world.json", "at": [0, 0, 100],
+		// The rollers turn inside the belt's loop and touch nothing in a run: the belt carries what lies on it.
+		{ "name": "idler", "file": "parts/roller.world.json", "at": [0, 0, 100], "collides": false,
 			"turn": { "around": "y", "at": [0, 0, 100], "angle": "roller" } },
-		{ "name": "driver", "color": "#9aa3ad", "density": 2.7,
+		{ "name": "driver", "color": "#9aa3ad", "density": 2.7, "collides": false,
 			"steps": [
 				{ "name": "drum", "do": "cylinder", "from": [300, -40, 100], "to": [300, 40, 100], "radius": 12 },
 				{ "name": "shaft", "do": "cylinder", "from": [300, -52, 100], "to": [300, 51, 100], "radius": 4 },
 				{ "name": "coupling", "do": "cylinder", "from": [300, 50.5, 100], "to": [300, 54, 100], "radius": 7 }
 			],
 			"turn": { "around": "y", "at": [300, 0, 100], "angle": "roller" } },
-		{ "name": "belt", "color": "#2d2f33", "density": 1.2,
+		{ "name": "belt", "color": "#2d2f33", "density": 1.2, "friction": 0.6, "surface": { "joint": "travel", "along": [1, 0, 0] },
 			"steps": [
 				{ "name": "outer", "do": "extrude", "plane": { "normal": [0, -1, 0], "right": [1, 0, 0] }, "at": [150, 35, 100],
 					"profile": { "slot": [327, 27] }, "span": [0, 70] },
 				{ "name": "inner", "do": "extrude", "mode": "cut", "plane": { "normal": [0, -1, 0], "right": [1, 0, 0] }, "at": [150, 36, 100],
 					"profile": { "slot": [324, 24] }, "span": [0, 72] }
 			] },
-		{ "name": "box", "color": "#c8a46b", "density": 0.3, "at": ["travel", 0, 0],
+		{ "name": "box", "color": "#c8a46b", "density": 0.3, "moves": "free",
 			"steps": [{ "name": "body", "do": "box", "from": [5, -25, 113.5], "to": [65, 25, 153.5] }] },
 		{ "name": "lever", "color": "#d0d0d0", "density": 7.85, "at": ["lever", 0, 0],
 			"steps": [{ "name": "arm", "do": "box", "from": [288, -7, 128], "to": [299, 7, 134] }] },
@@ -77,9 +82,9 @@ export const BASEHALF_WORLD_TRIAL_CONVEYOR: Readonly<Record<string, string>> = {
 	],
 	"drives": [
 		{ "part": "pcb.J2", "joint": "roller", "per": 360 },
-		{ "part": "pcb.J2", "joint": "travel", "per": "pi * (roller_d + belt_t)", "slips": true }
+		{ "part": "pcb.J2", "joint": "travel", "per": "pi * (roller_d + belt_t)" }
 	],
-	"senses": [{ "part": "pcb.J4", "closed": "travel >= 225" }],
+	"senses": [{ "part": "pcb.J4", "closed": "lever >= 2" }],
 	"controls": [
 		{ "object": "startBtn", "part": "pcb.J5" },
 		{ "object": "stopBtn", "part": "pcb.J6" },
