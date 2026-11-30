@@ -19,13 +19,16 @@ teeth, the substeps of an island where teeth meet, and a pair through its
 teeth in contact measured and not yet kept, for the solver's contact of
 convex pieces of the size of teeth; D199: Rapier in millimetres, by which
 convex pieces of a few millimetres touch where they are and a gear pair
-keeps its ratio and its phase through its teeth)
+keeps its ratio and its phase through its teeth; D200: where a gear
+pair's power goes at speed, the contacts the solver foresees across its
+play, measured, and its load's torque reaching its motor at 60 rpm)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
 [D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30),
 [D198](../decisions.md#d198--a-gear-is-an-object-by-its-standard-and-a-body-that-touches-by-its-teeth-and-a-pair-through-its-teeth-in-contact-is-measured-and-not-yet-kept-new-2026-11-30),
-[D199](../decisions.md#d199--rapier-works-in-millimetres-so-convex-pieces-of-a-few-millimetres-touch-where-they-are-and-a-gear-pair-keeps-its-ratio-through-its-teeth-new-2026-11-30)
+[D199](../decisions.md#d199--rapier-works-in-millimetres-so-convex-pieces-of-a-few-millimetres-touch-where-they-are-and-a-gear-pair-keeps-its-ratio-through-its-teeth-new-2026-11-30),
+[D200](../decisions.md#d200--a-gear-pairs-teeth-take-power-at-speed-through-the-contacts-rapier-foresees-across-their-play-measured-and-the-engine-is-not-changed-new-2026-12-01)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -154,7 +157,9 @@ Never meant:
   servo's arm passed its end by 0.07 degrees and rang 0.02 beyond it on its
   way back (D195), and in millimetres that bound is a thousand times what it
   was in metres. Shapes are foreseen to touch from 0.5 mm apart: at 2 mm a
-  box dropped flat landed thrown sideways by millimetres.
+  box dropped flat landed thrown sideways by millimetres. A foresight wider
+  than the play of a gear pair brakes the pair at speed, and a narrower one
+  finds contacts late ([gears](#gears), D200).
 - **The ground** (D195) is a body that is moved nowhere, Rapier's kinematic
   body, and not its fixed one: a contact with a fixed body gave some 2 mm a
   newton whatever its stiffness (a block of 33 g sank 0.069 mm, a stack of
@@ -585,18 +590,45 @@ it, with their surfaces' friction.
   gear of 20 on a hinge beyond it spinning at 129 rpm, which it kept; a
   gear of module 5 that a hand lifted out of mesh at 2 s was driven no more
   from that step and coasted down at 0.9°/s², where its hinge's friction of
-  0.001 N·m over its inertia gives some 1.0°/s². These two were not
-  measured again in millimetres.
-- **What is kept, and what is not.** The ratio, the phase, and no tooth
-  skipped are kept at both modules and speeds; a test holds the pair at
-  600 rpm and the rack ([the laws it keeps](#the-laws-it-keeps)). The torque
-  that reaches the motor is the load's over the ratio within 4% (module 5,
-  60 rpm) and 12% (module 1, 600 rpm) with teeth of no friction, and steel's
-  friction adds what dry teeth take. Where the speed ripples more, at
-  module 1 and 60 rpm, the motor gives 67% more with no friction, and at
-  module 5 and 600 rpm, 21 times the load's: the contact of the teeth takes
-  power of its own there, which the round did not explain
-  ([unresolved](#unresolved)). No mesh law was added.
+  0.001 N·m over its inertia gives some 1.0°/s². Measured again in
+  millimetres (D200): the gear of module 1 placed in mesh with no axle fell
+  34 mm in its first 0.1 s, lay on the floor by 0.2 s, and rolled away
+  along it, not thrown sideways; as its teeth passed, they turned the gear
+  of 20 on the hinge beyond it as a falling rack would, to 392 rpm, which
+  its hinge of no friction kept; the pinion ran on at 60 rpm. Of module 5
+  it fell 41 mm in 0.1 s and turned the gear beyond to 147 rpm. A gear of
+  module 1 lifted out of mesh at 2 s slowed as its teeth left and stood by
+  2.25 s; one of module 5 was driven no more from that step and coasted
+  down at 0.9°/s², as in metres.
+- **Where the power goes at speed** (D200). Over a run the hinges and
+  teeth of no friction do no work and the pair stores none, so what the
+  motor gives above its load the teeth's contacts take: 0.31 J a tooth at
+  module 5 and 600 rpm. Rapier foresees a contact from 0.5 mm apart and
+  holds its points and normal through the step's substeps while a pinion of
+  module 5 at 600 rpm turns by 3°. The coast flanks, 0.24 mm apart at
+  module 5 and 0.047 mm at module 1, are foreseen, and carried force in 58%
+  and 24% of the steps. Varied alone at module 5 and 600 rpm: a foresight
+  of 0.2, 0.05, 0.02, and 0.01 mm gave the motor 0.18, 0.12, 0.11, and
+  0.10 N·m against 1.03; a backlash of 0.1 and 0.2 of a module, 0.69 and
+  0.32; steps of 0.25 and 0.1 ms, by which contacts are found four and ten
+  times as often, 0.27 and 0.22. The facets of the flanks, the contacts'
+  stiffness, restitution, the solver's passes, the substeps, and the depth
+  the solver leaves did not lessen it (D200 has the probe's table). A
+  narrower foresight finds contacts late: at 0.02 mm the teeth of module 5
+  sank up to 0.18 mm in each other where at 0.5 mm 0.03, and a gear of
+  module 1 falling through the mesh was thrown off its floor; foreseen from
+  0.002 of the length unit, a gear of module 5 that had landed and rolled on
+  its teeth was. So the foresight stays 0.5 mm ([unresolved](#unresolved)).
+- **What is kept, and what is not** (D200). The ratio, the phase, and no
+  tooth skipped are kept at both modules and speeds; tests hold the pair at
+  600 rpm and the rack, and the motor's torque at 60 rpm ([the laws it
+  keeps](#the-laws-it-keeps)). At 60 rpm the motor gives its load's torque
+  over the ratio within 1 to 4% with teeth of no friction: D199's 67% more
+  at module 1 was its motor's line, steeper than a substep on a rotor of
+  5e-6 kg·m² ([limits](#limits)), and on a rotor of 5e-4 it gives 0.7% more.
+  At 600 rpm the motor gives 12% more at module 1 and 21 times the load's at
+  module 5, as above. Steel's friction adds what dry teeth take. No mesh law
+  was added.
 - **Why the teeth's contact was wrong in metres** (D198, D199). The teeth
   touch by the solver's test of two convex pieces, whose tolerances are of
   a fixed size in Rapier's own unit. With lengths in metres, two
@@ -937,7 +969,7 @@ mechanism ([unresolved](#unresolved)).
 | An Atwood machine | two masses on a rope over a pulley | they move with (m1 − m2) g / (m1 + m2 + I/r²), within 1% | none yet: no rope | not yet |
 | A four-bar linkage | a closed loop of four hinges | its rocker's angle by the Freudenstein equation, within 0.1°, over three turns of its crank | `basehalfWorldLaws.test.ts` (a four-bar linkage closed by a pin): measured within 0.0085° | kept: a loop closes by a pin ([pins](#pins), D197) |
 | A stack at rest | bodies on each other | a stack stands, and sinks within its tolerance | `basehalfWorldBodies.test.ts` (a stack of four blocks) | kept |
-| A gear pair through its teeth in contact | two gears of their standard on hinges, their teeth touching | the driven gear turns by the ratio of the teeth, steadily, at the speeds machines use, within 0.1% over 60 s, skipping no tooth, and its load's torque reaches the driver over the ratio | `basehalfWorldGears.test.ts` (D199): a pair of module 1 at 600 rpm for 1 s and a rack under its pinion at 60 rpm for 1.5 s, each within 0.1% of its ratio and slipping less than half a tooth. Measured over 60 s by the round's scripts, 20 and 40 teeth of steel ([gears](#gears)): at module 1 and 5, at 60 and 600 rpm, the mean ratio within 8e-6 of 2, the phase within 0.16°, no tooth skipped, the teeth at most 0.031 mm in each other; the speed's ripple 9.6% at module 1 and 60 rpm, 0.6 to 2.0% else; the motor's mean torque, against the 0.05 N·m its load asks over the ratio, 0.090 and 0.067 N·m at module 1, 0.058 N·m and 2.5 N·m at module 5, and with teeth of no friction 0.084, 0.056, 0.052, and 1.03 N·m | partly (D199): the ratio, the phase, and no tooth skipped are kept; the torque that reaches the driver is the load's over the ratio within 4 to 12% with teeth of no friction at module 5 and 60 rpm and at module 1 and 600 rpm, and more where the speed ripples, 67% more at module 1 and 60 rpm, and 21 times at module 5 and 600 rpm: the contact of the teeth takes power of its own there, not yet explained ([unresolved](#unresolved)); no mesh law was added |
+| A gear pair through its teeth in contact | two gears of their standard on hinges, their teeth touching | the driven gear turns by the ratio of the teeth, steadily, at the speeds machines use, within 0.1% over 60 s, skipping no tooth, and its load's torque reaches the driver over the ratio | `basehalfWorldGears.test.ts` (D199): a pair of module 1 at 600 rpm for 1 s and a rack under its pinion at 60 rpm for 1.5 s, each within 0.1% of its ratio and slipping less than half a tooth; (D200) the pair with teeth of no friction at 60 rpm, its motor's line of 1 N·m of stall turning a rotor of 5e-4 kg·m², its motor's mean torque within 2% of the load's 0.05 N·m over the ratio (0.7% measured). Measured over 60 s by the round's scripts, 20 and 40 teeth of steel ([gears](#gears)): at module 1 and 5, at 60 and 600 rpm, the mean ratio within 8e-6 of 2, the phase within 0.16°, no tooth skipped, the teeth at most 0.031 mm in each other; the speed's ripple 9.6% at module 1 and 60 rpm, 0.6 to 2.0% else; the motor's mean torque, against the 0.05 N·m its load asks over the ratio, 0.090 and 0.067 N·m at module 1, 0.058 N·m and 2.5 N·m at module 5, and with teeth of no friction 0.084, 0.056, 0.052, and 1.03 N·m | partly (D199, D200): the ratio, the phase, and no tooth skipped are kept, and at 60 rpm the load's torque reaches the driver over the ratio within 1 to 4% with teeth of no friction (D199's 67% at module 1 was its motor's line, steeper than a substep, [limits](#limits)); at 600 rpm the teeth's contacts take power, the motor giving 12% more at module 1 and 21 times the load's at module 5, through the contacts the solver foresees across the pair's play ([gears](#gears), [unresolved](#unresolved)); no mesh law was added |
 | Suction | a cup that seals on a body | it holds with its vacuum times its area, and slips sideways above its friction times that | none yet: Rapier has no such force | not yet |
 | A magnet's pull | a magnet near a body of steel | its pull against its distance, as its data sheet's curve | none yet: Rapier has no such force | not yet |
 | A spring, by Hooke | a spring between two bodies | a mass on it swings with T = 2π √(m/k) within 0.1%; without damping its swing kept within 0.25% over 10 s, and with it falling as e^(−c t / 2m), its rate within 2% | `basehalfWorldLaws.test.ts` (a mass on a spring): measured its period within 0.002%, its swing 9.999 of 10 mm after 10 s, and its fall at 2.007 a second against 2 | kept ([springs](#springs), D197) |
@@ -984,6 +1016,22 @@ mechanism ([unresolved](#unresolved)).
   the depth they lie at, 0.02 and 0.005 mm, along their flanks' normal, and
   not at all 0.01 mm apart; and a ray meets the plate 0.01 mm outside it and
   not 0.05 mm outside it.
+- **A motor whose line is steeper than a substep** (D200, not fixed): a
+  motor whose line would bring its shaft to its speed in less than a
+  substep (its shaft's inertia over its line's slope, the stall torque over
+  the no-load speed) turns a body it presses on slower than the solver's own
+  speed of it. Rapier solves the motor and then the contacts once in each
+  substep, moves the bodies by the speed the contacts leave, and the next
+  substep's motor gives the speed back. D198's motor of 1 N·m of stall at
+  60 rpm on a rotor of 5e-6 kg·m² (some 40 µs against a substep of 250 µs)
+  turned a gear pair of module 1 3.6% slower than the solver's speed of its
+  shaft, so that its torque read from its line at the shaft's speed was
+  0.084 N·m where the solver's speed gives 0.0497 and the load asks 0.05.
+  At 16 substeps it gave 0.051; at two and four passes of the solver in a
+  substep, 0.066 and 0.056; with a rotor of 5e-5 and 5e-4 kg·m², 0.053 and
+  0.050. The pinion alone, its load on its shaft, gave 0.050. A gearmotor's
+  rotor, seen at its shaft through its gears, is heavier by the square of
+  their ratio.
 - **Single precision** (D197). Rapier computes in single precision, and its
   gyroscopic correction of each substep grows a turning body's speed by some
   1e-7 of itself: a free body turning keeps its angular momentum within 0.4%
@@ -1123,6 +1171,10 @@ mechanism ([unresolved](#unresolved)).
     driven at 600 rpm through their teeth alone for 1 s, and a rack under
     the pinion at 60 rpm for 1.5 s, keep their ratio within 0.1% and slip
     less than half a tooth.
+33. (D200) The pair of criterion 32 with teeth of no friction at 60 rpm,
+    its motor's line of 1 N·m of stall turning a rotor of 5e-4 kg·m², gives
+    its motor the load's torque over the ratio, 0.05 N·m, within 2% from
+    0.5 to 1.5 s.
 
 ## Verification
 
@@ -1151,7 +1203,8 @@ mechanism ([unresolved](#unresolved)).
 - Node tests of convex pieces and gears: criterion 31 in
   `basehalfWorldPhysics.test.ts` and criterion 32 in
   `basehalfWorldGears.test.ts` (D199), each failing with the solver in
-  metres.
+  metres; criterion 33 in `basehalfWorldGears.test.ts` (D200), which reads
+  0.085 N·m, 70% over, with D198's rotor of 5e-6 kg·m².
 
 ## Unresolved
 
@@ -1164,18 +1217,29 @@ which follow from the laws.
    not drift, a chain's energy, Coulomb's two coefficients, a four-bar
    linkage, and a spring, and rolling but a cylinder's; left:
    - an Atwood machine, which needs a rope over a pulley;
-   - the torque of a gear pair through its teeth in contact (D198, D199):
-     with the solver in millimetres the pair keeps its ratio and its phase,
-     but its teeth's contact takes power of its own where the speed ripples,
-     the motor giving 67% more than its load over the ratio at module 1 and
-     60 rpm and 21 times at module 5 and 600 rpm with teeth of no friction
-     ([gears](#gears)). Not found yet: where that power goes (the
-     contact's damping as a tooth hands over to the next, or the facets of
-     the drawn involute). Not measured again in millimetres: a gear placed
-     in mesh with no axle, and one lifted out of mesh. Whether a drawn pair takes
-     the place of a drive's `per` in the skill (which still says teeth do
-     not hold their ratio) is the next round's; until then a transmission
-     is a drive's `per`;
+   - the torque of a gear pair through its teeth at speed (D198 to D200):
+     the pair keeps its ratio and its phase, and at 60 rpm its motor gives
+     its load's torque over the ratio within 1 to 4%, but at 600 rpm the
+     motor gives 12% more at module 1 and 21 times the load's at module 5
+     with teeth of no friction ([gears](#gears)). The power goes into the
+     contacts Rapier foresees from 0.5 mm apart and holds through the
+     step's substeps while the teeth turn on: the coast flanks, closer than
+     that, carry force in 24 to 58% of the steps. No foresight serves both:
+     at 0.02 mm the motor of module 5 gave 0.11 N·m, but its teeth sank
+     0.18 mm in each other and a falling gear of module 1 was thrown off its
+     floor; at 0.002 of the length unit, 0.13 N·m, and a gear of module 5
+     rolling on its teeth was thrown off. What would serve, with D200's
+     probe as the evidence: a foreseen contact's points and normal worked
+     out again in each substep, or a foresight for each pair, which
+     rapier.js 0.20 has neither of; or Rapier stepped more than once in
+     the run's millisecond (steps of 0.25 and 0.1 ms gave 0.27 and
+     0.22 N·m at 0.5 mm), which changes how the run holds forces, contact
+     events, placed bodies, and springs across its step. Whether a drawn
+     pair takes the place of a drive's `per` in the skill (which still
+     says teeth do not hold their ratio) is the next round's; until then a
+     transmission is a drive's `per`;
+   - a motor whose line is steeper than a substep ([limits](#limits),
+     D200): its body in contact turns slower than the solver's speed of it;
    - the laws Rapier lacks, as laws and not as one product's design:
      suction, its vacuum times its area while the cup seals; a magnet's pull
      against its distance;
