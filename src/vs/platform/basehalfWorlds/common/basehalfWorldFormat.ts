@@ -170,6 +170,16 @@ export type BaseHalfWorldFastener =
 	| { readonly kind: 'ISO 4762' | 'ISO 10642' | 'standoff'; readonly name: string; readonly thread: BaseHalfWorldThread; readonly length: number }
 	| { readonly kind: 'ISO 4032' | 'ISO 7089'; readonly name: string; readonly thread: BaseHalfWorldThread; readonly length?: undefined };
 
+/**
+ * A gear by its standard (docs/specs/worlds.md, "Gears", D198): a spur gear
+ * of its module, its teeth, its width, and its bore, or a rack of its module,
+ * its teeth, its width, and its height from its back to its pitch line, in
+ * millimetres, with the basic rack of ISO 53 at 20 degrees.
+ */
+export type BaseHalfWorldGear =
+	| { readonly kind: 'spur'; readonly module: number; readonly teeth: number; readonly width: number; readonly bore: number }
+	| { readonly kind: 'rack'; readonly module: number; readonly teeth: number; readonly width: number; readonly height: number };
+
 /** How far before `from` the solid that a hole takes out begins, so that no face of it lies in the face the hole starts on. */
 export const BASEHALF_WORLD_HOLE_REACH = 0.01;
 
@@ -216,6 +226,8 @@ export interface IBaseHalfWorldObject {
 	readonly board: string | undefined;
 	/** The fastener that this object is, by its standard, or nothing. */
 	readonly fastener?: BaseHalfWorldFastener;
+	/** The gear or the rack that this object is, by its standard, or nothing (D198). */
+	readonly gear?: BaseHalfWorldGear;
 	/**
 	 * Where the object stands as its file writes it, for an object whose `at`,
 	 * `rotate`, or `turn` has an expression: what a run works out again at the

@@ -6,6 +6,7 @@
 import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
+import { baseHalfWorldGearSteps } from './basehalfWorldGears.js';
 import { BASEHALF_WORLD_STEEL_DENSITY, baseHalfWorldFastenerSteps, baseHalfWorldHoleSizes, baseHalfWorldHoleThread, baseHalfWorldScrewThread } from './basehalfWorldFasteners.js';
 import { BASEHALF_WORLD_BOARD_COLOR, BASEHALF_WORLD_FASTENER_COLOR, BASEHALF_WORLD_HOLE_REACH, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMakerStep, BaseHalfWorldStep, BaseHalfWorldThread, BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldHoleStep, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { BASEHALF_WORLD_KERNEL_ALL_TAKEN, BaseHalfWorldBody, BaseHalfWorldFaceKind, BaseHalfWorldKernelError, BaseHalfWorldOutlinePiece, IBaseHalfWorldBounds, IBaseHalfWorldDistance, IBaseHalfWorldKernel, IBaseHalfWorldKernelEdge, IBaseHalfWorldKernelFace, IBaseHalfWorldMeasure } from './basehalfWorldKernel.js';
@@ -958,6 +959,14 @@ export class BaseHalfWorldBuilder {
 			return {
 				shape: `fastener\n${object.fastener.name}`, steps, placements: placement, color: object.color ?? BASEHALF_WORLD_FASTENER_COLOR,
 				density: object.density ?? baseHalfWorldMaterial(object.material)?.density ?? BASEHALF_WORLD_STEEL_DENSITY, mass: object.mass, from: undefined, board: undefined, fastener: object.fastener
+			};
+		}
+		if (object.gear) {
+			// A gear is the steps of its standard's figures, kept by them, so that every object that is that gear shares them (D198).
+			const steps = baseHalfWorldGearSteps(object.gear, object.line, `${object.path}.${object.gear.kind === 'spur' ? 'gear' : 'rack'}`);
+			return {
+				shape: `gear\n${JSON.stringify(object.gear)}`, steps, placements: placement, color: object.color ?? BASEHALF_WORLD_FASTENER_COLOR,
+				density: object.density ?? baseHalfWorldMaterial(object.material)?.density, mass: object.mass, from: undefined, board: undefined
 			};
 		}
 		if (!object.source) {

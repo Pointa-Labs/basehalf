@@ -234,7 +234,7 @@ suite('BaseHalf worlds: holes by what goes in them and fasteners by their standa
 		const screw = objects('{ "name": "s", "fastener": "M3x10 ISO 4762", "at": [1, 2, 3] }');
 		assert.deepStrictEqual([screw.errors, screw.world?.objects[0].fastener, screw.world?.objects[0].steps, screw.world?.objects[0].at], [undefined, { kind: 'ISO 4762', name: 'M3x10 ISO 4762', thread: 'M3', length: 10 }, [], [1, 2, 3]]);
 		assert.deepStrictEqual(objects('{ "name": "s", "fastener": "M3x10 ISO 4762", "steps": [ { "name": "body", "do": "box", "from": [0, 0, 0], "to": [1, 1, 1] } ] }').errors,
-			[{ path: 'objects[0].fastener', line: 1, message: 'An object has "steps" of its own, or is taken from a "file", or is a "board", or is a "fastener": one of the four.' }]);
+			[{ path: 'objects[0].fastener', line: 1, message: 'An object has "steps" of its own, or is taken from a "file", or is a "board", a "fastener", a "gear", or a "rack": one of the six.' }]);
 		assert.deepStrictEqual(objects('{ "name": "s", "fastener": "M2.5x7 ISO 4762" }').errors,
 			[{ path: 'objects[0].fastener', line: 1, message: 'ISO 4762 gives a screw of M2.5 the lengths 4, 5, 6, 8, 10, 12, 16, 20, and 25 under its head, and not 7.' }]);
 		assert.deepStrictEqual(objects('{ "name": "s", "fastener": 3 }').errors,

@@ -174,7 +174,7 @@ export interface IBaseHalfWorldPose {
 
 /** What an object's body is made of, apart from where it stands: two objects with the same text have the same body before they are placed. */
 function madeOf(object: IBaseHalfWorldObject): string {
-	return JSON.stringify([object.name, object.steps, object.source, object.board, object.fastener ?? null, object.color ?? null]);
+	return JSON.stringify([object.name, object.steps, object.source, object.board, object.fastener ?? null, object.gear ?? null, object.color ?? null]);
 }
 
 /**

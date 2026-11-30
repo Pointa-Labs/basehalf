@@ -5,6 +5,7 @@
 
 import { baseHalfWorldExpressionNames } from './basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
+import { baseHalfWorldGearPieces, baseHalfWorldGearPassing } from './basehalfWorldGears.js';
 import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { IBaseHalfWorldMassProperties, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
 import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
@@ -83,6 +84,16 @@ const AT_END = 1e-6;
 const CHAIN_SWING_A_SUBSTEP = 3e-4;
 /** The most substeps a chain takes. */
 const CHAIN_SUBSTEPS_MOST = 64;
+/**
+ * The substeps an island in which teeth meet takes for each tooth that
+ * passes (D198): so many for each tooth at the island's fastest tooth rate,
+ * from the world's four to `TEETH_SUBSTEPS_MOST`. Measured on a pair of 20
+ * and 40 teeth of module 5 at 600 rpm at 20, 100, and 300 a tooth: more were
+ * no steadier and took up to 42% longer.
+ */
+export const BASEHALF_WORLD_TOOTH_SUBSTEPS = 20;
+/** The most substeps an island of teeth takes. */
+const TEETH_SUBSTEPS_MOST = 64;
 /**
  * A spring rings faster than the run's step follows where its angular
  * frequency on the mass it moves is more than this many radians in a step
@@ -415,7 +426,7 @@ function surfaceFrictionOf(object: IBaseHalfWorldObject | undefined): ISurfaceFr
  * copies; nothing for any other object, which touches by its triangles.
  */
 function primitiveOf(object: IBaseHalfWorldObject, start: BaseHalfWorldPhysicsMatrix): BaseHalfPhysicsShape | undefined {
-	const step = object.steps.length === 1 && !object.source && !object.board && !object.fastener ? object.steps[0] : undefined;
+	const step = object.steps.length === 1 && !object.source && !object.board && !object.fastener && !object.gear ? object.steps[0] : undefined;
 	if (!step || !isBaseHalfWorldMaker(step) || step.mode !== 'add' || step.copies.length > 0) {
 		return undefined;
 	}
@@ -558,6 +569,12 @@ export class BaseHalfWorldPhysics {
 	private readonly springIds: { readonly name: string; readonly id: number }[] = [];
 	/** The substeps of each body of a chain of hinges, by its solver's number, where they are more than the world's (D197). */
 	private readonly chainSteps = new Map<number, number>();
+	/** Each gear of a moving body (D198): its body, the body it hangs from, its axis (a rack's line) at the start, and how its teeth pass. */
+	private readonly gears: { readonly object: string; readonly body: number; readonly from: number | undefined; readonly axis: BaseHalfWorldVec3; readonly passing: ReturnType<typeof baseHalfWorldGearPassing> }[] = [];
+	/** The gear of each shape of a gear, by its place in `gears`. */
+	private readonly gearOfShape = new Map<number, number>();
+	/** The substeps of each body whose teeth meet another's, by its solver's number, where they are more than the world's (D198). */
+	private readonly teethSteps = new Map<number, number>();
 
 	constructor(setup: IBaseHalfWorldPhysicsSetup) {
 		const { world, meshes, engine } = setup;
@@ -771,6 +788,21 @@ export class BaseHalfWorldPhysics {
 			// Its surface's friction is its own, or its material's, or a typical surface's, said in a note (D196): at rest and sliding (D197).
 			const { friction, sliding } = surfaceFrictionOf(info.object), bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
 			const gripless = info.object.surface !== undefined;
+			const gear = info.object.gear;
+			if (gear && moving) {
+				// A gear touches by each tooth, a convex piece of its own, and by its hub or its back (D198): its pieces from z = 0 to its
+				// width, where the object stands at the start.
+				this.shapeKinds.set(info.object.name, 'convex pieces');
+				return baseHalfWorldGearPieces(gear).map(piece => {
+					const points = new Float32Array(piece.length * 6);
+					piece.forEach(([u, v], index) => {
+						points.set(scaled(apply(info.start, [u, v, 0]), MM), index * 6);
+						points.set(scaled(apply(info.start, [u, v, gear.width]), MM), index * 6 + 3);
+					});
+					const shape: BaseHalfPhysicsShape = { kind: 'hull', points };
+					return { shape, friction, sliding, bounce, gripless, object: info.object.name };
+				});
+			}
 			let shape: BaseHalfPhysicsShape;
 			const primitive = primitiveOf(info.object, info.start);
 			if (primitive) {
@@ -1060,6 +1092,26 @@ export class BaseHalfWorldPhysics {
 		}
 		this.makeSprings(world);
 		this.chainSubsteps();
+		// The gears of moving bodies, whose islands take the substeps of their teeth where they meet (D198).
+		for (const body of this.bodies) {
+			if (body.role !== 'jointed' && body.role !== 'free') {
+				continue;
+			}
+			const own = [...this.dofs.values()].find(dof => dof.body === body.id && dof.kind !== 'rotor');
+			for (const object of body.objects) {
+				const gear = world.objects.find(each => each.name === object)?.gear;
+				if (!gear) {
+					continue;
+				}
+				const index = this.gears.length;
+				this.gears.push({ object, body: body.id, from: own?.from, axis: unit(turnBy(this.starts.get(object)!, gear.kind === 'spur' ? [0, 0, 1] : [1, 0, 0])), passing: baseHalfWorldGearPassing(gear) });
+				body.shapes.forEach(shape => {
+					if (this.objectOfShape[shape] === object) {
+						this.gearOfShape.set(shape, index);
+					}
+				});
+			}
+		}
 		this.moving = world.objects.map(object => object.name).filter(name => {
 			const role = this.roles.get(name);
 			return role === 'jointed' || role === 'free' || role === 'placed' || this.ghosts.some(ghost => ghost.object === name);
@@ -1241,10 +1293,56 @@ export class BaseHalfWorldPhysics {
 		return own + body.mass * reach * reach;
 	}
 
-	/** The substeps of the solver an object's body takes: the world's, or its chain's (D197). */
+	/**
+	 * The substeps of each island in which teeth meet (docs/specs/world-physics.md,
+	 * "Gears", D198): the teeth of two gears that touched in the last step
+	 * take `BASEHALF_WORLD_TOOTH_SUBSTEPS` for each tooth that passes in the
+	 * step at the faster of the two's tooth rate, their turn against the body
+	 * each hangs from times its teeth over a turn, or a rack's slide over its
+	 * pitch. A body whose teeth meet none goes back to its chain's or the
+	 * world's.
+	 */
+	private teethSubsteps(): void {
+		const rateOf = (index: number): number => {
+			const gear = this.gears[index];
+			const velocity = this.solver.velocity(gear.body);
+			const parent = gear.from !== undefined ? this.solver.velocity(gear.from) : { linear: [0, 0, 0] as const, angular: [0, 0, 0] as const };
+			const axis = turnBy(matrixOfPose([0, 0, 0], this.solver.pose(gear.body).turn), gear.axis);
+			const passing = gear.passing;
+			return passing.kind === 'spur'
+				? Math.abs(dot(minus(velocity.angular, parent.angular), axis)) * passing.teeth / (2 * Math.PI)
+				: Math.abs(dot(minus(velocity.linear, parent.linear), axis)) / (passing.pitch * MM);
+		};
+		const wanted = new Map<number, number>();
+		for (const contact of this.lastContacts) {
+			const a = this.gearOfShape.get(contact.a), b = this.gearOfShape.get(contact.b);
+			if (a === undefined || b === undefined || this.gears[a].body === this.gears[b].body) {
+				continue;
+			}
+			const rate = Math.max(rateOf(a), rateOf(b));
+			const substeps = Math.min(TEETH_SUBSTEPS_MOST, Math.max(SUBSTEPS, Math.ceil(BASEHALF_WORLD_TOOTH_SUBSTEPS * rate * BASEHALF_WORLD_PHYSICS_STEP)));
+			for (const body of [this.gears[a].body, this.gears[b].body]) {
+				wanted.set(body, Math.max(wanted.get(body) ?? SUBSTEPS, substeps));
+			}
+		}
+		for (const body of new Set([...wanted.keys(), ...this.teethSteps.keys()])) {
+			const substeps = Math.max(wanted.get(body) ?? SUBSTEPS, this.chainSteps.get(body) ?? SUBSTEPS);
+			if (substeps === (this.teethSteps.get(body) ?? this.chainSteps.get(body) ?? SUBSTEPS)) {
+				continue;
+			}
+			this.solver.substeps(body, substeps);
+			if (substeps > (this.chainSteps.get(body) ?? SUBSTEPS)) {
+				this.teethSteps.set(body, substeps);
+			} else {
+				this.teethSteps.delete(body);
+			}
+		}
+	}
+
+	/** The substeps of the solver an object's body takes: the world's, its chain's (D197), or its teeth's (D198). */
 	substepsOf(object: string): number {
 		const body = this.bodyOfObject.get(object);
-		return (body && this.chainSteps.get(body.id)) ?? SUBSTEPS;
+		return (body && (this.teethSteps.get(body.id) ?? this.chainSteps.get(body.id))) ?? SUBSTEPS;
 	}
 
 	/** Each spring of the world now, by its place in the file: its length in millimetres and the force it pulls its two ends together with, in newtons. */
@@ -1479,6 +1577,9 @@ export class BaseHalfWorldPhysics {
 			const pose = poseOfMatrix(move);
 			this.solver.place(body.id, pose);
 			this.placedMoves.set(body.id, move);
+		}
+		if (this.gears.length > 0) {
+			this.teethSubsteps();
 		}
 		this.solver.step();
 		for (const shaft of this.shafts) {

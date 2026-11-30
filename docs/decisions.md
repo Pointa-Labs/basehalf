@@ -11856,3 +11856,85 @@ world's fields and the words of a wrong `friction` (`basehalfWorldReader.test.ts
 suction; a magnet's pull; an RC time constant, a capacitor's own state in the circuit; a diode's curve in a winding's
 freewheel; a cylinder rolling on its side; Rapier's single precision and its clamp of a turn to 7,500 rpm; a chain in
 reduced coordinates, once rapier.js gives a multibody its damping, a motor, and a limit.
+
+## D198 — A gear is an object by its standard and a body that touches by its teeth, and a pair through its teeth in contact is measured and not yet kept (NEW, 2026-11-30)
+
+**Decision.**
+- **A gear is an object by its standard**, as a fastener is (D178): `"gear": { "module", "teeth", "width", "bore" }` or
+  `"rack": { "module", "teeth", "width", "height" }`, the basic rack of ISO 53 at 20 degrees, its teeth drawn as their
+  involutes and extruded by the kernel. It is a body as any other: its mass from its material, turning only on a joint or
+  a pin, falling without one. Nothing in its file says how it meshes. In a run it touches by its teeth, each a convex piece
+  of its own, with its hub or a rack's back one more.
+- **An island in which teeth meet takes the substeps their passing needs**, set by the engine and never by a file: 20 for
+  each tooth that passes in a step at the faster gear's tooth rate, from the world's four to 64.
+- **The law "a gear pair through its teeth in contact" is not yet kept.** Measured on the pair the round asked for, contact
+  through teeth jams, skips, and sinks by millimetres, because the solver's test of two convex pieces at the size of teeth
+  finds them where they are not. No mesh law was added: the next round decides between that contact made right and the
+  law of a mesh, with these numbers. A transmission stays a drive's `per` meanwhile.
+[Worlds, "Gears"](specs/worlds.md#gears) and [world physics, "Gears"](specs/world-physics.md#gears) are the
+specifications.
+
+**Why.** The owner, 2026-11-30: "机械臂、关节链、齿轮啮合、吸盘、夹爪这些应该都是物理引擎要做的事儿吧？只要它符合物理定律，它一定可以啮合的呀". The
+rest of this decision and its reasons are the author's:
+- A mesh that follows from teeth in contact needs nothing designed for it, and the engine's invariant asks for that first:
+  a law of a mesh is only the fallback, where contact is shown not to resolve teeth. This round shows it with numbers.
+- The physical law is not what fails. Teeth that touch transmit their ratio; the solver's contact of the convex pieces they
+  touch by is wrong at their size, and that is a defect of the engine's level of description, to be measured and written
+  down as the invariant's "an approximation is a law too" asks, and not hidden by a field.
+
+**Measured**, on 2026-11-30 in Node 24, a pinion of 20 teeth and a gear of 40, steel, on hinges in a fixed frame, the pinion
+driven by a motor's line of a stall torque of 1 N·m at its no-load speed, the gear loaded by its hinge's friction of
+0.1 N·m (0.05 N·m at the pinion), over 60 s:
+
+| Pair | Speed | Mean ratio, against 2 | Speed's ripple, RMS | Teeth skipped | Teeth in each other, deepest and mean | Motor's mean torque, against 0.05 N·m | Run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| module 1, 10 mm wide | 60 rpm | jammed at the start | | | 4.40, 1.09 mm | 1.00 N·m, its stall | 92 s |
+| module 1 | 600 rpm (442) | 2.156 | 42% | 629 | 5.86, 0.47 mm | 0.26 N·m | 107 s |
+| module 5, 50 mm wide | 60 rpm (44) | 1.999999 | 68% | none, within 1.8° | 20.9, 0.010 mm | 0.27 N·m | 24 s |
+| module 5 | 600 rpm (262) | 1.999998 | 38% | none, within 2.0° | 15.2, 0.060 mm | 5.6 N·m | 26 s |
+
+- Over 4 s at 60 rpm, the pair of module 2 turned at 5 rpm, of module 3 at 3.4 rpm, and of module 10 jammed: no size of
+  tooth measured meshed steadily, so no limit of size can be given.
+- A rack and pinion of module 1 at 60 rpm, loaded with 5 N: the rack moved 1.12 times the pinion's pitch line in 1.5 s
+  and slipped 3.5 teeth.
+- A gear with no axle placed in mesh fell 8.9 mm in its first 0.1 s (49 mm free), was thrown 32 mm sideways, and set a
+  gear on a hinge beyond it spinning at 129 rpm.
+- A gear of module 5 lifted out of mesh by a hand was driven no more from that step and coasted at 0.9°/s², its hinge's
+  friction over its inertia giving some 1.0°/s².
+- The substeps of teeth, on the pair of module 5 at 600 rpm for 10 s at 20, 100, and 300 a tooth: the mean ratio within
+  5e-5, 7e-7, and 3e-5; the ripple 37, 65, and 74%; the run 4.4, 5.4, and 6.2 s.
+
+**What failed and why.** The solver's test of two convex pieces, by which every moving body that is no ball, box, or
+cylinder touches, finds pieces of a few millimetres where they are not:
+- two straight-flanked teeth of module 1, 10 mm wide and 0.1 mm apart, were found 1.2 mm in each other, the depth of their
+  overlap the other way, and pushed apart;
+- a ray passing 0.1 to 0.2 mm beside a plate of 1 by 2 by 10 mm met it, where past a box of that size it did not;
+- cubes of 3 and 12 mm as hulls of their corners came to rest 1.2 and 1.1 mm deep in another, and cubes of 5, 8, and 16 mm
+  were thrown up 1.1, 0.3, and 2.1 mm, where cubes of 20 to 50 mm as hulls, and boxes of 1 to 10 mm, rest within 0.001 mm.
+Tried and not kept:
+- substeps up to 64 (above);
+- foresight of contact from 0.5 down to 0.005 mm: the cubes came to rest as before;
+- on the pair of module 1, a tooth leaning a micrometre across its width, so that two teeth are never parallel: 26% slow,
+  its teeth 5.2 mm in each other;
+- each hull moved about its own middle in the solver: it put right two cubes 0.02 mm in each other, found 3.98 mm deep the
+  wrong way before, and changed nothing of the teeth;
+- teeth cut across their width into pieces of two modules: their contact was not found at all, and the pinion turned
+  through the gear.
+
+**How the details were set.**
+- **Teeth from 17**: a gear of fewer teeth at 20 degrees is undercut where it is cut (ISO 21771's 2 / sin² α is 17.1), and
+  this drawing does not undercut it.
+- **Backlash**: each tooth 0.025 of a module thinner than half the pitch at its pitch circle, so a pair at its standard
+  distance has 0.05 of a module and does not bear on both flanks at once: the author's figure, not a standard's.
+- **20 substeps a tooth**: more did not make the mesh steadier and cost up to 42% more; 20 costs nothing below 200 teeth
+  passing a second.
+- **The hub as one piece** with its bore filled, as the round asked: an axle through the bore is the joint's body, which a
+  gear never touches.
+
+**Tests.** New: `basehalfWorldGears.test.ts`: a gear and a rack read, and their errors at the field; the circles of
+ISO 21771 and the involute at every flank point; a gear's mass at its material's density, and its fall with no joint as
+g t² / 2. The skill test's words for a gear and a rack. The pair's measurements are the round's scripts, not tests, since
+no test holds a law not kept.
+
+**Not done here**, in the specifications' Unresolved: the contact of convex pieces of a few millimetres; a gear pair through
+its teeth, and with it a rack, a toothed belt, and a nut on a screw; a gear taken from another file touching by its teeth.
