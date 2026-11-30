@@ -8,7 +8,8 @@ import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
 import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair, IBaseHalfWorldPin, IBaseHalfWorldSpring } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair, IBaseHalfWorldPin, IBaseHalfWorldSpring, BaseHalfWorldGear } from './basehalfWorldFormat.js';
+import { baseHalfWorldGearProblem } from './basehalfWorldGears.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 
 /**
@@ -443,7 +444,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener', 'moves', 'mass', 'friction', 'bounce', 'collides', 'on', 'surface', 'material', 'part']);
+		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener', 'gear', 'rack', 'moves', 'mass', 'friction', 'bounce', 'collides', 'on', 'surface', 'material', 'part']);
 		if (!fields) {
 			return undefined;
 		}
@@ -488,6 +489,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		let source: IBaseHalfWorldSource | undefined;
 		let board: string | undefined;
 		let fastener: BaseHalfWorldFastener | undefined;
+		let gear: BaseHalfWorldGear | undefined;
 		const stepsNode = fields.get('steps');
 		const fileNode = fields.get('file');
 		const objectNode = fields.get('object');
@@ -496,9 +498,10 @@ class WorldReader extends BaseHalfWorldFileReader {
 		// A path of another file is taken from the folder of this one.
 		const isPathFromHere = (value: string) => !(value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value));
 		const lastOfPath = (value: string) => value.slice(value.lastIndexOf('/') + 1);
-		const what = (['steps', 'file', 'board', 'fastener'] as const).filter(field => fields.has(field));
+		const what = (['steps', 'file', 'board', 'fastener', 'gear', 'rack'] as const).filter(field => fields.has(field));
+		const gearNode = fields.get('gear') ?? fields.get('rack');
 		if (what.length > 1) {
-			this.fail(`${path}.${what[1]}`, fields.get(what[1])!, 'An object has "steps" of its own, or is taken from a "file", or is a "board", or is a "fastener": one of the four.');
+			this.fail(`${path}.${what[1]}`, fields.get(what[1])!, 'An object has "steps" of its own, or is taken from a "file", or is a "board", a "fastener", a "gear", or a "rack": one of the six.');
 		} else if (objectNode && !fileNode) {
 			this.fail(`${path}.object`, objectNode, '"object" goes with "file".');
 		} else if (fileNode) {
@@ -533,8 +536,11 @@ class WorldReader extends BaseHalfWorldFileReader {
 			} else {
 				fastener = read.fastener;
 			}
+		} else if (gearNode) {
+			// A gear or a rack by its standard (docs/specs/worlds.md, "Gears", D198).
+			gear = this.readGear(gearNode, fields.has('gear') ? 'spur' : 'rack', `${path}.${fields.has('gear') ? 'gear' : 'rack'}`);
 		} else if (!stepsNode) {
-			this.fail(`${path}.steps`, node, 'An object has "steps", or a "file" it is taken from, or a "board" or a "fastener" it is.');
+			this.fail(`${path}.steps`, node, 'An object has "steps", or a "file" it is taken from, or a "board", a "fastener", a "gear", or a "rack" it is.');
 		} else if (stepsNode.type !== 'array' || (stepsNode.children ?? []).length === 0) {
 			this.fail(`${path}.steps`, stepsNode, '"steps" is a list with at least one step.');
 		} else {
@@ -558,7 +564,32 @@ class WorldReader extends BaseHalfWorldFileReader {
 		// Where it stands as written, for an object whose placement a run works out again at the joints' values (D193).
 		const written = this.writtenPlacement(node);
 		const moves = [...written.at, ...written.rotate, ...written.turns.flatMap(turn => [...turn.at, ...turn.axis, turn.angle])].some(each => typeof each === 'string');
-		return { name, line: this.lineAt(node.offset), path, color, ...density !== undefined ? { density } : {}, at, rotate, turns, steps, source, board, ...fastener ? { fastener } : {}, ...moves ? { placement: written } : {}, ...physics };
+		return { name, line: this.lineAt(node.offset), path, color, ...density !== undefined ? { density } : {}, at, rotate, turns, steps, source, board, ...fastener ? { fastener } : {}, ...gear ? { gear } : {}, ...moves ? { placement: written } : {}, ...physics };
+	}
+
+	/** A spur gear's figures, `{ "module": 1, "teeth": 20, "width": 10, "bore": 5 }`, or a rack's, its `height` in place of a bore (D198). */
+	private readGear(node: Node, kind: 'spur' | 'rack', path: string): BaseHalfWorldGear | undefined {
+		const fields = this.fields(node, path, kind === 'spur' ? ['module', 'teeth', 'width', 'bore'] : ['module', 'teeth', 'width', 'height']);
+		if (!fields) {
+			return undefined;
+		}
+		const module = this.positive(fields, 'module', path, node);
+		const teeth = this.positive(fields, 'teeth', path, node);
+		const width = this.positive(fields, 'width', path, node);
+		let gear: BaseHalfWorldGear | undefined;
+		if (kind === 'spur') {
+			const boreNode = fields.get('bore');
+			const bore = boreNode ? this.number(boreNode, `${path}.bore`) : 0;
+			if (bore !== undefined && !(bore >= 0)) {
+				return this.fail(`${path}.bore`, boreNode!, `"bore" is 0 or more; it is ${bore}.`);
+			}
+			gear = module !== undefined && teeth !== undefined && width !== undefined && bore !== undefined ? { kind, module, teeth, width, bore } : undefined;
+		} else {
+			const height = this.positive(fields, 'height', path, node);
+			gear = module !== undefined && teeth !== undefined && width !== undefined && height !== undefined ? { kind, module, teeth, width, height } : undefined;
+		}
+		const problem = gear && baseHalfWorldGearProblem(gear);
+		return problem ? this.fail(path, node, problem) : gear;
 	}
 
 	/**

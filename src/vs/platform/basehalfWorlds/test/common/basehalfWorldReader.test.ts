@@ -232,7 +232,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 		assert.deepStrictEqual(refused('{ "path": [[0, 0], [4, 0], [4, 4]], "center": [1, 1] }'), [['objects[0].steps[0].profile.center', 'A "path" is where its points are; it has no "center".']]);
 	});
 
-	test('an object has steps, or is taken from a file, or is a board or a fastener: one of the four', () => {
+	test('an object has steps, or is taken from a file, or is a board, a fastener, a gear, or a rack: one of the six', () => {
 		const objects = (...written: string[]) => `{\n"world": 1,\n"objects": [\n${written.join(',\n')}\n]\n}`;
 		const read = world(objects(
 			`{ "name": "part", "steps": [ ${BOX} ] }`,
@@ -245,7 +245,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 			['pcb', 0, undefined, '../boards/Main.Board.JSON']
 		]);
 		assert.deepStrictEqual([read[2].at, read[2].rotate, read[2].color], [[0, 0, 4.6], [0, 0, 0], '#1f6f43']);
-		const one = 'An object has "steps" of its own, or is taken from a "file", or is a "board", or is a "fastener": one of the four.';
+		const one = 'An object has "steps" of its own, or is taken from a "file", or is a "board", a "fastener", a "gear", or a "rack": one of the six.';
 		assert.deepStrictEqual(errors(objects(
 			`{ "name": "a", "steps": [ ${BOX} ], "file": "lid.world.json" }`,
 			`{ "name": "b", "steps": [ ${BOX} ], "board": "main.board.json" }`,
@@ -261,7 +261,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 			['objects[0].file', 4, one],
 			['objects[1].board', 5, one],
 			['objects[2].board', 6, one],
-			['objects[3].steps', 7, 'An object has "steps", or a "file" it is taken from, or a "board" or a "fastener" it is.'],
+			['objects[3].steps', 7, 'An object has "steps", or a "file" it is taken from, or a "board", a "fastener", a "gear", or a "rack" it is.'],
 			['objects[4].object', 8, '"object" goes with "file".'],
 			['objects[5].board', 9, '"board" is the path of a board file, whose name ends in .board.json.'],
 			['objects[6].board', 10, '"board" is the path of a board file, whose name ends in .board.json.'],

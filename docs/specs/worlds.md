@@ -17,7 +17,8 @@ the checks found along a joint, 2026-11-30; the drives, senses, and controls
 of a world that runs, 2026-11-30; a run of the world played in the view, and
 the lights of a world, 2026-11-30; an object drawn by the temperature of a
 board's body, and trails drawn as they grow, 2026-11-30; an export that
-makes its folder, and trails made on an object, 2026-11-30)
+makes its folder, and trails made on an object, 2026-11-30; spur gears and
+racks by their standard, 2026-11-30)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
@@ -27,7 +28,8 @@ Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-bui
 [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30),
-[D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30)
+[D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
+[D198](../decisions.md#d198--a-gear-is-an-object-by-its-standard-and-a-body-that-touches-by-its-teeth-and-a-pair-through-its-teeth-in-contact-is-measured-and-not-yet-kept-new-2026-11-30)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -1229,6 +1231,63 @@ document, [unresolved](#unresolved)):
 A screw's lengths are those of the series above between the two of its
 thread, both with them. The thread inside a nut and a standoff is the
 tap drill of [holes by what goes in them](#holes-by-what-goes-in-them).
+
+## Gears
+
+A machine turns by gears, and a standard gives a gear its teeth. An object
+of a world may be a spur gear or a rack by its figures, as a fastener is by
+its name (D198):
+
+```json
+{ "name": "pinion", "gear": { "module": 1, "teeth": 20, "width": 10, "bore": 5 }, "material": "steel" }
+{ "name": "rack", "rack": { "module": 1, "teeth": 30, "width": 10, "height": 10 } }
+```
+
+- An object has `steps`, or `file`, `board`, `fastener`, `gear`, or
+  `rack`, and one of them only.
+- **The standard** is the basic rack of ISO 53, profile A: a pressure angle
+  of 20 degrees, an addendum of one module and a dedendum of 1.25, and no
+  profile shift. A gear's pitch diameter is its module times its teeth
+  (ISO 21771), its tip diameter two modules more, its root diameter 2.5
+  modules less, and its base circle its pitch circle times cos 20°.
+- **Its figures**, in millimetres: `module`, more than 0; `teeth`, a whole
+  number, from 17 to 400 for a gear (a gear of fewer at 20 degrees is
+  undercut where it is cut, which this drawing does not do: ISO 21771's
+  limit, 2 / sin² α, is 17.1) and from 1 to 400 for a rack; `width`; a
+  gear's `bore`, 0 unless given, which leaves a hub of a module at least
+  inside the root circle; a rack's `height` from its back to its pitch line,
+  more than its dedendum. Another is an error of the file at the field, in
+  words that say the limit.
+- **Its teeth.** A tooth's flanks are its involutes, six points each from
+  the base circle (or the root circle, where it is the larger) to the tip,
+  and radial lines from the base circle down to the root circle; the root
+  between two teeth is two lines through the middle of the space on the root
+  circle, with no fillet. A rack's flanks are straight at 20 degrees. Each
+  tooth is thinner at its pitch circle than half the pitch by 0.025 of a
+  module, so that two gears at their standard distance have 0.05 of a module
+  of backlash and do not bear on both flanks at once: the author's figure,
+  as a pair is cut to a thickness allowance, and no standard's.
+- **Its directions.** A gear's axis is `z`, its body from `z = 0` to its
+  width, the middle of its first tooth on `+x`. A rack's pitch line is
+  `y = 0`, its teeth towards `+y`, from `x = 0` to its teeth times its
+  pitch (π times the module), the middle of its first tooth half a pitch
+  from `x = 0`, and its body from `z = 0` to its width. `rotate`, `at`, and
+  `turn` place it as any object.
+- **In mesh**, as a person sets two gears: their axes parallel, as far apart
+  as their pitch radii together, `m (z1 + z2) / 2`, a space of one facing a
+  tooth of the other. With the first tooth of each on the line between
+  their axes, a gear of an even number of teeth is turned by half its pitch,
+  180 / z degrees. A rack's pitch line lies on its pinion's pitch circle.
+- Its body is its outline extruded and its bore cut, named `gear` (or
+  `rack`) and `bore` as steps would name them. Its colour is the grey of
+  steel, `#8a8f96`, unless `color` says another, and it weighs by its
+  `material`, `density`, or `mass` as any object does.
+- **In a run** ([world physics, "Gears"](world-physics.md#gears)) it is a
+  body with its mass under gravity that touches by its teeth, each a convex
+  piece of its own, with its hub (its bore filled) or a rack's back one
+  more. It turns only on a joint of the world or a pin; without one it falls.
+  Nothing in its file says how it meshes. A gear taken from another file by
+  `file` touches by its hull or its convex pieces, as any object.
 
 ## How near objects come
 

@@ -14,11 +14,15 @@ mass, and the plan of the laws and mechanisms not yet kept; D197: Newton
 and Euler for free bodies and a gyroscope, rolling, Coulomb's two
 coefficients, a chain's energy and joints that do not drift, a loop of links
 closed by a pin, and a spring by Hooke, each proved against its closed form,
-with what the solver keeps of each and why)
+with what the solver keeps of each and why; D198: a gear that touches by its
+teeth, the substeps of an island where teeth meet, and a pair through its
+teeth in contact measured and not yet kept, for the solver's contact of
+convex pieces of the size of teeth)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
-[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30)
+[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30),
+[D198](../decisions.md#d198--a-gear-is-an-object-by-its-standard-and-a-body-that-touches-by-its-teeth-and-a-pair-through-its-teeth-in-contact-is-measured-and-not-yet-kept-new-2026-11-30)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -119,8 +123,9 @@ Never meant:
 - **The step** is the run's millisecond (world-running.md, "The run"): the
   physics is stepped once at the end of each step of a millisecond, after
   every board ran to it, with fixed steps only. Rapier's solver takes four
-  substeps of it, and the island of a chain of hinges as many more as its
-  swing needs ([chains](#chains), D197).
+  substeps of it, the island of a chain of hinges as many more as its swing
+  needs ([chains](#chains), D197), and an island in which teeth meet as many
+  as its teeth's passing needs ([gears](#gears), D198).
 - **Gravity** is the world's `gravity`, in millimetres per second squared,
   `[0, 0, -9810]` unless given: `z` is up (worlds.md, "Terms").
   `"gravity": [0, 0, 0]` runs a world without it.
@@ -180,6 +185,11 @@ millimetres taken to metres:
   0.8 of that hull, by the convex pieces of its solid (a decomposition of its
   triangles into convex pieces): a bracket of an L, a tray, a gripper's
   finger.
+- **A gear or a rack** (worlds.md, "Gears", D198) that moves touches by its
+  teeth: each tooth a convex piece of its own, from a tenth of a module
+  inside its root circle to its tip, and its hub (the polygon of its root
+  circle, its bore filled) or a rack's back one more. A fixed one touches by
+  its triangles, as any fixed body.
 - **An object of one step that adds** a sphere, a box, or a cylinder, with
   nothing cut from it, touches as that shape itself: a ball rolls as a ball,
   where a hull of its triangles would roll on its flats.
@@ -510,6 +520,74 @@ gimbal, a loop of links.
 - Nothing in a file sets the substeps: they are the engine's, from the
   chain's own figures.
 
+### Gears
+
+A gear (worlds.md, "Gears", D198) is a body as any object is: its mass is
+its solid's at its material's density, it turns only on a joint or a pin,
+and without one it falls. Nothing in its file says how it meshes: two gears
+act on each other only through their teeth in contact, as the solver finds
+it, with their surfaces' friction.
+
+- **The substeps of teeth that meet.** The teeth of two gears pass each
+  other once for each tooth that turns by, as often as a gear's turn against
+  the body it hangs from times its teeth over a turn, or a rack's slide over
+  its pitch. Where the teeth of two bodies touched in the last step, their
+  island takes 20 substeps for each tooth that passes in a step at the
+  faster of the two's rate, from the world's four to 64: a pinion of 20
+  teeth at 600 rpm passes 200 teeth a second, a fifth of a tooth a step, and
+  takes the world's four; at 3,000 rpm, 20. A body whose teeth meet none
+  goes back to its chain's substeps or the world's. Nothing in a file sets
+  them.
+- **20 a tooth, measured.** The pair of 5 modules below, at 600 rpm for
+  10 s, at 20, 100, and 300 substeps a tooth (4, up to 19, and up to 64 a
+  step): its mean ratio within 5e-5, 7e-7, and 3e-5 of 2 at each; its speed's
+  ripple 37, 65, and 74%; its run 4.4, 5.4, and 6.2 s. More substeps did not
+  make the mesh steadier, and cost up to 42% more, so a tooth takes 20, the
+  least measured.
+- **What contact does with teeth**, measured on 2026-11-30 in Node 24: a
+  pinion of 20 teeth and a gear of 40, of steel, on hinges 30 mm apart in a
+  fixed frame, the pinion driven by a motor of a stall torque of 1 N·m at
+  its no-load speed, the gear loaded by its hinge's friction of 0.1 N·m, so
+  that 0.05 N·m at the pinion turns it. By its teeth the gear turns at half
+  the pinion's speed, the other way, and its phase holds within half a
+  tooth, 4.5°, over 60 s.
+
+  | Pair | Speed | Mean ratio, against 2 | Speed's ripple, RMS | Skipped in 60 s | Deepest, and mean, depth of the teeth's contact | Motor's mean torque, against 0.05 N·m | Run of 60 s |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | module 1, 10 mm wide | 60 rpm | none: jammed at the start, the motor held at its stall torque | | | 4.40 mm, 1.09 mm | 1.00 N·m | 92 s |
+  | module 1 | 600 rpm (the pinion at 442) | 2.156, 7.8% slow | 42% | 629 teeth | 5.86 mm, 0.47 mm | 0.26 N·m | 107 s |
+  | module 5, 50 mm wide | 60 rpm (44) | 1.999999 | 68% | none: within 1.8° | 20.9 mm, 0.010 mm | 0.27 N·m | 24 s |
+  | module 5 | 600 rpm (262; a stall torque of 10 N·m) | 1.999998 | 38% | none: within 2.0° | 15.2 mm, 0.060 mm | 5.6 N·m | 26 s |
+
+  Over 4 s at 60 rpm the same pair of module 2 turned at 5 rpm, of module
+  3 at 3.4 rpm, its speed rippling by 28 times its mean, and of module 10
+  jammed. A rack of module 1 under the pinion at 60 rpm, loaded with 5 N,
+  moved 1.12 times the pinion's pitch line in 1.5 s and slipped 3.5 teeth.
+  A gear of module 1 placed in mesh with no axle fell 8.9 mm in its first
+  0.1 s, where it falls 49 mm free, was thrown 32 mm sideways by 0.3 s, and
+  set a gear of 20 on a hinge beyond it spinning at 129 rpm, which it kept.
+  A gear of module 5 that a hand lifted out of mesh at 2 s was driven no
+  more from that step and coasted down at 0.9°/s², where its hinge's
+  friction of 0.001 N·m over its inertia gives some 1.0°/s²; one of module 1,
+  which its teeth had not driven steadily, stopped within 0.25 s of the
+  lift.
+- **Why.** The teeth's contact is the solver's test of two convex pieces,
+  which at the size of teeth finds them where they are not. Two
+  straight-flanked teeth of module 1 and 10 mm wide, 0.1 mm apart, were
+  found 1.2 mm in each other, the depth of their overlap the other way, and
+  were pushed apart by it. A ray passing 0.1 to 0.2 mm beside a plate of 1
+  by 2 by 10 mm met it, where past a box of that size it did not. Cubes of 3
+  and 12 mm, each a hull of its eight corners, came to rest on another such
+  1.2 and 1.1 mm in it, and cubes of 5, 8, and 16 mm were thrown up by 1.1,
+  0.3, and 2.1 mm, where cubes of 20 to 50 mm, and the same cubes as boxes,
+  rest within 0.001 mm. No substeps, no foresight of contact from 0.005 to
+  0.5 mm, no lean of a tooth by a micrometre across its width, and no hull
+  moved about its own middle changed what the pair does; teeth cut across
+  their width into pieces of two modules were not found touching at all,
+  and the pinion turned through the gear. So the law of a pair through its teeth is not yet kept
+  ([the laws it keeps](#the-laws-it-keeps)), and no mesh law was added
+  ([unresolved](#unresolved)).
+
 ## Actuators
 
 An actuator of a board (world-running.md, "Actuators on a board") turns the
@@ -810,6 +888,12 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
   double pendulum of 200 mm, 10 s in 0.15 s at four substeps and 0.36 s at
   its 29; in Rapier alone, 68 ms at four and 258 ms at 29, where a multibody
   chain took 59 ms at four.
+- (D198) A pair of gears, by its teeth ([gears](#gears)): of module 1, 60 s
+  of the world in 92 s at 60 rpm and in 107 s at 600 rpm, some 1.5 to
+  1.8 ms of the machine for each step, six times the 36 boxes'; of module 5,
+  in 24 and 26 s. The substeps of teeth cost nothing below 200 teeth passing
+  a second, the world's four; at 100 and 300 substeps a tooth in place of
+  20, the pair of module 5 at 600 rpm took 23% and 42% longer.
 
 ## The laws it keeps
 
@@ -825,7 +909,7 @@ mechanism ([unresolved](#unresolved)).
 | Newton and Euler for a rigid body | free bodies with no force from outside, and a body on a pivot | two balls that meet with no gravity keep their momentum within 1e-6 N·s and part at their bounce's share of the speed they met at, to 0.1 mm/s (1, 0.5, 0); a free box keeps its angular momentum within 0.5% over 10 s turning about each principal axis, and turns over about its middle one alone; a disc on a pivot of two hinges precesses at m g r / (I ω) within 2% over 4 s | `basehalfWorldLaws.test.ts` (two free balls; a free box; a disc on a pivot): measured 2e-8 N·s; 0.42, 0.30, 0.35%; 0.14% slow | kept: Rapier's gyroscopic forces are its own and on (D197); its single precision grows a turning body's speed by some 1e-7 of itself in each substep, 0.4% in 10 s at four |
 | Gravity | every body | a box falls as g t² / 2, within 1 mm and 1 mm/s (criterion 2) | `basehalfWorldPhysics.test.ts` (a box dropped from 100 mm) | kept |
 | Joints that do not drift | hinges and slides, and chains of them | a chain of four links held level by its motors moves no joint by 0.001° from 1 s to 60 s, its links' ends together within 0.02 mm; a double pendulum's joints together within 0.02 mm over 10 s | `basehalfWorldLaws.test.ts` (a chain of four links; a double pendulum): measured no move to 1e-12°, 0.00014 mm; 0.00044 mm | kept |
-| Contact that does not sink beyond its tolerance | bodies at rest on each other | a box rests within 0.1 mm of where it rests by hand; a stack of four blocks of 33 g sinks less than 0.05 mm | `basehalfWorldPhysics.test.ts`; `basehalfWorldBodies.test.ts` (a stack of four blocks) | kept |
+| Contact that does not sink beyond its tolerance | bodies at rest on each other | a box rests within 0.1 mm of where it rests by hand; a stack of four blocks of 33 g sinks less than 0.05 mm | `basehalfWorldPhysics.test.ts`; `basehalfWorldBodies.test.ts` (a stack of four blocks) | partly: kept by boxes; a body that touches by a hull or convex pieces of a few millimetres to some centimetres does not keep it (D198): cubes of 3 to 16 mm as hulls on hulls came to rest 1.1 to 1.2 mm in them or were thrown up by up to 2.1 mm ([gears](#gears)) |
 | Coulomb friction with two coefficients | a contact that sticks or slides | at rest below atan(μs), sliding above it with g (sin θ − μd cos θ), the friction it slides with within 1% of μd; a pull that rises slowly holds until it passes μs N, within 2%, and the block then slides against μd N, within 0.5% | `basehalfWorldLaws.test.ts` (a block on a slope, of a material and of a pair; a rising pull): measured 0.4200 and 0.4000 sliding, set off at 1.014 μs N, sliding against 0.39999 m g; `basehalfWorldMaterials.test.ts` (steel on steel held at 32°, sliding at 36° and 40°) | kept: the solver holds the static coefficient and the run gives back the difference while a contact slides (D197) |
 | Restitution | an impact | a ball of bounce 0.5 rises to a quarter of its height, within 0.02 of it (criterion 5) | `basehalfWorldPhysics.test.ts` (a ball dropped) | kept |
 | Rolling without slipping | a ball or a cylinder on a slope | a ball rolls down with 5/7 g sin θ, a cylinder with 2/3, within 1%, where μ is at least (2/7) tan θ or (1/3) tan θ, and each slides with g (sin θ − μ cos θ) where it is not | `basehalfWorldLaws.test.ts` (a ball and a cylinder): measured a ball at 10° and 30° within 0.08%, a cylinder at 10° and 20° within 0.5%, sliding within 0.2% | partly: a cylinder lying on its side rolls by Rapier's contact of a cylinder, whose force acts some 0.1 mm behind its axis as it rolls and turns it on: within 1% at 10° and steeper, 2.5% fast at 5°, up to 16% at 2°, and on the level its speed wanders by some 5%; a ball is exact |
@@ -833,7 +917,7 @@ mechanism ([unresolved](#unresolved)).
 | An Atwood machine | two masses on a rope over a pulley | they move with (m1 − m2) g / (m1 + m2 + I/r²), within 1% | none yet: no rope | not yet |
 | A four-bar linkage | a closed loop of four hinges | its rocker's angle by the Freudenstein equation, within 0.1°, over three turns of its crank | `basehalfWorldLaws.test.ts` (a four-bar linkage closed by a pin): measured within 0.0085° | kept: a loop closes by a pin ([pins](#pins), D197) |
 | A stack at rest | bodies on each other | a stack stands, and sinks within its tolerance | `basehalfWorldBodies.test.ts` (a stack of four blocks) | kept |
-| A gear pair through its teeth in contact | two gears of their standard on hinges, their teeth touching | the driven gear turns by the ratio of the teeth, steadily, at the speeds machines use, within 0.1% over 60 s | none yet: no gear by its standard | not yet |
+| A gear pair through its teeth in contact | two gears of their standard on hinges, their teeth touching | the driven gear turns by the ratio of the teeth, steadily, at the speeds machines use, within 0.1% over 60 s, skipping no tooth, and its load's torque reaches the driver over the ratio | none: measured by the round's scripts ([gears](#gears), D198), as no test holds a law not kept. Module 1, 20 and 40 teeth: jammed at 60 rpm; at 600 rpm 7.8% slow, 629 teeth skipped in 60 s, the teeth found up to 5.9 mm in each other. Module 5: its mean ratio within 1e-6 and no tooth skipped at 60 and 600 rpm, but its speed rippling by 38 to 68% and its motor giving 5 to 110 times the torque its load asks | not yet: the solver's contact of two convex pieces of the size of teeth finds them where they are not ([gears](#gears)); no mesh law was added |
 | Suction | a cup that seals on a body | it holds with its vacuum times its area, and slips sideways above its friction times that | none yet: Rapier has no such force | not yet |
 | A magnet's pull | a magnet near a body of steel | its pull against its distance, as its data sheet's curve | none yet: Rapier has no such force | not yet |
 | A spring, by Hooke | a spring between two bodies | a mass on it swings with T = 2π √(m/k) within 0.1%; without damping its swing kept within 0.25% over 10 s, and with it falling as e^(−c t / 2m), its rate within 2% | `basehalfWorldLaws.test.ts` (a mass on a spring): measured its period within 0.002%, its swing 9.999 of 10 mm after 10 s, and its fall at 2.007 a second against 2 | kept ([springs](#springs), D197) |
@@ -866,6 +950,15 @@ mechanism ([unresolved](#unresolved)).
   the engine cannot take the force back to its line; a round cylinder, a
   mesh under it, a stiffer contact, and another length unit change nothing,
   and rapier.js 0.20 lets no contact be changed.
+- **Convex pieces at the size of millimetres** (D198, not fixed): the
+  solver's test of two convex shapes, by which a moving body that is no
+  ball, box, or cylinder touches, finds two such shapes of a few
+  millimetres where they are not: teeth of module 1 0.1 mm apart lay
+  1.2 mm in each other and were pushed apart, a cube of 3 mm as a hull came
+  to rest 1.2 mm deep in another and one of 16 mm was thrown up 2.1 mm, and
+  a ray met a plate of 1 mm 0.1 to 0.2 mm outside it. Boxes, and cubes of
+  20 to 50 mm as hulls, were not found so. A gear's teeth touch so, and a
+  pair through its teeth does not keep its ratio ([gears](#gears)).
 - **Single precision** (D197). Rapier computes in single precision, and its
   gyroscopic correction of each substep grows a turning body's speed by some
   1e-7 of itself: a free body turning keeps its angular momentum within 0.4%
@@ -1034,7 +1127,16 @@ which follow from the laws.
    not drift, a chain's energy, Coulomb's two coefficients, a four-bar
    linkage, and a spring, and rolling but a cylinder's; left:
    - an Atwood machine, which needs a rope over a pulley;
-   - a gear pair through its teeth in contact;
+   - a gear pair through its teeth in contact (D198): measured and not
+     kept, for the solver's contact of convex pieces at the size of teeth
+     ([gears](#gears)). The next round decides with those numbers between
+     making that contact right (two convex pieces of a few millimetres
+     found where they are, measured as D198 measured them) and the law of a
+     mesh as the stated approximation of the mesh's plan below; until then a
+     transmission is a drive's `per`;
+   - the contact of convex pieces of a few millimetres (D198), which every
+     small moving part that is no ball, box, or cylinder touches by, and the
+     rays a gripper and a sense cast at such parts ([limits](#limits));
    - the laws Rapier lacks, as laws and not as one product's design:
      suction, its vacuum times its area while the cup seals; a magnet's pull
      against its distance;
