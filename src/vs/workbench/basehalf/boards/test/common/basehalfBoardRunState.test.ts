@@ -66,13 +66,14 @@ suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => 
 			finding('unknown', 'U1.PB0', ['U1.PB0']),
 			finding('no resistor', 'D9', [])
 		]);
+		// Each line names the pins it is about, or the part it is at, by which the schematic finds it (D194).
 		assert.deepStrictEqual(problems, [
-			{ id: 'run|floating|U1.PB3', text: 'floating at U1.PB3', at: pad('U1.PB3'), side: 'top' },
-			{ id: 'run|no resistor|D2', text: 'no resistor at D2', at: [11, -6], side: 'bottom' },
-			{ id: 'run|conflict|GND', text: 'J1.GND holds it low, and U1.PB4 holds it high: two drivers hold the net "GND" to different levels.', at: pad('U1.PB4'), side: 'top' },
-			{ id: 'run|conflict|LED_A', text: 'conflict at LED_A', at: pad('R1.2'), side: 'top' },
-			{ id: 'run|unknown|U1.PB0', text: 'unknown at U1.PB0' },
-			{ id: 'run|no resistor|D9', text: 'no resistor at D9' }
+			{ id: 'run|floating|U1.PB3', text: 'floating at U1.PB3', pins: ['U1.PB3'], at: pad('U1.PB3'), side: 'top' },
+			{ id: 'run|no resistor|D2', text: 'no resistor at D2', parts: ['D2'], at: [11, -6], side: 'bottom' },
+			{ id: 'run|conflict|GND', text: 'J1.GND holds it low, and U1.PB4 holds it high: two drivers hold the net "GND" to different levels.', pins: ['J1.GND', 'U1.PB4'], at: pad('U1.PB4'), side: 'top' },
+			{ id: 'run|conflict|LED_A', text: 'conflict at LED_A', pins: ['R1.2', 'J1.VCC'], at: pad('R1.2'), side: 'top' },
+			{ id: 'run|unknown|U1.PB0', text: 'unknown at U1.PB0', pins: ['U1.PB0'] },
+			{ id: 'run|no resistor|D9', text: 'no resistor at D9', parts: ['D9'] }
 		]);
 		// A pad that goes through the board is on no one side. Without the microcontroller's name, the first pin that has a pad is the place.
 		assert.deepStrictEqual(baseHalfBoardRunProblems(board, undefined, [finding('conflict', 'GND', ['J1.GND', 'U1.PB4'])]).map(problem => [problem.at, problem.side]), [[pad('J1.GND'), undefined]]);
@@ -90,7 +91,7 @@ suite('BaseHalf boards: what the board view holds of a run (D163, D164)', () => 
 			['run|conflict|HIGH_BIT', logicPad('U1.count_3'), 'top']
 		]);
 		// Without a board in view the lines have no places.
-		assert.deepStrictEqual(baseHalfBoardRunProblems(undefined, 'U1', [finding('floating', 'U1.PB3', ['U1.PB3'])]), [{ id: 'run|floating|U1.PB3', text: 'floating at U1.PB3' }]);
+		assert.deepStrictEqual(baseHalfBoardRunProblems(undefined, 'U1', [finding('floating', 'U1.PB3', ['U1.PB3'])]), [{ id: 'run|floating|U1.PB3', text: 'floating at U1.PB3', pins: ['U1.PB3'] }]);
 	});
 
 	test('the findings of a bus are lines like the others: a line without its pull-up at the chip\'s pin, a part that is not on the bus at its pin, and two parts with one address at the second (D165)', () => {

@@ -552,8 +552,9 @@ export async function assertBoardViewRecordsThePartAndTheNet(page) {
 		throw new Error(`A board without a microcontroller has no Run: ${JSON.stringify(opened)}`);
 	}
 	const projections = await page.locator('.basehalf-card-detail-projection').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent));
-	if (projections.length !== 2) {
-		throw new Error(`A board file has the board view and Source: ${JSON.stringify(projections)}`);
+	// The board view, its schematic (D194), and Source, in that order.
+	if (projections.join() !== 'Board,Schematic,Source') {
+		throw new Error(`A board file has the board view, the schematic, and Source, in that order: ${JSON.stringify(projections)}`);
 	}
 	await page.waitForFunction(() => document.activeElement?.classList.contains('basehalf-board-view-stage'), null, { timeout: 10_000 }).catch(error => {
 		throw new Error('The board view must take the keyboard when Card Detail has opened', { cause: error });

@@ -11151,3 +11151,131 @@ The owner leaves the professional details to the author; this decision and its r
   a pad's hole against their current; IPC's own documents and the IRLB8721's data sheet, which were not read here: its
   0.0087 ohms are the trial's figure and its 175 °C the author's knowledge of the part, and a MOSFET's on-resistance is
   higher with its gate at the board's 5 V than at the 10 V such a figure is commonly given for.
+
+## D194 — A board has a schematic that BaseHalf draws from its parts and nets, and that shows the circuit working while the board runs (NEW, 2026-11-30)
+
+**Decision.** A board file in Card Detail has a third projection, Schematic, between Board and Source. BaseHalf draws it
+from the board file alone: each part as its symbol of IEC 60617, known by its run model, its pins' names, its value, its
+footprint, and the letters of its name, in that order; a chip's pins with power on top, ground at the bottom, and its
+ports in order; power and ground as flags at each pin; and the connections as wires where parts connect near each
+other and as labels of a net's name where a net crosses the sheet. The layout is BaseHalf's own, with no library: each
+head (a chip, a connector) carries its attached parts as branches from its pins, a part on power and ground alone stands
+by the head nearest it on the board, and the head's blocks stand around the head they share the most nets with. The
+worker that builds boards lays it out when it has read the board, before it draws the copper. Board and Schematic show
+one selection, which the record writes with `view: "schematic"` and no point for a selection made in the schematic, and
+one run: while the board runs, each net is drawn by its level, high wider than low, with its voltage in its tag, and a
+net that switches faster than the eye follows in pieces of high over low by its share of the time high; the lights are
+lit, the motors turn with their speed, and a part's mean current over the frame is read under the pointer.
+`basehalf --board '{"schematic": "main.board.json", "out": "main.png"}'` writes it as a PNG, and an `out` ending in
+`.svg` as SVG, the same file for the same board. [The schematic](specs/schematic.md) is the specification, with what
+changes in [boards](specs/boards.md), [running a board](specs/board-running.md), and
+[the selection agents can see](specs/selection-for-agents.md).
+
+**Why.** The owner, 2026-11-30: "我想把我们的芯片设计功能做得更加 AI native 一点，不用去操作一些复杂的软件，直接用自然语言就可以",
+and the owner's goal of the same day, "让用户能看到系统在实际工作". The rest of this decision and its reasons are the
+author's:
+- A person who asks an agent for a board sees copper in the board view and a part in 3D, and neither is the circuit:
+  which pin goes to which part, where the power comes from, what the firmware drives. People review a circuit by its
+  schematic.
+- In the board programs people use, a person draws the schematic by hand, symbol by symbol and wire by wire, before
+  anything else, and it is the most laborious part of them. A board file holds every part and every net, which is all
+  a schematic is made of, so BaseHalf can draw it and no one has to.
+- BaseHalf runs the board's firmware against its circuit, so the schematic can show the circuit at work: which nets
+  are high, which lights are lit, which motor turns, and what current flows.
+
+**How the details were set.**
+- **No hint of the file.** A part's `group` would let an agent say where a part stands in the schematic. It is not
+  read: the file already says what groups a schematic, which pins a part connects to and where it stands on the board,
+  which an agent chooses by what it connects to; a field for the schematic alone is one more thing to keep in step
+  with the nets, and a schematic that follows it is no longer drawn from the circuit.
+- **IEC 60617.** The standard of the IEC, which Europe and Asia draw by and China's GB/T 4728 takes over; a resistor is
+  a rectangle.
+- **What a part is.** A run's model says what a part does, so it comes first; then the names of its pins (`A` and `K`,
+  `G`, `D`, and `S`), its value (a capacitance, an inductance, a frequency, ohms, a maker's family of Zener diodes), its
+  footprint (an electrolytic package, a crystal's, a row of pins), and the letters of its name, which IEEE 315 and
+  IEC 81346-2 give a reference designator. A resistor of the run whose value names a fuse, a lamp, a heater, or a
+  thermistor is drawn as what it is: the run models them as resistors.
+- **Power and ground are flags.** A wire of a supply to forty pins crosses everything; a flag at each pin says the
+  same, as schematics draw it. A net is power or ground by what is on it (a supply's pin, a regulator's output, a pin
+  named as a supply or a ground) or by its name.
+- **Heads and branches.** A chip or a connector is drawn as a box whose pins stand one step apart, and farther where
+  what hangs from two pins would meet: a pull-up hangs up from the wire out of its pin, a pull-down and a capacitor to
+  the ground hang down, a resistor stands in the wire with the light it feeds beyond it, and a MOSFET stands in the wire
+  by its gate with its load above its drain. So every branch is one straight wire from its pin, and nothing hangs
+  across another pin's wire.
+- **A part on power alone** (a capacitor that decouples a supply) has no wire to tell where it belongs, so it stands by
+  the head with a pin of its net that is nearest it on the board, beside that pin: a capacitor at a chip's supply pin
+  stands at that pin.
+- **Where blocks stand.** A head hangs on the head before it, in an order that puts the microcontroller first, with
+  which it shares the most nets, on the side of those pins: the drivers beside the pins that drive them, a motor's
+  connector beside its driver. A head that shares no net with one before it stands in a row above, in the order its
+  part stands on the board: the power comes in at the top left.
+- **The selection and the record.** One selection for the two views, so that switching keeps what is pointed at. A
+  click in the schematic hits no place of the board, so the record has no `point`; it has `view: "schematic"`, which
+  tells an agent that "this" is a part or a connection of the circuit BaseHalf draws, not a place of the copper to move.
+- **One run.** The run belongs to the board, not to the view: Board and Schematic show the same run, and switching
+  between them leaves it running, as switching between two views of one video would; Source in their place ends it,
+  as another view did before.
+- **States.** High is drawn wider than low, and a net of no state dashed, so that no level is told by colour alone; the
+  colours are the theme's, each read on a light and a dark background. A voltage is written in a tag the layout keeps
+  free for each net, since a net's colour cannot carry three figures. The worker sends with each frame only the nets and
+  parts whose state changed, so a run of a quiet board costs the window nothing new.
+- **A net that switches fast.** A clock, a pin that steps a motor, and a pin of PWM change level many times between two
+  frames, so the level a frame finds is chance: drawn so, the net flickers at the rate of the frames and says nothing.
+  Such a net is drawn as the board view draws a light the eye does not follow: by its share of the time high, taken
+  over the last eight frames so that it stands still, as pieces of high over low whose length is that share. The run
+  follows every change of a net's level it works out, at a chip's pin, at a clock, and after them in the circuit, so
+  the share is the net's own time high and not a sample.
+- **A part's current is its mean over the frame**, as a meter reads it, for the same reason: the light of a wave of a
+  quarter read 0 A or its whole current by when the frame fell (seen in the window: "R1: 0 A" beside a light that
+  glowed). The currents add up what each part carries over each stretch of a state, at a winding's current at each
+  moment the run follows it, and the worker tells the difference of two looks over their time.
+- **The command.** It lays the schematic out without the copper, so an agent has the picture at once, and says what
+  each part was drawn as, so that an agent sees where BaseHalf took a part for something it is not; a box of `symbols`
+  is a `region` of the picture, as `places` is for a board's.
+
+**Considered.**
+- A library of graph layout, weighed by what such libraries do and not read further: their layered layouts lay a
+  schematic out as a graph of boxes and edges and route every net as wires; they know no flag, no pull-up, and no
+  chip's pins in groups, so a board of 60 parts would be a web of long wires, and the flags, the branches, and the
+  labels would be BaseHalf's own all the same. It would cost a dependency the owner's consent does not cover. None was
+  installed or downloaded.
+- A schematic of its own file, or `group` and places of symbols in the board file: what an agent would write for the
+  schematic alone, above.
+- A run of its own for the schematic: two runs of one board would differ in time, and a button pressed in one view
+  would not press the other.
+- Voltages as a colour from 0 V to the supply: no figure could be read from it.
+- A net's level and a part's current as the moment of each frame found them: the flicker and the chance above.
+- Each light in the colour its `value` names: the board view's lights are one colour, whatever the value, and a white
+  or a yellow light filled in its own colour would not be seen on a light background. A lit light is one warm colour
+  in both projections.
+
+**Consequences.**
+- **The layout.** The printer's board of D191, 53 parts with an ATmega2560 of 100 pins, is laid out in 13 ms in the
+  window's worker (13.0 and 13.2 ms, measured in the hand-check window on 2026-11-30) and in about 15 ms under Node; the
+  conveyor's of D188, 53 parts with an ATmega328P, in 8 ms. Both hold every rule of the check that is written apart from
+  the layout: no symbols that overlap, no wire through a symbol or a text, no texts over each other, no power or ground
+  drawn as a wire, and every pin joined to its net.
+- **The command.** The printer's schematic as a PNG of 3147 by 4096 points in 0.63 s and as SVG in 0.14 s, the
+  conveyor's PNG of 2448 by 3312 in 0.40 s, each with loading the engine; the same bytes each time.
+- **The window.** A draw of the printer's whole sheet takes 1.2 ms (the median of 20), and Schematic is drawn 13 to 37
+  ms after its button is pressed. While a board runs, the window keeps the screen's 120 frames a second (120.2 for the
+  conveyor, 120.3 for the printer, 120.3 for a board of PWM), its longest frame 9.4 to 10.4 ms, and the schematic is
+  drawn 12 to 14 times a second for the trials' boards and 24 for the board of PWM, as frames that changed something
+  come.
+- **The worker's bundle** grew from 322,191 to 370,472 bytes (315 to 362 KiB) with the layout, the following of each
+  net's level, and the charges of the parts. The engine's bundle is as it was. The following of every net's level costs
+  a run nothing measurable (a conveyor's run of 3 s of its time took about 1.9 s with it and without); the charges of
+  the parts are added up only once a view asks for them, so the command's runs do not pay for them.
+- **What looking at the real window changed** (both trials' boards and a small board of PWM, at rest and running, in a
+  dark and a light theme): a motor's arrow was in the colour of a selection, and is in the colour of the lines; the
+  printer's sheet fitted to the view showed no text at all, since a text below 3.5 pixels was left out, and texts are
+  now drawn down to 2 pixels, so that the fitted sheet reads as a sheet with names (1.2 ms a draw, from 0.5); a resistor
+  of PWM read "R1: 0 A" beside the light it dimmed, and a part's current became its mean over the frame ("R1: 2.06 mA",
+  a quarter of what it carries while its pin is high). The tests found two more: a run that began without power showed
+  its finding only with the next change of the strip, and a click told Card Detail its selection twice.
+- **The record.** A click on QHE in the printer's schematic wrote `view: "schematic"` and `part: "QHE"` with no `point`;
+  Board shown in its place wrote the board view's record of the same part.
+- **Left for later**: the schematic of each board a running world runs ([unresolved](specs/schematic.md#unresolved)); a
+  crystal or a motor between two pins of one chip drawn beside them, which is drawn in series with a label at its far
+  end; a ground flag on a pin that points sideways is turned with it.

@@ -33,7 +33,9 @@ check drew no copper because the router refused one route: a route the
 router refuses is refused alone and said by its pins, the TO-220 and the
 SSOP held to the pitch of their outlines, a footprint whose pads of two pins
 meet refused, and the board's `rise` and `copper`, by which a run holds the
-copper of each net to its current)
+copper of each net to its current; and D194: the schematic, a projection
+of its own that BaseHalf draws from the parts and nets, in
+[the schematic](schematic.md))
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
 [D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
@@ -43,8 +45,9 @@ Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
 [D177](../decisions.md#d177--a-pour-may-carry-its-net-in-place-of-traces-each-pad-joined-to-it-by-its-hole-its-copper-or-a-via-beside-the-pad-new-2026-11-29),
 [D188](../decisions.md#d188--the-router-is-held-to-the-boards-rules-it-is-asked-the-boards-own-distances-draws-each-net-at-its-width-and-what-breaks-a-rule-is-drawn-again-or-is-a-finding-of-its-own-new-2026-11-30),
-[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30)
-Related: [worlds](worlds.md), [agent skill](agent-skill.md),
+[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
+[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30)
+Related: [worlds](worlds.md), [the schematic](schematic.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md),
@@ -107,8 +110,8 @@ Meant, each with its own part of this specification first:
 
 - Moving a part by hand, and traces a person fixes in place.
 - More than two layers, pairs of traces of matched length. (Copper areas
-  are [pours](#pours), D167.)
-- A drawing of the circuit (a schematic) made from the nets.
+  are [pours](#pours), D167; the drawing of the circuit is
+  [the schematic](schematic.md), D194.)
 - Running the circuit: the program of its microcontroller against its nets is
   [running a board](board-running.md); its voltages are not meant yet.
 - Placing the parts for the user.
@@ -1576,8 +1579,11 @@ cathode 1, `{ "K": 1, "A": 2 }`, on `0603`, which marks pad 1. (Decided
 ## The command for agents
 
 `basehalf --board` takes one JSON object, as `--world` does, and needs no
-window. It has five forms: three of a board, and two of footprints, which
-read no board file.
+window. It has these forms: three of a board, two of footprints, which read
+no board file, the run of a board ([running a board](board-running.md#the-command-for-agents)),
+and `{"schematic": "main.board.json", "out": "main.png"}`, which writes the
+board's schematic as a picture, or as SVG for an `out` that ends in `.svg`
+([the schematic](schematic.md#the-picture-for-agents), D194).
 
 - `{"check": "main.board.json"}` builds the board and prints the report. It
   exits with 0 when the board is `ok` and with 1 otherwise.
@@ -2108,8 +2114,9 @@ with the card):
 
 ## The board view
 
-A board file opens in Card Detail in the board view, its only projection
-besides Source.
+A board file opens in Card Detail in the board view. Its other projections
+are the schematic ([the schematic](schematic.md), D194) and Source, after it
+in that order.
 
 - **Opening.** The view opens on the card's picture: the board from the
   top, fitted to the view.
@@ -2135,13 +2142,17 @@ besides Source.
   on a trace or a via its net: all the copper and every pad of that net is
   drawn stronger, and the net's name shows, with the pin's for a pad. A
   click on nothing selects the board. Escape clears a selection, and with
-  no selection it closes Card Detail.
+  no selection it closes Card Detail. The board view and the schematic show
+  one selection: what is selected in one is selected in the other
+  ([the schematic](schematic.md#pointing), D194).
 - **What agents see.** The selection is recorded for agents
   ([the selection agents can see](selection-for-agents.md)):
   `selected: "board"` with the file's `path`, and, while something is
   selected, `part` (a part's name), or `net` and for a pad `pin`
   (`U1.VIN`), and `point` (where the click hit, in the board's
-  millimetres). "This resistor" is that part, and "this trace" that net.
+  millimetres). "This resistor" is that part, and "this trace" that net. A
+  selection made in the schematic has `view: "schematic"` and no `point`
+  ([the schematic](schematic.md#pointing)).
 - **Pours.** The view draws a pour as the picture does, under the traces of
   its side, and a click on a pour selects its net, as a click on a trace
   does; the pour of a selected net is drawn stronger with the rest of its
@@ -2168,7 +2179,9 @@ besides Source.
 - **Running.** A board with a microcontroller and its firmware, with logic
   of its own, or with both runs in the
   view: [a run in the board view](board-running.md#a-run-in-the-board-view)
-  says what the view shows of it and what a person does on the board.
+  says what the view shows of it and what a person does on the board. The
+  run is seen in the schematic too, and goes on while Card Detail switches
+  between the two ([the schematic](schematic.md#a-run-in-the-schematic)).
 - **The keyboard.** As the world view.
 
 What the view is, where the list above leaves it open (decided 2026-11-29,
@@ -2243,6 +2256,16 @@ Moving a part by hand comes after this part. A board in a world is on the
 world's card and in the world view
 ([a board in a world](worlds.md#a-board-in-a-world)).
 
+## The schematic
+
+BaseHalf draws a board's schematic from its parts and nets, with nothing in
+the file for it: each part as the symbol of what it is, power and ground as
+flags, and the connections as wires and labels, laid out in the worker that
+builds boards. It is a projection of Card Detail beside the board view,
+pointed in with the same selection, seen working while the board runs, and
+written as a picture by the command.
+[The schematic](schematic.md) is its specification (D194).
+
 ## The engine and what ships
 
 - Footprints, the router, and the writer of Gerber files are libraries of
@@ -2295,15 +2318,17 @@ world's card and in the world view
   `extensions/basehalf/board-worker-out/boardWorker.js` (124 KiB on
   2026-11-29, 137 KiB with the pours, 164 KiB with the currents of a run
   and `holeGap`, 168 KiB with the printed lines, 184 KiB with D173 and
-  D175, 193 KiB with D177, 227 KiB with D188, 283 KiB before D191, and
-  297 KiB with it). It holds BaseHalf's own part of the engine, the reader
+  D175, 193 KiB with D177, 227 KiB with D188, 283 KiB before D191,
+  297 KiB with it, 315 KiB before D194, and 362 KiB with the layout of the
+  schematic). It holds BaseHalf's own part of the engine, the reader
   with the reader of KiCad footprint files, the layout with the printed
   lines, the turns of the copper and the
   hold of what the router gives (`basehalfBoardRouting.ts` and
   `basehalfBoardHold.ts`), how a pour is made, the fanout of a carried net,
   the check,
-  the picture, and the circuit and the runner of a board that is run, and
-  loads the bundle of the libraries when the window starts it. What it
+  the picture, the layout of the schematic, and the circuit and the runner
+  of a board that is run, and loads the bundle of the libraries when the
+  window starts it. What it
   does with a build and with a run is in
   `src/vs/workbench/basehalf/boards/common/`, so that it is tested without
   the bundle. The worker of worlds loads the same bundle of libraries for

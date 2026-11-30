@@ -209,6 +209,15 @@ export const BASEHALF_WORLD_AXIS_RIM = register('worldAxisRim', '#ffffff', '#fff
 // the same under every kind: a white that the dark board, the red and the blue copper, and the pads all stand off from.
 export const BASEHALF_BOARD_SELECTED = register('boardSelected', '#ffffff', '#ffffff', localize('basehalf.color.boardSelected', "The rim around a selected part or net in the view of a board."));
 
+// The schematic of a board (the schematic, "Colours"). It is drawn on Card Detail's own background, so its colours follow
+// the theme, each read on a light and a dark background; a level is never told by its colour alone.
+export const BASEHALF_SCHEMATIC_LINE = register('schematicLine', '#c8c8c8', '#3b3b3b', localize('basehalf.color.schematicLine', "The lines and texts of a board's schematic."));
+export const BASEHALF_SCHEMATIC_FLAG = register('schematicFlag', '#9a9a9a', '#6e6e6e', localize('basehalf.color.schematicFlag', "The flags of power and ground in a board's schematic."));
+export const BASEHALF_SCHEMATIC_SELECTED = register('schematicSelected', '#3794ff', '#0066cc', localize('basehalf.color.schematicSelected', "A selected part or net in a board's schematic."));
+export const BASEHALF_SCHEMATIC_HIGH = register('schematicHigh', '#ff6b4a', '#d12e0f', localize('basehalf.color.schematicHigh', "A net that is high while the board runs, in its schematic."));
+export const BASEHALF_SCHEMATIC_LOW = register('schematicLow', '#4aa8ff', '#1565c0', localize('basehalf.color.schematicLow', "A net that is low while the board runs, in its schematic."));
+export const BASEHALF_SCHEMATIC_LIT = register('schematicLit', '#ffc21a', '#e09b00', localize('basehalf.color.schematicLit', "A light that is lit while the board runs, in its schematic."));
+
 // The button that ends an edit of a picture, a video, or a sound.
 export const BASEHALF_EDIT_MODE_BACKGROUND = register('editModeBackground', '#ffd60a', '#f5c400', localize('basehalf.color.editModeBackground', "The button that ends an edit of a picture, a video, or a sound, and the frame of what is kept."));
 export const BASEHALF_EDIT_MODE_FOREGROUND = register('editModeForeground', '#1c1c1e', '#1c1c1e', localize('basehalf.color.editModeForeground', "The words on the button that ends an edit."));

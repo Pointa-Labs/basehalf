@@ -15,6 +15,7 @@ import { checkBaseHalfBoard } from '../../../../../platform/basehalfBoards/commo
 import { IBaseHalfBoardCopper } from '../../../../../platform/basehalfBoards/common/basehalfBoardCopper.js';
 import { layOutBaseHalfBoard } from '../../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
 import { readBaseHalfBoard } from '../../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
+import { layOutBaseHalfBoardSchematic } from '../../../../../platform/basehalfBoards/common/basehalfBoardSchematicLayout.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
@@ -35,10 +36,15 @@ import { IBaseHalfCardDetailState } from '../../../navigation/common/basehalfCan
 import { BASEHALF_BOARD_SELECTED } from '../../../ui/common/basehalfColors.js';
 import { IBaseHalfBoardBuilt, IBaseHalfBoardEngineService, IBaseHalfBoardRun, IBaseHalfBoardRunEvents, IBaseHalfBoardRunFiles, IBaseHalfBoardWanted } from '../../browser/basehalfBoardEngineService.js';
 import { IBaseHalfBoardCardPicture, IBaseHalfBoardPictureService } from '../../browser/basehalfBoardPictures.js';
+import { IBaseHalfBoardSchematicColors, IBaseHalfBoardSchematicPainter } from '../../browser/basehalfBoardSchematicPainter.js';
+import { BaseHalfBoardSchematicView } from '../../browser/basehalfBoardSchematicView.js';
+import { BaseHalfBoardSessions, IBaseHalfBoardSessions } from '../../browser/basehalfBoardSession.js';
 import { BaseHalfBoardView } from '../../browser/basehalfBoardView.js';
 import { IBaseHalfBoardPainterColors, IBaseHalfBoardViewPainter } from '../../browser/basehalfBoardViewPainter.js';
 import { BaseHalfBoardDrawItem } from '../../common/basehalfBoardDrawing.js';
 import { IBaseHalfBoardLook, IBaseHalfBoardViewSize } from '../../common/basehalfBoardLook.js';
+import { BaseHalfBoardSchematicDrawItem } from '../../common/basehalfBoardSchematicDrawing.js';
+import { IBaseHalfBoardSchematicLook } from '../../common/basehalfBoardSchematicLook.js';
 import { baseHalfBoardPartData } from '../../common/basehalfBoardWorkerProtocol.js';
 import { TEST_BOARD_COPPER } from '../common/basehalfBoardTestData.js';
 
@@ -54,6 +60,21 @@ export class TestPainter implements IBaseHalfBoardViewPainter {
 	draw(items: readonly BaseHalfBoardDrawItem[], look: IBaseHalfBoardLook): void { this.draws.push({ items, look }); }
 	dispose(): void { this.disposed = true; this.element.remove(); }
 	get look(): IBaseHalfBoardLook | undefined { return this.draws.at(-1)?.look; }
+}
+
+/** What draws a schematic, without a canvas: it keeps what it was told. */
+export class TestSchematicPainter implements IBaseHalfBoardSchematicPainter {
+	readonly element = mainWindow.document.createElement('div');
+	colors: IBaseHalfBoardSchematicColors | undefined;
+	size: IBaseHalfBoardViewSize | undefined;
+	draws: { readonly items: readonly BaseHalfBoardSchematicDrawItem[]; readonly look: IBaseHalfBoardSchematicLook }[] = [];
+	disposed = false;
+	setSize(size: IBaseHalfBoardViewSize): void { this.size = size; }
+	setColors(colors: IBaseHalfBoardSchematicColors): void { this.colors = colors; }
+	draw(items: readonly BaseHalfBoardSchematicDrawItem[], look: IBaseHalfBoardSchematicLook): void { this.draws.push({ items, look }); }
+	dispose(): void { this.disposed = true; this.element.remove(); }
+	get look(): IBaseHalfBoardSchematicLook | undefined { return this.draws.at(-1)?.look; }
+	get items(): readonly BaseHalfBoardSchematicDrawItem[] { return this.draws.at(-1)?.items ?? []; }
 }
 
 /** A run the view asked of the engine: what it was given, what it was told to do, and the way to tell it what the worker would. */
@@ -78,8 +99,10 @@ export class TestRun {
 /**
  * Reads a board with footprints written by hand and answers it with the
  * copper a test gives, laid out and checked: what the engine's worker
- * answers, without its libraries. It runs no board: it keeps each run the
- * view asks for, and a test tells the view what the worker would.
+ * answers, without its libraries. The schematic is told first, before a
+ * build that is held answers, as the worker tells it before it draws the
+ * copper. It runs no board: it keeps each run the view asks for, and a test
+ * tells the view what the worker would.
  */
 export class TestEngine implements IBaseHalfBoardEngineService {
 	declare readonly _serviceBrand: undefined;
@@ -110,6 +133,12 @@ export class TestEngine implements IBaseHalfBoardEngineService {
 		this.builds.push(key);
 		this.texts.push(text);
 		this.wanted.push(wanted);
+		if (this.failure === undefined && wanted.schematic) {
+			const read = readBaseHalfBoard(text, testFootprints, wanted.shared);
+			if (read.board) {
+				wanted.schematic({ type: 'basehalf.board.schematic', id: this.builds.length, schematic: layOutBaseHalfBoardSchematic(read.board), took: 1 });
+			}
+		}
 		await this.hold?.p;
 		if (this.failure !== undefined) {
 			throw new Error(this.failure);
@@ -195,6 +224,8 @@ export async function createBoardView(store: Pick<DisposableStore, 'add'>, text:
 	instantiationService.stub(IContextKeyService, store.add(new MockContextKeyService()));
 	instantiationService.stub(IKeybindingService, new MockKeybindingService());
 	instantiationService.stub(ILogService, new NullLogService());
+	// The board's views share the session of their file, as Card Detail's Board and Schematic do.
+	instantiationService.stub(IBaseHalfBoardSessions, instantiationService.createInstance(BaseHalfBoardSessions));
 	const container = mainWindow.document.createElement('div');
 	container.style.cssText = 'position: fixed; left: 0; top: 0; width: 800px; height: 600px;';
 	mainWindow.document.body.appendChild(container);
@@ -236,5 +267,37 @@ export async function createBoardView(store: Pick<DisposableStore, 'add'>, text:
 		selected: root.querySelector('.basehalf-board-view-selected')!.classList.contains('hidden') ? undefined : text_('.basehalf-board-view-selected > span'),
 		problems: root.querySelector('.basehalf-board-view-problems')!.classList.contains('hidden') ? [] : text_('.basehalf-board-view-problem')
 	});
-	return { view, root, stage, painter, engine, told, state, write, until, pointer, click, key, shown, interactions: () => interactions, fileService };
+	/**
+	 * The schematic of the same file, as Card Detail makes it beside the
+	 * board view, in a container of the same size: its view, what draws it,
+	 * and a click at a place of the sheet, in its steps, as the view shows it
+	 * now.
+	 */
+	const openSchematic = async () => {
+		const schematicContainer = mainWindow.document.createElement('div');
+		schematicContainer.style.cssText = 'position: fixed; left: 0; top: 0; width: 800px; height: 600px;';
+		mainWindow.document.body.appendChild(schematicContainer);
+		store.add({ dispose: () => schematicContainer.remove() });
+		const schematicPainter = new TestSchematicPainter();
+		const schematicView = store.add(instantiationService.createInstance(BaseHalfBoardSchematicView, schematicContainer, host, () => schematicPainter));
+		const schematicRoot = schematicContainer.querySelector<HTMLElement>('.basehalf-board-schematic')!;
+		const schematicStage = schematicRoot.querySelector<HTMLElement>('.basehalf-board-view-stage')!;
+		schematicRoot.style.cssText = schematicStage.style.cssText = schematicPainter.element.style.cssText = 'position: absolute; inset: 0; width: 100%; height: 100%;';
+		await schematicView.open({ ...state, projection: 'schematic' });
+		const at = (x: number, y: number) => {
+			const look = schematicView.look!;
+			return [400 + (x - look.center[0]) * look.scale, 300 + (y - look.center[1]) * look.scale] as const;
+		};
+		const schematicPointer = (type: string, x: number, y: number) => {
+			const box = schematicStage.getBoundingClientRect();
+			const [left, top] = at(x, y);
+			schematicStage.dispatchEvent(new PointerEvent(type, { clientX: box.left + left, clientY: box.top + top, button: 0, pointerId: 78, bubbles: true, cancelable: true }));
+		};
+		const schematicClick = (x: number, y: number) => {
+			schematicPointer('pointerdown', x, y);
+			schematicPointer('pointerup', x, y);
+		};
+		return { view: schematicView, root: schematicRoot, stage: schematicStage, painter: schematicPainter, pointer: schematicPointer, click: schematicClick };
+	};
+	return { view, root, stage, painter, engine, told, state, write, until, pointer, click, key, shown, interactions: () => interactions, fileService, openSchematic };
 }

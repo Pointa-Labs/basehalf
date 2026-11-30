@@ -442,6 +442,21 @@ export class BaseHalfBoardCurrents {
 	/** What each winding carried since its motor was last followed, in ampere-seconds, and from when: its mean current turns the motor (D187). */
 	private readonly windingSum = new Map<string, number>();
 	private sumFrom = 0;
+	/**
+	 * What each part that carries carried over the time of the states that are
+	 * worked out, in ampere-seconds, and that time, by which the schematic
+	 * reads a part's mean current over a frame, as a meter reads it (D194).
+	 * Each stretch is taken at what its parts carry at its start: a state's
+	 * currents stand still, and a winding's are followed at every moment of
+	 * the run's own, which starts a stretch of its own.
+	 */
+	private readonly carried = new Map<string, number>();
+	private carriedTime = 0;
+	/** What each part carries from `carriedAt` on: nothing while the state the run is in is not worked out. */
+	private carrying: ReadonlyMap<string, number> | undefined;
+	private carriedAt = 0;
+	/** Whether the charges are asked for: from the first time they are, they are added up; a run that no view watches costs nothing for them. */
+	private carriedAsked = false;
 	/** The pins of the chip, as the states the run entered had them; those that were an output in one; and the MOSFETs that conducted in one (D190). */
 	private chipPins: readonly string[] | undefined;
 	private readonly drove = new Set<string>();
@@ -719,6 +734,8 @@ export class BaseHalfBoardCurrents {
 		this.current = state;
 		this.since = at;
 		this.windingAt = at;
+		this.carryTo(at);
+		this.carrying = this.carriedAsked ? this.ampsNow() : undefined;
 		// What the chip's pins drove and which MOSFETs conducted, for what is said beside a MOSFET whose gate was never driven (D190).
 		if (pins) {
 			this.chipPins ??= [...pins.keys()];
@@ -846,6 +863,7 @@ export class BaseHalfBoardCurrents {
 	private advance(at: number, natural: boolean, findings: IBaseHalfBoardCurrentsFinding[]): void {
 		const state = this.current;
 		const time = at - this.windingAt;
+		this.carryTo(at);
 		if (state?.windings && state.placed) {
 			if (time > 0) {
 				for (const winding of state.windings) {
@@ -869,7 +887,44 @@ export class BaseHalfBoardCurrents {
 		}
 		if (time > 0) {
 			this.windingAt = at;
+			if (state?.windings && this.carriedAsked) {
+				this.carrying = this.ampsNow();
+			}
 		}
+	}
+
+	/** Adds what each part carried from the start of the stretch to a time, at what it carried at the stretch's start; a new stretch starts there. */
+	private carryTo(at: number): void {
+		const time = at - this.carriedAt;
+		if (this.carrying && time > 0) {
+			for (const [part, amps] of this.carrying) {
+				this.carried.set(part, (this.carried.get(part) ?? 0) + amps * time);
+			}
+			this.carriedTime += time;
+		}
+		this.carriedAt = Math.max(this.carriedAt, at);
+	}
+
+	/**
+	 * What each part that carries carried from the start of the run to a
+	 * time, in ampere-seconds, and the time of the states that were worked
+	 * out up to it: the difference of two is the mean current of each part
+	 * between them (docs/specs/schematic.md, "A run in the schematic", D194).
+	 * They are added up from the first time they are asked for. Nothing where
+	 * no state was worked out.
+	 */
+	carriedTo(at: number): { readonly time: number; readonly charge: ReadonlyMap<string, number> } | undefined {
+		if (!this.worked) {
+			return undefined;
+		}
+		this.advance(at, false, []);
+		if (!this.carriedAsked) {
+			// Asked the first time: added up from here on.
+			this.carriedAsked = true;
+			this.carriedAt = at;
+			this.carrying = this.ampsNow();
+		}
+		return { time: this.carriedTime, charge: this.carried };
 	}
 
 	/** The names of the supplies, in the order their charges are counted. */
@@ -960,6 +1015,28 @@ export class BaseHalfBoardCurrents {
 	 */
 	lit(): ReadonlySet<string> | undefined {
 		return this.current?.supplies ? this.current.lit : undefined;
+	}
+
+	/**
+	 * The current each part that carries has in the state the run is in, as
+	 * its record would take it now, with a motor's winding as it is now:
+	 * nothing where the state is not worked out (D194).
+	 */
+	private ampsNow(): ReadonlyMap<string, number> | undefined {
+		const state = this.current;
+		if (!state?.supplies || !state.structure || !state.placed || !state.amps || !state.modes) {
+			return undefined;
+		}
+		const plan = this.recordPlanOf(state.structure);
+		const currents = state.windings ? baseHalfBoardWound(state.amps, state.windings, this.windingNow) : state.amps;
+		this.carry(plan, state.placed, currents, node => state.volts.get(node), state.modes);
+		const amps = new Map<string, number>();
+		for (let slot = 0; slot < plan.parts.length; slot++) {
+			if (plan.set[slot]) {
+				amps.set(plan.parts[slot], plan.amps[slot]);
+			}
+		}
+		return amps;
 	}
 
 	/** The supply voltage of the microcontroller in the state the run is in, its `VCC` over its `GND`. */

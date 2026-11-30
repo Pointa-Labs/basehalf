@@ -4,11 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { IBaseHalfBoardCheck } from '../../../../platform/basehalfBoards/common/basehalfBoardCheck.js';
-import type { BaseHalfBoardChipKind, BaseHalfBoardModel } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
+import type { BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardModel } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopper } from '../../../../platform/basehalfBoards/common/basehalfBoardCopper.js';
 import type { BaseHalfBoardSide, IBaseHalfBoardFileError, IBaseHalfBoardPart } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import type { IBaseHalfBoardLayout } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
 import type { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import type { IBaseHalfBoardSchematic } from '../../../../platform/basehalfBoards/common/basehalfBoardSchematic.js';
 import type { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
@@ -62,6 +63,32 @@ export interface IBaseHalfBoardBuildRequest {
 	readonly picture: IBaseHalfBoardPictureRequest | undefined;
 	/** Asks for the board as it was built: where everything lies, the copper, and what the check found. */
 	readonly board: boolean;
+	/**
+	 * Asks for the board's schematic (docs/specs/schematic.md): the worker
+	 * lays it out when it has read the board and says so at once, before it
+	 * draws the copper, with a `basehalf.board.schematic` of this build's
+	 * number.
+	 */
+	readonly schematic?: boolean;
+}
+
+/**
+ * The schematic of a build, which the worker says before the build's own
+ * answer: laid out, or why it could not be. A file with an error has none,
+ * and its build says its errors.
+ */
+export interface IBaseHalfBoardSchematicReply {
+	readonly type: 'basehalf.board.schematic';
+	readonly id: number;
+	readonly schematic: IBaseHalfBoardSchematic | undefined;
+	/** The words of a layout that failed, which no file should bring about. */
+	readonly failure?: string;
+	/** How long the layout took in the worker, in milliseconds: nothing for a schematic it had laid out before. */
+	readonly took: number;
+}
+
+export function isBaseHalfBoardSchematicReply(value: unknown): value is IBaseHalfBoardSchematicReply {
+	return (value as { readonly type?: unknown } | undefined)?.type === 'basehalf.board.schematic';
 }
 
 /** Starts a run of a board (docs/specs/board-running.md, "A run in the board view"). The worker answers with `started` or with `ended`. */
@@ -262,6 +289,32 @@ export interface IBaseHalfBoardRunSerialData {
 }
 
 /**
+ * The state of a net of a running board as the schematic draws it
+ * (docs/specs/schematic.md, "A run in the schematic"): its level, and its
+ * voltage where the run works its currents out and the net has one, to three
+ * figures. A net that rose twice or more since the frame before switches
+ * faster than the eye follows: it has its share of the time high instead, to
+ * a hundredth, taken over the last few frames, so that it stands still.
+ */
+export interface IBaseHalfBoardRunNetData {
+	readonly level?: BaseHalfBoardLevel;
+	readonly volts?: number;
+	readonly high?: number;
+}
+
+/**
+ * What a part of a running board does, as the schematic draws it: the
+ * current it carried on average since the frame before, as a meter reads
+ * it, to three figures, where the run works its currents out; a motor's
+ * speed in turns a minute, forward above 0; a servo's angle in degrees.
+ */
+export interface IBaseHalfBoardRunPartData {
+	readonly amps?: number;
+	readonly rpm?: number;
+	readonly angle?: number;
+}
+
+/**
  * A logic part of a running board with outputs that are not known: before
  * its reset every design is so, and it is no finding.
  */
@@ -312,6 +365,10 @@ export type BaseHalfBoardRunReply =
 		 * output is known again.
 		 */
 		readonly unknown?: readonly IBaseHalfBoardRunUnknownData[];
+		/** The nets whose state changed since the frame before, by their names: all of them in the first frame, and left out while none changed. */
+		readonly nets?: Readonly<Record<string, IBaseHalfBoardRunNetData>>;
+		/** The parts whose current, speed, or angle changed since the frame before, by their names: all that have one in the first frame. */
+		readonly parts?: Readonly<Record<string, IBaseHalfBoardRunPartData>>;
 	}
 	| {
 		/** The run could not begin, or ended by itself: the engine failed. The worker holds nothing of it any more. */

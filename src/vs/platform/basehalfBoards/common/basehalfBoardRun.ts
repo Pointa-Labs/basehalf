@@ -446,6 +446,22 @@ export interface IBaseHalfBoardRunner {
 	litTimes(light: string): number;
 	/** The level of a net now. */
 	level(net: string): BaseHalfBoardLevel;
+	/** The voltage of a net now, where the currents of the state the run is in are worked out and a source reaches the net (D194). */
+	volts(net: string): number | undefined;
+	/**
+	 * How long a net was high so far, in seconds, and how often it rose, by
+	 * every change of its level the run worked out: of a pin of the chip, of
+	 * a clock, and of what follows them. Nothing for a net the run has not
+	 * worked out yet (D194).
+	 */
+	highFor(net: string): { readonly time: number; readonly rises: number } | undefined;
+	/**
+	 * What each part that carries carried since this was first asked, in
+	 * ampere-seconds, and the time of the run whose currents were worked out:
+	 * the difference of two is each part's mean current between them. Nothing
+	 * where the currents are not worked out (D194).
+	 */
+	carried(): { readonly time: number; readonly charge: ReadonlyMap<string, number> } | undefined;
 	/** What the serial lines sent so far, by the pin each leaves on. */
 	readonly serial: readonly IBaseHalfBoardRunSerial[];
 	/** What was found so far, in the order it was found; each kind once at each place, and at most {@link BASEHALF_BOARD_RUN_LIST_MOST}. */
@@ -893,6 +909,27 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		}
 		return trace;
 	};
+	/**
+	 * Each net's level as the run last worked it out, how long it was high
+	 * before, and how often it rose, for a view that draws a net that
+	 * switches faster than the eye follows by its share of the time high
+	 * (D194). Being high from the start is no rise.
+	 */
+	const followed = new Map<string, { high: boolean; since: number; time: number; rises: number }>();
+	const follow = (net: string, high: boolean, at: number) => {
+		const one = followed.get(net);
+		if (!one) {
+			followed.set(net, { high, since: at, time: 0, rises: 0 });
+		} else if (one.high !== high) {
+			if (high) {
+				one.rises++;
+			} else {
+				one.time += at - one.since;
+			}
+			one.high = high;
+			one.since = at;
+		}
+	};
 	// What is watched: a net by its name, a signal of logic by its part and its name.
 	const watched = new Map<string, { changes: number; last: string | number | null | undefined; readonly at: [number, string | number | null][] }>();
 	const watchedNets: string[] = [];
@@ -1153,6 +1190,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			conductingGiven = conducting;
 		}
 		litNow = currents?.lit() ?? state.lit;
+		for (const net of circuit.nets) {
+			follow(net, state.level(net) === 'high', at);
+		}
 		floating = new Set();
 		between = new Map();
 		for (const [pin, does] of states) {
@@ -1599,6 +1639,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		}
 		// Only inputs of logic are on this clock's net: they are given the edge, and the circuit is worked out only when an output changed.
 		const node = nodeOf(each.part, 'OUT');
+		follow(node, each.high, now());
 		let changed = false;
 		for (const logic of logics) {
 			if (logic.stopped || !logic.power.on) {
@@ -1649,6 +1690,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			pinStates.set(pin, after);
 			const node = nodeOfChipPin(pin);
 			quietLevels.set(node, after);
+			follow(node, after === 'high', at);
 			if (chipPart!.nodes.has(pin)) {
 				traceOf(node).set(after === 'high', at);
 			}
@@ -2012,6 +2054,19 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		level: net => {
 			current();
 			return levelOf(net);
+		},
+		volts: net => {
+			current();
+			return currents?.volts(net);
+		},
+		highFor: net => {
+			current();
+			const one = followed.get(net);
+			return one ? { time: one.time + (one.high ? time - one.since : 0), rises: one.rises } : undefined;
+		},
+		carried: () => {
+			current();
+			return currents?.carriedTo(time);
 		},
 		get serial() {
 			return [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text, sent: line.sent }));

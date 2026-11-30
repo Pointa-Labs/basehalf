@@ -28,7 +28,7 @@ suite('BaseHalf boards: the board view of Card Detail (D162)', () => {
 		await view.open(state);
 		assert.deepStrictEqual({
 			builds: engine.builds,
-			wanted: engine.wanted,
+			wanted: engine.wanted.map(wanted => ({ ...wanted, schematic: typeof wanted.schematic })),
 			look: painter.look && { side: painter.look.side, center: painter.look.center, scale: round(painter.look.scale) },
 			size: painter.size,
 			colors: painter.colors,
@@ -41,8 +41,8 @@ suite('BaseHalf boards: the board view of Card Detail (D162)', () => {
 			tracesForChecks: root.getAttribute('data-board-traces')
 		}, {
 			builds: [`view:${BOARD_RESOURCE.toString()}`],
-			// The view asks for the board as it was built, and for no picture.
-			wanted: [{ board: true }],
+			// The view asks for the board as it was built and for its schematic, and for no picture.
+			wanted: [{ board: true, schematic: 'function' }],
 			// The board is 20 mm wide, and fills 0.84 of the 800 pixels.
 			look: { side: 'top', center: [0, 0], scale: 33.6 },
 			size: { width: 800, height: 600 },

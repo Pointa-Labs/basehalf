@@ -4,14 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type IBaseHalfBoardBuild, type IBaseHalfBoardEngine, buildBaseHalfBoard } from '../../../../platform/basehalfBoards/common/basehalfBoardEngine.js';
-import type { IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import type { IBaseHalfBoard, IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { drawBaseHalfBoardPicture } from '../../../../platform/basehalfBoards/common/basehalfBoardPicture.js';
 import { readBaseHalfBoard } from '../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../../../../platform/basehalfBoards/common/basehalfBoardReport.js';
+import type { IBaseHalfBoardSchematic } from '../../../../platform/basehalfBoards/common/basehalfBoardSchematic.js';
+import { layOutBaseHalfBoardSchematic } from '../../../../platform/basehalfBoards/common/basehalfBoardSchematicLayout.js';
 import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 import { baseHalfWorldTextKey } from '../../worlds/common/basehalfWorldTextKey.js';
 import { baseHalfBoardFrame } from './basehalfBoardLook.js';
-import { type BaseHalfBoardBuildReply, type IBaseHalfBoardBuildRequest, type IBaseHalfBoardPartData, type IBaseHalfBoardPictureData, baseHalfBoardPartData } from './basehalfBoardWorkerProtocol.js';
+import { type BaseHalfBoardBuildReply, type IBaseHalfBoardBuildRequest, type IBaseHalfBoardPartData, type IBaseHalfBoardPictureData, type IBaseHalfBoardSchematicReply, baseHalfBoardPartData } from './basehalfBoardWorkerProtocol.js';
 
 /**
  * What the window's worker does with a build (docs/specs/boards.md, "The
@@ -24,10 +26,10 @@ import { type BaseHalfBoardBuildReply, type IBaseHalfBoardBuildRequest, type IBa
  * engine's libraries replaced.
  */
 
-/** What was made of one text: the errors of its file, or the board as it was built. */
+/** What was made of one text: the errors of its file, or the board as it was built, and its schematic once it was laid out. */
 type Made =
-	| { readonly errors: readonly IBaseHalfBoardFileError[]; readonly build?: undefined }
-	| { readonly errors?: undefined; readonly build: IBaseHalfBoardBuild; readonly parts: readonly IBaseHalfBoardPartData[]; readonly ok: boolean; readonly routing: string | undefined };
+	| { readonly errors: readonly IBaseHalfBoardFileError[]; readonly build?: undefined; readonly board?: undefined }
+	| { readonly errors?: undefined; readonly board: IBaseHalfBoard; built?: { readonly build: IBaseHalfBoardBuild; readonly parts: readonly IBaseHalfBoardPartData[]; readonly ok: boolean; readonly routing: string | undefined }; schematic?: { readonly schematic: IBaseHalfBoardSchematic | undefined; readonly failure?: string } };
 
 /** The texts whose boards are kept, each with the texts of the files it shares sizes with. The one built longest ago goes first. */
 export const BASEHALF_BOARDS_KEPT = 6;
@@ -39,14 +41,32 @@ export class BaseHalfBoardBuilds {
 	/** @param now The time now, in milliseconds from any start. */
 	constructor(private readonly engine: IBaseHalfBoardEngine, private readonly now: () => number) { }
 
-	private make(text: string, shared: IBaseHalfWorldSharedFiles | undefined): Made {
+	private read(text: string, shared: IBaseHalfWorldSharedFiles | undefined): Made {
 		const reading = readBaseHalfBoard(text, name => this.engine.footprint(name), shared);
-		if (!reading.board) {
-			return { errors: reading.errors };
+		return reading.board ? { board: reading.board } : { errors: reading.errors };
+	}
+
+	private buildOf(made: Extract<Made, { board: IBaseHalfBoard }>): NonNullable<Extract<Made, { board: IBaseHalfBoard }>['built']> {
+		if (!made.built) {
+			const build = buildBaseHalfBoard(made.board, this.engine, { now: this.now });
+			const report = baseHalfBoardReport(build);
+			made.built = { build, parts: made.board.parts.map(baseHalfBoardPartData), ok: report.ok, routing: report.routing };
 		}
-		const build = buildBaseHalfBoard(reading.board, this.engine, { now: this.now });
-		const report = baseHalfBoardReport(build);
-		return { build, parts: reading.board.parts.map(baseHalfBoardPartData), ok: report.ok, routing: report.routing };
+		return made.built;
+	}
+
+	/** The schematic of a board, laid out once for its text (docs/specs/schematic.md, "Where it runs"): the layout is the file's answer, kept as the copper is. */
+	private schematicOf(made: Extract<Made, { board: IBaseHalfBoard }>): { readonly schematic: IBaseHalfBoardSchematic | undefined; readonly failure?: string; readonly took: number } {
+		if (made.schematic) {
+			return { ...made.schematic, took: 0 };
+		}
+		const started = this.now();
+		try {
+			made.schematic = { schematic: layOutBaseHalfBoardSchematic(made.board) };
+		} catch (error) {
+			made.schematic = { schematic: undefined, failure: String((error as Error)?.message ?? error) };
+		}
+		return { ...made.schematic, took: this.now() - started };
 	}
 
 	/** Nothing is kept of a text any more: the engine failed at it in a way no file accounts for. */
@@ -61,36 +81,47 @@ export class BaseHalfBoardBuilds {
 	 * current by it (D191); nothing is built for it.
 	 */
 	kept(text: string, shared: IBaseHalfWorldSharedFiles | undefined): { readonly layout: IBaseHalfBoardBuild['layout']; readonly copper: IBaseHalfBoardBuild['copper'] } | undefined {
-		const build = this.made.get(baseHalfWorldTextKey(text, shared))?.build;
+		const made = this.made.get(baseHalfWorldTextKey(text, shared));
+		const build = made?.board ? made.built?.build : undefined;
 		return build?.routing.finished ? { layout: build.layout, copper: build.copper } : undefined;
 	}
 
 	/**
 	 * Answers a build, with what goes to the window without a copy. It fails
-	 * only when the engine itself does.
+	 * only when the engine itself does. A build that asks for the schematic
+	 * has it said through `early` once the board is read, before the copper
+	 * is drawn (docs/specs/schematic.md, "Where it runs").
 	 */
-	build(request: IBaseHalfBoardBuildRequest): { readonly reply: BaseHalfBoardBuildReply; readonly transfer: Transferable[] } {
+	build(request: IBaseHalfBoardBuildRequest, early?: (reply: IBaseHalfBoardSchematicReply) => void): { readonly reply: BaseHalfBoardBuildReply; readonly transfer: Transferable[] } {
 		const started = this.now();
 		// A board that shares sizes is another board when a shared size changed, though its own text is the same.
 		const kept = baseHalfWorldTextKey(request.text, request.shared);
-		let board = this.made.get(kept);
+		let made = this.made.get(kept);
 		// Taking it out and putting it back makes it the newest.
 		this.made.delete(kept);
-		board ??= this.make(request.text, request.shared);
-		// A board whose time ran out is no answer of the file's: the next one who asks has it built again.
-		const holds = !board.build?.routing.late;
-		if (holds) {
-			this.made.set(kept, board);
+		made ??= this.read(request.text, request.shared);
+		if (made.board && request.schematic) {
+			const laid = this.schematicOf(made);
+			early?.({ type: 'basehalf.board.schematic', id: request.id, schematic: laid.schematic, ...(laid.failure !== undefined ? { failure: laid.failure } : {}), took: laid.took });
 		}
+		const built = made.board ? this.buildOf(made) : undefined;
+		// A board whose time ran out is no answer of the file's: the next one who asks has it built again. What was read of
+		// it and its schematic are the file's, and stay.
+		const holds = !built?.build.routing.late;
+		if (!holds && made.board) {
+			made.built = undefined;
+		}
+		this.made.set(kept, made);
 		for (const text of this.made.keys()) {
 			if (this.made.size <= BASEHALF_BOARDS_KEPT) {
 				break;
 			}
 			this.made.delete(text);
 		}
-		if (!board.build) {
-			return { reply: { type: 'basehalf.board.built', id: request.id, errors: board.errors, ok: false, unconnected: 0, findings: 0, routing: undefined, holds, board: undefined, picture: undefined, took: this.now() - started }, transfer: [] };
+		if (!built) {
+			return { reply: { type: 'basehalf.board.built', id: request.id, errors: made.errors, ok: false, unconnected: 0, findings: 0, routing: undefined, holds, board: undefined, picture: undefined, took: this.now() - started }, transfer: [] };
 		}
+		const board = built;
 		const { layout, copper, check } = board.build;
 		const transfer: Transferable[] = [];
 		let picture: IBaseHalfBoardPictureData | undefined;

@@ -467,7 +467,12 @@ suite('BaseHalfAgentSkill', () => {
 				'`copper` (the thickness of the copper of both sides, 0.035', 'unless you order 2 oz, 0.07', '`rise` (the most the copper may warm above the air at its current, 10',
 				'`to220` has its leads 2.54 mm apart in holes of 1.1 mm', 'as JEDEC\'s TO-220AB', '`ssop14` to `ssop28` are the SSOP of 5.3 mm at 0.65 mm', 'is refused with the two pins',
 				'may refuse a route before it draws anything', 'that route alone is left out', 'the one it could not reach is left out and the finding stands at it', 'every other net is drawn',
-				'put the signal on a pin with room around it'
+				'put the signal on a pin with room around it',
+				// The schematic BaseHalf draws from the parts and nets, the command that writes it, and what pointing in it records (the schematic, D194).
+				'### The schematic', 'BaseHalf draws each board\'s schematic from its parts and nets', 'you write nothing for it', 'IEC 60617', 'power on top, ground at the bottom, and its ports in order',
+				'power and ground are flags at each pin', 'joined by labels of its name', 'the Schematic of Card Detail', 'which nets are high', 'each part\'s current under the pointer',
+				'"schematic": "main.board.json", "out": "main.png"', 'an `out` that ends in `.svg` as SVG', 'It builds no copper', '`symbols`', 'what each part was drawn as', 'the `box` of its symbol',
+				'"region": [x1, y1, x2, y2]', 'The same board gives the same file', 'view: "schematic"', 'and no `point`', 'change the nets or the parts, not a place on the board'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: [BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN, BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN].some(text => text.includes('soic8_w5.3mm')),

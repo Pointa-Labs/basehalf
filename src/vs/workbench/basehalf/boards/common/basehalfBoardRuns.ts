@@ -11,7 +11,7 @@ import { readBaseHalfBoard } from '../../../../platform/basehalfBoards/common/ba
 import { type BaseHalfBoardChipMaker, type IBaseHalfBoardRunner, startBaseHalfBoardRun } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { BASEHALF_BOARD_NOTHING_TO_RUN, readBaseHalfBoardNetlists } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
-import type { BaseHalfBoardRunReply, IBaseHalfBoardRunRequest, IBaseHalfBoardRunSerialData, IBaseHalfBoardRunUnknownData } from './basehalfBoardWorkerProtocol.js';
+import type { BaseHalfBoardRunReply, IBaseHalfBoardRunNetData, IBaseHalfBoardRunPartData, IBaseHalfBoardRunRequest, IBaseHalfBoardRunSerialData, IBaseHalfBoardRunUnknownData } from './basehalfBoardWorkerProtocol.js';
 
 /**
  * What the window's worker does with a run of a board
@@ -115,6 +115,42 @@ export class BaseHalfRunLight {
 		}
 		this.strength = strength;
 		return strength;
+	}
+}
+
+/**
+ * A net as the schematic draws it, worked out at each look of the worker
+ * (docs/specs/schematic.md, "A run in the schematic"): a net that rose twice
+ * or more in the span since the look before switches faster than the eye
+ * follows, and has its share of the time high over the last looks, as a
+ * light that the eye does not follow has its strength.
+ */
+export class BaseHalfRunNet {
+
+	/** How long it was high, and how often it rose, when it was last looked at. */
+	private time = 0;
+	private rises = 0;
+	private readonly recent: { readonly span: number; readonly high: number }[] = [];
+
+	/** Looks at the net over a span of the run's time: answers its share of the time high, to a hundredth, while it switches fast, and nothing while it does not. */
+	look(followed: { readonly time: number; readonly rises: number } | undefined, span: number): number | undefined {
+		if (!followed) {
+			return undefined;
+		}
+		const high = followed.time - this.time;
+		const fast = followed.rises - this.rises >= FAST_TIMES;
+		this.time = followed.time;
+		this.rises = followed.rises;
+		if (!fast) {
+			this.recent.length = 0;
+			return undefined;
+		}
+		this.recent.push({ span, high });
+		if (this.recent.length > FAST_TELLINGS) {
+			this.recent.shift();
+		}
+		const share = this.recent.reduce((sum, one) => sum + one.high, 0) / this.recent.reduce((sum, one) => sum + one.span, 0);
+		return Math.round(Math.min(1, Math.max(0, share)) * 100) / 100;
 	}
 }
 
@@ -227,6 +263,19 @@ interface IRun extends IBaseHalfRunSlicing {
 	findings: number;
 	/** What the window was last told is not known, as it was written for it. */
 	unknown: string;
+	/** The nets and the parts of the circuit, and what the window was last told of each, as it was written (D194). */
+	readonly nets: ReadonlyMap<string, BaseHalfRunNet>;
+	readonly parts: readonly string[];
+	readonly told: Map<string, string>;
+	/** Where each stepper was when it was last looked at, in turns, by which its speed is told. */
+	readonly turns: Map<string, number>;
+	/** What each part had carried when the run was last looked at, and the time of it, by which a part's mean current over a frame is told. */
+	carried: { readonly time: number; readonly charge: ReadonlyMap<string, number> };
+}
+
+/** A figure as the schematic is told it: to three figures, and 0 below a thousandth of its unit's thousandth. */
+function figure(value: number): number {
+	return Math.abs(value) < 1e-6 ? 0 : Number(value.toPrecision(3));
 }
 
 /** The words of what a runner or a reader threw. */
@@ -255,6 +304,7 @@ export class BaseHalfBoardRuns {
 		// A run that is started again under its number takes the place of the one before.
 		this.stop(request.id);
 		let runner: IBaseHalfBoardRunner;
+		let circuitNets: readonly string[] = [], circuitParts: readonly string[] = [];
 		try {
 			const reading = readBaseHalfBoard(request.text, this.footprints, request.shared);
 			if (!reading.board) {
@@ -262,6 +312,8 @@ export class BaseHalfBoardRuns {
 				return;
 			}
 			const circuit = baseHalfBoardCircuitOf(reading.board);
+			circuitNets = circuit.nets;
+			circuitParts = circuit.parts.map(part => part.name);
 			const chip = circuit.parts.find(part => part.model.is === 'chip');
 			if (!chip && !circuit.parts.some(part => part.model.is === 'logic')) {
 				ended(BASEHALF_BOARD_NOTHING_TO_RUN);
@@ -297,9 +349,12 @@ export class BaseHalfBoardRuns {
 			id: request.id, runner, origin: now, timer: undefined, piece: BASEHALF_BOARD_RUN_PIECE, lookedAt: now, lookedTime: 0, toldAt: now,
 			lights: new Map(runner.lights.map(light => [light, new BaseHalfRunLight()])),
 			buttons: new BaseHalfRunButtons(this.host),
-			sent: new Map(), findings: findings.length, unknown: '[]'
+			sent: new Map(), findings: findings.length, unknown: '[]',
+			nets: new Map(circuitNets.map(net => [net, new BaseHalfRunNet()])), parts: circuitParts, told: new Map(), turns: new Map(), carried: { time: 0, charge: new Map() }
 		};
 		this.runs.set(run.id, run);
+		// What each part carries is added up from the start, for the mean current of each frame.
+		runner.carried();
 		this.host.post({ type: 'basehalf.board.run.started', id: run.id, ...(runner.chip ? { chip: runner.chip } : {}), powered: runner.runs, findings });
 		// A board whose microcontroller nothing could give power does not run: it is held until it is stopped, and has no timer.
 		// One whose microcontroller has no power at the start but could, as behind a key, runs, and its chip starts when its power comes (D187).
@@ -413,7 +468,9 @@ export class BaseHalfBoardRuns {
 		const written = JSON.stringify(unknown);
 		const changed = written !== run.unknown;
 		run.unknown = written;
-		if (Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && !changed && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+		const { nets, parts } = this.states(run, span);
+		const live = { ...(nets ? { nets } : {}), ...(parts ? { parts } : {}) };
+		if (Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && !changed && !nets && !parts && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
 			return;
 		}
 		run.toldAt = now;
@@ -421,7 +478,67 @@ export class BaseHalfBoardRuns {
 			type: 'basehalf.board.run.frame', id: run.id,
 			time: Math.round(runner.time * 1000) / 1000,
 			behind: Math.round(Math.max(0, (now - run.origin) / 1000 - runner.time) * 1000) / 1000,
-			lights, serial, findings, ...(changed ? { unknown } : {})
+			lights, serial, findings, ...(changed ? { unknown } : {}), ...live
 		});
+	}
+
+	/**
+	 * What the schematic draws of the run (docs/specs/schematic.md, "A run in
+	 * the schematic"): each net whose level or voltage changed since the
+	 * window was last told, or whose share of the time high did while it
+	 * switches fast, and each part whose mean current over the span, speed,
+	 * or angle did, to three figures; nothing of what stayed.
+	 */
+	private states(run: IRun, span: number): { readonly nets?: Record<string, IBaseHalfBoardRunNetData>; readonly parts?: Record<string, IBaseHalfBoardRunPartData> } {
+		const { runner, told } = run;
+		let nets: Record<string, IBaseHalfBoardRunNetData> | undefined;
+		for (const [net, follower] of run.nets) {
+			const high = follower.look(runner.highFor(net), span);
+			let state: IBaseHalfBoardRunNetData;
+			if (high !== undefined) {
+				state = { high };
+			} else {
+				const measured = runner.volts(net);
+				state = { level: runner.level(net), ...(measured !== undefined ? { volts: figure(measured) } : {}) };
+			}
+			const written = `${state.level ?? ''}|${state.volts ?? ''}|${state.high ?? ''}`;
+			if (told.get(`net|${net}`) !== written) {
+				told.set(`net|${net}`, written);
+				(nets ??= {})[net] = state;
+			}
+		}
+		let parts: Record<string, IBaseHalfBoardRunPartData> | undefined;
+		// A part's current is its mean over the span since the run was last looked at, as a meter reads it: a part that a
+		// wave switches carries its mean, not what the moment of the look happened to find.
+		const carried = runner.carried();
+		const before = run.carried;
+		const worked = carried ? carried.time - before.time : 0;
+		if (carried) {
+			run.carried = { time: carried.time, charge: new Map(carried.charge) };
+		}
+		for (const part of run.parts) {
+			const charge = worked > 0 ? carried!.charge.get(part) : undefined;
+			const state: { amps?: number; rpm?: number; angle?: number } = charge !== undefined ? { amps: figure((charge - (before.charge.get(part) ?? 0)) / worked) } : {};
+			const now = runner.actuators.includes(part) ? runner.actuator(part) : undefined;
+			if (now?.is === 'motor' && now.speed !== undefined) {
+				state.rpm = figure(now.speed * 60);
+			} else if (now?.is === 'stepper') {
+				// A stepper's speed is the turns it made since it was last looked at.
+				const before = run.turns.get(part) ?? now.turns;
+				run.turns.set(part, now.turns);
+				state.rpm = figure((now.turns - before) / span * 60);
+			} else if (now?.is === 'servo' && now.angle !== undefined) {
+				state.angle = Math.round(now.angle);
+			}
+			if (Object.keys(state).length === 0) {
+				continue;
+			}
+			const written = `${state.amps ?? ''}|${state.rpm ?? ''}|${state.angle ?? ''}`;
+			if (told.get(`part|${part}`) !== written) {
+				told.set(`part|${part}`, written);
+				(parts ??= {})[part] = state;
+			}
+		}
+		return { nets, parts };
 	}
 }

@@ -343,3 +343,18 @@
 	font-variant-numeric: tabular-nums;
 	text-align: center;
 }
+
+/* What the pointer is over in a running board's schematic: a part's current or a net's state, beside the pointer. */
+.monaco-workbench .basehalf-board-schematic-reading {
+	position: absolute;
+	z-index: 2;
+	padding: 2px var(--vscode-spacing-size60, 6px);
+	color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness, 1px) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium, 4px);
+	font-family: var(--monaco-monospace-font);
+	font-size: var(--vscode-bodyFontSize-small);
+	white-space: nowrap;
+	pointer-events: none;
+}
