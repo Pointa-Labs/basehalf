@@ -5,6 +5,7 @@
 
 import type { BaseHalfBoardChipKind } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
+import type { IBaseHalfBoardStreamNow } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import type { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 
@@ -125,6 +126,12 @@ export interface IBaseHalfWorldRunTrailData {
 	readonly open: Float32Array;
 }
 
+/** Where lines sent a line at a time to a port of a board stand, by the board's object and the port's receiving pin as `U1.PE0` (D190). */
+export interface IBaseHalfWorldRunStreamData extends IBaseHalfBoardStreamNow {
+	readonly board: string;
+	readonly pin: string;
+}
+
 /** What changed since the window was last told. */
 export interface IBaseHalfWorldRunFrameData {
 	/** The world's time, in seconds. */
@@ -139,8 +146,10 @@ export interface IBaseHalfWorldRunFrameData {
 	readonly findings: readonly IBaseHalfWorldRunFindingData[];
 	/** The numbers of the run that changed. */
 	readonly numbers: readonly IBaseHalfWorldRunNumber[];
-	/** The trails that grew, by their objects (D189). */
+	/** The trails that grew, by their names: each its object's unless it has one of its own (D189, D190). */
 	readonly trails: Readonly<Record<string, IBaseHalfWorldRunTrailData>>;
+	/** The lines sent a line at a time whose sending changed, each as it stands now: none where nothing changed (D190). */
+	readonly streams?: readonly IBaseHalfWorldRunStreamData[];
 }
 
 /** The window is told what changed of a running world at most this often, in milliseconds: what moves is seen at the rate of the screen. */

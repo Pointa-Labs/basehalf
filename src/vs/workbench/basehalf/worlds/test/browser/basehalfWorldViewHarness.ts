@@ -18,6 +18,8 @@ import { boxMesh } from '../../../../../platform/basehalfWorlds/test/common/base
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
+import type { IBaseHalfBoardStreamLine } from '../../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
+import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { IFileContent, IFileService, IReadFileOptions } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
@@ -213,6 +215,9 @@ export interface ITestRun {
 	readonly events: IBaseHalfWorldRunEvents;
 	readonly presses: { readonly object: string; readonly down: boolean }[];
 	readonly sent: { readonly board: string; readonly text: string; readonly pin?: string }[];
+	/** The files sent a line at a time, and the sendings stopped (D190). */
+	readonly streamed: { readonly board: string; readonly pin?: string; readonly lines: readonly IBaseHalfBoardStreamLine[]; readonly after: string; readonly file: string }[];
+	readonly stopped: { readonly board: string; readonly pin?: string }[];
 	readonly set: ReadonlyMap<string, number>[];
 	disposed: boolean;
 }
@@ -225,11 +230,13 @@ export class TestRunService implements IBaseHalfWorldRunService {
 		return this.runs.at(-1);
 	}
 	run(files: IBaseHalfWorldRunFiles, events: IBaseHalfWorldRunEvents): IBaseHalfWorldRun {
-		const run: ITestRun = { files, events, presses: [], sent: [], set: [], disposed: false };
+		const run: ITestRun = { files, events, presses: [], sent: [], streamed: [], stopped: [], set: [], disposed: false };
 		this.runs.push(run);
 		return {
 			press: (object, down) => { run.presses.push({ object, down }); },
 			send: (board, text, pin) => { run.sent.push({ board, text, ...(pin !== undefined ? { pin } : {}) }); },
+			stream: (board, pin, lines, after, file) => { run.streamed.push({ board, ...(pin !== undefined ? { pin } : {}), lines, after, file }); },
+			stopStream: (board, pin) => { run.stopped.push({ board, ...(pin !== undefined ? { pin } : {}) }); },
 			set: values => { run.set.push(new Map(values)); },
 			dispose: () => { run.disposed = true; }
 		};
@@ -349,6 +356,9 @@ export async function createWorldView(store: Pick<DisposableStore, 'add'>, text:
 	instantiationService.stub(IFileService, fileService);
 	instantiationService.stub(IBaseHalfWorldEngineService, engine);
 	instantiationService.stub(IBaseHalfWorldRunService, runs);
+	// The dialog of files answers the file a test gives it (D190).
+	const dialog: { picked: URI | undefined; asked: number } = { picked: undefined, asked: 0 };
+	instantiationService.stub(IFileDialogService, { showOpenDialog: async () => { dialog.asked++; return dialog.picked ? [dialog.picked] : undefined; } });
 	// The theme's values stand in for the registered colours of what BaseHalf draws on a world.
 	instantiationService.stub(IThemeService, new TestThemeService(new TestColorTheme({
 		[BASEHALF_WORLD_SELECTED_FACE]: '#3388ff80', [BASEHALF_WORLD_SELECTED_EDGE]: '#1f6fe0', [errorForeground]: '#f85149',
@@ -393,5 +403,5 @@ export async function createWorldView(store: Pick<DisposableStore, 'add'>, text:
 		target.dispatchEvent(event);
 		return event;
 	};
-	return { view, root, stage, scene, engine, runs, told, state, write, writeLid, deleteLid, until, press, pointer, key, interactions: () => interactions, fileService, steps, refusal, actions, read, container };
+	return { view, root, stage, scene, engine, runs, told, state, write, writeLid, deleteLid, until, press, pointer, key, interactions: () => interactions, fileService, steps, refusal, actions, read, container, dialog };
 }

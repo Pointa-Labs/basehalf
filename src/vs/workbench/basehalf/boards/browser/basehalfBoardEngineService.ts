@@ -286,6 +286,16 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 					say({ type: 'basehalf.board.world.send', id, board, text, ...(pin !== undefined ? { pin } : {}) });
 				}
 			},
+			stream: (board, pin, lines, after, file) => {
+				if (live()) {
+					say({ type: 'basehalf.board.world.stream', id, board, ...(pin !== undefined ? { pin } : {}), lines, after, file });
+				}
+			},
+			stopStream: (board, pin) => {
+				if (live()) {
+					say({ type: 'basehalf.board.world.unstream', id, board, ...(pin !== undefined ? { pin } : {}) });
+				}
+			},
 			set: values => {
 				if (live() && values.size > 0) {
 					say({ type: 'basehalf.board.world.set', id, values: Object.fromEntries(values) });

@@ -16,7 +16,8 @@ inside a world, joints moved in the view without writing the file, and what
 the checks found along a joint, 2026-11-30; the drives, senses, and controls
 of a world that runs, 2026-11-30; a run of the world played in the view, and
 the lights of a world, 2026-11-30; an object drawn by the temperature of a
-board's body, and trails drawn as they grow, 2026-11-30)
+board's body, and trails drawn as they grow, 2026-11-30; an export that
+makes its folder, and trails made on an object, 2026-11-30)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
@@ -25,7 +26,8 @@ Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-bui
 [D181](../decisions.md#d181--a-person-looks-inside-a-world-moves-its-joints-without-writing-the-file-and-sees-on-the-joint-what-the-checks-found-along-the-way-new-2026-11-30),
 [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
-[D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30)
+[D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30),
+[D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -208,8 +210,8 @@ it means to change.
   which object shows how hot a body of a board is
   ([running a world](world-running.md#heats), D189). `trails` say which
   point of which object leaves a trail while the world runs, while what,
-  and in which colour the view draws it
-  ([running a world](world-running.md#trails), D185). `check`, `picture`,
+  on which object, by which name, and in which colour the view draws it
+  ([running a world](world-running.md#trails), D185, D190). `check`, `picture`,
   and `export` read them and leave them out.
 
 ### Steps that make a shape
@@ -1389,7 +1391,13 @@ in:
 - `picture` and `export` print `{ "ok": true, "written": "<file>" }` for
   a world that is `ok`, and for one that is not the report that `check`
   prints, with `written`: they write what built all the same, and exit
-  with 1.
+  with 1. The folder of `out` is made where it is not there, as the board's
+  `picture` and `export` make theirs (D190). A file that cannot be written
+  all the same, and a request that writes nothing (no body was built of
+  what it chose, a section takes every body away, a plane meets no body,
+  the engine could not write the bodies), answer with the `error`,
+  `"written": null`, and `"ok": false`, whatever the world is, and exit
+  with 1: an answer with an `error` is never `ok`, as a board's is (D175).
 - `basehalf --world '{"fastener": "M2.5x8 ISO 4762"}'` says what a
   fastener is, without a world, as `basehalf --board '{"footprint":
   "soic8"}'` says what a footprint is ([fasteners](#fasteners)):
@@ -2340,6 +2348,10 @@ a lit lamp's are.
     and nothing of a body is drawn under it; the world keeps its scale when
     the panel is hidden and shown. In a narrower view the panel lies over
     the world.
+60. An export or a picture into a folder that is not there makes the folder
+    and writes the file (D190); one that cannot be written all the same,
+    and one that writes nothing, answer `"ok": false` with `"written": null`
+    and the `error`, and exit with 1, for a world that is `ok`.
 
 ## Verification
 
@@ -2561,6 +2573,9 @@ a lit lamp's are.
   lid hidden from its row shows what is inside.
 - Seen in a real window and measured on the case of the seventh trial
   (D181): see D181.
+- A test of the command in a fixture folder (D190): an export and a
+  picture into a folder that is not there, and into a place that cannot be
+  written: criterion 60.
 
 ## Unresolved
 

@@ -8,15 +8,22 @@ it, and the trail a point of an object leaves while a joint feeds; D187,
 after an agent built a conveyor whose key powers its control system:
 controls that latch, power over time, a motor's current through its winding
 and its steady current, a slip at a joint's end said, the input of a driver
-held to its rating, and another firmware for a board of the world; and D189:
+held to its rating, and another firmware for a board of the world; D189:
 the world view shows the temperature of each body of a running world's
 boards, draws an object by its body's temperature and each trail as it
-grows, and sends text to every serial port from the start)
+grows, and sends text to every serial port from the start; and D190, after
+an agent built a low-cost 3D printer from the skill's text alone: a trail
+made on an object that moves and drawn moving with it, a stretch of a feed
+whatever the time between its steps, several trails of one object, layers
+that keep all of their length, lines sent to a serial port one at a time
+after each answer, as a host sends them, in the command and in the world
+view, and a note beside a MOSFET whose gate's pin the firmware never drove)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
 [D187](../decisions.md#d187--a-part-runs-while-it-has-power-at-every-moment-of-a-run-controls-latch-buttons-may-be-closed-at-rest-and-what-a-run-left-silent-is-said-new-2026-11-30),
-[D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30)
+[D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30),
+[D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30)
 Related: [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -79,9 +86,15 @@ temperature that a part could follow, and a world kept no path of a point.
   temperature it takes, and which fan cools it; an agent reads each body's
   temperature over the run, each heater's share of time on and the energy
   it used, and what was too hot ([heat](#heat)).
-- A world file says which point of which object leaves a trail, and while
-  what; an agent reads each trail's length, its box, its layers by height,
-  and its path ([trails](#trails)).
+- A world file says which point of which object leaves a trail, while
+  what, and on which object that moves under it; an agent reads each
+  trail's length, its box, its layers by height, and its path, in the
+  coordinates of the object it is made on ([trails](#trails), D190).
+- An agent sends a board's serial port a file of lines as a host does, each
+  line after the board answers the one before, and reads when each was sent
+  and answered and where an answer did not come; a person sends a file so
+  in the world view (D190, [running a board, "Serial
+  input"](board-running.md#serial-input)).
 
 ## Non-goals
 
@@ -361,6 +374,16 @@ two outputs.
   the levels hold high and the currents below `volts`, as a pin of 3.3 V on
   the gate of a MOSFET that conducts from 4 V, leaves it off, and the
   report's currents say so beside it, from when.
+- A gate that the chip's pins never drove leaves it off too, and the
+  report's currents say that beside it (D190): a MOSFET that never
+  conducted in the run, whose gate is on a pin of the chip, or reaches one
+  through resistors, that was never an output in the run, as a firmware
+  that never makes its pin an output leaves it. The note names the pin and
+  the gate's voltage where the run ended: `Its gate is driven from U1.PL5,
+  which the firmware never made an output in the run: the gate stayed at
+  0 V, below the 4.5 V from which it conducts, and it never conducted.` A
+  pin that drove low the whole run, as a fan's that a firmware keeps off,
+  is the firmware's choice, and is said nothing of.
 - Above `amps` it is the finding `over rating`, as a bridge's output is.
 
 ## Heat
@@ -791,15 +814,31 @@ the object by the body's temperature (D189).
 A point of an object may leave a trail while the world runs: the tip of a
 nozzle while its extruder feeds filament, a pen while it is down, a glue
 gun, a cutter. The run records the path of the point where the world's
-placements put it at the joints' values, and the report says what the
-trail is.
+placements put it at the joints' values, in the world or on an object that
+moves under it, and the report says what the trail is.
 
 ```json
-"trails": [{ "object": "nozzle", "point": [0, 0, 0], "while": "e" }]
+"trails": [
+  { "name": "print", "object": "nozzle", "point": [0, 0, 0], "while": "e", "on": "bed" },
+  { "object": "nozzle", "point": [0, 0, 0], "while": "e" }
+]
 ```
 
-- `object` names an object of the world's own file. An object makes one
-  trail at most.
+- `object` names an object of the world's own file. An object may make
+  several trails (D190): the part a nozzle prints on its moving bed, and
+  the line the nozzle went along in the world.
+- `name` is the trail's name in the report and in the view: its object's
+  name unless given, and written as an object's name is (D190). No two
+  trails of a file have one name, so of two trails of one object, one at
+  least has a `name` of its own.
+- `on` names another object of the world's own file, on which the trail is
+  made (D190): its path is in that object's own coordinates, those its
+  `at`, `rotate`, and `turn` move, worked out again from the joints as the
+  trail's own object is, so that the trail moves with it. A printer whose
+  bed moves along `y` under a nozzle that moves along `x` prints its part on
+  the bed: on the bed the nozzle's way is the square it prints, where in
+  the world it is the line the nozzle went along. A trail without `on` is
+  in the world's coordinates, as before.
 - `point` is the point of the object, in its own coordinates: those its
   `at`, `rotate`, and `turn` move, `[0, 0, 0]` unless given. A nozzle whose
   tip is 30 mm below its origin is `[0, 0, -30]`. The point goes where the
@@ -807,14 +846,23 @@ trail is.
   object for a joint's slider (D181): its `at`, `rotate`, and `turn` worked
   out again from the joints and from the parameters worked out from them.
 - `while` says when the trail is made:
-  - the name of a joint, for while it moves forward, the way its value
-    grows: the filament an extruder feeds, a spindle that turns. The way of
-    the point from one forward move of the joint to the next is the trail
-    where the two are 10 ms apart or less; a pause of more than 10 ms, or a
-    move back, as a retraction, ends a stretch of it, as a joint's `moves`
-    end ([the report](#the-command-for-agents)). The way after the last
-    forward move of a stretch is not the trail: it is the travel to where
-    the next begins.
+  - the name of a joint, for while it feeds, the way its value grows: the
+    filament an extruder feeds, a spindle that turns. A stretch goes from
+    one forward move of the joint to the next, however long the time
+    between them (D190): the way of the point between two forward moves is
+    the trail where it is no longer than twice the way between the two
+    forward moves before them, or than twice the way between the two after
+    them. The steps of an extruder that a firmware spreads over a move
+    come each after the same way of the point, at any speed of the feed, so
+    a move and the moves after it around its corners are one stretch;
+    where the point goes further while the joint stands, as on a travel to
+    where the next stretch begins, the stretch ends at the forward move
+    before the travel, and the next begins at the one after it. A move of
+    the joint back, as a retraction, ends a stretch, and so does the end of
+    the run. The way after the last forward move of a stretch is not the
+    trail: it is the travel to where the next begins. The second forward
+    move of a stretch, with nothing before it to measure the way by, is
+    measured by the way after it.
   - a condition of the joints, written as a sense's `closed` is, for while
     it holds: a pen that is down on the paper at 0, `"pen <= 0"`. A stretch
     begins where it begins to hold and ends where it last held; the point
@@ -835,24 +883,45 @@ trail is.
   way, its steps of x and y in turn, is 28.284 mm, where the steps' own way
   is 40 mm. A stretch in which the point does not move, as filament fed
   while the nozzle stands, is a polyline of one point.
+- **A height is kept** (D190): the path keeps the first and the last point
+  of each part of the way that stays at one height, to a millionth of the
+  world's unit, for more than 0.05 mm of its way. So a layer holds all of
+  its length, and a way that rises by less than 0.05 mm at the end of a
+  layer, as a nozzle that lifts at the end of what it prints, is not joined
+  to the end of the layer in one slanted piece. A way that climbs by steps,
+  as a spiral that a stepper lifts while it draws, holds each of its
+  heights for as long as it does: each of those held for more than 0.05 mm
+  is a layer of its own.
 - The trail's length is the length of the polylines kept; its box is that
   of every point of its way.
 - **Layers.** A layer is the trail at one height: the pieces of its
   polylines whose two ends are at one height `z` to a thousandth of a
   millimetre, by that height. A piece that rises or falls is in none, as a
   path that climbs while it is made.
+- **Where a stretch begins and ends.** A stretch begins at the feed's first
+  forward move and ends at its last. A firmware that spreads the steps of a
+  move evenly over it, as the rule of Bresenham does, takes the first
+  of them part of a step's way into the move and the last part of one
+  before its end, so that what the trail holds of each layer is shorter
+  than the layer by up to the way of a step at each end: the trial's
+  printer of D190, whose extruder steps once for each 0.323 mm of its
+  nozzle's way, prints its square of 80 mm in layers of 79.838 and
+  79.85 mm.
 - The runner keeps the first 100,000 points of a trail's path, which the
   view draws; the length, the box, and the layers hold all of it.
 - A trail is worked out again whenever a joint it reads moves: a joint of
-  its object's placement, or one a parameter of the placement is worked out
-  from, and the joint or the joints of its `while`. When one actuator moves
-  several joints, the trail takes the point once, after all of them moved.
+  its object's placement or of its `on` object's, or one a parameter of
+  either placement is worked out from, and the joint or the joints of its
+  `while`. When one actuator moves several joints, the trail takes the
+  point once, after all of them moved.
 - An error of the file, each at its place: an object that is none of the
-  file's, two trails of one object, a `point` that is no list of three
-  numbers, a `while` that is neither a parameter of the file's own nor a
-  condition, a condition that cannot be worked out, a `color` that is not
-  written as `#rrggbb`, and a field the trail does not have. A trail whose
-  joint no drive moves is never made, which is no error: its length is 0.
+  file's, an `on` that is none of the file's objects or is the trail's own
+  object, in which its point stands still, a `name` not written as a name,
+  two trails of one name, a `point` that is no list of three numbers, a
+  `while` that is neither a parameter of the file's own nor a condition, a
+  condition that cannot be worked out, a `color` that is not written as
+  `#rrggbb`, and a field the trail does not have. A trail whose joint no
+  drive moves is never made, which is no error: its length is 0.
 
 ## The run
 
@@ -884,7 +953,10 @@ joints, on one time base.
   place where a part's state follows time; a thermistor takes its body's
   temperature there, as a sense's wiper is taken where its joint moves.
 - **Trails.** A trail takes its point at the moment a joint it reads moves,
-  after the senses of that moment ([trails](#trails)).
+  after the senses of that moment ([trails](#trails)): where the placement
+  of its object puts it, and for a trail made on an object, taken back
+  through that object's placement at the same moment into its own
+  coordinates (D190).
 - **The start.** At 0 every sense is worked out from the joints as the file
   has them, before anything runs: a switch whose carriage stands at its end is
   closed from the start.
@@ -903,7 +975,11 @@ The run is a runner, as a board's is
 - It is advanced to a time, in seconds, in pieces of any length: what it does
   at a time is the same however it was advanced.
 - A control's part, or its object, is pressed and let go at any moment, and
-  text is sent to a board's serial input.
+  text is sent to a board's serial input, at any of its ports; and a
+  board's runner is given lines to send to a port a line at a time, each
+  after the board answers the one before (D190, [running a board, "Serial
+  input"](board-running.md#serial-input)), and stops sending them when it
+  is told to.
 - A joint that no drive moves is set at any moment, as a hand turns a knob or
   opens a lid: it stands at the value at once, within its range, and every
   sense that reads it is worked out again then. A joint that a drive moves is
@@ -911,9 +987,11 @@ The run is a runner, as a board's is
 - At any moment it says the joints' values, by their names, together, which
   is what poses the world's bodies; each board's lights, serial text, and
   runner; each actuator's motion; each sense's state; and the findings.
-- At any moment it says each trail's path so far, the polylines kept with
-  the stretch that is being made, its length, and whether it is being made
-  now; and each board's runner says the temperature of each of its bodies
+- At any moment it says each trail's path so far, by the trail's name, the
+  polylines kept with the stretch that is being made, its length, and
+  whether it is being made now: while the way since the feed's last forward
+  move is no longer than twice its last piece, for a trail made while a
+  joint feeds; and each board's runner says the temperature of each of its bodies
   now, and how long a heater of it has carried a current since the start.
 - At any moment it says what a trail's path grew by from a point of it on,
   which is what the view draws (D189): the points kept for good from that
@@ -969,11 +1047,14 @@ the files and the firmware, and a person watches the machine and tries it.
   the hot end and the bed heat as the firmware holds them.
 - **Trails.** Each trail is drawn in the world as it grows, as a thread of
   printed plastic along its path, and stays after Stop: a person sees the
-  part a printer prints (D189).
+  part a printer prints (D189), on the bed that moves under the nozzle where
+  the trail is made on the bed (D190).
 - **Serial text.** What each board sends stands in the strip at the top of
   the view, with a field for each serial port of its microcontroller that
   sends text to the board: a person sends a printer its G-code and reads its
-  replies.
+  replies; and a button beside the field sends a file of the workspace a
+  line at a time, each after the board answers the one before, as a host
+  sends a printer its job (D190).
 - **Findings.** Each finding of the run is a line of the strip, in the words
   of the report: the world's own and each board's.
 - **The numbers of the run.** What the run says that the bodies do not show,
@@ -1222,7 +1303,10 @@ What heat and trails are in the view, where the list above leaves it open
   ([trails](#trails)). It is no object: a click passes it, it is drawn
   whatever is hidden or seen through, and a section cuts it as it cuts the
   bodies, without a fill. The world's look does not fit it: Fit fits the
-  bodies, and a trail lies where its object went.
+  bodies, and a trail lies where its object went. A trail made on an object
+  (D190) is drawn where that object stands, in each frame, by the same
+  placement that poses the object's body: the print moves with the bed,
+  while the world runs, after Stop, and when a slider moves the bed.
 - *What the worker tells of a trail.* In each frame that it grew: the points
   its path kept for good since the window was last told, at most 10,000 of
   a trail in one frame and the rest in the frames after; and, once those are
@@ -1253,6 +1337,46 @@ What heat and trails are in the view, where the list above leaves it open
   from the start, which it was not when a port had its field only once it
   sent.
 
+What a trail made on an object and a file sent a line at a time are in the
+view, where the list above leaves it open (decided 2026-11-30, D190):
+
+- *A trail by its name.* The view keeps each trail by its name, as the
+  report does ([trails](#trails)), so the two trails of one object are two
+  threads, each in its colour; the quiet line of a trail that came to its
+  100,000 points names the trail (`print: its trail is drawn to its first
+  100,000 points`).
+- *A trail on an object.* Its points are told in the coordinates of the
+  object it is made on and kept so in its buffer, and the scene draws the
+  buffer through that object's placement at the values the joints stand at
+  in the view, as it poses the object's body, so that the trail moves with
+  it, while the world runs and when a slider moves it. The eye stands
+  beyond it where it is drawn.
+- *A file sent to a port.* While the world runs, each port's entry has a
+  button after its field, `Send File…`, which opens the dialog of files at
+  the folder of the world file, to pick one file. Its lines are sent to that
+  port one at a time, each after the board sends a line that begins with
+  `ok`, as the command's `"after": "ok"` does, without a bound of time: the
+  answer of most firmware of printers and of most line protocols, which a
+  person who sends a printer its job expects ([running a board, "Serial
+  input"](board-running.md#serial-input)). The lines are those the command
+  sends: a line of nothing but spaces and tabs is not sent. While it goes,
+  the button is `Stop Sending`, which sends no more of it. Under the field
+  it says what was sent: the file's name and how many of its lines were
+  sent of how many, and on a second line the line that waits for its
+  answer (`square.gcode: 12 of 24 lines sent`, `waiting for ok: G28`);
+  once each line is answered, how many (`square.gcode: 24 lines sent, each
+  answered`); and where Stop Sending stopped it (`square.gcode: stopped
+  after 12 of 24 lines`). As it changes with each line of the file it does
+  not widen the entry: where the entry is narrower, an ellipsis cuts each
+  of its lines at its end. A file of more than 16 MiB, one that cannot be read, and one
+  that holds a character whose code is above 255 are said on that line, and
+  nothing of them is sent. A line typed in the field goes as before, in the
+  turn of the bytes. The sending ends with the run: Stop, a new start, and
+  the end of the run end it, and the line stays as it last was until the
+  next Run. What the worker tells of it, in the frames it changed: how many
+  of its lines were sent, the number and the text of the line that waits,
+  and whether it ended. Nothing of it is written or kept.
+
 ## The command for agents
 
 `basehalf --world` takes a form that runs a world:
@@ -1268,7 +1392,15 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   or a control's object, `at`, and `for`, in seconds.
 - `serial` sends text to a board's serial input: `[{ "board": "pcb", "at":
   0.2, "text": "go\n" }]`; `board` may be left out where one board of the
-  world has a serial port.
+  world has a serial port, and `pin` names the receiving pin of the port it
+  goes to on a chip of several, as `"U1.PJ0"`, its first port unless given
+  (D190). An entry may send a file or a list of lines in place of `text`,
+  and send them a line at a time, each after the board answers the one
+  before, as a host sends G-code to a printer and waits for each `ok`:
+  `{ "board": "pcb", "at": 0.05, "file": "square.gcode", "after": "ok",
+  "wait": 300 }`. Its fields, what it sends, and what the board's report
+  says of it are those of a board's run
+  ([running a board, "Serial input"](board-running.md#serial-input)).
 - `set` gives parameters of the world other numbers for this run, a joint's
   start among them, as it does for `check`; `ambient` is the air around every
   board, as for a board's run.
@@ -1294,8 +1426,9 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   actuator, a sense whose part is not the sense's model, a control whose part
   is no button, a press of something that is neither a control nor a button,
   a board whose microcontroller names no firmware, a firmware or a netlist
-  that cannot be read, an error of a board file, and text for a board
-  without a serial port.
+  that cannot be read, an error of a board file, text for a board
+  without a serial port, and what a board's run refuses of `serial`
+  ([running a board, "Serial input"](board-running.md#serial-input)).
 - It exits with 0 when the world ran and nothing was found, by the world or
   by any board, and with 1 otherwise.
 
@@ -1335,8 +1468,11 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   closed and how many `times` it closed; a `wiper` with its `start`, `end`,
   `least`, and `most`; an encoder's `cycles` with its value at the `end` and
   how many `edges` its two contacts made.
-- `trails` has each trail by its object, for a world with trails
-  ([trails](#trails)):
+- `trails` has each trail by its name, its object's name unless the trail
+  has one (D190), for a world with trails ([trails](#trails)). A trail with
+  a `name` of its own says its `object`, and a trail made on an object says
+  it as `on`, before the rest; every figure of a trail made on an object is
+  in that object's coordinates:
 
   ```json
   "trails": { "nozzle": {
@@ -1365,7 +1501,8 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   latching control has `held`, whether its part is pressed after it.
 - `boards` has each board's report by the name of its object, as `basehalf
   --board` with `run` gives it, with `actuators`
-  ([in a board's report](#in-a-boards-report)).
+  ([in a board's report](#in-a-boards-report)), and with `streamed` where
+  the request sent the board lines one at a time (D190).
 - `findings` has the world's own, `stalled` and `lost steps`, each with
   `where` (the actuator, as `pcb.M1`), `at`, and its message. A board's own
   findings are in its report.
@@ -1434,6 +1571,17 @@ actuators are free: no joint holds them.
   export, build, and run as without them, byte for byte: `check`,
   `picture`, and `export` read them and leave them out, and the report of a
   run has nothing of them.
+- A trail with `on` or `name` (D190) checks, pictures, exports, and builds
+  as without them. A trail of a run from before D190 reports as before
+  where its feed's forward moves came 10 ms apart or less, and the way
+  between two of them was no longer than twice the way of those around it,
+  as the tests' printers of D185 and D189 have it; one whose feed stepped
+  further apart in time, which broke into stretches of one point, is now
+  one stretch, and one whose travel between two stretches took less than
+  10 ms is now two. A layer whose end a rise of less than 0.05 mm joined to
+  a slanted piece holds all of its length. A request without `lines`,
+  `file`, `after`, and a world's `pin`, and a board whose MOSFETs' gates
+  its chip drove, report as before.
 
 ## The engine and where it is
 
@@ -1470,6 +1618,15 @@ actuators are free: no joint holds them.
   the tube is found where the eye's line meets it, its depth written there,
   so that 100,000 pieces are 400,000 corners and the GPU draws no more of
   the tube than is seen. It uses three.js (MIT), as the bodies do.
+- The frame of a trail made on an object, and the rule of a feed's stretch,
+  are the run of a world's (D190), in
+  `platform/basehalfBoards/common/basehalfWorldRun.ts`; the height a path
+  keeps is the path's, in `basehalfWorldTrails.ts`. Lines sent a line at a
+  time are a board's run's, in
+  `platform/basehalfBoards/common/basehalfBoardSerialHost.ts`, which the
+  runner of a board holds for each port, so that the command of a board, of
+  a world, and the window's worker send them the same way. The view draws a
+  trail on an object through the placement the view poses its body by.
 
 ## Speed
 
@@ -1555,6 +1712,29 @@ round's base, while other worktrees' agents kept the machine busy (a load of
   192,727, with this round's modules of power, windings, diodes, and steady
   stretches.
 
+Trails on an object and lines sent as a host (D190), measured on 2026-11-30
+on the same machine, in Node, through the command, each the median of five
+taken in turn, while other worktrees' agents kept the machine busy (a load
+of 5 to 17): the trial's printer of D190, an ATmega2560 at 16 MHz with its
+firmware, homing from near its switches and printing its square of two
+layers, 20 s of its run.
+
+| What runs | The machine's time for 20 s | Share of real time |
+| --- | --- | --- |
+| Its job sent a line at a time after each `ok`, with its three trails, one made on the bed | 6.02 s | 0.30 |
+| The same without trails | 5.90 s | 0.29 |
+| The job's lines sent at the times the first run sent them, with one trail of the nozzle in the world | 5.86 s | 0.29 |
+| The same on this round's base | 5.86 s | 0.29 |
+
+- Three trails cost 2% of the run. The rule of the feed and the host that
+  sends lines cost nothing measured beside the base's own run of the same
+  lines: the chip is the run. The base's trail of the nozzle has a length
+  of 0, its extruder stepping every 16 ms; D190's is 80.038 mm.
+- The board worker's bundle is 297,864 bytes, where it was 289,383 on this
+  round's base: it holds the host that sends lines, a trail's `on`, and the
+  rule of the feed. The world worker's is 195,288, where it was 193,968:
+  its reader reads a trail's `on` and `name`.
+
 ### In the window
 
 Measured on 2026-11-30 in a real window of 1440 by 900 points on a screen
@@ -1614,6 +1794,23 @@ machine while other worktrees' agents kept it busy (a load average of 13 to
   `color`. The bundle of three.js is 560,469 bytes, where it was 560,341:
   it gives the view the instanced buffers a trail is drawn with.
 
+The trial's printer printing in the window (D190), measured on 2026-11-30 in
+a real window on a screen of 120 frames a second, on one machine while
+other worktrees' agents kept it busy (a load average of 11 to 18), over 3
+seconds of its square, the view zoomed to 272% on its bed, with the panel
+beside the world: its job sent from `Send File…` a line after each `ok`,
+its trail made on the bed drawn through the bed's placement, and two trails
+more in the world.
+
+| What runs | Pictures a second | Behind real time, most (middle) | A pose in the window |
+| --- | --- | --- | --- |
+| An ATmega2560 at 16 MHz printing a square of 20 mm, four steppers at a sixteenth, its bed moving under its nozzle | 51.6 | 0.005 s (0.003 s) | 0.4 to 0.5 ms |
+
+- The screen drew its 120 frames a second, the longest frame 10.4 ms. A
+  trail made on an object is drawn through the matrix of its object's
+  placement, set once a pose: it costs a picture nothing beyond a trail in
+  the world.
+
 ## Limits
 
 - 600 seconds of a run in the command, as for a board: ten minutes, in
@@ -1653,7 +1850,20 @@ machine while other worktrees' agents kept it busy (a load average of 13 to
   second or so for a bead in a block, and the heat its own current makes are
   not modelled. A heater's resistance does not change with its temperature.
 - A trail's path is kept to 0.05 mm, its first 100,000 points; a layer is
-  told by a height to a thousandth of a millimetre.
+  told by a height to a thousandth of a millimetre. A feed's stretch is
+  told by the way of its point between its forward moves (D190): a travel
+  shorter than twice the way of the feed's steps around it is kept in the
+  stretch, as the lift of 0.2 mm between the trial's two layers, which
+  joins them in one polyline whose length holds the lift and whose layers
+  do not; and a stretch begins at the feed's first forward move and ends
+  at its last, part of a step's way inside the moves of a firmware that
+  spreads its steps over them. A firmware that moves its feed back while it
+  slows a move, as one that advances its pressure does, ends a stretch
+  there.
+- Lines are sent a line at a time to a host's rule of the request: each
+  at the moment the board sends the line feed of its answer, with no time of
+  a cable or a computer between, and a line of the board is what it sends
+  between two line feeds.
 - In the world view: a control is pressed with the pointer, and the keyboard
   presses none; a light whose part has no `height` is drawn nowhere; while
   the world runs, an object whose steps change with the joints is moved by
@@ -1866,6 +2076,59 @@ machine while other worktrees' agents kept it busy (a load average of 13 to
     turns at some 166 rpm on its wave where it turned near 200; its stall
     says the current it draws held, up to 0.943 A, which its pulses reach a
     part of.
+33. Trails read with `on` and `name` (D190): several trails of one object,
+    each by its name; and each error is an error of the file at its place:
+    an `on` that is none of the file's objects, an `on` that is the trail's
+    own object, a `name` not written as a name, two trails of one name, and
+    two trails of one object without a `name` of its own.
+34. With steppers played by a script, a trail made on an object is in that
+    object's coordinates: a nozzle that moves along `x` over a bed that
+    moves along `y` under it draws a square of 20 mm at two heights on the
+    bed, a trail of 160 mm in two layers of 80 mm with its box and path in
+    the bed's coordinates, while the trail of the same nozzle in the world
+    is the line of 20 mm it went along; the report says each by its name,
+    with `object` and `on` where they are said.
+35. A feed whose steps come more than 10 ms apart, each after the same way
+    of the point, is one stretch, a polyline of each layer; a travel of the
+    point without the feed between two stretches ends the first at its last
+    forward move and begins the second at its first; a feed that steps
+    where the point stands, then feeds along a move, is one stretch; a move
+    back ends a stretch; a stretch's second forward move is measured by the
+    way after it. The tests' printers of D185 and D189 report as before.
+36. The height kept: a stretch that rises by less than 0.05 mm after a
+    layer, as the trial's trail made while a condition held, keeps the
+    layer's whole length, 80 mm where the trial read 72.725, and the rise
+    is in no layer; a stretch at one height is kept as before.
+37. The trial's printer of D190, its files as its agent wrote them but for
+    its trails, made on its moving bed: its firmware homes it, and the
+    square of its job, sent a line at a time after each `ok`, is two layers
+    in the bed's coordinates, of 79.838 and 79.85 mm for its 80 mm by the
+    half-steps of its extruder at the ends, its box from (100, 100) to
+    (120, 120), at 0.2 and 0.4 mm; the trail of its nozzle in the world is
+    the line of 20 mm along `x` that the nozzle went along; and the world
+    finds nothing, and its board only its regulator `U2` over its rating,
+    whose model gives no `inputVolts` (D187).
+38. A MOSFET whose gate's pin the firmware never made an output has the
+    note beside it in `currents` (D190), and one whose pin drove low has
+    none: the trial's printer run by a firmware that never makes the pins
+    of its heaters and its fan outputs says it of `QHE`, `QBED`, and
+    `QFAN`, and run by its own firmware, which drives them low from its
+    start, of none.
+39. The window's worker, with microcontrollers played by a script: lines
+    sent to a port of a board of a world go a line at a time after each
+    answer, and the window is told how many were sent, the line that waits,
+    and that they ended, in the frames that changed it; a stop of the
+    sending sends no more; a trail is told by its name.
+40. The view, without a graphics context: a trail made on an object is
+    drawn through the placement that poses the object, and moves with it
+    while the world runs and when a slider moves it; the two trails of one
+    object are drawn apart, each by its name, in its colour; `Send File…`
+    sends the lines of the file it is given to the worker for its port, the
+    line under the field says what was sent, `Stop Sending` stops it, and a
+    file that cannot be sent is said there.
+41. In a window: the trial's printer runs in its view, its job sent from
+    `Send File…`, and prints its square on its bed, drawn moving with the
+    bed as it prints; the line under the field says each line answered.
 
 ## Verification
 
@@ -1941,6 +2204,19 @@ machine while other worktrees' agents kept it busy (a load average of 13 to
   and its two firmwares as the lines of their HEX files beside their source
   and the versions of the command line, its core, and its compiler
   (criteria 30 and 31).
+- D190: unit tests of the reader of trails with `on` and `name` and each
+  error (criterion 33); unit tests of trails with steppers played by a
+  script: a print on a moving bed, two trails of one object, a feed slower
+  than 10 ms a step, a travel, a prime, a retraction, and a rise of less
+  than 0.05 mm (criteria 34 to 36); a test of the command with the trial's
+  printer kept as a fixture, its files as its agent wrote them but for its
+  trails, its firmware as the lines of its HEX file beside its source, and
+  its job, sent a line at a time; and the same printer run by a small
+  firmware the Arduino command line built from a sketch, whose serial
+  buffer holds 64 bytes and which never makes the pins of its heaters and
+  its fan outputs (criteria 37 and 38, and running a board's 75); unit
+  tests of the window's worker (criterion 39) and of the view (criterion
+  40); and a hand check in a real window with screenshots (criterion 41).
 
 ## Unresolved
 
@@ -1977,3 +2253,11 @@ machine while other worktrees' agents kept it busy (a load average of 13 to
 - The heat of a body drawn over its object by its own range: the view
   measures it against the body's `most`, so that a body without `most` is
   drawn in its own colour (D189).
+- A trail of a firmware that moves its feed back while it slows a move, as
+  one that advances its pressure, which ends a stretch at each such move;
+  and the way of a stretch before the feed's first step, which the trail
+  does not hold (D190).
+- Lines sent a line at a time with the time a cable and a computer take
+  between an answer and the next line, and with a bound of time counted
+  from what the board last sent rather than from the line, as some hosts
+  count it (D190).

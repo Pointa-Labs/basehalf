@@ -10747,3 +10747,143 @@ before it says anything, as one that takes a display's commands, could not be re
   version of its text is set at the merge.
 - Not done here: what a trail lays, drawn by the width and the height of the filament; a body's temperature shown by its
   own range where it has no `most`; and a trail picked by a click.
+
+## D190 — A trail is made on the object that moves under it, at any speed of its feed, several to an object, and a board is sent its lines one at a time after each answer (NEW, 2026-11-30)
+
+**Decision.** A trail may be made `on` another object of the world, `{ "name": "print", "object": "hotend", "point": [0,
+0, 0], "while": "e", "on": "bed" }`: its path is in that object's own coordinates, those its `at`, `rotate`, and `turn`
+move, worked out again from the joints as the trail's own object is, so that a printer whose bed moves along `y` under
+a nozzle that moves along `x` prints its square on the bed, and the world view draws it moving with the bed. An object
+may make several trails, each by its `name`, which is its object's name where none is given. A stretch of a trail made
+while a joint feeds goes from one forward move of the joint to the next, however long the time between them: the way
+of the point between two forward moves is the trail where it is no longer than twice the way between the two forward
+moves before them, or than twice the way between the two after them; a longer way, as a travel, ends the stretch, and so
+does a move back. The path keeps the first and the last point of each part of its way that stays at one height for more
+than 0.05 mm, so that a layer holds all of its length. A request's `serial` may send a `file` or `lines` a line at a
+time, each at the moment the board sends the line feed of a line that begins with `after`, as `ok`, with a `wait` that
+bounds the time a line waits for its answer; a wait that runs out is the finding `no answer`, and the report says what
+was sent in `streamed`. In the world view, `Send File…` beside each port's field sends a file of the workspace so, after
+each `ok`, and says under the field what was sent. The world's `picture` and `export` make the folder they write in, and
+an answer that wrote nothing is `"ok": false`. A MOSFET that never conducted, whose gate is on a pin of the chip that
+the firmware never made an output, has a note beside it in the report's currents.
+[Running a world, "Trails"](specs/world-running.md#trails) and ["A run in the world
+view"](specs/world-running.md#a-run-in-the-world-view), and [running a board, "A line at a time, as a host
+sends"](specs/board-running.md#a-line-at-a-time-as-a-host-sends) are the specification.
+
+**Why.** The owner, 2026-11-30: "那么 3D 打印机的全部零件都要能在我们这里运行起来，并且运行逻辑是跟着芯片走的". This passage is
+the owner's words in this decision; the design and every reason below are the author's. In a trial the same day an
+agent built a running low-cost 3D printer from the skill's text alone. Its firmware homed it, heated it, and printed,
+each figure within a second or half a degree of the agent's own, and what it printed could not be read from the run.
+Its bed moves under its nozzle, so its square, recorded in the world, was a line of 20 mm, and a trail made on the bed
+was refused. Its extruder stepped every 16 ms, and D185's rule, that a pause of 10 ms ends a stretch, made the print
+495 pieces of one point, of no length and in no layer. An object made one trail at most. And the rule that keeps the
+path to 0.05 mm joined the last 7.3 mm of the second layer to the start of the lift after it in one slanted piece, so
+that the layer of 80 mm read 72.7. Its job could only be a schedule of texts at fixed times, where a host sends a line
+when the last is answered: a firmware that reads its port into a buffer of 64 bytes, as the Arduino core's serial port
+does, loses what comes while it homes. The world's export into a folder that was not there answered `"ok": true` with
+nothing written, and a MOSFET whose gate's pin the firmware never set was off with nothing said beside it, where the
+specification promised a note.
+
+**How the details were set.**
+- **`on` names the object the trail is made on.** A world has no tree of objects: each object's placement is its own
+  expressions of the joints. So the trail names the second object as it names its own, and the run takes the point
+  where the world's placements put it, as before, and back through the `on` object's placement at the same joints. The
+  path, its box, and its layers are then in the bed's coordinates, as the job's G-code has them, and the report gives
+  `object` and `on` beside the trail. A trail made on its own object would stand still in it, and is an error of the
+  file.
+- **Drawn through the object's placement.** The view keeps a trail made on an object in that object's coordinates in
+  its buffer, as the worker tells it, and the scene draws the buffer through the object's placement at the values the
+  joints stand at in the view, as it poses the object's body: one matrix, set once a pose, so that 100,000 points move
+  with the bed for nothing more than a trail in the world costs. After Stop the trail stays where the bed is, and moves
+  with it when a slider moves the bed.
+- **A name, its object's by default.** A world whose objects make a trail each keeps its reports: the report's key is
+  the object's name where no `name` is given, as before. Of two trails of one object one at least has a `name` of its
+  own, and two trails of one name are an error of the file at the second, which says how to name it.
+- **The way between forward moves, not the time.** A firmware spreads the extruder's steps of a move evenly over it, as
+  the rule of Bresenham does, so they come each after the same way of the point at any speed of the move: 0.323 mm of
+  the nozzle's way in the trial's printer, whatever the feed rate. The way from a move's last step to the next move's
+  first is no more than that of two steps where the two moves feed alike, and a travel is millimetres with no step of
+  the feed. Twice the way between the forward moves before a piece takes the corners; the way after it takes a move that
+  feeds more or less filament to the millimetre than the one before, and the second forward move of a stretch, which has
+  nothing before it. A time between steps would have to be scaled by each move's speed and its share of filament, which
+  the way already is. A stretch that ends wherever the point moves while the feed stands would end after each step,
+  since the point moves between any two.
+- **A piece waits for the one after it.** Whether the way between two forward moves is trail is known at the next
+  forward move, and where the piece before does not measure it, at the one after: the run keeps the way since the last
+  forward move, up to 4,096 of its points whole and then to the path's tolerance, which is all a trail could take of it,
+  thinned again each time it has twice the points it kept; and it holds one piece back. What the window is told of the
+  stretch being made leaves the way that waits out.
+- **A move back ends a stretch.** Filament drawn back, a retraction, is not printed, and a travel follows it: the next
+  stretch begins at the next forward move. A firmware that draws its feed back while it slows a move, as one that
+  advances its pressure, ends a stretch at each such move; that is left open.
+- **Heights kept before the tolerance.** Douglas and Peucker keep a point where the way leaves the line by more than
+  0.05 mm, and a lift of 0.2 mm after 7.3 mm of a layer leaves it by less. The path now keeps the first and the last point
+  of every part of its way that stays at one height, to a millionth of the world's unit, for more than 0.05 mm, before
+  the rule thins the rest, also across its pieces of 4,096 points. A layer holds its length, and a way at one height is
+  kept as before: the tests' printers of D185 and D189 report as they did.
+- **A host's rule, at the moment of the answer.** A line goes when the board sends the line feed that ends a line
+  beginning with `after`, inside the chip's run, as a host that answers at once: the milliseconds of a cable and a
+  computer are not modelled, and a firmware is never sent more than it answered. `after` is a text of the request,
+  since firmware answer in their own words; the view sends after `ok`, the answer of most firmware of printers. `wait`
+  may be left out: a heat-up of minutes is answered when it ends, and a firmware that answers nothing is then a run
+  that ends with its line `waiting`. Where it is given and runs out, no more is sent, and the finding names the line and
+  how many were not sent. A line of nothing but spaces and tabs is not sent, since most firmware answers none. One port
+  takes one such entry in a run: two would send their lines between each other's answers.
+- **`streamed` says each line.** The first 200 lines, the length of every list of a report, each with its number in the
+  file, when it was sent and when its answer came, and how many of its bytes the receiver took where it took fewer.
+  So an agent reads where a job stopped, and how long each line took, without counting answers in the serial text.
+- **`Send File…` beside the field.** The view opens the dialog of files at the world's folder, as the workbench picks a
+  file elsewhere, reads the file, and gives its lines to the worker, which sends them as the command does; while they
+  go the button is `Stop Sending`. Under the field, a line says how many lines were sent of how many and a second line
+  the line that waits for its answer. In the window it widened the port's entry with each line of the file at first:
+  it now takes the entry's width while the world runs, each of its lines cut at its end where the entry is narrower, and
+  is whole after the run. Nothing of it is written or kept: what was sent is the run's.
+- **The folder made, as the board's command makes its own.** The world's `picture` and `export` make the folder of
+  `out` before they write, as `basehalf --board` does; each answer with `"written": null`, the five ways a request
+  writes nothing, is `"ok": false`, as D175 has it for an answer with an `error`.
+- **A note beside a gate that was never driven.** D187's note says what a gate that the levels hold high and the
+  currents below its threshold does. A pin that the firmware never made an output drives nothing, so the levels hold its
+  gate low, and nothing was said. Now a MOSFET that never conducted in the run, whose gate is on a pin of the chip, or
+  reaches one through resistors, that was never an output, has a note that names the pin and the gate's voltage. A pin
+  that drove low the whole run is the firmware's choice, as a fan kept off, and is said nothing of.
+- **The trial's printer is a fixture.** Its files as its agent wrote them but for its trails, its firmware as the lines
+  of its HEX file beside its source, and its job: the tests run what the trial ran. A firmware with a buffer of 64
+  bytes that never sets its heaters' and fan's pins was built with the Arduino command line from a sketch of the tests,
+  and is kept as the lines of its HEX file beside the sketch.
+
+**Considered.**
+- A trail in the world with the joints beside each point, for the reader of the report to carry into the bed's
+  coordinates: every reader would work the placement out again, and the view would draw the line.
+- A time between steps scaled by speed, and a stretch that ends wherever the point moves while the feed stands (above).
+- A host that sends ahead while it counts the bytes the firmware's buffer still holds: it needs the size of that buffer,
+  which the files do not say, and sending after each answer serves every firmware that answers.
+- A wait counted from what the board last sent, as some hosts count it: a firmware that says it is busy while it heats
+  would then wait without end. It is left open, as the time a cable and a computer take.
+- A path typed in a field of the view: the dialog of files is how the workbench picks a file.
+
+**Consequences.**
+- The trial's printer, run by the command from the tests' fixture: its job sent a line at a time after each `ok` prints
+  its square on its bed in two layers of 79.838 and 79.85 mm, from (100, 100) to (120, 120) at 0.2 and 0.4 mm, one
+  polyline whose 159.888 mm hold the lift of 0.2 mm between them; homing took from 0.058 s to 3.294 s; the trail of its
+  nozzle in the world is the line of 20 mm along `x` that the nozzle went along; and the agent's own trail, made while a
+  condition held, keeps 80 mm in its second layer where the trial read 72.725. The firmware of 64 bytes takes the 23
+  lines of its job sent so and answers each, and prints the same square; the same job sent at once is taken whole by its
+  receiver, 384 bytes, of which the firmware answers 10 lines and prints nothing.
+- Measured in Node, the trial's printer for 20 s of its run takes 6.02 s with its three trails and 5.90 s without, the
+  median of five; the same lines sent at the times the first run sent them, with one trail of the nozzle in the world,
+  take 5.86 s on this round and 5.86 s on its base, whose trail has a length of 0. In a real window the printer drew 51.6
+  pictures a second while it printed, at most 0.005 s behind real time, the screen at its 120 frames a second.
+  [Running a world, "Speed"](specs/world-running.md#speed) has the tables.
+- The board worker's bundle is 297,864 bytes, where it was 289,383; the world worker's 195,288, where it was 193,968.
+- A world file may have a trail's `on` and `name`, and several trails of an object; a file with any was an error before,
+  so the kept picture's format is 13, and such a file's picture is made again.
+- The board's runner sends lines to a port as a host, through `basehalfBoardSerialHost.ts`, and its report has
+  `streamed`; the finding kinds have `no answer`, and the currents the note of a gate never driven. The window's worker
+  takes a file's lines for a port and tells, in the frames that changed it, how many were sent, the line that waits, and
+  that they ended. The tests' printers of D185 and D189 report their trails as before.
+- The skill says each of these where it belongs: a trail's `on` and `name` and the rule of the feed in the run of a
+  world, sending a job a line at a time in the run of a board and of a world, `Send File…` in the view, the export's
+  folder, and the gate's note; the published copy follows it, and the version of its text is set at the merge.
+- Not done here: a firmware's feed drawn back while it slows a move; the way of a stretch before the feed's first step;
+  the time a cable and a computer take between an answer and the next line, and a wait counted from the board's last
+  line; and a file sent from the view with another answer than `ok`, or with a bound of time.

@@ -37,7 +37,10 @@ key powers its control system: power over time, a chip that starts from its
 reset when its power comes and stops when it goes, the same for logic and
 the small parts, a button that is closed at rest, a diode, the input of a
 regulator held to its rating, the level of a net that a weak high and a weak
-low both reach, and how many changes `watched` keeps)
+low both reach, and how many changes `watched` keeps; and D190: lines sent
+to a serial port a line at a time, each after the board answers the one
+before, as a host sends them, with a bound of time for an answer that does
+not come)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -48,7 +51,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D183](../decisions.md#d183--a-board-may-run-an-atmega2560-its-256-kb-with-the-22-bit-program-counter-eleven-ports-six-timers-four-serial-ports-and-sixteen-channels-by-its-data-sheet-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
-[D187](../decisions.md#d187--a-part-runs-while-it-has-power-at-every-moment-of-a-run-controls-latch-buttons-may-be-closed-at-rest-and-what-a-run-left-silent-is-said-new-2026-11-30)
+[D187](../decisions.md#d187--a-part-runs-while-it-has-power-at-every-moment-of-a-run-controls-latch-buttons-may-be-closed-at-rest-and-what-a-run-left-silent-is-said-new-2026-11-30),
+[D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -291,7 +295,10 @@ Where the currents are worked out, three more: `over rating`
 ([what is too much](#what-is-too-much)), `dim` and `low supply`
 ([what is too little](#what-is-too-little)). On a board with bodies, one
 more: `too hot`, a body above the highest temperature it takes
-([running a world, "Heat"](world-running.md#what-is-found)).
+([running a world, "Heat"](world-running.md#what-is-found)). And where a
+request sends lines a line at a time with a `wait`, `no answer`: a line
+whose answer did not come within it, at the port's receiving pin
+([a line at a time](#a-line-at-a-time-as-a-host-sends), D190).
 
 The time of a finding, its `at`, is the time it was first so, in seconds of
 the run. A finding that is so before the run begins, as `no power`, `not on
@@ -561,6 +568,82 @@ command gives it, each text at a time.
   sends comes from outside the board and holds no net. A receiving pin on
   a net that leads off the board, as the test point of criterion 23's
   board, is driven from there.
+
+### A line at a time, as a host sends
+
+A request may send its text as a host sends a printer its G-code: a line,
+then the next once the board has answered it (D190). A firmware that reads
+what comes into a buffer, as the serial port of the Arduino core reads it
+into 64 bytes, and is busy with a line while the next ones come, loses
+what does not fit when a whole file comes at once; a host waits for each
+answer, and nothing is lost.
+
+```json
+"serial": [{ "at": 0.05, "file": "square.gcode", "after": "ok", "wait": 300 }]
+```
+
+- An entry gives one of `text`, `lines`, a list of lines, and `file`, a
+  file of text read from the folder the command runs in, as the request's
+  `firmware` is. Without `after`, `lines` are sent at `at` as one text, each
+  with a line feed after it, and `file` as it stands, as `text` is.
+- **`after`** is the text the board's answer to a line begins with, as `ok`.
+  With it, the text, the lines, or the file is sent a line at a time: the
+  first at `at`, and each after it at the moment the board sends the line
+  feed that ends a line beginning with `after`, as a host that answers at
+  once. A line of the board is what it sends between two line feeds,
+  without a carriage return before the second. An answer is a line that
+  ends after the line it answers was sent: one that ended before, or the
+  board's own text at its start (`start`), is no answer.
+- The lines are what lies between two line feeds of the text or the file,
+  without a carriage return before a line feed, and each entry of `lines`.
+  A line of nothing but spaces and tabs is not sent, since most firmware
+  answers none. A line is sent as it stands, followed by a line feed. Its
+  number is its line in the text or the file, from 1, or its place in
+  `lines`.
+- **`wait`** is the most a line waits for its answer, in seconds from when
+  it was sent. Where it runs out, no line after it is sent, and that is the
+  finding `no answer` at the port's receiving pin, at the moment it ran out:
+  `Line 7 of square.gcode, "G28", was sent to U1.PE0 at 0.42 s, and no line
+  that begins with "ok" came back within 30 s: the 17 lines after it were
+  not sent. A firmware that answers each line it takes with a line that
+  begins so, or a longer "wait", lets them go.` An answer that comes after
+  its wait ran out is no answer. Without `wait`, a line waits for as long as
+  the run goes on: a heat-up of minutes, as a printer's `M190`, is answered
+  when it ends.
+- `pin` names the port, as for any text. A port takes one entry with `after`
+  in a run: two are refused in words. Text sent at a time to a port while
+  its lines go is sent in its turn, among them.
+- The report has `streamed`, each entry with `after` in the order of the
+  request:
+
+  ```json
+  "streamed": [{ "pin": "U1.PE0", "file": "square.gcode", "after": "ok", "sent": 24, "unsent": 0,
+    "lines": [{ "line": 2, "text": "G90", "at": 0.05, "answered": 0.050689 }, "…"] }]
+  ```
+
+  `pin` is the port's receiving pin; `file` the file's path as the request
+  names it, where it sent a file; `sent`, how many of its lines were sent,
+  and `unsent`, how many were not; `lines`, the first 200 lines sent, each
+  with its number, its text without its line feed, when it was sent (`at`),
+  when the line feed of its answer came (`answered`), and `taken`, how many
+  of its bytes the receiver took, where it took fewer than the line has. A
+  line that had no answer when the run ended, or whose wait ran out, has no
+  `answered`, and it is `waiting` too, with `ranOut`, the moment its wait
+  ran out, where it did: `"waiting": { "line": 7, "text": "G28", "at": 0.42,
+  "ranOut": 30.42 }`. The lines of an entry with `after` are in `streamed`
+  and not in `serialIn`, which keeps the texts sent at a time.
+- Refused in words: an entry with none or two of `text`, `lines`, and
+  `file`; a line of `lines` that holds a line feed or a carriage return,
+  and `lines` that are no list of texts; a `file` that cannot be read, or
+  holds a character whose code is above 255, or is larger than 16 MiB; an
+  `after` that is no text, or is empty; a `wait` without `after`, or that is
+  no number above 0; and a second entry with `after` to one port.
+- A world's run sends lines so to a board of the world, by the board's
+  object and the port's pin ([running a world, "The command for
+  agents"](world-running.md#the-command-for-agents)), and its report has
+  `streamed` in that board's report. The world view sends a file so to any
+  port while the world runs ([running a world, "A run in the world
+  view"](world-running.md#a-run-in-the-world-view)).
 
 ## What the chip measures
 
@@ -1883,7 +1966,11 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
 - `serial` sends text to the chip's [serial input](#serial-input): each
   text at a time, in seconds, and on a chip of several serial ports at
   the port whose receiving pin it names, `{ "at": 0.2, "text": "on\n",
-  "pin": "U1.PJ0" }`; without `pin`, at the chip's first port. `analog`
+  "pin": "U1.PJ0" }`; without `pin`, at the chip's first port. An entry
+  may send `lines` or a `file` in place of `text`, and with `after` a line
+  at a time, each after the board's answer to the one before, with `wait`
+  the most a line waits for it
+  ([a line at a time](#a-line-at-a-time-as-a-host-sends), D190). `analog`
   gives voltages to pins
   [the chip measures](#what-the-chip-measures), each pin as `PART.PIN`
   with its volts, 0 or more, for the whole run.
@@ -2027,7 +2114,8 @@ report of a board without them is as above.
 - `serialIn` has each text of the request with the pin it arrived on and
   `taken`, how many of its bytes the chip's receiver took: fewer than the
   text has when the receiver was off, or when the run ended before the
-  text had arrived.
+  text had arrived. The lines sent a line at a time are in `streamed`
+  ([a line at a time](#a-line-at-a-time-as-a-host-sends), D190).
 - `i2c` is there once the chip's I2C hardware began a transfer: the pins
   of the bus, the speed the firmware set, how many transfers there were
   (`count`), and the first 200 of them. `is` is `write` or `read`;
@@ -2644,6 +2732,20 @@ report of a board without them is as above.
     most, worked by hand from its winding's 3 mH and the 6.36 ohms of its
     way. Criteria 1 to 65 hold with no word changed, but for the reports of
     the actuators' currents that running a world's D187 changes.
+75. Lines sent a line at a time (D190): a firmware that the Arduino command
+    line built from a sketch, which reads its serial port through the
+    core's buffer of 64 bytes and takes a while over each line, is sent the
+    trial's job of D190 as a file with `"after": "ok"`, and takes every
+    line of it in its order, each sent at the moment the line feed of the
+    `ok` before it came; the same file sent at once as `text` loses lines.
+    `streamed` says each line's number, text, `at`, and `answered`, and
+    `sent` and `unsent`; a line that waited when the run ended is
+    `waiting`; a `wait` that runs out is `no answer` at the port's
+    receiving pin at its moment, no line after it is sent, and an answer
+    after it counts for nothing; a line of nothing but spaces is not sent;
+    `lines` and `text` with `after` are sent the same way; without `after`
+    a `file` and `lines` are sent at once. Each wrong field is refused in
+    words. A runner advanced in one piece or in many reports the same.
 
 ## Verification
 
@@ -2942,6 +3044,13 @@ report of a board without them is as above.
   command with firmware the Arduino command line built from a sketch, kept
   as the lines of its HEX file beside its source and the versions of the
   command line, its core, and its compiler: criterion 66.
+- D190: unit tests of lines sent a line at a time with a microcontroller
+  played by a script that answers each line (each field, an answer that
+  ends before a line is sent, a wait that runs out, a runner advanced in
+  pieces), and a test of the command of a board and of a world with a
+  firmware that the Arduino command line built from a sketch for an
+  ATmega2560 with the core's serial port, kept as the lines of its HEX file
+  beside its source and the versions, sent the trial's job: criterion 75.
 
 ## Unresolved
 
@@ -2963,3 +3072,8 @@ report of a board without them is as above.
   reads the emulator's own figure. Each is held against a data sheet
   before a release relies on it, a figure that differs being corrected
   here first.
+- Lines sent a line at a time with the time a cable and a computer take
+  between an answer and the next line, which a host has and the run gives
+  none of; a `wait` counted from what the board last sent rather than from
+  the line, as some hosts count it; and a host that sends ahead while it
+  counts the bytes the firmware's buffer still holds (D190).

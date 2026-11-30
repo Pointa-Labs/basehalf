@@ -5,6 +5,7 @@
 
 import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
+import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import { IBaseHalfWorldRunFiles, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunStartedData } from './basehalfWorldRunData.js';
 
 export const IBaseHalfWorldRunService = createDecorator<IBaseHalfWorldRunService>('baseHalfWorldRunService');
@@ -25,6 +26,10 @@ export interface IBaseHalfWorldRun extends IDisposable {
 	press(object: string, down: boolean): void;
 	/** Sends text to the serial input of a board, by its object, at the port whose receiving pin `pin` names by the chip's own name, or at its first. */
 	send(board: string, text: string, pin?: string): void;
+	/** Sends lines of a file to a port of a board a line at a time, each after the board answers the one before with a line that begins with `after` (D190). */
+	stream(board: string, pin: string | undefined, lines: readonly IBaseHalfBoardStreamLine[], after: string, file: string): void;
+	/** No more of the lines that go to a port of a board is sent. */
+	stopStream(board: string, pin?: string): void;
 	/** Sets joints that no drive moves, as a hand turns a knob. */
 	set(values: ReadonlyMap<string, number>): void;
 }

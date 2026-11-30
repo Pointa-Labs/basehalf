@@ -110,6 +110,12 @@ scope.onmessage = event => {
 		case 'basehalf.board.world.send':
 			worlds?.send(request.id, request.board, request.text, request.pin);
 			return;
+		case 'basehalf.board.world.stream':
+			worlds?.stream(request.id, request.board, request.pin, request.lines, request.after, request.file);
+			return;
+		case 'basehalf.board.world.unstream':
+			worlds?.stopStream(request.id, request.board, request.pin);
+			return;
 		case 'basehalf.board.world.set':
 			worlds?.set(request.id, request.values);
 			return;

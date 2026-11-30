@@ -390,6 +390,68 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		assert.deepStrictEqual(started.sent, [{ board: 'pcb', text: 'M115\n', pin: 'PJ0' }]);
 	});
 
+	/** The printer with its bed on y under the nozzle on x (D190): the nozzle's print is made on the bed, and its line in the world. */
+	const MOVING = PRINTER
+		.replace('"at": ["x", "y", 0], "steps": [{ "name": "tip"', '"at": ["x", 0, 0], "steps": [{ "name": "tip"')
+		.replace('{ "name": "bed", "color": "#202020", "steps"', '{ "name": "bed", "color": "#202020", "at": [0, "y", 0], "steps"')
+		.replace('"trails": [{ "object": "nozzle", "while": "e", "color": "#ff8c1a" }]', '"trails": [{ "name": "print", "object": "nozzle", "while": "e", "on": "bed", "color": "#ff8c1a" }, { "object": "nozzle", "while": "e" }]');
+
+	test('a trail made on an object is drawn through the placement that poses the object, and moves with it; two trails of one object are drawn apart by their names, each in its colour (D190)', async () => {
+		const { root, scene, begin, run, until } = await open(MOVING);
+		const started = await begin(PRINTER_STARTED);
+		started.events.frame(frameOf({ joints: { y: 30 }, trails: { print: { kept: told([10, 10, 0.2, 1], [30, 10, 0.2, 0]), open: told() }, nozzle: { kept: told([10, 0, 0.2, 1], [30, 0, 0.2, 0]), open: told() } } }));
+		await nextFrame();
+		// The print is in the bed's coordinates, drawn where the bed stands at y = 30; the nozzle's line is in the world's.
+		assert.deepStrictEqual(scene.trails.map(trail => [trail.color, trail.place]), [[[255, 140, 26], [1, 0, 0, 0, 0, 1, 0, 30, 0, 0, 1, 0]], [[200, 160, 80], undefined]]);
+		assert.strictEqual(root.getAttribute('data-world-trails'), 'print 2 1 10,10,0.2 30,10,0.2 nozzle 2 1 10,0,0.2 30,0,0.2');
+		started.events.frame(frameOf({ joints: { y: 50 } }));
+		await nextFrame();
+		assert.deepStrictEqual(scene.trails[0].place, [1, 0, 0, 0, 0, 1, 0, 50, 0, 0, 1, 0]);
+		// After Stop the print stays with the bed where the run left it.
+		run().click();
+		await until(() => started.disposed, 'the run stopped');
+		await nextFrame();
+		assert.deepStrictEqual([scene.trails[0].count, scene.trails[0].place], [2, [1, 0, 0, 0, 0, 1, 0, 50, 0, 0, 1, 0]]);
+	});
+
+	test('Send File… sends the lines of the file picked to its port a line at a time after each ok, the line under the field says what was sent, Stop Sending stops it, and a file that cannot be sent is said (D190)', async () => {
+		const { root, begin, until, fileService, dialog, run } = await open(PRINTER);
+		const started = await begin(PRINTER_STARTED);
+		const entry = root.querySelectorAll<HTMLElement>('.basehalf-world-view-serial')[0];
+		const button = entry.querySelector<HTMLButtonElement>('[data-testid="world-serial-file"]')!;
+		const line = () => entry.querySelector('[data-testid="world-serial-status"]')!;
+		assert.deepStrictEqual([button.textContent, line().classList.contains('hidden')], ['Send File\u2026', true]);
+		const job = WORLD_RESOURCE.with({ path: '/device/job.gcode' });
+		await fileService.writeFile(job, VSBuffer.fromString('G28\n\nG1 X10\r\nM84\n'));
+		dialog.picked = job;
+		button.click();
+		await until(() => started.streamed.length === 1, 'the file was sent');
+		assert.deepStrictEqual(started.streamed, [{ board: 'pcb', pin: 'PE0', lines: [{ line: 1, text: 'G28' }, { line: 3, text: 'G1 X10' }, { line: 4, text: 'M84' }], after: 'ok', file: 'job.gcode' }]);
+		assert.deepStrictEqual([line().textContent, button.textContent], ['job.gcode: 0 of 3 lines', 'Stop Sending']);
+		started.events.frame(frameOf({ streams: [{ board: 'pcb', pin: 'U1.PE0', sent: 2, lines: 3, waiting: { line: 3, text: 'G1 X10' } }] }));
+		assert.strictEqual(line().textContent, 'job.gcode: 2 of 3 lines sent\nwaiting for ok: G1 X10');
+		button.click();
+		assert.deepStrictEqual(started.stopped, [{ board: 'pcb', pin: 'PE0' }]);
+		started.events.frame(frameOf({ streams: [{ board: 'pcb', pin: 'U1.PE0', sent: 2, lines: 3, waiting: { line: 3, text: 'G1 X10' }, ended: 'stopped' }] }));
+		assert.deepStrictEqual([line().textContent, button.textContent], ['job.gcode: stopped after 2 of 3 lines', 'Send File\u2026']);
+		// Sent again, and answered to its end.
+		button.click();
+		await until(() => started.streamed.length === 2, 'the file was sent again');
+		started.events.frame(frameOf({ streams: [{ board: 'pcb', pin: 'U1.PE0', sent: 3, lines: 3, ended: 'answered' }] }));
+		assert.deepStrictEqual([line().textContent, button.textContent], ['job.gcode: 3 lines sent, each answered', 'Send File\u2026']);
+		// A character that is no byte is said under the field, and nothing goes.
+		const wide = WORLD_RESOURCE.with({ path: '/device/wide.gcode' });
+		await fileService.writeFile(wide, VSBuffer.fromString('M117 €5\n'));
+		dialog.picked = wide;
+		button.click();
+		await until(() => !entry.querySelector('.basehalf-world-view-serial-problem')!.classList.contains('hidden'), 'the problem was said');
+		assert.deepStrictEqual([started.streamed.length, entry.querySelector('.basehalf-world-view-serial-problem')!.textContent], [2, 'Each character is sent as one byte, and "€" in wide.gcode has a code above 255.']);
+		// After Stop the field and its button go, and what was sent stays.
+		run().click();
+		await until(() => started.disposed, 'the run stopped');
+		assert.deepStrictEqual([entry.querySelector('.basehalf-world-view-serial-send')!.classList.contains('hidden'), line().textContent], [true, 'job.gcode: 3 lines sent, each answered']);
+	});
+
 	test('a world without a board has no Run, and closing the view ends the run', async () => {
 		const plain = await createWorldView(store, JSON.stringify({ world: 1, objects: [{ name: 'box', steps: [{ name: 'body', do: 'box', from: [0, 0, 0], to: [10, 10, 10] }] }] }));
 		await plain.view.open(plain.state);

@@ -6,10 +6,11 @@
 import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import type { BaseHalfBoardChipMaker, IBaseHalfBoardRunner } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
+import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
 import type { BaseHalfWorldVec3, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
-import { BASEHALF_WORLD_RUN_FRAME_MS, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST, type IBaseHalfWorldRunFindingData, type IBaseHalfWorldRunNumber, type IBaseHalfWorldRunSerialData, type IBaseHalfWorldRunTrailData } from '../../worlds/common/basehalfWorldRunData.js';
+import { BASEHALF_WORLD_RUN_FRAME_MS, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST, type IBaseHalfWorldRunFindingData, type IBaseHalfWorldRunNumber, type IBaseHalfWorldRunSerialData, type IBaseHalfWorldRunStreamData, type IBaseHalfWorldRunTrailData } from '../../worlds/common/basehalfWorldRunData.js';
 import { BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_PIECE, BASEHALF_BOARD_RUN_REST_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfRunButtons, BaseHalfRunLight, baseHalfRunMessageOf, type IBaseHalfRunClock, type IBaseHalfRunSlicing, sliceBaseHalfRun } from './basehalfBoardRuns.js';
 import type { BaseHalfBoardWorldRunReply, IBaseHalfBoardWorldRunRequest } from './basehalfBoardWorkerProtocol.js';
 
@@ -20,8 +21,9 @@ import type { BaseHalfBoardWorldRunReply, IBaseHalfBoardWorldRunRequest } from '
  * command uses, advances it in step with real time in the slices of a
  * board's run, and tells the window what changed, at most 60 times a
  * second: the joints that a drive moves, the lights, the serial text, the
- * findings, the numbers of the run with the temperature of each body, and
- * what each trail grew by. The worker's bundle takes this module in; a test
+ * findings, the numbers of the run with the temperature of each body, what
+ * each trail grew by, by its name, and where the lines sent to a port a line
+ * at a time stand (D190). The worker's bundle takes this module in; a test
  * plays its clock and its timers.
  */
 
@@ -60,8 +62,10 @@ interface IWorldRun extends IBaseHalfRunSlicing {
 	/** The numbers of the run now, and what of each the window was told, by what it is of and its kind. */
 	readonly numbersNow: () => IBaseHalfWorldRunNumber[];
 	readonly numbers: Map<string, string>;
-	/** Each trail by its object, with how many of its points kept for good the window was told, and the stretch being made as it was told last (D189). */
-	readonly trails: { readonly object: string; told: number; open: Float32Array }[];
+	/** Each trail by its name, with how many of its points kept for good the window was told, and the stretch being made as it was told last (D189, D190). */
+	readonly trails: { readonly name: string; told: number; open: Float32Array }[];
+	/** What the window was told of each port's lines sent a line at a time, by the board's object and the port's pin (D190). */
+	readonly streams: Map<string, string>;
 }
 
 /** A value of a number of the run to the figures the view shows. */
@@ -193,7 +197,8 @@ export class BaseHalfWorldRuns {
 			sent: new Map(), findings: runner.findings.length,
 			numbersNow: numbersOf(world, runner, driven),
 			numbers: new Map(),
-			trails: runner.trails.map(object => ({ object, told: 0, open: new Float32Array(0) }))
+			trails: runner.trails.map(name => ({ name, told: 0, open: new Float32Array(0) })),
+			streams: new Map()
 		};
 		const numbers = run.numbersNow();
 		for (const number of numbers) {
@@ -243,6 +248,25 @@ export class BaseHalfWorldRuns {
 		} catch (error) {
 			this.end(run, baseHalfRunMessageOf(error));
 		}
+	}
+
+	/** Lines for a port of a board, by its object, sent a line at a time, each after the board answers the one before (D190). */
+	stream(id: number, board: string, pin: string | undefined, lines: readonly IBaseHalfBoardStreamLine[], after: string, file: string): void {
+		const run = this.runs.get(id);
+		const target = run?.boards.find(each => each.object === board);
+		if (!run || !target) {
+			return;
+		}
+		try {
+			target.runner.stream({ lines, after, file }, pin);
+		} catch (error) {
+			this.end(run, baseHalfRunMessageOf(error));
+		}
+	}
+
+	/** No more of the lines that go to a port of a board is sent. */
+	stopStream(id: number, board: string, pin?: string): void {
+		this.runs.get(id)?.boards.find(each => each.object === board)?.runner.stopStream(pin);
 	}
 
 	/** Sets joints that no drive moves, as a hand does. */
@@ -376,7 +400,7 @@ export class BaseHalfWorldRuns {
 		// the stretch being made as it stands where it differs from what was told of it (D189).
 		const trails: Record<string, IBaseHalfWorldRunTrailData> = {};
 		for (const trail of run.trails) {
-			const grown = runner.trailGrown(trail.object, trail.told, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST);
+			const grown = runner.trailGrown(trail.name, trail.told, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST);
 			if (!grown) {
 				continue;
 			}
@@ -386,9 +410,25 @@ export class BaseHalfWorldRuns {
 			}
 			trail.told += grown.points.length;
 			trail.open = open;
-			trails[trail.object] = { kept: trailPoints(grown.points, index => grown.begins[index]), open };
+			trails[trail.name] = { kept: trailPoints(grown.points, index => grown.begins[index]), open };
 		}
-		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+		// Where the lines sent to each port a line at a time stand, where that changed (D190): the newest sending of a port.
+		const streams: IBaseHalfWorldRunStreamData[] = [];
+		for (const board of run.boards) {
+			const going = board.runner.streams;
+			going.forEach((stream, index) => {
+				if (going.slice(index + 1).some(later => later.pin === stream.pin)) {
+					return;
+				}
+				const key = `${board.object}\n${stream.pin}`;
+				const shown = JSON.stringify(stream);
+				if (run.streams.get(key) !== shown) {
+					run.streams.set(key, shown);
+					streams.push({ board: board.object, ...stream });
+				}
+			});
+		}
+		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && streams.length === 0 && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
 			return;
 		}
 		run.toldAt = now;
@@ -396,7 +436,7 @@ export class BaseHalfWorldRuns {
 			type: 'basehalf.board.world.frame', id: run.id,
 			time: Math.round(runner.time * 1000) / 1000,
 			behind: Math.round(Math.max(0, (now - run.origin) / 1000 - runner.time) * 1000) / 1000,
-			joints, lights, serial, findings, numbers, trails
+			joints, lights, serial, findings, numbers, trails, streams
 		});
 	}
 }

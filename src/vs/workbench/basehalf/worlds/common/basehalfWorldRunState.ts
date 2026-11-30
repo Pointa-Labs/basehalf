@@ -7,7 +7,7 @@ import { localize } from '../../../../nls.js';
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import { baseHalfBoardRunNames, IBaseHalfBoardRunNames } from '../../../../platform/basehalfBoards/common/basehalfBoardRunNames.js';
 import { baseHalfWorldUsedPath } from '../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
-import { BaseHalfWorldVec3, IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { BaseHalfWorldVec3, IBaseHalfWorld, baseHalfWorldTrailName } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { baseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { BaseHalfWorldColor, IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { IBaseHalfWorldRunFindingData, IBaseHalfWorldRunNumber } from './basehalfWorldRunData.js';
@@ -93,14 +93,36 @@ export function baseHalfWorldUnmeasuredHeatLine(object: string, body: string): s
 }
 
 /** The line of a trail that has as many points as a trail is drawn with, while the world runs: the run goes on, and its trail is not drawn further. */
-export function baseHalfWorldFullTrailLine(object: string, points: number): string {
-	return localize('basehalf.world.run.trailFull', "{0}: its trail is drawn to its first {1} points", object, points.toLocaleString('en-US'));
+export function baseHalfWorldFullTrailLine(name: string, points: number): string {
+	return localize('basehalf.world.run.trailFull', "{0}: its trail is drawn to its first {1} points", name, points.toLocaleString('en-US'));
 }
 
-/** The colour a trail is drawn in (docs/specs/world-running.md, "Trails", D189): its `color`, or its object's, or the colour of a body that gives none. */
-export function baseHalfWorldTrailColor(world: IBaseHalfWorld, object: string): BaseHalfWorldColor {
-	const trail = world.trails?.find(each => each.object === object);
-	return baseHalfWorldColor(trail?.color ?? world.objects.find(each => each.name === object)?.color);
+/** The colour a trail is drawn in, by its name (docs/specs/world-running.md, "Trails", D189, D190): its `color`, or its object's, or the colour of a body that gives none. */
+export function baseHalfWorldTrailColor(world: IBaseHalfWorld, name: string): BaseHalfWorldColor {
+	const trail = world.trails?.find(each => baseHalfWorldTrailName(each) === name);
+	return baseHalfWorldColor(trail?.color ?? world.objects.find(each => each.name === (trail?.object ?? name))?.color);
+}
+
+/**
+ * What the line under a port's field says of a file sent to it a line at a
+ * time (docs/specs/world-running.md, "A file sent to a port", D190): how many
+ * of its lines were sent of how many and, on a line of its own, the text of
+ * the line that waits for its answer; that each was answered; or where it was
+ * stopped.
+ */
+export function baseHalfWorldStreamLine(file: string, stream: { readonly sent: number; readonly lines: number; readonly waiting?: { readonly line: number; readonly text: string }; readonly ended?: 'answered' | 'ran out' | 'stopped' }): string {
+	if (stream.ended === 'answered') {
+		return localize('basehalf.world.run.streamAnswered', "{0}: {1} lines sent, each answered", file, stream.sent);
+	}
+	if (stream.ended === 'stopped') {
+		return localize('basehalf.world.run.streamStopped', "{0}: stopped after {1} of {2} lines", file, stream.sent, stream.lines);
+	}
+	if (stream.ended === 'ran out' && stream.waiting) {
+		return localize('basehalf.world.run.streamRanOut', "{0}: {1} of {2} lines sent\nno answer to: {3}", file, stream.sent, stream.lines, stream.waiting.text);
+	}
+	return stream.waiting
+		? localize('basehalf.world.run.streamWaits', "{0}: {1} of {2} lines sent\nwaiting for ok: {3}", file, stream.sent, stream.lines, stream.waiting.text)
+		: localize('basehalf.world.run.streamSent', "{0}: {1} of {2} lines", file, stream.sent, stream.lines);
 }
 
 /** The lamps of a world, by the light of a board each shows, as `pcb.D3`: the objects that `lights` names, in the order of the file (docs/specs/world-running.md, "Lights"). */

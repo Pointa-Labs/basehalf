@@ -339,17 +339,27 @@ export interface IBaseHalfWorldWrittenPlacement {
 /**
  * A trail (docs/specs/world-running.md, "Trails"): the path that a point of
  * an object leaves while a joint moves forward, or while a condition of the
- * joints holds; with where the object stands as its file writes it.
+ * joints holds; with where the object stands as its file writes it, and the
+ * object it is made on, if any (D190).
  */
 export interface IBaseHalfWorldTrail extends IBaseHalfWorldRunEntry {
+	/** Its name of its own, by which the report and the view say it, or nothing where it is named by its object (D190). */
+	readonly name?: string;
 	readonly object: string;
 	/** The point, in the object's own coordinates: those its placement moves. */
 	readonly point: BaseHalfWorldVec3;
 	/** While what it is made: a joint of the file that moves forward, or a condition of the joints that holds, as the file writes it. */
 	readonly while: { readonly is: 'joint'; readonly joint: string } | { readonly is: 'condition'; readonly condition: string };
 	readonly placement: IBaseHalfWorldWrittenPlacement;
+	/** The object the trail is made on, in whose own coordinates its path is, with where it stands as the file writes it; nothing for a trail in the world's coordinates (D190). */
+	readonly on?: { readonly object: string; readonly placement: IBaseHalfWorldWrittenPlacement };
 	/** The colour the world view draws it in, `#rrggbb` in lower case, or nothing for its object's (D189). */
 	readonly color?: string;
+}
+
+/** The name of a trail, by which the report and the view say it: its own, or its object's (D190). */
+export function baseHalfWorldTrailName(trail: Pick<IBaseHalfWorldTrail, 'name' | 'object'>): string {
+	return trail.name ?? trail.object;
 }
 
 /** A light of the world (docs/specs/world-running.md, "Lights"): an object of the world, a lamp, that is lit while a light of a board is. */

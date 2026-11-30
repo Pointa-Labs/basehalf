@@ -11,9 +11,11 @@ import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/bas
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST } from '../../basehalfBoards/common/basehalfBoardRatings.js';
 import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST } from '../../basehalfBoards/common/basehalfBoardRun.js';
 import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles } from '../../basehalfBoards/common/basehalfBoardRunFiles.js';
+import { readBaseHalfBoardSerialEntry } from '../../basehalfBoards/common/basehalfBoardSerialHost.js';
 import { BaseHalfWorldRunError, IBaseHalfWorldRunBoard, runBaseHalfWorld } from '../../basehalfBoards/common/basehalfWorldRun.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../basehalfBoards/common/basehalfWorldRunBoards.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
+import { baseHalfBoardSecondStream, readBaseHalfBoardSerialSends } from '../../basehalfBoards/node/basehalfBoardSerialFiles.js';
 import { baseHalfWorldUsedPath } from '../common/basehalfWorldFiles.js';
 import { isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
@@ -64,20 +66,18 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	if (!Array.isArray(press) || !press.every(pressed)) {
 		throw new Refused('"press" is a list of presses, each with the part, a board\'s button as "pcb.SW1" or a control\'s object, when, and for how long, in seconds: [{"part": "startButton", "at": 0.5, "for": 0.1}].');
 	}
-	const serial = fields['serial'] ?? [];
-	const sends = (one: unknown): one is { board?: string; at: number; text: string } => typeof one === 'object' && one !== null
-		&& ((one as { board?: unknown }).board === undefined || typeof (one as { board?: unknown }).board === 'string')
-		&& typeof (one as { at?: unknown }).at === 'number' && (one as { at: number }).at >= 0
-		&& typeof (one as { text?: unknown }).text === 'string' && (one as { text: string }).text.length > 0;
-	if (!Array.isArray(serial) || !serial.every(sends)) {
+	// Each text of "serial": a text at a time, or a file or lines a line at a time after each answer, at a port by its pin (D190).
+	const serialField = fields['serial'] ?? [];
+	if (!Array.isArray(serialField)) {
 		throw new Refused('"serial" is a list of texts sent to a board\'s serial input, each with the board\'s object, when, in seconds, and the text: [{"board": "pcb", "at": 0.2, "text": "go\\n"}].');
 	}
-	for (const one of serial) {
-		const wide = [...one.text].find(letter => letter.charCodeAt(0) > 0xff || letter.length > 1);
-		if (wide !== undefined) {
-			throw new Refused(`"serial" sends each character as one byte, by its code, and "${wide}" in ${JSON.stringify(one.text)} has a code above 255.`);
+	const serial = serialField.map(one => {
+		const read = readBaseHalfBoardSerialEntry(one, true);
+		if (!read.entry) {
+			throw new Refused(read.problem);
 		}
-	}
+		return read.entry;
+	});
 	let set: Map<string, number> | undefined;
 	const setField = fields['set'];
 	if (setField !== undefined) {
@@ -194,17 +194,33 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 			throw new Refused(`"${one.part}" is neither a control of the world nor a button of a board it holds, written as "pcb.SW1"${controls.length > 0 ? `; the controls are ${controls.join(', ')}` : ''}.`);
 		}
 	}
-	// Text goes to a board whose chip has a serial port: the board named, or the one board that has one.
+	// Text goes to a board whose chip has a serial port: the board named, or the one board that has one; at the port whose
+	// receiving pin it names, or at the chip's first.
 	const talking = boards.filter(board => board.circuit.parts.some(part => part.model.is === 'chip' && BASEHALF_BOARD_CHIP_PINS[part.model.chip].serial));
-	const sent = serial.map(one => {
+	const receivingOf = (object: string) => boards.find(each => each.object === object)?.circuit.parts.flatMap(part => part.model.is === 'chip' ? (BASEHALF_BOARD_CHIP_PINS[part.model.chip].serial ?? []).map(port => `${part.name}.${port.in}`) : []) ?? [];
+	const named = serial.map(one => {
 		const board = one.board ?? (talking.length === 1 ? talking[0].object : undefined);
 		if (board === undefined || !talking.some(each => each.object === board)) {
 			throw new Refused(one.board === undefined
 				? `"serial" names no "board", and ${talking.length === 0 ? 'no board of the world has' : 'more than one board of the world has'} a microcontroller with a serial port${talking.length > 1 ? `: ${talking.map(each => `"${each.object}"`).join(', ')}` : ''}.`
 				: `"serial" sends text to "${one.board}", which is ${boards.some(each => each.object === one.board) ? 'a board without a microcontroller with a serial port' : 'no board of the world'}${talking.length > 0 ? `; ${talking.map(each => `"${each.object}"`).join(', ')} ${talking.length === 1 ? 'has' : 'have'} one` : ''}.`);
 		}
-		return { board, at: one.at, text: one.text };
+		const receiving = receivingOf(board);
+		if (one.pin !== undefined && !receiving.includes(one.pin)) {
+			throw new Refused(`"serial" sends text to "${one.pin}" of "${board}", which is no receiving pin of a serial port of its microcontroller: it receives on ${receiving.join(', ')}.`);
+		}
+		return { ...one, board };
 	});
+	// A file is read from the folder the command runs in, as "firmware" is (D190).
+	const read = await readBaseHalfBoardSerialSends(named, path);
+	if (!read.sends) {
+		throw new Refused(read.problem);
+	}
+	const second = baseHalfBoardSecondStream(read.sends, send => `${send.pin ?? receivingOf(send.board!)[0]} of "${send.board}"`);
+	if (second !== undefined) {
+		throw new Refused(second);
+	}
+	const sent = read.sends.map(send => ({ ...send, board: send.board!, ...send.pin !== undefined ? { pin: send.pin.slice(send.pin.indexOf('.') + 1) } : {} }));
 	const report = runBaseHalfWorld(world, boards, engine.chip, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent }, { ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST });
 	return { exitCode: report.ok ? 0 : 1, output: report };
 }

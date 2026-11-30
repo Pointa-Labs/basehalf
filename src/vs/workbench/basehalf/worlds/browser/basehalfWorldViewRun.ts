@@ -11,20 +11,22 @@ import { Codicon } from '../../../../base/common/codicons.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { dirname, isEqual, resolvePath } from '../../../../base/common/resources.js';
+import { basename, dirname, isEqual, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { readBaseHalfBoardFirmware } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
-import { IBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { BASEHALF_BOARD_SERIAL_FILE_MOST, baseHalfBoardSerialLines, baseHalfBoardWideCharacter } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
+import { IBaseHalfWorld, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { baseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { BaseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
-import { BASEHALF_WORLD_TRAIL_KEPT_MOST } from '../../../../platform/basehalfWorlds/common/basehalfWorldTrails.js';
+import { BASEHALF_WORLD_TRAIL_KEPT_MOST, baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from '../../../../platform/basehalfWorlds/common/basehalfWorldTrails.js';
 import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
+import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileOperationResult, toFileOperationResult } from '../../../../platform/files/common/files.js';
 import { addBaseHalfBoardSerial, baseHalfBoardRunTimeText, baseHalfBoardSerialShown, IBaseHalfBoardSerialLine } from '../common/basehalfRunText.js';
-import { IBaseHalfWorldRunBodyData, IBaseHalfWorldRunBoardData, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFindingData, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunNumber, IBaseHalfWorldRunStartedData } from '../common/basehalfWorldRunData.js';
+import { IBaseHalfWorldRunBodyData, IBaseHalfWorldRunBoardData, IBaseHalfWorldRunBoardFiles, IBaseHalfWorldRunFindingData, IBaseHalfWorldRunFrameData, IBaseHalfWorldRunNumber, IBaseHalfWorldRunStartedData, IBaseHalfWorldRunStreamData } from '../common/basehalfWorldRunData.js';
 import { IBaseHalfWorldRun, IBaseHalfWorldRunService } from '../common/basehalfWorldRunService.js';
 import {
 	baseHalfWorldBodilessLightsLine,
@@ -43,6 +45,7 @@ import {
 	baseHalfWorldSendProblem,
 	baseHalfWorldSerialLabel,
 	baseHalfWorldSerialPorts,
+	baseHalfWorldStreamLine,
 	baseHalfWorldTrailColor,
 	baseHalfWorldUnmeasuredHeatLine,
 	IBaseHalfWorldRunnableBoard,
@@ -50,7 +53,7 @@ import {
 } from '../common/basehalfWorldRunState.js';
 import { BaseHalfWorldDrawnTrail } from '../common/basehalfWorldRunTrails.js';
 import { IBaseHalfWorldFileRead } from '../common/basehalfWorldUsedFiles.js';
-import { applyBaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
+import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
 import { baseHalfWorldPointInView, IBaseHalfWorldLook, IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
 import type { BaseHalfWorldView } from './basehalfWorldView.js';
 import { IBaseHalfWorldViewGrab } from './basehalfWorldViewGestures.js';
@@ -79,16 +82,22 @@ export interface IBaseHalfWorldRunLine {
 	readonly quiet?: boolean;
 }
 
-/** The entry of a serial port of a board in the strip: its label, its text, and the field that sends to it. */
+/** The entry of a serial port of a board in the strip: its label, its text, the field that sends to it, and the button that sends it a file a line at a time (D190). */
 interface IPortEntry {
 	readonly board: string;
-	/** The pin it sends on as the run names it, `U1.PD1`, and the chip's own name of the pin its receiver reads, `PD0`. */
+	/** The pin it sends on as the run names it, `U1.PD1`, and the chip's own name of the pin its receiver reads, `PD0`; its receiving pin as the run names it, `U1.PD0`. */
 	readonly out: string;
 	readonly in: string;
+	readonly receiving: string;
 	readonly element: HTMLElement;
 	readonly label: HTMLElement;
 	readonly text: HTMLElement;
+	/** The row of the field and the button, while the world runs. */
+	readonly sending: HTMLElement;
 	readonly field: HTMLInputElement;
+	readonly file: HTMLButtonElement;
+	/** What was sent of a file, under the field (D190). */
+	readonly status: HTMLElement;
 	readonly problem: HTMLElement;
 	readonly store: DisposableStore;
 	baud: number | undefined;
@@ -97,6 +106,8 @@ interface IPortEntry {
 	/** Which of the lines sent before the arrow keys have put in the field, from the newest, and what was typed before. */
 	recalled: number;
 	typed: string;
+	/** The file sent to it a line at a time in this run, by its name, with where its sending stands as the worker last told it (D190). */
+	sent: { readonly file: string; stream: IBaseHalfWorldRunStreamData | undefined } | undefined;
 }
 
 /**
@@ -140,9 +151,10 @@ export class BaseHalfWorldViewRun extends Disposable {
 	private air = BASEHALF_BOARD_AMBIENT;
 	/** How far each object that shows a body is drawn toward the colour of heat now, as the scene was told it. */
 	private heatsShown = '';
-	/** The trails drawn, by their objects, with the colour of each (D189): they stay after Stop, and go with Escape, a Reset of a joint a drive moves, and an error of the file. */
+	/** The trails drawn, by their names, with the colour of each (D189) and the object each is made on (D190): they stay after Stop, and go with Escape, a Reset of a joint a drive moves, and an error of the file. */
 	private readonly trails = new Map<string, BaseHalfWorldDrawnTrail>();
 	private readonly trailColors = new Map<string, BaseHalfWorldColor>();
+	private readonly trailOn = new Map<string, IBaseHalfWorldTrail['on']>();
 	/** The boards of the run as it began, the lights that are lit by board and part, and the control the pointer holds. */
 	private boards: readonly IBaseHalfWorldRunBoardData[] = [];
 	readonly lights = new Map<string, Map<string, number>>();
@@ -171,7 +183,13 @@ export class BaseHalfWorldViewRun extends Disposable {
 	readonly serialBox: HTMLElement;
 	private readonly ports: IPortEntry[] = [];
 
-	constructor(private readonly view: BaseHalfWorldView, head: HTMLElement, strip: HTMLElement, @IBaseHalfWorldRunService private readonly runService: IBaseHalfWorldRunService) {
+	constructor(
+		private readonly view: BaseHalfWorldView,
+		head: HTMLElement,
+		strip: HTMLElement,
+		@IBaseHalfWorldRunService private readonly runService: IBaseHalfWorldRunService,
+		@IFileDialogService private readonly fileDialogService: IFileDialogService
+	) {
 		super();
 		// The numbers of the run stand at the top of the panel, while the world runs.
 		this.panel = $('.basehalf-world-view-panel-part.basehalf-world-view-run-numbers.hidden');
@@ -250,6 +268,14 @@ export class BaseHalfWorldViewRun extends Disposable {
 		for (const trail of this.trails.values()) {
 			trail.settle();
 		}
+		// A file that was being sent goes no further: its line says where it stopped (D190).
+		for (const port of this.ports) {
+			const stream = port.sent?.stream;
+			if (port.sent && stream && !stream.ended) {
+				port.sent.stream = { ...stream, ended: 'stopped' };
+				this.showSent(port);
+			}
+		}
 		this.dropRun();
 		this.follow([]);
 		this.fileChanged.cancel();
@@ -282,9 +308,11 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.controls = baseHalfWorldControls(world);
 		this.lamps = baseHalfWorldLamps(world);
 		this.heats = baseHalfWorldHeats(world);
-		// A trail keeps its colour while it is drawn, also where the file no longer has it.
+		// A trail keeps its colour while it is drawn, also where the file no longer has it; each by its name, with the object it is made on (D190).
 		for (const trail of world.trails ?? []) {
-			this.trailColors.set(trail.object, baseHalfWorldTrailColor(world, trail.object));
+			const name = baseHalfWorldTrailName(trail);
+			this.trailColors.set(name, baseHalfWorldTrailColor(world, name));
+			this.trailOn.set(name, trail.on);
 		}
 		this.lightPlaces.clear();
 		this.showTrails();
@@ -597,11 +625,23 @@ export class BaseHalfWorldViewRun extends Disposable {
 			this.numbers = this.numbers.map(number => frame.numbers.find(each => each.of === number.of && each.kind === number.kind) ?? number);
 			this.showNumbers();
 		}
+		// What was sent of a file to a port, as the worker tells it (D190).
+		for (const stream of frame.streams ?? []) {
+			const port = this.ports.find(entry => entry.board === stream.board && entry.receiving === stream.pin);
+			if (port?.sent) {
+				const ended = !port.sent.stream?.ended && stream.ended === 'answered';
+				port.sent.stream = stream;
+				this.showSent(port);
+				if (ended) {
+					status(port.status.textContent ?? '');
+				}
+			}
+		}
 		// What each trail grew by is added to what it has, and nothing told before is drawn anew.
 		const grown = Object.entries(frame.trails);
 		let filled = false;
-		for (const [object, trail] of grown) {
-			const drawn = this.trailOf(object);
+		for (const [name, trail] of grown) {
+			const drawn = this.trailOf(name);
 			const full = drawn.kept >= BASEHALF_WORLD_TRAIL_KEPT_MOST;
 			drawn.grow(trail.kept, trail.open);
 			filled ||= !full && drawn.kept >= BASEHALF_WORLD_TRAIL_KEPT_MOST;
@@ -650,9 +690,9 @@ export class BaseHalfWorldViewRun extends Disposable {
 			for (const object of this.view.joints.remade) {
 				lines.push({ text: baseHalfWorldPlacedLine(object), object, quiet: true });
 			}
-			for (const [object, trail] of this.trails) {
+			for (const [name, trail] of this.trails) {
 				if (trail.kept >= BASEHALF_WORLD_TRAIL_KEPT_MOST) {
-					lines.push({ text: baseHalfWorldFullTrailLine(object, BASEHALF_WORLD_TRAIL_KEPT_MOST), object, quiet: true });
+					lines.push({ text: baseHalfWorldFullTrailLine(name, BASEHALF_WORLD_TRAIL_KEPT_MOST), quiet: true });
 				}
 			}
 			// An object that shows a body without `most` has nothing to draw its heat against (D189).
@@ -701,27 +741,49 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.view.requestDraw();
 	}
 
-	/** The trail of an object, made where there is none. */
-	private trailOf(object: string): BaseHalfWorldDrawnTrail {
-		let trail = this.trails.get(object);
+	/** The trail of a name, made where there is none. */
+	private trailOf(name: string): BaseHalfWorldDrawnTrail {
+		let trail = this.trails.get(name);
 		if (!trail) {
 			trail = new BaseHalfWorldDrawnTrail();
-			this.trails.set(object, trail);
+			this.trails.set(name, trail);
 		}
 		return trail;
 	}
 
+	/**
+	 * Where a trail made on an object is drawn (D190): through that object's
+	 * placement at the values the joints stand at in the view, so that it moves
+	 * with the object; nothing for a trail in the world's coordinates.
+	 */
+	private placeOf(name: string): BaseHalfWorldMatrix | undefined {
+		const on = this.trailOn.get(name);
+		const world = this.world;
+		if (!on || !world) {
+			return undefined;
+		}
+		try {
+			return baseHalfWorldWrittenPlaceMatrix(on.placement, baseHalfWorldValueAt(world, this.view.joints.values.movedValues()));
+		} catch {
+			// Values with which the placement cannot be worked out leave the trail where the file has the object.
+			return baseHalfWorldWrittenPlaceMatrix(on.placement, baseHalfWorldValueAt(world, new Map()));
+		}
+	}
+
 	/** The trails as the scene draws them, which takes again only what changed of each, and what a check of the window reads of them. */
 	private showTrails(): void {
-		// Each trail in the colour the build that named it gave it.
-		this.view.scene?.setTrails([...this.trails].map(([object, trail]) => ({ points: trail.points, count: trail.count, changed: trail.changed, color: this.trailColors.get(object) ?? baseHalfWorldColor(undefined) })));
+		// Each trail in the colour the build that named it gave it, and one made on an object where that object stands (D190).
+		this.view.scene?.setTrails([...this.trails].map(([name, trail]) => {
+			const place = this.placeOf(name);
+			return { points: trail.points, count: trail.count, changed: trail.changed, color: this.trailColors.get(name) ?? baseHalfWorldColor(undefined), ...place ? { place } : {} };
+		}));
 		for (const trail of this.trails.values()) {
 			trail.taken();
 		}
 		const round = (value: number) => Math.round(value * 1000) / 1000;
-		const told = [...this.trails].flatMap(([object, trail]) => {
+		const told = [...this.trails].flatMap(([name, trail]) => {
 			const box = trail.box;
-			return box ? [`${object} ${trail.count} ${trail.polylines} ${box.min.map(round).join(',')} ${box.max.map(round).join(',')}`] : [];
+			return box ? [`${name} ${trail.count} ${trail.polylines} ${box.min.map(round).join(',')} ${box.max.map(round).join(',')}`] : [];
 		});
 		if (told.length > 0) {
 			this.view.root.setAttribute('data-world-trails', told.join(' '));
@@ -731,9 +793,27 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.view.requestDraw();
 	}
 
-	/** The boxes of the trails drawn, which the eye stands beyond, as it stands beyond the bodies. */
+	/** The pose of the joints changed: a trail made on an object moves with it (D190). */
+	posed(): void {
+		if ([...this.trails.keys()].some(name => this.trailOn.get(name))) {
+			this.showTrails();
+		}
+	}
+
+	/** The boxes of the trails drawn where they are drawn, which the eye stands beyond, as it stands beyond the bodies. */
 	get trailBoxes(): readonly { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }[] {
-		return [...this.trails.values()].flatMap(trail => trail.box ? [trail.box] : []);
+		return [...this.trails].flatMap(([name, trail]) => {
+			const box = trail.box;
+			const place = box && this.placeOf(name);
+			if (!box || !place) {
+				return box ? [box] : [];
+			}
+			// The box of the eight corners where the placement puts them.
+			const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(corner => applyBaseHalfWorldMatrix(place, [corner & 1 ? box.max[0] : box.min[0], corner & 2 ? box.max[1] : box.min[1], corner & 4 ? box.max[2] : box.min[2]]));
+			const min = [0, 1, 2].map(axis => Math.min(...corners.map(point => point[axis]))) as [number, number, number];
+			const max = [0, 1, 2].map(axis => Math.max(...corners.map(point => point[axis]))) as [number, number, number];
+			return [{ min, max }];
+		});
 	}
 
 	/** The trails go: the world is put back as the file has it. Answers whether one was drawn. */
@@ -955,17 +1035,26 @@ export class BaseHalfWorldViewRun extends Disposable {
 		const label = append(element, $('.basehalf-world-view-serial-label'));
 		const text = append(element, $('pre.basehalf-world-view-serial-text.hidden'));
 		text.tabIndex = 0;
-		const field = append(element, $<HTMLInputElement>('input.basehalf-world-view-serial-field'));
+		// The field, and beside it the button that sends a file a line at a time (D190).
+		const sending = append(element, $('.basehalf-world-view-serial-send'));
+		const field = append(sending, $<HTMLInputElement>('input.basehalf-world-view-serial-field'));
 		field.type = 'text';
 		field.spellcheck = false;
 		field.autocomplete = 'off';
 		field.placeholder = localize('basehalf.world.run.sendTo', "Send to {0}.{1}", chip, port.in);
 		field.setAttribute('aria-label', localize('basehalf.world.run.sendToBoard', "Send text to {0} at {1}.{2}", board, chip, port.in));
 		field.setAttribute('data-testid', 'world-serial-field');
+		const file = append(sending, $<HTMLButtonElement>('button.basehalf-world-view-serial-file'));
+		file.type = 'button';
+		file.setAttribute('data-testid', 'world-serial-file');
+		const status = append(element, $('.basehalf-world-view-serial-status.hidden'));
+		status.setAttribute('data-testid', 'world-serial-status');
 		const problem = append(element, $('.basehalf-world-view-serial-problem.hidden'));
 		problem.setAttribute('role', 'alert');
-		const entry: IPortEntry = { board, out, in: port.in, element, label, text, field, problem, store, baud: undefined, kept: '', recalled: -1, typed: '' };
+		const entry: IPortEntry = { board, out, in: port.in, receiving: `${chip}.${port.in}`, element, label, text, sending, field, file, status, problem, store, baud: undefined, kept: '', recalled: -1, typed: '', sent: undefined };
+		this.showFileButton(entry);
 		store.add(addDisposableListener(field, 'keydown', (event: KeyboardEvent) => this.onFieldKey(entry, event)));
+		store.add(addDisposableListener(file, 'click', () => void this.onFile(entry)));
 		store.add(addDisposableListener(field, 'input', () => {
 			entry.recalled = -1;
 			this.setProblem(entry, undefined);
@@ -1010,15 +1099,99 @@ export class BaseHalfWorldViewRun extends Disposable {
 				// The field goes with the run: the world takes the keyboard.
 				this.view.focus();
 			}
+			// The field and its button go with the run; what was sent of a file stays (D190).
+			entry.sending.classList.toggle('hidden', !sending);
 			entry.field.classList.toggle('hidden', !sending);
 			if (!sending) {
 				this.setProblem(entry, undefined);
 			}
+			this.showFileButton(entry);
 			// A port that has neither text nor a field shows nothing.
-			entry.element.classList.toggle('hidden', !sending && entry.text.classList.contains('hidden'));
+			entry.element.classList.toggle('hidden', !sending && entry.text.classList.contains('hidden') && entry.status.classList.contains('hidden'));
 		}
 		this.serialBox.classList.toggle('hidden', !this.ports.some(entry => !entry.element.classList.contains('hidden')));
 		this.view.showStrip();
+	}
+
+	/** The button beside a port's field: it sends a file, or stops the file that is being sent (D190). */
+	private showFileButton(entry: IPortEntry): void {
+		const going = !!entry.sent?.stream && !entry.sent.stream.ended || (!!entry.sent && !entry.sent.stream);
+		const label = going ? localize('basehalf.world.run.stopSending', "Stop Sending") : localize('basehalf.world.run.sendFile', "Send File\u2026");
+		if (entry.file.textContent !== label) {
+			entry.file.textContent = label;
+			entry.file.setAttribute('aria-label', going
+				? localize('basehalf.world.run.stopSendingTo', "Stop sending the file to {0} at {1}", entry.board, entry.receiving)
+				: localize('basehalf.world.run.sendFileTo', "Send a file to {0} at {1}, a line after each ok", entry.board, entry.receiving));
+		}
+		entry.file.classList.toggle('going', going);
+	}
+
+	/** What was sent of a file to a port, on the line under its field (D190). */
+	private showSent(entry: IPortEntry): void {
+		const sent = entry.sent;
+		const line = sent ? baseHalfWorldStreamLine(sent.file, sent.stream ?? { sent: 0, lines: 0 }) : '';
+		if (entry.status.textContent !== line) {
+			entry.status.textContent = line;
+		}
+		entry.status.classList.toggle('hidden', line === '');
+		entry.element.classList.toggle('quiet', entry.text.classList.contains('hidden') && line === '');
+		this.showFileButton(entry);
+	}
+
+	/**
+	 * The button beside a port's field (docs/specs/world-running.md, "A file
+	 * sent to a port", D190): while a file is being sent it stops it; else it
+	 * opens the dialog of files at the world's folder, reads the file picked,
+	 * and sends its lines to the port one at a time, each after the board
+	 * answers with a line that begins with `ok`. A file that cannot be sent is
+	 * said under the field, and nothing of it goes.
+	 */
+	private async onFile(entry: IPortEntry): Promise<void> {
+		const run = this.run;
+		if (this.state !== 'running' || !run) {
+			return;
+		}
+		this.view.host.noteUserInteraction();
+		const stream = entry.sent?.stream;
+		if (entry.sent && (!stream || !stream.ended)) {
+			run.stopStream(entry.board, entry.in);
+			return;
+		}
+		const resource = this.view.resource;
+		const picked = await this.fileDialogService.showOpenDialog({
+			canSelectFiles: true, canSelectFolders: false, canSelectMany: false,
+			title: localize('basehalf.world.run.sendFileTitle', "Send a File to {0} at {1}", entry.board, entry.receiving),
+			openLabel: localize('basehalf.world.run.sendFileOpen', "Send"),
+			...resource ? { defaultUri: dirname(resource) } : {}
+		});
+		const uri = picked?.[0];
+		if (!uri || this.run !== run || this.state !== 'running') {
+			return;
+		}
+		let text: string;
+		try {
+			text = (await this.view.fileService.readFile(uri, { limits: { size: BASEHALF_BOARD_SERIAL_FILE_MOST } })).value.toString();
+		} catch (error) {
+			if (this.run === run) {
+				this.setProblem(entry, toFileOperationResult(error) === FileOperationResult.FILE_TOO_LARGE
+					? localize('basehalf.world.run.fileLarge', "{0} has more than the 16 MiB that is sent to a port.", basename(uri))
+					: localize('basehalf.world.run.fileUnread', "{0} cannot be read: {1}", basename(uri), getErrorMessage(error)));
+			}
+			return;
+		}
+		if (this.run !== run || this.state !== 'running') {
+			return;
+		}
+		const wide = baseHalfBoardWideCharacter(text);
+		if (wide !== undefined) {
+			this.setProblem(entry, localize('basehalf.world.run.fileWide', "Each character is sent as one byte, and \"{0}\" in {1} has a code above 255.", wide, basename(uri)));
+			return;
+		}
+		this.setProblem(entry, undefined);
+		const lines = baseHalfBoardSerialLines(text);
+		run.stream(entry.board, entry.in, lines, 'ok', basename(uri));
+		entry.sent = { file: basename(uri), stream: { board: entry.board, pin: entry.receiving, sent: 0, lines: lines.length } };
+		this.showSent(entry);
 	}
 
 	private setProblem(entry: IPortEntry, problem: string | undefined): void {

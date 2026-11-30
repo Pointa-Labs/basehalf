@@ -9,12 +9,13 @@ import { URI } from '../../../../../base/common/uri.js';
 import { parse as parseYaml } from '../../../../../base/common/yaml.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { readBaseHalfBoard } from '../../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
+import { readBaseHalfBoardSerialEntry } from '../../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { writeBaseHalfNoteBlock } from '../../../markdown/common/basehalfNoteWriter.js';
 import { BASEHALF_AGENT_BOARD_EXAMPLE, BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION } from '../../common/basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from '../../common/basehalfAgentLaunchInstructions.js';
-import { BASEHALF_AGENT_HEAT_BODIES, BASEHALF_AGENT_HEAT_FAN, BASEHALF_AGENT_HEAT_HEATER, BASEHALF_AGENT_HEAT_THERMISTOR, BASEHALF_AGENT_HEATS, BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION, BASEHALF_AGENT_TRAIL, BASEHALF_AGENT_TRAIL_COLOR } from '../../common/basehalfAgentRunningWorldSection.js';
+import { BASEHALF_AGENT_HEAT_BODIES, BASEHALF_AGENT_HEAT_FAN, BASEHALF_AGENT_HEAT_HEATER, BASEHALF_AGENT_HEAT_THERMISTOR, BASEHALF_AGENT_HEATS, BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION, BASEHALF_AGENT_SERIAL_FILE, BASEHALF_AGENT_TRAIL, BASEHALF_AGENT_TRAIL_COLOR, BASEHALF_AGENT_TRAIL_ON } from '../../common/basehalfAgentRunningWorldSection.js';
 import {
 	BASEHALF_AGENT_COMMENTS_SECTION,
 	BASEHALF_AGENT_HARDWARE_SECTION,
@@ -620,7 +621,7 @@ suite('BaseHalfAgentSkill', () => {
 				'"capacity"', '"loss"', '`most`', '`start`', 'start a bed warm', 'None has a figure of its own', 'T∞ + (T0 − T∞)', 'reaches 200 °C in 69 s',
 				'"is": "heater"', '3.6 ohms', 'give the MOSFET its own `amps`', '`over rating`', '"is": "thermistor"', '"beta": 3950', '"table"', '4.7 kΩ', '978 of 1024', 'Without `body` it reads the air',
 				'`cools`', 'in proportion to its speed', '`heat`', '`samples`', '`joules`', '`too hot`', 'is your firmware\'s',
-				'"trails"', '"while": "e"', '"while": "pen <= 0"', 'a move back (a retraction) ends a stretch', '`layers`', '`path`', '`within`',
+				'"trails"', '"while": "e"', '"while": "pen <= 0"', 'so does a move back (a retraction)', '`layers`', '`path`', '`within`',
 				'"heats": [{ "object": "hotend", "body": "pcb.hotend" }]', 'toward an orange red as the body heats', 'all of it at the body\'s `most`', '"color": "#ff8c1a"', 'the filament\'s or the ink\'s',
 				'600 at most', 'heat between two bodies', 'what a trail lays'
 			].filter(word => !section.includes(word))
@@ -678,6 +679,40 @@ suite('BaseHalfAgentSkill', () => {
 			untoldOfBoards: [],
 			untoldOfBoardRuns: [],
 			untoldOfWorldRuns: []
+		});
+	});
+
+	test('tells agents of a trail made on an object, several trails of one object, a feed of any speed, layers that keep their length, lines sent a line at a time, a MOSFET\'s notes, and an export that makes its folder, with fragments the readers read (world running and board running, D190)', () => {
+		const world = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
+		const board = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		const worlds = BASEHALF_AGENT_WORLDS_SECTION.join('\n');
+		const printer = readBaseHalfWorld(`{ "world": 1, "parameters": { "e": 0, "y": 0 }, "objects": [{ "name": "nozzle", "steps": [{ "name": "tip", "do": "box", "from": [0, 0, 0], "to": [1, 1, 1] }] },
+			{ "name": "bed", "at": [0, "y", 0], "steps": [{ "name": "plate", "do": "box", "from": [0, 0, -3], "to": [200, 200, 0] }] }], ${BASEHALF_AGENT_TRAIL_ON} }`);
+		const sent = readBaseHalfBoardSerialEntry((JSON.parse(`{ ${BASEHALF_AGENT_SERIAL_FILE} }`) as { serial: unknown[] }).serial[0], true);
+		assert.deepStrictEqual({
+			printerErrors: printer.errors,
+			trails: printer.world?.trails?.map(trail => [trail.name, trail.object, trail.on?.object]),
+			sent: sent.entry,
+			untoldOfWorldRuns: [
+				// A trail made on an object, several of one object, a feed of any speed, where a stretch begins and ends, and a layer's length.
+				'`on` another object', 'the part it prints is the nozzle\'s way on the bed', '"on": "bed"', 'An object may make several trails', 'give a `name` to all but one', 'however slow the feed is',
+				'no longer than twice the way between the two before or the two after', 'a travel of the point while the feed stands', 'part of a step\'s way inside it', 'a layer keeps all of its length', 'with its `object` where it has a name of its own and `on` where it is made on an object',
+				// Lines sent a line at a time, in the view and in the command, a MOSFET's notes, and the finding of an answer that did not come.
+				'Send File…', 'each after the board answers with a line that begins with `ok`', 'a trail made on an object moves with it', '"pin": "U1.PJ0"', '"file": "job.gcode", "after": "ok", "wait": 300', '"lines": ["G28", "G1 Z5"]',
+				'a buffer of 64 bytes', 'a gate whose pin the firmware never made an output', 'A pin your firmware drives low the whole run says nothing', '`no answer`', '`streamed`'
+			].filter(word => !world.includes(word)),
+			untoldOfBoardRuns: [
+				'Send a job as a host does', '"file": "job.gcode", "after": "ok", "wait": 300', '`text` with `after`', 'A line of nothing but spaces is not sent', 'the lines after it are not sent and the run finds `no answer`',
+				'as a heat-up of minutes does', 'the 64 bytes of the Arduino core\'s `Serial`', '`streamed`', '`unsent`', '`answered`', '`ranOut`', '`waiting`', 'Without `after`, `lines` and `file` are sent at once as one text', '`no answer` (a line sent a line at a time'
+			].filter(word => !board.includes(word)),
+			untoldOfWorlds: ['they make the folder of `out` where it is not there', 'has `"ok": false` and `"written": null`'].filter(word => !worlds.includes(word))
+		}, {
+			printerErrors: undefined,
+			trails: [['print', 'nozzle', 'bed'], [undefined, 'nozzle', undefined]],
+			sent: { at: 0.05, board: 'pcb', after: 'ok', wait: 300, is: 'file', file: 'job.gcode' },
+			untoldOfWorldRuns: [],
+			untoldOfBoardRuns: [],
+			untoldOfWorlds: []
 		});
 	});
 

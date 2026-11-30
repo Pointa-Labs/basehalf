@@ -5,7 +5,7 @@
 
 import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
-import { isAbsolute, resolve } from '../../../base/common/path.js';
+import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { baseHalfBoardFootprintFileNames } from '../../basehalfBoards/common/basehalfBoardKicadFootprint.js';
 import { readBaseHalfBoardForWorld } from '../../basehalfBoards/common/basehalfBoardSolid.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
@@ -411,7 +411,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 			const meant = chosenNames(build, request.chosen);
 			const objects = build.objects.filter(object => meant.has(object.name) && object.body !== undefined);
 			if (objects.length === 0) {
-				return { exitCode: 1, output: { ...said(), written: null, error: 'No body was built, so nothing was written.' } };
+				return { exitCode: 1, output: { ...said(), ok: false, written: null, error: 'No body was built, so nothing was written.' } };
 			}
 			if (request.kind === 'picture') {
 				const bodies: IBaseHalfWorldPictureBody[] = [];
@@ -434,7 +434,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 					}
 				}
 				if (bodies.length === 0) {
-					return { exitCode: 1, output: { ...said(), written: null, error: 'The section takes every body away, so nothing was written.' } };
+					return { exitCode: 1, output: { ...said(), ok: false, written: null, error: 'The section takes every body away, so nothing was written.' } };
 				}
 				// The space two of the drawn objects share is drawn over the picture, through what hides it.
 				const marks = interferences.filter(pair => meant.has(pair.a) && meant.has(pair.b)).flatMap(pair => {
@@ -468,7 +468,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 					outlines.push({ name: object.name, pieces: joinBaseHalfWorldFlatCircles(pieces) });
 				}
 				if (outlines.length === 0) {
-					return { exitCode: 1, output: { ...said(), written: null, error: `The plane ${'xyz'[axis]} = ${at} meets no body, so nothing was written.` } };
+					return { exitCode: 1, output: { ...said(), ok: false, written: null, error: `The plane ${'xyz'[axis]} = ${at} meets no body, so nothing was written.` } };
 				}
 				bytes = Buffer.from(encodeBaseHalfWorldDxf(outlines), 'utf8');
 			} else if (request.out.toLowerCase().endsWith('.stl')) {
@@ -488,14 +488,16 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 				return { exitCode: 1, output: { ok: false, error: error.message } };
 			}
 			if (error instanceof BaseHalfWorldKernelError) {
-				return { exitCode: 1, output: { ...said(), written: null, error: `The engine could not ${request.kind === 'picture' ? 'cut the world open' : 'write the bodies'}: ${error.message}.` } };
+				return { exitCode: 1, output: { ...said(), ok: false, written: null, error: `The engine could not ${request.kind === 'picture' ? 'cut the world open' : 'write the bodies'}: ${error.message}.` } };
 			}
 			throw error;
 		}
 		try {
+			// The folder of the file is made where it is not there, as the board's picture and export make theirs (D190).
+			await fs.mkdir(dirname(path(request.out)), { recursive: true });
 			await fs.writeFile(path(request.out), bytes);
 		} catch (error) {
-			return { exitCode: 1, output: { ...said(), written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
+			return { exitCode: 1, output: { ...said(), ok: false, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.` } };
 		}
 		return { exitCode: ok ? 0 : 1, output: { ...said(), written: request.out } };
 	} finally {

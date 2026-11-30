@@ -3,7 +3,8 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfWorldVec2, BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorldWrittenPlacement } from './basehalfWorldFormat.js';
+import { evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
+import { BaseHalfWorldVec2, BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldWrittenPlacement } from './basehalfWorldFormat.js';
 import { placementOf, rigidOf } from './basehalfWorldPlacements.js';
 
 /**
@@ -31,6 +32,8 @@ const ON_THE_LINE = 1e-6;
 const LAYERS_MOST = 200;
 /** A layer is told by its height to a thousandth of the world's unit. */
 const HEIGHT = 1000;
+/** Two points of the way are at one height where their heights are this near, in the world's unit, the first of a part of the way at one height and every point of it: a millionth (D190). */
+const ONE_HEIGHT = 1e-6;
 
 /**
  * Where a placement written in a file puts a point, with each number worked
@@ -49,6 +52,64 @@ export function baseHalfWorldWrittenPlace(placement: IBaseHalfWorldWrittenPlacem
 	return point => places.reduce((at, place) => place(at), point);
 }
 
+/**
+ * A placement written in a file as a turn and a move, with each number
+ * worked out by `value`: twelve numbers by rows, each row of the turn
+ * followed by the move along its axis, so that a point `p` goes to `R p + t`.
+ * The world view draws a trail made on an object through it (D190).
+ */
+export function baseHalfWorldWrittenPlaceMatrix(placement: IBaseHalfWorldWrittenPlacement, value: (written: BaseHalfWorldWritten) => number): number[] {
+	const place = baseHalfWorldWrittenPlace(placement, value);
+	const origin = place([0, 0, 0]);
+	const axes = [place([1, 0, 0]), place([0, 1, 0]), place([0, 0, 1])];
+	return [0, 1, 2].flatMap(row => [axes[0][row] - origin[row], axes[1][row] - origin[row], axes[2][row] - origin[row], origin[row]]);
+}
+
+/**
+ * The number a placement writes, worked out with the joints at other values
+ * than the file gives them, as a view poses a world (D190): a joint at its
+ * value, a parameter written as an expression worked out again from them,
+ * and every other at the file's number.
+ */
+export function baseHalfWorldValueAt(world: Pick<IBaseHalfWorld, 'parameters' | 'expressions'>, values: ReadonlyMap<string, number>): (written: BaseHalfWorldWritten) => number {
+	const known = new Map<string, number>();
+	const lookup = (name: string): number | undefined => {
+		const value = values.get(name);
+		if (value !== undefined) {
+			return value;
+		}
+		const expression = world.expressions?.get(name);
+		if (expression === undefined) {
+			return world.parameters.get(name);
+		}
+		let worked = known.get(name);
+		if (worked === undefined) {
+			worked = evaluateBaseHalfWorldExpression(expression, lookup);
+			known.set(name, worked);
+		}
+		return worked;
+	};
+	return written => typeof written === 'number' ? written : evaluateBaseHalfWorldExpression(written, lookup);
+}
+
+/**
+ * Where a point of the world is in the own coordinates of an object that a
+ * placement written in a file puts, with each number worked out by `value`:
+ * the way back of {@link baseHalfWorldWrittenPlace}, a turn and a move, so
+ * that a trail made on an object follows it (D190).
+ */
+export function baseHalfWorldWrittenPlaceBack(placement: IBaseHalfWorldWrittenPlacement, value: (written: BaseHalfWorldWritten) => number): (point: BaseHalfWorldVec3) => BaseHalfWorldVec3 {
+	const place = baseHalfWorldWrittenPlace(placement, value);
+	// The placement is a turn and a move: where it takes the origin, and the three directions, give it whole.
+	const origin = place([0, 0, 0]);
+	const axes = [place([1, 0, 0]), place([0, 1, 0]), place([0, 0, 1])].map(axis => [axis[0] - origin[0], axis[1] - origin[1], axis[2] - origin[2]]);
+	// The turn back is the turn's transpose: each own coordinate is the way from the origin along its direction.
+	return point => {
+		const way = [point[0] - origin[0], point[1] - origin[1], point[2] - origin[2]];
+		return [0, 1, 2].map(axis => axes[axis][0] * way[0] + axes[axis][1] * way[1] + axes[axis][2] * way[2]) as [number, number, number];
+	};
+}
+
 /** A layer of a trail in its report: its height, the length of its pieces, and their box in `x` and `y`. */
 export interface IBaseHalfWorldRunTrailLayer {
 	readonly z: number;
@@ -58,6 +119,9 @@ export interface IBaseHalfWorldRunTrailLayer {
 
 /** What the report says of a trail (docs/specs/world-running.md, "The command for agents"). */
 export interface IBaseHalfWorldRunTrail {
+	/** Its object, for a trail with a name of its own; and the object it is made on, in whose coordinates every figure of it is (D190). */
+	readonly object?: string;
+	readonly on?: string;
 	readonly length: number;
 	/** Its least and its most corner, for a trail that was made. */
 	readonly box?: readonly [BaseHalfWorldVec3, BaseHalfWorldVec3];
@@ -109,17 +173,48 @@ function fromPiece(point: BaseHalfWorldVec3, a: BaseHalfWorldVec3, b: BaseHalfWo
 
 /**
  * The points of a polyline that are kept within a tolerance of it, by their
- * places: its two ends, and between them the point farthest from the line
- * of the two points kept on either side, where it is farther than the
- * tolerance, again and again (the rule of Douglas and Peucker).
+ * places: its two ends, the first and the last point of each part of it that
+ * stays at one height for more than the tolerance of its way (D190), and
+ * between them the point farthest from the line of the two points kept on
+ * either side, where it is farther than the tolerance, again and again (the
+ * rule of Douglas and Peucker). `carried` is the way at one height that the
+ * polyline's first point ends, of the points before it; with `open`, the
+ * polyline goes on after its last point, and the first point of the part at
+ * one height it ends with is kept, since that part may go on for longer.
+ * Answers the places, and the way at one height its last point ends.
  */
-function kept(points: readonly BaseHalfWorldVec3[], within: number): number[] {
-	if (points.length < 3) {
-		return points.map((_, index) => index);
+function keptAt(points: readonly BaseHalfWorldVec3[], within: number, carried = 0, open = false): { readonly places: number[]; readonly level: number } {
+	if (points.length === 0) {
+		return { places: [], level: 0 };
 	}
 	const keep = new Uint8Array(points.length);
 	keep[0] = keep[points.length - 1] = 1;
-	const pieces: [number, number][] = [[0, points.length - 1]];
+	// The parts of the way at one height: each from its first point, as near to it in height as a millionth. The last part
+	// ends at the last point, which is kept; its first is kept where it is long enough, or where it may go on after.
+	let first = 0, way = carried;
+	for (let index = 1; index < points.length; index++) {
+		const point = points[index];
+		if (Math.abs(point[2] - points[first][2]) <= ONE_HEIGHT) {
+			way += distance(points[index - 1], point);
+			continue;
+		}
+		if (way > within) {
+			keep[first] = keep[index - 1] = 1;
+		}
+		first = index;
+		way = 0;
+	}
+	if (way > within || (open && first > 0)) {
+		keep[first] = 1;
+	}
+	const pieces: [number, number][] = [];
+	let start = 0;
+	for (let index = 1; index < points.length; index++) {
+		if (keep[index]) {
+			pieces.push([start, index]);
+			start = index;
+		}
+	}
 	for (let piece = pieces.pop(); piece; piece = pieces.pop()) {
 		const [from, to] = piece;
 		let farthest = -1, far = within;
@@ -141,7 +236,17 @@ function kept(points: readonly BaseHalfWorldVec3[], within: number): number[] {
 			places.push(index);
 		}
 	});
-	return places;
+	return { places, level: way };
+}
+
+/** The points of a polyline kept within a tolerance of it, by their places, as {@link keptAt} keeps them. */
+function kept(points: readonly BaseHalfWorldVec3[], within: number): number[] {
+	return keptAt(points, within).places;
+}
+
+/** The points of a way kept within the tolerance of a path, as a path keeps a stretch: what a trail could take of the way, kept short while it waits to be taken (D190). */
+export function baseHalfWorldTrailKept(points: readonly BaseHalfWorldVec3[]): BaseHalfWorldVec3[] {
+	return kept(points, BASEHALF_WORLD_TRAIL_WITHIN).map(index => points[index]);
 }
 
 function thousandth(value: number): number {
@@ -171,6 +276,8 @@ export class BaseHalfWorldTrailPath {
 	private readonly polylines: BaseHalfWorldVec3[][] = [];
 	/** The points of the stretch being made since its last point that is kept, which is the first of them. */
 	private buffer: BaseHalfWorldVec3[] = [];
+	/** The way at one height that the first point of the buffer ends, of the points kept before it (D190). */
+	private level = 0;
 	private making = false;
 	private points = 0;
 	/** Whether a point was not kept for want of room. */
@@ -200,6 +307,7 @@ export class BaseHalfWorldTrailPath {
 		if (!this.making) {
 			this.making = true;
 			this.buffer = [point];
+			this.level = 0;
 			this.standingPlaces = undefined;
 			this.keep([], point, true);
 			return;
@@ -210,27 +318,34 @@ export class BaseHalfWorldTrailPath {
 		}
 		this.buffer.push(point);
 		if (this.buffer.length >= PIECE) {
-			this.flush();
+			this.flush(true);
 		}
 	}
 
 	/** The stretch being made ends where it last went. */
 	end(): void {
 		if (this.making) {
-			this.flush();
+			this.flush(false);
 			this.making = false;
 			this.buffer = [];
+			this.level = 0;
 			this.standingPlaces = undefined;
 		}
 	}
 
-	/** Keeps the points of the stretch so far that are within the tolerance of it, from the first, which is kept already. */
-	private flush(): void {
-		const places = kept(this.buffer, BASEHALF_WORLD_TRAIL_WITHIN);
+	/**
+	 * Keeps the points of the stretch so far that are within the tolerance of
+	 * it, from the first, which is kept already; `open` where the stretch goes
+	 * on after them, so that a part at one height that goes on keeps its first
+	 * point (D190).
+	 */
+	private flush(open: boolean): void {
+		const { places, level } = keptAt(this.buffer, BASEHALF_WORLD_TRAIL_WITHIN, this.level, open);
 		for (let index = 1; index < places.length; index++) {
 			this.keep(this.buffer[places[index - 1]], this.buffer[places[index]], false);
 		}
 		this.buffer = [this.buffer[this.buffer.length - 1]];
+		this.level = level;
 		this.standingPlaces = undefined;
 	}
 
@@ -274,7 +389,7 @@ export class BaseHalfWorldTrailPath {
 		let length = this.length;
 		if (this.making) {
 			// The stretch being made, kept to its tolerance as it stands, without keeping it yet.
-			const places = kept(this.buffer, BASEHALF_WORLD_TRAIL_WITHIN);
+			const places = keptAt(this.buffer, BASEHALF_WORLD_TRAIL_WITHIN, this.level, true).places;
 			const open = !this.cut && polylines.length > 0 ? [...polylines[polylines.length - 1]] : undefined;
 			for (let index = 1; index < places.length; index++) {
 				open?.push(this.buffer[places[index]]);
@@ -343,7 +458,7 @@ export class BaseHalfWorldTrailPath {
 				places.pop();
 			}
 			const from = places[places.length - 1];
-			const piece = kept(this.buffer.slice(from), BASEHALF_WORLD_TRAIL_WITHIN);
+			const piece = keptAt(this.buffer.slice(from), BASEHALF_WORLD_TRAIL_WITHIN, from === 0 ? this.level : 0, true).places;
 			for (let index = 1; index < piece.length; index++) {
 				places.push(from + piece[index]);
 			}

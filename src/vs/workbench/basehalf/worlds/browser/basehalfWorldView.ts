@@ -1151,6 +1151,8 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			this.applySelectionToScene();
 		}
 		scene.setBodyMoves(this.shownMoves());
+		// A trail made on an object moves with it (D190).
+		this.run.posed();
 		this.showSharedSpaces();
 		this.move.update();
 		this.showProblems();
