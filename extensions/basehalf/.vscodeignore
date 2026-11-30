@@ -14,6 +14,8 @@ board-worker-src/**
 esbuild.boardWorker.mts
 world-view-vendor-src/**
 esbuild.worldViewVendor.mts
+physics-engine-src/**
+esbuild.physicsEngine.mts
 test/**
 test.*.mts
 tsconfig.json

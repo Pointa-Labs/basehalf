@@ -1,0 +1,302 @@
+--- a/src/dynamics/joint/multibody_joint/multibody_joint.rs
++++ b/src/dynamics/joint/multibody_joint/multibody_joint.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0001-multibody-hinges.diff: a joint of a multibody
++// has no damping by default, so that a chain loses energy only to what its file gives it.
+ use crate::dynamics::solver::GenericJointConstraint;
+ use crate::dynamics::{
+     FixedJointBuilder, GenericJoint, IntegrationParameters, Multibody, MultibodyLink,
+@@ -269,16 +271,18 @@
+         result
+     }
+ 
+-    /// Fill `out` with the non-zero entries of a damping that can be applied by default to ensure a good stability of the multibody_joint.
++    /// Fill `out` with the damping a joint has by default: none (BaseHalf). Rapier gave each free
++    /// angular coordinate 0.1 in its own units, which with lengths in metres made a light pendulum
++    /// creep down without a swing; a joint's damping is set where it is wanted, with
++    /// `Multibody::damping_mut`.
+     pub fn default_damping(&self, out: &mut DVectorViewMut<Real>) {
+         let locked_bits = self.data.locked_axes.bits();
+         let mut curr_free_dof = self.num_free_lin_dofs();
+ 
+-        // A default damping only for the angular dofs
+         for i in DIM..SPATIAL_DIM {
+             if locked_bits & (1 << i) == 0 {
+                 // This is a free angular DOF.
+-                out[curr_free_dof] = 0.1;
++                out[curr_free_dof] = 0.0;
+                 curr_free_dof += 1;
+             }
+         }
+--- a/typescript/src/dynamics/multibody_joint.rs
++++ b/typescript/src/dynamics/multibody_joint.rs
+@@ -1,6 +1,8 @@
+-use crate::dynamics::{RawJointAxis, RawJointType, RawMultibodyJointSet};
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0001-multibody-hinges.diff: a multibody's joint takes
++// its limits, its motor, and its damping from JavaScript, as an impulse joint takes its limits and its motor.
++use crate::dynamics::{RawJointAxis, RawJointType, RawMotorModel, RawMultibodyJointSet};
+ use crate::math::{RawRotation, RawVector};
+-use crate::utils::FlatHandle;
++use crate::utils::{self, FlatHandle};
+ use rapier::dynamics::JointAxis;
+ use wasm_bindgen::prelude::*;
+ 
+@@ -193,4 +195,94 @@
+     //         j.data.motors[axis as usize].damping = damping;
+     //     })
+     // }
++
++    /// Sets the limits of this joint along the given axis, and enables them.
++    pub fn jointSetLimits(&mut self, handle: FlatHandle, axis: RawJointAxis, min: f32, max: f32) {
++        self.map_mut(handle, |j| {
++            j.data.set_limits(axis.into(), [min, max]);
++        });
++    }
++
++    /// Sets the model of the motor of this joint along the given axis.
++    pub fn jointConfigureMotorModel(
++        &mut self,
++        handle: FlatHandle,
++        axis: RawJointAxis,
++        model: RawMotorModel,
++    ) {
++        self.map_mut(handle, |j| {
++            j.data.set_motor_model(axis.into(), model.into());
++        })
++    }
++
++    /// Sets the largest force, or torque, the motor of this joint along the given axis gives.
++    pub fn jointSetMotorMaxForce(&mut self, handle: FlatHandle, axis: RawJointAxis, maxForce: f32) {
++        self.map_mut(handle, |j| {
++            j.data.set_motor_max_force(axis.into(), maxForce);
++        })
++    }
++
++    /// Sets the motor of this joint along the given axis toward a speed.
++    pub fn jointConfigureMotorVelocity(
++        &mut self,
++        handle: FlatHandle,
++        axis: RawJointAxis,
++        targetVel: f32,
++        factor: f32,
++    ) {
++        self.jointConfigureMotor(handle, axis, 0.0, targetVel, 0.0, factor)
++    }
++
++    /// Sets the motor of this joint along the given axis toward a place.
++    pub fn jointConfigureMotorPosition(
++        &mut self,
++        handle: FlatHandle,
++        axis: RawJointAxis,
++        targetPos: f32,
++        stiffness: f32,
++        damping: f32,
++    ) {
++        self.jointConfigureMotor(handle, axis, targetPos, 0.0, stiffness, damping)
++    }
++
++    /// Sets the motor of this joint along the given axis, and enables it.
++    pub fn jointConfigureMotor(
++        &mut self,
++        handle: FlatHandle,
++        axis: RawJointAxis,
++        targetPos: f32,
++        targetVel: f32,
++        stiffness: f32,
++        damping: f32,
++    ) {
++        self.map_mut(handle, |j| {
++            j.data
++                .set_motor(axis.into(), targetPos, targetVel, stiffness, damping);
++        })
++    }
++
++    /// The damping of this joint's free coordinates: a force, or a torque, against each one's speed.
++    pub fn jointDamping(&self, handle: FlatHandle) -> f32 {
++        let (body, link_id) = self
++            .0
++            .get(utils::multibody_joint_handle(handle))
++            .expect("Invalid Joint reference. It may have been removed from the physics World.");
++        let link = body.link(link_id).unwrap();
++        if link.joint().ndofs() == 0 {
++            0.0
++        } else {
++            body.damping()[link.assembly_id()]
++        }
++    }
++
++    /// Sets the damping of each of this joint's free coordinates.
++    pub fn jointSetDamping(&mut self, handle: FlatHandle, damping: f32) {
++        let (body, link_id) = self
++            .0
++            .get_mut(utils::multibody_joint_handle(handle))
++            .expect("Invalid Joint reference. It may have been removed from the physics World.");
++        let link = body.link(link_id).unwrap();
++        let (first, count) = (link.assembly_id(), link.joint().ndofs());
++        body.damping_mut().rows_mut(first, count).fill(damping);
++    }
+ }
+--- a/typescript/src.ts/dynamics/multibody_joint.ts
++++ b/typescript/src.ts/dynamics/multibody_joint.ts
+@@ -1,7 +1,10 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0001-multibody-hinges.diff: a multibody's joint takes
++// its limits, its motor, and its damping, as an impulse joint takes its limits and its motor.
+ import {
+     RawImpulseJointSet,
+     RawJointAxis,
+     RawJointType,
++    RawMotorModel,
+     RawMultibodyJointSet,
+ } from "../raw";
+ import {
+@@ -136,50 +139,112 @@
+     public contactsEnabled(): boolean {
+         return this.rawSet.jointContactsEnabled(this.handle);
+     }
++
++    /**
++     * The damping of this joint's free coordinates: a force, or a torque, against each one's speed.
++     */
++    public damping(): number {
++        return this.rawSet.jointDamping(this.handle);
++    }
++
++    /**
++     * Sets the damping of each of this joint's free coordinates. A joint has none until it is set.
++     *
++     * @param damping - The force, or the torque, a unit of speed of each free coordinate meets.
++     */
++    public setDamping(damping: number) {
++        this.rawSet.jointSetDamping(this.handle, damping);
++    }
+ }
+ 
+ export class UnitMultibodyJoint extends MultibodyJoint {
++    protected rawAxis?(): RawJointAxis;
++
+     /**
+-     * The axis left free by this joint.
++     * Are the limits enabled for this joint?
+      */
+-    protected rawAxis?(): RawJointAxis;
++    public limitsEnabled(): boolean {
++        return this.rawSet.jointLimitsEnabled(this.handle, this.rawAxis());
++    }
+ 
+-    // /**
+-    //  * Are the limits enabled for this joint?
+-    //  */
+-    // public limitsEnabled(): boolean {
+-    //     return this.rawSet.jointLimitsEnabled(this.handle, this.rawAxis());
+-    // }
+-    //
+-    // /**
+-    //  * The min limit of this joint.
+-    //  */
+-    // public limitsMin(): number {
+-    //     return this.rawSet.jointLimitsMin(this.handle, this.rawAxis());
+-    // }
+-    //
+-    // /**
+-    //  * The max limit of this joint.
+-    //  */
+-    // public limitsMax(): number {
+-    //     return this.rawSet.jointLimitsMax(this.handle, this.rawAxis());
+-    // }
+-    //
+-    // public configureMotorModel(model: MotorModel) {
+-    //     this.rawSet.jointConfigureMotorModel(this.handle, this.rawAxis(), model);
+-    // }
+-    //
+-    // public configureMotorVelocity(targetVel: number, factor: number) {
+-    //     this.rawSet.jointConfigureMotorVelocity(this.handle, this.rawAxis(), targetVel, factor);
+-    // }
+-    //
+-    // public configureMotorPosition(targetPos: number, stiffness: number, damping: number) {
+-    //     this.rawSet.jointConfigureMotorPosition(this.handle, this.rawAxis(), targetPos, stiffness, damping);
+-    // }
+-    //
+-    // public configureMotor(targetPos: number, targetVel: number, stiffness: number, damping: number) {
+-    //     this.rawSet.jointConfigureMotor(this.handle, this.rawAxis(), targetPos, targetVel, stiffness, damping);
+-    // }
++    /**
++     * The min limit of this joint.
++     */
++    public limitsMin(): number {
++        return this.rawSet.jointLimitsMin(this.handle, this.rawAxis());
++    }
++
++    /**
++     * The max limit of this joint.
++     */
++    public limitsMax(): number {
++        return this.rawSet.jointLimitsMax(this.handle, this.rawAxis());
++    }
++
++    /**
++     * Sets the limits of this joint.
++     *
++     * @param min - The minimum bound of this joint's free coordinate.
++     * @param max - The maximum bound of this joint's free coordinate.
++     */
++    public setLimits(min: number, max: number) {
++        this.rawSet.jointSetLimits(this.handle, this.rawAxis(), min, max);
++    }
++
++    public configureMotorModel(model: MotorModel) {
++        this.rawSet.jointConfigureMotorModel(
++            this.handle,
++            this.rawAxis(),
++            model as number as RawMotorModel,
++        );
++    }
++
++    public setMotorMaxForce(maxForce: number) {
++        this.rawSet.jointSetMotorMaxForce(
++            this.handle,
++            this.rawAxis(),
++            maxForce,
++        );
++    }
++
++    public configureMotorVelocity(targetVel: number, factor: number) {
++        this.rawSet.jointConfigureMotorVelocity(
++            this.handle,
++            this.rawAxis(),
++            targetVel,
++            factor,
++        );
++    }
++
++    public configureMotorPosition(
++        targetPos: number,
++        stiffness: number,
++        damping: number,
++    ) {
++        this.rawSet.jointConfigureMotorPosition(
++            this.handle,
++            this.rawAxis(),
++            targetPos,
++            stiffness,
++            damping,
++        );
++    }
++
++    public configureMotor(
++        targetPos: number,
++        targetVel: number,
++        stiffness: number,
++        damping: number,
++    ) {
++        this.rawSet.jointConfigureMotor(
++            this.handle,
++            this.rawAxis(),
++            targetPos,
++            targetVel,
++            stiffness,
++            damping,
++        );
++    }
+ }
+ 
+ export class FixedMultibodyJoint extends MultibodyJoint {}

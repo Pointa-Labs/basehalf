@@ -12008,3 +12008,117 @@ motor giving 67% more than the load over the ratio at module 1 and 60 rpm, 21 ti
 of no friction); a gear with no axle placed in mesh, and one lifted out of mesh, not measured again; a ray that meets a
 shape it passes 0.01 mm outside; the skill's sentence that teeth do not hold their ratio, and whether a drawn pair takes
 the place of a drive's `per`.
+
+## D201 — Rapier is BaseHalf's own code, built from its source at the commit of npm's 0.20.0, the same to the byte, and a multibody's hinges take their damping, motors, and limits (NEW, 2026-12-01)
+
+**Decision.**
+- **Rapier is BaseHalf's own code.** Rapier, Dimforge's rigid-body physics, with parry for its geometry and nalgebra for its
+  algebra, and its JavaScript bindings (rapier.js) made by wasm-bindgen, is built by BaseHalf from its source, under the
+  Apache License 2.0, in place of npm's `@dimforge/rapier3d-deterministic-compat` 0.20.0, which is no longer a dependency. A
+  change the engine's laws need is a change of that source.
+- **What is pinned.** https://github.com/dimforge/rapier at the tag `js-v0.20.0`, commit
+  `3e12c2679cb1940a876bde93af9cec0cf2f57944`: Rapier 0.35.1 (the crate `rapier3d`) and rapier.js 0.20.0. The crates it builds
+  from, among them parry3d 0.30.2, nalgebra 0.35.0, glam 0.33.3, glamx 0.3.0, simba 0.10.2, libm 0.2.16, and wasm-bindgen
+  0.2.127, are pinned by version and checksum in `build/basehalf/rapier/Cargo.lock`, resolved as crates.io stood when npm's
+  0.20.0 was built. wasm-bindgen's command line is at the crate's version.
+- **Fetched at its commit and patched, not kept in the repository.** `build/basehalf/rapier/build.sh` fetches the commit, copies
+  what it compiles, applies BaseHalf's patches to the copy in the order of their names, and builds. A patch adds at the top of
+  each file it changes a line that says BaseHalf changed it and names the patch, as section 4(b) of the licence asks.
+- **The same build as npm's**, the deterministic compat build with Rapier's features `serde-serialize`, `debug-render`,
+  `profiler`, and `enhanced-determinism`, the WebAssembly within the physics' bundle's JavaScript. It differs only where
+  the result is the same: no Binaryen optimizer (not installed here), the compiler BaseHalf has, esbuild in place of rollup,
+  the module's bytes given to `init` by the bundle in place of base64-js, and the sources' paths in the module's messages
+  written alike wherever it is built.
+- **What is kept**: the module, rapier.js as one module of JavaScript with its declarations, the record of what they were
+  built from, and the notices of all the module holds, in `extensions/basehalf/physics-engine-src/rapier/`, which the
+  physics' bundle takes in and which does not ship. The bundle refuses a package of `node_modules` and carries those notices.
+- **Every crate's licence is held to the dependency policy by the build**; the policy's check of npm packages could not see
+  the crates inside npm's package. Two crates under permissive licences outside the allowlist, foldhash 0.2.0 (Zlib) and
+  unicode-ident 1.0.24 (Unicode-3.0 with MIT OR Apache-2.0), are named for the owner's review; any other stops the build.
+- **The first change, a multibody's hinges** (`0001-multibody-hinges.diff`): a joint of a multibody has no damping until it is
+  given one, and takes its damping, its limits, and its motor from JavaScript, as an impulse joint takes its limits and its
+  motor. The engine's chains stay impulse joints with D197's substeps; this round measured the multibody and did not switch.
+
+[World physics, "Rapier, built from its source"](specs/world-physics.md#rapier-built-from-its-source) is the specification,
+and `build/basehalf/rapier/README.md` says how the build is made and what differs from npm's.
+
+**Why.** The owner, 2026-11-30: "先不合并main了，可以安装Rust工具，我们自己去改一下物理引擎的源码，就变成我们自己的代码了，因为它的协议是Apache 2.0".
+The rest of this decision and its reasons are the author's:
+- D196 to D199 found limits in Rapier that its JavaScript could not change: the damping of a multibody hinge and no motor or
+  limit for it, no contact modification, single precision, and a body's spin held to π/4 a step.
+- Kept as patches against a pinned commit, not as sources in the repository: what Rapier's module is built from is 2.7 MB of
+  Rapier and its bindings and 62 MB of the 84 crates the build fetches, against which BaseHalf's changes are a few files. The
+  repository then holds what is BaseHalf's, each change a diff with its reason, as the world kernel's sources are (D161), and
+  a new Rapier is taken by applying the patches again. The dependency policy asks for exact versions: the commit pins Rapier,
+  and the lock's checksums pin every crate.
+- The output is kept, as the kernel's module is, so that a checkout builds BaseHalf without Rust.
+- The compiler is the one BaseHalf has, Rust 1.100.1, and not npm's 1.97.1: with it every report is the same to the byte,
+  so an older compiler was not installed. The record names the compiler of the module kept.
+- The chains keep their impulse joints because a multibody does not keep a chain's energy at the world's four substeps, and
+  keeps it less well than impulse joints at the same substeps (measured below).
+
+**Found.**
+- rapier.js moved into Rapier's own repository: the last tag of its old repository is `v0.19.3`, and its bindings are now
+  `typescript/` of `dimforge/rapier`, released by tags `js-v*`. npm's record of provenance for 0.20.0 names `js-v0.20.0` at
+  `3e12c26`, built by the repository's workflow `typescript-bindings.yml`, the commit of Rapier 0.35.1.
+- Rapier keeps no `Cargo.lock`; its build resolves the crates when it runs. The lock was resolved with Cargo's publish time at
+  2026-08-08 22:00 UTC, the hour npm's 0.20.0 was built. Every crate whose version npm's module names in the paths of its
+  messages is at that version: parry3d 0.30.2, nalgebra 0.35.0, glam 0.33.3, glamx 0.3.0, indexmap 2.14.0, hashbrown 0.17.1,
+  ena 0.14.4, smallvec 1.15.2, once_cell 1.21.4, js-sys 0.3.104, web-time 1.1.0, and wasm-bindgen 0.2.127. The same paths name
+  the standard library of Rust 1.97.1 (commit `8bab26f`).
+- rapier.js's TypeScript as its compat build generates it is what npm's was built from: the 34 files in npm's source map are
+  the same to the byte. wasm-bindgen's JavaScript is the same to the byte, and the declarations differ only in two forms
+  TypeScript 6 writes.
+- The template of the bindings' crate pins parry3d 0.29, which the bindings do not use (they reach parry through Rapier's
+  0.30.2). It is kept, so that the crates and their features are npm's.
+- Rapier's default damping of a multibody hinge is 0.1 in its own units: 0.1 N·m·s a radian with the solver in metres, the
+  overdamping D196 and D197 measured, and 1e-7 in millimetres since D199.
+
+**Measured**, on 2026-12-01 in Node 24:
+- **The same to the byte.** With BaseHalf's build, without a patch and with `0001`, the reports of the sorter of the
+  specification's criterion 10 (6 s), the 36 boxes (5 s), D199's pair of gears and its rack (every tenth step of their
+  joints), and the laws' scenes through the command (a double pendulum, a four-bar linkage, a spring, a block on a slope of
+  steel, a cylinder rolling) are those of npm's build to the byte, nine reports. The tests of worlds, boards, and the
+  workbench's node tests, run with a recorder in front of npm's build and of BaseHalf's without a patch that hashed every
+  call to the solver with its arguments and its answer, asked 6,424,754 calls in 155 worlds (5,679,542 in 87, 661,880 in 58,
+  and 83,332 in 10): the same with both builds, and 236, 466, and 1,657 tests passing with each. With `0001`, every check
+  of the round passes.
+- **The build.** From nothing, a new clone and a Cargo home with no crate (84 fetched), 59 s, 51 s of it compiling, and the
+  module, its JavaScript, and its notices the same to the byte as the build before it; after a change of Rapier's sources,
+  30 to 45 s.
+- **Size and speed.** The module 2,135,405 bytes (2,138,664 with `0001`) against npm's 2,048,139; the physics' bundle
+  3,020,698 bytes (3,026,701 with `0001`) against 2,903,723. The 36 boxes, 5 s in 3.54 s against 3.54 and 3.57 s with npm's;
+  the sorter, 6 s in 2.50 s against 2.53 s; the pair of gears, 1 s in 3.61 s against 3.62 s.
+- **A multibody's hinges**, in Rapier alone with the bodies placed as the engine places them (at the world's origin, their
+  mass at their centres, their shapes of no density), over 10 s at a step of 1 ms:
+
+| Scene | Multibody | Impulse joints |
+| --- | --- | --- |
+| D197's one-link pendulum: a rod of 200 mm and 100 g let go 30° below level | no damping: 0.14% of its swing's energy lost, back at its start height within 0.0005 mm in its last second, 45 ms; a damping of 0.1 in Rapier's units (npm's default in millimetres): 0.21% lost; of 0.1 N·m·s a radian (npm's default in metres): it hangs without a swing | 4.5% lost at four substeps, 41 ms; 0.8% gained at 29, 149 ms |
+| D197's double pendulum: rods of 200 mm and 100 g let go level, the worst change of its energy against 2 m g L | 6.3% at four substeps, 1.7% at 8, 0.83% at 16, 0.43% at 29 (296 ms); its joints together within 0.0002 mm | 12% at four (67 ms), joints 0.019 mm apart; 0.09% at 29 (272 ms), 0.0005 mm; through the engine, 0.074% at its chain's 29 |
+| D197's chain of four links held level by motors of 20 N·m a radian | no drift from 1 s to 60 s; the shoulder sags 1.32° against 1.12° by hand, the next joint 1.28° against 0.63° | D197: within 0.1° of the hand's figure, no drift |
+| A hinge's limit at 20°, the rod let go level onto it | held at 20.0002° | |
+
+So a lone hinge as a multibody keeps its swing at the world's four substeps, but a chain of two keeps its energy less well as
+a multibody than on impulse joints at the same substeps, and a multibody's motor holds as a spring softer than its stiffness.
+The engine keeps impulse joints with D197's substeps for its chains.
+
+**Tests.** None changed: what the engine computes did not change, and it uses no multibody joint. The proofs are the round's
+scripts, run once: the reports compared byte for byte, and the recorder of the solver's calls.
+
+**Not done here**, for the rounds that follow, each a change of Rapier's source:
+- contact modification: Rapier's own hook that changes a contact's points, normal, friction, and surface speed in the solver,
+  given to the bindings, for a belt's surface and for a contact's static and dynamic friction in the solver itself;
+- after it, D200's finding on a gear mesh at speed: Rapier foresees contacts from 0.5 mm away and holds each contact's points
+  and normal through a step's substeps, so that flanks not yet touching carry force, and a narrower foresight finds contacts
+  late. To be changed in the source: a foreseen contact's points and normal worked out again at each substep, or each pair's
+  own distance of foresight;
+- double precision, Rapier's and parry's crates of `f64` with the bindings;
+- the spin held to π/4 a step, lifted for a body;
+- a small cylinder's contact as it rolls, in parry;
+- a multibody's motor that holds as a spring softer than its stiffness; whether a lone hinge becomes a multibody; and why, in
+  Rapier alone, a chain on impulse joints at 29 substeps loses 1.4 to 1.7% of its energy where its bodies stand at their
+  centres or have no shape, and 0.09% as the engine places them;
+- Binaryen's optimizer, not installed: the module is 4% larger than npm's;
+- the owner's review of foldhash and unicode-ident (dependency policy, "Awaiting review");
+- the compiler is not pinned by the build; the record names it, and another one gave the same reports here.

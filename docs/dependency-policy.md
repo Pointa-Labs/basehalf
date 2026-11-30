@@ -37,7 +37,8 @@ gets considered.
 | **What the board libraries need** (`@tscircuit/solver-utils`, `@tscircuit/circuit-json-util`, `@tscircuit/math-utils`, `@tscircuit/mm`, `@tscircuit/alphabet`, `format-si-unit`, `zod` 3, `@flatten-js/core`, `object-hash`, `fast-json-stable-stringify`, `transformation-matrix`) | Taken into the same bundle. `zod` stays at version 3, which the footprint library needs. The router's own file carries 58 more packages without their notices; `boardEngineNotices.txt` lists each with its license, and the build fails when the list changes | MIT (among what the router carries, `circuit-json`, `flatbush`, `flatqueue`, and `quickselect`: ISC) | ✅ Locked in |
 | **polygon-clipping** 0.15.7 (with `splaytree` and `robust-predicates`) | The unions, differences, and intersections of polygons that the pours of a board are made with (D167), behind the board engine's one module, which puts every point on a grid of 2^-20 mm before each operation. A direct dependency at an exact version; the Gerber library had taken it into the same bundle before, for its own use | MIT (`robust-predicates`: Unlicense) | ✅ Locked in |
 | **avr8js** 0.21.1 | Runs the firmware of a board's microcontroller (D163): the instruction set of the AVR family and the parts of a chip (ports, timers, a serial port, and, with D165, the hardware of the I2C and the SPI bus and the measuring of voltages). At an exact version, in the board engine's bundle with its notice beside it; no dependencies of its own, no file that is not its code. Which parts a chip has, at which addresses, is BaseHalf's own table | MIT | ✅ Locked in |
-| **Rapier** (`@dimforge/rapier3d-deterministic-compat` 0.20.0) | The rigid-body physics of a running world (D193): bodies with mass, gravity, friction, contacts, joints, and their motors. At an exact version, its build that computes alike on every machine, with its WebAssembly inlined; behind one module of BaseHalf's (`physics-engine-src/physicsEngine.ts`), taken into a bundle of its own with its notice beside it, which the build refuses where it asks a network. No dependencies of its own | Apache-2.0 | ✅ Locked in |
+| **Rapier** (rapier3d 0.35.1 and its JavaScript bindings, rapier.js 0.20.0) | The rigid-body physics of a running world (D193): bodies with mass, gravity, friction, contacts, joints, and their motors. BaseHalf's own code since D201: built from its source, https://github.com/dimforge/rapier at commit `3e12c2679cb1940a876bde93af9cec0cf2f57944` (tag `js-v0.20.0`, the commit npm's `@dimforge/rapier3d-deterministic-compat` 0.20.0 was built from), by `build/basehalf/rapier/build.sh`, as its build that computes alike on every machine. The sources are fetched at that commit and not kept; BaseHalf's changes are patches against it, each file they change marked so. The module, its JavaScript and declarations, their record, and their notices are kept in `extensions/basehalf/physics-engine-src/rapier/`; behind one module of BaseHalf's (`physics-engine-src/physicsEngine.ts`), taken into a bundle of its own with its WebAssembly inlined and its notices beside it, which the build refuses where it asks a network or takes in a package of `node_modules` | Apache-2.0 | ✅ Locked in |
+| **What Rapier's module holds** (parry3d 0.30.2, nalgebra 0.35.0, glam 0.33.3, glamx 0.3.0, simba 0.10.2, libm 0.2.16, wasm-bindgen 0.2.127, and the rest of the 67 crates that `build/basehalf/rapier/Cargo.lock` names for the module) | Rapier's geometry (parry), its algebra (nalgebra, glam, simba), and its bindings (wasm-bindgen), compiled into its module from crates.io, each at its version and checksum. Their licences are in `rapierNotices.txt`, and the build holds each to this policy (D201) | MIT, Apache-2.0, or either; bytemuck and wide: Zlib OR Apache-2.0 OR MIT; byteorder: Unlicense OR MIT; foldhash and unicode-ident: [awaiting review](#awaiting-review) | ✅ Locked in, two awaiting review |
 | **VS Code workbench services** | Files, watching, working copies, UI state | MIT | ✅ Lower application substrate |
 
 **Other vetted libraries (reference for future decisions):**
@@ -73,6 +74,19 @@ commercial or closed edition: LGPL-2.1 binds the library, and CC-BY-4.0 allows
 commercial use. This is the project's reading of the licenses, not legal
 advice.
 
+### Awaiting review
+
+Two crates that Rapier's module holds are under permissive licenses that the
+allowlist does not name. They were in npm's build of the module too, unseen,
+and came to light when BaseHalf built it from its source (D201). Until the owner
+reviews them, `build/basehalf/rapier/notices.mts` names them, says so at each
+build, and stops on any other crate outside the allowlist.
+
+| Crate | License | How the module uses it | What the license asks, and where it is met |
+|---|---|---|---|
+| **foldhash** 0.2.0 | Zlib | A hasher that parry uses for its tables, and hashbrown's by default | That its notice stays in its source and that a changed source says so; nothing of a binary. Its license is in `rapierNotices.txt` |
+| **unicode-ident** 1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 | wasm-bindgen's check of names, a dependency of its shared crate | Unicode's notice with the data's copies: in `rapierNotices.txt`, with its MIT license |
+
 **Hard rule:** if a candidate requires a commercial license (tldraw), **replace
 it with a permissive one** (React Flow or Excalidraw, both MIT). We'd rather
 switch libraries than take on a commercialization blocker.
@@ -96,6 +110,11 @@ switch libraries than take on a commercialization blocker.
    it is built goes in `devDependencies`, with its notices beside the bundle
    ([what the package holds](specs/what-the-package-holds.md)). Only what is declared
    ships: a package that merely lies in `node_modules` does not.
+6. The crates of Rust compiled into Rapier's module are not npm packages, and the CI
+   check does not see them. Rapier's build holds each to the allowlist
+   (`build/basehalf/rapier/notices.mts`) and stops on one outside it, unless the crate is
+   named there by name and version for review ([awaiting review](#awaiting-review)), and
+   writes the license of each into the notices beside the physics' bundle (D201).
 
 Dev-only tooling (test runners, linters) is lower-risk but should still avoid
 copyleft where it could leak into shipped artifacts.

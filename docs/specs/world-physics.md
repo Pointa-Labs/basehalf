@@ -19,13 +19,17 @@ teeth, the substeps of an island where teeth meet, and a pair through its
 teeth in contact measured and not yet kept, for the solver's contact of
 convex pieces of the size of teeth; D199: Rapier in millimetres, by which
 convex pieces of a few millimetres touch where they are and a gear pair
-keeps its ratio and its phase through its teeth)
+keeps its ratio and its phase through its teeth; D201: Rapier built by
+BaseHalf from its source, at the commit of npm's rapier.js 0.20.0, every
+report the same to the byte, and a multibody's hinges given their damping,
+motors, and limits, measured and not used yet)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
 [D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30),
 [D198](../decisions.md#d198--a-gear-is-an-object-by-its-standard-and-a-body-that-touches-by-its-teeth-and-a-pair-through-its-teeth-in-contact-is-measured-and-not-yet-kept-new-2026-11-30),
-[D199](../decisions.md#d199--rapier-works-in-millimetres-so-convex-pieces-of-a-few-millimetres-touch-where-they-are-and-a-gear-pair-keeps-its-ratio-through-its-teeth-new-2026-11-30)
+[D199](../decisions.md#d199--rapier-works-in-millimetres-so-convex-pieces-of-a-few-millimetres-touch-where-they-are-and-a-gear-pair-keeps-its-ratio-through-its-teeth-new-2026-11-30),
+[D201](../decisions.md#d201--rapier-is-basehalfs-own-code-built-from-its-source-at-the-commit-of-npms-0200-the-same-to-the-byte-and-a-multibodys-hinges-take-their-damping-motors-and-limits-new-2026-12-01)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -506,12 +510,29 @@ gimbal, a loop of links.
 - **Its joints are the solver's impulse joints,** each a hinge or a slide
   that the solver holds by pushing its two bodies back together in each
   substep. Rapier's multibody joints, which hold a chain in reduced
-  coordinates, are not used: in rapier.js 0.20 each hinge of one has a
-  damping of 0.1 N·m·s a radian that nothing in its JavaScript changes,
-  measured on pendulums of 0.04 to 4 kg·m² as the same 0.1000 (a pendulum
-  of 0.2 m and 0.1 kg is damped 4.4 times critically, and creeps down to
-  hang without a swing), and its JavaScript gives a multibody joint no
-  motor and no limit of a hinge.
+  coordinates, are not used. In rapier.js 0.20 each hinge of one had a
+  damping of 0.1 in Rapier's units that nothing in its JavaScript changed
+  (with the solver in metres 0.1 N·m·s a radian, by which a pendulum of 0.2 m
+  and 0.1 kg crept down to hang without a swing; in millimetres, since D199,
+  1e-7), and no motor or limit. BaseHalf's Rapier gives a multibody's hinge
+  no damping until it is given one, and its motor and its limits (D201).
+  Measured so, in Rapier alone with the bodies placed as the engine places
+  them, over 10 s at a step of 1 ms (D201):
+  - a double pendulum of rods of 200 mm and 100 g let go level keeps its
+    energy within 6.3% of 2 m g L at the world's four substeps as a
+    multibody, 1.7% at 8, 0.83% at 16, and 0.43% at 29, its joints together
+    within 0.0002 mm; on impulse joints within 12% at four and 0.09% at 29,
+    in about the same time as the multibody at 29;
+  - a lone hinge, a rod of 200 mm let go 30° below level, keeps its swing as
+    a multibody at four substeps, losing 0.14% of its energy, where an
+    impulse hinge loses 4.5% at four and gains 0.8% at 29;
+  - the motors of a chain of four links held level hold it with no drift
+    from 1 s to 60 s, but as springs softer than their stiffness: the
+    shoulder sags 1.32° against 1.12° by hand, the next joint 1.28° against
+    0.63°; a hinge's limit holds within 0.0003°.
+  So a chain of two or more hinges keeps its impulse joints and the
+  substeps of its swing: a multibody saves no substeps for its energy, and
+  keeps it less well at the same substeps.
 - **It takes the substeps its swing needs.** A body that swings moves along
   the line of its speed in a substep, off its circle, and the solver's push
   back onto it takes energy, in proportion to the square of how far the body
@@ -868,11 +889,16 @@ beside what it had:
 
 ## The engine and where it is
 
-- **Rapier** (Dimforge's rigid-body physics, `@dimforge/rapier3d-deterministic-compat`
-  0.20.0, Apache-2.0), its WebAssembly within its JavaScript, is the solver: a
-  bundle of its own, `extensions/basehalf/physics-engine-out/physicsEngine.js`,
-  with its notices beside it, which the command and the window's worker load
-  when a world runs, and nothing else.
+- **Rapier** (Dimforge's rigid-body physics, Apache-2.0), with parry for its
+  geometry, nalgebra for its algebra, and its JavaScript bindings made by
+  wasm-bindgen, is the solver. BaseHalf builds it from its source (D201,
+  [Rapier, built from its source](#rapier-built-from-its-source)) into a module
+  of WebAssembly and the JavaScript of its bindings, kept in
+  `extensions/basehalf/physics-engine-src/rapier/`, which `physicsEngine.ts`
+  imports. Its WebAssembly is within the JavaScript of a bundle of its own,
+  `extensions/basehalf/physics-engine-out/physicsEngine.js`, with its notices
+  beside it, which the command and the window's worker load when a world
+  runs, and nothing else.
 - **The model of the bodies and the joints** knows no board, and is the
   engine of worlds': `platform/basehalfWorlds/common/basehalfWorldPhysics.ts`,
   with the mass of a solid from its triangles in
@@ -885,6 +911,102 @@ beside what it had:
 - **The command** builds the world's solids with the kernel for their
   triangles, and loads the solver; the window's worker takes the triangles
   from the window.
+
+## Rapier, built from its source
+
+Rapier is BaseHalf's own code (D201): it is built from its source, as
+published under the Apache License 2.0, and a change the engine's laws need
+is made in that source.
+
+**What is pinned.** The build of npm's
+`@dimforge/rapier3d-deterministic-compat` 0.20.0, which the engine ran on
+from D193 to D199, as its record of provenance on npm names it:
+
+| | |
+| --- | --- |
+| Rapier and its bindings | https://github.com/dimforge/rapier, tag `js-v0.20.0`, commit `3e12c2679cb1940a876bde93af9cec0cf2f57944`: the crate `rapier3d` 0.35.1 (`src/`, `crates/rapier3d/`) and rapier.js 0.20.0, its bindings (`typescript/`) |
+| The crates it builds from | from crates.io, each at the version and checksum of `build/basehalf/rapier/Cargo.lock`, among them parry3d 0.30.2, nalgebra 0.35.0, glam 0.33.3, glamx 0.3.0, simba 0.10.2, libm 0.2.16, and wasm-bindgen 0.2.127 |
+| The tools | Rust's compiler for `wasm32-unknown-unknown`, whose version the record names, and wasm-bindgen's command line at the version of the crate, 0.2.127 |
+
+rapier's repository keeps no `Cargo.lock`; its build resolves the crates as
+crates.io stands when it runs. The lock was resolved as crates.io stood when
+npm's 0.20.0 was built, 2026-08-08 at 22:00 UTC, and every crate whose
+version npm's module names in its messages (parry3d, nalgebra, glam, glamx,
+indexmap, hashbrown, ena, smallvec, once_cell, js-sys, web-time, and
+wasm-bindgen) is at that version.
+
+**What is built.** The deterministic compat build, as rapier.js's own
+scripts make it:
+- the bindings' crate as rapier.js's template writes it for three dimensions
+  and determinism, with Rapier's features `serde-serialize`, `debug-render`,
+  `profiler`, and `enhanced-determinism` (its arithmetic the same on every
+  machine), in the bindings' release profile (one unit of code, stripped),
+  compiled by `cargo build --release --locked` for `wasm32-unknown-unknown`;
+- wasm-bindgen's JavaScript and declarations for the web;
+- rapier.js's TypeScript of three dimensions, with its lines of two
+  dimensions taken out, bundled with wasm-bindgen's JavaScript into one
+  module, `rapier.js`, and its declarations beside it.
+
+Its `init` takes the module's bytes from the bundle that takes `rapier.js` in,
+which holds them within its JavaScript, as the compat package holds them in
+base64 (`esbuild.physicsEngine.mts`). It differs from npm's build only where
+the result is the same:
+- **no `wasm-opt`.** rapier.js runs Binaryen's optimizer over the module; it
+  is not installed here, and the module is 4% larger;
+- the compiler's version may differ: npm's was built by Rust 1.97.1;
+- esbuild bundles in place of rollup and terser, and decodes the module in
+  place of base64-js;
+- the paths of the sources in the module's messages are written as
+  `/rapier` and `/cargo`, so that the same sources give the same module
+  wherever they are built.
+
+The bindings' version stays theirs, 0.20.0, and a report says the solver as
+"Rapier 0.20.0".
+
+**What is kept in the repository.** The build's output, under
+`extensions/basehalf/physics-engine-src/rapier/`: `rapier.wasm`, `rapier.js`,
+rapier.js's declarations (`rapier.d.ts` and those it names), the record of
+what they were built from (`rapier.json`), and the notices of everything the
+module holds (`rapierNotices.txt`), which the physics' bundle carries beside
+it as `physicsEngineNotices.txt`. A checkout builds BaseHalf without Rust,
+as it does with the world kernel's module. The sources are not kept: the
+build fetches Rapier at its commit and the crates by the lock's checksums
+into `.build/rapier`. They are 2.7 MB of Rapier and its bindings and 62 MB
+of the 84 crates the build fetches, against which BaseHalf's changes are a
+few files, and every crate is pinned by its checksum (D201).
+
+**BaseHalf's changes.** Each change is a patch under
+`build/basehalf/rapier/patches/`, a diff against the pinned commit, applied in
+the order of the names to a copy of the sources, as the world kernel's are.
+A patch adds, at the top of each file it changes, a line that says BaseHalf
+changed the file and names the patch (the Apache License 2.0, section 4(b)),
+and says in its own comments what it changes and why. The record names each
+patch with its hash, and the notices say which files were changed. The first,
+`0001-multibody-hinges.diff` (D201), gives a multibody's joint no damping
+until it is given one, and its damping, its motor, and its limits from
+JavaScript ([chains](#chains)); the engine uses no multibody joint yet.
+
+**Building again.**
+
+```sh
+sh build/basehalf/rapier/build.sh
+```
+
+It needs `cargo` and `rustc` with the target `wasm32-unknown-unknown`, and
+`wasm-bindgen` 0.2.127 (`cargo install wasm-bindgen-cli --version 0.2.127
+--locked`), on `PATH`, and the repository's `node_modules` (esbuild and
+TypeScript). It stops when a tool is missing or at another version, when the
+checkout is not at the pinned commit, when a patch does not apply, or when a
+crate's license is outside the [dependency policy](../dependency-policy.md)
+and not named there. A build from nothing, which fetches the sources and the
+crates, took 59 s on the developer's machine, and a build after a change of
+Rapier's sources 30 to 45 s (D201).
+
+**The proof that a build is Rapier as published.** With no patch, the build
+gives what npm's gave: every test of worlds and boards passes, and every
+world request gives the same report to the byte (D201). A patch that changes
+nothing the engine uses, as the first, leaves every report the same to the
+byte; one that does is measured as any change of the engine is.
 
 ## Speed
 
@@ -914,6 +1036,13 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
   in 24 and 26 s. The substeps of teeth cost nothing below 200 teeth passing
   a second, the world's four; at 100 and 300 substeps a tooth in place of
   20, the pair of module 5 at 600 rpm took 23% and 42% longer.
+- (D201) With Rapier built by BaseHalf, the solver's bundle is 3.02 MB
+  (3,020,698 bytes) against 2.90 MB (2,903,723) with npm's build: its module,
+  not passed through Binaryen's optimizer, is 2.14 MB against 2.05. The speed
+  is the same: measured in turn on 2026-12-01, the 36 boxes, 5 s of the world
+  in 3.54 s with BaseHalf's build and 3.54 and 3.57 s with npm's; the sorter of
+  criterion 10, 6 s in 2.50 s and 2.53 s; D199's gears, 1 s of the pair at
+  600 rpm in 3.61 s and 3.62 s.
 
 ## The laws it keeps
 
@@ -1123,6 +1252,17 @@ mechanism ([unresolved](#unresolved)).
     driven at 600 rpm through their teeth alone for 1 s, and a rack under
     the pinion at 60 rpm for 1.5 s, keep their ratio within 0.1% and slip
     less than half a tooth.
+33. (D201) `build/basehalf/rapier/build.sh` builds Rapier from the pinned
+    sources, in a checkout with the tools and nothing else, into the files
+    under `extensions/basehalf/physics-engine-src/rapier/`; built again from
+    the same sources by the same tools, the module is the same to the byte.
+34. (D201) With no patch, the same world requests give the same report to the
+    byte with npm's build of 0.20.0 and with BaseHalf's: the sorter of
+    criterion 10, the 36 boxes, the gears of criterion 32, and the laws'
+    scenes; and everything the tests of worlds and boards ask the solver,
+    and its answers, are the same.
+35. (D201) The physics' bundle takes in no npm package, and its notices hold
+    the licence of Rapier and of every crate its module holds.
 
 ## Verification
 
@@ -1152,6 +1292,14 @@ mechanism ([unresolved](#unresolved)).
   `basehalfWorldPhysics.test.ts` and criterion 32 in
   `basehalfWorldGears.test.ts` (D199), each failing with the solver in
   metres.
+- Rapier's build (D201): criterion 33 by building twice and comparing the
+  module's hash with the record's; criterion 34 once, when BaseHalf's build
+  took the place of npm's, by the round's scripts: the reports of the
+  requests compared byte for byte, and the tests of worlds, boards, and the
+  workbench's node tests run with a recorder in front of each build that
+  hashed every call to the solver, its arguments, and its answer; criterion
+  35 by the physics' bundle's build, which refuses a package of
+  `node_modules` in the bundle and copies the notices.
 
 ## Unresolved
 
@@ -1171,7 +1319,12 @@ which follow from the laws.
      60 rpm and 21 times at module 5 and 600 rpm with teeth of no friction
      ([gears](#gears)). Not found yet: where that power goes (the
      contact's damping as a tooth hands over to the next, or the facets of
-     the drawn involute). Not measured again in millimetres: a gear placed
+     the drawn involute); D200, made beside D201, finds it in Rapier's
+     contacts, which it foresees from 0.5 mm away and whose points and normal
+     it holds through a step's substeps, so that flanks not yet touching carry
+     force: a change of Rapier's source (D201), after contact modification, is
+     to work out a foreseen contact's points and normal again at each substep,
+     or to give each pair its own distance of foresight. Not measured again in millimetres: a gear placed
      in mesh with no axle, and one lifted out of mesh. Whether a drawn pair takes
      the place of a drive's `per` in the skill (which still says teeth do
      not hold their ratio) is the next round's; until then a transmission
@@ -1181,15 +1334,24 @@ which follow from the laws.
      against its distance;
    - a cylinder that rolls on its side ([limits](#limits)): rapier.js does
      not say where its solver's force of a cylinder's contact acts, nor let a
-     contact be changed;
+     contact be changed. Since D201 both are changes of Rapier's source, which
+     is BaseHalf's: a cylinder's contact in parry, and contact modification in
+     the bindings;
    - Rapier's single precision, which grows a turning body's speed by some
      1e-7 of itself in each substep, and its clamp of a body's turn to π/4 a
-     step, which rapier.js 0.20 cannot lift for a body;
-   - a chain in reduced coordinates: rapier.js 0.20's multibody hinge has a
-     damping of 0.1 N·m·s a radian that nothing in its JavaScript changes,
-     and no motor or limit; a later rapier.js that gives them would solve a
-     chain at the world's four substeps, a quarter of the time of a chain's
-     29.
+     step, which rapier.js 0.20 cannot lift for a body. Since D201 both are
+     changes of Rapier's source: its build in double precision (Rapier's and
+     parry's crates of `f64`), and the clamp lifted for a body;
+   - a chain in reduced coordinates (D201): BaseHalf's Rapier gives a
+     multibody's hinge its damping, its motor, and its limits, and a
+     multibody chain was measured ([chains](#chains)). It does not keep a
+     chain's energy at the world's four substeps, as hoped, and its motor
+     holds as a spring softer than its stiffness, not explained. Left: why
+     the motor is softer; whether a lone hinge, which a multibody keeps at
+     four substeps, becomes one; and why, in Rapier alone, a chain on impulse
+     joints at 29 substeps loses 1.4 to 1.7% of its energy where its bodies
+     stand at their centres or have no shape, and 0.09% as the engine places
+     them.
 2. **The mechanisms, from the laws.** The owner, 2026-11-30: "机械臂、关节链、齿轮啮合、吸盘、夹爪这些应该都是物理引擎要做的事儿吧？只要它符合物理定律，它一定可以啮合的呀".
    - Arms, chains of joints, linkages, cams, and two-finger grippers are the
      physics' own work: bodies on joints and in contact with friction, with
@@ -1242,7 +1404,8 @@ Besides:
 
 - (D195) A block that slides over the seam between two fixed objects
   catches there ([limits](#limits)): contact modification, which rapier.js
-  does not expose, or contacts that are not foreseen, would change it.
+  does not expose and BaseHalf's Rapier is to (D201), or contacts that are
+  not foreseen, would change it.
 - (D195) A servo's current from its motor under its load, with its stall
   current and stall torque from its data sheet (Tower Pro gives the
   MG996R's 1400 mA and the SG90's none), and a finding where its load passes
@@ -1252,4 +1415,9 @@ Besides:
   FR4 against anything, which no table read gives.
 
 - Contact modification, which rapier.js does not expose: a belt's surface
-  speed is the run's friction toward it.
+  speed is the run's friction toward it, and a contact's static and dynamic
+  friction are the run's correction after the step ([Coulomb's two
+  coefficients](#coulombs-two-coefficients)). Since D201 it is a change of
+  Rapier's source, the first of those that follow: Rapier's own hook that
+  changes a contact's points, normal, friction, and surface speed in the
+  solver, given to the bindings.
