@@ -461,7 +461,13 @@ suite('BaseHalfAgentSkill', () => {
 				'"pins": { "MISO": 1, "VCC": 2, "SCK": 3, "MOSI": 4, "RST": 5, "GND": 6 }', '"GND": [3, 5, 21]', 'It is one pin', 'which `unconnected` lists',
 				'four spokes where they have room and at least two, or none',
 				'KiCad\'s check asks two', 'a net class for each width a net asks', '`main.kicad_dru`', 'The folder of `out` is made where it is not there',
-				'an answer with an `error` is never `ok`'
+				'an answer with an `error` is never `ok`',
+				// The rules of the copper a run holds to its current, the pitch of the names with leads, pads of two pins that meet, and a
+				// route the router refuses before it draws anything (boards, D191).
+				'`copper` (the thickness of the copper of both sides, 0.035', 'unless you order 2 oz, 0.07', '`rise` (the most the copper may warm above the air at its current, 10',
+				'`to220` has its leads 2.54 mm apart in holes of 1.1 mm', 'as JEDEC\'s TO-220AB', '`ssop14` to `ssop28` are the SSOP of 5.3 mm at 0.65 mm', 'is refused with the two pins',
+				'may refuse a route before it draws anything', 'that route alone is left out', 'the one it could not reach is left out and the finding stands at it', 'every other net is drawn',
+				'put the signal on a pin with room around it'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: [BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN, BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN].some(text => text.includes('soic8_w5.3mm')),
@@ -530,7 +536,12 @@ suite('BaseHalfAgentSkill', () => {
 				'on an `atmega2560` I2C is `PD1` (SDA) and `PD0` (SCL)', '20.3 mA at 16 MHz at 5 V', '36 on an `atmega2560`', '800 mA on an `atmega2560`',
 				'an `atmega2560` 4.5 V at any clock up to 16 MHz', 'a group of an `atmega2560`\'s pins that sinks or sources more',
 				'`arduino-cli compile --fqbn arduino:avr:uno --output-dir build sketch`', '`--fqbn arduino:avr:mega` for the `atmega2560`', '`build/sketch.ino.hex`, not `sketch.ino.with_bootloader.hex`',
-				'An `attiny85` needs a core of the command line for it, which you install yourself', '`arduino:avr:uno` and `arduino:avr:mega` build for 16 MHz', 'above 200 mA (800 mA on an `atmega2560`)'
+				'An `attiny85` needs a core of the command line for it, which you install yourself', '`arduino:avr:uno` and `arduino:avr:mega` build for 16 MHz', 'above 200 mA (800 mA on an `atmega2560`)',
+				// A MOSFET's heat in the report and the copper of each net held to its current (board running, D191).
+				'a regulator, and a MOSFET, which also has `junction`', 'a MOSFET whose heat puts its junction above its `junction`', 'the copper of a net too narrow for its current',
+				'by the curves of IPC-2221 for an outer layer', '1 A needs 0.3 mm, 3.33 A 1.58 mm, 10 A 7.2 mm', 'with `"copper": 0.07`, half of each', 'A net is as wide as its `width` at each pin',
+				'its narrowest cross-section within 5 mm of the pin on both sides together', 'the run builds the board once', '`over rating` once for the net', 'the width it needs, the width it has',
+				'join its pads solid (`"thermal": false`)', 'order thicker copper and say so in `"copper"`', 'as the drain of a TO-220 between its gate and its source'
 			].filter(word => !section.includes(word))
 		}, { held: true, inSkill: false, beforeTheWorld: true, inTheLaunchInstruction: false, untold: [] });
 	});
@@ -572,7 +583,11 @@ suite('BaseHalfAgentSkill', () => {
 				'"run": "conveyor.world.json"', '`for`', '`press`', '"serial": [{ "board": "pcb"', '"set": { "x": 100 }', '"every": 0.05', '`"ambient"`', 'It builds no solid',
 				'`joints`', '`travel`', '`moves`', 'stands still for 10 ms', '`ends`', '`left`', '`samples`', '`senses`', '`times`', '`edges`', '`presses`', '`actuators`',
 				'`turning`', '`stalls`', '`fastest`', '`ignored`', '`lost`', '`no power`', 'exits with 0 only when neither the world nor a board found anything', 'the same files and request give the same report',
-				'Not modelled', 'at the end of the millisecond'
+				'Not modelled', 'at the end of the millisecond',
+				// A MOSFET's switching, junction, and heat (world running, D191).
+				'`switching` 0.0000001, the seconds its drain takes to rise or fall', '`junction` 150, the most', '`watts`, the heat it takes with 25',
+				'Its heat is held as a regulator\'s', 'half the voltage it switches times its current times its `switching`, twice each period', 'a `to220` without a heat sink 62.5',
+				'a junction above its `junction` is `over rating`', 'turns 0.86 W into heat, its junction at 79', '(175 for the IRLB8721)', 'with a heat sink the `watts` it lets it take'
 			].filter(word => !section.includes(word)),
 			inDescription: BASEHALF_AGENT_SKILL_DESCRIPTION.includes('a machine whose firmware moves its parts')
 		}, {

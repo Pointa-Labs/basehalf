@@ -516,6 +516,17 @@ MOSFET's `note` comes. "Running a board" says the same of `serial` in a
 board's run, and "Worlds" that `picture` and `export` make the folder of
 `out` and that an answer with an `error` is `"ok": false`. Its fragments of
 JSON are read by BaseHalf's readers in a test.
+Since D191 "Boards" also says: the rules `copper` and `rise`; that the names
+with leads on a pitch have the pitch of their standard outlines, `to220`
+2.54 mm in holes of 1.1 and `ssop14` to `ssop28` at 0.65, and that a name
+whose pads of two pins meet is refused with the two pins; and that a route
+the router refuses before it draws anything is left out alone, named by its
+pins, with every other net drawn. "Running a board" also says: a MOSFET's
+`watts` and `junction` in the report and its finding, and the copper of each
+net held to its current by IPC-2221's curves for an outer layer, with the
+widths the defaults give, a net with a pour measured on the board's copper,
+and what to do. "Running a world" also says a MOSFET's `switching`,
+`junction`, and `watts`, and its heat, with the figures of a printer's bed.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by

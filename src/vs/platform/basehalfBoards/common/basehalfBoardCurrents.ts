@@ -10,6 +10,8 @@ import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve } from './basehalfBoardDi
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
 import { IBaseHalfBoardWinding, baseHalfBoardWindingAfter, baseHalfBoardWindings, baseHalfBoardWound } from './basehalfBoardWinding.js';
 import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
+import { BaseHalfBoardMosfetHeat, IBaseHalfBoardMosfetFigures, IBaseHalfBoardMosfetMoment } from './basehalfBoardMosfetHeat.js';
+import { BaseHalfBoardCopperHold, IBaseHalfBoardCopperAt, baseHalfBoardCopperCarriesMore } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_REGULATOR_INPUT_VOLTS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 
 /**
@@ -42,6 +44,8 @@ export interface IBaseHalfBoardRunPinCurrent {
 export interface IBaseHalfBoardRunPartCurrent {
 	readonly amps: number;
 	readonly watts?: number;
+	/** The temperature of a MOSFET's junction in the state of its most heat, in degrees Celsius (D191). */
+	readonly junction?: number;
 	readonly at?: number;
 	readonly pins?: Readonly<Record<string, IBaseHalfBoardRunPinCurrent>>;
 	readonly note?: string;
@@ -138,6 +142,8 @@ interface IState {
 	readonly drawn?: ReadonlyMap<string, number>;
 	/** Each regulator that its enable holds off in it, with its enable's pin and voltage over its ground, and the voltage from which it gives (D187). */
 	readonly enableOff?: ReadonlyMap<string, IEnableOff>;
+	/** What each MOSFET does in it, whose heat is followed from state to state (D191). */
+	readonly mosfets?: readonly IBaseHalfBoardMosfetMoment[];
 }
 
 interface IEnableOff {
@@ -206,6 +212,64 @@ interface IRecordPlan {
 	/** The most of each part and each pin so far, as the run keeps them, found once for each place. */
 	readonly mosts: (IMost | undefined)[];
 	readonly pinMosts: (IMost | undefined)[];
+	/** Where its currents go into the nets, for the hold of each net's copper (D191), laid out at its first record. */
+	copper?: ICopperPlan;
+}
+
+/** How an element's current goes into its ends, for the hold of the copper (D191): from its first end to its second, as a resistor's and a light's; out of its first, as a source's; and a regulator's, out at its output and in at its input, with its own current from its input to its ground. */
+const enum CopperWay {
+	None,
+	Through,
+	Source,
+	Regulator
+}
+
+/**
+ * Where a record's currents go into the nets, for the hold of each net's
+ * copper at its pins (D191), laid out once for a state's structure as the
+ * rest of its record is (D192): each part's pin on a net that a current of
+ * its elements goes into or out of, the places of each element's ends among
+ * them, and the nets. A record adds each element's current into its ends in
+ * the order of the elements, and tells the hold each net in the order the
+ * record first reached it, with its pins in that order.
+ */
+interface ICopperPlan {
+	/** For each element, how its current goes into its ends; and the places of its first, second, and third end among `pins`, three to an element, -1 for an end on the node every voltage of the solve is from, on a pin of its own, or none. */
+	readonly ways: Uint8Array;
+	readonly ends: Int32Array;
+	/** Each part's pin on a net: as the hold is told it, with what the last record carried into it; the most it carried so far, as the hold keeps it; and its net's place. */
+	readonly pins: readonly { readonly told: { readonly part: string; readonly pin: string; amps: number }; readonly most: { most: number }; readonly net: number }[];
+	/** The nets by their places, and whether each was found, after which nothing more of it is held. */
+	readonly nets: readonly string[];
+	readonly found: Uint8Array;
+	/** What a record carries into each pin, whether it reached the pin, and the order in which it reached the pins and the nets. */
+	readonly sums: Float64Array;
+	readonly reached: Uint8Array;
+	readonly order: Int32Array;
+	readonly netReached: Uint8Array;
+	readonly netOrder: Int32Array;
+	/** The pins of each net that a record reached, by their places, in that order. */
+	readonly byNet: number[][];
+}
+
+/**
+ * Adds what an end of an element carries into its pin at a record (D191):
+ * nothing for an end without a pin or without a current; the first add of
+ * the record sets the pin's sum, and each after it adds to it. Answers how
+ * many pins the record has reached.
+ */
+function copperPut(plan: ICopperPlan, slot: number, amps: number, count: number): number {
+	if (slot < 0 || amps === 0) {
+		return count;
+	}
+	if (plan.reached[slot]) {
+		plan.sums[slot] += amps;
+		return count;
+	}
+	plan.reached[slot] = 1;
+	plan.sums[slot] = amps;
+	plan.order[count] = slot;
+	return count + 1;
 }
 
 /** The most a part or a pin carried, with its power then, and the time of the state. */
@@ -382,12 +446,30 @@ export class BaseHalfBoardCurrents {
 	private chipPins: readonly string[] | undefined;
 	private readonly drove = new Set<string>();
 	private readonly everConducted = new Set<string>();
+	/** The heat of the MOSFETs, from state to state: their conduction and their switching, held to their junctions (D191). */
+	private readonly mosfetHeat: BaseHalfBoardMosfetHeat | undefined;
+	/** The copper of each net held at each of its pins to the most current the pin puts into it or takes from it (D191). */
+	private readonly copperHold: BaseHalfBoardCopperHold | undefined;
+	/** The pin of each part on each net, as a finding names it, by the part and the net. */
+	private readonly pinOn = new Map<string, string>();
+	/**
+	 * The most current each part's pin on a net carried so far, as the hold of
+	 * the copper keeps it, by `NET|PART`, and the nets it found: a moment at
+	 * which no pin of a net carries more than it did, or of a net found, tells
+	 * the hold nothing, as the hold would take nothing of it (D191).
+	 */
+	private readonly copperMost = new Map<string, { most: number }>();
+	private readonly copperFound = new Set<string>();
 
 	constructor(
 		private readonly circuit: IBaseHalfBoardCircuit,
 		private readonly electrical: IBaseHalfBoardElectrical,
-		/** The microcontroller; the clocks whose edges change no current; and the air around the board, 25 degrees Celsius unless given. Whether the chip has power is a state's (D187). */
-		private readonly setup: { readonly chip: IBaseHalfBoardCircuitPart | undefined; readonly quiet: ReadonlySet<string>; readonly ambient?: number }
+		/**
+		 * The microcontroller; the clocks whose edges change no current; the air around the board, 25 degrees Celsius unless
+		 * given; and the copper of the board's nets at their pins, by which each net's copper is held to its current (D191).
+		 * Whether the chip has power is a state's (D187).
+		 */
+		private readonly setup: { readonly chip: IBaseHalfBoardCircuitPart | undefined; readonly quiet: ReadonlySet<string>; readonly ambient?: number; readonly copper?: IBaseHalfBoardCopperAt }
 	) {
 		this.ambient = setup.ambient ?? BASEHALF_BOARD_AMBIENT;
 		this.worked = electrical.unknown.length === 0;
@@ -509,6 +591,25 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		this.charge = this.supplies.map(() => 0);
+		// A MOSFET's heat is followed where its figures are known (D191).
+		const mosfetFigures = new Map<string, IBaseHalfBoardMosfetFigures>();
+		for (const { part, ohms } of actuated.mosfets) {
+			const heat = electrical.parts.get(part.name);
+			if (heat?.is === 'mosfet') {
+				mosfetFigures.set(part.name, { ohms, thermal: heat.thermal, junction: heat.junction, package: heat.package, switching: heat.switching });
+			}
+		}
+		this.mosfetHeat = mosfetFigures.size > 0 ? new BaseHalfBoardMosfetHeat(mosfetFigures, this.ambient) : undefined;
+		// Each part's pin on each net, the first the part names there, by which a current into the net is said at its pin.
+		this.copperHold = setup.copper ? new BaseHalfBoardCopperHold(setup.copper) : undefined;
+		for (const part of circuit.parts) {
+			for (const [pin, node] of part.nodes) {
+				const key = `${part.name}\u0000${node}`;
+				if (!this.pinOn.has(key)) {
+					this.pinOn.set(key, `${part.name}.${pin}`);
+				}
+			}
+		}
 		this.motorNames = new Set(actuated.motors.map(motor => motor.part.name));
 		for (const driver of this.drivers) {
 			const part = driver.part;
@@ -629,6 +730,10 @@ export class BaseHalfBoardCurrents {
 		}
 		for (const name of state.conducting ?? []) {
 			this.everConducted.add(name);
+		}
+		// The heat of each MOSFET in this state, and a switch since the state before (D191).
+		if (this.mosfetHeat && state.mosfets) {
+			this.mosfetHeat.enter(at, state.mosfets, (part, message) => this.find(findings, 'over rating', part, [], message), natural && !state.fought);
 		}
 		// A regulator that its enable holds off in this state gives nothing while the run is in it (D187).
 		for (const [part, entry] of this.heldOff) {
@@ -1138,11 +1243,17 @@ export class BaseHalfBoardCurrents {
 				drawn.set(tag.part, Math.abs(solution.amps[index]));
 			}
 		});
+		// What each MOSFET does in it: whether it conducts, its current, and the voltage across it (D191).
+		const mosfetMoments: IBaseHalfBoardMosfetMoment[] = this.mosfetHeat ? mosfets.map(({ part }) => {
+			const index = placed.findIndex(each => each.tag.role === 'mosfet' && each.tag.part === part.name);
+			const drain = volt(nodeOf(part, 'D')), source = volt(nodeOf(part, 'S'));
+			return { part: part.name, on: index >= 0, amps: index >= 0 ? Math.abs(solution.amps[index]) : 0, volts: drain !== undefined && source !== undefined ? drain - source : undefined };
+		}) : [];
 		// The voltage of every node a source reaches: what the run says of a net that both levels reach is by it (D187).
 		const kept: IState = {
 			supplies: supplied, volts: solution.volts, lit, ...motors.size > 0 ? { motors } : {}, ...heaters.size > 0 ? { heaters } : {},
 			placed, structure, amps: solution.amps, modes: solution.modes, fought, conducting, ...windings ? { windings } : {}, ...drawn.size > 0 ? { drawn } : {},
-			...enableOff.size > 0 ? { enableOff } : {}
+			...enableOff.size > 0 ? { enableOff } : {}, ...mosfetMoments.length > 0 ? { mosfets: mosfetMoments } : {}
 		};
 		if (!windings) {
 			this.record(kept, solution.amps, at, findings, false);
@@ -1401,7 +1512,170 @@ export class BaseHalfBoardCurrents {
 		}
 		if (!state.fought) {
 			this.rate(at, placed, currents, volt, plan, findings);
+			this.holdCopper(plan, placed, currents, state.modes!, findings);
 		}
+	}
+
+	/**
+	 * Holds the copper of each net at each pin to the current the pin puts
+	 * into it or takes from it at this moment (D191): what each part's
+	 * elements give each of its nets, as the solve has them. The places of
+	 * the pins are laid out once for the state's structure, as the rest of
+	 * its record is (D192): a moment adds each element's current into them,
+	 * in the order of the elements, and tells the hold each net in the order
+	 * it first reached it, where a pin of the net carries more than it did;
+	 * the hold takes nothing of any other.
+	 */
+	private holdCopper(record: IRecordPlan, placed: readonly IPlaced[], currents: readonly number[], modes: readonly BaseHalfBoardDcMode[], findings: IBaseHalfBoardCurrentsFinding[]): void {
+		const hold = this.copperHold;
+		if (!hold) {
+			return;
+		}
+		const plan = record.copper ??= this.copperPlanOf(placed);
+		const { ways, ends, pins } = plan;
+		let count = 0;
+		for (let index = 0; index < ways.length; index++) {
+			const way = ways[index];
+			if (way === CopperWay.None) {
+				continue;
+			}
+			const amps = currents[index], end = 3 * index;
+			if (way === CopperWay.Through) {
+				count = copperPut(plan, ends[end], -amps, count);
+				count = copperPut(plan, ends[end + 1], amps, count);
+			} else if (way === CopperWay.Source) {
+				count = copperPut(plan, ends[end], amps, count);
+				count = copperPut(plan, ends[end + 1], -amps, count);
+			} else {
+				// What it gives comes in at its input; while it gives, its own current flows from its input to its ground.
+				const element = placed[index].element;
+				const own = element.is === 'regulator' && modes[index] !== 'off' ? element.quiescent : 0;
+				count = copperPut(plan, ends[end], amps, count);
+				count = copperPut(plan, ends[end + 1], -(amps + own), count);
+				count = copperPut(plan, ends[end + 2], own, count);
+			}
+		}
+		// Each net with the currents of its pins at this moment, held at once: a net is found at its narrowest pin.
+		let nets = 0;
+		for (let index = 0; index < count; index++) {
+			const slot = plan.order[index];
+			plan.reached[slot] = 0;
+			const pin = pins[slot];
+			pin.told.amps = Math.abs(plan.sums[slot]);
+			if (!plan.netReached[pin.net]) {
+				plan.netReached[pin.net] = 1;
+				plan.netOrder[nets++] = pin.net;
+				plan.byNet[pin.net].length = 0;
+			}
+			plan.byNet[pin.net].push(slot);
+		}
+		for (let index = 0; index < nets; index++) {
+			const net = plan.netOrder[index];
+			plan.netReached[net] = 0;
+			if (plan.found[net]) {
+				continue;
+			}
+			// A net found in another structure is found here too: nothing more of it is held.
+			const name = plan.nets[net];
+			if (this.copperFound.has(name)) {
+				plan.found[net] = 1;
+				continue;
+			}
+			const slots = plan.byNet[net];
+			let more = false;
+			for (let each = 0; each < slots.length && !more; each++) {
+				more = baseHalfBoardCopperCarriesMore(pins[slots[each]].told.amps, pins[slots[each]].most.most);
+			}
+			if (!more) {
+				continue;
+			}
+			const found = hold.carry(name, slots.map(slot => pins[slot].told));
+			// The most of each pin, as the hold keeps it.
+			for (const slot of slots) {
+				const pin = pins[slot];
+				if (baseHalfBoardCopperCarriesMore(pin.told.amps, pin.most.most)) {
+					pin.most.most = pin.told.amps;
+				}
+			}
+			if (found) {
+				this.copperFound.add(name);
+				plan.found[net] = 1;
+				this.find(findings, 'over rating', found.pin, [found.pin], found.message);
+			}
+		}
+	}
+
+	/**
+	 * Lays out where the currents of a structure's elements go into the nets,
+	 * for the hold of the copper (D191): each end of an element on a net, by
+	 * its part and its net, and the pin a finding names there, the first its
+	 * part names on that net. The node every voltage of the solve is from and
+	 * a pin of its own are on no net of the board, and are not held.
+	 */
+	private copperPlanOf(placed: readonly IPlaced[]): ICopperPlan {
+		const ways = new Uint8Array(placed.length);
+		const ends = new Int32Array(3 * placed.length).fill(-1);
+		const pins: ICopperPlan['pins'][number][] = [];
+		const slots = new Map<string, number>();
+		const nets: string[] = [];
+		const netSlots = new Map<string, number>();
+		const slotOf = (part: string, node: string): number => {
+			if (node === BASEHALF_BOARD_GROUND || node.startsWith('~')) {
+				return -1;
+			}
+			const key = `${part}\u0000${node}`;
+			let slot = slots.get(key);
+			if (slot === undefined) {
+				let net = netSlots.get(node);
+				if (net === undefined) {
+					net = nets.length;
+					nets.push(node);
+					netSlots.set(node, net);
+				}
+				// The hold keeps a pin's most by its net and its part, through the run.
+				const held = `${node}|${part}`;
+				let most = this.copperMost.get(held);
+				if (!most) {
+					most = { most: 0 };
+					this.copperMost.set(held, most);
+				}
+				slot = pins.length;
+				pins.push({ told: { part, pin: this.pinOn.get(key) ?? `${part}.${node}`, amps: 0 }, most, net });
+				slots.set(key, slot);
+			}
+			return slot;
+		};
+		placed.forEach(({ element, tag }, index) => {
+			const end = 3 * index;
+			switch (element.is) {
+				case 'resistor':
+					ways[index] = CopperWay.Through;
+					ends[end] = slotOf(tag.part, element.a);
+					ends[end + 1] = slotOf(tag.part, element.b);
+					break;
+				case 'light':
+					ways[index] = CopperWay.Through;
+					ends[end] = slotOf(tag.part, element.a);
+					ends[end + 1] = slotOf(tag.part, element.k);
+					break;
+				case 'source':
+					ways[index] = CopperWay.Source;
+					ends[end] = slotOf(tag.part, element.plus);
+					ends[end + 1] = slotOf(tag.part, element.minus);
+					break;
+				case 'regulator':
+					ways[index] = CopperWay.Regulator;
+					ends[end] = slotOf(tag.part, element.vout);
+					ends[end + 1] = slotOf(tag.part, element.vin);
+					ends[end + 2] = slotOf(tag.part, element.gnd);
+					break;
+			}
+		});
+		return {
+			ways, ends, pins, nets, found: new Uint8Array(nets.length),
+			sums: new Float64Array(pins.length), reached: new Uint8Array(pins.length), order: new Int32Array(pins.length),
+			netReached: new Uint8Array(nets.length), netOrder: new Int32Array(nets.length), byNet: nets.map(() => [])
+		};
 	}
 
 	/** Holds each part of a state to its ratings, by what the plan's places carry. */
@@ -1789,18 +2063,33 @@ export class BaseHalfBoardCurrents {
 			if (gate) {
 				notes.push(gate);
 			}
+			// A MOSFET's heat: the most it had in a state, and its junction then (D191).
+			const mosfet = part.model.is === 'mosfet' ? this.mosfetHeat?.report(part.name) : undefined;
+			if (mosfet?.note) {
+				notes.push(mosfet.note);
+			}
 			parts[part.name] = {
 				amps: figure(most.amps),
 				...heats && most.watts !== undefined && most.amps > 0 ? { watts: figure(most.watts) } : {},
+				...mosfet ? { watts: mosfet.watts, ...mosfet.junction !== undefined ? { junction: mosfet.junction } : {} } : {},
 				...most.at !== undefined ? { at: seconds(most.at) } : {},
 				...Object.keys(pins).length > 0 ? { pins } : {},
 				...notes.length > 0 ? { note: notes.join(' ') } : {}
 			};
 		}
 		const unworked = seconds(this.unworkedTime);
+		const said: string[] = [];
+		if (unworked > 0) {
+			said.push(`For ${unworked} s of the run the circuit was in states whose currents are not worked out, and they are left out of the averages.`);
+		}
+		// The pins of nets with pours whose copper was not measured, for want of the board's copper (D191).
+		const unmeasured = this.copperHold?.notMeasured() ?? [];
+		if (unmeasured.length > 0) {
+			said.push(`The copper of a net with a pour at ${listed(unmeasured)} was not measured against ${unmeasured.length === 1 ? 'its' : 'their'} current: the board's copper was not drawn for the run.`);
+		}
 		return {
 			supplies, parts,
-			...unworked > 0 ? { note: `For ${unworked} s of the run the circuit was in states whose currents are not worked out, and they are left out of the averages.` } : {}
+			...said.length > 0 ? { note: said.join(' ') } : {}
 		};
 	}
 }

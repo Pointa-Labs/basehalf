@@ -32,7 +32,8 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 	bridge: ['ohms', 'amps', 'inputVolts'],
 	stepper: ['steps', 'microsteps', 'amps', 'inputVolts'],
 	servo: ['pulse', 'angle', 'speed', 'amps'],
-	mosfet: ['volts', 'ohms', 'amps'],
+	// Its heat: the time it takes to switch, its junction's most, and the heat it takes (D191).
+	mosfet: ['volts', 'ohms', 'amps', 'switching', 'junction', 'watts'],
 	potentiometer: ['ohms', 'wiper'],
 	encoder: []
 };

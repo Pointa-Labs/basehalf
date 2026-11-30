@@ -14,7 +14,7 @@
 import { fp, getFootprintNames, getFootprintSizes } from '@tscircuit/footprinter';
 import type { IBaseHalfBoardFootprintFamily, IBaseHalfBoardFootprintList, IBaseHalfBoardNamedFootprint } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardEngine.js';
 import type { BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardFormat.js';
-import { roundBaseHalfBoardNumber } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardGeometry.js';
+import { BASEHALF_BOARD_TOLERANCE, type IBaseHalfBoardShape, baseHalfBoardBoxesNear, baseHalfBoardRoundedRect, baseHalfBoardShapeBox, baseHalfBoardShapeGap, roundBaseHalfBoardNumber } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardGeometry.js';
 
 /** One element of a footprint as the library gives it. */
 type LibraryElement = Readonly<Record<string, unknown>>;
@@ -184,6 +184,8 @@ interface IStandard {
 	readonly sameSize?: Readonly<Record<string, string>>;
 	/** Where the sizes are from, as the command says it. */
 	readonly source: string;
+	/** Whether the sizes are only of the plain count: a name with a count of its own (`to220_5`) keeps the library's. */
+	readonly plainCount?: boolean;
 }
 
 const IPC_AND_MAKERS = 'IPC-7351 at density level B, and the makers\' drawings that agree with it';
@@ -214,11 +216,17 @@ const STANDARD: readonly IStandard[] = [
 	{ first: /^lqfp48$/, pieces: ['w7.05mm', 'pl1.475mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
 	{ first: /^lqfp100$/, pieces: ['w14.05mm', 'pl1.475mm'], sameSize: QUAD, source: IPC_WORKED_OUT },
 	// The family alone, which the library reads as 64 pins with pads 0.25 mm square: the pads of `tqfp64`.
-	{ first: /^tqfp$/, pieces: ['p0.5mm', 'pl1.475mm', 'pw0.3mm'], sameSize: QUAD, source: 'the pads of tqfp64, the count the library takes for the family alone' }
+	{ first: /^tqfp$/, pieces: ['p0.5mm', 'pl1.475mm', 'pw0.3mm'], sameSize: QUAD, source: 'the pads of tqfp64, the count the library takes for the family alone' },
+	// Leads 2.54 apart, as JEDEC's TO-220AB has them, in holes of 1.1 (D191). The library sets the pitch from the width of
+	// the body it prints, 0.4 of it over the gaps between the pins, and reads `p` without using it: 12.7 gives 2.54.
+	{ first: /^to220$/, pieces: ['w12.7mm', 'id1.1mm'], plainCount: true, source: 'JEDEC TO-220AB, its leads 2.54 mm apart, in holes of 1.1 mm as the common footprint of the outline has them after Vishay\'s drawing 66542' },
+	// The SSOP of JEDEC MO-150, its body 5.3 mm wide, at 0.65 (D191): pads 1.9 by 0.4 on rows 7.0 apart, the middles of
+	// the two rows being `w + 0.2` apart in this family.
+	{ first: /^ssop(14|16|20|24|28)$/, pieces: ['p0.65mm', 'w6.8mm', 'pl1.9mm', 'pw0.4mm'], source: 'JEDEC MO-150, the SSOP of a body 5.3 mm wide at a pitch of 0.65 mm, as the common footprints of its variations have it' }
 ];
 
 /** The families of which BaseHalf gives some plain name sizes of its own. */
-const STANDARD_FAMILIES: ReadonlySet<string> = new Set(['soic', 'ms012', 'ms013', 'tssop', 'msop', 'tqfp', 'lqfp']);
+const STANDARD_FAMILIES: ReadonlySet<string> = new Set(['soic', 'ms012', 'ms013', 'tssop', 'msop', 'tqfp', 'lqfp', 'to220', 'ssop']);
 
 /** The pieces of a name, as the library takes it apart. */
 function piecesOf(name: string): string[] {
@@ -384,7 +392,9 @@ function keptOf(name: string, elements: readonly LibraryElement[]): string {
  */
 export function namedFootprint(name: string): IBaseHalfBoardNamedFootprint | string {
 	const pieces = piecesOf(name);
-	const standard = STANDARD.find(one => one.first.test(pieces[0].toLowerCase()));
+	// A name with a count of its own after its first piece keeps the library's sizes where BaseHalf's are of the plain count.
+	const counted = pieces.slice(1).some(piece => /^\d+$/.test(piece));
+	const standard = STANDARD.find(one => one.first.test(pieces[0].toLowerCase()) && !(one.plainCount && counted));
 	// A size the file gives takes the place of the one BaseHalf gives the plain name, and of one it sets with it.
 	const sizeOf = (piece: string) => /^[a-z]+/i.exec(piece)?.[0].toLowerCase();
 	const readOf = (ofFile: readonly string[]) => {
@@ -439,6 +449,11 @@ export function namedFootprint(name: string): IBaseHalfBoardNamedFootprint | str
 	const numbered = family === 'msop' || family === 'son' ? renumberRound(footprint.pads)
 		: (family === 'pinrow' || family === 'headermodule') && rows >= 2 && parameters['pinnumbering'] === undefined ? renumberHeader(footprint.pads, rows)
 			: footprint.pads;
+	// Pads of two pins that meet are one piece of copper that no net can tell apart, which the check does not hold (D191).
+	const meeting = meetingPads(numbered);
+	if (meeting) {
+		return `The footprint "${name}" cannot be used: its pads of the pins ${meeting[0]} and ${meeting[1]} meet, which joins the two pins in copper that no net can tell apart. Give the part's pads from its data sheet as { "pads": [...] }, or sizes that part them.`;
+	}
 	let sizes: Record<string, number | string | boolean> | undefined;
 	return {
 		footprint: numbered === footprint.pads ? footprint : { ...footprint, pads: numbered },
@@ -455,6 +470,27 @@ export function namedFootprint(name: string): IBaseHalfBoardNamedFootprint | str
 			return sizes;
 		}
 	};
+}
+
+/**
+ * The first two pins, in the order of the pads, of which a pad of the one
+ * and a pad of the other overlap or touch, each pad held as the shape the
+ * check holds it as; nothing where no two meet (Boards, "Leads on a pitch",
+ * D191).
+ */
+function meetingPads(pads: readonly IBaseHalfBoardFootprintPad[]): readonly [string, string] | undefined {
+	const shapes = pads.map((pad): IBaseHalfBoardShape => pad.corners
+		? { points: pad.corners.map(corner => [pad.at[0] + corner[0], pad.at[1] + corner[1]] as const), radius: 0 }
+		: baseHalfBoardRoundedRect(pad.at, pad.size, pad.round, pad.rotate));
+	const boxes = shapes.map(shape => baseHalfBoardShapeBox(shape));
+	for (let one = 0; one < pads.length; one++) {
+		for (let other = one + 1; other < pads.length; other++) {
+			if (pads[one].pin !== pads[other].pin && baseHalfBoardBoxesNear(boxes[one], boxes[other], BASEHALF_BOARD_TOLERANCE) && baseHalfBoardShapeGap(shapes[one], shapes[other]).gap <= BASEHALF_BOARD_TOLERANCE) {
+				return [pads[one].pin, pads[other].pin];
+			}
+		}
+	}
+	return undefined;
 }
 
 /** The footprint of a name, or a sentence that says why there is none. */

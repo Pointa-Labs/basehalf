@@ -59,14 +59,20 @@ export interface IBaseHalfBoardRules {
 	readonly holeGap: number;
 	/** The least width of a line printed beside a part: a thinner line is printed this wide (D171). */
 	readonly silkWidth: number;
+	/** The thickness of the copper of both sides, by which a run holds the copper of a net to its current (D191). */
+	readonly copper: number;
+	/** The most the copper may warm above the air at its current, in degrees Celsius (D191). */
+	readonly rise: number;
 }
 
 /**
  * The rules of a board whose file gives none. `holeGap` is KiCad's default
  * for a board (D169); `silkWidth` the least width of a printed line that
- * factories state (D171).
+ * factories state (D171); `copper` the 1 oz a square foot of copper that
+ * factories make the outer layers of a board with unless asked for more, and
+ * `rise` the rise in temperature boards are commonly laid out for (D191).
  */
-export const BASEHALF_BOARD_DEFAULT_RULES: IBaseHalfBoardRules = { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3, holeGap: 0.25, silkWidth: 0.15 };
+export const BASEHALF_BOARD_DEFAULT_RULES: IBaseHalfBoardRules = { clearance: 0.15, width: 0.2, via: [0.6, 0.3], edge: 0.3, holeGap: 0.25, silkWidth: 0.15, copper: 0.035, rise: 10 };
 
 /** The thickness of a board whose file gives none. */
 export const BASEHALF_BOARD_DEFAULT_THICKNESS = 1.6;

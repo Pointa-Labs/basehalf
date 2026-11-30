@@ -9,6 +9,7 @@ import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorld
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept, baseHalfWorldWrittenPlace, baseHalfWorldWrittenPlaceBack } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
 import { baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_RUN_LIST_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_STEP, BaseHalfBoardChipMaker, BaseHalfBoardSensed, IBaseHalfBoardRunReport, IBaseHalfBoardRunner, IBaseHalfBoardSend, startBaseHalfBoardRun } from './basehalfBoardRun.js';
 import { IBaseHalfBoardLinesSend } from './basehalfBoardSerialHost.js';
@@ -33,6 +34,8 @@ export interface IBaseHalfWorldRunBoard {
 	readonly circuit: IBaseHalfBoardCircuit;
 	readonly firmware: Uint8Array | undefined;
 	readonly netlists?: ReadonlyMap<string, IBaseHalfBoardNetlist>;
+	/** The copper of its nets at their pins, which its run holds to their currents (D191): of its nets without pours, in a world. */
+	readonly copper?: IBaseHalfBoardCopperAt;
 }
 
 export interface IBaseHalfWorldRunOptions {
@@ -740,7 +743,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	const boards = given.map((board, index) => ({
 		object: board.object,
 		runner: startBaseHalfBoardRun(board.circuit, board.firmware, makeChip, {
-			serialMost: options.serialMost, netlists: board.netlists, ambient: options.ambient, every,
+			serialMost: options.serialMost, netlists: board.netlists, ambient: options.ambient, every, copper: board.copper,
 			world: { move: (part, by, at) => move(index, part, by, at) }
 		})
 	}));

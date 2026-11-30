@@ -41,7 +41,11 @@ low both reach, and how many changes `watched` keeps; and D190: lines sent
 to a serial port a line at a time, each after the board answers the one
 before, as a host sends them, with a bound of time for an answer that does
 not come; and D192: a run that keeps up with a fast wave, each of its edges
-worked out exactly, and no wave followed by its share of time)
+worked out exactly, and no wave followed by its share of time; and D191,
+after an agent built a printer's board from the skill's text alone: the
+copper of each net held to the current the run finds through it, and a
+MOSFET's heat, its conduction and its switching, held through its package
+to its junction's rating)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -54,7 +58,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
 [D187](../decisions.md#d187--a-part-runs-while-it-has-power-at-every-moment-of-a-run-controls-latch-buttons-may-be-closed-at-rest-and-what-a-run-left-silent-is-said-new-2026-11-30),
 [D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
-[D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30)
+[D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30),
+[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30)
 Related: [boards](boards.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -1346,6 +1351,160 @@ point, and nothing backward.
   accepted and does nothing in a run, and the spike it saves the driver from
   is not modelled.
 
+### A MOSFET's heat
+
+A MOSFET that switches a heater, a motor, or a fan
+([running a world, "A MOSFET"](world-running.md#a-mosfet)) turns some of
+what it switches into heat: while it conducts, its current through its
+on-resistance, and each time it switches, for the moment its drain passes
+between the two levels with current flowing. Its junction warms above the
+air by that heat through its package's resistance to the air, and one above
+its most temperature fails. A run holds it so, as it holds a regulator
+(D191).
+
+- **While it conducts**, in each state: its current squared times its
+  `ohms`, the on-resistance its data sheet gives at the gate drive the board
+  gives it.
+- **Its switching, where a wave drives it**: each time it turns on or off,
+  ½ × V × I × `switching`, V the voltage across it while it is off, I the
+  current through it while it conducts, and `switching` the time its drain
+  takes to rise or to fall, in seconds: 0.0000001 unless given, a tenth of a
+  microsecond, the order of a small logic-level MOSFET's switching from a
+  pin through some 100 ohms, which no data sheet was read for. A data sheet
+  gives its rise and fall times at a gate resistance of its own; through
+  more resistance in the gate they grow about in proportion. A wave
+  switches it twice in each period, and the heat of its switching is that
+  of the two switches of the period that ends at each turn-on, over the
+  period: from its turn-on before to this one.
+- **Its heat in a state** is its conduction there and the heat of its
+  switching at the rate of the wave that drives it, as if it conducted for
+  the whole of the wave's period: a junction follows the mean of a wave
+  much faster than itself, and the most a wave asks of it is a period that
+  is on throughout, which a firmware reaches while it heats a body up. A
+  MOSFET that stays on has its conduction alone.
+- **Its junction** is at the air of the run (`ambient`) and its heat times
+  its package's resistance from its inside to the air: by its footprint's
+  package in the table of [the heat a part takes](#a-light-that-is-lit)
+  (`to220` 62.5 °C/W, `sot23` 330, `dpak` 80, `d2pak` 50, `sot223` 100,
+  `sot89` 160), or, where its model gives `watts`, the heat its data sheet
+  says it takes with 25 °C around it (its most power dissipation at an
+  ambient temperature of 25 °C), which makes the resistance `junction` less
+  25 over `watts`. A MOSFET in a package that is not in the table, without
+  `watts`, is held to no heat, and the report says so beside it.
+- `junction` is the most temperature of its junction, in °C: 150 unless
+  given, the most of the common silicon MOSFETs' data sheets. A part made
+  for 175 °C gives `"junction": 175`; the IRLB8721 is rated for 175.
+- **What is found**: a state in which its junction would be above its
+  `junction` is `over rating` at the part, with its heat, what makes it,
+  its junction's temperature, the air, and the package
+  ([what is too much](#what-is-too-much)).
+- **The report**: `currents` gives a MOSFET its `watts`, the most heat it
+  had in a state, and `junction`, the temperature of its junction then;
+  and, where a wave switched it, a `note` with the heat of its switching at
+  the fastest wave it had.
+
+Worked by hand, the bed of the printer's board of D191: a heater of 12 V and
+120 W, 1.2 ohms, through an IRLB8721 of 0.0087 ohms from 12 V, carries
+12 / 1.2087 = 9.928 A, and the MOSFET turns 9.928² × 0.0087 = 0.858 W into
+heat. In its TO-220 without a heat sink, 62.5 °C/W, its junction is at
+25 + 0.858 × 62.5 = 78.6 °C with 25 °C around it, within the 150 °C a
+MOSFET is held to unless its model gives more. Its firmware switches the bed
+on and off about its temperature, every few seconds at most, so its
+switching adds less than a thousandth of a watt.
+
+### The copper of a net and its current
+
+The copper that joins the pins of a net carries the current between them,
+and copper too narrow for its current warms until it lifts from the board
+or burns. A run that works out its currents holds the copper of each net to
+the current it finds through it (D191).
+
+- **The current of a net's copper.** At each moment the run takes the
+  currents of its parts, it takes the current each pin of a part with a
+  model puts into its net or takes out of it, and keeps the most of each
+  pin and when it first came to each figure. All of a pin's current is in
+  the copper next to it, so the most of the pins of a net is the most its
+  copper carries. A pin on several pads gives its current to the net
+  through all of them.
+- **The width a current needs**, by IPC-2221, the generic standard of the
+  design of printed boards: its chart of the current that a conductor
+  carries against its cross-section for a rise in its temperature, one set
+  of curves for an external layer and one for an internal one, by the
+  equation of its curves, I = k × ΔT^0.44 × A^0.725, with I in amperes, ΔT
+  the rise in °C, A the cross-section in square mils, and k 0.048 for an
+  external conductor and 0.024 for an internal one. A board of BaseHalf has
+  two layers, both external, so its copper is held by the external curves;
+  the internal ones are for a board with inner layers. The width a current
+  needs is A over the copper's thickness. With the board's defaults, 0.035
+  mm of copper and a rise of 10 °C: 0.875 A needs 0.25 mm, 1 A 0.3 mm,
+  3.33 A 1.58 mm, and 10 A 7.19 mm; with copper of 0.07 mm, half of each.
+  IPC's own document was not read: the equation is the one its curves are
+  known by. IPC-2152, which replaced the chart in 2009, was not taken: its
+  curves depend on the board's thickness, the planes of copper in it, and
+  the copper around a trace, which a board file does not say.
+- **The rule** is the board's: `copper`, the thickness of the copper, 0.035
+  mm unless given, and `rise`, the most it may warm above the air at its
+  current, 10 °C unless given ([boards, "The board file"](boards.md#the-board-file)).
+  10 °C is the rise boards are commonly laid out for; a board in a box
+  that is itself warm keeps it low, and one for a short burst may allow
+  more.
+- **The copper at a pin**, the narrowest place its current takes:
+  - Of a net without a pour of its own: its traces are as wide as its
+    `width`, as the router draws each net (D188, [boards, "Drawing the
+    copper"](boards.md#drawing-the-copper)), and so is the fanout of a
+    carried net; the copper next to the pin is that wide.
+  - Of a net with a pour of its own: the pour carries current beside the
+    traces, and how much is a matter of where its copper lies. A pin whose
+    current needs more than the narrower of the net's `width` and its
+    pours' `width`, which is the least copper the pour leaves, is measured
+    on the board the engine builds from the file, the copper the check
+    holds: the narrowest cross-section of the net's copper, on both sides
+    together (traces, pads, the vias and the holes of pads joining the two
+    sides, and the islands of its pours), that parts the pin's pads from
+    the net's other pads and from the copper further than 5 mm from the
+    pin's pads. The bound of 5 mm is the measure's: within it the pin's
+    whole current is in the copper, as at the neck of a pad between two
+    pins of another net, and beyond it the current of a pin of many spreads
+    over the net. It is worked out as a cut of least length across a grid
+    of the copper of 0.05 mm, each step of the grid to its eight neighbours
+    weighed so that a cut's cost is its length: exactly across copper that
+    runs along the grid or at 45 degrees to it, as the router's copper
+    runs, and up to 8.2% more at the angles between, less up to a step at
+    the copper's two edges (a trace of 1.2 mm is measured as 1.17 along
+    the grid and as 1.15 at 45 degrees, and one of 1.5 mm as 1.47); where
+    the window holds more than 250,000 steps of each side, the grid is
+    coarser.
+- **The finding.** A net whose current at a pin, from a time on, needs more
+  than the copper at it is `over rating`, once, at the pin where its copper
+  is narrowest for its current, from the first time the run came to such a
+  current; the other pins of the net that are measured and too narrow at
+  that moment are named in the same finding, each with its width (a net
+  without a pour is as narrow at each of its pins):
+  "The copper of the net "HE_SW" at QHE.D carries 3.33 A, which needs
+  1.58 mm of copper 0.035 mm thick to warm no more than 10 °C above the air
+  (IPC-2221, outer layers); its traces are 1.2 mm wide. A "width" of
+  1.6 mm or more for the net, thicker copper ("copper": 0.07 in the
+  rules), or a larger "rise" keeps it in its rating." For a measured
+  pin, "at its narrowest, within 5 mm of the pin, its copper is 1.47 mm
+  wide on both sides together, at [20.5, -39.2] on the bottom. At QBED.D
+  it is 1.47 mm wide for 9.93 A, which needs 7.12 mm, at [20.5, -34.5] on
+  the bottom.", and the fix wider copper there, thicker copper, or a
+  larger rise.
+- **What it is not.** The chart is of a long trace on a board in still air:
+  a short neck between two wide pieces of copper warms less than the chart
+  says, its heat flowing into the copper beside it, so the hold errs toward
+  wider copper there. The barrel of a via and the hole of a pad carry the
+  current between the sides and are not held themselves. The rise is above
+  the air of the run, whatever it is: `ambient` changes nothing of it.
+- **When the board is built for it.** A pin that is to be measured needs
+  the board's copper, which a run does not draw: the command's `run` then
+  builds the board as `check` does, once, at the first such pin, and the
+  routing takes its time. A board whose copper is not drawn to the end, or
+  that does not build, has such pins not measured, and `currents` says so
+  in a `note`. The board view's run takes the board it shows. A board in a
+  world's run holds its nets without pours, and says beside the board that
+  the pins of nets with pours were not measured.
+
 ### What is too much
 
 A part asked for more than its rating is the finding **`over rating`**, at
@@ -1392,6 +1551,18 @@ rating, and ends with the plain fix where there is one.
   ([running a world](world-running.md#actuators-on-a-board)).
 - A diode above its `amps` forward, or with more than its `reverseVolts`
   across it backward ([a diode](#a-diode)).
+- A MOSFET above its `amps`, or whose junction its heat puts above its
+  `junction` ([a MOSFET's heat](#a-mosfets-heat), D191): "QBED turns
+  4.61 W into heat, its 0.05 ohms at 9.6 A, which puts its junction at
+  313 °C with 25 °C around it, above the 150 °C it takes, through the
+  62.5 °C/W of a to220 to the air. A MOSFET of less
+  on-resistance, a heat sink, with the "watts" it lets the part take, or
+  less current keeps it in its rating." Where a wave switches it, the heat
+  of its switching is named beside its conduction, with the wave's
+  frequency, and the fix adds a slower wave.
+- The copper of a net at a pin whose current needs more of it than is there
+  ([the copper of a net and its current](#the-copper-of-a-net-and-its-current),
+  D191), at the pin, with the width it needs and the width it has.
 
 What is not a finding:
 
@@ -1585,7 +1756,10 @@ run as there:
   a logic part's, a clock's, a reset's, and an `i2c` part's is what comes
   in at its `VCC`, and `pins` has each other pin of it that carried a
   current, with its most and its `at`. A part that carried nothing has
-  `"amps": 0` and no `at`.
+  `"amps": 0` and no `at`. A MOSFET has `watts`, the most heat it had in a
+  state, its conduction and its switching, and `junction`, the temperature
+  of its junction then, to three figures, where it had a package or its
+  `watts` to be held by (D191, [a MOSFET's heat](#a-mosfets-heat)).
 - A `note` stands beside a part or a pin where the solve took something
   the reader is to know: a pin above its recommended current, a
   microcontroller whose supply is above the 5.5 V its data sheet runs it
@@ -2236,7 +2410,12 @@ request gives the report it gave before, byte for byte:
   would be.
 - **The record in its places.** A state is recorded at the start and at
   the end of each span, and the most of each part is kept in places laid
-  out once for its structure, beside the figures it is held to.
+  out once for its structure, beside the figures it is held to. So are
+  the places of the pins whose copper is held to its current
+  ([the copper of a net and its current](#the-copper-of-a-net-and-its-current),
+  D191): a record adds each element's current into them in the order of
+  the elements, and holds a net only where a pin of it carries more than it
+  did, which is the only current the hold takes.
 - **A timer's count in place.** avr8js counts a timer through an event of
   the processor's list of clock events: the event counts what passed since
   the timer last counted, looks for a compare and an overflow on the way,
@@ -2377,7 +2556,7 @@ Where the time went, by function, in profiles of Node:
   ATtiny85, which their data sheets limit below the chip's own 200 mA (A:
   100 mA sinking and 150 mA sourcing over a group; T: 60 mA of each; the
   ATmega2560's groups are said in a note), a light's reverse voltage, the heat of a
-  part other than a resistor and a regulator, an enable between the levels
+  part other than a resistor, a regulator, a heater, and a MOSFET (D191), an enable between the levels
   a regulator's data sheet promises, the current a USB-C source offers, and
   a part's `pins` that differ from its data sheet: BaseHalf never holds
   them against it ([what a part is](#what-a-part-is)).
@@ -2876,6 +3055,40 @@ Where the time went, by function, in profiles of Node:
     the command, and a trial's printer heats and prints at least 1.5 times
     as fast through its runner, in Node, on the machine of the measure,
     while other work runs on it ([how a run keeps up](#how-a-run-keeps-up)).
+80. The width a current needs (D191): with 0.035 mm of copper and a rise of
+    10 °C, 1 A needs 0.300 mm, 3.33 A 1.58 mm, and 10 A 7.19 mm, and with
+    0.07 mm half of each; a rise of 20 °C asks 0.66 of the width of 10 °C.
+81. The printer's board of D191, run with its bed and its hot end heating:
+    `HE_SW`, 1.2 mm wide for its heater's 3.33 A, is `over rating` at
+    `QHE.D` with the 1.58 mm it needs, and `V12` at `J1.V12` with 1.59. The
+    pins of `BED_SW`, `VBED`, and `GND` that carry the bed's current are
+    measured on the board's copper, each with its narrowest width on both
+    sides, and each net that is too narrow is `over rating` once, with both
+    widths, the place, and its other pins that are too narrow. On a board
+    of the tests whose chip switches a heater through a MOSFET, each net of
+    0.2 mm that carries the heater's current is `over rating` once, at its
+    first pin of the most current, and with `"width": 1.6` none is.
+82. The measure of the copper at a pin, on copper written by hand: a straight
+    trace of 1.2 mm is measured as 1.171 along `x` and along `y` (1.2 less
+    what the grid loses at its two edges), within 0.06 under 1.2 at 45
+    degrees, and over 1.2 by 9% at most at 22.5 degrees; two traces from
+    one pad are measured as both; a pour whose neck is narrower than its
+    traces is measured at the neck; four spokes of 0.5 mm are 2 mm, less
+    what the grid loses at their edges; a via joins the two sides; a pad
+    that no copper leads away from has no measure.
+83. A MOSFET's heat: the bed's IRLB8721 of the printer's board turns
+    0.858 W into heat at 9.93 A, and its junction is at 78.6 °C with 25 °C
+    around it, which `currents` gives as its `watts` and `junction`; no
+    finding. With `"ohms": 0.05` it is `over rating`, at 313 °C, with the
+    figures; with `"watts"` of 5 and `"junction": 175` it is held to
+    30 °C/W and not found at 25 °C. A MOSFET switched by a wave of 490 Hz at
+    12 V and 9.93 A turns 2 × ½ × 12 × 9.93 × 0.0000001 × 490 = 5.84 mW
+    more into heat, and its note says so. A `switching`, `watts`, or
+    `junction` that is no number above 0, or a `junction` of 25 or less, is
+    an error of the file.
+84. Criteria 1 to 79 hold with no word changed, but where a MOSFET's report
+    gains `watts` and `junction`, and where a run's copper is too narrow for
+    its current.
 
 ## Verification
 
@@ -3202,6 +3415,22 @@ Where the time went, by function, in profiles of Node:
   ([running a world](world-running.md#verification), criterion 42).
 - Measured on 2026-11-30 on the same machine (D192): the table of
   [how a run keeps up](#how-a-run-keeps-up), its profiles, and the window.
+- The copper and its current, and a MOSFET's heat (D191): unit tests of the
+  width a current needs against the equation worked by hand (criterion
+  80); of the measure on copper written by hand (criterion 82); of the
+  currents with a chip played by a script that switches a heater through a
+  MOSFET, its pins' currents, the hold of a net without a pour, its
+  finding's time, and the MOSFET's conduction, switching, junction, and
+  report (criteria 81 and 83, by hand); of the reader's new fields with
+  their errors. A test of the command with the engine's libraries on the
+  printer's board of D191, copied into the tests' files as its agent left
+  it, run with a firmware of the tests that switches both heaters on, which
+  the Arduino command line built from a sketch, kept as the lines of its
+  HEX file beside its source and the versions of the command line, its
+  core, and its compiler: criteria 81 and 83 on the board as it is. The
+  tests of criteria 1 to 79 hold as they were, with the nets of the tests'
+  boards that carry a motor's or a heater's current given a width that
+  carries it (criterion 84).
 
 ## Unresolved
 
@@ -3228,3 +3457,11 @@ Where the time went, by function, in profiles of Node:
   none of; a `wait` counted from what the board last sent rather than from
   the line, as some hosts count it; and a host that sends ahead while it
   counts the bytes the firmware's buffer still holds (D190).
+- Of D191: a MOSFET's `switching` of 0.1 µs, and its packages' resistance
+  to the air, which are the regulators' round figures; a MOSFET's
+  on-resistance, which rises with its junction's temperature (by a half or
+  more at 125 °C on most data sheets) where the run takes the figure of its
+  model at whatever temperature; the barrel of a via and the hole of a pad,
+  whose current is not held; IPC-2152's curves, which hold a trace by the
+  board around it; and a pin's copper measured within 5 mm of it, which
+  does not see a neck further along a long pour.

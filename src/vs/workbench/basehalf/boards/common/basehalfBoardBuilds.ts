@@ -55,6 +55,17 @@ export class BaseHalfBoardBuilds {
 	}
 
 	/**
+	 * The copper of the board of a text, as it was built and is kept: nothing
+	 * for a text that was not built, or whose copper was not drawn to the
+	 * end. A run of the board in its view holds a net with a pour to its
+	 * current by it (D191); nothing is built for it.
+	 */
+	kept(text: string, shared: IBaseHalfWorldSharedFiles | undefined): { readonly layout: IBaseHalfBoardBuild['layout']; readonly copper: IBaseHalfBoardBuild['copper'] } | undefined {
+		const build = this.made.get(baseHalfWorldTextKey(text, shared))?.build;
+		return build?.routing.finished ? { layout: build.layout, copper: build.copper } : undefined;
+	}
+
+	/**
 	 * Answers a build, with what goes to the window without a copy. It fails
 	 * only when the engine itself does.
 	 */

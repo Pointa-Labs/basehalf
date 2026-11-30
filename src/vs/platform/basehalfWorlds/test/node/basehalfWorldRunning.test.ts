@@ -25,7 +25,7 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 
 	let folder: string;
 
-	/** The conveyor's board: a supply of 6 V for the motor and 5 V for the chip, a bridge, the motor's connector, a start button, an end switch, a light. */
+	/** The conveyor's board: a supply of 6 V for the motor and 5 V for the chip, a bridge, the motor's connector, a start button, an end switch, a light; the nets of the motor's current of 0.78 A are 0.3 mm wide (D191). */
 	const conveyorBoard = `{
 		"board": 1,
 		"outline": { "rect": [70, 44] },
@@ -43,15 +43,15 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 			{ "name": "D1", "footprint": "0603", "at": [8, -16], "value": "green", "pins": { "K": 1, "A": 2 }, "model": "led" }
 		],
 		"nets": [
-			{ "name": "VM", "pins": ["J1.VM", "U2.VM"] },
+			{ "name": "VM", "pins": ["J1.VM", "U2.VM"], "width": 0.3 },
 			{ "name": "5V", "pins": ["J1.VCC", "U1.VCC"] },
-			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U2.GND", "J3.2", "J4.2", "D1.K"] },
+			{ "name": "GND", "pins": ["J1.GND", "U1.GND", "U2.GND", "J3.2", "J4.2", "D1.K"], "width": 0.3 },
 			{ "name": "START", "pins": ["U1.PD2", "J3.1"] },
 			{ "name": "END", "pins": ["U1.PD3", "J4.1"] },
 			{ "name": "IN1", "pins": ["U1.PD5", "U2.IN1"] },
 			{ "name": "IN2", "pins": ["U1.PD6", "U2.IN2"] },
-			{ "name": "MA", "pins": ["U2.OUT1", "J2.1"] },
-			{ "name": "MB", "pins": ["U2.OUT2", "J2.2"] },
+			{ "name": "MA", "pins": ["U2.OUT1", "J2.1"], "width": 0.3 },
+			{ "name": "MB", "pins": ["U2.OUT2", "J2.2"], "width": 0.3 },
 			{ "name": "RX", "pins": ["U1.PD0", "J5.RX"] },
 			{ "name": "TX", "pins": ["U1.PD1", "J5.TX"] },
 			{ "name": "LIGHT", "pins": ["U1.PB5", "R1.1"] },

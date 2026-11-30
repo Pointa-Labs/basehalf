@@ -8,6 +8,7 @@ import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer,
 import { IBaseHalfBoardBodyNow, IBaseHalfBoardRunHeat } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
+import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches } from './basehalfBoardPower.js';
 import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
@@ -362,6 +363,13 @@ export interface IBaseHalfBoardRunnerOptions {
 	readonly world?: IBaseHalfBoardRunWorld;
 	/** The time between two samples of a body's temperature, in seconds: a whole number of milliseconds, 0.1 unless given. */
 	readonly every?: number;
+	/**
+	 * The copper of the board's nets at their pins, by which the run holds the
+	 * copper of each net to the current it finds through it (docs/specs/
+	 * board-running.md, "The copper of a net and its current", D191): nothing
+	 * holds no copper.
+	 */
+	readonly copper?: IBaseHalfBoardCopperAt;
 }
 
 /** What a watched net or signal did: how many times it changed, and the first of its changes, each with its time in seconds. */
@@ -731,7 +739,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 
 	// The currents of the board at rest in each state, where it has a supply and the circuit has the figures of its parts.
 	const currents = circuit.electrical && circuit.parts.some(part => part.model.is === 'supply')
-		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)), ambient: options.ambient })
+		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)), ambient: options.ambient, copper: options.copper })
 		: undefined;
 	// The actuators, which a world the board runs in hears and holds (docs/specs/world-running.md). A board without one has
 	// nothing of them: it runs as before.

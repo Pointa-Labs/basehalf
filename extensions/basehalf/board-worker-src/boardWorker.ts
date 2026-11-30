@@ -76,7 +76,7 @@ scope.onmessage = event => {
 							}
 						}
 					};
-					runs = new BaseHalfBoardRuns({ ...clock, post: reply => scope.postMessage(reply) }, name => engine.footprint(name), engine.chip);
+					runs = new BaseHalfBoardRuns({ ...clock, post: reply => scope.postMessage(reply), built: (text, shared) => builds?.kept(text, shared) }, name => engine.footprint(name), engine.chip);
 					worlds = new BaseHalfWorldRuns({ ...clock, post: reply => scope.postMessage(reply) }, name => engine.footprint(name), engine.chip);
 					scope.postMessage({ type: BASEHALF_BOARD_WORKER_READY });
 				}, error => scope.postMessage({ type: BASEHALF_BOARD_WORKER_FAILED, message: String(error?.message ?? error) }));

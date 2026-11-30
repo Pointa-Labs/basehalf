@@ -11,6 +11,7 @@ import { IBaseHalfBoardLayout, layOutBaseHalfBoard } from './basehalfBoardLayout
 import { IBaseHalfBoardPolygonOperations } from './basehalfBoardPolygons.js';
 import { pourBaseHalfBoard } from './basehalfBoardPours.js';
 import { IBaseHalfBoardNote, baseHalfBoardNotes } from './basehalfBoardPrintedLines.js';
+import { IBaseHalfBoardRefusedRoute } from './basehalfBoardRefusals.js';
 import { IBaseHalfBoardUnrouted, baseHalfBoardUnroutedFindings, routeBaseHalfBoard } from './basehalfBoardRouting.js';
 import { BaseHalfBoardChipMaker } from './basehalfBoardRun.js';
 
@@ -129,6 +130,15 @@ export interface IBaseHalfBoardRouting {
 	readonly late?: boolean;
 	/** The nets the router found no path for, which were left out of the copper: there only where there are some. */
 	readonly left?: readonly string[];
+	/**
+	 * The routes the router refused when it stopped, before it routed or
+	 * while it routed, each with its net and its two pads (D191): there only
+	 * for a drawing that stopped so, which has no copper. The engine leaves
+	 * out what was refused and asks again.
+	 */
+	readonly refused?: readonly IBaseHalfBoardRefusedRoute[];
+	/** How many more routes the router refused and did not name. */
+	readonly more?: number;
 	/** The router's ways, of a drawing by the module: there only where the router drew some. */
 	readonly paths?: readonly IBaseHalfBoardRoutePath[];
 }

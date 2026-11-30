@@ -4,11 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { baseHalfBoardCircuitOf } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuitOf.js';
+import { type IBaseHalfBoardBuiltCopper, baseHalfBoardCopperAt } from '../../../../platform/basehalfBoards/common/basehalfBoardCopperAt.js';
 import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { baseHalfBoardElectricalOf } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { type BaseHalfBoardChipMaker, type IBaseHalfBoardRunner, startBaseHalfBoardRun } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { BASEHALF_BOARD_NOTHING_TO_RUN, readBaseHalfBoardNetlists } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
+import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
 import type { BaseHalfBoardRunReply, IBaseHalfBoardRunRequest, IBaseHalfBoardRunSerialData, IBaseHalfBoardRunUnknownData } from './basehalfBoardWorkerProtocol.js';
 
 /**
@@ -32,6 +34,8 @@ export interface IBaseHalfRunClock {
 /** The clock, the timers, and the way to the window. */
 export interface IBaseHalfBoardRunsHost extends IBaseHalfRunClock {
 	post(reply: BaseHalfBoardRunReply): void;
+	/** The copper of the board of a text that the worker built and keeps, by which a run holds a net with a pour to its current (D191). */
+	built?(text: string, shared: IBaseHalfWorldSharedFiles | undefined): IBaseHalfBoardBuiltCopper | undefined;
 }
 
 /** The board runs for at most this long at a time, in milliseconds: between two slices the worker hears the window. */
@@ -279,7 +283,9 @@ export class BaseHalfBoardRuns {
 				ended(`No firmware is given for "${chip.name}".`);
 				return;
 			}
-			runner = startBaseHalfBoardRun(circuit, request.firmware, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST, netlists: read.netlists });
+			// The copper of each net is held to its current: a net with a pour by the board the view shows, which the worker keeps (D191).
+			const copper = baseHalfBoardCopperAt(reading.board, () => this.host.built?.(request.text, request.shared));
+			runner = startBaseHalfBoardRun(circuit, request.firmware, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST, netlists: read.netlists, copper });
 		} catch (error) {
 			// A program larger than the chip's memory is refused by the chip, in words.
 			ended(baseHalfRunMessageOf(error));

@@ -343,6 +343,21 @@ export const BASEHALF_BOARD_PACKAGE_THERMAL: readonly (readonly [string, number]
 	['sot23', 330], ['sot23_5', 184], ['sot89', 160], ['sot223', 100], ['to92', 200], ['dpak', 80], ['d2pak', 50], ['to220', 62.5]
 ];
 
+/**
+ * The most temperature of a MOSFET's junction, in degrees Celsius, where its
+ * model gives none: the most of the common silicon MOSFETs' data sheets
+ * (D191). A part made for 175, as the IRLB8721, gives its own.
+ */
+export const BASEHALF_BOARD_MOSFET_JUNCTION = 150;
+
+/**
+ * The time a MOSFET's drain takes to rise or to fall, in seconds, where its
+ * model gives none: a tenth of a microsecond, the order of a small
+ * logic-level MOSFET's switching from a pin through some 100 ohms in its
+ * gate, which no data sheet was read for (D191).
+ */
+export const BASEHALF_BOARD_MOSFET_SWITCHING = 1e-7;
+
 /** The heat a regulator takes in air of a temperature: the degrees its inside may rise above the air over its package's resistance to it, and none where the air is as warm as its inside may be. */
 export function baseHalfBoardRegulatorWatts(figures: Extract<BaseHalfBoardPartFigures, { is: 'regulator' }>, ambient: number): number | undefined {
 	return figures.thermal === undefined ? undefined : Math.max(0, figures.junction - ambient) / figures.thermal;
@@ -468,6 +483,17 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 			case 'supply':
 				parts.set(part.name, { is: 'supply', ohms: model.ohms ?? 0, amps: model.amps, capacity: model.capacity });
 				break;
+			case 'mosfet': {
+				// Its heat warms its junction through its package's resistance to the air, as a regulator's warms its inside (D191).
+				const junction = model.junction ?? BASEHALF_BOARD_MOSFET_JUNCTION;
+				const found = model.watts === undefined ? baseHalfBoardRegulatorPackage(part.footprintName, part.footprint.pads.length) : undefined;
+				const thermal = model.watts !== undefined ? (junction - BASEHALF_BOARD_AMBIENT) / model.watts : BASEHALF_BOARD_PACKAGE_THERMAL.find(([name]) => name === found)?.[1];
+				parts.set(part.name, {
+					is: 'mosfet', thermal, junction, package: model.watts === undefined && thermal !== undefined ? found : undefined, switching: model.switching ?? BASEHALF_BOARD_MOSFET_SWITCHING,
+					...thermal === undefined ? { note: `Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its data sheet says it takes with 25 \u00b0C around it.` } : {}
+				});
+				break;
+			}
 			case 'potentiometer': {
 				// Its whole resistance, as a resistor's ohms are read (docs/specs/world-running.md, "Actuators on a board").
 				if (model.ohms === undefined && part.value === undefined) {

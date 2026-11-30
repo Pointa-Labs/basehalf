@@ -20,14 +20,17 @@ after each answer, as a host sends them, in the command and in the world
 view, and a note beside a MOSFET whose gate's pin the firmware never drove;
 and D192: a world whose board drives its motor by a wave of 20 kHz keeps up
 with real time, every edge of the wave run and every report the same, and
-its expressions parsed once)
+its expressions parsed once; and D191: a MOSFET's heat, by its
+`switching`, `junction`, and `watts`, held through its package to its
+junction's rating)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
 [D187](../decisions.md#d187--a-part-runs-while-it-has-power-at-every-moment-of-a-run-controls-latch-buttons-may-be-closed-at-rest-and-what-a-run-left-silent-is-said-new-2026-11-30),
 [D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30),
 [D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
-[D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30)
+[D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30),
+[D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30)
 Related: [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -172,7 +175,7 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 | `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it | `ohms` 0.18, of each of its four switches; `amps` 1.5, the most current of an output; `inputVolts` 11.8, the most voltage of `VM` over `GND` | a motor driver of the H-bridge kind ([a motor driver](#a-motor-driver)) |
 | `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts` 35, the most voltage of `VM` over `GND` | a step driver with its motor ([a stepper](#a-stepper)) |
 | `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves | a hobby servo ([a servo](#a-servo)) |
-| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps` 3, its most current | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
+| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps` 3, its most current; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction` 150, the most temperature of its junction; `watts`, the heat it takes with 25 °C around it, by its package unless given | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
 | `potentiometer` | pads 1, 2, and 3; 2 is the wiper | `ohms`, or the part's `value` read as a resistor's is; `wiper` 0.5, where the wiper stands where no sense moves it, from 0 at pad 1 to 1 at pad 3 | two resistors that meet at the wiper ([senses](#senses)) |
 | `encoder` | `A`, `B`, `C` | none | two contacts, from `A` and from `B` to `C`, which a joint closes in turn ([senses](#senses)) |
 
@@ -389,6 +392,12 @@ two outputs.
   pin that drove low the whole run, as a fan's that a firmware keeps off,
   is the firmware's choice, and is said nothing of.
 - Above `amps` it is the finding `over rating`, as a bridge's output is.
+- Its heat, its conduction while it conducts and its switching where a wave
+  drives it, warms its junction through its package's resistance to the
+  air, and a junction above its `junction` is `over rating` too; `currents`
+  gives its `watts` and `junction` ([running a board, "A MOSFET's
+  heat"](board-running.md#a-mosfets-heat), D191). A `junction` of 25 or
+  less is an error of the file, as a regulator's is.
 
 ## Heat
 

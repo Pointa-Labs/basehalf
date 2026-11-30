@@ -21,6 +21,7 @@ import type { IBaseHalfBoardRouteFarther, IBaseHalfBoardRouteOptions, IBaseHalfB
 import type { BaseHalfBoardSide, BaseHalfBoardVec2 } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { baseHalfBoardShapeBox, roundBaseHalfBoardNumber } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardGeometry.js';
 import { type IBaseHalfBoardLayout, baseHalfBoardPadShape } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardLayout.js';
+import { baseHalfBoardRouterPadName, baseHalfBoardRouterWords, readBaseHalfBoardRefusal } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRefusals.js';
 
 // What the router is asked to keep beyond the least distances of the rules: it works on a grid and rounds, and a
 // trace it draws a thousandth of a millimetre inside a rule is a finding of the check that no one can act on.
@@ -92,7 +93,7 @@ function routerInput(layout: IBaseHalfBoardLayout, laid: readonly IBaseHalfBoard
 		const more = 2 * (farther.pads?.[index] ?? 0);
 		return {
 			type: 'rect' as const,
-			obstacleId: `pad_${index}`,
+			obstacleId: baseHalfBoardRouterPadName(index),
 			layers: [...pad.sides],
 			center: { x: (box.min[0] + box.max[0]) / 2, y: (box.min[1] + box.max[1]) / 2 },
 			width: box.max[0] - box.min[0] + more,
@@ -154,7 +155,7 @@ function routerInput(layout: IBaseHalfBoardLayout, laid: readonly IBaseHalfBoard
 			nominalTraceWidth: net.width,
 			pointsToConnect: net.pads.map(index => {
 				const pad = layout.pads[index];
-				const at = { x: pad.at[0], y: pad.at[1], pointId: `pad_${index}`, pcb_port_id: `pad_${index}` };
+				const at = { x: pad.at[0], y: pad.at[1], pointId: baseHalfBoardRouterPadName(index), pcb_port_id: baseHalfBoardRouterPadName(index) };
 				return pad.sides.length === 1 ? { ...at, layer: pad.sides[0] } : { ...at, layers: [...pad.sides] };
 			})
 		})),
@@ -256,19 +257,39 @@ function copperOf(traces: readonly IRoutedTrace[], layout: IBaseHalfBoardLayout)
 	return { copper: { nets }, paths };
 }
 
-/** One run of the router over the nets of a layout: the copper, or why there is none. */
+/** One run of the router over the nets of a layout: the copper, or why there is none, with the routes it made of the nets where it made them. */
 type Attempt =
 	| { readonly kind: 'drawn'; readonly copper: IBaseHalfBoardCopper; readonly paths: readonly IBaseHalfBoardRoutePath[] }
 	| { readonly kind: 'late' }
-	| { readonly kind: 'failed'; readonly failure: string };
+	| { readonly kind: 'failed'; readonly failure: string; readonly connections?: ReadonlyMap<string, readonly number[]> };
+
+/**
+ * The routes the router made of the nets before it stopped, each by the name
+ * of its connection with the pads it joins: a net of two pads is one route
+ * of its own name, and a net of more pads routes of its name and `_mst` and
+ * a number (D191).
+ */
+function routesOf(solver: AutoroutingPipelineSolver): ReadonlyMap<string, readonly number[]> | undefined {
+	const connections = solver.srjWithPointPairs?.connections;
+	if (!connections) {
+		return undefined;
+	}
+	const routes = new Map<string, readonly number[]>();
+	for (const connection of connections) {
+		const pads = connection.pointsToConnect.flatMap(point => /^pad_(\d+)$/.exec(String(point.pointId ?? '')) ? [Number(String(point.pointId).slice('pad_'.length))] : []);
+		routes.set(connection.name, pads);
+	}
+	return routes;
+}
 
 function attempt(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptions, started: number): Attempt {
+	let solver: AutoroutingPipelineSolver | undefined;
 	try {
 		// The router keeps what it worked out for the whole process and takes it up again in a later run, which gave the
 		// measured board 17 vias where it has 20 when it was routed after another board. A run starts from nothing, so
 		// that the copper of a board is what its file gives, whatever was routed before it (D188).
 		getGlobalInMemoryCache().clearCache();
-		const solver = new AutoroutingPipelineSolver(routerInput(layout, options.obstacles, options.farther));
+		solver = new AutoroutingPipelineSolver(routerInput(layout, options.obstacles, options.farther));
 		let stage = '';
 		while (!solver.solved && !solver.failed) {
 			solver.step();
@@ -285,51 +306,43 @@ function attempt(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptio
 			}
 		}
 		if (solver.failed) {
-			return { kind: 'failed', failure: String(solver.error) };
+			return { kind: 'failed', failure: String(solver.error), connections: routesOf(solver) };
 		}
 		const output = solver.getOutputSimpleRouteJson() as { readonly traces?: readonly IRoutedTrace[] };
 		const { copper, paths } = copperOf(output.traces ?? [], layout);
 		return { kind: 'drawn', copper, paths };
 	} catch (error) {
-		return { kind: 'failed', failure: error instanceof Error ? error.message : String(error) };
+		return { kind: 'failed', failure: error instanceof Error ? error.message : String(error), connections: solver && routesOf(solver) };
 	}
 }
 
 /**
  * Draws the copper for the nets of a layout. The router draws all nets or
- * none: when it finds no path for a net it stops, and names the net in what
- * it says. The engine then has the board drawn again without that net, so
- * that one net without a path does not leave every other net without copper;
- * the nets left out are said in `left`, and the engine's own code tries them
- * again and says each that is still left (Boards, "Drawing the copper").
+ * none: when it refuses a route, before it routes or while it routes, it
+ * stops and names the routes it refused. What it refused is said in
+ * `refused`, each route with its net and its two pads, and the engine's own
+ * code decides what to leave out and asks again, so that a refused route
+ * refuses that route alone (Boards, "Drawing the copper", D191). A sentence
+ * of the router that names no route is said in `reason` with each name of
+ * the router's own written as BaseHalf names it.
  */
 export function routeBoard(layout: IBaseHalfBoardLayout, options: IBaseHalfBoardRouteOptions): IBaseHalfBoardRouting {
 	const started = options.now();
 	const nothing: IBaseHalfBoardCopper = { nets: [] };
-	const left: string[] = [];
-	const noPath = () => `The router found no path for the ${left.length === 1 ? 'net' : 'nets'} ${left.map(name => `"${name}"`).join(', ')}; the other nets were drawn without ${left.length === 1 ? 'it' : 'them'}.`;
-	let nets = layout.nets;
-	for (; ;) {
-		const result = attempt({ ...layout, nets }, options, started);
-		if (result.kind === 'drawn') {
-			if (left.length === 0) {
-				return { copper: result.copper, finished: true, reason: undefined, paths: result.paths };
-			}
-			return { copper: result.copper, finished: false, reason: noPath(), left, paths: result.paths };
-		}
-		if (result.kind === 'late') {
-			return { copper: nothing, finished: false, reason: `The copper was not drawn within ${Math.round(options.time / 1000)} seconds.`, late: true };
-		}
-		// The router names the net it found no path for in parentheses.
-		const named = nets.find(net => result.failure.includes(`(${net.name})`));
-		if (!named) {
-			return { copper: nothing, finished: false, reason: `The router could not draw the copper: ${result.failure.replace(/\.$/, '')}.` };
-		}
-		left.push(named.name);
-		nets = nets.filter(net => net !== named);
-		if (!nets.some(net => net.pads.length >= 2)) {
-			// No net is left to draw: what the router was asked had no path at all.
-			return { copper: nothing, finished: false, reason: noPath(), left, paths: [] };
-		}
+	const result = attempt(layout, options, started);
+	if (result.kind === 'drawn') {
+		return { copper: result.copper, finished: true, reason: undefined, paths: result.paths };
 	}
+	if (result.kind === 'late') {
+		return { copper: nothing, finished: false, reason: `The copper was not drawn within ${Math.round(options.time / 1000)} seconds.`, late: true };
+	}
+	const refusal = readBaseHalfBoardRefusal(result.failure, layout, result.connections);
+	if (refusal) {
+		const named = [...new Set(refusal.routes.map(route => route.net))];
+		return {
+			copper: nothing, finished: false, refused: refusal.routes, ...refusal.more > 0 ? { more: refusal.more } : {},
+			reason: `The router refused ${refusal.routes.length + refusal.more === 1 ? 'a route' : `${refusal.routes.length + refusal.more} routes`} of the ${named.length === 1 ? 'net' : 'nets'} ${named.map(name => `"${name}"`).join(', ')}${refusal.more > 0 ? ' and of others' : ''}.`
+		};
+	}
+	return { copper: nothing, finished: false, reason: `The router could not draw the copper: ${baseHalfBoardRouterWords(result.failure, layout).replace(/\.$/, '')}.` };
 }

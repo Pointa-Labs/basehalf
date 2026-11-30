@@ -5,6 +5,7 @@
 
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { baseHalfBoardCircuitOf } from './basehalfBoardCircuitOf.js';
+import { baseHalfBoardCopperAt } from './basehalfBoardCopperAt.js';
 import { BaseHalfBoardFootprintLibrary, IBaseHalfBoard } from './basehalfBoardFormat.js';
 import { baseHalfBoardElectricalOf } from './basehalfBoardRatings.js';
 import { readBaseHalfBoard } from './basehalfBoardReader.js';
@@ -72,5 +73,6 @@ export function baseHalfWorldRunBoardOf(object: string, board: IBaseHalfBoard, f
 	if (!netlists.netlists) {
 		return { problem: `"${object}": ${netlists.problem}` };
 	}
-	return { board: { object, circuit: baseHalfBoardCircuitOf(board), firmware, netlists: netlists.netlists } };
+	// The copper of its nets without pours is held to their currents; a world builds no board's copper, so a net with a pour is not measured (D191).
+	return { board: { object, circuit: baseHalfBoardCircuitOf(board), firmware, netlists: netlists.netlists, copper: baseHalfBoardCopperAt(board, undefined) } };
 }
