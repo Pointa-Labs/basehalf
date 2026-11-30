@@ -138,6 +138,20 @@ npm run basehalf:test-markdown-rich-formats
 It runs Rich's real editor in a headless browser over the formats of a
 note, with paste, copy, undo, and the state of toggles. The smoke runs it
 first, as it runs the test of the card's editor.
+
+For changes to the steps of the board engine's chip, which make a timer's
+count in place (D192):
+
+```bash
+npm run basehalf:test-board-steps
+```
+
+It bundles the engine's chip twice, as it is built and with avr8js's own
+steps, runs in both firmware of every timer in every mode of the ATmega328P
+and the ATmega2560 and the trial's conveyor, and fails unless every event
+comes at the same cycle
+([running a board](../specs/board-running.md#how-a-run-keeps-up)). The smoke
+runs it first, after the tests of the editors.
 The rich editor's bundle is rebuilt by the watch when a file under
 `extensions/basehalf/markdown-rich-src/` changes; after a change to a file it
 imports from `src/`, run `node extensions/basehalf/esbuild.markdownRich.mts`.

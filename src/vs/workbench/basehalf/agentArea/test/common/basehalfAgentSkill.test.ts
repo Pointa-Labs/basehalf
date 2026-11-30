@@ -716,6 +716,23 @@ suite('BaseHalfAgentSkill', () => {
 		});
 	});
 
+	test('tells agents that every edge of a wave is run, how long a run of a motor\'s wave and of a printer takes, and that the view keeps up with such a wave (board running and world running, D192)', () => {
+		const board = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		const world = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
+		assert.deepStrictEqual({
+			untoldOfBoardRuns: [
+				'every edge of a wave is run', 'no wave is averaged', 'how long a run takes is what its chip does', 'ramps a motor by a wave of 20 kHz runs its 3 s in some 2 s',
+				'some four times as fast as real time', '600 s of it take two or three minutes', 'Ask for the `for` the question needs'
+			].filter(word => !board.includes(word)),
+			untoldOfWorldRuns: [
+				'A motor that a wave of 20 kHz ramps keeps up with real time there', 'runs behind real time, every edge of it', 'the view says how far beside its time'
+			].filter(word => !world.includes(word))
+		}, {
+			untoldOfBoardRuns: [],
+			untoldOfWorldRuns: []
+		});
+	});
+
 	test('links Claude Code\'s folder and the shared one to BaseHalf\'s own copy, and is offered until one of them is linked', () => {
 		const copy = URI.file('/home/user/.basehalf/agent-skill/basehalf');
 		assert.deepStrictEqual({

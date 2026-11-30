@@ -3,7 +3,6 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { hasKey } from '../../../base/common/types.js';
 import { BaseHalfBoardActuators, IBaseHalfBoardActuatorNow, IBaseHalfBoardRunActuator, IBaseHalfBoardRunWorld, baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer, IBaseHalfBoardRunDevice, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
 import { IBaseHalfBoardBodyNow, IBaseHalfBoardRunHeat } from './basehalfBoardHeat.js';
@@ -170,6 +169,8 @@ export const BASEHALF_BOARD_RUN_EDGES_MOST = 20_000_000;
 const ROUNDS = 100;
 /** The characters of a line that a port sends which are kept to tell an answer by its beginning (D190). */
 const LINE_MOST = 4096;
+/** How many states of the levels of a circuit a run keeps; one beyond them is worked out each time it is reached (D192). */
+const LEVELS_KEPT = 10_000;
 
 export interface IBaseHalfBoardRunFinding {
 	readonly kind: BaseHalfBoardRunFindingKind;
@@ -738,15 +739,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	// The stretches in which each actuator moved at a steady speed, with what was carried then (D187).
 	const steady = actuators.names.length > 0 ? new BaseHalfBoardSteady(currents?.supplyNames ?? []) : undefined;
 	const steppers = circuit.parts.filter(part => part.model.is === 'stepper').map(part => part.name);
+	/** The actuators whose motion is followed in time, the motors and the servos, sampled where it is followed. */
+	const followedActuators = actuators.names.filter(part => !steppers.includes(part));
 	/** Where each actuator was when it was last sampled: its turns and the time, by which a stepper's and a servo's speed is told. */
 	const sampled = new Map<string, { readonly at: number; readonly turns: number }>();
-	const chargesOf = (part: string, at: number) => (): IBaseHalfBoardSteadyCharges | undefined => {
-		if (!currents?.worked) {
-			return undefined;
-		}
-		const charges = currents.charges(at);
-		return { own: charges.parts.get(part), supplies: charges.supplies };
-	};
+	const chargesOf = (part: string, at: number) => (): IBaseHalfBoardSteadyCharges | undefined => currents?.worked ? currents.chargesOf(part, at) : undefined;
 	/** Samples the actuators at a moment of the run's own: a motor by its speed, a stepper at its steps, a servo by how far it went. */
 	const sample = (at: number, parts: readonly string[]) => {
 		for (const part of parts) {
@@ -872,7 +869,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	/** The pins of the chip on a net that nothing but the inputs of actuators read, on which a change of level changes no current. */
 	let quietPins = new Set<string>();
 	/** What each pin of the chip did when the circuit was last worked out, or since on a quiet net. */
-	let pinStates = new Map<string, BaseHalfBoardPinState>();
+	const pinStates = new Map<string, BaseHalfBoardPinState>();
+	/** Whether every pin is to be read again when the circuit is next worked out, and else the pins that changed since (D192). */
+	let pinsStale = true;
+	const pinsMoved = new Set<string>();
 	/** The levels of the nets of quiet pins that changed since the circuit was last worked out, which it does not have. */
 	const quietLevels = new Map<string, BaseHalfBoardLevel>();
 	// The nets a pin of the chip or an output of logic is on, each with what it did.
@@ -1063,14 +1063,42 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	};
 	/** The MOSFETs that the currents had conduct when the levels were last worked out, which the levels follow (D187). */
 	let conductingGiven: ReadonlySet<string> | undefined;
+	/**
+	 * The levels of the circuit, by the text of what they are worked out from
+	 * (D192): a state does not change once it is worked out, so the states a
+	 * wave's edges go between are worked out once and taken again.
+	 */
+	const levelsKept = new Map<string, IBaseHalfBoardCircuitState>();
+	const levelsOf = (states: ReadonlyMap<string, BaseHalfBoardPinState>, key: string): IBaseHalfBoardCircuitState => {
+		let known = levelsKept.get(key);
+		if (!known) {
+			known = solveBaseHalfBoardCircuit(circuit, states, pressed, others, conductingGiven);
+			if (levelsKept.size < LEVELS_KEPT) {
+				levelsKept.set(key, known);
+			}
+		}
+		return known;
+	};
 	const solveOnce = (natural = true) => {
 		behind = false;
 		quietLevels.clear();
-		const states = new Map<string, BaseHalfBoardPinState>();
-		for (const pin of chip?.pins ?? []) {
-			states.set(pin, chip!.pin(pin));
+		// What each pin of the chip does: read again where the chip said which pins changed, and every pin where it did not say,
+		// or the chip is new (D192). A chip tells each change of a pin as it happens, so the others do what they did.
+		const states = pinStates;
+		if (!chip) {
+			states.clear();
+		} else if (pinsStale) {
+			states.clear();
+			for (const pin of chip.pins) {
+				states.set(pin, chip.pin(pin));
+			}
+		} else {
+			for (const pin of pinsMoved) {
+				states.set(pin, chip.pin(pin));
+			}
 		}
-		pinStates = states;
+		pinsStale = false;
+		pinsMoved.clear();
 		const at = now();
 		// The levels follow the MOSFETs that conduct by the voltages of their gates, where the currents say other than the
 		// levels did: once more at most (D187).
@@ -1080,8 +1108,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			const levels = levelsKey(states, conductingGiven);
 			if (levels !== levelsFrom) {
 				// The circuit and the logic change each other until both rest: an output of logic may be an input of logic, and so
-				// is a bridge's.
-				state = solveBaseHalfBoardCircuit(circuit, states, pressed, others, conductingGiven);
+				// is a bridge's. What they rest at is what the levels were last worked out from.
+				state = levelsOf(states, levels);
+				let settled = levels;
 				for (let round = 0; settleParts(); round++) {
 					if (round === ROUNDS) {
 						for (const each of logics) {
@@ -1092,12 +1121,13 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 							}
 						}
 					}
-					state = solveBaseHalfBoardCircuit(circuit, states, pressed, others, conductingGiven);
+					settled = levelsKey(states, conductingGiven);
+					state = levelsOf(states, settled);
 					if (round > ROUNDS) {
 						break;
 					}
 				}
-				levelsFrom = levelsKey(states, conductingGiven);
+				levelsFrom = settled;
 			}
 			for (const { pins, ...finding } of state.findings) {
 				found({ ...finding, at: seconds(at) }, pins ?? []);
@@ -1197,7 +1227,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				actuators.follow(at, part => currents?.motor(part, at), part => currents?.heater(part));
 				currents?.followed(at);
 				if (steady) {
-					sample(now(), actuators.names.filter(part => !steppers.includes(part)));
+					sample(now(), followedActuators);
 				}
 			}
 			for (let round = 0; ; round++) {
@@ -1280,6 +1310,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		events = baseHalfBoardHeard(() => chipOn && chip !== undefined, {
 			pinsChanged: pins => {
 				if (!quietChange(pins)) {
+					if (pins) {
+						pins.forEach(pin => pinsMoved.add(pin));
+					} else {
+						pinsStale = true;
+					}
 					solve();
 				}
 			},
@@ -1404,6 +1439,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		chip = makeChip(chipPart!.model.chip, clock, firmware ?? new Uint8Array(0), events!, lastChip);
 		lastChip = chip;
 		chipOn = true;
+		pinsStale = true;
 		chipPower.up(at);
 		if (quietOf) {
 			quietPins = quietOf(chip.pins);
@@ -2016,6 +2052,16 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 }
 
 /**
+ * Whether an entry of a request's `serial` sends lines a line at a time
+ * (D190), which only such an entry has. It is told here and not by `hasKey`:
+ * the type check of the board engine's bundle reads this module, and it
+ * takes nothing of `vs/base`.
+ */
+function sendsLines(send: IBaseHalfBoardSend | IBaseHalfBoardLinesSend): send is IBaseHalfBoardLinesSend {
+	return (send as Partial<IBaseHalfBoardLinesSend>).lines !== undefined;
+}
+
+/**
  * Runs a board for a time of the chip's own, with the presses of the
  * request, and reports what it did. A circuit whose chip has no power is
  * reported without a run.
@@ -2029,7 +2075,7 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 	// Lines sent a line at a time begin at their moment, and go on after each answer (D190).
 	const moments: { readonly at: number; readonly part?: string; readonly down?: boolean; readonly text?: string; readonly lines?: IBaseHalfBoardLinesSend; readonly pin?: string }[] = [
 		...request.presses.flatMap(press => [{ at: press.at, part: press.part, down: true }, { at: press.at + press.for, part: press.part, down: false }]),
-		...(request.serial ?? []).map(send => hasKey(send, { lines: true }) ? { at: send.at, lines: send, pin: send.pin } : { at: send.at, text: send.text, pin: send.pin })
+		...(request.serial ?? []).map(send => sendsLines(send) ? { at: send.at, lines: send, pin: send.pin } : { at: send.at, text: send.text, pin: send.pin })
 	].filter(moment => moment.at < request.for);
 	const order = (moment: typeof moments[number]) => moment.text !== undefined || moment.lines ? 2 : Number(moment.down);
 	// The sort keeps the order of the request for what is equal.
