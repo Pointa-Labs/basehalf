@@ -18,7 +18,8 @@ import { loadBaseHalfWorldPhysics } from '../../node/basehalfWorldPhysicsLoader.
  * D198): read by their figures, drawn with their involute teeth, built by
  * the kernel, and in a run a body with its mass that touches by its teeth
  * and falls without a joint. A pair, and a rack and its pinion, through
- * their teeth in contact keep their ratio and their phase (D199;
+ * their teeth in contact keep their ratio and their phase (D199), and at
+ * 60 rpm a pair gives its motor its load's torque over the ratio (D200;
  * docs/specs/world-physics.md, "The laws it keeps").
  */
 suite('BaseHalf worlds: gears by their standard, and their bodies in a run (D198)', function () {
@@ -137,5 +138,34 @@ suite('BaseHalf worlds: gears by their standard, and their bodies in a run (D198
 		assert.ok(pair.turned > 2000 && Math.abs(pair.ratio - 1) <= 1e-3 && pair.slipped < 4.5, JSON.stringify(pair));
 		const rack = await measure('rack', 1.5, 60);
 		assert.ok(rack.turned > 300 && Math.abs(rack.ratio - 1) <= 1e-3 && rack.slipped < Math.PI / 2, JSON.stringify(rack));
+	});
+
+	test('through teeth of no friction at 60 rpm the motor gives the load\'s torque over the ratio (D200)', async () => {
+		// The pair of module 1 above, its teeth of no friction, the gear loaded by its hinge's friction of 0.1 N·m, so 0.05 N·m at the
+		// pinion. The motor's line, a stall torque of 1 N·m at a no-load speed of 60 rpm, turns a rotor of 5e-4 kg·m^2 at its shaft, as
+		// a gearmotor's rotor does through its gears. From 0.5 s to 1.5 s its mean torque, read from its line at the shaft's speed, is
+		// within 2% of 0.05 N·m (0.7% measured).
+		const gear = (name: string, angle: string, at: readonly number[], teeth: number, rotate: readonly number[]) => ({ name, gear: { module: 1, teeth, width: 10, bore: 5 }, material: 'steel', friction: 0, rotate, at, turn: { around: 'y', at, angle } });
+		const reading = readBaseHalfWorld(JSON.stringify({
+			world: 1,
+			parameters: { a: { value: 0, range: [-400, 400] }, b: { value: 0, range: [-400, 400], friction: 0.1 } },
+			objects: [{ name: 'floor', steps: [{ name: 'plate', do: 'box', from: [-60, -20, -5], to: [120, 30, 0] }] }, gear('pinion', 'a', [0, 0, 100], 20, [-90, 0, 0]), gear('gear', 'b', [30, 0, 100], 40, [-90, 4.5, 0])]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		const { meshes } = await buildBaseHalfWorldMeshes(reading.world!, 'gears.world.json', async () => undefined, undefined);
+		const physics = new BaseHalfWorldPhysics({ world: reading.world!, meshes, actuators: [{ name: 'M1', drives: [{ joint: 'a', per: 360 }], rotor: 5e-4 }], engine });
+		const noLoad = 2 * Math.PI;
+		let sum = 0, count = 0;
+		for (let step = 0; step < 1500; step++) {
+			physics.motor(0, { position: 0, speed: noLoad, stiffness: 0, damping: 1 / noLoad, most: 1 });
+			physics.step();
+			if (step >= 500) {
+				sum += 1 - physics.shaft(0).speed / noLoad;
+				count++;
+			}
+		}
+		const turned = physics.value('a');
+		physics.dispose();
+		assert.ok(turned > 300 && Math.abs(sum / count / 0.05 - 1) <= 0.02, JSON.stringify({ torque: sum / count, turned }));
 	});
 });
