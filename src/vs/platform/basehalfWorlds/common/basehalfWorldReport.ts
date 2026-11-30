@@ -19,7 +19,7 @@ export interface IBaseHalfWorldReport {
 	readonly ok: boolean;
 	readonly objects: readonly object[];
 	readonly interferences: readonly IBaseHalfWorldInterference[];
-	/** What the objects that have a density weigh together, in grams, the middle of their mass, and the objects that have none. */
+	/** What the objects that have a density or a mass weigh together, in grams, the middle of their mass, and the objects that have neither. */
 	readonly mass?: { readonly grams: number; readonly centre: readonly number[]; readonly unweighed?: readonly string[] };
 	/** The pairs that come nearer than was asked, when it was asked. */
 	readonly near?: readonly IBaseHalfWorldNear[];
@@ -57,11 +57,12 @@ export function baseHalfWorldMass(build: IBaseHalfWorldBuild, builder: BaseHalfW
 	let weighed = 0;
 	for (const object of build.objects) {
 		const measure = object.bounds?.closed ? builder.measure(object) : undefined;
-		if (!measure || object.density === undefined) {
+		// An object weighs its `mass` where its file gives one, and else its volume at its density (D195).
+		if (!measure || (object.density === undefined && object.mass === undefined)) {
 			unweighed.push(object.name);
 			continue;
 		}
-		const mass = measure.volume * object.density / 1000;
+		const mass = object.mass ?? measure.volume * object.density! / 1000;
 		weighed++;
 		grams += mass;
 		for (let axis = 0; axis < 3; axis++) {
@@ -154,7 +155,7 @@ export function baseHalfWorldReport(build: IBaseHalfWorldBuild, builder: BaseHal
 					area: measured(measure.area),
 					// The middle of its mass, and what it weighs where a file says what its stuff weighs.
 					...(object.bounds.closed ? { centre: measure.centre.map(round) } : {}),
-					...(object.bounds.closed && object.density !== undefined ? { mass: round(measure.volume * object.density / 1000) } : {}),
+					...(object.bounds.closed && (object.mass !== undefined || object.density !== undefined) ? { mass: round(object.mass ?? measure.volume * object.density! / 1000) } : {}),
 					box: { min: object.bounds.min.map(round), max: object.bounds.max.map(round) },
 					faces: object.faces.length,
 					closed: object.bounds.closed,

@@ -4,15 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves } from './basehalfBoardActuators.js';
-import { BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
+import { BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve } from './basehalfBoardDiode.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
-import { IBaseHalfBoardWinding, baseHalfBoardWindingAfter, baseHalfBoardWindings, baseHalfBoardWound } from './basehalfBoardWinding.js';
+import { IBaseHalfBoardWinding, baseHalfBoardFreewheelAfter, baseHalfBoardWindingAfter, baseHalfBoardWindings, baseHalfBoardWound } from './basehalfBoardWinding.js';
 import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
 import { BaseHalfBoardMosfetHeat, IBaseHalfBoardMosfetFigures, IBaseHalfBoardMosfetMoment } from './basehalfBoardMosfetHeat.js';
 import { BaseHalfBoardCopperHold, IBaseHalfBoardCopperAt, baseHalfBoardCopperCarriesMore } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_REGULATOR_INPUT_VOLTS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
+import { baseHalfBoardSensorVolts } from './basehalfBoardSensors.js';
 
 /**
  * The currents of a run (docs/specs/board-running.md, "The currents of a
@@ -91,8 +92,15 @@ const OVER = 1 + 1e-9;
 interface ITag {
 	readonly part: string;
 	readonly pin?: string;
-	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact' | 'heater' | 'thermistor' | 'diode';
+	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact' | 'heater' | 'thermistor' | 'diode' | 'sensor';
 }
+
+/**
+ * The drop of each diode of a bridge's switches while a winding's current goes
+ * on through it, in volts (D195): the body diode of a small MOSFET carries an
+ * ampere at some 0.7 to 1 V; a round figure, which no data sheet was read for.
+ */
+const BASEHALF_BOARD_BRIDGE_DIODE_VOLTS = 0.8;
 
 /** The actuators and the sensed parts of a board, as the currents take them, each with its figures. */
 interface IActuated {
@@ -102,6 +110,8 @@ interface IActuated {
 	readonly draws: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly supply: 'VM' | 'VCC'; readonly ohms: number }[];
 	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number }[];
 	readonly potentiometers: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number }[];
+	/** The analog sensors (D195), each with the supply its net is held at, by which an output that is a share of its supply gives its voltage. */
+	readonly sensors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly model: Extract<BaseHalfBoardModel, { is: 'sensor' }>; readonly supply: number }[];
 	readonly encoders: readonly IBaseHalfBoardCircuitPart[];
 	/** A heater, with its ohms and its rating where it has one; a thermistor, whose ohms follow its body (docs/specs/world-running.md, "Heat"). */
 	readonly heaters: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly rating: number | undefined }[];
@@ -489,7 +499,7 @@ export class BaseHalfBoardCurrents {
 		this.ambient = setup.ambient ?? BASEHALF_BOARD_AMBIENT;
 		this.worked = electrical.unknown.length === 0;
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
-		const actuated: { [K in keyof IActuated]: IActuated[K][number][] } = { motors: [], bridges: [], draws: [], mosfets: [], potentiometers: [], encoders: [], heaters: [], thermistors: [] };
+		const actuated: { [K in keyof IActuated]: IActuated[K][number][] } = { motors: [], bridges: [], draws: [], mosfets: [], potentiometers: [], sensors: [], encoders: [], heaters: [], thermistors: [] };
 		this.actuated = actuated;
 		for (const part of circuit.parts) {
 			for (const [pin, node] of part.nodes) {
@@ -538,6 +548,13 @@ export class BaseHalfBoardCurrents {
 				case 'encoder':
 					actuated.encoders.push(part);
 					break;
+				case 'sensor': {
+					// It draws its current from its VCC while it has power, and each output is a voltage over its ground (D195).
+					const supply = baseHalfBoardSupplyVolts(circuit, nodeOf(part, 'VCC')) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN;
+					actuated.sensors.push({ part, model, supply });
+					actuated.draws.push({ part, supply: 'VCC', ohms: supply / model.amps });
+					break;
+				}
 				// The parts of heat (docs/specs/world-running.md, "Heat"): a heater is its resistance, and a thermistor the one its
 				// body's temperature gives it, which the actuators keep as a variable of the state.
 				case 'heater': {
@@ -778,7 +795,8 @@ export class BaseHalfBoardCurrents {
 		// gives it at this moment (D187).
 		if (state.windings) {
 			for (const winding of state.windings) {
-				if (!(winding.tau > 0)) {
+				// A way that opens ends the current, but where diodes carry it on (D195).
+				if (!(winding.tau > 0) && !(winding.freewheel && Number.isFinite(Math.sign(this.windingNow.get(winding.part) ?? 0) > 0 ? winding.freewheel.forward : winding.freewheel.back))) {
 					this.windingNow.set(winding.part, winding.atRest);
 				}
 			}
@@ -813,13 +831,72 @@ export class BaseHalfBoardCurrents {
 						this.shapesByPlan.set(plan, windings);
 					}
 				}
-				return windings;
+				return this.withFreewheels(placed, solution, windings);
 			}
 			if (plan) {
 				this.shapesByPlan.set(plan, known);
 			}
 		}
-		return known.map(winding => ({ ...winding, atRest: -solution.amps[winding.index] }));
+		return this.withFreewheels(placed, solution, known.map(winding => ({ ...winding, atRest: -solution.amps[winding.index] })));
+	}
+
+	/**
+	 * The diodes that a winding's current goes on through where its way is
+	 * open (D195): of a bridge whose two outputs its pins are on and that
+	 * drives neither, the diode of each switch, from the ground to an output
+	 * and from an output to `VM`, which hold `VM` and two diodes' drops
+	 * against it and give the current back to the supply of `VM`'s rail; and
+	 * of a diode across the motor, its own drop, one way.
+	 */
+	private withFreewheels(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], solution: IBaseHalfBoardDcSolution, windings: readonly IBaseHalfBoardWinding[]): readonly IBaseHalfBoardWinding[] {
+		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+		return windings.map(winding => {
+			if (winding.tau > 0) {
+				return winding;
+			}
+			const motor = this.actuated.motors.find(each => each.part.name === winding.part);
+			const element = placed[winding.index]?.element;
+			if (!motor || element?.is !== 'source') {
+				return winding;
+			}
+			const one = nodeOf(motor.part, '1'), two = nodeOf(motor.part, '2');
+			let forward = Infinity, back = Infinity;
+			/** The supply whose own rail a bridge's diodes carry the current back into, where its `VM` is that rail. */
+			let returns: string | undefined;
+			for (const { part } of this.actuated.bridges) {
+				// The bridge of a driver, of its one or two, whose outputs the motor is across and that drives neither (D195).
+				for (const channel of part.model.is === 'bridge' ? baseHalfBoardBridgeChannels(part.model) : []) {
+					const [out1, out2] = [nodeOf(part, channel.out1), nodeOf(part, channel.out2)];
+					const driving = placed.some(({ tag }) => tag.role === 'bridge' && tag.part === part.name && (tag.pin === channel.out1 || tag.pin === channel.out2));
+					if (driving || !part.nodes.has(channel.out1) || !part.nodes.has(channel.out2) || out1 === out2 || ![one, two].every(node => node === out1 || node === out2)) {
+						continue;
+					}
+					const supply = Math.max(0, (solution.volts.get(nodeOf(part, 'VM')) ?? 0) - (solution.volts.get(nodeOf(part, 'GND')) ?? 0));
+					if (supply + 2 * BASEHALF_BOARD_BRIDGE_DIODE_VOLTS < forward) {
+						forward = back = supply + 2 * BASEHALF_BOARD_BRIDGE_DIODE_VOLTS;
+						returns = placed.find(({ element: each, tag }) => tag.role === 'supply' && each.is === 'source' && each.plus === nodeOf(part, 'VM'))?.tag.part;
+					}
+				}
+			}
+			const bridge = forward;
+			placed.forEach(({ element: each, tag }) => {
+				if (tag.role === 'diode' && each.is === 'light') {
+					// Pin 2 to pin 1 through the diode carries a current from pin 1 to pin 2 in the motor on; the other way the other.
+					const drop = each.curve[each.curve.length - 1][0] > 0 ? Math.min(...each.curve.filter(([, amps]) => amps > 0).map(([volts]) => volts)) : 0;
+					if (each.a === two && each.k === one) {
+						forward = Math.min(forward, drop);
+					} else if (each.a === one && each.k === two) {
+						back = Math.min(back, drop);
+					}
+				}
+			});
+			if (!Number.isFinite(forward) && !Number.isFinite(back)) {
+				return winding;
+			}
+			// A way that ends on a bridge's diodes gives the current back to the supply of its rail; one round a diode of the motor's, to none.
+			const returnsWay = (clamp: number) => clamp === bridge ? returns : undefined;
+			return { ...winding, freewheel: { forward, back, turning: element.volts, ohms: motor.ohms, tau: motor.henries / motor.ohms, forwardReturns: returnsWay(forward), backReturns: returnsWay(back) } };
+		});
 	}
 
 	/** From now until `settle`, what each state the run enters says may be taken back (D187). */
@@ -867,6 +944,20 @@ export class BaseHalfBoardCurrents {
 		if (state?.windings && state.placed) {
 			if (time > 0) {
 				for (const winding of state.windings) {
+					if (!(winding.tau > 0) && winding.freewheel) {
+						// On its diodes: what it carries is its own, and of no part of the state's solve (D195).
+						const from = this.windingNow.get(winding.part) ?? 0;
+						const { now, charge } = baseHalfBoardFreewheelAfter(from, winding.freewheel, time);
+						// Through a bridge's diodes it goes into the supply of the bridge's rail, against the supply's own current.
+						const returns = this.supplies.findIndex(part => part.name === (from > 0 ? winding.freewheel!.forwardReturns : winding.freewheel!.backReturns));
+						if (returns >= 0) {
+							this.charge[returns] -= Math.abs(charge);
+						}
+						this.windingNow.set(winding.part, now);
+						this.partCharge.set(winding.part, (this.partCharge.get(winding.part) ?? 0) + charge);
+						this.windingSum.set(winding.part, (this.windingSum.get(winding.part) ?? 0) + charge);
+						continue;
+					}
 					const { now, area } = baseHalfBoardWindingAfter(this.windingNow.get(winding.part) ?? 0, winding.atRest, winding.tau, time);
 					this.windingNow.set(winding.part, now);
 					this.partCharge.set(winding.part, (this.partCharge.get(winding.part) ?? 0) + winding.atRest * time + area);
@@ -967,16 +1058,18 @@ export class BaseHalfBoardCurrents {
 	motor(part: string, at?: number): number | undefined {
 		const motor = this.current?.motors?.get(part);
 		const winding = this.current?.windings?.find(each => each.part === part);
-		if (!motor || !winding || at === undefined) {
+		if (!winding || at === undefined || (!motor && !winding.freewheel)) {
 			return motor && Math.abs(motor.amps) >= 1e-9 ? motor.volts : undefined;
 		}
 		this.advance(at, false, []);
 		const time = at - this.sumFrom;
 		const mean = time > 0 ? (this.windingSum.get(part) ?? 0) / time : this.windingNow.get(part) ?? 0;
-		if (!(winding.tau > 0) && Math.abs(motor.amps) < 1e-9) {
-			return undefined;
-		}
 		const ohms = this.actuated.motors.find(each => each.part.name === part)!.ohms;
+		if (!motor || (!(winding.tau > 0) && Math.abs(motor.amps) < 1e-9)) {
+			// An open way carries nothing; but a winding's current that goes on through diodes there turns its motor as any other
+			// current does (D195): its turning and what its winding carried.
+			return winding.freewheel && mean !== 0 ? winding.freewheel.turning + ohms * mean : undefined;
+		}
 		return motor.volts - ohms * motor.amps + ohms * mean;
 	}
 
@@ -1096,8 +1189,8 @@ export class BaseHalfBoardCurrents {
 		}
 		for (const { part, supply, ohms } of draws) {
 			const powered = levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low';
-			// A stepper draws while its driver is enabled, its EN not high; a servo while it moves or pushes.
-			const drawing = part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : variables?.get(part.name) === 1;
+			// A stepper draws while its driver is enabled, its EN not high; a servo while it moves or pushes; a sensor while it has power.
+			const drawing = part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1;
 			if (powered && drawing) {
 				all.push({ element: { is: 'resistor', a: nodeOf(part, supply), b: nodeOf(part, 'GND'), ohms }, tag: { part: part.name, role: 'draw' } });
 			}
@@ -1105,6 +1198,16 @@ export class BaseHalfBoardCurrents {
 		for (const { part, ohms } of mosfets) {
 			if (conducting.has(part.name)) {
 				all.push({ element: { is: 'resistor', a: nodeOf(part, 'D'), b: nodeOf(part, 'S'), ohms }, tag: { part: part.name, role: 'mosfet' } });
+			}
+		}
+		// Each output of a sensor that has power: what its curve gives for what it reads, over its ground, through its resistance (D195).
+		for (const { part, model, supply } of this.actuated.sensors) {
+			if (levels.level(nodeOf(part, 'VCC')) !== 'high' || levels.level(nodeOf(part, 'GND')) !== 'low') {
+				continue;
+			}
+			for (const output of model.outputs) {
+				const volts = baseHalfBoardSensorVolts(model.curve, model.supply, variables?.get(`${part.name}.${output}`) ?? model.reads, supply);
+				all.push({ element: { is: 'source', plus: nodeOf(part, output), minus: nodeOf(part, 'GND'), volts, ohms: model.ohms }, tag: { part: part.name, pin: output, role: 'sensor' } });
 			}
 		}
 		for (const { part, ohms } of potentiometers) {
@@ -1164,7 +1267,7 @@ export class BaseHalfBoardCurrents {
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 		let decided = '';
 		for (const { part, supply } of this.actuated.draws) {
-			decided += levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' && (part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : variables?.get(part.name) === 1) ? '1' : '0';
+			decided += levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' && (part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1) ? '1' : '0';
 		}
 		for (const { part } of this.drivers) {
 			if (part.model.is === 'i2c') {
@@ -1487,6 +1590,10 @@ export class BaseHalfBoardCurrents {
 				case 'mosfet':
 					// A motor's element gives its current out of pin 1: the motor carries it from pin 1 to pin 2 the other way.
 					put(slot, Math.abs(amps), undefined);
+					break;
+				case 'sensor':
+					// What its outputs give, beside what it draws (D195).
+					put(slot, (set[slot] ? carried[slot] : 0) + Math.abs(amps), undefined);
 					break;
 				case 'bridge': {
 					// The current of each output, and what the bridge takes from its VM: what its switches from VM give.

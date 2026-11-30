@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardLevel, BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { BaseHalfBoardLevel, BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardBridgeChannels, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardHeat } from './basehalfBoardHeat.js';
 import { IBaseHalfBoardRunSteady } from './basehalfBoardSteady.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_ZERO_OHMS } from './basehalfBoardRatings.js';
@@ -275,6 +275,8 @@ export interface IBaseHalfBoardActuatorMotion {
 	readonly turns: number;
 	readonly speed: number;
 	readonly held: boolean;
+	/** Since when it stands while it is driven, where it is held (D195). */
+	readonly since?: number;
 }
 
 /** What an actuator does at a moment of a run, for a world and for a view. */
@@ -407,6 +409,8 @@ export class BaseHalfBoardActuators {
 	private readonly bridges: IBaseHalfBoardCircuitPart[] = [];
 	/** Where each potentiometer's wiper stands, by its part. */
 	private readonly wipers = new Map<string, number>();
+	/** What each output of an analog sensor reads, in its unit, by the part and the output, as `U3.OUT` (D195). */
+	private readonly sensed = new Map<string, number>();
 	/** The actuators by their parts' names, in the order of the file. */
 	readonly names: readonly string[];
 	/** Whether a part of the board follows time: a motor, a servo, or a body. */
@@ -438,6 +442,11 @@ export class BaseHalfBoardActuators {
 				this.bridges.push(part);
 			} else if (model.is === 'potentiometer') {
 				this.wipers.set(part.name, model.wiper ?? BASEHALF_BOARD_POTENTIOMETER_WIPER);
+			} else if (model.is === 'sensor') {
+				// What it reads while no sense sets it (D195).
+				for (const output of model.outputs) {
+					this.sensed.set(`${part.name}.${output}`, model.reads);
+				}
 			}
 		}
 		this.names = circuit.parts.filter(part => part.model.is === 'motor' || part.model.is === 'stepper' || part.model.is === 'servo').map(part => part.name);
@@ -448,7 +457,7 @@ export class BaseHalfBoardActuators {
 
 	/** Whether the board has a part that the run of the circuit reads or follows: what has none needs nothing of this. */
 	get any(): boolean {
-		return this.names.length > 0 || this.bridges.length > 0 || this.wipers.size > 0 || this.heat !== undefined;
+		return this.names.length > 0 || this.bridges.length > 0 || this.wipers.size > 0 || this.sensed.size > 0 || this.heat !== undefined;
 	}
 
 	/** The nets the inputs of the steppers and the servos are on, by which a run tells a net that only they read. */
@@ -482,20 +491,24 @@ export class BaseHalfBoardActuators {
 		for (const bridge of this.bridges) {
 			const high = (pin: string) => level(nodeOf(bridge, pin)) === 'high';
 			const powered = high('VM') && level(nodeOf(bridge, 'GND')) === 'low';
+			// Each of its bridges, one or two, by its own inputs (D195).
+			const channels = bridge.model.is === 'bridge' ? baseHalfBoardBridgeChannels(bridge.model) : [];
 			// Told to drive while it has no power, it drives nothing: the finding `no power` at its supply pin, once (D187).
-			if (!powered && at !== undefined && (high('IN1') || high('IN2')) && (!bridge.nodes.has('EN') || high('EN'))) {
+			if (!powered && at !== undefined && channels.some(channel => high(channel.in1) || high(channel.in2)) && (!bridge.nodes.has('EN') || high('EN'))) {
 				const [pin, wanted] = high('VM') ? ['GND', 'low'] : ['VM', 'high'];
 				const where = `${bridge.name}.${pin}`;
 				this.found('no power', where, at, `${where} does not reach a ${wanted} level, so the motor driver "${bridge.name}" has no power and drives nothing, while its inputs tell it to drive.`, [where]);
 			}
 			const enabled = powered && (!bridge.nodes.has('EN') || high('EN'));
-			const [out1, out2] = baseHalfBoardBridgeOutputs(high('IN1'), high('IN2'), enabled);
 			const does = others.get(bridge.name) ?? new Map<string, BaseHalfBoardPinState>();
-			if (does.get('OUT1') !== out1 || does.get('OUT2') !== out2) {
-				does.set('OUT1', out1);
-				does.set('OUT2', out2);
-				others.set(bridge.name, does);
-				changed = true;
+			for (const channel of channels) {
+				const [out1, out2] = baseHalfBoardBridgeOutputs(high(channel.in1), high(channel.in2), enabled);
+				if (does.get(channel.out1) !== out1 || does.get(channel.out2) !== out2) {
+					does.set(channel.out1, out1);
+					does.set(channel.out2, out2);
+					others.set(bridge.name, does);
+					changed = true;
+				}
 			}
 		}
 		return changed;
@@ -730,6 +743,10 @@ export class BaseHalfBoardActuators {
 		for (const [part, wiper] of this.wipers) {
 			values.set(part, wiper);
 		}
+		// What each output of a sensor reads, by which the solve gives its voltage (D195).
+		for (const [output, reads] of this.sensed) {
+			values.set(output, reads);
+		}
 		for (const servo of this.servos) {
 			values.set(servo.part.name, servo.pushing || (servo.target !== undefined && servo.target !== servo.angle) ? 1 : 0);
 		}
@@ -762,12 +779,12 @@ export class BaseHalfBoardActuators {
 			motor.speed = motion.speed;
 			motor.turns = motion.turns;
 			if (motion.held && !motor.pushing) {
-				motor.pushingSince = at;
+				motor.pushingSince = motion.since ?? at;
 			} else if (!motion.held) {
 				motor.pushingSince = undefined;
 			}
 			motor.pushing = motion.held;
-			motor.stalls.set(motion.held, at);
+			motor.stalls.set(motion.held, motion.held ? motion.since ?? at : at);
 			return changed;
 		}
 		const stepper = this.steppers.find(each => each.part.name === part);
@@ -786,12 +803,12 @@ export class BaseHalfBoardActuators {
 				servo.angle = servo.target;
 			}
 			if (motion.held && !servo.pushing) {
-				servo.pushingSince = at;
+				servo.pushingSince = motion.since ?? at;
 			} else if (!motion.held) {
 				servo.pushingSince = undefined;
 			}
 			servo.pushing = motion.held;
-			servo.stalls.set(motion.held, at);
+			servo.stalls.set(motion.held, motion.held ? motion.since ?? at : at);
 			const now = servo.pushing || (servo.target !== undefined && servo.target !== servo.angle);
 			return now !== moving;
 		}
@@ -834,6 +851,16 @@ export class BaseHalfBoardActuators {
 		const value = Math.min(1, Math.max(0, wiper));
 		this.wipers.set(part, value);
 		return value !== before;
+	}
+
+	/** Sets what an output of an analog sensor reads, in its unit, by the part and the output, as `U3.OUT` (D195). Answers whether it changed. */
+	setSensed(output: string, reads: number): boolean {
+		const before = this.sensed.get(output);
+		if (before === undefined || before === reads) {
+			return false;
+		}
+		this.sensed.set(output, reads);
+		return true;
 	}
 
 	/** What an actuator does now. */

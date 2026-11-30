@@ -387,3 +387,34 @@ export function baseHalfWorldExpressionNames(text: string): readonly string[] {
 	}
 	return [...names];
 }
+
+/**
+ * The numbers of a request's `set` (D195): each a number, or an expression
+ * of numbers in quotes, as "0.5 - 0.1 * sin(5)", worked out as a file's are;
+ * the words of what is wrong where the field is no such object.
+ */
+export function baseHalfWorldSetNumbers(field: unknown): { readonly set: Map<string, number>; readonly wrong?: undefined } | { readonly set?: undefined; readonly wrong: string } {
+	const entries = typeof field === 'object' && field !== null && !Array.isArray(field) ? Object.entries(field) : [];
+	if (entries.length === 0) {
+		return { wrong: '' };
+	}
+	const set = new Map<string, number>();
+	for (const [name, value] of entries) {
+		if (typeof value === 'number' && Number.isFinite(value)) {
+			set.set(name, value);
+			continue;
+		}
+		if (typeof value !== 'string') {
+			return { wrong: '' };
+		}
+		try {
+			set.set(name, evaluateBaseHalfWorldExpression(value, () => undefined));
+		} catch (error) {
+			if (!(error instanceof BaseHalfWorldExpressionError)) {
+				throw error;
+			}
+			return { wrong: ` "${value}" of "${name}" cannot be worked out: ${error.message}; an expression of "set" is of numbers alone.` };
+		}
+	}
+	return { set };
+}

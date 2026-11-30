@@ -151,7 +151,8 @@ suite('BaseHalf boards: a part runs while it has power, at every moment of a run
 		const text = keyed().replace('"volts": { "VBAT": 5, "GND": 0 } }', '"volts": { "VBAT": 5, "GND": 0 }, "ohms": 100000 }');
 		const report = run(text, [{ part: 'SW1', at: 0.1, for: 0.5 }], 1);
 		assert.deepStrictEqual([report.chip?.powered, report.lights.D1.times, report.findings.map(finding => [finding.kind, finding.where, finding.at])], [[], 0, [['no power', 'U1.VCC', 0]]]);
-		assert.match(report.findings[0].message, /^U1 had no power at any moment of the run: its supply, its VCC over its GND, was 0\.3[0-9]+ V at most, below the 1\.8 V it needs to run, so the microcontroller never ran\.$/);
+		// Where the way stopped at the moment its supply was at its most, the key pressed: within the battery (D195).
+		assert.match(report.findings[0].message, /^U1 had no power at any moment of the run: its supply, its VCC over its GND, was 0\.3[0-9]+ V at most, below the 1\.8 V it needs to run, so the microcontroller never ran\. The way from the supply stops at J1, whose 100000 ohms within leave 0\.3[0-9]+ V of its 5 V at J1\.VBAT for the current it gives\.$/);
 	});
 
 	test('a diode drops its forward voltage on its curve and carries nothing back: 5 V through a 1N4001 and 100 ohms, worked by hand, and a battery put in backwards behind it', () => {
@@ -174,6 +175,30 @@ suite('BaseHalf boards: a part runs while it has power, at every moment of a run
 		// Put in backwards, the battery gives the chip no power through the diode, and nothing flows: no conflict and no rating.
 		const backward = run(diode(true), [], 1);
 		assert.deepStrictEqual([backward.ran, kinds(backward), backward.currents?.parts?.D2.amps], [0, [['no power', 'U1.GND', 0]], 0]);
+	});
+
+	test('a diode ahead of a regulator powers it, and one put in backwards is where the way from the supply stops; a regulator\'s enable on its own input is no floating input while a switch keeps both off (D195)', () => {
+		// A battery of 9 V, a 1N4001, and a regulator of 5 V whose enable is on its input, the chip behind it. Off, the regulator
+		// carried nothing back, and a solve that took its input as nothing's held the diode off with it: the chip never ran.
+		const fed = (backwards: boolean, key: boolean) => board([
+			'{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VBAT": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBAT": 9, "GND": 0 } } }',
+			`{ "name": "D2", "footprint": ${pads(2)}, "at": AT, "value": "1N4001", "pins": { "A": 1, "K": 2 }, "model": "diode" }`,
+			...key ? ['{ "name": "SW1", "footprint": "0603", "at": AT, "value": "power switch", "model": "button" }'] : [],
+			'{ "name": "U2", "footprint": "sot223", "at": AT, "value": "regulator", "pins": { "GND": 1, "VOUT": 2, "VIN": 3, "EN": 4 }, "model": { "is": "regulator", "volts": 5, "enable": "EN", "inputVolts": 15 } }',
+			chipPart, ...light
+		], {
+			BAT: ['J1.VBAT', key ? 'SW1.1' : backwards ? 'D2.K' : 'D2.A'], ...key ? { ON: ['SW1.2', 'D2.A'] } : {},
+			VIN: [backwards ? 'D2.A' : 'D2.K', 'U2.VIN', 'U2.EN'], '5V': ['U2.VOUT', 'U1.VCC'], GND: ['J1.GND', 'U2.GND', 'U1.GND', 'D1.K'], ...lightNets
+		});
+		const forward = run(fed(false, false), [], 1);
+		assert.deepStrictEqual([forward.ok, forward.findings, forward.lights.D1.on], [true, [], [[0.25, 1]]]);
+		const backward = run(fed(true, false), [], 1);
+		assert.deepStrictEqual(kinds(backward), [['no power', 'U1.VCC', 0]]);
+		assert.match(backward.findings[0].message, / The way from the supply stops at D2, which is in backwards: its cathode D2\.K is on the side of the supply, where it (has a high level|is at 9 V), and a diode carries only from its anode to its cathode\.$/);
+		// A switch in front of the diode, open until 0.2 s: the regulator's enable has no level while its input has none, as a
+		// regulator that has no power has no input to float; from the press it gives, and the chip runs.
+		const switched = run(fed(false, true), [{ part: 'SW1', at: 0.2, for: 0.8 }], 1);
+		assert.deepStrictEqual([switched.ok, switched.findings, switched.chip?.powered, switched.lights.D1.on], [true, [], [[0.2, 1]], [[0.45, 1]]]);
 	});
 
 	test('a regulator fed above the input its data sheet allows is over its rating: the AP2112\'s 6.5 V where its model gives none, and its own "inputVolts"', () => {

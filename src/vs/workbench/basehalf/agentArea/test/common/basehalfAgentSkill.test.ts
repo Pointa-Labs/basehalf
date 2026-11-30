@@ -473,7 +473,9 @@ suite('BaseHalfAgentSkill', () => {
 				'### The schematic', 'BaseHalf draws each board\'s schematic from its parts and nets', 'you write nothing for it', 'IEC 60617', 'power on top, ground at the bottom, and its ports in order',
 				'power and ground are flags at each pin', 'joined by labels of its name', 'the Schematic of Card Detail', 'which nets are high', 'each part\'s current under the pointer',
 				'"schematic": "main.board.json", "out": "main.png"', 'an `out` that ends in `.svg` as SVG', 'It builds no copper', '`symbols`', 'what each part was drawn as', 'the `box` of its symbol',
-				'"region": [x1, y1, x2, y2]', 'The same board gives the same file', 'view: "schematic"', 'and no `point`', 'change the nets or the parts, not a place on the board'
+				'"region": [x1, y1, x2, y2]', 'The same board gives the same file', 'view: "schematic"', 'and no `point`', 'change the nets or the parts, not a place on the board',
+				// What the sorter and the balancing robot found the engine doing wrong (D195).
+				'`U4.GND (pad 13)`', '"time": 120', 'the copper it drew is kept', 'a fine-pitch chip\'s own pitch', 'give the net that width'
 			].filter(word => !section.includes(word)),
 			// The example of a size that changed nothing is gone: a name of the section is one the engine reads whole.
 			misleading: [BASEHALF_AGENT_SKILL_BOARDS_MARKDOWN, BASEHALF_AGENT_SKILL_RUNNING_MARKDOWN].some(text => text.includes('soic8_w5.3mm')),
@@ -591,6 +593,11 @@ suite('BaseHalfAgentSkill', () => {
 				'fall back four full steps at a time', 'its rotor\'s inertia over the square of its ratio', 'by that body', 'by its load', 'the belt slips under it by its friction',
 				'"touch": "binFloor"', '`"accelerometer"`', '`"gyroscope"`', '`"distance"`', '`"force"`', '`every`', '`delay`', '`noise`', '`bias`',
 				'`objects` in the report', '`contacts` has each pair', '`notes` say what the run made of the files', 'a gearbox `over rating`', 'a millisecond at a time',
+				// The bodies, the sensors, the bridges, and the report of D195.
+				'is fixed to the body of the object it is on', '"pairs": [{ "objects": ["box", "endStop"], "friction": 0 }]', 'what lies on its top', 'touches it by a side or has left it',
+				'some micrometres under a body\'s weight', 'catches on the second\'s edge', '`AIN1`, `AIN2`, `AOUT1`, `AOUT2`', 'what the bridge\'s diodes carry on', 'held, its shaft turning less than a tenth of a degree in 0.2 s',
+				'**An analog sensor** is a part of its own', 'GP2Y0A41SK0F', 'ADXL335', 'ADXRS620', '`"curve"`', '"output": "XOUT"', 'it reads what it reads at the start', 'do not write a sensor as one',
+				'the centre of its mass', 'its `turn` at the end', '`mass` in grams', 'each its centre and its turn, six numbers', '2001 at most', '"pictures": [{ "at": 2.5', 'not what speeds up its motor\'s own rotor',
 				'"controls"', 'by the object or by the part', 'its actuators are free',
 				'"lights": [{ "object": "runLamp", "part": "pcb.D3" }]', 'a lamp of a board\'s `led`', 'a button that lights up', 'runs the world in its view with Run', 'press each control with the pointer on its body', 'give a light a `height`', 'turn a joint that no drive moves by its slider', 'as G-code to a printer',
 				// What a person sees of heat and trails, and every serial port (D189).
@@ -695,10 +702,12 @@ suite('BaseHalfAgentSkill', () => {
 				// A button closed at rest, a diode, the input of a regulator, what is watched, and a divider's level.
 				'`"normally": "closed"`', '| `diode` | `A`, `K` | `volts`, `amps`, `reverseVolts` |', '0.93 V at 1 A unless given', 'carries nothing back', 'a flyback diode', 'keeps a battery put in backwards from the board',
 				'`inputVolts` (the most voltage of its input over its `GND`', 'a TPS70950\'s 32', 'its `inputVolts`, a diode above its `amps` or its `reverseVolts`',
-				'`changes`, how many there were', 'the first 199 changes', 'with `kept` where it holds fewer', 'high at 0.6 of the way or more', 'held low by 100 kilohms is high', 'or a motor driver told to drive has none'
+				'`changes`, how many there were', 'the first 199 changes', 'with `kept` where it holds fewer', 'high at 0.6 of the way or more', 'held low by 100 kilohms is high', 'or a motor driver told to drive has none',
+				// What running a board says of D195: `set` with an expression, the reference pin, DIDR0, the enable, and where the way stops.
+				'an expression of numbers in quotes', 'its `AREF` pin', 'DIDR0', 'never `unknown`', 'not one on its own input\'s net', 'where the way from the supply stops', 'a diode in backwards'
 			].filter(word => !board.includes(word)),
 			untoldOfWorldRuns: [
-				'`henries`, its winding\'s inductance', '0.47 ms through a bridge', 'by the wave\'s mean', 'mean what they say', 'some 166 of its 200 rpm',
+				'`henries`, its winding\'s inductance', '0.47 ms through a bridge', 'by the wave\'s mean', 'mean what they say', 'some 168 of its 200 rpm',
 				'`inputVolts` 11.8', '`inputVolts` 35', '"inputVolts": 50', 'is `no power` at its `VM` the first time its inputs tell it to drive', 'slips under it by its friction',
 				'{ "object": "keySwitch", "part": "pcb.J8", "latch": true }', 'letting go does nothing', '`held`', 'The board runs from the start without power', 'coasts its motor',
 				'"firmware": { "pcb": "build/probe.hex" }', 'needs no copy of its board file', '`steady`', 'within 1%', 'the current with the belt at full speed'

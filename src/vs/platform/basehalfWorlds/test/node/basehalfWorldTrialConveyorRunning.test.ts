@@ -77,7 +77,8 @@ suite('BaseHalf worlds: the trial\'s conveyor, behind its key, runs as its agent
 		assert.deepStrictEqual([lit, pcb.lights['J10'].on], [0.508777, [[at, 5]]]);
 		assert.ok(at > closed.closed[0][0] && at < closed.closed[0][0] + 0.0001, JSON.stringify(pcb.lights));
 		const box = report.objects!['box'];
-		assert.ok(box.end[0] > 225 && box.end[0] < 231 && Math.abs(box.end[1]) < 1, JSON.stringify(box));
+		// The report gives the centre of its mass, 35 mm along from its origin (D195).
+		assert.ok(box.end[0] - 35 > 225 && box.end[0] - 35 < 231 && Math.abs(box.end[1]) < 1, JSON.stringify(box));
 		const lever = report.joints['lever'];
 		assert.ok(lever.end >= 2 && lever.end <= 8, JSON.stringify(lever));
 		assert.deepStrictEqual(report.contacts!.map(contact => [contact.a, contact.b]), [['box', 'lever']]);
@@ -117,7 +118,7 @@ suite('BaseHalf worlds: the trial\'s conveyor, behind its key, runs as its agent
 		// The box comes to the end stop at 231, the face of the frame's stop at 296, which it presses from then on, and the lever stands
 		// in at its end, 8 mm; the belt slips under the box until the motor, braked at the jam at 8.508 s, stands.
 		const box = report.objects!['box'];
-		assert.ok(Math.abs(box.end[0] - 231) < 0.1, JSON.stringify(box));
+		assert.ok(Math.abs(box.end[0] - 35 - 231) < 0.1, JSON.stringify(box));
 		const stopped = report.contacts!.find(contact => contact.a === 'frame' && contact.b === 'box')!;
 		assert.deepStrictEqual([stopped.to[stopped.to.length - 1], Math.abs(report.joints['lever'].end - 8) < 0.001], [10, true]);
 		const travel = report.joints['travel'];
@@ -125,7 +126,7 @@ suite('BaseHalf worlds: the trial\'s conveyor, behind its key, runs as its agent
 		assert.ok(moved.length === 1 && moved[0].to > 8.508 && moved[0].to < 8.7 && travel.end > 500, JSON.stringify([travel.moves, travel.end]));
 		// The same request with the board's own firmware stops at the switch, before the stop.
 		const own = (await run({ run: 'conveyor.world.json', for: 5, press: [{ part: 'keySwitch', at: 0.1, for: 0.1 }, { part: 'startBtn', at: 0.5, for: 0.1 }] })).report;
-		assert.ok(own.objects!['box'].end[0] < 230.9, JSON.stringify(own.objects!['box']));
+		assert.ok(own.objects!['box'].end[0] - 35 < 230.9, JSON.stringify(own.objects!['box']));
 		// What cannot be given is refused in words.
 		const refused = async (request: object) => {
 			const result = await run(request);

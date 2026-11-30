@@ -11353,3 +11353,187 @@ author's:
 - **Left for later**: the schematic of each board a running world runs ([unresolved](specs/schematic.md#unresolved)); a
   crystal or a motor between two pins of one chip drawn beside them, which is drawn in series with a label at its far
   end; a ground flag on a pin that points sideways is turned with it.
+
+## D195 — What a sorter and a balancing robot found the engine doing wrong is fixed, and a board has analog sensors of their own and motor drivers of two bridges (NEW, 2026-11-30)
+
+**Decision.** Two agents built machines in BaseHalf from the skill's text alone, a sorter that pushes blocks off a belt
+into bins and a two-wheeled robot that balances; each fault they met that is the engine's is fixed, at its cause, and
+tested by the smallest case that shows it:
+- **The physics** ([world physics](specs/world-physics.md)):
+  - the solver's tolerances are a thousandth of the machine's own size;
+  - the ground is a body that is moved nowhere, and no body sleeps;
+  - each pair's contacts are worked out again at every step, and a belt carries what touches its top alone;
+  - an object `on` another with no joint of its own is fixed to that object's body, loose or not;
+  - two objects may have a friction of their own (`pairs`);
+  - a gearbox is held to what it passes to its load;
+  - a stall is a motor driven one way and held;
+  - an accelerometer, a gyroscope, a distance, and a force set a board's analog sensor;
+  - a late sensor reads what it reads at the start until its first reading comes;
+  - the report gives each loose body its mass, its parts, and its centre and turn at every sample, as far apart as
+    `every` asks.
+- **The circuit and the chip** ([running a board](specs/board-running.md)):
+  - a winding's current goes on through a bridge's diodes, or a diode across its motor, where its bridge lets go;
+  - a timer's output in fast PWM is constant where its compare is the top;
+  - a regulator that gives nothing still takes a little from its input, so a diode ahead of it conducts;
+  - `no power` says where the way from the supply stops, and why;
+  - DIDR0, DIDR1, and DIDR2 turn a measured pin's digital input off;
+  - the ADC reads against the reference pin the firmware chooses;
+  - an enable on its regulator's own input is no floating input.
+- **The tool**:
+  - the schematic's `region` draws any box of the sheet;
+  - a router that runs out of time keeps its copper and says each net it did not draw, with its pins, and `check`
+    takes `"time"` up to 600 s;
+  - a net too wide for a fine-pitch chip's own pitch is told the width that reaches the pin;
+  - the check names the pad of a pin on several pads that is cut off;
+  - `set` takes an expression of numbers;
+  - a parameter whose `range` is wrong keeps its value, so its error brings none after it.
+- **Two capabilities**:
+  - an **analog sensor** is a part of its own, `"model": "sensor"`, with its data sheet's curve, which the run
+    interpolates, and the figures of the GP2Y0A41SK0F, the ADXL335, and the ADXRS620 by its `value`; the schematic
+    draws it as a sensor, and the potentiometer that stood for a sensor is gone;
+  - a **motor driver of two bridges**, by the DRV8833's names of its pins.
+
+Also kept, built whole by the first agent of this round and each tested: pictures of a world at moments of its run
+(`pictures` of `run`), and the schematic's symbols of a push button and a crystal of four pads and of a servo.
+[World physics](specs/world-physics.md), [running a world](specs/world-running.md),
+[running a board](specs/board-running.md), [boards](specs/boards.md), and [the schematic](specs/schematic.md) say each.
+
+**Why.** The owner's goal, 2026-11-30: "我们的目的是让用户在我们这个产品里面，就能拥有一个数字孪生的硬件原型，并且可以正常交互" and "你的目的是为了做一个工具，方便其他 AI 去创造这样的硬件原型". And the owner's two rules for this round, the same day: "我们要修只修引擎的问题，不去修具体的项目的问题", and "不要为了做而做，我们差不多就结束了". The rest of this decision and its reasons are the author's:
+- The trials are evidence, not targets. No trial's board, world, or firmware was edited or run as an acceptance test;
+  each fault is reproduced by a case built for its test, and items about one machine's design (its geometry, its
+  firmware, its parts and pads) were left to its agent.
+- The two agents worked around each fault by changing their designs: a forced diode moved, a robot's parts held on
+  joints of a range from 0 to 0.01, an ADC moved off its reference pin, a firmware that waited 48 ms for its sensors.
+  A twin whose engine forces such changes teaches the wrong design.
+
+**What each fault came from.**
+- **The belt carried a block 8 mm clear of its edge**: Rapier keeps a pair's contact points while the two have moved
+  less than some 5% of the length unit against each other, which at a length unit of a metre is 50 mm; the run took
+  those points as the block's contact with the belt, and took a contact on the belt's side as one on its top.
+- **Stacked blocks sank 0.5 mm**: the solver's tolerances were those of a length unit of a metre, a millimetre's
+  allowed error, and a contact with Rapier's fixed body gave some 2 mm a newton whatever its stiffness.
+- **A wheel stopped dead on a slope of half a degree**: Rapier puts a body to sleep after it has moved slowly for a
+  while.
+- **Parts `on` a loose chassis stood fixed in the air**: an object whose placement names no joint was taken as
+  fixed, whatever it is on.
+- **A short block caught at a seam of 1 mm** (not fixed): a body rests some micrometres into what it lies on, so its
+  leading edge meets the second plate's face below its top, and the solver, which foresees contacts from 0.5 mm away,
+  takes the contact on that face, against the slide.
+- **A gearbox was over its rating at a start without a load**: the finding held the gearbox to the motor's whole
+  torque, which at a start speeds up the motor's own rotor.
+- **A coasting motor's current was zeroed** ("90% fast decay ran 466 rpm against about 1030"): where a bridge's
+  outputs let go, the winding's current was set to its value at rest at once.
+- **OCR = 255 gave a duty of 0.996**: avr8js clears a non-inverting output at the compare at the top and sets it at
+  the bottom a count later.
+- **A diode ahead of a regulator gave no power**: the solve took a regulator that gives nothing as taking nothing from
+  its input, so the diode before it carried nothing, the input had no voltage, and the regulator never came on.
+- **`no power` named no part**: the finding knew only the chip's supply pins.
+- **A pin turned off by DIDR0 was `unknown`**: the run read every pin of a port when the firmware read the port, and
+  did not model the registers that turn a pin's digital input off.
+- **An external reference read as the supply**: the chip's table answered "the supply" for REFS = 00.
+- **A regulator's enable was `floating` at a start with the power off**: the check looked at the enable's net alone,
+  which at that start, the input's own net, had no level.
+- **`stalled` at every slow reversal**: a stall was a shaft slower than 1% of its speed at no load for 10 ms while
+  driven, which a shaft that turns round passes through.
+- **A late sense read 0 before its first reading**: before it, its output was the first end of its range.
+- **One bridge channel**: the model had one bridge.
+- **The report**: `start` and `end` were a free object's origin, which for a block drawn in the world's coordinates
+  stays at the world's origin; the samples had no orientation; `every` was raised to the run's time over 200; and the
+  check's mass summary weighed only objects with a `density`.
+- **Routing advice**: the advice did not look at whether what the net came near was a pad of the same part, the
+  part's own pitch, which no move of a part changes; and the check named each piece of a split pin by the pin's name,
+  which every piece had.
+- **The schematic's `region`** filled a shape that lay wholly beside the box with a row of no width, and failed.
+- **The router's time-out** returned the board with no copper and no finding.
+- **`set` with an expression** was refused, as `set` took numbers alone.
+- **A range from 0 to 0 brought 18 errors**: a parameter whose range was wrong was dropped, so every expression and
+  every entry that named it, or an object placed by it, failed too.
+
+**How the details were set.**
+- **The length unit** is the size of the smallest moving part, the cube root of its solid's volume, from 5 mm to a
+  metre: the solver's tolerance should be small against the smallest part it holds. Rapier's own `lengthUnit` stays a
+  metre, since it also bounds how fast a joint's end pushes back a shaft that passed it: at a machine's size a servo's
+  arm passed its end by 0.07 degrees and rang beyond it. The allowed error is set to a thousandth of the machine's
+  unit, and shapes are foreseen from 0.5 mm.
+- **No body sleeps**, rather than a sleep that a force wakes: a robot that balances is never at rest, and the solver's
+  sleep of a body is a saving of time a run of a few bodies does not need.
+- **`on` without a joint** is one body with what it is on, since that is what such a part is in a machine; a joint of
+  no range to hold a part was the trial's own workaround, and is now said in the error of a range from 0 to 0.
+- **Only the top of a belt carries**, by the normal of the contact within 45 degrees of the belt's `+z`.
+- **A stall** is driven one way, with the shaft within a tenth of a degree, for 0.2 s: a motor turned round under a
+  heavy flywheel stays within 1% of no speed for some 40 ms, and a held motor stands far longer.
+- **The gearbox** is held to the mean over 10 ms of what it passes, its motor's torque less its rotor's acceleration
+  and its friction: one step's push of a contact is no load a gearbox bears.
+- **Coasting**: each diode of a bridge drops 0.8 V, a round figure of a small MOSFET's body diode at an ampere, read
+  from no data sheet; the current falls by the winding's time constant toward `VM` and two drops against it, and stops
+  at 0.
+- **The timer at its top** holds the bottom's level; at the bottom an output is a spike a count long, which the run
+  gives within some cycles, since an edge falls between two instructions of the chip.
+- **A regulator that gives nothing** takes 100 GΩ from its input to its ground, a tenth of a nanoampere at 12 V, less
+  than any current the run counts, by which its input has a voltage.
+- **The analog sensor's figures** were written from the author's knowledge of each maker's data sheet, not copied,
+  with the page each is from; each is to be held against the PDF before a release relies on it. Its noise and its
+  delay belong to the part where its data sheet gives them (the GP2Y0A41SK0F's measurement every 16.5 ms and its 5 ms),
+  and a world's sense may give its own.
+- **Two bridges** are named by the DRV8833's own pins, `AIN1` to `BOUT2`, so an agent writes the chip as its data
+  sheet names it; one bridge keeps `IN1` to `OUT2`.
+- **`time` of `check`** goes up to 600 s, as a run's longest: a board whose copper is drawn within its time has the same
+  copper whatever time it was given, so more time changes nothing that finished.
+- **`every`** gives samples as far apart as it asks, 2001 at most, and a request that asks more is refused with the
+  least `every` it may ask.
+
+**Considered.**
+- **Rounded corners for the seam**: a hull of 0.1 mm or 0.03 mm corners still caught at a gap of 1 mm, in a test of the
+  solver alone, as Rapier clips the contact of a round shape by its faces. A prediction of 0.01 mm let the block pass
+  there; it was not taken, since contacts would then be found only after two bodies had moved into each other by a
+  step's travel, which is why D193 foresees them. rapier.js 0.20 gives no way to change a contact's normal. Left, with
+  the measures in the specification's limits.
+- **The AMS1117's dropout** (not done): the solve's regulator in dropout is a resistance from its input to its output,
+  so its drop scales with its current, where the AMS1117 drops some 1 V at any current. A drop that does not scale is a
+  voltage on the right side of the regulator's row and a change to its tests of when it is in dropout: not plain.
+- **A servo's current from its load and a buck regulator** (not done): the first agent of this round had built
+  neither, and the owner's second rule leaves them.
+- **Keeping the potentiometer as the sensor's stand-in** with a curve on the sense: a sensor's curve, its current,
+  and what it is are the part's, and the schematic drew the stand-in as a potentiometer.
+
+**Measured.**
+- A block of 33 g rests 0.003 mm into a plate, a stack of four sinks less than 0.05 mm in all, and the closed forms of
+  D193 hold: a box dropped flat rests within 0.01 mm of where it rests by hand.
+- On a slope of 22 degrees a block of 30 mm slides as by hand over one plate (388.5 mm at 0.8 s against 388.3), stops
+  at a seam of 1 or 0.2 mm, passes one of 0.05 mm late (127 mm), and slows to half its speed where two plates touch.
+- The bundles: the physics 2,897,574 bytes, as D193's; the board worker 428,659 bytes; the board engine 3,403,310.
+
+**Tests.** New:
+- the bodies of a run (a belt by its top, a stack, a wheel on a slope, a part `on` a loose body, a pair's friction, a
+  slide's place, the report's samples, shapes that share space where their solids do not);
+- pictures of a run;
+- a gearbox under a start and a weight;
+- a motor reversed under a flywheel;
+- the chip's figures, from a firmware the Arduino command line built (the timer at its top and its bottom in both
+  modes, a bridge that coasts on its diodes, DIDR0, and REFS against AVCC, 1.1 V, and AREF);
+- a diode ahead of a regulator and one in backwards;
+- the analog sensor;
+- a driver of two bridges;
+- the router's time-out and a net too wide for a chip's pitch;
+- a region around each symbol;
+- the symbols of four pads, a servo, and sensors;
+- `set` with an expression;
+- a range from 0 to 0.
+
+Rewritten with right expectations: the reports by a body's centre of mass in place of its origin (the conveyor's
+parcel at 305 in place of 290, the trial conveyor's box 35 mm along); a stall's words; the conveyor's coasting motor at
+168 rpm in place of 166 and its most current; the smooth stops of the belt's tests as a pair of no friction, where a
+stop of friction 0 had the mean of 0 and the box's 0.5; the sensors of the physics' test and the sorter of D193 as
+sensor parts in place of potentiometers; a heated body's 301 samples as asked; the router's late words; the fields of a
+reader's and a command's errors.
+
+**Not done here**, in the specifications' Unresolved:
+- the seam;
+- the AMS1117's dropout;
+- a servo's current from its load and a buck regulator;
+- the figures of the three sensors held against their PDFs;
+- a timer's spike at its bottom to the cycle;
+- sensor chips on a bus.
+
+The next round, in this worktree: arms, couplings of joints, a gripper, friction at rest and in motion, and the part
+figures of steppers and servos.

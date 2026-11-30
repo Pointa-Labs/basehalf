@@ -42,7 +42,7 @@ export interface IBaseHalfBoardSchematicPart {
 export type BaseHalfBoardSchematicNetClass = 'power' | 'ground' | 'signal';
 
 /** The kinds drawn as a box of pins or a connector: a head, which carries the others (docs/specs/schematic.md, "Heads and what hangs from them"). */
-export const BASEHALF_SCHEMATIC_BOXES: ReadonlySet<BaseHalfBoardSchematicKind> = new Set<BaseHalfBoardSchematicKind>(['regulator', 'H-bridge', 'step driver', 'microcontroller', 'logic', 'chip', 'connector', 'stepper motor']);
+export const BASEHALF_SCHEMATIC_BOXES: ReadonlySet<BaseHalfBoardSchematicKind> = new Set<BaseHalfBoardSchematicKind>(['regulator', 'H-bridge', 'step driver', 'microcontroller', 'logic', 'sensor', 'chip', 'connector', 'stepper motor']);
 
 /** The kinds of three pins drawn in the wires of a head. */
 export const BASEHALF_SCHEMATIC_TRANSISTORS: ReadonlySet<BaseHalfBoardSchematicKind> = new Set<BaseHalfBoardSchematicKind>(['NPN transistor', 'PNP transistor', 'N-channel MOSFET', 'P-channel MOSFET']);
@@ -166,6 +166,8 @@ function kindOfModel(part: IBaseHalfBoardPart): BaseHalfBoardSchematicKind | und
 		case 'potentiometer': return 'potentiometer';
 		case 'heater': return 'heater';
 		case 'thermistor': return 'thermistor';
+		// An analog sensor of the run (D195): its supply, its ground, and its outputs.
+		case 'sensor': return 'sensor';
 	}
 }
 
@@ -223,6 +225,15 @@ export function baseHalfBoardSchematicKind(part: IBaseHalfBoardPart, pins: reado
 			return 'resistor';
 		}
 	}
+	// A crystal of three or four pads, its case on the others (D195); an oscillator, which a supply pin or an output names, is a box.
+	if ((count === 3 || count === 4) && value !== undefined && FREQUENCY.test(value) && (letters === 'Y' || letters === 'X')
+		&& !pins.some(pin => isBaseHalfBoardSchematicPowerName(pin.name) || /^(OUT\w*|EN|OE|ST)$/i.test(pin.name))) {
+		return 'crystal';
+	}
+	// A push button of four pads, each two of them joined inside, as a tactile switch of 6 mm is (D195).
+	if (count === 4 && (letters === 'SW' || letters === 'S') && has([value, part.footprintName].join(' '), /tact|push|button/i)) {
+		return 'push button';
+	}
 	// Its footprint.
 	if (/hc49|crystal|xtal|resonator/.test(footprint) && count <= 4) {
 		return 'crystal';
@@ -266,6 +277,79 @@ export function baseHalfBoardSchematicKind(part: IBaseHalfBoardPart, pins: reado
 		return 'connector';
 	}
 	return 'chip';
+}
+
+/**
+ * The ends of a push button or a switch of four pads, each two pads that the
+ * part joins inside (D195): of a tactile switch of 6 mm, pads 1 and 2 are one
+ * end and 3 and 4 the other, and its contact joins the two ends. Where the
+ * run's `between` names two pins of one of those pairs, the pairs are the
+ * others that part them: 1 and 4 with 2 and 3, or 1 and 3 with 2 and 4. The
+ * pins are taken in the order of their pads.
+ */
+function buttonEnds(part: IBaseHalfBoardSchematicPart): readonly (readonly [IBaseHalfBoardSchematicPartPin, IBaseHalfBoardSchematicPartPin])[] {
+	const pins = part.pins;
+	const model = part.part.model;
+	const between = model?.is === 'button' ? model.between : undefined;
+	const named = (name: string) => pins.findIndex(pin => pin.name === name || pin.numbers.includes(name));
+	const switched = between ? between.map(named) : [];
+	const pairings: readonly (readonly [readonly [number, number], readonly [number, number]])[] = [[[0, 1], [2, 3]], [[0, 3], [1, 2]], [[0, 2], [1, 3]]];
+	const parts = (pairing: readonly (readonly [number, number])[]) => switched.length !== 2 || switched.some(index => index < 0) || !pairing.some(pair => pair.includes(switched[0]) && pair.includes(switched[1]));
+	const chosen = pairings.find(parts) ?? pairings[0];
+	return chosen.map(([one, other]) => [pins[one], pins[other]] as const);
+}
+
+/**
+ * The case pads of a crystal of four pads (D195), which its symbol draws as
+ * one pin to the ground: the two on a ground net, else the two named as a
+ * ground or a case (`GND`, `G1`, `CASE`), else pads 2 and 4, as a crystal of
+ * four pads in a package of 3.2 by 2.5 mm or smaller has them, its crystal on
+ * pads 1 and 3.
+ */
+function caseOf(part: IBaseHalfBoardSchematicPart, classes: ReadonlyMap<string, BaseHalfBoardSchematicNetClass>): readonly [IBaseHalfBoardSchematicPartPin, IBaseHalfBoardSchematicPartPin] {
+	const grounded = part.pins.filter(pin => pin.net !== undefined && classes.get(pin.net) === 'ground');
+	if (grounded.length === 2) {
+		return [grounded[0], grounded[1]];
+	}
+	const named = part.pins.filter(pin => isBaseHalfBoardSchematicGroundName(pin.name) || /^(G\d*|CASE\d*)$/i.test(pin.name));
+	if (named.length === 2) {
+		return [named[0], named[1]];
+	}
+	return [part.pins[1], part.pins[3]];
+}
+
+/**
+ * A part of four pads with the pads it joins inside drawn as one pin each
+ * (D195): a push button's or a switch's two ends, and a crystal's case. Two
+ * pins are one where they are on one net, or one of them is on none; a part
+ * whose joined pins are on two nets keeps its four pins, which the drawing
+ * then shows as the file has them.
+ */
+function joinedInside(part: IBaseHalfBoardSchematicPart, classes: ReadonlyMap<string, BaseHalfBoardSchematicNetClass>): IBaseHalfBoardSchematicPart {
+	if (part.pins.length !== 4 || (part.is !== 'push button' && part.is !== 'switch' && part.is !== 'crystal')) {
+		return part;
+	}
+	const pairs = part.is === 'crystal' ? [caseOf(part, classes)] : buttonEnds(part);
+	if (!pairs.every(([one, other]) => one.net === undefined || other.net === undefined || one.net === other.net)) {
+		return part;
+	}
+	const order = (pin: IBaseHalfBoardSchematicPartPin) => part.pins.indexOf(pin);
+	const pins: IBaseHalfBoardSchematicPartPin[] = [];
+	for (const pin of part.pins) {
+		const pair = pairs.find(each => each.includes(pin));
+		if (!pair) {
+			pins.push(pin);
+			continue;
+		}
+		const [first, second] = [...pair].sort((one, other) => order(one) - order(other));
+		if (pin !== first) {
+			continue;
+		}
+		// The pin of the two that is in a net names the end, so that its net's pins name it.
+		const named = first.net !== undefined || second.net === undefined ? first : second;
+		pins.push({ pin: named.pin, name: named.name, numbers: [...first.numbers, ...second.numbers], net: named.net, open: first.open && second.open, board: named.board });
+	}
+	return { ...part, pins };
 }
 
 /** Whether a pin's name is a ground's (docs/specs/schematic.md, "Power and ground"). */
@@ -361,5 +445,5 @@ export function baseHalfBoardSchematicParts(board: IBaseHalfBoard): { readonly p
 			classes.set(net.name, 'power');
 		}
 	}
-	return { parts, nets: classes };
+	return { parts: parts.map(part => joinedInside(part, classes)), nets: classes };
 }

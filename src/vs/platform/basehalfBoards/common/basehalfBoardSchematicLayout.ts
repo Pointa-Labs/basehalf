@@ -46,7 +46,8 @@ import {
 	baseHalfBoardSchematicValueLines,
 	BASEHALF_SCHEMATIC_LINE,
 	IBaseHalfBoardSchematicBoxPin,
-	mirrorBaseHalfBoardSchematicShape
+	mirrorBaseHalfBoardSchematicShape,
+	SENSOR_MARK
 } from './basehalfBoardSchematicSymbols.js';
 
 /**
@@ -637,8 +638,8 @@ function rankOf(kind: BaseHalfBoardSchematicKind): number {
 /** Where a pin of a box stands by what it is (docs/specs/schematic.md, "A chip's pins"). */
 type Group = 'power' | 'ground' | 'reset' | 'crystal' | 'special' | 'port' | 'in' | 'out' | 'other';
 
-const INPUT = /^(IN\d*|IN[A-Z]|EN\w*|~?CS\w*|CLK\w*|SCK|SCL|STEP|DIR|MS\d|~?RST\w*|~?RESET|SLP|~?SLEEP|RX\w*|SDI|MOSI|SIG|ILIM|ISET|PWM\w*|NC)$/i;
-const OUTPUT = /^(OUT\w*|TX\w*|SDO|MISO|Q\d*|\d[AB]|[AB]\d|VOUT|FAULT|INT\w*)$/i;
+const INPUT = /^(IN\d*|IN[A-Z]|[AB]IN\d|EN\w*|~?CS\w*|CLK\w*|SCK|SCL|STEP|DIR|MS\d|~?RST\w*|~?RESET|SLP|~?SLEEP|RX\w*|SDI|MOSI|SIG|ILIM|ISET|PWM\w*|NC)$/i;
+const OUTPUT = /^(OUT\w*|[AB]OUT\d|TX\w*|SDO|MISO|Q\d*|\d[AB]|[AB]\d|VOUT|FAULT|INT\w*)$/i;
 
 function groupOf(part: IBaseHalfBoardSchematicPart, pin: IBaseHalfBoardSchematicPartPin): Group {
 	const name = pin.name.toUpperCase();
@@ -650,6 +651,10 @@ function groupOf(part: IBaseHalfBoardSchematicPart, pin: IBaseHalfBoardSchematic
 	}
 	if (isBaseHalfBoardSchematicPowerName(name)) {
 		return 'power';
+	}
+	// A sensor's pins beside its supply and its ground are its outputs (D195).
+	if (part.is === 'sensor') {
+		return 'out';
 	}
 	if (part.is === 'microcontroller') {
 		if (/^~?RESET$|^RST$/.test(name)) {
@@ -744,17 +749,19 @@ class HeadLayout {
 		const left = rows(sides.left, firstRow), right = rows(sides.right, firstRow);
 		// Room under the last rows for the names of the pins at the bottom.
 		const bottomBand = sides.bottom.length > 0 ? 0.6 + normal.height + 0.3 : 0.5;
-		const height = Math.max(2, Math.ceil(Math.max(left.end, right.end) + bottomBand), firstRow + 1);
+		// A sensor keeps room under its title for the mark of what it senses (D195).
+		const height = Math.max(2, Math.ceil(Math.max(left.end, right.end) + bottomBand), firstRow + 1, part.is === 'sensor' ? Math.ceil(titleBottom + SENSOR_MARK + bottomBand) : 0);
 		// The width: the names of both sides with room between, the title, and the pins on top and at the bottom.
 		const nameWidth = (pins: readonly ISidePin[]) => Math.max(0, ...pins.map(each => baseHalfBoardSchematicTextWidth(each.pin.name, 'normal')));
 		const titleWidth = Math.max(0, ...titleLines.map(value => baseHalfBoardSchematicTextWidth(value, 'normal')));
 		const across = (pins: readonly ISidePin[]) => pins.map(each => Math.max(baseHalfBoardSchematicTextWidth(each.pin.name, 'normal'), baseHalfBoardSchematicTextWidth(each.numbers.join(','), 'small') + 0.4, 1.2) + 0.8);
 		const topWidths = across(sides.top), bottomWidths = across(sides.bottom);
 		const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
-		// A connector is as narrow as its names; a stepper motor has its motor beside them.
+		// A connector is as narrow as its names; a stepper motor has its motor beside them, and a sensor its mark.
 		const sidesWidth = part.is === 'connector' ? nameWidth(sides.left) + nameWidth(sides.right) + 1.2
 			: part.is === 'stepper motor' ? nameWidth(sides.left) + nameWidth(sides.right) + 4.4
-				: nameWidth(sides.left) + nameWidth(sides.right) + 2;
+				: part.is === 'sensor' ? nameWidth(sides.left) + nameWidth(sides.right) + 2.6 + SENSOR_MARK
+					: nameWidth(sides.left) + nameWidth(sides.right) + 2;
 		const width = Math.max(2, Math.ceil(Math.max(sidesWidth, titleWidth + 1.2, sum(topWidths) + 0.6, sum(bottomWidths) + 0.6)));
 		// The pins on top and at the bottom, spread evenly over the width.
 		const spread = (widths: readonly number[]) => {

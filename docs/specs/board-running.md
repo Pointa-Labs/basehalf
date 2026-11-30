@@ -417,6 +417,18 @@ the desk does.
   `ran` is 0. Where something could, as a key or an enable, the board runs,
   and the finding is made at the end of the run if the power never came. A
   part that had power for some of the run is no finding.
+- **Where the way from the supply stops** (D195). The finding `no power` of
+  a microcontroller says where the way from the supply to its supply pin
+  stops: the part nearest the pin, going back along what carries current,
+  that has power on its far side and passes none on, and why: a regulator
+  that gives nothing, with its input or its enable below what it needs; a
+  diode put in backwards, or whose anode is not above its cathode; a switch
+  that is open; a supply that gives nothing, or less than the part runs
+  from, or whose resistance within leaves too little. It is said from the
+  moment the chip's supply was at its most, or from the levels at the start
+  where the board is not run. "U1 had no power at any moment of the run …
+  0 V" named no part before, and an agent bisected eight commands to find
+  where the way stopped.
 - **What could give a part power** is sought with each button and contact
   closed or open and each MOSFET conducting or not, as suits each level
   where it is sought: a level comes from a supply's pin, from a regulator
@@ -676,9 +688,24 @@ out, reads only what the request gives (D165).
   currents are worked out, the supply voltage is that
   of the chip's `VCC` over its `GND` in the state the run is in.
   Otherwise it is that of the `supply` pin or the `regulator` that holds
-  the chip's `VCC`, also through resistors. A
-  reference given to the chip from outside, on its reference pin, is
-  taken as the supply voltage.
+  the chip's `VCC`, also through resistors.
+- **The reference from outside** (D195). The firmware chooses the
+  reference with ADMUX's REFS bits (M Table 26-3, and the tables of the
+  voltage reference in A and T): the supply (AVCC), the 1.1 V inside, the 2.56 V inside where the
+  chip has one, or the voltage of its reference pin, `AREF` (the ATtiny85's
+  `PB0`), over its `GND`, as the circuit holds it in the state the run is
+  in. A reference pin the part does not name, that no source reaches, or a
+  run whose currents are not worked out makes the readings 0, with a note
+  beside the pin that says why. Before D195 the reference from outside was
+  taken as the supply: a firmware that chose an `AREF` of 3.3 V read 337
+  for 1.65 V, where the chip reads 512.
+- **A pin whose digital input is off** (D195). DIDR0 turns off the digital
+  input of the pins of the ADC (on the ATmega2560 with DIDR2 for ADC8 to
+  ADC15), and DIDR1 that of the analog comparator's AIN0 and AIN1, by the
+  registers' descriptions in A, T, and M: such a pin reads 0 through its port, as the data sheets
+  have it, and is never a pin at an unknown level. A pin whose digital input
+  is on and whose net lies between its two levels is `unknown` where the
+  firmware reads its port, as before: a real chip reads it by chance.
 - The reading is the voltage over the reference times 1024, as a whole
   number from 0 to 1023: a voltage at or above the reference reads 1023.
   A measurement takes the time the chip's own takes.
@@ -696,6 +723,67 @@ out, reads only what the request gives (D165).
   ATmega2560 can measure, the latter with a gain of 1, 10, or 200, reads 0.
 - In the board view no voltage is given yet, so a measured pin reads the
   circuit's voltage there, or 0.
+
+## An analog sensor
+
+A sensor whose output is a voltage, an accelerometer, a rate gyroscope, a
+distance sensor, a load cell's amplifier, is a part of its own (D195):
+
+```json
+{ "name": "U4", "footprint": "pinrow5", "value": "ADXL335",
+  "pins": { "VCC": 1, "XOUT": 2, "YOUT": 3, "ZOUT": 4, "GND": 5 }, "model": "sensor" }
+```
+
+- **What it is.** `"model": "sensor"` takes the figures of the part its
+  `value` names, among those the run knows; a part it does not know gives
+  `senses` and `curve` at least. Each field of the model takes the place of
+  the known part's:
+  - `senses`: what it senses: `acceleration` in g, `rotation` in degrees a
+    second, `distance` in millimetres, `force` in newtons.
+  - `curve`: what it senses against the volts of its output, from its data
+    sheet: at least two points, what it senses rising. The run interpolates
+    it in a straight line between its points and holds it at its ends.
+  - `supply`: the supply its curve is at, where its output is a share of its
+    supply and follows it: an ADXL335 of 3.3 V gives 1.1 times its curve at
+    3 V. Without it, the output is in volts whatever its supply.
+  - `outputs`: its pins that give the curve, `["OUT"]` unless given.
+  - `amps`: what it draws from its `VCC` while it has power, 0.001 unless
+    given; `ohms`: the resistance of each output, 25 unless given.
+  - `reads`: what it reads while no sense sets it: 0, and a distance
+    sensor's far end.
+  - `every`, `delay`, `noise`: the time between its readings, the time a
+    reading takes to reach its output, and the deviation of its noise in its
+    unit, which a world's sense of it takes unless the sense gives its own
+    ([world physics, "Senses"](world-physics.md#senses)).
+- **In the circuit.** While its `VCC` and its `GND` have power, it draws its
+  `amps`, and each output is the voltage its curve gives for what it reads,
+  over its `GND`, through its `ohms`; without power its outputs are open.
+  Its outputs carry a level weakly from its supply and its ground, as a
+  potentiometer's wiper does. A pin of the chip measures them
+  ([what the chip measures](#what-the-chip-measures)).
+- **What sets it.** In a world, its sense: an `accelerometer`, a
+  `gyroscope`, a `distance`, or a `force` sets what it reads, at the output
+  the sense names where it has several. On a board alone it reads its
+  `reads`, which `set` may give through a parameter.
+- **The parts the run knows**, with their data sheets' figures. They were
+  written from the author's knowledge of each maker's data sheet, not
+  copied from the document; each is to be held against the PDF, at the page
+  named, before a release relies on it:
+
+| `value` names | Senses | Curve | Supply | Outputs | Draws | Each output | From |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| GP2Y0A41SK0F | distance | 2.65 V at 40 mm to 0.4 V at 300 mm, in proportion to 1 / (L + 4.2 mm) | its volts, at 5 V | `OUT` | 12 mA | 25 Ω | Sharp's data sheet: Electro-optical Characteristics and the timing chart, p. 3 (0.4 V at 300 mm and 2.25 V more at 40 mm, typical; 12 mA; a measurement every 16.5 ms, its output 5 ms later at most); the curve against the inverse of the distance, p. 4 |
+| ADXL335 | acceleration | 1.5 V at 0 g, 0.3 V a g, ±3.6 g | 3 V | `XOUT`, `YOUT`, `ZOUT` | 0.35 mA | 32 kΩ | Analog Devices' data sheet, Specifications, Table 1, p. 3 |
+| ADXRS620 | rotation | 2.5 V at no rate, 6 mV a degree a second, ±300 | 5 V | `RATE` | 3.5 mA | 180 kΩ | Analog Devices' data sheet, Specifications, Table 1, p. 3 |
+
+- **What is not modelled.** Its bandwidth (the ADXL335's filter of its
+  32 kΩ and the capacitor on each output), its warm-up, the fold of a
+  GP2Y0A41SK0F's curve below 40 mm, where it reads as if farther, and the
+  input's own resistance of the chip's ADC against the source's.
+- An unknown `senses`, a `curve` of fewer than two points or whose sensed
+  values do not rise, an output that is `VCC` or `GND` or named twice, a pin
+  of the model the part does not name, and a part it does not know without
+  `senses` and `curve` are errors of the file at the model.
 
 ## The ATmega2560
 
@@ -834,6 +922,16 @@ What avr8js does not do of this chip, and so a run does not:
   reaches the compare, a count before the chip does, so in fast PWM an
   output is high one count less than on the chip: 0.2495 of the time for
   a quarter of a count of 2,000. The ATmega328P's timers do the same.
+- **A compare at TOP or at BOTTOM** (D195). The data sheets' fast PWM mode
+  of each timer (A and M) has a compare equal to the top give a constant
+  output, high or low by the polarity of the output, and one equal to the
+  bottom a narrow spike in each period. So in fast PWM an output whose
+  compare is the timer's top holds its BOTTOM's level, high not inverted
+  and low inverted, where avr8js cleared it at the top and set it a count
+  later, a wave of 255 counts of 256; and one whose compare is the bottom
+  is high a count not inverted, and low a count inverted, within some
+  cycles, since an edge of the run falls between two instructions of the
+  chip.
 
 ## The currents of a run
 
@@ -1657,6 +1755,11 @@ drivers hold a net to different levels.
   part promises neither, which the run takes as off). A regulator of
   another enable gives its own. `enableVolts` without `enable` is an error
   of the file.
+- An enable on its regulator's own input net follows the input (D195): a
+  regulator whose input has no level, behind a power switch that is open at
+  the start, has no input to float, and its enable is no finding `floating`.
+  Before D195 such an enable was called floating at every start with the
+  power switched off, and the run ended in 1.
 - While its enable is below `enableVolts`, the regulator gives nothing, in
   the levels ([the circuit](#the-circuit)) and in the solve: what it feeds
   has no power, and `currents` has a `note` beside it from the time it was
@@ -2176,9 +2279,13 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   supply's `volts`. A parameter the board takes from a file it shares
   sizes with is one of them too. So one file runs at two values of a
   sensor, or at the voltage of a battery near its end, and is not
-  changed. A name that is no parameter of the file is an error at
-  `set.NAME`, with the parameters there are, and `set` that is no object
-  of numbers is refused in words. The board view runs the file as it is.
+  changed. Each is a number, or an expression of numbers in quotes,
+  `{ "tilt": "0.5 + 0.1 * sin(5)" }`, worked out as the file's are (D195):
+  an expression that names a parameter is refused, since the parameters
+  are what `set` changes. A name that is no parameter of the file is an
+  error at `set.NAME`, with the parameters there are, and `set` that is no
+  object of numbers and expressions is refused in words. The board view
+  runs the file as it is.
 - `"ambient": 60` gives the temperature of the air around the board, in
   degrees Celsius, for the whole run: 25 unless given. It rates the heat a
   regulator takes ([what a part is in the solve](#what-a-part-is-in-the-solve)),
@@ -2189,10 +2296,10 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   router, the check, and a factory. The board view runs in air of 25 °C.
 - `"every": 0.05` is the time between two samples of a body's temperature
   in the report's `heat` ([running a world, "Heat"](world-running.md#in-a-boards-report-heat)),
-  as for the joints of a world: a whole number of milliseconds, 0.1 unless
-  given, and further apart for a run of more than 20 s, so that a body has
-  201 samples at most. A board without bodies takes it and reports as
-  without it.
+  as for the joints of a world: a whole number of milliseconds, the samples
+  as far apart as it asks, 2001 at most (D195); without it 0.1 s, further
+  apart for a run of more than 20 s, so that a body has 201 samples at
+  most. A board without bodies takes it and reports as without it.
 - A request that cannot be run is refused in words that name what is
   wrong and what there is: text for a board without a microcontroller or
   for a chip without a serial port; text for a pin that is no receiving
@@ -3107,6 +3214,27 @@ Where the time went, by function, in profiles of Node:
 84. Criteria 1 to 79 hold with no word changed, but where a MOSFET's report
     gains `watts` and `junction`, and where a run's copper is too narrow for
     its current.
+85. (D195) A diode ahead of a regulator powers it: 9 V through a 1N4001 to a
+    regulator of 5 V, its enable on its input, runs the chip behind it; the
+    diode put in backwards is `no power` that names it, "in backwards". A
+    regulator's enable on its own input is no `floating` while a switch
+    before them is open.
+86. (D195) In fast PWM a compare at TOP is a constant output, high not
+    inverted and low inverted; at BOTTOM a spike a count long each period.
+87. (D195) DIDR0 turns a measured pin's digital input off: it reads 0 through
+    its port and is no `unknown`; a pin between the levels without it is.
+88. (D195) The ADC reads against AVCC, the 1.1 V inside, or AREF as the
+    circuit holds it, as ADMUX's REFS bits choose.
+89. (D195) A bridge driven at 90% by a wave of 7.8 kHz coasts on its diodes
+    in each gap and turns its motor at its speed worked by hand; a driver of
+    two bridges drives each motor by its own inputs, one coasting while the
+    other turns.
+90. (D195) An analog sensor takes its known part's figures by its `value`,
+    interpolates its curve, follows its supply where its output is a share of
+    it, draws its current, and reads its own while no sense sets it; a wrong
+    model is an error at its place.
+91. (D195) `set` takes an expression of numbers in quotes, and refuses one
+    that names a parameter.
 
 ## Verification
 
@@ -3452,6 +3580,21 @@ Where the time went, by function, in profiles of Node:
 
 ## Unresolved
 
+- (D195) The figures of the analog sensors the run knows, the
+  GP2Y0A41SK0F, the ADXL335, and the ADXRS620, were written from the
+  author's knowledge of their data sheets, with the pages named, and are to
+  be held against the PDFs before a release relies on them; so is the drop
+  of 0.8 V of a bridge's diodes, a round figure.
+- (D195) The AMS1117's dropout, some 1 V at any current, which the model
+  scales with its current: a drop that does not scale is a voltage on the
+  right side of the solve's regulator in dropout and a change of its tests
+  of when it is in dropout, not done.
+- (D195) A switching regulator (a buck): its efficiency, its input range,
+  and what it draws from its input for what it gives. Not begun.
+- (D195) A timer's spike at its bottom comes within some cycles, since an
+  edge of the run falls between two instructions of the chip.
+- (D195) Sensor chips on a bus, an I2C accelerometer or a time-of-flight
+  distance sensor, read through their registers.
 - What an agent builds firmware with on a machine that has no compiler for
   the chip. This specification gives it nothing; the agent skill names the
   compiler to look for, the Arduino command line with its names of a

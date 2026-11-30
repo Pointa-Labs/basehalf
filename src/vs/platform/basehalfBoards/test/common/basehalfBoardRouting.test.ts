@@ -181,6 +181,17 @@ suite('BaseHalf boards: drawing the copper, held to the rules (D188)', () => {
 		]);
 	});
 
+	test('a net whose width cannot reach its pin between the pads of a part of fine pitch is told the width that does, and not to move parts (D195)', () => {
+		// U1's two pads are 0.25 mm wide at a pitch of 0.5 mm, 0.25 mm apart. The net A, 0.6 mm wide, ends on U1.1: the end of its
+		// trace comes within 0.075 mm of U1.2 each time, where the rules ask 0.15. A trace on that pad keeps 0.15 mm from the pad
+		// beside at a width of 0.25 + 2 × (0.25 - 0.15) = 0.45 mm or less, which no move of a part changes.
+		const fine = ', { "name": "U1", "footprint": { "pads": [{ "pin": 1, "at": [0, 0], "size": [0.25, 1.5] }, { "pin": 2, "at": [0.5, 0], "size": [0.25, 1.5] }] }, "at": [0, 2] }';
+		const { text } = board('{ "name": "A", "pins": ["R1.2", "U1.1"], "width": 0.6 }', fine);
+		const report = baseHalfBoardReport(build(text, router(() => drawn([{ net: 'A', ways: [{ pads: [1, 4], traces: [trace([[-4.175, 0], [-4.175, 2], [0, 2]], 0.6)] }] }])).engine));
+		const routed = report.findings.find(finding => finding.kind === 'routed')!;
+		assert.match(routed.message, /^The net "A" could not be routed within the rules between R1\.2 and U1\.1: each time the router drew it, its copper came nearer than the rules allow, .* Its width of 0\.6 mm does not reach U1\.1 between the pads of U1, which stand 0\.25 mm apart: a trace on its pad keeps 0\.15 mm from the pad beside only at a width of 0\.45 mm or less, and no move of a part gives it more room there\. Give the net a width of 0\.45 mm or less, and check again\.$/);
+	});
+
 	test('a net that is connected all the same has no finding of `routed`', () => {
 		// The way that breaks the rule is one of two that join the same pins; the other joins them.
 		const { text } = board(A, R3);
@@ -301,13 +312,15 @@ suite('BaseHalf boards: drawing the copper, held to the rules (D188)', () => {
 		]);
 	});
 
-	test('a drawing whose time runs out between turns has no copper and is reported as not drawn to the end', () => {
+	test('a drawing whose time runs out between turns keeps the copper of the turns it finished, and the nets it did not draw are not routed for the time', () => {
 		const { layout } = board(`{ "name": "A", "pins": ["R1.2", "R2.1"], "width": 0.4 }, { "name": "B", "pins": ["R1.1", "R2.2"], "width": 0.3 }, { "name": "C", "pins": ["R3.1", "R4.1"] }`, ', { "name": "R3", "footprint": "0603", "at": [0, 4] }, { "name": "R4", "footprint": "0603", "at": [0, -4] }');
 		let clock = 0;
 		const { engine, told } = router(nets => drawn([{ net: nets[0], ways: [] }]));
 		const routed = routeBaseHalfBoard(layout, layout.nets, engine, { time: 1500, now: () => clock += 1000 });
 		// The clock went on by a second at each look: the first turn had all of the time, the second what was left, and the third none.
-		assert.deepStrictEqual([told.length, routed.routing.late, routed.routing.copper.nets, routed.routing.reason], [2, true, [], 'The copper was not drawn within 2 seconds.']);
+		// What the two turns drew is kept, and the net of the third is not routed, for the time (D195).
+		assert.deepStrictEqual([told.length, routed.routing.late, routed.routing.copper.nets.map(net => net.net), routed.unrouted.map(net => [net.net, net.why]), routed.routing.reason],
+			[2, true, ['A', 'B'], [['C', 'time']], 'The copper was not drawn to the end within the 1.5 s the drawing is given: the nets drawn so far are kept, and each net that was not drawn is a finding of "routed".']);
 	});
 
 	test('a router that gives up for a reason that names no net leaves the board without copper, and says why', () => {

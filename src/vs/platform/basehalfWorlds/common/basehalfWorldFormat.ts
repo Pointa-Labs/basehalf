@@ -293,6 +293,16 @@ export interface IBaseHalfWorld {
 	readonly gravity?: BaseHalfWorldVec3;
 	/** The friction of each joint that has one: newtons of a slide, newton-metres of a hinge (docs/specs/world-physics.md, "Joints"). */
 	readonly frictions?: ReadonlyMap<string, number>;
+	/** The friction of pairs of objects where they touch, in place of the mean of their two surfaces' (docs/specs/world-physics.md, "Surfaces", D195). Nothing while the file has none. */
+	readonly pairs?: readonly IBaseHalfWorldPair[];
+}
+
+/** Two objects whose surfaces touch with a friction of their own (docs/specs/world-physics.md, "Surfaces", D195). */
+export interface IBaseHalfWorldPair {
+	/** The two objects, by name: two of the file's own. */
+	readonly objects: readonly [string, string];
+	/** The coefficient of friction where they touch, 0 or more. */
+	readonly friction: number;
 }
 
 /** A part of a board the world holds, as a drive, a sense, and a control name it: the board's object and the part's name. */
@@ -345,9 +355,9 @@ export interface IBaseHalfWorldExpressionSense extends IBaseHalfWorldRunEntry, I
 
 /**
  * A sense of bodies (docs/specs/world-physics.md, "Senses"): a button closed
- * while bodies press on an object, or a potentiometer's wiper set to where a
- * reading of an accelerometer, a gyroscope, a distance, or a force on an
- * object lies in its range.
+ * while bodies press on an object, or what an analog sensor of a board reads
+ * of an object, an acceleration, a turn rate, a distance, or a force, which
+ * its curve turns into the voltage of its output (D195).
  */
 export interface IBaseHalfWorldBodySense extends IBaseHalfWorldRunEntry, IBaseHalfWorldSenseFigures {
 	readonly part: IBaseHalfWorldBoardPart;
@@ -360,8 +370,8 @@ export interface IBaseHalfWorldBodySense extends IBaseHalfWorldRunEntry, IBaseHa
 	/** The point of the object it reads at, and the axis it reads along, in the object's own coordinates; a distance's way out. */
 	readonly at: BaseHalfWorldVec3;
 	readonly axis: BaseHalfWorldVec3;
-	/** The reading at the wiper's 0 and at its 1. */
-	readonly range: readonly [number, number];
+	/** Of a sensor of several outputs, the output it sets, by its pin's name (D195). */
+	readonly output?: string;
 }
 
 export type IBaseHalfWorldSense = IBaseHalfWorldExpressionSense | IBaseHalfWorldBodySense;

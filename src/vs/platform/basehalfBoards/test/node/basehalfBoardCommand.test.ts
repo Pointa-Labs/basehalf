@@ -327,7 +327,10 @@ suite('BaseHalf boards: the command for agents (D162)', function () {
 		assert.deepStrictEqual(await run({}), { exitCode: 1, output: { ok: false, error: usage } });
 		assert.deepStrictEqual(await run({ check: 'measured.board.json', picture: 'measured.board.json' }), { exitCode: 1, output: { ok: false, error: usage } });
 		assert.deepStrictEqual(await run({ check: 'measured.json' }), { exitCode: 1, output: { ok: false, error: '"check" names a board file, whose name ends in .board.json.' } });
-		assert.deepStrictEqual(await run({ check: 'measured.board.json', out: 'x.png' }), { exitCode: 1, output: { ok: false, error: '"out" does not go with "check". Its fields are "check".' } });
+		assert.deepStrictEqual(await run({ check: 'measured.board.json', out: 'x.png' }), { exitCode: 1, output: { ok: false, error: '"out" does not go with "check". Its fields are "check", "time".' } });
+		// The time the drawing of the copper is given, from 1 to 600 s (D195).
+		const time = '"time" is how long the drawing of the copper is given, in seconds: from 1 to 600; it is 60 unless given. A board whose copper is drawn within it has the same copper whatever time it is given.';
+		assert.deepStrictEqual([await run({ check: 'measured.board.json', time: 0 }), await run({ check: 'measured.board.json', time: 601 }), await run({ check: 'measured.board.json', time: '2' })], new Array(3).fill({ exitCode: 1, output: { ok: false, error: time } }));
 		assert.deepStrictEqual(await run({ check: 'missing.board.json' }), { exitCode: 1, output: { ok: false, error: 'The board file missing.board.json cannot be read: there is no such file.' } });
 		assert.deepStrictEqual(await run({ picture: 'measured.board.json', out: 'measured.jpg' }), { exitCode: 1, output: { ok: false, error: '"out" names the picture to write, a file whose name ends in .png.' } });
 		assert.deepStrictEqual(await run({ picture: 'measured.board.json', out: 'a.png', side: 'left' }), { exitCode: 1, output: { ok: false, error: '"side" is "top" or "bottom".' } });

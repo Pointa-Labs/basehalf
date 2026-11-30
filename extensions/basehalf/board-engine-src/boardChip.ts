@@ -45,11 +45,18 @@ interface IChipTable {
 	/** Builds the timers and what else the chip has; `eeprom` is what its EEPROM held before a power-down, where it has one. */
 	readonly build: (cpu: CPU, clock: number, eeprom?: Uint8Array) => IChipParts;
 	/**
-	 * The reference a voltage is measured against, in volts, by the register that
-	 * chooses it: nothing for the chip's supply, which is also what a reference from
-	 * outside the chip is taken as.
+	 * The reference a voltage is measured against, by the register that chooses
+	 * it: one inside the chip in volts, its reference pin by its name for a
+	 * reference from outside the chip, which the circuit gives (D195), or
+	 * nothing for the chip's supply.
 	 */
-	readonly reference: (admux: number) => number | undefined;
+	readonly reference: (admux: number) => number | { readonly pin: string } | undefined;
+	/**
+	 * The registers that turn off the digital input of pins that are measured
+	 * (D195): each pin by its register's data address and its bit, whose PIN
+	 * bit then always reads 0, as the data sheets have it.
+	 */
+	readonly digitalOff: readonly { readonly address: number; readonly bit: number; readonly pin: string }[];
 	/** The voltage its temperature sensor gives the measuring, as a room of 25 degrees has it; nothing for a chip without one. */
 	readonly temperature?: number;
 }
@@ -278,6 +285,10 @@ function putCompareAfterBottom(cpu: CPU, timer: AVRTimer, config: AVRTimerConfig
 			// Non-inverting clears at the compare, inverting sets.
 			const compare = () => cpu.gpioByPort[port]?.timerOverridePin(pin, mode === 2 ? OVERRIDE_CLEAR : OVERRIDE_SET);
 			const at = ocr();
+			// A compare at the top holds the bottom's level (D195).
+			if (at === timer.TOP) {
+				continue;
+			}
 			if (at === 0 && now === 0) {
 				cpu.addClockEvent(compare, Math.max(1, inside.divider));
 			} else if (now >= at) {
@@ -290,9 +301,31 @@ function putCompareAfterBottom(cpu: CPU, timer: AVRTimer, config: AVRTimerConfig
 /** The timers made on each processor, whose counts its steps make in place where nothing falls in them (D192). */
 const timersOf = new WeakMap<CPU, AVRTimer[]>();
 
-/** A timer of the chip, with its compare in fast PWM after its bottom. */
+/**
+ * Holds an output of a timer in fast PWM at its bottom's level where its
+ * compare is the timer's top (D195): the data sheets of the ATmega328P and
+ * the ATmega2560 have a compare at the top give a constant output, high for
+ * a non-inverting output and low for an inverting one. avr8js takes the
+ * compare at the top, clears a non-inverting output there and sets it again
+ * at the bottom a count later: a wave of 255 counts of 256 where the output
+ * is high.
+ */
+function holdOutputAtTop(timer: AVRTimer): void {
+	const inside = timer as unknown as { readonly ocrA: number; readonly ocrB: number; readonly ocrC: number; readonly timerMode: number; updateCompPin(compValue: number, pinName: 'A' | 'B' | 'C', bottom?: boolean): void };
+	const update = inside.updateCompPin.bind(timer);
+	inside.updateCompPin = (compValue, pinName, bottom = false) => {
+		const ocr = pinName === 'A' ? inside.ocrA : pinName === 'B' ? inside.ocrB : inside.ocrC;
+		if (!bottom && inside.timerMode === TIMER_FAST_PWM && (compValue === 2 || compValue === 3) && ocr === timer.TOP) {
+			return;
+		}
+		update(compValue, pinName, bottom);
+	};
+}
+
+/** A timer of the chip, with its compare in fast PWM after its bottom, and an output held where its compare is its top. */
 function timerOf(cpu: CPU, config: AVRTimerConfig): AVRTimer {
 	const timer = new AVRTimer(cpu, config);
+	holdOutputAtTop(timer);
 	putCompareAfterBottom(cpu, timer, config);
 	timersOf.set(cpu, [...timersOf.get(cpu) ?? [], timer]);
 	return timer;
@@ -309,8 +342,12 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 			timerOf(cpu, timer2Config);
 			return { usarts: [{ usart: new AVRUSART(cpu, usart0Config, clock), config: usart0Config }], twi: { twi: new AVRTWI(cpu, twiConfig, clock), config: twiConfig }, spi: new AVRSPI(cpu, spiConfig, clock), adc: { adc: new AVRADC(cpu, adcConfig), config: adcConfig } };
 		},
-		// The two upper bits of ADMUX: 3 is the 1.1 V inside the chip; 1 is the supply, and 0 a reference from outside.
-		reference: admux => admux >> 6 === 3 ? 1.1 : undefined,
+		// The two upper bits of ADMUX, its REFS1 and REFS0: 3 is the 1.1 V inside the chip; 1 is the supply, AVCC; 0 the
+		// reference from outside, on AREF.
+		reference: admux => admux >> 6 === 3 ? 1.1 : admux >> 6 === 0 ? { pin: 'AREF' } : undefined,
+		// By the register summary: DIDR0 at 0x7E turns off the digital input of ADC0 to ADC5, PC0 to PC5, and DIDR1 at 0x7F
+		// that of AIN0 and AIN1, PD6 and PD7.
+		digitalOff: [...[0, 1, 2, 3, 4, 5].map(bit => ({ address: 0x7e, bit, pin: `PC${bit}` })), { address: 0x7f, bit: 0, pin: 'PD6' }, { address: 0x7f, bit: 1, pin: 'PD7' }],
 		// avr8js's own figure for 25 degrees, which reads 352 against the 1.1 V: not held against the data sheet.
 		temperature: 0.378125
 	},
@@ -324,8 +361,11 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 			// Its one shift register for both buses is clocked by the firmware, pin by pin, and is not run as a bus.
 			return { adc: { adc: new AVRADC(cpu, attinyAdc), config: attinyAdc } };
 		},
-		// The two upper bits of ADMUX and its bit 4: 2 with that bit clear is 1.1 V, 2 or 3 with it set is 2.56 V, and the rest the supply or a reference from outside.
-		reference: admux => admux >> 6 === 2 ? (admux & 0x10 ? 2.56 : 1.1) : admux >> 6 === 3 && admux & 0x10 ? 2.56 : undefined,
+		// The two upper bits of ADMUX and its bit 4: 2 with that bit clear is 1.1 V, 2 or 3 with it set is 2.56 V, 1 with it clear
+		// the reference from outside on PB0, AREF, and the rest the supply.
+		reference: admux => admux >> 6 === 2 ? (admux & 0x10 ? 2.56 : 1.1) : admux >> 6 === 3 && admux & 0x10 ? 2.56 : admux >> 6 === 1 && !(admux & 0x10) ? { pin: 'PB0' } : undefined,
+		// DIDR0 at 0x34: ADC0D on PB5, ADC2D on PB4, ADC3D on PB3, ADC1D on PB2, AIN1D on PB1, and AIN0D on PB0.
+		digitalOff: [{ address: 0x34, bit: 5, pin: 'PB5' }, { address: 0x34, bit: 4, pin: 'PB4' }, { address: 0x34, bit: 3, pin: 'PB3' }, { address: 0x34, bit: 2, pin: 'PB2' }, { address: 0x34, bit: 1, pin: 'PB1' }, { address: 0x34, bit: 0, pin: 'PB0' }],
 		// Its sensor reads 300 at 25 degrees against the 1.1 V, by its data sheet's Table 17-2.
 		temperature: 300 / 1024 * 1.1
 	},
@@ -358,8 +398,12 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 				adc: { adc: new AVRADC(cpu, megaAdc), config: megaAdc }
 			};
 		},
-		// The two upper bits of ADMUX (Table 26-3): 2 is the 1.1 V inside the chip, 3 its 2.56 V, 1 the supply, 0 a reference from outside.
-		reference: admux => admux >> 6 === 2 ? 1.1 : admux >> 6 === 3 ? 2.56 : undefined
+		// The two upper bits of ADMUX (Table 26-3): 2 is the 1.1 V inside the chip, 3 its 2.56 V, 1 the supply, 0 the reference
+		// from outside, on AREF.
+		reference: admux => admux >> 6 === 2 ? 1.1 : admux >> 6 === 3 ? 2.56 : admux >> 6 === 0 ? { pin: 'AREF' } : undefined,
+		// By the register summary (section 33): DIDR0 at 0x7E turns off the digital input of ADC0 to ADC7, PF0 to PF7, DIDR2 at
+		// 0x7D that of ADC8 to ADC15, PK0 to PK7, and DIDR1 at 0x7F that of AIN0 and AIN1, PE2 and PE3.
+		digitalOff: [...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(bit => [{ address: 0x7e, bit, pin: `PF${bit}` }, { address: 0x7d, bit, pin: `PK${bit}` }]), { address: 0x7f, bit: 0, pin: 'PE2' }, { address: 0x7f, bit: 1, pin: 'PE3' }]
 	}
 };
 
@@ -417,10 +461,18 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			}
 			events.pinsChanged(changed);
 		});
-		// The firmware reads the pins of a port through its input register.
+		// The firmware reads the pins of a port through its input register. A pin whose digital input the firmware turned off,
+		// as DIDR0 turns off a pin it measures, reads 0 there and is not read of its net (D195).
+		const off = table.digitalOff.filter(each => names.includes(each.pin)).map(each => ({ ...each, mask: 1 << names.indexOf(each.pin) }));
 		cpu.readHooks[config.PIN] = address => {
-			events.read(names);
-			return cpu.data[address];
+			let mask = 0;
+			for (const each of off) {
+				if (cpu.data[each.address] & (1 << each.bit)) {
+					mask |= each.mask;
+				}
+			}
+			events.read(mask === 0 ? names : names.filter((_, bit) => !(mask & (1 << bit))));
+			return cpu.data[address] & ~mask;
 		};
 	}
 	const { usarts = [], twi, spi, adc, eeprom } = table.build(cpu, clock, after && eeproms.get(after));

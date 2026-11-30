@@ -51,15 +51,17 @@ suite('BaseHalf worlds: the physics of a running world against closed forms (D19
 			objects: [plate, { name: 'box', moves: 'free', density: 1, at: [0, 0, 100], steps: [{ name: 'cube', do: 'box', from: [-25, -25, 0], to: [25, 25, 50] }] }]
 		}, { for: 0.5, every: 0.01 });
 		const box = report.objects!['box'];
-		assert.deepStrictEqual(box.start, [0, 0, 100]);
-		// It falls 100 mm in sqrt(2 × 100 / 9810) = 0.1428 s: before then each sample is 100 − g t² / 2, within 1 mm.
+		// The report gives the centre of its mass, 25 mm over its origin (D195), and what it weighs: 125 cm³ of water.
+		assert.deepStrictEqual([box.start, box.mass], [[0, 0, 125], 125]);
+		// It falls 100 mm in sqrt(2 × 100 / 9810) = 0.1428 s: before then each sample is 125 − g t² / 2, within 1 mm, and unturned.
 		for (let index = 0; index <= 14; index++) {
 			const t = index * 0.01;
-			const byHand = 100 - 9810 * t * t / 2;
+			const byHand = 125 - 9810 * t * t / 2;
 			assert.ok(Math.abs(box.samples[index][2] - byHand) <= 1, `at ${t} s: ${box.samples[index][2]} where by hand ${byHand}`);
+			assert.ok(Math.hypot(...box.samples[index].slice(3)) < 0.1, JSON.stringify(box.samples[index]));
 		}
-		// At rest on the plate, sunk by the give of the contact, within 0.1 mm, and where it fell, within 0.1 mm.
-		assert.ok(Math.abs(box.end[2]) <= 0.1, JSON.stringify(box.end));
+		// At rest on the plate, sunk by the give of the contact, within 0.01 mm, and where it fell, within 0.1 mm.
+		assert.ok(Math.abs(box.end[2] - 25) <= 0.01, JSON.stringify(box.end));
 		assert.ok(Math.hypot(box.end[0], box.end[1]) <= 0.1, JSON.stringify(box.end));
 		assert.ok(box.turned < 0.1, String(box.turned));
 		// It came to touch the plate after the start, at some 1.4 m/s.
@@ -135,8 +137,8 @@ suite('BaseHalf worlds: the physics of a running world against closed forms (D19
 			]
 		}, { for: 0.4, every: 0.002 });
 		const heights = report.objects!['ball'].samples.map(sample => sample[2] - 20);
-		// After it first touches, the highest it rises: e² h.
-		const landed = heights.findIndex(height => height < 0.5);
+		// After it first touches, at its lowest before it first rises, the highest it rises: e² h.
+		const landed = heights.findIndex((height, index) => index > 0 && heights[index + 1] > height);
 		const rebound = Math.max(...heights.slice(landed));
 		assert.ok(Math.abs(rebound - 25) <= 0.02 * 100, `it rose to ${rebound} mm`);
 	});

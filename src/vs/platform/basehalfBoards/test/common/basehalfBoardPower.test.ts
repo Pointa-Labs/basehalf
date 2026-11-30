@@ -99,7 +99,8 @@ suite('BaseHalf boards: a regulator\'s enable, a USB-C sink, and set (D170)', ()
 		const open = run(board(text => text.replace('"J1.VBUS", "U2.VIN", "U2.EN"', '"J1.VBUS", "U2.VIN"')));
 		assert.deepStrictEqual([open.ok, open.findings.map(finding => [finding.kind, finding.where, finding.message])], [false, [
 			['floating', 'U2.EN', 'U2.EN, the enable of the regulator "U2", is in no net, which nothing holds to a level: a real regulator whose enable is left open is off where it holds the enable low inside, as the AP2112 does through 3 megohms, and may be on or off where it does not; the run takes it as off, so it gives nothing. Tie it to U2.VIN to keep it on, or hold it with a resistor and drive it from a pin.'],
-			['no power', 'U1.VCC', 'U1.VCC does not reach a high level, so the microcontroller has no power and does not run.']
+			// Where the way from the supply stops, and why (D195).
+			['no power', 'U1.VCC', 'U1.VCC does not reach a high level, so the microcontroller has no power and does not run. The way from the supply stops at U2, which gives nothing at U2.VOUT: its enable U2.EN has no high level.']
 		]]);
 		// Held high through a resistor from its input, it gives; an enable of 6 V from 5 V does not.
 		const pulled = (enable: string) => board(text => text.replace('"J1.VBUS", "U2.VIN", "U2.EN"', '"J1.VBUS", "U2.VIN", "R4.1"').replace('{ "name": "R3"', '{ "name": "R4", "footprint": "0603", "at": [-3, 8], "value": "100k", "model": "resistor" },\n{ "name": "R3"')
@@ -108,7 +109,7 @@ suite('BaseHalf boards: a regulator\'s enable, a USB-C sink, and set (D170)', ()
 		// Its enable at 5 V is below a level of 6 V: the levels have the chip powered, and the solve has the regulator give nothing, so
 		// the chip is at 0 V, below the 1.8 V it runs from: it never runs, and is no `low supply` (D187).
 		const above = run(pulled(', "enableVolts": 6'));
-		assert.deepStrictEqual([kinds(above), above.findings[0].message, above.chip?.powered, above.currents?.parts?.U2.note], [[['no power', 'U1.VCC', 0]], 'U1 had no power at any moment of the run: its supply, its VCC over its GND, was 0 V, below the 1.8 V it needs to run, so the microcontroller never ran.', [], 'From 0 s it gives nothing: its enable U2.EN is at 5 V, below the 6 V from which it gives.']);
+		assert.deepStrictEqual([kinds(above), above.findings[0].message, above.chip?.powered, above.currents?.parts?.U2.note], [[['no power', 'U1.VCC', 0]], 'U1 had no power at any moment of the run: its supply, its VCC over its GND, was 0 V, below the 1.8 V it needs to run, so the microcontroller never ran. The way from the supply stops at U2, which gives nothing at U2.VOUT: its enable U2.EN is at 5 V, below the 6 V from which it gives.', [], 'From 0 s it gives nothing: its enable U2.EN is at 5 V, below the 6 V from which it gives.']);
 	});
 
 	test('a USB-C sink gives only while a CC pin has its resistor of 5.1 k to the ground, and works one way round with one', () => {

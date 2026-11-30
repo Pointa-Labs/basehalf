@@ -67,7 +67,8 @@ suite('BaseHalf boards: a pin on several pads (D175)', () => {
 		assert.deepStrictEqual(layout.nets.find(net => net.name === '3V3')!.pads.map(index => layout.pads[index].name), ['U1.VOUT', 'U1.VOUT', 'C1.1']);
 		// The check holds the two pads as pads of the net, which copper has not joined yet.
 		const check = checkBaseHalfBoard(layout, { nets: [] });
-		assert.deepStrictEqual(check.nets.find(net => net.name === '3V3')?.pieces, [['U1.VOUT'], ['U1.VOUT'], ['C1.1']]);
+		// Each pad of a pin on several pads is named with its number, where the pieces part them (D195).
+		assert.deepStrictEqual(check.nets.find(net => net.name === '3V3')?.pieces, [['U1.VOUT (pad 2)'], ['U1.VOUT (pad 4)'], ['C1.1']]);
 	});
 
 	test('a number of the list names the pin, so the pin is in one net; a pad left out of the list is a pin of its own', () => {

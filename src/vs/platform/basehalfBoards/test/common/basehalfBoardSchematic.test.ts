@@ -248,4 +248,15 @@ suite('BaseHalf boards: the schematic BaseHalf draws from a board\'s parts and n
 		const region = baseHalfBoardSchematicPictureSize(one, box);
 		assert.ok(region[0] < size[0] && region[1] < size[1]);
 	});
+
+	test('a region of the sheet around each symbol is drawn, the shapes of the symbols that lie wholly beside it covering none of it (D195)', () => {
+		// A filled shape that lay wholly to one side of a region, as a diode's beside the box of another part, asked for a row of
+		// no width, and the picture was not drawn.
+		const sheet = layOutBaseHalfBoardSchematic(read(KINDS_BOARD));
+		for (const symbol of sheet.symbols) {
+			const [width, height] = baseHalfBoardSchematicPictureSize(sheet, symbol.place);
+			const picture = drawBaseHalfBoardSchematicPicture(sheet, { width, height, region: symbol.place });
+			assert.deepStrictEqual([picture.width, picture.height, picture.pixels.length], [width, height, width * height * 4], symbol.part);
+		}
+	});
 });

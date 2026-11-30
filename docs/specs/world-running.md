@@ -172,12 +172,13 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 | `is` | Pins it needs | Fields, and what they are unless given | What it does |
 | --- | --- | --- | --- |
 | `motor` | pads 1 and 2 | `volts` 6, the rated voltage; `rpm` 200, its speed at `volts` with nothing on its shaft; `stall` 1, its current in amperes at `volts` with its shaft held; `noLoad` 0.1, its current at `volts` with nothing on its shaft; `seconds` 0.05, its time constant; `henries`, the inductance of its winding: what gives its winding a time constant of 0.5 ms, its resistance times 0.0005 (3 mH for these figures) | a DC motor: it turns forward while pin 1 is above pin 2, at the speed the voltage across it gives ([a DC motor](#a-dc-motor)) |
-| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it | `ohms` 0.18, of each of its four switches; `amps` 1.5, the most current of an output; `inputVolts` 11.8, the most voltage of `VM` over `GND` | a motor driver of the H-bridge kind ([a motor driver](#a-motor-driver)) |
+| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it; for two bridges (D195), `AIN1`, `AIN2`, `AOUT1`, `AOUT2`, `BIN1`, `BIN2`, `BOUT1`, `BOUT2` in place of the first four | `ohms` 0.18, of each of its switches; `amps` 1.5, the most current of an output; `inputVolts` 11.8, the most voltage of `VM` over `GND` | a motor driver of the H-bridge kind, of one bridge or two ([a motor driver](#a-motor-driver)) |
 | `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts` 35, the most voltage of `VM` over `GND` | a step driver with its motor ([a stepper](#a-stepper)) |
 | `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves | a hobby servo ([a servo](#a-servo)) |
 | `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps` 3, its most current; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction` 150, the most temperature of its junction; `watts`, the heat it takes with 25 °C around it, by its package unless given | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
 | `potentiometer` | pads 1, 2, and 3; 2 is the wiper | `ohms`, or the part's `value` read as a resistor's is; `wiper` 0.5, where the wiper stands where no sense moves it, from 0 at pad 1 to 1 at pad 3 | two resistors that meet at the wiper ([senses](#senses)) |
 | `encoder` | `A`, `B`, `C` | none | two contacts, from `A` and from `B` to `C`, which a joint closes in turn ([senses](#senses)) |
+| `sensor` | `VCC`, `GND`, and its outputs, `OUT` unless its model names them | its data sheet's figures, by the part its `value` names, or `senses` and `curve` at least ([running a board, "An analog sensor"](board-running.md#an-analog-sensor)) | an analog sensor whose outputs a world's `accelerometer`, `gyroscope`, `distance`, or `force` sets (D195; [world physics, "Senses"](world-physics.md#senses)) |
 
 - **A part off the board is its connector.** A motor on the frame, a switch
   at the end of an axis, a servo on an arm, or a potentiometer behind a knob
@@ -323,7 +324,24 @@ two outputs.
   between its pulses drives the motor about as its duty of the supply does;
   one that coasts between them drives it by the current its pulses bring,
   which its winding holds back (D187): the conveyor's wave of 976 Hz at a
-  duty of 0.8 turns its motor at some 166 of its 200 rpm.
+  duty of 0.8 turns its motor at some 168 of its 200 rpm.
+- **Coasting** (D195). Where the outputs of the bridge a motor is across let
+  go, its winding's current goes on through the bridge's diodes, from the
+  ground to an output and from the other output to `VM`: they hold the
+  motor at `VM` and two drops of 0.8 V against the current, which falls by
+  the winding's time constant and stops at 0, and gives its charge back to
+  the supply of `VM`'s rail. A diode across the motor carries it the same
+  way at its own drop. Where nothing carries it, it stops at once. Before
+  D195 the current stopped at each gap, and a motor driven at 90% with fast
+  decay turned at 466 rpm where its pulses and its diodes turn it at some
+  1030. The drop of 0.8 V is a round figure of the body diode of a small
+  MOSFET at an ampere, read from no data sheet.
+- **Two bridges** (D195). A driver whose part names the pins of a second
+  bridge, by the DRV8833's names, has two: `AIN1` and `AIN2` drive `AOUT1`
+  and `AOUT2`, and `BIN1` and `BIN2` drive `BOUT1` and `BOUT2`, each by the
+  table above, sharing `VM`, `GND`, and `EN`. `amps` is the most of each
+  output. A part that names some of the second bridge's pins and not all is
+  an error of the file at its model.
 
 ### A stepper
 
@@ -594,9 +612,10 @@ A board with bodies, run by `basehalf --board` with `run` or in a world, has
 ```
 
 - `every` is the time between two samples, in seconds: the world's, in a
-  world, and in a run of a board alone the request's `every`, 0.1 unless
-  given, further apart for a run of more than 20 s, so that a body has 201
-  samples at most, as a joint has.
+  world, and in a run of a board alone the request's `every`, as far apart
+  as it asks, 2001 at most (D195), and without it 0.1, further apart for a
+  run of more than 20 s, so that a body has 201 samples at most, as a joint
+  has.
 - `bodies` has each body by its name, in the order of the file: its `start`
   and `end`, the `least` and the `most` it was, with the time `at` it was
   `most` first, and `samples`, its temperature at 0, `every`, twice `every`,
@@ -675,7 +694,8 @@ A sense sets an input part of a board from the joints.
 ```
 
 - `part` is written as a drive's is: a board object of the world, a dot, and
-  the part. A part is sensed once.
+  the part. A part is sensed once, and an output of an analog sensor once
+  (D195).
 - `closed` is a condition of the joints and the parameters: two expressions
   with `<`, `<=`, `>`, or `>=` between them, or three with two of them, as
   `10 <= x <= 12`. The part is a `button`, which is closed while the condition
@@ -1391,12 +1411,17 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   says of it are those of a board's run
   ([running a board, "Serial input"](board-running.md#serial-input)).
 - `set` gives parameters of the world other numbers for this run, a joint's
-  start among them, as it does for `check`; `ambient` is the air around every
-  board, as for a board's run.
-- `every` is the time between two samples of a joint in the report, and of a
-  body's temperature in the `heat` of a board's, in seconds: a whole number
-  of milliseconds, 0.1 unless given. A run of more than 200 samples takes
-  them further apart, so that a joint and a body have 201 at most.
+  start among them, as it does for `check`: each a number, or an expression
+  of numbers in quotes, `{ "tilt": "atan(5 / 120)" }`, worked out as the
+  file's are (D195); `ambient` is the air around every board, as for a
+  board's run.
+- `every` is the time between two samples of a joint, of a loose body, and
+  of a body's temperature in the `heat` of a board's report, in seconds: a
+  whole number of milliseconds. The samples are as far apart as it asks,
+  2001 at most: a request that asks more is refused in words that name the
+  least `every` it may ask (D195). Without it they are 0.1 s apart, or
+  further apart for a run of more than 20 s, 201 at most. Before D195 an
+  `every` of 0.05 gave samples 0.06 s apart in a run of 12 s.
 - `"firmware": { "pcb": "build/probe.hex" }` runs a board of the world with
   another firmware than its board file names, by the board's object (D187),
   as `"firmware"` does for `basehalf --board` with `run`: the file is taken
@@ -1405,6 +1430,28 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   An object that is no board of the world, a board without a
   microcontroller, and a file whose name does not end in `.hex` are refused
   in words that say what there is.
+- `pictures` draws the world at moments of the run (D195): a list of 50 at
+  most, each with `at`, the moment in seconds, from 0 to the end of the
+  run, and `out`, the PNG it is written to, from the folder the command
+  runs in, whose folder is made where it is not there; and as `picture`
+  takes them, `view` (`iso` unless given), `size` (`[1200, 900]` unless
+  given), and `objects` or `hide`. A picture is the world as the run had it
+  at its moment, drawn as `picture` draws a world: what moves where the run
+  put it, a loose body at its place and its turn and a jointed object at its
+  joint's value, and the rest where the file puts it. A picture at 0 is the
+  one `picture` draws of the file, byte for byte. It is not cut open, and
+  the space two objects share is not drawn over it: what shares space at
+  the start is what `check` says. A picture whose moment is beyond the run,
+  whose file is not a `.png` or is another picture's, whose field is none
+  of these, or that names an object the world does not have, or draws no
+  object that has a body, is refused before the run, in words that say what
+  is wrong and what there is.
+
+  ```json
+  "pictures": [{ "at": 0, "out": "frames/start.png", "view": "front" },
+               { "at": 2.5, "out": "frames/pushed.png", "view": "front", "objects": ["belt", "part", "pusher"] }]
+  ```
+
 - The command reads each board file from the folder of the world file, its
   firmware and netlists from the board file's folder, and the files they
   share sizes with and their footprint files, as the other forms do. It
@@ -1496,6 +1543,10 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   `where` (the actuator, as `pcb.M1`), `at`, and its message. A board's own
   findings are in its report.
 - `ok` is that the world found nothing and every board's report is `ok`.
+- `written` lists the pictures the request asked for, in its order, where it
+  asked for some (D195). A picture that cannot be written ends the report
+  with `ok` false and an `error` that says why; those before it are
+  written.
 - `notModelled`: as [world physics](world-physics.md) says, "What the report
   says"
   A world with trails adds: "A trail is the path of a point: what it lays,
@@ -2169,6 +2220,13 @@ after its key and START were pressed with the pointer:
 43. In a real window the trial's conveyor of criterion 31 is at most 0.1 s
     behind real time while its belt ramps by its wave of 20 kHz and runs
     ([in the window](#in-the-window), D192).
+44. (D195) `pictures` of a run draws the world as the run had it at each
+    moment, at 0 the picture `picture` draws of the file, the same bytes for
+    the same request; a picture that cannot be drawn is refused in words.
+45. (D195) `every` gives samples that far apart, 2001 at most; `set` takes an
+    expression of numbers; a driver of two bridges drives two motors; a
+    world's `accelerometer`, `gyroscope`, and `distance` set analog sensors of
+    a board, one sense to each output.
 
 ## Verification
 
@@ -2266,6 +2324,9 @@ after its key and START were pressed with the pointer:
   ([running a board, "Verification"](board-running.md#verification)); and a
   hand check of the conveyor in a real window, with screenshots and its
   measures in [speed](#in-the-window) (criterion 43).
+- Node tests of pictures of a run (`basehalfWorldRunPictures.test.ts`), of
+  the bodies' samples, of the sensors and the bridges of two channels, and
+  of `set` (criteria 44 and 45, D195).
 
 ## Unresolved
 

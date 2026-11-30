@@ -141,6 +141,12 @@ export type BaseHalfBoardDcResult =
 const STEPS_A_VOLT = 1e9;
 const VOLTS_STEP = 1 / STEPS_A_VOLT;
 const AMPS_LEAST = 1e-9;
+/**
+ * The resistance from the input of a regulator that gives nothing to its
+ * ground, in ohms (D195): 100 gigohms, which takes a tenth of a nanoampere from
+ * 12 V, less than a current the run counts, and gives its input a voltage.
+ */
+const OFF_OHMS = 1e11;
 
 /** A union of nodes with, for each, its voltage over that of the root of its set where sources join them. */
 class Joined {
@@ -495,6 +501,13 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 	});
 	// A regulator with two of its pins on one node does nothing.
 	const whole = (element: BaseHalfBoardDcElement) => element.is !== 'regulator' || (element.vin !== element.gnd && element.vin !== element.vout && element.gnd !== element.vout);
+	// One that gives nothing still takes a little from its input, as on the desk (D195): a resistance of OFF_OHMS from its input
+	// to its ground, by which its input has a voltage, so that a diode before it, which nothing else draws through, conducts.
+	elements.forEach((element, index) => {
+		if (element.is === 'regulator' && modes[index] === 'off' && whole(element)) {
+			reached.join(element.vin, element.gnd);
+		}
+	});
 	for (let more = true; more;) {
 		more = false;
 		elements.forEach((element, index) => {
@@ -617,6 +630,9 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 				break;
 			}
 			case 'regulator':
+				if (modes[index] === 'off' && whole(element)) {
+					conduct(element.vin, element.gnd, 1 / OFF_OHMS);
+				}
 				if (usable[index] && modes[index] !== 'off' && branch[index] !== undefined) {
 					// The current J that leaves `vout` into it comes out of `vin`: it gives -J.
 					const row = nodes.size + branch[index]!;

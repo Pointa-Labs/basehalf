@@ -105,7 +105,7 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 
 	test('a world of a later format is not read', () => {
 		assert.deepStrictEqual(errors('{ "world": 2, "objects": [], "later": true }').map(error => error.message),
-			['"later" is not a field here. The fields are "world", "shared", "parameters", "objects", "drives", "senses", "controls", "trails", "lights", "heats", "gravity".', 'This world was written for a later BaseHalf (version 2 of the format); this one reads version 1.']);
+			['"later" is not a field here. The fields are "world", "shared", "parameters", "objects", "drives", "senses", "controls", "trails", "lights", "heats", "gravity", "pairs".', 'This world was written for a later BaseHalf (version 2 of the format); this one reads version 1.']);
 		assert.deepStrictEqual(errors('{ "objects": [] }')[0].message, 'A world file says its version: "world": 1.');
 	});
 
@@ -149,7 +149,9 @@ suite('BaseHalf worlds: reading a world file (D161)', () => {
 		assert.deepStrictEqual([...readBaseHalfWorld(oneObject(BOX, '{ "open": { "value": 0, "range": [0, 120] } }'), { set: new Map([['open', 150]]) }).world!.parameters], [['open', 150]]);
 		const place = (parameter: string) => errors(oneObject(BOX, `{ ${parameter} }`)).map(error => [error.path, error.line, error.message]);
 		assert.deepStrictEqual(place('"open": { "value": 0, "range": [120, 0] }'), [['parameters.open.range', 3, '"range" is the lowest and the highest value "open" is meant to take, the lowest first: two numbers or expressions, such as [0, 120]. It is from 120 to 0.']]);
-		assert.deepStrictEqual(place('"open": { "value": 5, "range": [5, 5] }'), [['parameters.open.range', 3, '"range" is the lowest and the highest value "open" is meant to take, the lowest first: two numbers or expressions, such as [0, 120]. It is from 5 to 5.']]);
+		assert.deepStrictEqual(place('"open": { "value": 5, "range": [5, 5] }'), [['parameters.open.range', 3, '"range" is the lowest and the highest value "open" is meant to take, the lowest first: two numbers or expressions, such as [0, 120]. It is from 5 to 5: a part that is not to move against another has no joint, and stands fixed to the object it is "on".']]);
+		// A parameter whose range is wrong keeps its value, so what names it brings no error of its own after the range's (D195).
+		assert.deepStrictEqual(errors(`{ "world": 1, "parameters": { "hold": { "value": 0, "range": [0, 0] } }, "objects": [ { "name": "part", "at": ["hold", 0, 0], "steps": [ ${BOX} ] } ] }`).map(error => error.path), ['parameters.hold.range']);
 		assert.deepStrictEqual(place('"open": { "value": 0, "range": [0, 60, 120] }'), [['parameters.open.range', 3, '"range" is the lowest and the highest value "open" is meant to take, the lowest first: two numbers or expressions, such as [0, 120].']]);
 		assert.deepStrictEqual(place('"open": { "value": 130, "range": [0, 120] }'), [['parameters.open.value', 3, '"open" is 130, outside its range from 0 to 120.']]);
 		assert.deepStrictEqual(place('"open": { "range": [0, 120] }'), [['parameters.open.value', 3, '"value" is missing.']]);

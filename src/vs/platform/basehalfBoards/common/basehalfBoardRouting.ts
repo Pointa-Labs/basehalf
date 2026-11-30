@@ -30,7 +30,8 @@ const MORE = 0.01;
 /** A net the router could not draw within the rules: no path, or copper that still broke a rule. */
 export interface IBaseHalfBoardUnrouted {
 	readonly net: string;
-	readonly why: 'path' | 'rules';
+	/** No path, copper that broke a rule, or the time the drawing is given that ran out before the net was drawn (D195). */
+	readonly why: 'path' | 'rules' | 'time';
 	/** The pads that the copper that is not drawn was to join: two for each way of the router, or the net's pads where it has no copper. */
 	readonly ways: readonly (readonly number[])[];
 	/** The last rule its copper broke, for copper that broke the rules. */
@@ -207,9 +208,18 @@ export function routeBaseHalfBoard(layout: IBaseHalfBoardLayout, nets: readonly 
 	const kept: IBaseHalfBoardNetCopper[] = [];
 	const unrouted: IBaseHalfBoardUnrouted[] = [];
 	const finish = (routing: IBaseHalfBoardRouting): IBaseHalfBoardRouted => ({ routing, unrouted: [...unrouted].sort((a, b) => (order.get(a.net) ?? 0) - (order.get(b.net) ?? 0)) });
-	// The first turn has all of the time; each turn after it what is left.
+	// The first turn has all of the time; each turn after it what is left. Where it runs out, the copper drawn so far is kept,
+	// and each net not drawn is said with its pins (D195).
 	let turns = 0;
-	for (const turn of baseHalfBoardTurns(nets.filter(net => net.pads.length >= 2))) {
+	const allTurns = baseHalfBoardTurns(nets.filter(net => net.pads.length >= 2));
+	const late = (from: number, left: readonly IBaseHalfBoardLaidNet[]): IBaseHalfBoardRouted => {
+		for (const net of [...left, ...allTurns.slice(from + 1).flat()]) {
+			unrouted.push({ net: net.name, why: 'time', ways: [net.pads] });
+		}
+		const copper: IBaseHalfBoardCopper = { nets: [...kept].sort((a, b) => (order.get(a.net) ?? Infinity) - (order.get(b.net) ?? Infinity)) };
+		return finish({ copper, finished: false, reason: `The copper was not drawn to the end within the ${Number((options.time / 1000).toPrecision(3))} s the drawing is given: the nets drawn so far are kept, and each net that was not drawn is a finding of "routed".`, late: true });
+	};
+	for (const [turnIndex, turn] of allTurns.entries()) {
 		let pending: readonly IBaseHalfBoardLaidNet[] = turn;
 		const grown = new Grown();
 		/** How many times each net of the turn was drawn again. */
@@ -266,7 +276,7 @@ export function routeBaseHalfBoard(layout: IBaseHalfBoardLayout, nets: readonly 
 		while (pending.length > 0) {
 			const time = turns++ === 0 ? options.time : options.time - (options.now() - started);
 			if (time <= 0) {
-				return finish({ copper: { nets: [] }, finished: false, reason: `The copper was not drawn within ${Math.round(options.time / 1000)} seconds.`, late: true });
+				return late(turnIndex, pending);
 			}
 			// The copper laid before routing and the copper kept so far, each piece grown by what a net of this turn broke a rule at it by.
 			const obstacles = [
@@ -279,7 +289,7 @@ export function routeBaseHalfBoard(layout: IBaseHalfBoardLayout, nets: readonly 
 				...(first ? {} : { farther: grown.farther })
 			});
 			if (routing.late) {
-				return finish({ copper: { nets: [] }, finished: false, reason: routing.reason, late: true });
+				return late(turnIndex, pending);
 			}
 			// A route the router refused is refused alone: what it refused is left out, and the router is asked again (D191).
 			if (routing.refused && routing.refused.length > 0) {
@@ -384,6 +394,33 @@ function place(at: BaseHalfBoardVec2): BaseHalfBoardVec2 {
 const THERE = 1;
 
 /**
+ * Of a pad that a net's copper came near, the net's own pad on the same part
+ * nearest it, the gap between the two, and the widest trace that ends on
+ * that pad and keeps `clearance` from the other: its width across the line
+ * between them and twice what the gap leaves beyond the clearance (D195).
+ * Nothing where the net has no pad on that part.
+ */
+function ownPitch(layout: IBaseHalfBoardLayout, pads: readonly number[], near: number, clearance: number): { readonly own: number; readonly gap: number; readonly most: number } | undefined {
+	const other = layout.pads[near];
+	const box = baseHalfBoardShapeBox(baseHalfBoardPadShape(other));
+	let best: { readonly own: number; readonly gap: number; readonly most: number } | undefined;
+	for (const pad of pads) {
+		if (layout.pads[pad].part !== other.part || pad === near) {
+			continue;
+		}
+		const own = baseHalfBoardShapeBox(baseHalfBoardPadShape(layout.pads[pad]));
+		const gapX = Math.max(0, box.min[0] - own.max[0], own.min[0] - box.max[0]);
+		const gapY = Math.max(0, box.min[1] - own.max[1], own.min[1] - box.max[1]);
+		const gap = Math.hypot(gapX, gapY);
+		const across = gapX >= gapY ? own.max[0] - own.min[0] : own.max[1] - own.min[1];
+		if (!best || gap < best.gap) {
+			best = { own: pad, gap, most: Math.max(0, across + 2 * (gap - clearance)) };
+		}
+	}
+	return best;
+}
+
+/**
  * The findings of the nets that could not be routed, of the kind `routed`
  * (Boards, "Drawing the copper", D188): each net that the check finds not
  * connected, with the pins it could not join, where it was stopped, and what
@@ -399,6 +436,17 @@ export function baseHalfBoardUnroutedFindings(layout: IBaseHalfBoardLayout, unro
 		const width = laidNet?.width ?? layout.rules.width;
 		const narrower = width > layout.rules.width + BASEHALF_BOARD_TOLERANCE ? [`give the net a smaller width than its ${Number(width.toFixed(3))} mm`] : [];
 		const pin = (pad: number) => layout.pads[pad].name;
+		if (net.why === 'time') {
+			// The time ran out before the net was drawn: it is said at the first of its pads, with its pins (D195).
+			const pins = [...new Set(net.ways.flat().map(pin))];
+			const parts = [...new Set(net.ways.flat().map(pad => layout.pads[pad].part))];
+			const first = layout.pads[net.ways.flat()[0]];
+			findings.push({
+				kind: 'routed', nets: [net.net], parts, at: place(first.at), side: first.sides.length === 1 ? first.sides[0] : undefined,
+				message: `The net "${net.net}" was not routed between ${listed(pins)}: the time the drawing is given ran out before it was drawn. More room around the pins where nets crowd, fewer nets of a width of their own, or a check given more time, as "time": 120, lets it finish.`
+			});
+			continue;
+		}
 		if (net.why === 'path' || !net.last) {
 			const pins = [...new Set(net.ways.flat().map(pin))];
 			const parts = [...new Set(net.ways.flat().map(pad => layout.pads[pad].part))];
@@ -433,6 +481,16 @@ export function baseHalfBoardUnroutedFindings(layout: IBaseHalfBoardLayout, unro
 		const parts = [...new Set([...net.ways.flat().map(pad => layout.pads[pad].part), ...named])];
 		const came = last.gap <= BASEHALF_BOARD_TOLERANCE ? `at last it touched ${last.label}` : `at last ${mm(last.gap)} from ${last.label}`;
 		const sideWords = last.side === undefined ? '' : last.side === 'top' ? ' on the top' : ' on the bottom';
+		// Where what it came near is a pad beside one of its own pins on the same part, the room is the part's own pitch, which no
+		// move of a part changes: a trace on its pad keeps its distance from the pad beside only up to a width (D195).
+		const pitch = last.against.kind === 'pad' ? ownPitch(layout, laidNet?.pads ?? [], last.against.pad, last.asked) : undefined;
+		if (pitch && width > pitch.most + BASEHALF_BOARD_TOLERANCE) {
+			findings.push({
+				kind: 'routed', nets: [net.net], parts: [...new Set(net.ways.flat().map(pad => layout.pads[pad].part))], at: place(last.at), side: last.side,
+				message: `The net "${net.net}" could not be routed within the rules ${between}: each time the router drew it, its copper came nearer than the rules allow, ${came}${sideWords}, where the least ${last.distance} is ${mm(last.asked)}. Its width of ${Number(width.toFixed(3))} mm does not reach ${layout.pads[pitch.own].name} between the pads of ${layout.pads[pitch.own].part}, which stand ${mm(pitch.gap)} apart: a trace on its pad keeps ${mm(last.asked)} from the pad beside only at a width of ${mm(pitch.most)} or less, and no move of a part gives it more room there. Give the net a width of ${mm(pitch.most)} or less, and check again.`
+			});
+			continue;
+		}
 		const choices = last.against.kind === 'edge'
 			? [`move the parts there away from the edge${named.length > 0 ? ` (${named.join(', ')})` : ''}`, 'widen the board']
 			: last.against.kind === 'hole'

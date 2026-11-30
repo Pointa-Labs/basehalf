@@ -224,9 +224,12 @@ suite('BaseHalf boards: the engine builds a board (D162)', function () {
 		// A clock that goes on by a second each time it is read: the first look at it is already late.
 		const built = buildBaseHalfBoard(board, engine, { now: () => now += 1000, time: 500 });
 		const report = baseHalfBoardReport(built);
-		assert.deepStrictEqual([report.ok, report.routing, report.vias, report.copperLength], [false, 'The copper was not drawn within 1 seconds.', 0, 0]);
+		assert.deepStrictEqual([report.ok, report.routing, report.vias, report.copperLength], [false, 'The copper was not drawn to the end within the 0.5 s the drawing is given: the nets drawn so far are kept, and each net that was not drawn is a finding of "routed".', 0, 0]);
 		assert.deepStrictEqual(report.connected.map(net => net.connected), new Array(10).fill(false));
-		assert.deepStrictEqual(kinds(report), ['connected']);
+		// Each net it did not draw is not routed, for the time, with its pins (D195).
+		assert.deepStrictEqual(kinds(report), ['routed', 'connected']);
+		const notRouted = report.findings.filter(finding => finding.kind === 'routed');
+		assert.ok(notRouted.length === 10 && notRouted.every(finding => / was not routed between .*: the time the drawing is given ran out before it was drawn\./.test(finding.message)), JSON.stringify(notRouted[0]));
 	});
 
 	test('criterion 6: the engine loads and builds with the network off, in Node and in what a worker of a window has', async function () {

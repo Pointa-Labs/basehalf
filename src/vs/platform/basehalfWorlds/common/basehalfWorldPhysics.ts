@@ -36,8 +36,22 @@ export const BASEHALF_WORLD_PHYSICS_SUBSTEPS = 4;
 const SUBSTEPS = BASEHALF_WORLD_PHYSICS_SUBSTEPS;
 /** How stiff a contact between two moving bodies is, in hertz: a stack of ten boxes stands at 300, and sinks and falls at Rapier's 30. */
 const CONTACT_HERTZ = 300;
-/** How far apart two shapes are foreseen to touch, in metres: at Rapier's 2 cm a box dropped flat lands thrown sideways by millimetres. */
-const PREDICTION = 0.002;
+/**
+ * How far apart two shapes are foreseen to touch, in metres: at Rapier's 2 cm
+ * a box dropped flat lands thrown sideways by millimetres, and so it does at
+ * 2 mm once each pair's contacts are worked out at every step (D195); at
+ * half a millimetre it lands where it fell, within some hundredths.
+ */
+const PREDICTION = 0.0005;
+/**
+ * The bounds of the length unit, in metres (D195): the size of the smallest
+ * moving part of the world, as the cube root of its solid's volume, within
+ * them; a metre, Rapier's own, for a world in which nothing moves.
+ */
+export const BASEHALF_WORLD_LENGTH_UNIT_LEAST = 0.005;
+export const BASEHALF_WORLD_LENGTH_UNIT_MOST = 1;
+/** A belt's top is the face whose outward normal is within this angle of the belt's own +z, as its cosine: a body that touches it elsewhere, its side, is not carried (D195). */
+const BELT_TOP = Math.cos(Math.PI / 4);
 /** Two bodies that lie deeper than this in each other at the start share space, in metres (docs/specs/world-physics.md, "Surfaces"). */
 const OVERLAP = 5e-5;
 /** A moving body whose solid fills less of its convex hull than this touches by its convex pieces. */
@@ -75,6 +89,12 @@ export interface IBaseHalfWorldPhysicsSetup {
 	readonly meshes: ReadonlyMap<string, IBaseHalfWorldPhysicsMesh>;
 	readonly actuators: readonly IBaseHalfWorldPhysicsActuator[];
 	readonly engine: IBaseHalfWorldPhysicsEngine;
+	/**
+	 * The pairs of objects whose solids share space at the start, as `check`
+	 * finds them, each by its two names, where they are known (D195): what the
+	 * run's notes hold the shapes of its solver to.
+	 */
+	readonly shared?: readonly (readonly [string, string])[];
 }
 
 /** What an object is in the run (docs/specs/world-physics.md, "What each object is"): `none` for one that touches nothing, and for one that has no solid. */
@@ -315,6 +335,8 @@ interface IBelt {
 	readonly object: string;
 	readonly joint: string;
 	readonly along: BaseHalfWorldVec3;
+	/** The outward normal of its top, its own +z, in the world. */
+	readonly up: BaseHalfWorldVec3;
 	readonly friction: number;
 	readonly shapes: ReadonlySet<number>;
 }
@@ -429,6 +451,10 @@ export class BaseHalfWorldPhysics {
 	readonly joints: readonly string[];
 	/** The objects that move in the run, in the order of the file: what a view draws moved. */
 	readonly moving: readonly string[];
+	/** The size of the machine's moving parts that the solver's tolerances are scaled by, in metres (D195). */
+	readonly lengthUnit: number;
+	/** Each object fixed to the body of the object it is on, by its name, with that object (D195). */
+	readonly attachedTo: ReadonlyMap<string, string>;
 
 	private readonly solver: IBaseHalfPhysicsWorld;
 	private readonly world: IBaseHalfWorld;
@@ -443,6 +469,10 @@ export class BaseHalfWorldPhysics {
 	private readonly objectOfShape: string[] = [];
 	private readonly shaftInertias = new Map<number, number>();
 	private readonly belts: IBelt[] = [];
+	/** What the solver's shape of each moving object that is no ball, box, or cylinder is: its hull, or its convex pieces (D195). */
+	private readonly shapeKinds = new Map<string, 'hull' | 'convex pieces'>();
+	/** The friction of each pair of objects the file gives, by the two names, each way round (D195). */
+	private readonly pairFrictions = new Map<string, number>();
 	private readonly placedBodies: IBody[] = [];
 	private readonly ghosts: { readonly object: string; readonly placement: IBaseHalfWorldWrittenPlacement; readonly start: BaseHalfWorldPhysicsMatrix }[] = [];
 	private readonly gravity: BaseHalfWorldVec3;
@@ -459,7 +489,6 @@ export class BaseHalfWorldPhysics {
 		const { world, meshes, engine } = setup;
 		this.world = world;
 		this.gravity = world.gravity ?? BASEHALF_WORLD_GRAVITY;
-		this.solver = engine.world({ gravity: scaled(this.gravity, MM), step: BASEHALF_WORLD_PHYSICS_STEP, substeps: SUBSTEPS, contacts: CONTACT_HERTZ, prediction: PREDICTION });
 		const order = jointsOf(world);
 		this.joints = order;
 		for (const name of order) {
@@ -486,6 +515,56 @@ export class BaseHalfWorldPhysics {
 			const mesh = meshes.get(object.name);
 			infos.push({ object, placement, joints, start, mesh });
 		}
+
+		// An object "on" another, with no joint of its own beyond those of the object it is on, is fixed to that object's body,
+		// whether that body stands, moves by its joints, or lies loose (D195): a battery on a chassis that moves free.
+		const infoOf = new Map(infos.map(info => [info.object.name, info]));
+		const solidOf = (info: IObjectInfo | undefined) => !!info && !!info.mesh && info.object.collides !== false;
+		const attachedTo = new Map<string, string>();
+		for (const info of infos) {
+			const parent = info.object.on !== undefined ? infoOf.get(info.object.on) : undefined;
+			if (parent && info.object.moves === undefined && info.joints.every(joint => parent.joints.includes(joint))) {
+				attachedTo.set(info.object.name, parent.object.name);
+			}
+		}
+		/** The object whose body an object is part of: itself, or the first of those it is on that is no part of another's. */
+		const rootOf = (name: string): string => {
+			const seen = new Set<string>();
+			let at = name;
+			while (attachedTo.has(at) && !seen.has(at)) {
+				seen.add(at);
+				at = attachedTo.get(at)!;
+			}
+			return at;
+		};
+		// A part of a body of nothing that touches, or of one that has no solid, is no part of it: it goes as its placement says.
+		for (const name of [...attachedTo.keys()]) {
+			if (!solidOf(infoOf.get(rootOf(name)))) {
+				attachedTo.delete(name);
+			}
+		}
+		/** The objects of the body of the objects given, in the order of the file: each with those fixed to it. */
+		const membersOf = (roots: readonly IObjectInfo[]): IObjectInfo[] => {
+			const names = new Set(roots.map(root => root.object.name));
+			return infos.filter(info => names.has(rootOf(info.object.name)));
+		};
+		this.attachedTo = attachedTo;
+
+		// The length unit: the size of the smallest part that moves, as the cube root of its solid's volume (D195).
+		let smallest = Infinity;
+		for (const info of infos) {
+			const root = infoOf.get(rootOf(info.object.name))!;
+			const moves = root.object.moves === 'free' || root.object.moves === 'placed' || root.joints.length > 0;
+			if (!moves || !solidOf(info)) {
+				continue;
+			}
+			const volume = Math.abs(baseHalfWorldMassOfTriangles(info.mesh!.positions, info.mesh!.triangles).volume);
+			if (volume > 0) {
+				smallest = Math.min(smallest, Math.cbrt(volume) * MM);
+			}
+		}
+		this.lengthUnit = Number.isFinite(smallest) ? Math.min(BASEHALF_WORLD_LENGTH_UNIT_MOST, Math.max(BASEHALF_WORLD_LENGTH_UNIT_LEAST, smallest)) : BASEHALF_WORLD_LENGTH_UNIT_MOST;
+		this.solver = engine.world({ gravity: scaled(this.gravity, MM), step: BASEHALF_WORLD_PHYSICS_STEP, substeps: SUBSTEPS, contacts: CONTACT_HERTZ, prediction: PREDICTION, lengthUnit: this.lengthUnit });
 
 		// Each moving object's motion for each of its joints, at the start: the move of the world when the joint alone moves by a step.
 		const stepOf = (joint: string) => {
@@ -517,7 +596,7 @@ export class BaseHalfWorldPhysics {
 		const keyOf = (info: IObjectInfo) => JSON.stringify([info.object.on ?? null, info.joints, info.joints.map(joint => moveFor(info, joint, stepOf(joint)).map(value => Math.round(value * 1e6) / 1e6))]);
 		for (const info of infos) {
 			const role = this.roleByFile(info);
-			if (role !== 'jointed') {
+			if (role !== 'jointed' || attachedTo.has(info.object.name)) {
 				continue;
 			}
 			const key = keyOf(info);
@@ -628,6 +707,7 @@ export class BaseHalfWorldPhysics {
 				const volume = Math.abs(baseHalfWorldMassOfTriangles(mesh.positions, mesh.triangles).volume) * 1e-9;
 				const hull = engine.hullVolume(vertices);
 				shape = hull > 0 && volume < CONVEX_SHARE * hull && mesh.triangles.length / 3 <= PIECES_MOST ? { kind: 'pieces', vertices, triangles: mesh.triangles } : { kind: 'hull', points: vertices };
+				this.shapeKinds.set(info.object.name, shape.kind === 'pieces' ? 'convex pieces' : 'hull');
 			}
 			return [{ shape, friction, bounce, gripless, object: info.object.name }];
 		};
@@ -700,7 +780,7 @@ export class BaseHalfWorldPhysics {
 					if (belt) {
 						(belt.shapes as Set<number>).add(made.shapes[index]);
 					} else {
-						this.belts.push({ object: shape.object, joint: surface.joint, along: unit(turnBy(info.start, surface.along)), friction: info.object.friction ?? BASEHALF_WORLD_FRICTION, shapes: new Set([made.shapes[index]]) });
+						this.belts.push({ object: shape.object, joint: surface.joint, along: unit(turnBy(info.start, surface.along)), up: unit(turnBy(info.start, [0, 0, 1])), friction: info.object.friction ?? BASEHALF_WORLD_FRICTION, shapes: new Set([made.shapes[index]]) });
 					}
 				}
 			});
@@ -708,9 +788,12 @@ export class BaseHalfWorldPhysics {
 		};
 
 		// The ground: every fixed object, as one body, in the order of the file.
-		const fixed = infos.filter(info => this.roleByFile(info) === 'fixed');
-		makeBody('fixed', 'fixed', fixed);
+		const fixed = infos.filter(info => !attachedTo.has(info.object.name) && this.roleByFile(info) === 'fixed');
+		makeBody('fixed', 'fixed', membersOf(fixed));
 		for (const info of infos) {
+			if (attachedTo.has(info.object.name)) {
+				continue;
+			}
 			if (info.object.collides === false || !info.mesh) {
 				this.roles.set(info.object.name, 'none');
 				if (!info.mesh && info.object.collides !== false) {
@@ -736,7 +819,7 @@ export class BaseHalfWorldPhysics {
 		};
 		const madeLinks = new Map<ILink, IBody>();
 		for (const info of infos) {
-			if (info.object.collides === false || !info.mesh) {
+			if (info.object.collides === false || !info.mesh || attachedTo.has(info.object.name)) {
 				continue;
 			}
 			const link = resolved.find(each => each.infos[0] === info);
@@ -744,7 +827,7 @@ export class BaseHalfWorldPhysics {
 				const screw = link.screw as Exclude<Screw, { kind: 'still' }>;
 				const step = stepOf(link.own!);
 				const rate = screw.kind === 'hinge' ? screw.angle / step : screw.length * MM / step;
-				const body = makeBody('jointed', 'dynamic', link.infos, { armature: armatureOf(link.own!, screw.axis, screw.kind, rate) });
+				const body = makeBody('jointed', 'dynamic', membersOf(link.infos), { armature: armatureOf(link.own!, screw.axis, screw.kind, rate) });
 				madeLinks.set(link, body);
 				continue;
 			}
@@ -753,9 +836,9 @@ export class BaseHalfWorldPhysics {
 				if (info.joints.length > 0) {
 					this.notes.push({ object: info.object.name, message: `${info.object.name} moves free, and its placement's joints (${info.joints.join(', ')}) only say where it starts.` });
 				}
-				makeBody('free', 'dynamic', [info]);
+				makeBody('free', 'dynamic', membersOf([info]));
 			} else if (role === 'placed' || placedInfos.includes(info)) {
-				const body = makeBody('placed', 'kinematic', [info]);
+				const body = makeBody('placed', 'kinematic', membersOf([info]));
 				(body as { placed?: IBody['placed'] }).placed = { placement: info.placement, start: info.start };
 				this.placedBodies.push(body);
 			}
@@ -854,6 +937,7 @@ export class BaseHalfWorldPhysics {
 				}
 			}
 		}
+		const sharedSolids = setup.shared ? new Set(setup.shared.flatMap(([a, b]) => [`${a}\n${b}`, `${b}\n${a}`])) : undefined;
 		for (const [a, b, depth] of depths.values()) {
 			for (const one of shapesByObject.get(a) ?? []) {
 				for (const other of shapesByObject.get(b) ?? []) {
@@ -861,7 +945,30 @@ export class BaseHalfWorldPhysics {
 				}
 			}
 			this.overlaps.push([a, b, depth]);
-			this.notes.push({ object: a, message: `${a} and ${b} share space at the start, ${Number(depth.toPrecision(3))} mm deep, and do not touch each other in the run, as a screw in its nut or a carriage on its rail: parts that are to meet stand apart at the start, or only touch (\`check\` says where they share space).` });
+			const deep = `${Number(depth.toPrecision(3))} mm deep`;
+			if (sharedSolids && !sharedSolids.has(`${a}\n${b}`)) {
+				// Their solids do not share space, as `check` finds: the shape the solver gives a moving one, its hull or its convex
+				// pieces, holds space its solid leaves open, as the inside of a hollow chassis (D195).
+				const approximate = [a, b].filter(name => this.shapeKinds.has(name));
+				const one = approximate.length === 1 && this.shapeKinds.get(approximate[0]) === 'hull';
+				const open = approximate.length > 0 ? `: ${approximate.map(name => `${name}'s ${this.shapeKinds.get(name)}`).join(' and ')} ${one ? 'holds space its solid leaves' : approximate.length > 1 ? 'hold space their solids leave' : 'hold space its solid leaves'} open, as the inside of a hollow body` : '';
+				this.notes.push({ object: a, message: `The shapes the run gives ${a} and ${b} lie ${deep} in each other at the start, where their solids do not share space (\`check\` finds none)${open}. The two do not touch each other in the run. An object fixed to a moving body by "on" is one body with it.` });
+				continue;
+			}
+			this.notes.push({ object: a, message: `${a} and ${b} share space at the start, ${deep}, and do not touch each other in the run, as a screw in its nut or a carriage on its rail: parts that are to meet stand apart at the start, or only touch (\`check\` says where they share space).` });
+		}
+		// The friction of each pair the file gives, in place of the mean of the two surfaces' own (D195); a belt's is the run's own.
+		for (const pair of world.pairs ?? []) {
+			const [a, b] = pair.objects;
+			this.pairFrictions.set(`${a}\n${b}`, pair.friction);
+			this.pairFrictions.set(`${b}\n${a}`, pair.friction);
+			if (this.belts.some(belt => belt.object === a || belt.object === b) || depths.has(`${a}\n${b}`) || depths.has(`${b}\n${a}`)) {
+				continue;
+			}
+			const one = shapesByObject.get(a) ?? [], other = shapesByObject.get(b) ?? [];
+			if (one.length > 0 && other.length > 0) {
+				this.solver.pair(one, other, pair.friction);
+			}
 		}
 		this.moving = world.objects.map(object => object.name).filter(name => {
 			const role = this.roles.get(name);
@@ -1019,6 +1126,11 @@ export class BaseHalfWorldPhysics {
 			if (!body || (body.role !== 'free' && body.role !== 'jointed')) {
 				continue;
 			}
+			// It carries what touches its top, and nothing it touches by a side (D195).
+			const fromBelt = beltA ? contact.normal : scaled(contact.normal, -1);
+			if (dot(fromBelt, belt.up) < BELT_TOP) {
+				continue;
+			}
 			const surface = scaled(belt.along, this.speed(belt.joint) * MM);
 			const point = contact.point;
 			if (!Number.isFinite(point[0])) {
@@ -1030,7 +1142,7 @@ export class BaseHalfWorldPhysics {
 			const tangential = minus(relative, scaled(normal, dot(relative, normal)));
 			const slip = Math.hypot(tangential[0], tangential[1], tangential[2]);
 			const objectFriction = this.world.objects.find(each => each.name === object)?.friction ?? BASEHALF_WORLD_FRICTION;
-			const mu = (belt.friction + objectFriction) / 2;
+			const mu = this.pairFrictions.get(`${belt.object}\n${object}`) ?? (belt.friction + objectFriction) / 2;
 			const most = mu * contact.force;
 			// The body as it stands: where its centre is, and its inertia turned with it, by which a push at the patch moves the patch.
 			const pose = this.solver.pose(body.id);
@@ -1135,9 +1247,12 @@ export class BaseHalfWorldPhysics {
 			return body.at[0];
 		}
 		if (dof.kind === 'slide') {
-			// parent^-1 · body: how the body moved in the frame its parent had at the start, along the axis it had then.
+			// parent^-1 · body: how the joint's point, the body's centre, moved in the frame its parent had at the start, along the
+			// axis it had then. The origin of the body's frame lies where the world's was, often far from the body: a turn of a
+			// thousandth of a radian that a push gives the body within the give of its joint moved that origin by a tenth of a
+			// millimetre, and a pusher read 312 rpm for a step of its motor's 200 (D195).
 			const move = parent ? multiplyMatrices(inverse(matrixOfPose(parent.at, parent.turn)), matrixOfPose(body.at, body.turn)) : matrixOfPose(body.at, body.turn);
-			return dot([move[3], move[7], move[11]], dof.axis) * MM;
+			return dot(minus(apply(move, dof.point), dof.point), dof.axis) * MM;
 		}
 		// A hinge's turn: the body's turn against its parent's, about the axis as the parent stands now, taken past a turn.
 		const axis = parent ? turnBy(matrixOfPose([0, 0, 0], parent.turn), dof.axis) : dof.axis;
@@ -1243,6 +1358,32 @@ export class BaseHalfWorldPhysics {
 			return then(inverse(ghost.start), baseHalfWorldWrittenPlaceMatrix(ghost.placement, baseHalfWorldValueAt(this.world, this.values)));
 		}
 		return IDENTITY;
+	}
+
+	/**
+	 * Where an object's body is now (D195): the centre of its mass in the
+	 * world's millimetres, and how it turned from where it stood at the start,
+	 * as a turn about an axis: a vector along the axis as long as the angle in
+	 * degrees, from 0 to 180.
+	 */
+	placeOf(object: string): { readonly centre: [number, number, number]; readonly turn: [number, number, number] } {
+		const body = this.bodyOfObject.get(object);
+		const move = this.move(object);
+		const centre = apply(move, body && body.role !== 'fixed' ? body.centre : apply(this.startOfObject(object), [0, 0, 0]));
+		const q = quaternionOfMatrix(move);
+		const sine = Math.hypot(q[0], q[1], q[2]);
+		let angle = 2 * Math.atan2(sine, q[3]);
+		if (angle > Math.PI) {
+			angle -= 2 * Math.PI;
+		}
+		const by = sine > 1e-12 ? angle * 180 / Math.PI / sine : 0;
+		return { centre, turn: [q[0] * by, q[1] * by, q[2] * by] };
+	}
+
+	/** The objects fixed to an object's body, each on it or on one fixed to it, in the order of the file (D195). */
+	partsOf(object: string): readonly string[] {
+		const body = this.bodyOfObject.get(object);
+		return body ? body.objects.filter(name => name !== object) : [];
 	}
 
 	/** Where an object stood at the start: its placement then. */

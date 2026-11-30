@@ -15,6 +15,7 @@ import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, BASEHAL
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, baseHalfWorldViewAxes, baseHalfWorldMeshPart, baseHalfWorldPictureBodies, drawBaseHalfWorldPicture, IBaseHalfWorldPictureBody } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
+import { baseHalfWorldSetNumbers } from '../common/basehalfWorldExpressions.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { gatherBaseHalfWorldUsedFiles } from './basehalfWorldGather.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
@@ -162,11 +163,12 @@ function parseRequest(argument: string): Request | NamedRequest {
 	let set: Map<string, number> | undefined;
 	const setField = fields['set'];
 	if (setField !== undefined) {
-		const entries = typeof setField === 'object' && setField !== null && !Array.isArray(setField) ? Object.entries(setField) : [];
-		if (entries.length === 0 || !entries.every(([, value]) => typeof value === 'number' && Number.isFinite(value))) {
-			throw new RequestError('"set" gives parameters of the file numbers for this run, such as {"open": 60}.');
+		// A number, or an expression of numbers in quotes (D195).
+		const numbers = baseHalfWorldSetNumbers(setField);
+		if (numbers.wrong !== undefined) {
+			throw new RequestError(`"set" gives parameters of the file numbers for this run, each a number or an expression of numbers in quotes, such as {"open": 60, "tilt": "atan(5 / 120)"}.${numbers.wrong}`);
 		}
-		set = new Map(entries as [string, number][]);
+		set = numbers.set;
 	}
 	if (kind === 'check') {
 		let vary: IVary | undefined;

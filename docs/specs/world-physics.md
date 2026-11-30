@@ -3,8 +3,13 @@
 Status: Draft (2026-11-30, D193: every world that runs is run as rigid
 bodies under gravity, by Rapier, with the actuators of its boards giving
 force through their transmissions, contact as a sense, and the view drawing
-each body where the physics has it)
-Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30)
+each body where the physics has it; D195: tolerances scaled to the machine,
+no body that sleeps, parts fixed to a loose body by `on`, a belt that carries
+by its top alone, the friction of a pair, a gearbox held to what it passes,
+a stall that is driven and held, senses that set a board's analog sensors,
+and the report by each body's centre and turn)
+Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
+[D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -100,6 +105,30 @@ Never meant:
 - **Gravity** is the world's `gravity`, in millimetres per second squared,
   `[0, 0, -9810]` unless given: `z` is up (worlds.md, "Terms").
   `"gravity": [0, 0, 0]` runs a world without it.
+- **The length unit** (D195). The depth to which the solver lets two shapes
+  lie in each other before it pushes them apart is a thousandth of the
+  machine's length unit: the size of its smallest moving part, the cube root
+  of that part's solid's volume, from 5 mm to a metre; a metre in a world in
+  which nothing moves. A machine of parts of 20 to 400 mm has a length unit
+  of some 20 mm, and its contacts give some micrometres, where Rapier's own
+  unit of a metre let them give a millimetre's worth of its tolerance. Rapier's
+  own `lengthUnit` stays a metre: it also bounds how fast a joint's end
+  pushes back a shaft that passed it, and at a machine's size a servo's arm
+  passed its end by 0.07 degrees and rang 0.02 beyond it on its way back.
+  Shapes are foreseen to touch from 0.5 mm apart: at 2 mm a box dropped flat
+  landed thrown sideways by millimetres.
+- **The ground** (D195) is a body that is moved nowhere, Rapier's kinematic
+  body, and not its fixed one: a contact with a fixed body gave some 2 mm a
+  newton whatever its stiffness (a block of 33 g sank 0.069 mm, a stack of
+  four 0.28 mm), and one with a body that is moved nowhere gives what the
+  stiffness of contacts asks.
+- **No body sleeps** (D195): Rapier stops a body that has moved slower than
+  its bounds for a while, which a wheel that rolls down a slope of half a
+  degree, or a robot that balances, does while a force is on it.
+- **Each pair's contacts are worked out again at every step** (D195). Rapier
+  keeps a pair's points while the two have moved less than some 5% of the
+  length unit against each other, and a block slid off a belt on points left
+  under it.
 
 ## Bodies
 
@@ -165,8 +194,20 @@ millimetres taken to metres:
   as a screw in its nut, a shaft in its bearing, or a carriage on its rail,
   and the report's `notes` say each pair and how deep. It is no finding: a
   machine's parts often share space so on purpose.
-- A body rests on a fixed one sunk by some 0.07 mm, and on a moving one by
-  some hundredths of a millimetre: the give of Rapier's contacts, at 300 Hz.
+- A body rests on another sunk by some micrometres: a block of 33 g by
+  0.003 mm, a stack of four such blocks by less than 0.05 mm in all (D195).
+- **The friction of a pair** (D195). `pairs` of the world gives two objects
+  a friction of their own where they touch, in place of the mean of their
+  two surfaces':
+
+  ```json
+  "pairs": [{ "objects": ["box", "endStop"], "friction": 0 }]
+  ```
+
+  Each names two objects of the world, once; the friction is 0 or more. A
+  belt's is the run's friction toward its surface's speed, with the pair's
+  coefficient. A pair that names an object twice, one the world does not
+  have, or a pair given twice is an error of the file at its place.
 
 ### A belt
 
@@ -183,10 +224,16 @@ An object may be a belt: its body stands fixed, and its surface moves.
 - `along` is the direction its top runs in, in the object's own coordinates:
   a forward move of the joint moves the surface along it.
 - What lies on the belt is carried by friction toward the surface's speed,
-  at most the mean friction of the two surfaces times the force it presses
-  with: a box rides the belt, and slips beneath where an end stop or a
-  pusher holds it. The force that carries it is the belt's load, which its
-  motor feels, in the same step.
+  at most the mean friction of the two surfaces (or their pair's) times the
+  force it presses with: a box rides the belt, and slips beneath where an
+  end stop or a pusher holds it. The force that carries it is the belt's
+  load, which its motor feels, in the same step.
+- **Only its top carries** (D195): a body that touches the belt where the
+  outward normal of the contact is more than 45 degrees from the belt's own
+  `+z`, by a side, is not carried; and a body that has left the belt is not,
+  since each pair's contacts are worked out again at every step. A block
+  pushed 8 mm clear of a belt's edge stayed level and rode along at the
+  belt's speed for some 0.6 s, on points left under it.
 - The engine's own friction between a belt and what touches it is none: the
   run gives that friction itself, toward the surface's speed, through the
   mass the patch of contact has at its point and its turn about the line of
@@ -213,6 +260,14 @@ against each other: a **slide** along a line, or a **hinge** about a line.
   of one joint hangs from the ground. `"on": "chassis"` names the object a
   body hangs from where its joints alone do not say it: a wheel on a free
   chassis, which the wheel's joint turns about its axle.
+- **Fixed to the body it is on** (D195). An object with `on` and no joint of
+  its own beyond those of the object it is on is part of that object's body,
+  whether that body stands, moves by its joints, or lies loose: a battery, a
+  board, and a lamp on a chassis that balances move with it, and the body
+  weighs what they weigh together, about its centre of their mass. Such an
+  object shares the space of its body freely: two shapes of one body never
+  touch. Where `on` names an object that touches nothing or has no solid,
+  the object goes where its placement puts it, as before.
 - **Which kind.** The joint moves the body against the one it hangs from
   along a fixed direction in proportion to its value (a slide), or about a
   fixed line in proportion to its value (a hinge): found from the placements,
@@ -278,7 +333,10 @@ pulleys, a lead screw.
 - **Its gearbox**: `rated` (N·m) is the most torque its gearbox takes, from
   its data sheet; above it the finding `over rating` at the motor, from the
   time it was first so: a gearbox above its rating wears or breaks, and a
-  run does not hold it back.
+  run does not hold it back. What the gearbox passes (D195) is its motor's
+  torque less what speeds up the motor's own rotor and what its friction
+  takes, its mean over 10 ms: at a start with nothing on its shaft that is
+  little, though its current gives its stall torque.
 - Worked by hand, with the defaults: its winding is 6 Ω, its constant 0.2578
   N·m a ampere, its friction 0.0258 N·m, its rotor 5.54 × 10⁻⁴ kg·m² at its
   shaft. Lifting a load of 0.1 N·m on 6 V from a source without resistance,
@@ -332,10 +390,13 @@ pulleys, a lead screw.
 
 ### What stalls
 
-- A DC motor or a servo is **stalled** where it is driven and its joint
-  stands, slower than a hundredth of its speed at no load, for 10 ms or more:
-  against an end of its joint, against a body its joint's bodies touch, or by
-  its load alone. The finding `stalled` says which, and the current it draws.
+- A DC motor or a servo is **stalled** where it is driven one way and held
+  (D195): its shaft turns less than a tenth of a degree in 0.2 s while it is
+  driven that way, against an end of its joint, against a body its joint's
+  bodies touch, or by its load alone. The finding `stalled` says which, and
+  the current it draws. A shaft that passes through no speed as its drive
+  turns it round, as a balancing robot's wheels do at each reversal, is no
+  stall.
   A DC motor is driven where its torque passes its friction by a tenth of its
   stall torque: the first pulses of a ramp, which only just pass its
   friction, leave it standing while they gather it, and that is no stall.
@@ -358,29 +419,41 @@ encoder's cycles (`cycles`), a sense may be:
 | Form | Sets | What it reads |
 | --- | --- | --- |
 | `"touch": "bin"`, with `"by": ["box"]` and `"force": 0.5` | a `button`, closed while it holds | the force with which the objects of `by` (any object where it is left out) press on the object of `touch`, in newtons, against `force`, the switch's operating force from its data sheet (0.5 unless given) |
-| `"accelerometer": "chassis"`, with `"at"`, `"axis"`, `"range"` | a `potentiometer`'s wiper | the acceleration a sensor at the point `at` of the object (its own coordinates, `[0, 0, 0]` unless given) reads along `axis` (of the object, `[0, 0, 1]` unless given): its acceleration less gravity, in g, 1 g up at rest and 0 falling |
-| `"gyroscope": "chassis"`, with `"axis"`, `"range"` | a `potentiometer`'s wiper | the object's turn rate about `axis`, in degrees a second |
-| `"distance": "head"`, with `"at"`, `"toward"`, `"range"` | a `potentiometer`'s wiper | the distance from the point `at` of the object along `toward` (its own) to the first body it meets, not its own, in millimetres; nothing met reads the far end of the range |
-| `"force": "plate"`, with `"axis"`, `"range"` | a `potentiometer`'s wiper | the force that the bodies touching the object press on it with along `axis` (of the object), in newtons: a load cell under a plate |
+| `"accelerometer": "chassis"`, with `"at"`, `"axis"` | a `sensor` of `acceleration` | the acceleration a sensor at the point `at` of the object (its own coordinates, `[0, 0, 0]` unless given) reads along `axis` (of the object, `[0, 0, 1]` unless given): its acceleration less gravity, in g, 1 g up at rest and 0 falling |
+| `"gyroscope": "chassis"`, with `"axis"` | a `sensor` of `rotation` | the object's turn rate about `axis`, in degrees a second |
+| `"distance": "head"`, with `"at"`, `"toward"` | a `sensor` of `distance` | the distance from the point `at` of the object along `toward` (its own) to the first body it meets, not its own, in millimetres, as far as its sensor's curve reaches; nothing met reads that far end |
+| `"force": "plate"`, with `"axis"` | a `sensor` of `force` | the force that the bodies touching the object press on it with along `axis` (of the object), in newtons: a load cell under a plate |
 
-- **The analog part.** A sensor whose output is a voltage in proportion to
-  its supply (an accelerometer, a gyroscope, a distance sensor, a load cell's
-  amplifier) is written on the board as a `potentiometer` on the connector of
-  its wires, its pad 1 the ground, its pad 2 the output, its pad 3 the supply.
-  The sense sets its wiper to where the reading lies in `range` (the reading
-  at 0, and the reading at 1, its full scale), and a pin of the chip measures
-  it (board-running.md, "What the chip measures"). A sensor chip on a bus is
-  for a later round.
-- **The figures of a sensor**, each of the sense: `every`, the time between
-  two readings, a millisecond unless given; `delay`, how long a reading takes
-  to reach the output, 0 unless given; `noise`, the standard deviation of a
-  normal noise added to each reading, in its unit, 0 unless given; `bias`, a
-  constant added to each reading, in its unit, 0 unless given. The noise is
-  drawn from a sequence seeded by the sense's place in the file, so the same
-  request gives the same readings.
+- **The analog part** (D195). The sense sets what an analog sensor of a
+  board reads, a part whose model is `sensor` (board-running.md, "An analog
+  sensor"): its curve from its data sheet gives the voltage of its output,
+  which a pin of the chip measures (board-running.md, "What the chip
+  measures"). The sensor senses the sense's quantity: an `accelerometer` sets
+  a sensor of `acceleration`, a `gyroscope` one of `rotation`, a `distance`
+  one of `distance`, and a `force` one of `force`. A sensor of several
+  outputs, as the ADXL335 of three axes, is set at each by a sense of its own
+  that names it with `"output": "XOUT"`. Before D195 a sensor was written as
+  a `potentiometer` whose wiper a `range` set, a straight line drawn as a
+  potentiometer; that stand-in is gone, and a real potentiometer stays one.
+  A sensor chip on a bus is for a later round.
+- **The figures of a sensor**, each of the sense, or else of its part:
+  `every`, the time between two readings, a millisecond unless given;
+  `delay`, how long a reading takes to reach the output, 0 unless given;
+  `noise`, the standard deviation of a normal noise added to each reading,
+  in its unit, 0 unless given; `bias`, a constant added to each reading, in
+  its unit, 0 unless given. A GP2Y0A41SK0F reads every 16.5 ms of its data
+  sheet, which the run's steps make 17, and its reading comes 5 ms later.
+  The noise is drawn from a sequence seeded by the sense's place in the
+  file, so the same request gives the same readings.
+- **Before its first reading comes out** (D195), a sensor with a `delay`
+  reads what it reads at the start: it read so before the run. It read the
+  end of its range before, and a firmware that started at once read a robot
+  lying at 82 degrees.
 - A sense of an object that is no body of the run, a `by` that names none,
-  `range` that is not two numbers apart, and a field it does not have are
-  errors of the file at their place.
+  an `output` of a touch, and a field it does not have are errors of the file
+  at their place; a part that is no `sensor`, a sensor of another quantity,
+  and an `output` the sensor does not have, or none where it has several,
+  are said when the world is run.
 
 ## The run
 
@@ -422,11 +495,18 @@ beside what it had:
   actuator drives, pressed against its end by a body, rings by some
   micrometres: that is no move of its own, nor an end it left, until it comes
   back more than 0.02 of its unit.
-- `objects`: each free object, by its name: `start` and `end`, the point
-  where its own origin stood at the start and at the end, in the world's
-  millimetres to a thousandth; `travel`, the length of its way; `turned`, by
-  how many degrees it turned from its start at the end; and `samples`, where
-  its origin was at 0, `every`, twice `every`, and so on, 201 at most.
+- `objects` (D195): each body that lies loose, by the name of its first
+  object: `mass`, what it weighs in grams; `parts`, the objects fixed to it
+  by `on`, where it has some; `start` and `end`, where the centre of its
+  mass stood at the start and at the end, in the world's millimetres to a
+  thousandth; `turn`, how it stands turned at the end from how it stood at
+  the start, as a turn about an axis: a vector along the axis, as long as
+  the angle in degrees, from 0 to 180; `travel`, the length of its centre's
+  way; `turned`, the angle of `turn`; and `samples`, its centre and its turn
+  at 0, `every`, twice `every`, and so on, each six numbers. The samples are
+  as far apart as the request's `every` asks, 2001 at most; without
+  `every`, 0.1 s apart, or farther for a run of more than 20 s, 201 at most.
+  Where a tumbled block lies, and how it lies, is read from them.
 - `contacts`: each pair of bodies that came to touch after the start, in the
   order they first touched: `a` and `b` by their objects, `from` and `to`
   the spans they touched (spans less than 10 ms apart are one), `speed`, the
@@ -438,10 +518,14 @@ beside what it had:
 - `notes`: what the model of the run made of the files that is not a
   finding: an object placed because its joint is no slide and no hinge, a
   body weighed as water, an object that is no body, and two objects that
-  share space at the start.
+  share space at the start. Two objects whose solids do not share space, as
+  `check` finds them, while the shapes the solver gives them do (a hull holds
+  the inside of a hollow chassis) are said so, and are kept apart all the
+  same (D195).
 - `notModelled`: "Bodies are rigid, and a contact gives a little: some
-  hundredths of a millimetre under a body's weight, some tenths under the
-  push of a stalled motor. Friction is one coefficient for sticking and
+  micrometres under a body's weight, more under the push of a stalled
+  motor. A body catches where it slides from one fixed object onto another
+  that is not lower. Friction is one coefficient for sticking and
   sliding. A coupling of two joints is felt at its actuator by inertia and
   weight, and not by what touches its second joint. The heat of motors and
   drivers, a stepper's coils, and wires between boards are not modelled."
@@ -499,6 +583,18 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 - A body is rigid; its shape that touches is its convex hull or its convex
   pieces where it moves, so a moving body of a hollow it should hold
   something in holds it only by its pieces.
+- **A seam between two fixed objects** (D195, not fixed): a block that
+  slides from one fixed object onto another catches on the edge of the
+  second, though the two are flush. A body rests some micrometres into what
+  it lies on, so its leading edge meets the second object's face below its
+  top; the solver foresees the contact from 0.5 mm away and takes it on that
+  face, against the slide. Measured on a slope of 22 degrees: a block of
+  30 mm stopped at a gap of 1 or 0.2 mm, passed a gap of 0.05 mm late, and
+  slowed to half its speed where the two touch; the second object 0.05 mm
+  lower lets it pass, still slowed. Rounded corners do not change it (the
+  contact of a round shape is clipped by its faces), and rapier.js 0.20 has
+  no way to change a contact's normal. A surface a body slides over is one
+  object, or the second lies lower.
 - Contact friction is one coefficient for sticking and for sliding.
 - Two joints that one actuator drives are one degree of freedom; what
   touches the second is not felt at the actuator.
@@ -553,6 +649,26 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 13. In the window, a free box falls and is carried, drawn where the physics
     has it every frame, at the frame rate the view keeps with a few dozen
     bodies, measured.
+14. (D195) A belt carries what touches its top, and nothing it touches by
+    its side or that has left it, and the report's `contacts` say the same.
+15. (D195) A stack of four blocks of 33 g sinks no more than 0.05 mm in all,
+    and criteria 2 to 5 hold as before.
+16. (D195) A wheel on a slope of half a degree rolls on for the whole run.
+17. (D195) An object `on` a loose body with no joint of its own moves with
+    it, as one body of their mass and centre, its parts named, and shares
+    its space without a note.
+18. (D195) A pair's friction holds where its two objects touch, in place of
+    the mean of their two surfaces'.
+19. (D195) A gearbox is held to what it passes to its load: a motor that
+    starts a light carriage is no `over rating`, and one that lifts a
+    weight beyond its gearbox's rating is, by the torque the weight takes.
+20. (D195) A motor turned round under a heavy flywheel is no stall; one
+    driven into an end or a block is, from when it was held.
+21. (D195) The report gives each loose body its mass, its centre, and its
+    turn, at every sample as far apart as `every` asks; and an accelerometer,
+    a gyroscope, and a distance sensor set the analog sensors of a board,
+    a late one reading what it reads at the start until its first reading
+    comes.
 
 ## Verification
 
@@ -566,8 +682,20 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 - The same request twice, and a runner advanced in pieces: criterion 12.
 - A hand check in a real window, with screenshots and the frames a second
   with a few dozen bodies: criterion 13.
+- Node tests of the bodies of a run (`basehalfWorldBodies.test.ts`): criteria
+  14 to 18 and 21; of the actuators under physics
+  (`basehalfWorldPhysicsRun.test.ts`, `basehalfWorldRun.test.ts`): criteria
+  19 to 21 (D195).
 
 ## Unresolved
+
+- (D195) A block that slides over the seam between two fixed objects
+  catches there ([limits](#limits)): contact modification, which rapier.js
+  does not expose, or contacts that are not foreseen, would change it.
+- (D195) A servo's current from its motor under its load, with its stall
+  current, stall torque, and speed at no load from its data sheet (the
+  SG90's class), and a finding where its load passes its gears' rating: the
+  next round, with the figures of steppers and servos.
 
 - The figures of the stepper (its holding torque, its pull-out speed, its
   rotor) and of the servo (its stall torque, its rotor through its gears)
