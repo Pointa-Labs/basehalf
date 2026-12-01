@@ -91,7 +91,8 @@ suite('BaseHalf boards: a part runs while it has power, at every moment of a run
 	test('a key that never closes leaves the chip without power for the whole run, which the run says at its end; one nothing could give power is not run', () => {
 		const never = run(keyed(), [], 1);
 		assert.deepStrictEqual([never.ok, never.ran, kinds(never), never.findings[0].message, never.chip?.powered, never.lights.D1.times], [false, 1, [['no power', 'U1.VCC', 0]],
-			'U1.VCC does not reach a high level at any moment of the run, so the microcontroller had no power and never ran: what could give it power, a switch or a regulator\'s enable, never did.', [], 0]);
+			// Where the way from the supply stops, as every finding `no power` of a microcontroller says it (D211).
+			'U1.VCC does not reach a high level at any moment of the run, so the microcontroller had no power and never ran: the way from the supply stops at SW1, which is open: the way from BAT goes through it.', [], 0]);
 		// The key's other pin left open: nothing could ever give the chip power, so the board is not run, as before.
 		const none = run(keyed(true), [{ part: 'SW1', at: 0.1, for: 0.5 }], 1);
 		assert.deepStrictEqual([none.ran, kinds(none), none.findings[0].message], [0, [['no power', 'U1.VCC', 0]], 'U1.VCC does not reach a high level, so the microcontroller has no power and does not run.']);

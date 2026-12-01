@@ -64,6 +64,12 @@ export interface IBaseHalfBoardStateWinding {
 	readonly index: number;
 	readonly henries: number;
 	readonly freewheels: boolean;
+	/**
+	 * A supply's lead (D211): carried only where a capacitor shares its way,
+	 * as the parts' own capacitance holds a rail through a lead's
+	 * nanoseconds where none does, and no part of what lasts.
+	 */
+	readonly lead?: boolean;
 }
 
 /** The capacitors of a board as the units they are carried in, in the order of their first capacitors. */
@@ -130,7 +136,35 @@ interface IGroup {
 	readonly steps: Map<number, Float64Array>;
 	/** Two members whose modes are two real rates: the two, by which a crossing is found exactly (D206). */
 	readonly pair?: { readonly one: number; readonly other: number };
+	/**
+	 * Whether the energy it holds above its rest, half the sum of each
+	 * member's farads or henries times the square of how far it is from rest,
+	 * never grows: so in a circuit of resistances, where the symmetric part of
+	 * H^-1 is not positive (D211). Worked out when first asked.
+	 */
+	passive?: boolean;
+	/** Its modes, worked out when first asked, and null where they do not give its matrix back (D211). */
+	modes?: IModes | null;
 }
+
+/**
+ * A group's modes (D211): the eigenvalues of its matrix D H^-1, the
+ * eigenvector of each as a column of V, and V^-1, in complex numbers, so that
+ * how far its members stand from rest after a time t is V e^(L t) V^-1 times
+ * how far they stood, L the eigenvalues on a diagonal.
+ */
+interface IModes {
+	readonly re: Float64Array;
+	readonly im: Float64Array;
+	/** V and V^-1, row by row: their real parts and their imaginary parts. */
+	readonly vRe: Float64Array;
+	readonly vIm: Float64Array;
+	readonly iRe: Float64Array;
+	readonly iIm: Float64Array;
+}
+
+/** The most the condition of V may be, the size of V times the size of V^-1, for the modes to be taken: what they lose to rounding is that times 1e-16 (D211). */
+const MODES_CONDITION = 1e6;
 
 /**
  * The capacitors and windings of one set of equations of a state (D204,
@@ -218,17 +252,24 @@ export function baseHalfBoardStateWays(units: readonly IBaseHalfBoardCapacitorUn
 	for (let k = 0; k < nu; k++) {
 		if (ways[k] === CapacitorWay.Free) {
 			h[k * count + k] -= units[k].ohms;
-			if (!(-h[k * count + k] > HELD_OHMS)) {
-				ways[k] = CapacitorWay.Held;
-			}
 		}
 	}
-	// A winding is carried where its way at rest carries a current, or where a free capacitor's current passes it and no diode takes
-	// it when its way opens (D206); otherwise its way is open.
+	/** Whether a winding and a unit share a way: a volt in the winding's row moves the unit, or an ampere at the unit the winding. */
+	const shares = (m: number, j: number) => Math.abs(h[(nu + m) * count + j]) > PASSES || Math.abs(h[j * count + nu + m]) > PASSES;
+	// A winding is carried where its way at rest carries a current, or where a capacitor's current passes it and no diode takes it
+	// when its way opens (D206); a supply's lead only where a capacitor shares its way (D211); otherwise its way is open.
 	const carried = new Uint8Array(nw);
 	for (let m = 0; m < nw; m++) {
 		const k = nu + m;
 		if (!volts[k]) {
+			continue;
+		}
+		if (windings[m].lead) {
+			for (let j = 0; j < nu && !carried[m]; j++) {
+				if (ways[j] === CapacitorWay.Free && shares(m, j)) {
+					carried[m] = 1;
+				}
+			}
 			continue;
 		}
 		if (Math.abs(h[k * count + k]) > GOES) {
@@ -237,9 +278,23 @@ export function baseHalfBoardStateWays(units: readonly IBaseHalfBoardCapacitorUn
 		}
 		if (!windings[m].freewheels) {
 			for (let j = 0; j < nu && !carried[m]; j++) {
-				if (ways[j] === CapacitorWay.Free && (Math.abs(h[k * count + j]) > PASSES || Math.abs(h[j * count + k]) > PASSES)) {
+				if (ways[j] === CapacitorWay.Free && shares(m, j)) {
 					carried[m] = 1;
 				}
+			}
+		}
+	}
+	// A unit across what sources hold takes their voltage at once, but where a volt in the row of a winding that is carried moves
+	// it: a capacitor across a supply through its lead is carried with the lead, as an LC (D211). One that a source holds whatever
+	// the winding does, as one on a regulator's output, is held, though its current passes the winding.
+	for (let k = 0; k < nu; k++) {
+		if (ways[k] === CapacitorWay.Free && !(-h[k * count + k] > HELD_OHMS)) {
+			let moved = false;
+			for (let m = 0; m < nw && !moved; m++) {
+				moved = carried[m] === 1 && Math.abs(h[k * count + nu + m]) > PASSES;
+			}
+			if (!moved) {
+				ways[k] = CapacitorWay.Held;
 			}
 		}
 	}
@@ -284,7 +339,8 @@ export function baseHalfBoardStateWays(units: readonly IBaseHalfBoardCapacitorUn
 	const lasting: (Float64Array | undefined)[] = windings.map(() => undefined);
 	const closed: number[] = [];
 	for (let m = 0; m < nw; m++) {
-		if (volts[nu + m] && Math.abs(h[(nu + m) * count + nu + m]) > GOES) {
+		// A supply's lead is no part of what lasts: its current passes with the capacitors' charge (D211).
+		if (volts[nu + m] && Math.abs(h[(nu + m) * count + nu + m]) > GOES && !windings[m].lead) {
 			closed.push(m);
 		}
 	}
@@ -500,7 +556,7 @@ function groupAfter(group: IGroup, rest: Float64Array, from: Float64Array, time:
 	}
 }
 
-/** How far each member of a group is from rest after a time from a state's start, by the exponential of its matrix. */
+/** How far each member of a group is from rest after a time from a state's start, by its modes or by the exponential of its matrix. */
 function awayAt(group: IGroup, rest: Float64Array, from: Float64Array, time: number): Float64Array {
 	const n = group.members.length;
 	const away = new Float64Array(n);
@@ -514,6 +570,31 @@ function awayAt(group: IGroup, rest: Float64Array, from: Float64Array, time: num
 	if (n === 1) {
 		away[0] *= Math.exp(-time / group.tau);
 		return away;
+	}
+	const modes = modesOf(group);
+	if (modes) {
+		// By its modes (D211): V e^(L t) V^-1 times how far the members stood, the same closed form at the cost of a product.
+		const cRe = new Float64Array(n), cIm = new Float64Array(n);
+		for (let j = 0; j < n; j++) {
+			let sRe = 0, sIm = 0;
+			for (let c = 0; c < n; c++) {
+				sRe += modes.iRe[j * n + c] * away[c];
+				sIm += modes.iIm[j * n + c] * away[c];
+			}
+			const decay = Math.exp(modes.re[j] * time), turn = modes.im[j] * time;
+			const eRe = turn === 0 ? decay : decay * Math.cos(turn), eIm = turn === 0 ? 0 : decay * Math.sin(turn);
+			cRe[j] = sRe * eRe - sIm * eIm;
+			cIm[j] = sRe * eIm + sIm * eRe;
+		}
+		const moved = new Float64Array(n);
+		for (let r = 0; r < n; r++) {
+			let sum = 0;
+			for (let j = 0; j < n; j++) {
+				sum += modes.vRe[r * n + j] * cRe[j] - modes.vIm[r * n + j] * cIm[j];
+			}
+			moved[r] = sum;
+		}
+		return moved;
 	}
 	const exponential = exponentialOf(group, time);
 	const now = new Float64Array(n);
@@ -1014,6 +1095,427 @@ function francisStep(a: Float64Array, n: number, start: number, end: number, asi
 }
 
 /**
+ * The weights on each member's drive whose sum is how far one member stands
+ * from its rest (D211): its row of H within its group, so that a member's own
+ * value is sought as a crossing, as a lead's current at half its peak.
+ * Nothing for a member that is carried in no group.
+ */
+export function baseHalfBoardStateMemberWeights(ways: IBaseHalfBoardStateWays, member: number): Float64Array | undefined {
+	const place = ways.groupOf[member];
+	if (place < 0) {
+		return undefined;
+	}
+	const group = ways.groups[place];
+	const n = group.members.length;
+	const row = group.members.indexOf(member);
+	const weights = new Float64Array(ways.groupOf.length);
+	for (let c = 0; c < n; c++) {
+		weights[group.members[c]] = group.h[row * n + c];
+	}
+	return weights;
+}
+
+/**
+ * A bound of how far a sum of a state's members' drives, `weights` for each,
+ * can stand from its rest at any time from a moment on, where the members
+ * stand at `now` (D211): for a member alone, how far it stands now, since it
+ * only goes toward rest; for a group whose energy above its rest never grows,
+ * the size of the sum's weights by the members' farads and henries times the
+ * square root of twice that energy, by the inequality of Cauchy and Schwarz;
+ * and for a group with modes, none of which grows, the sum of the size of
+ * each mode's part of the sum, which is as tight as the sum can move: the
+ * smaller of the two. Infinity for a group with neither, as one of a
+ * regulator that holds its output from its input where its modes cannot be
+ * worked out. A search for a crossing is spared where the sum's rest lies
+ * farther from the level than the bound.
+ */
+export function baseHalfBoardStateBound(ways: IBaseHalfBoardStateWays, rest: Float64Array, now: Float64Array, weights: Float64Array): number {
+	let bound = 0;
+	for (const group of ways.groups) {
+		const n = group.members.length;
+		let weighed = false;
+		for (const k of group.members) {
+			if (weights[k] !== 0) {
+				weighed = true;
+				break;
+			}
+		}
+		if (!weighed) {
+			continue;
+		}
+		if (n === 1) {
+			const k = group.members[0];
+			if (!Number.isNaN(rest[k])) {
+				bound += Math.abs(weights[k] * (now[k] - rest[k]) / group.h[0]);
+			}
+			continue;
+		}
+		const modal = modalBound(group, weights, rest, now, 0);
+		if (!passiveOf(group)) {
+			if (modal === Infinity) {
+				return Infinity;
+			}
+			bound += modal;
+			continue;
+		}
+		// The weight of each member's distance from rest, the weights times H^-1, by its farads or henries; and the energy.
+		let size = 0, energy = 0;
+		for (let c = 0; c < n; c++) {
+			let u = 0;
+			for (let r = 0; r < n; r++) {
+				u += weights[group.members[r]] * group.inverse![r * n + c];
+			}
+			size += u * u / group.inertia[c];
+			const k = group.members[c];
+			const away = Number.isNaN(rest[k]) ? 0 : now[k] - rest[k];
+			energy += group.inertia[c] * away * away;
+		}
+		bound += Math.min(Math.sqrt(size * energy), modal);
+	}
+	return bound;
+}
+
+/**
+ * The coefficients of a sum of a group's drives, `weights` for each member,
+ * on its modes, from where its members stand at `at` (D211): the sum less
+ * its rest is then the real part of the sum of coef_j e^(l_j t), t from
+ * there. Into `re` and `im`, one for each mode; false where the group has no
+ * modes.
+ */
+function modalCoefficients(group: IGroup, weights: Float64Array, rest: Float64Array, at: Float64Array, re: Float64Array, im: Float64Array): boolean {
+	const n = group.members.length;
+	if (n === 1) {
+		const k = group.members[0];
+		re[0] = Number.isNaN(rest[k]) ? 0 : weights[k] * (at[k] - rest[k]) / group.h[0];
+		im[0] = 0;
+		return true;
+	}
+	const modes = modesOf(group);
+	if (!modes) {
+		return false;
+	}
+	const inverse = group.inverse!;
+	// The sum's weight on each member's distance from rest, the weights times H^-1.
+	const by = new Float64Array(n);
+	for (let c = 0; c < n; c++) {
+		for (let r = 0; r < n; r++) {
+			by[c] += weights[group.members[r]] * inverse[r * n + c];
+		}
+	}
+	for (let j = 0; j < n; j++) {
+		// The sum's weight on mode j, by V's column j; and how far the members stand on it, by V^-1's row j.
+		let gRe = 0, gIm = 0, cRe = 0, cIm = 0;
+		for (let c = 0; c < n; c++) {
+			gRe += by[c] * modes.vRe[c * n + j];
+			gIm += by[c] * modes.vIm[c * n + j];
+			const k = group.members[c];
+			const away = Number.isNaN(rest[k]) ? 0 : at[k] - rest[k];
+			cRe += modes.iRe[j * n + c] * away;
+			cIm += modes.iIm[j * n + c] * away;
+		}
+		re[j] = gRe * cRe - gIm * cIm;
+		im[j] = gRe * cIm + gIm * cRe;
+	}
+	return true;
+}
+
+/** The rate of each mode of a group: its eigenvalues' real parts, or a member alone's -1 / tau. Nothing where it has no modes. */
+function modeRates(group: IGroup): Float64Array | undefined {
+	return group.members.length === 1 ? Float64Array.of(-1 / group.tau) : modesOf(group)?.re;
+}
+
+/**
+ * How far a sum of a group's drives can stand from its rest at any time from
+ * `after` on, after a moment where its members stand at `at`, by its modes
+ * (D211). Infinity where it has no modes, or one of them grows.
+ */
+function modalBound(group: IGroup, weights: Float64Array, rest: Float64Array, at: Float64Array, after: number): number {
+	const n = group.members.length;
+	const rates = modeRates(group);
+	const re = new Float64Array(n), im = new Float64Array(n);
+	if (!rates || !modalCoefficients(group, weights, rest, at, re, im)) {
+		return Infinity;
+	}
+	return boundOf(re, im, rates, after);
+}
+
+/**
+ * The sum of the sizes of the modes' coefficients, each by its decay after a
+ * time, which every later time's is below where no mode grows: a thousandth
+ * more, far above what the modes lose to rounding. Infinity where one grows.
+ */
+function boundOf(re: Float64Array, im: Float64Array, rates: Float64Array, after: number): number {
+	let sum = 0;
+	for (let j = 0; j < re.length; j++) {
+		if (rates[j] > 0) {
+			return Infinity;
+		}
+		sum += Math.hypot(re[j], im[j]) * (after > 0 ? Math.exp(rates[j] * after) : 1);
+	}
+	return sum * (1 + 1e-3) + 1e-15;
+}
+
+/** A group's modes, worked out once (D211); nothing for a member alone, or where they do not give its matrix back. */
+function modesOf(group: IGroup): IModes | undefined {
+	if (group.modes === undefined) {
+		group.modes = group.members.length > 1 ? decomposed(group.rate!, group.members.length) ?? null : null;
+	}
+	return group.modes ?? undefined;
+}
+
+/**
+ * The eigenvalues and eigenvectors of a real square matrix, and the inverse
+ * of the eigenvectors (D211): each eigenvector is the vector that A - l I
+ * takes to 0, by elimination with the largest entry left as each pivot, and
+ * V^-1 by elimination too. Nothing where A V is not V L within 1e-11 of
+ * the size of A, V^-1 V not I within 1e-9, or the condition of V is above
+ * MODES_CONDITION, as where a mode repeats and its vectors are nearly one.
+ */
+function decomposed(a: Float64Array, n: number): IModes | undefined {
+	const values = baseHalfBoardEigenvalues(a, n);
+	if (!values) {
+		return undefined;
+	}
+	let scale = 0;
+	for (let index = 0; index < a.length; index++) {
+		scale = Math.max(scale, Math.abs(a[index]));
+	}
+	if (!(scale > 0)) {
+		return undefined;
+	}
+	const vRe = new Float64Array(n * n), vIm = new Float64Array(n * n);
+	for (let j = 0; j < n; j++) {
+		if (!eigenvector(a, n, values.re[j], values.im[j], vRe, vIm, j)) {
+			return undefined;
+		}
+	}
+	const inverse = complexInverse(vRe, vIm, n);
+	if (!inverse) {
+		return undefined;
+	}
+	// The condition of V by the largest sums of the sizes of a row's entries, V's and V^-1's.
+	let sizeOf = 0, sizeOfInverse = 0;
+	for (let r = 0; r < n; r++) {
+		let row = 0, inverseRow = 0;
+		for (let c = 0; c < n; c++) {
+			row += Math.hypot(vRe[r * n + c], vIm[r * n + c]);
+			inverseRow += Math.hypot(inverse.re[r * n + c], inverse.im[r * n + c]);
+		}
+		sizeOf = Math.max(sizeOf, row);
+		sizeOfInverse = Math.max(sizeOfInverse, inverseRow);
+	}
+	if (!(sizeOf * sizeOfInverse <= MODES_CONDITION)) {
+		return undefined;
+	}
+	// A V = V L, each column by its own eigenvalue, against the size of A; and V^-1 V = I.
+	for (let j = 0; j < n; j++) {
+		const size = scale * n + Math.hypot(values.re[j], values.im[j]);
+		for (let r = 0; r < n; r++) {
+			let sRe = -(values.re[j] * vRe[r * n + j] - values.im[j] * vIm[r * n + j]);
+			let sIm = -(values.re[j] * vIm[r * n + j] + values.im[j] * vRe[r * n + j]);
+			for (let c = 0; c < n; c++) {
+				sRe += a[r * n + c] * vRe[c * n + j];
+				sIm += a[r * n + c] * vIm[c * n + j];
+			}
+			if (!(Math.hypot(sRe, sIm) <= 1e-11 * size)) {
+				return undefined;
+			}
+		}
+	}
+	for (let r = 0; r < n; r++) {
+		for (let c = 0; c < n; c++) {
+			let sRe = r === c ? -1 : 0, sIm = 0;
+			for (let k = 0; k < n; k++) {
+				sRe += inverse.re[r * n + k] * vRe[k * n + c] - inverse.im[r * n + k] * vIm[k * n + c];
+				sIm += inverse.re[r * n + k] * vIm[k * n + c] + inverse.im[r * n + k] * vRe[k * n + c];
+			}
+			if (!(Math.hypot(sRe, sIm) <= 1e-9)) {
+				return undefined;
+			}
+		}
+	}
+	return { re: values.re, im: values.im, vRe, vIm, iRe: inverse.re, iIm: inverse.im };
+}
+
+/**
+ * The vector that A - l I takes to 0, written as column `column` of V with
+ * its largest entry of size 1 (D211): by elimination with the largest entry
+ * left as each pivot, of the rows and the columns, then the last unknown 1
+ * and the others back from it. False where more than one unknown is free.
+ */
+function eigenvector(a: Float64Array, n: number, lRe: number, lIm: number, vRe: Float64Array, vIm: Float64Array, column: number): boolean {
+	const mRe = new Float64Array(n * n), mIm = new Float64Array(n * n);
+	for (let r = 0; r < n; r++) {
+		for (let c = 0; c < n; c++) {
+			mRe[r * n + c] = a[r * n + c] - (r === c ? lRe : 0);
+			mIm[r * n + c] = r === c ? -lIm : 0;
+		}
+	}
+	const columns = Int32Array.from({ length: n }, (_, index) => index);
+	const swap = (array: Float64Array, one: number, other: number) => {
+		const value = array[one];
+		array[one] = array[other];
+		array[other] = value;
+	};
+	for (let k = 0; k < n - 1; k++) {
+		let best = 0, row = k, col = k;
+		for (let r = k; r < n; r++) {
+			for (let c = k; c < n; c++) {
+				const size = mRe[r * n + c] * mRe[r * n + c] + mIm[r * n + c] * mIm[r * n + c];
+				if (size > best) {
+					best = size;
+					row = r;
+					col = c;
+				}
+			}
+		}
+		if (!(best > 0)) {
+			return false;
+		}
+		for (let c = 0; c < n; c++) {
+			swap(mRe, k * n + c, row * n + c);
+			swap(mIm, k * n + c, row * n + c);
+		}
+		for (let r = 0; r < n; r++) {
+			swap(mRe, r * n + k, r * n + col);
+			swap(mIm, r * n + k, r * n + col);
+		}
+		const place = columns[k];
+		columns[k] = columns[col];
+		columns[col] = place;
+		const pRe = mRe[k * n + k], pIm = mIm[k * n + k], pSize = pRe * pRe + pIm * pIm;
+		for (let r = k + 1; r < n; r++) {
+			const eRe = mRe[r * n + k], eIm = mIm[r * n + k];
+			if (eRe === 0 && eIm === 0) {
+				continue;
+			}
+			const fRe = (eRe * pRe + eIm * pIm) / pSize, fIm = (eIm * pRe - eRe * pIm) / pSize;
+			for (let c = k; c < n; c++) {
+				const uRe = mRe[k * n + c], uIm = mIm[k * n + c];
+				mRe[r * n + c] -= fRe * uRe - fIm * uIm;
+				mIm[r * n + c] -= fRe * uIm + fIm * uRe;
+			}
+		}
+	}
+	const xRe = new Float64Array(n), xIm = new Float64Array(n);
+	xRe[n - 1] = 1;
+	for (let k = n - 2; k >= 0; k--) {
+		let sRe = 0, sIm = 0;
+		for (let c = k + 1; c < n; c++) {
+			sRe += mRe[k * n + c] * xRe[c] - mIm[k * n + c] * xIm[c];
+			sIm += mRe[k * n + c] * xIm[c] + mIm[k * n + c] * xRe[c];
+		}
+		const pRe = mRe[k * n + k], pIm = mIm[k * n + k], pSize = pRe * pRe + pIm * pIm;
+		if (!(pSize > 0)) {
+			return false;
+		}
+		xRe[k] = -(sRe * pRe + sIm * pIm) / pSize;
+		xIm[k] = -(sIm * pRe - sRe * pIm) / pSize;
+	}
+	let largest = 0;
+	for (let k = 0; k < n; k++) {
+		largest = Math.max(largest, Math.hypot(xRe[k], xIm[k]));
+	}
+	for (let k = 0; k < n; k++) {
+		vRe[columns[k] * n + column] = xRe[k] / largest;
+		vIm[columns[k] * n + column] = xIm[k] / largest;
+	}
+	return true;
+}
+
+/** The inverse of a complex square matrix by elimination with the largest pivot of each column, or nothing where it has none. */
+function complexInverse(aRe: Float64Array, aIm: Float64Array, n: number): { readonly re: Float64Array; readonly im: Float64Array } | undefined {
+	const mRe = aRe.slice(), mIm = aIm.slice();
+	const re = identity(n), im = new Float64Array(n * n);
+	for (let pivot = 0; pivot < n; pivot++) {
+		let best = pivot, size = 0;
+		for (let r = pivot; r < n; r++) {
+			const each = mRe[r * n + pivot] * mRe[r * n + pivot] + mIm[r * n + pivot] * mIm[r * n + pivot];
+			if (each > size) {
+				size = each;
+				best = r;
+			}
+		}
+		if (!(size > 1e-24)) {
+			return undefined;
+		}
+		if (best !== pivot) {
+			for (const array of [mRe, mIm, re, im]) {
+				for (let c = 0; c < n; c++) {
+					const value = array[pivot * n + c];
+					array[pivot * n + c] = array[best * n + c];
+					array[best * n + c] = value;
+				}
+			}
+		}
+		const pRe = mRe[pivot * n + pivot], pIm = mIm[pivot * n + pivot], pSize = pRe * pRe + pIm * pIm;
+		for (const [one, other] of [[mRe, mIm], [re, im]]) {
+			for (let c = 0; c < n; c++) {
+				const vRe = one[pivot * n + c], vIm = other[pivot * n + c];
+				one[pivot * n + c] = (vRe * pRe + vIm * pIm) / pSize;
+				other[pivot * n + c] = (vIm * pRe - vRe * pIm) / pSize;
+			}
+		}
+		for (let r = 0; r < n; r++) {
+			const fRe = mRe[r * n + pivot], fIm = mIm[r * n + pivot];
+			if (r === pivot || (fRe === 0 && fIm === 0)) {
+				continue;
+			}
+			for (const [one, other] of [[mRe, mIm], [re, im]]) {
+				for (let c = 0; c < n; c++) {
+					const uRe = one[pivot * n + c], uIm = other[pivot * n + c];
+					one[r * n + c] -= fRe * uRe - fIm * uIm;
+					other[r * n + c] -= fRe * uIm + fIm * uRe;
+				}
+			}
+		}
+	}
+	return { re, im };
+}
+
+/** Whether a group's energy above its rest never grows: the symmetric part of H^-1 is not positive, by a factorisation of Cholesky. */
+function passiveOf(group: IGroup): boolean {
+	if (group.passive !== undefined) {
+		return group.passive;
+	}
+	const n = group.members.length, inverse = group.inverse!;
+	// -(H^-1 + H^-T), with a little on its diagonal for rounding, is to be positive semidefinite.
+	const a = new Float64Array(n * n);
+	let largest = 0;
+	for (let r = 0; r < n; r++) {
+		for (let c = 0; c < n; c++) {
+			a[r * n + c] = -(inverse[r * n + c] + inverse[c * n + r]);
+			largest = Math.max(largest, Math.abs(a[r * n + c]));
+		}
+	}
+	for (let r = 0; r < n; r++) {
+		a[r * n + r] += largest * 1e-9;
+	}
+	let passive = true;
+	for (let j = 0; j < n && passive; j++) {
+		let diagonal = a[j * n + j];
+		for (let k = 0; k < j; k++) {
+			diagonal -= a[j * n + k] * a[j * n + k];
+		}
+		if (!(diagonal > 0)) {
+			passive = false;
+			break;
+		}
+		const root = Math.sqrt(diagonal);
+		a[j * n + j] = root;
+		for (let i = j + 1; i < n; i++) {
+			let sum = a[i * n + j];
+			for (let k = 0; k < j; k++) {
+				sum -= a[i * n + k] * a[j * n + k];
+			}
+			a[i * n + j] = sum / root;
+		}
+	}
+	group.passive = passive;
+	return passive;
+}
+
+/**
  * The first time after `begin`, up to `end`, both from a state's start, at
  * which a sum of the state's node voltages, `rest` at rest and `weights` for
  * each member's drive, reaches `level` from the side it is on at `begin`
@@ -1066,6 +1568,14 @@ export function baseHalfBoardStateCrossing(ways: IBaseHalfBoardStateWays, restX:
 	if (moving.length === 1 && moving[0].pair) {
 		return pairCrossing(moving[0], moving[0].pair, restX, from, rest, weights, level, side, begin, end, value);
 	}
+	// Where the moving groups have modes, how far the sum can stand from its rest from a time on: a search whose level lies between
+	// where the sum is and its rest goes on, and one whose rest lies on its side, farther from the level than that, ends there (D211).
+	const bound = modalBoundOf(moving, restX, from, weights);
+	const restAway = (rest - level) * side;
+	const spared = (time: number) => bound !== undefined && restAway > bound(time);
+	if (spared(begin)) {
+		return undefined;
+	}
 	let least = Infinity, most = 0, period = Infinity, rings = 0;
 	for (const group of moving) {
 		least = Math.min(least, group.least);
@@ -1099,13 +1609,7 @@ export function baseHalfBoardStateCrossing(ways: IBaseHalfBoardStateWays, restX:
 					drive[group.members[0]] = away[0] * Math.exp(-step / group.tau) / group.h[0];
 					return;
 				}
-				let exponential = group.steps.get(step);
-				if (!exponential) {
-					exponential = baseHalfBoardMatrixExponential(group.rate!, n, step);
-					if (group.steps.size < STEPS_KEPT) {
-						group.steps.set(step, exponential);
-					}
-				}
+				const exponential = stepExponential(group, step);
 				for (let r = 0; r < n; r++) {
 					let sum = 0;
 					for (let c = 0; c < n; c++) {
@@ -1130,7 +1634,7 @@ export function baseHalfBoardStateCrossing(ways: IBaseHalfBoardStateWays, restX:
 			if (Math.sign((time === begin + step ? stepped(step) : value(time)) - level) !== side) {
 				return halve(before, time);
 			}
-			if (time >= last) {
+			if (time >= last || spared(time)) {
 				return undefined;
 			}
 			before = time;
@@ -1162,12 +1666,35 @@ export function baseHalfBoardStateCrossing(ways: IBaseHalfBoardStateWays, restX:
 		if (Math.sign(now - level) !== side) {
 			return halve(before, time);
 		}
-		if (time >= last) {
+		if (time >= last || spared(time)) {
 			return undefined;
 		}
 		before = time;
 		step *= 1.5;
 	}
+}
+
+/**
+ * How far a sum of the drives of groups that have modes can stand from its
+ * rest at a time from a state's start, and at every later time (D211): from
+ * each mode's part of the sum where the state started. Nothing where one of
+ * the groups has no modes.
+ */
+function modalBoundOf(groups: readonly IGroup[], restX: Float64Array, from: Float64Array, weights: Float64Array): ((time: number) => number) | undefined {
+	const re: number[] = [], im: number[] = [], rates: number[] = [];
+	for (const group of groups) {
+		const n = group.members.length;
+		const groupRates = modeRates(group);
+		const groupRe = new Float64Array(n), groupIm = new Float64Array(n);
+		if (!groupRates || !modalCoefficients(group, weights, restX, from, groupRe, groupIm)) {
+			return undefined;
+		}
+		re.push(...groupRe);
+		im.push(...groupIm);
+		rates.push(...groupRates);
+	}
+	const sizesRe = Float64Array.from(re), sizesIm = Float64Array.from(im), each = Float64Array.from(rates);
+	return time => boundOf(sizesRe, sizesIm, each, time);
 }
 
 /**
@@ -1214,6 +1741,18 @@ function pairCrossing(group: IGroup, pair: NonNullable<IGroup['pair']>, restX: F
 	return undefined;
 }
 
+/** The exponential of a step a crossing is sought by, which every search of the group takes again: kept, up to STEPS_KEPT of them (D206, D211). */
+function stepExponential(group: IGroup, step: number): Float64Array {
+	let exponential = group.steps.get(step);
+	if (!exponential) {
+		exponential = baseHalfBoardMatrixExponential(group.rate!, group.members.length, step);
+		if (group.steps.size < STEPS_KEPT) {
+			group.steps.set(step, exponential);
+		}
+	}
+	return exponential;
+}
+
 /**
  * A sum of a state's node voltages sampled at equal steps from a time, by
  * the exponential of the step taken again and again (D206): what a crossing
@@ -1243,7 +1782,7 @@ function ringingSampler(groups: readonly IGroup[], restX: Float64Array, from: Fl
 				const { group, by } = part;
 				const n = group.members.length;
 				if (part.stepOf !== step || !part.step) {
-					part.step = n === 1 ? Float64Array.of(Math.exp(-step / group.tau)) : baseHalfBoardMatrixExponential(group.rate!, n, step);
+					part.step = n === 1 ? Float64Array.of(Math.exp(-step / group.tau)) : stepExponential(group, step);
 					part.stepOf = step;
 				}
 				const moved = new Float64Array(n);

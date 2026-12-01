@@ -32,7 +32,7 @@ export type BaseHalfBoardModel =
 	 * sink"); `ccDetects`: whether the sink detects the current a source
 	 * advertises, which holds its Rd closer.
 	 */
-	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string]; readonly ccDetects?: boolean }
+	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string]; readonly ccDetects?: boolean; readonly henries?: number; readonly pulse?: number; readonly pulseSeconds?: number }
 	/**
 	 * Drives `VOUT` high while `VIN` is high, `GND` low, and its `enable`, the
 	 * pin it names where it names one, not held low or by nothing. `amps`:
@@ -152,9 +152,12 @@ export type BaseHalfBoardModel =
 	 * temperature of its `junction`, and the `watts` it takes with 25 degrees
 	 * Celsius around it, by its package where the model gives none; and its
 	 * pulsed drain current, `pulse`, with the width it is given for,
-	 * `pulseSeconds` (D206).
+	 * `pulseSeconds` (D206); its body diode's forward voltage `diodeVolts` at
+	 * `diodeAmps`, its drain's breakdown voltage `drainVolts`, at which a
+	 * winding's current goes on through it, and the energy it takes in one
+	 * avalanche, `avalanche`, in joules (D211).
 	 */
-	| { readonly is: 'mosfet'; readonly volts?: number; readonly ohms?: number; readonly amps?: number; readonly switching?: number; readonly junction?: number; readonly watts?: number; readonly pulse?: number; readonly pulseSeconds?: number }
+	| { readonly is: 'mosfet'; readonly volts?: number; readonly ohms?: number; readonly amps?: number; readonly switching?: number; readonly junction?: number; readonly watts?: number; readonly pulse?: number; readonly pulseSeconds?: number; readonly diodeVolts?: number; readonly diodeAmps?: number; readonly drainVolts?: number; readonly avalanche?: number }
 	/** A potentiometer, its wiper on pad 2: its whole `ohms` where it gives them, and where its `wiper` stands while no sense moves it. */
 	| { readonly is: 'potentiometer'; readonly ohms?: number; readonly wiper?: number }
 	/**
@@ -454,7 +457,7 @@ export type BaseHalfBoardPartFigures =
 	 * which it gives.
 	 */
 	| { readonly is: 'regulator'; readonly dropout: number; readonly dropoutLeast: number; readonly amps: number; readonly rated: number | undefined; readonly quiescent: number; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
-	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined }
+	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined; readonly henries?: number; readonly pulse?: number; readonly pulseSeconds?: number }
 	/**
 	 * A MOSFET's heat (D191): `thermal`, the resistance of its package from
 	 * its junction to the air, by which its junction warms above the air,
@@ -517,6 +520,8 @@ export interface IBaseHalfBoardCircuitState {
 	readonly findings: readonly IBaseHalfBoardCircuitFinding[];
 	/** The MOSFETs that conduct in it (D187). */
 	readonly conducting?: ReadonlySet<string>;
+	/** The regulators that drive their outputs in it (D211). */
+	readonly giving?: ReadonlySet<string>;
 	/**
 	 * The nodes of the drivers whose levels reach a node that nothing drives:
 	 * those that hold it high and those that hold it low, through what
@@ -536,31 +541,33 @@ interface IDrive {
  * buttons are pressed. `pinStates` gives each pin of the chip by its name;
  * a chip that has no power drives nothing. `others` gives what the pins of
  * the clocks and the logic parts do, by the part's name and the pin's: a
- * pin that is not among them drives nothing.
+ * pin that is not among them drives nothing. `given` are the MOSFETs that
+ * conduct and `giving` the regulators that give, where the currents of the
+ * state say so: the levels follow the solve (D187, D211).
  */
-export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, given?: ReadonlySet<string>): IBaseHalfBoardCircuitState {
+export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, given?: ReadonlySet<string>, giving?: ReadonlySet<string>): IBaseHalfBoardCircuitState {
 	// The MOSFETs that conduct by the voltages of their gates, where the currents of the state say so (D187).
 	if (given) {
-		return solveWithSwitches(circuit, pinStates, pressed, given, others);
+		return solveWithSwitches(circuit, pinStates, pressed, given, others, giving);
 	}
 	// A MOSFET conducts while its gate reaches a high, which the levels it joins may change: the circuit is worked out
 	// again until the MOSFETs that conduct are those whose gates the levels hold high (docs/specs/world-running.md).
 	const mosfets = circuit.parts.filter(part => part.model.is === 'mosfet');
 	let conducting: ReadonlySet<string> = new Set();
-	let state = solveWithSwitches(circuit, pinStates, pressed, conducting, others);
+	let state = solveWithSwitches(circuit, pinStates, pressed, conducting, others, giving);
 	for (let round = 0; round <= mosfets.length && mosfets.length > 0; round++) {
 		const next = new Set(mosfets.filter(part => state.level(part.nodes.get('G') ?? baseHalfBoardLoneNode(part.name, 'G')) === 'high').map(part => part.name));
 		if (next.size === conducting.size && [...next].every(name => conducting.has(name))) {
 			break;
 		}
 		conducting = next;
-		state = solveWithSwitches(circuit, pinStates, pressed, conducting, others);
+		state = solveWithSwitches(circuit, pinStates, pressed, conducting, others, giving);
 	}
 	return state;
 }
 
-/** The circuit with these buttons pressed and these MOSFETs conducting. */
-function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, conducting: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>): IBaseHalfBoardCircuitState {
+/** The circuit with these buttons pressed, these MOSFETs conducting, and, where the currents say so, these regulators giving (D211). */
+function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMap<string, BaseHalfBoardPinState>, pressed: ReadonlySet<string>, conducting: ReadonlySet<string>, others?: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, solved?: ReadonlySet<string>): IBaseHalfBoardCircuitState {
 	const findings: IBaseHalfBoardCircuitFinding[] = [];
 
 	// A pressed button makes its two nodes one, and so does a closed contact of an encoder and a MOSFET that conducts.
@@ -623,9 +630,10 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 				through.set(a, [...through.get(a) ?? [], b]);
 				through.set(b, [...through.get(b) ?? [], a]);
 			}
-		} else if (model.is === 'diode') {
-			// A high from its anode reaches its cathode, and a low from its cathode its anode: nothing goes back.
-			const a = nodeOf(part, 'A'), k = nodeOf(part, 'K');
+		} else if (model.is === 'diode' || model.is === 'mosfet') {
+			// A high from its anode reaches its cathode, and a low from its cathode its anode: nothing goes back. A MOSFET's body diode
+			// is a diode from its source to its drain, on or off (D211).
+			const a = nodeOf(part, model.is === 'mosfet' ? 'S' : 'A'), k = nodeOf(part, model.is === 'mosfet' ? 'D' : 'K');
 			if (a !== k) {
 				highFrom.set(k, [...highFrom.get(k) ?? [], a]);
 				lowFrom.set(a, [...lowFrom.get(a) ?? [], k]);
@@ -703,7 +711,14 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 	// worked out. One regulator may feed another, or hold another's enable.
 	const regulators = circuit.parts.filter(part => part.model.is === 'regulator');
 	const giving = new Set<string>();
-	for (let changed = true; changed;) {
+	// Where the currents of the state say which regulators give, the levels follow them (D211).
+	for (const part of solved ? regulators : []) {
+		if (solved!.has(part.name)) {
+			giving.add(part.name);
+			drive(nodeOf(part, 'VOUT'), true, `${part.name}.VOUT`);
+		}
+	}
+	for (let changed = !solved; changed;) {
 		changed = false;
 		for (const part of regulators) {
 			if (giving.has(part.name)) {
@@ -764,7 +779,7 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 		reach(root(node), nodes);
 		return nodes;
 	};
-	return { level, conflicted, lit, findings, conducting, holding };
+	return { level, conflicted, lit, findings, conducting, giving, holding };
 }
 
 /**

@@ -66,7 +66,15 @@ command show; and D208: the RP2040, the first chip of a second family, run by
 BaseHalf's own code, an ARMv6-M core, its peripheral blocks, and the chip
 described as data, from its boot ROM through the flash on its QSPI pins to
 its firmware as the Arduino core writes it, with its supplies and its core
-regulator, its pins on its QFN of 56, and USB CDC as a serial port)
+regulator, its pins on its QFN of 56, and USB CDC as a serial port; and D211:
+the report tells the truth, after seven agents' trials: a freewheel's current
+is its diode's, held by its peak and its mean, a winding cut off goes on
+through what conducts, a MOSFET's avalanche among them with its energy, a
+supply's lead in the circuit and a power-up held to the supply's own figures
+and a USB-C sink's 10 µF, a regulator, a light, and a diode on the piece of
+their curve that what the capacitors and windings carry puts them on at every
+moment, a part's output measured from its own ground, and a part's power
+decided by the solve, which the levels follow)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -87,7 +95,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D204](../decisions.md#d204--a-capacitor-holds-its-charge-its-voltage-a-state-of-the-run-carried-exactly-between-the-runs-moments-new-2026-12-01),
 [D206](../decisions.md#d206--a-capacitor-and-a-winding-ring-together-a-windings-freewheel-follows-its-diodes-curve-and-a-pulse-is-held-to-its-parts-rating-new-2026-12-01),
 [D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01),
-[D208](../decisions.md#d208--the-rp2040-runs-its-real-firmware-in-a-boards-run-the-first-chip-of-a-second-family-built-as-basehalfs-own-code-an-armv6-m-core-peripheral-blocks-and-the-chip-described-new-2026-12-01)
+[D208](../decisions.md#d208--the-rp2040-runs-its-real-firmware-in-a-boards-run-the-first-chip-of-a-second-family-built-as-basehalfs-own-code-an-armv6-m-core-peripheral-blocks-and-the-chip-described-new-2026-12-01),
+[D211](../decisions.md#d211--the-circuits-report-tells-the-truth-a-freewheels-current-is-its-diodes-a-winding-cut-off-goes-somewhere-a-power-up-is-held-to-its-supply-a-parts-output-is-measured-from-its-own-ground-and-a-part-has-power-by-the-solve-new-2026-12-01)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -163,11 +172,11 @@ Meant, each with its own part of this specification first:
   library does ([the RP2040](#the-rp2040)).
 - What changes in time within a state of the circuit and what alternates,
   but a capacitor's charge and a winding's current, carried together
-  (D187, D204, D206), and a winding's current on its diodes' curve after
-  its way opens (D206): a light, a diode, or a regulator that a capacitor
-  or a winding carries onto another piece of its curve within a state, a
-  signal of a frequency, and brightness. They are a simulator's, a tool
-  the user's machine has, as the synthesizer is. The figures of parts
+  (D187, D204, D206), a winding's current on its diodes' curve after its
+  way opens (D206), and the pieces of lights, diodes, and regulators they
+  carry (D211): a signal of a frequency, and brightness. They are a
+  simulator's, a tool the user's machine has, as the synthesizer is. The
+  figures of parts
   away from 25 °C (the air of a run rates the heat a regulator takes and
   is what a body loses its heat to, and a thermistor follows its body,
   D185; no other figure follows a temperature), and the ratings of a part
@@ -429,6 +438,23 @@ not draw copper and takes no time for it.
   level: a high from its anode's net to its cathode's, and a low from its
   cathode's net to its anode's. So a supply behind a diode put in for
   reverse polarity reaches what the diode feeds, and nothing reaches back.
+- A MOSFET's body diode, from its source to its drain, carries a level as a
+  diode does (D211): a high from its source's net to its drain's, and a low
+  from its drain's net to its source's. So a MOSFET in a board's ground
+  return, its drain on the supply's 0 V and its source on the board's
+  ground, gives the board's ground a low before its gate turns it on, as its
+  body diode conducts on the desk.
+- **The levels follow the solve** (D211). Where the currents of a state are
+  worked out, a MOSFET joins its drain to its source in the levels where the
+  solve has it conducting, by its gate over its source (D187), and a
+  regulator drives its output where the solve has it giving, by its input
+  and its enable over its ground; the solve and the levels are one model of
+  the circuit, and a part's power is the solve's ([power over
+  time](#power-over-time)). Where the currents are not worked out, the
+  levels decide both as this section says. Before D211 a regulator gave in
+  the levels only while its input had a high and no low, so one behind a
+  diode whose rail a divider to the ground also reached gave nothing at
+  7.1 V, and a chip behind it had `no power` while the currents ran it.
 - An LED is on while its anode's net is high and its cathode's low, by
   whatever way the levels come. Where the
   [currents](#the-currents-of-a-run) are worked out, its current decides
@@ -534,10 +560,16 @@ closes the supply's way, a regulator whose enable rises. A chip whose power
 goes stops, and starts again from its reset when it comes back, as a chip on
 the desk does.
 
-- **When a microcontroller has power.** While its `VCC` reaches a high and
-  its `GND` a low, by the levels of the circuit; and where the currents of
-  the state are worked out, while its supply, its `VCC` over its `GND`, is
-  1.8 V or more as well: the least supply at which its data sheet runs any
+- **When a microcontroller has power.** Where the currents of the state are
+  worked out, by the solve alone (D211): while its `VCC` and its `GND` have
+  voltages, which a source reaches, and its supply, its `VCC` over its
+  `GND`, is 1.8 V or more; a state whose currents are not worked out, as one
+  of a `conflict`, is taken by its levels. Where the currents are not worked
+  out, while its `VCC` reaches a high and its `GND` a low, by the levels of
+  the circuit. Before D211 a chip had power where both held, and the levels
+  and the solve disagreed: a chip whose ground returns through a MOSFET that
+  the solve had conducting was `no power` by its levels. 1.8 V is the least
+  supply at which its data sheet runs any
   grade of it at any clock (A §29.3, Fig. 29-1: the ATmega328P from 1.8 V up
   to 4 MHz; T, the ATtiny85V from 1.8 V; M Figs 31-1 and 31-2, p. 357: the
   ATmega2560V from 1.8 V up to 2 MHz), which is also the lowest level of
@@ -638,10 +670,15 @@ the desk does.
   that has power on its far side and passes none on, and why: a regulator
   that gives nothing, with its input or its enable below what it needs; a
   diode put in backwards, or whose anode is not above its cathode; a switch
-  that is open; a supply that gives nothing, or less than the part runs
-  from, or whose resistance within leaves too little. It is said from the
-  moment the chip's supply was at its most, or from the levels at the start
-  where the board is not run. "U1 had no power at any moment of the run …
+  that is open; a MOSFET that does not conduct, its gate over its source
+  below its `volts` (D211); a supply that gives nothing, or less than the
+  part runs from, or whose resistance within leaves too little. The way to
+  its `GND` is sought as the way to its `VCC` is, back to a supply's pin at
+  0 V (D211). It is said from the moment the chip's supply was at its most,
+  or from the levels at the start where the board is not run, and in every
+  finding `no power` of a microcontroller: before D211 one whose pins
+  reached no level was told only that "a switch or a regulator's enable"
+  never gave it power, where a MOSFET in its ground's way had stopped it. "U1 had no power at any moment of the run …
   0 V" named no part before, and an agent bisected eight commands to find
   where the way stopped.
 - **What could give a part power** is sought with each button and contact
@@ -1238,9 +1275,15 @@ out, reads only what the request gives (D165).
   have it, and is never a pin at an unknown level. A pin whose digital input
   is on and whose net lies between its two levels is `unknown` where the
   firmware reads its port, as before: a real chip reads it by chance.
-- The reading is the voltage over the reference times 1024, as a whole
-  number from 0 to 1023: a voltage at or above the reference reads 1023.
-  A measurement takes the time the chip's own takes.
+- The reading is the voltage of the pin over the chip's own `GND`, over the
+  reference, times 1024, as a whole number from 0 to 1023: a voltage at or
+  above the reference reads 1023. A measurement takes the time the chip's
+  own takes. Every voltage a part gives or reads is over its own ground
+  pin, not the ground of the solve (D211): a chip's pin over its `GND`, a
+  regulator's output and its enable over its `GND`, a MOSFET's gate over
+  its source, and an analog sensor's output over its `GND`
+  ([an analog sensor](#an-analog-sensor)). A measured pin's `volts` in
+  `analog` is the voltage the chip read, over its `GND`.
 - A pin that is measured, was given no voltage, and has no voltage of
   the circuit reads 0. Nothing in
   the circuit is wrong then, so it is no finding and the run stays `ok`:
@@ -1301,13 +1344,20 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
     ([world physics, "Senses"](world-physics.md#senses)).
 - **In the circuit.** While its `VCC` and its `GND` have power, it draws its
   `amps`, and each output is the voltage its curve gives for what it reads,
-  over its `GND`, through its `ohms`; without power its outputs are open.
-  Its output stage is fed by its own supply (D197): what an output gives
-  its load comes in at its `VCC`, the output held below its `VCC` by its
-  supply less what its curve gives, which is what the curve gives over its
-  `GND` while its supply is what it is made for. An output held over its
-  `GND` alone gave its load a power that no supply gave, 0.39 mW into 10 kΩ
-  at 2 V.
+  over its own `GND`, through its `ohms`; where it gives its `supply`, that
+  voltage is in proportion to its `VCC` over its `GND` at each moment, as a
+  curve that is a share of its supply follows it; without power its outputs
+  are open. Its output stage is fed by its own supply (D197): a regulator of
+  the solve from its `VCC`, which holds a node of its own at that voltage
+  over its `GND` (D211) and gives its output through its `ohms`, so what an
+  output gives its load comes in at its `VCC`, it gives no more than its
+  `VCC`, and it gives nothing into an output that something holds above
+  what it gives. Before D211 its output was held below its `VCC` by its
+  supply less what its curve gives, and moved with every drop on its
+  supply's way: the sorter's GP2Y0A41SK0F, on a USB-C supply of 0.15 Ω,
+  read 37.3 mm for a box at 40 mm, and 37 mV less again while its servo
+  moved. Before D197 it was held over its `GND` alone, and gave its load a
+  power that no supply gave, 0.39 mW into 10 kΩ at 2 V.
   Its outputs carry a level weakly from its supply and its ground, as a
   potentiometer's wiper does. A pin of the chip measures them
   ([what the chip measures](#what-the-chip-measures)).
@@ -1816,13 +1866,23 @@ than its rating is a finding.
   the ends of its piece goes to the piece that holds that current, or is
   dark for a current below 0, and a dark light across which the circuit
   puts more than its first point's voltage goes to the piece that holds
-  that voltage. A regulator that holds its output goes into dropout where
+  that voltage. A current within a microampere of none is none, for
+  whether a light is dark or on its first piece (D211): the conductance of
+  a billionth that eases a way leaves a winding's current and that of a
+  diode in a row with it some nanoamperes apart, and a diode that a supply's
+  lead holds at no current as the power comes on is on its first piece. A
+  regulator that holds its output goes into dropout where
   its input less what it drops at its current is below its output; in
   dropout it holds its output again where the output would be above it,
   and gives nothing where its input is not above its ground or its current
   would run back from its output; one that gives nothing gives again once
   its input is above its ground, but not into an output that something
-  holds at its input or above. A
+  holds at its input less what it drops at no current or above, where its
+  current in dropout would run back (D211): an L7805 that drops 1.4 V at no
+  current gives nothing while a capacitor holds its output at 0 V and its
+  input is below 1.4 V. Before D211 it gave from any input above its ground,
+  so the two rules sent it back and forth while its input rose through its
+  drop, and a power-up whose pieces follow its capacitors stopped there. A
   piece's line, drawn on beyond its ends, lies above the curve, since the
   pieces grow less steep as the current grows; so a guess that is wrong
   gives a light less current than its answer, and the guesses of one light
@@ -1891,13 +1951,55 @@ own data sheets'. The documents, by the letters the places below use:
 | R | Raspberry Pi Ltd, RP2040 Datasheet, release 13, build date 19/11/2026, build version 4c5ccacb2c2f, read on 2026-12-01 (D208); its pages are those it prints |
 
 - `supply`: each pin is held at its `volts` from the ground. `ohms` is its
-  inside resistance, in series with each pin above 0 V: 0 unless given.
-  `amps` is the most it gives, its pins above 0 V together. `capacity` is
-  what a battery holds, in milliampere-hours. Its current is what its pins
-  above 0 V give together. With `cc`, its pins above 0 V give nothing
-  while neither CC pin has its Rd ([a USB-C sink](#a-usb-c-sink)).
-  A number of `volts` may be an expression over the file's parameters, so
-  that `set` runs the board at another voltage of its battery.
+  inside resistance, with its lead's, in series with each pin above 0 V: 0
+  unless given. `amps` is the most it gives for good, its pins above 0 V
+  together. `capacity` is what a battery holds, in milliampere-hours. Its
+  current is what its pins above 0 V give together. With `cc`, its pins
+  above 0 V give nothing while neither CC pin has its Rd ([a USB-C
+  sink](#a-usb-c-sink)). A number of `volts` may be an expression over the
+  file's parameters, so that `set` runs the board at another voltage of its
+  battery.
+  - **Its lead** (D211). `henries` is the inductance of what joins its
+    source to the board, a cable or a battery's wires, a winding in each
+    pin's row with its `ohms` ([a winding](#a-winding)). Where the supply
+    gives its `ohms` and not its `henries`, 1 µH, the least of the lumped
+    inductance of a lead of 3 to 10 feet and an adapter's filter, 1 to
+    10 µH, that Linear Technology's Application Note 88 draws (Goran Perica,
+    March 2001, Figure 1, p. 1), and the input inductance its measurements
+    take; 0 is a source with no lead. A supply that gives no `ohms` has no
+    lead unless it gives its `henries`: AN88's lumped resistance, of the
+    capacitor, the lead, and its filter, is what damps the ringing, and a
+    typical lead with none would ring with the board's capacitors without
+    end, which no lead does, so such a supply charges a capacitor across it
+    at once, as before D211. The lead is carried in a state where a
+    capacitor shares its way, so that the capacitors across a supply charge
+    through it as an LC at its power-up and ring at a load's step, as AN88
+    measures them (a 10 µF ceramic capacitor and 1 µH ring a 24 V step to
+    57.2 V, p. 2); where no capacitor shares its way, its current is at rest
+    at once, as the parts' own capacitance, which the run does not model,
+    holds a rail through a lead's nanoseconds. A capacitor that a source
+    holds whatever the lead does, as one on a regulator's output, is held,
+    though its current passes the lead. Its current through the lead is no
+    part of what lasts: it passes with the capacitors' charge. Where it is
+    carried, the report's `figures` says its typical `henries` as assumed,
+    and, for one that gives its `henries` and no `ohms`, its `ohms` as none
+    of its own or of its lead, which gives its peaks and its ringing at
+    their most, without end.
+  - **Its peak** (D211). Its current is taken at the run's moments, and
+    between them where its lead turns it: where the voltage across the
+    lead's inductance is 0, sought as a crossing is. A supply of several
+    pins above 0 V has a lead in each pin's row, and its current is theirs
+    together: its turns are where the sum of each lead's voltage over its
+    henries is 0, and its peak and its width are of the sum. Where its most is such
+    a pulse, the report says so beside it, with its width above half of it:
+    "Its most is a pulse as the board's capacitors charge through its lead:
+    9.62 A at 0.000004 s, above half of it for 6.2 µs." Its `amps` is held to
+    what lasts, as before; `pulse` is the most current it gives in a pulse,
+    with `pulseSeconds` the width that is given for, its own figures, as a
+    USB port's or an adapter's limit of current: a peak above `pulse` is
+    `over rating`, and a current above its `amps` for longer than
+    `pulseSeconds` is said beside it ([a pulse](#a-pulse)). A supply that
+    gives none is held to no peak, and `figures` says so.
 - `regulator`: `VOUT` is held at `volts` above `GND` while `VIN` less what
   it drops at its current is at least `volts` above `GND`. What it drops is
   a line of its current (D196): `dropoutLeast` at no current, rising to
@@ -2206,7 +2308,12 @@ Where the currents of a state are worked out, a light is lit while it
 carries **1 mA** or more, whatever its levels say; in a state that is not
 worked out, and in a run whose currents are not worked out at all, its
 levels decide ([the circuit](#the-circuit)). `lights` in the report, the
-runner's lights, and the lights the board view draws follow this.
+runner's lights, and the lights the board view draws follow this. Within a
+state whose capacitors or windings move a light's current, it is lit by its
+current at each moment, and the moment its current crosses 1 mA either way
+is a moment of the run's own (D211): a light fed by a capacitor whose way to
+the supply a key opens fades and goes dark when its current falls below
+1 mA, where before D211 it was dark from the key's release, its state's rest.
 
 - **Why 1 mA.** Data sheets give a small light's brightness at 20 mA, and
   at currents of this size its brightness is about in proportion to its
@@ -2293,6 +2400,15 @@ point, and nothing backward.
   the law's at 1, 1.5, 2, 3, 4, 5, and 7 of each decade from a millionth of
   `amps` to `amps`, and before them the point at no current, as a light's
   are; beyond `amps` the line of the last piece goes on.
+- **Never below 0 V** (D211). A diode carries nothing at 0 V or below: the
+  law, the 1N4001's shape, reaches 0 V some decades below the rated current
+  of a diode of a low `volts`, as a Schottky's (the SS34's 0.5 V at 3 A is
+  −0.01 V at 3 µA), so its points at 0 V or below are left out, and the
+  point at no current is at 0 V where the line of its first piece would
+  reach it below. Before D211 the SS34's curve began at −0.02 V, the diode
+  conducted with nothing across it, and the solve of a board whose rail
+  behind it floated with the switch before it open did not come to rest:
+  `unsettled` at the diode and the regulator it fed.
 - **Where it is from.** N's Fig. 2 (p. 3), the typical forward
   characteristics of the 1N4001 to 1N4007 at 25 °C, read from its picture to
   some 0.02 V: 0.70 V at 10 mA, 0.78 V at 0.1 A, and 0.93 V at 1 A, which the
@@ -2321,9 +2437,12 @@ point, and nothing backward.
   carries nothing at rest: its work is the moment after the motor's way
   opens, when the winding's current flows on through it, along its curve,
   and falls to nothing ([a winding's freewheel](#a-windings-freewheel),
-  D195, D206). The spike it saves the driver from is the voltage a winding
-  whose way opens would make with nothing to carry its current, which the
-  run does not reach: such a winding's current ends at once.
+  D195, D206). That current is the diode's (D211): its peak at each
+  turn-off is held to its `surge`, and its mean over each second of the run
+  to its `amps`, its average forward current. Without it, the winding's
+  current goes on through what else conducts on its way, a MOSFET's
+  avalanche that takes the winding's energy at each turn-off among them,
+  or, with nothing, ends at once and is `over rating` at the winding.
 
 ### A capacitor
 
@@ -2433,10 +2552,10 @@ so its voltage cannot step.
   [power in is power out](#power-in-is-power-out), as what it stores, its
   voltage times its current, the rate of ½CV².
 - **Limits.**
-  - The pieces of lights, diodes, and regulators within a state are those
-    at rest: a capacitor that carries a regulator's input below its dropout,
-    or a light across its knee, within a state, is not followed onto the
-    other piece.
+  - The pieces of lights, diodes, and regulators within a state follow what
+    the capacitors carry ([capacitors and windings in one
+    state](#capacitors-and-windings-in-one-state), D211); before D211 they
+    were those at rest.
   - A pin's own capacitance and a part's are no capacitors. Logic, a
     bridge's and a driver's inputs read their nets by the levels, and a
     MOSFET conducts by its gate's voltage at rest, not as a capacitor
@@ -2535,7 +2654,16 @@ windings are carried together, as one linear system with one exponential
   current of one changes another's voltage or the voltage of one another's
   current, are carried together by the exponential of their matrix, by
   scaling and squaring (D204), kept for each span a wave repeats; one alone
-  has its own closed form. A group whose *H* has no inverse takes a series
+  has its own closed form. A group whose modes can be worked out is
+  carried by them (D211): e^(*A*·*t*) is *V*·e^(Λ·*t*)·*V*⁻¹, *V* the
+  eigenvector of each mode, the same closed form at the cost of a product
+  instead of a power series and squarings. Its modes are taken where *A*·*V*
+  is *V*·Λ within 1e-11 of the size of *A*, *V*⁻¹·*V* is the identity within
+  1e-9, and the condition of *V*, the largest sum of the sizes of a row's
+  entries of *V* times that of *V*⁻¹, is at most a million, so what they
+  lose to rounding is below a ten-billionth of how far the group stood; a
+  group whose modes repeat, whose vectors are then nearly one, is carried
+  by the exponential. A group whose *H* has no inverse takes a series
   resistance of a billionth of its largest impedance in each capacitor, as
   D204's way does, and a winding held by others in a row with it, two
   windings without resistance in a row with nothing between, has no
@@ -2589,9 +2717,68 @@ windings are carried together, as one linear system with one exponential
   stood at its rest, and an LC could not ring. Within a state the two are
   one linear system with constant sources, so its exact answer is one
   exponential, as D204's was for capacitors alone.
+- **Pieces follow what the members carry** (D211). The system is linear on
+  the pieces of its lights, diodes, and regulators, and a piece holds only
+  between its ends: a light's or a diode's current between the two currents
+  of its piece, or what is across it below its first point's voltage while
+  it is dark; a regulator's input less what it drops at its current at
+  least what it holds while it holds it, its output at most that, its input
+  above its ground, and its current not running back while it is in
+  dropout, and while it gives nothing its input not above its ground, or
+  its output held at its input less what it drops at no current or above
+  while its input is below what it holds, each with its enable. Each end is a sum of the state's voltages and currents,
+  which the run seeks as it seeks a reading's crossing, and makes a moment
+  of its own past it. From there the state goes on on the pieces that what
+  the members hold then gives, found as the solve finds its guesses from
+  the pieces it was on: a **phase** of the state, the same circuit on those
+  pieces, with its own rest, the rest its members go toward while its pieces
+  are those, and its own way, *H*, worked out once for each. As a state
+  begins, its pieces are those that what the members hold gives, before a
+  capacitor that sources hold takes their voltage. So a regulator whose
+  input a capacitor carries up from 0 as the power comes on gives nothing at
+  first, then drops its line from its input, and holds its output from the
+  moment its input less what it drops reaches it: its output is never above
+  its input less its dropout, and its heat, its input less its output times
+  its current and its input times its own current, never below 0. Before
+  D211 it held its output from the first instant, with its input at 0, and
+  the trial's AP2112K showed −0.0619 W at 0 s.
+  - What lasts is the state's own rest: a rating of what a part takes for
+    good is held to it in a phase, which the members only pass through.
+  - A search for an end is spared where it cannot be reached (D211): the
+    energy a group holds above its rest, half its farads and henries times
+    the squares of how far each member is from rest, only falls in a
+    circuit of resistances, so it bounds how far any sum of the group can
+    stand from its rest, by the inequality of Cauchy and Schwarz; a member
+    alone only goes toward its rest. A group with modes, none of which
+    grows, is bounded by them as tightly as it can move: the sum less its
+    rest is the real part of the sum of each mode's part, c·e^(λ·t), so it
+    is never farther from its rest than the sum of their sizes, each by its
+    decay to then, a thousandth more for rounding. The smaller of the two
+    bounds holds. Where a sum's rest lies on its side of its end farther
+    than the bound, it is not sought, and a search ends at the first time
+    it reaches from which the bound shows it cannot reach its end any more.
+    A group whose energy may grow and whose modes cannot be worked out is
+    always sought. The same bounds spare a reading's search, and a supply's
+    lead's turns where its current cannot pass its most so far.
+  - Why the modes: a supply's lead joins the bulk capacitor on its rail and
+    a motor's winding in one group of three, which rings. The energy bound
+    let no search on it be spared, since the motor's winding holds most of
+    the energy, which it may give to no other member in fact; each search
+    then took an exponential of the group's matrix at each of its times.
+    The trial's waterer enters some 7,000 states a second, each with its
+    searches: its 10 s had not ended after five minutes, when the run was
+    stopped, and takes 3.33 s with the modes, against 2.92 s before D211.
+  - A light is lit by its current at each moment (above).
 - **Limits.**
-  - The pieces of lights, diodes, and regulators are those at rest within a
-    state, as for a capacitor alone.
+  - A phase's pieces are found at the run's moments and at the ends the
+    run seeks; an end crossed and crossed back between two moments faster
+    than its search's steps is not seen, as a reading's is not.
+  - A regulator's own limit of its current is not followed (D211): at a
+    power-up the capacitors on its output charge through its dropout line at
+    once, the trial's AP2112K at 5.08 A for microseconds where its own limit
+    holds it lower, and a `note` beside it says its most was such a moment.
+    It would be a fourth piece of its solve, a current from its input to its
+    output at its limit, with its own ends.
   - A motor's back EMF holds through a span: the coupling of its speed and
     its current within a millisecond is followed at the run's moments, not
     within them.
@@ -2602,30 +2789,86 @@ windings are carried together, as one linear system with one exponential
 ### A winding's freewheel
 
 When the way of a winding opens, as when a bridge lets go of a motor or a
-MOSFET in a row with it turns off, its current goes on through the diodes
-its way meets: a diode across it, its cathode on the side that was driven
-high, or a bridge's diodes, from the ground to one output and from the
-other output into `VM` (running a world,
-["A motor driver"](world-running.md#a-motor-driver), D195). They hold it
-against the current along their curve, and its current falls to 0, where
-they carry nothing back (D206).
+MOSFET in a row with it turns off, its current goes on through what conducts
+on its way, and falls to 0 (D206, D211). Its current leaves the winding at the
+end it flows out of and comes back in at the other; an end that a source
+holds (a supply's rail, a pin that drives, a bridge's output that drives)
+takes it and gives it back as the circuit does, and an end that nothing holds
+passes it only through a part that carries it from there to a node a source
+holds:
 
-- **The way.** The winding's resistance, its turning, and the diodes on its
-  way, each by its curve: a diode part by its own ([a diode](#a-diode)), and
-  a bridge's two by the same law from its `diodeVolts` at its `diodeAmps`,
-  1 A unless given, with its `VM` between them. Where both are there, the
-  way of the lower voltage at the current it carries as the state begins
-  takes it for the state.
-- **Exactly.** On each piece of the curves the diodes are a voltage *v*₀
-  and a resistance *r*, so L·di/dt = −(*R* + *r*)·*i* − (*v*₀ + *E*), *E* the
+- **A diode**, from its anode on that end to its cathode, by its own curve
+  ([a diode](#a-diode)): a diode across the winding, its cathode on the side
+  that was driven high, carries it round the winding.
+- **A bridge's diodes**, from an open output into `VM` and from the ground
+  into the other open output (running a world,
+  ["A motor driver"](world-running.md#a-motor-driver), D195), each by the
+  diode's law through the bridge's `diodeVolts` at its `diodeAmps`.
+- **A MOSFET** (D211), from its source to its drain through its body diode,
+  by its `diodeVolts` at its `diodeAmps`; and from its drain to its source in
+  avalanche, its drain at its breakdown voltage, `drainVolts`, over its
+  source, as a low-side switch's drain when it turns off with no diode
+  across the winding (running a world, ["A
+  MOSFET"](world-running.md#a-mosfet)).
+- **A pin's clamp** (D211): a pin of the microcontroller that drives
+  nothing, an input or a chip without power, carries it out to the chip's
+  supply and in from its ground through the diodes that clamp every pin,
+  by the run's typical diode's law (0.93 V at 1 A, [a diode](#a-diode)),
+  said as assumed: the chip's data sheet gives no curve of them.
+
+- **The way.** The winding's resistance, its turning, what the circuit at
+  rest holds between the two nodes the way closes at (a supply's voltage, as
+  a bridge's `VM`, or none round a diode across it), and the parts on its
+  way, each by its curve: a voltage and a resistance on each piece, and an
+  avalanche a voltage alone. Where several ways are there, the way of the
+  lowest voltage at the current it carries as the state begins takes it for
+  the state: a diode across a motor before the MOSFET's avalanche.
+- **Exactly.** On each piece of the curves the way is a voltage *v*₀ and a
+  resistance *r*, so L·di/dt = −(*R* + *r*)·*i* − (*v*₀ + *E*), *E* the
   turning against the current: an exponential, toward −(*v*₀ + *E*)/(*R* +
   *r*) by L/(*R* + *r*), worked out to the current at the end of its piece,
   the next piece from there, down to 0, where it stops. What it carries, its
   charge, is the sum of each piece's.
+- **Whose current it is** (D211). At each moment of the run's own, the
+  winding's current on its way is the current of each part it passes: a
+  diode's, a MOSFET's (its drain's), a bridge's outputs', and a pin's. So
+  its peak, the winding's current as its way opens, is held to each part's
+  figure of a pulse ([a pulse](#a-pulse)), and a diode's mean over each
+  second to its `amps`. Before D211 a flyback diode carried nothing in the
+  report: the waterer's B5819W read 0 A while it carried its pump's 0.258 A
+  at each turn-off of a wave of 31 kHz.
+- **A MOSFET's avalanche** (D211). The energy it takes at each turn-off is
+  its breakdown voltage times the charge the winding carries through it,
+  worked out exactly as the charge is: ½LI² from the winding, and what the
+  supply gives meanwhile, ½LI²·*V*/(*V* − *V*s) for a winding without
+  resistance on a supply *V*s. An avalanche lasts from the turn-off until
+  the winding's current is 0 or goes another way, as when the MOSFET turns
+  on again before it is 0: the energy is counted over each span of the
+  states it passes as the winding carries it, once, and an avalanche that a
+  change elsewhere on the board splits into states is one. It is held to
+  the MOSFET's `avalanche`, its single pulse avalanche energy, where it
+  gives one, as the avalanche ends: above it is `over rating`. A MOSFET that gives none is `over rating` at its first avalanche,
+  since its data sheet rates no avalanche and its drain passes its absolute
+  maximum: "Q1 takes the energy of J3's winding in avalanche at 0.1 s: 0.15 mJ
+  at its 30 V from 0.26 A, with no avalanche energy of its own to hold it,
+  and its drain passes its absolute maximum. A diode across J3, its cathode
+  on the supply's side, carries the current on instead." Its avalanches go
+  into its heat at the rate of the wave that drives it, with its switching
+  ([a MOSFET's heat](#a-mosfets-heat)). The report says it beside the
+  MOSFET: the most energy of an avalanche, and when.
+- **Where nothing carries it** (D211), as a switch's contacts that open the
+  way of a coil with no diode across it, its current ends at once, which no
+  winding's can: the winding is `over rating` the first time, with its
+  current, its energy, ½LI², and the fix: "J3's way opens at 0.2 s while it
+  carries 0.26 A, and nothing on its way carries the current on: its 0.14 mJ
+  goes into the gap that opened its way, which arcs, or a part on its way
+  that breaks down. A diode across J3, its cathode on the supply's side,
+  carries it on." A current of a microampere or less is none.
 - **Where it goes.** Through a bridge's diodes it is given back to the
-  supply of `VM`'s rail, against the supply's own current; through a diode
-  across the motor it goes round the motor. It is the winding's own, and of
-  no part of the state's solve.
+  supply of `VM`'s rail, against the supply's own current; through an
+  avalanche or a clamp whose way closes through a supply's rail, the supply
+  gives it; through a diode across the motor it goes round the motor. It is
+  the winding's own, and of no part of the state's solve.
 - **Before D206** the diodes were one voltage at any current: a diode
   across a motor the voltage of the first point of its curve with a
   current, 0.42 V for a 1N4001, where it drops 0.93 V at 1 A; a bridge's two
@@ -2634,9 +2877,13 @@ they carry nothing back (D206).
   one drop ended the current at 1.356 ms, 26% after the curve's 1.074 ms;
   the trial's conveyor, coasting on its bridge's diodes between pulses of
   976 Hz, carries 1.8 mA more into each pulse, and its most is 0.789 A
-  where it was 0.787 A.
+  where it was 0.787 A. Before D211 a winding whose way opened with no
+  diode and no bridge across it ended its current at once, with no finding.
 - **Limits.** A capacitor on its way is not followed in it (above); the
-  turning holds for the span, as a winding's does in a state.
+  turning holds for the span, as a winding's does in a state; the voltages
+  its way closes at are those the circuit holds at rest, not what the
+  winding's current does to them; a part's clamp is a microcontroller's,
+  not logic's or a part's on a bus.
 
 ### A MOSFET's heat
 
@@ -2829,7 +3076,19 @@ rating, and ends with the plain fix where there is one.
   125 °C at most inside." The fix is a regulator made for more, less on
   its output, a lower input, a package that takes the heat (the smallest
   of the table that does, in that air), or a regulator that switches.
-- A supply above its `amps`.
+- A supply above its `amps`. Where a winding's current makes half of it or
+  more and has risen toward what its way gives it at rest through a pulse
+  longer than its time constant, its inductance over the resistance of its
+  way, the message says so, and that a wave whose pulses are short beside
+  that time carries their mean (D211): "J1 gives 512 mA, above its most
+  current of 500 mA. 487 mA of it is J3's winding, whose current rose toward
+  the 597 mA its way gives it at rest through this pulse of 1.02 ms, longer
+  than its time constant of 0.5 ms, …: it follows each pulse of the wave that
+  drives it, rather than their mean. A wave whose pulses are short beside
+  0.5 ms, as one of 20 kHz or more, carries their mean, which a duty that
+  rises slowly keeps low; or a supply that gives more." Before D211 it said
+  only that a supply that gives more keeps it in its rating, for a soft start
+  of 488 Hz whose winding followed each pulse to near its stall.
 - A heater that turns more into heat than its rating, as a resistor above
   its `watts` is ([running a world, "Heat"](world-running.md#what-is-found)).
 - A regulator whose input is above its own `inputVolts` over its `GND`:
@@ -2897,6 +3156,9 @@ may give the most current it takes in a pulse:
 | `diode` | its non-repetitive peak forward surge current, and the width of the pulse it is given for | `surge`, `surgeSeconds` | its data sheet: the 1N4001's 30 A for a single half sine of 8.3 ms (N p. 2) |
 | `mosfet` | its pulsed drain current, and the width of the pulse it is given for where its data sheet gives one | `pulse`, `pulseSeconds` | its data sheet: the AO3400A's 30 A, a width limited by its junction's temperature (Alpha and Omega's AO3400A, Rev. 3.1, July 2023, p. 1 and note C, p. 2) |
 | `capacitor` | its ripple current, in amperes rms | `ripple` | its data sheet, at the frequency it gives it for |
+| `diode` (D211) | its mean forward current over each second of the run, against its average rectified forward current | `amps` | its data sheet: the 1N4001's 1.0 A (N p. 2) |
+| `supply` (D211) | the most current it gives in a pulse, and the width it is given for | `pulse`, `pulseSeconds` | its maker's: a USB port's or an adapter's limit of current |
+| `mosfet` (D211) | the energy it takes in one avalanche, in joules | `avalanche` | its data sheet's single pulse avalanche energy, EAS: the IRLZ44N's 210 mJ (International Rectifier PD-94831, p. 1); the AO3400A gives none |
 
 - **The peaks.** At each moment of the run's own, a part's current with
   what the capacitors and the windings carry then, as its most in the
@@ -2935,11 +3197,18 @@ may give the most current it takes in a pulse:
   pulse is not held: give its surge current, \"surge\", with the width it is
   given for, \"surgeSeconds\""`. A typical figure of a kind is no part's
   own, and no pulse is held to it (D196).
+- **A diode's mean** (D211) is what heats it for good, by its average
+  forward current, as its data sheet rates it over a period of a wave of
+  the mains. The run holds the mean of its current over each second of the
+  run, from the start, to its `amps`, worked out exactly from what it
+  carries in each state and on each winding's freewheel, as a capacitor's
+  ripple is: "D1 carries 0.31 A on average over the second from 3 s, above
+  its rated 0.3 A. A diode made for more, or less current through it, keeps
+  it in its rating." What lasts is held to its `amps` too, as before.
 - **Not held:** the peak of a part between two of the run's moments; a
-  pulse's energy against the curve of a part's surge against its width; a
-  winding's freewheel current in its diode; and the peaks of the copper, a
-  resistor's heat, a regulator, a supply, a light, and a bridge, which are
-  held to what lasts as before.
+  pulse's energy against the curve of a part's surge against its width;
+  and the peaks of the copper, a resistor's heat, a regulator, a light, and
+  a bridge, which are held to what lasts as before.
 
 ### What is too little
 
@@ -3082,8 +3351,27 @@ the way round it is put in.
   pull-down` gives it with the resistors on its way and the range: "J1.CC1
   has 10 kilohms to the ground through R1, outside the 4.08 kilohms to
   6.12 kilohms of a sink's Rd".
+- **The capacitance on its VBUS** (D211). A sink may show 10 µF on VBUS at
+  its connector and no more: Texas Instruments' TUSB422 gives a sink's
+  external bulk capacitance on VBUS at its connector as 1 to 10 µF, and to
+  100 µF only after a negotiation of USB Power Delivery, which the run's
+  sinks do not make (SLLSEW6C, section 6.5, p. 6, C(SNK) and C(SNKPD)). A
+  source takes more for a short and cuts VBUS, or its limit of current
+  trips at the inrush, which is a rule of the port and not of a part: so a
+  supply with `cc` is held to it, by the capacitors between a net its VBUS
+  reaches and one its ground reaches, each through resistors and inductors
+  alone, added. Above 10 µF is `over rating` at the supply's VBUS before
+  the run: "J1 is a USB-C sink with 470 µF on its VBUS at its connector
+  (C9), above the 10 µF a sink may show there: a source may take it for a
+  short and cut VBUS, or its current limit trips at the inrush. Less
+  capacitance on VBUS, or a load switch with a slow start between VBUS and
+  the larger capacitors, keeps it within it." A capacitor behind a
+  regulator, a switch, or a diode is not on VBUS at the connector. A
+  supply without `cc`, as a receptacle of USB 2.0, is held to none: the
+  run does not know it is a port of USB.
 - Not modelled: the current a source offers on CC, D+ and D−, a board that
-  is itself the source, and a cable whose plug is on the board.
+  is itself the source, a cable whose plug is on the board, and a
+  negotiation of USB Power Delivery.
 
 ### Power in is power out
 
@@ -3147,6 +3435,14 @@ run as there:
   `dropout` at its `amps`, and what it gives), a regulator that its enable
   holds off, each with the time it was first so. A light that its levels light and that carries less than
   1 mA is the finding `dim`, and no note.
+- A regulator whose most is above its rated `amps` only at a moment, as
+  the capacitors on its output charge through it at a power-up, says so,
+  since the run does not follow its own limit of its current (D211): "It
+  gave 1.75 A at 0.000011 s, above the 1.5 A it gives for good: what it
+  gives at a moment, as the capacitors on its output charge through it, is
+  held to no rating, and the run does not follow its own limit of its
+  current, which holds it lower in the part." One found above its rating
+  for good is `over rating`, and has no such note.
 - A number is given to three figures, and a time to a millionth of a
   second.
 - A run whose currents are not worked out, as for a resistor without a
@@ -3158,16 +3454,22 @@ run as there:
 - A measured pin in `analog` that read the circuit's voltage has that
   voltage as `volts`, of the last time it was measured.
 - `notModelled` of a run whose currents are worked out is: "What changes
-  within a state beside the charges of capacitors and the currents of
-  windings (a light, a diode, or a regulator that they carry onto another
-  piece of its curve keeps the piece it has at rest), signals that
-  alternate, the figures of parts away from 25 °C, the timing of parts
-  other than the microcontroller, and whether the copper joins the nets."
+  within a state beside the charges of capacitors, the currents of
+  windings, and the pieces of lights, diodes, and regulators they carry,
+  signals that alternate, a regulator's own limit of its current, the
+  figures of parts away from 25 °C, the timing of parts other than the
+  microcontroller, and whether the copper joins the nets." (D211)
   The air of the run rates the heat a regulator takes, and changes no
   figure (D173).
 - `figures` says beside a diode, a MOSFET, and a capacitor that gives no
   figure of a pulse that its pulse is not held ([a pulse](#a-pulse)), and
   beside an inductor that gives no `amps` that its current is not held.
+- A diode that carried a winding's current on its freewheel (D211) has
+  `mean` beside its most: the most of its mean current over a second of the
+  run, and the second it was in, `{ "amps": 0.104, "from": 73 }`. A MOSFET
+  that took a winding's energy in avalanche has a `note` with the most
+  energy of an avalanche and when, and the `figures` of its `drainVolts`
+  where it gives none.
 
 **How long a battery lasts.** `hours` is the capacity over the average of
 this run, as if the board did what it did in the run for as long as the
@@ -4052,6 +4354,11 @@ A row not yet kept is the next round's work, before any new part model
 | A diode's curve | a diode forward, and nothing back | 5 V through a 1N4001's curve and 100 ohms, worked by hand, within 0.01 V | `basehalfBoardPowerOverTime.test.ts` (a diode drops its forward voltage on its curve) | kept |
 | Power in is power out and the losses | each state at rest, and with its capacitors and windings at any moment within it | what the supplies give against what every part delivers and loses, each part by all its elements, and what each capacitor and each winding stores, the rate of ½CV² and of ½LI², to a millionth; no part but a supply gives | `basehalfBoardPowerBalance.test.ts` (a supply with its own resistance, a regulator, a chip, a light, a bridge and a turning motor, a MOSFET and its load, a pressed button, a potentiometer, and a sensor and its load): measured within 3e-9 of the supply's 4.18 W, as the solve works a voltage out to a thousand-millionth of a volt; `basehalfBoardCapacitor.test.ts` (a capacitor charging through a resistor at τ, within 1e-9 of the supply's 0.92 mW, its stored power the rate of ½CV² within 1 nW); `basehalfBoardRinging.test.ts` (a series RLC as it rings, within 1e-9 of the supply's power, its winding's stored power the rate of ½LI² within 1 nW) | kept: a sensor's output, held over its ground alone, gave power from nothing, and is fed by its own supply (D197) |
 | A body's energy balance and Newton's cooling | a body's one temperature, heated and losing to the air | T(t) = T∞ + (T0 − T∞) e^(−tG/C) at each sample, to a hundredth of a degree; the energy a heater gives is its power times its time on | `basehalfBoardHeat.test.ts` (a body heated from the air follows its closed form) | kept |
+| A part on the piece its input puts it on | a light's, a diode's, and a regulator's piece within a state, followed at the ends the capacitors and windings carry it past (D211) | a regulator of 3.3 V and 0.4167 ohms of dropout behind 1 ohm and 10 µF, with 1 µF and 330 ohms on its output, at its power-up: its input and its output within 20 µV of a fine step of Runge and Kutta of the same law at each microsecond to 60 µs, its output never above its input nor 3.3 V, its heat never below 0; a red light behind 1 kilohm fed by 100 µF that a key lets go: lit from where its current reaches 1 mA within 0.5 µs of the closed form, and dark within 0.1 ms of a fine step | `basehalfBoardPieces.test.ts` | kept: an end crossed and crossed back between the steps of its search is not seen |
+| An inductive switch's avalanche | a winding whose way opens at a MOSFET's drain with no diode across it (D211) | 1 mH and 0.5 ohms from 5 V, cut off at 3.85 A: the MOSFET's energy 30 V times the charge of L di/dt = −(0.5 i + 30 − 5) to 0, as the report gives it to three figures, between ½LI² and ½LI²·30/25 | `basehalfBoardCutOff.test.ts` | kept |
+| A freewheel's current in its diode | a winding's current on a diode across it at each turn-off, its peak and its mean over each second (D211) | a held motor of 6 ohms and 3 mH, closed 0.5 ms of each 2.5 ms: the diode's peak the winding's 6/6.1 (1 − e^(−0.5 ms / L/R)) at the turn-off, and its mean 400 times the charge on the diode's pieces by hand, to three figures | `basehalfBoardCutOff.test.ts` | kept |
+| A power-up through a supply's lead | a supply's lead carried with the capacitors it charges (D211) | 5 V through 0.2 ohm and 1 µH into 10 µF: the supply's peak V/(ωL)·e^(−αt)·sin ωt at atan(ω/α)/ω, 10.4 A at 4 µs, and its width above half of it, as the closed form gives them to three figures | `basehalfBoardPowerUp.test.ts` | kept: the lead's resistance is the supply's `ohms` |
+| An output measured from its own ground | an analog sensor's output over its `GND`, and a chip's reading over its `GND` (D211) | a GP2Y0A41SK0F at 40 mm read 928 against 3 V with a load of 0.25 A on and off its supply of 0.15 ohm, and an ADXL335 at 0 g half its supply, 512, as by hand | `basehalfBoardOwnGround.test.ts` | kept |
 
 ## Limits
 
@@ -4085,6 +4392,20 @@ A row not yet kept is the next round's work, before any new part model
   net that an LC rings on pays that at each change of the circuit.
   Its limits are those of [capacitors and windings in one
   state](#capacitors-and-windings-in-one-state).
+- The pieces of lights, diodes, and regulators follow what a state's
+  members carry, a supply's lead joins the group of its rail, and a group
+  goes by its modes (D211): each end of a piece that the members move is
+  sought as a crossing, spared where the modes show it cannot be reached,
+  and a group is carried by a product where it took an exponential of its
+  matrix. Measured on 2026-12-01 in Node 24 while other worktrees kept the
+  machine busy, each the median of three runs of three, alternating with
+  the trials' engine: the trial's conveyor, 3 s with START at 0.5 s,
+  0.80 s against 0.73 s; with its three capacitors on a battery of 0.1 Ω, whose
+  lead now rings with them, 0.93 s against 0.83 s; the printer, 5 s idle,
+  1.25 s against 1.21 s; and the trial's waterer, 10 s, whose pump's lead, bulk
+  capacitor, and motor are one ringing group through some 7,000 states a
+  second, 3.33 s against 2.92 s. Without the modes the waterer's 10 s had not
+  ended after five minutes.
 - In the board view, a board whose clocks ask more of the machine than
   it gives runs slower than real time, every edge of it, and reads as
   two seconds behind for as long as it runs: a counter of four bits keeps
@@ -4945,6 +5266,60 @@ A row not yet kept is the next round's work, before any new part model
     same counts. Read in mode 0, the part takes nothing and sends nothing
     back, the firmware reads 0, and the board has `wrong mode`, whose
     message names SSPCR0's SPO and SPH.
+125. (D211) A held motor of 6 ohms and 3 mH, switched from 6 V for 0.5 ms
+    of each 2.5 ms with a 1N4001 across it, has the diode's most current
+    the winding's 6/6.1 (1 − e^(−0.5 ms·6.1/3 mH)) at the first turn-off,
+    and its `mean` 400 times the charge each freewheel carries on the
+    diode's pieces, worked by hand, to three figures. A winding that keeps
+    a diode of 1 A above 1 A on average over a second is `over rating` at
+    the diode.
+126. (D211) A winding of 1 mH and 0.5 ohms, switched from 5 V by a MOSFET
+    with no diode across it, cut off at 3.85 A, gives the MOSFET the energy
+    of its avalanche at 30 V, 30 times the charge of L di/dt = −(0.5 i +
+    30 − 5), to three figures; the MOSFET that gives no `avalanche` is
+    `over rating` at its first one, one that gives 0.21 J is no finding, and
+    one that gives 5 mJ is. A winding whose way a button opens with nothing
+    to carry its current is `over rating` at the winding with its ½LI²; one
+    whose way a MOSFET's body diode carries, as a buck's low-side switch
+    does, gives the MOSFET its current; and a coil on a pin that becomes an
+    input carries its 30.3 mA through the pin's clamp, which holds the pin
+    0.736 V beyond its ground, `over rating` at the pin.
+127. (D211) A supply of 5 V, 0.2 ohm, and 1 µH charging 10 µF has its most
+    current and its time, and the width of its pulse above half of it, as
+    the series RLC's closed form gives them to three figures: 10.4 A at
+    4 µs. With `"pulse": 5` it is `over rating` there. A supply that gives
+    neither `henries` nor `ohms` says them as assumed in `figures`; one of
+    `"henries": 0` charges its capacitor at once, as before.
+128. (D211) A USB-C sink with 4.7 µF on its VBUS and 22 µF behind 1 ohm is
+    `over rating` at its VBUS at 0 with 26.7 µF, above the 10 µF a sink may
+    show at its connector.
+129. (D211) A regulator of 3.3 V behind 1 ohm and 10 µF, with 1 µF on its
+    output, at its power-up gives nothing, then drops its line from its
+    input, and holds its output from where its input less its drop reaches
+    it: its input and its output within 20 µV of a fine step of the same law
+    at each microsecond to 60 µs, its output never above its input, and its
+    heat never below 0. A red light fed by 100 µF that a key lets go stays
+    lit by its current, and goes dark where its current falls below 1 mA,
+    within 0.1 ms of a fine step.
+130. (D211) A GP2Y0A41SK0F at 40 mm on a supply of 0.15 ohm reads 928
+    against the chip's 3 V with a load of 0.25 A off and on, and an ADXL335
+    at 0 g reads 512 against the supply it shares with the chip.
+131. (D211) A chip whose ground returns through a MOSFET whose gate a
+    divider holds up from the battery runs, the MOSFET carrying all the
+    battery gives; a chip behind an SS34 whose rail a divider to the ground
+    also reaches runs; with the switch before the diode open the board is no
+    `unsettled`; and a MOSFET in the ground return that does not conduct is
+    named where the way back to the supply's ground stops, with its gate
+    over its source. A diode's curve never goes below 0 V.
+132. (D211) A step driver that never stepped says the microsteps its pins
+    set at the end of the run, and a supply over its rating whose winding
+    follows each pulse of a wave of 488 Hz says the winding's time constant
+    and that a faster wave carries the mean.
+133. (D211) A regulator of 5 V that drops 1.4 V at no current, behind a
+    Schottky and a supply of 12 V, 0.2 ohm, and 1 µH, gives nothing while its
+    input less its output is below 1.4 V, holds its 5 V within 200 µs, and
+    says beside it that its most was a moment's, as its output's capacitor
+    charged through it.
 
 ## Verification
 
@@ -5364,24 +5739,34 @@ A row not yet kept is the next round's work, before any new part model
   [the laws it keeps](#the-laws-it-keeps): none of the table. Power in is
   power out and the losses is kept (D197), an RC time constant (D204), and
   an LC's ringing and a winding's freewheel along its diodes' curve (D206).
-- (D204, D206) Within a state, a capacitor or a winding moves the voltages
-  and currents on the pieces of lights, diodes, and regulators at rest: one
-  that carries a regulator's input below its dropout as the power comes on
-  through a supply's resistance, a light across its knee, or a winding's
-  way onto a diode that turns on, is not followed onto the other piece until
-  the next change of the circuit. Following it needs the moments at which a
-  piece's ends are crossed, as the crossings of a reading are found now.
-  So a capacitor across a motor is not followed in its freewheel, and a
-  winding whose way opens with nothing to carry its current makes no
-  spike: its current ends at once.
+- (D211) A winding's freewheel is the winding's own, outside the state's
+  solve: a capacitor on its way is not followed in it, the voltages its way
+  closes at are those the circuit holds at rest, and a way through a
+  resistor alone carries the winding as at rest, its spike being the
+  resistor's drop. A part's clamp is a microcontroller pin's alone, by the
+  typical diode's law. A MOSFET's repetitive avalanche is held to its single
+  pulse's `avalanche` and to its junction by its heat, not to an EAR.
+- (D211) A supply's lead is one inductance in a row with its `ohms`: a
+  source's own output capacitance, as a charger's or a host port's 120 µF,
+  is not drawn, so a power-up is a step of the supply's volts. Its typical
+  1 µH is the least of AN88's range, and is taken only with the supply's
+  `ohms`: a supply that gives none has no peak of its power-up, as before
+  D211; one that gives its `henries` and no `ohms` rings without end. The
+  USB-C sink's 10 µF is held at the connector, by what VBUS reaches through
+  resistors and inductors; a receptacle of USB 2.0 without `cc` is not known
+  for USB and is held to none.
+- (D211) A light, a diode, and a regulator are followed onto their pieces at
+  the ends a search finds; an analog sensor's output stage sinks no current,
+  as the regulator of the solve it is gives none back. A regulator's own
+  limit of its current is not followed (above, "Limits").
 - (D206) A pulse is held by its peak at the run's moments: a peak between
   two of them, as an LC's that rings faster than a millisecond while
-  nothing else changes, is not seen; a pulse's energy is not held against
+  nothing else changes, is not seen, but for a supply's, whose lead's turn
+  is a moment of its own (D211); a pulse's energy is not held against
   the curve of a part's surge against its width, which some data sheets
-  draw; the copper, a resistor's heat, a regulator, a supply, a light, and
-  a bridge are held to what lasts alone, so a resistor that a filter's
-  wave heats and the copper of a capacitor's pulse are not found; and a
-  winding's freewheel current is in no diode's currents.
+  draw; the copper, a resistor's heat, a regulator, a light, and a bridge
+  are held to what lasts alone, so a resistor that a filter's wave heats and
+  the copper of a capacitor's pulse are not found.
 - (D206) A motor's back EMF holds for each span, and its speed follows its
   winding's mean current at the run's moments: the electrical and the
   mechanical are one system only at a millisecond's grain.

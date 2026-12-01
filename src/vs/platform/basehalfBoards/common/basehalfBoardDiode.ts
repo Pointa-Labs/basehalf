@@ -33,7 +33,12 @@ export function baseHalfBoardDiodeLaw(volts: number, amps: number, current: numb
  * The curve of a diode, as the points of its straight pieces, each a voltage
  * and a current: the law's at 1, 1.5, 2, 3, 4, 5, and 7 of each decade from
  * a millionth of its rated current to its rated current, and before them the
- * point at no current where the line of the first piece reaches it.
+ * point at no current where the line of the first piece reaches it. A diode
+ * carries nothing at 0 V or below (D211): the law, the 1N4001's shape,
+ * reaches 0 V some decades below the rated current of a diode of a low
+ * forward voltage, as a Schottky's, so its first points are left out while
+ * the line of the first two would reach no current below 0 V. The pieces
+ * stay less steep from each to the next, as the solve needs.
  */
 export function baseHalfBoardDiodeCurve(volts: number, amps: number): readonly (readonly [number, number])[] {
 	const currents: number[] = [];
@@ -46,6 +51,13 @@ export function baseHalfBoardDiodeCurve(volts: number, amps: number): readonly (
 		}
 	}
 	const law = currents.map(current => [baseHalfBoardDiodeLaw(volts, amps, current), current] as const);
-	const [[firstVolts, firstAmps], [nextVolts, nextAmps]] = law;
-	return [[firstVolts - (nextVolts - firstVolts) / (nextAmps - firstAmps) * firstAmps, 0], ...law];
+	const atNoCurrent = (from: number) => {
+		const [firstVolts, firstAmps] = law[from], [nextVolts, nextAmps] = law[from + 1];
+		return firstVolts - (nextVolts - firstVolts) / (nextAmps - firstAmps) * firstAmps;
+	};
+	let first = 0;
+	while (first < law.length - 2 && atNoCurrent(first) < 0) {
+		first++;
+	}
+	return [[Math.max(0, atNoCurrent(first)), 0], ...law.slice(first)];
 }

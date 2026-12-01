@@ -585,7 +585,7 @@ export interface IBaseHalfBoardRunner {
 
 export const BASEHALF_BOARD_RUN_NOT_MODELLED = 'Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 /** What a run whose currents are worked out does not model: what a solve at rest leaves out. */
-export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes within a state beside the charges of capacitors and the currents of windings (a light, a diode, or a regulator that they carry onto another piece of its curve keeps the piece it has at rest), signals that alternate, the figures of parts away from 25 \u00b0C, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
+export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes within a state beside the charges of capacitors, the currents of windings, and the pieces of lights, diodes, and regulators they carry, signals that alternate, a regulator\'s own limit of its current, the figures of parts away from 25 \u00b0C, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 /** What a run of a board with bodies does not model of their heat, after what it says of the rest (docs/specs/world-running.md, "In a board's report: heat"). */
 export const BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT = 'A body has one temperature through all of it, which its thermistors read at once, and it gives its heat to the air alone.';
 /** The time between two samples of a body's temperature in a report, in seconds, unless a request gives another. */
@@ -825,19 +825,31 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	// of the board could ever give power is `no power` before the run, as before; one that something could, as a key or a
 	// regulator's enable, is the run's to see, and is `no power` at its end only where its power never came.
 	const couldHavePower = baseHalfBoardCouldHavePower(circuit);
+	/**
+	 * Where the way from the supply to a part's supply pin, or back from its ground to the supply's, stops by the circuit as it
+	 * is now: by its voltages where the currents of the state are worked out, and by its levels otherwise (D195, D211).
+	 */
+	const wayStops = (part: IBaseHalfBoardCircuitPart, pin: string): string | undefined => {
+		const solvedNow = currents?.worked === true && currents.worksNow;
+		const low = (node: string) => state.level(node) === 'low';
+		const look = solvedNow ? { volts: (node: string) => currents!.volts(node), low } : { high: (node: string) => state.level(node) === 'high', low };
+		return baseHalfBoardWherePowerStops(circuit, part, look, name => pressed.has(name), pin);
+	};
 	const noPower = (part: IBaseHalfBoardCircuitPart, what: string, ever = false): void => {
 		// A part's supply pins, an RP2040's three (D208), each a high, and its ground a low.
 		for (const [pin, wanted] of [...baseHalfBoardSupplyPins(part).map(each => [each, 'high'] as const), ['GND', 'low'] as const]) {
 			if (state.level(nodeOf(part, pin)) !== wanted) {
 				const where = `${part.name}.${pin}`;
 				// Where the way from the supply stops, by the levels at the start (D195).
-				const stops = wanted === 'high' && !ever ? baseHalfBoardWherePowerStops(circuit, part, { high: node => state.level(node) === 'high' }, name => closedAtRest.has(name), pin) : undefined;
+				const stops = !ever ? baseHalfBoardWherePowerStops(circuit, part, { high: node => state.level(node) === 'high', low: node => state.level(node) === 'low' }, name => closedAtRest.has(name), pin) : undefined;
 				// An RP2040's core is fed by its own regulator only through the board, which joins VREG_VOUT to DVDD (D208).
 				const core = pin === 'DVDD' && part.model.is === 'chip' && part.model.chip === 'rp2040' && nodeOf(part, 'DVDD') !== nodeOf(part, 'VREG_VOUT')
 					? ` ${where} is not on the net of ${part.name}.VREG_VOUT, where the chip's core regulator, ${baseHalfBoardCoreRegulator(part.name)}, gives 1.1 V: join them, as the RP2040's data sheet's single supply does, or give DVDD a supply of 1.1 V of its own.`
 					: '';
+				// At the end of the run, where the way stops as the run ends (D211).
+				const ended = ever ? wayStops(part, pin) : undefined;
 				const message = ever
-					? `${where} does not reach a ${wanted} level at any moment of the run, so ${what} had no power and never ran: what could give it power, a switch or a regulator's enable, never did.${core}`
+					? `${where} does not reach a ${wanted} level at any moment of the run, so ${what} had no power and never ran: ${ended ? `the way ${wanted === 'low' ? 'back to the supply\'s ground' : 'from the supply'} stops at ${ended}.` : 'what could give it power, a switch or a regulator\'s enable, never did.'}${core}`
 					: `${where} does not reach a ${wanted} level, so ${what} has no power and does not run.${stops ? ` The way from the supply stops at ${stops}.` : ''}${core}`;
 				found({ kind: 'no power', where, message }, [where]);
 			}
@@ -1379,8 +1391,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	/** What the levels of the circuit were last worked out from, as one text: the chip's pins, what the other parts drive, and what is pressed. */
 	let levelsFrom: string | undefined;
 	const levelsKey = (states: ReadonlyMap<string, BaseHalfBoardPinState>, given: ReadonlySet<string> | undefined): string => {
-		// The MOSFETs that conduct by the currents, where they say so (D187).
+		// The MOSFETs that conduct by the currents, where they say so (D187), and the regulators that give by them (D211).
 		let key = given ? `${[...given].join(',')}:` : '';
+		if (givingGiven) {
+			key += `${[...givingGiven].join(',')}/`;
+		}
 		for (const does of states.values()) {
 			// A pin's pull-down (D208) has its own letter beside its pull-up's.
 			key += does === 'pulldown' ? 'd' : does[0];
@@ -1399,6 +1414,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	};
 	/** The MOSFETs that the currents had conduct when the levels were last worked out, which the levels follow (D187). */
 	let conductingGiven: ReadonlySet<string> | undefined;
+	/** The regulators that the currents had give when the levels were last worked out, which the levels follow too (D211). */
+	let givingGiven: ReadonlySet<string> | undefined;
 	/**
 	 * The levels of the circuit, by the text of what they are worked out from
 	 * (D192): a state does not change once it is worked out, so the states a
@@ -1408,7 +1425,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const levelsOf = (states: ReadonlyMap<string, BaseHalfBoardPinState>, key: string): IBaseHalfBoardCircuitState => {
 		let known = levelsKept.get(key);
 		if (!known) {
-			known = solveBaseHalfBoardCircuit(circuit, states, pressed, others, conductingGiven);
+			known = solveBaseHalfBoardCircuit(circuit, states, pressed, others, conductingGiven ?? (givingGiven ? new Set() : undefined), givingGiven);
 			if (levelsKept.size < LEVELS_KEPT) {
 				levelsKept.set(key, known);
 			}
@@ -1474,11 +1491,15 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			for (const { pins, lasted, ...finding } of currents?.enter(at, chipPart && !chipOn ? undefined : states, others, pressed, state, valuesNow(), natural) ?? []) {
 				found({ ...finding, at: seconds(at) }, pins, lasted);
 			}
+			// The levels follow the solve: the MOSFETs that conduct by their gates over their sources, and the regulators that give by
+			// their inputs and enables (D187, D211).
 			const conducting = currents?.conducting();
-			if (pass > 0 || !conducting || sameSet(conducting, state.conducting ?? new Set())) {
+			const giving = currents?.giving();
+			if (pass > 0 || !conducting || !giving || (sameSet(conducting, state.conducting ?? new Set()) && sameSet(giving, state.giving ?? new Set()))) {
 				break;
 			}
 			conductingGiven = conducting;
+			givingGiven = giving;
 		}
 		litNow = currents?.lit() ?? state.lit;
 		// A net whose voltage the capacitors carry is high and low by its voltage, as the chip's inputs read it: high from 0.6 of the
@@ -1525,13 +1546,15 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					const rest = currents!.restVolts(node);
 					const share = rest === undefined ? undefined : (rest - groundNow) / supplyNow!;
 					if (!by && share !== undefined && share > thresholds!.low + 1e-9 && share < thresholds!.high - 1e-9) {
-						between.set(pin, { volts: currents!.volts(node, at)!, supply: supplyNow! });
+						between.set(pin, { volts: currents!.volts(node, at)! - groundNow, supply: supplyNow! });
 					}
 				}
 				if (by === undefined && level === 'unknown' && !state.conflicted(node)) {
 					// A net that two drivers fight over is found as their conflict, and not again here.
 					// Where the currents are worked out the net has a voltage, and the pin reads it against its thresholds.
-					const volts = currents?.volts(node), supply = currents?.chipSupply();
+					// Its net over the chip's own GND (D211).
+					const onNet = currents?.volts(node), supply = currents?.chipSupply();
+					const volts = onNet === undefined ? undefined : onNet - (currents?.volts(nodeOfChipPin('GND')) ?? 0);
 					if (volts !== undefined && supply !== undefined && supply > 0) {
 						const levels = baseHalfBoardInputLevels(BASEHALF_BOARD_CHIP_FIGURES[chipPart!.model.chip], supply);
 						high = volts >= levels.high * supply;
@@ -1651,14 +1674,23 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	 * The first moment after `at` at which a capacitor carries what the run
 	 * reads past the level that changes it (D204): the net of a pin that reads
 	 * by its voltage, a net the report follows by its voltage, the chip's
-	 * RESET, and its supply; Infinity where none.
+	 * RESET, and its supply; and at which it carries a light, a diode, or a
+	 * regulator past an end of its piece (D211); Infinity where none.
 	 */
 	const nextCrossing = (at: number): number => {
-		if (!currents?.charges || !chipPart) {
+		if (!currents?.charges) {
 			return Infinity;
 		}
-		const vcc = nodeOfChipPin('VCC'), gnd = nodeOfChipPin('GND');
 		let soonest = Infinity;
+		// The moment the capacitors and windings take a light, a diode, or a regulator past an end of its piece (D211).
+		const piece = currents.nextPieceChange(at, at + CROSSING_HORIZON);
+		if (piece !== undefined && piece > at) {
+			soonest = piece;
+		}
+		if (!chipPart) {
+			return soonest;
+		}
+		const vcc = nodeOfChipPin('VCC'), gnd = nodeOfChipPin('GND');
 		const reach = (of: readonly (readonly [string, number])[], level: number) => {
 			const when = currents.crossing(of, level, at, at + CROSSING_HORIZON);
 			if (when !== undefined && when > at && when < soonest) {
@@ -1883,8 +1915,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				const of = analog.get(at) ?? { given: undefined, read: undefined, against: undefined, times: 0, reads: undefined, note: undefined };
 				analog.set(at, of);
 				// A voltage the request gives takes the place of the circuit's.
-				// At the chip's moment, with what its capacitors carry then (D204).
-				of.read = of.given === undefined ? currents?.volts(nodeOfChipPin(what), now()) : undefined;
+				// At the chip's moment, with what its capacitors carry then (D204), and over the chip's own GND (D211).
+				const pinVolts = of.given === undefined ? currents?.volts(nodeOfChipPin(what), now()) : undefined;
+				of.read = pinVolts === undefined ? undefined : Math.round((pinVolts - (currents?.volts(nodeOfChipPin('GND'), now()) ?? 0)) * 1e9) / 1e9;
 				const volts = of.given ?? of.read;
 				of.against = against;
 				of.times++;
@@ -2019,7 +2052,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			// A supply pin that a weak high and a weak low both reach has power by its voltage, where the currents give one.
 			const kind = chipPart.model.chip, vcc = BASEHALF_BOARD_CHIP_SUPPLY[kind].vcc, figures = BASEHALF_BOARD_CHIP_FIGURES[kind];
 			const supplyPins = baseHalfBoardSupplyPins(chipPart);
-			const pins = [...supplyPins, 'GND'].filter(pin => !baseHalfBoardReaches(state, chipPart, pin, currents?.worked === true));
+			// Where the currents of the state are worked out, it has power by the solve alone: each supply pin and its ground reached by
+			// a source, and its supply what it runs from; otherwise by its levels (D211).
+			const solved = currents?.worked === true && currents.worksNow;
+			const pins = [...supplyPins, 'GND'].filter(pin => solved ? currents!.volts(nodeOfChipPin(pin), at) === undefined : !baseHalfBoardReaches(state, chipPart, pin, currents?.worked === true));
 			const supply = pins.length === 0 ? currents?.chipSupply(at) : undefined;
 			// Each supply pin over the ground against the least it runs from: an AVR chip's VCC from 1.8 V, an RP2040's three (D208).
 			const ground = pins.length === 0 && currents?.worked ? currents.volts(nodeOfChipPin('GND'), at) ?? 0 : 0;
@@ -2036,7 +2072,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					lacked = pins.map(pin => `${chipPart.name}.${pin}`);
 				} else if (short) {
 					if (!(short.volts! <= (shortOf ?? -Infinity))) {
-						shortStops = currents ? baseHalfBoardWherePowerStops(circuit, chipPart, { volts: node => currents!.volts(node) }, name => pressed.has(name), short.pin, short.least) : undefined;
+						shortStops = currents ? baseHalfBoardWherePowerStops(circuit, chipPart, { volts: node => currents!.volts(node), low: node => state.level(node) === 'low' }, name => pressed.has(name), short.pin, short.least) : undefined;
 					}
 					shortOf = Math.max(shortOf ?? 0, short.volts!);
 					shortPin = short.pin;
@@ -2367,7 +2403,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			} else {
 				for (const where of lacked ?? [`${chipPart.name}.${BASEHALF_BOARD_CHIP_SUPPLY[chipPart.model.chip].vcc}`]) {
 					const wanted = where.endsWith('.GND') ? 'low' : 'high';
-					found({ kind: 'no power', where, at: 0, message: `${where} does not reach a ${wanted} level at any moment of the run, so the microcontroller had no power and never ran: what could give it power, a switch or a regulator's enable, never did.` }, [where]);
+					// Where the way from the supply, or back to its ground, stops, as the run ends (D211).
+					const stops = wayStops(chipPart, where.slice(where.indexOf('.') + 1));
+					found({ kind: 'no power', where, at: 0, message: `${where} does not reach a ${wanted} level at any moment of the run, so the microcontroller had no power and never ran: ${stops ? `the way ${wanted === 'low' ? 'back to the supply\'s ground' : 'from the supply'} stops at ${stops}.` : 'what could give it power, a switch or a regulator\'s enable, never did.'}` }, [where]);
 				}
 			}
 		}
@@ -2412,7 +2450,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 		}
 		// A part inside another, as an RP2040's core regulator, has its chip's figures, which are the chip's data sheet's (D208).
-		const figuresSaid = circuit.parts.filter(part => part.within === undefined).map(part => [part.name, baseHalfBoardFiguresSaid(part, circuit.electrical?.parts.get(part.name), currents?.worked === true, options.world !== undefined)] as const).filter((entry): entry is readonly [string, IBaseHalfBoardRunFigures] => entry[1] !== undefined);
+		const figuresSaid = circuit.parts.filter(part => part.within === undefined).map(part => [part.name, baseHalfBoardFiguresSaid(part, circuit.electrical?.parts.get(part.name), currents?.worked === true, options.world !== undefined, { avalanches: currents?.avalanching.has(part.name) === true, lead: currents?.leads.has(part.name) === true })] as const).filter((entry): entry is readonly [string, IBaseHalfBoardRunFigures] => entry[1] !== undefined);
 		// Every net that a pin of the chip or an output of logic drove is said, one that never rose with no rise.
 		const netReport: Record<string, IBaseHalfBoardRunNet> = {};
 		for (const name of circuit.nets) {

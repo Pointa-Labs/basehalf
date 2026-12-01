@@ -182,7 +182,7 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 | `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it; for two bridges (D195), `AIN1`, `AIN2`, `AOUT1`, `AOUT2`, `BIN1`, `BIN2`, `BOUT1`, `BOUT2` in place of the first four | `ohms` 0.18, of each of its switches; `diodeVolts` 0.8, the drop of each of its switches' diodes at `diodeAmps`, 1 A, by which their curve is drawn (D196, D206); `amps`, the most current of an output, and `inputVolts`, the most voltage of `VM` over `GND`, its own ratings | a motor driver of the H-bridge kind, of one bridge or two ([a motor driver](#a-motor-driver)) |
 | `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts`, the most voltage of `VM` over `GND`, its own rating; `mass` 280 g (D196) | a step driver with its motor ([a stepper](#a-stepper)) |
 | `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves; `mass` 9 g (D196) | a hobby servo ([a servo](#a-servo)) |
-| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps`, its most current, its own rating; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction`, the most temperature of its junction, and `watts`, the heat it takes with 25 °C around it, its own rating of heat (D196); `pulse`, its pulsed drain current, with `pulseSeconds`, the width its data sheet gives it for, its own rating of a pulse (D206) | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
+| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps`, its most current, its own rating; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction`, the most temperature of its junction, and `watts`, the heat it takes with 25 °C around it, its own rating of heat (D196); `pulse`, its pulsed drain current, with `pulseSeconds`, the width its data sheet gives it for, its own rating of a pulse (D206); `diodeVolts` 0.7 at `diodeAmps` 1, its body diode's forward voltage at a current; `drainVolts` 30, its drain's breakdown voltage over its source, at which it avalanches; `avalanche`, the energy it takes in one avalanche, in joules, its own rating (D211) | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
 | `potentiometer` | pads 1, 2, and 3; 2 is the wiper | `ohms`, or the part's `value` read as a resistor's is; `wiper` 0.5, where the wiper stands where no sense moves it, from 0 at pad 1 to 1 at pad 3 | two resistors that meet at the wiper ([senses](#senses)) |
 | `encoder` | `A`, `B`, `C` | none | two contacts, from `A` and from `B` to `C`, which a joint closes in turn ([senses](#senses)) |
 | `sensor` | `VCC`, `GND`, and its outputs, `OUT` unless its model names them | its data sheet's figures, by the part its `value` names, or `senses` and `curve` at least ([running a board, "An analog sensor"](board-running.md#an-analog-sensor)) | an analog sensor whose outputs a world's `accelerometer`, `gyroscope`, `distance`, or `force` sets (D195; [world physics, "Senses"](world-physics.md#senses)) |
@@ -451,7 +451,10 @@ two outputs.
   `D` on the load, its source `S` on the ground.
 - In the levels of the circuit it joins `D` to `S` while its gate is high, as
   a button joins its pins while it is pressed, so the pin of the chip that
-  drives the gate switches the load.
+  drives the gate switches the load; where the currents are worked out, the
+  levels join them where the solve has it conducting, by its gate over its
+  source, which decides (running a board, ["The
+  circuit"](board-running.md#the-circuit), D211).
 - Where the currents are worked out, it is `ohms` between `D` and `S` while
   its gate is at `volts` or more over its source, and open below. A gate that
   the levels hold high and the currents below `volts`, as a pin of 3.3 V on
@@ -474,6 +477,29 @@ two outputs.
   gives its `watts` and `junction` ([running a board, "A MOSFET's
   heat"](board-running.md#a-mosfets-heat), D191). A `junction` of 25 or
   less is an error of the file, as a regulator's is.
+- **Its body diode** (D211), from `S` to `D`, is always there, on or off: a
+  diode of the run by the law of a diode through `diodeVolts` at `diodeAmps`
+  (running a board, ["A diode"](board-running.md#a-diode)), its data sheet's
+  VSD at its IS, or a typical small MOSFET's 0.7 V at 1 A, the AO3400A's
+  (Alpha and Omega Semiconductor, AO3400A Rev. 3.1, July 2023, p. 2: VSD
+  0.7 V typical at IS = 1 A), said as assumed. In the levels it carries a
+  level as a diode does, so a MOSFET in a board's ground return gives the
+  ground a low before its gate turns it on.
+- **Its avalanche** (D211). Where a winding's way opens at its drain, as a
+  motor's or a coil's when it turns off with no diode across it, the
+  winding's current goes on through it from its drain to its source at its
+  breakdown voltage, `drainVolts`, its data sheet's V(BR)DSS, or the
+  AO3400A's 30 V (p. 2: BVDSS 30 V at least) as assumed, and it takes the
+  winding's energy: its breakdown voltage times the charge the winding
+  carries through it, which is ½LI² and what the supply gives meanwhile
+  (running a board, ["A winding's freewheel"](board-running.md#a-windings-freewheel)).
+  Each avalanche is held to its `avalanche`, its single pulse avalanche
+  energy EAS, where it gives one (the IRLZ44N's 210 mJ, International
+  Rectifier PD-94831, p. 1): above it is `over rating`. One that gives none
+  is `over rating` at its first avalanche, as its data sheet rates no
+  avalanche and its drain passes its absolute maximum. Its avalanches go
+  into its heat at the rate of the wave that drives it, beside its
+  switching.
 
 ## Heat
 
@@ -1701,7 +1727,9 @@ actuators are free: no joint holds them.
   `stalls`, the spans it was held against an end while driven, where pushes
   less than 10 ms apart, as the pulses of a wave that coasts between them,
   are one span.
-- A stepper: `microsteps`, the last it stepped by; `steps`, with `forward`
+- A stepper: `microsteps`, the last it stepped by, and for a driver that
+  never stepped, what its model gives or its `MS` pins set as the run ended
+  (D211; before D211 such a driver said 1 whatever its pins set); `steps`, with `forward`
   and `back`, the microsteps it moved; `turns`; `fastest`, the most steps in
   a second, by the shortest time between two steps, with its time `at`;
   `ignored`, the rising edges of `STEP` that moved nothing because the driver

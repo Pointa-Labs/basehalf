@@ -954,4 +954,27 @@ suite('BaseHalfAgentSkill', () => {
 			world: []
 		});
 	});
+
+	test('tells agents that a freewheel\'s current is its part\'s, a winding cut off goes somewhere, a supply has a lead, a part follows its input, an output is from its own ground, and power is the solve\'s, with the fields the readers read (board running, D211)', () => {
+		const board = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		const read = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [30, 20] }, "parts": [
+			{ "name": "J1", "footprint": "pinrow2", "at": [0, 0], "pins": { "V": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "V": 5, "GND": 0 }, "ohms": 0.2, "henries": 0.000001, "pulse": 2, "pulseSeconds": 0.001 } },
+			{ "name": "Q1", "footprint": { "pads": [{ "pin": 1, "at": [0, 0], "size": [0.6, 1] }, { "pin": 2, "at": [1.9, 0], "size": [0.6, 1] }, { "pin": 3, "at": [0.95, 2.2], "size": [0.6, 1] }] }, "at": [5, 0], "pins": { "G": 1, "S": 2, "D": 3 }, "model": { "is": "mosfet", "diodeVolts": 1.3, "diodeAmps": 25, "drainVolts": 55, "avalanche": 0.21 } }] }`, testFootprints);
+		assert.deepStrictEqual({
+			errors: read.errors,
+			models: read.board?.parts.map(part => part.model?.is),
+			untold: [
+				'`henries`, `pulse`, `pulseSeconds`', 'peaks at 10.4 A at 4 us', '10 uF on VBUS at its connector', 'has `mean`, the most of its mean current over a second', 'a MOSFET\'s body diode',
+				'the MOSFET\'s avalanche at its `drainVolts`', 'held to its `avalanche`', 'through its clamp beyond its supply', 'With nothing, the winding is `over rating`', 'Put a diode across every motor, coil, and relay',
+				'never above its input', 'over the chip\'s own `GND`', 'over its own `GND`, fed from its `VCC`', 'by the same circuit that gives the currents', 'a MOSFET that does not conduct',
+				'a wave much faster than the winding\'s time constant carries the mean', 'none where you give no `ohms`', 'its own limit of its current is not followed'
+			].filter(word => !board.includes(word)),
+			world: ['`drainVolts` 30', '`avalanche`, its single pulse avalanche energy EAS', 'Its body diode, from its source to its drain'].filter(word => !BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n').includes(word))
+		}, {
+			errors: undefined,
+			models: ['supply', 'mosfet'],
+			untold: [],
+			world: []
+		});
+	});
 });

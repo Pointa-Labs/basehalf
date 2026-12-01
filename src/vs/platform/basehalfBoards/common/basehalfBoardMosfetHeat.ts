@@ -63,6 +63,8 @@ interface IFollowed {
 	/** The most heat it had in a state, and the heat of its switching at the fastest wave it had. */
 	most: IHeat | undefined;
 	fastest: { readonly hertz: number; readonly watts: number } | undefined;
+	/** Whether a winding gave it energy in avalanche, which its switching counts (D211). */
+	avalanched?: boolean;
 }
 
 function figure(value: number): number {
@@ -163,6 +165,19 @@ export class BaseHalfBoardMosfetHeat {
 		}
 	}
 
+	/**
+	 * The energy a winding gave it in avalanche as it turned off (D211), in
+	 * joules: counted with the switches of the period it is in, so that its
+	 * heat takes it at the rate of its wave.
+	 */
+	avalanche(part: string, energy: number): void {
+		const followed = this.followed.get(part);
+		if (followed) {
+			followed.energy += energy;
+			followed.avalanched = true;
+		}
+	}
+
 	/** What the report says of a MOSFET: the most heat it had in a state, its junction then, and the heat of its switching where a wave switched it. */
 	report(part: string): { readonly watts: number; readonly junction?: number; readonly note?: string } | undefined {
 		const followed = this.followed.get(part);
@@ -175,7 +190,11 @@ export class BaseHalfBoardMosfetHeat {
 		return {
 			watts: figure(most.watts),
 			...most.junction !== undefined ? { junction: figure(most.junction) } : {},
-			...fastest ? { note: `A wave switched it at up to ${hertzText(fastest.hertz)}, where its switching turns ${wattsText(fastest.watts)} into heat, twice each period half the voltage it switches times its current times its "switching" of ${figure(figures.switching * 1e9)} ns.` } : {}
+			...fastest ? {
+				note: followed.avalanched
+					? `A wave switched it at up to ${hertzText(fastest.hertz)}, where its switching and the energy a winding gave it in avalanche at each turn-off turn ${wattsText(fastest.watts)} into heat.`
+					: `A wave switched it at up to ${hertzText(fastest.hertz)}, where its switching turns ${wattsText(fastest.watts)} into heat, twice each period half the voltage it switches times its current times its "switching" of ${figure(figures.switching * 1e9)} ns.`
+			} : {}
 		};
 	}
 }
