@@ -79,7 +79,18 @@ needs and a short section that names `worlds.md`, `boards.md`, and
 copy, installed, and published whole; and D187: power over time and a key
 that powers a machine, a button closed at rest, a diode, the input ratings
 of a regulator and of the drivers, a motor's winding and a steady current,
-a slip at a joint's end, and another firmware for a world's board)
+a slip at a joint's end, and another firmware for a world's board; version
+23, 2026-12-01, D188 to D208: the router held to the board's rules (D188,
+D191), a running world's heat, trails, and serial ports in its view (D189,
+D190), a fast wave worked out by its edges (D192), a world under physics,
+with mass, contact, actuators under load, and senses (D193), a board's
+schematic (D194), analog sensors and drivers of two bridges (D195), a part's
+figures from its own data sheet, the laws the engine keeps, and the mass of
+every object (D196, D197), gears by their standard meshing through their
+teeth (D198, D199), a capacitor's charge, a capacitor and a winding
+together, and pulse ratings (D204, D206), a belt and Coulomb's two
+coefficients inside the solver (D205), sensor chips on I2C and SPI as part
+files of their register maps, and the SSD1306 (D207), and the RP2040 (D208))
 
 ## Problem
 
