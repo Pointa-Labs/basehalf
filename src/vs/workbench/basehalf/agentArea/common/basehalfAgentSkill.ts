@@ -33,7 +33,7 @@ export const BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME = 'running.md';
  * The repository publishes this text too, and the plugin's version there is
  * this number (agent skill, "The published copy"): after a change, run
  * `npm run basehalf:publish-agent-skill`. */
-export const BASEHALF_AGENT_SKILL_VERSION = '23';
+export const BASEHALF_AGENT_SKILL_VERSION = '24';
 
 /**
  * The version of the Claude Code plugin that the repository publishes the

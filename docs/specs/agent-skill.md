@@ -80,7 +80,7 @@ copy, installed, and published whole; and D187: power over time and a key
 that powers a machine, a button closed at rest, a diode, the input ratings
 of a regulator and of the drivers, a motor's winding and a steady current,
 a slip at a joint's end, and another firmware for a world's board; version
-23, 2026-12-01, D188 to D209: the router held to the board's rules (D188,
+23, 2026-12-01, D188 to D208: the router held to the board's rules (D188,
 D191), a running world's heat, trails, and serial ports in its view (D189,
 D190), a fast wave worked out by its edges (D192), a world under physics,
 with mass, contact, actuators under load, and senses (D193), a board's
@@ -90,9 +90,14 @@ every object (D196, D197), gears by their standard meshing through their
 teeth (D198, D199), a capacitor's charge, a capacitor and a winding
 together, and pulse ratings (D204, D206), a belt and Coulomb's two
 coefficients inside the solver (D205), sensor chips on I2C and SPI as part
-files of their register maps, and the SSD1306 (D207), the RP2040 (D208),
-and a joint's friction, contacts as they are, and a run that leaves physics
-(D209))
+files of their register maps, and the SSD1306 (D207), and the RP2040
+(D208); version 24, 2026-12-01, D209 to D214: a joint's friction, contacts
+as they are, and a run that leaves physics (D209), a person's hand and what
+the world does not model, given over time (D210), the circuit's report held
+to its parts' own figures (D211), what a chip does of itself and USB as a
+host reads it (D212), registers as wide as their data sheets and parts
+that keep time (D213), and pictures of a run, inch fasteners, and what the
+first benchmark's agents found the text silent on (D214))
 
 ## Problem
 
@@ -579,8 +584,7 @@ and that `bias` is a number or one for each axis. "Running a world" also
 says: how a sense's `closed` and a `touch` take a switch closed at rest;
 that `every` is whole milliseconds; that `watch` is a board's; a servo's
 dead band of its error, `deadBand`; and that a picture of a run draws the
-trails and the displays' pixels. Its version stays 23 until D209 to D214
-are merged, when it is raised once for all they added.
+trails and the displays' pixels. Version 24 holds D209 to D214.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by
