@@ -31,14 +31,16 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 	// Under physics, its stall torque from its data sheet and the most its gearbox takes (D193).
 	// Its mass, which the object of the world that is its body weighs (D196).
 	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'cools', 'loss', 'henries', 'torque', 'rated', 'mass'],
-	// The drop of its switches' diodes, by which a winding's current goes on through it (D196).
-	bridge: ['ohms', 'amps', 'inputVolts', 'diodeVolts'],
+	// The drop of its switches' diodes at the current it is given at, by which a winding's current goes on through it along
+	// their curve (D196, D206).
+	bridge: ['ohms', 'amps', 'inputVolts', 'diodeVolts', 'diodeAmps'],
 	// Under physics, its holding torque, the speed at which its torque falls to none, its rotor, and its detent torque (D193).
 	stepper: ['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent', 'mass'],
 	// Under physics, its stall torque and its rotor through its gears (D193).
 	servo: ['pulse', 'angle', 'speed', 'amps', 'torque', 'inertia', 'mass'],
-	// Its heat: the time it takes to switch, its junction's most, and the heat it takes (D191).
-	mosfet: ['volts', 'ohms', 'amps', 'switching', 'junction', 'watts'],
+	// Its heat: the time it takes to switch, its junction's most, and the heat it takes (D191); its pulsed drain current and its
+	// width (D206).
+	mosfet: ['volts', 'ohms', 'amps', 'switching', 'junction', 'watts', 'pulse', 'pulseSeconds'],
 	potentiometer: ['ohms', 'wiper'],
 	encoder: []
 };
@@ -63,10 +65,11 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
  * mean of the high-side and low-side switches of Texas Instruments'
  * SLVSAR1E (section 6.5, 200 and 160 milliohms at 5 V), and its diodes'
  * drop while a coasting motor's current goes on through them, the body
- * diode's 0.8 V at 1 A of Texas Instruments' SLVSCY9B (section 6.5, p. 5).
+ * diode's 0.8 V at 1 A of Texas Instruments' SLVSCY9B (section 6.5, p. 5),
+ * at which their curve is drawn (D206).
  */
 export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05, winding: 0.0005, mass: 9.5 } as const;
-export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, diodeVolts: 0.8 } as const;
+export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, diodeVolts: 0.8, diodeAmps: 1 } as const;
 export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5, torque: 0.4, rpm: 1500, inertia: 54, detent: 0.022, mass: 280 } as const;
 export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25, torque: 0.1765, inertia: 3000, mass: 9 } as const;
 /** A servo pushes with its stall torque from this far from where it is told, in degrees (docs/specs/world-physics.md, "A servo"). */

@@ -92,10 +92,16 @@ export function circuitOf(parts: Record<string, [BaseHalfBoardModel, Record<stri
 			case 'potentiometer': return [[part.name, { is: 'potentiometer', ohms: figures[part.name]?.ohms ?? 10000 }]];
 			case 'resistor': return [[part.name, { is: 'resistor', ohms: figures[part.name]?.ohms ?? 330, watts: undefined, size: undefined }]];
 			case 'led': return [[part.name, { is: 'led', volts: 2, amps: 0.02 }]];
-			// A capacitor of its model's farads, 1 uF where it gives none, and its series resistance, rating, and leakage (D204).
+			// A capacitor of its model's farads, 1 uF where it gives none, and its series resistance, rating, leakage (D204), and ripple
+			// (D206).
 			case 'capacitor': {
 				const model = part.model;
-				return [[part.name, { is: 'capacitor', farads: model.farads ?? 1e-6, ohms: model.ohms ?? 0, volts: model.volts, leakOhms: model.leakage !== undefined && model.volts !== undefined ? model.volts / model.leakage : undefined }]];
+				return [[part.name, { is: 'capacitor', farads: model.farads ?? 1e-6, ohms: model.ohms ?? 0, volts: model.volts, leakOhms: model.leakage !== undefined && model.volts !== undefined ? model.volts / model.leakage : undefined, ripple: model.ripple }]];
+			}
+			// An inductor of its model's henries, 1 mH where it gives none, its resistance, and its rated current (D206).
+			case 'inductor': {
+				const model = part.model;
+				return [[part.name, { is: 'inductor', henries: model.henries ?? 1e-3, ohms: model.ohms ?? 0, amps: model.amps }]];
 			}
 			default: return [];
 		}

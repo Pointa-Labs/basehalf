@@ -7,9 +7,9 @@ import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO, BAS
 import { BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve } from './basehalfBoardDiode.js';
-import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardCapacitorWays, baseHalfBoardCapacitorCrossing, baseHalfBoardCapacitorRest, baseHalfBoardCapacitorUnits, baseHalfBoardCapacitorWays, baseHalfBoardCapacitorsAfter, baseHalfBoardCapacitorsEnter } from './basehalfBoardCapacitors.js';
+import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
-import { IBaseHalfBoardWinding, baseHalfBoardFreewheelAfter, baseHalfBoardWindingAfter, baseHalfBoardWindings, baseHalfBoardWound } from './basehalfBoardWinding.js';
+import { IBaseHalfBoardFreewheel, IBaseHalfBoardFreewheelWay, baseHalfBoardFreewheelAfter } from './basehalfBoardWinding.js';
 import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
 import { BaseHalfBoardMosfetHeat, IBaseHalfBoardMosfetFigures, IBaseHalfBoardMosfetMoment } from './basehalfBoardMosfetHeat.js';
 import { BaseHalfBoardCopperHold, IBaseHalfBoardCopperAt, baseHalfBoardCopperCarriesMore } from './basehalfBoardCopperCurrent.js';
@@ -64,7 +64,7 @@ export interface IBaseHalfBoardPartPower {
 	readonly given: number;
 	readonly delivered: number;
 	readonly lost: number;
-	/** What a capacitor takes into its charge, its voltage times its current: less than 0 while it gives its charge back (D204). */
+	/** What a capacitor or a winding takes into what it stores, its voltage times its current: less than 0 while it gives it back (D204, D206). */
 	readonly stored?: number;
 }
 
@@ -108,7 +108,7 @@ const OVER = 1 + 1e-9;
 interface ITag {
 	readonly part: string;
 	readonly pin?: string;
-	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact' | 'heater' | 'thermistor' | 'diode' | 'sensor' | 'capacitor';
+	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact' | 'heater' | 'thermistor' | 'diode' | 'sensor' | 'capacitor' | 'inductor';
 }
 
 
@@ -118,7 +118,7 @@ interface IActuated {
 	readonly bridges: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly amps: number | undefined }[];
 	/** A stepper and a servo draw what they draw from their supply, as a resistance that draws it at the supply that holds it. */
 	readonly draws: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly supply: 'VM' | 'VCC'; readonly ohms: number }[];
-	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number | undefined }[];
+	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number | undefined; readonly pulse: number | undefined; readonly pulseSeconds: number | undefined }[];
 	readonly potentiometers: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number }[];
 	/** The analog sensors (D195), each with the supply its net is held at, by which an output that is a share of its supply gives its voltage. */
 	readonly sensors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly model: Extract<BaseHalfBoardModel, { is: 'sensor' }>; readonly supply: number }[];
@@ -156,16 +156,28 @@ interface IState {
 	readonly modes?: readonly BaseHalfBoardDcMode[];
 	readonly fought?: boolean;
 	readonly conducting?: ReadonlySet<string>;
-	/** The windings of its motors, where the board has motors (D187). */
-	readonly windings?: readonly IBaseHalfBoardWinding[];
+	/**
+	 * Its capacitors and windings, where the board has them (D204, D206): their
+	 * ways in it, the state at rest, each winding's element, and the way each
+	 * winding whose way is open goes on through its diodes, where one does.
+	 */
+	readonly dynamics?: IDynamics;
 	/** What each stepper and servo draws in it. */
 	readonly drawn?: ReadonlyMap<string, number>;
 	/** Each regulator that its enable holds off in it, with its enable's pin and voltage over its ground, and the voltage from which it gives (D187). */
 	readonly enableOff?: ReadonlyMap<string, IEnableOff>;
 	/** What each MOSFET does in it, whose heat is followed from state to state (D191). */
 	readonly mosfets?: readonly IBaseHalfBoardMosfetMoment[];
-	/** Its capacitors, where the board has them (D204): their ways in it, and the voltage of each unit at rest. */
-	readonly capacitors?: { readonly ways: IBaseHalfBoardCapacitorWays; readonly rest: Float64Array };
+}
+
+/** The capacitors and windings of a state (D204, D206). */
+interface IDynamics {
+	readonly ways: IBaseHalfBoardStateWays;
+	/** Each unit's voltage and each winding's current at rest. */
+	readonly rest: Float64Array;
+	readonly windings: readonly IBaseHalfBoardStateWinding[];
+	/** For each winding whose way is open, the ways its current goes on through, where diodes carry it (D195, D206). */
+	readonly freewheels: readonly (IBaseHalfBoardFreewheel | undefined)[];
 }
 
 interface IEnableOff {
@@ -442,22 +454,19 @@ export class BaseHalfBoardCurrents {
 	 */
 	private holding: IHeld | undefined;
 	private saying: IHeld | undefined;
-	/** The windings of each state and pieces of its solve that were worked out, by the state's key and its pieces (D187). */
-	private readonly shapes = new Map<string, readonly IBaseHalfBoardWinding[]>();
-	/** The same windings by the plan of the solve they are taken for, which names one state's key and pieces (D192). */
-	private readonly shapesByPlan = new WeakMap<object, readonly IBaseHalfBoardWinding[]>();
 	/** The spans in which each regulator's enable held it off, with what its enable was at the first, by its part (D187). */
 	private readonly heldOff = new Map<string, { readonly why: IEnableOff; readonly since: number; readonly spans: [number, number | undefined][] }>();
 
 	/** The temperature of the air around the board, in degrees Celsius, at which a regulator's heat is rated. */
 	private readonly ambient: number;
 
-	/** Each diode's rated current and most voltage backward, by its part (D187). */
-	private readonly diodes = new Map<string, { readonly amps: number | undefined; readonly reverseVolts: number | undefined }>();
+	/** Each diode's rated current and most voltage backward, by its part (D187), and the most it takes in a pulse, with its width (D206). */
+	private readonly diodes = new Map<string, { readonly amps: number | undefined; readonly reverseVolts: number | undefined; readonly surge: number | undefined; readonly surgeSeconds: number | undefined }>();
+	/** The capacitors that give a ripple current: each with its unit and its share of the unit's current (D206). */
+	private readonly rippled: { readonly part: string; readonly ripple: number; readonly unit: number; readonly share: number }[] = [];
 	/** The parts whose input is held to the most voltage it takes, a regulator's `VIN` and a driver's `VM` (D187). */
 	private readonly inputs: { readonly part: IBaseHalfBoardCircuitPart; readonly input: 'VIN' | 'VM'; readonly most: number; readonly fix: string }[] = [];
-	/** The current of each motor's winding now, from its pin 1 to its pin 2, and the moment the windings were last followed to (D187). */
-	private readonly windingNow = new Map<string, number>();
+	/** The moment the windings were last followed to: what they carried is summed to it (D187). */
 	private windingAt = 0;
 	/** What each actuator carried over the run, in ampere-seconds, by which a stretch's mean current is worked out: a winding's, and what a stepper or a servo draws. */
 	private readonly partCharge = new Map<string, number>();
@@ -498,20 +507,34 @@ export class BaseHalfBoardCurrents {
 	private readonly copperMost = new Map<string, { most: number }>();
 	private readonly copperFound = new Set<string>();
 	/**
-	 * The board's capacitors, the units they are carried in, the voltage of
-	 * each unit at `capacitorsAt`, the start of the state the run is in or of
-	 * the run, from which they are carried; and their ways in each plan of a
-	 * solve, worked out once (D204). Each holds no charge at the start.
+	 * The board's capacitors, the units they are carried in, and its windings,
+	 * a motor's or an inductor's, in the order of the file; the state of each
+	 * at `statesAt`, the start of the state the run is in or of the run, from
+	 * which they are carried: each unit's voltage, then each winding's
+	 * current; and their ways in each plan of a solve, worked out once (D204,
+	 * D206). Each holds nothing at the start.
 	 */
 	private readonly capacitors: IBaseHalfBoardCapacitor[] = [];
 	private readonly units: readonly IBaseHalfBoardCapacitorUnit[];
-	private readonly unitNow: Float64Array;
-	private capacitorsAt = 0;
-	private readonly waysByPlan = new WeakMap<object, IBaseHalfBoardCapacitorWays>();
+	private readonly windingParts: { readonly part: IBaseHalfBoardCircuitPart; readonly role: 'motor' | 'inductor'; readonly ohms: number; readonly henries: number; readonly freewheels: boolean }[] = [];
+	private readonly stateFrom: Float64Array;
+	private statesAt = 0;
+	private readonly waysByPlan = new WeakMap<object, IBaseHalfBoardStateWays>();
+	/** The windings of each structure, by their elements. */
+	private readonly windingsByStructure = new WeakMap<IStructure, readonly IBaseHalfBoardStateWinding[]>();
 	/** The element of each capacitor's leakage, by its part, in each structure. */
 	private readonly leaks = new WeakMap<IStructure, ReadonlyMap<string, number>>();
-	/** What the capacitors carried, worked out last: for the state and the time it was worked out for. */
-	private carriedBy: { state: IState; at: number; volts: Float64Array; amps: Float64Array } | undefined;
+	/** The state worked out last: for the state and the time it was worked out for, each member and its drive. */
+	private carriedBy: { state: IState; at: number; x: Float64Array; drive: Float64Array } | undefined;
+	/**
+	 * The ripple of each capacitor that gives one (D206): the integral of its
+	 * current's square over the whole second the run is in, summed from that
+	 * second's start to `rippleAt`.
+	 */
+	private readonly rippleSums = new Map<string, number>();
+	private rippleAt = 0;
+	/** The moment each diode's or MOSFET's current rose above its own `amps` and has stayed above it, for the width of its pulse (D206). */
+	private readonly pulseSince = new Map<string, number>();
 
 	constructor(
 		private readonly circuit: IBaseHalfBoardCircuit,
@@ -539,6 +562,7 @@ export class BaseHalfBoardCurrents {
 				case 'motor': {
 					const motor = baseHalfBoardMotorFigures(model);
 					actuated.motors.push({ part, ohms: motor.ohms, henries: motor.henries });
+					this.windingParts.push({ part, role: 'motor', ohms: motor.ohms, henries: motor.henries, freewheels: false });
 					break;
 				}
 				case 'bridge':
@@ -553,7 +577,7 @@ export class BaseHalfBoardCurrents {
 				case 'diode': {
 					// A diode is a curve, as a light is, from its forward voltage at its rated current (D187).
 					// Its curve is its own forward voltage at its current, or a typical rectifier's; its ratings are its own, or none (D196).
-					this.diodes.set(part.name, { amps: model.amps, reverseVolts: model.reverseVolts });
+					this.diodes.set(part.name, { amps: model.amps, reverseVolts: model.reverseVolts, surge: model.surge, surgeSeconds: model.surgeSeconds });
 					this.fixed.push({ element: { is: 'light', a: nodeOf(part, 'A'), k: nodeOf(part, 'K'), curve: baseHalfBoardDiodeCurve(model.volts ?? BASEHALF_BOARD_DIODE.volts, model.amps ?? BASEHALF_BOARD_DIODE.amps) }, tag: { part: part.name, role: 'diode' } });
 					break;
 				}
@@ -568,7 +592,7 @@ export class BaseHalfBoardCurrents {
 					break;
 				}
 				case 'mosfet':
-					actuated.mosfets.push({ part, volts: model.volts ?? BASEHALF_BOARD_MOSFET.volts, ohms: model.ohms ?? BASEHALF_BOARD_MOSFET.ohms, amps: model.amps });
+					actuated.mosfets.push({ part, volts: model.volts ?? BASEHALF_BOARD_MOSFET.volts, ohms: model.ohms ?? BASEHALF_BOARD_MOSFET.ohms, amps: model.amps, pulse: model.pulse, pulseSeconds: model.pulseSeconds });
 					break;
 				case 'potentiometer':
 					if (figures?.is === 'potentiometer') {
@@ -632,6 +656,13 @@ export class BaseHalfBoardCurrents {
 						}
 					}
 					break;
+				case 'inductor':
+					// A winding without a turning (D206): at rest its resistance, a source of 0 V in its row; its current is a state.
+					if (figures?.is === 'inductor') {
+						this.fixed.push({ element: { is: 'source', plus: nodeOf(part, '1'), minus: nodeOf(part, '2'), volts: 0, ohms: figures.ohms }, tag: { part: part.name, role: 'inductor' } });
+						this.windingParts.push({ part, role: 'inductor', ohms: figures.ohms, henries: figures.henries, freewheels: false });
+					}
+					break;
 				case 'led':
 					if (figures?.is === 'led') {
 						this.fixed.push({ element: { is: 'light', a: nodeOf(part, 'A'), k: nodeOf(part, 'K'), curve: baseHalfBoardLightCurve(figures.volts) }, tag: { part: part.name, role: 'light' } });
@@ -666,7 +697,25 @@ export class BaseHalfBoardCurrents {
 		}
 		this.charge = this.supplies.map(() => 0);
 		this.units = baseHalfBoardCapacitorUnits(this.capacitors);
-		this.unitNow = new Float64Array(this.units.length);
+		// Whether diodes carry a winding's current on where its way opens: a diode across it, or a bridge whose outputs it is
+		// across (D195, D206). Then a capacitor on its way takes no part of its current (D206).
+		this.windingParts.forEach((winding, place) => {
+			const one = nodeOf(winding.part, '1'), two = nodeOf(winding.part, '2');
+			const across = (a: string, b: string) => (a === one && b === two) || (a === two && b === one);
+			const freewheels = circuit.parts.some(part => (part.model.is === 'diode' && across(nodeOf(part, 'A'), nodeOf(part, 'K')))
+				|| (part.model.is === 'bridge' && baseHalfBoardBridgeChannels(part.model).some(channel => part.nodes.has(channel.out1) && part.nodes.has(channel.out2) && across(nodeOf(part, channel.out1), nodeOf(part, channel.out2)))));
+			this.windingParts[place] = { ...winding, freewheels };
+		});
+		this.stateFrom = new Float64Array(this.units.length + this.windingParts.length);
+		this.units.forEach((unit, place) => {
+			for (const member of unit.members) {
+				const capacitor = this.capacitors[member.index];
+				const figures = electrical.parts.get(capacitor.part);
+				if (figures?.is === 'capacitor' && figures.ripple !== undefined) {
+					this.rippled.push({ part: capacitor.part, ripple: figures.ripple, unit: place, share: member.share });
+				}
+			}
+		});
 		// A MOSFET's heat is followed where its figures are known (D191).
 		const mosfetFigures = new Map<string, IBaseHalfBoardMosfetFigures>();
 		for (const { part, ohms } of actuated.mosfets) {
@@ -795,12 +844,21 @@ export class BaseHalfBoardCurrents {
 		this.current = state;
 		this.since = at;
 		this.windingAt = at;
-		// The capacitors from this moment: each keeps its voltage, but one that sources hold takes theirs at once, with the charge
-		// that what holds it gives (D204).
-		this.capacitorsAt = at;
+		// The capacitors and windings from this moment (D204, D206): each keeps what it holds, but a capacitor that sources hold takes
+		// their voltage at once, with the charge that what holds it gives; and a winding whose way is open ends its current at once,
+		// but where a diode carries it on in the way it flows (D187, D195).
+		this.statesAt = at;
 		this.carriedBy = undefined;
-		if (state.capacitors) {
-			this.chargeTaken(state, baseHalfBoardCapacitorsEnter(this.units, state.capacitors.ways, state.capacitors.rest, this.unitNow), this.charge);
+		const dynamics = state.dynamics;
+		if (dynamics) {
+			this.chargeTaken(state, baseHalfBoardStateEnter(this.units, dynamics.ways, dynamics.rest, this.stateFrom), this.charge);
+			const nu = this.units.length;
+			dynamics.windings.forEach((_, m) => {
+				const freewheel = dynamics.freewheels[m];
+				if (!dynamics.ways.carried[m] && !(freewheel && baseHalfBoardFreewheelAfter(this.stateFrom[nu + m], freewheel, 0).way)) {
+					this.stateFrom[nu + m] = dynamics.rest[nu + m];
+				}
+			});
 		}
 		this.carryTo(at);
 		this.carrying = this.carriedAsked ? this.ampsNow() : undefined;
@@ -842,27 +900,27 @@ export class BaseHalfBoardCurrents {
 				entry.spans.push([at, undefined]);
 			}
 		}
-		// A motor whose way is open in it carries nothing from now on; the others carry what they carried, and each part what that
-		// gives it at this moment (D187).
-		if (state.windings) {
-			for (const winding of state.windings) {
-				// A way that opens ends the current, but where diodes carry it on (D195).
-				if (!(winding.tau > 0) && !(winding.freewheel && Number.isFinite(Math.sign(this.windingNow.get(winding.part) ?? 0) > 0 ? winding.freewheel.forward : winding.freewheel.back))) {
-					this.windingNow.set(winding.part, winding.atRest);
-				}
-			}
-		}
-		if ((state.windings || state.capacitors) && natural) {
+		if (dynamics && natural) {
 			this.record(state, this.currentsAt(state, at), at, findings, true);
 		}
 	}
 
-	/** The ways of the capacitors in a solve's set of equations, worked out once for its plan, and the voltage of each unit at rest (D204). */
-	private capacitorsOf(placed: readonly IPlaced[], solution: IBaseHalfBoardDcSolution): IState['capacitors'] {
+	/**
+	 * The capacitors and windings of a state (D204, D206): their ways in the
+	 * set of equations of its solve, worked out once for its plan; the state
+	 * at rest; and how each winding whose way is open goes on through its
+	 * diodes. Nothing for a board without them, or a state whose equations
+	 * have no single answer.
+	 */
+	private dynamicsOf(placed: readonly IPlaced[], solution: IBaseHalfBoardDcSolution, structure: IStructure): IDynamics | undefined {
+		if (this.units.length === 0 && this.windingParts.length === 0) {
+			return undefined;
+		}
+		const windings = this.windingsOf(structure, placed);
 		const plan = solution.plan;
 		let ways = plan && this.waysByPlan.get(plan);
 		if (!ways) {
-			ways = baseHalfBoardCapacitorWays(this.units, placed.map(each => each.element), solution);
+			ways = baseHalfBoardStateWays(this.units, windings, placed.map(each => each.element), solution);
 			if (!ways) {
 				return undefined;
 			}
@@ -870,58 +928,175 @@ export class BaseHalfBoardCurrents {
 				this.waysByPlan.set(plan, ways);
 			}
 		}
-		return { ways, rest: baseHalfBoardCapacitorRest(this.units, solution.volts) };
+		const carried = ways.carried;
+		const freewheels = windings.map((winding, m) => carried[m] || winding.index < 0 ? undefined : this.freewheelOf(placed, solution, m, winding.index));
+		return { ways, rest: baseHalfBoardStateRest(this.units, windings, solution), windings, freewheels };
+	}
+
+	/** The windings of a structure, each with the place of its element among the structure's, which its states share. */
+	private windingsOf(structure: IStructure, placed: readonly IPlaced[]): readonly IBaseHalfBoardStateWinding[] {
+		let windings = this.windingsByStructure.get(structure);
+		if (!windings) {
+			windings = this.windingParts.map(winding => ({
+				part: winding.part.name, henries: winding.henries, freewheels: winding.freewheels,
+				index: placed.findIndex(each => each.tag.role === winding.role && each.tag.part === winding.part.name)
+			}));
+			this.windingsByStructure.set(structure, windings);
+		}
+		return windings;
+	}
+
+	/** The curve of a bridge's diodes, by its part's figures or a typical bridge's, worked out once for each bridge (D206). */
+	private readonly bridgeCurves = new Map<string, readonly (readonly [number, number])[]>();
+	/** Each way a winding's current goes on through, kept by what it is, so that its pieces are worked out once (D206). */
+	private readonly freewheelWays = new Map<string, IBaseHalfBoardFreewheelWay>();
+	/** The nodes whose voltage the capacitors and windings of a plan's state move, worked out once for each (D206). */
+	private readonly movedByWays = new WeakMap<IBaseHalfBoardStateWays, ReadonlySet<string>>();
+
+	/**
+	 * The ways the current of a winding whose way is open goes on through
+	 * (D195, D206): of a bridge whose two outputs it is across and that drives
+	 * neither, the diode of each switch, from the ground to an output and from
+	 * the other output to `VM`, each along the curve of the bridge's
+	 * `diodeVolts` at its `diodeAmps`, with `VM` between them, giving the
+	 * current back to the supply of `VM`'s rail; and of a diode across it, its
+	 * own curve, one way. Nothing where no diode carries it.
+	 */
+	private freewheelOf(placed: readonly IPlaced[], solution: IBaseHalfBoardDcSolution, place: number, index: number): IBaseHalfBoardFreewheel | undefined {
+		const winding = this.windingParts[place];
+		const element = placed[index].element;
+		if (!winding.freewheels || element.is !== 'source') {
+			return undefined;
+		}
+		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+		const one = nodeOf(winding.part, '1'), two = nodeOf(winding.part, '2');
+		const forward: IBaseHalfBoardFreewheelWay[] = [], back: IBaseHalfBoardFreewheelWay[] = [];
+		for (const { part } of this.actuated.bridges) {
+			if (part.model.is !== 'bridge') {
+				continue;
+			}
+			const model = part.model;
+			for (const channel of baseHalfBoardBridgeChannels(model)) {
+				const [out1, out2] = [nodeOf(part, channel.out1), nodeOf(part, channel.out2)];
+				const driving = placed.some(({ tag }) => tag.role === 'bridge' && tag.part === part.name && (tag.pin === channel.out1 || tag.pin === channel.out2));
+				if (driving || !part.nodes.has(channel.out1) || !part.nodes.has(channel.out2) || out1 === out2 || ![one, two].every(node => node === out1 || node === out2)) {
+					continue;
+				}
+				let curve = this.bridgeCurves.get(part.name);
+				if (!curve) {
+					curve = baseHalfBoardDiodeCurve(model.diodeVolts ?? BASEHALF_BOARD_BRIDGE.diodeVolts, model.diodeAmps ?? BASEHALF_BOARD_BRIDGE.diodeAmps);
+					this.bridgeCurves.set(part.name, curve);
+				}
+				const supply = Math.max(0, (solution.volts.get(nodeOf(part, 'VM')) ?? 0) - (solution.volts.get(nodeOf(part, 'GND')) ?? 0));
+				const returns = placed.find(({ element: each, tag }) => tag.role === 'supply' && each.is === 'source' && each.plus === nodeOf(part, 'VM'))?.tag.part;
+				const key = `${part.name}\u0000${supply}\u0000${returns ?? ''}`;
+				let way = this.freewheelWays.get(key);
+				if (!way) {
+					way = { volts: supply, curves: [curve, curve], ...returns !== undefined ? { returns } : {} };
+					this.freewheelWays.set(key, way);
+				}
+				forward.push(way);
+				back.push(way);
+			}
+		}
+		placed.forEach(({ element: each, tag }) => {
+			if (tag.role === 'diode' && each.is === 'light' && ((each.a === two && each.k === one) || (each.a === one && each.k === two))) {
+				// Pin 2 to pin 1 through the diode carries a current from pin 1 to pin 2 in the winding on; the other way the other.
+				let way = this.freewheelWays.get(tag.part);
+				if (!way) {
+					way = { volts: 0, curves: [each.curve] };
+					this.freewheelWays.set(tag.part, way);
+				}
+				(each.a === two ? forward : back).push(way);
+			}
+		});
+		if (forward.length === 0 && back.length === 0) {
+			return undefined;
+		}
+		return { turning: element.volts, ohms: winding.ohms, henries: winding.henries, forward, back };
 	}
 
 	/**
-	 * What the capacitors of the state the run is in carry at a time, and the
-	 * voltage of each unit then: worked out from their voltages at the start
-	 * of the state, so that asking at more moments changes nothing (D204).
+	 * The capacitors and windings of the state the run is in at a time, and
+	 * each member's drive then (D204, D206): the carried ones by their
+	 * exponential, a winding whose way is open on its diodes, each from what
+	 * it held at the state's start, so that asking at more moments changes
+	 * nothing.
 	 */
-	private capacitorsCarry(state: IState, at: number): { readonly volts: Float64Array; readonly amps: Float64Array } {
+	private stateAt(state: IState, at: number): { readonly x: Float64Array; readonly drive: Float64Array } {
 		const known = this.carriedBy;
 		if (known && known.state === state && known.at === at) {
 			return known;
 		}
-		const { volts, amps } = baseHalfBoardCapacitorsAfter(state.capacitors!.ways, state.capacitors!.rest, this.unitNow, Math.max(0, at - this.capacitorsAt));
-		this.carriedBy = { state, at, volts, amps };
+		const dynamics = state.dynamics!;
+		const time = Math.max(0, at - this.statesAt);
+		const { x, drive } = baseHalfBoardStateAfter(dynamics.ways, dynamics.rest, this.stateFrom, time);
+		const nu = this.units.length;
+		dynamics.freewheels.forEach((freewheel, m) => {
+			if (freewheel) {
+				x[nu + m] = baseHalfBoardFreewheelAfter(this.stateFrom[nu + m], freewheel, time).now;
+			}
+		});
+		this.carriedBy = { state, at, x, drive };
 		return this.carriedBy;
 	}
 
-	/** What the capacitors add to the voltage of a node at a time: the answer of the node to the current each unit carries (D204). */
-	private capacitorVolts(state: IState, node: string, at: number): number {
-		const ways = state.capacitors!.ways;
+	/** What the capacitors and windings add to the voltage of a node at a time: the answer of the node to each member's drive. */
+	private movedVolts(state: IState, node: string, at: number): number {
+		const ways = state.dynamics!.ways;
 		const place = ways.nodes.get(node);
 		if (place === undefined) {
 			return 0;
 		}
-		const { amps } = this.capacitorsCarry(state, at);
+		const { drive } = this.stateAt(state, at);
 		let sum = 0;
-		for (let unit = 0; unit < amps.length; unit++) {
-			const volts = ways.volts[unit];
-			if (volts && amps[unit] !== 0) {
-				sum += volts[place] * amps[unit];
+		for (let member = 0; member < drive.length; member++) {
+			const volts = ways.volts[member];
+			if (volts && drive[member] !== 0) {
+				sum += volts[place] * drive[member];
 			}
 		}
 		return sum;
 	}
 
 	/**
-	 * The current of each element of a state at a time: its current at rest,
-	 * a winding's share where `wound`, and the answer to what the capacitors
-	 * carry then (D187, D204).
+	 * The current of each element of a state at a time (D187, D204, D206):
+	 * - `all`, its current at rest and its answer to what each capacitor and
+	 *   winding drives then, each winding's element carrying the winding's
+	 *   own current, on its diodes too;
+	 * - `lasting`, what lasts: its current at rest and its share of each
+	 *   winding whose way at rest carries a current, the capacitors carrying
+	 *   nothing, by which ratings of what a part takes for good are held;
+	 * - `carried`, as `all`, but a winding on its diodes as at rest, its
+	 *   current no part of the state's solve: by which power in is power out.
 	 */
-	private currentsAt(state: IState, at: number, wound = true, charged = true): readonly number[] {
-		const currents = wound && state.windings ? baseHalfBoardWound(state.amps!, state.windings, this.windingNow) : [...state.amps!];
-		if (state.capacitors && charged) {
-			const { amps } = this.capacitorsCarry(state, at);
+	private currentsAt(state: IState, at: number, mode: 'all' | 'lasting' | 'carried' = 'all'): readonly number[] {
+		const currents = [...state.amps!];
+		const dynamics = state.dynamics;
+		if (!dynamics) {
+			return currents;
+		}
+		const { ways, rest, windings, freewheels } = dynamics;
+		const nu = this.units.length;
+		const { x, drive } = this.stateAt(state, at);
+		if (mode === 'lasting') {
+			windings.forEach((_, m) => {
+				const shares = ways.lasting[m];
+				const away = x[nu + m] - rest[nu + m];
+				if (shares && away !== 0) {
+					for (let index = 0; index < currents.length; index++) {
+						currents[index] += shares[index] * away;
+					}
+				}
+			});
+		} else {
 			let moved = false;
-			for (let unit = 0; unit < amps.length; unit++) {
-				const answer = state.capacitors.ways.amps[unit];
-				if (answer && amps[unit] !== 0) {
+			for (let member = 0; member < drive.length; member++) {
+				const answer = ways.amps[member];
+				if (answer && drive[member] !== 0) {
 					moved = true;
 					for (let index = 0; index < currents.length; index++) {
-						currents[index] += answer[index] * amps[unit];
+						currents[index] += answer[index] * drive[member];
 					}
 				}
 			}
@@ -934,37 +1109,60 @@ export class BaseHalfBoardCurrents {
 				}
 			}
 		}
+		// A winding's element carries its current, from its pin 2 to its pin 1 out of the circuit.
+		windings.forEach((winding, m) => {
+			if (winding.index < 0) {
+				return;
+			}
+			const carried = ways.carried[m] === 1, onDiodes = freewheels[m] !== undefined;
+			if (mode === 'all' ? carried || onDiodes : mode === 'lasting' ? ways.lasting[m] !== undefined || onDiodes : carried) {
+				currents[winding.index] = -x[nu + m];
+			}
+		});
 		return currents;
 	}
 
-	/** The voltages of a state's nodes at a time, with what its capacitors carry then. */
+	/** The voltages of a state's nodes at a time, with what its capacitors and windings carry then. */
 	private voltOf(state: IState, at: number): (node: string) => number | undefined {
-		return state.capacitors ? node => {
+		return state.dynamics ? node => {
 			const rest = state.volts.get(node);
-			return rest === undefined ? undefined : rest + this.capacitorVolts(state, node, at);
+			return rest === undefined ? undefined : rest + this.movedVolts(state, node, at);
 		} : node => state.volts.get(node);
 	}
 
-	/** Adds to each supply's charge what it gives for the charge each unit took, drawn at its nodes, in coulombs (D204). */
+	/**
+	 * Adds to each supply's charge what it gives for what each member took:
+	 * each unit's charge drawn at its nodes, in coulombs, and each winding's
+	 * flux, its inductance times how far its current moved, in volt-seconds
+	 * (D204, D206).
+	 */
 	private chargeTaken(state: IState, taken: Float64Array, into: number[]): void {
-		const ways = state.capacitors!.ways;
-		for (let unit = 0; unit < taken.length; unit++) {
-			const answer = ways.amps[unit];
-			if (!answer || taken[unit] === 0) {
+		const ways = state.dynamics!.ways;
+		for (let member = 0; member < taken.length; member++) {
+			const answer = ways.amps[member];
+			if (!answer || taken[member] === 0) {
 				continue;
 			}
 			state.placed!.forEach(({ element, tag }, index) => {
 				if (tag.role === 'supply' && element.is === 'source' && element.volts > 0 && answer[index] !== 0) {
-					into[this.supplies.findIndex(part => part.name === tag.part)] += answer[index] * taken[unit];
+					into[this.supplies.findIndex(part => part.name === tag.part)] += answer[index] * taken[member];
 				}
 			});
 		}
 	}
 
-	/** The charge each unit took from the start of the state the run is in to a time, in coulombs. */
-	private takenTo(state: IState, at: number): Float64Array {
-		const { volts } = this.capacitorsCarry(state, at);
-		return Float64Array.from(this.units, (unit, index) => unit.farads * (volts[index] - this.unitNow[index]));
+	/** What each carried member took from the start of the state the run is in to a time: a unit's charge, a winding's flux. */
+	private movedTo(state: IState, at: number): Float64Array {
+		const { x } = this.stateAt(state, at);
+		const ways = state.dynamics!.ways;
+		const nu = this.units.length;
+		return Float64Array.from(x, (value, member) => {
+			if (ways.groupOf[member] < 0) {
+				return 0;
+			}
+			const inertia = member < nu ? this.units[member].farads : this.windingParts[member - nu].henries;
+			return inertia * (value - this.stateFrom[member]);
+		});
 	}
 
 	/** The place of each capacitor's leakage among the elements of a structure, by its part. */
@@ -989,13 +1187,13 @@ export class BaseHalfBoardCurrents {
 	 * it is rated for (D204).
 	 */
 	private recordCapacitors(state: IState, currents: readonly number[], at: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
-		const carried = this.capacitorsCarry(state, at);
+		const carried = this.stateAt(state, at);
 		const leaks = this.leaksOf(state.structure!, state.placed!);
 		this.units.forEach((unit, place) => {
 			for (const member of unit.members) {
 				const capacitor = this.capacitors[member.index];
 				const leak = leaks.get(capacitor.part);
-				const own = member.sign * member.share * carried.amps[place];
+				const own = member.sign * member.share * carried.drive[place];
 				const leaking = leak !== undefined ? currents[leak] : 0;
 				const amps = Math.abs(own + leaking);
 				const leakElement = leak !== undefined ? state.placed![leak].element : undefined;
@@ -1009,7 +1207,7 @@ export class BaseHalfBoardCurrents {
 					before.at = at;
 				}
 				const figures = this.electrical.parts.get(capacitor.part);
-				const volts = member.sign * carried.volts[place];
+				const volts = member.sign * carried.x[place];
 				if (!state.fought && figures?.is === 'capacitor' && figures.volts !== undefined && Math.abs(volts) > figures.volts * OVER && !this.said.has(`over|${capacitor.part}`)) {
 					this.find(findings, 'over rating', capacitor.part, [], `${capacitor.part} is at ${voltsText(volts)} from ${seconds(at)} s, above the ${voltsText(figures.volts)} it is rated for. A capacitor rated for more, or less across it, keeps it in its rating.`);
 				}
@@ -1018,97 +1216,157 @@ export class BaseHalfBoardCurrents {
 	}
 
 	/**
-	 * The windings of a state worked out: the time constant of each motor's
-	 * way and the share of each part in its current depend on the pieces of
-	 * the solve and not on the voltage the motor's turning makes, so a state
-	 * that is worked out again for another speed of its motors, with the
-	 * same pieces, takes them from the last time, and only its currents at
-	 * rest are its own (D187).
+	 * Adds the square of the current of each capacitor that gives a ripple
+	 * current, from where it was added to, up to a time in the state the run is
+	 * in, exactly, and holds each second that ends on the way to its ripple:
+	 * the mean of its current's square over the second against the square of
+	 * its `ripple` (D206).
 	 */
-	private windingsOf(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], solution: IBaseHalfBoardDcSolution): readonly IBaseHalfBoardWinding[] {
-		// A plan of the solve is one structure on one set of pieces, so it names the same windings as the key and the pieces do,
-		// without writing them out (D192).
-		const plan = solution.plan;
-		let known = plan && this.shapesByPlan.get(plan);
-		if (!known) {
-			const shape = `${this.key}|${solution.modes.join(',')}`;
-			known = this.shapes.get(shape);
-			if (!known) {
-				const motors = this.actuated.motors.map(({ part, henries }) => ({ part: part.name, index: placed.findIndex(each => each.tag.role === 'motor' && each.tag.part === part.name), henries })).filter(motor => motor.index >= 0);
-				const windings = baseHalfBoardWindings(placed.map(each => each.element), solution.amps, solution.modes, motors);
-				if (this.shapes.size < MOST_STATES) {
-					this.shapes.set(shape, windings);
-					if (plan) {
-						this.shapesByPlan.set(plan, windings);
-					}
+	private rippleTo(state: IState | undefined, at: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		if (this.rippled.length === 0) {
+			return;
+		}
+		const dynamics = state?.supplies ? state.dynamics : undefined;
+		while (this.rippleAt < at) {
+			const second = Math.floor(this.rippleAt) + 1;
+			const end = Math.min(at, second);
+			if (dynamics) {
+				for (const { part, unit, share } of this.rippled) {
+					const square = baseHalfBoardStateSquare(dynamics.ways, dynamics.rest, this.stateFrom, this.rippleAt - this.statesAt, end - this.statesAt, unit);
+					this.rippleSums.set(part, (this.rippleSums.get(part) ?? 0) + share * share * square);
 				}
-				return this.withFreewheels(placed, solution, windings);
 			}
-			if (plan) {
-				this.shapesByPlan.set(plan, known);
+			this.rippleAt = end;
+			if (end === second) {
+				this.rippleHeld(second - 1, findings);
 			}
 		}
-		return this.withFreewheels(placed, solution, known.map(winding => ({ ...winding, atRest: -solution.amps[winding.index] })));
+	}
+
+	/** Holds the second from a time to each capacitor's ripple current, and begins the next (D206). */
+	private rippleHeld(from: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		for (const { part, ripple } of this.rippled) {
+			const rms = Math.sqrt(this.rippleSums.get(part) ?? 0);
+			this.rippleSums.set(part, 0);
+			if (rms > ripple * OVER) {
+				this.find(findings, 'over rating', part, [], `${part} carries ${ampsText(rms)} rms over the second from ${from} s, above the ${ampsText(ripple)} ripple current it is rated for. A capacitor rated for more ripple, several side by side, or more resistance or inductance before it keeps it in its rating.`);
+			}
+		}
 	}
 
 	/**
-	 * The diodes that a winding's current goes on through where its way is
-	 * open (D195): of a bridge whose two outputs its pins are on and that
-	 * drives neither, the diode of each switch, from the ground to an output
-	 * and from an output to `VM`, which hold `VM` and two diodes' drops
-	 * against it and give the current back to the supply of `VM`'s rail; and
-	 * of a diode across the motor, its own drop, one way.
+	 * The end of the run (D206): each capacitor's ripple added to it, and the
+	 * second it ends in held as a whole second, the rest of it carrying
+	 * nothing. Answers what it found.
 	 */
-	private withFreewheels(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], solution: IBaseHalfBoardDcSolution, windings: readonly IBaseHalfBoardWinding[]): readonly IBaseHalfBoardWinding[] {
-		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
-		return windings.map(winding => {
-			if (winding.tau > 0) {
-				return winding;
+	ended(ran: number): IBaseHalfBoardCurrentsFinding[] {
+		const findings: IBaseHalfBoardCurrentsFinding[] = [];
+		if (!this.worked || this.rippled.length === 0) {
+			return findings;
+		}
+		this.rippleTo(this.current, ran, findings);
+		if (ran > Math.floor(ran)) {
+			this.rippleHeld(Math.floor(ran), findings);
+		}
+		return findings;
+	}
+
+	/**
+	 * Holds the peaks of a state at a moment of the run's own, with what its
+	 * capacitors and windings carry then, to what each part takes in a pulse
+	 * (D206): a pin of the chip to its absolute maximum, a diode to its
+	 * `surge`, a MOSFET to its `pulse`; and says beside a diode or a MOSFET a
+	 * current above its own `amps` that lasts longer than the width of its
+	 * pulse.
+	 */
+	private ratePulses(state: IState, plan: IRecordPlan, placed: readonly IPlaced[], currents: readonly number[], at: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		for (let index = 0; index < placed.length; index++) {
+			const { tag } = placed[index];
+			if ((tag.role !== 'high' && tag.role !== 'low' && tag.role !== 'pull-up') || tag.pin === undefined) {
+				continue;
 			}
-			const motor = this.actuated.motors.find(each => each.part.name === winding.part);
-			const element = placed[winding.index]?.element;
-			if (!motor || element?.is !== 'source') {
-				return winding;
+			const chip = this.drivers[plan.driverOf[index]]?.chip;
+			const where = `${tag.part}.${tag.pin}`;
+			const amps = Math.abs(currents[index]);
+			if (chip && amps > chip.figures.pinAmpsMost * OVER && !this.said.has(`over|${where}`)) {
+				this.find(findings, 'over rating', where, [where], this.pulseMessage(state, index, where, amps, at, `its absolute maximum of ${ampsText(chip.figures.pinAmpsMost)}`, chip.figures.pinAmpsMost, where));
 			}
-			const one = nodeOf(motor.part, '1'), two = nodeOf(motor.part, '2');
-			let forward = Infinity, back = Infinity;
-			/** The supply whose own rail a bridge's diodes carry the current back into, where its `VM` is that rail. */
-			let returns: string | undefined;
-			for (const { part } of this.actuated.bridges) {
-				// The bridge of a driver, of its one or two, whose outputs the motor is across and that drives neither (D195).
-				for (const channel of part.model.is === 'bridge' ? baseHalfBoardBridgeChannels(part.model) : []) {
-					const [out1, out2] = [nodeOf(part, channel.out1), nodeOf(part, channel.out2)];
-					const driving = placed.some(({ tag }) => tag.role === 'bridge' && tag.part === part.name && (tag.pin === channel.out1 || tag.pin === channel.out2));
-					if (driving || !part.nodes.has(channel.out1) || !part.nodes.has(channel.out2) || out1 === out2 || ![one, two].every(node => node === out1 || node === out2)) {
-						continue;
-					}
-					const supply = Math.max(0, (solution.volts.get(nodeOf(part, 'VM')) ?? 0) - (solution.volts.get(nodeOf(part, 'GND')) ?? 0));
-					const diode = (part.model.is === 'bridge' ? part.model.diodeVolts : undefined) ?? BASEHALF_BOARD_BRIDGE.diodeVolts;
-					if (supply + 2 * diode < forward) {
-						forward = back = supply + 2 * diode;
-						returns = placed.find(({ element: each, tag }) => tag.role === 'supply' && each.is === 'source' && each.plus === nodeOf(part, 'VM'))?.tag.part;
-					}
+		}
+		for (const index of plan.diodes) {
+			const { tag } = placed[index];
+			const diode = this.diodes.get(tag.part);
+			const amps = Math.max(0, currents[index]);
+			if (diode?.surge !== undefined && amps > diode.surge * OVER && !this.said.has(plan.overs[index])) {
+				const width = diode.surgeSeconds !== undefined ? ` for ${figure(diode.surgeSeconds * 1000)} ms` : '';
+				this.find(findings, 'over rating', tag.part, [], this.pulseMessage(state, index, `${tag.part}`, amps, at, `its surge current of ${ampsText(diode.surge)}${width}`, diode.surge, undefined, ' forward'));
+			}
+			this.pulseWidth(tag.part, amps, diode?.amps, diode?.surgeSeconds, at, 'surge');
+		}
+		for (let index = 0; index < placed.length; index++) {
+			const { tag } = placed[index];
+			if (tag.role !== 'mosfet') {
+				continue;
+			}
+			const mosfet = this.actuated.mosfets.find(each => each.part.name === tag.part)!;
+			const amps = Math.abs(currents[index]);
+			if (mosfet.pulse !== undefined && amps > mosfet.pulse * OVER && !this.said.has(`over|${tag.part}`)) {
+				const width = mosfet.pulseSeconds !== undefined ? ` for ${figure(mosfet.pulseSeconds * 1e6)} \u00b5s` : '';
+				this.find(findings, 'over rating', tag.part, [], this.pulseMessage(state, index, tag.part, amps, at, `its pulsed drain current of ${ampsText(mosfet.pulse)}${width}`, mosfet.pulse, undefined));
+			}
+			this.pulseWidth(tag.part, amps, mosfet.amps, mosfet.pulseSeconds, at, 'pulse');
+		}
+	}
+
+	/**
+	 * What is said of a part above what it takes in a pulse (D206): its peak,
+	 * when, the capacitor whose charge or the winding whose change carries the
+	 * most of it then, the figure, and the fix: the resistance that holds the
+	 * peak of that capacitor's way at the figure, beside its own.
+	 */
+	private pulseMessage(state: IState, index: number, who: string, amps: number, at: number, rating: string, most: number, pin: string | undefined, way = ''): string {
+		const dynamics = state.dynamics;
+		let by: { readonly member: number; readonly amps: number } | undefined;
+		if (dynamics) {
+			const { drive } = this.stateAt(state, at);
+			for (let member = 0; member < drive.length; member++) {
+				const answer = dynamics.ways.amps[member];
+				const carries = answer ? Math.abs(answer[index] * drive[member]) : 0;
+				if (carries > (by?.amps ?? 0)) {
+					by = { member, amps: carries };
 				}
 			}
-			const bridge = forward;
-			placed.forEach(({ element: each, tag }) => {
-				if (tag.role === 'diode' && each.is === 'light') {
-					// Pin 2 to pin 1 through the diode carries a current from pin 1 to pin 2 in the motor on; the other way the other.
-					const drop = each.curve[each.curve.length - 1][0] > 0 ? Math.min(...each.curve.filter(([, amps]) => amps > 0).map(([volts]) => volts)) : 0;
-					if (each.a === two && each.k === one) {
-						forward = Math.min(forward, drop);
-					} else if (each.a === one && each.k === two) {
-						back = Math.min(back, drop);
-					}
-				}
-			});
-			if (!Number.isFinite(forward) && !Number.isFinite(back)) {
-				return winding;
-			}
-			// A way that ends on a bridge's diodes gives the current back to the supply of its rail; one round a diode of the motor's, to none.
-			const returnsWay = (clamp: number) => clamp === bridge ? returns : undefined;
-			return { ...winding, freewheel: { forward, back, turning: element.volts, ohms: motor.ohms, tau: motor.henries / motor.ohms, forwardReturns: returnsWay(forward), backReturns: returnsWay(back) } };
-		});
+		}
+		const nu = this.units.length;
+		const capacitor = by && by.member < nu ? this.capacitors[this.units[by.member].members[0].index].part : undefined;
+		const winding = by && by.member >= nu ? this.windingParts[by.member - nu].part.name : undefined;
+		const as = capacitor ? ` as ${capacitor} charges` : winding ? ` as the current of ${winding} changes` : '';
+		const ohms = capacitor && dynamics ? baseHalfBoardStateImpedance(dynamics.ways, by!.member) : undefined;
+		const needed = ohms !== undefined ? upToTwoFigures(ohms * (amps / most - 1)) : 0;
+		const fix = capacitor && needed > 0
+			? pin ? `A resistor of at least ${needed} ohms between ${pin} and ${capacitor} keeps it within it.` : `A resistance of at least ${needed} ohms more in the way of ${capacitor}, or a smaller capacitor, keeps it within it.`
+			: 'Less current in the pulse keeps it within it.';
+		return `${who} carries ${ampsText(amps)}${way} at ${seconds(at)} s${as}, above ${rating}. ${fix}`;
+	}
+
+	/**
+	 * Says beside a part a current above its own `amps` that has lasted
+	 * longer than the width its pulse is given for, by the run's moments: its
+	 * data sheet gives nothing for such a pulse (D206).
+	 */
+	private pulseWidth(part: string, amps: number, rated: number | undefined, width: number | undefined, at: number, field: string): void {
+		if (rated === undefined || width === undefined) {
+			return;
+		}
+		if (!(amps > rated * OVER)) {
+			this.pulseSince.delete(part);
+			return;
+		}
+		const since = this.pulseSince.get(part);
+		if (since === undefined) {
+			this.pulseSince.set(part, at);
+		} else if (at - since > width * OVER) {
+			this.say(part, `pulse|${field}`, `From ${seconds(since)} s it carries more than its ${ampsText(rated)} for longer than the ${figure(width * 1000)} ms its "${field}" is given for: its data sheet gives nothing for such a pulse.`, true);
+		}
 	}
 
 	/** From now until `settle`, what each state the run enters says may be taken back (D187). */
@@ -1144,53 +1402,55 @@ export class BaseHalfBoardCurrents {
 	}
 
 	/**
-	 * Follows the windings of the state the run is in to a time: each goes
-	 * toward its current at rest by its time constant, and the charge of each
-	 * part on its way with it. At a moment of the run's own, what each part
-	 * carries then is taken for its most and held to its ratings (D187).
+	 * Follows the windings of the state the run is in to a time: what each
+	 * carried since it was last followed, for its motor's mean current and
+	 * each actuator's charge, and what a winding on a bridge's diodes gives
+	 * back to its rail. At a moment of the run's own, what each part carries
+	 * then is taken for its most and held to its ratings, and each
+	 * capacitor's ripple is added to it (D187, D204, D206).
 	 */
 	private advance(at: number, natural: boolean, findings: IBaseHalfBoardCurrentsFinding[]): void {
 		const state = this.current;
 		const time = at - this.windingAt;
 		this.carryTo(at);
-		if ((state?.windings || state?.capacitors) && state.placed) {
-			if (time > 0 && state.windings) {
-				for (const winding of state.windings) {
-					if (!(winding.tau > 0) && winding.freewheel) {
-						// On its diodes: what it carries is its own, and of no part of the state's solve (D195).
-						const from = this.windingNow.get(winding.part) ?? 0;
-						const { now, charge } = baseHalfBoardFreewheelAfter(from, winding.freewheel, time);
-						// Through a bridge's diodes it goes into the supply of the bridge's rail, against the supply's own current.
-						const returns = this.supplies.findIndex(part => part.name === (from > 0 ? winding.freewheel!.forwardReturns : winding.freewheel!.backReturns));
-						if (returns >= 0) {
-							this.charge[returns] -= Math.abs(charge);
+		const dynamics = state?.dynamics;
+		if (dynamics && state.placed) {
+			if (time > 0 && dynamics.windings.length > 0) {
+				const nu = this.units.length;
+				const begin = this.windingAt - this.statesAt, end = at - this.statesAt;
+				let integral: Float64Array | undefined;
+				dynamics.windings.forEach((winding, m) => {
+					const freewheel = dynamics.freewheels[m];
+					let charge: number;
+					if (freewheel) {
+						// On its diodes: what it carries is its own, and of no part of the state's solve (D195). Through a bridge's diodes it
+						// goes into the supply of the bridge's rail, against the supply's own current.
+						const from = this.stateFrom[nu + m];
+						const before = baseHalfBoardFreewheelAfter(from, freewheel, begin), after = baseHalfBoardFreewheelAfter(from, freewheel, end);
+						charge = after.charge - before.charge;
+						const returns = after.way?.returns;
+						const supply = returns !== undefined ? this.supplies.findIndex(part => part.name === returns) : -1;
+						if (supply >= 0) {
+							this.charge[supply] -= Math.abs(charge);
 						}
-						this.windingNow.set(winding.part, now);
-						this.partCharge.set(winding.part, (this.partCharge.get(winding.part) ?? 0) + charge);
-						this.windingSum.set(winding.part, (this.windingSum.get(winding.part) ?? 0) + charge);
-						continue;
+					} else if (dynamics.ways.carried[m]) {
+						integral ??= baseHalfBoardStateIntegral(dynamics.ways, dynamics.rest, this.stateFrom, begin, end);
+						charge = integral[nu + m];
+					} else {
+						charge = this.stateFrom[nu + m] * (end - begin);
 					}
-					const { now, area } = baseHalfBoardWindingAfter(this.windingNow.get(winding.part) ?? 0, winding.atRest, winding.tau, time);
-					this.windingNow.set(winding.part, now);
-					this.partCharge.set(winding.part, (this.partCharge.get(winding.part) ?? 0) + winding.atRest * time + area);
-					this.windingSum.set(winding.part, (this.windingSum.get(winding.part) ?? 0) + winding.atRest * time + area);
-					if (area !== 0) {
-						// What a supply gave beside its current at rest, by its share of the winding's distance from its own.
-						state.placed.forEach(({ element, tag }, index) => {
-							if (tag.role === 'supply' && element.is === 'source' && element.volts > 0 && winding.shares[index] !== 0) {
-								this.charge[this.supplies.findIndex(part => part.name === tag.part)] += winding.shares[index] * area;
-							}
-						});
-					}
-				}
+					this.partCharge.set(winding.part, (this.partCharge.get(winding.part) ?? 0) + charge);
+					this.windingSum.set(winding.part, (this.windingSum.get(winding.part) ?? 0) + charge);
+				});
 			}
 			if (natural) {
+				this.rippleTo(state, at, findings);
 				this.record(state, this.currentsAt(state, at), at, findings, true);
 			}
 		}
 		if (time > 0) {
 			this.windingAt = at;
-			if ((state?.windings || state?.capacitors) && this.carriedAsked) {
+			if (dynamics && this.carriedAsked) {
 				this.carrying = this.ampsNow();
 			}
 		}
@@ -1243,18 +1503,18 @@ export class BaseHalfBoardCurrents {
 	/**
 	 * The first moment after `at`, up to `until`, at which a sum of node
 	 * voltages of the state the run is in, each node with its weight, reaches
-	 * `level`, as its capacitors carry it there (D204): nothing where nothing
-	 * carries it, or it does not reach it. The run makes a moment of its own
-	 * there, at which a pin reads its net again.
+	 * `level`, as its capacitors and windings carry it there (D204, D206):
+	 * nothing where nothing carries it, or it does not reach it. The run makes
+	 * a moment of its own there, at which a pin reads its net again.
 	 */
 	crossing(of: readonly (readonly [string, number])[], level: number, at: number, until: number): number | undefined {
 		const state = this.current;
-		if (!state?.supplies || !state.capacitors) {
+		if (!state?.supplies || !state.dynamics) {
 			return undefined;
 		}
-		const ways = state.capacitors.ways;
+		const ways = state.dynamics.ways;
 		let rest = 0;
-		const weights = new Float64Array(this.units.length);
+		const weights = new Float64Array(this.stateFrom.length);
 		for (const [node, weight] of of) {
 			const value = state.volts.get(node);
 			if (value === undefined) {
@@ -1265,49 +1525,53 @@ export class BaseHalfBoardCurrents {
 			if (place === undefined) {
 				continue;
 			}
-			for (let unit = 0; unit < weights.length; unit++) {
-				const volts = ways.volts[unit];
+			for (let member = 0; member < weights.length; member++) {
+				const volts = ways.volts[member];
 				if (volts) {
-					weights[unit] += weight * volts[place];
+					weights[member] += weight * volts[place];
 				}
 			}
 		}
-		const time = baseHalfBoardCapacitorCrossing(ways, state.capacitors.rest, this.unitNow, rest, weights, level, Math.max(0, at - this.capacitorsAt), until - this.capacitorsAt);
-		return time === undefined ? undefined : this.capacitorsAt + time;
+		const time = baseHalfBoardStateCrossing(ways, state.dynamics.rest, this.stateFrom, rest, weights, level, Math.max(0, at - this.statesAt), until - this.statesAt);
+		return time === undefined ? undefined : this.statesAt + time;
 	}
 
-	/** The voltage of a node at rest in the state the run is in: with its capacitors carrying nothing (D204). */
+	/** The voltage of a node at rest in the state the run is in: with its capacitors carrying nothing and its windings at rest (D204). */
 	restVolts(node: string): number | undefined {
 		return this.current?.supplies ? this.current.volts.get(node) : undefined;
 	}
 
-	/** Whether the capacitors of the state the run is in carry the voltage of a node: what a unit carries changes it (D204). */
+	/** Whether the capacitors and windings of the state the run is in carry the voltage of a node: what one carries changes it (D204, D206). */
 	moved(node: string): boolean {
 		const state = this.current;
-		const ways = state?.supplies ? state.capacitors?.ways : undefined;
-		const place = ways?.nodes.get(node);
-		if (!ways || place === undefined) {
+		const ways = state?.supplies ? state.dynamics?.ways : undefined;
+		if (!ways) {
 			return false;
 		}
-		for (const group of ways.groups) {
-			for (const unit of group.units) {
-				const volts = ways.volts[unit];
-				if (volts && Math.abs(volts[place]) > 1e-12) {
-					return true;
+		let moved = this.movedByWays.get(ways);
+		if (!moved) {
+			const found = new Set<string>();
+			for (const [name, place] of ways.nodes) {
+				if (ways.groups.some(group => [...group.members].some(member => Math.abs(ways.volts[member]?.[place] ?? 0) > 1e-12))) {
+					found.add(name);
 				}
 			}
+			moved = found;
+			this.movedByWays.set(ways, moved);
 		}
-		return false;
+		return moved.has(node);
 	}
 
-	/** Whether the board has capacitors, whose voltages the run follows (D204). */
+	/** Whether the board has capacitors or windings, whose state the run follows and by which a net's voltage moves within a state (D204, D206). */
 	get charges(): boolean {
-		return this.units.length > 0;
+		return this.units.length > 0 || this.windingParts.length > 0;
 	}
 
-	/** The current of a motor's winding now, from its pin 1 to its pin 2: where its board has windings, the winding's; otherwise its current at rest (D187). */
+	/** The current of a motor's winding now, from its pin 1 to its pin 2: where its state is worked out, the winding's; otherwise its current at rest (D187, D206). */
 	windingAmps(part: string): number | undefined {
-		return this.current?.windings?.some(winding => winding.part === part) ? this.windingNow.get(part) ?? 0 : this.motorAmps(part);
+		const state = this.current;
+		const place = this.windingParts.findIndex(winding => winding.part.name === part);
+		return state?.dynamics && place >= 0 ? this.stateAt(state, this.windingAt).x[this.units.length + place] : this.motorAmps(part);
 	}
 
 	/**
@@ -1322,9 +1586,9 @@ export class BaseHalfBoardCurrents {
 		const pending = state?.supplies ? Math.max(0, at - this.since) : 0;
 		const own = this.partCharge.get(part), drawn = state?.drawn?.get(part);
 		const supplies = this.charge.map((charge, index) => charge + (state?.supplies?.[index] ?? 0) * pending);
-		// And what the supplies gave for the charge the capacitors took since the state began (D204).
-		if (state?.capacitors) {
-			this.chargeTaken(state, this.takenTo(state, at), supplies);
+		// And what the supplies gave for what the capacitors and windings took since the state began (D204, D206).
+		if (state?.dynamics) {
+			this.chargeTaken(state, this.movedTo(state, at), supplies);
 		}
 		return { own: drawn !== undefined ? (own ?? 0) + drawn * pending : own, supplies };
 	}
@@ -1338,19 +1602,22 @@ export class BaseHalfBoardCurrents {
 	 * flows (D187).
 	 */
 	motor(part: string, at?: number): number | undefined {
-		const motor = this.current?.motors?.get(part);
-		const winding = this.current?.windings?.find(each => each.part === part);
-		if (!winding || at === undefined || (!motor && !winding.freewheel)) {
+		const state = this.current;
+		const motor = state?.motors?.get(part);
+		const dynamics = state?.dynamics;
+		const place = this.windingParts.findIndex(winding => winding.part.name === part);
+		const freewheel = place >= 0 ? dynamics?.freewheels[place] : undefined;
+		if (!dynamics || place < 0 || at === undefined || (!motor && !freewheel)) {
 			return motor && Math.abs(motor.amps) >= 1e-9 ? motor.volts : undefined;
 		}
 		this.advance(at, false, []);
 		const time = at - this.sumFrom;
-		const mean = time > 0 ? (this.windingSum.get(part) ?? 0) / time : this.windingNow.get(part) ?? 0;
-		const ohms = this.actuated.motors.find(each => each.part.name === part)!.ohms;
-		if (!motor || (!(winding.tau > 0) && Math.abs(motor.amps) < 1e-9)) {
+		const mean = time > 0 ? (this.windingSum.get(part) ?? 0) / time : this.stateAt(state, this.windingAt).x[this.units.length + place];
+		const ohms = this.windingParts[place].ohms;
+		if (!motor || (!dynamics.ways.carried[place] && Math.abs(motor.amps) < 1e-9)) {
 			// An open way carries nothing; but a winding's current that goes on through diodes there turns its motor as any other
 			// current does (D195): its turning and what its winding carried.
-			return winding.freewheel && mean !== 0 ? winding.freewheel.turning + ohms * mean : undefined;
+			return freewheel && mean !== 0 ? freewheel.turning + ohms * mean : undefined;
 		}
 		return motor.volts - ohms * motor.amps + ohms * mean;
 	}
@@ -1380,8 +1647,8 @@ export class BaseHalfBoardCurrents {
 	/**
 	 * The voltage of a node of a pin of the chip in the state the run is in:
 	 * nothing where no source reaches it, or the state is not worked out.
-	 * With its capacitors at `at`, or at the moment the run was last at
-	 * (D204).
+	 * With its capacitors and windings at `at`, or at the moment the run was
+	 * last at (D204, D206).
 	 */
 	volts(node: string, at?: number): number | undefined {
 		const state = this.current;
@@ -1390,7 +1657,7 @@ export class BaseHalfBoardCurrents {
 		}
 		const rest = state.volts.get(node);
 		// Worked out to a thousand-millionth of a volt, as the solve works a voltage out.
-		return rest === undefined || !state.capacitors ? rest : Math.round((rest + this.capacitorVolts(state, node, at ?? this.windingAt)) * 1e9) / 1e9;
+		return rest === undefined || !state.dynamics ? rest : Math.round((rest + this.movedVolts(state, node, at ?? this.windingAt)) * 1e9) / 1e9;
 	}
 
 	/**
@@ -1414,7 +1681,7 @@ export class BaseHalfBoardCurrents {
 			return undefined;
 		}
 		const plan = this.recordPlanOf(state.structure);
-		const currents = state.windings || state.capacitors ? this.currentsAt(state, this.windingAt) : state.amps;
+		const currents = state.dynamics ? this.currentsAt(state, this.windingAt) : state.amps;
 		this.carry(plan, state.placed, currents, this.voltOf(state, this.windingAt), state.modes);
 		const amps = new Map<string, number>();
 		for (let slot = 0; slot < plan.parts.length; slot++) {
@@ -1423,14 +1690,14 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		// Each capacitor, with its leakage (D204).
-		if (state.capacitors) {
-			const carried = this.capacitorsCarry(state, this.windingAt);
+		if (state.dynamics && this.units.length > 0) {
+			const carried = this.stateAt(state, this.windingAt);
 			const leaks = this.leaksOf(state.structure, state.placed);
 			this.units.forEach((unit, place) => {
 				for (const member of unit.members) {
 					const part = this.capacitors[member.index].part;
 					const leak = leaks.get(part);
-					amps.set(part, Math.abs(member.sign * member.share * carried.amps[place] + (leak !== undefined ? currents[leak] : 0)));
+					amps.set(part, Math.abs(member.sign * member.share * carried.drive[place] + (leak !== undefined ? currents[leak] : 0)));
 				}
 			});
 		}
@@ -1451,11 +1718,12 @@ export class BaseHalfBoardCurrents {
 		if (!state?.supplies || !state.placed || !state.amps || !state.modes) {
 			return undefined;
 		}
-		// With what the capacitors carry at the moment the run is at (D204); a winding's current is taken at rest, as its voltages are.
+		// With what the capacitors and windings carry at the moment the run is at (D204, D206); a winding on its diodes is no part of
+		// the state's solve, and is taken at rest.
 		const at = this.windingAt;
 		const voltAt = this.voltOf(state, at);
 		const volt = (node: string) => voltAt(node) ?? 0;
-		const currents = state.capacitors ? this.currentsAt(state, at, false) : state.amps;
+		const currents = state.dynamics ? this.currentsAt(state, at, 'carried') : state.amps;
 		const powers = new Map<string, { given: number; delivered: number; lost: number; stored?: number }>();
 		state.placed.forEach(({ element, tag }, index) => {
 			const amps = currents[index];
@@ -1499,20 +1767,29 @@ export class BaseHalfBoardCurrents {
 			}
 		});
 		// Each capacitor takes into its charge its voltage times its current, and turns into heat in its series resistance the square
-		// of its current times it (D204).
-		if (state.capacitors) {
-			const carried = this.capacitorsCarry(state, at);
+		// of its current times it (D204); each carried winding takes into its field its current times the voltage across its
+		// inductance (D206).
+		const dynamics = state.dynamics;
+		if (dynamics) {
+			const carried = this.stateAt(state, at);
 			this.units.forEach((unit, place) => {
 				for (const member of unit.members) {
 					const capacitor = this.capacitors[member.index];
-					const own = member.share * carried.amps[place];
+					const own = member.share * carried.drive[place];
 					let each = powers.get(capacitor.part);
 					if (!each) {
 						each = { given: 0, delivered: 0, lost: 0 };
 						powers.set(capacitor.part, each);
 					}
-					each.stored = (each.stored ?? 0) + carried.volts[place] * own;
+					each.stored = (each.stored ?? 0) + carried.x[place] * own;
 					each.lost += capacitor.ohms * own * own;
+				}
+			});
+			const nu = this.units.length;
+			dynamics.windings.forEach((winding, m) => {
+				const each = powers.get(winding.part);
+				if (each && dynamics.ways.carried[m]) {
+					each.stored = (each.stored ?? 0) + carried.drive[nu + m] * carried.x[nu + m];
 				}
 			});
 		}
@@ -1537,13 +1814,18 @@ export class BaseHalfBoardCurrents {
 			return;
 		}
 		this.advance(at, natural, findings);
-		// The capacitors to its end: what the supplies gave for the charge they took, and their voltages, from which the next state
-		// carries them (D204).
-		if (state.capacitors && at > this.capacitorsAt) {
-			this.chargeTaken(state, this.takenTo(state, at), this.charge);
-			this.unitNow.set(this.capacitorsCarry(state, at).volts);
-			this.capacitorsAt = at;
-			this.carriedBy = undefined;
+		// The capacitors and windings to its end: what the supplies gave for what they took, each capacitor's ripple, and what each
+		// holds, from which the next state carries them (D204, D206).
+		if (state.dynamics) {
+			this.rippleTo(state, at, findings);
+			if (at > this.statesAt) {
+				this.chargeTaken(state, this.movedTo(state, at), this.charge);
+				this.stateFrom.set(this.stateAt(state, at).x);
+				this.statesAt = at;
+				this.carriedBy = undefined;
+			}
+		} else {
+			this.rippleTo(state, at, findings);
 		}
 		const time = Math.max(0, at - this.since);
 		if (state.supplies) {
@@ -1811,9 +2093,7 @@ export class BaseHalfBoardCurrents {
 					break;
 			}
 		});
-		// The windings of the motors that a way joins (docs/specs/world-running.md, "A DC motor", D187): what each part carries
-		// follows them, and is held to its ratings at the moments of the run; a board without motors is held at rest, here.
-		const windings = this.actuated.motors.length > 0 ? this.windingsOf(placed, solution) : undefined;
+
 		// What each stepper and servo draws in it, for the mean current of a stretch.
 		const drawn = new Map<string, number>();
 		placed.forEach(({ tag }, index) => {
@@ -1827,15 +2107,16 @@ export class BaseHalfBoardCurrents {
 			const drain = volt(nodeOf(part, 'D')), source = volt(nodeOf(part, 'S'));
 			return { part: part.name, on: index >= 0, amps: index >= 0 ? Math.abs(solution.amps[index]) : 0, volts: drain !== undefined && source !== undefined ? drain - source : undefined };
 		}) : [];
-		// The ways of its capacitors and their voltages at rest (D204): what each part carries follows them, as it follows a winding.
-		const capacitors = this.units.length > 0 ? this.capacitorsOf(placed, solution) : undefined;
+		// The ways of its capacitors and windings, and the state at rest (D187, D204, D206): what each part carries follows them, and
+		// is held to its ratings at the moments of the run; a board without them is held at rest, here.
+		const dynamics = this.dynamicsOf(placed, solution, structure);
 		// The voltage of every node a source reaches: what the run says of a net that both levels reach is by it (D187).
 		const kept: IState = {
 			supplies: supplied, volts: solution.volts, lit, ...motors.size > 0 ? { motors } : {}, ...heaters.size > 0 ? { heaters } : {},
-			placed, structure, amps: solution.amps, modes: solution.modes, fought, conducting, ...windings ? { windings } : {}, ...drawn.size > 0 ? { drawn } : {},
-			...enableOff.size > 0 ? { enableOff } : {}, ...mosfetMoments.length > 0 ? { mosfets: mosfetMoments } : {}, ...capacitors ? { capacitors } : {}
+			placed, structure, amps: solution.amps, modes: solution.modes, fought, conducting, ...drawn.size > 0 ? { drawn } : {},
+			...enableOff.size > 0 ? { enableOff } : {}, ...mosfetMoments.length > 0 ? { mosfets: mosfetMoments } : {}, ...dynamics ? { dynamics } : {}
 		};
-		if (!windings && !capacitors) {
+		if (!dynamics) {
 			this.record(kept, solution.amps, at, findings, false);
 		}
 		for (const index of dim) {
@@ -1991,6 +2272,10 @@ export class BaseHalfBoardCurrents {
 					// A motor's element gives its current out of pin 1: the motor carries it from pin 1 to pin 2 the other way.
 					put(slot, Math.abs(amps), undefined);
 					break;
+				case 'inductor':
+					// An inductor carries its winding's current, and turns into heat its square times its resistance (D206).
+					put(slot, Math.abs(amps), element.is === 'source' ? amps * amps * element.ohms : undefined);
+					break;
 				case 'sensor':
 					// What its outputs give, beside what it draws (D195).
 					put(slot, (set[slot] ? carried[slot] : 0) + Math.abs(amps), undefined);
@@ -2102,15 +2387,17 @@ export class BaseHalfBoardCurrents {
 		// resistor's or a regulator's heat; a capacitor is held to the voltage it is rated for (D204).
 		const volt = (node: string) => state.volts.get(node);
 		let rated = currents;
-		if (state.capacitors) {
-			rated = this.currentsAt(state, at, wound, false);
+		if (state.dynamics && this.units.length > 0) {
+			rated = this.currentsAt(state, at, 'lasting');
 			this.carry(plan, placed, rated, volt, state.modes!);
 		}
 		if (!state.fought) {
 			this.rate(at, placed, rated, volt, plan, findings);
 			this.holdCopper(plan, placed, rated, state.modes!, findings);
+			// The peaks, with what the capacitors and windings carry at this moment, held to what each part takes in a pulse (D206).
+			this.ratePulses(state, plan, placed, currents, at, findings);
 		}
-		if (state.capacitors) {
+		if (state.dynamics && this.units.length > 0) {
 			this.recordCapacitors(state, currents, at, findings);
 		}
 	}
@@ -2312,6 +2599,8 @@ export class BaseHalfBoardCurrents {
 				if (overs.length > 0) {
 					this.find(findings, 'over rating', tag.part, [], `${tag.part} ${overs.join(', and ')}. ${fixes.join(' ')}`);
 				}
+			} else if (tag.role === 'inductor' && figures?.is === 'inductor' && figures.amps !== undefined && now.amps > figures.amps * OVER && !this.said.has(over)) {
+				this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(now.amps)}, above its rated current of ${ampsText(figures.amps)}. An inductor rated for more, or less current through it, keeps it in its rating.`);
 			} else if (tag.role === 'supply' && figures?.is === 'supply' && figures.amps !== undefined && now.amps > figures.amps * OVER && !this.said.has(over)) {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} gives ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}. A supply that gives more, or less on it, keeps it in its rating.`);
 			} else if (tag.role === 'mosfet' && !this.said.has(over)) {
@@ -2648,7 +2937,8 @@ export class BaseHalfBoardCurrents {
 				continue;
 			}
 			const most = this.most.get(part.name) ?? { amps: 0, watts: undefined, at: undefined };
-			const heats = part.model.is === 'resistor' || part.model.is === 'led' || part.model.is === 'regulator' || part.model.is === 'heater' || part.model.is === 'thermistor';
+			const heats = part.model.is === 'resistor' || part.model.is === 'led' || part.model.is === 'regulator' || part.model.is === 'heater' || part.model.is === 'thermistor'
+				|| (part.model.is === 'inductor' && (part.model.ohms ?? 0) > 0);
 			const pins: Record<string, IBaseHalfBoardRunPinCurrent> = {};
 			for (const [pin, of] of this.pinsMost.get(part.name) ?? []) {
 				const note = this.pinNotes.get(part.name)?.get(pin);

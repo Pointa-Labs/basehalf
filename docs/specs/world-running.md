@@ -176,10 +176,10 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 | `is` | Pins it needs | Fields, and what they are unless given | What it does |
 | --- | --- | --- | --- |
 | `motor` | pads 1 and 2 | `volts` 6, the rated voltage; `rpm` 200, its speed at `volts` with nothing on its shaft; `stall` 1, its current in amperes at `volts` with its shaft held; `noLoad` 0.1, its current at `volts` with nothing on its shaft; `seconds` 0.05, its time constant; `henries`, the inductance of its winding: what gives its winding a time constant of 0.5 ms, its resistance times 0.0005 (3 mH for these figures); `mass` 9.5 g (D196) | a DC motor: it turns forward while pin 1 is above pin 2, at the speed the voltage across it gives ([a DC motor](#a-dc-motor)) |
-| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it; for two bridges (D195), `AIN1`, `AIN2`, `AOUT1`, `AOUT2`, `BIN1`, `BIN2`, `BOUT1`, `BOUT2` in place of the first four | `ohms` 0.18, of each of its switches; `diodeVolts` 0.8, the drop of each of its switches' diodes (D196); `amps`, the most current of an output, and `inputVolts`, the most voltage of `VM` over `GND`, its own ratings | a motor driver of the H-bridge kind, of one bridge or two ([a motor driver](#a-motor-driver)) |
+| `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it; for two bridges (D195), `AIN1`, `AIN2`, `AOUT1`, `AOUT2`, `BIN1`, `BIN2`, `BOUT1`, `BOUT2` in place of the first four | `ohms` 0.18, of each of its switches; `diodeVolts` 0.8, the drop of each of its switches' diodes at `diodeAmps`, 1 A, by which their curve is drawn (D196, D206); `amps`, the most current of an output, and `inputVolts`, the most voltage of `VM` over `GND`, its own ratings | a motor driver of the H-bridge kind, of one bridge or two ([a motor driver](#a-motor-driver)) |
 | `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts`, the most voltage of `VM` over `GND`, its own rating; `mass` 280 g (D196) | a step driver with its motor ([a stepper](#a-stepper)) |
 | `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves; `mass` 9 g (D196) | a hobby servo ([a servo](#a-servo)) |
-| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps`, its most current, its own rating; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction`, the most temperature of its junction, and `watts`, the heat it takes with 25 °C around it, its own rating of heat (D196) | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
+| `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps`, its most current, its own rating; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction`, the most temperature of its junction, and `watts`, the heat it takes with 25 °C around it, its own rating of heat (D196); `pulse`, its pulsed drain current, with `pulseSeconds`, the width its data sheet gives it for, its own rating of a pulse (D206) | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
 | `potentiometer` | pads 1, 2, and 3; 2 is the wiper | `ohms`, or the part's `value` read as a resistor's is; `wiper` 0.5, where the wiper stands where no sense moves it, from 0 at pad 1 to 1 at pad 3 | two resistors that meet at the wiper ([senses](#senses)) |
 | `encoder` | `A`, `B`, `C` | none | two contacts, from `A` and from `B` to `C`, which a joint closes in turn ([senses](#senses)) |
 | `sensor` | `VCC`, `GND`, and its outputs, `OUT` unless its model names them | its data sheet's figures, by the part its `value` names, or `senses` and `curve` at least ([running a board, "An analog sensor"](board-running.md#an-analog-sensor)) | an analog sensor whose outputs a world's `accelerometer`, `gyroscope`, `distance`, or `force` sets (D195; [world physics, "Senses"](world-physics.md#senses)) |
@@ -218,8 +218,9 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
     `mass` its mass in grams;
   - a bridge's `ohms` is the mean of its high-side and low-side switches'
     on-resistance at its supply, `diodeVolts` its switches' body diode's
-    forward voltage, `amps` its continuous output current, and `inputVolts`
-    the absolute maximum of its motor supply;
+    forward voltage at the current `diodeAmps` it is given at, `amps` its
+    continuous output current, and `inputVolts` the absolute maximum of its
+    motor supply;
   - a stepper's `steps` are its full steps a turn (200 for 1.8 degrees),
     `torque` its holding torque, `detent` its detent torque, `inertia` its
     rotor's inertia in g cm², `rpm` the speed at which its pull-out torque
@@ -232,7 +233,9 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
   - a MOSFET's `volts` is the gate voltage at which its on-resistance `ohms`
     is given, `amps` its continuous drain current, `switching` its rise or
     fall time at its gate's drive, `junction` its most junction temperature,
-    and `watts` its power dissipation at an ambient temperature of 25 °C.
+    `watts` its power dissipation at an ambient temperature of 25 °C, and
+    `pulse` its pulsed drain current, with the width `pulseSeconds` where its
+    data sheet gives one (running a board, ["A pulse"](board-running.md#a-pulse)).
   The typical figures and where each is taken from: a typical small DC gear
   motor's are round figures read from no data sheet, but its mass, Pololu's
   micro metal gearmotor #1101's 9.5 g; a typical bridge's switches are Texas
@@ -308,12 +311,18 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
   run works out in each state from the state's own equations. So a pulse of
   62.5 ns from a timer's wave moves it by a ten-thousandth of the way, and a
   motor driven by a wave much faster than its winding carries about the mean
-  of what the wave gives it. A way that opens, as a bridge that coasts, ends
-  its current at once: on the desk it flows on through the driver's diodes,
-  or a diode across the motor, for a time much shorter than a state. The
-  current of every part on its way goes with it: the bridge's outputs and
-  what they take from `VM`, the supply, a fuse, a switch; the run takes each
-  motor's way apart from another's. The highest current of each part, a
+  of what the wave gives it. A way that opens, as a bridge that coasts,
+  carries its current on through the driver's diodes, or a diode across the
+  motor, along their curve, to 0 (D195, D206); where nothing carries it, its
+  current ends at once. The current of every part on its way goes with it:
+  the bridge's outputs and what they take from `VM`, the supply, a fuse, a
+  switch. The windings of a state are carried together with its capacitors,
+  as one linear system, so that a motor's start and a bulk capacitor on its
+  rail are carried as one, and two motors on one supply with resistance as
+  one too (running a board, ["Capacitors and windings in one
+  state"](board-running.md#capacitors-and-windings-in-one-state), D206):
+  the voltage its turning makes is a source of the state, held through each
+  span, at the speed of the span's start. The highest current of each part, a
   part over its rating, and a supply's average are of these currents, taken
   at the moments of the run's own: a change of what drives the board, and
   the end of each millisecond. Its speed follows its winding's current, as
@@ -367,15 +376,21 @@ two outputs.
 - **Coasting** (D195). Where the outputs of the bridge a motor is across let
   go, its winding's current goes on through the bridge's diodes, from the
   ground to an output and from the other output to `VM`: they hold the
-  motor at `VM` and two drops of 0.8 V against the current, which falls by
-  the winding's time constant and stops at 0, and gives its charge back to
-  the supply of `VM`'s rail. A diode across the motor carries it the same
-  way at its own drop. Where nothing carries it, it stops at once. Before
-  D195 the current stopped at each gap, and a motor driven at 90% with fast
-  decay turned at 466 rpm where its pulses and its diodes turn it at some
-  1030. The drop is the bridge's own `diodeVolts`, or a typical bridge's
-  0.8 V, the body diode's of Texas Instruments' SLVSCY9B at 1 A (section 6.5,
-  p. 5), said as assumed (D196); the DRV8833's data sheet gives none.
+  motor at `VM` and two diodes' drops against the current, each along the
+  curve of a diode (running a board, ["A diode"](board-running.md#a-diode))
+  through `diodeVolts` at `diodeAmps`, 0.8 V at 1 A and some 0.57 V at
+  10 mA. The current falls along it, exactly on each piece of the curve,
+  and stops at 0, and gives its charge back to the supply of `VM`'s rail
+  (running a board, ["A winding's
+  freewheel"](board-running.md#a-windings-freewheel), D206). A diode across
+  the motor carries it the same way along its own curve. Where nothing
+  carries it, it stops at once. Before D195 the current stopped at each
+  gap, and a motor driven at 90% with fast decay turned at 466 rpm where its
+  pulses and its diodes turn it at some 1030; before D206 each diode was one
+  drop at any current. The drop is the bridge's own `diodeVolts` at its
+  `diodeAmps`, or a typical bridge's 0.8 V at 1 A, the body diode's of Texas
+  Instruments' SLVSCY9B (section 6.5, p. 5), said as assumed (D196); the
+  DRV8833's data sheet gives none.
 - **Two bridges** (D195). A driver whose part names the pins of a second
   bridge, by the DRV8833's names, has two: `AIN1` and `AIN2` drive `AOUT1`
   and `AOUT2`, and `BIN1` and `BIN2` drive `BOUT1` and `BOUT2`, each by the
@@ -2193,11 +2208,13 @@ after its key and START were pressed with the pointer:
     count long, and the motor's current at the ramp's start is a few
     milliamperes.
 32. Criteria 1 to 21 hold, but for the currents and speeds of the motors,
-    which follow their windings: the conveyor's motor draws 0.776 A at most,
-    at the end of its first pulse, where it drew 0.943 A at its start, and
-    turns at some 166 rpm on its wave where it turned near 200; its stall
-    says the current it draws held, up to 0.943 A, which its pulses reach a
-    part of.
+    which follow their windings: the conveyor's motor draws 0.776 A at the
+    end of its first pulse, where it drew 0.943 A at its start, and, with
+    its winding's current carried on the bridge's diodes through each gap
+    (D195) along their curve (D206), 0.789 A at most at the end of its
+    second; it turns at some 168 rpm on its wave where it turned near 200;
+    its stall says the current it draws held, up to 0.943 A, which its
+    pulses reach a part of.
 33. Trails read with `on` and `name` (D190): several trails of one object,
     each by its name; and each error is an error of the file at its place:
     an `on` that is none of the file's objects, an `on` that is the trail's

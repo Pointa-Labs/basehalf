@@ -307,7 +307,7 @@ suite('BaseHalf boards: a part runs while it has power, at every moment of a run
 		assert.match(backward.findings[0].message, /^D2 has 60 V across it backward, above/);
 		// A diode that gives no ratings of its own is held to none, and runs on a typical rectifier's curve, said as assumed (D196).
 		const typical = run(diode(5, false, '1', '"diode"'), [], 0.1);
-		assert.deepStrictEqual([typical.findings, typical.figures?.D2], [[], { assumed: { volts: '0.93 V at 1 A: a typical silicon rectifier\'s' }, unchecked: { amps: 'its forward current is not held', reverseVolts: 'the voltage across it backward is not held' } }]);
+		assert.deepStrictEqual([typical.findings, typical.figures?.D2], [[], { assumed: { volts: '0.93 V at 1 A: a typical silicon rectifier\'s' }, unchecked: { amps: 'its forward current is not held', reverseVolts: 'the voltage across it backward is not held', surge: 'the most current of a pulse is not held: give its surge current, "surge", with the width it is given for, "surgeSeconds"' } }]);
 	});
 
 	test('what this round reads of a file is held to what it may be, at its field', () => {

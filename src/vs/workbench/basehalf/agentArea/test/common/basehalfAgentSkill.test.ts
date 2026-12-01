@@ -706,7 +706,7 @@ suite('BaseHalfAgentSkill', () => {
 				'`powered`', '[[0.1, 5], [5.5, 7]]', 'nothing on the board could ever give it power', 'at the end of the run where its power never came', 'start as at the start of a run when it comes',
 				'A key or a power switch that turns the whole board on and off', 'in the supply\'s line', 'holds a regulator\'s `enable` to the ground while the key is off', '"press": [{ "part": "J8", "at": 0.1, "for": 5 }]', 'a control that latches', 'a TPS709\'s EN takes 7 V at most',
 				// A button closed at rest, a diode, the input of a regulator, what is watched, and a divider's level.
-				'`"normally": "closed"`', '| `diode` | `A`, `K` | `volts`, `amps`, `reverseVolts` |', '0.93 V at 1 A unless given', 'carries nothing back', 'a flyback diode', 'keeps a battery put in backwards from the board',
+				'`"normally": "closed"`', '| `diode` | `A`, `K` | `volts`, `amps`, `reverseVolts`, `surge`, `surgeSeconds` |', '0.93 V at 1 A unless given', 'carries nothing back', 'a flyback diode', 'keeps a battery put in backwards from the board',
 				'`inputVolts` (the absolute maximum of its input)', 'as a TPS70950\'s 32', 'its `inputVolts`, a diode above its `amps` or its `reverseVolts`',
 				'`changes`, how many there were', 'the first 199 changes', 'with `kept` where it holds fewer', 'high at 0.6 of the way or more', 'held low by 100 kilohms is high', 'or a motor driver told to drive has none',
 				// What running a board says of D195: `set` with an expression, the reference pin, DIDR0, the enable, and where the way stops.
@@ -888,7 +888,7 @@ suite('BaseHalfAgentSkill', () => {
 		}, { published: true, onlySkill: true, someOfItsFiles: true, withAFileOfTheUser: false, withAFolder: false, ofALaterText: true, namedByThisTextOnly: false, ownSkill: false });
 	});
 
-	test('tells agents that a capacitor holds its charge: its model and figures, a filter, a reset, a pin\'s Schmitt trigger, and its peak that no rating holds, with capacitors the readers read (board running, D204)', () => {
+	test('tells agents that a capacitor holds its charge: its model and figures, a filter, a reset, a pin\'s Schmitt trigger, and its peak that the ratings of what lasts do not hold, with capacitors the readers read (board running, D204)', () => {
 		const board = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
 		const read = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [30, 20] }, "parts": [
 			{ "name": "C1", "footprint": "0603", "at": [0, 0], "value": "4u7", "model": "capacitor" },
@@ -898,7 +898,7 @@ suite('BaseHalfAgentSkill', () => {
 			models: read.board?.parts.map(part => part.model),
 			untold: [
 				'`"model": "capacitor"`', '`"4u7"`', '`ohms` (its ESR)', '`volts` (its rated voltage', '`leakage` (the amperes it leaks at `volts`)', 'C dv/dt = i exactly',
-				'RC ln 10, 23 ms', '`chip.reset`', 'as a Schmitt trigger', 'high from 0.6 of the supply, low up to 0.3', 'takes its bounces', 'A capacitor starts empty', 'ratings are of what lasts'
+				'RC ln 10, 23 ms', '`chip.reset`', 'as a Schmitt trigger', 'high from 0.6 of the supply, low up to 0.3', 'takes its bounces', 'A capacitor starts empty', 'Ratings of what a part takes for good are of what lasts'
 			].filter(word => !board.includes(word)),
 			// What the section no longer says: that a capacitor carries no current.
 			told: ['a capacitor among them', 'no capacitor charging', '(a connector, a capacitor, a test point)'].filter(word => board.includes(word))
@@ -907,6 +907,32 @@ suite('BaseHalfAgentSkill', () => {
 			models: [{ is: 'capacitor' }, { is: 'capacitor', ohms: 0.05, volts: 16, leakage: 0.000003 }],
 			untold: [],
 			told: []
+		});
+	});
+
+	test('tells agents that a capacitor and a winding ring together, an inductor, a freewheel along its diodes\' curve, and the ratings of a pulse, with the fields the readers read (board running, D206)', () => {
+		const board = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		const read = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [30, 20] }, "parts": [
+			{ "name": "L1", "footprint": "0603", "at": [0, 0], "value": "1mH", "model": { "is": "inductor", "ohms": 1.2, "amps": 0.5 } },
+			{ "name": "D1", "footprint": "0603", "at": [0, 5], "pins": { "A": 2, "K": 1 }, "model": { "is": "diode", "surge": 30, "surgeSeconds": 0.0083 } },
+			{ "name": "C1", "footprint": "0603", "at": [5, 0], "value": "100uF", "model": { "is": "capacitor", "ripple": 0.5 } }] }`, testFootprints);
+		assert.deepStrictEqual({
+			errors: read.errors,
+			models: read.board?.parts.map(part => part.model),
+			untold: [
+				'| `inductor` |', '`surge`, `surgeSeconds`', '`ripple` (its ripple current in amperes rms)', '`henries` (or its `value`', 'its DCR', 'carried together, as one linear system', 'ring at 1378 Hz',
+				'V D (1 - D) / (8 L C f^2)', 'holds its rail while a motor\'s current rises', 'along their curve, to 0', 'absolute maximum of 40 mA', 'a diode to its `surge`', 'a MOSFET to its `pulse`',
+				'rms over each second to its `ripple`', 'drives 100 uF with no resistor is `over rating`', 'held to none, which its `figures` say', 'in 1.07 ms through a 1N4001'
+			].filter(word => !board.includes(word)),
+			// What the section no longer says: that a winding's current ends at once, and that no rating holds a peak.
+			told: ['since the run ends a motor\'s current at once when its way opens', 'which a rating does not hold'].filter(word => board.includes(word)),
+			world: ['`diodeAmps` 1', '`pulse`, its pulsed drain current', 'against `VM` and their curve'].filter(word => !BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n').includes(word))
+		}, {
+			errors: undefined,
+			models: [{ is: 'inductor', ohms: 1.2, amps: 0.5 }, { is: 'diode', surge: 30, surgeSeconds: 0.0083 }, { is: 'capacitor', ripple: 0.5 }],
+			untold: [],
+			told: [],
+			world: []
 		});
 	});
 });

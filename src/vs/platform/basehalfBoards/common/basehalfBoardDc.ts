@@ -899,6 +899,100 @@ export function baseHalfBoardDcResponse(elements: readonly BaseHalfBoardDcElemen
 }
 
 /**
+ * How a circuit at rest answers a volt more in each of some of its sources
+ * (D206): with each element on the piece its solve found and every other
+ * source at 0, the voltage of each node and the current of each element for
+ * one volt more in the source, source by source. A winding is a source in
+ * its row, of its turning and its resistance, so this is what the voltage
+ * across its inductance does to the state: a winding's current is the
+ * negative of its source's, which gives its current out of its first node.
+ * Worked out by the plan the solve was worked out by, as a response to a
+ * current drawn is. A source with a node that no source reaches, or that
+ * holds what another holds already, has no answer: its way is open.
+ */
+export function baseHalfBoardDcSourceResponse(elements: readonly BaseHalfBoardDcElement[], solution: IBaseHalfBoardDcSolution, sources: readonly number[]): IBaseHalfBoardDcResponse | undefined {
+	const lines = elements.map(element => element.is === 'light' ? linesOf(element.curve) : undefined);
+	const plan = (solution.plan as IPlan | undefined) ?? planOf(elements, solution.modes, lines);
+	if (plan.problem || !plan.upper) {
+		return undefined;
+	}
+	const { nodes, size, upper, row, at, swapped, starts, rows, factors } = plan;
+	const modes = solution.modes;
+	const volts: (Float64Array | undefined)[] = [];
+	const amps: (Float64Array | undefined)[] = [];
+	for (const source of sources) {
+		const element = elements[source];
+		const p = at[source * 3], m = at[source * 3 + 1];
+		const holds = row[source] >= 0;
+		if (element?.is !== 'source' || p === AT_NONE || m === AT_NONE || (!holds && !(element.ohms > 0)) || plan.right[source] === RIGHT_NONE) {
+			volts.push(undefined);
+			amps.push(undefined);
+			continue;
+		}
+		// A volt more: in the row of a source that holds its voltage, or, through its resistance, the current it gives into a short.
+		const right = new Float64Array(size);
+		if (holds) {
+			right[row[source]] = 1;
+		} else {
+			if (p >= 0) {
+				right[p] += 1 / element.ohms;
+			}
+			if (m >= 0) {
+				right[m] -= 1 / element.ohms;
+			}
+		}
+		for (let pivot = 0; pivot < size; pivot++) {
+			const best = swapped[pivot];
+			if (best !== pivot) {
+				const swap = right[pivot];
+				right[pivot] = right[best];
+				right[best] = swap;
+			}
+			for (let step = starts[pivot]; step < starts[pivot + 1]; step++) {
+				right[rows[step]] -= factors[step] * right[pivot];
+			}
+		}
+		const values = new Float64Array(size);
+		for (let line = size - 1; line >= 0; line--) {
+			let sum = right[line];
+			for (let column = line + 1; column < size; column++) {
+				sum -= upper[line * size + column] * values[column];
+			}
+			values[line] = sum / upper[line * size + line];
+		}
+		const voltage = (place: number) => place >= 0 ? values[place] : 0;
+		const current = new Float64Array(elements.length);
+		for (let index = 0; index < elements.length; index++) {
+			const each = elements[index];
+			const a = at[index * 3], b = at[index * 3 + 1];
+			switch (each.is) {
+				case 'resistor':
+					current[index] = a !== AT_NONE && b !== AT_NONE && each.a !== each.b ? (voltage(a) - voltage(b)) / each.ohms : 0;
+					break;
+				case 'source': {
+					// The source raised gives its volt more through its resistance; every other is at 0.
+					const own = index === source ? 1 : 0;
+					current[index] = row[index] >= 0 ? -values[row[index]] : each.ohms > 0 && a !== AT_NONE && b !== AT_NONE ? (own - (voltage(a) - voltage(b))) / each.ohms : 0;
+					break;
+				}
+				case 'light': {
+					const mode = modes[index];
+					const line = typeof mode === 'number' ? lines[index]?.[mode] : undefined;
+					current[index] = line && a !== AT_NONE && b !== AT_NONE && each.a !== each.k ? (voltage(a) - voltage(b)) / line.ohms : 0;
+					break;
+				}
+				case 'regulator':
+					current[index] = row[index] >= 0 ? -values[row[index]] : 0;
+					break;
+			}
+		}
+		volts.push(values.slice(0, nodes.size));
+		amps.push(current);
+	}
+	return { nodes, volts, amps };
+}
+
+/**
  * Eliminates a square set of linear equations, written row by row, with the
  * largest pivot of each column, and keeps each step: for each pivot the row
  * it was swapped with, and each row below it less a factor of its row. The

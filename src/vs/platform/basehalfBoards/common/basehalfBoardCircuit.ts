@@ -53,12 +53,21 @@ export type BaseHalfBoardModel =
 	 * A capacitor between pads 1 and 2, pad 1 the plus of a polarized one
 	 * (docs/specs/board-running.md, "A capacitor", D204): its `farads` where
 	 * it gives them, and otherwise its part's `value`; `ohms`, its equivalent
-	 * series resistance; `volts`, the most voltage it is rated for; and
-	 * `leakage`, the current it leaks at `volts`, in amperes. With no other
+	 * series resistance; `volts`, the most voltage it is rated for;
+	 * `leakage`, the current it leaks at `volts`, in amperes; and `ripple`,
+	 * the ripple current it takes, in amperes rms (D206). With no other
 	 * figure it is the ideal law, a current of its capacitance times the
 	 * rate its voltage changes.
 	 */
-	| { readonly is: 'capacitor'; readonly farads?: number; readonly ohms?: number; readonly volts?: number; readonly leakage?: number }
+	| { readonly is: 'capacitor'; readonly farads?: number; readonly ohms?: number; readonly volts?: number; readonly leakage?: number; readonly ripple?: number }
+	/**
+	 * An inductor between pads 1 and 2 (docs/specs/board-running.md, "A
+	 * winding", D206): its `henries` where it gives them, and otherwise its
+	 * part's `value`; `ohms`, the resistance of its winding; and `amps`, its
+	 * rated current. With no other figure it is the ideal law, a voltage of
+	 * its inductance times the rate its current changes.
+	 */
+	| { readonly is: 'inductor'; readonly henries?: number; readonly ohms?: number; readonly amps?: number }
 	/** `volts`: its forward voltage at 20 mA, where its part's `value` names no colour or another; `amps`: its most current. */
 	| { readonly is: 'led'; readonly volts?: number; readonly amps?: number }
 	/**
@@ -69,10 +78,11 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'button'; readonly between?: readonly [string, string]; readonly normally?: 'open' | 'closed' }
 	/**
 	 * A diode from `A` to `K` (docs/specs/board-running.md, "A diode", D187):
-	 * its forward `volts` at its rated current `amps`, and the most voltage it
-	 * takes backward, `reverseVolts`.
+	 * its forward `volts` at its rated current `amps`, the most voltage it
+	 * takes backward, `reverseVolts`, and the most current it takes in one
+	 * pulse, `surge`, with the width it is given for, `surgeSeconds` (D206).
 	 */
-	| { readonly is: 'diode'; readonly volts?: number; readonly amps?: number; readonly reverseVolts?: number }
+	| { readonly is: 'diode'; readonly volts?: number; readonly amps?: number; readonly reverseVolts?: number; readonly surge?: number; readonly surgeSeconds?: number }
 	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined }
 	/**
 	 * While it has power, drives `OUT` low and high in turn, so many times a
@@ -102,7 +112,7 @@ export type BaseHalfBoardModel =
 	 * `VM` (D187); `channels` 2 for a driver of two bridges, as the DRV8833 is,
 	 * whose part names the pins of both (D195).
 	 */
-	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number; readonly diodeVolts?: number; readonly channels?: 2 }
+	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number; readonly diodeVolts?: number; readonly diodeAmps?: number; readonly channels?: 2 }
 	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, the `amps` it draws while enabled, and `inputVolts` the most of its `VM` (D187). */
 	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number; readonly torque?: number; readonly rpm?: number; readonly inertia?: number; readonly detent?: number; readonly mass?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
@@ -112,9 +122,11 @@ export type BaseHalfBoardModel =
 	 * it conducts, its `ohms` then, and its most `amps`; and for its heat
 	 * (D191) the `switching` time of its drain in seconds, the most
 	 * temperature of its `junction`, and the `watts` it takes with 25 degrees
-	 * Celsius around it, by its package where the model gives none.
+	 * Celsius around it, by its package where the model gives none; and its
+	 * pulsed drain current, `pulse`, with the width it is given for,
+	 * `pulseSeconds` (D206).
 	 */
-	| { readonly is: 'mosfet'; readonly volts?: number; readonly ohms?: number; readonly amps?: number; readonly switching?: number; readonly junction?: number; readonly watts?: number }
+	| { readonly is: 'mosfet'; readonly volts?: number; readonly ohms?: number; readonly amps?: number; readonly switching?: number; readonly junction?: number; readonly watts?: number; readonly pulse?: number; readonly pulseSeconds?: number }
 	/** A potentiometer, its wiper on pad 2: its whole `ohms` where it gives them, and where its `wiper` stands while no sense moves it. */
 	| { readonly is: 'potentiometer'; readonly ohms?: number; readonly wiper?: number }
 	/**
@@ -216,6 +228,7 @@ export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardMod
 	regulator: ['VIN', 'GND', 'VOUT'],
 	resistor: ['1', '2'],
 	capacitor: ['1', '2'],
+	inductor: ['1', '2'],
 	led: ['A', 'K'],
 	diode: ['A', 'K'],
 	button: ['1', '2'],
@@ -338,7 +351,9 @@ export type BaseHalfBoardPartFigures =
 	 * it, `leakOhms`, its rated voltage over the current it leaks there, none
 	 * where its part gives no leakage.
 	 */
-	| { readonly is: 'capacitor'; readonly farads: number; readonly ohms: number; readonly volts: number | undefined; readonly leakOhms: number | undefined };
+	| { readonly is: 'capacitor'; readonly farads: number; readonly ohms: number; readonly volts: number | undefined; readonly leakOhms: number | undefined; readonly ripple: number | undefined }
+	/** An inductor (D206): its `henries`, the resistance of its winding, `ohms`, 0 for the ideal law, and its rated current, `amps`, none where it is held to none. */
+	| { readonly is: 'inductor'; readonly henries: number; readonly ohms: number; readonly amps: number | undefined };
 
 /** The figures of a board's parts, by their names, and the resistors whose ohms are not known for want of a `value`. */
 export interface IBaseHalfBoardElectrical {
@@ -474,8 +489,9 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 			for (const [pin, volts] of model.volts) {
 				drive(nodeOf(part, pin), volts > 0, `${part.name}.${pin}`);
 			}
-		} else if (model.is === 'resistor' || model.is === 'motor' || model.is === 'potentiometer' || model.is === 'heater' || model.is === 'thermistor' || model.is === 'sensor') {
-			// A motor's winding, the two halves of a potentiometer, a heater, and a thermistor carry a level weakly, as a resistor does;
+		} else if (model.is === 'resistor' || model.is === 'motor' || model.is === 'inductor' || model.is === 'potentiometer' || model.is === 'heater' || model.is === 'thermistor' || model.is === 'sensor') {
+			// A motor's winding, an inductor, the two halves of a potentiometer, a heater, and a thermistor carry a level weakly, as a
+			// resistor does (D206);
 			// an analog sensor's output, a voltage between its supply and its ground, is held weakly by both (D195).
 			const ways = model.is === 'potentiometer' ? [['1', '2'], ['2', '3']] : model.is === 'sensor' ? model.outputs.flatMap(output => [['VCC', output], [output, 'GND']]) : [['1', '2']];
 			for (const [one, other] of ways) {
@@ -647,7 +663,8 @@ export function baseHalfBoardSupplyVolts(circuit: IBaseHalfBoardCircuit, node: s
 			}
 		}
 		for (const part of circuit.parts) {
-			if (part.model.is !== 'resistor' && part.model.is !== 'diode') {
+			// Behind resistors, diodes, and inductors (D206).
+			if (part.model.is !== 'resistor' && part.model.is !== 'diode' && part.model.is !== 'inductor') {
 				continue;
 			}
 			// A diode is followed from its cathode to its anode alone: what feeds it is on its anode's side.
