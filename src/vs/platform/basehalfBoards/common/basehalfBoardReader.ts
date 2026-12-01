@@ -977,7 +977,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>, anyPins = false): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'capacitor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
+		const kinds = ['supply', 'regulator', 'resistor', 'capacitor', 'inductor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -987,8 +987,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage'], led: ['volts', 'amps'],
-				diode: ['volts', 'amps', 'reverseVolts'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
+				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
@@ -1050,8 +1050,12 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs([between[0], between[1]], 'This button') ? { is, between: [between[0], between[1]], ...normally } : undefined;
 			}
 			case 'diode': {
-				// A diode by its forward voltage at its rated current, and the most it takes backward (D187).
-				const given = figures(['volts', 'amps', 'reverseVolts']);
+				// A diode by its forward voltage at its rated current, and the most it takes backward (D187); the most it takes in a pulse,
+				// with the width it is given for (D206).
+				const given = figures(['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds']);
+				if (!wrong && given.surgeSeconds !== undefined && given.surge === undefined) {
+					return this.fail(`${path}.surgeSeconds`, fields!.get('surgeSeconds')!, '"surgeSeconds" is the width of the pulse a diode\'s surge current is given for: give that current as "surge" too, as "surge": 30, "surgeSeconds": 0.0083.');
+				}
 				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A diode') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'resistor': {
@@ -1062,11 +1066,17 @@ class BoardReader extends BaseHalfWorldFileReader {
 			case 'capacitor': {
 				// Its farads, where it does not take them from its value; its equivalent series resistance, which may be nothing; the most
 				// voltage it is rated for; and the current it leaks at that voltage (D204).
-				const given = figures(['farads', 'ohms', 'volts', 'leakage'], ['ohms']);
+				const given = figures(['farads', 'ohms', 'volts', 'leakage', 'ripple'], ['ohms']);
 				if (given.leakage !== undefined && given.volts === undefined && !wrong) {
 					return this.fail(`${path}.leakage`, fields!.get('leakage')!, '"leakage" is the current the capacitor leaks at its rated voltage, as its data sheet gives it: give that voltage as "volts" too.');
 				}
 				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A capacitor') && !wrong ? { is, ...given } : undefined;
+			}
+			case 'inductor': {
+				// Its henries, where it does not take them from its value; the resistance of its winding, which may be nothing; and its
+				// rated current (D206).
+				const given = figures(['henries', 'ohms', 'amps'], ['ohms']);
+				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'An inductor') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'led': {
 				const given = figures(['volts', 'amps']);
@@ -1178,16 +1188,20 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'bridge': {
 				// The most voltage of its VM, its input (D187). A driver whose part names a pin of a second bridge has two (D195).
-				const given = figures(['ohms', 'amps', 'inputVolts', 'diodeVolts']);
+				const given = figures(['ohms', 'amps', 'inputVolts', 'diodeVolts', 'diodeAmps']);
 				const two = BASEHALF_BOARD_BRIDGE_TWO.some(channel => [channel.in1, channel.in2, channel.out1, channel.out2].some(has));
 				const bridges = (two ? BASEHALF_BOARD_BRIDGE_TWO : BASEHALF_BOARD_BRIDGE_ONE).flatMap(channel => [channel.in1, channel.in2, channel.out1, channel.out2]);
 				return needs([...bridges, ...BASEHALF_BOARD_MODEL_PINS.bridge], two ? 'A motor driver of two bridges' : 'A motor driver') && !wrong ? { is, ...given, ...two ? { channels: 2 as const } : {} } : undefined;
 			}
 			case 'mosfet': {
 				// Its heat: the time its drain takes to switch, the most temperature of its junction, and the heat it takes (D191).
-				const given = figures(['volts', 'ohms', 'amps', 'switching', 'junction', 'watts']);
+				const given = figures(['volts', 'ohms', 'amps', 'switching', 'junction', 'watts', 'pulse', 'pulseSeconds']);
 				if (!wrong && given.junction !== undefined && !(given.junction > 25)) {
 					return this.fail(`${path}.junction`, fields!.get('junction')!, `"junction" is the most temperature of the MOSFET's junction, in degrees Celsius, above 25: 175 for a part whose data sheet gives that; it is ${given.junction}.`);
+				}
+				// Its pulsed drain current, with the width it is given for where its data sheet gives one (D206).
+				if (!wrong && given.pulseSeconds !== undefined && given.pulse === undefined) {
+					return this.fail(`${path}.pulseSeconds`, fields!.get('pulseSeconds')!, '"pulseSeconds" is the width of the pulse a MOSFET\'s pulsed drain current is given for: give that current as "pulse" too, as "pulse": 30.');
 				}
 				return needs(BASEHALF_BOARD_MODEL_PINS.mosfet, 'A MOSFET') && !wrong ? { is, ...given } : undefined;
 			}

@@ -141,6 +141,7 @@ function couldReach(circuit: IBaseHalfBoardCircuit): ICould {
 				break;
 			case 'resistor':
 			case 'motor':
+			case 'inductor':
 			case 'heater':
 			case 'thermistor':
 				weak.push([nodeOf('1'), nodeOf('2')]);
@@ -344,7 +345,7 @@ export function baseHalfBoardWherePowerStops(circuit: IBaseHalfBoardCircuit, par
 					: `${each.name}, which gives nothing at ${each.name}.${gives}${model.cc ? ': a charger gives VBUS only to a sink whose CC pins have their resistors to the ground' : ''}`;
 			}
 			// What carries current both ways goes on to its other pins.
-			if (model.is === 'resistor' || model.is === 'heater' || model.is === 'thermistor' || model.is === 'potentiometer' || model.is === 'motor') {
+			if (model.is === 'resistor' || model.is === 'heater' || model.is === 'thermistor' || model.is === 'potentiometer' || model.is === 'motor' || model.is === 'inductor') {
 				for (const [, other] of each.nodes) {
 					if (other !== node && !live(other)) {
 						queue.push(other);

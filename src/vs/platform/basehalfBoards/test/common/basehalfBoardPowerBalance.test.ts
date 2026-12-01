@@ -58,10 +58,14 @@ suite('BaseHalf boards: power in is power out and the losses (D197)', () => {
 		// The bridge drives its motor forward, and the motor turns at a speed that makes 2 V against it.
 		const others = new Map([['U2', new Map<string, BaseHalfBoardPinState>([['OUT1', 'high'], ['OUT2', 'low']])]]);
 		const pressed = new Set(['SW1']);
-		currents.enter(0, pins, others, pressed, solveBaseHalfBoardCircuit(circuit, pins, pressed, others), new Map([['M1', 2]]));
+		const levels = solveBaseHalfBoardCircuit(circuit, pins, pressed, others);
+		currents.enter(0, pins, others, pressed, levels, new Map([['M1', 2]]));
+		// The motor's winding carries nothing as the state begins and comes to its current at rest by its time constant, 3 mH over
+		// some 6 ohms: at 0.1 s the state is at rest (D206). Its winding then stores nothing more.
+		currents.enter(0.1, pins, others, pressed, levels, new Map([['M1', 2]]));
 		const powers = currents.power()!;
 		const sum = (of: (power: IBaseHalfBoardPartPower) => number) => [...powers.values()].reduce((total, power) => total + of(power), 0);
-		const given = sum(power => power.given), used = sum(power => power.delivered + power.lost);
+		const given = sum(power => power.given), used = sum(power => power.delivered + power.lost + (power.stored ?? 0));
 		// Each part that carries is counted: the light, its resistor, the chip, the bridge's switches, the motor, the MOSFET and its
 		// load, the button and its resistor, the potentiometer, the regulator, the sensor and its load, and the supply's own resistance.
 		assert.deepStrictEqual([...powers.keys()].sort(), ['D1', 'J1', 'M1', 'Q1', 'R1', 'R2', 'R3', 'R4', 'RV1', 'SW1', 'U1', 'U2', 'U3', 'U4']);

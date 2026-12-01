@@ -255,12 +255,13 @@ suite('BaseHalf boards: a capacitor holds its charge, and the RC time constant i
 		}`;
 		const read = readBaseHalfBoard(board('{ "is": "capacitor", "ohms": 0.05, "volts": 16, "leakage": 0.000003 }'), testFootprints);
 		assert.deepStrictEqual(read.errors, undefined);
-		assert.deepStrictEqual(baseHalfBoardCircuitOf(read.board!).electrical?.parts.get('C1'), { is: 'capacitor', farads: 1e-6, ohms: 0.05, volts: 16, leakOhms: 16 / 0.000003 });
+		assert.deepStrictEqual(baseHalfBoardCircuitOf(read.board!).electrical?.parts.get('C1'), { is: 'capacitor', farads: 1e-6, ohms: 0.05, volts: 16, leakOhms: 16 / 0.000003, ripple: undefined });
 		// Without its rated voltage it is held to none, which the report's figures say (D196).
 		const plain = readBaseHalfBoard(board('"capacitor"', '"4u7"'), testFootprints);
 		const plainCircuit = baseHalfBoardCircuitOf(plain.board!);
-		assert.deepStrictEqual(plainCircuit.electrical?.parts.get('C1'), { is: 'capacitor', farads: 4.7e-6, ohms: 0, volts: undefined, leakOhms: undefined });
-		assert.deepStrictEqual(baseHalfBoardFiguresSaid(plainCircuit.parts.find(part => part.name === 'C1')!, plainCircuit.electrical?.parts.get('C1'), true, false), { unchecked: { volts: 'its rated voltage is not held' } });
+		assert.deepStrictEqual(plainCircuit.electrical?.parts.get('C1'), { is: 'capacitor', farads: 4.7e-6, ohms: 0, volts: undefined, leakOhms: undefined, ripple: undefined });
+		// Its ripple current not given is said too (D206).
+		assert.deepStrictEqual(baseHalfBoardFiguresSaid(plainCircuit.parts.find(part => part.name === 'C1')!, plainCircuit.electrical?.parts.get('C1'), true, false), { unchecked: { volts: 'its rated voltage is not held', ripple: 'its ripple current is not held: give the ripple current its data sheet gives, "ripple", in amperes rms' } });
 		const errors = (text: string) => readBaseHalfBoard(text, testFootprints).errors?.map(error => error.message);
 		assert.deepStrictEqual(errors(board('{ "is": "capacitor", "leakage": 0.000003 }')), ['"leakage" is the current the capacitor leaks at its rated voltage, as its data sheet gives it: give that voltage as "volts" too.']);
 		// A value that is no number of farads is an error of the file at its value, in a run of a board with a supply.

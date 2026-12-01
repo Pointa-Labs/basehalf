@@ -54,7 +54,10 @@ kind said in the report as assumed, its ratings held to its own figures
 alone, a regulator's dropout as a line of its current, and the laws the run
 keeps, each with its test; and D197: power in is power out and the losses,
 each part's power counted by its elements, and a sensor's output fed by its
-own supply)
+own supply; and D204: a capacitor holds its charge; and D206: capacitors and
+windings carried in one linear state, so that an LC rings, an inductor, a
+winding's freewheel along its diodes' curve, and a pulse held to its part's
+rating)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -71,7 +74,9 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
 [D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
-[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30)
+[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30),
+[D204](../decisions.md#d204--a-capacitor-holds-its-charge-its-voltage-a-state-of-the-run-carried-exactly-between-the-runs-moments-new-2026-12-01),
+[D206](../decisions.md#d206--a-capacitor-and-a-winding-ring-together-a-windings-freewheel-follows-its-diodes-curve-and-a-pulse-is-held-to-its-parts-rating-new-2026-12-01)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -141,9 +146,11 @@ Meant, each with its own part of this specification first:
 - Other families of microcontrollers. The RP2040 needs a boot ROM whose
   licence does not allow shipping it; it follows a ROM of BaseHalf's own.
 - What changes in time within a state of the circuit and what alternates,
-  but a capacitor's charge and a winding's current (D187, D204): a light,
-  a diode, or a regulator that a capacitor carries onto another piece of
-  its curve, a signal of a frequency, and brightness. They are a simulator's, a tool
+  but a capacitor's charge and a winding's current, carried together
+  (D187, D204, D206), and a winding's current on its diodes' curve after
+  its way opens (D206): a light, a diode, or a regulator that a capacitor
+  or a winding carries onto another piece of its curve within a state, a
+  signal of a frequency, and brightness. They are a simulator's, a tool
   the user's machine has, as the synthesizer is. The figures of parts
   away from 25 °C (the air of a run rates the heat a regulator takes and
   is what a body loses its heat to, and a thermistor follows its body,
@@ -186,7 +193,9 @@ takes, or an object with `file`, the part file of the part
 | `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `dropoutLeast`, `quiescent`, `watts`, `junction`, `inputVolts` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
 | `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value` or as `ohms`, and `watts` | joins its two nets weakly |
 | `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
-| `diode` | `A`, `K` | for the currents `volts`, `amps`, `reverseVolts` ([a diode](#a-diode)) | carries a high from `A` to `K` and a low from `K` to `A`, weakly, and nothing back |
+| `diode` | `A`, `K` | for the currents `volts`, `amps`, `reverseVolts`, and `surge` with `surgeSeconds` ([a diode](#a-diode), [a pulse](#a-pulse)) | carries a high from `A` to `K` and a low from `K` to `A`, weakly, and nothing back |
+| `capacitor` | pads 1 and 2 | its farads in the part's `value` or as `farads`; `ohms`, `volts`, `leakage`, `ripple` ([a capacitor](#a-capacitor)) | carries no level |
+| `inductor` | pads 1 and 2 | its henries in the part's `value` or as `henries`; `ohms`, `amps` ([a winding](#a-winding), D206) | joins its two nets weakly |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]`; `normally`, `"open"` unless given, or `"closed"` for a switch that is closed at rest | joins its two nets while it is pressed; one that is `"normally": "closed"` joins them while it is not pressed, and parts them while it is |
 | `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware ([the ATmega2560](#the-atmega2560) for the third) |
 | `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
@@ -294,7 +303,7 @@ names it in its model, as it names a footprint file:
   each figure of the model is from, by the figure's field. The models a part
   file may hold are those whose figures are a data sheet's: `regulator`,
   `diode`, `led`, `mosfet`, `bridge`, `stepper`, `servo`, `motor`, `sensor`,
-  `potentiometer`, `thermistor`, and `capacitor` (D204). A chip the engine executes is no part
+  `potentiometer`, `thermistor`, `capacitor` (D204), and `inductor` (D206). A chip the engine executes is no part
   file's: its figures are the engine's own ([what a part is in the solve](#what-a-part-is-in-the-solve)).
 - **What BaseHalf checks of it**, each wrong thing an error of the board at
   the model's `file`, which says the part file's own place and line:
@@ -1132,14 +1141,17 @@ than its rating is a finding.
   state to the next in no time. A part without a model carries no
   current: a connector, a test point. A capacitor carries nothing at rest;
   within a state its charge carries the voltages and currents of the parts
-  on its way from what they were toward the state's at rest, by its time
-  constant ([a capacitor](#a-capacitor), D204). The other current that does
-  not step is a motor's: its winding's inductance holds
+  on its way from what they were toward the state's at rest
+  ([a capacitor](#a-capacitor), D204). The other current that does not
+  step is a winding's, a motor's or an inductor's: its inductance holds
   it, so within a state it goes from what it was toward the state's current
   at rest, and the currents of the parts on its way go with it (running a
-  world, ["A DC motor"](world-running.md#a-dc-motor), D187). A state of a
-  pulse much shorter than the winding's time constant then leaves the
-  motor's current, and the supply's, nearly as they were.
+  world, ["A DC motor"](world-running.md#a-dc-motor), D187;
+  [a winding](#a-winding)). The capacitors and the windings of a state are
+  carried together, as one linear system, so that a capacitor and a winding
+  ring ([capacitors and windings in one state](#capacitors-and-windings-in-one-state),
+  D206). A state of a pulse much shorter than a winding's time constant
+  then leaves its current, and the supply's, nearly as they were.
 - **The command and the board view** work the currents out alike, with
   the runner. The request of the command may give the board's parameters
   other numbers with `set`, so that one file runs at two values of a
@@ -1346,6 +1358,9 @@ own data sheets'. The documents, by the letters the places below use:
   ratings.
 - `capacitor`: at rest, its leakage alone; within a state, its charge
   ([a capacitor](#a-capacitor)).
+- `inductor`: at rest, its resistance (its two nets at one voltage where
+  its model gives none); within a state, its current
+  ([a winding](#a-winding), D206).
 - A part with no model is no part of the solve.
 
 **The microcontrollers**, by A and T, each figure with its place. Where T
@@ -1601,7 +1616,7 @@ runner's lights, and the lights the board view draws follow this.
 
 ```json
 { "name": "D2", "footprint": "sod123", "at": [-12, 4], "value": "1N4001", "pins": { "K": 1, "A": 2 },
-  "model": { "is": "diode", "volts": 0.93, "amps": 1, "reverseVolts": 50 } }
+  "model": { "is": "diode", "volts": 0.93, "amps": 1, "reverseVolts": 50, "surge": 30, "surgeSeconds": 0.0083 } }
 ```
 
 A diode conducts from its anode to its cathode with a forward drop, and
@@ -1632,17 +1647,22 @@ point, and nothing backward.
   unless given (D196). A Schottky rectifier gives its own: Vishay's SS34 is
   0.5 V at most and 0.42 V typical at its 3 A, and takes 40 V backward
   (document 88751, p. 2 and Fig. 3, p. 3).
+- `surge` is the most current it takes in one pulse, its non-repetitive
+  peak forward surge current, and `surgeSeconds` the width of the pulse its
+  data sheet gives it for: the 1N4001's 30 A for a single half sine of
+  8.3 ms superimposed on its rated load (N p. 2). Its own pulse rating, and
+  none unless given ([a pulse](#a-pulse), D206).
 - It is no light: it is never lit, and its current and its power, its
   forward voltage times its current, are in `currents` as a light's are.
 - **Its uses.** In series with a supply it keeps a supply put in the wrong
   way round from the board: what it feeds has no power then, and it carries
   nothing. Across a motor, its cathode on the side that is driven high, it
   carries nothing at rest: its work is the moment after the motor's way
-  opens, when the winding's current flows on through it; the run ends that
-  current at once in any case (running a world,
-  ["A DC motor"](world-running.md#a-dc-motor)), so a flyback diode is
-  accepted and does nothing in a run, and the spike it saves the driver from
-  is not modelled.
+  opens, when the winding's current flows on through it, along its curve,
+  and falls to nothing ([a winding's freewheel](#a-windings-freewheel),
+  D195, D206). The spike it saves the driver from is the voltage a winding
+  whose way opens would make with nothing to carry its current, which the
+  run does not reach: such a winding's current ends at once.
 
 ### A capacitor
 
@@ -1666,10 +1686,12 @@ so its voltage cannot step.
   value, in a run of a board with a supply, and so is a capacitor with
   neither. From its data sheet, where given: `ohms`, its equivalent series
   resistance; `volts`, the most voltage it is rated for; `leakage`, the
-  current it leaks at `volts`, in amperes, which needs `volts`. A part file
-  may hold it (D196). With none of these it is the ideal law: no series
-  resistance and no leakage, and it is held to no voltage, which the
-  report's `figures` says beside it, as a light's most current
+  current it leaks at `volts`, in amperes, which needs `volts`; `ripple`,
+  the ripple current it takes, in amperes rms ([a pulse](#a-pulse), D206).
+  A part file may hold it (D196). With none of these it is the ideal law:
+  no series resistance and no leakage, and it is held to no voltage and no
+  ripple, which the report's `figures` says beside it, as a light's most
+  current
   ([typical figures and a part's own ratings](#typical-figures-and-a-parts-own-ratings)).
 - **At rest it carries nothing.** Each state of the circuit is worked out at
   rest as before ([the solve](#the-solve)): a capacitor is no element of it
@@ -1683,7 +1705,10 @@ so its voltage cannot step.
   is the same for every state of that structure on those pieces, so it is
   worked out once for each. With the series resistance on Z's diagonal,
   C·du/dt = Z⁻¹·(u₀ − u), whose answer is u(t) = u₀ + e^(−(Z·C)⁻¹·t)·(u(0)
-  − u₀): exact, at any span, without a step.
+  − u₀): exact, at any span, without a step. A state with windings carries
+  them in the same system, by the same exponential
+  ([capacitors and windings in one state](#capacitors-and-windings-in-one-state),
+  D206); without them it is this one.
   - A capacitor alone, and one whose way no other's current changes, is
     e^(−t/τ) with τ = Z·C, its way's resistance times its capacitance.
   - Capacitors whose ways share a resistance are carried together by the
@@ -1714,43 +1739,243 @@ so its voltage cannot step.
   apart: the exact answer costs the same for any span, where an implicit
   step costs the span over the smallest time constant, and a decoupling
   capacitor's microsecond would take thousands of steps for each
-  millisecond of a wave. The winding is carried exactly as well.
+  millisecond of a wave. The windings are carried exactly with them.
 - **What the run reads of it.** A pin of the chip on a net whose voltage a
-  capacitor carries reads its voltage at each moment, as a Schmitt
-  trigger: high from 0.6 of the chip's supply, low up to 0.3 (0.7 and 0.2
-  below 2.4 V), and between the two what it read last. Between them at
-  rest, as a divider, it is `unknown` when the firmware reads it
+  capacitor or a winding carries reads its voltage at each moment, as a
+  Schmitt trigger: high from 0.6 of the chip's supply, low up to 0.3 (0.7
+  and 0.2 below 2.4 V), and between the two what it read last. Between them
+  at rest, as a divider, it is `unknown` when the firmware reads it
   ([the solve](#the-solve)); passing between them it is not. The run finds
   the moment the voltage crosses the level that changes a reading, exactly
-  for a capacitor alone and by halving to a billionth of a second
-  otherwise, and makes it a moment of its own, at which the chip reads the
-  pin again: a chip that runs past it stops there. A watched net, in
-  `watched` and in the board view, is high and low by its voltage in the
-  same way. A measurement reads the voltage at its moment.
+  for a capacitor or a winding alone and otherwise by halving to a
+  billionth of a second between times that the group's own modes space
+  ([capacitors and windings in one state](#capacitors-and-windings-in-one-state)),
+  and makes it a moment of its own, at which the chip reads the pin again:
+  a chip that runs past it stops there. A watched net, in `watched` and in
+  the board view, is high and low by its voltage in the same way. A
+  measurement reads the voltage at its moment.
 - **`RESET`.** A chip runs while its `RESET` lets it
   ([power over time](#power-over-time)).
 - **What the report says.** Its most current, the peak of its charge, and
-  when; and beside each part its most current with the capacitors as they
-  are at each moment. A rating is held to what lasts: a part's current at
-  rest and with its windings, at the voltages at rest, as before. A
-  capacitor's charge passes in some of its time constants, and is held to
-  no rating of heat or of current: the ideal law's peak through a button
-  closed across a charged capacitor is tens of amperes for nanoseconds. A
-  capacitor is held to its rated voltage: above it, it is `over rating`.
-  Its power is in the balance of [power in is power out](#power-in-is-power-out),
-  as what it stores, its voltage times its current, the rate of ½CV².
+  when; and beside each part its most current with the capacitors and the
+  windings as they are at each moment. A rating of what a part takes for
+  good is held to what lasts: a part's current at rest and with its
+  windings through their ways at rest, the capacitors carrying nothing, at
+  the voltages at rest, as before. A capacitor's charge passes in some of
+  its time constants, and is held to no such rating: the ideal law's peak
+  through a button closed across a charged capacitor is tens of amperes
+  for nanoseconds. The peaks are held to the ratings of a pulse, where a
+  part gives one ([a pulse](#a-pulse), D206): a pin of the chip into a
+  large capacitor without a resistor is `over rating`. A capacitor is held
+  to its rated voltage: above it, it is `over rating`; and to its ripple
+  current, where it gives one. Its power is in the balance of
+  [power in is power out](#power-in-is-power-out), as what it stores, its
+  voltage times its current, the rate of ½CV².
 - **Limits.**
   - The pieces of lights, diodes, and regulators within a state are those
     at rest: a capacitor that carries a regulator's input below its dropout,
     or a light across its knee, within a state, is not followed onto the
     other piece.
-  - A capacitor and a winding in one state are each carried exactly with
-    the other as at rest: their exchange within the state, an LC ringing, is
-    not.
   - A pin's own capacitance and a part's are no capacitors. Logic, a
     bridge's and a driver's inputs read their nets by the levels, and a
     MOSFET conducts by its gate's voltage at rest, not as a capacitor
     carries it.
+
+### A winding
+
+```json
+{ "name": "L1", "footprint": "1210", "at": [6, -12], "value": "1mH", "model": { "is": "inductor", "ohms": 1.2, "amps": 0.5 } }
+```
+
+A winding is a coil: an inductor, or the winding of a motor (running a
+world, ["A DC motor"](world-running.md#a-dc-motor)). Its current is a state
+of the run (D187): the voltage across its inductance is its inductance times
+the rate its current changes, L·di/dt = e, so its current cannot step
+([D206](../decisions.md#d206--a-capacitor-and-a-winding-ring-together-a-windings-freewheel-follows-its-diodes-curve-and-a-pulse-is-held-to-its-parts-rating-new-2026-12-01)).
+
+- **An inductor's figures.** Between pads 1 and 2. Its henries are its
+  model's `henries`, or its `value`: a number with `n`, `u` or `µ`, or `m`
+  after it or in place of its point, and `H` after all: `100nH`, `10uH`,
+  `4u7H`, `2m2H`, `1mH`, `0.5H`. A value that is none of these is an error
+  of the file at the value, in a run of a board with a supply, and so is
+  an inductor with neither. From its data sheet, where given: `ohms`, the
+  resistance of its winding (its DCR), and `amps`, its rated current, the
+  most it carries for good, its own rating. A part file may hold it (D196).
+  With neither it is the ideal law: no resistance, and held to no current,
+  which the report's `figures` says beside it.
+- **At rest** it is its resistance, in a row with nothing: its two nets at
+  one voltage where it has none, as a source of 0 V between them. In the
+  levels of the circuit it joins its two nets weakly, as a resistor does.
+- **A motor's winding** is the same law in a row with its resistance and
+  its turning, the voltage its speed makes against what drives it ("A DC
+  motor"): at rest its resistance and that voltage.
+- **Within a state** its current goes from what it was toward what the
+  state gives it at rest, carried with the state's capacitors and its other
+  windings ([capacitors and windings in one state](#capacitors-and-windings-in-one-state)).
+  Every winding carries nothing at the start of a run.
+- **When its way opens**, its current goes on through the diodes that its
+  way meets, along their curve, and stops at 0; where nothing carries it, it
+  stops at once ([a winding's freewheel](#a-windings-freewheel)).
+- **What the report says.** An inductor has its most current and when, as
+  each part has, and is held to its `amps` by what lasts, as a light is to
+  its most current: `over rating` above it. Its power is in the balance of
+  power in is power out: its resistance's heat, and what it stores, its
+  current times the voltage across its inductance, the rate of ½LI².
+- **Limits.** Its inductance is the same at any current: above its
+  saturation current a real one's falls, and the run does not follow it.
+  Two windings without resistance in a loop with nothing else, as two ideal
+  inductors side by side, have no current at rest that is theirs alone: the
+  second of them carries nothing at rest and takes no part in the state.
+
+### Capacitors and windings in one state
+
+Within a state, between two of the run's moments, the circuit is linear on
+the pieces of its solve, and its sources hold still, a motor's turning
+among them. So the voltages of its capacitors and the currents of its
+windings are carried together, as one linear system with one exponential
+(D206):
+
+- **The state** *x* is the voltage of each capacitor, of each unit as D204
+  joins them, and the current of each winding; *x*₀ is what the state at
+  rest gives them: the voltage across each capacitor's pads, and the
+  current through each winding's way.
+- **The way.** The circuit answers a current drawn at a capacitor's pads
+  and a voltage put in a winding's row by one more pass of the state's own
+  elimination for each, every source at 0: an ampere drawn at each
+  capacitor, and a volt more in each winding. They give *H*, which takes the
+  current of each capacitor, *j*, and the voltage across each winding's
+  inductance, *e*, to how far each is from rest: *x* − *x*₀ = *H*·[*j*; *e*].
+  Its part of the capacitors alone is −Z, D204's way; of the windings alone,
+  each winding's current falls by a volt more over the resistance of its
+  way (D187). *H* is the same for every state of that structure on those
+  pieces, so it is worked out once for each, as the plan of its solve is
+  (D192).
+- **The law.** C·du/dt = *j* and L·di/dt = *e*, so d*x*/d*t* =
+  *D*·*H*⁻¹·(*x* − *x*₀), *D* the reciprocals of the capacitances and the
+  inductances, and *x*(*t*) = *x*₀ + e^(*D*·*H*⁻¹·*t*)·(*x*(0) − *x*₀):
+  exact, at any span, without a step. A capacitor alone is D204's
+  e^(−t/τ), τ = Z·C, and a winding alone D187's, τ its inductance over the
+  resistance of its way.
+- **Its modes** are the eigenvalues of *D*·*H*⁻¹. A capacitor and a winding
+  ring together where a pair of them is −α ± iω: a series RLC, its
+  resistance *R*, has α = *R*/2L and ω = √(1/LC − α²), so it rings at ω/2π,
+  1/(2π√(LC)) without resistance, decays by e^(−αt), and its step
+  overshoots by e^(−απ/ω); with *R* above 2√(L/C) it does not ring.
+- **A motor's turning**, its back EMF, is the voltage of its source in the
+  state, from its speed at the moment the span begins, and holds for the
+  span: it moves *x*₀ and not *D*·*H*⁻¹. The run works the state out again
+  at each moment of its own at which a speed changed, by the same plan, and
+  carries its capacitors and windings on from where they were; the motor's
+  speed follows its winding's mean current over the span (running a world,
+  ["A DC motor"](world-running.md#a-dc-motor)). The turning within a span,
+  a millisecond at most and one step of a world's physics, is the speed's
+  at its start.
+- **Groups.** Capacitors and windings that share a way, so that the
+  current of one changes another's voltage or the voltage of one another's
+  current, are carried together by the exponential of their matrix, by
+  scaling and squaring (D204), kept for each span a wave repeats; one alone
+  has its own closed form. A group whose *H* has no inverse takes a series
+  resistance of a billionth of its largest impedance in each capacitor, as
+  D204's way does, and a winding held by others in a row with it, two
+  windings without resistance in a row with nothing between, has no
+  current of its own: they take a billionth of their way's conductance
+  across each.
+- **Which windings it holds.** A winding whose way at rest carries a
+  current, and one whose way carries one only through a capacitor, as in a
+  series LC. A winding whose way at rest carries none and passes through no
+  capacitor has its way open: its current goes on through the diodes on its
+  way, or ends at once ([a winding's freewheel](#a-windings-freewheel)). One
+  whose way opens and that diodes carry on goes on through them even where
+  a capacitor is on that way too, as one across a motor: the capacitor
+  charges to the diodes' voltage in its first microseconds, 8 V in 1 µs for
+  100 nF and 0.8 A, which is not followed.
+- **Each voltage and current** of the state is its value at rest and its
+  answer to what the capacitors carry and what the windings' inductances
+  hold: a rail's dip as a motor starts from a supply with resistance and a
+  bulk capacitor, the supply's current through the ringing of an LC, and a
+  winding's current through the parts on its way. What lasts, to which a
+  rating of what a part takes for good is held, is a part's current at
+  rest and with its windings through their ways at rest, the capacitors
+  carrying nothing, at the voltages at rest (D187, D204).
+- **What the supplies give** over a span is their current at rest and their
+  answer to each capacitor's charge, C·Δu, and to each winding's flux,
+  L·Δi: exactly, whatever the span. A winding's mean current over a span is
+  its rest and what the exponential gives it, by *H*·*D*⁻¹ times how far its
+  group moved over the span.
+- **Crossings.** A level that a sum of voltages reaches within a state, as
+  a pin that reads its net, is found exactly for one capacitor or one
+  winding alone, and for a group of two with two real modes: from where it
+  stands, its sum is two exponentials (Sylvester's formula for a matrix of
+  two rows), which turn once at most, so it crosses on one of the two
+  stretches its turn parts, where it is found by halving to a billionth of
+  a second. For any other group it is sought at times spaced by the group's
+  modes, a sixteenth of the fastest at the start, at most a sixteenth of
+  the period of each ringing mode until it has decayed by forty of its
+  time constants or for 256 of its periods, whichever is less, and wider
+  by half each time after, up to forty of its slowest time constants, and
+  found between two of them by halving to a billionth of a second. A
+  ringing of more than 256 periods to decay by e^(−40) may cross a level
+  after them unseen. The modes are the eigenvalues of the group's
+  matrix, by the QR algorithm of Francis.
+- **Power in is power out** counts what each winding stores, its current
+  times the voltage across its inductance, the rate of ½LI², beside what
+  each capacitor stores: what the supplies give at a moment within a state
+  is what the parts deliver and lose and the capacitors and windings store.
+- **Why one system.** D204 carried each capacitor with the windings as at
+  rest, and each winding with the capacitors carrying nothing: a bulk
+  capacitor on the rail of a motor that starts was carried as if the
+  motor's current stood at its rest, and the motor's current as if the rail
+  stood at its rest, and an LC could not ring. Within a state the two are
+  one linear system with constant sources, so its exact answer is one
+  exponential, as D204's was for capacitors alone.
+- **Limits.**
+  - The pieces of lights, diodes, and regulators are those at rest within a
+    state, as for a capacitor alone.
+  - A motor's back EMF holds through a span: the coupling of its speed and
+    its current within a millisecond is followed at the run's moments, not
+    within them.
+  - A part's current between two of the run's moments is not taken for its
+    most: an LC that rings faster than the run's moments may peak between
+    them, and its most is that of the moments.
+
+### A winding's freewheel
+
+When the way of a winding opens, as when a bridge lets go of a motor or a
+MOSFET in a row with it turns off, its current goes on through the diodes
+its way meets: a diode across it, its cathode on the side that was driven
+high, or a bridge's diodes, from the ground to one output and from the
+other output into `VM` (running a world,
+["A motor driver"](world-running.md#a-motor-driver), D195). They hold it
+against the current along their curve, and its current falls to 0, where
+they carry nothing back (D206).
+
+- **The way.** The winding's resistance, its turning, and the diodes on its
+  way, each by its curve: a diode part by its own ([a diode](#a-diode)), and
+  a bridge's two by the same law from its `diodeVolts` at its `diodeAmps`,
+  1 A unless given, with its `VM` between them. Where both are there, the
+  way of the lower voltage at the current it carries as the state begins
+  takes it for the state.
+- **Exactly.** On each piece of the curves the diodes are a voltage *v*₀
+  and a resistance *r*, so L·di/dt = −(*R* + *r*)·*i* − (*v*₀ + *E*), *E* the
+  turning against the current: an exponential, toward −(*v*₀ + *E*)/(*R* +
+  *r*) by L/(*R* + *r*), worked out to the current at the end of its piece,
+  the next piece from there, down to 0, where it stops. What it carries, its
+  charge, is the sum of each piece's.
+- **Where it goes.** Through a bridge's diodes it is given back to the
+  supply of `VM`'s rail, against the supply's own current; through a diode
+  across the motor it goes round the motor. It is the winding's own, and of
+  no part of the state's solve.
+- **Before D206** the diodes were one voltage at any current: a diode
+  across a motor the voltage of the first point of its curve with a
+  current, 0.42 V for a 1N4001, where it drops 0.93 V at 1 A; a bridge's two
+  0.8 V each at any current, where they drop some 0.57 V each at 10 mA.
+  From 0.98 A through a 1N4001 across a held motor of 6 ohms and 3 mH, the
+  one drop ended the current at 1.356 ms, 26% after the curve's 1.074 ms;
+  the trial's conveyor, coasting on its bridge's diodes between pulses of
+  976 Hz, carries 1.8 mA more into each pulse, and its most is 0.789 A
+  where it was 0.787 A.
+- **Limits.** A capacitor on its way is not followed in it (above); the
+  turning holds for the span, as a winding's does in a state.
 
 ### A MOSFET's heat
 
@@ -1967,6 +2192,12 @@ rating, and ends with the plain fix where there is one.
 - The copper of a net at a pin whose current needs more of it than is there
   ([the copper of a net and its current](#the-copper-of-a-net-and-its-current),
   D191), at the pin, with the width it needs and the width it has.
+- An inductor above its `amps` ([a winding](#a-winding), D206).
+- A part whose current at a moment, with what the capacitors and the
+  windings carry then, is above the most it takes in a pulse: a pin of the
+  chip above its absolute maximum, a diode above its `surge`, a MOSFET
+  above its `pulse`; and a capacitor whose ripple current is above its
+  `ripple` ([a pulse](#a-pulse), D206).
 
 What is not a finding:
 
@@ -1988,6 +2219,66 @@ What is not a finding:
 - A part over its rating again. As every finding, each kind is found once
   at each place: the first state in which a part is over its rating is the
   one found, and the most it carried is in `currents`.
+- A pulse that a part's own figure of a pulse does not cover, as a current
+  above a diode's `amps` that lasts longer than its `surgeSeconds`: the
+  report says it beside the part ([a pulse](#a-pulse)).
+
+### A pulse
+
+The ratings of what a part takes for good are held to what lasts; a
+capacitor's charge and a winding's change pass, and their peaks are held to
+what a part takes in a pulse, where its data sheet gives it (D206). A part
+may give the most current it takes in a pulse:
+
+| Part | The figure | Its field | Where it is from |
+| --- | --- | --- | --- |
+| A pin of the chip | its absolute maximum, 40 mA (ATmega328P, ATtiny85, ATmega2560) | the engine's own | A §29.1, T, M §31: DC current per I/O pin |
+| `diode` | its non-repetitive peak forward surge current, and the width of the pulse it is given for | `surge`, `surgeSeconds` | its data sheet: the 1N4001's 30 A for a single half sine of 8.3 ms (N p. 2) |
+| `mosfet` | its pulsed drain current, and the width of the pulse it is given for where its data sheet gives one | `pulse`, `pulseSeconds` | its data sheet: the AO3400A's 30 A, a width limited by its junction's temperature (Alpha and Omega's AO3400A, Rev. 3.1, July 2023, p. 1 and note C, p. 2) |
+| `capacitor` | its ripple current, in amperes rms | `ripple` | its data sheet, at the frequency it gives it for |
+
+- **The peaks.** At each moment of the run's own, a part's current with
+  what the capacitors and the windings carry then, as its most in the
+  report is taken, is held to its figure of a pulse: above it is `over
+  rating` at the part or the pin, with the peak, its time, and the figure,
+  and the capacitor whose charge carries the most of it: "U1.PB1 carries
+  200 mA at 0.1 s as C1 charges, above its absolute maximum of 40 mA. A
+  resistor of at least 100 ohms between U1.PB1 and C1 keeps it within it."
+  The resistance of the fix is what the way of the capacitor needs beside
+  its own to hold its peak at the figure, rounded up to two figures. A
+  pin's absolute maximum is also its rating for good, held to what lasts
+  ([what is too much](#what-is-too-much)); the peak is held where a
+  capacitor's charge or a winding's change carries the pin above what lasts.
+- **A width.** A diode's `surge` and a MOSFET's `pulse` hold a pulse of up
+  to their width: a current above the part's own `amps` that lasts longer
+  than `surgeSeconds` or `pulseSeconds`, by the run's moments, is beyond
+  what its data sheet gives, and the report says so beside the part, from
+  when; a part that gives no width or no `amps` is held by its peak alone.
+  The width is no rating of the run's: a longer pulse of the same peak may
+  heat the part more, and the data sheet's curve of its surge against the
+  length of the pulse, as the 1N4001's Fig. 3 against cycles of 60 Hz
+  (N p. 3: 30 A for one, some 17 A for ten), is not read.
+- **A capacitor's ripple** is what heats it for good, by its rms. The run
+  holds the mean of its current's square over each second of the run, from
+  the start, to the square of its `ripple`: worked out exactly, as its
+  charge is, over the spans of each second; a second that the run's end
+  cuts short is taken over the whole second, the rest of it carrying
+  nothing. Above it is `over rating`: "C1 carries 1.3 A rms over the second
+  from 1 s, above the 1 A ripple current it is rated for. A capacitor rated
+  for more ripple, several in parallel, or more resistance or inductance
+  before it keeps it in its rating." A capacitor warms over seconds or
+  more, so one second is the least of its time; a single charge counts in
+  its second.
+- **A part that gives no figure of a pulse** is held to none, and the
+  report's `figures` says so beside it: `"surge": "the most current of a
+  pulse is not held: give its surge current, \"surge\", with the width it is
+  given for, \"surgeSeconds\""`. A typical figure of a kind is no part's
+  own, and no pulse is held to it (D196).
+- **Not held:** the peak of a part between two of the run's moments; a
+  pulse's energy against the curve of a part's surge against its width; a
+  winding's freewheel current in its diode; and the peaks of the copper, a
+  resistor's heat, a regulator, a supply, a light, and a bridge, which are
+  held to what lasts as before.
 
 ### What is too little
 
@@ -2206,13 +2497,16 @@ run as there:
 - A measured pin in `analog` that read the circuit's voltage has that
   voltage as `volts`, of the last time it was measured.
 - `notModelled` of a run whose currents are worked out is: "What changes
-  within a state beside a capacitor's charge and a winding's current (a
-  light, a diode, or a regulator that a capacitor carries onto another
+  within a state beside the charges of capacitors and the currents of
+  windings (a light, a diode, or a regulator that they carry onto another
   piece of its curve keeps the piece it has at rest), signals that
   alternate, the figures of parts away from 25 °C, the timing of parts
   other than the microcontroller, and whether the copper joins the nets."
   The air of the run rates the heat a regulator takes, and changes no
   figure (D173).
+- `figures` says beside a diode, a MOSFET, and a capacitor that gives no
+  figure of a pulse that its pulse is not held ([a pulse](#a-pulse)), and
+  beside an inductor that gives no `amps` that its current is not held.
 
 **How long a battery lasts.** `hours` is the capacity over the average of
 this run, as if the board did what it did in the run for as long as the
@@ -2928,13 +3222,14 @@ A row not yet kept is the next round's work, before any new part model
 | Law | Scope | Closed-form scene and tolerance | Test that holds it | Kept |
 | --- | --- | --- | --- | --- |
 | Kirchhoff's two laws, with each part's own law | each state of the circuit at rest, by modified nodal analysis | dividers, a light through a resistor at its curve, a pin's resistance, worked by hand, to three figures | `basehalfBoardDc.test.ts`; `basehalfBoardCurrents.test.ts` | kept, at rest |
-| An RC time constant | a capacitor's voltage within a state and from state to state, C·dv/dt = i, exactly (D204) | the charge through 10 kΩ into 1 µF, 63.2% at τ and 99.3% at 5τ, within 1 µV of 5·(1 − e^(−t/RC)); two capacitors that share a way, against a step of 0.1 µs, within 1 µV; a 1 kHz wave through RC, its mean V·D within 2 mV and its ripple within 0.1 mV of the exact one and 1% of V·D(1 − D)/(f·RC); 10 kΩ and 1 µF on `RESET` let go at RC·ln 10; a button's bounces taken by RC, its rise at RC·ln 2.5 | `basehalfBoardCapacitor.test.ts` | kept: within a state the pieces of lights, diodes, and regulators are those at rest, and a winding is carried apart (D204) |
+| An RC time constant | a capacitor's voltage within a state and from state to state, C·dv/dt = i, exactly (D204), in the one system of a state's capacitors and windings (D206) | the charge through 10 kΩ into 1 µF, 63.2% at τ and 99.3% at 5τ, within 1 µV of 5·(1 − e^(−t/RC)); two capacitors that share a way, against a step of 0.1 µs, within 1 µV; a 1 kHz wave through RC, its mean V·D within 2 mV and its ripple within 0.1 mV of the exact one and 1% of V·D(1 − D)/(f·RC); 10 kΩ and 1 µF on `RESET` let go at RC·ln 10; a button's bounces taken by RC, its rise at RC·ln 2.5 | `basehalfBoardCapacitor.test.ts` | kept: within a state the pieces of lights, diodes, and regulators are those at rest |
+| An LC's ringing | the capacitors and the windings of a state carried together, by the exponential of their one linear system (D206) | a series RLC of 10 ohms, 1 mH, and 10 µF stepped to 5 V: within 1 µV of its closed form at each sample, ringing at 1378.3 Hz within a hundred-thousandth by the times it crosses 5 V, decaying by e^(−5000 t), and overshooting by 16.30%; a bulk capacitor of 1000 µF on a supply of 0.5 ohms through a held motor's start, the rail within 1 µV of its closed form, where D204's way, each carried with the other at rest, was 0.11 V low at 1 ms; an LC of 10 mH and 10 µF turning a 25 kHz wave from a pin into its mean, within 1 mV of V·D by the divider of the load, and its ripple within 1 µV of the exact one and 3% of V·D(1 − D)/(8·L·C·f²) | `basehalfBoardRinging.test.ts` | kept: within a state the pieces of lights, diodes, and regulators are those at rest, and a motor's back EMF holds for each span |
 | An LR time constant | a motor's winding between two states | a winding of 3 mH and 6.36 ohms: 0.596 A of 0.943 A after 0.4717 ms (running a world, criterion 29), to three figures | `basehalfBoardPowerOverTime.test.ts` (a winding on a wave of 20 kHz); running a world's criterion 29 | kept |
 | A motor's torque-speed line | a DC motor under a load in a world | its speed and current at a load worked by hand on its line, within 2% | `basehalfWorldPhysicsRun.test.ts` (a motor that lifts a load) | kept |
-| A winding's freewheel decay | a winding whose bridge lets go, through its diodes | its current falling by its time constant toward the supply and two drops, to zero | `basehalfBoardChipFigures.test.ts` (a bridge at 90% that coasts on its diodes) | partly: a diode's drop is one voltage, not its curve |
+| A winding's freewheel decay | a winding whose way opens, through a diode across it or a bridge's diodes into its `VM` (D195), along their curve (D206) | a held motor of 6 ohms and 3 mH from 0.99 A through a 1N4001 across it: its current within 1 nA of the exact answer on the diode's pieces at each sample, and its end within 1 ns of it; within 1% of the diode's law itself, worked by fine steps; the old fixed drop of 0.42 V, D195's, measured off by the time of [a winding's freewheel](#a-windings-freewheel) | `basehalfBoardFreewheel.test.ts` | kept: the diodes' curve is their pieces, within 2.1% of the law's current between its points |
 | An LDO's dropout | a regulator whose input is too low | a drop in proportion to the current (0.42 ohms) and one near one voltage at every current (1.1 V at 88 and 518 mA), worked by hand, to three figures | `basehalfBoardPartFile.test.ts`; `basehalfBoardDc.test.ts` | kept |
 | A diode's curve | a diode forward, and nothing back | 5 V through a 1N4001's curve and 100 ohms, worked by hand, within 0.01 V | `basehalfBoardPowerOverTime.test.ts` (a diode drops its forward voltage on its curve) | kept |
-| Power in is power out and the losses | each state at rest, and with its capacitors at any moment within it | what the supplies give against what every part delivers and loses, each part by all its elements, and what each capacitor stores, its voltage times its current, to a millionth; no part but a supply gives | `basehalfBoardPowerBalance.test.ts` (a supply with its own resistance, a regulator, a chip, a light, a bridge and a turning motor, a MOSFET and its load, a pressed button, a potentiometer, and a sensor and its load): measured within 3e-9 of the supply's 4.18 W, as the solve works a voltage out to a thousand-millionth of a volt; `basehalfBoardCapacitor.test.ts` (a capacitor charging through a resistor at τ, within 1e-9 of the supply's 0.92 mW, its stored power the rate of ½CV² within 1 nW) | kept: a sensor's output, held over its ground alone, gave power from nothing, and is fed by its own supply (D197) |
+| Power in is power out and the losses | each state at rest, and with its capacitors and windings at any moment within it | what the supplies give against what every part delivers and loses, each part by all its elements, and what each capacitor and each winding stores, the rate of ½CV² and of ½LI², to a millionth; no part but a supply gives | `basehalfBoardPowerBalance.test.ts` (a supply with its own resistance, a regulator, a chip, a light, a bridge and a turning motor, a MOSFET and its load, a pressed button, a potentiometer, and a sensor and its load): measured within 3e-9 of the supply's 4.18 W, as the solve works a voltage out to a thousand-millionth of a volt; `basehalfBoardCapacitor.test.ts` (a capacitor charging through a resistor at τ, within 1e-9 of the supply's 0.92 mW, its stored power the rate of ½CV² within 1 nW); `basehalfBoardRinging.test.ts` (a series RLC as it rings, within 1e-9 of the supply's power, its winding's stored power the rate of ½LI² within 1 nW) | kept: a sensor's output, held over its ground alone, gave power from nothing, and is fed by its own supply (D197) |
 | A body's energy balance and Newton's cooling | a body's one temperature, heated and losing to the air | T(t) = T∞ + (T0 − T∞) e^(−tG/C) at each sample, to a hundredth of a degree; the energy a heater gives is its power times its time on | `basehalfBoardHeat.test.ts` (a body heated from the air follows its closed form) | kept |
 
 ## Limits
@@ -2955,6 +3250,20 @@ A row not yet kept is the next round's work, before any new part model
   conveyor with three capacitors runs 7% slower, and 13% where its supply's
   resistance makes its two rail capacitors carry each of its wave's edges.
   Its limits are those of [a capacitor](#a-capacitor).
+- Capacitors and windings are carried in one system (D206): a winding costs
+  one more pass of the elimination for its structure, where its nudge cost a
+  whole solve, and a group of two of them a closed form of two modes, whose
+  crossings are found exactly. Measured on 2026-12-01 in Node 24 while
+  other worktrees kept the machine busy (a load of 17 to 27), each the
+  median of three runs of three, against the same runs at the base: the
+  trial's conveyor, 3 s with START at 0.5 s, 0.74 s against 0.69 s; with
+  its three capacitors, 0.75 s against 0.73 s; on a supply of 0.1 Ω, whose
+  rail capacitor and motor are one system, 0.83 s against 0.79 s; and the
+  printer, 5 s idle, 1.21 s against 1.17 s. A ringing group seeks a
+  crossing at a sixteenth of its period, and a board whose chip reads a
+  net that an LC rings on pays that at each change of the circuit.
+  Its limits are those of [capacitors and windings in one
+  state](#capacitors-and-windings-in-one-state).
 - In the board view, a board whose clocks ask more of the machine than
   it gives runs slower than real time, every edge of it, and reads as
   two seconds behind for as long as it runs: a counter of four bits keeps
@@ -3042,8 +3351,9 @@ A row not yet kept is the next round's work, before any new part model
   says. The board view shows no mark of whether the chip has power at a
   moment: its lights and its serial text say it.
 - A diode has one shape of curve, the 1N4001's, from its `volts` at its
-  `amps`; its reverse current, its heat, and the time it takes to recover
-  are not modelled.
+  `amps`, and so do a bridge's diodes, from its `diodeVolts` at its
+  `diodeAmps` (D206); its reverse current, its heat, and the time it takes
+  to recover are not modelled.
 
 ## Acceptance criteria
 
@@ -3618,6 +3928,46 @@ A row not yet kept is the next round's work, before any new part model
     a capacitor above its rated voltage is `over rating`; and a board
     without a capacitor gives its report as before, but for the sentence
     of what is not modelled.
+101. (D206) A series RLC of 10 ohms, 1 mH, and 10 µF stepped to 5 V
+    follows 5·(1 − e^(−αt)(cos ωt + (α/ω)·sin ωt)), α = 5000 /s and ω =
+    8660.25 rad/s, within 1 µV: it rings at 1378.3 Hz, its peaks fall by
+    e^(−2πα/ω) each period, and it overshoots by 16.30%; what the supply
+    gives at a moment is what the resistor loses and the capacitor and the
+    winding store, within a millionth.
+102. (D206) A motor held still that a MOSFET starts from a supply of 6 V
+    and 0.5 ohms, with 1000 µF on its rail, takes the rail along the closed
+    form of its two states, within 1 µV, to 5.545 V; carried apart, each
+    with the other at rest, as before D206, the rail was 0.11 V lower at
+    1 ms. A motor that turns, started by a firmware through a MOSFET,
+    dips its rail as the held one does, to a microvolt, through its first
+    millisecond, in which its turning holds at the speed of the span's
+    start; from then its turning lifts the rail, by 2.6 mV at 2 ms and
+    56 mV at 10 ms.
+103. (D206) An LC of 10 mH and 10 µF behind a pin's wave of 25 kHz gives
+    its load of 100 ohms the wave's mean by its divider, within 1 mV, at
+    duties of 0.5 and 0.25, and a ripple within 1 µV of the exact one and
+    within 3% of V·D(1 − D)/(8·L·C·f²); the same request gives the same
+    report.
+104. (D206) A held motor of 6 ohms and 3 mH whose MOSFET turns off goes on
+    through a 1N4001 across it: its current within 1 nA of the exact answer
+    on the diode's pieces, stopping within 1 ns of it, and within 1% of the
+    diode's law; the old fixed drop of 0.42 V took longer by the amount
+    measured. A bridge that coasts carries its motor on along its two
+    diodes' curve into `VM`.
+105. (D206) A pin of the chip that drives 100 µF with no resistor is `over
+    rating` at the pin, with its peak of some 200 mA, its time, the
+    capacitor, and its absolute maximum of 40 mA, and a resistor of at
+    least the ohms the fix names keeps it within it; with that resistor it
+    is no finding. A diode above its `surge`, a MOSFET above its `pulse`,
+    and a capacitor whose ripple over a second is above its `ripple` are
+    `over rating`; a current above a diode's `amps` for longer than its
+    `surgeSeconds` is said beside it; and a part that gives no figure of a
+    pulse is held to none, which its `figures` say.
+106. (D206) An inductor is read from its file and from a part file: its
+    henries by its value or `henries`, its `ohms` and its `amps`, and the
+    errors of a value that is no number of henries and of an inductor
+    without any; it joins its nets weakly in the levels, is its resistance
+    at rest, and is held to its `amps` by what lasts.
 
 ## Verification
 
@@ -3967,28 +4317,54 @@ A row not yet kept is the next round's work, before any new part model
   ratings of a regulator, a bridge, a step driver, a diode, a light, and a
   MOSFET's heat held to their own figures, rewritten from their tests of
   D168, D187, and D191, each with a part that gives none.
+- D204: unit tests of a capacitor's charge, its crossings, two that share a
+  way, its power, a wave through RC, `RESET`, and a bouncing button
+  (`basehalfBoardCapacitor.test.ts`, criteria 96 to 100).
+- D206: unit tests of the one system against closed forms: a series RLC, a
+  bulk capacitor through a held motor's start against D204's way and a
+  turning motor's start run by a played chip, an LC of a pin's wave against
+  a fine step of Runge and Kutta, and the power of a winding
+  (`basehalfBoardRinging.test.ts`, criteria 101 to 103); a winding's
+  freewheel through a diode's pieces, against the exact answer, the law,
+  and the old drop, and a bridge that coasts on its diodes' curve
+  (`basehalfBoardFreewheel.test.ts`, criterion 104); the peaks of a pin, a
+  diode, and a MOSFET held to their pulses, a capacitor's ripple over each
+  second, a width, the `figures` of a part without a pulse, and the
+  inductor read and held (`basehalfBoardPulse.test.ts`, criteria 105 and
+  106). The tests of criteria 1 to 100 hold, with the expectations a
+  diode's curve in a freewheel changes rewritten, each said in D206.
 
 ## Unresolved
 
 - (D196) The laws not yet kept, before any new part model, in the order of
-  [the laws it keeps](#the-laws-it-keeps): a winding's freewheel through its
-  diodes' curve. Power in is power out and the losses is kept (D197), and
-  an RC time constant (D204).
-- (D204) Within a state, a capacitor moves the voltages and currents on the
-  pieces of lights, diodes, and regulators at rest: one that carries a
-  regulator's input below its dropout as the power comes on through a
-  supply's resistance, or a light across its knee, is not followed onto the
-  other piece until the next change of the circuit. Following it needs the
-  moments at which a piece's ends are crossed, as the crossings of a
-  reading are found now.
-- (D204) A capacitor and a winding in one state are each carried exactly,
-  with the other as at rest; an LC ringing between them, as a bulk
-  capacitor's and a motor's at its start, is not.
-- (D204) A rating of a current or of heat is held to what lasts, so a
-  capacitor's charge is held to none: a pin into a large capacitor with no
-  resistor, a resistor that a filter's wave heats, and the copper of a
-  capacitor's pulse are not found. A rating of a pulse, by its energy and
-  its time against a part's own, is a data sheet's figure to bring.
+  [the laws it keeps](#the-laws-it-keeps): none of the table. Power in is
+  power out and the losses is kept (D197), an RC time constant (D204), and
+  an LC's ringing and a winding's freewheel along its diodes' curve (D206).
+- (D204, D206) Within a state, a capacitor or a winding moves the voltages
+  and currents on the pieces of lights, diodes, and regulators at rest: one
+  that carries a regulator's input below its dropout as the power comes on
+  through a supply's resistance, a light across its knee, or a winding's
+  way onto a diode that turns on, is not followed onto the other piece until
+  the next change of the circuit. Following it needs the moments at which a
+  piece's ends are crossed, as the crossings of a reading are found now.
+  So a capacitor across a motor is not followed in its freewheel, and a
+  winding whose way opens with nothing to carry its current makes no
+  spike: its current ends at once.
+- (D206) A pulse is held by its peak at the run's moments: a peak between
+  two of them, as an LC's that rings faster than a millisecond while
+  nothing else changes, is not seen; a pulse's energy is not held against
+  the curve of a part's surge against its width, which some data sheets
+  draw; the copper, a resistor's heat, a regulator, a supply, a light, and
+  a bridge are held to what lasts alone, so a resistor that a filter's
+  wave heats and the copper of a capacitor's pulse are not found; and a
+  winding's freewheel current is in no diode's currents.
+- (D206) A motor's back EMF holds for each span, and its speed follows its
+  winding's mean current at the run's moments: the electrical and the
+  mechanical are one system only at a millisecond's grain.
+- (D206) A capacitor's ripple is held by its mean over each second, the
+  least of the times a capacitor warms in: a capacitor that warms over
+  minutes takes a short burst that the run finds. An inductor's saturation,
+  and a bridge's peak current, are not held.
 - (D204) The threshold of `RESET`, 0.2 to 0.9 of the supply, the inputs'
   0.3 and 0.6 used as a Schmitt trigger's, and the reset pull-up's 30 to
   60 kΩ, which is not in the solve, are from the ATmega328P's data sheet as

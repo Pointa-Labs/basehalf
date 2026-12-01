@@ -533,7 +533,7 @@ export interface IBaseHalfBoardRunner {
 
 export const BASEHALF_BOARD_RUN_NOT_MODELLED = 'Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 /** What a run whose currents are worked out does not model: what a solve at rest leaves out. */
-export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes within a state beside a capacitor\'s charge and a winding\'s current (a light, a diode, or a regulator that a capacitor carries onto another piece of its curve keeps the piece it has at rest), signals that alternate, the figures of parts away from 25 \u00b0C, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
+export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes within a state beside the charges of capacitors and the currents of windings (a light, a diode, or a regulator that they carry onto another piece of its curve keeps the piece it has at rest), signals that alternate, the figures of parts away from 25 \u00b0C, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 /** What a run of a board with bodies does not model of their heat, after what it says of the rest (docs/specs/world-running.md, "In a board's report: heat"). */
 export const BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT = 'A body has one temperature through all of it, which its thermistors read at once, and it gives its heat to the air alone.';
 /** The time between two samples of a body's temperature in a report, in seconds, unless a request gives another. */
@@ -2029,6 +2029,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			solve();
 		}
 		current();
+		// Each capacitor's ripple to the end of the run, and the second it ends in (D206).
+		for (const { pins, ...finding } of currents?.ended(ran) ?? []) {
+			found({ ...finding, at: seconds(ran) }, pins);
+		}
 		// An output of logic that is still not known when the run ends: since when, and by what the logic says of itself.
 		for (const each of unknown()) {
 			for (const output of each.outputs) {

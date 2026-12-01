@@ -60,8 +60,14 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 			}
 			break;
 		case 'capacitor':
-			// Its farads are its own, from its value; its rated voltage, where it gives none, is held to none (D204).
+			// Its farads are its own, from its value; its rated voltage and its ripple current, where it gives none, are held to none
+			// (D204, D206).
 			leave('volts', model.volts, 'its rated voltage is not held', worked);
+			leave('ripple', model.ripple, 'its ripple current is not held: give the ripple current its data sheet gives, "ripple", in amperes rms', worked);
+			break;
+		case 'inductor':
+			// Its henries are its own, from its value; its rated current, where it gives none, is held to none (D206).
+			leave('amps', model.amps, 'its rated current is not held', worked);
 			break;
 		case 'led':
 			assume('volts', model.volts, `${figures?.is === 'led' ? figures.volts : 2} V at 20 mA: typical of its colour`, worked);
@@ -71,6 +77,7 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 			assume('volts', model.volts, `${BASEHALF_BOARD_DIODE.volts} V at ${amps(model.amps ?? BASEHALF_BOARD_DIODE.amps)}: a typical silicon rectifier's`, worked);
 			leave('amps', model.amps, 'its forward current is not held', worked);
 			leave('reverseVolts', model.reverseVolts, 'the voltage across it backward is not held', worked);
+			leave('surge', model.surge, 'the most current of a pulse is not held: give its surge current, "surge", with the width it is given for, "surgeSeconds"', worked);
 			break;
 		case 'mosfet':
 			assume('volts', model.volts, `${BASEHALF_BOARD_MOSFET.volts} V of its gate, from which it conducts: a typical small logic-level MOSFET's`, worked);
@@ -78,10 +85,12 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 			assume('switching', model.switching, `${BASEHALF_BOARD_MOSFET_SWITCHING * 1e6} microseconds to switch: a typical small logic-level MOSFET's`, worked);
 			leave('amps', model.amps, 'its most current is not held', worked);
 			leave('junction', model.junction ?? model.watts, 'its heat is not held: give the most temperature of its junction, "junction", or the heat it takes, "watts"', worked);
+			leave('pulse', model.pulse, 'the most current of a pulse is not held: give its pulsed drain current, "pulse", with the width it is given for, "pulseSeconds", where its data sheet gives one', worked);
 			break;
 		case 'bridge':
 			assume('ohms', model.ohms, `${BASEHALF_BOARD_BRIDGE.ohms} ohms each switch: a typical bridge's`, worked);
-			assume('diodeVolts', model.diodeVolts, `${BASEHALF_BOARD_BRIDGE.diodeVolts} V each diode, by which a coasting motor's current goes on: a typical bridge's`, worked);
+			assume('diodeVolts', model.diodeVolts, `${BASEHALF_BOARD_BRIDGE.diodeVolts} V each diode at ${amps(BASEHALF_BOARD_BRIDGE.diodeAmps)}, along whose curve a coasting motor's current goes on: a typical bridge's`, worked);
+			assume('diodeAmps', model.diodeAmps, `${amps(BASEHALF_BOARD_BRIDGE.diodeAmps)}, the current its "diodeVolts" is at: a typical bridge's`, worked && model.diodeVolts !== undefined);
 			leave('amps', model.amps, 'the most current of an output is not held', worked);
 			leave('inputVolts', model.inputVolts, 'the most voltage of its VM is not held', worked);
 			break;

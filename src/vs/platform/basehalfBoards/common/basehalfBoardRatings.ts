@@ -408,6 +408,33 @@ export function baseHalfBoardFarads(value: string): number | undefined {
 	return undefined;
 }
 
+/** The powers of ten a letter of an inductor's value stands for: nano, micro (written `u` or as the sign of micro), and milli. */
+const HENRY_POWERS: Readonly<Record<string, number>> = { n: -9, u: -6, '\u00b5': -6, '\u03bc': -6, m: -3 };
+
+/**
+ * The henries an inductor's `value` says (D206): a number with `n`, `u` or
+ * the sign of micro, or `m` after it or in place of its point, and `H` after
+ * all: `100nH`, `10uH`, `4u7H`, `2m2H`, `1mH`, `0.5H`. Nothing for a value
+ * that is no such text: a value without its `H` is not taken, for a number
+ * alone may be another figure.
+ */
+export function baseHalfBoardHenries(value: string): number | undefined {
+	const named = /^(.*?)\s*H$/.exec(value.trim());
+	if (!named) {
+		return undefined;
+	}
+	const text = named[1];
+	const plain = /^(\d+(?:\.\d+)?|\.\d+)\s*([nu\u00b5\u03bcm]?)$/.exec(text);
+	if (plain) {
+		return Number(`${plain[1]}e${plain[2] ? HENRY_POWERS[plain[2]] : 0}`);
+	}
+	const pointed = /^(\d*)([nu\u00b5\u03bcm])(\d+)$/.exec(text);
+	if (pointed) {
+		return Number(`${pointed[1] || '0'}.${pointed[3]}e${HENRY_POWERS[pointed[2]]}`);
+	}
+	return undefined;
+}
+
 /** The colour a light's `value` names, the first of the colour words in it, with its forward voltage. */
 export function baseHalfBoardLightColour(value: string | undefined): { readonly colour: string; readonly volts: number } | undefined {
 	const words = BASEHALF_BOARD_LIGHT_COLOURS.map(([word]) => word).join('|');
@@ -493,8 +520,21 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 				// Its rated voltage not given is said in the report's figures, as a light's most current is (D196).
 				parts.set(part.name, {
 					is: 'capacitor', farads, ohms: model.ohms ?? 0, volts: model.volts,
-					leakOhms: model.leakage !== undefined && model.volts !== undefined ? model.volts / model.leakage : undefined
+					leakOhms: model.leakage !== undefined && model.volts !== undefined ? model.volts / model.leakage : undefined,
+					ripple: model.ripple
 				});
+				break;
+			}
+			case 'inductor': {
+				// Its henries are its model's, or its value's (D206); its resistance and its rated current are its own, or none.
+				const henries = model.henries ?? (part.value !== undefined ? baseHalfBoardHenries(part.value) : undefined);
+				if (henries === undefined || !(henries > 0)) {
+					errors.push(part.value === undefined || model.henries !== undefined
+						? { path: `${part.path}.model`, line: part.line, message: 'An inductor in a run of a board with a supply has its henries: its "value", as "10uH", "4u7H", or "1mH", or "henries" in its model.' }
+						: { path: `${part.path}.value`, line: part.line, message: `The "value" of an inductor is its henries in a run of a board with a supply: a number with n, u, or m after it or in place of its point, and H after all, as "100nH", "10uH", "4u7H", or "1mH"; "${part.value}" is none of these. Its model may give its "henries" instead: { "is": "inductor", "henries": 0.001 }.` });
+					break;
+				}
+				parts.set(part.name, { is: 'inductor', henries, ohms: model.ohms ?? 0, amps: model.amps });
 				break;
 			}
 			case 'led': {
