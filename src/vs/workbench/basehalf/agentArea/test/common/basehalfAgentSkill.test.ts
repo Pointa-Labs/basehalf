@@ -537,7 +537,7 @@ suite('BaseHalfAgentSkill', () => {
 				// What an agent who built a battery sensor had to guess of its run (board running, D175): every model with what it
 				// draws, what `clock` and `hours` are, the span of a frequency, bytes of the chip's hardware, the time of a finding
 				// before the run, and the serial receiver.
-				'Every model, the pins it needs, what it takes, and the current it draws', '| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`, `registers`, `senses`, `multiple`, `hertz`, `ready`, `resets`, `body`, `amps` | 1 mA |',
+				'Every model, the pins it needs, what it takes, and the current it draws', '| `i2c` | `SDA`, `SCL`, `VCC`, `GND`, and the pins of its `address`, `battery`, and `outputs` | `address`, `registers`, `pointer`, `senses`, `multiple`, `hertz`, `ready`, `resets`, `body`, `amps`, `notRun`; for a part that keeps time `counts`, `crystal`, `battery`, `outputs`, `alarms`, `time` | 1 mA |',
 				'| `logic` | `VCC`, `GND`, and the ports of its netlist you name | `netlist`, `top`, `amps` | 1 mA |', '"amps": 0.0001', 'errs toward a battery that lasts less',
 				'the frequency the chip runs at on the board', 'runs with all of its timing scaled by the ratio', 'sends at half its baud (4807 for 9600)',
 				'`from` and `to`', 'reported as bytes', 'with a `note` that says how many bytes went out on it', '0 for what is so before the run begins',
@@ -582,7 +582,11 @@ suite('BaseHalfAgentSkill', () => {
 				'"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]', 'on SPI its `select` and `selected`', 'the `mode` it last sent in', '`capacitor`, `inductor`, `i2c`, or `spi` (a sensor chip, below)',
 				// Every sensor given what it reads over time in one form, and the air over time (board running, D210).
 				'**Every sensor takes what it reads over time, in one form**', '"RV1": { "wiper": "0.5 + 0.4 * sin(36 * t)" }', '"ENC1": { "cycles": "20 * t" }', '"U5": { "moisture": "60 - 2 * t" }',
-				'each quarter of a cycle an edge at its own time', 'The report has `given`', 'needs no part that stands in for it', '`"ambient": "20 + 0.01 * t"`', '`sense` gives every sensor what it reads over time', 'a sensor of `temperature` reads what the run works out'
+				'each quarter of a cycle an edge at its own time', 'The report has `given`', 'needs no part that stands in for it', '`"ambient": "20 + 0.01 * t"`', '`sense` gives every sensor what it reads over time', 'a sensor of `temperature` reads what the run works out',
+				// Registers as wide as their datasheets print them, the pointer after a register, and a part that keeps time (board running, D213).
+				'"address": { "pins": ["A2", "A1", "A0"], "low": "0x18" }', '`"bytes": 2`', '`{ "bits": 0, "only": "clear" }`', '`"stays"` stays', '`"wraps"`', '`first` is the seconds from its power to its first reading',
+				'`shift`', '`notRun`', '**A part that keeps time**', '`counts`', '`[[2, 0, 40], [3.5, -40, 85]]`', 'so firmware counts its 1 Hz with an interrupt', 'A coin cell is a `supply` with its `capacity`',
+				'`"time": { "U3": "2024-02-28T23:59:50" }`', 'as if set the day before', 'its `clock`', 'the `spread` of its `ppm` over the run'
 			].filter(word => !section.includes(word))
 		}, { held: true, inSkill: false, beforeTheWorld: true, inTheLaunchInstruction: false, untold: [] });
 	});

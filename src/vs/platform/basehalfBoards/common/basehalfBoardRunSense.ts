@@ -5,6 +5,7 @@
 
 import { BaseHalfBoardModel } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoardGiven, baseHalfBoardGivenValue, baseHalfBoardReadsGiven, baseHalfBoardWorkedOutSense, readBaseHalfBoardGivenOf } from './basehalfBoardGiven.js';
+import { baseHalfBoardTimeText } from './basehalfBoardRegisterCount.js';
 import { BaseHalfBoardChipQuantity } from './basehalfBoardRegisterMap.js';
 import { BaseHalfBoardQuantityAt } from './basehalfBoardRegisterParts.js';
 
@@ -14,9 +15,10 @@ import { BaseHalfBoardQuantityAt } from './basehalfBoardRegisterParts.js';
  * `sense`, what each part that reads something reads over the run, as
  * numbers or expressions of the time `t`, as a test fixture gives it (a
  * sensor chip's quantities, an analog sensor's, a potentiometer's wiper, an
- * encoder's cycles); and `pictures`, the displays' panels at moments of the
- * run. Each is read and held against the board's parts here, and refused in
- * words.
+ * encoder's cycles); `pictures`, the displays' panels at moments of the
+ * run; and `time`, the date and time each part that keeps time holds at the
+ * run's start (D213). Each is read and held against the board's parts here,
+ * and refused in words.
  */
 
 /** The most pictures of displays a request asks. */
@@ -116,4 +118,30 @@ export function readBaseHalfBoardRunPictures(field: unknown, parts: readonly IBa
 		pictures.push({ part: entry.part, at: entry.at, out: entry.out });
 	}
 	return { pictures };
+}
+
+/**
+ * Reads `time` (D213): by a part's name, the date and time a part that keeps
+ * time holds at the run's start, in place of its model's. Answers them by
+ * the parts' names, or the words of what is wrong.
+ */
+export function readBaseHalfBoardRunTimes(field: unknown, parts: readonly IBaseHalfBoardRunSensePart[]): { readonly times: ReadonlyMap<string, string>; readonly problem?: undefined } | { readonly times?: undefined; readonly problem: string } {
+	const keepers = parts.filter(part => (part.model?.is === 'i2c' || part.model?.is === 'spi') && part.model.map?.counts !== undefined).map(part => `"${part.name}"`);
+	const which = keepers.length > 0 ? `the parts that keep time are ${keepers.join(', ')}` : 'the board has no part that keeps time: a part of registers with its "counts"';
+	if (typeof field !== 'object' || field === null || Array.isArray(field)) {
+		return { problem: `"time" gives each part that keeps time the date and time it holds at the run's start, by the part's name: {"U3": "2024-02-28T23:59:50"}; ${which}.` };
+	}
+	const times = new Map<string, string>();
+	for (const [name, value] of Object.entries(field)) {
+		const part = parts.find(each => each.name === name);
+		if (!part || !((part.model?.is === 'i2c' || part.model?.is === 'spi') && part.model.map?.counts !== undefined)) {
+			return { problem: `"time" gives "${name}" a time, and ${part ? `"${name}" keeps no time` : `the board has no part "${name}"`}: ${which}.` };
+		}
+		const text = baseHalfBoardTimeText(value);
+		if (text.time === undefined) {
+			return { problem: `"time" of "${name}" ${text.problem}.` };
+		}
+		times.set(name, text.time);
+	}
+	return { times };
 }

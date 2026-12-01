@@ -3,9 +3,10 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BASEHALF_BOARD_CORE_REGULATOR, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_MODEL_OPTIONAL_PINS, BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardBridgePins, baseHalfBoardCoreRegulator, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CORE_REGULATOR, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_MODEL_OPTIONAL_PINS, BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardAddressPins, baseHalfBoardBridgePins, baseHalfBoardCoreRegulator, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoard } from './basehalfBoardFormat.js';
 import { baseHalfBoardElectricalOf } from './basehalfBoardRatings.js';
+import { baseHalfBoardRegisterPins } from './basehalfBoardRegisterMap.js';
 
 /**
  * The circuit of a board (docs/specs/board-running.md, "The circuit"): its
@@ -46,10 +47,10 @@ export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCir
 			// A sensor's outputs, which its model names (D195).
 			known = [...BASEHALF_BOARD_MODEL_PINS.sensor, ...model.outputs];
 		} else if (model.is === 'i2c') {
-			// A part on a bus with the pin that sets its address, and its select (D207).
-			known = [...BASEHALF_BOARD_MODEL_PINS.i2c, ...typeof model.address === 'object' ? [model.address.pin] : []];
+			// A part on a bus with the pins that set its address, and its select (D207), with its battery's pin and those it drives (D213).
+			known = [...BASEHALF_BOARD_MODEL_PINS.i2c, ...baseHalfBoardAddressPins(model.address), ...baseHalfBoardRegisterPins(model.map)];
 		} else if (model.is === 'spi') {
-			known = [...BASEHALF_BOARD_MODEL_PINS.spi, model.select];
+			known = [...BASEHALF_BOARD_MODEL_PINS.spi, model.select, ...baseHalfBoardRegisterPins(model.map)];
 		} else if (model.is === 'ssd1306') {
 			known = [...BASEHALF_BOARD_MODEL_PINS.ssd1306, ...BASEHALF_BOARD_DISPLAY_BUS_PINS[model.bus], ...optional];
 		} else if (model.is === 'bridge') {

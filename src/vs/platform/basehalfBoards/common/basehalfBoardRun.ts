@@ -6,10 +6,10 @@
 import { BaseHalfBoardActuators, IBaseHalfBoardActuatorMotion, IBaseHalfBoardActuatorNow, IBaseHalfBoardRunActuator, IBaseHalfBoardRunWorld, baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardI2cBus, IBaseHalfBoardI2cPart, IBaseHalfBoardI2cTransfer, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
 import { BaseHalfBoardSsd1306, IBaseHalfBoardDisplayNow, IBaseHalfBoardRunDisplay, baseHalfBoardDisplayPixels } from './basehalfBoardDisplay.js';
-import { BASEHALF_BOARD_CHIP_FAR, BaseHalfBoardChipQuantity, IBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMap.js';
+import { BASEHALF_BOARD_CHIP_FAR, BaseHalfBoardChipQuantity, IBaseHalfBoardRegisterMap, baseHalfBoardRegisterPins } from './basehalfBoardRegisterMap.js';
 import { BaseHalfBoardQuantityAt, BaseHalfBoardRegisterPart, IBaseHalfBoardRunDevice } from './basehalfBoardRegisterParts.js';
 import { IBaseHalfBoardBodyNow, IBaseHalfBoardRunHeat } from './basehalfBoardHeat.js';
-import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_FLASH_LINES, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardAddressPin, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardCoreRegulator, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_FLASH_LINES, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardAddressPin, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardCoreRegulator, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts, isBaseHalfBoardAddressPins, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_CHIP_HERTZ, BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
@@ -493,6 +493,8 @@ export interface IBaseHalfBoardRunnerOptions {
 	 * runs in real time and says how far behind it is, does not.
 	 */
 	readonly machine?: () => number;
+	/** The date and time each part that keeps time holds at the run's start, by the part's name, in place of its model's (D213). */
+	readonly times?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -807,6 +809,10 @@ interface IBusPart {
 	never: boolean;
 	onBus: boolean;
 	powered: boolean;
+	/** Where it runs from (D213): nothing, its supply, or its battery. */
+	from: 'none' | 'supply' | 'battery';
+	/** What the pins it drives do now, as one text, by which a change is told (D213). */
+	drives: string;
 	/** On SPI: whether a transfer to it goes on. */
 	selected: boolean;
 	/** A display held in its reset by its RES. */
@@ -1042,6 +1048,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const chipPins = chipPart ? BASEHALF_BOARD_CHIP_PINS[chipPart.model.chip] : undefined;
 	const chipPin = (pin: string) => `${chipPart!.name}.${pin}`;
 	const busParts: IBusPart[] = [];
+	/** Whether the net of a pin a part drives has nothing that reads a wave on it: no part but resistors and capacitors, and no watch (D213). */
+	const quietWave = (part: IBaseHalfBoardCircuitPart, pin: string): boolean => {
+		const node = nodeOf(part, pin);
+		return !(options.watch ?? []).includes(node) && circuit.parts.every(other => other === part || other.model.is === 'resistor' || other.model.is === 'capacitor' || ![...other.nodes.values()].includes(node));
+	};
 	/** The temperature a sensor chip senses: of the body its model names, or of the air around the board at that moment (D210). */
 	const temperatureOf = (map: IBaseHalfBoardRegisterMap | undefined, at: number): number => {
 		const body = map?.body !== undefined ? actuators.heat?.now(map.body)?.celsius : undefined;
@@ -1059,14 +1070,19 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			: !lines ? `An ${chipPart.model.chip} is run without ${bus === 'i2c' ? 'I2C' : 'SPI'} hardware of its own, so "${part.name}" is never addressed: a bus that firmware makes by toggling pins is not decoded.` : undefined;
 		const map = model.is === 'ssd1306' ? undefined : model.map;
 		const given = options.sense?.get(part.name);
+		// The time a part that keeps time holds at the run's start: the request's, else its model's (D213).
+		const time = model.is === 'ssd1306' ? undefined : options.times?.get(part.name) ?? model.time;
 		const registers = model.is === 'ssd1306' ? undefined : new BaseHalfBoardRegisterPart(part.name, map, model.registers, {
 			...model.is === 'spi' ? { read: model.read } : {},
 			...note !== undefined ? { note } : {},
+			...time !== undefined ? { time } : {},
+			// A pin it drives whose net nothing but resistors and capacitors is on, and which is not watched, makes no edges of a wave.
+			quiet: new Set(baseHalfBoardRegisterPins(map).filter(pin => quietWave(part, pin))),
 			// What the request gives over time; where it gives none, a temperature of a body or the air, and a distance with nothing in front (D207).
 			quantityAt: (quantity, at) => given?.(quantity, at) ?? (quantity === 'temperature' ? [temperatureOf(map, at)] : quantity === 'distance' ? [BASEHALF_BOARD_CHIP_FAR] : undefined)
 		});
 		const display = model.is === 'ssd1306' ? new BaseHalfBoardSsd1306(part.name, model.rows, model.pump) : undefined;
-		const entry: IBusPart = { part, bus, registers, display, note, power: new BaseHalfBoardPowerSpans(), never: false, onBus: false, powered: false, selected: false, held: false };
+		const entry: IBusPart = { part, bus, registers, display, note, power: new BaseHalfBoardPowerSpans(), never: false, onBus: false, powered: false, from: 'none', drives: '', selected: false, held: false };
 		busParts.push(entry);
 		if (!chipPart || !lines || neverPowered) {
 			continue;
@@ -1099,8 +1115,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		if (same && address !== undefined) {
 			found({ kind: 'same address', where: part.name, message: `"${part.name}" and "${same.part.name}" both have the address ${baseHalfBoardI2cAddressText(address)} on the bus of "${chipPart.name}": both answer at once, and what the chip reads is the two mixed.` }, []);
 		}
-		// A part without power is on the bus and answers nothing: it answers while it has power (D187).
-		entry.never = powerless(part, model.is === 'ssd1306' ? 'the display' : bus === 'i2c' ? 'the part on the I2C bus' : 'the part on the SPI bus');
+		// A part without power is on the bus and answers nothing: it answers while it has power (D187), from its battery too (D213).
+		const batteryPin = map?.battery?.pin;
+		const viaBattery = batteryPin !== undefined && couldHavePower({ ...part, nodes: new Map([['VCC', nodeOf(part, batteryPin)], ['GND', nodeOf(part, 'GND')]]) });
+		entry.never = !viaBattery && powerless(part, model.is === 'ssd1306' ? 'the display' : bus === 'i2c' ? 'the part on the I2C bus' : 'the part on the SPI bus');
 	}
 	/** The speed of the I2C bus's clock at its last start, which a part's `hertz` is held to (D207). */
 	let i2cHertz = 0;
@@ -1129,8 +1147,15 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 			const model = entry.part.model;
 			if (model.is === 'i2c' && typeof model.address === 'object') {
-				const level = pinLevel(entry, model.address.pin, 'the pin that sets its address');
-				const now = level === 'low' ? model.address.low : level === 'high' ? model.address.high : undefined;
+				let now: number | undefined;
+				if (isBaseHalfBoardAddressPins(model.address)) {
+					// Each pin a bit of the address, the first the highest (D213): a pin of no level leaves it at none.
+					const levels = model.address.pins.map(pin => pinLevel(entry, pin, 'a pin that sets its address'));
+					now = levels.every(level => level !== undefined) ? levels.reduce((sum, level) => sum * 2 + (level === 'high' ? 1 : 0), 0) + model.address.low : undefined;
+				} else {
+					const level = pinLevel(entry, model.address.pin, 'the pin that sets its address');
+					now = level === 'low' ? model.address.low : level === 'high' ? model.address.high : undefined;
+				}
 				if (now === address) {
 					entry.registers!.answered(now);
 				}
@@ -1157,6 +1182,53 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	 * the circuit is worked out (D207): a part on SPI whose select rose ends
 	 * its transfer, and a display whose RES is low is held in its reset.
 	 */
+	/** What the pins a part of registers drives do at a time, put where the circuit takes them: answers whether that changed (D213). */
+	const drivesNow = (entry: IBusPart, at: number): boolean => {
+		if (!entry.registers || entry.registers.outputPins.length === 0) {
+			return false;
+		}
+		const low = entry.registers.outputsAt(at);
+		const text = [...low.keys()].join(',');
+		if (text === entry.drives) {
+			return false;
+		}
+		entry.drives = text;
+		if (low.size === 0) {
+			others.delete(entry.part.name);
+		} else {
+			others.set(entry.part.name, new Map(low));
+		}
+		return true;
+	};
+	/** The parts of registers whose pins may do otherwise after a write: those that drive pins (D213). */
+	const driving = busParts.filter(entry => entry.registers && entry.registers.outputPins.length > 0);
+	/**
+	 * After the bus wrote to a part: the pins it drives may do otherwise,
+	 * which the circuit takes at once, at the chip's moment, and their next
+	 * change may come sooner, where a chip that runs stops (D213).
+	 */
+	const busWrote = () => {
+		let changed = false;
+		for (const entry of driving) {
+			if (entry.onBus && entry.powered && drivesNow(entry, now())) {
+				changed = true;
+			}
+		}
+		if (changed) {
+			solve();
+		}
+		stopFirst();
+	};
+	/** When a pin a part of registers drives may do otherwise next, after a time (D213). */
+	const nextDrive = (after: number): number => {
+		let next = Infinity;
+		for (const entry of driving) {
+			if (entry.onBus && entry.powered) {
+				next = Math.min(next, entry.registers!.nextChange(after));
+			}
+		}
+		return next;
+	};
 	const busLevels = () => {
 		for (const entry of busParts) {
 			if (!entry.onBus || !entry.powered) {
@@ -1340,6 +1412,16 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	let resetHeld = true;
 	let crossingAt = Infinity;
 	let chipTarget = 0;
+	/** The next moment a pin a part of registers drives may do otherwise, which a chip that runs stops at too (D213). */
+	let driveAt = Infinity;
+	/** A chip that runs stops at the first of a capacitor's moment and a part's drive that comes before where it runs to. */
+	const stopFirst = () => {
+		driveAt = driving.length > 0 ? nextDrive(now()) : Infinity;
+		const first = Math.min(crossingAt, driveAt);
+		if (inChip && chip?.stopAt) {
+			chip.stopAt(first < chipTarget ? Math.ceil(first * clock - 1e-6) - chipBase : Infinity);
+		}
+	};
 	/** The time the board was last advanced to, the moment that is being worked out, and whether the run has ended in its report. */
 	let time = 0;
 	let moment = 0;
@@ -1663,6 +1745,16 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				traceOf(output.node).set(state.level(output.node) === 'high', at);
 			}
 		}
+		// The nets the pins of a part of registers drive, as the nets of logic's outputs (D213).
+		for (const entry of driving) {
+			if (!entry.power.ever) {
+				continue;
+			}
+			for (const pin of entry.registers!.outputPins) {
+				const node = nodeOf(entry.part, pin);
+				traceOf(node).set(state.level(node) === 'high', at);
+			}
+		}
 		for (const [name, trace] of lights) {
 			trace.set(litNow.has(name), at);
 		}
@@ -1731,11 +1823,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 			// What the parts on the buses read beside their buses: a select that rose, a display's reset (D207).
 			busLevels();
-			// The next moment a capacitor carries a net the run reads past what changes it: a chip that runs past it stops there (D204).
+			// The next moment a capacitor carries a net the run reads past what changes it: a chip that runs past it stops there (D204);
+			// and the next moment a pin a part of registers drives may do otherwise (D213).
 			crossingAt = nextCrossing(now());
-			if (inChip && chip?.stopAt) {
-				chip.stopAt(crossingAt < chipTarget ? Math.ceil(crossingAt * clock - 1e-6) - chipBase : Infinity);
-			}
+			stopFirst();
 		} finally {
 			busy--;
 		}
@@ -1928,7 +2019,14 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				i2c.start(Math.round(hertz));
 			},
 			i2cAddress: (address, read) => i2c.address(address, read, seconds(now()), carries()),
-			i2cWrite: byte => i2c.write(byte),
+			i2cWrite: byte => {
+				const heard = i2c.write(byte);
+				// A part of registers takes what is written at the byte's acknowledge, and the pins it drives follow it (D213).
+				if (driving.length > 0) {
+					busWrote();
+				}
+				return heard;
+			},
 			i2cRead: acknowledged => i2c.read(acknowledged),
 			i2cStop: () => i2c.stop(),
 			spi: (out, hertz, mode = 0, lsb = false) => {
@@ -1983,6 +2081,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				// Where no part sends, what comes in is what the net of MISO gives.
 				const came = answers.length > 0 ? answers.reduce((all, one) => all & one.byte, 0xff)
 					: miso === undefined ? 0 : chipPart.nodes.has(lines!.miso) && miso === nodeOfChipPin(lines!.mosi) ? out : current().level(miso) === 'high' ? 0xff : 0;
+				if (driving.length > 0) {
+					busWrote();
+				}
 				spi.count++;
 				spi.hertz = Math.round(hertz);
 				spi.mode = mode;
@@ -2281,23 +2382,35 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 		}
 		// A part on a bus answers while it has power; at a power-up its registers and its display start from their reset (D187, D207).
+		// A part with a battery has power from it while its supply gives none, and goes from one to the other with no power-down (D213).
 		for (const each of busParts) {
 			if (!each.onBus) {
 				continue;
 			}
-			const wants = !each.never && baseHalfBoardHasLevels(state, each.part);
-			if (wants !== each.power.on) {
-				each.powered = wants;
-				each.selected = false;
-				if (wants) {
-					each.registers?.powerUp(at);
-					each.display?.powerUp();
-					each.power.up(at);
-				} else {
-					each.registers?.powerDown(at);
-					each.display?.powerDown();
-					each.power.down(at);
-				}
+			const map = each.part.model.is === 'i2c' || each.part.model.is === 'spi' ? each.part.model.map : undefined;
+			const supply = !each.never && baseHalfBoardHasLevels(state, each.part);
+			const battery = !supply && !each.never && map?.battery !== undefined && baseHalfBoardReaches(state, each.part, map.battery.pin) && baseHalfBoardReaches(state, each.part, 'GND');
+			const from = supply ? 'supply' : battery ? 'battery' : 'none';
+			if (from === each.from) {
+				continue;
+			}
+			const was = each.from;
+			each.from = from;
+			each.powered = from !== 'none';
+			each.selected = false;
+			if (was === 'none') {
+				each.registers?.powerUp(at, from as 'supply' | 'battery');
+				each.display?.powerUp();
+				each.power.up(at);
+			} else if (from === 'none') {
+				each.registers?.powerDown(at);
+				each.display?.powerDown();
+				each.power.down(at);
+			} else {
+				each.registers?.powerSwitch(at, from);
+			}
+			if (drivesNow(each, at)) {
+				changed = true;
 			}
 		}
 		return changed;
@@ -2355,8 +2468,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				return true;
 			}
 		}
-		// Whether a capacitor's moment, found while the chip ran, came first, where the chip stopped (D204).
-		return crossingAt < to;
+		// Whether a capacitor's moment, found while the chip ran, came first, where the chip stopped (D204); or a part's drive that is
+		// still to come (D213).
+		return crossingAt < to || (driveAt < to && driveAt > moment);
 	};
 	/** An edge of a clock, at the moment that is being worked out. */
 	const tick = (each: IRunningClock) => {
@@ -2641,7 +2755,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			nets: netReport,
 			...i2c.used && chipPins?.i2c ? { i2c: { sda: chipPin(chipPins.i2c.sda), scl: chipPin(chipPins.i2c.scl), ...i2c.report() } } : {},
 			...spi.count > 0 && chipPins?.spi ? { spi: { mosi: chipPin(chipPins.spi.mosi), miso: chipPin(chipPins.spi.miso), sck: chipPin(chipPins.spi.sck), hertz: spi.hertz, mode: spi.mode, ...spi.lsb ? { order: 'lsb' as const } : {}, count: spi.count, bytes: spi.bytes } } : {},
-			...busParts.some(entry => entry.registers) ? { devices: Object.fromEntries(busParts.filter(entry => entry.registers).map(entry => [entry.part.name, entry.registers!.report(entry.bus === 'i2c' ? { address: fixedAddress(entry) ?? (entry.part.model as { readonly address: IBaseHalfBoardAddressPin }).address.low } : { select: `${entry.part.name}.${(entry.part.model as { readonly select: string }).select}` }, ran)])) } : {},
+			...busParts.some(entry => entry.registers) ? { devices: Object.fromEntries(busParts.filter(entry => entry.registers).map(entry => [entry.part.name, entry.registers!.report(entry.bus === 'i2c' ? { address: fixedAddress(entry) ?? (entry.part.model as { readonly address: IBaseHalfBoardAddressPin }).address.low } : { select: `${entry.part.name}.${(entry.part.model as { readonly select: string }).select}` }, ran, air(0))])) } : {},
 			...busParts.some(entry => entry.display) ? { displays: Object.fromEntries(busParts.filter(entry => entry.display).map(entry => [entry.part.name, entry.display!.report(entry.bus, fixedAddress(entry))])) } : {},
 			...analog.size > 0 ? { analog: Object.fromEntries([...analog].map(([pin, of]) => [pin, { ...of.given !== undefined ? { volts: of.given } : of.read !== undefined ? { volts: Number(of.read.toPrecision(3)) } : {}, ...of.times > 0 && of.against !== undefined ? { against: of.against } : {}, times: of.times, ...of.reads !== undefined ? { reads: of.reads } : {}, ...of.note !== undefined ? { note: of.note } : {} }])) } : {},
 			// A list of changes cut at its most says how many it kept (D187).
@@ -2711,6 +2825,13 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 						at = edge;
 						next = each;
 					}
+				}
+				// A pin a part of registers drives that does otherwise, at an edge of its wave or a step of its count, is a moment of the
+				// run as a clock's edge is, and comes before one at the same time (D213).
+				const drives = driving.length > 0 ? Math.max(moment, nextDrive(moment)) : Infinity;
+				const driveNext = drives <= at;
+				if (driveNext) {
+					at = drives;
 				}
 				// A reset is let go at its time, before a clock's edge at the same time.
 				const reset = resets.find(each => each.power.on && !each.released && each.until <= at && each.until <= to);
@@ -2784,7 +2905,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					}
 					continue;
 				}
-				if (!next || at > to) {
+				if ((!next && !driveNext) || at > to) {
 					if (runChip(to)) {
 						continue;
 					}
@@ -2794,7 +2915,21 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					continue;
 				}
 				moment = at;
-				tick(next);
+				if (driveNext) {
+					let moved = false;
+					for (const entry of driving) {
+						if (entry.onBus && entry.powered && drivesNow(entry, at)) {
+							moved = true;
+						}
+					}
+					if (moved) {
+						solve();
+					}
+					// The next drive is after this one, whatever way the circuit was worked out.
+					stopFirst();
+					continue;
+				}
+				tick(next!);
 			}
 			moment = to;
 			time = to;

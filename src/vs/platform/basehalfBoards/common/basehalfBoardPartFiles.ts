@@ -37,7 +37,9 @@ export function isBaseHalfBoardPartFileName(name: string): boolean {
 const SAME_PACKAGES: ReadonlyMap<string, string> = new Map([
 	['sot25', 'sot235'], ['sot753', 'sot235'], ['sc745', 'sot235'], ['dbv', 'sot235'],
 	['to252', 'dpak'], ['to263', 'd2pak'], ['sot2233', 'sot223'], ['smddo214ab', 'smc'], ['do214ab', 'smc'], ['do214ac', 'sma'], ['do214aa', 'smb'],
-	['do41', 'do41'], ['dip8', 'dip8'], ['pdip8', 'dip8'], ['to2203', 'to220']
+	['do41', 'do41'], ['dip8', 'dip8'], ['pdip8', 'dip8'], ['to2203', 'to220'],
+	// NXP's SO8, its SOT96-1, is the small outline of 8 leads and a body 3.9 mm wide (the LM75A's data sheet, Table 1): a SOIC-8.
+	['so8', 'soic8']
 ]);
 
 function packageKey(text: string): string {
