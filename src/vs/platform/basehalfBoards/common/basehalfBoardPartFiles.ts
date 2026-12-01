@@ -22,8 +22,8 @@ export const BASEHALF_BOARD_PART_FILE_SUFFIX = '.part.json';
 /** The version of the format of a part file that this engine reads. */
 export const BASEHALF_BOARD_PART_FILE_VERSION = 1;
 
-/** The models a part file may hold: those whose figures are a data sheet's, and none that is a chip the engine executes. */
-export const BASEHALF_BOARD_PART_FILE_KINDS: readonly string[] = ['regulator', 'diode', 'led', 'mosfet', 'bridge', 'stepper', 'servo', 'motor', 'sensor', 'potentiometer', 'thermistor', 'capacitor'];
+/** The models a part file may hold: those whose figures are a data sheet's, a part of registers by its register map among them (D207), and none that is a chip the engine executes or a display's controller. */
+export const BASEHALF_BOARD_PART_FILE_KINDS: readonly string[] = ['regulator', 'diode', 'led', 'mosfet', 'bridge', 'stepper', 'servo', 'motor', 'sensor', 'potentiometer', 'thermistor', 'capacitor', 'i2c', 'spi'];
 
 /** Whether a name is that of a part file. */
 export function isBaseHalfBoardPartFileName(name: string): boolean {

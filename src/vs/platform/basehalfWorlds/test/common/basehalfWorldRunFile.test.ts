@@ -219,4 +219,37 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		// One body may be shown by several objects.
 		assert.deepStrictEqual(readBaseHalfWorld(file({ heats: [{ object: 'startButton', body: 'pcb.hotend' }, { object: 'pcb', body: 'pcb.hotend' }] })).errors, undefined);
 	});
+
+	test('an object of the world that shows a display of a board, and the three axes of a sensor chip, are read beside the world, and each error of them is at its place (D207)', () => {
+		const reading = readBaseHalfWorld(file({
+			displays: [{ object: 'startButton', part: 'pcb.U5', face: 'cap.+z', size: [21.74, 10.86], up: [0, 2, 0] }],
+			senses: [{ part: 'pcb.U2', accelerometer: 'startButton', at: [5, 5, 5], axes: [[0, 1, 0], '-x', 'z'] }]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		assert.deepStrictEqual(reading.world!.displays!.map(display => [display.path, display.object, display.part, display.face, display.size, display.up]), [['displays[0]', 'startButton', { object: 'pcb', part: 'U5' }, 'cap.+z', [21.74, 10.86], [0, 1, 0]]]);
+		assert.deepStrictEqual((reading.world!.senses![0] as IBaseHalfWorldBodySense).axes, [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]);
+		// Without `size` and `up` the view works them out from the face; one display may be shown by several objects.
+		const twice = readBaseHalfWorld(file({ displays: [{ object: 'startButton', part: 'pcb.U5', face: 'cap.+z' }, { object: 'pcb', part: 'pcb.U5', face: 'board.+z' }] }));
+		assert.deepStrictEqual([twice.errors, twice.world!.displays!.map(display => [display.size, display.up])], [undefined, [[undefined, undefined], [undefined, undefined]]]);
+		const example = '{ "object": "case", "part": "pcb.U5", "face": "shell.+z", "size": [21.74, 10.86] }';
+		const display = (fields: Record<string, unknown>) => errors({ displays: [{ object: 'startButton', part: 'pcb.U5', face: 'cap.+z', ...fields }] });
+		assert.deepStrictEqual(errors({ displays: { object: 'startButton' } }), ['displays: "displays" is a list, such as [{ "object": "case", "part": "pcb.U5", "face": "shell.+z" }].']);
+		assert.deepStrictEqual(errors({ displays: ['startButton'] }), [`displays[0]: A display is an object in braces: ${example}.`]);
+		assert.deepStrictEqual(display({ object: 'screen' }), ['displays[0].object: "object" names the object of the world on whose face the display is: the case of a screen.']);
+		assert.deepStrictEqual(display({ part: 'U5' }), ['displays[0].part: "part" is a part of a board of the world, written as the board\'s object, a dot, and the part, as "pcb.M1".']);
+		assert.deepStrictEqual(display({ part: 'case.U5' }), ['displays[0].part: "case" is no object of the world that is a board; the one that is is "pcb".']);
+		assert.deepStrictEqual(display({ face: 'the top' }), ['displays[0].face: "face" names a flat face of the object by the name of its step and its face, as "shell.+z".']);
+		assert.deepStrictEqual(errors({ displays: [{ object: 'startButton', part: 'pcb.U5', face: 'cap.+z' }, { object: 'startButton', part: 'pcb.U6', face: 'cap.-z' }] }), ['displays[1].object: "startButton" shows a display before this one: an object shows one display at most.']);
+		assert.deepStrictEqual(display({ size: [20, 0] }), ['displays[0].size: "size" is the width and the height of the panel\'s lit area in millimetres, each larger than 0, from its module\'s drawing: [21.74, 10.86].']);
+		assert.deepStrictEqual(display({ up: [0, 0, 0] }), ['displays[0].up: "up" is a direction, so not all of its numbers are 0.']);
+		assert.deepStrictEqual(display({ glass: true }).map(error => error.split(':')[0]), ['displays[0].glass']);
+		// A sensor chip's axes: three directions at right angles to each other, turned as a chip's are, of an accelerometer or a gyroscope.
+		const chip = '[[0, 1, 0], [-1, 0, 0], [0, 0, 1]]';
+		const sense = (fields: Record<string, unknown>) => errors({ senses: [{ part: 'pcb.U2', ...fields }] });
+		assert.deepStrictEqual(sense({ accelerometer: 'startButton', axes: [[1, 0, 0], [1, 1, 0], [0, 0, 1]] }), [`senses[0].axes: "axes" are three directions at right angles to each other, as a chip's axes are: ${chip}.`]);
+		assert.deepStrictEqual(sense({ gyroscope: 'startButton', axes: ['x', 'y', '-z'] }), [`senses[0].axes: "axes" are a chip's x, y, and z, and a chip's z is along x × y: turn "z" around, or give its "x" and "y" the other way about: ${chip}.`]);
+		assert.deepStrictEqual(sense({ accelerometer: 'startButton', axes: ['x', 'y'] }), [`senses[0].axes: "axes" are three directions of the object, the chip's x, y, and z: ${chip}.`]);
+		assert.deepStrictEqual(sense({ force: 'startButton', axes: ['x', 'y', 'z'] }), [`senses[0].axes: "axes" are the directions of a sensor chip's three axes on its object, for an "accelerometer" or a "gyroscope": ${chip}.`]);
+		assert.deepStrictEqual(sense({ accelerometer: 'startButton', axis: 'z', axes: ['x', 'y', 'z'] }), ['senses[0].axis: "axis" is the one axis of an analog sensor\'s output, and "axes" the three of a sensor chip: give one of them.']);
+	});
 });

@@ -114,7 +114,7 @@ suite('BaseHalf worlds: pictures of a world at moments of its run (D195)', funct
 		assert.strictEqual(await refused([{ at: 0.6, out: 'late.png' }]), 'pictures[0]: "at" is the moment of the run the picture is of, in seconds: from 0 to the time of the run, 0.5.');
 		assert.strictEqual(await refused([{ at: 0.1, out: 'early.jpg' }]), 'pictures[0]: "out" names the picture to write, a file whose name ends in .png.');
 		assert.strictEqual(await refused([{ at: 0.1, out: 'a.png' }, { at: 0.2, out: 'a.png' }]), 'pictures[1]: "out" is a.png, which pictures[0] writes too: each picture is a file of its own.');
-		assert.strictEqual(await refused([{ at: 0.1, out: 'a.png', section: { y: 0 } }]), 'pictures[0]: "section" is no field of a picture of a run. Its fields are "at", "out", "view", "size", "objects", "hide".');
+		assert.strictEqual(await refused([{ at: 0.1, out: 'a.png', section: { y: 0 } }]), 'pictures[0]: "section" is no field of a picture of a run. Its fields are "at", "out", "view", "size", "objects", "hide", "part".');
 		assert.strictEqual(await refused([{ at: 0.1, out: 'a.png', view: 'side' }]), 'pictures[0]: "view" is one of "iso", "below", "front", "back", "left", "right", "top", "bottom".');
 		assert.strictEqual(await refused([{ at: 0.1, out: 'a.png', objects: ['box'], hide: ['bar'] }]), 'pictures[0]: "objects" names the only objects that are drawn, and "hide" the ones that are not; give one of the two.');
 		assert.strictEqual(await refused([{ at: 0.1, out: 'a.png', objects: ['lid'] }]), 'pictures[0]: the world has no object named "lid"; it has "plate", "box", "post", "bar".');

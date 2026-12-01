@@ -39,7 +39,7 @@ import { IBaseHalfWorldBuilt, IBaseHalfWorldCheckInput, IBaseHalfWorldEngineServ
 import { IBaseHalfWorldRunFiles } from '../../common/basehalfWorldRunData.js';
 import { IBaseHalfWorldRun, IBaseHalfWorldRunEvents, IBaseHalfWorldRunService } from '../../common/basehalfWorldRunService.js';
 import { BaseHalfWorldView } from '../../browser/basehalfWorldView.js';
-import { IBaseHalfWorldSceneArrows, IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight, IBaseHalfWorldSceneMark, IBaseHalfWorldSceneSection, IBaseHalfWorldSceneTrail, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
+import { IBaseHalfWorldSceneArrows, IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneDisplay, IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight, IBaseHalfWorldSceneMark, IBaseHalfWorldSceneSection, IBaseHalfWorldSceneTrail, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
 import { BaseHalfWorldMatrix } from '../../common/basehalfWorldJoints.js';
 import { BaseHalfWorldBodyLook } from '../../common/basehalfWorldLooking.js';
 import { IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../../common/basehalfWorldLook.js';
@@ -75,6 +75,9 @@ export class TestScene implements IBaseHalfWorldViewScene {
 	/** The objects drawn by how hot their bodies are (D189). */
 	heats: readonly IBaseHalfWorldSceneHeat[] = [];
 	setHeats(heats: readonly IBaseHalfWorldSceneHeat[]): void { this.heats = heats; }
+	/** The displays' panels drawn on faces of bodies (D207). */
+	displays: readonly IBaseHalfWorldSceneDisplay[] = [];
+	setDisplays(displays: readonly IBaseHalfWorldSceneDisplay[]): void { this.displays = displays; }
 	/** The trails as the scene was last told them, and each range of points, from one to before another, that it was told to take again (D189). */
 	trails: readonly IBaseHalfWorldSceneTrail[] = [];
 	readonly taken: { readonly trail: number; readonly from: number; readonly to: number }[] = [];

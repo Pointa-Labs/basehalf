@@ -511,7 +511,7 @@ suite('BaseHalfAgentSkill', () => {
 				'`model`', '"supply"', '`regulator`', '`resistor`', '`button`', '`led`', '`atmega328p`', '`attiny85`', '`clock`', '`firmware`', 'no compiler',
 				'"between": [1, 3]', '"volts": 3.3', '"run"', '"for": 2', '"press"', '`serial`', '`lights`', '`nets`', '`conflict`', '`floating`', '`no power`', '`unknown`', '`no resistor`', 'not whether that is what was wanted', '"rises": 0', '`presses`', '`unsettled`',
 				// The buses, the serial input, and what the chip measures (board running, "The buses").
-				'"is": "i2c"', '"address": 72', '`registers`', '"0x48"', 'halve it', 'sets a pointer to a register', 'A display on I2C is the same part', '`devices`', '`written`', '`transfers`', '`acknowledged`', '`acks`', '`spi`', '`no pull-up`', '`not on the bus`', '`same address`', 'toggling pins is not decoded', '"serial": [{ "at": 0.2, "text": "on\\n" }]', '`serialIn`', '`taken`', '"analog": { "U1.PC0": 1.65 }', 'reads 337 of 1024', '`note`', 'that is no finding',
+				'"is": "i2c"', '"address": 72', '`registers`', '"0x48"', 'halve it', 'sets a pointer to a register', '`devices`', '`written`', '`transfers`', '`acknowledged`', '`acks`', '`spi`', '`no pull-up`', '`not on the bus`', '`same address`', 'toggling pins is not decoded', '"serial": [{ "at": 0.2, "text": "on\\n" }]', '`serialIn`', '`taken`', '"analog": { "U1.PC0": 1.65 }', 'reads 337 of 1024', '`note`', 'that is no finding',
 				// Logic of one's own (board running, "Logic of one's own").
 				'"is": "clock"', '"is": "logic"', '`netlist`', 'write_json', '@yowasp/yosys', 'runYosys', '`led_i`', 'no synthesizer', 'unknown until it is reset', 'A latch', '"watch": ["LED", "U3.count"]', '`watched`', '"seconds": 0.01', 'first rises after half a period', 'sees the old level',
 				// The currents of a run (board running, "The currents of a run").
@@ -537,7 +537,7 @@ suite('BaseHalfAgentSkill', () => {
 				// What an agent who built a battery sensor had to guess of its run (board running, D175): every model with what it
 				// draws, what `clock` and `hours` are, the span of a frequency, bytes of the chip's hardware, the time of a finding
 				// before the run, and the serial receiver.
-				'Every model, the pins it needs, what it takes, and the current it draws', '| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`, `registers`, `amps` | 1 mA |',
+				'Every model, the pins it needs, what it takes, and the current it draws', '| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`, `registers`, `senses`, `multiple`, `hertz`, `ready`, `resets`, `body`, `amps` | 1 mA |',
 				'| `logic` | `VCC`, `GND`, and the ports of its netlist you name | `netlist`, `top`, `amps` | 1 mA |', '"amps": 0.0001', 'errs toward a battery that lasts less',
 				'the frequency the chip runs at on the board', 'runs with all of its timing scaled by the ratio', 'sends at half its baud (4807 for 9600)',
 				'`from` and `to`', 'reported as bytes', 'with a `note` that says how many bytes went out on it', '0 for what is so before the run begins',
@@ -555,7 +555,14 @@ suite('BaseHalfAgentSkill', () => {
 				'a regulator, and a MOSFET, which also has `junction`', 'a MOSFET whose heat puts its junction above its `junction`', 'the copper of a net too narrow for its current',
 				'by the curves of IPC-2221 for an outer layer', '1 A needs 0.3 mm, 3.33 A 1.58 mm, 10 A 7.2 mm', 'with `"copper": 0.07`, half of each', 'A net is as wide as its `width` at each pin',
 				'its narrowest cross-section within 5 mm of the pin on both sides together', 'the run builds the board once', '`over rating` once for the net', 'the width it needs, the width it has',
-				'join its pads solid (`"thermal": false`)', 'order thicker copper and say so in `"copper"`', 'as the drain of a TO-220 between its gate and its source'
+				'join its pads solid (`"thermal": false`)', 'order thicker copper and say so in `"copper"`', 'as the drain of a TO-220 between its gate and its source',
+				// Parts of registers on both buses, sensor chips by their register maps, and the SSD1306 (board running, "The buses", D207).
+				'| `spi` | `MOSI`, `MISO`, `SCK`, `VCC`, `GND`, and its select, `CS` |', '| `ssd1306` |', '"address": { "pin": "AD0", "low": "0x68", "high": "0x69" }', '`"only": "read"`', '`multiple`',
+				'`modes`', '`wrong mode`', 'SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE3))', '`hertz` is the fastest clock its datasheet gives', '`ready`', '`resets`',
+				'**A sensor chip** is such a part with `senses`', '"model": { "file": "parts/MPU-6050.part.json" }', 'The run knows no part of a bus by its name', '{ "by": "AFS_SEL", "is": [16384, 8192, 4096, 2048] }',
+				'changes its readings from then on', 'a noise of its density drawn the same for the same request', 'one reading of them all', '"sense": { "U2": { "acceleration": ["sin(30)", 0, "cos(30)"]',
+				'reads 0 until the firmware wakes it', '**An SSD1306**', '"model": { "is": "ssd1306", "bus": "i2c", "address": 60 }', 'send `8Dh`, `14h` before `AFh`', 'the board view and the schematic draw its pixels there',
+				'"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]', 'on SPI its `select` and `selected`', 'the `mode` it last sent in', '`capacitor`, `i2c`, or `spi` (a sensor chip, below)'
 			].filter(word => !section.includes(word))
 		}, { held: true, inSkill: false, beforeTheWorld: true, inTheLaunchInstruction: false, untold: [] });
 	});
@@ -605,6 +612,9 @@ suite('BaseHalfAgentSkill', () => {
 				'**An analog sensor** is a part of its own', 'GP2Y0A41SK0F', 'ADXL335', '"model": { "file": "parts/ADXL335.part.json" }', 'the run knows no sensor by its name', '`"curve"`', '"output": "XOUT"', 'it reads what it reads at the start', 'do not write a sensor as one',
 				'the centre of its mass', 'its `turn` at the end', '`mass` in grams', 'each its centre and its turn, six numbers', '2001 at most', '"pictures": [{ "at": 2.5', 'not what speeds up its motor\'s own rotor',
 				'"controls"', 'by the object or by the part', 'its actuators are free',
+				// A sensor chip set by the senses of the bodies, and a display on a face of an object (world running, D207).
+				'A sensor chip on a bus', '"axes": [[0, -1, 0], [1, 0, 0], [0, 0, 1]]', 'a sense of a chip with `every`, `delay`, `noise`, `bias`, `output`, or `axis` is refused', '**Displays.**',
+				'"displays": [{ "object": "case", "part": "pcb.U5", "face": "shell.+z", "size": [21.74, 10.86] }]', '{ "at": 2, "part": "pcb.U5", "out": "frames/screen.png" }', 'A picture of the world draws no pixels', 'a sensor chip\'s, the quantity it set (`chip`)',
 				'"lights": [{ "object": "runLamp", "part": "pcb.D3" }]', 'a lamp of a board\'s `led`', 'a button that lights up', 'runs the world in its view with Run', 'press each control with the pointer on its body', 'give a light a `height`', 'turn a joint that no drive moves by its slider', 'as G-code to a printer',
 				// What a person sees of heat and trails, and every serial port (D189).
 				'any serial port of a board\'s chip', 'each body\'s temperature at the top of the panel', 'a flame while a heater of it is on', 'each trail drawn as it grows', 'a thread 0.4 mm wide', 'stays after Stop until Escape',

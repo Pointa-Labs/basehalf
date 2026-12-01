@@ -15,6 +15,8 @@ import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_RUN_LIST_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_STEP, BaseHalfBoardChipMaker, baseHalfBoardRunEvery, BaseHalfBoardSensed, IBaseHalfBoardRunReport, IBaseHalfBoardRunner, IBaseHalfBoardSend, startBaseHalfBoardRun } from './basehalfBoardRun.js';
 import { IBaseHalfBoardLinesSend } from './basehalfBoardSerialHost.js';
+import { BASEHALF_BOARD_CHIP_FAR, BaseHalfBoardChipQuantity } from './basehalfBoardRegisterMap.js';
+import type { IBaseHalfBoardDisplayNow } from './basehalfBoardDisplay.js';
 
 /**
  * The run of a world (docs/specs/world-running.md, docs/specs/world-physics.md):
@@ -92,6 +94,8 @@ export interface IBaseHalfWorldRunJoint {
 export type IBaseHalfWorldRunSense =
 	| { readonly is: 'closed' | 'touch'; readonly closed: readonly (readonly [number, number])[]; readonly times: number }
 	| { readonly is: 'wiper' | 'accelerometer' | 'gyroscope' | 'distance' | 'force'; readonly start: number; readonly end: number; readonly least: number; readonly most: number }
+	/** A sense of a sensor chip: the quantity it set, and what the world gave it at the start and at the end, of each of its axes (D207). */
+	| { readonly is: 'accelerometer' | 'gyroscope' | 'distance' | 'force'; readonly chip: BaseHalfBoardChipQuantity; readonly start: readonly number[]; readonly end: readonly number[] }
 	| { readonly is: 'cycles'; readonly end: number; readonly edges: number };
 
 /**
@@ -175,6 +179,7 @@ const JITTER = 0.02;
 const DRIVEN = 0.1;
 /** Two spans of a contact less than this apart are one, in seconds. */
 const CONTACT_JOIN = 0.01;
+
 /** One standard gravity, in millimetres per second squared, the unit of an accelerometer's reading. */
 const STANDARD_GRAVITY = 9806.65;
 /** A touch's operating force where the sense gives none, in newtons: a lever's switch. */
@@ -224,7 +229,7 @@ export interface IBaseHalfWorldRunner {
 	 * that is no joint, are not set. Answers whether a joint was set.
 	 */
 	set(values: ReadonlyMap<string, number>): boolean;
-	/** Whether each sense holds now: a switch closed, a wiper where it stands, an encoder's cycles, by its part as `pcb.XMIN`. */
+	/** Whether each sense holds now: a switch closed, a wiper where it stands, an encoder's cycles, by its part as `pcb.XMIN`; a sensor chip of three axes each, as `pcb.U2.x` (D207). */
 	readonly senses: ReadonlyMap<string, boolean | number>;
 	/** What the world found so far, in the order it was found: its own; a board's are its runner's. */
 	readonly findings: readonly IBaseHalfWorldRunFinding[];
@@ -260,10 +265,10 @@ const SENSED_MODEL: Readonly<Record<IBaseHalfWorldSense['is'], { readonly model:
 	closed: { model: 'button', what: 'a button, which is closed while its condition holds' },
 	touch: { model: 'button', what: 'a button, which is closed while bodies press on its object' },
 	wiper: { model: 'potentiometer', what: 'a potentiometer, whose wiper it moves' },
-	accelerometer: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", which it reads for' },
-	gyroscope: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", which it reads for' },
-	distance: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", which it reads for' },
-	force: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", which it reads for' },
+	accelerometer: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", or a sensor chip on a bus, which it reads for' },
+	gyroscope: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", or a sensor chip on a bus, which it reads for' },
+	distance: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", or a sensor chip on a bus, which it reads for' },
+	force: { model: 'sensor', what: 'an analog sensor of the board, a part whose model is "sensor", or a sensor chip on a bus, which it reads for' },
 	cycles: { model: 'encoder', what: 'an encoder, whose contacts it turns' }
 };
 
@@ -339,6 +344,11 @@ interface ISense {
 	readonly random: () => number;
 	/** An accelerometer's velocity of its point at the step before, in millimetres a second. */
 	velocity: BaseHalfWorldVec3 | undefined;
+	/** Of a sensor chip on a bus, the quantity it sets, which its part reads at its own rate, and how many axes it has (D207); and what it gave first and last. */
+	readonly chip?: BaseHalfBoardChipQuantity;
+	readonly chipAxes?: number;
+	values?: readonly number[];
+	firstValues?: readonly number[];
 }
 
 /** A piece of a feed's way: the points of the way between two forward moves of its joint, the way they make, and where the second put the point (D190). */
@@ -472,6 +482,10 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	for (const light of world.lights ?? []) {
 		partOf(light.part, ['led'], 'a light of the world shows a part whose model is "led"', light.path);
 	}
+	// A face that shows a display shows an SSD1306 of a board (D207).
+	for (const display of world.displays ?? []) {
+		partOf(display.part, ['ssd1306'], 'a display of the world shows a part whose model is "ssd1306"', display.path);
+	}
 	// An object that shows a body shows one of its board's (D189).
 	for (const heat of world.heats ?? []) {
 		const index = indexOf.get(heat.body.object);
@@ -564,7 +578,30 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 
 	const senses: ISense[] = [];
 	(world.senses ?? []).forEach((sense, place) => {
-		const { index, part } = partOf(sense.part, [SENSED_MODEL[sense.is].model], `a sense of "${sense.is}" sets ${SENSED_MODEL[sense.is].what}`, sense.path);
+		// A sense of the bodies sets an analog sensor or a sensor chip on a bus (D207).
+		const kinds: readonly BaseHalfBoardModel['is'][] = SENSED_MODEL[sense.is].model === 'sensor' ? ['sensor', 'i2c', 'spi'] : [SENSED_MODEL[sense.is].model];
+		const { index, part } = partOf(sense.part, kinds, `a sense of "${sense.is}" sets ${SENSED_MODEL[sense.is].what}`, sense.path);
+		const chip = part.model.is === 'i2c' || part.model.is === 'spi' ? part.model : undefined;
+		if (chip && !chip.map?.senses.size && isBodySense(sense)) {
+			throw new BaseHalfWorldRunError(`${sense.path}: "${partText(sense.part)}" is a part of registers that senses nothing: a sensor chip gives its "senses" in its model or its part file.`);
+		}
+		if (chip && isBodySense(sense)) {
+			const quantity = SENSED_QUANTITY[sense.is as Exclude<IBaseHalfWorldBodySense['is'], 'touch'>];
+			const axes = chip.map!.senses.get(quantity)?.outputs.length;
+			if (axes === undefined) {
+				throw new BaseHalfWorldRunError(`${sense.path}: "${partText(sense.part)}" is a sensor chip of ${[...chip.map!.senses.keys()].join(', ')}, and a sense of "${sense.is}" reads ${quantity}: give it the sense of its kind.`);
+			}
+			// The rate, the filter, the noise, and the delay of its readings are its own, from its part.
+			const own = (['every', 'delay', 'noise', 'bias', 'output'] as const).filter(name => sense[name] !== undefined);
+			if (own.length > 0 || sense.axisGiven) {
+				throw new BaseHalfWorldRunError(`${sense.path}: "${partText(sense.part)}" is a sensor chip, whose readings have its own rate, filter, noise, and delay, from its part, and which reads ${axes === 3 ? 'its three axes at once, in its own directions on the object, "axes"' : 'along its object\'s own axis'}: leave out ${[...own, ...sense.axisGiven ? ['axis'] : []].map(name => `"${name}"`).join(', ')}.`);
+			}
+			if (sense.axes && axes !== 3) {
+				throw new BaseHalfWorldRunError(`${sense.path}: "axes" are the three directions of a sensor chip of three axes, and "${partText(sense.part)}" reads ${quantity} as one value.`);
+			}
+		} else if (isBodySense(sense) && sense.axes) {
+			throw new BaseHalfWorldRunError(`${sense.path}: "axes" are the three directions of a sensor chip on a bus, and "${partText(sense.part)}" is an analog sensor: give the one axis of its output, "axis".`);
+		}
 		if (isBodySense(sense)) {
 			const role = physics.roles.get(sense.object);
 			if (role === undefined || role === 'none') {
@@ -585,9 +622,12 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			}
 		}
 		const name = `${partText(sense.part)}${isBodySense(sense) && sense.output !== undefined ? `.${sense.output}` : ''}`;
-		const far = model ? model.curve[model.curve.length - 1][0] : 0;
+		// A sensor chip's distance reaches as far as a ray of the run looks: its own range is its registers' at a moment (D207).
+		const far = model ? model.curve[model.curve.length - 1][0] : chip ? BASEHALF_BOARD_CHIP_FAR : 0;
+		const chipQuantity = chip && isBodySense(sense) ? SENSED_QUANTITY[sense.is as Exclude<IBaseHalfWorldBodySense['is'], 'touch'>] : undefined;
 		senses.push({
 			sense, board: index, name, output, every: sense.every ?? model?.every, delay: sense.delay ?? model?.delay, noise: sense.noise ?? model?.noise, far,
+			...chipQuantity ? { chip: chipQuantity, chipAxes: chip!.map!.senses.get(chipQuantity)!.outputs.length } : {},
 			last: undefined, contacts: undefined, closed: [], times: 0, start: undefined, least: Infinity, most: -Infinity, edges: 0, queue: [], random: sequence(0x5EED + place * 7919), velocity: undefined
 		});
 	});
@@ -734,9 +774,49 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		return deviation * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 	};
 
+	/**
+	 * What a sensor chip senses with the world as it stands (D207): an
+	 * acceleration less gravity and a turn rate on each of its axes, in the
+	 * object's directions `axes` give or its own, in g and degrees a second;
+	 * a distance and a force as an analog sensor's are.
+	 */
+	const chipReading = (sense: IBaseHalfWorldBodySense, entry: ISense): readonly number[] => {
+		if (sense.is !== 'accelerometer' && sense.is !== 'gyroscope') {
+			return [bodyReading(sense, entry)];
+		}
+		const turn = physics.turnOfObject(sense.object);
+		const axes = sense.axes ?? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const;
+		const inWorld = axes.map(axis => {
+			const turned = [0, 1, 2].map(row => turn[row * 4] * axis[0] + turn[row * 4 + 1] * axis[1] + turn[row * 4 + 2] * axis[2]);
+			const size = Math.hypot(turned[0], turned[1], turned[2]) || 1;
+			return turned.map(each => each / size);
+		});
+		const point = physics.pointOf(sense.object, sense.at);
+		const velocities = physics.velocityOf(sense.object, point);
+		let vector: readonly number[];
+		if (sense.is === 'accelerometer') {
+			const velocity = velocities.linear;
+			const before = entry.velocity ?? velocity;
+			entry.velocity = velocity;
+			const gravity = physics.gravityOfWorld;
+			vector = [0, 1, 2].map(axis => ((velocity[axis] - before[axis]) / dt - gravity[axis]) / STANDARD_GRAVITY);
+		} else {
+			vector = velocities.angular.map(each => each * 180 / Math.PI);
+		}
+		return inWorld.map(axis => vector[0] * axis[0] + vector[1] * axis[1] + vector[2] * axis[2]);
+	};
+
 	/** Works a sense out again at a time, and sets its part where what it holds changed: by its period, its delay, its noise, and its bias. */
 	const update = (entry: ISense, at: number, first = false) => {
 		const sense = entry.sense;
+		// A sensor chip takes the world's quantity at each step, and reads it at its own rate through its own filter and noise (D207).
+		if (entry.chip !== undefined && isBodySense(sense)) {
+			const values = chipReading(sense, entry);
+			entry.values = values;
+			entry.firstValues ??= values;
+			boards[entry.board].runner.sense(sense.part.part, { is: 'quantity', quantity: entry.chip, values }, at);
+			return;
+		}
 		const period = Math.max(1, Math.round((entry.every ?? dt) / dt));
 		const step = Math.round(at / dt);
 		if (!first && step % period !== 0 && sense.is !== 'closed') {
@@ -1380,6 +1460,9 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				senseReport[name] = { is, closed: entry.closed.map(([from, to]) => [seconds(from), seconds(to ?? ran)] as const), times: entry.times };
 			} else if (is === 'cycles') {
 				senseReport[name] = { is, end: value(entry.last as number), edges: entry.edges };
+			} else if (entry.chip !== undefined && is !== 'wiper') {
+				// What the world gave a sensor chip at the start and at the end, of each of its axes (D207).
+				senseReport[name] = { is, chip: entry.chip, start: (entry.firstValues ?? []).map(value), end: (entry.values ?? []).map(value) };
 			} else {
 				const now = entry.last as number;
 				senseReport[name] = { is, start: value(entry.start ?? now), end: value(now), least: value(Math.min(entry.least, now)), most: value(Math.max(entry.most, now)) };
@@ -1512,7 +1595,10 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			return set;
 		},
 		get senses() {
-			return new Map(senses.map(entry => [entry.name, entry.last as boolean | number]));
+			// A sensor chip holds what the world gives it now, a chip of three axes each of them by its axis, as `pcb.U2.x` (D207).
+			return new Map(senses.flatMap((entry): [string, boolean | number][] => entry.chip === undefined ? [[entry.name, entry.last as boolean | number]]
+				: entry.chipAxes === 3 ? (['x', 'y', 'z'] as const).map((axis, index): [string, number] => [`${entry.name}.${axis}`, entry.values?.[index] ?? 0])
+					: [[entry.name, entry.values?.[0] ?? 0]]));
 		},
 		get findings() {
 			return [...findings];
@@ -1558,7 +1644,8 @@ export interface IBaseHalfWorldRunRequest {
  */
 export interface IBaseHalfWorldRunMoments {
 	readonly at: readonly number[];
-	take(at: number, moving: readonly string[], poses: Float64Array, values: ReadonlyMap<string, number>): void;
+	/** `shown` gives what a display of a board shows then, by its board's object and its part, as `pcb.U5` (D207). */
+	take(at: number, moving: readonly string[], poses: Float64Array, values: ReadonlyMap<string, number>, shown: (part: string) => IBaseHalfBoardDisplayNow | undefined): void;
 }
 
 export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, physics: IBaseHalfWorldRunPhysics, request: IBaseHalfWorldRunRequest, options: IBaseHalfWorldRunOptions = {}, moments?: IBaseHalfWorldRunMoments): IBaseHalfWorldRunReport {
@@ -1567,6 +1654,11 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 	}
 	// Samples as far apart as the request asks; without `every`, 201 at most (D195).
 	const runner = startBaseHalfWorldRun(world, boards, makeChip, physics, { ...options, every: baseHalfBoardRunEvery(request.for, options.every) });
+	// What a display of a board shows now, by its board's object and its part (D207).
+	const shownOf = (part: string) => {
+		const dot = part.indexOf('.');
+		return runner.boards.find(each => each.object === part.slice(0, dot))?.runner.display(part.slice(dot + 1));
+	};
 	try {
 		const presses: { part: string; at: number; changed: boolean; held?: boolean }[] = [];
 		// The moments a control changes or text is sent, in order: at one moment a press is let go before one is pressed, and text is sent last;
@@ -1581,7 +1673,7 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 		for (const moment of changes) {
 			runner.advance(moment.at);
 			if (moment.take) {
-				moments!.take(moment.at, runner.moving, runner.poses(), runner.values());
+				moments!.take(moment.at, runner.moving, runner.poses(), runner.values(), shownOf);
 			} else if (moment.lines) {
 				runner.stream(moment.board!, moment.lines, moment.pin);
 			} else if (moment.text !== undefined) {
@@ -1599,7 +1691,7 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 		runner.advance(request.for);
 		for (const at of moments?.at ?? []) {
 			if (at === request.for) {
-				moments!.take(at, runner.moving, runner.poses(), runner.values());
+				moments!.take(at, runner.moving, runner.poses(), runner.values(), shownOf);
 			}
 		}
 		const { boards: boardReports, findings, notes, notModelled, ...report } = runner.report();

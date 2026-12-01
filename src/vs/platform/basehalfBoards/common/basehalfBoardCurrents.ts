@@ -644,7 +644,9 @@ export class BaseHalfBoardCurrents {
 				case 'clock':
 				case 'reset':
 				case 'logic':
-				case 'i2c': {
+				case 'i2c':
+				case 'spi':
+				case 'ssd1306': {
 					const nominal = baseHalfBoardSupplyVolts(circuit, nodeOf(part, 'VCC')) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN;
 					if (model.is === 'chip') {
 						const chipFigures = BASEHALF_BOARD_CHIP_FIGURES[model.chip];
@@ -652,7 +654,7 @@ export class BaseHalfBoardCurrents {
 					} else {
 						// What a small part draws from its supply: its model's `amps`, or the round figure (D175).
 						this.drivers.push({ part, ownOhms: nominal / (model.amps ?? BASEHALF_BOARD_SMALL_PART_AMPS), outputOhms: BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, nominal });
-						if (model.is !== 'i2c' && !setup.quiet.has(part.name)) {
+						if (model.is !== 'i2c' && model.is !== 'spi' && model.is !== 'ssd1306' && !setup.quiet.has(part.name)) {
 							this.others.push(part);
 						}
 					}
@@ -1632,7 +1634,7 @@ export class BaseHalfBoardCurrents {
 			const vcc = nodeOf(part, 'VCC'), gnd = nodeOf(part, 'GND');
 			// A microcontroller has power as the run says; a part on the I2C bus while its levels give it; the others while they drive.
 			const does = driver.chip ? pins
-				: part.model.is === 'i2c' ? (levels.level(vcc) === 'high' && levels.level(gnd) === 'low' ? new Map<string, BaseHalfBoardPinState>() : undefined)
+				: part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306' ? (levels.level(vcc) === 'high' && levels.level(gnd) === 'low' ? new Map<string, BaseHalfBoardPinState>() : undefined)
 					: others.get(part.name);
 			if (!does) {
 				continue;
@@ -1668,7 +1670,7 @@ export class BaseHalfBoardCurrents {
 			decided += levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' && (part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1) ? '1' : '0';
 		}
 		for (const { part } of this.drivers) {
-			if (part.model.is === 'i2c') {
+			if (part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306') {
 				decided += levels.level(nodeOf(part, 'VCC')) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' ? '1' : '0';
 			} else if (part.model.is !== 'chip' && !this.others.includes(part)) {
 				for (const state of others.get(part.name)?.values() ?? []) {

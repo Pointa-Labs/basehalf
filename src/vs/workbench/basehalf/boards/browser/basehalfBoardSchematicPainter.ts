@@ -10,6 +10,7 @@ import { BaseHalfBoardVec2 } from '../../../../platform/basehalfBoards/common/ba
 import { BASEHALF_SCHEMATIC_TEXT, baseHalfBoardSchematicBoxesMeet, baseHalfBoardSchematicShapeBox, BaseHalfBoardSchematicShape } from '../../../../platform/basehalfBoards/common/basehalfBoardSchematic.js';
 import { IBaseHalfBoardViewSize } from '../common/basehalfBoardLook.js';
 import { BaseHalfBoardSchematicDrawItem, BaseHalfBoardSchematicInk, BaseHalfBoardSchematicWeight } from '../common/basehalfBoardSchematicDrawing.js';
+import { paintBaseHalfBoardDisplay } from './basehalfBoardDisplayPainting.js';
 import { baseHalfBoardSchematicPointInView, IBaseHalfBoardSchematicLook } from '../common/basehalfBoardSchematicLook.js';
 
 /** The colours of a schematic, as the theme has them, and the background its readings stand on. */
@@ -135,6 +136,9 @@ export class BaseHalfBoardSchematicCanvasPainter implements IBaseHalfBoardSchema
 					context.globalAlpha = 1;
 					break;
 				}
+				case 'display':
+					paintBaseHalfBoardDisplay(context, item.shown, [at(item.corners[0]), at(item.corners[1]), at(item.corners[2])]);
+					break;
 				case 'turning': {
 					// Three quarters of a circle around the motor and an arrowhead at its end, the way it turns, in the colour of the
 					// sheet's lines: neither a level nor a selection.

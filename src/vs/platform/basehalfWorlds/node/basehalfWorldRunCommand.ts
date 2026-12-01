@@ -7,6 +7,7 @@ import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BASEHALF_BOARD_CHIP_PINS } from '../../basehalfBoards/common/basehalfBoardCircuit.js';
+import { IBaseHalfBoardDisplayNow, drawBaseHalfBoardDisplayPicture } from '../../basehalfBoards/common/basehalfBoardDisplay.js';
 import { readBaseHalfBoardFirmware } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfBoardNamedFiles } from '../../basehalfBoards/common/basehalfBoardPartFiles.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST } from '../../basehalfBoards/common/basehalfBoardRatings.js';
@@ -45,8 +46,8 @@ export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'pres
 /** The most pictures a run draws (D195). */
 export const BASEHALF_WORLD_RUN_PICTURES_MOST = 50;
 
-/** The fields of a picture of a run: its moment and its file, and what `picture` takes of how it is drawn. */
-const PICTURE_FIELDS = ['at', 'out', 'view', 'size', 'objects', 'hide'];
+/** The fields of a picture of a run: its moment and its file, and what `picture` takes of how it is drawn; or a display's, by its part (D207). */
+const PICTURE_FIELDS = ['at', 'out', 'view', 'size', 'objects', 'hide', 'part'];
 
 class Refused extends Error { }
 
@@ -54,6 +55,8 @@ class Refused extends Error { }
 interface IRunPicture {
 	readonly at: number;
 	readonly out: string;
+	/** A display of a board of the world, as `pcb.U5`, whose panel the picture is of (D207). */
+	readonly part?: string;
 	readonly view: BaseHalfWorldView;
 	readonly size: readonly [number, number];
 	readonly objects: readonly string[] | undefined;
@@ -90,6 +93,16 @@ function readPictures(field: unknown, time: number): readonly IRunPicture[] {
 		const twin = pictures.findIndex(picture => picture.out === out);
 		if (twin >= 0) {
 			throw new Refused(`${name}: "out" is ${out}, which pictures[${twin}] writes too: each picture is a file of its own.`);
+		}
+		// A picture of a display is of its panel, as a board's run writes one, and takes nothing of how the world is drawn (D207).
+		const part = fields['part'];
+		if (part !== undefined) {
+			const drawnBy = ['view', 'size', 'objects', 'hide'].find(key => fields[key] !== undefined);
+			if (typeof part !== 'string' || !/^[^.]+\.[^.]+$/.test(part) || drawnBy !== undefined) {
+				throw new Refused(`${name}: "part" names a display of a board of the world, as "pcb.U5", whose panel the picture is of; it takes "at" and "out" alone${drawnBy !== undefined ? `, and not "${drawnBy}"` : ''}.`);
+			}
+			pictures.push({ at, out, part, view: 'iso', size: [0, 0], objects: undefined, hide: undefined });
+			return;
 		}
 		const view = fields['view'] ?? 'iso';
 		if (typeof view !== 'string' || !(BASEHALF_WORLD_VIEWS as readonly string[]).includes(view)) {
@@ -310,8 +323,23 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	const sent = read.sends.map(send => ({ ...send, board: send.board!, ...send.pin !== undefined ? { pin: send.pin.slice(send.pin.indexOf('.') + 1) } : {} }));
 	// The bodies of the run are the world's solids where they stand at the start, built as `check` builds them (D193).
 	const { meshes, shared: sharing, bodies } = await buildBaseHalfWorldMeshes(world, worldFile, readText, set, pictures.length > 0);
+	// A picture of a display is of an SSD1306 of a board of the world (D207).
+	for (const [index, picture] of pictures.entries()) {
+		if (picture.part === undefined) {
+			continue;
+		}
+		const dot = picture.part.indexOf('.');
+		const board = boards.find(each => each.object === picture.part!.slice(0, dot));
+		if (board?.circuit.parts.find(part => part.name === picture.part!.slice(dot + 1))?.model.is !== 'ssd1306') {
+			const displays = boards.flatMap(each => each.circuit.parts.filter(part => part.model.is === 'ssd1306').map(part => `"${each.object}.${part.name}"`));
+			throw new Refused(`pictures[${index}]: "${picture.part}" is no display of a board of the world: ${displays.length > 0 ? `its displays are ${displays.join(', ')}` : 'its boards have none'}.`);
+		}
+	}
 	// What each picture draws: the objects it names, or every one but those it hides, of those that have a body.
 	const drawn = pictures.map((picture, index) => {
+		if (picture.part !== undefined) {
+			return [];
+		}
 		const all = world.objects.map(object => object.name);
 		for (const name of picture.objects ?? picture.hide ?? []) {
 			if (!all.includes(name)) {
@@ -325,12 +353,12 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		return meant;
 	});
 	// Where the objects that move stand at each moment of a picture, taken as the run goes (D195).
-	const taken = new Map<number, { readonly moving: readonly string[]; readonly poses: Float64Array }>();
+	const taken = new Map<number, { readonly moving: readonly string[]; readonly poses: Float64Array; readonly shown: ReadonlyMap<string, IBaseHalfBoardDisplayNow | undefined> }>();
 	const moments = [...new Set(pictures.map(picture => picture.at))].sort((a, b) => a - b);
 	const physics = await loadBaseHalfWorldPhysics();
 	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes, shared: sharing }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent },
 		{ ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST },
-		moments.length > 0 ? { at: moments, take: (at, moving, poses) => taken.set(at, { moving, poses }) } : undefined);
+		moments.length > 0 ? { at: moments, take: (at, moving, poses, _values, shown) => taken.set(at, { moving, poses, shown: new Map(pictures.filter(picture => picture.at === at && picture.part !== undefined).map(picture => [picture.part!, shown(picture.part!)])) }) } : undefined);
 	if (pictures.length === 0) {
 		return { exitCode: report.ok ? 0 : 1, output: report };
 	}
@@ -338,6 +366,18 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	const written: string[] = [];
 	for (const [index, picture] of pictures.entries()) {
 		const at = taken.get(picture.at)!;
+		if (picture.part !== undefined) {
+			// A display's panel as the run had it at its moment (D207).
+			const shown = at.shown.get(picture.part);
+			try {
+				await fs.mkdir(dirname(path(picture.out)), { recursive: true });
+				await fs.writeFile(path(picture.out), encodeBaseHalfWorldPng(shown ? drawBaseHalfBoardDisplayPicture(shown) : drawBaseHalfBoardDisplayPicture({ rows: 64, pages: new Uint8Array(1024), strength: 0, version: 0 }), raw => deflateSync(raw)));
+			} catch (error) {
+				return { exitCode: 1, output: { ...report, ok: false, written, error: `${picture.out} cannot be written: ${(error as Error).message}.` } };
+			}
+			written.push(picture.out);
+			continue;
+		}
 		const placed: IBaseHalfWorldPictureBody[] = drawn[index].flatMap(name => {
 			const own = bodies!.get(name)!;
 			const place = at.moving.indexOf(name);

@@ -8,7 +8,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { encodeBaseHalfWorldPng } from '../../../basehalfWorlds/common/basehalfWorldPng.js';
 import { IBaseHalfBoard, IBaseHalfBoardFootprint } from '../../common/basehalfBoardFormat.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
-import { IBaseHalfBoardSchematicSymbol } from '../../common/basehalfBoardSchematic.js';
+import { baseHalfBoardSchematicTextBox, IBaseHalfBoardSchematicSymbol } from '../../common/basehalfBoardSchematic.js';
 import { layOutBaseHalfBoardSchematic } from '../../common/basehalfBoardSchematicLayout.js';
 import { baseHalfBoardSchematicParts } from '../../common/basehalfBoardSchematicParts.js';
 import { baseHalfBoardSchematicPictureSize, drawBaseHalfBoardSchematicPicture } from '../../common/basehalfBoardSchematicPicture.js';
@@ -173,6 +173,36 @@ suite('BaseHalf boards: the schematic\'s symbols of buttons and crystals of four
 			assert.ok(marks.length >= 1 && marks.every(mark => mark.kind === 'polygon' && mark.points.every(point => point[0] > box.body[0] && point[0] < box.body[2] && point[1] > box.body[1] && point[1] < box.body[3])), part);
 		}
 		assert.ok(schematic.symbols.find(symbol => symbol.part === 'U3')!.shapes.some(shape => shape.kind === 'text' && shape.role === 'sign' && shape.text === 'g'));
+	});
+
+	test('a display keeps room in its box for its panel, under its title and between its pins\' names, of its panel\'s shape (D207)', () => {
+		const withDisplays = boardText(board => {
+			const displays: (IBoardJson['parts'][number] & { readonly footprint: string; readonly at: number[]; readonly value: string })[] = [
+				{ name: 'U5', footprint: 'pinrow4', at: [30, 20], value: 'SSD1306 128x64', pins: { GND: 1, VCC: 2, SCL: 3, SDA: 4 }, model: { is: 'ssd1306', bus: 'i2c', address: 60 } },
+				{ name: 'U6', footprint: 'pinrow7', at: [30, -20], value: 'SSD1306 128x32', pins: { GND: 1, VCC: 2, SCK: 3, MOSI: 4, RES: 5, DC: 6, CS: 7 }, model: { is: 'ssd1306', bus: 'spi', rows: 32 } }
+			];
+			board.parts.push(...displays);
+			board.nets.find(net => net.name === '5V')!.pins.push('U5.VCC', 'U6.VCC');
+			board.nets.find(net => net.name === 'GND')!.pins.push('U5.GND', 'U6.GND');
+			board.nets.push({ name: 'SDA', pins: ['U1.PC4', 'U5.SDA'] }, { name: 'SCL', pins: ['U1.PC5', 'U5.SCL'] }, { name: 'MOSI', pins: ['U1.PB3', 'U6.MOSI'] }, { name: 'SCK', pins: ['U1.PB5', 'U6.SCK'] },
+				{ name: 'CS', pins: ['U1.PB2', 'U6.CS'] }, { name: 'DC', pins: ['U1.PB0', 'U6.DC'] }, { name: 'RES', pins: ['U1.PD4', 'U6.RES'] });
+		});
+		const schematic = layOutBaseHalfBoardSchematic(read(withDisplays));
+		for (const [part, shape] of [['U5', 2], ['U6', 4]] as const) {
+			const symbol = schematic.symbols.find(each => each.part === part)!;
+			const [left, top, right, bottom] = symbol.panel!;
+			// Six steps wide, of its panel's shape, inside its box.
+			assert.deepStrictEqual([Math.round((right - left) * 1000) / 1000, Math.round((right - left) / (bottom - top) * 1000) / 1000], [6, shape], part);
+			assert.ok(left > symbol.body[0] && right < symbol.body[2] && top > symbol.body[1] && bottom < symbol.body[3], part);
+			// Clear of every text of the symbol: its name, its value, and its pins' names.
+			const texts = symbol.shapes.flatMap(each => each.kind === 'text' ? [each] : []);
+			assert.ok(texts.some(text => text.role === 'name' && text.text === part));
+			for (const text of texts) {
+				const box = baseHalfBoardSchematicTextBox(text.text, text.at, text.size, text.align);
+				assert.ok(box[2] <= left || box[0] >= right || box[3] <= top || box[1] >= bottom, `${part}: ${text.text}`);
+			}
+		}
+		assert.strictEqual(schematic.symbols.find(each => each.part === 'U1')!.panel, undefined);
 	});
 
 	test('a crystal of four pads named by the file has its case pins joined too, and the same board gives the same picture', () => {

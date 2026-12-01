@@ -23,6 +23,7 @@ suite('BaseHalf boards: what the board view draws, in its order (D162)', () => {
 			case 'name': return `name ${item.text}${item.faint ? ' faint' : ''}`;
 			case 'pressed': return `pressed ${item.part} ${first(item.points)}`;
 			case 'light': return `light ${item.part} ${item.strength} ${item.at.join(',')}`;
+			case 'display': return `display ${item.part} ${item.faint} ${item.corners.map(corner => first([corner])).join(' ')}`;
 			case 'mark': return `mark ${item.at.join(',')}`;
 			case 'ring': return `ring ${item.at.join(',')}`;
 		}

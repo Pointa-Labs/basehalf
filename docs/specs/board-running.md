@@ -54,7 +54,12 @@ kind said in the report as assumed, its ratings held to its own figures
 alone, a regulator's dropout as a line of its current, and the laws the run
 keeps, each with its test; and D197: power in is power out and the losses,
 each part's power counted by its elements, and a sensor's output fed by its
-own supply)
+own supply; and D207: a sensor chip on the I2C or the SPI bus as a part file
+of its register map, which reads the world's quantity through its own scale,
+range, rate, filter, and noise as its configuration registers set them, SPI
+as a bus of its own with its parts, and an SSD1306 display built in, whose
+pixels the board view, the schematic, a world object, and a picture of the
+command show)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -71,7 +76,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
 [D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
-[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30)
+[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30),
+[D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -131,8 +137,10 @@ Meant, each with its own part of this specification first:
   traffic of a bus. The level and the voltage of a net while the board
   runs, and the current of a part, are shown in the schematic
   ([the schematic](schematic.md#a-run-in-the-schematic), D194).
-- A part on the SPI bus, and a part by its maker's number that does more
-  than hold registers.
+- A part on a bus whose behaviour is more than registers, fields, and the
+  quantities its outputs carry (a sensor with a program of its own, as a
+  time-of-flight sensor's, a memory of two address bytes), and a display
+  but the SSD1306 (D207).
 - The lines of a bus moved bit by bit: a bus that firmware makes by
   toggling pins, the two buses of the ATtiny85, and logic of one's own on
   the lines of a bus.
@@ -189,7 +197,9 @@ takes, or an object with `file`, the part file of the part
 | `diode` | `A`, `K` | for the currents `volts`, `amps`, `reverseVolts` ([a diode](#a-diode)) | carries a high from `A` to `K` and a low from `K` to `A`, weakly, and nothing back |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]`; `normally`, `"open"` unless given, or `"closed"` for a switch that is closed at rest | joins its two nets while it is pressed; one that is `"normally": "closed"` joins them while it is not pressed, and parts them while it is |
 | `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware ([the ATmega2560](#the-atmega2560) for the third) |
-| `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
+| `i2c` | `SDA`, `SCL`, `VCC`, `GND`, and the pin its address is set by where it names one | `address`; `registers`, what each holds at the start, with its name, its fields, and whether it is only read; `senses`, the quantities its outputs carry; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written, and a sensor chip's outputs as its configuration sets them: [a part of registers](#a-part-of-registers), [a sensor chip](#a-sensor-chip) |
+| `spi` | `MOSI`, `MISO`, `SCK`, its select pin (`CS` unless `select` names another), `VCC`, `GND` | `modes`, the SPI modes it takes; `read` and `multiple`, the bits of its first byte; and as `i2c` takes them, `registers`, `senses`, `amps` | answers the chip's SPI bus while its select pin is low: [a part of registers](#a-part-of-registers) |
+| `ssd1306` | on I2C `SDA`, `SCL`; on SPI `MOSI`, `SCK`, `CS`, `DC`; `VCC`, `GND`; and `RES` where it names one | `bus`, `"i2c"` or `"spi"`; `address` on I2C, 60 or 61; `rows`, its panel's, 64 or 32; `pump`, whether its panel takes its voltage from the chip's own charge pump; `amps` | keeps the frame of a 128-column display from its commands and data: [a display](#a-display) |
 
 - The pin names of a microcontroller in `pins` are the chip's own port
   names, so that the board file is the one place that says which pad is
@@ -294,8 +304,14 @@ names it in its model, as it names a footprint file:
   each figure of the model is from, by the figure's field. The models a part
   file may hold are those whose figures are a data sheet's: `regulator`,
   `diode`, `led`, `mosfet`, `bridge`, `stepper`, `servo`, `motor`, `sensor`,
-  `potentiometer`, `thermistor`, and `capacitor` (D204). A chip the engine executes is no part
-  file's: its figures are the engine's own ([what a part is in the solve](#what-a-part-is-in-the-solve)).
+  `potentiometer`, `thermistor`, and `capacitor` (D204), and `i2c` and `spi`,
+  a part of registers and a sensor chip by its register map (D207). A chip the engine executes is no part
+  file's: its figures are the engine's own ([what a part is in the solve](#what-a-part-is-in-the-solve)),
+  and neither is a display's controller, whose commands are behaviour and
+  not data ([a display](#a-display)).
+  The `from` of a part of registers says where each of its top fields is
+  from, and each register, each field, and each of its quantities says its
+  own place with `from` in it ([a part of registers](#a-part-of-registers)).
 - **What BaseHalf checks of it**, each wrong thing an error of the board at
   the model's `file`, which says the part file's own place and line:
   - its format: its fields, its version, and text where text is written;
@@ -620,7 +636,9 @@ the desk does.
 A run knows the buses of a board at the level of bytes
 ([D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29)):
 what the microcontroller's own bus hardware sends is reported as it
-happens, and a part on the I2C bus answers it.
+happens, and the parts on its I2C and SPI buses answer it: a part of
+registers, a sensor chip that a part file describes by its register map, and
+a display (D207).
 
 What of a chip is run, and on which of its pins:
 
@@ -643,6 +661,10 @@ What of a chip is run, and on which of its pins:
   and logic of one's own on those lines sees nothing of a transfer. While
   the chip's I2C hardware is on, its two pins drive nothing, as on the
   chip: they read, with the pin's pull-up where the firmware turned it on.
+  The pins a part reads beside its bus, the select of a part on the SPI
+  bus, the pin that sets an address, and a display's `DC` and `RES`, it
+  reads by the levels of the circuit at the moment a byte goes, as the
+  firmware's pins leave them.
 - **A transfer takes its time.** On I2C a start and a stop take one
   period of the bus's clock and the address and each byte nine, at the
   speed the firmware set; a byte on SPI takes its eight.
@@ -658,13 +680,25 @@ firmware scans a bus on purpose: it is in the traffic as not
 acknowledged, and a byte read from nobody is 255.
 
 **SPI traffic.** Each byte the chip's SPI hardware sends as the master,
-with its time and the byte that came in. No part on the SPI bus is
-modelled, so what comes in is what the net of `MISO` gives: the byte that
-went out where `MOSI` and `MISO` are one net, 255 where that net is high,
-and 0 otherwise.
+with its time, the byte that went `out`, and the byte that came `in`. What
+comes in is what the part that is selected sends
+([a part of registers](#a-part-of-registers)); where no part sends, it is
+what the net of `MISO` gives: the byte that went out where `MOSI` and
+`MISO` are one net, 255 where that net is high, and 0 otherwise. The report
+says the `mode` the chip's hardware last sent in, 0 to 3, the clock's
+polarity times two and its phase, as SPCR's CPOL and CPHA set them (the
+numbers of the ATmega328P's data sheet; avr8js's own reading of the two bits
+swaps modes 1 and 2, and the adapter reads the bits itself), and
+`"order": "lsb"` where SPCR's DORD sends the lowest bit first.
 
-**A part on the I2C bus** is a part with the model `i2c`: a sensor, a
-memory, a display, as far as bringing it up needs.
+### A part of registers
+
+A part on a bus whose behaviour is registers that the bus reads and writes:
+a sensor chip, a memory of one address byte, a port expander as far as its
+registers go. It is `"is": "i2c"` on the I2C bus and `"is": "spi"` on the
+SPI bus, in its board's model or in a part file of its own
+([part files](#part-files)), which is how a specific part comes: the engine
+knows no part of a bus by its name (D196, D207).
 
 ```json
 { "name": "U3", "footprint": "soic8", "at": [10, 0], "value": "temperature sensor",
@@ -672,32 +706,292 @@ memory, a display, as far as bringing it up needs.
   "model": { "is": "i2c", "address": 72, "registers": { "0": 25, "1": 128 } } }
 ```
 
+**Its registers.** `registers` gives each register by its number from 0 to
+255, in tens or in sixteens (`"0x75"`), as a byte or as an object:
+
+- a byte from 0 to 255, in tens or as `"0x80"`: what it holds at the start;
+- an object of what its data sheet's register map says of it:
+  - `holds`: what it holds after a reset, 0 unless given;
+  - `name`: its name in the data sheet (`"PWR_MGMT_1"`), by which an
+    expression of the part names all of its bits;
+  - `only`: `"read"` for a register the bus does not write, an identity,
+    a status, or an output: a byte written there changes nothing;
+  - `fields`: its fields by their names in the data sheet, each its bit
+    (`6`) or its bits from the highest to the lowest (`[4, 3]`);
+  - in a part file, `from`: where in the data sheet the register is.
+
+A register the part does not give holds 0 and keeps what is written to it.
+A bus with nobody on it reads 255, so the two are told apart. A name of a
+register or of a field is letters, digits, and `_`, starting with a letter,
+and each is once in the part; two fields of a register share no bit.
+
+**On the I2C bus.**
+
 - `address` is the seven bits of the part's address, from 8 to 119, as a
   number or as a text in sixteens (`"0x48"`). The eight bits that some
   data sheets print, with the bit that says read or write, are not it,
   and an address outside that span is an error of the file that says so.
-- `registers` gives what registers hold at the start, each by its number
-  from 0 to 255 with a value from 0 to 255; both may be written in
-  sixteens (`"0x0F": "0x33"`). A register the file does not give holds 0.
-  A bus with nobody on it reads 255, so the two are told apart.
+  A part whose address a pin sets gives `{ "pin": "AD0", "low": "0x68",
+  "high": "0x69" }`: the address it answers while that pin's net is low, and
+  while it is high. A pin that no level reaches leaves it at neither: it
+  answers nothing, and that is `floating` at the pin, at the first transfer.
 - A write's first byte sets the part's pointer to a register, and each
   further byte is written to the register there, after which the pointer
   goes on by one. A read gives the register at the pointer and goes on by
   one for each byte, whether the chip acknowledged it or not. After 255
   comes 0. The pointer stays where it is between transfers, so a write of
-  one byte and a read is how a register is read. A memory that takes two
-  bytes of address is not this part: its second byte is written as data.
+  one byte and a read is how a register is read. `multiple` is the bit of
+  that first byte that makes the pointer go on, where the part's data sheet
+  has one, as a bit 7 that turns its auto-increment on: the pointer is then
+  the byte without that bit, and stays where it is while the bit is 0. A
+  memory that takes two bytes of address is not this part: its second byte
+  is written as data.
+
+**On the SPI bus.**
+
+```json
+{ "name": "U4", "footprint": "lga14", "at": [10, 0], "value": "ADXL345",
+  "pins": { "VCC": 1, "GND": 2, "CS": 7, "MISO": 12, "MOSI": 13, "SCK": 14 },
+  "model": { "file": "parts/ADXL345.part.json" } }
+```
+
+- `select` names its chip-select pin, `CS` unless given: the part is
+  selected while that pin's net is low. A transfer is the bytes between the
+  fall of its select and its rise, and its first byte says what the rest is.
+  It sends nothing back for the first byte, nor for a byte it writes, as its
+  data sheet asks that what comes back then be ignored.
+- `read` is the bit of the first byte that is 1 for a read and 0 for a
+  write, 7 unless given; the register is the first byte's bits below `read`
+  and below `multiple`.
+- `multiple` is the bit of the first byte that asks for more than one byte,
+  where the part has one (the ADXL345's MB, bit 6): with it set, the
+  register goes on by one after each byte; with it 0, each byte is of that
+  same register. A part without `multiple` goes on by one after each byte.
+  On a read, each byte after the first gives the register's byte on `MISO`;
+  on a write, each byte is written to its register.
+- `modes` are the SPI modes the part takes, from its data sheet: 0 to 3, the
+  clock's polarity times two and its phase. A byte the chip sends in a mode
+  the part does not take is `wrong mode` at the part: the part samples its
+  data on the other edge of the clock, which the run cannot decide, so it
+  takes nothing of that byte and sends nothing back.
+- A part takes its bits highest first. A chip that sends the lowest first
+  gives the part the byte with its bits turned about, and takes the part's
+  byte so: no finding, as on the desk.
+- Two parts selected at once both drive `MISO`: what the chip reads is the
+  two bytes with only the bits that both have, and that is `conflict` at the
+  second part's `MISO`.
+- A select pin whose net no level reaches when a byte goes is `floating` at
+  the pin: the part is neither selected nor not, and takes nothing.
+
+**On both buses.**
+
+- `hertz` is the most speed of the bus's clock the part takes, from its data
+  sheet: a transfer faster than it is `over rating` at the part, with the
+  speed it ran at. The part then answers as it does at its rating: what a
+  part does beyond its timing is not modelled. A part that gives no `hertz`
+  is held to none, and its report's `figures` says so.
+- `ready` is the time from its power coming to when it answers, from its
+  data sheet (the MPU-6050's start-up time for its registers, 20 ms): before
+  it, it acknowledges nothing on I2C and sends nothing on SPI.
 - It answers while it has power (`VCC` reaches a high and `GND` a low, as
-  for every part that needs power) and its `SDA` and `SCL` are on the nets
-  of the chip's own SDA and SCL pins, as the file gives the nets. A part
+  for every part that needs power) and the pins of its bus are on the nets
+  of the chip's own pins of those names, as the file gives the nets. A part
   that does not answer is not addressed: it acknowledges nothing.
+- `resets` names a field that, written 1, puts every register back to what
+  it holds after a reset, itself 0 again (the MPU-6050's `DEVICE_RESET`). A
+  power-up puts them back too.
 - What is written to it is kept: for each transfer that wrote at least
   one byte to a register, the time, the register it began at, and the
-  bytes. So a display is this part, and what the firmware sent to it is
-  read from the report; its `registers` then mean nothing.
+  bytes.
 - Two parts with one address both answer. Both take what is written, and
   what is read is the two bytes with only the bits that both have, as two
   parts that pull one line low give it.
+
+### A sensor chip
+
+A part of registers with `senses` is a sensor chip: the quantity it senses,
+as the world gives it, comes out of its output registers through its own
+scale, range, rate, filter, and noise, as its configuration registers set
+them and its data sheet says (D207).
+
+```json
+"senses": {
+  "acceleration": {
+    "axes": { "x": "0x3B", "y": "0x3D", "z": "0x3F" },
+    "bytes": 2, "order": "big", "signed": true,
+    "scale": { "by": "AFS_SEL", "is": [16384, 8192, 4096, 2048] },
+    "range": { "by": "AFS_SEL", "is": [2, 4, 8, 16] },
+    "rate": { "by": "DLPF_CFG", "is": ["min(1000, 8000 / (1 + SMPLRT_DIV))", "1000 / (1 + SMPLRT_DIV)", "…"] },
+    "bandwidth": { "by": "DLPF_CFG", "is": [260, 184, 94, 44, 21, 10, 5, 260] },
+    "delay": { "by": "DLPF_CFG", "is": [0, 0.002, 0.003, 0.0049, 0.0085, 0.0138, 0.019, 0] },
+    "noise": 0.0004,
+    "on": "1 - SLEEP"
+  }
+}
+```
+
+- **What it senses**, each quantity by its name: `acceleration` in g,
+  `rotation` in degrees a second, `temperature` in degrees Celsius,
+  `distance` in millimetres, `force` in newtons. A quantity of three axes
+  gives `axes`, the register at which the output of each of `x`, `y`, and
+  `z` begins; one of one value gives `at`, the register at which its output
+  begins. The registers of its outputs are only read.
+- **Its output's form**: `bytes`, 1 or 2 (2 unless given); `order`, `"big"`
+  where its first register holds its highest byte and `"little"` where it
+  holds its lowest; `signed`, whether its count is in two's complement;
+  `bits`, how many bits its count has, all of its bytes' unless given;
+  `left`, 1 where the count stands at the highest bits of its bytes and 0
+  where it stands at the lowest, its sign carried up (0 unless given).
+- **Its settings.** Each of these is a number; an expression of the part's
+  fields and registers by their names, with `+ - * /`, parentheses, `min`,
+  `max`, and `abs` (`"1 - SLEEP"`, `"1000 / (1 + SMPLRT_DIV)"`); or a table
+  by a field, `{ "by": "AFS_SEL", "is": [...] }`, of numbers or expressions,
+  taken at the field's value. `by` may name several fields, read as one
+  number with the first as its highest bits (`["FULL_RES", "RANGE"]`, 0 to
+  7). A table without an entry at the field's value is an error of the
+  file. `bits` and `left` may be settings too.
+  - `scale`: the counts of one unit of the quantity;
+  - `zero`: the quantity its count 0 is, 0 unless given (the MPU-6050's
+    temperature, 36.53 °C);
+  - `range`: the most of the quantity either way that it measures; beyond
+    it the reading stays at it;
+  - `rate`: its readings a second, its output data rate;
+  - `bandwidth` and `delay`: its filter's, in hertz and in seconds; without
+    a `bandwidth` it filters nothing, and its `delay` is 0 unless given;
+  - `noise`: the density of its noise, in its unit for a root hertz, or one
+    for each axis, `{ "x": …, "y": …, "z": … }`: the deviation of a reading
+    is that times the root of its `bandwidth`, or of half its `rate` where it
+    gives none;
+  - `bias`: what it reads at no quantity, in its unit, 0 unless given; a
+    data sheet's spread of offsets is no part's own bias;
+  - `on`: whether it measures, by the fields of its power: 1 unless given.
+
+  A setting is worked out at each reading from what the registers hold
+  then, so a write that changes a field changes the readings from then on.
+- **Its readings.** While it has power and `on` is not 0, it reads at its
+  `rate`: its first reading one period after its power came or `on` became
+  1, and each later one a period after the one before, at the rate its
+  registers give then. A reading is the quantity:
+  1. passed through its filter: a first-order low-pass at its `bandwidth`,
+     which starts where the quantity is at its first reading, after a delay
+     of what its `delay` is beyond the low-pass's own, 1/(2π·bandwidth);
+  2. with its `bias` and a normal noise of its deviation added, drawn from a
+     sequence seeded by the part's name, the quantity, and the axis, so that
+     the same request gives the same readings;
+  3. held within its `range`;
+  4. less its `zero`, times its `scale`, rounded to the nearest count, and
+     held within its bits: a count of 16 signed bits from −32768 to 32767;
+  5. written into its outputs in their form.
+
+  While `on` is 0 it reads nothing, and its outputs hold what they last
+  held: 0 from a power-up or a reset.
+- **A burst.** What a transfer reads of its outputs is its readings as they
+  were when the transfer began: the outputs the bus reads are copied from
+  the part's own while the bus is idle, at each start of a transfer, as the
+  MPU-6050's register map says of its user-facing registers (p. 30). So one
+  read of six bytes gives one reading of all three axes, and two reads of a
+  byte each may give the high byte of one reading and the low byte of the
+  next, as on the desk.
+- **What sets its quantities.** In a world, a sense of the world's
+  ([running a world, "Senses"](world-running.md#senses)): an `accelerometer`
+  its `acceleration`, all three axes at once, a `gyroscope` its `rotation`,
+  and a `distance` and a `force` theirs. On a board alone, the request's
+  `sense`, which gives each quantity as a number or as an expression of the
+  time `t` in seconds ([the command for agents](#the-command-for-agents));
+  one the request does not give is 0, but a `distance`, which is 4 m, the
+  farthest a run looks, as with nothing in front of the chip, held within
+  its `range`. So a chip of a board alone that the request gives nothing
+  reads as one that falls without turning, an accelerometer 0 g: one that
+  lies on the desk is given `[0, 0, 1]`. Its `temperature` is that of the body
+  its model names with `body`, a body of its board
+  ([running a world, "Heat"](world-running.md#heat)), and else that of the
+  air around the board, the run's `ambient`.
+- **What the report says**, in its entry of `devices`: for each quantity,
+  the settings it ended at and how many `readings` it made; where it made
+  none, a `note` that its `on` was 0 for the whole run, with what `on` is.
+
+The two sensor chips the tests hold as part files, each figure with its
+place in its data sheet (D207):
+
+| Part | Bus | Identity and power | Outputs | Settings | Noise | From |
+| --- | --- | --- | --- | --- | --- | --- |
+| MPU-6050 | I2C at 0x68 or 0x69 by `AD0`, 400 kHz; 3.8 mA; answers 20 ms after its power | `WHO_AM_I` (0x75) holds 0x68; asleep from its power-up, `PWR_MGMT_1` (0x6B) holding 0x40 | acceleration at 0x3B, temperature at 0x41, rotation at 0x43, each two bytes, the high first, signed | `AFS_SEL` ±2 to ±16 g at 16384 to 2048 counts a g; `FS_SEL` ±250 to ±2000 °/s at 131 to 16.4; `DLPF_CFG` its filter of 260 to 5 Hz with its delay of 0 to 19 ms, and its rate of 8 or 1 kHz over 1 + `SMPLRT_DIV`, the acceleration's 1 kHz at most; temperature 340 a degree, 0 at 36.53 °C | 400 µg and 0.005 °/s for a root hertz | InvenSense, PS-MPU-6000A-00 revision 3.1: pp. 12–15 (figures), 38–39 (its writes and reads); RM-MPU-6000A-00 revision 4.0: pp. 8–9 (resets, asleep), 12–15 (rate, filter, ranges), 30–32 (outputs), 41–42 (power), 46 (identity) |
+| ADXL345 | SPI mode 3, 5 MHz; bit 7 reads, bit 6 asks for more than one byte; 140 µA | `DEVID` (0x00) holds 0xE5; in standby from its power-up, `POWER_CTL` (0x2D) Measure 0 | acceleration at 0x32, two bytes, the low first, signed, of 10 to 13 bits | 256, 128, 64, 32 counts a g at ±2 to ±16 g in 10-bit mode, and 256 at every range at full resolution (`FULL_RES`), of 10 to 13 bits; `RATE` 0.1 to 3200 readings a second, with half that as its bandwidth; `JUSTIFY` | 0.75 counts (x and y) and 1.1 (z) at 100 readings a second, 414 and 608 µg for a root hertz | Analog Devices, ADXL345 Rev. G: pp. 3–4 (figures), 13 (rates), 14 (SPI), 23 (registers), 25–27 (their fields) |
+
+### A display
+
+An SSD1306 is built into the engine: the controller of an OLED of 128
+columns and 64 or 32 rows. What it does with its commands is behaviour, as a
+microcontroller's instructions are, so it is a model of the engine's own and
+no part file's (D196, D207). It keeps what Solomon Systech's data sheet,
+SSD1306 Rev 1.1 (April 2008), and its application note of the charge pump,
+Rev 0.4 (January 2009), say.
+
+```json
+{ "name": "U5", "footprint": "pinrow4", "at": [0, 20], "value": "SSD1306 128x64",
+  "pins": { "GND": 1, "VCC": 2, "SCL": 3, "SDA": 4 },
+  "body": { "size": [27, 27], "at": [0, -11] },
+  "model": { "is": "ssd1306", "bus": "i2c", "address": 60 } }
+```
+
+- **Its bus.** `bus` is `"i2c"` or `"spi"`. On I2C it answers at `address`,
+  60 (0x3C) or 61 (0x3D), as its SA0 is wired (p. 19), and a transfer's
+  bytes begin with a control byte: one whose Co bit is 0 makes every byte
+  after it a command or data by its D/C# bit, and one whose Co bit is 1 makes
+  the next byte so, after which comes a control byte again (p. 20). Over SPI
+  of four wires it takes the bytes sent while `CS` is low, in mode 0 or 3
+  (it shifts its data in on the clock's rising edge, p. 17), each a command
+  while `DC` is low and data while it is high, as `DC` is at the byte's last
+  bit. It sends nothing: a read over I2C is acknowledged and gives 255, as
+  no read is given in a serial mode (p. 43).
+- **Its memory** is 128 columns of 8 pages, each byte 8 rows of its column,
+  its lowest bit the top row (p. 25). Data goes to the byte at the column
+  and the page of its address, which moves as its addressing mode says
+  (pp. 34–36): in page mode along its page, from the last column back to
+  the first; in horizontal mode along the columns of `21h`'s range and on to
+  the next page of `22h`'s; in vertical mode down the pages and on to the
+  next column; each back to its start after its end. It is 0 at a power-up,
+  as a chip's working memory is in a run.
+- **Its commands** (pp. 28–32): contrast (`81h`); all on and back (`A5h`,
+  `A4h`); inverse and normal (`A7h`, `A6h`); on and off (`AFh`, `AEh`); the
+  addressing mode (`20h`); the column and page ranges (`21h`, `22h`); page
+  mode's page and column (`B0h` to `B7h`, `00h` to `1Fh`); the start line
+  (`40h` to `7Fh`); the segment remap (`A1h`, `A0h`), which places what is
+  written from then on (p. 36); the multiplex ratio (`A8h`); the scan
+  direction (`C8h`, `C0h`); the display offset (`D3h`); the COM pins'
+  configuration (`DAh`); and the charge pump (`8Dh`, its note, p. 3). The
+  clock (`D5h`), the precharge (`D9h`), VCOMH (`DBh`), and `E3h` are taken
+  and change nothing a run shows. Scrolling (`26h`, `27h`, `29h`, `2Ah`,
+  `A3h`, `2Fh`, `2Eh`) is taken, and a scroll that is turned on does not
+  move what is shown: the report says so.
+- **What its panel shows.** A pixel is lit while the display is on, its
+  panel has its voltage, and its bit is 1 (0 after `A7h`), or every pixel
+  after `A5h`; at the strength of its contrast, the current of a segment
+  being in proportion to it (p. 26). The rows it scans are its multiplex
+  ratio's, from its start line; its offset and its scan direction put them
+  on its COM outputs, and its COM pins' configuration puts those on the
+  panel's rows by the panel's wiring (pp. 37–42). `rows` 64 is a panel wired
+  for the alternative configuration, the reset's, and 32 one wired
+  sequentially, as panels of 128 by 64 and of 128 by 32 are. A firmware that
+  sets the other configuration shows its rows interleaved, as on the desk.
+  The panel is seen as those modules mount it: its last row of COM outputs
+  at the top and its last segment at the left, so that a firmware that
+  remaps both (`A1h` and `C8h`), as their libraries do, shows its memory's
+  first page at the top and its first column at the left, and one that
+  remaps neither shows its picture turned half about.
+- **Its panel's voltage.** `pump`, true unless given, is a panel that takes
+  its voltage from the chip's own charge pump, as a module that runs from
+  3.3 V or 5 V does: its panel lights only while the pump is enabled
+  (`8Dh`, `14h`), which the note asks before the display is turned on.
+  `"pump": false` is a panel given its voltage from outside.
+- **Its reset.** `RES`, where the part names it, holds the controller in its
+  reset while its net is low: its settings go to their reset, its memory
+  stays. A power-up is a reset too.
+- **What the report says**, in `displays`: whether it is on and its panel
+  lit, its contrast, how many of its pixels are lit at the end, how many
+  commands and bytes of data it took, the pictures the request asked of it,
+  and a `note` where it was never turned on, where its panel had no
+  voltage while it was on, and where a scroll was turned on.
 
 What cannot be right on a bus, each a finding:
 
@@ -709,17 +1003,25 @@ What cannot be right on a bus, each a finding:
   carries nothing: no part answers. A line whose net has no other part of
   the circuit on it leads off the board, as an
   [input that is read](#the-circuit) does, and is not found so.
-- `not on the bus`: a part with the model `i2c` whose `SDA` or `SCL` is
-  not on the net of the chip's own pin of that name: the two swapped, or
-  one on another net or in none. It is found before the run, at the
-  part's pin, and says where each line is. The part never answers.
-- `same address`: two parts on the chip's bus with one address. It is
+- `not on the bus`: a part on a bus whose pin of the bus (`SDA`, `SCL`;
+  `MOSI`, `MISO`, `SCK`) is not on the net of the chip's own pin of that
+  name: two swapped, or one on another net or in none. It is found before
+  the run, at the part's pin, and says where each line is. The part never
+  answers.
+- `same address`: two parts on the chip's I2C bus with one address. It is
   found before the run, at the second of them in the file.
+- `wrong mode`: a byte sent in an SPI mode the part selected does not take,
+  at the part, with the mode and the modes it takes.
+- `conflict`: two parts on the SPI bus selected at once, at the second
+  one's `MISO`.
+- `floating`: the pin that sets a part's address, or its select, whose net
+  no level reaches when the chip begins a transfer.
+- `over rating`: a transfer faster than the part's `hertz`.
 
-A part with the model `i2c` on a board whose microcontroller has no I2C
-hardware that is run, or on a board without a microcontroller, is never
-addressed. That is no fault of the board, so it is no finding: the
-report says it beside the part.
+A part on a bus of a board whose microcontroller has no hardware of that bus
+that is run, or of a board without a microcontroller, is never addressed.
+That is no fault of the board, so it is no finding: the report says it
+beside the part.
 
 ## Serial input
 
@@ -2351,6 +2653,20 @@ watches the board and tries it.
 - **Lights.** An LED that is on is drawn lit on the board, the same under
   a light theme and a dark one. One that blinks faster than the eye
   follows is drawn at a strength that is its share of the time on.
+- **A display** (D207). An SSD1306 of the board is drawn in the place of its
+  part while the board runs: its panel's pixels as the run gives them, a lit
+  one in the panel's white at the strength of its contrast and a dark one
+  black, in the largest rectangle of the panel's shape that the place
+  holds, centred, its first row toward the place's top as the part is
+  turned. Each pixel is a square of its own while it takes a pixel of the
+  screen or more; smaller, neighbouring pixels are blended, so that a line
+  one pixel wide stays to be seen, dimmer. The worker tells the view the
+  pages of the panel that changed, at most 30 times a second, and the view
+  draws those again. A display of the
+  side that is not looked at is drawn fainter, as a light of that side is.
+  When the run stops, the display goes dark with the lights. The schematic
+  shows the same pixels in the box of the part's symbol
+  ([the schematic](schematic.md#a-run-in-the-schematic)).
 - **Buttons.** A button of the board is pressed with the pointer: the
   pointer going down on the part presses it, and the pointer going up or
   leaving the part lets it go. While a run goes, a pointer that goes down
@@ -2362,8 +2678,10 @@ watches the board and tries it.
   the words of the report. A click on a line rings its place on the board,
   as a finding of the check is shown. `no power` means that nothing runs,
   and the view says so. The findings of [the buses](#the-buses) are lines
-  like the others. Nothing else of a bus is shown yet: the view shows no
-  traffic, sends no text to the serial input, and gives no voltage. The
+  like the others. Of a bus, the view shows a display's pixels and no
+  traffic; it gives a sensor chip no quantity, so on a board alone its
+  outputs read 0 and its temperature the air's, as in a run whose request
+  gives none, and it gives no voltage. The
   findings of [the currents](#the-currents-of-a-run) are lines like the
   others, and nothing else of the currents is shown yet.
 - **Changes of the files.** When the board file, the firmware file, or
@@ -2451,9 +2769,11 @@ What a run in the view is, where the list above leaves it open (decided
   microcontroller's `VCC`, and `no pull-down` at the CC pin of a USB-C
   receptacle) is at the pad of that pin; one at a part (`no resistor`,
   `dim`, `unsettled` of a logic part or of the solve of the currents,
-  `same address` at the second of the two parts, and `over rating` of a
-  light, a resistor, a regulator, or a supply) on the middle of the part;
-  a `conflict` at
+  `same address` at the second of the two parts, `wrong mode` of a part on
+  the SPI bus, and `over rating` of a light, a resistor, a regulator, a
+  supply, or a part on a bus) on the middle of the part; a `floating` select
+  or address pin of a part on a bus, and a `conflict` of two parts selected
+  at once, at the part's pin (D207); a `conflict` at
   the pad of the pin of the microcontroller among the pins that hold the
   net, and at the first of them when the microcontroller is none of them,
   as on a board that has none. `over rating` of a heater is on the middle
@@ -2618,12 +2938,35 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   as far apart as it asks, 2001 at most (D195); without it 0.1 s, further
   apart for a run of more than 20 s, so that a body has 201 samples at
   most. A board without bodies takes it and reports as without it.
+- `"sense": { "U3": { "acceleration": ["sin(30 * t)", 0, "cos(30 * t)"], "rotation": [0, 30, 0] } }`
+  gives a sensor chip ([a sensor chip](#a-sensor-chip)) the quantities it
+  senses over the run, as a test fixture moves the board on the desk (D207):
+  by the part's name and the quantity's, a number or an expression of `t`,
+  the time of the run in seconds (with `+ - * /`, parentheses, `min`, `max`,
+  `abs`, `sqrt`, and `sin`, `cos`, `tan` of degrees), for a quantity of one
+  value, and a list of three for one of three axes, `x`, `y`, `z`. What it
+  does not give is 0, and a temperature the air's. The quantities of the
+  world's senses are in their units: acceleration in g (1 g up, along `z`,
+  for a board lying still), rotation in degrees a second.
+- `"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]` writes a
+  picture of a display at a moment of the run (D207): its panel as it was
+  then, each pixel four pixels of the picture square, lit ones white at the
+  strength of the contrast and dark ones black, as a PNG at `out`, from the
+  folder the command runs in, its folder made where it is not there, as a
+  world's `pictures` are written. At most 20 pictures; one at the run's end
+  is at `for`. The report's entry of
+  the display in `displays` says each picture with its time, the pixels it
+  has lit, and where it was written.
 - A request that cannot be run is refused in words that name what is
   wrong and what there is: text for a board without a microcontroller or
   for a chip without a serial port; text for a pin that is no receiving
   pin of the chip, with those that are; a voltage for a part that is not the
   microcontroller, or for a pin the chip does not measure, with the pins
-  it does.
+  it does; a `sense` of a part that is no sensor chip, of a quantity the
+  part does not sense, with those it does, of three values for a quantity of
+  one or of one for a quantity of three, and an expression that names
+  anything but `t`; and a picture of a part that is no display, at a time
+  outside the run, or more than 20 of them.
 - It exits with 0 when the board ran and nothing was found, and with 1 for
   a finding, an error of the file, a firmware or a netlist that cannot be
   read or run, a request that is refused, or a board with neither a
@@ -2742,16 +3085,43 @@ report of a board without them is as above.
   each byte of `bytes`, whether it was acknowledged. A transfer of more
   than 200 bytes has its first 200 and `length`, how many it had.
 - `spi` is there once the chip's SPI hardware sent a byte: the pins, the
-  speed, how many bytes (`count`), and the first 200, each with its time,
-  the byte that went `out`, and the byte that came `in`.
-- `devices` has each part with the model `i2c`: its `address`, how many
-  transfers `addressed` it, how many of them wrote to a register
+  speed, the `mode` it last sent in, its `order` where it sent the lowest
+  bit first, how many bytes (`count`), and the first 200, each with its
+  time, the byte that went `out`, and the byte that came `in`.
+- `devices` has each part with the model `i2c` or `spi`: on I2C its
+  `address`, the one it last answered at for an address its pin sets, and
+  how many transfers `addressed` it; on SPI its `select` pin and how many
+  transfers `selected` it; on both how many of them wrote to a register
   (`writes`), the first 200 of those in `written`, each with its time,
   the `register` it began at, and its `bytes` (the first 200, then
   `length`), and `registers`, what its registers hold at the end where
   that differs from the start, when any does. A part that is never
-  addressed because the chip has no I2C hardware that is run, or because
-  the board has no microcontroller, has a `note` that says so.
+  addressed because the chip has no hardware of its bus that is run, or
+  because the board has no microcontroller, has a `note` that says so. A
+  sensor chip has `senses`: each quantity with the settings it ended at
+  (`scale`, `range`, `rate`, `bandwidth`, `delay`, and the deviation of its
+  `noise` at them) and its `readings`, and a `note` where it made none
+  (D207):
+
+  ```json
+  "devices": { "U2": { "address": 104, "addressed": 52, "writes": 3, "written": ["…"],
+    "registers": { "26": 3, "27": 8, "107": 1 },
+    "senses": { "acceleration": { "scale": 16384, "range": 2, "rate": 1000, "bandwidth": 44, "delay": 0.0049,
+      "noise": 0.002653, "readings": 1980 } } } }
+  ```
+- `displays` has each SSD1306 (D207): its `bus`, its `address` on I2C,
+  whether it is `on` and its panel `lit` at the end, its `contrast`, how many
+  of its pixels are lit at the end (`pixels`), how many `commands` and bytes
+  of `data` it took, its `pictures` with their times, the pixels lit in
+  each, and where each was written; and a `note` where it was never turned
+  on, where its panel had no voltage while it was on, and where a scroll was
+  turned on.
+
+  ```json
+  "displays": { "U5": { "bus": "i2c", "address": 60, "on": true, "lit": true, "contrast": 207,
+    "pixels": 412, "commands": 26, "data": 1024,
+    "pictures": [{ "at": 0.5, "pixels": 412, "written": "oled.png" }] } }
+  ```
 - `analog` has each pin that was given a voltage or was measured: the
   `volts` it was given, or else the circuit's voltage it was last read
   at, the reference it was last read `against`, how
@@ -2793,9 +3163,14 @@ report of a board without them is as above.
   count long, and its motor's current at its start a few milliamperes.
 - The chip tells the runner what its bus hardware does and is answered:
   a start, an address, a byte written, a byte read, a stop; a byte on
-  SPI; a pin it measures; and a byte its receiver took or lost. The
-  parts on the I2C bus, the traffic, and the findings of a bus are
-  BaseHalf's own, and run in tests with a chip that is played by a
+  SPI, with the mode and the order of its bits that SPCR sets; a pin it
+  measures; and a byte its receiver took or lost. The parts on the buses,
+  the sensor chips and their register maps, the SSD1306, the traffic, and
+  the findings of a bus are BaseHalf's own (`basehalfBoardBus.ts`,
+  `basehalfBoardRegisterParts.ts`, `basehalfBoardRegisterMap.ts`, and
+  `basehalfBoardDisplay.ts`, with the reader of a register map from a file
+  apart in `basehalfBoardRegisterMapReader.ts`, which the engine's own
+  sources do not import), and run in tests with a chip that is played by a
   script.
 - The circuit, the models of parts, the reading of firmware files, and the
   report are BaseHalf's own, in `platform/basehalfBoards`, and run without
@@ -2972,10 +3347,29 @@ A row not yet kept is the next round's work, before any new part model
   2 to 3 minutes. A run in the board view has no end of its own.
 - Firmware as Intel HEX.
 - On a bus: the chip's own I2C and SPI hardware of the ATmega328P and the
-  ATmega2560, as the master; one kind of part, on I2C, with an address of seven bits and
-  registers of one byte; no part on SPI; no bus of the ATtiny85; no bus
-  made by toggling pins. What the emulator's bus hardware does not do is
-  not done: a second master, and the chip as a part that is addressed.
+  ATmega2560, as the master; parts of registers of one byte with an
+  address of one byte (seven bits on I2C), a sensor chip's outputs of one
+  or two bytes, and the SSD1306; no bus of the ATtiny85; no bus made by
+  toggling pins; SPI of four wires only (a part's three-wire mode, as the
+  ADXL345's SPI bit and the SSD1306's three-wire form, is not run). What the
+  emulator's bus hardware does not do is not done: a second master, and the
+  chip as a part that is addressed.
+- A sensor chip (D207): its filter is a first-order low-pass at its
+  bandwidth with the rest of its delay before it, where a data sheet gives a
+  bandwidth and a delay and not the filter itself, so a setting whose delay
+  is less than the low-pass's own (the MPU-6050's 5 Hz, 19 ms against
+  31.8 ms) delays by the low-pass's; its noise is white at the deviation its
+  density gives at its bandwidth; its sensitivity and its offset are its
+  data sheet's typical ones, with none of a part's own error, and nothing
+  follows its temperature; its FIFO, its interrupts and data-ready flags,
+  its self-test, its motion detection, its low-power cycling, and an
+  ADXL345's different format at 1600 and 3200 readings a second are not
+  run: those registers hold what is written to them, or their reset.
+- The SSD1306 (D207): a scroll is taken and not moved; its frame rate, its
+  clock, its precharge, and VCOMH change nothing a run shows; its 3-wire
+  SPI and its parallel buses are not run; its pixel's light is in
+  proportion to its contrast, the panel's own curve of light against
+  current not read.
 - The serial input takes bytes one at a time: a byte that arrives before
   the firmware read the one before takes its place, where the chip keeps
   two. So does each of the ATmega2560's four.
@@ -3618,6 +4012,53 @@ A row not yet kept is the next round's work, before any new part model
     a capacitor above its rated voltage is `over rating`; and a board
     without a capacitor gives its report as before, but for the sentence
     of what is not modelled.
+101. (D207) A part of registers is read from a board's model and from a part
+    file, `i2c` and `spi` alike, and each wrong thing of it is an error at
+    its place: a register's number, a byte out of its range, a name or a
+    field given twice, fields that share a bit, a bit beyond 7, a setting's
+    table by a field it does not name or without an entry at a value the
+    field can take, an expression that names no field, a quantity the engine
+    does not know, its outputs on registers that overlap, a register of an
+    output that is written, `modes` beyond 0 to 3, `read` and `multiple` on
+    one bit, an address set by a pin the part does not name, and in a part
+    file a register, a field's quantity, or a top figure without its place.
+102. (D207) A chip played by a script writes and reads a part of registers
+    byte by byte: on I2C the pointer by the first byte, a read only
+    register that keeps nothing, `multiple` that holds or moves the pointer,
+    a part whose address its pin sets answering at the one of its level and
+    `floating` where no level reaches it; on SPI a transfer from the fall of
+    its select to its rise, the read bit and the multiple bit, a byte in a
+    mode the part does not take `wrong mode` and nothing of it taken, two
+    parts selected at once `conflict`, a byte sent lowest bit first turned
+    about, and a transfer faster than `hertz` `over rating`.
+103. (D207) An MPU-6050 by its part file, on the I2C bus of an ATmega328P
+    whose firmware the Arduino command line built with the core's own Wire
+    library: it reads `WHO_AM_I` 0x68, asleep its outputs are 0, and woken
+    with ±4 g and ±500 °/s and a filter of 44 Hz it reads a board tilted by
+    30° about its y axis as sin 30° and cos 30° times 8192 counts, within
+    the deviation its noise has at that bandwidth (four of them), and a turn
+    of 30 °/s about its z axis as 30 × 65.5 counts; its temperature reads
+    the air's 25 °C as (25 − 36.53) × 340 counts; a burst gives one reading
+    of all axes; and a request with an expression of `t` follows the tilt in
+    time, delayed by the filter as its data sheet says.
+104. (D207) An ADXL345 by its part file on the SPI bus, in mode 3 with its
+    select on a pin of the chip, read by a firmware built with the core's own
+    SPI library: `DEVID` reads 0xE5, in standby its outputs are 0, and in
+    measurement mode at full resolution it reads 1 g as 256 counts and a
+    board tilted by 30° as 128 and 222 counts, within its noise; in 10-bit
+    mode at ±8 g as 64 counts a g; and in mode 0 it is `wrong mode` and the
+    firmware reads no device.
+105. (D207) An SSD1306 on I2C and on SPI keeps the frame a firmware built
+    with the Arduino command line draws (a frame around the panel, a
+    checkerboard of 8 by 8, and text of a font of its own), in page mode
+    and in horizontal mode, and its picture at a moment the request asks is
+    that pattern pixel for pixel. With its bytes played: its three
+    addressing modes, a panel without its charge pump enabled stays dark and
+    says so, the COM pins' configuration of the other wiring interleaves its
+    rows, `A7h` inverts it, its contrast is the strength of a lit pixel, and
+    `RES` resets its settings and keeps its memory.
+106. (D207) The same request with a sensor chip and a display gives the same
+    report, byte for byte, and the same pictures, byte for byte.
 
 ## Verification
 
@@ -3967,6 +4408,17 @@ A row not yet kept is the next round's work, before any new part model
   ratings of a regulator, a bridge, a step driver, a diode, a light, and a
   MOSFET's heat held to their own figures, rewritten from their tests of
   D168, D187, and D191, each with a part that gives none.
+- D207: unit tests of the reader of a part of registers with each of its
+  errors, and of the two buses byte by byte with a chip played by a script
+  (`basehalfBoardRegisterParts.test.ts`, criteria 101 and 102); of the
+  SSD1306's commands, its addressing modes, its panel's rows, and its
+  pump, with the bytes played (`basehalfBoardDisplay.test.ts`); and tests
+  of the command with firmware the Arduino command line built from sketches
+  kept beside their HEX files with the core's own Wire and SPI
+  (`basehalfBoardSensorChipsRunning.test.ts`, criteria 103 to 106), with
+  the two part files written from their data sheets
+  (`basehalfBoardTestSensorChips.ts`). The tests of criteria 23 to 29 hold
+  with the report of the SPI's `mode`.
 
 ## Unresolved
 
@@ -4013,8 +4465,23 @@ A row not yet kept is the next round's work, before any new part model
   and what it draws from its input for what it gives. Not begun.
 - (D195) A timer's spike at its bottom comes within some cycles, since an
   edge of the run falls between two instructions of the chip.
-- (D195) Sensor chips on a bus, an I2C accelerometer or a time-of-flight
-  distance sensor, read through their registers.
+- (D207) A sensor chip whose part has a program of its own (a
+  time-of-flight distance sensor that is told to range, a barometer whose
+  firmware works its pressure out from trimming registers), a FIFO, an
+  interrupt line, a data-ready flag that a read clears, and a sensor's
+  self-test: each is a register map's behaviour that the form of a part of
+  registers does not say yet. Pressure is no quantity of the world's yet.
+- (D207) A part on SPI that writes in pairs of an address and a byte, as a
+  BMP280 does, and a part on I2C that wants a repeated start between its
+  register byte and its read and refuses a stop there.
+- (D207) A display other than the SSD1306 (its sibling the SH1106, whose
+  memory is 132 columns, a colour display), and a display's scroll.
+- (D207) What a board alone senses where nothing gives it a quantity, in
+  the board view or a request without `sense`: as one that falls (0 g), as
+  a chip does now and an analog accelerometer reads its `reads`, or as one
+  that lies on the desk (1 g up), which the board view's run of a board with
+  an accelerometer would show; it is one choice for analog sensors (D195)
+  and sensor chips alike.
 - What an agent builds firmware with on a machine that has no compiler for
   the chip. This specification gives it nothing; the agent skill names the
   compiler to look for, the Arduino command line with its names of a

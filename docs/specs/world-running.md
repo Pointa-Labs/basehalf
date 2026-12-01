@@ -28,7 +28,9 @@ bodies, as [world physics](world-physics.md) says, which takes the place of
 this specification's rules of a joint's ends and a drive's slip; and D196:
 an actuator's figures are its own, from its part file or its board, each
 said as the data sheet quantity it is, or the typical figures of its kind
-said as assumed, its ratings its own alone, and its mass)
+said as assumed, its ratings its own alone, and its mass; and D207: a sense
+sets a sensor chip on a bus, all three axes at once in the chip's own
+directions, and an object shows a board's display on its face)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
@@ -38,7 +40,8 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D192](../decisions.md#d192--a-boards-run-keeps-up-with-a-fast-wave-by-working-each-of-its-edges-out-exactly-and-follows-no-wave-by-its-share-of-time-new-2026-11-30),
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
 [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
-[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30)
+[D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
+[D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -758,6 +761,22 @@ A sense sets an input part of a board from the joints.
   sees it from then on.
 - A sense of two bodies that touch is not meant here
   ([non-goals](#non-goals)).
+- **A sensor chip on a bus** (D207). A sense of the bodies
+  ([world physics, "Senses"](world-physics.md#senses)) sets a sensor chip of
+  a board ([running a board, "A sensor chip"](board-running.md#a-sensor-chip))
+  as it sets an analog sensor: an `accelerometer` its `acceleration`, all
+  three axes at once, a `gyroscope` its `rotation`, a `distance` and a
+  `force` theirs. The chip's axes are the object's own at `at`, or the
+  object's directions that `axes` gives for the chip's `x`, `y`, and `z`, as
+  the chip is turned on its board:
+  `{ "part": "pcb.U2", "accelerometer": "case", "at": [0, 0, 5], "axes": [[0, 1, 0], [-1, 0, 0], [0, 0, 1]] }`.
+  The sense gives the quantity at each step of the physics; the rate, the
+  filter, the noise, and the delay of the readings are the chip's own, from
+  its part, so a sense of a chip with `every`, `delay`, `noise`, `bias`,
+  `output`, or `axis` is refused when the world is run, and `axes` of a
+  sensor that is no chip of three axes is too. `axes` that are not three
+  directions at right angles to each other, the third along the first
+  crossed with the second as a chip's `z` is, are an error of the file.
 - An error of the file, each at its place: a sense without one of the three,
   or with two; an expression that names no parameter or cannot be worked
   out; a `closed` without a comparison; a part sensed twice. A part whose
@@ -856,6 +875,46 @@ the object by the body's temperature (D189).
   its boards.
 - `check`, `picture`, and `export` read `heats` and leave them out; the
   report of a run says each body as it always does, in its board's `heat`.
+
+## Displays
+
+An object of the world may show a display of a board on one of its faces:
+the glass of a screen in its case. While a run lights the display's pixels,
+the world view draws them there (D207).
+
+```json
+"displays": [{ "object": "case", "part": "pcb.U5", "face": "shell.+z", "size": [21.74, 10.86] }]
+```
+
+- `object` names an object of the world; `part` a display of a board the
+  world holds, a part whose model is `ssd1306`, written as a drive's part
+  is; `face` a flat face of the object by its name
+  ([worlds, "Naming faces and choosing edges"](worlds.md#naming-faces-and-choosing-edges)).
+- The panel lies on the face, a tenth of a millimetre off it, centred on the
+  middle of the face's box in its plane. Its size is `size`, its width and
+  its height in millimetres, the active area its module's drawing gives
+  (21.74 by 10.86 for a panel of 0.96 inches, 128 by 64); without `size` it
+  is the largest rectangle of the panel's shape that the face's box holds.
+- Its top is toward `up`, a direction in the world as the file places the
+  object; without it toward the world's up, `z`, and toward `y` on a face
+  that looks up or down there. Its first column is at the left of one who
+  looks at the face from outside. The panel moves with the object.
+- An object shows one display at most, and one display may be shown by
+  several objects. An object may show a display, a light, and a body, and
+  be a control.
+- An error of the file, each at its place: an entry that is not an object;
+  an `object` that is no object of the world; a `part` that is not written
+  as an object, a dot, and a part, or whose object is none of the world's
+  boards; a `face` that is not a name of faces; an object that shows a
+  display twice; a `size` that is not two numbers above 0; an `up` that is
+  not three numbers, or that lies along nothing; a field it does not have.
+  A part that is no display is said when the world is run, since the world
+  file is read without its boards. A face the object does not have, or with
+  no flat piece, shows nothing: the world view draws no display there.
+- `check`, `picture`, and `export` read `displays` and leave them out; a
+  picture of the world draws no pixels of a display. The report of a run
+  says the display in its board's `displays`
+  ([running a board, "The command for agents"](board-running.md#the-command-for-agents)).
 
 ## Trails
 
@@ -1089,6 +1148,16 @@ the files and the firmware, and a person watches the machine and tries it.
   pointer shows a hand over a control, and a held control is drawn darker.
 - **Lights.** A light of a board in the world is drawn lit on its body, at
   the strength the board view gives it.
+- **Displays** (D207). A display that the world's `displays` shows is drawn
+  on its object's face as the run gives its pixels, a lit one in the
+  panel's white at the strength of its contrast and a dark one black, each
+  a square of its own while larger than a pixel of the view and blended
+  with its neighbours when smaller, and moves with the object's body. The
+  worker tells the window the pages of a
+  panel that changed, at most 30 times a second, and the view puts only
+  those into its picture of the panel. When the run stops the panel is
+  drawn no more and its face shows its own colour again, as a light goes
+  dark.
 - **Heat.** How hot each body of the boards is stands in the numbers of the
   run, with whether a heater of it is on, and an object that the world's
   `heats` names is drawn by its body's temperature (D189): a person sees
@@ -1283,7 +1352,8 @@ What a run in the view is, where the list above leaves it open (decided
   under the heading "Run": each body of a board with its temperature
   (`150.3 °C`, D189, below), each sense by its part with what it holds
   (`closed` or `open`, a wiper's place from 0 to 1, an encoder's cycles),
-  each joint without ends with its value, and each DC motor's speed
+  a sensor chip of three axes by each of its axes in its own directions
+  (`pcb.U2.x`, `-0.375 g`, D207), each joint without ends with its value, and each DC motor's speed
   (`192.7 rpm`), in that order and each in the order of the file. They are
   the rows of one list that the worker tells as each row changes, to the
   figures it shows: what a run says that has no other place in the view is a
@@ -1491,6 +1561,14 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   "pictures": [{ "at": 0, "out": "frames/start.png", "view": "front" },
                { "at": 2.5, "out": "frames/pushed.png", "view": "front", "objects": ["belt", "part", "pusher"] }]
   ```
+
+  An entry with `part`, a display of a board of the world written as a
+  drive's part is (`"pcb.U5"`), is a picture of that display's panel at its
+  moment, as a board's run writes one
+  ([running a board, "The command for agents"](board-running.md#the-command-for-agents)),
+  and takes no `view`, `size`, `objects`, or `hide` (D207):
+  `{ "at": 2, "part": "pcb.U5", "out": "frames/screen.png" }`. A part that is
+  no display of the world's boards is refused before the run.
 
 - The command reads each board file from the folder of the world file, its
   firmware and netlists from the board file's folder, and the files they
@@ -2267,6 +2345,16 @@ after its key and START were pressed with the pointer:
     expression of numbers; a driver of two bridges drives two motors; a
     world's `accelerometer`, `gyroscope`, and `distance` set analog sensors of
     a board, one sense to each output.
+46. (D207) A world whose case a servo of its board tilts holds an MPU-6050
+    and an SSD1306 on that board, its firmware built with the Arduino command
+    line: the world's `accelerometer` of the case sets the chip's three axes
+    in the chip's own directions (`axes`), the firmware reads the tilt the
+    servo gave the case from them, within a degree, and writes it on the
+    display, whose picture at the end shows the text; a sense of the chip
+    with `noise` is refused in words; the same request gives the same report.
+47. (D207) `displays` is read and checked at its places, and `check`,
+    `picture`, and `export` leave it out; in a real window the display is
+    drawn on its face of the case as the case tilts, and is gone at Stop.
 
 ## Verification
 
@@ -2367,6 +2455,13 @@ after its key and START were pressed with the pointer:
 - Node tests of pictures of a run (`basehalfWorldRunPictures.test.ts`), of
   the bodies' samples, of the sensors and the bridges of two channels, and
   of `set` (criteria 44 and 45, D195).
+- D207: a test of the command with a world whose servo tilts a case that
+  holds an MPU-6050 and an SSD1306, its firmware built by the Arduino
+  command line with the core's own Wire library and kept beside its source
+  (`basehalfWorldSensorChipRunning.test.ts`, criterion 46); unit tests of
+  the reader of `displays` (criterion 47); a unit test of where the view puts
+  a display on a face (`basehalfWorldDisplayPlace.test.ts`); and a check in a
+  real window (criterion 47).
 
 ## Unresolved
 
@@ -2414,3 +2509,6 @@ after its key and START were pressed with the pointer:
   between an answer and the next line, and with a bound of time counted
   from what the board last sent rather than from the line, as some hosts
   count it (D190).
+- (D207) A world's picture draws no pixels of a display: a picture of the
+  display is its own (`part` in `pictures`). A display on a face that is no
+  plane, a curved glass, is not drawn.

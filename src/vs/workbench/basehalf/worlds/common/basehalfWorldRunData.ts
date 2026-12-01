@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import type { IBaseHalfBoardRunDisplayData } from '../../../../platform/basehalfBoards/common/basehalfBoardDisplay.js';
 import type { BaseHalfBoardChipKind } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import type { IBaseHalfBoardStreamNow } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
@@ -168,6 +169,8 @@ export interface IBaseHalfWorldRunFrameData {
 	readonly trails: Readonly<Record<string, IBaseHalfWorldRunTrailData>>;
 	/** The lines sent a line at a time whose sending changed, each as it stands now: none where nothing changed (D190). */
 	readonly streams?: readonly IBaseHalfWorldRunStreamData[];
+	/** The displays whose panel changed, by the board's object and then the part, each with the pages that changed (D207). */
+	readonly displays?: Readonly<Record<string, Readonly<Record<string, IBaseHalfBoardRunDisplayData>>>>;
 	/**
 	 * Where each moving object is, as the run's physics has it, where some
 	 * moved since the window was last told (D193): twelve numbers each, the

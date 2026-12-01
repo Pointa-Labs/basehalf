@@ -12373,3 +12373,135 @@ and the smoke suites `worlds` (16 steps) and `boards` (12).
 - the threshold of `RESET` and the inputs' levels as a Schmitt trigger's are the ATmega328P's, as BaseHalf's authors know
   its data sheet, not read again in this round; the reset pull-up of 30 to 60 kΩ is no element of the solve, and a chip
   held in reset draws nothing.
+
+## D207 — A sensor chip on a bus is a part file of its register map that reads the world, SPI is a bus of its own, and an SSD1306 shows its pixels (NEW, 2026-12-01)
+
+**Decision.**
+- **A part of registers, on I2C or on SPI.** The model `i2c` of D165 and a new `spi` are one part of registers: its
+  `registers` by their numbers, each a byte or an object of its data sheet's register map (`name`, `holds` after a reset,
+  `only: "read"`, `fields` by their bits, and in a part file `from`). On I2C its `address` is seven bits, or set by a pin
+  (`{ "pin": "AD0", "low": "0x68", "high": "0x69" }`), with `multiple` where its register byte has a bit that moves the
+  pointer; on SPI its `select` pin (`CS`), the `modes` it takes, the `read` bit and the `multiple` bit of its first byte.
+  On both, `hertz` (the fastest clock it takes, a rating), `ready` (its start-up time), `resets` (a field that resets
+  every register), and `amps`. A part file may hold it (D196), with the place of each register, field, and quantity.
+- **A sensor chip** is such a part with `senses`: each quantity (`acceleration`, `rotation`, `temperature`, `distance`,
+  `force`) with the registers of its outputs, their form (`bytes`, `order`, `signed`, `bits`, `left`), and its settings,
+  each a number, an expression of its fields, or a table by its fields: `scale`, `zero`, `range`, `rate`, `bandwidth`,
+  `delay`, `noise` (a density, so that its deviation follows the bandwidth its configuration chose), `bias`, and `on`.
+  It reads at its rate while it is on, through a first-order low-pass at its bandwidth with the rest of its delay before
+  it, with a seeded normal noise, held to its range, scaled, rounded, held to its bits, and written in its form; a
+  transfer reads the readings as they were when it began, as a burst does. Its quantities are a world's senses
+  (`accelerometer` and `gyroscope` set three axes at once, in the chip's directions on its object, `axes`), and on a
+  board alone the request's `sense`, a number or an expression of `t` for each; its temperature is its board's body's
+  or the air's.
+- **SPI is a bus of its own.** A part on it is selected while its select pin's net is low; a transfer runs from the
+  select's fall to its rise; a byte in a mode it does not take is `wrong mode`, and it takes nothing of it; two parts
+  selected at once are `conflict`; a select or an address pin that no level reaches is `floating`; a clock beyond its
+  `hertz` is `over rating`. The chip tells the run the mode and the order of its bits, read from SPCR itself.
+- **An SSD1306 is built in**, as `"is": "ssd1306"` on I2C (`address` 60 or 61) or SPI (`CS`, `DC`), with `RES`, `rows`
+  64 or 32, and `pump`: it keeps its frame from its commands and data as its data sheet says (its addressing modes, its
+  column and page, contrast, on and off, inverse, all on, the segment remap, the start line, the multiplex ratio, the
+  scan direction, the offset, the COM pins' configuration against its panel's wiring, and the charge pump), and its
+  panel lights a pixel at the strength of its contrast while it is on and its panel has its voltage.
+- **Its pixels are seen**: in the board view in the place of its part, in the schematic in the box of its symbol, on a
+  world object's face by the world's `displays` (`object`, `part`, `face`, and `size` and `up` where wanted), each
+  updated at most 30 times a second by the pages that changed, and in a picture of the command,
+  `"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]`, also for a board of a world (`"part": "pcb.U5"`).
+
+[Running a board, "The buses"](specs/board-running.md#the-buses) is the specification, with "A part of registers",
+"A sensor chip", and "A display"; [running a world, "Senses" and "Displays"](specs/world-running.md#displays) for the
+world's side.
+
+**Why.** The owner chose breadth on 2026-12-01: "可以做广度". Most prototypes people build now read their sensors and
+draw on their screens over I2C and SPI, and a run knew those buses only as bytes to a part of plain registers (D165):
+no sensor's register followed the world, no part answered on SPI, and nothing showed a screen. The rule of D196 decides
+the shape: a specific sensor is data, the register map its data sheet prints, with each figure's page; what a sensor
+reads comes from physical law, the world's quantity through its own scale, range, noise, rate, and filter as its
+configuration registers set them; and a display's controller is behaviour, not data, so it is built in as the
+microcontrollers are. A register map is how data sheets describe these chips, and it is how firmware sees them: the
+part file is the register map an agent copies from the data sheet, and the firmware's mistakes (a sensor left asleep,
+the wrong full scale, the wrong SPI mode, a burst read torn by single reads, a display whose charge pump was never
+turned on) happen in the run as on the desk.
+
+**Considered.**
+- A model for each sensor by its maker's number, as libraries of simulators have: D196 forbids a library of named
+  parts, and every such model is code to keep right; a register map is data any agent writes from its data sheet.
+- A filter as the data sheet's delay alone, or as its bandwidth alone: the MPU-6050 gives both for each setting and
+  neither the filter, so the low-pass at the bandwidth carries the attenuation and the delay before it the rest of the
+  stated delay; where the stated delay is less than the low-pass's own, the low-pass's is kept, and the limit is said.
+- The noise as a deviation of each reading: a deviation holds at one bandwidth; a density follows the configuration
+  that chose the bandwidth, as the MPU-6050's 0.005 °/s for a root hertz gives its 0.05 °/s at 100 Hz.
+- A byte in the wrong SPI mode taken shifted by a bit: what a part samples on the other edge depends on its timing,
+  which the run does not have; the run says so and takes nothing.
+- The SSD1306 as a part of registers whose writes the report lists, as D165 had it: the frame is what a person sees, and
+  its commands decide it; only a model of the controller gives the pixels.
+
+**Data sheets.** Read on 2026-12-01 with the fetch and PDF tools, each figure with its page in the part files of the
+tests: InvenSense's MPU-6000/MPU-6050 Product Specification revision 3.1 and Register Map revision 4.0; Analog Devices'
+ADXL345 data sheet Rev. G; Solomon Systech's SSD1306 Rev 1.1 and its application note of the charge pump, Rev 0.4. The
+MPU-6050's `DLPF_CFG` 7 is reserved in its table (RM p. 13) and is written as its 0; the ADXL345's noise of 0.75 and
+1.1 counts at 100 readings a second (p. 3) is a density of 414 and 608 µg for a root hertz over its bandwidth of 50 Hz.
+
+**Found**, in the real window on port 9349 with a fixture whose case a servo tilts, and in the tests:
+- A sense of a sensor chip showed `0 g` among the numbers of the run: a chip holds three axes, which the numbers now show
+  each by its axis (`pcb.U2.x -0.865 g`).
+- The schematic drew a display's pixels over its symbol's name, value, and pins' names: its box now keeps room for the
+  panel, six steps wide under its title (schematic criterion 15).
+- A panel drawn smaller than the screen's pixels lost the lines one pixel wide that firmware draws as a frame: a pixel of a
+  panel is a square of its own while it is larger than a pixel of the view, and blended when smaller, in the board view,
+  the schematic, and the world's face.
+- A world's touch of a button was refused as a part of registers that senses nothing: the check is of parts of
+  registers alone (the boards' node test of a world played by a script found it).
+- The reader of a register map took the parser of JSON into the engine's own sources, whose stricter check refused it:
+  the reader is apart, `basehalfBoardRegisterMapReader.ts`.
+- A chip's distance that nothing gives is now nothing in front of it, 4 m within its range, as an analog distance
+  sensor reads its far end; an accelerometer of a board alone reads 0 g, as one that falls, which the board view shows as
+  a tilt of noise: an open question (running a board, "Unresolved").
+
+**Measured**, on 2026-12-01 in Node 24, with firmware the Arduino command line 1.5.1 built (arduino:avr 1.8.8, the
+core's Wire and SPI): the MPU-6050 at ±4 g, ±500 °/s, and 44 Hz, given a tilt of 30° and a turn of 30 °/s, read
+`ax` 4069 to 4124 (4096 meant, its noise 21.7 counts), `az` 7067 to 7125 (7094), `gz` 1964 to 1969 (1965), and the air's
+25 °C as -3920; given a tilt that turns at 100 °/s, it read late by 3.7 ms on average against the time the firmware
+said, its filter's 4.9 ms less the 0.8 ms or so between that time and the burst. The ADXL345 in mode 3 read `DEVID`
+0xE5, 0 in standby, 127, 0, 222 at full resolution (128, 0, 221.7), and 32, 0, 56 at 10 bits of 8 g (32, 0, 55.4); in
+mode 0 nothing, and `wrong mode`. The SSD1306 drew 1855 pixels from 22 commands and 1072 bytes of data, the same frame on
+I2C and on SPI, its picture byte for byte the frame worked out from the sketch. The world: a servo tilted the case 0 to
+59.69° about x, the chip turned a quarter on its board; the world gave it -0.8636, 0, 0.5049 g in its own directions
+at the end, its firmware read 60 and wrote it on the display; without `axes` it read 0 throughout. While the case moves
+the firmware's readings are 0 to 3.5° behind the joint, 1.6° on average: the servo moves the case a step every 20 ms and
+rings, and the chip reads that acceleration, up to 0.05 g, too; the world's acceleration at the chip follows the case's
+turn within 0.07° on average. A run of 4.5 s of the world takes 1.8 s.
+
+**Tests.** `basehalfBoardRegisterParts.test.ts`, nine: the part files of the MPU-6050 and the ADXL345
+(`basehalfBoardTestSensorChips.ts`) read with each register, field, and quantity and its place; each wrong thing of a
+part of registers at its place (criterion 101); I2C and SPI byte by byte with a chip played by a script (102); the
+MPU-6050's readings through its scale, range, filter, and noise, a step through its filter, and its reset (103); a
+distance nothing gives; `sense` refused in words. `basehalfBoardDisplay.test.ts`, nine: the SSD1306's addressing modes,
+its panel as modules mount it, its COM pins, offset, start line, and multiplex ratio, inverse, all on, and contrast, its
+charge pump, a panel of 32 rows and its reset, and its two buses. `basehalfBoardSensorChipsRunning.test.ts`, six, with
+the firmware of `basehalfBoardSensorChipsFirmware.ts` (criteria 103 to 106), and `basehalfWorldSensorChipRunning.test.ts`,
+three, with that of `basehalfWorldSensorChipFirmware.ts` (criterion 46), each HEX file beside its sketch. The readers of
+`displays` and of `axes` (`basehalfWorldRunFile.test.ts`, criterion 47); where a panel lies on a face
+(`basehalfWorldDisplayPlace.test.ts`); the room of a display in its symbol and its pixels drawn there
+(`basehalfBoardSchematicSymbols.test.ts`, `basehalfBoardSchematicDrawing.test.ts`, schematic criterion 15); a display in
+the board view's drawing (`basehalfBoardDrawing.test.ts`); the skill's new lines. Rewritten, for what this round changed:
+the report's SPI `mode`, the words of an I2C address, of a register's byte, and of `registers`, and the fields of `i2c`
+(`basehalfBoardBus.test.ts`, `basehalfBoardBusRunning.test.ts`, `basehalfBoardMegaRunning.test.ts`); the list of models
+(`basehalfBoardRunning.test.ts`); the top fields of a world with `displays` (`basehalfWorldReader.test.ts`); the fields
+of a picture with `part` (`basehalfWorldRunPictures.test.ts`); the skill's display on I2C and its table
+(`basehalfAgentSkill.test.ts`). With them the boards' node tests pass, 500 of 500; the worlds', 241 of 241; the
+workbench's, 1661, and 2633 in Electron; the board steps, 3 of 3; and the smoke suites `worlds` (16 steps) and
+`boards` (12). In the real window on port 9349, with the fixture of `.build/d207/ws`: the tilt world running,
+the case at 33° and at 60° with TILT and the degrees on its face and the chip's three axes among the numbers, and at
+Stop the face its own colour again; the board view and the schematic of the tilt's board and of the pattern's board
+running, the frame, the checkerboard, and BASEHALF in the module's place and in its symbol's room.
+
+**Not done here:**
+- a register map's own behaviour beyond its registers: a program in the chip, a FIFO, an interrupt line, a flag a read
+  clears, a self-test; pressure as a quantity of the world; parts that write in pairs of an address and a byte;
+- displays other than the SSD1306 and a scroll that moves; a read of the SSD1306's status, which its serial modes do not
+  give;
+- what a board alone senses where nothing gives it a quantity (falling, or lying on the desk), one choice for analog
+  sensors and chips together;
+- the world's gravity is 9810 mm/s² and an accelerometer's g 9806.65, so one at rest reads 1.00034 g: older than this
+  round, and left as it is.

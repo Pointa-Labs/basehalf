@@ -281,7 +281,7 @@ suite('BaseHalf boards: a board runs an ATmega2560 (D183)', function () {
 		const spi = await run({ run: 'sensor.board.json', for: 0.1, firmware: 'spi-analog.hex', analog: { 'U1.PF0': 1.65 } });
 		assert.deepStrictEqual([spi.exitCode, spi.report.findings, spi.report.serial, spi.report.spi, spi.report.analog], [0, [],
 			[{ pin: 'U1.PE1', baud: 9615, text: '0337\n' }],
-			{ mosi: 'U1.PB2', miso: 'U1.PB3', sck: 'U1.PB1', hertz: 1000000, count: 3, bytes: [{ at: 0.000002, out: 0x9f, in: 0 }, { at: 0.000011, out: 0xa5, in: 0 }, { at: 0.000019, out: 0, in: 0 }] },
+			{ mosi: 'U1.PB2', miso: 'U1.PB3', sck: 'U1.PB1', hertz: 1000000, mode: 0, count: 3, bytes: [{ at: 0.000002, out: 0x9f, in: 0 }, { at: 0.000011, out: 0xa5, in: 0 }, { at: 0.000019, out: 0, in: 0 }] },
 			{ 'U1.PF0': { volts: 1.65, against: 5, times: 1, reads: 337 } }]);
 	});
 

@@ -47,7 +47,10 @@ import {
 	BASEHALF_SCHEMATIC_LINE,
 	IBaseHalfBoardSchematicBoxPin,
 	mirrorBaseHalfBoardSchematicShape,
-	SENSOR_MARK
+	SENSOR_MARK,
+	DISPLAY_PANEL,
+	BASEHALF_SCHEMATIC_DISPLAY_COLUMNS,
+	baseHalfBoardSchematicDisplayRows
 } from './basehalfBoardSchematicSymbols.js';
 
 /**
@@ -158,7 +161,8 @@ function moveSymbol(symbol: IBaseHalfBoardSchematicSymbol, dx: number, dy: numbe
 		pins: symbol.pins.map(pin => ({ ...pin, at: move(pin.at), base: move(pin.base) })),
 		...(symbol.light ? { light: { ...symbol.light, polygon: symbol.light.polygon.map(move), at: move(symbol.light.at) } } : {}),
 		...(symbol.motor ? { motor: { ...symbol.motor, at: move(symbol.motor.at), text: move(symbol.motor.text) } } : {}),
-		...(symbol.contact ? { contact: { ...symbol.contact, open: symbol.contact.open.map(shape => moveShape(shape, dx, dy)), closed: symbol.contact.closed.map(shape => moveShape(shape, dx, dy)) } } : {})
+		...(symbol.contact ? { contact: { ...symbol.contact, open: symbol.contact.open.map(shape => moveShape(shape, dx, dy)), closed: symbol.contact.closed.map(shape => moveShape(shape, dx, dy)) } } : {}),
+		...(symbol.panel ? { panel: moveBox(symbol.panel, dx, dy) } : {})
 	};
 }
 
@@ -174,7 +178,9 @@ function mirrorSymbol(symbol: IBaseHalfBoardSchematicSymbol): IBaseHalfBoardSche
 		...(symbol.light ? { light: { ...symbol.light, polygon: symbol.light.polygon.map(flip), at: flip(symbol.light.at) } } : {}),
 		// A motor's speed is written on its line, which reads from the left on either side of the motor.
 		...(symbol.motor ? { motor: { ...symbol.motor, at: flip(symbol.motor.at), text: flip(symbol.motor.text), align: symbol.motor.align === 'left' ? 'right' as const : symbol.motor.align === 'right' ? 'left' as const : 'center' as const } } : {}),
-		...(symbol.contact ? { contact: { ...symbol.contact, open: symbol.contact.open.map(mirrorBaseHalfBoardSchematicShape), closed: symbol.contact.closed.map(mirrorBaseHalfBoardSchematicShape) } } : {})
+		...(symbol.contact ? { contact: { ...symbol.contact, open: symbol.contact.open.map(mirrorBaseHalfBoardSchematicShape), closed: symbol.contact.closed.map(mirrorBaseHalfBoardSchematicShape) } } : {}),
+		// A display's room moves with its box; its pixels are drawn reading from the left on either side.
+		...(symbol.panel ? { panel: flipBox(symbol.panel) } : {})
 	};
 }
 
@@ -749,8 +755,11 @@ class HeadLayout {
 		const left = rows(sides.left, firstRow), right = rows(sides.right, firstRow);
 		// Room under the last rows for the names of the pins at the bottom.
 		const bottomBand = sides.bottom.length > 0 ? 0.6 + normal.height + 0.3 : 0.5;
-		// A sensor keeps room under its title for the mark of what it senses (D195).
-		const height = Math.max(2, Math.ceil(Math.max(left.end, right.end) + bottomBand), firstRow + 1, part.is === 'sensor' ? Math.ceil(titleBottom + SENSOR_MARK + bottomBand) : 0);
+		// A sensor keeps room under its title for the mark of what it senses (D195), and a display for its panel (D207).
+		const panelRows = baseHalfBoardSchematicDisplayRows(part);
+		const panelHeight = panelRows !== undefined ? DISPLAY_PANEL * panelRows / BASEHALF_SCHEMATIC_DISPLAY_COLUMNS : 0;
+		const height = Math.max(2, Math.ceil(Math.max(left.end, right.end) + bottomBand), firstRow + 1, part.is === 'sensor' ? Math.ceil(titleBottom + SENSOR_MARK + bottomBand) : 0,
+			panelRows !== undefined ? Math.ceil(titleBottom + panelHeight + 0.4 + bottomBand) : 0);
 		// The width: the names of both sides with room between, the title, and the pins on top and at the bottom.
 		const nameWidth = (pins: readonly ISidePin[]) => Math.max(0, ...pins.map(each => baseHalfBoardSchematicTextWidth(each.pin.name, 'normal')));
 		const titleWidth = Math.max(0, ...titleLines.map(value => baseHalfBoardSchematicTextWidth(value, 'normal')));
@@ -761,7 +770,8 @@ class HeadLayout {
 		const sidesWidth = part.is === 'connector' ? nameWidth(sides.left) + nameWidth(sides.right) + 1.2
 			: part.is === 'stepper motor' ? nameWidth(sides.left) + nameWidth(sides.right) + 4.4
 				: part.is === 'sensor' ? nameWidth(sides.left) + nameWidth(sides.right) + 2.6 + SENSOR_MARK
-					: nameWidth(sides.left) + nameWidth(sides.right) + 2;
+					: panelRows !== undefined ? nameWidth(sides.left) + nameWidth(sides.right) + 2.4 + DISPLAY_PANEL
+						: nameWidth(sides.left) + nameWidth(sides.right) + 2;
 		const width = Math.max(2, Math.ceil(Math.max(sidesWidth, titleWidth + 1.2, sum(topWidths) + 0.6, sum(bottomWidths) + 0.6)));
 		// The pins on top and at the bottom, spread evenly over the width.
 		const spread = (widths: readonly number[]) => {

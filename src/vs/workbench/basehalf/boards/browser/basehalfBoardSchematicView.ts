@@ -464,7 +464,7 @@ export class BaseHalfBoardSchematicView extends Disposable implements IBaseHalfC
 			...(session.selection ? { selection: session.selection } : {}),
 			marks,
 			...(ring ? { ring } : {}),
-			...(running ? { run: { nets: session.nets, parts: session.parts, lights: session.lights, ...(session.pressed !== undefined ? { pressed: session.pressed } : {}) } } : {})
+			...(running ? { run: { nets: session.nets, parts: session.parts, lights: session.lights, displays: session.displays, ...(session.pressed !== undefined ? { pressed: session.pressed } : {}) } } : {})
 		});
 		this.painter.draw(this.drawn, look);
 		const round = (value: number) => Math.round(value * 1e4) / 1e4;

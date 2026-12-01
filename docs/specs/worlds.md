@@ -203,14 +203,16 @@ it means to change.
   before the move; a turn is counter to the clock for an eye at the axis's
   own end that looks back to the origin, so a turn of 90 about `x` takes
   `y` to `z`).
-- `drives`, `senses`, `controls`, `lights`, and `heats` are the run of the
-  boards a world holds: which motor, stepper, or servo moves which joint,
+- `drives`, `senses`, `controls`, `lights`, `heats`, and `displays` are the
+  run of the boards a world holds: which motor, stepper, or servo moves which joint,
   which switch, potentiometer, or encoder the joints set, which object is a
   button that presses a board's button or a key that turns it over at each
   press (D187), which object is a lamp that a
-  board's light lights ([running a world](world-running.md#drives)), and
+  board's light lights ([running a world](world-running.md#drives)),
   which object shows how hot a body of a board is
-  ([running a world](world-running.md#heats), D189). `trails` say which
+  ([running a world](world-running.md#heats), D189), and which face of an
+  object shows a board's display
+  ([running a world](world-running.md#displays), D207). `trails` say which
   point of which object leaves a trail while the world runs, while what,
   on which object, by which name, and in which colour the view draws it
   ([running a world](world-running.md#trails), D185, D190). `check`, `picture`,

@@ -300,6 +300,8 @@ export interface IBaseHalfWorld {
 	readonly lights?: readonly IBaseHalfWorldLight[];
 	/** The objects that show how hot a body of a board is while the world runs (docs/specs/world-running.md, "Heats", D189). Nothing while the file has none. */
 	readonly heats?: readonly IBaseHalfWorldHeat[];
+	/** The faces of objects that show a display of a board while the world runs (docs/specs/world-running.md, "Displays", D207). Nothing while the file has none. */
+	readonly displays?: readonly IBaseHalfWorldDisplay[];
 	/**
 	 * The file's own parameters that are written as expressions, by name, in
 	 * the order of the file, each as its text: those a run works out again
@@ -434,6 +436,10 @@ export interface IBaseHalfWorldBodySense extends IBaseHalfWorldRunEntry, IBaseHa
 	readonly axis: BaseHalfWorldVec3;
 	/** Of a sensor of several outputs, the output it sets, by its pin's name (D195). */
 	readonly output?: string;
+	/** Of a sensor chip of three axes, the object's directions of the chip's x, y, and z, where the file gives them (D207). */
+	readonly axes?: readonly [BaseHalfWorldVec3, BaseHalfWorldVec3, BaseHalfWorldVec3];
+	/** Whether the file gave `axis` or `toward`, which a sensor chip refuses (D207). */
+	readonly axisGiven?: boolean;
 }
 
 export type IBaseHalfWorldSense = IBaseHalfWorldExpressionSense | IBaseHalfWorldBodySense;
@@ -503,6 +509,20 @@ export interface IBaseHalfWorldBoardBody {
 }
 
 /** An object of the world that shows how hot a body of a board is (docs/specs/world-running.md, "Heats", D189): the world view draws it by the body's temperature. */
+/**
+ * A face of an object that shows a display of a board while the world runs
+ * (docs/specs/world-running.md, "Displays", D207): the object, the display by
+ * its board and its part, the face by its name, and where given the size of
+ * the panel's lit area in millimetres and the direction of its top.
+ */
+export interface IBaseHalfWorldDisplay extends IBaseHalfWorldRunEntry {
+	readonly object: string;
+	readonly part: IBaseHalfWorldBoardPart;
+	readonly face: string;
+	readonly size?: BaseHalfWorldVec2;
+	readonly up?: BaseHalfWorldVec3;
+}
+
 export interface IBaseHalfWorldHeat extends IBaseHalfWorldRunEntry {
 	readonly object: string;
 	readonly body: IBaseHalfWorldBoardBody;
