@@ -87,6 +87,13 @@ export type BaseHalfBoardModel =
 	/** A part on the I2C bus, as its address and a map of registers: a sensor, a memory, a display. `registers` gives what the file says each holds at the start. */
 	| { readonly is: 'i2c'; readonly address: number; readonly registers: ReadonlyMap<number, number>; readonly amps?: number }
 	/**
+	 * A flash on an RP2040's QSPI pins, which holds what the chip runs
+	 * (docs/specs/board-running.md, "Its flash", D208): its `bytes`, a power
+	 * of two, and the current it draws from its supply, `amps`, where the
+	 * file gives it.
+	 */
+	| { readonly is: 'flash'; readonly bytes: number; readonly amps?: number }
+	/**
 	 * The actuators and the parts a world senses (docs/specs/world-running.md,
 	 * "Actuators on a board"), each with the figures the file gives it; the
 	 * others are those of basehalfBoardActuators.ts. A DC motor between pads 1
@@ -167,8 +174,62 @@ export interface IBaseHalfBoardBody {
 }
 
 /** The microcontrollers that are run. */
-export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85', 'atmega2560'] as const;
+export const BASEHALF_BOARD_CHIPS = ['atmega328p', 'attiny85', 'atmega2560', 'rp2040'] as const;
 export type BaseHalfBoardChipKind = typeof BASEHALF_BOARD_CHIPS[number];
+
+/**
+ * The supply pins of a chip, by its own names (D208): the one its pins drive
+ * from and read against, which is its `VCC` wherever a rule says a chip's
+ * `VCC`; the others it needs to run; and its reset pin. An AVR chip has its
+ * `VCC` and its `RESET`; an RP2040 its `IOVDD`, its core's `DVDD`, and its
+ * regulator's `VREG_VIN`, which also feeds its power-on reset (R section
+ * 2.9.3), and its `RUN`.
+ */
+export interface IBaseHalfBoardChipSupply {
+	readonly vcc: string;
+	readonly needs: readonly string[];
+	readonly reset: string;
+}
+
+const AVR_SUPPLY: IBaseHalfBoardChipSupply = { vcc: 'VCC', needs: [], reset: 'RESET' };
+
+export const BASEHALF_BOARD_CHIP_SUPPLY: Readonly<Record<BaseHalfBoardChipKind, IBaseHalfBoardChipSupply>> = {
+	atmega328p: AVR_SUPPLY,
+	attiny85: AVR_SUPPLY,
+	atmega2560: AVR_SUPPLY,
+	rp2040: { vcc: 'IOVDD', needs: ['DVDD', 'VREG_VIN'], reset: 'RUN' }
+};
+
+/** A part's supply pins that a run holds to their levels: a chip's by its kind, and every other part's `VCC`. */
+export function baseHalfBoardSupplyPins(part: IBaseHalfBoardCircuitPart): readonly string[] {
+	if (part.model.is === 'chip') {
+		const supply = BASEHALF_BOARD_CHIP_SUPPLY[part.model.chip];
+		return [supply.vcc, ...supply.needs];
+	}
+	return ['VCC'];
+}
+
+/** The pin a part's pins drive from: a chip's by its kind, and every other part's `VCC`. */
+export function baseHalfBoardVccPin(part: IBaseHalfBoardCircuitPart): string {
+	return part.model.is === 'chip' ? BASEHALF_BOARD_CHIP_SUPPLY[part.model.chip].vcc : 'VCC';
+}
+
+/**
+ * The name of an RP2040's core regulator, a part of the run of its own
+ * (docs/specs/board-running.md, "Its supplies", D208): the chip's name and
+ * `/VREG`.
+ */
+export function baseHalfBoardCoreRegulator(chip: string): string {
+	return `${chip}/VREG`;
+}
+
+/** The most a flash holds that an RP2040 reads in place: its window of 16 MB (R section 2.6.3). */
+export const BASEHALF_BOARD_FLASH_MOST = 16 * 1024 * 1024;
+
+/** An RP2040's QSPI pins with the pins of its flash on the same nets (docs/specs/board-running.md, "Its flash"). */
+export const BASEHALF_BOARD_FLASH_LINES: readonly (readonly [string, string])[] = [
+	['QSPI_CSn', 'CS'], ['QSPI_SCLK', 'CLK'], ['QSPI_SD0', 'IO0'], ['QSPI_SD1', 'IO1'], ['QSPI_SD2', 'IO2'], ['QSPI_SD3', 'IO3']
+];
 
 /** The two pins of a serial port: the one it sends on and the one its receiver reads. */
 export interface IBaseHalfBoardSerialPins {
@@ -201,6 +262,14 @@ export const BASEHALF_BOARD_CHIP_PINS: Readonly<Record<BaseHalfBoardChipKind, IB
 		i2c: { sda: 'PD1', scl: 'PD0' }, spi: { mosi: 'PB2', miso: 'PB3', sck: 'PB1' },
 		serial: [{ out: 'PE1', in: 'PE0' }, { out: 'PD3', in: 'PD2' }, { out: 'PH1', in: 'PH0' }, { out: 'PJ1', in: 'PJ0' }],
 		analog: ['PF0', 'PF1', 'PF2', 'PF3', 'PF4', 'PF5', 'PF6', 'PF7', 'PK0', 'PK1', 'PK2', 'PK3', 'PK4', 'PK5', 'PK6', 'PK7']
+	},
+	// By R Table 2 (docs/specs/board-running.md, "The RP2040", D208), at the pins the Arduino core for the RP2040 gives its
+	// generic board: I2C0 for Wire, SPI0 for SPI, UART0 for Serial1 and UART1 for Serial2, and its USB's CDC port for Serial,
+	// both ways at USB_DP; its ADC's channels 0 to 3.
+	rp2040: {
+		i2c: { sda: 'GPIO4', scl: 'GPIO5' }, spi: { mosi: 'GPIO19', miso: 'GPIO16', sck: 'GPIO18' },
+		serial: [{ out: 'GPIO0', in: 'GPIO1' }, { out: 'GPIO8', in: 'GPIO9' }, { out: 'USB_DP', in: 'USB_DP' }],
+		analog: ['GPIO26', 'GPIO27', 'GPIO28', 'GPIO29']
 	}
 };
 
@@ -211,6 +280,7 @@ export const BASEHALF_BOARD_I2C_ADDRESS_MOST = 0x77;
 /** The pins a model needs its part to have, by the names the model knows them by. A supply needs those it names, and a chip its supply pins. */
 export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardModel['is'], 'supply' | 'chip' | 'logic'>, readonly string[]>> = {
 	i2c: ['SDA', 'SCL', 'VCC', 'GND'],
+	flash: ['CS', 'CLK', 'IO0', 'IO1', 'IO2', 'IO3', 'VCC', 'GND'],
 	clock: ['OUT', 'VCC', 'GND'],
 	reset: ['OUT', 'VCC', 'GND'],
 	regulator: ['VIN', 'GND', 'VOUT'],
@@ -279,7 +349,22 @@ export interface IBaseHalfBoardCircuitPart {
 	readonly model: BaseHalfBoardModel;
 	/** The node of each pin, by the pin's name: the name of its net, or a node of its own for a pin in no net. */
 	readonly nodes: ReadonlyMap<string, string>;
+	/**
+	 * The part this one is inside of, which the board names in its place: an
+	 * RP2040's core regulator is its chip's (D208), and its figures are the
+	 * chip's data sheet's.
+	 */
+	readonly within?: string;
 }
+
+/**
+ * An RP2040's core regulator as the run takes it (docs/specs/board-running.md,
+ * "Its supplies", D208), by R Table 193: 1.1 V, the voltage it starts at, up
+ * to 100 mA, from an input of 1.63 to 3.63 V; R gives no dropout and no
+ * current of its own, so it drops what its least input allows, 0.53 V at any
+ * current, and draws none.
+ */
+export const BASEHALF_BOARD_CORE_REGULATOR = { is: 'regulator', volts: 1.1, amps: 0.1, dropout: 0.53, dropoutLeast: 0.53, quiescent: 0, inputVolts: 3.63 } as const;
 
 export interface IBaseHalfBoardCircuit {
 	readonly parts: readonly IBaseHalfBoardCircuitPart[];
@@ -351,13 +436,13 @@ export function baseHalfBoardLoneNode(part: string, pin: string): string {
 	return `~${part}.${pin}`;
 }
 
-/** What a pin of the microcontroller does at a moment. */
-export type BaseHalfBoardPinState = 'high' | 'low' | 'input' | 'pullup';
+/** What a pin of the microcontroller does at a moment: an RP2040's pin may hold its pull-down too (D208). */
+export type BaseHalfBoardPinState = 'high' | 'low' | 'input' | 'pullup' | 'pulldown';
 
 /** What a net is at: high, low, held by nothing, or held both ways weakly. */
 export type BaseHalfBoardLevel = 'high' | 'low' | 'none' | 'unknown';
 
-export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down' | 'too hot' | 'no answer';
+export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down' | 'too hot' | 'no answer' | 'no flash';
 
 /** What a solving of the circuit found wrong, without the time, which the run adds. */
 export interface IBaseHalfBoardCircuitFinding {
@@ -459,6 +544,8 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 	// What drives each node, what holds it weakly, and what joins it weakly to another.
 	const strong = new Map<string, IDrive[]>();
 	const pulled = new Map<string, boolean>();
+	// An RP2040's pin with its pull-down holds its net low weakly (D208).
+	const pulledDown = new Set<string>();
 	const through = new Map<string, string[]>();
 	// What a diode carries, one way for each level (D187): from a node, the node a high comes from, and the node a low comes from.
 	const highFrom = new Map<string, string[]>();
@@ -502,6 +589,8 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`);
 				} else if (state === 'pullup') {
 					pulled.set(nodeOf(part, pin), true);
+				} else if (state === 'pulldown') {
+					pulledDown.add(nodeOf(part, pin));
 				}
 			}
 		}
@@ -526,6 +615,9 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 			for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
 				if (pulled.get(next) && way !== false) {
 					high = true;
+				}
+				if (pulledDown.has(next) && way !== true) {
+					low = true;
 				}
 				const oneWay = way === true ? highFrom.get(next) : way === false ? lowFrom.get(next) : undefined;
 				for (const other of oneWay ? [...through.get(next) ?? [], ...oneWay] : through.get(next) ?? []) {

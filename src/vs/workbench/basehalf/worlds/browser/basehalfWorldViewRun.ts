@@ -14,7 +14,7 @@ import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../
 import { basename, dirname, isEqual, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { readBaseHalfBoardFirmware } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
+import { readBaseHalfBoardFirmwareNamed } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import { BASEHALF_BOARD_SERIAL_FILE_MOST, baseHalfBoardSerialLines, baseHalfBoardWideCharacter } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
@@ -61,8 +61,11 @@ import { IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight } from './basehalfWor
 
 /** How long the view waits for more changes of a firmware or a netlist before the run starts again with it. */
 const RUN_FILE_CHANGE_DELAY_MS = 100;
-/** A firmware file is text that a compiler wrote: a larger one is not read. */
-const FIRMWARE_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * A firmware file is what a compiler wrote: a larger one is not read. A UF2 file of an RP2040 takes two of its bytes for
+ * each of its flash's 16 MB at most (D208).
+ */
+const FIRMWARE_MAX_BYTES = 32 * 1024 * 1024;
 /** A netlist file is text that a synthesizer wrote: a larger one is not read. */
 const NETLIST_MAX_BYTES = 16 * 1024 * 1024;
 /** Whether a light is seen is asked again at most this often while the same lights are lit, in milliseconds: a pick for each light at every picture would cost a large world its frames. */
@@ -457,7 +460,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 					if (replaced()) {
 						return;
 					}
-					const program = readBaseHalfBoardFirmware(content.value.toString());
+					// Intel HEX, or for an RP2040 a UF2 file or a binary image, by its name (D208).
+					const program = readBaseHalfBoardFirmwareNamed(content.value.buffer, chip.firmware);
 					if (!program.bytes) {
 						refuse(localize('basehalf.world.run.firmwareWrong', "The firmware {0} of \"{1}.{2}\" {3}.", chip.firmware, board.object, chip.part, program.problem));
 						return;

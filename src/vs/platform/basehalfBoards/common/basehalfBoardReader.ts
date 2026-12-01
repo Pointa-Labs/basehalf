@@ -11,13 +11,19 @@ import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfW
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
-import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_BODY_FIELDS, BASEHALF_BOARD_HEAT_FIELDS, BASEHALF_BOARD_HEAT_MODELS, BASEHALF_BOARD_KELVIN } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
 import { BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
 import { BASEHALF_BOARD_SENSED_QUANTITIES, BASEHALF_BOARD_SENSOR_FIELDS, BASEHALF_BOARD_SENSOR_OUTPUT } from './basehalfBoardSensors.js';
 import { BASEHALF_BOARD_PART_FILE_KINDS, BASEHALF_BOARD_PART_FILE_SUFFIX, BASEHALF_BOARD_PART_FILE_VERSION, baseHalfBoardPackagesMatch, isBaseHalfBoardPartFileName } from './basehalfBoardPartFiles.js';
+
+/** The supply pins a chip's model needs, by its kind: an AVR chip's VCC, an RP2040's IOVDD, DVDD, and VREG_VIN (D208). */
+function baseHalfBoardSupplyPinsOf(kind: BaseHalfBoardChipKind): readonly string[] {
+	const supply = BASEHALF_BOARD_CHIP_SUPPLY[kind];
+	return [supply.vcc, ...supply.needs];
+}
 
 /**
  * Reads the text of a board file (docs/specs/boards.md, "The board file").
@@ -977,7 +983,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>, anyPins = false): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'capacitor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
+		const kinds = ['supply', 'regulator', 'resistor', 'capacitor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', 'flash', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -988,7 +994,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
 				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage'], led: ['volts', 'amps'],
-				diode: ['volts', 'amps', 'reverseVolts'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
+				diode: ['volts', 'amps', 'reverseVolts'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], flash: ['bytes', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'], rp2040: ['clock', 'firmware'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
@@ -1127,6 +1133,17 @@ class BoardReader extends BaseHalfWorldFileReader {
 				}
 				const drawn = figures(['amps']);
 				return needs(BASEHALF_BOARD_MODEL_PINS.i2c, 'A part on the I2C bus') && !wrong ? { is, address, registers, ...drawn } : undefined;
+			}
+			case 'flash': {
+				// A flash on an RP2040's QSPI pins, which holds what the chip runs (docs/specs/board-running.md, "Its flash", D208).
+				const example = '{ "is": "flash", "bytes": 2097152 }';
+				const bytesNode = fields?.get('bytes');
+				const bytes = wholeOf(bytesNode?.value);
+				if (!bytesNode || bytes === undefined || bytes < 1024 || bytes > BASEHALF_BOARD_FLASH_MOST || (bytes & (bytes - 1)) !== 0) {
+					return this.fail(bytesNode ? `${path}.bytes` : path, bytesNode ?? node, `A flash says what it holds, "bytes", a power of two from 1024 up to ${BASEHALF_BOARD_FLASH_MOST}, the most an RP2040 reads in place: ${example} for 2 MB.`);
+				}
+				const drawn = figures(['amps']);
+				return needs(BASEHALF_BOARD_MODEL_PINS.flash, 'A flash') && !wrong ? { is, bytes, ...drawn } : undefined;
 			}
 			case 'motor': {
 				// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
@@ -1291,12 +1308,17 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs(pins, 'This supply') && !wrong ? { is, volts, ...rated, ...cc ? { cc: [cc[0]!, cc[1]!] as const } : {}, ...detectsNode?.value === true ? { ccDetects: true } : {} } : undefined;
 			}
 			default: {
-				const clock = fields ? this.positive(fields, 'clock', path, node) : this.fail(path, node, `A microcontroller says its clock in hertz: { "is": "${is}", "clock": 8000000 }.`);
+				// An RP2040's clock is its crystal's, whose frequency its firmware's PLLs make its own from (D208).
+				const rp2040 = is === 'rp2040';
+				const clock = fields ? this.positive(fields, 'clock', path, node) : this.fail(path, node, rp2040 ? 'An RP2040 says the frequency of its crystal in hertz: { "is": "rp2040", "clock": 12000000 }.' : `A microcontroller says its clock in hertz: { "is": "${is}", "clock": 8000000 }.`);
 				const firmwareNode = fields?.get('firmware');
-				if (firmwareNode && (firmwareNode.type !== 'string' || !/\.hex$/i.test(firmwareNode.value))) {
-					return this.fail(`${path}.firmware`, firmwareNode, '"firmware" is the path of an Intel HEX file, whose name ends in .hex, from the folder of this file.');
+				if (firmwareNode && (firmwareNode.type !== 'string' || !(rp2040 ? /\.(uf2|bin)$/i : /\.hex$/i).test(firmwareNode.value))) {
+					return this.fail(`${path}.firmware`, firmwareNode, rp2040
+						? '"firmware" is the path of a UF2 file or of a binary image, whose name ends in .uf2 or .bin, from the folder of this file: what the Arduino command line writes beside the sketch, <sketch>.ino.uf2.'
+						: '"firmware" is the path of an Intel HEX file, whose name ends in .hex, from the folder of this file.');
 				}
-				return clock !== undefined && needs(['VCC', 'GND'], 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value } : undefined;
+				const supplies = [...baseHalfBoardSupplyPinsOf(is as BaseHalfBoardChipKind), 'GND'];
+				return clock !== undefined && needs(supplies, rp2040 ? 'An RP2040' : 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value } : undefined;
 			}
 		}
 	}

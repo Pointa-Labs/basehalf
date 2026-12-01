@@ -126,7 +126,8 @@ Three more things came out of the same measurements:
    world view draws with, as `world-view-vendor-out/worldViewVendorNotices.txt`, those of
    the libraries of the board engine beside its bundle, as
    `board-engine-out/boardEngineNotices.txt`, which also lists the packages the router
-   carries within its own file with the license of each, those of Rapier and of
+   carries within its own file with the license of each, and the licences of rp2040js
+   and of the RP2040's boot ROM, whose code BaseHalf's own RP2040 holds (D208), those of Rapier and of
    every crate its module holds beside the physics' bundle, as
    `physics-engine-out/physicsEngineNotices.txt` (D193, D201), and
    those of `yjs` and `lib0`, which the workbench bundles, in `ThirdPartyNotices.txt`.

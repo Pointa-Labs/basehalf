@@ -13,8 +13,9 @@
 
 import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, ADCReference, ATtinyTimer1, AVRADC, AVREEPROM, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, EEPROMMemoryBackend, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, avrInstruction, eepromConfig, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
 import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardChipKind, type BaseHalfBoardPinState } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
-import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
+import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents, IBaseHalfBoardChipOptions } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
 import { keepBaseHalfBoardTimerCounts } from './boardClock.js';
+import { makeRp2040Chip } from './boardRp2040.js';
 
 /** The registers of a serial port, as avr8js has them for the first. */
 type USARTConfig = typeof usart0Config;
@@ -331,7 +332,7 @@ function timerOf(cpu: CPU, config: AVRTimerConfig): AVRTimer {
 	return timer;
 }
 
-const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
+const TABLES: Readonly<Record<Exclude<BaseHalfBoardChipKind, 'rp2040'>, IChipTable>> = {
 	atmega328p: {
 		flash: 0x8000,
 		memory: 2048,
@@ -421,9 +422,13 @@ const eeproms = new WeakMap<IBaseHalfBoardChip, Uint8Array>();
 /**
  * The chip of a board with its firmware loaded, which tells the circuit what
  * its pins do: from its reset, its working memory 0. `after` is the chip it
- * follows after a power-down, whose EEPROM it keeps (D187).
+ * follows after a power-down, whose EEPROM it keeps (D187). An RP2040 is BaseHalf's
+ * own chip of a second family (boardRp2040.ts, D208), which takes its flash and its USB's host from `options`.
  */
-export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents, after?: IBaseHalfBoardChip): IBaseHalfBoardChip {
+export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents, after?: IBaseHalfBoardChip, options?: IBaseHalfBoardChipOptions): IBaseHalfBoardChip {
+	if (kind === 'rp2040') {
+		return makeRp2040Chip(clock, firmware, events, after, options);
+	}
 	const table = TABLES[kind];
 	if (firmware.length > table.flash) {
 		throw new Error(`The firmware is ${firmware.length} bytes, and the program memory of an ${kind} holds ${table.flash}.`);

@@ -159,6 +159,8 @@ function kindOfModel(part: IBaseHalfBoardPart): BaseHalfBoardSchematicKind | und
 		case 'reset':
 		case 'i2c':
 		case 'encoder':
+		// A flash on an RP2040's QSPI pins (D208).
+		case 'flash':
 			return 'chip';
 		case 'motor': return 'DC motor';
 		case 'bridge': return 'H-bridge';

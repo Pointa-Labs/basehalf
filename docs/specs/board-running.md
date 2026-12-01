@@ -54,7 +54,11 @@ kind said in the report as assumed, its ratings held to its own figures
 alone, a regulator's dropout as a line of its current, and the laws the run
 keeps, each with its test; and D197: power in is power out and the losses,
 each part's power counted by its elements, and a sensor's output fed by its
-own supply)
+own supply; and D208: the RP2040, the first chip of a second family, run by
+BaseHalf's own code, an ARMv6-M core, its peripheral blocks, and the chip
+described as data, from its boot ROM through the flash on its QSPI pins to
+its firmware as the Arduino core writes it, with its supplies and its core
+regulator, its pins on its QFN of 56, and USB CDC as a serial port)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -71,7 +75,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
 [D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
-[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30)
+[D197](../decisions.md#d197--the-laws-the-engine-did-not-keep-yet-each-proved-against-its-closed-form-and-made-to-hold-where-the-solver-lets-it-new-2026-11-30),
+[D208](../decisions.md#d208--the-rp2040-runs-its-real-firmware-in-a-boards-run-the-first-chip-of-a-second-family-built-as-basehalfs-own-code-an-armv6-m-core-peripheral-blocks-and-the-chip-described-new-2026-12-01)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -138,8 +143,11 @@ Meant, each with its own part of this specification first:
   the lines of a bus.
 - Logic as a bit file for a programmable part, and as a layout for
   silicon: both begin with the logic this specification runs.
-- Other families of microcontrollers. The RP2040 needs a boot ROM whose
-  licence does not allow shipping it; it follows a ROM of BaseHalf's own.
+- Other families of microcontrollers than the AVR's and the RP2040's (D208):
+  the next chip of the RP2040's core is planned in [unresolved](#unresolved).
+  The RP2040's boot ROM is run without its floating point library, whose
+  licence does not allow shipping it: BaseHalf's own code does what that
+  library does ([the RP2040](#the-rp2040)).
 - What changes in time within a state of the circuit and what alternates,
   but a capacitor's charge and a winding's current (D187, D204): a light,
   a diode, or a regulator that a capacitor carries onto another piece of
@@ -189,6 +197,8 @@ takes, or an object with `file`, the part file of the part
 | `diode` | `A`, `K` | for the currents `volts`, `amps`, `reverseVolts` ([a diode](#a-diode)) | carries a high from `A` to `K` and a low from `K` to `A`, weakly, and nothing back |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]`; `normally`, `"open"` unless given, or `"closed"` for a switch that is closed at rest | joins its two nets while it is pressed; one that is `"normally": "closed"` joins them while it is not pressed, and parts them while it is |
 | `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware ([the ATmega2560](#the-atmega2560) for the third) |
+| `rp2040` | the chip's own names: `IOVDD`, `DVDD`, `VREG_VIN`, `GND`, and those it uses of `VREG_VOUT`, `USB_VDD`, `ADC_AVDD`, `GPIO0`… | `clock`, the frequency of its crystal in hertz; `firmware`, the path of a UF2 file or of a binary image from the board file's folder | runs its boot ROM, which runs the firmware from the flash on its QSPI pins ([the RP2040](#the-rp2040), D208) |
+| `flash` | `CS`, `CLK`, `IO0`, `IO1`, `IO2`, `IO3`, `VCC`, `GND` | `bytes`, what it holds; and for the currents `amps` | holds what an RP2040 runs, which the chip reads through its QSPI pins ([its flash](#its-flash)) |
 | `i2c` | `SDA`, `SCL`, `VCC`, `GND` | `address`; `registers`, what each holds at the start; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written: [the buses](#the-buses) |
 
 - The pin names of a microcontroller in `pins` are the chip's own port
@@ -201,7 +211,10 @@ takes, or an object with `file`, the part file of the part
 - `firmware` is the program alone, as a compiler wrote it: with the Arduino
   command line, the file `<sketch>.ino.hex` and not the one
   `_with_bootloader`. The run starts the chip at address 0, where the
-  program begins, as a chip without a bootloader starts.
+  program begins, as a chip without a bootloader starts. An RP2040's
+  `firmware` is what its flash holds: `<sketch>.ino.uf2` or
+  `<sketch>.ino.bin` of the Arduino core for the RP2040, from which the
+  chip's boot ROM starts it as the chip does ([the RP2040](#the-rp2040)).
 - `clock` is the frequency the chip runs at on the board: its crystal's,
   its resonator's, or its own oscillator's. The run runs the firmware at
   that frequency and knows nothing of the frequency the firmware was built
@@ -506,6 +519,21 @@ the desk does.
   their brown-out detectors. Between 1.8 V and what its clock needs, it runs
   and is `low supply` ([what is too little](#what-is-too-little)); below
   1.8 V it does not run, and `low supply` is not said of it.
+- **An RP2040** (D208) has three supplies it needs, by R §2.9 and Table 655
+  (p. 598): `IOVDD`, which its pins drive from and its inputs read against,
+  and which is the chip's supply wherever this specification says a chip's
+  `VCC`; `DVDD`, its core's; and `VREG_VIN`, the input of its core
+  regulator, which also feeds its power-on reset and its brown-out
+  detector, and so must be powered even where the regulator is not used
+  (R §2.9.3). It has power while each of them reaches a high and its `GND`
+  a low, and where the currents are worked out, while `IOVDD` and
+  `VREG_VIN` are 1.62 V or more and `DVDD` 1.05 V or more, the least of
+  Table 655. Its core regulator is a part of the run of its own,
+  `U1/VREG` for a chip `U1` ([the RP2040](#its-supplies)): it gives 1.1 V at
+  `VREG_VOUT` while `VREG_VIN` has power, and the board joins `VREG_VOUT`
+  to `DVDD`, as R's single supply of 3.3 V does (§2.9.7.1). So a board that
+  leaves `VREG_VOUT` off `DVDD` has no power at `U1.DVDD`, and its finding
+  says the way stops at the regulator's output.
 - **A power-up** is a start from the reset, as at the start of a run: the
   firmware from address 0, its working memory and registers all 0, the
   stack at the top of its memory, every pin an input without its pull-up,
@@ -534,7 +562,11 @@ the desk does.
   each level as a capacitor carries it ([a capacitor](#a-capacitor)). A
   chip held in reset draws nothing in the run, where a real one draws its
   own current; and its pull-up, 30 to 60 kΩ by A, is no element of the
-  solve.
+  solve. An RP2040's is `RUN`, "reset when driven low, run when driven
+  high", with a pull-up (R Tables 1 and 640): it is held once `RUN` falls to
+  what its inputs read as low at most and let go once it rises to what they
+  read as high at least, by its `IOVDD` (0.8 V and 2.0 V at 3.3 V, Table
+  646), and its pull-up of 50 to 80 kΩ is no element of the solve either.
 - **A power-down.** The chip stops at the moment its power goes. Its pins
   let go: no output drives a net and no pull-up holds one, so what its pins
   drove falls to what the rest of the circuit holds, and a motor driver
@@ -629,7 +661,15 @@ What of a chip is run, and on which of its pins:
 | `atmega328p` | `PC4` (SDA), `PC5` (SCL) | `PB3` (MOSI), `PB4` (MISO), `PB5` (SCK) | one: sends on `PD1`, receives on `PD0` | `PC0` to `PC5`, and `ADC6`, `ADC7` |
 | `attiny85` | not run | not run | has none | `PB5`, `PB2`, `PB4`, `PB3`, its channels 0 to 3 |
 | `atmega2560` | `PD1` (SDA), `PD0` (SCL) | `PB2` (MOSI), `PB3` (MISO), `PB1` (SCK) | four, each sending on the first pin and receiving on the second: USART0 `PE1`, `PE0`; USART1 `PD3`, `PD2`; USART2 `PH1`, `PH0`; USART3 `PJ1`, `PJ0` | `PF0` to `PF7` and `PK0` to `PK7`, its channels 0 to 15 |
+| `rp2040` | I2C0 on `GPIO4` (SDA), `GPIO5` (SCL) | SPI0 on `GPIO19` (TX, its MOSI), `GPIO16` (RX, its MISO), `GPIO18` (SCK) | three: UART0 sending on `GPIO0` and receiving on `GPIO1`; UART1 on `GPIO8` and `GPIO9`; and its USB device's CDC port, both ways at `USB_DP` | `GPIO26` to `GPIO29`, its channels 0 to 3, and its temperature sensor as channel 4 |
 
+- **An RP2040's buses** are where the Arduino core for the RP2040 puts
+  them for its generic board (`Wire`, `SPI`, `Serial1`, `Serial2`, and
+  `Serial`), each one pin of the choices of R's Table 2 (pp. 13–14). Its
+  second I2C and second SPI, and a UART that firmware moves to other pins
+  of that table, are run and not read as the run's bus: their bytes are
+  not in `i2c` and `spi`, and a UART elsewhere sends and receives as the
+  table's port, which the report names by the table's pins (D208).
 - **Only the chip's own bus hardware is read.** A transfer is what the
   chip's I2C or SPI hardware does as the master of its bus. A bus that
   firmware makes by toggling pins is not decoded: its lines show in `nets`
@@ -744,6 +784,22 @@ command gives it, each text at a time.
   turn, apart from the others, and the report says beside each text the
   pin it arrived on. A pin that is no receiving pin of the chip is refused
   in words that name those that are.
+- **USB CDC** (D208). An RP2040's third port is its USB device's CDC port,
+  `Serial` of the Arduino core, named by `USB_DP` both ways: its text is
+  `serial` at `U1.USB_DP`, and a request sends to it with `"pin":
+  "U1.USB_DP"`. The run plays the host a computer is at the other end of
+  the USB cable: from the moment the chip's USB device asks for the bus, it
+  resets the bus, gives the device its address, reads its descriptors,
+  takes its configuration, and opens its CDC port with DTR and RTS, as a
+  terminal does: a reset of 10 ms, the least the USB 2.0 specification
+  lets a host hold one, and a frame each millisecond, as at full speed. The
+  host is there
+  while the chip's `USB_DP` and `USB_DM` are both on nets and its `USB_VDD`
+  has power; otherwise no host answers, the firmware's `Serial` sends to
+  nobody, and the report says so beside the chip. The port's `baud` in the
+  report is 12,000,000, the bits a second of USB at full speed, since a CDC
+  port has no speed of its own on the cable. A byte sent to it arrives when
+  the host's next transfer to the device carries it.
 - In the board view nothing is sent yet.
 - While the receiver is on, the receiving pin is an input whatever its
   port's direction says, with the port's pull-up where its bit is set, as
@@ -881,6 +937,17 @@ out, reads only what the request gives (D165).
   which was not held against A. The ATmega2560 has no temperature sensor
   (M Table 26-4). A difference of two pins, which the ATtiny85 and the
   ATmega2560 can measure, the latter with a gain of 1, 10, or 200, reads 0.
+- **An RP2040** (D208) measures in 12 bits, 4096 steps, against its
+  `ADC_AVDD`, its ADC's supply, as R Table 648 gives its input range (0 to
+  `ADC_AVDD`); it has no reference of its own, and a board whose `ADC_AVDD`
+  no source reaches reads 0, with the note of a reference from outside. A
+  measurement takes 96 cycles of the ADC's clock of 48 MHz, 2 µs (R §4.9.2).
+  Its channels 0 to 3 are `GPIO26` to `GPIO29`, and channel 4 its
+  temperature sensor, which gives 0.706 V at 27 °C and −1.721 mV a degree
+  (R §4.9.5, p. 539): 0.7094 V in the run's room of 25 °C. A pin's digital
+  input that the firmware turned off in its pad (IE clear, as the Arduino
+  core does before it measures) reads 0 through the chip's inputs and is
+  never `unknown`, as DIDR0 does on the AVR chips.
 - In the board view no voltage is given yet, so a measured pin reads the
   circuit's voltage there, or 0.
 
@@ -1104,6 +1171,256 @@ What avr8js does not do of this chip, and so a run does not:
   cycles, since an edge of the run falls between two instructions of the
   chip.
 
+## The RP2040
+
+A board may run an RP2040, `"is": "rp2040"` (D208): the chip of a second
+family, two Cortex-M0+ cores at up to 133 MHz, or 200 MHz at a core supply
+of 1.15 V, 264 KB of working memory, its program in a flash outside it, and
+two of each of the UART, I2C, and SPI. Its figures and its tables are R,
+Raspberry Pi Ltd's RP2040 Datasheet, release 13 of 19/11/2026 (build
+4c5ccacb2c2f), whose pages are its printed ones.
+
+```json
+{ "name": "U1", "footprint": "qfn56_p0.4mm_w7.95mm_pw0.2mm_thermalpad3.2mmx3.2mm", "at": [0, 0], "value": "RP2040",
+  "pins": { "IOVDD": [1, 10, 22, 33, 42, 49], "DVDD": [23, 50], "VREG_VIN": 44, "VREG_VOUT": 45,
+            "USB_VDD": 48, "ADC_AVDD": 43, "GND": "thermalpad", "RUN": 26, "XIN": 20, "XOUT": 21,
+            "USB_DM": 46, "USB_DP": 47, "QSPI_SD3": 51, "QSPI_SCLK": 52, "QSPI_SD0": 53,
+            "QSPI_SD2": 54, "QSPI_SD1": 55, "QSPI_CSn": 56, "GPIO0": 2, "GPIO1": 3, "GPIO25": 37 },
+  "model": { "is": "rp2040", "clock": 12000000, "firmware": "blink/build/blink.ino.uf2" } },
+{ "name": "U2", "footprint": "soic8", "at": [12, 0], "value": "W25Q16JV",
+  "pins": { "CS": 1, "IO1": 2, "IO2": 3, "GND": 4, "IO0": 5, "CLK": 6, "IO3": 7, "VCC": 8 },
+  "model": { "is": "flash", "bytes": 2097152 } }
+```
+
+- **What starts it.** The run starts the chip as its reset starts it: its
+  boot ROM runs from address 0, reads the 256 bytes at the start of the
+  flash on its QSPI pins through its SSI, checks their sum, and runs them;
+  they set up the flash to be read in place and start the firmware, as the
+  Arduino core for the RP2040 builds it. Nothing of this is skipped or
+  played: a flash that holds no program, or none on the QSPI pins, leaves
+  the chip in its boot ROM, which waits as a USB drive, as the chip does.
+- **`clock`** is its crystal's frequency, on `XIN` and `XOUT`, from 1 to 15
+  MHz (R §2.15.2.2, p. 177); the boot ROM's USB needs 12 MHz (R §1.4.2).
+  The chip runs from its ring oscillator until the firmware starts the
+  crystal and its PLLs and moves its clocks onto them, as the Arduino core
+  does at once: its generic board runs the system clock at 200 MHz, unless
+  its menu chose another, and the peripheral clock at 48 MHz. The run
+  follows each clock as the firmware sets it, from the registers of the
+  crystal, the PLLs, and the clock generators, so a firmware built for a
+  crystal of 12 MHz on a board of 16 runs all its timing a third fast, as
+  the chip would. The ring oscillator is taken at 6.5 MHz, its typical
+  figure.
+- **Its time** is the run's own: an instruction takes its cycles at the
+  system clock of that moment, and each part of the chip that counts time
+  (its timer of microseconds, its alarms, its UARTs' characters, its PWM
+  slices, the ADC's measurements, SysTick, and its USB frames) counts the
+  run's time and nothing else. The chip's `cycles`, which the run counts
+  its time in, are periods of its `clock`, the crystal's, with their
+  fractions: so `clock` turns them into seconds for this chip as for the
+  others. Nothing reads the time of day; its RTC starts at 2021-01-01 in
+  universal time, as rp2040js had it, whatever the time zone.
+- **Waiting.** A core that waits for an interrupt or an event (WFI, or WFE
+  with no event pending) runs no instruction: the run moves the chip's time
+  to the next moment something of the chip is due (an alarm of its timer,
+  a character of a UART, a frame of USB, a measurement), or to where the run
+  stops it, and goes on from there. Its time and what happens in it are
+  those of a core that waits there instruction by instruction, and the
+  machine does none of that work. The Arduino core's `delay()` waits so.
+  Sleep and dormant, which stop the clocks themselves, are not run.
+
+What is run of it, each from R and rp2040js's blocks (the engine,
+below):
+
+- **One core.** Core 0 runs; core 1 waits in the boot ROM, as it does
+  until firmware launches it. Firmware that launches it (`setup1()` and
+  `loop1()` of the Arduino core) waits for good for core 1's answer.
+- **GPIO**, by each pin's function (R Table 2): a pin of the SIO, of a PWM
+  slice, or of a PIO drives as those say, with the pad's output disable and
+  the overrides of its control; any other pin, and a pin whose output is
+  off, is an input with the pull its pad has (R Table 346: at reset a pull
+  down, `"pulldown"` in the run's terms, beside the AVR chips' pull-up). A
+  pad with both pulls on keeps its level, R §2.19.4, which the run takes
+  as an input without a pull. A pin of a UART sends high while its UART
+  sends, its receiving pin is an input with its pad's pull; the pins of
+  I2C are inputs with their pulls (the Arduino core's `Wire` turns on their
+  pull-ups); SPI's clock is low, its TX low, and its chip select high while
+  SPI is on, its RX an input. An output pin reads its own level back
+  through its pad, as the chip's does, and an input reads its net.
+- **The pads' inputs.** A pin whose input enable is clear reads 0, and its
+  net is not read (R Table 346, IE); this is how the ADC's pins are kept
+  from reading between their levels.
+- **Interrupts of the pins**, by edge and by level, SysTick, the NVIC, and
+  the timer with its four alarms; the watchdog; the RTC.
+- **UART0 and UART1**, each with its FIFOs of 32 and its character's time
+  at its baud (start, data, parity, and stop bits): a byte the firmware
+  writes is sent when the one before has gone, and waits in the FIFO while
+  the line is busy, as on the chip.
+- **USB**: the device controller with its memory, and a host played by the
+  run at its CDC port ([serial input](#serial-input)).
+- **I2C0** as the master of the run's I2C bus, and **SPI0** as the master
+  of its SPI bus ([the buses](#the-buses)); their speed is the firmware's,
+  from their registers and the system or peripheral clock.
+- **PWM**, eight slices of two channels, each pin's edges at their moments.
+- **The ADC**, its channels and its temperature sensor
+  ([what the chip measures](#what-the-chip-measures)).
+- **DMA**, the SIO's divider, interpolators, spinlocks, and FIFOs, and the
+  two PIOs, whose state machines step with the system clock of the run,
+  by their dividers.
+- **Its core regulator's register**, whose voltage select the firmware may
+  set (the Arduino core sets 1.15 V for 200 MHz); the run's regulator gives
+  1.1 V whatever it says ([its supplies](#its-supplies)).
+
+### Its pins
+
+Its pins on its QFN of 56, 7 by 7 mm, R Figure 171 and Tables 636 to 642
+(pp. 587–590), by the names R gives them, the model's names. Pin 1 is the
+upper end of the left side, and the numbers go counter to the clock, as the
+footprint numbers its pads; the pad under its middle, its only ground, is
+`thermalpad`:
+
+| Pads | Pins |
+| --- | --- |
+| 1 | `IOVDD` |
+| 2 to 9 | `GPIO0` to `GPIO7` |
+| 10 | `IOVDD` |
+| 11 to 18 | `GPIO8` to `GPIO15` |
+| 19 to 21 | `TESTEN`, `XIN`, `XOUT` |
+| 22, 23 | `IOVDD`, `DVDD` |
+| 24 to 26 | `SWCLK`, `SWD`, `RUN` |
+| 27 to 32 | `GPIO16` to `GPIO21` |
+| 33 | `IOVDD` |
+| 34 to 41 | `GPIO22` to `GPIO29`; `GPIO26` to `GPIO29` are the ADC's inputs 0 to 3 |
+| 42 to 45 | `IOVDD`, `ADC_AVDD`, `VREG_VIN`, `VREG_VOUT` |
+| 46 to 48 | `USB_DM`, `USB_DP`, `USB_VDD` |
+| 49, 50 | `IOVDD`, `DVDD` |
+| 51 to 56 | `QSPI_SD3`, `QSPI_SCLK`, `QSPI_SD0`, `QSPI_SD2`, `QSPI_SD1`, `QSPI_CSn` |
+| `thermalpad` | `GND` |
+
+- Its supplies are `"IOVDD": [1, 10, 22, 33, 42, 49]` and `"DVDD": [23,
+  50]`, each one pin of the model on its pads (D175).
+- `TESTEN` is tied to the ground (R Table 640); `SWCLK` and `SWD` are its
+  debug port, which nothing runs. `XIN` and `XOUT` are its crystal's, whose
+  frequency is the model's `clock`; the crystal is a part the board places,
+  which the run does not check.
+- Its footprint is R's land pattern (Figure 168, p. 584): pads of 0.875 by
+  0.2 mm at a pitch of 0.4 mm, their inner ends 6.00 mm apart across the
+  chip and their outer ends 7.75 mm, and a pad of 3.2 by 3.2 mm under its
+  middle. The library gives it as
+  `qfn56_p0.4mm_w7.95mm_pw0.2mm_thermalpad3.2mmx3.2mm`, its middle pad
+  `thermalpad`; the library's `qfn56` alone has a pitch of 0.5 mm.
+
+### Its supplies
+
+R gives five supplies (§2.9, Table 655, p. 598), each a pin the board
+joins:
+
+| Pin | What it supplies | Range |
+| --- | --- | --- |
+| `IOVDD` | its pins, which drive from it and read against it | 1.62 to 3.63 V |
+| `DVDD` | its core | 1.05 to 1.16 V, 1.1 V typical |
+| `VREG_VIN` | its core regulator, its power-on reset, and its brown-out detector | 1.62 to 3.63 V |
+| `USB_VDD` | its USB's PHY | 3.135 to 3.63 V |
+| `ADC_AVDD` | its ADC, whose inputs it is the reference of | 1.62 to 3.63 V |
+
+- **When it has power**: [power over time](#power-over-time). `USB_VDD` and
+  `ADC_AVDD` are not needed to run: without `USB_VDD`'s power no host
+  answers its USB, which a note beside the chip says, and without a voltage
+  of `ADC_AVDD` its measurements read 0, which a note beside each measured
+  pin in `analog` says.
+- **Its core regulator** is a part of the run of its own, named by the
+  chip's name and `/VREG` (`U1/VREG`), a `regulator` with `VREG_VIN` its
+  input, `VREG_VOUT` its output, and the chip's `GND`, by R §2.10 and Table
+  193 (p. 157): it gives 1.1 V, the voltage it starts at, up to 100 mA, from
+  an input of 1.63 to 3.63 V. R gives no dropout and no current of its own:
+  the run takes the most the least input allows, 1.63 V less 1.1 V, 0.53 V
+  at any current, and none of its own. Its current, its heat, and its
+  rating are a regulator's: above 100 mA it is `over rating`, and an input
+  above 3.63 V is too. It shows in the report's `currents` by its name.
+- **A core supplied from outside** (R §2.9.7.2): a board whose `DVDD` is on
+  a supply of its own and whose `VREG_VOUT` is in no net runs, its
+  regulator giving into nothing.
+
+### Its flash
+
+The RP2040 holds no program: it reads its firmware from a flash on its QSPI
+pins, in place (R §2.6.3, §4.10). The flash is a part of the board with the
+model `flash`:
+
+- **Its pins** are the names a quad SPI flash's data sheet gives them in its
+  quad mode: `CS`, `CLK`, `IO0` (DI), `IO1` (DO), `IO2` (WP), `IO3` (HOLD),
+  `VCC`, and `GND`. `bytes` is what it holds, its size: 2097152 for a
+  W25Q16JV. `amps`, what it draws from its supply, is a small part's, as a
+  part on the I2C bus's is ([what a part is in the solve](#what-a-part-is-in-the-solve)).
+- **On the chip's pins.** The chip finds its flash by its nets: a part
+  whose `CS`, `CLK`, `IO0`, `IO1`, `IO2`, and `IO3` are on the nets of its
+  `QSPI_CSn`, `QSPI_SCLK`, `QSPI_SD0`, `QSPI_SD1`, `QSPI_SD2`, and
+  `QSPI_SD3`. Where there is none, or a line is elsewhere, or the flash has
+  no power when the chip starts, the chip reads 0xFF from it, as from an
+  empty one, and waits in its boot ROM as a USB drive: that is the finding
+  `no flash` at `U1.QSPI_CSn`, at the moment the chip started, which says
+  which line is where. Its power is held at each start of the chip, not
+  while it runs.
+- **What it holds.** The run writes `firmware` into it at its start, as the
+  chip's boot ROM writes a UF2 file into it, and the rest of it is 0xFF. A
+  firmware larger than the flash is refused in words before the run. The
+  chip reads it through its SSI by the commands of a serial flash in its
+  standard mode (0x03 to read, 0x0B to read fast, 0x05 and 0x35 for its
+  status, 0x9F for its identity, 0x4B for its unique number, 0x06 and 0x04
+  to allow and forbid writing, 0x02 to write a page, 0x20, 0x52, and 0xD8 to
+  erase 4, 32, and 64 KB), as its boot ROM and the Arduino core's EEPROM do,
+  and in place at 0x10000000 once its second stage has set that up. What the
+  firmware writes into it lasts while the chip has power, and a chip after
+  a power-down within one run finds it as it was left (D187), as the
+  ATmega2560's EEPROM. A flash smaller than 16 MB is read again from its
+  start above its end, as one that ignores the upper bits of an address.
+- **What is not run of it:** its quad and dual modes on the pins, its
+  timing, and its busy time after a write or an erase; the identity it
+  gives is a W25Q16JV's (0xEF, 0x40, 0x15).
+
+### Its firmware
+
+- **A UF2 file** (`.uf2`), as the Arduino command line writes it beside the
+  binary: blocks of 512 bytes, each with its two magic numbers at its start
+  and its end and the family of the RP2040 (0xE48BFF56), placing its bytes
+  at addresses of the flash from 0x10000000. A block of another family, an
+  address outside the flash, or a file whose length is no number of blocks
+  is refused in words that say which.
+- **A binary image** (`.bin`), the flash's bytes from its start.
+- **Intel HEX** is no RP2040 firmware: refused in words, as a UF2 file is
+  for an AVR chip.
+
+### Its boot ROM
+
+The chip's boot ROM, revision B1, 16 KB at address 0, from the boot ROM's
+sources at commit 00a4a19 of Raspberry Pi Ltd's `pico-bootrom`, as the
+sources of rp2040js hold it, under the BSD 3-clause licence. Its floating
+point library is not: two files of those sources, its single- and
+double-precision functions, are licensed only for use on an RP2040 device
+or under the GPL version 2 (their headers, at the same commit), neither of
+which the [dependency policy](../dependency-policy.md) allows. So:
+
+- **The ROM is run without it.** Its bytes from its single-precision
+  library's start to its double-precision library's end, which the ROM's
+  own table gives (`FS` 0x2758 to `DE` 0x3DAC, R Table 172), are 0 in
+  BaseHalf's copy. Everything else of the ROM is as it was built.
+- **BaseHalf's own floating point** does what each of those functions does,
+  as R §2.8.3.2 (pp. 136–140, Tables 170 and 171) says it: a call to an
+  address of the ROM's single- or double-precision table runs BaseHalf's
+  function in its place and returns, in the average cycles R gives for it.
+  It keeps R's rules: an input denormal is 0, an input NaN is an infinity of
+  its sign, an output denormal is 0 of its sign, an output NaN is an
+  infinity, of no sign R gives (+∞ here), the five basic operations are
+  correctly rounded to the nearest, even on a tie, a conversion to an
+  integer rounds toward −∞ and clamps, and the square root of a negative
+  number is −∞. Its sine, cosine, tangent, exponential, logarithm, and arc
+  tangent are those of the machine's own double precision, rounded: within
+  the ROM's one unit of the last place of the exact result, and not always
+  the ROM's bits; and they are right beyond the ROM's range of −128 to 128
+  (single) and −1024 to 1024 (double), where the ROM's are not.
+- The Arduino core's floating point goes through this table, as the SDK it
+  is built on does on an RP2040, so every `float` and `double` of a sketch
+  runs on BaseHalf's functions.
+
 ## The currents of a run
 
 The circuit of a run has levels: a net is high, low, fought over, or
@@ -1252,6 +1569,7 @@ own data sheets'. The documents, by the letters the places below use:
 | Y | Yageo RC_L specification V.14 (Nov 2025): general-purpose thick-film chip resistors |
 | U | USB Type-C Cable and Connector Specification, Release 2.5 (March 2026) |
 | N | Diodes Incorporated DS28002 Rev. 11-3 (July 2024), the data sheet of the 1N4001 to 1N4007, read on 2026-11-30 (D187) |
+| R | Raspberry Pi Ltd, RP2040 Datasheet, release 13, build date 19/11/2026, build version 4c5ccacb2c2f, read on 2026-12-01 (D208); its pages are those it prints |
 
 - `supply`: each pin is held at its `volts` from the ground. `ohms` is its
   inside resistance, in series with each pin above 0 V: 0 unless given.
@@ -1332,6 +1650,14 @@ own data sheets'. The documents, by the letters the places below use:
   resistance from `VCC` (high) or to `GND` (low); a pin with its pull-up
   on, as the pull-up from `VCC`; a pin that reads, as nothing. The figures
   are in the tables below.
+- `rp2040`, while it has power, the same with its `IOVDD` for `VCC` and a
+  pin with its pull-down on as the pull-down to `GND`, and its own current
+  in two: its core's from `DVDD` to `GND`, and its pins' own from `IOVDD`
+  to `GND` (D208). Its core regulator is a `regulator` of the run
+  ([its supplies](#its-supplies)).
+- `flash`, while it has power: its own current between `VCC` and `GND`, as
+  a part on the I2C bus's; its lines are inputs, since the flash's bus is
+  not moved bit by bit.
 - `clock`, `reset`, `logic`, `i2c`, while it has power: its own current
   between `VCC` and `GND`, the model's `amps`, the current its data sheet
   says it draws from its supply, or 1 mA where the model gives none, as a
@@ -1411,6 +1737,34 @@ its line, some 1% of the curve's range.
 - A sum of a group is of the currents its pins give from `VCC` while they
   drive high or hold their pull-ups, and of those they take to `GND`
   while they drive low, each held to the group's figure.
+
+**The RP2040**, by R, each figure with its place (D208). A figure read from
+a curve of R is read from its picture to the width of its line.
+
+| Figure | RP2040 | Where |
+| --- | --- | --- |
+| Its own current while it runs, typical | of its core, at `DVDD` of 1.1 V: 4.7 mA at 12 MHz, 13.7 mA at 50 MHz, 23.6 mA at 100 MHz, and 33.3 mA at 150 MHz; of its pins, at `IOVDD`: 1.2 mA | R Fig. 173, p. 600: the current of `DVDD` against the system clock of a typical device running FFT calculations on both cores, its curve "Room Temp: 1.1V", read to some 0.2 mA; R Table 658, p. 600: 1.2 mA, the typical average current of `IOVDD` in its boot ROM's USB mode, the one figure of it R gives |
+| The same as the solve takes it | its core's on the straight pieces of those points at the system clock the firmware runs it at, in proportion to the clock below 12 MHz and on the line of the last piece above 150 MHz, 43 mA at 200 MHz, drawn from `DVDD` in proportion to its voltage; its pins' 1.2 mA from `IOVDD`, in proportion to its voltage from 3.3 V | from the figures above. The chip tells the run its system clock as the firmware sets it, and the state is worked out again at each change. Both cores of R's figure are busy; one core runs here, which the run does not take less for, erring toward a battery that lasts less |
+| Output resistance of a pin that drives, high or low, typical | 37 Ω at an `IOVDD` of 3.3 V, at its drive of 4 mA | R Fig. 172, p. 594: at the setting of 4 mA, 10 mA sourced drops the pin 0.42 V below `IOVDD` (42 Ω), and 10 mA sunk lifts it 0.31 V (31 Ω); the run takes their mean, as it does for the other chips. R gives the curves at 3.3 V alone, and the run takes the figure at any supply. A pin the firmware gives another drive (2, 8, or 12 mA) is run with the 4 mA figure: 2 mA's is some 70 Ω sourcing and 46 Ω sinking, 8 mA's 28 and 19 Ω |
+| Pull-up and pull-down | 65 kΩ each | R Table 646: RPU and RPD from 50 to 80 kΩ, of which the run takes the middle, since R gives no typical figure |
+| Current of a pin, absolute maximum | none given | R §5.5.3.5: the drive settings "are not hard limits"; no current of a pin is held |
+| The sums of its pins | 50 mA sourced together and 50 mA sunk together, by `GPIO0` to `GPIO29` | R Table 646: IIOVDD_MAX, "the sum of all current being sourced by GPIO and QSPI pins", and IIOVSS_MAX, of what they sink. R lists them among the pins' characteristics and not their absolute maximum ratings (Table 643), so the run holds them as the ATmega2560's groups: a note beside the chip from the time a sum was first above, and no finding. The QSPI pins' own current is not run |
+| Current of `IOVDD` and of `GND`, absolute maximum | none given | R Table 643 gives none |
+| Voltage of a pin, absolute maximum | from −0.5 V to its `IOVDD` and 0.5 V | R Table 643: VPIN |
+| Supply voltage, absolute maximum | 3.63 V of `IOVDD` | R Table 643 |
+| The most supply its data sheet runs it at | 3.63 V | R Table 655, the most of `IOVDD`, which is also its absolute maximum: above it is `over rating` |
+| Recommended current of a pin | 4 mA | R Table 646: the IOH and IOL at which VOH (2.62 V) and VOL (0.5 V) are given at an `IOVDD` of 3.3 V, at the drive of 4 mA every pad has at its reset |
+| What an input reads low at most, and high at least | 0.8 V and 2.0 V at an `IOVDD` of 3.3 V; 0.7 V and 1.7 V at 2.5 V; 0.35 and 0.65 of `IOVDD` at 1.8 V | R Table 646: VIL and VIH. The run takes them as shares of `IOVDD` (0.242 and 0.606 from 2.9 V up, 0.28 and 0.68 from 2.15 V, 0.35 and 0.65 below), the nearest supply's |
+| The least supply for its clock | `IOVDD` 1.62 V, with a crystal from 1 to 15 MHz; none beyond | R Table 655 for `IOVDD`; R §2.15.2.2, p. 177, for the crystal's range |
+| Its core regulator | 1.1 V at `VREG_VOUT`, up to 100 mA, from `VREG_VIN` of 1.63 to 3.63 V; a drop of 0.53 V at any current; none of its own current | R Table 193, p. 157: the input's range, the output within 3% of what is selected, IMAX 100 mA, and a current limit of 150 to 450 mA. R gives no dropout and no quiescent current: the run takes the most drop its least input allows, 1.63 V less 1.1 V, and no current of its own |
+
+- So an RP2040 at 200 MHz draws 43 mA from `DVDD`, through its regulator
+  from `VREG_VIN`, and 1.2 mA from `IOVDD`: some 47 mA from one rail of
+  3.3 V with its pins at rest, where R's FFT on both cores at 150 MHz is
+  33.3 mA of `DVDD`.
+- A sum of its pins is of the currents they give from `IOVDD` while they
+  drive high or hold their pull-ups, and of those they take to `GND` while
+  they drive low or hold their pull-downs.
 
 **Ohms and colours.**
 
@@ -2818,6 +3172,55 @@ report of a board without them is as above.
   of a timer in which nothing falls itself, as avr8js's own count would,
   and leaves every other count and event to avr8js
   ([how a run keeps up](#how-a-run-keeps-up)).
+- **The RP2040 is run by BaseHalf's own code** (D208). It was taken from
+  rp2040js 1.4.3 (MIT): the source of the tag `v1.4.3`, commit
+  `a4068f7b65aafd313a9bf41c1256252f7a0df0c6`, of the repository npm's
+  `rp2040js` 1.4.3 names, whose `gitHead` is that commit. It is in the
+  repository, in `extensions/basehalf/board-engine-src/chips/`, with
+  rp2040js's licence beside it, its record in that folder's `README.md`,
+  and a line at the top of each file BaseHalf changed that says so and what
+  changed. A change the chip needs is a change of that code. It is in three
+  parts, so that the next chip of its core takes the core as it is:
+  - **the ARMv6-M core** (`chips/armv6m/`): the Cortex-M0+'s instructions
+    with their cycles, its exceptions, its NVIC, its SysTick, and its system
+    control block, reading and writing through a bus the chip gives it, with
+    the chip's number of interrupts and the wait of each place of its memory
+    map; it knows no RP2040;
+  - **the peripheral blocks** (`chips/blocks/`): each block of the RP2040 as
+    the code of its registers and what it does: its UARTs, I2C, SPI, PWM,
+    ADC, timer, SIO, pads, two banks of IO, clocks, PLLs, crystal
+    oscillator, DMA, two PIOs, USB, watchdog, RTC, SSI, and the rest, which
+    are behaviour and stay code;
+  - **the RP2040 described** (`chips/rp2040/`): its memory map, which block
+    is at which address, its interrupts, its DMA requests, its pins and the
+    functions of each, its pads at reset, its clocks at reset, and its boot
+    ROM, as data, and the chip assembled from them.
+  `boardRp2040.ts` is the adapter, as `boardChip.ts` is avr8js's: it makes
+  the chip, writes the firmware into its flash, tells the run what the
+  pins do and what its UARTs, USB, I2C0, SPI0, and ADC do, and runs it to a
+  cycle.
+- **What BaseHalf changed of rp2040js** (each said at the top of its file):
+  the core's bus, so that it knows no chip; a chip held at its power-on by a
+  block of its own of the regulator and the chip's reset, whose `CHIP_RESET`
+  says the power came, where rp2040js had none and the boot ROM, reading all
+  ones, waited for a debugger; the QSPI pins' bank of IO, through which the
+  boot ROM drives the flash's select and reads its select high, where
+  rp2040js read it low and the boot ROM took the BOOTSEL button as pressed;
+  an SSI that exchanges its frames with the flash, where rp2040js's gave
+  nothing and the boot ROM found no program, so rp2040js's own runners
+  skipped the boot ROM and started at the flash; the flash, a block of its
+  own; the pads at R's reset values (input enabled, 4 mA, a pull-down),
+  where rp2040js had input disabled and 12 mA; a UART that sends each
+  character in its time from a FIFO of 32, where rp2040js's sent each byte
+  at once; an I2C block that sets `TX_EMPTY` when it aborts, as at an
+  address no part acknowledges, where rp2040js's left it clear and the SDK's
+  write waited for it for good; the PIOs stepped by the chip's run at the
+  system clock, where rp2040js stepped them from a timer of the machine,
+  which no run can repeat; the RTC in universal time; the ROM's floating
+  point library replaced by BaseHalf's own ([its boot ROM](#its-boot-rom));
+  and messages kept by no console. Not taken: rp2040js's server for a
+  debugger, its runners, the assemblers its tests use, and its tests, which
+  BaseHalf's replace.
 
 ## How a run keeps up
 
@@ -2916,6 +3319,44 @@ Where the time went, by function, in profiles of Node:
   nine tenths of a printer's run now, two thirds of it avr8js's
   instructions.
 
+### An RP2040
+
+An RP2040 runs each instruction of its core, at its system clock of up to
+200 MHz, so a firmware that never waits asks the machine for every one of
+its cycles, 200 million in each second of the board's at that clock (D208).
+One that waits asks for none of them: a core that waits for an interrupt or an event (WFI,
+or WFE with no event pending) runs nothing, and the run moves the chip's
+time to the next moment one of its alarms is due ([the RP2040](#the-rp2040)).
+The Arduino core's `delay()` waits so, by the SDK's `sleep_ms()`; a
+`loop()` that polls `millis()` or `Serial`, as most sketches' do, runs every
+instruction.
+
+Measured on 2026-12-01 on one machine while other worktrees' agents kept it
+busy (a load of 7 to 25): the share of real time the board ran at, in Node
+through the runner a millisecond at a time over 2 s after its first 0.1 s,
+and in a real window's worker over the 10 s after Run, less the 1.2 s that
+Run takes to start the board, which the blink shows:
+
+| What runs | In Node | In the window's worker |
+| --- | --- | --- |
+| A `loop()` that counts as fast as it can, at 125 MHz | 0.50 | 0.64 (5.6 s of the board's time) |
+| The same at 200 MHz | 0.31 | 0.38 (3.4 s) |
+| The firmware of the tests, at 200 MHz: its `loop()` polls `millis()`, `Serial`, and `Serial1`, with two slices of PWM, USB, and three serial ports | 0.30 | 0.33 (2.9 s) |
+| A blink that waits in `delay(250)` | 54 times as fast as real time | in step: 0 behind |
+
+- **The view does not stop.** The worker runs a board in slices of 12 ms
+  at most and in pieces of up to 2 ms of the machine's
+  ([a run in the board view](#a-run-in-the-board-view)), so a chip slower
+  than real time falls behind, up to 2 s, and says so, and the window goes
+  on drawing: 120 frames a second while each of these ran, the longest gap
+  between two 11 ms.
+- **Where the time goes**, in a profile of Node of the counting loop at
+  200 MHz: the core's instructions 37%, the run's own loop of them 19%,
+  reading memory 18% (half of it fetching instructions), writing it 7%,
+  finding the block of an address 5%, and the waits of its I/O 4%; the
+  circuit, which changes only where a pin does, almost nothing.
+
+
 ## The laws it keeps
 
 The run of a board keeps these laws of circuits and heat, each at its level
@@ -2939,7 +3380,7 @@ A row not yet kept is the next round's work, before any new part model
 
 ## Limits
 
-- One microcontroller, of the three named, and any number of logic parts
+- One microcontroller, of the four named, and any number of logic parts
   and clocks. A design of some hundred gates runs at more than half a
   million clock cycles a second; one of thousands is slower in
   proportion.
@@ -2970,7 +3411,23 @@ A row not yet kept is the next round's work, before any new part model
   heating and printing, ran 330 s in 71.7 s of the machine's after D192
   ([how a run keeps up](#how-a-run-keeps-up)), so 600 s of it take some
   2 to 3 minutes. A run in the board view has no end of its own.
-- Firmware as Intel HEX.
+- Firmware as Intel HEX for the AVR chips, and as a UF2 file or a binary
+  image for the RP2040 (D208).
+- Of the RP2040 (D208): one core of two; no sleep or dormant state, whose
+  clocks it stops; its pins at the drive of 4 mA whatever the firmware
+  sets; its bus keeper as an input without a pull; its core regulator at
+  1.1 V whatever voltage the firmware selects; the boot ROM's BOOTSEL
+  button, whose `QSPI_CSn` the chip reads high; USB as a device at full
+  speed to the run's host and nothing else (no host mode, no second
+  interface, no low speed); its USB's transfers at the times its USB block
+  gives them, not at the bits of the cable; I2C1, SPI1, and the buses on
+  other pins run and not read as the run's bus; a UART elsewhere named by
+  the table's pins; the flash at the commands of its standard mode, its
+  timing not run, and its power held at each start of the chip; the debug
+  port; the second stage of the boot ROM at the speed its SSI block reads
+  the flash, which is at once; and the floating point of the ROM as
+  BaseHalf's functions do it, within a unit of the last place for the
+  scientific ones ([the RP2040](#the-rp2040)).
 - On a bus: the chip's own I2C and SPI hardware of the ATmega328P and the
   ATmega2560, as the master; one kind of part, on I2C, with an address of seven bits and
   registers of one byte; no part on SPI; no bus of the ATtiny85; no bus
@@ -3618,6 +4075,72 @@ A row not yet kept is the next round's work, before any new part model
     a capacitor above its rated voltage is `over rating`; and a board
     without a capacitor gives its report as before, but for the sentence
     of what is not modelled.
+101. (D208) A board with an RP2040 at its 12 MHz crystal, a flash of 2 MB
+    on its QSPI pins, its core regulator's output on its `DVDD`, and one
+    rail of 3.3 V, run with a firmware the Arduino command line built with
+    `--fqbn rp2040:rp2040:generic`, starts from its boot ROM, which reads
+    the second stage from the flash and starts the firmware: the light on
+    `GPIO25` is on from 0.25 s to 0.5 s and from 0.75 s to 1 s, each change
+    within 10 µs of its moment, as the sketch's `millis()` schedules it;
+    and the report's `chip` says its clock, 12000000, and the system clock
+    the firmware set, 200 MHz.
+102. (D208) The same firmware drives `GPIO2` from a slice of its PWM at
+    1000 Hz and a duty of 0.25 by `analogWrite()`, and `GPIO20` from another
+    at 20 kHz and 0.75 by the SDK, which the report's nets give; its UART0
+    sends at `U1.GPIO0` at the 115,177 baud that its divider of 26 + 3/64
+    gives from the peripheral clock of 48 MHz, a line of 100 characters
+    taking 8.684 ms by `micros()`, 100 characters' time at that baud, and
+    says back the line the request sends to `U1.GPIO1`; its UART1 sends at
+    `U1.GPIO8` at 38,400 baud, its divider 78 + 8/64 exactly.
+103. (D208) The same firmware's `Serial`, its USB CDC port, gives its text
+    at `U1.USB_DP` once the run's host has opened the port, and answers
+    the text the request sends to `U1.USB_DP`, as the sketch echoes it. A
+    board whose `USB_DP` is in no net gives no text there, and says so
+    beside the chip.
+104. (D208) The same firmware reads two registers of an `i2c` part at 0x48
+    on I2C0 (`GPIO4`, `GPIO5`), with their pull-ups to 3.3 V, at 100 kHz,
+    and prints them; the report's `i2c` has the write of the register and
+    the read of its two bytes, acknowledged; with no part at the address,
+    both are not acknowledged, the firmware's `Wire` reads nothing and goes
+    on, and nothing is found. Its SPI0 sends a byte at 1 MHz, which its
+    MISO, on the net of its MOSI, reads back.
+105. (D208) The same firmware measures `GPIO26` against `ADC_AVDD`: 1.65 V
+    given by the request reads 2048 of 4096; and `GPIO27`, on a divider of
+    two 10k from the rail, reads 2048 as the currents work it out, once the
+    firmware has turned the pin's pull-down off. With `ADC_AVDD` in no net
+    it reads 0, which a note beside the pin says.
+106. (D208) A board whose RP2040 has no flash on its QSPI pins, or whose
+    flash's `IO1` is on another net, does not run the firmware: the finding
+    `no flash` at `U1.QSPI_CSn` says which line is where. Its boot ROM tries
+    the flash for some 0.48 s from its ring oscillator, then starts its USB
+    with its system clock at 48 MHz, and waits there as a drive. A firmware
+    larger than the flash is refused in words before the run.
+107. (D208) A board whose `VREG_VOUT` is not joined to `DVDD` has `no
+    power` at `U1.DVDD`, whose words say to join them or to give `DVDD` a
+    supply of 1.1 V; the currents of a board that runs give `U1/VREG` the
+    core's 43 mA at the 200 MHz the firmware set, by R Figure 173's line,
+    and `IOVDD` the chip's own 1.2 mA and what its pins drive: the light's
+    4.04 mA, above the 4 mA at which R gives the pin's levels, which a note
+    beside the pin says.
+108. (D208) A world whose board drives a DC motor through a bridge from an
+    RP2040, by a PWM of 20 kHz, turns the motor's joint as the AVR chips'
+    boards do: its speed within 2% of the motor's line at the wave's mean
+    voltage.
+109. (D208) The same request gives the same report twice, byte for byte,
+    whether the runner is advanced at once or a millisecond at a time; and
+    the binary image the compiler wrote, which is what its UF2 file places
+    in the flash to the byte, gives the report its UF2 file gives.
+110. (D208) BaseHalf's floating point, called at the ROM's tables by the
+    firmware with values worked by hand, gives R's results for the five
+    basic operations, correctly rounded and even on a tie, and keeps R's
+    rules for denormals, NaNs, infinities, and conversions: 38 values of 17
+    functions, single and double. The SDK's `float` and `double` through it
+    print 1/3, the square root of 2, `sinf(0.5)`, and 10^6 e.
+111. (D208) The same board with its supply through a button pressed from
+    0.1 s to 0.8 s runs its RP2040 in that span alone, from its reset at
+    its power-up (D187): `chip.powered` is `[[0.1, 0.8]]`, and its light is
+    on from 0.35 s to 0.6 s, each within 10 µs, by a `millis()` that counts
+    from the power-up.
 
 ## Verification
 
@@ -3968,8 +4491,44 @@ A row not yet kept is the next round's work, before any new part model
   MOSFET's heat held to their own figures, rewritten from their tests of
   D168, D187, and D191, each with a part that gives none.
 
+- D208: tests of the command and the runner with the engine's RP2040 and
+  a firmware the Arduino command line built with `--fqbn
+  rp2040:rp2040:generic` from the sketch kept beside it, with the versions
+  of the command line, the core (`rp2040:rp2040` 6.4.0), its compiler, and
+  its SDK: criteria 101 to 107 and 109 to 111, and the reader of the
+  `rp2040` and `flash` models and of UF2 files and binary images with
+  each refusal (`basehalfBoardRp2040Running.test.ts`); the world of
+  criterion 108 (`basehalfWorldRp2040Running.test.ts`). Measured once: how
+  fast a busy RP2040 runs in Node and in the window's worker
+  ([how a run keeps up](#how-a-run-keeps-up)).
+
 ## Unresolved
 
+- (D208) **The next chip of the RP2040's core**, an STM32G0 or a SAMD21, a
+  Cortex-M0+ as well, from its maker's SVD file, which describes each
+  peripheral's registers and fields, its addresses, and its interrupts:
+  - the core is taken as it is, with the chip's bus, its number of
+    interrupts, and its memory map's waits;
+  - its description is written from the SVD and its data sheet, as the
+    RP2040's is: its memory map, its blocks at their addresses, its
+    interrupts, its pins and their functions, its clocks at reset;
+  - its blocks are its own code, as the RP2040's are, each against its
+    reference manual: the STM32G0's USART, I2C, SPI, timers, GPIO, RCC,
+    ADC, and EXTI share nothing with the RP2040's, so a chip is as much
+    work as its blocks; an SVD gives a block's registers and their reset
+    values and not what it does;
+  - the blocks the RP2040 shares with other chips by their IP (its UART is
+    Arm's PL011, its SPI Arm's PL022, its I2C a DesignWare I2C) are the
+    ones another chip with those IPs takes, and each block's reach into
+    the RP2040 class (its clocks, its interrupt, its DMA request) goes to a
+    small interface of its own first;
+  - its programs are linked for its own flash, read by the core directly
+    from it, with no second stage.
+- (D208) The RP2040's second core, its sleep and dormant states, its BOOTSEL
+  button read on `QSPI_CSn`, a pad's drive strength in its pin's
+  resistance, the core regulator's voltage as the firmware selects it, the
+  QSPI pins in the circuit, the flash's power while the chip runs, and its
+  buses on other pins than the table's.
 - (D196) The laws not yet kept, before any new part model, in the order of
   [the laws it keeps](#the-laws-it-keeps): a winding's freewheel through its
   diodes' curve. Power in is power out and the losses is kept (D197), and
@@ -4018,8 +4577,9 @@ A row not yet kept is the next round's work, before any new part model
 - What an agent builds firmware with on a machine that has no compiler for
   the chip. This specification gives it nothing; the agent skill names the
   compiler to look for, the Arduino command line with its names of a
-  board for the ATmega328P and the ATmega2560, and has the agent tell the
-  user when there is none. An ATtiny85 needs a core of the command line
+  board for the ATmega328P and the ATmega2560, and for the RP2040 the
+  generic board of its core, `rp2040:rp2040:generic`, and has the agent tell
+  the user when there is none. An ATtiny85 needs a core of the command line
   that the agent installs itself.
 - The ATmega2560's figures read from its curves are read from the
   pictures of the data sheet, to some 1% of a curve's range, and its

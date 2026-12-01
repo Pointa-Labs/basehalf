@@ -6,8 +6,8 @@
 import { BaseHalfBoardActuators, IBaseHalfBoardActuatorMotion, IBaseHalfBoardActuatorNow, IBaseHalfBoardRunActuator, IBaseHalfBoardRunWorld, baseHalfBoardEncoderContacts } from './basehalfBoardActuators.js';
 import { BaseHalfBoardI2cBus, BaseHalfBoardI2cDevice, IBaseHalfBoardI2cTransfer, IBaseHalfBoardRunDevice, baseHalfBoardI2cAddressText } from './basehalfBoardBus.js';
 import { IBaseHalfBoardBodyNow, IBaseHalfBoardRunHeat } from './basehalfBoardHeat.js';
-import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
-import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
+import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_FLASH_LINES, BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardPinState, BaseHalfBoardRunFindingKind, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardContact, baseHalfBoardCoreRegulator, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts, solveBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CHIP_HERTZ, BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BASEHALF_BOARD_RESET_SHARES, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches, baseHalfBoardWherePowerStops } from './basehalfBoardPower.js';
@@ -106,15 +106,33 @@ export interface IBaseHalfBoardChip {
 	 * takes the place of the one before; Infinity ends it at its own end.
 	 */
 	stopAt?(cycle: number): void;
+	/**
+	 * For a chip whose firmware sets its own clock from its crystal, as an
+	 * RP2040's through its PLLs (D208): the frequency of its system clock now,
+	 * in hertz, at which its own current is drawn. A chip without it runs at
+	 * its board's `clock`.
+	 */
+	readonly hertz?: number;
+}
+
+/**
+ * What a chip takes of its board beside its kind, its clock, and its
+ * firmware (D208): for an RP2040, the flash on its QSPI pins, by its bytes
+ * and whether it has power as the chip starts, or none where no flash is on
+ * them; and whether a host answers its USB.
+ */
+export interface IBaseHalfBoardChipOptions {
+	readonly flash?: { readonly bytes: number; readonly on: boolean };
+	readonly usb?: boolean;
 }
 
 /**
  * Makes the chip of a board, with its firmware loaded, to tell these events:
  * as after a power-up, from its reset. `after` is the chip it follows on the
  * board after a power-down, whose memory that keeps what is written, the
- * EEPROM, it keeps (D187).
+ * EEPROM, or an RP2040's flash, it keeps (D187, D208).
  */
-export type BaseHalfBoardChipMaker = (kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents, after?: IBaseHalfBoardChip) => IBaseHalfBoardChip;
+export type BaseHalfBoardChipMaker = (kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents, after?: IBaseHalfBoardChip, options?: IBaseHalfBoardChipOptions) => IBaseHalfBoardChip;
 
 /** The events of a chip, heard only while `live` says so: a chip that lost its power, and goes on to the end of its `run`, tells nothing (D187). */
 function baseHalfBoardHeard(live: () => boolean, events: IBaseHalfBoardChipEvents): IBaseHalfBoardChipEvents {
@@ -272,7 +290,12 @@ export interface IBaseHalfBoardRunReport {
 	/** How long the board ran, in seconds of its own time: 0 for a board whose microcontroller nothing could give power (D187). */
 	readonly ran: number;
 	/** The microcontroller, for a board that has one. */
-	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly powered?: readonly (readonly [number, number])[]; readonly reset?: readonly (readonly [number, number])[] };
+	/**
+	 * The microcontroller: its part, its kind, its clock, the spans it had power and its reset held it where those were not
+	 * the whole run; and for an RP2040 (D208), `hertz`, the system clock its firmware ran it at last, and a note where no host
+	 * answered its USB.
+	 */
+	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly hertz?: number; readonly note?: string; readonly powered?: readonly (readonly [number, number])[]; readonly reset?: readonly (readonly [number, number])[] };
 	/** The logic parts by their names, for a board that has some. */
 	readonly logic?: Readonly<Record<string, IBaseHalfBoardRunLogic>>;
 	/** What was watched, by its name as the request gave it. */
@@ -735,14 +758,19 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	// regulator's enable, is the run's to see, and is `no power` at its end only where its power never came.
 	const couldHavePower = baseHalfBoardCouldHavePower(circuit);
 	const noPower = (part: IBaseHalfBoardCircuitPart, what: string, ever = false): void => {
-		for (const [pin, wanted] of [['VCC', 'high'], ['GND', 'low']] as const) {
+		// A part's supply pins, an RP2040's three (D208), each a high, and its ground a low.
+		for (const [pin, wanted] of [...baseHalfBoardSupplyPins(part).map(each => [each, 'high'] as const), ['GND', 'low'] as const]) {
 			if (state.level(nodeOf(part, pin)) !== wanted) {
 				const where = `${part.name}.${pin}`;
 				// Where the way from the supply stops, by the levels at the start (D195).
-				const stops = pin === 'VCC' && !ever ? baseHalfBoardWherePowerStops(circuit, part, { high: node => state.level(node) === 'high' }, name => closedAtRest.has(name)) : undefined;
+				const stops = wanted === 'high' && !ever ? baseHalfBoardWherePowerStops(circuit, part, { high: node => state.level(node) === 'high' }, name => closedAtRest.has(name), pin) : undefined;
+				// An RP2040's core is fed by its own regulator only through the board, which joins VREG_VOUT to DVDD (D208).
+				const core = pin === 'DVDD' && part.model.is === 'chip' && part.model.chip === 'rp2040' && nodeOf(part, 'DVDD') !== nodeOf(part, 'VREG_VOUT')
+					? ` ${where} is not on the net of ${part.name}.VREG_VOUT, where the chip's core regulator, ${baseHalfBoardCoreRegulator(part.name)}, gives 1.1 V: join them, as the RP2040's data sheet's single supply does, or give DVDD a supply of 1.1 V of its own.`
+					: '';
 				const message = ever
-					? `${where} does not reach a ${wanted} level at any moment of the run, so ${what} had no power and never ran: what could give it power, a switch or a regulator's enable, never did.`
-					: `${where} does not reach a ${wanted} level, so ${what} has no power and does not run.${stops ? ` The way from the supply stops at ${stops}.` : ''}`;
+					? `${where} does not reach a ${wanted} level at any moment of the run, so ${what} had no power and never ran: what could give it power, a switch or a regulator's enable, never did.${core}`
+					: `${where} does not reach a ${wanted} level, so ${what} has no power and does not run.${stops ? ` The way from the supply stops at ${stops}.` : ''}${core}`;
 				found({ kind: 'no power', where, message }, [where]);
 			}
 		}
@@ -757,6 +785,27 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	};
 	// A board whose microcontroller nothing could ever give power is not run, as before: its report is of no time.
 	const neverPowered = chipPart !== undefined && powerless(chipPart, 'the microcontroller');
+	// An RP2040 runs what the flash on its QSPI pins holds: the part with the model "flash" whose six lines are on the nets of
+	// the chip's (docs/specs/board-running.md, "Its flash", D208). Where none is, its boot ROM finds no program.
+	const rp2040 = chipPart?.model.is === 'chip' && chipPart.model.chip === 'rp2040' ? chipPart : undefined;
+	const flashPart = rp2040 ? circuit.parts.find(part => part.model.is === 'flash' && BASEHALF_BOARD_FLASH_LINES.every(([chipLine, flashLine]) => nodeOf(part, flashLine) === nodeOf(rp2040, chipLine))) : undefined;
+	const noFlash = (why: string, at?: number) => {
+		const where = `${rp2040!.name}.QSPI_CSn`;
+		found({ kind: 'no flash', where, ...at !== undefined ? { at: seconds(at) } : {}, message: `${rp2040!.name} starts from the flash on its QSPI pins, and ${why}: its boot ROM finds no program, so the firmware does not run and the chip waits as a USB drive. Give the flash its model, as { "is": "flash", "bytes": 2097152 }, join its CS, CLK, IO0, IO1, IO2, and IO3 to ${rp2040!.name}'s QSPI_CSn, QSPI_SCLK, QSPI_SD0, QSPI_SD1, QSPI_SD2, and QSPI_SD3, and give it power.` }, [where]);
+	};
+	// A firmware larger than the flash is refused before anything runs, as the chip's boot ROM refuses a UF2 file that does not fit.
+	if (rp2040 && flashPart?.model.is === 'flash' && firmware && firmware.length > flashPart.model.bytes) {
+		throw new Error(`The firmware is ${firmware.length} bytes, more than the ${flashPart.model.bytes} that ${flashPart.name}, the flash on ${rp2040.name}'s QSPI pins, holds: give the flash its "bytes" as its data sheet does, or build the firmware for the flash there is.`);
+	}
+	if (rp2040 && !flashPart && !neverPowered) {
+		const flashes = circuit.parts.filter(part => part.model.is === 'flash');
+		noFlash(flashes.length === 0 ? 'no part of the board has the model "flash"' : `no flash is on them: ${flashes.map(flash => BASEHALF_BOARD_FLASH_LINES.filter(([chipLine, flashLine]) => nodeOf(flash, flashLine) !== nodeOf(rp2040, chipLine))
+			.map(([chipLine, flashLine]) => `${flash.name}.${flashLine} is ${said(nodeOf(flash, flashLine))}, and ${rp2040.name}.${chipLine} ${said(nodeOf(rp2040, chipLine))}`).join('; ')).join('; ')}`);
+	}
+	/** Whether a host answers its USB: its USB_DP and USB_DM are both on nets, which lead to the host's cable (D208). */
+	const usbWired = rp2040 !== undefined && ['USB_DP', 'USB_DM'].every(pin => rp2040.nodes.has(pin) && !nodeOf(rp2040, pin).startsWith('~'));
+	/** Whether a host answered its USB at a power-up of the chip, which the report says where none did. */
+	let usbAnswered = false;
 
 	// What the pins of the clocks and of the logic do, by their parts, as the circuit takes it: a part without power drives nothing.
 	const others = new Map<string, Map<string, BaseHalfBoardPinState>>();
@@ -890,7 +939,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const i2c = new BaseHalfBoardI2cBus(answering);
 	const spi: { count: number; hertz: number; readonly bytes: { readonly at: number; readonly out: number; readonly in: number }[] } = { count: 0, hertz: 0, bytes: [] };
 	// What the chip measures: the voltage each pin was given, and what was read of it.
-	const supplyVolts = chipPart ? baseHalfBoardSupplyVolts(circuit, nodeOfChipPin('VCC')) : undefined;
+	const supplyVolts = chipPart ? baseHalfBoardSupplyVolts(circuit, nodeOfChipPin(BASEHALF_BOARD_CHIP_SUPPLY[chipPart.model.chip].vcc)) : undefined;
 	// A pin read the voltage it was given, or else the circuit's voltage of its net where the currents are worked out.
 	const analog = new Map<string, { readonly given: number | undefined; read: number | undefined; against: number | undefined; times: number; reads: number | undefined; note: string | undefined }>();
 	for (const [pin, volts] of options.analog ?? []) {
@@ -933,6 +982,20 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				pressed.add(part);
 			}
 		}
+	};
+	/**
+	 * What follows time that the currents of a state take: the actuators' values, and the system clock of a chip whose
+	 * firmware sets it, as an RP2040's, at which its core's current is drawn (D208).
+	 */
+	const valuesNow = (): ReadonlyMap<string, number> | undefined => {
+		const values = actuators.any ? actuators.variables() : undefined;
+		const hertz = chipOn ? chip?.hertz : undefined;
+		if (hertz === undefined) {
+			return values;
+		}
+		const all = new Map(values ?? []);
+		all.set(`${chipPart!.name}${BASEHALF_BOARD_CHIP_HERTZ}`, hertz);
+		return all;
 	};
 	/** What a world set of an input part while the board ran, applied when what it was doing has been worked out; and what it set for a time to come, in the order of the times. */
 	const pending: (() => boolean)[] = [];
@@ -1162,7 +1225,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		// The MOSFETs that conduct by the currents, where they say so (D187).
 		let key = given ? `${[...given].join(',')}:` : '';
 		for (const does of states.values()) {
-			key += does[0];
+			// A pin's pull-down (D208) has its own letter beside its pull-up's.
+			key += does === 'pulldown' ? 'd' : does[0];
 		}
 		for (const [part, does] of others) {
 			key += `|${part}`;
@@ -1250,7 +1314,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			// The run is in this state of its currents from now on: a state that is new is worked out, once. Its lights are lit
 			// by their currents where those are worked out, and by the levels where they are not. What follows time, as a
 			// motor's turning, is a state's too. A chip without power draws nothing and drives nothing (D187).
-			for (const { pins, lasted, ...finding } of currents?.enter(at, chipPart && !chipOn ? undefined : states, others, pressed, state, actuators.any ? actuators.variables() : undefined, natural) ?? []) {
+			for (const { pins, lasted, ...finding } of currents?.enter(at, chipPart && !chipOn ? undefined : states, others, pressed, state, valuesNow(), natural) ?? []) {
 				found({ ...finding, at: seconds(at) }, pins, lasted);
 			}
 			const conducting = currents?.conducting();
@@ -1287,7 +1351,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		for (const [pin, does] of states) {
 			const node = nodeOfChipPin(pin);
 			const level: BaseHalfBoardLevel = state.level(node);
-			if (does === 'input' || does === 'pullup') {
+			if (does === 'input' || does === 'pullup' || does === 'pulldown') {
 				// A pin that is in no net, or on a net that leads off the board, reads what comes: nothing is wrong with it.
 				if (level === 'none' && held.has(node)) {
 					floating.add(pin);
@@ -1592,7 +1656,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					const pin = chipPart.nodes.has(reference.pin) ? currents?.volts(nodeOfChipPin(reference.pin), now()) : undefined;
 					const ground = currents?.volts(nodeOfChipPin('GND'), now()) ?? 0;
 					against = pin !== undefined && pin - ground > 0 ? pin - ground : undefined;
-					refNote = against === undefined ? `The firmware measures against ${chipPin(reference.pin)}, the reference from outside the chip, which ${!chipPart.nodes.has(reference.pin) ? 'the part does not name in "pins"' : !currents ? 'has no voltage, since the currents of the board are not worked out' : 'no source reaches'}, so ${chipPart.name}'s readings are 0: give the pin its voltage on the board, or choose the chip's supply or its own reference in the firmware.` : undefined;
+					// An RP2040's ADC has no other reference than its supply, ADC_AVDD (D208).
+					const choice = rp2040 ? `, as ${chipPart.name}'s ADC measures against it alone` : ', or choose the chip\'s supply or its own reference in the firmware';
+					refNote = against === undefined ? `The firmware measures against ${chipPin(reference.pin)}, the reference from outside the chip, which ${!chipPart.nodes.has(reference.pin) ? 'the part does not name in "pins"' : !currents ? 'has no voltage, since the currents of the board are not worked out' : 'no source reaches'}, so ${chipPart.name}'s readings are 0: give the pin its voltage on the board${choice}.` : undefined;
 				} else {
 					against = reference ?? currents?.chipSupply(now()) ?? supplyVolts;
 				}
@@ -1648,6 +1714,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	let downAt: number | undefined;
 	let lacked: readonly string[] | undefined;
 	let shortOf: number | undefined;
+	/** The supply pin that was short, and the least it runs from: an AVR chip's VCC from 1.8 V, an RP2040's DVDD from 1.05 V (D208). */
+	let shortPin = 'VCC';
+	let shortLeast = BASEHALF_BOARD_CHIP_RUN_VOLTS;
 	/** Where the way from the supply stopped at the moment the chip's supply was at its most, which `shortOf` says (D195). */
 	let shortStops: string | undefined;
 	/** The chip before the one that runs now, whose EEPROM the next keeps. */
@@ -1655,7 +1724,19 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	/** A power-up: a chip from its reset, as at the start of a run, whose working memory is 0. */
 	const powerUp = (at: number, powered = true) => {
 		chipBase = Math.round(at * clock);
-		chip = makeChip(chipPart!.model.chip, clock, firmware ?? new Uint8Array(0), events!, lastChip);
+		// An RP2040 is given its flash, which it reads only where the flash has power as it starts, and its USB's host, which
+		// answers while the USB's supply has power too (D208).
+		let options: IBaseHalfBoardChipOptions | undefined;
+		if (rp2040) {
+			const on = flashPart !== undefined && baseHalfBoardHasLevels(state, flashPart);
+			if (flashPart && !on) {
+				noFlash(`${flashPart.name}, its flash, has no power as it starts`, at);
+			}
+			const usb = usbWired && baseHalfBoardReaches(state, rp2040, 'USB_VDD');
+			usbAnswered ||= usb;
+			options = { ...flashPart?.model.is === 'flash' ? { flash: { bytes: flashPart.model.bytes, on } } : {}, usb };
+		}
+		chip = makeChip(chipPart!.model.chip, clock, firmware ?? new Uint8Array(0), events!, lastChip, options);
 		lastChip = chip;
 		chipOn = true;
 		pinsStale = true;
@@ -1693,7 +1774,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	 * comes is held until RESET rises to 0.9. Otherwise a low level holds it.
 	 */
 	const resetHolds = (at: number, supply: number | undefined): boolean => {
-		const node = chipPart!.nodes.get('RESET');
+		// The chip's reset pin: an AVR chip's RESET, an RP2040's RUN (D208).
+		const node = chipPart!.nodes.get(BASEHALF_BOARD_CHIP_SUPPLY[chipPart!.model.chip].reset);
 		if (node === undefined) {
 			resetHeld = false;
 			return false;
@@ -1701,7 +1783,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		const volts = currents?.worked && supply !== undefined && supply > 0 ? currents.volts(node, at) : undefined;
 		if (volts !== undefined) {
 			const share = (volts - (currents!.volts(nodeOfChipPin('GND'), at) ?? 0)) / supply!;
-			resetHeld = share >= BASEHALF_BOARD_RESET_SHARES.release - 1e-9 ? false : share <= BASEHALF_BOARD_RESET_SHARES.hold + 1e-9 ? true : resetHeld;
+			// An RP2040's RUN is held and let go where its inputs read low and high, by its IOVDD (D208).
+			const figures = BASEHALF_BOARD_CHIP_FIGURES[chipPart!.model.chip];
+			const levels = figures.resetAtInputs ? baseHalfBoardInputLevels(figures, supply!) : undefined;
+			const shares = levels ? { hold: levels.low, release: levels.high } : BASEHALF_BOARD_RESET_SHARES;
+			resetHeld = share >= shares.release - 1e-9 ? false : share <= shares.hold + 1e-9 ? true : resetHeld;
 		} else {
 			resetHeld = state.level(node) === 'low';
 		}
@@ -1720,20 +1806,30 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		let changed = false;
 		if (chipPart && !neverPowered) {
 			// A supply pin that a weak high and a weak low both reach has power by its voltage, where the currents give one.
-			const pins = (['VCC', 'GND'] as const).filter(pin => !baseHalfBoardReaches(state, chipPart, pin, currents?.worked === true));
+			const kind = chipPart.model.chip, vcc = BASEHALF_BOARD_CHIP_SUPPLY[kind].vcc, figures = BASEHALF_BOARD_CHIP_FIGURES[kind];
+			const supplyPins = baseHalfBoardSupplyPins(chipPart);
+			const pins = [...supplyPins, 'GND'].filter(pin => !baseHalfBoardReaches(state, chipPart, pin, currents?.worked === true));
 			const supply = pins.length === 0 ? currents?.chipSupply(at) : undefined;
-			const supplied = pins.length === 0 && (supply === undefined || supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9);
+			// Each supply pin over the ground against the least it runs from: an AVR chip's VCC from 1.8 V, an RP2040's three (D208).
+			const ground = pins.length === 0 && currents?.worked ? currents.volts(nodeOfChipPin('GND'), at) ?? 0 : 0;
+			const short = pins.length !== 0 || !currents?.worked ? undefined : supplyPins.map(pin => ({
+				pin, least: figures.runVolts?.[pin] ?? BASEHALF_BOARD_CHIP_RUN_VOLTS,
+				volts: pin === vcc ? supply : (currents.volts(nodeOfChipPin(pin), at) ?? 0) - ground
+			})).find(each => each.volts !== undefined && each.volts < each.least - 1e-9);
+			const supplied = pins.length === 0 && short === undefined;
 			// Its RESET holds it while it is low, its own as much as its power's (D204).
 			const holds = supplied && resetHolds(at, supply);
 			const wants = supplied && !holds;
 			if (!supplied) {
 				if (pins.length > 0) {
 					lacked = pins.map(pin => `${chipPart.name}.${pin}`);
-				} else {
-					if (!(supply! <= (shortOf ?? -Infinity))) {
-						shortStops = currents ? baseHalfBoardWherePowerStops(circuit, chipPart, { volts: node => currents!.volts(node) }, name => pressed.has(name)) : undefined;
+				} else if (short) {
+					if (!(short.volts! <= (shortOf ?? -Infinity))) {
+						shortStops = currents ? baseHalfBoardWherePowerStops(circuit, chipPart, { volts: node => currents!.volts(node) }, name => pressed.has(name), short.pin, short.least) : undefined;
 					}
-					shortOf = Math.max(shortOf ?? 0, supply!);
+					shortOf = Math.max(shortOf ?? 0, short.volts!);
+					shortPin = short.pin;
+					shortLeast = short.least;
 				}
 			}
 			if (chipOn && !wants) {
@@ -2039,14 +2135,14 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		// A part whose power never came, though something could have given it some, is `no power` at 0 (D187).
 		if (chipPart && !neverPowered && !chipPower.ever) {
 			const why = shortOf !== undefined
-				? `its supply, its VCC over its GND, was ${shortOf > 0 ? `${Number(shortOf.toPrecision(3))} V at most` : '0 V'}, below the ${BASEHALF_BOARD_CHIP_RUN_VOLTS} V it needs to run`
+				? `its supply, its ${shortPin} over its GND, was ${shortOf > 0 ? `${Number(shortOf.toPrecision(3))} V at most` : '0 V'}, below the ${shortLeast} V it needs to run`
 				: undefined;
 			if (why) {
-				const where = `${chipPart.name}.VCC`;
+				const where = `${chipPart.name}.${shortPin}`;
 				// Where the way from the supply stopped at the moment its supply was at its most (D195).
 				found({ kind: 'no power', where, at: 0, message: `${chipPart.name} had no power at any moment of the run: ${why}, so the microcontroller never ran.${shortStops ? ` The way from the supply stops at ${shortStops}.` : ''}` }, [where]);
 			} else {
-				for (const where of lacked ?? [`${chipPart.name}.VCC`]) {
+				for (const where of lacked ?? [`${chipPart.name}.${BASEHALF_BOARD_CHIP_SUPPLY[chipPart.model.chip].vcc}`]) {
 					const wanted = where.endsWith('.GND') ? 'low' : 'high';
 					found({ kind: 'no power', where, at: 0, message: `${where} does not reach a ${wanted} level at any moment of the run, so the microcontroller had no power and never ran: what could give it power, a switch or a regulator's enable, never did.` }, [where]);
 				}
@@ -2092,7 +2188,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 			}
 		}
-		const figuresSaid = circuit.parts.map(part => [part.name, baseHalfBoardFiguresSaid(part, circuit.electrical?.parts.get(part.name), currents?.worked === true, options.world !== undefined)] as const).filter((entry): entry is readonly [string, IBaseHalfBoardRunFigures] => entry[1] !== undefined);
+		// A part inside another, as an RP2040's core regulator, has its chip's figures, which are the chip's data sheet's (D208).
+		const figuresSaid = circuit.parts.filter(part => part.within === undefined).map(part => [part.name, baseHalfBoardFiguresSaid(part, circuit.electrical?.parts.get(part.name), currents?.worked === true, options.world !== undefined)] as const).filter((entry): entry is readonly [string, IBaseHalfBoardRunFigures] => entry[1] !== undefined);
 		// Every net that a pin of the chip or an output of logic drove is said, one that never rose with no rise.
 		const netReport: Record<string, IBaseHalfBoardRunNet> = {};
 		for (const name of circuit.nets) {
@@ -2109,7 +2206,15 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			ok: findings.length === 0,
 			ran,
 			// The spans in which the chip and each logic part had power, where they did not have it for the whole run (D187).
-			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock, ...poweredOf(chipPower, neverPowered), ...heldInReset() } } : {},
+			...chipPart ? {
+				chip: {
+					part: chipPart.name, is: chipPart.model.chip, clock,
+					// The system clock its firmware ran it at last, for a chip whose firmware sets it from its crystal (D208).
+					...lastChip?.hertz !== undefined ? { hertz: lastChip.hertz } : {},
+					...rp2040 && chipPower.ever && !usbAnswered ? { note: `No host answered the USB of "${rp2040.name}": ${usbWired ? 'its USB_VDD had no power when it started' : 'its USB_DP and USB_DM are not both on nets'}, so its USB's CDC port, the Serial of the Arduino core, sent to nobody.` } : {},
+					...poweredOf(chipPower, neverPowered), ...heldInReset()
+				}
+			} : {},
 			...logics.some(each => !each.never) ? { logic: Object.fromEntries(logics.filter(each => !each.never).map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges, ...poweredOf(each.power, false) }])) } : {},
 			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text, ...line.sent > serialMost ? { sent: line.sent } : {} })),
 			...sent.length > 0 ? { serialIn: sent.map(each => ({ pin: chipPin(each.pin), at: each.at, text: each.text, taken: each.taken })) } : {},
