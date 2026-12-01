@@ -1002,7 +1002,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'],
 				i2c: ['address', 'registers', 'senses', 'multiple', 'hertz', 'ready', 'resets', 'body', 'amps'],
 				spi: ['select', 'modes', 'read', 'multiple', 'registers', 'senses', 'hertz', 'ready', 'resets', 'body', 'amps'],
-				ssd1306: ['bus', 'address', 'rows', 'pump', 'amps'], flash: ['bytes', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'], rp2040: ['clock', 'firmware'],
+				ssd1306: ['bus', 'address', 'rows', 'pump', 'amps'], flash: ['bytes', 'amps'], atmega328p: ['clock', 'firmware', 'eeprom'], attiny85: ['clock', 'firmware', 'eeprom'], atmega2560: ['clock', 'firmware', 'eeprom'], rp2040: ['clock', 'firmware', 'eeprom'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
@@ -1412,8 +1412,16 @@ class BoardReader extends BaseHalfWorldFileReader {
 						? '"firmware" is the path of a UF2 file or of a binary image, whose name ends in .uf2 or .bin, from the folder of this file: what the Arduino command line writes beside the sketch, <sketch>.ino.uf2.'
 						: '"firmware" is the path of an Intel HEX file, whose name ends in .hex, from the folder of this file.');
 				}
+				// What an AVR chip's EEPROM holds when the board is made: the Intel HEX file the Arduino command line writes beside
+				// the HEX file of the firmware, <sketch>.ino.eep (D212). An RP2040 keeps its Arduino core's EEPROM in its flash.
+				const eepromNode = fields?.get('eeprom');
+				if (eepromNode && (rp2040 || eepromNode.type !== 'string' || !/\.(eep|hex)$/i.test(eepromNode.value))) {
+					return this.fail(`${path}.eeprom`, eepromNode, rp2040
+						? 'An RP2040 has no EEPROM: the Arduino core for the RP2040 keeps its EEPROM in the last sector of the flash, which the firmware writes, so "eeprom" is for the AVR chips alone.'
+						: '"eeprom" is the path of the Intel HEX file the chip\'s EEPROM is written from, whose name ends in .eep or .hex, from the folder of this file: what the Arduino command line writes beside the sketch, <sketch>.ino.eep.');
+				}
 				const supplies = [...baseHalfBoardSupplyPinsOf(is as BaseHalfBoardChipKind), 'GND'];
-				return clock !== undefined && needs(supplies, rp2040 ? 'An RP2040' : 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value } : undefined;
+				return clock !== undefined && needs(supplies, rp2040 ? 'An RP2040' : 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value, ...eepromNode ? { eeprom: eepromNode.value as string } : {} } : undefined;
 			}
 		}
 	}

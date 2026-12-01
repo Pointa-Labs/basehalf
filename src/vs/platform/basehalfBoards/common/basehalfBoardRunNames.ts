@@ -17,8 +17,11 @@ import { BASEHALF_BOARD_CHIPS } from './basehalfBoardCircuit.js';
  */
 
 export interface IBaseHalfBoardRunNames {
-	/** The microcontroller, with the firmware file its model names, a path from the board file's folder: nothing for a board without one. */
-	readonly chip?: { readonly part: string; readonly firmware: string | undefined };
+	/**
+	 * The microcontroller, with the firmware file its model names, a path from the board file's folder, and the file its
+	 * EEPROM is written from where it names one (D212): nothing for a board without one.
+	 */
+	readonly chip?: { readonly part: string; readonly firmware: string | undefined; readonly eeprom?: string };
 	/** The netlist file of each logic part, each once, in the order of the file. */
 	readonly netlists: readonly string[];
 }
@@ -42,7 +45,8 @@ export function baseHalfBoardRunNames(text: string): IBaseHalfBoardRunNames {
 		}
 		if (!chip && (BASEHALF_BOARD_CHIPS as readonly string[]).includes(is)) {
 			const firmware = model?.type === 'object' ? propertyOf(model, 'firmware')?.value : undefined;
-			chip = { part: name, firmware: typeof firmware === 'string' ? firmware : undefined };
+			const eeprom = model?.type === 'object' ? propertyOf(model, 'eeprom')?.value : undefined;
+			chip = { part: name, firmware: typeof firmware === 'string' ? firmware : undefined, ...typeof eeprom === 'string' ? { eeprom } : {} };
 		} else if (is === 'logic' && model?.type === 'object') {
 			const netlist = propertyOf(model, 'netlist')?.value;
 			if (typeof netlist === 'string' && !netlists.includes(netlist)) {

@@ -8,6 +8,7 @@ import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/comm
 import type { BaseHalfBoardChipMaker, IBaseHalfBoardRunner } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
+import { readBaseHalfBoardEeprom } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
 import type { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBodySense } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import type { IBaseHalfWorldPhysicsMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPhysics.js';
@@ -206,7 +207,17 @@ export class BaseHalfWorldRuns {
 					ended(`No firmware is given for "${given.object}.${read.chip.part}".`);
 					return;
 				}
-				const run = baseHalfWorldRunBoardOf(given.object, read.board, read.chip ? given.firmware : undefined, netlist => given.netlists?.[netlist] ?? {});
+				// What its EEPROM holds is read here from the file the window gave, by its chip's kind, in the command's words (D212).
+				let eeprom: Uint8Array | undefined;
+				if (read.chip && given.eeprom) {
+					const bytes = readBaseHalfBoardEeprom(given.eeprom.content, read.chip.kind);
+					if (!bytes.bytes) {
+						ended(`The EEPROM's file ${given.eeprom.name} of "${given.object}.${read.chip.part}" ${bytes.problem}.`);
+						return;
+					}
+					eeprom = bytes.bytes;
+				}
+				const run = baseHalfWorldRunBoardOf(given.object, read.board, read.chip ? given.firmware : undefined, netlist => given.netlists?.[netlist] ?? {}, eeprom);
 				if (!run.board) {
 					ended(run.problem);
 					return;

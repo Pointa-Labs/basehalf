@@ -19,6 +19,8 @@ import { baseHalfBoardFiguresSaid, IBaseHalfBoardRunFigures } from './basehalfBo
 import { BaseHalfBoardSerialHost, IBaseHalfBoardLinesSend, IBaseHalfBoardRunStream, IBaseHalfBoardStreamNow } from './basehalfBoardSerialHost.js';
 import { BaseHalfBoardSteady, IBaseHalfBoardSteadyCharges } from './basehalfBoardSteady.js';
 import { BaseHalfBoardTrace } from './basehalfBoardTrace.js';
+import { BASEHALF_BOARD_CHIP_DESCRIPTIONS } from './basehalfBoardChipBlocks.js';
+import { BaseHalfBoardUsbRecord, BaseHalfBoardUsbHeard, IBaseHalfBoardRunUsbDevice } from './basehalfBoardUsb.js';
 
 /**
  * A run of a board (docs/specs/board-running.md): the microcontroller's
@@ -77,7 +79,24 @@ export interface IBaseHalfBoardChipEvents {
 	 * place in the chip's list of its ports: the first where it is left out.
 	 */
 	received(byte: number, taken: boolean, port?: number): void;
+	/**
+	 * The chip reset itself, by its watchdog (D212): it stopped at that
+	 * instruction, and the run starts it again from its reset at the same
+	 * moment, keeping what such a reset keeps.
+	 */
+	restarted?(cause: BaseHalfBoardChipResetCause): void;
+	/** Firmware wrote a register of a block the run does not run, with a bit that uses it, the first time (D212). */
+	notRun?(block: string, register: string): void;
+	/** The chip's time stood still, so that it cannot go on: the run stops there and says why (D212). */
+	halted?(why: string): void;
+	/** Asked by a chip that runs long, every so many of its cycles: whether the run goes on, which a run too slow for the machine does not (D212). */
+	goOn?(): boolean;
+	/** What the run's host heard of the chip's USB device (D212). */
+	usb?(heard: BaseHalfBoardUsbHeard): void;
 }
+
+/** What started a chip from its reset (D212): its power, its RESET (an RP2040's RUN), or its watchdog. */
+export type BaseHalfBoardChipResetCause = 'power' | 'pin' | 'watchdog';
 
 /** A microcontroller that runs its firmware: the emulator behind the adapter, or a script in a test. */
 export interface IBaseHalfBoardChip {
@@ -132,6 +151,10 @@ export interface IBaseHalfBoardChip {
 export interface IBaseHalfBoardChipOptions {
 	readonly flash?: { readonly bytes: number; readonly on: boolean };
 	readonly usb?: boolean;
+	/** What a new AVR chip's EEPROM holds, from the file its model's `eeprom` names; erased where none is (D212). */
+	readonly eeprom?: Uint8Array;
+	/** What started the chip from its reset, which says what it keeps of the chip before it: power unless given (D212). */
+	readonly reset?: BaseHalfBoardChipResetCause;
 }
 
 /**
@@ -155,7 +178,12 @@ function baseHalfBoardHeard(live: () => boolean, events: IBaseHalfBoardChipEvent
 		i2cStop: () => live() && events.i2cStop(),
 		spi: (out, hertz, mode, lsb) => live() ? events.spi(out, hertz, mode, lsb) : 0,
 		measure: (of, reference, steps) => live() ? events.measure(of, reference, steps) : 0,
-		received: (byte, taken, port) => live() && events.received(byte, taken, port)
+		received: (byte, taken, port) => live() && events.received(byte, taken, port),
+		restarted: cause => live() && events.restarted?.(cause),
+		notRun: (block, register) => live() && events.notRun?.(block, register),
+		halted: why => live() && events.halted?.(why),
+		goOn: () => !live() || events.goOn?.() !== false,
+		usb: heard => live() && events.usb?.(heard)
 	};
 }
 
@@ -309,7 +337,13 @@ export interface IBaseHalfBoardRunReport {
 	 * the whole run; and for an RP2040 (D208), `hertz`, the system clock its firmware ran it at last, and a note where no host
 	 * answered its USB.
 	 */
-	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly hertz?: number; readonly note?: string; readonly powered?: readonly (readonly [number, number])[]; readonly reset?: readonly (readonly [number, number])[] };
+	readonly chip?: {
+		readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly hertz?: number; readonly note?: string; readonly powered?: readonly (readonly [number, number])[]; readonly reset?: readonly (readonly [number, number])[];
+		/** Each reset the chip made of itself, by its watchdog, with its time (D212). */
+		readonly resets?: readonly { readonly at: number; readonly cause: BaseHalfBoardChipResetCause }[];
+		/** Each block the run does not run that firmware used, at the first write that did, with the register and what is not run (D212). */
+		readonly notRun?: readonly { readonly block: string; readonly at: number; readonly register: string; readonly says: string }[];
+	};
 	/** The logic parts by their names, for a board that has some. */
 	readonly logic?: Readonly<Record<string, IBaseHalfBoardRunLogic>>;
 	/** What was watched, by its name as the request gave it. */
@@ -341,6 +375,8 @@ export interface IBaseHalfBoardRunReport {
 	readonly heat?: IBaseHalfBoardRunHeat;
 	/** The figures each part was run with that are no part's own, and the ratings it is held to none of, by the part's name (D196). */
 	readonly figures?: Readonly<Record<string, IBaseHalfBoardRunFigures>>;
+	/** The devices the run's host met on the chip's USB, in order, with their descriptors and their HID reports decoded (D212). */
+	readonly usb?: readonly IBaseHalfBoardRunUsbDevice[];
 	readonly findings: readonly IBaseHalfBoardRunFinding[];
 	readonly notModelled: string;
 }
@@ -433,7 +469,23 @@ export interface IBaseHalfBoardRunnerOptions {
 	 * agents", D207). A world sets its sensor chips by `sense` instead.
 	 */
 	readonly sense?: ReadonlyMap<string, BaseHalfBoardQuantityAt>;
+	/** What the microcontroller's EEPROM holds when the board is made, from the file its model's `eeprom` names (D212). */
+	readonly eeprom?: Uint8Array;
+	/**
+	 * The machine's time in milliseconds, by which a run too slow for the
+	 * machine stops (D212): the command gives it, and the board view, which
+	 * runs in real time and says how far behind it is, does not.
+	 */
+	readonly machine?: () => number;
 }
+
+/**
+ * A run that has taken more than this many seconds of the machine's time for
+ * each second of the board's stops, once it has taken the seconds after it
+ * (D212): a board runs at a third of real time at the slowest the engine's
+ * chips ask, and one that takes a minute for each second spins.
+ */
+export const BASEHALF_BOARD_RUN_SLOWEST = { ratio: 60, after: 20 } as const;
 
 /** What a watched net or signal did: how many times it changed, and the first of its changes, each with its time in seconds. */
 export interface IBaseHalfBoardRunWatched {
@@ -1731,6 +1783,37 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		return all;
 	};
 
+	/**
+	 * What the chip did of itself (D212): a reset it made, to be started again
+	 * when its run returns; its resets so far; the blocks not run that its
+	 * firmware used; what the run's host heard of its USB; and where the run
+	 * cannot go on, the moment and why, and the moment it ended there.
+	 */
+	let restarting: BaseHalfBoardChipResetCause | undefined;
+	const chipResets: { readonly at: number; readonly cause: BaseHalfBoardChipResetCause }[] = [];
+	const notRunSaid: { readonly block: string; readonly at: number; readonly register: string; readonly says: string }[] = [];
+	const usbRecord = new BaseHalfBoardUsbRecord(BASEHALF_BOARD_RUN_LIST_MOST, seconds);
+	let halt: { readonly at: number; readonly message: string } | undefined;
+	let ended: number | undefined;
+	/** The machine's time at the start, by which a run too slow for it stops (D212); and how often the loop of a run has asked. */
+	const machineStart = options.machine?.();
+	let asked = 0;
+	/** Whether the run has taken more of the machine's time for each second of the board's than it may: it stops there, and says why. */
+	const tooSlow = (): boolean => {
+		if (!options.machine || machineStart === undefined || halt) {
+			return halt !== undefined;
+		}
+		const spent = (options.machine() - machineStart) / 1000;
+		const board = now();
+		if (spent < BASEHALF_BOARD_RUN_SLOWEST.after || spent <= BASEHALF_BOARD_RUN_SLOWEST.ratio * board) {
+			return false;
+		}
+		const hertz = chipOn ? chip?.hertz : undefined;
+		halt = {
+			at: board, message: `The run stopped at ${seconds(board)} s of the board's time, after ${Number(spent.toFixed(1))} s of the machine's: ${board > 0 ? `${Math.round(spent / board)} s` : 'all of it'} for each second of the board's, more than the ${BASEHALF_BOARD_RUN_SLOWEST.ratio} s a run may take, so it would spin.${hertz !== undefined ? ` ${chipPart!.name} ran at ${Number((hertz / 1e6).toPrecision(4))} MHz then.` : ''} Run it for less, or find what of the board asks so much of the machine.`
+		};
+		return true;
+	};
 	/** What the chip tells the circuit: heard while it has power, so that a chip that lost its power invents nothing (D187). */
 	let events: IBaseHalfBoardChipEvents | undefined;
 	/** Works out once which pins of the chip are on a net that nothing but the inputs of actuators read. */
@@ -1899,7 +1982,23 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				if (of && taken) {
 					of.taken++;
 				}
-			}
+			},
+			// The chip reset itself: it stopped, and is started again when its run returns (D212).
+			restarted: cause => {
+				restarting = cause;
+			},
+			// A block the run does not run is said once, at the first write that uses it, with what is not run of it.
+			notRun: (block, register) => {
+				if (!notRunSaid.some(each => each.block === block) && notRunSaid.length < BASEHALF_BOARD_RUN_LIST_MOST) {
+					const says = BASEHALF_BOARD_CHIP_DESCRIPTIONS[chipPart.model.chip].notRun.find(each => each.block === block)?.says ?? '';
+					notRunSaid.push({ block, at: seconds(now()), register, says });
+				}
+			},
+			halted: why => {
+				halt ??= { at: now(), message: `The run stopped at ${seconds(now())} s: ${chipPart.name}'s ${why}` };
+			},
+			goOn: () => !tooSlow(),
+			usb: heard => usbRecord.hear(heard, now())
 		});
 		// The pins on a net that nothing but the inputs of actuators read (a step driver's STEP and DIR, a servo's SIG), or
 		// nothing at all: a change of their level changes no current (docs/specs/world-running.md, "A stepper").
@@ -1932,12 +2031,16 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	let shortStops: string | undefined;
 	/** The chip before the one that runs now, whose EEPROM the next keeps. */
 	let lastChip: IBaseHalfBoardChip | undefined;
-	/** A power-up: a chip from its reset, as at the start of a run, whose working memory is 0. */
-	const powerUp = (at: number, powered = true) => {
-		chipBase = Math.round(at * clock);
+	/**
+	 * A power-up: a chip from its reset, as at the start of a run, whose working memory is 0; or, where its power stays, a
+	 * start from its reset by its RESET or by its watchdog, which keeps what such a reset keeps (D212). `base` is the cycle it
+	 * starts at, where it is not the moment's own.
+	 */
+	const powerUp = (at: number, powered = true, cause: BaseHalfBoardChipResetCause = powered ? 'power' : 'pin', base = Math.round(at * clock)) => {
+		chipBase = base;
 		// An RP2040 is given its flash, which it reads only where the flash has power as it starts, and its USB's host, which
 		// answers while the USB's supply has power too (D208).
-		let options: IBaseHalfBoardChipOptions | undefined;
+		let chipOptions: IBaseHalfBoardChipOptions | undefined;
 		if (rp2040) {
 			const on = flashPart !== undefined && baseHalfBoardHasLevels(state, flashPart);
 			if (flashPart && !on) {
@@ -1945,9 +2048,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 			const usb = usbWired && baseHalfBoardReaches(state, rp2040, 'USB_VDD');
 			usbAnswered ||= usb;
-			options = { ...flashPart?.model.is === 'flash' ? { flash: { bytes: flashPart.model.bytes, on } } : {}, usb };
+			chipOptions = { ...flashPart?.model.is === 'flash' ? { flash: { bytes: flashPart.model.bytes, on } } : {}, usb };
 		}
-		chip = makeChip(chipPart!.model.chip, clock, firmware ?? new Uint8Array(0), events!, lastChip, options);
+		// A new chip's EEPROM is the file its model names (D212); a chip after it keeps the one before it had.
+		chip = makeChip(chipPart!.model.chip, clock, firmware ?? new Uint8Array(0), events!, lastChip, { ...chipOptions, ...!lastChip && options.eeprom ? { eeprom: options.eeprom } : {}, reset: lastChip ? cause : 'power' });
 		lastChip = chip;
 		chipOn = true;
 		pinsStale = true;
@@ -1964,6 +2068,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		chipOn = false;
 		chip?.stop?.();
 		chip = undefined;
+		// Its USB device's pull-up goes with it (D212).
+		usbRecord.detach(at);
 		moment = at;
 		downAt = at;
 		readAs.clear();
@@ -2154,6 +2260,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		solve();
 	}
 
+	/**
+	 * The run ends where it cannot go on (D212): a chip whose time stands still,
+	 * or a run too slow for the machine. It says so at the chip, and runs no
+	 * further.
+	 */
+	const end = (at: number, message: string) => {
+		found({ kind: 'stopped', where: chipPart?.name ?? circuit.parts[0]?.name ?? 'board', at: seconds(at), message }, []);
+		ended = at;
+		moment = at;
+		time = Math.max(time, at);
+		chip?.stop?.();
+	};
 	/** Runs the chip up to a time, while it has power; a chip that loses its power on the way stops there. */
 	const runChip = (to: number): boolean => {
 		if (chip && chipOn) {
@@ -2163,6 +2281,23 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				chip.run(Math.round(to * clock) - chipBase);
 			} finally {
 				inChip = false;
+			}
+			// A chip that cannot go on ends the run there (D212).
+			if (halt) {
+				end(halt.at, halt.message);
+				return true;
+			}
+			// A chip that reset itself starts again from its reset at that moment, its power as it was (D212).
+			if (restarting && chip) {
+				const cause = restarting;
+				restarting = undefined;
+				const at = chipTime(), base = chipBase + chip.cycles;
+				powerDown(at, false);
+				downAt = undefined;
+				powerUp(at, false, cause, base);
+				chipResets.push({ at: seconds(at), cause });
+				solve();
+				return true;
 			}
 		}
 		// Whether a capacitor's moment, found while the chip ran, came first, where the chip stopped (D204).
@@ -2435,7 +2570,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					// The system clock its firmware ran it at last, for a chip whose firmware sets it from its crystal (D208).
 					...lastChip?.hertz !== undefined ? { hertz: lastChip.hertz } : {},
 					...rp2040 && chipPower.ever && !usbAnswered ? { note: `No host answered the USB of "${rp2040.name}": ${usbWired ? 'its USB_VDD had no power when it started' : 'its USB_DP and USB_DM are not both on nets'}, so its USB's CDC port, the Serial of the Arduino core, sent to nobody.` } : {},
-					...poweredOf(chipPower, neverPowered), ...heldInReset()
+					...poweredOf(chipPower, neverPowered), ...heldInReset(),
+					// The resets it made of itself, and the blocks not run that its firmware used (D212).
+					...chipResets.length > 0 ? { resets: chipResets.slice(0, BASEHALF_BOARD_RUN_LIST_MOST) } : {},
+					...notRunSaid.length > 0 ? { notRun: notRunSaid } : {}
 				}
 			} : {},
 			...logics.some(each => !each.never) ? { logic: Object.fromEntries(logics.filter(each => !each.never).map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges, ...poweredOf(each.power, false) }])) } : {},
@@ -2456,6 +2594,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			...heat ? { heat: heat.report(ran, everySteps / STEPS_A_SECOND, currents?.worked === true) } : {},
 			// The figures each part was run with that are no part's own, and the ratings no figure of its own holds it to (D196).
 			...figuresSaid.length > 0 ? { figures: Object.fromEntries(figuresSaid) } : {},
+			// What the run's host met on the chip's USB (D212).
+			...usbRecord.any ? { usb: usbRecord.report() } : {},
 			findings: findings.map(found => found.finding),
 			notModelled: `${currents?.worked ? BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST : BASEHALF_BOARD_RUN_NOT_MODELLED}${heat ? ` ${BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT}` : ''}`
 		};
@@ -2490,11 +2630,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			return time;
 		},
 		advance(to: number): void {
-			if (neverPowered || reported || !(to > time)) {
+			if (neverPowered || reported || ended !== undefined || !(to > time)) {
 				return;
 			}
 			// From one edge of a clock to the next, in the order of their times; the chip runs up to each.
 			for (; ;) {
+				// A run that cannot go on has ended (D212); one too slow for the machine ends at the moment it is.
+				if (ended === undefined && ++asked % 1024 === 0 && tooSlow()) {
+					end(moment, halt!.message);
+				}
+				if (ended !== undefined) {
+					return;
+				}
 				let next: IRunningClock | undefined;
 				let at = Infinity;
 				for (const each of clocks) {

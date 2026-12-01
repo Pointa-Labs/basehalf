@@ -27,7 +27,7 @@ import { IBaseHalfWorldRunBoard } from './basehalfWorldRun.js';
  * request gives it in its place (`given`), or why it cannot run.
  */
 export type BaseHalfWorldRunBoardReading =
-	| { readonly board: IBaseHalfBoard; readonly chip: { readonly part: string; readonly firmware: string; readonly given?: boolean; readonly kind: BaseHalfBoardChipKind } | undefined; readonly problem?: undefined }
+	| { readonly board: IBaseHalfBoard; readonly chip: { readonly part: string; readonly firmware: string; readonly given?: boolean; readonly kind: BaseHalfBoardChipKind; readonly eeprom?: string } | undefined; readonly problem?: undefined }
 	| { readonly board?: undefined; readonly chip?: undefined; readonly problem: string };
 
 /**
@@ -53,16 +53,18 @@ export function readBaseHalfWorldRunBoard(object: string, file: string, text: st
 	const chip = read.board.parts.find(part => part.model?.is === 'chip');
 	// The kind of its chip, by which its firmware is read: Intel HEX for an AVR chip, a UF2 file or a binary image for an RP2040 (D208).
 	const kind = chip?.model?.is === 'chip' ? chip.model.chip : 'atmega328p';
+	// The file its EEPROM is written from, from the board's folder, whatever firmware it runs (D212).
+	const eeprom = chip?.model?.is === 'chip' && chip.model.eeprom !== undefined ? { eeprom: chip.model.eeprom } : {};
 	if (firmware !== undefined) {
 		return chip
-			? { board: read.board, chip: { part: chip.name, firmware, given: true, kind } }
+			? { board: read.board, chip: { part: chip.name, firmware, given: true, kind, ...eeprom } }
 			: { problem: `"firmware" gives "${object}" the firmware ${firmware}, and its board ${file} has no microcontroller to run it.` };
 	}
 	const own = chip?.model?.is === 'chip' ? chip.model.firmware : undefined;
 	if (chip && own === undefined) {
 		return { problem: `No firmware is named for "${object}.${chip.name}": give "firmware" in the model of "${chip.name}" in ${file}.` };
 	}
-	return { board: read.board, chip: chip && own !== undefined ? { part: chip.name, firmware: own, kind } : undefined };
+	return { board: read.board, chip: chip && own !== undefined ? { part: chip.name, firmware: own, kind, ...eeprom } : undefined };
 }
 
 /**
@@ -71,11 +73,11 @@ export function readBaseHalfWorldRunBoard(object: string, file: string, text: st
  * netlist that cannot be run is said in the command's words, after the
  * object's name.
  */
-export function baseHalfWorldRunBoardOf(object: string, board: IBaseHalfBoard, firmware: Uint8Array | undefined, netlist: (path: string) => BaseHalfBoardNetlistFile): { readonly board: IBaseHalfWorldRunBoard; readonly problem?: undefined } | { readonly board?: undefined; readonly problem: string } {
+export function baseHalfWorldRunBoardOf(object: string, board: IBaseHalfBoard, firmware: Uint8Array | undefined, netlist: (path: string) => BaseHalfBoardNetlistFile, eeprom?: Uint8Array): { readonly board: IBaseHalfWorldRunBoard; readonly problem?: undefined } | { readonly board?: undefined; readonly problem: string } {
 	const netlists = readBaseHalfBoardNetlists(board, netlist);
 	if (!netlists.netlists) {
 		return { problem: `"${object}": ${netlists.problem}` };
 	}
 	// The copper of its nets without pours is held to their currents; a world builds no board's copper, so a net with a pour is not measured (D191).
-	return { board: { object, circuit: baseHalfBoardCircuitOf(board), firmware, netlists: netlists.netlists, copper: baseHalfBoardCopperAt(board, undefined) } };
+	return { board: { object, circuit: baseHalfBoardCircuitOf(board), firmware, netlists: netlists.netlists, copper: baseHalfBoardCopperAt(board, undefined), ...eeprom ? { eeprom } : {} } };
 }

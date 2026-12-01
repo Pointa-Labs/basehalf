@@ -172,7 +172,11 @@ suite('BaseHalf boards: a board runs an RP2040 from its boot ROM (D208)', functi
 
 	test('the boot ROM starts the firmware from the flash: the light by millis(), its clock, and the light\'s current (criteria 113 and 119)', async () => {
 		const { exitCode, report } = await firstRun();
-		assert.deepStrictEqual([exitCode, report.ok, report.ran, report.chip, report.findings], [0, true, 1.05, { part: 'U1', is: 'rp2040', clock: 12000000, hertz: 200000000 }, []]);
+		// The Arduino core selects 1.15 V of its core regulator for 200 MHz, which the run does not run, and says beside the chip (D212).
+		assert.deepStrictEqual([exitCode, report.ok, report.ran, report.chip, report.findings], [0, true, 1.05, {
+			part: 'U1', is: 'rp2040', clock: 12000000, hertz: 200000000,
+			notRun: [{ block: 'the core regulator\'s voltage', at: 0.011689, register: 'VREG', says: 'the core regulator gives 1.1 V whatever VSEL selects' }]
+		}, []]);
 		// The light changes every 250 ms of millis(), whose timer counts from the chip's start: on from 0.25 s to 0.5 s and from 0.75
 		// s to 1 s, each change some microseconds after its millisecond, when the loop next reads millis().
 		const on = report.lights['D1'].on!;

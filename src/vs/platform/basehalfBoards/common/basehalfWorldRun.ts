@@ -41,6 +41,8 @@ export interface IBaseHalfWorldRunBoard {
 	readonly netlists?: ReadonlyMap<string, IBaseHalfBoardNetlist>;
 	/** The copper of its nets at their pins, which its run holds to their currents (D191): of its nets without pours, in a world. */
 	readonly copper?: IBaseHalfBoardCopperAt;
+	/** What its microcontroller's EEPROM holds when the board is made, from the file its model's `eeprom` names (D212). */
+	readonly eeprom?: Uint8Array;
 }
 
 /** The physics a world runs by (docs/specs/world-physics.md): the solver, and each object's triangles where it stands at the start, in millimetres. */
@@ -58,6 +60,8 @@ export interface IBaseHalfWorldRunOptions {
 	readonly ambient?: number;
 	/** The time between two samples of a joint, and of a body of a board, in the report, in seconds: a whole number of milliseconds, 0.1 unless given. */
 	readonly every?: number;
+	/** The machine's time in milliseconds, by which a board's run too slow for the machine stops (D212): the command gives it. */
+	readonly machine?: () => number;
 }
 
 /** A world that cannot be run, in words that say what is wrong and what there is. */
@@ -1086,6 +1090,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		object: board.object,
 		runner: startBaseHalfBoardRun(board.circuit, board.firmware, makeChip, {
 			serialMost: options.serialMost, netlists: board.netlists, ambient: options.ambient, every, copper: board.copper,
+			// Its EEPROM's file and the machine's time (D212).
+			...board.eeprom ? { eeprom: board.eeprom } : {}, ...options.machine ? { machine: options.machine } : {},
 			world: {
 				// A stepper's step moves where its rotor is told to be, in radians of its shaft (docs/specs/world-physics.md, "A stepper").
 				step: (part, by, at) => {

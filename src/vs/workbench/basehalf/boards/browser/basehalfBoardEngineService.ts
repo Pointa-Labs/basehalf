@@ -72,6 +72,8 @@ export interface IBaseHalfBoardRunFiles {
 	readonly firmware?: Uint8Array;
 	/** The netlist files its logic parts name, each by its path as the board file writes it: its text, or why it was not read. */
 	readonly netlists?: Readonly<Record<string, BaseHalfBoardNetlistFile>>;
+	/** The file its microcontroller's EEPROM is written from, by its path as the model writes it (D212). */
+	readonly eeprom?: { readonly name: string; readonly content: Uint8Array };
 }
 
 /** What a run of a board tells the one who started it (docs/specs/board-running.md, "A run in the board view"). */
@@ -229,8 +231,8 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 				// A run that was disposed, or that ended with a worker before this one, is not started.
 				if (this.runs.get(id) === entry) {
 					entry.worker = worker;
-					const { text, shared, firmware, netlists } = files;
-					say(worker, { type: 'basehalf.board.run', id, text, ...(shared && shared.texts.size > 0 ? { shared } : {}), ...(firmware ? { firmware } : {}), ...(netlists ? { netlists } : {}) });
+					const { text, shared, firmware, netlists, eeprom } = files;
+					say(worker, { type: 'basehalf.board.run', id, text, ...(shared && shared.texts.size > 0 ? { shared } : {}), ...(firmware ? { firmware } : {}), ...(netlists ? { netlists } : {}), ...(eeprom ? { eeprom } : {}) });
 				}
 			},
 			error => this.endRun(id, `The engine did not start: ${getErrorMessage(error)}`)

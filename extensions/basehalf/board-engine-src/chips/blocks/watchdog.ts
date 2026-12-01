@@ -1,6 +1,9 @@
 // Changed by BaseHalf (Pointa Labs), 2026-12-01, from rp2040js 1.4.3's src/peripherals/watchdog.ts: its imports, for
 // its place in chips/; `override` on what overrides a block's base, as the engine's TypeScript asks; `export` on
 // constants of its registers that it does not read, which the engine's TypeScript asks of a constant left unread.
+// Also changed by BaseHalf, 2026-12-01 (D212): a count that runs out stops counting and asks its reset of the chip, where
+// rp2040js's set its alarm again for the same moment, for good, and only logged; and its scratch registers and its reason,
+// which a reset by it keeps, are given to the chip after it (`keep`).
 import { RP2040 } from '../rp2040/rp2040.js';
 import { Timer32, Timer32PeriodicAlarm, TimerMode } from '../utils/timer32.js';
 import { BasePeripheral, Peripheral } from './peripheral.js';
@@ -52,7 +55,8 @@ export class RPWatchdog extends BasePeripheral implements Peripheral {
 
   private enable = false;
   private tickEnable = true;
-  private reason = 0;
+  /** BaseHalf: why the chip last reset, TIMER or FORCE, which `keep` gives the chip after a reset by the watchdog. */
+  reason = 0;
   private pauseDbg0 = true;
   private pauseDbg1 = true;
   private pauseJtag = true;
@@ -70,10 +74,20 @@ export class RPWatchdog extends BasePeripheral implements Peripheral {
     this.timer.enable = false;
     this.alarm = new Timer32PeriodicAlarm(this.timer, () => {
       this.reason = TIMER;
+      // BaseHalf: the chip resets, and its count stops with it.
+      this.enable = false;
+      this.timer.enable = false;
+      this.alarm.enable = false;
       this.onWatchdogTrigger?.();
     });
     this.alarm.target = 0;
     this.alarm.enable = false;
+  }
+
+  /** BaseHalf: the scratch registers and the reason a chip reset by its watchdog keeps (R §4.7.4, Table 569). */
+  keep(scratch: Uint32Array, reason: number) {
+    this.scratchData.set(scratch);
+    this.reason = reason;
   }
 
   override readUint32(offset: number) {

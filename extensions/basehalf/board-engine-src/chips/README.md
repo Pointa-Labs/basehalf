@@ -24,11 +24,13 @@ crates, against which BaseHalf's changes are a few files. What was taken of
 rp2040js is some 10,000 lines of TypeScript that the board engine's bundle
 compiles with its own source, and BaseHalf changed its core's bus, its SSI,
 its UART, its I2C's abort, its PIO's steps, its logger, and its chip's
-assembly: a patch of each would be most of the file. So the code is here, in
+assembly, and in D212 its watchdog, its clock, and its USB controller: a
+patch of each would be most of the file. So the code is here, in
 rp2040js's style of two spaces, and each file BaseHalf changed says so at its
 top, with what changed; a file without such a line is rp2040js's as it was.
 BaseHalf's own files here (`rp2040/description.ts`, `rp2040/rom-floats.ts`,
-`blocks/qspi-flash.ts`, `blocks/vreg.ts`) carry BaseHalf's header. The folder
+`blocks/qspi-flash.ts`, `blocks/vreg.ts`, `blocks/usb/host.ts`) carry
+BaseHalf's header. The folder
 is left out of the checks of the repository's style (indentation, headers,
 ESLint, and the formatter, `build/filters.ts` and `.eslint-ignore`) and is
 type-checked with the engine (`npx tsc -p
@@ -40,7 +42,7 @@ false` for rp2040js's fields.
 | Folder | What it is |
 | --- | --- |
 | `armv6m/` | The ARMv6-M core, the Cortex-M0+: `cortex-m0-core.ts`, its instructions with their cycles and its exceptions, and `ppb.ts`, its private peripheral bus (the NVIC, SysTick, and the system control block). It reaches memory through the bus a chip gives it (`IArmv6mBus`), with the chip's number of interrupts and the wait of each place of its map, and knows no RP2040: the next chip of this core takes it as it is. |
-| `blocks/` | The RP2040's peripheral blocks, each the code of its registers and what it does: UART, I2C, SPI, PWM, ADC, timer, SIO, pads, the banks of IO, clocks, PLL, crystal oscillator, DMA, PIO, USB with a host's CDC port (`usb/`), watchdog, RTC, SSI, and the rest; and BaseHalf's flash on the QSPI pins (`qspi-flash.ts`) and the regulator and chip reset (`vreg.ts`). |
+| `blocks/` | The RP2040's peripheral blocks, each the code of its registers and what it does: UART, I2C, SPI, PWM, ADC, timer, SIO, pads, the banks of IO, clocks, PLL, crystal oscillator, DMA, PIO, USB, watchdog, RTC, SSI, and the rest; BaseHalf's flash on the QSPI pins (`qspi-flash.ts`) and the regulator and chip reset (`vreg.ts`); and BaseHalf's own host of the USB device (`usb/host.ts`, D212), which enumerates it in a host's time, reads its descriptors, opens its CDC port, and polls its HID interfaces. |
 | `rp2040/` | The RP2040: `description.ts`, the chip as data (its memory map with the wait of each place, which block is at which address with its interrupt and DMA requests, its pins and the functions of each, its pads at reset, and its clocks at reset, by R, Raspberry Pi Ltd's RP2040 Datasheet, release 13); `irq.ts`, the numbers of its interrupts; `rp2040.ts`, the chip assembled from them; `bootrom.ts`, its boot ROM; and `rom-floats.ts`, BaseHalf's floating point in the ROM's tables. |
 | `clock/` | The clock that counts the chip's time in nanoseconds, with its alarms, which says when the next is due. |
 | `utils/` | Bits, FIFOs, the 32-bit timer, and the logger, which keeps messages and prints none. |
@@ -49,7 +51,10 @@ Not taken from rp2040js: its server for a debugger (`src/gdb/`), its runner
 (`src/simulator.ts`) and its index, its mock clock and its helper of time,
 the assemblers its tests use, its demos but the boot ROM, and its tests,
 which BaseHalf's replace
-(`src/vs/platform/basehalfBoards/test/node/basehalfBoardRp2040Running.test.ts`).
+(`src/vs/platform/basehalfBoards/test/node/basehalfBoardRp2040Running.test.ts`
+and `basehalfBoardUsbRunning.test.ts`). Its host of a CDC port
+(`src/usb/cdc.ts`, with `src/usb/setup.ts` and `src/usb/interfaces.ts`) was
+taken in D208 and left in D212, when BaseHalf's own host took its place.
 
 ## The boot ROM's floating point library
 

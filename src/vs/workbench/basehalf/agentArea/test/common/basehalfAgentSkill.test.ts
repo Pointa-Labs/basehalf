@@ -557,6 +557,17 @@ suite('BaseHalfAgentSkill', () => {
 				'join `VREG_VOUT` to `DVDD`', '`U1/VREG`', '`qfn56_p0.4mm_w7.95mm_pw0.2mm_thermalpad3.2mmx3.2mm`', '"GND": "thermalpad"', '"QSPI_CSn": 56', '"GPIO29": 41',
 				'`arduino-cli compile --fqbn rp2040:rp2040:generic --output-dir build sketch`', '`build/sketch.ino.uf2`', '"pin": "U1.USB_DP"', 'on an `rp2040` I2C is `GPIO4` (SDA)',
 				'`GPIO26` to `GPIO29` against `ADC_AVDD`', 'waits for good',
+				// What a chip does of itself and USB as the run's host reads it (board running, "What a chip does of itself", "USB", D212).
+				'`clock`, `firmware`, and `eeprom` (below)', '1024 bytes on an `atmega328p`, 512 on an `attiny85`, and 4096 on an `atmega2560`', 'every byte 0xFF at the start of a run',
+				'`build/sketch.ino.eep`', 'its upload writes only the program memory', '`"eeprom": "build/sketch.ino.eep"`', 'keeps its Arduino core\'s `EEPROM` in its flash',
+				'114.2 kHz on an `atmega328p`, 120.1 on an `attiny85`, and 122.4 on an `atmega2560`', '`WDTO_2S` resets an `atmega328p` 2.296 s after its last `wdt_reset()`',
+				'`chip.resets`', '`{ "at": 2.295916, "cause": "watchdog" }`', 'MCUSR says WDRF', 'set `MCUSR = 0` and call `wdt_disable()` first in `setup()`',
+				'`chip.notRun`', 'a plain Arduino sketch on an AVR chip uses none', 'SLEEP goes on to the next instruction', 'turning it off with `ACD` is no use of it',
+				'its USI, timer 1 from its PLL and its dead time', 'its second core, deep sleep and the dormant state, USB as a host', 'the Arduino core sets 1.15 V for 200 MHz, which is said',
+				'`rp2040.rebootToBootloader()` starts the boot ROM\'s USB boot', '`2e8a:0003` "RP2 Boot"', '`watchdog_caused_reboot()`',
+				'100 ms after the firmware connects its pull-up, a reset of 50 ms, 10 ms after it, and a request each millisecond', 'every power of two of milliseconds not above its `bInterval`',
+				'The report\'s `usb` lists each device that attached for 100 ms', '`keys` of a keyboard by their names', '`consumer` usages (`Volume Increment`, `Volume Decrement`, `Mute`)',
+				'a mouse\'s `buttons` and `moves`', 'send the next only when `tud_hid_ready()`', 'A run never hangs', 'the finding `stopped`', '`stopped` (the run could not go on, below)',
 				// A MOSFET's heat in the report and the copper of each net held to its current (board running, D191).
 				'a regulator, and a MOSFET, which also has `junction`', 'a MOSFET whose heat puts its junction above its `junction`', 'the copper of a net too narrow for its current',
 				'by the curves of IPC-2221 for an outer layer', '1 A needs 0.3 mm, 3.33 A 1.58 mm, 10 A 7.2 mm', 'with `"copper": 0.07`, half of each', 'A net is as wide as its `width` at each pin',

@@ -6,6 +6,7 @@
 import { baseHalfBoardCircuitOf } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuitOf.js';
 import { type IBaseHalfBoardBuiltCopper, baseHalfBoardCopperAt } from '../../../../platform/basehalfBoards/common/basehalfBoardCopperAt.js';
 import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
+import { readBaseHalfBoardEeprom } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfBoardElectricalOf } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { type BaseHalfBoardChipMaker, type IBaseHalfBoardRunner, startBaseHalfBoardRun } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
@@ -339,9 +340,19 @@ export class BaseHalfBoardRuns {
 				ended(`No firmware is given for "${chip.name}".`);
 				return;
 			}
+			// What its EEPROM holds is read here from the file the window gave, by the chip's kind, in the command's words (D212).
+			let eeprom: Uint8Array | undefined;
+			if (request.eeprom && chip?.model.is === 'chip') {
+				const bytes = readBaseHalfBoardEeprom(request.eeprom.content, chip.model.chip);
+				if (!bytes.bytes) {
+					ended(`The EEPROM's file ${request.eeprom.name} ${bytes.problem}.`);
+					return;
+				}
+				eeprom = bytes.bytes;
+			}
 			// The copper of each net is held to its current: a net with a pour by the board the view shows, which the worker keeps (D191).
 			const copper = baseHalfBoardCopperAt(reading.board, () => this.host.built?.(request.text, request.shared));
-			runner = startBaseHalfBoardRun(circuit, request.firmware, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST, netlists: read.netlists, copper });
+			runner = startBaseHalfBoardRun(circuit, request.firmware, this.makeChip, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST, netlists: read.netlists, copper, ...eeprom ? { eeprom } : {} });
 		} catch (error) {
 			// A program larger than the chip's memory is refused by the chip, in words.
 			ended(baseHalfRunMessageOf(error));

@@ -12,6 +12,7 @@ import { readBaseHalfBoardFirmware } from '../../../../src/vs/platform/basehalfB
 import type { IBaseHalfBoardChip } from '../../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
 import { TRIAL_CONVEYOR_FIRMWARE } from '../../../../src/vs/platform/basehalfWorlds/test/node/basehalfWorldTrialConveyor.js';
 import { makeChip } from '../boardChip.js';
+import { SimulationClock } from '../chips/clock/simulation-clock.js';
 import { TIMERS_FIRMWARE_2560, TIMERS_FIRMWARE_328P } from './boardStepsFirmware.js';
 
 /** A level given to an input pin at a cycle. */
@@ -100,4 +101,20 @@ export function runSteps(name: string): string[] {
 	chip.run(run.cycles);
 	tell('end');
 	return told;
+}
+
+/**
+ * The RP2040's clock where its time stands still (D212): an alarm that sets
+ * itself again for its own moment, as the RP2040's watchdog did when its count
+ * ran out and reset nothing. The clock stops and says so, at that moment,
+ * where it took such alarms for good. Answers what it said, and where it was.
+ */
+export function standingStill(): { readonly stuck: { readonly nanos: number; readonly alarms: number } | undefined; readonly nanos: number } {
+	const clock = new SimulationClock();
+	const alarm = clock.createAlarm(() => alarm.schedule(0));
+	alarm.schedule(1000);
+	clock.tick(5000);
+	// A clock that stuck takes no more.
+	clock.tick(5000);
+	return { stuck: clock.stuck, nanos: clock.nanos };
 }
