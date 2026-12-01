@@ -28,7 +28,7 @@ import { BASEHALF_SCHEMATIC_PICTURE_MOST, baseHalfBoardSchematicPictureSize, dra
 import { layOutBaseHalfBoardSchematic } from '../common/basehalfBoardSchematicLayout.js';
 import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, baseHalfBoardRunLeastEvery, IBaseHalfBoardPress, IBaseHalfBoardRunReport, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
 import { drawBaseHalfBoardDisplayPicture } from '../common/basehalfBoardDisplay.js';
-import { IBaseHalfBoardDisplayPicture, readBaseHalfBoardRunPictures, readBaseHalfBoardRunSense } from '../common/basehalfBoardRunSense.js';
+import { IBaseHalfBoardDisplayPicture, readBaseHalfBoardRunPictures, readBaseHalfBoardRunSense, readBaseHalfBoardRunTimes } from '../common/basehalfBoardRunSense.js';
 import { BaseHalfBoardSerialEntry, readBaseHalfBoardSerialEntry } from '../common/basehalfBoardSerialHost.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
 import { baseHalfBoardSecondStream, readBaseHalfBoardSerialSends } from './basehalfBoardSerialFiles.js';
@@ -58,7 +58,7 @@ type Request =
 	| { readonly kind: 'schematic'; readonly file: string; readonly out: string; readonly size: Size | undefined; readonly region: readonly [number, number, number, number] | undefined }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly eeprom: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | ((at: number) => number) | undefined; readonly every: number | undefined; readonly sense: unknown; readonly pictures: unknown };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly eeprom: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | ((at: number) => number) | undefined; readonly every: number | undefined; readonly sense: unknown; readonly pictures: unknown; readonly time: unknown };
 
 class RequestError extends Error { }
 
@@ -81,7 +81,7 @@ const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
-	run: ['run', 'for', 'firmware', 'eeprom', 'press', 'watch', 'serial', 'analog', 'set', 'ambient', 'every', 'sense', 'pictures']
+	run: ['run', 'for', 'firmware', 'eeprom', 'press', 'watch', 'serial', 'analog', 'set', 'ambient', 'every', 'sense', 'pictures', 'time']
 };
 
 function pictureName(out: unknown): string {
@@ -214,7 +214,7 @@ function parseRequest(argument: string): Request {
 			throw new RequestError(`"every" of ${every} s asks ${Math.floor(time / every + 1e-9) + 1} samples of a run of ${time} s, and a report holds ${BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST} at most: an "every" of ${baseHalfBoardRunLeastEvery(time)} s or more, or a shorter run, keeps within them.`);
 		}
 		// What sensor chips sense over the run, and pictures of displays, are held against the board when it is read (D207).
-		return { kind, file, for: time, firmware, eeprom, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined, sense: fields['sense'], pictures: fields['pictures'] };
+		return { kind, file, for: time, firmware, eeprom, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined, sense: fields['sense'], pictures: fields['pictures'], time: fields['time'] };
 	}
 	const out = fields['out'];
 	if (kind === 'schematic') {
@@ -501,6 +501,11 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		if (pictures?.problem !== undefined) {
 			return { exitCode: 1, output: { ok: false, error: pictures.problem } };
 		}
+		// The date and time each part that keeps time holds at the run's start, in place of its model's (D213).
+		const times = request.time === undefined ? undefined : readBaseHalfBoardRunTimes(request.time, reading.board.parts);
+		if (times?.problem !== undefined) {
+			return { exitCode: 1, output: { ok: false, error: times.problem } };
+		}
 		const edges = baseHalfBoardClockEdges(circuit, request.for);
 		if (edges > BASEHALF_BOARD_RUN_EDGES_MOST) {
 			return { exitCode: 1, output: { ok: false, error: `The clocks of the board make ${edges} edges in ${request.for} s, and a run takes ${BASEHALF_BOARD_RUN_EDGES_MOST} at most: run it for ${Number((request.for * BASEHALF_BOARD_RUN_EDGES_MOST / edges).toPrecision(2))} s or less.` } };
@@ -562,7 +567,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			}, {
 				netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, copper, ...sense?.sense ? { sense: sense.sense } : {},
 				// The EEPROM's file, and the machine's time, by which a run too slow for the machine stops (D212).
-				...eeprom ? { eeprom } : {}, machine: () => performance.now()
+				...eeprom ? { eeprom } : {}, ...times?.times ? { times: times.times } : {}, machine: () => performance.now()
 			});
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };

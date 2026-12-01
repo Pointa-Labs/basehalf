@@ -164,6 +164,19 @@ interface IDriver {
 	readonly outputOhms: number;
 	/** The voltage of the supply that holds its `VCC`, at which its figures are taken. */
 	readonly nominal: number;
+	/** A part of registers's battery (D213): its pin, and the resistance its current on it is drawn through, to its `GND`. */
+	readonly battery?: { readonly pin: string; readonly ohms: number };
+}
+
+/** A part of registers or a display, whose power its levels give it (D207), from its supply or its battery (D213). */
+function isBusPart(part: IBaseHalfBoardCircuitPart): boolean {
+	return part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306' || part.model.is === 'flash';
+}
+
+/** The battery of a part of registers, and the pins it drives, where its model gives them (D213). */
+function registersOf(part: IBaseHalfBoardCircuitPart): { readonly battery?: { readonly pin: string; readonly amps: number }; readonly outputs: boolean } {
+	const map = part.model.is === 'i2c' || part.model.is === 'spi' ? part.model.map : undefined;
+	return { ...map?.battery ? { battery: map.battery } : {}, outputs: (map?.outputs?.size ?? 0) > 0 };
 }
 
 /** A state as the run keeps it: what each supply gave, the voltages the run asks of it, and the lights its currents light. Nothing for a state that is not worked out. */
@@ -753,9 +766,13 @@ export class BaseHalfBoardCurrents {
 						const own = chipFigures.ownAt ? (chipFigures.pinsOwn ? chipFigures.pinsOwn.volts / chipFigures.pinsOwn.amps : Infinity) : baseHalfBoardOwnOhms(chipFigures, model.clock);
 						this.drivers.push({ part, vcc, chip: { kind: model.chip, figures: chipFigures }, ownOhms: own, outputOhms: baseHalfBoardAtSupply(chipFigures.outputOhms, nominal), nominal });
 					} else {
-						// What a small part draws from its supply: its model's `amps`, or the round figure (D175).
-						this.drivers.push({ part, vcc, ownOhms: nominal / (model.amps ?? BASEHALF_BOARD_SMALL_PART_AMPS), outputOhms: BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, nominal });
-						if (model.is !== 'i2c' && model.is !== 'spi' && model.is !== 'ssd1306' && model.is !== 'flash' && !setup.quiet.has(part.name)) {
+						// What a small part draws from its supply: its model's `amps`, or the round figure (D175); and from its battery, its
+						// battery's (D213).
+						const { battery, outputs } = registersOf(part);
+						const batteryVolts = battery ? baseHalfBoardSupplyVolts(circuit, nodeOf(part, battery.pin)) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN : 0;
+						this.drivers.push({ part, vcc, ownOhms: nominal / (model.amps ?? BASEHALF_BOARD_SMALL_PART_AMPS), outputOhms: BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, nominal, ...battery ? { battery: { pin: battery.pin, ohms: batteryVolts / battery.amps } } : {} });
+						// The pins a part of registers drives make its states as a clock's and logic's outputs do (D213).
+						if ((!isBusPart(part) || outputs) && !setup.quiet.has(part.name)) {
 							this.others.push(part);
 						}
 					}
@@ -2943,14 +2960,19 @@ export class BaseHalfBoardCurrents {
 		for (const driver of this.drivers) {
 			const part = driver.part;
 			const vcc = nodeOf(part, driver.vcc), gnd = nodeOf(part, 'GND');
-			// A microcontroller has power as the run says; a part on the I2C or the SPI bus, a display, or a flash while its levels give it; the others while they drive.
+			// A microcontroller has power as the run says; a part on the I2C or the SPI bus, a display, or a flash while its levels give it,
+			// from its supply or from its battery (D213), with the pins a part of registers pulls low; the others while they drive.
+			const onSupply = levels.level(vcc) === 'high' && levels.level(gnd) === 'low';
+			const onBattery = !onSupply && driver.battery !== undefined && levels.level(nodeOf(part, driver.battery.pin)) === 'high' && levels.level(gnd) === 'low';
 			const does = driver.chip ? pins
-				: part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306' || part.model.is === 'flash' ? (levels.level(vcc) === 'high' && levels.level(gnd) === 'low' ? new Map<string, BaseHalfBoardPinState>() : undefined)
+				: isBusPart(part) ? (onSupply || onBattery ? others.get(part.name) ?? new Map<string, BaseHalfBoardPinState>() : undefined)
 					: others.get(part.name);
 			if (!does) {
 				continue;
 			}
-			if (driver.ownOhms < Infinity) {
+			if (onBattery) {
+				all.push({ element: { is: 'resistor', a: nodeOf(part, driver.battery!.pin), b: gnd, ohms: driver.battery!.ohms }, tag: { part: part.name, role: 'own' } });
+			} else if (driver.ownOhms < Infinity) {
 				all.push({ element: { is: 'resistor', a: vcc, b: gnd, ohms: driver.ownOhms }, tag: { part: part.name, role: 'own' } });
 			}
 			// A chip's core on a pin of its own, as an RP2040's on DVDD, at the system clock its firmware runs it at now (D208).
@@ -2990,9 +3012,13 @@ export class BaseHalfBoardCurrents {
 		for (const { part, supply } of this.actuated.draws) {
 			decided += levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' && (part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1) ? '1' : '0';
 		}
-		for (const { part } of this.drivers) {
-			if (part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306' || part.model.is === 'flash') {
+		for (const { part, battery } of this.drivers) {
+			if (isBusPart(part)) {
 				decided += levels.level(nodeOf(part, 'VCC')) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' ? '1' : '0';
+				// And its battery's level, which gives it power where its supply does not (D213).
+				if (battery) {
+					decided += levels.level(nodeOf(part, battery.pin)) === 'high' ? 'b' : '-';
+				}
 			} else if (part.model.is !== 'chip' && !this.others.includes(part)) {
 				for (const state of others.get(part.name)?.values() ?? []) {
 					decided += state[0];

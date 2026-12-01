@@ -11,7 +11,8 @@ import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfW
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
-import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardAddressPins, IBaseHalfBoardBody, baseHalfBoardAddressPins } from './basehalfBoardCircuit.js';
+import { baseHalfBoardTimeText } from './basehalfBoardRegisterCount.js';
 import { readBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMapReader.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_BODY_FIELDS, BASEHALF_BOARD_HEAT_FIELDS, BASEHALF_BOARD_HEAT_MODELS, BASEHALF_BOARD_KELVIN } from './basehalfBoardHeat.js';
@@ -41,6 +42,9 @@ export function readBaseHalfBoard(text: string, footprints: BaseHalfBoardFootpri
 
 /** What the name of a net and of a pin is: as a name of a world file, and it may start with a digit, as `5V` and `3V3` do. */
 const NET_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** The fields of a part of registers that keeps time, its fields not run, and its time at the start (D213). */
+const BASEHALF_BOARD_TIME_FIELDS: readonly string[] = ['counts', 'crystal', 'battery', 'outputs', 'alarms', 'notRun', 'time'];
 
 type Fields = BaseHalfWorldFileFields;
 
@@ -76,8 +80,12 @@ interface IPartFileRead {
 
 /** The fields of a model that are no figures of its data sheet: what it is, and the pins it names. */
 const NOT_FIGURES: readonly string[] = ['is', 'enable', 'outputs', 'between'];
-/** And of a part of registers: its registers and its quantities, which say their own places, and the names of its select, its reset, and its body (D207). */
-const NOT_FIGURES_OF_REGISTERS: readonly string[] = [...NOT_FIGURES, 'registers', 'senses', 'select', 'resets', 'body'];
+/**
+ * And of a part of registers: its registers and its quantities, which say their own places, and the names of its select, its reset,
+ * and its body (D207); and what a part that keeps time counts, its crystal, its battery, its outputs, and its alarms, which say their
+ * own places too, the fields it does not run, and its time, which is the board's (D213).
+ */
+const NOT_FIGURES_OF_REGISTERS: readonly string[] = [...NOT_FIGURES, 'registers', 'senses', 'select', 'resets', 'body', 'counts', 'crystal', 'battery', 'alarms', 'notRun', 'time'];
 
 /** What a value of `pins` is, in words, for a value that is no number of a pad and no list of them. */
 function given(node: Node): string {
@@ -1029,8 +1037,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const own: Readonly<Record<string, readonly string[]>> = {
 				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects', 'henries', 'pulse', 'pulseSeconds'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
 				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'],
-				i2c: ['address', 'registers', 'senses', 'multiple', 'hertz', 'ready', 'resets', 'body', 'amps'],
-				spi: ['select', 'modes', 'read', 'multiple', 'registers', 'senses', 'hertz', 'ready', 'resets', 'body', 'amps'],
+				i2c: ['address', 'registers', 'pointer', 'senses', 'multiple', 'hertz', 'ready', 'resets', 'body', 'amps', ...BASEHALF_BOARD_TIME_FIELDS],
+				spi: ['select', 'modes', 'read', 'multiple', 'registers', 'pointer', 'senses', 'hertz', 'ready', 'resets', 'body', 'amps', ...BASEHALF_BOARD_TIME_FIELDS],
 				ssd1306: ['bus', 'address', 'rows', 'pump', 'amps'], flash: ['bytes', 'amps'], atmega328p: ['clock', 'firmware', 'eeprom'], attiny85: ['clock', 'firmware', 'eeprom'], atmega2560: ['clock', 'firmware', 'eeprom'], rp2040: ['clock', 'firmware', 'eeprom'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
@@ -1153,7 +1161,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'i2c':
 			case 'spi': {
-				// A part of registers on a bus, and a sensor chip by its register map (docs/specs/board-running.md, "A part of registers", D207).
+				// A part of registers on a bus, and a sensor chip by its register map (docs/specs/board-running.md, "A part of registers", D207),
+				// and a part that keeps time ("A part that keeps time", D213).
 				const example = is === 'i2c' ? '{ "is": "i2c", "address": 72, "registers": { "0": 25 } }' : '{ "is": "spi", "modes": [0, 3], "registers": { "0": 25 } }';
 				const read = readBaseHalfBoardRegisterMap({
 					fail: (at, failed, message) => this.fail(at, failed, message),
@@ -1161,7 +1170,9 @@ class BoardReader extends BaseHalfWorldFileReader {
 					number: (of, at) => this.number(of, at)
 				}, path, {
 					registers: fields?.get('registers'), senses: fields?.get('senses'), multiple: fields?.get('multiple'),
-					hertz: fields?.get('hertz'), ready: fields?.get('ready'), resets: fields?.get('resets')
+					hertz: fields?.get('hertz'), ready: fields?.get('ready'), resets: fields?.get('resets'), pointer: fields?.get('pointer'),
+					counts: fields?.get('counts'), crystal: fields?.get('crystal'), battery: fields?.get('battery'), outputs: fields?.get('outputs'),
+					alarms: fields?.get('alarms'), notRun: fields?.get('notRun')
 				}, this.readingPartFile);
 				const drawn = figures(['amps']);
 				const bodyNode = fields?.get('body');
@@ -1170,6 +1181,25 @@ class BoardReader extends BaseHalfWorldFileReader {
 					wrong = true;
 				}
 				const map = read ? { ...read.map, ...body !== undefined ? { body } : {} } : undefined;
+				// The date and time a part that keeps time holds at the run's start: the board's, never its part file's (D213).
+				const timeNode = fields?.get('time');
+				let time: string | undefined;
+				if (timeNode) {
+					const timeText = baseHalfBoardTimeText(timeNode.value);
+					if (this.readingPartFile) {
+						return this.fail(`${path}.time`, timeNode, '"time" is the date and time the part holds at the run\'s start, which is its board\'s or the request\'s and no figure of its data sheet: give it in the board\'s model beside "file".');
+					}
+					if (timeText.problem !== undefined) {
+						return this.fail(`${path}.time`, timeNode, `"time" ${timeText.problem}.`);
+					}
+					if (read && !read.map.counts) {
+						return this.fail(`${path}.time`, timeNode, '"time" is the date and time a part that keeps time holds at the run\'s start, and this part counts no time: it gives no "counts".');
+					}
+					time = timeText.time;
+				}
+				const kept = (part: { readonly names: ReadonlyMap<string, number>; readonly senses: ReadonlyMap<string, unknown>; readonly only: ReadonlySet<number> }) => part.names.size > 0 || part.senses.size > 0 || part.only.size > 0;
+				const mapped = read !== undefined && (kept(read.map) || body !== undefined || read.map.multiple !== undefined || read.map.hertz !== undefined || read.map.ready !== undefined
+					|| read.map.widths !== undefined || read.map.pointer !== undefined || read.map.counts !== undefined || read.map.battery !== undefined || read.map.outputs !== undefined || read.map.notRun !== undefined);
 				if (is === 'i2c') {
 					const addressNode = fields?.get('address');
 					if (!addressNode) {
@@ -1182,8 +1212,24 @@ class BoardReader extends BaseHalfWorldFileReader {
 						}
 						return address;
 					};
-					let address: number | IBaseHalfBoardAddressPin | undefined;
-					if (addressNode.type === 'object') {
+					let address: number | IBaseHalfBoardAddressPin | IBaseHalfBoardAddressPins | undefined;
+					if (addressNode.type === 'object' && (addressNode.children ?? []).some(property => property.children?.[0]?.value === 'pins')) {
+						// An address that several pins set, each a bit of it, the first the highest (D213).
+						const pinFields = this.fields(addressNode, `${path}.address`, ['pins', 'low']);
+						const pinsNode = pinFields?.get('pins'), lowNode = pinFields?.get('low');
+						const named = pinsNode?.type === 'array' ? (pinsNode.children ?? []).map(child => pinOf(child)) : undefined;
+						if (!pinFields || !named || named.length === 0 || named.length > 3 || named.some(pin => pin === undefined) || new Set(named).size !== named.length || !lowNode) {
+							return this.fail(`${path}.address`, addressNode, '"address" set by several pins gives them, each a bit of the address and the first the highest, and the address while all are low: { "pins": ["A2", "A1", "A0"], "low": "0x18" }.');
+						}
+						const low = addressOf(lowNode, `${path}.address.low`);
+						if (low === undefined) {
+							return undefined;
+						}
+						if (low + 2 ** named.length - 1 > BASEHALF_BOARD_I2C_ADDRESS_MOST || low % 2 ** named.length !== 0) {
+							return this.fail(`${path}.address.low`, lowNode, `"low" is the address while its ${named.length} pins are low, a whole number of ${2 ** named.length}s, whose highest, ${low + 2 ** named.length - 1}, is at most ${BASEHALF_BOARD_I2C_ADDRESS_MOST}.`);
+						}
+						address = { pins: named as string[], low };
+					} else if (addressNode.type === 'object') {
 						const pinFields = this.fields(addressNode, `${path}.address`, ['pin', 'low', 'high']);
 						const pinNode = pinFields?.get('pin'), lowNode = pinFields?.get('low'), highNode = pinFields?.get('high');
 						const pin = pinNode ? pinOf(pinNode) : undefined;
@@ -1201,8 +1247,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 					if (address === undefined) {
 						return undefined;
 					}
-					const pinsNeeded = typeof address === 'object' ? [...BASEHALF_BOARD_MODEL_PINS.i2c, address.pin] : BASEHALF_BOARD_MODEL_PINS.i2c;
-					return needs(pinsNeeded, 'A part on the I2C bus') && !wrong && read ? { is, address, registers: read.registers, ...read.map.names.size > 0 || read.map.senses.size > 0 || read.map.only.size > 0 || body !== undefined || read.map.multiple !== undefined || read.map.hertz !== undefined || read.map.ready !== undefined ? { map: map! } : {}, ...drawn } : undefined;
+					const pinsNeeded = [...BASEHALF_BOARD_MODEL_PINS.i2c, ...address !== undefined ? baseHalfBoardAddressPins(address) : [], ...read?.pins ?? []];
+					return needs(pinsNeeded, 'A part on the I2C bus') && !wrong && read ? { is, address, registers: read.registers, ...mapped ? { map: map! } : {}, ...drawn, ...time !== undefined ? { time } : {} } : undefined;
 				}
 				// On SPI: its select, the modes it takes, and the bit of its first byte that reads (D207).
 				const selectNode = fields?.get('select');
@@ -1223,7 +1269,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 				if (read?.map.multiple !== undefined && read.map.multiple === readBit) {
 					return this.fail(`${path}.multiple`, fields!.get('multiple')!, `"multiple" and "read" are two bits of the first byte, and both are ${readBit}.`);
 				}
-				return needs([...BASEHALF_BOARD_MODEL_PINS.spi, select], 'A part on the SPI bus') && !wrong && read ? { is, select, modes: modes as number[], read: readBit, registers: read.registers, map: map!, ...drawn } : undefined;
+				return needs([...BASEHALF_BOARD_MODEL_PINS.spi, select, ...read?.pins ?? []], 'A part on the SPI bus') && !wrong && read ? { is, select, modes: modes as number[], read: readBit, registers: read.registers, map: map!, ...drawn, ...time !== undefined ? { time } : {} } : undefined;
 			}
 			case 'ssd1306': {
 				// A display, built into the engine (docs/specs/board-running.md, "A display", D207).

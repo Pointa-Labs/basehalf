@@ -5,7 +5,8 @@
 
 import { Node } from '../../../base/common/json.js';
 import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBaseHalfWorldExpression } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
-import { BASEHALF_BOARD_CHIP_AXES, BASEHALF_BOARD_CHIP_QUANTITIES, BaseHalfBoardChipQuantity, BaseHalfBoardSetting, IBaseHalfBoardChipQuantity, IBaseHalfBoardRegisterField, IBaseHalfBoardRegisterMap, baseHalfBoardWholeOf } from './basehalfBoardRegisterMap.js';
+import { readBaseHalfBoardTimeForms } from './basehalfBoardRegisterCountReader.js';
+import { BASEHALF_BOARD_BATTERY_NAME, BASEHALF_BOARD_CHIP_AXES, BASEHALF_BOARD_CHIP_QUANTITIES, BASEHALF_BOARD_POINTERS, BASEHALF_BOARD_REGISTER_BYTES_MOST, BaseHalfBoardChipQuantity, BaseHalfBoardPointer, BaseHalfBoardSetting, IBaseHalfBoardChipQuantity, IBaseHalfBoardRegisterField, IBaseHalfBoardRegisterMap, baseHalfBoardWholeOf } from './basehalfBoardRegisterMap.js';
 
 /**
  * Reads the register map of a part on a bus from a board's model or a part
@@ -25,10 +26,17 @@ export interface IBaseHalfBoardRegisterMapReader {
 /** What a register's name and a field's are: letters, digits, and `_`, starting with a letter. */
 const REGISTER_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-const QUANTITY_FIELDS = ['axes', 'at', 'bytes', 'order', 'signed', 'bits', 'left', 'scale', 'zero', 'range', 'rate', 'bandwidth', 'delay', 'noise', 'bias', 'on', 'from'];
+const QUANTITY_FIELDS = ['axes', 'at', 'bytes', 'order', 'signed', 'bits', 'left', 'shift', 'scale', 'zero', 'range', 'rate', 'first', 'bandwidth', 'delay', 'noise', 'bias', 'on', 'from'];
 
 /** The fields of a register written as an object. */
-const REGISTER_FIELDS = ['name', 'holds', 'only', 'fields', 'from'];
+const REGISTER_FIELDS = ['name', 'holds', 'only', 'fields', 'bytes', 'order', 'from'];
+
+/** The pins a part of registers drives and draws from beside its bus, which its part needs (D213): its battery's and its outputs'. */
+export interface IBaseHalfBoardRegisterMapRead {
+	readonly registers: Map<number, number>;
+	readonly map: IBaseHalfBoardRegisterMap;
+	readonly pins: readonly string[];
+}
 
 /**
  * Reads the registers of a part of registers, and the quantities of a sensor
@@ -39,7 +47,8 @@ const REGISTER_FIELDS = ['name', 'holds', 'only', 'fields', 'from'];
  */
 export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapReader, path: string, nodes: {
 	readonly registers?: Node; readonly senses?: Node; readonly multiple?: Node; readonly hertz?: Node; readonly ready?: Node; readonly resets?: Node;
-}, partFile: boolean): { readonly registers: Map<number, number>; readonly map: IBaseHalfBoardRegisterMap } | undefined {
+	readonly pointer?: Node; readonly counts?: Node; readonly crystal?: Node; readonly battery?: Node; readonly outputs?: Node; readonly alarms?: Node; readonly notRun?: Node;
+}, partFile: boolean): IBaseHalfBoardRegisterMapRead | undefined {
 	let wrong = false;
 	const fail = (at: string, node: Node, message: string): undefined => {
 		wrong = true;
@@ -49,6 +58,9 @@ export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapRe
 	const names = new Map<string, number>();
 	const only = new Set<number>();
 	const fields = new Map<string, IBaseHalfBoardRegisterField>();
+	/** The registers wider than a byte, and those whose lowest byte goes first (D213). */
+	const widths = new Map<number, number>();
+	const little = new Set<number>();
 	const example = '{ "0x75": { "name": "WHO_AM_I", "holds": "0x68", "only": "read" }, "0x1C": { "name": "ACCEL_CONFIG", "fields": { "AFS_SEL": [4, 3] } } }';
 	if (nodes.registers && nodes.registers.type !== 'object') {
 		fail(`${path}.registers`, nodes.registers, `"registers" gives the part's registers, each by its number, as the byte it holds or as what its data sheet's register map says of it: ${example}.`);
@@ -85,12 +97,36 @@ export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapRe
 			wrong = true;
 			continue;
 		}
+		// How wide it is, and the order its bytes go in (D213).
+		let bytes = 1;
+		const bytesNode = own.get('bytes');
+		if (bytesNode) {
+			const value = bytesNode.value;
+			if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > BASEHALF_BOARD_REGISTER_BYTES_MOST) {
+				fail(`${at}.bytes`, bytesNode, `"bytes" is how wide the register is, as its data sheet prints it: a whole number of bytes from 1 to ${BASEHALF_BOARD_REGISTER_BYTES_MOST}, as 2 for a register of 16 bits.`);
+			} else {
+				bytes = value;
+				if (bytes > 1) {
+					widths.set(register, bytes);
+				}
+			}
+		}
+		const orderNode = own.get('order');
+		if (orderNode) {
+			if (orderNode.value !== 'big' && orderNode.value !== 'little') {
+				fail(`${at}.order`, orderNode, '"order" is "big" where the bus moves the register\'s highest byte first, and "little" where it moves its lowest first.');
+			} else if (orderNode.value === 'little') {
+				little.add(register);
+			}
+		}
+		const bits = 8 * bytes;
 		let holds = 0;
 		const holdsNode = own.get('holds');
 		if (holdsNode) {
 			const value = baseHalfBoardWholeOf(holdsNode.value);
-			if (value === undefined || value > 0xff) {
-				fail(`${at}.holds`, holdsNode, '"holds" is the byte the register holds after a reset: a whole number from 0 to 255, or a text in sixteens ("0x40").');
+			if (value === undefined || value >= 2 ** bits) {
+				fail(`${at}.holds`, holdsNode, bytes === 1 ? '"holds" is the byte the register holds after a reset: a whole number from 0 to 255, or a text in sixteens ("0x40").'
+					: `"holds" is what the register of ${bytes} bytes holds after a reset: a whole number from 0 to ${2 ** bits - 1}, or a text in sixteens ("0x${'0'.repeat(2 * bytes - 2)}54").`);
 			} else {
 				holds = value;
 			}
@@ -101,6 +137,8 @@ export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapRe
 			const name = nameNode.type === 'string' ? nameNode.value as string : undefined;
 			if (name === undefined || !REGISTER_NAME.test(name)) {
 				fail(`${at}.name`, nameNode, '"name" is the register\'s name in its data sheet: letters, digits, and "_", starting with a letter, as "PWR_MGMT_1".');
+			} else if (name === BASEHALF_BOARD_BATTERY_NAME) {
+				fail(`${at}.name`, nameNode, `"${name}" is the name an expression of the part reads while it runs from its battery: name the register otherwise, as its data sheet does in capitals.`);
 			} else if (names.has(name) || fields.has(name)) {
 				fail(`${at}.name`, nameNode, `"${name}" names a register or a field already: each name is once in the part.`);
 			} else {
@@ -121,29 +159,54 @@ export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapRe
 		}
 		for (const field of fieldsNode?.type === 'object' ? fieldsNode.children ?? [] : []) {
 			const fieldName = String(field.children?.[0]?.value);
-			const bitsNode = field.children?.[1];
+			let bitsNode = field.children?.[1];
 			const fieldAt = `${at}.fields.${fieldName}`;
 			if (!REGISTER_NAME.test(fieldName)) {
 				fail(fieldAt, field, `"${fieldName}" is no name of a field: letters, digits, and "_", starting with a letter.`);
+				continue;
+			}
+			if (fieldName === BASEHALF_BOARD_BATTERY_NAME) {
+				fail(fieldAt, field, `"${fieldName}" is the name an expression of the part reads while it runs from its battery: name the field otherwise, as its data sheet does in capitals.`);
 				continue;
 			}
 			if (names.has(fieldName) || fields.has(fieldName)) {
 				fail(fieldAt, field, `"${fieldName}" names a register or a field already: each name is once in the part.`);
 				continue;
 			}
-			const bits = bitsNode?.type === 'number' ? [bitsNode.value as number, bitsNode.value as number]
+			// A field written as an object says what a write does to it (D213).
+			let fieldOnly: 'read' | 'clear' | undefined;
+			if (bitsNode?.type === 'object') {
+				const fieldOwn = reader.fields(bitsNode, fieldAt, ['bits', 'only']);
+				if (!fieldOwn) {
+					wrong = true;
+					continue;
+				}
+				const fieldOnlyNode = fieldOwn.get('only');
+				if (fieldOnlyNode && fieldOnlyNode.value !== 'read' && fieldOnlyNode.value !== 'clear') {
+					fail(`${fieldAt}.only`, fieldOnlyNode, '"only" of a field is "read" for a field a write leaves as it is, and "clear" for a flag that a write of 0 clears and a write of 1 leaves as it is.');
+					continue;
+				}
+				fieldOnly = fieldOnlyNode?.value as 'read' | 'clear' | undefined;
+				bitsNode = fieldOwn.get('bits');
+				if (!bitsNode) {
+					fail(fieldAt, field, `A field written as an object gives its "bits", its bit or its bits from the highest to the lowest, beside what a write does to it: { "bits": 1, "only": "clear" }.`);
+					continue;
+				}
+			}
+			const range = bitsNode?.type === 'number' ? [bitsNode.value as number, bitsNode.value as number]
 				: bitsNode?.type === 'array' && (bitsNode.children ?? []).length === 2 ? (bitsNode.children ?? []).map(child => child.type === 'number' ? child.value as number : NaN) : undefined;
-			if (!bits || !bits.every(bit => Number.isInteger(bit) && bit >= 0 && bit <= 7) || bits[0] < bits[1]) {
-				fail(fieldAt, bitsNode ?? field, `A field is its bit, from 0 to 7, or its bits from the highest to the lowest, as [4, 3]; "${fieldName}" is neither.`);
+			if (!range || !range.every(bit => Number.isInteger(bit) && bit >= 0 && bit < bits) || range[0] < range[1]) {
+				fail(fieldAt, bitsNode ?? field, `A field is its bit, from 0 to ${bits - 1}, or its bits from the highest to the lowest, as [4, 3]${bytes > 1 ? `, in the register of ${bytes} bytes` : ''}; "${fieldName}" is neither.`);
 				continue;
 			}
-			const mask = ((1 << (bits[0] - bits[1] + 1)) - 1) << bits[1];
-			if ((taken.get(register) ?? 0) & mask) {
+			const mask = (2 ** (range[0] - range[1] + 1) - 1) * 2 ** range[1];
+			const before = taken.get(register) ?? 0;
+			if (Math.floor(before / 2 ** range[1]) % 2 ** (range[0] - range[1] + 1) !== 0) {
 				fail(fieldAt, bitsNode ?? field, `"${fieldName}" takes a bit that another field of the register takes: two fields share no bit.`);
 				continue;
 			}
-			taken.set(register, (taken.get(register) ?? 0) | mask);
-			fields.set(fieldName, { register, high: bits[0], low: bits[1] });
+			taken.set(register, before + mask);
+			fields.set(fieldName, { register, high: range[0], low: range[1], ...fieldOnly !== undefined ? { only: fieldOnly } : {} });
 		}
 		const fromNode = own.get('from');
 		if (fromNode && (fromNode.type !== 'string' || (fromNode.value as string).trim().length === 0)) {
@@ -153,10 +216,12 @@ export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapRe
 		}
 	}
 
-	/** The width of a field or a register, by its name, in bits. */
+	/** The width of a field or a register, by its name, in bits; and of `battery` in a part with a battery, one (D213). */
+	const hasBattery = nodes.battery !== undefined;
 	const widthOf = (name: string): number | undefined => {
 		const field = fields.get(name);
-		return field ? field.high - field.low + 1 : names.has(name) ? 8 : undefined;
+		const register = names.get(name);
+		return field ? field.high - field.low + 1 : register !== undefined ? 8 * (widths.get(register) ?? 1) : name === BASEHALF_BOARD_BATTERY_NAME && hasBattery ? 1 : undefined;
 	};
 	const known = () => [...names.keys(), ...fields.keys()];
 	const knownText = () => known().length > 0 ? known().map(name => `"${name}"`).join(', ') : 'none: name them in "registers"';
@@ -293,14 +358,31 @@ export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapRe
 		if (signedNode && signedNode.type !== 'boolean') {
 			fail(`${at}.signed`, signedNode, '"signed" is true for a count in two\'s complement, and false for one that is never below 0.');
 		}
+		// An output that begins at a register as wide as the output is that register; else it takes the registers from it on, one
+		// byte each (D213).
+		let wideOutputs: boolean | undefined;
 		for (const output of outputs) {
-			for (let index = 0; index < bytes; index++) {
+			const where = `${at}.${output.axis ? `axes.${output.axis}` : 'at'}`;
+			const width = widths.get(output.register) ?? 1;
+			const wide = width > 1;
+			if (wide && width !== bytes) {
+				fail(where, (axesNode ?? atNode)!, `An output of ${bytes} ${bytes === 1 ? 'byte' : 'bytes'} begins at the register ${output.register}, which "registers" gives ${width} bytes wide: an output that is one register is as wide as it.`);
+				continue;
+			}
+			if (wideOutputs !== undefined && wideOutputs !== wide) {
+				fail(where, (axesNode ?? atNode)!, 'The outputs of a quantity are each one wide register, or each the registers from one on, one byte each: not some of each.');
+				continue;
+			}
+			wideOutputs = wide;
+			for (let index = 0; index < (wide ? 1 : bytes); index++) {
 				const register = output.register + index;
 				const other = outputRegisters.get(register);
 				if (register > 0xff || other !== undefined) {
-					fail(`${at}.${output.axis ? `axes.${output.axis}` : 'at'}`, (axesNode ?? atNode)!, register > 0xff ? 'An output runs beyond the register 255.' : `An output takes the register ${register}, which ${other} takes too: two outputs share no register.`);
+					fail(where, (axesNode ?? atNode)!, register > 0xff ? 'An output runs beyond the register 255.' : `An output takes the register ${register}, which ${other} takes too: two outputs share no register.`);
+				} else if (index > 0 && widths.has(register)) {
+					fail(where, (axesNode ?? atNode)!, `An output of ${bytes} bytes from the register ${output.register} takes the register ${register} as its next byte, and "registers" gives that register ${widths.get(register)} bytes wide.`);
 				} else if ([...fields.values()].some(field => field.register === register) || (registers.get(register) ?? 0) !== 0) {
-					fail(`${at}.${output.axis ? `axes.${output.axis}` : 'at'}`, (axesNode ?? atNode)!, `An output takes the register ${register}, which "registers" gives fields or a byte it holds: the register of an output holds the output, and may be given a name alone.`);
+					fail(where, (axesNode ?? atNode)!, `An output takes the register ${register}, which "registers" gives fields or a byte it holds: the register of an output holds the output, and may be given a name alone.`);
 				} else {
 					outputRegisters.set(register, `"${quantity}"${output.axis ? ` of its "${output.axis}"` : ''}`);
 					only.add(register);
@@ -354,8 +436,9 @@ export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapRe
 			continue;
 		}
 		senses.set(quantity as BaseHalfBoardChipQuantity, {
-			outputs, bytes, order: orderNode?.value === 'little' ? 'little' : 'big', signed: signedNode?.value === true, scale, rate,
-			...optional('bits', settingOf('bits')), ...optional('left', settingOf('left')), ...optional('zero', settingOf('zero')), ...optional('range', settingOf('range')),
+			outputs, bytes, order: orderNode?.value === 'little' ? 'little' : 'big', signed: signedNode?.value === true, scale, rate, ...wideOutputs ? { wide: true } : {},
+			...optional('bits', settingOf('bits')), ...optional('left', settingOf('left')), ...optional('shift', settingOf('shift')), ...optional('first', settingOf('first')),
+			...optional('zero', settingOf('zero')), ...optional('range', settingOf('range')),
 			...optional('bandwidth', settingOf('bandwidth')), ...optional('delay', settingOf('delay')), ...optional('on', settingOf('on')),
 			...optional('noise', noise), ...optional('bias', bias)
 		});
@@ -395,12 +478,43 @@ export function readBaseHalfBoardRegisterMap(reader: IBaseHalfBoardRegisterMapRe
 			resets = name;
 		}
 	}
-	if (wrong) {
+	// What the pointer does after a register's last byte (D213).
+	let pointer: BaseHalfBoardPointer | undefined;
+	if (nodes.pointer) {
+		if (!(BASEHALF_BOARD_POINTERS as readonly unknown[]).includes(nodes.pointer.value)) {
+			fail(`${path}.pointer`, nodes.pointer, '"pointer" is what the pointer does after a register\'s last byte, as the data sheet says: "next", on to the next register; "stays", on the same register, which a read gives again; or "wraps", on to the next and after the part\'s last register to 0.');
+		} else {
+			pointer = nodes.pointer.value as BaseHalfBoardPointer;
+		}
+	}
+	// The fields and registers whose behaviour the run does not run, said where firmware writes them (D213).
+	let notRun: string[] | undefined;
+	if (nodes.notRun) {
+		const listed = nodes.notRun.type === 'array' ? (nodes.notRun.children ?? []).map(child => child.type === 'string' ? child.value as string : '') : undefined;
+		const unknown = listed?.filter(name => !fields.has(name) && !names.has(name));
+		if (!listed || listed.length === 0 || (unknown?.length ?? 0) > 0) {
+			fail(`${path}.notRun`, nodes.notRun, `"notRun" lists the fields and registers whose behaviour the run does not run, by their names: ["CONV", "AGING"]${unknown && unknown.length > 0 ? `; ${unknown.map(name => `"${name || '?'}"`).join(', ')} ${unknown.length === 1 ? 'is no field or register' : 'are no fields or registers'} of the part` : ''}.`);
+		} else {
+			notRun = [...new Set(listed)];
+		}
+	}
+	// What a part that keeps time counts, its crystal, its battery, its outputs, and its alarms (D213).
+	const time = readBaseHalfBoardTimeForms(reader, path, nodes, partFile, {
+		fields, names, widthOf, setting, fail: (at, node, message) => fail(at, node, message)
+	});
+	if (wrong || !time) {
 		return undefined;
 	}
+	// The part's last register, after which a pointer that wraps comes back to 0.
+	const last = Math.max(0, ...registers.keys(), ...outputRegisters.keys());
 	return {
 		registers,
-		map: { names, only, fields, senses, ...optional('multiple', multiple), ...optional('hertz', hertz), ...optional('ready', ready), ...optional('resets', resets) }
+		pins: time.pins,
+		map: {
+			names, only, fields, senses, ...widths.size > 0 ? { widths } : {}, ...little.size > 0 ? { little } : {}, ...optional('pointer', pointer),
+			...pointer === 'wraps' ? { last } : {}, ...optional('multiple', multiple), ...optional('hertz', hertz), ...optional('ready', ready), ...optional('resets', resets),
+			...optional('notRun', notRun), ...time.map
+		}
 	};
 }
 

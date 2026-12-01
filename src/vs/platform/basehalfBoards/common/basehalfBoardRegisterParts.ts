@@ -3,17 +3,21 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardChipQuantity, IBaseHalfBoardChipQuantity, IBaseHalfBoardRegisterMap, baseHalfBoardFieldValue, baseHalfBoardSettingValue } from './basehalfBoardRegisterMap.js';
+import { BaseHalfBoardRegisterCount, IBaseHalfBoardRunClock } from './basehalfBoardRegisterCount.js';
+import { BASEHALF_BOARD_BATTERY_NAME, BaseHalfBoardChipQuantity, BaseHalfBoardSetting, IBaseHalfBoardChipQuantity, IBaseHalfBoardRegisterMap, baseHalfBoardBitsOf, baseHalfBoardFieldValue, baseHalfBoardRegisterWidth, baseHalfBoardSettingValue, baseHalfBoardWithBits } from './basehalfBoardRegisterMap.js';
 
 /**
  * A part of registers on the I2C or the SPI bus while a board runs
  * (docs/specs/board-running.md, "A part of registers" and "A sensor chip",
- * D207): its registers, which the bus writes and reads byte by byte, and for
- * a sensor chip its readings of the quantities the world or the request
- * gives it, made at its rate through its filter, its noise, its range, and
- * its scale, as its fields set them, and written into its outputs. The
- * runner tells it each transfer with its time; nothing here knows the
- * circuit.
+ * D207): its registers, which the bus writes and reads byte by byte, each as
+ * wide as its data sheet says, with its pointer that stays, goes on, or
+ * wraps after a register (D213); for a sensor chip its readings of the
+ * quantities the world or the request gives it, made at its rate through its
+ * filter, its noise, its range, and its scale, as its fields set them, and
+ * written into its outputs; and for a part that keeps time its count, on its
+ * supply or its battery, and the pins it drives ("A part that keeps time",
+ * D213, basehalfBoardRegisterCount.ts). The runner tells it each transfer
+ * with its time and its power; nothing here knows the circuit.
  */
 
 /** The most entries a list of the report has, and the most bytes of one entry. */
@@ -56,6 +60,10 @@ export interface IBaseHalfBoardRunDevice {
 	readonly registers?: Readonly<Record<string, number>>;
 	/** A sensor chip's quantities: the settings each ended at and how many readings it made (D207). */
 	readonly senses?: Readonly<Record<string, IBaseHalfBoardRunSensed>>;
+	/** What a part that keeps time counted (D213). */
+	readonly clock?: IBaseHalfBoardRunClock;
+	/** The fields whose behaviour the run does not run that firmware wrote, each the first time (D213). */
+	readonly notRun?: readonly { readonly field: string; readonly at: number; readonly says: string }[];
 	/** Why it is never addressed, where that is no fault of the board; or why a sensor chip made no reading. */
 	readonly note?: string;
 }
@@ -127,7 +135,10 @@ interface ISettings {
 	readonly bandwidth: number | undefined;
 	readonly delay: number;
 	readonly bits: number;
-	readonly left: boolean;
+	/** Where the lowest bit of its count stands in its bytes (D213). */
+	readonly shift: number;
+	/** The time from its power or its `on` to its first reading (D213). */
+	readonly first: number;
 	readonly on: boolean;
 }
 
@@ -136,20 +147,28 @@ const KEPT = 1;
 /** The most readings a second a quantity makes. */
 const RATE_MOST = 1e6;
 
+/** Where a part of registers runs from: nothing, its supply, or its battery (D213). */
+export type BaseHalfBoardRegisterPower = 'none' | 'supply' | 'battery';
+
 export class BaseHalfBoardRegisterPart {
-	/** What the registers hold after a reset. */
-	private readonly resetHolds = new Uint8Array(256);
+	/** What the registers hold after a reset, each a whole number of its width. */
+	private readonly resetHolds: number[] = new Array(256).fill(0);
 	/** What the bus reads and writes: the part's own registers. */
-	private readonly holds = new Uint8Array(256);
-	/** What the bus reads of the outputs: the part's own copied at the start of each transfer, while the bus was idle. */
-	private readonly facing = new Uint8Array(256);
+	private readonly holds: number[] = new Array(256).fill(0);
+	/** What the bus reads of its outputs and its count: the part's own copied at the start of each transfer, while the bus was idle. */
+	private readonly facing: number[] = new Array(256).fill(0);
+	/** The registers of a sensor chip's outputs, which the bus only reads. */
 	private readonly outputs = new Set<number>();
-	/** Each register's byte at the start of the run, by which the report says what changed. */
-	private readonly start: Uint8Array;
+	/** The registers the bus reads as they were at the start of the transfer: the outputs, and the registers of a count (D213). */
+	private readonly buffered = new Set<number>();
+	/** Each register's value at the start of the run, by which the report says what changed. */
+	private readonly start: number[];
 	private pointer = 0;
+	/** The byte of the register at the pointer that the bus moves next (D213). */
+	private index = 0;
 	/** Whether the next byte is the first of a transfer: the register on I2C, the command on SPI. */
 	private first = false;
-	/** Whether the transfer that goes on reads, and whether its register goes on by one after each byte. */
+	/** Whether the transfer that goes on reads, and whether its pointer goes on after each register. */
 	private reads = false;
 	private onward = true;
 	private transfers = 0;
@@ -157,7 +176,8 @@ export class BaseHalfBoardRegisterPart {
 	private readonly written: { readonly at: number; readonly register: number; readonly bytes: Bytes }[] = [];
 	private writing: { readonly at: number; readonly register: number; readonly bytes: Bytes } | undefined;
 	private at = 0;
-	private powered = false;
+	/** Where it runs from now (D213): it has power from its supply or from its battery. */
+	private power: BaseHalfBoardRegisterPower = 'none';
 	private readyAt = 0;
 	private readonly quantities: IQuantity[] = [];
 	/** The settings of each quantity, worked out again after the registers change. */
@@ -166,6 +186,15 @@ export class BaseHalfBoardRegisterPart {
 	private readonly given = new Map<BaseHalfBoardChipQuantity, { at: number; values: readonly number[] }[]>();
 	/** The address it last answered at, where a pin sets it. */
 	private lastAddress: number | undefined;
+	/** The fields with what a write does to them, by their registers (D213). */
+	private readonly rules = new Map<number, { readonly low: number; readonly count: number; readonly only: 'read' | 'clear' }[]>();
+	/** The fields and registers whose behaviour the run does not run, by their registers, and those firmware wrote (D213). */
+	private readonly notRunOf = new Map<number, { readonly name: string; readonly low: number; readonly count: number }[]>();
+	private readonly notRunSaid: { readonly field: string; readonly at: number; readonly says: string }[] = [];
+	/** The count of a part that keeps time (D213). */
+	private readonly count: BaseHalfBoardRegisterCount | undefined;
+	/** Whether the time given for the run's start was taken. */
+	private timeTaken = false;
 
 	/**
 	 * @param holds What each register holds after a reset, by its number.
@@ -181,17 +210,24 @@ export class BaseHalfBoardRegisterPart {
 			readonly quantityAt?: BaseHalfBoardQuantityAt;
 			/** Why it is never addressed, where that is no fault of the board. */
 			readonly note?: string;
+			/** The date and time a part that keeps time holds at the run's start (D213). */
+			readonly time?: string;
+			/** The pins it drives whose waves nothing reads: they make no edges (D213). */
+			readonly quiet?: ReadonlySet<string>;
 		} = {}
 	) {
 		for (const [register, value] of holds) {
 			this.resetHolds[register] = value;
 		}
-		this.holds.set(this.resetHolds);
+		for (let register = 0; register < 256; register++) {
+			this.holds[register] = this.resetHolds[register];
+		}
 		this.start = this.resetHolds.slice();
 		for (const [name, quantity] of map?.senses ?? []) {
 			for (const output of quantity.outputs) {
-				for (let index = 0; index < quantity.bytes; index++) {
+				for (let index = 0; index < (quantity.wide ? 1 : quantity.bytes); index++) {
 					this.outputs.add(output.register + index);
+					this.buffered.add(output.register + index);
 				}
 			}
 			this.quantities.push({
@@ -199,6 +235,42 @@ export class BaseHalfBoardRegisterPart {
 				random: quantity.outputs.map(output => sequence(seedOf(`${this.name}.${name}.${output.axis}`)))
 			});
 		}
+		for (const [, field] of map?.fields ?? []) {
+			if (field.only) {
+				this.rules.set(field.register, [...this.rules.get(field.register) ?? [], { low: field.low, count: field.high - field.low + 1, only: field.only }]);
+			}
+		}
+		for (const name of map?.notRun ?? []) {
+			const field = map!.fields.get(name);
+			const register = field?.register ?? map!.names.get(name)!;
+			const low = field?.low ?? 0, count = field ? field.high - field.low + 1 : 8 * baseHalfBoardRegisterWidth(map, register);
+			this.notRunOf.set(register, [...this.notRunOf.get(register) ?? [], { name, low, count }]);
+		}
+		if (map?.counts) {
+			const registerOf = (name: string) => map.fields.get(name)?.register ?? map.names.get(name);
+			this.count = new BaseHalfBoardRegisterCount(map.counts, map.crystal, map.alarms ?? [], {
+				value: name => this.value(name),
+				set: (name, value) => {
+					const field = map.fields.get(name);
+					const register = field?.register ?? map.names.get(name)!;
+					this.holds[register] = field ? baseHalfBoardWithBits(this.holds[register], field.low, field.high - field.low + 1, value) : value;
+				},
+				setting: setting => this.setting(setting)
+			});
+			for (const register of BaseHalfBoardRegisterCount.registersOf(map.counts, registerOf)) {
+				this.buffered.add(register);
+			}
+		}
+	}
+
+	/** The value of a field or a register by its name, as the part holds it. */
+	private value(name: string): number {
+		return name === BASEHALF_BOARD_BATTERY_NAME ? (this.power === 'battery' ? 1 : 0) : baseHalfBoardFieldValue(this.map!, this.holds, name) ?? 0;
+	}
+
+	/** A setting worked out from the registers as they hold now, with `battery` 1 while it runs from its battery (D213). */
+	private setting(setting: BaseHalfBoardSetting): number {
+		return baseHalfBoardSettingValue(this.map!, this.holds, setting, this.map?.battery ? (this.power === 'battery' ? 1 : 0) : undefined);
 	}
 
 	/** Whether it is a sensor chip. */
@@ -211,9 +283,9 @@ export class BaseHalfBoardRegisterPart {
 		return this.map?.senses.get(quantity)?.outputs.length ?? 0;
 	}
 
-	/** Whether it answers at a time: it has power and its start-up time has passed (D207). */
+	/** Whether it answers at a time: it has power, from its battery where it answers on it, and its start-up time has passed (D207, D213). */
 	answers(at: number): boolean {
-		return this.powered && at >= this.readyAt - 1e-12;
+		return (this.power === 'supply' || (this.power === 'battery' && this.map?.battery?.answers === true)) && at >= this.readyAt - 1e-12;
 	}
 
 	/** The fastest clock of its bus it takes, a rating, where it gives one. */
@@ -221,28 +293,66 @@ export class BaseHalfBoardRegisterPart {
 		return this.map?.hertz;
 	}
 
+	/** Whether it keeps time (D213). */
+	get keepsTime(): boolean {
+		return this.count !== undefined;
+	}
+
 	// --- power
 
-	/** Its power came: its registers as after a reset, its outputs 0, and its readings from now on. */
-	powerUp(at: number): void {
-		this.powered = true;
+	/**
+	 * Its power came where it had none, from its supply or its battery: its
+	 * registers as after a reset, its outputs 0, its readings from now on,
+	 * and a count from its reset, or from the time given for the run's start
+	 * where its power is there at the start (D213).
+	 */
+	powerUp(at: number, from: Exclude<BaseHalfBoardRegisterPower, 'none'> = 'supply'): void {
+		this.power = from;
 		this.readyAt = at + (this.map?.ready ?? 0);
 		this.reset(at);
+		const time = this.options.time;
+		const set = time !== undefined && !this.timeTaken && at === 0;
+		if (time !== undefined && !this.timeTaken && !set) {
+			this.count?.lost(time);
+		}
+		this.timeTaken = true;
+		if (set) {
+			this.count?.setTime(time);
+		} else if (at === 0) {
+			this.count?.began();
+		}
+		this.count?.powerUp(at, from, set);
+	}
+
+	/** It goes from its supply to its battery or back: no power-down, so what it holds and counts goes on (D213). */
+	powerSwitch(at: number, from: Exclude<BaseHalfBoardRegisterPower, 'none'>): void {
+		this.catchUp(at);
+		this.power = from;
+		this.count?.switchTo(at, from);
 	}
 
 	powerDown(at: number): void {
 		this.catchUp(at);
-		this.powered = false;
+		this.power = 'none';
+		this.count?.powerDown(at);
 		for (const quantity of this.quantities) {
 			quantity.next = Infinity;
 			quantity.measuring = false;
 		}
 	}
 
+	/** Where it runs from now. */
+	get powered(): BaseHalfBoardRegisterPower {
+		return this.power;
+	}
+
 	private reset(at: number): void {
-		this.holds.set(this.resetHolds);
-		this.facing.fill(0);
+		for (let register = 0; register < 256; register++) {
+			this.holds[register] = this.resetHolds[register];
+			this.facing[register] = 0;
+		}
 		this.pointer = 0;
+		this.index = 0;
 		this.settings = [];
 		for (const quantity of this.quantities) {
 			quantity.next = Infinity;
@@ -253,15 +363,15 @@ export class BaseHalfBoardRegisterPart {
 		this.measure(at);
 	}
 
-	/** After the registers changed: each quantity measures from a period after its `on` became 1, and stops while it is 0. */
+	/** After the registers changed: each quantity measures from its `first` after its `on` became 1, and stops while it is 0. */
 	private measure(at: number): void {
 		this.settings = [];
 		this.quantities.forEach((quantity, index) => {
 			const settings = this.settingsOf(index);
 			// A rate beyond a million readings a second is no data sheet's: such a quantity is taken as not measuring.
-			const on = this.powered && settings.on && settings.rate > 0 && settings.rate <= RATE_MOST;
+			const on = this.power !== 'none' && settings.on && settings.rate > 0 && settings.rate <= RATE_MOST;
 			if (on && !quantity.measuring) {
-				quantity.next = at + 1 / settings.rate;
+				quantity.next = at + settings.first;
 				quantity.last = undefined;
 				quantity.filtered = undefined;
 			} else if (!on) {
@@ -275,14 +385,19 @@ export class BaseHalfBoardRegisterPart {
 		let settings = this.settings[index];
 		if (!settings) {
 			const quantity = this.quantities[index].quantity;
-			const value = (setting: Parameters<typeof baseHalfBoardSettingValue>[2] | undefined, otherwise: number) => setting === undefined ? otherwise : baseHalfBoardSettingValue(this.map!, this.holds, setting);
+			const value = (setting: BaseHalfBoardSetting | undefined, otherwise: number) => setting === undefined ? otherwise : this.setting(setting);
 			const bandwidth = value(quantity.bandwidth, NaN);
 			const range = value(quantity.range, NaN);
+			const width = quantity.bytes * 8;
+			const bits = Math.min(width, Math.max(1, Math.round(value(quantity.bits, width))));
+			const left = value(quantity.left, 0) === 1;
+			const shift = Math.min(width - bits, Math.max(0, Math.round(value(quantity.shift, left ? width - bits : 0)))) || 0;
+			const rate = value(quantity.rate, 0);
+			const first = value(quantity.first, NaN);
 			settings = {
 				scale: value(quantity.scale, 1), zero: value(quantity.zero, 0), range: range > 0 ? range : undefined,
-				rate: value(quantity.rate, 0), bandwidth: bandwidth > 0 ? bandwidth : undefined, delay: Math.max(0, value(quantity.delay, 0) || 0),
-				bits: Math.min(quantity.bytes * 8, Math.max(1, Math.round(value(quantity.bits, quantity.bytes * 8)))),
-				left: value(quantity.left, 0) === 1, on: value(quantity.on, 1) !== 0
+				rate, bandwidth: bandwidth > 0 ? bandwidth : undefined, delay: Math.max(0, value(quantity.delay, 0) || 0),
+				bits, shift, first: first > 0 ? first : 1 / rate, on: value(quantity.on, 1) !== 0
 			};
 			this.settings[index] = settings;
 		}
@@ -328,7 +443,7 @@ export class BaseHalfBoardRegisterPart {
 		return this.options.quantityAt?.(quantity, at);
 	}
 
-	/** Makes the readings that fall at or before a time. */
+	/** Makes the readings and the steps of its count that fall at or before a time. */
 	catchUp(at: number): void {
 		this.quantities.forEach((quantity, index) => {
 			while (quantity.next <= at + 1e-12) {
@@ -337,6 +452,7 @@ export class BaseHalfBoardRegisterPart {
 				quantity.next += 1 / settings.rate;
 			}
 		});
+		this.count?.catchUp(at);
 	}
 
 	/** A reading at a time (D207): the quantity through the filter, with its bias and noise, in its range, scaled, rounded, within its bits, into its outputs. */
@@ -371,9 +487,14 @@ export class BaseHalfBoardRegisterPart {
 			const bits = settings.bits;
 			const least = signed ? -(2 ** (bits - 1)) : 0, most = signed ? 2 ** (bits - 1) - 1 : 2 ** bits - 1;
 			const count = Math.min(most, Math.max(least, Math.round((reading - settings.zero) * settings.scale))) || 0;
-			// In its bytes: at their lowest bits with its sign carried up, or at their highest.
+			// In its bytes: from its bit `shift` on, its sign carried up (D213).
 			const width = bytes * 8;
-			const word = ((settings.left ? count * 2 ** (width - bits) : count) % 2 ** width + 2 ** width) % 2 ** width;
+			const word = ((count * 2 ** settings.shift) % 2 ** width + 2 ** width) % 2 ** width;
+			if (quantity.quantity.wide) {
+				// An output that is one register as wide as it holds the count as its value (D213).
+				this.holds[output.register] = word;
+				return;
+			}
 			for (let index = 0; index < bytes; index++) {
 				const shift = order === 'big' ? (bytes - 1 - index) * 8 : index * 8;
 				this.holds[output.register + index] = Math.floor(word / 2 ** shift) & 0xff;
@@ -391,15 +512,20 @@ export class BaseHalfBoardRegisterPart {
 		this.lastAddress = address;
 	}
 
-	/** A transfer begins at a time, as an I2C address that is its or the fall of its SPI select: the outputs the bus reads are the readings as they are now. */
+	/**
+	 * A transfer begins at a time, as an I2C address that is its or the fall of
+	 * its SPI select: the outputs and the count the bus reads are as they are
+	 * now, and the pointer is at the first byte of its register (D213).
+	 */
 	begin(at: number, read = false): void {
 		this.catchUp(at);
 		this.transfers++;
-		for (const register of this.outputs) {
+		for (const register of this.buffered) {
 			this.facing[register] = this.holds[register];
 		}
 		this.first = true;
 		this.reads = read;
+		this.index = 0;
 		// Whether the pointer goes on is the last register byte's, which a read after it keeps (D207).
 		this.writing = undefined;
 		this.at = at;
@@ -412,18 +538,15 @@ export class BaseHalfBoardRegisterPart {
 			const multiple = this.map?.multiple;
 			this.onward = multiple === undefined || ((byte >> multiple) & 1) === 1;
 			this.pointer = multiple === undefined ? byte : byte & ~(1 << multiple) & 0xff;
+			this.index = 0;
 			return;
 		}
 		this.store(byte);
 	}
 
-	/** A byte read over I2C: the register at the pointer. */
+	/** A byte read over I2C: the next byte of the register at the pointer. */
 	read(): number {
-		const value = this.valueAt(this.pointer);
-		if (this.onward) {
-			this.pointer = (this.pointer + 1) & 0xff;
-		}
-		return value;
+		return this.next();
 	}
 
 	/**
@@ -441,24 +564,52 @@ export class BaseHalfBoardRegisterPart {
 			this.onward = multiple === undefined || ((byte >> multiple) & 1) === 1;
 			const lowest = Math.min(readBit, multiple ?? 8);
 			this.pointer = byte & ((1 << lowest) - 1);
+			this.index = 0;
 			return undefined;
 		}
 		if (this.reads) {
-			const value = this.valueAt(this.pointer);
-			if (this.onward) {
-				this.pointer = (this.pointer + 1) & 0xff;
-			}
-			return value;
+			return this.next();
 		}
 		this.store(byte);
 		return undefined;
 	}
 
-	private valueAt(register: number): number {
-		return this.outputs.has(register) ? this.facing[register] : this.holds[register];
+	/** Where the byte the bus moves next stands in the register at the pointer, by its order: its shift in bits (D213). */
+	private shiftOf(register: number): number {
+		const width = baseHalfBoardRegisterWidth(this.map, register);
+		return 8 * (this.map?.little?.has(register) ? this.index : width - 1 - this.index);
 	}
 
-	/** A byte written to the register at the pointer, which goes on as the transfer asked; one the bus only reads keeps nothing. */
+	/** The byte of the register at the pointer that the bus reads next, from the copy taken at the transfer's start for its outputs and its count. */
+	private next(): number {
+		const register = this.pointer;
+		const value = this.buffered.has(register) ? this.facing[register] : this.holds[register];
+		const byte = baseHalfBoardBitsOf(value, this.shiftOf(register), 8);
+		this.goOn();
+		return byte;
+	}
+
+	/** After a byte the pointer goes to the register's next byte, and after its last does what the part's `pointer` says (D213). */
+	private goOn(): void {
+		this.index++;
+		if (this.index < baseHalfBoardRegisterWidth(this.map, this.pointer)) {
+			return;
+		}
+		this.index = 0;
+		const pointer = this.map?.pointer ?? 'next';
+		if (!this.onward || pointer === 'stays') {
+			return;
+		}
+		this.pointer = pointer === 'wraps' && this.pointer >= (this.map?.last ?? 0xff) ? 0 : (this.pointer + 1) & 0xff;
+	}
+
+	/**
+	 * A byte written into the register at the pointer, in its place by the
+	 * register's order, as it comes (D213); one the bus only reads keeps
+	 * nothing, and a field that a write leaves or only clears keeps what its
+	 * data sheet says. A write of a register that restarts a count's divider
+	 * restarts it, whatever it writes.
+	 */
 	private store(byte: number): void {
 		if (!this.writing) {
 			this.writing = { at: this.at, register: this.pointer, bytes: new Bytes() };
@@ -469,31 +620,116 @@ export class BaseHalfBoardRegisterPart {
 		}
 		this.writing.bytes.add(byte);
 		const register = this.pointer;
-		if (this.onward) {
-			this.pointer = (this.pointer + 1) & 0xff;
-		}
+		const shift = this.shiftOf(register);
+		this.goOn();
 		if (this.map?.only.has(register) || this.outputs.has(register)) {
 			return;
 		}
-		if (this.holds[register] === byte) {
+		const old = this.holds[register];
+		let value = baseHalfBoardWithBits(old, shift, 8, byte);
+		for (const rule of this.rules.get(register) ?? []) {
+			const before = baseHalfBoardBitsOf(old, rule.low, rule.count);
+			const written = baseHalfBoardBitsOf(value, rule.low, rule.count);
+			// A flag that only clears keeps each bit a write leaves at 1, and takes each it writes 0: what was and what is written.
+			let kept = 0;
+			for (let bit = 0; bit < rule.count; bit++) {
+				const was = Math.floor(before / 2 ** bit) % 2, is = Math.floor(written / 2 ** bit) % 2;
+				kept += (rule.only === 'read' ? was : was & is) * 2 ** bit;
+			}
+			value = baseHalfBoardWithBits(value, rule.low, rule.count, kept);
+		}
+		// A field the run does not run that a write makes other than 0 is said, once (D213).
+		for (const field of this.notRunOf.get(register) ?? []) {
+			if (baseHalfBoardBitsOf(value, field.low, field.count) !== 0 && !this.notRunSaid.some(said => said.field === field.name) && this.notRunSaid.length < MOST) {
+				this.notRunSaid.push({ field: field.name, at: this.at, says: `"${field.name}" was written ${baseHalfBoardBitsOf(value, field.low, field.count)}, and what it does is not run: it keeps what is written and changes no reading or output of the part, so a firmware that waits for it to change waits for good.` });
+			}
+		}
+		if (value === old) {
+			if (register === this.map?.counts?.restarts) {
+				this.count?.restart(this.at);
+			}
 			return;
 		}
-		this.holds[register] = byte;
+		this.holds[register] = value;
 		const resets = this.map?.resets;
 		if (resets !== undefined && baseHalfBoardFieldValue(this.map!, this.holds, resets) === 1) {
 			this.reset(this.at);
 			return;
 		}
+		if (this.count) {
+			this.count.evaluate(this.at);
+			if (register === this.map?.counts?.restarts) {
+				this.count.restart(this.at);
+			}
+		}
 		this.measure(this.at);
+	}
+
+	// --- its outputs
+
+	/** The pins it drives (D213). */
+	get outputPins(): readonly string[] {
+		return [...this.map?.outputs?.keys() ?? []];
+	}
+
+	/** The frequency of an output's wave at the time, where it carries one: its oscillator runs and its `on` is not 0. */
+	private waveOf(pin: string): number | undefined {
+		const output = this.map?.outputs?.get(pin);
+		if (!output?.wave || this.power === 'none' || !this.count?.runs || (output.on !== undefined && this.setting(output.on) === 0)) {
+			return undefined;
+		}
+		const hertz = this.setting(output.wave) * (this.map?.crystal?.hertz ?? 32768) / 32768;
+		return hertz > 0 && Number.isFinite(hertz) ? hertz : undefined;
+	}
+
+	/**
+	 * What each pin it drives does at a time, after its readings and its count
+	 * caught up to it (D213): low, or let go, which it is wherever it is
+	 * missing. A pin whose wave nothing reads is let go while it waves.
+	 */
+	outputsAt(at: number): ReadonlyMap<string, 'low'> {
+		this.catchUp(at);
+		const low = new Map<string, 'low'>();
+		if (this.power === 'none') {
+			return low;
+		}
+		for (const [pin, output] of this.map?.outputs ?? []) {
+			const hertz = this.waveOf(pin);
+			if (hertz !== undefined) {
+				if (!this.options.quiet?.has(pin) && this.count!.waveLow(at, hertz, output.steps)) {
+					low.set(pin, 'low');
+				}
+			} else if (output.low !== undefined && this.setting(output.low) !== 0) {
+				low.set(pin, 'low');
+			}
+		}
+		return low;
+	}
+
+	/** When what a pin it drives does may change next after a time: an edge of a wave, or a step of its count. */
+	nextChange(after: number): number {
+		if (!this.map?.outputs || this.power === 'none') {
+			return Infinity;
+		}
+		let next = this.count?.next ?? Infinity;
+		for (const pin of this.map.outputs.keys()) {
+			const hertz = this.options.quiet?.has(pin) ? undefined : this.waveOf(pin);
+			if (hertz !== undefined) {
+				next = Math.min(next, this.count!.waveEdge(after, hertz));
+			}
+		}
+		return next;
 	}
 
 	// --- the report
 
-	report(bus: { readonly address?: number; readonly select?: string }, end: number): IBaseHalfBoardRunDevice {
+	/** What it did in the run, by its bus; `air` is the air at the run's start, by which its crystal's spread is said (D213). */
+	report(bus: { readonly address?: number; readonly select?: string }, end: number, air = 25): IBaseHalfBoardRunDevice {
 		this.catchUp(end);
+		// What its registers hold at the end where it differs from the start, but its outputs and its count, which say their own.
 		const changed: Record<string, number> = {};
 		for (let register = 0; register < 256; register++) {
-			if (!this.outputs.has(register) && this.holds[register] !== this.start[register]) {
+			if (!this.buffered.has(register) && this.holds[register] !== this.start[register]) {
 				changed[register] = this.holds[register];
 			}
 		}
@@ -529,6 +765,8 @@ export class BaseHalfBoardRegisterPart {
 			written: this.written.map(write => ({ at: write.at, register: write.register, bytes: write.bytes.first, ...write.bytes.more })),
 			...Object.keys(changed).length > 0 ? { registers: changed } : {},
 			...this.quantities.length > 0 ? { senses } : {},
+			...this.count ? { clock: this.count.report(end, air) } : {},
+			...this.notRunSaid.length > 0 ? { notRun: this.notRunSaid } : {},
 			...note !== undefined ? { note } : {}
 		};
 	}

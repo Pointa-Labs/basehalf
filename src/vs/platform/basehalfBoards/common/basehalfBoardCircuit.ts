@@ -98,18 +98,20 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined; readonly amps?: number }
 	/**
 	 * A part of registers on the I2C bus (docs/specs/board-running.md, "A
-	 * part of registers", D207): its address, seven bits or set by a pin;
-	 * `registers`, what each register holds at the start and after a reset;
-	 * and `map`, what its data sheet's register map says beside, the names,
-	 * the fields, the registers only read, and a sensor chip's quantities.
+	 * part of registers", D207): its address, seven bits or set by a pin or
+	 * by several (D213); `registers`, what each register holds at the start
+	 * and after a reset; `map`, what its data sheet's register map says
+	 * beside, the names, the widths, the fields, the registers only read, a
+	 * sensor chip's quantities, and what a part that keeps time counts; and
+	 * `time`, the date and time such a part holds at the run's start (D213).
 	 */
-	| { readonly is: 'i2c'; readonly address: number | IBaseHalfBoardAddressPin; readonly registers: ReadonlyMap<number, number>; readonly map?: IBaseHalfBoardRegisterMap; readonly amps?: number }
+	| { readonly is: 'i2c'; readonly address: number | IBaseHalfBoardAddressPin | IBaseHalfBoardAddressPins; readonly registers: ReadonlyMap<number, number>; readonly map?: IBaseHalfBoardRegisterMap; readonly amps?: number; readonly time?: string }
 	/**
 	 * A part of registers on the SPI bus (D207): the pin that selects it while
 	 * it is low, the SPI modes it takes, and the bit of its first byte that is 1
 	 * for a read; and as on I2C, its registers and its map.
 	 */
-	| { readonly is: 'spi'; readonly select: string; readonly modes: readonly number[]; readonly read: number; readonly registers: ReadonlyMap<number, number>; readonly map?: IBaseHalfBoardRegisterMap; readonly amps?: number }
+	| { readonly is: 'spi'; readonly select: string; readonly modes: readonly number[]; readonly read: number; readonly registers: ReadonlyMap<number, number>; readonly map?: IBaseHalfBoardRegisterMap; readonly amps?: number; readonly time?: string }
 	/**
 	 * An SSD1306, the controller of an OLED of 128 columns (docs/specs/
 	 * board-running.md, "A display", D207), on I2C at its address or on SPI by
@@ -200,6 +202,22 @@ export interface IBaseHalfBoardAddressPin {
 	readonly pin: string;
 	readonly low: number;
 	readonly high: number;
+}
+
+/** The address of a part on the I2C bus that several pins of it set, each a bit of it, the first the highest, added to `low` (D213). */
+export interface IBaseHalfBoardAddressPins {
+	readonly pins: readonly string[];
+	readonly low: number;
+}
+
+/** Whether a part's address is set by several pins (D213). */
+export function isBaseHalfBoardAddressPins(address: IBaseHalfBoardAddressPin | IBaseHalfBoardAddressPins): address is IBaseHalfBoardAddressPins {
+	return (address as Partial<IBaseHalfBoardAddressPins>).pins !== undefined;
+}
+
+/** The pins that set a part's address on the I2C bus, the first the highest: none for an address of its own. */
+export function baseHalfBoardAddressPins(address: number | IBaseHalfBoardAddressPin | IBaseHalfBoardAddressPins): readonly string[] {
+	return typeof address === 'number' ? [] : isBaseHalfBoardAddressPins(address) ? address.pins : [address.pin];
 }
 
 /** What an analog sensor senses that a world works out (D195): an acceleration in g, a rotation in degrees a second, a distance in millimetres, a force in newtons. */
@@ -648,7 +666,8 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 				highFrom.set(k, [...highFrom.get(k) ?? [], a]);
 				lowFrom.set(a, [...lowFrom.get(a) ?? [], k]);
 			}
-		} else if (model.is === 'clock' || model.is === 'reset' || model.is === 'logic' || model.is === 'bridge') {
+		} else if (model.is === 'clock' || model.is === 'reset' || model.is === 'logic' || model.is === 'bridge' || model.is === 'i2c' || model.is === 'spi') {
+			// And the pins a part of registers drives, each low or let go (D213).
 			for (const [pin, state] of others?.get(part.name) ?? []) {
 				if (state === 'high' || state === 'low') {
 					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`);

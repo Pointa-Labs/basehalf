@@ -91,7 +91,19 @@ USB boot, each chip's blocks that the run does not run listed in its
 description and said beside the chip when firmware writes their registers,
 a run that cannot go on stopped and said, and USB read as a host reads it:
 the device's descriptors at enumeration, in the host's own time, and its
-HID reports decoded)
+HID reports decoded; and
+D213: a part's registers as wide as its data sheet says, one to four bytes
+each in its own order, with what its pointer does after a register's last
+byte (it stays, goes on, or wraps), fields that a write only clears or
+leaves, an address that several pins set, a sensor's first reading and the
+place of its count in its bytes, fields whose behaviour the run does not run
+said where firmware writes them; and a part that keeps time as a form of
+the part file: its registers counting seconds to years in BCD as a calendar
+carries, leap years included, on its crystal at its frequency with its
+spread said, set by firmware's writes and read whole, from a new part's
+reset or from the time the board or the request gives, on its battery while
+the board's supply is off, with its square waves and its alarms on its
+pins)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -115,7 +127,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D208](../decisions.md#d208--the-rp2040-runs-its-real-firmware-in-a-boards-run-the-first-chip-of-a-second-family-built-as-basehalfs-own-code-an-armv6-m-core-peripheral-blocks-and-the-chip-described-new-2026-12-01),
 [D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01),
 [D211](../decisions.md#d211--the-circuits-report-tells-the-truth-a-freewheels-current-is-its-diodes-a-winding-cut-off-goes-somewhere-a-power-up-is-held-to-its-supply-a-parts-output-is-measured-from-its-own-ground-and-a-part-has-power-by-the-solve-new-2026-12-01),
-[D212](../decisions.md#d212--a-chip-does-what-its-silicon-does-and-says-what-the-run-does-not-run-its-eeprom-its-watchdog-the-rp2040s-usb-boot-and-usb-as-a-host-reads-it-new-2026-12-01)
+[D212](../decisions.md#d212--a-chip-does-what-its-silicon-does-and-says-what-the-run-does-not-run-its-eeprom-its-watchdog-the-rp2040s-usb-boot-and-usb-as-a-host-reads-it-new-2026-12-01),
+[D213](../decisions.md#d213--a-parts-registers-are-as-wide-as-its-data-sheet-says-and-a-part-that-keeps-time-counts-it-on-its-crystal-and-its-battery-new-2026-12-01)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -244,8 +257,8 @@ takes, or an object with `file`, the part file of the part
 | `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder; `eeprom`, the path of the Intel HEX file its EEPROM is written from, the Arduino command line's `.eep` file (D212) | runs the firmware ([the ATmega2560](#the-atmega2560) for the third), with its EEPROM and its watchdog ([what a chip does of itself](#what-a-chip-does-of-itself)) |
 | `rp2040` | the chip's own names: `IOVDD`, `DVDD`, `VREG_VIN`, `GND`, and those it uses of `VREG_VOUT`, `USB_VDD`, `ADC_AVDD`, `GPIO0`… | `clock`, the frequency of its crystal in hertz; `firmware`, the path of a UF2 file or of a binary image from the board file's folder | runs its boot ROM, which runs the firmware from the flash on its QSPI pins ([the RP2040](#the-rp2040), D208) |
 | `flash` | `CS`, `CLK`, `IO0`, `IO1`, `IO2`, `IO3`, `VCC`, `GND` | `bytes`, what it holds; and for the currents `amps` | holds what an RP2040 runs, which the chip reads through its QSPI pins ([its flash](#its-flash)) |
-| `i2c` | `SDA`, `SCL`, `VCC`, `GND`, and the pin its address is set by where it names one | `address`; `registers`, what each holds at the start, with its name, its fields, and whether it is only read; `senses`, the quantities its outputs carry; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written, and a sensor chip's outputs as its configuration sets them: [a part of registers](#a-part-of-registers), [a sensor chip](#a-sensor-chip) |
-| `spi` | `MOSI`, `MISO`, `SCK`, its select pin (`CS` unless `select` names another), `VCC`, `GND` | `modes`, the SPI modes it takes; `read` and `multiple`, the bits of its first byte; and as `i2c` takes them, `registers`, `senses`, `amps` | answers the chip's SPI bus while its select pin is low: [a part of registers](#a-part-of-registers) |
+| `i2c` | `SDA`, `SCL`, `VCC`, `GND`, the pins its address is set by where it names them, and those of its `battery` and its `outputs` | `address`; `registers`, what each holds at the start, with its name, its width, its fields, and whether it is only read; `pointer`, what its pointer does after a register; `senses`, the quantities its outputs carry; `counts`, `crystal`, `battery`, `outputs`, `alarms`, and `time` for a part that keeps time; `notRun`; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written, a sensor chip's outputs as its configuration sets them, and a clock's count: [a part of registers](#a-part-of-registers), [a sensor chip](#a-sensor-chip), [a part that keeps time](#a-part-that-keeps-time) |
+| `spi` | `MOSI`, `MISO`, `SCK`, its select pin (`CS` unless `select` names another), `VCC`, `GND`, and those of its `battery` and its `outputs` | `modes`, the SPI modes it takes; `read` and `multiple`, the bits of its first byte; and as `i2c` takes them, `registers`, `pointer`, `senses`, `counts` and what goes with it, `notRun`, `amps` | answers the chip's SPI bus while its select pin is low: [a part of registers](#a-part-of-registers) |
 | `ssd1306` | on I2C `SDA`, `SCL`; on SPI `MOSI`, `SCK`, `CS`, `DC`; `VCC`, `GND`; and `RES` where it names one | `bus`, `"i2c"` or `"spi"`; `address` on I2C, 60 or 61; `rows`, its panel's, 64 or 32; `pump`, whether its panel takes its voltage from the chip's own charge pump; `amps` | keeps the frame of a 128-column display from its commands and data: [a display](#a-display) |
 
 - The pin names of a microcontroller in `pins` are the chip's own port
@@ -366,7 +379,10 @@ names it in its model, as it names a footprint file:
   not data ([a display](#a-display)).
   The `from` of a part of registers says where each of its top fields is
   from, and each register, each field, and each of its quantities says its
-  own place with `from` in it ([a part of registers](#a-part-of-registers)).
+  own place with `from` in it ([a part of registers](#a-part-of-registers)),
+  as do its `counts`, its `battery`, each of its `outputs`, and each of its
+  `alarms` (D213). Its `time` is no figure of a part: it is the board's or
+  the request's, and a part file that gives it is an error.
 - **What BaseHalf checks of it**, each wrong thing an error of the board at
   the model's `file`, which says the part file's own place and line:
   - its format: its fields, its version, and text where text is written;
@@ -678,7 +694,9 @@ the desk does.
   nothing. With it again they start as at the start of a run: logic with its
   registers as the netlist begins them (not known, or the values it gives),
   a clock low and rising after half a period, a reset holding its line low
-  for its `seconds` from then.
+  for its `seconds` from then. A part of registers with a `battery` has
+  power from its battery too while its supply gives none, and goes from one
+  to the other with no power-down ([a part that keeps time](#a-part-that-keeps-time), D213).
 - **Actuators.** A motor driver drives only while its `VM` reaches a high
   and its `GND` a low, a step driver steps only then, and a servo moves only
   while its `VCC` and `GND` do: running a world,
@@ -835,10 +853,48 @@ knows no part of a bus by its name (D196, D207).
   - `only`: `"read"` for a register the bus does not write, an identity,
     a status, or an output: a byte written there changes nothing;
   - `fields`: its fields by their names in the data sheet, each its bit
-    (`6`) or its bits from the highest to the lowest (`[4, 3]`);
+    (`6`) or its bits from the highest to the lowest (`[4, 3]`), or an
+    object of them with what a write does to them (D213):
+    `{ "bits": 1, "only": "clear" }`, where `only` is `"read"` for a field
+    a write leaves as it is (the TMP102's resolution bits) and `"clear"`
+    for a flag a write of 0 clears and a write of 1 leaves as it is (the
+    DS3231's "can only be written to logic 0", the PCF8563's "a logic AND
+    is performed during a write access");
+  - `bytes`: how wide it is, from 1 to 4 bytes, 1 unless given (D213): a
+    register as wide as its data sheet prints it, as the MCP9808's
+    sixteen bits behind its pointer of eight. Its `holds` is then a whole
+    number of that width (`"0x0054"`), and its fields' bits count from 0
+    to its last (15 for two bytes);
+  - `order`: `"big"` where the bus moves its highest byte first, unless
+    given, and `"little"` where its lowest;
   - in a part file, `from`: where in the data sheet the register is.
 
-A register the part does not give holds 0 and keeps what is written to it.
+A register the part does not give holds 0, is one byte wide, and keeps what
+is written to it.
+
+**What the pointer does after a register** (D213). A transfer moves a
+register whole: a read gives its bytes one after another in its `order`,
+and a write puts each byte in its place in it as the byte comes, as the
+TMP102's registers are "updated byte by byte". After the register's last
+byte, the pointer does what the part's `pointer` says, from its data sheet:
+
+- `"next"`, unless given: it goes on to the next register by its number,
+  and after 255 to 0;
+- `"stays"`: it stays on the register, so a read of more bytes gives the
+  register again from its first byte, as the LM75A and the TMP102 do ("the
+  number of data bytes ... is not limited", the TMP102's data sheet says,
+  and its pointer stays "until it is changed by the next write
+  operation"), and as the MCP9808 does, which "does not support sequential
+  register read/write";
+- `"wraps"`: it goes on to the next register, and after the part's last
+  register, the highest it gives, to register 0, as the DS3231's pointer
+  wraps from 12h and the PCF8563's from 0Fh.
+
+So a read of two bytes at 06h of an MCP9808 gives 0x00 and 0x54, its
+manufacturer's identity, and a third byte gives 0x00 again. A transfer
+that ends within a register leaves what it wrote of it, and the next
+transfer begins at the register's first byte, since the pointer names a
+register and not a byte.
 A bus with nobody on it reads 255, so the two are told apart. A name of a
 register or of a field is letters, digits, and `_`, starting with a letter,
 and each is once in the part; two fields of a register share no bit.
@@ -851,19 +907,23 @@ and each is once in the part; two fields of a register share no bit.
   and an address outside that span is an error of the file that says so.
   A part whose address a pin sets gives `{ "pin": "AD0", "low": "0x68",
   "high": "0x69" }`: the address it answers while that pin's net is low, and
-  while it is high. A pin that no level reaches leaves it at neither: it
-  answers nothing, and that is `floating` at the pin, at the first transfer.
+  while it is high. A part whose address several pins set, each a bit of
+  it, gives `{ "pins": ["A2", "A1", "A0"], "low": "0x18" }` (D213): the
+  address is `low` with each pin's level added as a bit, the first pin the
+  highest, as the MCP9808's "0011, A2, A1, A0". A pin that no level reaches
+  leaves it at none: it answers nothing, and that is `floating` at the pin,
+  at the first transfer.
 - A write's first byte sets the part's pointer to a register, and each
-  further byte is written to the register there, after which the pointer
-  goes on by one. A read gives the register at the pointer and goes on by
-  one for each byte, whether the chip acknowledged it or not. After 255
-  comes 0. The pointer stays where it is between transfers, so a write of
-  one byte and a read is how a register is read. `multiple` is the bit of
-  that first byte that makes the pointer go on, where the part's data sheet
-  has one, as a bit 7 that turns its auto-increment on: the pointer is then
-  the byte without that bit, and stays where it is while the bit is 0. A
-  memory that takes two bytes of address is not this part: its second byte
-  is written as data.
+  further byte is written into the register there, after whose last byte
+  the pointer does what `pointer` says. A read gives the register at the
+  pointer, byte by byte, whether the chip acknowledged each or not, and
+  goes on so. The pointer stays where it is between transfers, so a write
+  of one byte and a read is how a register is read. `multiple` is the bit
+  of that first byte that makes the pointer go on, where the part's data
+  sheet has one, as a bit 7 that turns its auto-increment on: the pointer is
+  then the byte without that bit, and stays on its register while the bit
+  is 0. A memory that takes two bytes of address is not this part: its
+  second byte is written as data.
 
 **On the SPI bus.**
 
@@ -883,10 +943,9 @@ and each is once in the part; two fields of a register share no bit.
   and below `multiple`.
 - `multiple` is the bit of the first byte that asks for more than one byte,
   where the part has one (the ADXL345's MB, bit 6): with it set, the
-  register goes on by one after each byte; with it 0, each byte is of that
-  same register. A part without `multiple` goes on by one after each byte.
-  On a read, each byte after the first gives the register's byte on `MISO`;
-  on a write, each byte is written to its register.
+  pointer does what `pointer` says after each register; with it 0, it stays
+  on that register. A part without `multiple` does what `pointer` says. On a read, each byte after the first gives the register's
+  byte on `MISO`; on a write, each byte is written into its register.
 - `modes` are the SPI modes the part takes, from its data sheet: 0 to 3, the
   clock's polarity times two and its phase. A byte the chip sends in a mode
   the part does not take is `wrong mode` at the part: the part samples its
@@ -914,10 +973,21 @@ and each is once in the part; two fields of a register share no bit.
 - It answers while it has power (`VCC` reaches a high and `GND` a low, as
   for every part that needs power) and the pins of its bus are on the nets
   of the chip's own pins of those names, as the file gives the nets. A part
-  that does not answer is not addressed: it acknowledges nothing.
+  that does not answer is not addressed: it acknowledges nothing. A part
+  with a battery answers on it where its data sheet says so
+  ([a part that keeps time](#a-part-that-keeps-time)).
 - `resets` names a field that, written 1, puts every register back to what
   it holds after a reset, itself 0 again (the MPU-6050's `DEVICE_RESET`). A
   power-up puts them back too.
+- `notRun` (D213) names the fields and registers whose behaviour the run
+  does not run, from the part's data sheet: the DS3231's temperature
+  conversion on demand and its aging trim, the alert of a temperature
+  sensor. The first write that makes one of them other than 0 is said in
+  the part's entry of `devices`, `notRun`, with the field, the time, and
+  that what it does is not run, as a chip's blocks not run are (D212). A
+  field the run does not run keeps what is written to it and changes no
+  reading, so a firmware that waits for it to change waits for good, which
+  the entry says.
 - What is written to it is kept: for each transfer that wrote at least
   one byte to a register, the time, the register it began at, and the
   bytes.
@@ -953,13 +1023,20 @@ them and its data sheet says (D207).
   `distance` in millimetres, `force` in newtons. A quantity of three axes
   gives `axes`, the register at which the output of each of `x`, `y`, and
   `z` begins; one of one value gives `at`, the register at which its output
-  begins. The registers of its outputs are only read.
+  begins. The registers of its outputs are only read. An output that begins
+  at a register as wide as the output is that register (D213), as the
+  MCP9808's temperature is its register 05h of two bytes; else it takes the
+  registers from there on, one byte each, as the MPU-6050's 3Bh and 3Ch.
 - **Its output's form**: `bytes`, 1 or 2 (2 unless given); `order`, `"big"`
   where its first register holds its highest byte and `"little"` where it
-  holds its lowest; `signed`, whether its count is in two's complement;
+  holds its lowest (an output that is one wide register takes the
+  register's order); `signed`, whether its count is in two's complement;
   `bits`, how many bits its count has, all of its bytes' unless given;
   `left`, 1 where the count stands at the highest bits of its bytes and 0
-  where it stands at the lowest, its sign carried up (0 unless given).
+  where it stands at the lowest, its sign carried up (0 unless given);
+  `shift`, where the lowest bit of its count stands in its bytes, which
+  `left` sets where it is not given (D213): the MCP9808 at a resolution of
+  0.5 °C gives ten bits from its bit 3.
 - **Its settings.** Each of these is a number; an expression of the part's
   fields and registers by their names, with `+ - * /`, parentheses, `min`,
   `max`, and `abs` (`"1 - SLEEP"`, `"1000 / (1 + SMPLRT_DIV)"`); or a table
@@ -967,13 +1044,18 @@ them and its data sheet says (D207).
   taken at the field's value. `by` may name several fields, read as one
   number with the first as its highest bits (`["FULL_RES", "RANGE"]`, 0 to
   7). A table without an entry at the field's value is an error of the
-  file. `bits` and `left` may be settings too.
+  file. `bits`, `left`, and `shift` may be settings too.
   - `scale`: the counts of one unit of the quantity;
   - `zero`: the quantity its count 0 is, 0 unless given (the MPU-6050's
     temperature, 36.53 °C);
   - `range`: the most of the quantity either way that it measures; beyond
     it the reading stays at it;
   - `rate`: its readings a second, its output data rate;
+  - `first`: the time from its power coming or `on` becoming 1 to its
+    first reading, in seconds, one period of its `rate` unless given
+    (D213): the TMP102's first result "after 10 ms", and the DS3231's first
+    measurement "approximately 2 seconds after VCC is applied", which then
+    reads once in 64 s;
   - `bandwidth` and `delay`: its filter's, in hertz and in seconds; without
     a `bandwidth` it filters nothing, and its `delay` is 0 unless given;
   - `noise`: the density of its noise, in its unit for a root hertz, or one
@@ -987,7 +1069,7 @@ them and its data sheet says (D207).
   A setting is worked out at each reading from what the registers hold
   then, so a write that changes a field changes the readings from then on.
 - **Its readings.** While it has power and `on` is not 0, it reads at its
-  `rate`: its first reading one period after its power came or `on` became
+  `rate`: its first reading its `first` after its power came or `on` became
   1, and each later one a period after the one before, at the rate its
   registers give then. A reading is the quantity:
   1. passed through its filter: a first-order low-pass at its `bandwidth`,
@@ -1036,6 +1118,231 @@ place in its data sheet (D207):
 | MPU-6050 | I2C at 0x68 or 0x69 by `AD0`, 400 kHz; 3.8 mA; answers 20 ms after its power | `WHO_AM_I` (0x75) holds 0x68; asleep from its power-up, `PWR_MGMT_1` (0x6B) holding 0x40 | acceleration at 0x3B, temperature at 0x41, rotation at 0x43, each two bytes, the high first, signed | `AFS_SEL` ±2 to ±16 g at 16384 to 2048 counts a g; `FS_SEL` ±250 to ±2000 °/s at 131 to 16.4; `DLPF_CFG` its filter of 260 to 5 Hz with its delay of 0 to 19 ms, and its rate of 8 or 1 kHz over 1 + `SMPLRT_DIV`, the acceleration's 1 kHz at most; temperature 340 a degree, 0 at 36.53 °C | 400 µg and 0.005 °/s for a root hertz | InvenSense, PS-MPU-6000A-00 revision 3.1: pp. 12–15 (figures), 38–39 (its writes and reads); RM-MPU-6000A-00 revision 4.0: pp. 8–9 (resets, asleep), 12–15 (rate, filter, ranges), 30–32 (outputs), 41–42 (power), 46 (identity) |
 | ADXL345 | SPI mode 3, 5 MHz; bit 7 reads, bit 6 asks for more than one byte; 140 µA | `DEVID` (0x00) holds 0xE5; in standby from its power-up, `POWER_CTL` (0x2D) Measure 0 | acceleration at 0x32, two bytes, the low first, signed, of 10 to 13 bits | 256, 128, 64, 32 counts a g at ±2 to ±16 g in 10-bit mode, and 256 at every range at full resolution (`FULL_RES`), of 10 to 13 bits; `RATE` 0.1 to 3200 readings a second, with half that as its bandwidth; `JUSTIFY` | 0.75 counts (x and y) and 1.1 (z) at 100 readings a second, 414 and 608 µg for a root hertz | Analog Devices, ADXL345 Rev. G: pp. 3–4 (figures), 13 (rates), 14 (SPI), 23 (registers), 25–27 (their fields) |
 
+The three temperature sensors the tests hold as part files of registers of
+two bytes, each figure with its place in its data sheet (D213). None gives a
+noise, so each reads the air to its resolution:
+
+| Part | Bus and power | Registers and pointer | Temperature | From |
+| --- | --- | --- | --- | --- |
+| MCP9808 | I2C at 0x18 to 0x1F by `A2`, `A1`, `A0`, 400 kHz; 200 µA | sixteen bits each but its resolution's eight; the manufacturer's identity 0x0054 at 06h and the device's 0x0400 at 07h, only read; its configuration at 01h and its limits at 02h to 04h; the pointer stays | at 05h, 13 bits signed at 0.0625 °C from its reset, `RES` (08h) choosing 0.5 to 0.0625 °C, 30 to 250 ms a reading; `SHDN` stops it | Microchip DS25095A (2011): pp. 3 (its current, its times of conversion), 5 (400 kHz), 11 (its address), 13 (no sequential read), 16–17 (its pointer and its registers), 24–29 (its temperature, its identities, its resolution), 33 (its reset values) |
+| LM75A | I2C at 0x48 to 0x4F by `A2`, `A1`, `A0`, 400 kHz; 100 µA | its temperature at 00h, `Thyst` (75 °C) at 02h, and `Tos` (80 °C) at 03h of two bytes, its configuration at 01h of one; the pointer stays | 11 bits signed at 0.125 °C at the highest bits, a reading each 100 ms; `SHUTDOWN` stops it | NXP LM75A Rev. 04 (10 July 2007): pp. 4–5 (its readings), 6–8 (its address, registers, pointer, and temperature), 10 (its reset), 15–16 (its current, 400 kHz) |
+| TMP102 | I2C at 0x48 or 0x49 by `ADD0`, 400 kHz; 4.8 µA | all four of two bytes: its temperature at 00h, its configuration at 01h (0x60A0, its `R1` and `R0` and its `AL` only read), `TLOW` (75 °C) and `THIGH` (80 °C); the pointer stays | 12 bits signed at 0.0625 °C at the highest bits, 13 in its extended mode (`EM`), 0.25 to 8 readings a second by `CR` (4 from its reset), the first 10 ms after its power; `SD` stops it | TI SBOS397I (revised June 2024): pp. 5 (its current, rates, resolution), 6 (400 kHz), 8–11 (its temperature, its address, its pointer), 12 (bytes not limited), 15–19 (its first result, its modes, its registers) |
+
+### A part that keeps time
+
+A part of registers may count time (D213): a real-time clock, whose
+registers hold the seconds, minutes, hours, day of the week, date, month,
+and year that its crystal counts, which firmware sets by writing them and
+reads back, which keeps counting on its battery while the board has no
+power, and which gives a square wave and its alarms on its pins. It is a
+form of the part file, `counts` with what goes with it, and not a part the
+engine knows by its name: the DS3231 and the PCF8563 are part files of the
+tests, two layouts of registers, and a DS1307 is one more of the form.
+
+```json
+"counts": { "second": "SECONDS", "minute": "MINUTES", "hour": "HOUR", "twelve": "H12",
+            "weekday": "DAY", "weekdays": [1, 7], "date": "DATE", "month": "MON", "century": "CENTURY", "year": "YEAR",
+            "first": 1, "restarts": "SECONDS", "oscillator": "1 - EOSC * battery", "stopped": "OSF" },
+"crystal": { "hertz": 32768, "ppm": [[2, 0, 40], [3.5, -40, 85]] },
+"battery": { "pin": "VBAT", "amps": 0.0000008, "answers": true },
+"outputs": { "INT": { "wave": { "by": "RS", "is": [1, 1024, 4096, 8192] }, "on": "(1 - INTCN) * (1 - battery * (1 - BBSQW))",
+                      "low": "INTCN * (A1F * A1IE + A2F * A2IE) * (1 - battery * (1 - BBSQW))", "steps": "fall" },
+             "32kHz": { "wave": 32768, "on": "EN32KHZ" } },
+"alarms": { "A1F": { "second": { "is": "A1SEC", "when": "1 - A1M1" }, "minute": { "is": "A1MIN", "when": "1 - A1M2" }, "…": "…" } }
+```
+
+**What it counts.** `counts` names the field or the register that holds
+each of `second`, `minute`, `hour`, `date`, `month`, and `year`, and
+`weekday` where the part counts the days of the week, each in BCD as its
+data sheet places it, the tens in the high digit:
+
+- `second` and `minute` from 0 to 59, `date` from 1 to the days of its
+  month, `month` from 1 to 12, and `year` from 0 to 99;
+- `hour` from 0 to 23; or, where `twelve` names a field of one bit that
+  is 1, from 1 to 12 with the field's highest bit for PM, as the Maxim
+  parts put a 12-hour bit and the AM/PM bit beside the hour (the DS3231's
+  "bit 5 is the AM/PM bit with logic-high being PM");
+- `weekday` over `weekdays`, the least and the most it holds, `[1, 7]`
+  unless given: the DS3231's 1 to 7 and the PCF8563's 0 to 6;
+- `century`, a field of one bit that turns over each time the year passes
+  from 99 to 00.
+
+**How it carries.** At each step the second goes on by one, and each unit
+that passes its most goes back to its least and carries into the next, as a
+calendar does: a minute into the hour, the hour at midnight into the date
+and the day of the week together, the date past the days of its month into
+the month, December into the year, and the year 99 into the century. A
+12-hour count goes from 11 AM to 12 PM, and from 11 PM to 12 AM with the
+date. February has 29 days in a year whose count is divisible by 4, the
+year 00 among them, as each of these data sheets says ("Leap-Year
+Compensation Valid Up to 2100"). A unit read from BCD whose digit is above
+9 is the number its two digits make, as 0x7F is 85, and carries on its
+next step: a data sheet leaves "illogical" values undefined, and the run
+takes this one way.
+
+**Its crystal and its steps.** The count steps once each 32768 cycles of its
+crystal, as these parts divide their 32.768 kHz, and its waves are cut from
+it. `crystal` gives the crystal's `hertz`, 32768 unless given, and `ppm`, the
+spread of its frequency from its data sheet: a number either way, or a list
+of `[ppm, from °C, to °C]` over spans of the air. A part whose crystal is
+inside it gives its own (the DS3231's ±2 ppm from 0 to 40 °C and ±3.5 ppm
+from −40 to 85 °C); one whose crystal is a part beside it, as the PCF8563's
+and the DS1307's, is given the crystal's by its board's model beside
+`file`, from the crystal's data sheet. The run takes the crystal at its
+`hertz`: a count of 600 s is 600 steps. The spread is said in the report,
+the narrowest span that holds the air at the run's start, and what it is
+over the run: ±2 ppm over 600 s is ±1.2 ms. A part given no `ppm` says its
+spread is not known. The run takes no change of the crystal's frequency
+with the air, its aging, or the DS3231's trim of it (`AGING`), which its
+part file lists in `notRun`.
+
+- `first` is the time from a restart of its divider to its first step:
+  after it, it steps each second. Its divider restarts where its power
+  comes to a new part, where its oscillator starts again, where firmware
+  writes the register `restarts` names (the DS3231's and the DS1307's
+  seconds: "The countdown chain is reset whenever the seconds register is
+  written"; the DS3231's 1 Hz "transitions high 500ms after the seconds
+  data transfer", and the DS1307's "clock registers update on the falling
+  edge" of it, so its `first` is 1 s), and where `hold` lets it go (the
+  PCF8563's `STOP`, after which "the first increment of the time circuits is
+  between 0.507813 s and 0.507935 s", the run taking the first).
+- `oscillator` is whether its oscillator runs, an expression of its fields,
+  1 unless given: the DS1307's `"1 - CH"`, and the DS3231's
+  `"1 - EOSC * battery"`, whose EOSC stops it only on its battery. Where it
+  is 0, the count stops where it is, and `stopped` names the field set to 1
+  (the DS3231's OSF, the PCF8563's VL), which stays 1 until firmware writes
+  it 0, as each data sheet says of it.
+- `hold` is whether its divider is held at its restart, 0 unless given: the
+  count stops, its oscillator runs, and `stopped` is not set.
+
+**A write sets the time; a read gives it whole** (D213). A byte written to a
+register of the count is the count from then on, as firmware sets a clock.
+A transfer reads the count as it was when the transfer began, from the
+copies the bus reads, as a sensor chip's outputs are read
+([a sensor chip](#a-sensor-chip)): the DS3231's "user buffers are
+synchronized to the internal registers on any START", and the PCF8563's
+"time counting circuits ... are blocked" while the bus reads them, which give
+the same reading of a transfer shorter than a second. So a read of seven
+bytes from its seconds never gives the minutes of one second with the
+seconds of the next.
+
+**Where it starts.** A new part starts as its data sheet says: its registers
+as they hold after a reset (the DS3231's 01/01/00 01 00:00:00 with OSF set,
+the PCF8563's VL set and its time not defined, which the run takes as 0),
+and its count from its first power. A part with a battery whose battery
+comes first does not count until its supply comes, as the DS3231's "the
+oscillator will not start up until VCC exceeds VPF".
+
+`time` gives the date and time the count holds at the start of the run, as
+a clock set before the run that its battery kept, so that a clock runs as
+if set the day before: `"2024-02-28T23:59:50"`, its seconds whole, a year
+from 2000 to 2099. It is the board's, given in the part's model beside its
+`file`, or the request's, by the part's name, which takes the place of the
+model's, as the request's `eeprom` does a chip's (D212):
+`"time": { "U3": "2024-02-28T23:59:50" }`. The count then holds that time in
+its 24-hour form, the day of the week of that date (Monday 1 to Sunday 7 on
+a count of 1 to 7, as ISO 8601 numbers the days, and Sunday 0 on one of 0
+to 6, as the PCF8563's table of weekdays has it; each data sheet leaves the
+numbering to the firmware), the century bit 0, and `stopped` 0; the rest of
+its registers hold their reset. Its divider restarts at 0. A part that has no
+power at the run's start has lost the time it was set to: it starts as a
+new part when its power comes, and its report says so.
+
+**Its supply and its battery.** `battery` names the pin of its backup
+supply, `pin`, the current it draws from it while it counts on it, `amps`,
+and whether it answers the bus on it, `answers` (the DS3231's "The I2C
+interface is accessible whenever either VCC or VBAT is at a valid level";
+the DS1307's "Inputs to the device will not be recognized" below its
+power-fail voltage):
+
+- It has power from its supply while its `VCC` reaches a high and its `GND`
+  a low, as every part does, and from its battery while it has none from
+  its supply and its battery's pin reaches a high and its `GND` a low.
+- It counts while it has power from either. Going from one to the other is
+  no power-down: its registers, its count, and its pointer go on. On its
+  battery it does what its expressions say with `battery` 1 (the DS3231's
+  EOSC and BBSQW), and draws `amps` from its battery's pin and nothing from
+  its `VCC`.
+- Where neither gives it power it stops and loses what it held, as at a
+  power-down of D187: when its power comes it is a new part, with `stopped`
+  set.
+- A coin cell is a `supply` with its `volts` and its `capacity`
+  ([what a part is in the solve](#what-a-part-is-in-the-solve)), so the
+  report's `hours` of the cell is its capacity over what the parts on it
+  draw: a DS3231 on a CR2032 of 225 mAh draws 0.8 µA while the board's
+  supply is off.
+- A part without a battery pin, as the PCF8563, keeps counting on a coin
+  cell that its board joins to its `VCC` through a diode, as its circuit
+  has it: that is its supply.
+
+**Its outputs.** `outputs` gives each pin the part drives, each open drain,
+as these parts' are: the pin pulls its net low or lets it go, and a
+pull-up, a resistor or the chip's own, holds it high:
+
+- `wave`, a setting of its frequency in hertz, and `on`, whether it carries
+  it, 1 unless given: a square wave cut from its crystal, let go for one
+  half of each period and low for the other, its edges at their own times
+  as a clock's are. `steps` is the edge of the wave that falls at each step
+  of the count, `"fall"` unless given (the DS1307's registers "update on
+  the falling edge"; the PCF8563's 1 Hz of CLKOUT rises at each step, its
+  F14 "0 to 1 transition ... increments the time circuits"), and every
+  faster wave has an edge there too.
+- `low`, an expression: where it carries no wave, the pin is low while
+  `low` is not 0, and let go otherwise: an alarm's interrupt, as the
+  DS3231's `INTCN * (A1F * A1IE + A2F * A2IE)`.
+- A pin of a part without power is let go. An output's settings are worked
+  out at each step of the count and after each write.
+- A wave on a net that nothing but resistors and capacitors is on makes no
+  edges, since nothing reads them: the 32.768 kHz of a DS3231 left on a
+  pull-up costs the run no time, and its net is taken as let go.
+
+**Its alarms.** `alarms` gives each alarm by the field of its flag, with the
+units it compares, each `{ "is": FIELD, "when": EXPRESSION }`: the field of
+the alarm's register, or a number, that the count's unit is held against
+bit for bit, and whether that comparison is made, 1 unless given. At each
+step of the count, after it carries:
+
+- `"sets": "every"`, unless given: the flag is set where every comparison
+  that is made holds, as the DS3231's "match is tested on the once-per-second
+  update" (with no comparison made, each second: its "alarm once per
+  second"; its alarm 2 compares its seconds with 0, "00 seconds of every
+  minute");
+- `"sets": "start"`: the flag is set only at the step at which every
+  comparison made begins to hold, and with no comparison made never, as the
+  PCF8563's "It's only on increment to a matched case that the alarm flag
+  is set".
+
+A flag stays set until firmware clears it, as its field's `only: "clear"`
+says, and the outputs follow it.
+
+**What the report says**, in its entry of `devices`, `clock`: the `hertz`
+the run took, `ppm` of the span that holds the air and `spread`, what that
+is over the run; the time it held at the `start` and at the `end` of the
+run, in the form of `time`; how many `steps` it made; the spans it ran on
+its `battery` and in which its oscillator was `stopped`; each alarm's flag
+set, with its time, in `alarms` (200 at most); and a `note` where its
+oscillator never ran or the time given was lost. The nets its outputs drove
+are in `nets` with their rises and frequency, as a chip's pins' are.
+
+```json
+"devices": { "U3": { "address": 104, "addressed": 64, "writes": 3, "written": ["…"],
+  "clock": { "hertz": 32768, "ppm": 2, "spread": "±1.2 ms over the run's 600 s", "start": "2024-02-28T23:59:50",
+             "end": "2024-02-29T00:09:50", "steps": 600, "battery": [[100, 160]] } } }
+```
+
+The two parts that keep time the tests hold as part files, each figure with
+its place in its data sheet (D213):
+
+| Part | Bus and power | Its count | Crystal | Outputs and alarms | From |
+| --- | --- | --- | --- | --- | --- |
+| DS3231 | I2C at 0x68, 400 kHz; 87 µA from `VCC`, 0.8 µA on `VBAT`, on which it answers the bus; the pointer wraps after 12h | 00h to 06h, 12 or 24 hours by bit 6 of 02h, the day 1 to 7, the century at bit 7 of 05h; 01/01/00 01 00:00:00 with OSF at a new part; a write of 00h restarts its divider, its first step 1 s after; EOSC stops it on its battery | inside it, 32768 Hz, ±2 ppm from 0 to 40 °C and ±3.5 ppm from −40 to 85 °C | `INT/SQW`: 1 Hz to 8.192 kHz by RS while INTCN is 0, else low by its two alarms, on its battery only with BBSQW; `32kHz` by EN32kHz; alarm 1 by seconds, minutes, hours, and date or day by its mask bits, alarm 2 the same at 00 seconds; its temperature at 11h, 10 bits of 0.25 °C each 64 s | Maxim 19-5170 Rev 10 (3/15): pp. 1, 3 (accuracy, currents), 4 (400 kHz), 7 (its typical currents, read from their curves), 9 (pins), 10 (start, power, temperature), 11 (registers, pointer), 12 (12/24 hours, buffers, countdown chain, alarms), 13 (control), 14 (status), 15 (temperature), 16 (address) |
+| PCF8563 | I2C at 0x51, 400 kHz; 0.55 µA from `VDD` with CLKOUT on, as from its reset; no battery pin; the pointer wraps after 0Fh | 02h to 08h, 24 hours, the weekday 0 to 6 at 06h after the date at 05h, the century at bit 7 of 07h; VL set and its time not defined at a new part; STOP holds its divider, its first step 0.507813 s after | beside it, given by its board | `CLKOUT` 32.768 kHz to 1 Hz by FD while FE is 1, from its reset, rising at each step; `INT` low by AF and AIE; its alarm by minute, hour, day, and weekday, each with its AE bit, set on the step that begins a match | NXP PCF8563 Rev. 11.1 (19 January 2026): pp. 2–3 (bus, features), 8 (pins), 10–11 (registers), 12 (its flags), 13–18 (time registers, leap years, weekdays, century, blocked reads, alarms), 19 (CLKOUT), 21–23 (STOP), 26–27 (address, pointer), 31 (currents) |
+
+A DS1307 is the same form, by its own data sheet (Maxim, Rev 3/15): its
+`CH` as `"oscillator": "1 - CH"`, set at a new part, its SQW/OUT as a wave
+by RS while SQWE is 1 and `"low": "(1 - SQWE) * (1 - OUT)"`, its battery
+that does not answer the bus, its 100 kHz, and its pointer that wraps after
+3Fh over its 56 bytes of RAM; no part file of it is among the tests.
 ### A display
 
 An SSD1306 is built into the engine: the controller of an OLED of 128
@@ -2468,7 +2775,10 @@ own data sheets'. The documents, by the letters the places below use:
   `VCC` or to `GND`, the microcontrollers' figure at 5 V; an input is
   nothing. The lines of a part on the I2C bus are inputs, since the bus is
   not moved bit by bit ([the buses](#the-buses)). These parts have no
-  ratings.
+  ratings. A part of registers that runs on its battery draws its battery's
+  `amps` from its battery's pin to `GND` in the same way, at the voltage of
+  the supply that holds that pin, and nothing from its `VCC`; a pin of its
+  `outputs` that pulls low is 25 Ω to `GND` (D213).
 - `capacitor`: at rest, its leakage alone; within a state, its charge
   ([a capacitor](#a-capacitor)).
 - `inductor`: at rest, its resistance (its two nets at one voltage where
@@ -4328,6 +4638,12 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   "given": { "U5": { "moisture": { "unit": "%", "start": 60, "end": 40, "least": 40, "most": 60 } },
              "ENC1": { "cycles": { "end": 10, "edges": 40 } } }
   ```
+- `"time": { "U3": "2024-02-28T23:59:50" }` gives a part that keeps time
+  the date and time its count holds at the run's start, by the part's name,
+  in place of its model's `time` (D213): a clock set before the run, which
+  its battery kept ([a part that keeps time](#a-part-that-keeps-time)). A
+  `time` of a part that keeps no time, a date that is no date, and a year
+  outside 2000 to 2099 are refused in words.
 - `"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]` writes a
   picture of a display at a moment of the run (D207): its panel as it was
   then, each pixel four pixels of the picture square, lit ones white at the
@@ -4388,9 +4704,9 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   millionth, and how many times it came on. A light that changes more than 50 times a second
   is given as `frequency` and `duty` in place of its spans, with `from`
   and `to`, as a net is.
-- `nets` gives each net that a pin of the microcontroller or an output of
-  logic drove how often it rose, and its frequency and duty when its rises
-  are evenly spaced. A net that was driven and never rose is there with no
+- `nets` gives each net that a pin of the microcontroller, an output of
+  logic, or an output of a part of registers (D213) drove how often it rose,
+  and its frequency and duty when its rises are evenly spaced. A net that was driven and never rose is there with no
   rise, so that a line that stays low is told from one that is not there.
 - The `frequency` and the `duty` of a net, and of a fast light, are of one
   span: from its first rise to its last, which the report gives as `from`
@@ -4477,9 +4793,14 @@ report of a board without them is as above.
   (`writes`), the first 200 of those in `written`, each with its time,
   the `register` it began at, and its `bytes` (the first 200, then
   `length`), and `registers`, what its registers hold at the end where
-  that differs from the start, when any does. A part that is never
+  that differs from the start, when any does (a register of several bytes
+  as one number), but those of a sensor chip's outputs and of a count,
+  which say their own. A part that is never
   addressed because the chip has no hardware of its bus that is run, or
   because the board has no microcontroller, has a `note` that says so. A
+  part that keeps time has `clock`
+  ([a part that keeps time](#a-part-that-keeps-time), D213), and a part
+  whose firmware wrote a field the run does not run has `notRun` (D213). A
   sensor chip has `senses`: each quantity with the settings it ended at
   (`scale`, `range`, `rate`, `bandwidth`, `delay`, and the deviation of its
   `noise` at them) and its `readings`, and a `note` where it made none
@@ -5854,6 +6175,94 @@ A row not yet kept is the next round's work, before any new part model
     input less its output is below 1.4 V, holds its 5 V within 200 µs, and
     says beside it that its most was a moment's, as its output's capacitor
     charged through it.
+146. (D213) A register map gives each register its width and its order, and
+    each wrong thing of them is an error at its place: a width outside 1 to
+    4, a `holds` beyond its width, a field beyond its last bit, an `order`
+    or a field's `only` that is neither of its words, an output that begins
+    at a wide register of another width, a `pointer` that is none of its
+    three words, and an address of several pins that the part does not name
+    or whose highest address is beyond 119.
+147. (D213) A chip played by a script reads and writes a part of wide
+    registers: two bytes of 06h of an MCP9808 by its part file are 0x00 and
+    0x54, and a third is 0x00 again; its 08h of one byte is 0x03; a write of
+    a register of two bytes goes in byte by byte, and one cut after its
+    first byte leaves that byte; `stays`, `next`, and `wraps` each do what
+    they say, after 255 and after a part's last register; a field that is
+    `only: "read"` keeps its value through a write, and one that is
+    `only: "clear"` is cleared by a 0 and kept by a 1; and an address that
+    three pins set answers where their levels put it.
+148. (D213) An MCP9808, an LM75A, and a TMP102 by their part files, on the
+    I2C bus of an ATmega328P whose firmware the Arduino command line built
+    with the core's own Wire library: the firmware reads the MCP9808's
+    identities, 0x0054 and 0x0400, and goes on only then; in air of
+    23.5 °C each reads 0 before its first reading and then the air to its
+    resolution, the MCP9808 376 counts of 0.0625 °C, the LM75A 0x1780 (188
+    counts of 0.125 °C at its highest 11 bits), and the TMP102 0x1780 (376
+    of 0.0625 °C at its highest 12 bits), the TMP102's first 10 ms after its
+    power and the LM75A's 100 ms; the LM75A's configuration of one byte reads
+    0x00 between registers of two and its `Tos` 0x5000; the TMP102's
+    configuration reads 0x60A0, and written 0x0000 reads 0x6020, its
+    read-only bits kept, its rate then a reading each 4 s; and in air of
+    20 + 2t °C each follows the air at its own rate.
+149. (D213) An MCP9808 whose resolution register is set to 0.5 °C reads its
+    temperature in steps of 8 counts, a reading each 30 ms, and its
+    shutdown bit stops its readings; a DS3231's temperature is read first
+    2 s after its power and then each 64 s, 10 bits of 0.25 °C at the
+    highest bits of 11h and 12h.
+150. (D213) A DS3231 by its part file, on the I2C bus of an ATmega328P at
+    1 MHz whose firmware the Arduino command line built: the firmware sets
+    it to 2024-06-01 12:00:00 and reads 12:09:59 at 599.9 s by its
+    `millis()`, and the chip's interrupt has counted 599 falls of its 1 Hz on
+    INT/SQW, the first 1 s after the write of its seconds, each hundred
+    100 s apart by `micros()` to its step of 64 µs, and the first and the
+    last 598,000,000 µs apart; the report's `clock` says 32768 Hz, ±2 ppm
+    at the air of 25 °C, ±1.2 ms over the run of 600 s, and 599 steps.
+151. (D213) A DS3231 given its `time` by the request carries as a calendar
+    does: 2024-02-28T23:59:50 reads 2024-02-29T00:00:00, a Thursday, 10 s
+    later; 2023-02-28T23:59:55 reads 2023-03-01; 2024-04-30T23:59:58 reads
+    2024-05-01; 2024-12-31T23:59:59 reads 2025-01-01; 2099-12-31T23:59:59
+    reads 00-01-01 with its century bit turned; in its 12-hour form
+    11:59:59 PM reads 12:00:00 AM of the next date and 11:59:59 AM 12:00:00
+    PM of the same.
+152. (D213) A DS3231 with a coin cell of 225 mAh on its VBAT, whose board's
+    supply a key cuts for 60 s: the chip powers down and up again, and its
+    firmware reads the time with the 60 s counted; the coin cell gives
+    0.8 µA while the key is open and nothing else, and its `hours` is its
+    capacity over that; with its VBAT on the ground the firmware finds a new
+    part after the power-down, 2000-01-01 00:00:00 with OSF set; and with
+    EOSC set before it, the count stops on the battery and OSF is set.
+153. (D213) The DS3231's alarm 1 set to the seconds 30, with INTCN and A1IE
+    set, pulls INT/SQW low at the step to :30, which the chip's interrupt
+    takes; the firmware's write of 0 to A1F lets it go, and a write of 1
+    keeps it 0; its alarm 2 with its three masks set sets A2F at each :00.
+154. (D213) A PCF8563 by its part file, given its crystal by its board: VL
+    is set at a new part; the firmware sets STOP, writes the time, and
+    clears STOP, and the first step comes 0.507813 s after; its weekday
+    goes from 6 to 0 and its century bit turns at 99; its CLKOUT at 1 Hz
+    rises at each step; and its alarm of a minute with AE_M 0 sets AF at the
+    step that begins the match and not again in that minute once cleared,
+    pulling INT low while AIE is 1.
+155. (D213) A part that keeps time is read from a part file with the place
+    of each of its figures, and each wrong thing of it is an error at its
+    place: a unit that names no field or register, `weekdays` that are not
+    two counts in order, `twelve` that is no field of one bit, a `first` not
+    above 0, a `restarts` that names no register, an expression that names
+    no field of the part (and `battery` of a part without one), a `ppm` of a
+    span that is not in order, a `battery` whose pin the part lacks, an
+    output on a pin the part lacks or with neither `wave` nor `low`, a
+    `steps` or a `sets` that is neither of its words, an alarm whose flag is
+    no field or that compares a unit the count does not have, and `time` in a
+    part file; a `time` that is no date or outside 2000 to 2099, in the
+    model or in the request, and a request's `time` of a part that keeps no
+    time, each refused in words.
+156. (D213) The clock trial's MCP9808 as a part file of its data sheet's
+    registers of two bytes runs with the trial's firmware, its check of the
+    chip's identity put back: it reads 0x0054 and 0x0400 and then the
+    temperature as before.
+157. (D213) A field that `notRun` names is said once in the part's `notRun`
+    at the first write that makes it other than 0, with its time; and the
+    same request with a part that keeps time gives the same report twice,
+    byte for byte.
 
 ## Verification
 
@@ -6294,8 +6703,41 @@ A row not yet kept is the next round's work, before any new part model
   0.4 s and enumerates as the boot ROM's drive; and its keys, whose reports
   its own firmware said the host took in the millisecond it sent them, are
   in `usb.hid` decoded, taken at the endpoint's polls of 8 ms.
+- D213: unit tests of the reader of wide registers, of the pointer, of the
+  fields' `only`, of an address that several pins set, of `first` and
+  `shift`, and of a part that keeps time with each of its errors, and of the
+  bus byte by byte with a chip played by a script
+  (`basehalfBoardWideRegisters.test.ts`, criteria 146, 147, and 155); of
+  the count with a chip played by a script, its carries, its 12-hour form,
+  its restarts and its hold, its battery, its outputs, and its alarms
+  (`basehalfBoardKeepsTime.test.ts`, criteria 151, 153, 154, and 157); and
+  tests of the command with firmware the Arduino command line built from
+  sketches kept beside their HEX files (`basehalfBoardRegisterChipsRunning.test.ts`,
+  criteria 148 and 150 to 154), with the five part files written from their
+  data sheets (`basehalfBoardTestTimeParts.ts`). Criterion 156 is a run of
+  a copy of the clock trial, whose files are outside the repository, and
+  D213 records it.
 
 ## Unresolved
+
+- (D213) A sensor's comparisons with its limits: the three bits at the top
+  of the MCP9808's temperature, which the run gives its sign where the chip
+  gives its comparisons with `TCRIT`, `TUPPER`, and `TLOWER` (a firmware
+  masks them, as its data sheet says), its `Alert` pin, the TMP102's `AL`
+  and `ALERT`, and the LM75A's `OS`; and a conversion on demand, the
+  TMP102's one-shot `OS` and the DS3231's `CONV`. Each is in its part file's
+  `notRun`, said where firmware writes it.
+- (D213) A crystal's frequency with the air (a tuning fork's parabola), its
+  aging, and the DS3231's trim and its compensation by its temperature: the
+  run takes the crystal at its `hertz` and says the spread. The DS3231's
+  `RST` (low below its power-fail voltage and 250 ms after), its
+  oscillator's start-up time, the 100 ms its OSF waits for, and a battery's
+  leakage while the supply runs the part (the DS3231's 25 nA).
+- (D213) An address that a pin joined to `SDA` or `SCL` sets (the TMP102's
+  0x4A and 0x4B); the PCF8563's countdown timer and its pulsed interrupt; a
+  count in binary, as some parts keep the seconds since 1970; `time` in a
+  12-hour form, and `time` given by a world's request, where a world takes
+  the `time` of its boards' models.
 
 - (D210) A sensor's own lag of heat, its package's time constant in still
   air (the TMP36's, Figure 17 of its data sheet), which the run gives it only
