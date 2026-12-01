@@ -6,6 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldFormat.js';
+import { BaseHalfWorldPhysics, IBaseHalfWorldPhysicsMesh } from '../../../basehalfWorlds/common/basehalfWorldPhysics.js';
 import { IBaseHalfWorldPhysicsEngine } from '../../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { readBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldReader.js';
 import { loadBaseHalfWorldPhysics } from '../../../basehalfWorlds/node/basehalfWorldPhysicsLoader.js';
@@ -18,10 +19,11 @@ import { boxMesh, meshesOfBoxes } from './basehalfWorldTestPhysics.js';
 /**
  * A run that stays physical with light parts, joint friction that acts, also
  * against a person's hand, contact figures that are true, wheels driven alike
- * that turn alike, and a run that leaves physics saying so
- * (docs/specs/world-physics.md, criteria 44 to 50, 54, and 55, D209). The
- * worlds are the smallest that the trials' failures came down to, and scenes
- * with a closed form, each figure worked by hand beside it.
+ * that turn alike, a fast body that stays whole on its joints, and a run that
+ * leaves physics saying so (docs/specs/world-physics.md, criteria 44 to 50 and
+ * 54 to 56, D209). The worlds are the smallest that the trials' failures came
+ * down to, and scenes with a closed form, each figure worked by hand beside
+ * it.
  */
 suite('BaseHalf boards: a world stays physical with light parts, its joints\' friction acts, and its contacts\' figures are true (D209)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -286,6 +288,58 @@ suite('BaseHalf boards: a world stays physical with light parts, its joints\' fr
 		const push = pushed.hand![0] as { readonly moved: number };
 		assert.ok(Math.abs(push.moved - 200) < 0.01 * 200, JSON.stringify(push));
 		assertPhysical(pushed);
+	});
+
+	test('a free chassis on two wheels hinged to it, tumbling as it falls to 17 m/s, stays whole: the sweep that keeps a fast body from passing through what it meets skips the wheels its joints keep it from touching', () => {
+		// A chassis of 140 g with an axle through two wheels of 12 g, 70 mm across, set tumbling about 22 rad/s by a push of 4 N for
+		// 20 ms at its top, falls 1.8 s from rest. Rapier sweeps a body that moves free through each step against every body that is not
+		// swept, and took its own wheels, which its axle reaches into, for an impact: it held the chassis where it was while the wheels
+		// went on, and at 16.5 m/s their hinges came 28.7 mm apart. Without the sweep they keep within 0.003 mm.
+		const json = {
+			world: 1,
+			parameters: { wheelL: { value: 0, friction: 0.001 }, wheelR: { value: 0, friction: 0.001 } },
+			objects: [
+				{ name: 'chassis', moves: 'free', mass: 140, steps: [{ name: 'body', do: 'box', from: [-11, -33, 26], to: [11, 33, 160] }, { name: 'axle', do: 'box', from: [-1.5, -45, 33.5], to: [1.5, 45, 36.5] }] },
+				{ name: 'wheelL', on: 'chassis', mass: 12, turn: { around: 'y', at: [0, 0, 35], angle: 'wheelL' }, steps: [{ name: 'tyre', do: 'cylinder', from: [0, 34, 35], to: [0, 42, 35], radius: 35 }] },
+				{ name: 'wheelR', on: 'chassis', mass: 12, turn: { around: 'y', at: [0, 0, 35], angle: 'wheelR' }, steps: [{ name: 'tyre', do: 'cylinder', from: [0, -42, 35], to: [0, -34, 35], radius: 35 }] }
+			]
+		};
+		/** A wheel's triangles: a cylinder of 48 sides along y, from y0 to y1, about the axle. */
+		const wheel = (y0: number, y1: number): IBaseHalfWorldPhysicsMesh => {
+			const positions: number[] = [], triangles: number[] = [];
+			for (let side = 0; side < 48; side++) {
+				const angle = 2 * Math.PI * side / 48;
+				positions.push(35 * Math.cos(angle), y0, 35 + 35 * Math.sin(angle), 35 * Math.cos(angle), y1, 35 + 35 * Math.sin(angle));
+			}
+			positions.push(0, y0, 35, 0, y1, 35);
+			for (let side = 0; side < 48; side++) {
+				const next = (side + 1) % 48;
+				triangles.push(2 * side, 2 * next, 2 * side + 1, 2 * next, 2 * next + 1, 2 * side + 1, 96, 2 * next, 2 * side, 97, 2 * side + 1, 2 * next + 1);
+			}
+			return { positions: new Float32Array(positions), triangles: new Uint32Array(triangles) };
+		};
+		const meshes = meshesOfBoxes(json.objects);
+		meshes.set('wheelL', wheel(34, 42));
+		meshes.set('wheelR', wheel(-42, -34));
+		const physics = new BaseHalfWorldPhysics({ world: world(json), meshes, actuators: [], engine });
+		let apart = 0;
+		for (let step = 1; step <= 1800; step++) {
+			if (step <= 20) {
+				physics.pushObject('chassis', physics.pointOf('chassis', [0, 0, 160]), [4, 0, 0]);
+			}
+			physics.step();
+			// Each hinge's point as the chassis carries it and as its wheel does: one point while the joint holds.
+			for (const [name, y] of [['wheelL', 38], ['wheelR', -38]] as const) {
+				const onChassis = physics.pointOf('chassis', [0, y, 35]), onWheel = physics.pointOf(name, [0, y, 35]);
+				apart = Math.max(apart, Math.hypot(onChassis[0] - onWheel[0], onChassis[1] - onWheel[1], onChassis[2] - onWheel[2]));
+			}
+		}
+		const speed = Math.hypot(...physics.velocityOf('chassis', physics.pointOf('chassis', [0, 0, 93])).linear) / 1000;
+		assert.ok(speed > 17 && apart < 0.02, `the chassis at ${speed} m/s, its hinges ${apart} mm apart at the most`);
+		// The run of the same world, the push a hand's: no step of it leaves physics.
+		const report = runBaseHalfWorld(world(json), [], noChip, { engine, meshes }, { for: 1.8, presses: [] }, { hand: [{ index: 0, at: 0, push: 'chassis', point: [0, 0, 160], force: [4, 0, 0], for: 0.02 }] });
+		assertPhysical(report);
+		assert.deepStrictEqual([report.ok, report.ran], [true, 1.8]);
 	});
 
 	test('a belt that a motor drives against a drag on its joint runs at the speed and draws the current of the motor\'s line', () => {

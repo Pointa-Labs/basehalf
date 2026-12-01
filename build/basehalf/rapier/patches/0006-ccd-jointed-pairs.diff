@@ -1,0 +1,187 @@
+--- a/src/dynamics/ccd/sweeps.rs
++++ b/src/dynamics/ccd/sweeps.rs
+@@ -1,9 +1,13 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0006-ccd-jointed-pairs.diff: a fast body's sweep
++// skips the bodies a joint keeps it from touching, as the narrow phase does.
+ //! Sweep machinery of the continuous-collision pass: fast-collider descriptions,
+ //! per-pair time-of-impact casts (proxy sweeps + nonlinear fallback),
+ //! and the per-body continuous solve.
+ 
+ use crate::alloc_prelude::*;
+-use crate::dynamics::{RigidBody, RigidBodyHandle, RigidBodySet};
++use crate::dynamics::{
++    ImpulseJointSet, MultibodyJointSet, RigidBody, RigidBodyHandle, RigidBodySet,
++};
+ use crate::geometry::{Collider, ColliderHandle, ColliderSet};
+ use crate::math::{Pose, Real, Vector};
+ use crate::parry::bounding_volume::Aabb;
+@@ -38,7 +42,45 @@
+         !rb2.map(is_bullet).unwrap_or(false)
+     } else {
+         is_fixed_target(rb2)
++    }
++}
++
++/// BaseHalf (0006): whether a joint between the two bodies keeps them from touching, by the narrow
++/// phase's own rules (`geometry/narrow_phase/pair_update.rs`): an impulse joint with its contacts
++/// off, or two links of one multibody without self-contacts or joined by a joint with its contacts
++/// off. The sweep took such a pair for an impact: a fast body whose shape reaches into a body
++/// jointed to it, as an axle into its wheel, was held where it was while the other moved on, and
++/// the joint between them tore.
++fn contacts_disabled_by_joints(
++    impulse_joints: &ImpulseJointSet,
++    multibody_joints: &MultibodyJointSet,
++    rb1: RigidBodyHandle,
++    rb2: RigidBodyHandle,
++) -> bool {
++    if impulse_joints
++        .joints_between(rb1, rb2)
++        .any(|(_, joint)| !joint.data.contacts_enabled)
++    {
++        return true;
++    }
++    if let (Some(link1), Some(link2)) = (
++        multibody_joints.rigid_body_link(rb1),
++        multibody_joints.rigid_body_link(rb2),
++    ) {
++        if link1.multibody == link2.multibody {
++            if let Some(mb) = multibody_joints.get_multibody(link1.multibody) {
++                if !mb.self_contacts_enabled() {
++                    return true;
++                }
++            }
++            if let Some((_, _, mb_link)) = multibody_joints.joint_between(rb1, rb2) {
++                if !mb_link.joint.data.contacts_enabled {
++                    return true;
++                }
++            }
++        }
+     }
++    false
+ }
+ 
+ /// Returns `true` if the user's `filter_contact_pair` hook rejected this pair. Mirrors the
+@@ -508,6 +550,8 @@
+     handle: RigidBodyHandle,
+     bodies: &RigidBodySet,
+     colliders: &ColliderSet,
++    impulse_joints: &ImpulseJointSet,
++    multibody_joints: &MultibodyJointSet,
+     end_body_pose: Pose,
+     targets: CcdTargets,
+     dispatcher: &dyn QueryDispatcher,
+@@ -552,6 +596,12 @@
+             if bh2 == Some(handle) {
+                 return; // Skip same body.
+             }
++            // BaseHalf (0006): and a body a joint keeps it from touching.
++            if let Some(other) = bh2 {
++                if contacts_disabled_by_joints(impulse_joints, multibody_joints, handle, other) {
++                    return;
++                }
++            }
+             let rb2 = bh2.and_then(|h| bodies.get(h));
+             if !tier_allows(rb1, rb2) {
+                 return;
+--- a/src/dynamics/ccd/ccd_solver.rs
++++ b/src/dynamics/ccd/ccd_solver.rs
+@@ -1,5 +1,9 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0006-ccd-jointed-pairs.diff: the sweeps are given
++// the joints, to skip the bodies a joint keeps from touching.
+ use crate::alloc_prelude::*;
+-use crate::dynamics::{IntegrationParameters, IslandManager, RigidBodySet};
++use crate::dynamics::{
++    ImpulseJointSet, IntegrationParameters, IslandManager, MultibodyJointSet, RigidBodySet,
++};
+ use crate::geometry::{
+     BroadPhaseBvh, Collider, ColliderHandle, ColliderSet, CollisionEvent, NarrowPhase,
+ };
+@@ -102,6 +106,8 @@
+         islands: &IslandManager,
+         bodies: &RigidBodySet,
+         colliders: &ColliderSet,
++        impulse_joints: &ImpulseJointSet,
++        multibody_joints: &MultibodyJointSet,
+         broad_phase: &mut BroadPhaseBvh,
+         narrow_phase: &NarrowPhase,
+         hooks: &dyn PhysicsHooks,
+@@ -133,6 +139,8 @@
+                 handle,
+                 bodies,
+                 colliders,
++                impulse_joints,
++                multibody_joints,
+                 predicted_body_pos,
+                 CcdTargets::FullBvh(bvh),
+                 dispatcher,
+@@ -161,6 +169,8 @@
+         islands: &IslandManager,
+         bodies: &mut RigidBodySet,
+         colliders: &ColliderSet,
++        impulse_joints: &ImpulseJointSet,
++        multibody_joints: &MultibodyJointSet,
+         broad_phase: &mut BroadPhaseBvh,
+         narrow_phase: &NarrowPhase,
+         hooks: &dyn PhysicsHooks,
+@@ -217,6 +227,8 @@
+                     handle,
+                     bodies,
+                     colliders,
++                    impulse_joints,
++                    multibody_joints,
+                     bodies[handle].pos.next_position,
+                     targets,
+                     dispatcher,
+@@ -246,6 +258,8 @@
+                         handle,
+                         bodies,
+                         colliders,
++                        impulse_joints,
++                        multibody_joints,
+                         bodies[handle].pos.next_position,
+                         CcdTargets::FullBvh(bvh),
+                         dispatcher,
+--- a/src/pipeline/physics_pipeline/substep.rs
++++ b/src/pipeline/physics_pipeline/substep.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0006-ccd-jointed-pairs.diff: the continuous pass is
++// given the joints, to skip the bodies a joint keeps from touching.
+ //! The pipeline's inner step loop: CCD substepping and motion clamping, plus
+ //! end-of-step advancement of bodies, colliders and broad-phase AABBs.
+ 
+@@ -57,6 +59,8 @@
+         islands: &IslandManager,
+         bodies: &mut RigidBodySet,
+         colliders: &mut ColliderSet,
++        impulse_joints: &ImpulseJointSet,
++        multibody_joints: &MultibodyJointSet,
+         broad_phase: &mut BroadPhaseBvh,
+         narrow_phase: &NarrowPhase,
+         ccd_solver: &mut CCDSolver,
+@@ -72,6 +76,8 @@
+             islands,
+             bodies,
+             colliders,
++            impulse_joints,
++            multibody_joints,
+             broad_phase,
+             narrow_phase,
+             hooks,
+@@ -433,6 +439,8 @@
+                         islands,
+                         bodies,
+                         colliders,
++                        impulse_joints,
++                        multibody_joints,
+                         broad_phase,
+                         narrow_phase,
+                         hooks,
+@@ -509,6 +517,8 @@
+                         islands,
+                         bodies,
+                         colliders,
++                        impulse_joints,
++                        multibody_joints,
+                         broad_phase,
+                         narrow_phase,
+                         ccd_solver,

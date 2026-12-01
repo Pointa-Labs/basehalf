@@ -15,8 +15,8 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2188171,
-		"sha256": "f0eddf3de127acd8421588665d49ab2bb7a6c7588bca779ec372ba8035e3a74f"
+		"bytes": 2188983,
+		"sha256": "c24428e8b2dcb5df061a3652d8f89660bad6ef36883172b989e5e88e9c8e0e67"
 	},
 	"javascript": {
 		"file": "rapier.js",
@@ -28,7 +28,8 @@
 		"0002-contacts-at-each-substep.diff": "e1779b70bf9a89517e773339b730924d9998282a1ce25b546fb4f22a7fc7e380",
 		"0003-contact-surfaces.diff": "03f0c6205c96bbfd578a186c1ae87d51238c3fa81bb17bd79f4ae629d6f01c5e",
 		"0004-joint-armature-and-friction.diff": "3127e1710eff1e0bf1688cb36152fd7bd505f2fe27df455e60bccc8b0e1402aa",
-		"0005-gyroscopic-armature.diff": "e6fe0bab5ad543f18c18ad6a72b66bf3beffa639810aa4d047cf4d7e7ea819c5"
+		"0005-gyroscopic-armature.diff": "e6fe0bab5ad543f18c18ad6a72b66bf3beffa639810aa4d047cf4d7e7ea819c5",
+		"0006-ccd-jointed-pairs.diff": "fcdd6c6d76f3b71c3b8422d30834b3334ab1bcf616ef5519a61b3a1ebc325431"
 	},
 	"sources": {
 		"Cargo.toml": "c2f6f6c01abc6576cb69b753c8d9c36fb7342c1e1da6f087c4f2a9fcb0559400",

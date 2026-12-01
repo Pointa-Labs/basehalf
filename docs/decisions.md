@@ -12870,14 +12870,15 @@ which holds its new words.
   that row.
 - **Identical bodies under identical forces move alike**: the solver takes the joints in one order in a step and in the
   other in the next, so that two joints that share a body are each solved first as often as the other.
-- **Two patches of BaseHalf's Rapier**, `0004-joint-armature-and-friction.diff` (a joint's rows as one group, its locked
+- **Three patches of BaseHalf's Rapier**, `0004-joint-armature-and-friction.diff` (a joint's rows as one group, its locked
   axes first, and a friction, an armature, and an armature's torque for each degree of freedom; the joints taken forward in
-  one step and backward in the next) and `0005-gyroscopic-armature.diff` (a body's armature left out of its gyroscopic
-  forces, and Rapier's switch of a body's gyroscopic forces in rapier.js).
+  one step and backward in the next), `0005-gyroscopic-armature.diff` (a body's armature left out of its gyroscopic
+  forces, and Rapier's switch of a body's gyroscopic forces in rapier.js), and `0006-ccd-jointed-pairs.diff` (a fast body's
+  sweep skips the bodies its joints keep it from touching, as the narrow phase does).
 
 [World physics](specs/world-physics.md) is the specification: "Joints" (friction), "Actuators" (its rotor's inertia, and a
 body that turns about its own joint's line alone), "What the report says" (contacts and findings), "A run that leaves
-physics", "BaseHalf's changes", the laws, the limits, and criteria 44 to 55; [world running](specs/world-running.md) has a
+physics", "BaseHalf's changes", the laws, the limits, and criteria 44 to 56; [world running](specs/world-running.md) has a
 joint's friction and the finding; `build/basehalf/rapier/README.md` names the patches and the files they change.
 
 **Why.** The reasons are the author's:
@@ -12965,7 +12966,7 @@ D209's (`.build/stable/runs/trials.sh` of the worktree, and `trials-new2.sh` for
   both. What it costs is the check of each step's energy and the contacts' points, some 1 to 2%.
 - Two wheels a motor each drives alike on a free chassis, through the command: 516.71 and 516.55 degrees in 0.5 s, the
   chassis turned 0.003 degrees and went 0.012 mm aside; before, 522.7 and 499.3, the chassis turned 4.7 degrees.
-- The module 2,188,171 bytes against 2,180,879, the physics' bundle 3,094,222 against 3,082,999; built twice at
+- The module 2,188,983 bytes against 2,180,879, the physics' bundle 3,095,302 against 3,082,999; built twice at
   `/tmp/basehalf-rapier`, the same module and JavaScript, their hashes in the record.
 
 **With D210's hand**, which comes after it: a grip is its joint's motor, and turns the joint against the joint's friction as
@@ -12976,14 +12977,24 @@ friction now comes after the motor (`0004-joint-armature-and-friction.diff`): th
 `stalled`, and under 0.5 N the carriage goes 40.009 mm in 0.2 s, 40 by hand. The bound of `unphysical` counts the hand's
 work: a grip's most times how far its joint went in the step, and a push's force times how far its point went.
 
-**Tests.** New: `basehalfWorldPhysicsStable.test.ts`, criteria 44 to 50, 54, and 55: two servos on a gimbal, a horn slammed
-under a pen's tab, a motor between two loose bodies, two wheels a motor each drives alike on a free chassis (which fails with
-the joints taken in one order: 523.4 and 517.1 degrees), a stick that its joint's friction holds with ends and without, a
-belt against a drag, a box dropped and boxes at rest and pressed, a run that leaves physics, and a hand that turns a joint
-against its friction and pushes a free block (which fails with the friction before the motor); and the reader of a friction
-without a range
-(`basehalfWorldRunFile.test.ts`). Rewritten with right expectations: the contacts of a belt's side and of the trial
-conveyor, which now list the pairs touching from the start (`basehalfWorldBodies.test.ts`,
+**A fast body's sweep and its joints**, also found in the merge: the balancing robot of the trials, driven off the end of
+its floor by the merged boards' runs, fell 14.8 m to 17 m/s, and at 8.508 s its run left physics, `unphysical`. Rapier
+sweeps a fast body through each step so that it does not pass through what it meets, a body that moves free against every
+body that is not swept, and its sweep left out no pair whose joint turns their contacts off, as its narrow phase does: it
+took the chassis's own wheels for an impact and held the chassis to 0.2 mm of its 17 mm in a step while the wheels went on,
+and the hinges tore, the wheels spinning to 3,696 rpm. `0006-ccd-jointed-pairs.diff` makes the sweep skip a pair a joint
+keeps from touching by the narrow phase's own rules, and leaves which bodies are swept as D193 set it. The robot now falls
+for its 10 s and stays in physics, its wheels at most 346 rpm; a chassis set tumbling on two wheels its axle reaches into
+keeps its hinges within 0.0029 mm as it falls to 17.8 m/s, where they came 28.7 mm apart at 16.5 m/s.
+
+**Tests.** New: `basehalfWorldPhysicsStable.test.ts`, criteria 44 to 50 and 54 to 56: two servos on a gimbal, a horn slammed
+under a pen's tab, a motor between two loose bodies, two wheels a motor each drives alike on a free chassis (which fails
+with the joints taken in one order: 523.4 and 517.1 degrees), a stick that its joint's friction holds with ends and without,
+a belt against a drag, a box dropped and boxes at rest and pressed, a run that leaves physics, a hand that turns a joint
+against its friction and pushes a free block (which fails with the friction before the motor), and a chassis set tumbling on
+two wheels as it falls to 17 m/s (which fails without the sixth patch, its hinges 28.7 mm apart); and the reader of a
+friction without a range (`basehalfWorldRunFile.test.ts`). Rewritten with right expectations: the contacts of a belt's side
+and of the trial conveyor, which now list the pairs touching from the start (`basehalfWorldBodies.test.ts`,
 `basehalfWorldTrialConveyorRunning.test.ts`); the skill test's words of joints, contacts, and findings, and of the parcel
 once the belt stands. Left failing: the conveyor's end switch in `basehalfWorldRunning.test.ts`, its `times` 2 where 1 is
 asked, above.

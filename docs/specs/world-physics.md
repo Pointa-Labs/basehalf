@@ -36,7 +36,8 @@ line where the body turns by that joint alone and the joint's armature
 between the two bodies elsewhere, out of every body's gyroscopic forces, a
 motor's torque given to its rotor, the joints taken forward in one step and
 backward in the next, a joint's friction and its motor solved with the
-joint's own rows, contact figures that are true, and a run that leaves
+joint's own rows, a fast body's sweep that skips the bodies its joints keep
+it from touching, contact figures that are true, and a run that leaves
 physics said so and stopped; D210: a person's hand at the machine's
 boundary, a grip of a joint by the solver's motor of the joint up to a
 person's force or torque and a force at a point of an object, with the
@@ -1427,6 +1428,23 @@ take. With no armature it is Rapier's correction. It also gives rapier.js
 Rapier's own switch of a body's gyroscopic forces (`enableGyroscopicForces`),
 which a body that turns about one line alone has no part in.
 
+The sixth, `0006-ccd-jointed-pairs.diff` (D209), makes the sweep of a fast
+body skip the bodies a joint keeps it from touching. Rapier sweeps a body
+that moves faster than half its thinnest extent in a step from where it was
+to where the solver puts it, and holds it at the first thing its shapes
+meet, so that it does not pass through a wall within one step (its
+continuous collision detection); a body that moves free is swept against
+every body that is not swept itself. Rapier's sweep left out a pair of one
+body, a pair its groups keep apart, and a pair a hook refuses, and not a
+pair whose joint turns their contacts off, which its narrow phase leaves
+out: a chassis whose axle reaches into its wheels was held where it was
+while its wheels went on, and the hinges between them tore. The sweep now
+skips such a pair by the narrow phase's own rules
+(`geometry/narrow_phase/pair_update.rs`): an impulse joint with its contacts
+off, or two links of one multibody without self-contacts or joined by a
+joint with its contacts off. Which bodies are swept, and against what else,
+is as before (D193).
+
 **Building again.**
 
 ```sh
@@ -1495,8 +1513,9 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
   rack at 60 rpm in 4.74 s and 3.99 s, faster by the hook in Rust that took
   the place of the run's correction of friction, which walked every pair of
   a surface of two coefficients after each step.
-- (D209) With the fourth and fifth patches, the module is 2,188,171 bytes
-  against 2,180,879, and the physics' bundle 3,094,222 against 3,082,999.
+- (D209) With the fourth, fifth, and sixth patches, the module is 2,188,983
+  bytes against 2,180,879, and the physics' bundle 3,095,302 against
+  3,082,999.
   Measured on 2026-12-01 in Node 24, before and after in turn three times,
   under a load average of 5 to 6, the median: the 36 boxes, 5 s of the
   world in 3.79 s before and 3.85 s after; the sorter of criterion 10, 6 s
@@ -1518,7 +1537,7 @@ mechanism ([unresolved](#unresolved)).
 | --- | --- | --- | --- | --- |
 | Newton and Euler for a rigid body | free bodies with no force from outside, and a body on a pivot | two balls that meet with no gravity keep their momentum within 1e-6 N·s and part at their bounce's share of the speed they met at, to 0.1 mm/s (1, 0.5, 0); a free box keeps its angular momentum within 0.5% over 10 s turning about each principal axis, and turns over about its middle one alone; a disc on a pivot of two hinges precesses at m g r / (I ω) within 2% over 4 s | `basehalfWorldLaws.test.ts` (two free balls; a free box; a disc on a pivot): measured 2e-8 N·s; 0.42, 0.30, 0.35%; 0.14% slow | kept: Rapier's gyroscopic forces are its own and on (D197); its single precision grows a turning body's speed by some 1e-7 of itself in each substep, 0.4% in 10 s at four |
 | Gravity | every body | a box falls as g t² / 2, within 1 mm and 1 mm/s (criterion 2) | `basehalfWorldPhysics.test.ts` (a box dropped from 100 mm) | kept |
-| Joints that do not drift | hinges and slides, and chains of them | a chain of four links held level by its motors moves no joint by 0.001° from 1 s to 60 s, its links' ends together within 0.02 mm; a double pendulum's joints together within 0.02 mm over 10 s | `basehalfWorldLaws.test.ts` (a chain of four links; a double pendulum): measured no move to 1e-12°, 0.00014 mm; 0.00044 mm | kept |
+| Joints that do not drift | hinges and slides, and chains of them | a chain of four links held level by its motors moves no joint by 0.001° from 1 s to 60 s, its links' ends together within 0.02 mm; a double pendulum's joints together within 0.02 mm over 10 s; a free chassis on two wheels hinged to it, tumbling as it falls to 17 m/s, its hinges together within 0.02 mm | `basehalfWorldLaws.test.ts` (a chain of four links; a double pendulum): measured no move to 1e-12°, 0.00014 mm; 0.00044 mm; `basehalfWorldPhysicsStable.test.ts` (a chassis that tumbles as it falls): measured 0.0029 mm at 17.8 m/s | kept: a fast body's sweep skips the bodies its joints keep it from touching (D209); before, it took the wheels its axle reaches into for an impact, and the hinges came 28.7 mm apart at 16.5 m/s |
 | Contact that does not sink beyond its tolerance | bodies at rest on each other | a box rests within 0.1 mm of where it rests by hand; a stack of four blocks of 33 g sinks less than 0.05 mm; cubes of 3 to 16 mm that touch by their hulls, one on a block and one on it, rest within 0.01 and 0.02 mm (D199) | `basehalfWorldPhysics.test.ts` (a box, and the cubes as hulls); `basehalfWorldBodies.test.ts` (a stack of four blocks) | yes (D199): with the solver in millimetres, cubes of 3 to 16 mm as hulls rest 0.007 mm deep on a block and 0.013 mm on two contacts, unthrown and unturned, as a box does; in metres those of 3, 5, and 12 mm fell through the block or off it, and those of 8 and 16 mm were thrown 2 to 6 mm sideways (D198, [limits](#limits)) |
 | Coulomb friction with two coefficients | a contact that sticks or slides | at rest below atan(μs), sliding above it with g (sin θ − μd cos θ), the friction it slides with within 1% of μd; a pull that rises slowly holds until it passes μs N, within 2%, and the block then slides against μd N, within 0.5% | `basehalfWorldLaws.test.ts` (a block on a slope, of a material and of a pair; a rising pull): measured 0.4200 and 0.4000 sliding, set off at 1.014 μs N, sliding against 0.39999 m g; `basehalfWorldMaterials.test.ts` (steel on steel held at 32°, sliding at 36° and 40°); (D205) in the solver, steel sliding with 0.42000 at 36° and 40°, the pair with 0.40000 and 0.39999, set off at 1.014 μs N, sliding against 0.40000 m g; `basehalfWorldPhysicsRun.test.ts` (a box held by a stop beneath a belt of 0.6 and 0.4: its motor carries 0.4 m g on the roller's radius, 0.1830 A against 0.1826 by hand) | kept: the solver holds both coefficients, the one a contact's slip chooses as each step starts (D205); before, the solver held the static one and the run gave back the difference a step late (D197) |
 | Restitution | an impact | a ball of bounce 0.5 rises to a quarter of its height, within 0.02 of it (criterion 5) | `basehalfWorldPhysics.test.ts` (a ball dropped) | kept |
@@ -1657,20 +1676,22 @@ mechanism ([unresolved](#unresolved)).
   2.4 N·m pushes against a block's corner, 54 N there, sinks some 5° into
   it, about 2° a newton-metre, where a push of 0.032 N·m left it within
   0.07°; it rings by some tenths of a degree as it is held.
-- **A free body's sweep meets the bodies jointed to it** (found merging D209
-  and D210, not fixed): a body that moves free is swept through each step,
-  so that it does not pass through what it meets within one (Rapier's
-  continuous collision detection), and Rapier sweeps it against every body
-  that is not swept, the bodies jointed to it among them, whose contacts
-  with it the joint turns off. Fast enough, the sweep finds them in its way
-  and holds the free body back while they move on, and the joints between
-  them tear. The balancing robot of the trials, which with the merged
-  boards' runs drives off the end of its floor, fell 14.8 m to 17 m/s, was
-  held to 0.2 mm of its 17 mm in one step while its wheels went on, its
-  wheels spun to 3,696 rpm, and the run left physics at 8.508 s,
-  `unphysical`. Without the sweep, or with every moving body swept (Rapier
-  sweeps no swept body against another), the same run stays in physics to
-  that moment, its path another from early on.
+- **A free body's sweep met the bodies jointed to it** (found merging D209
+  and D210, fixed by D209's sixth patch, [Rapier, built from its
+  source](#rapier-built-from-its-source)): a body that moves free is swept
+  through each step, so that it does not pass through what it meets within
+  one (Rapier's continuous collision detection), and Rapier swept it against
+  every body that is not swept, the bodies jointed to it among them, whose
+  contacts with it the joint turns off. Fast enough, the sweep found them in
+  its way and held the free body back while they moved on, and the joints
+  between them tore. The balancing robot of the trials, which with the
+  merged boards' runs drives off the end of its floor, fell 14.8 m to 17
+  m/s, was held to 0.2 mm of its 17 mm in one step while its wheels went on,
+  its wheels spun to 3,696 rpm, and the run left physics at 8.508 s,
+  `unphysical`. The sweep now skips a pair a joint keeps from touching, as
+  the narrow phase does: the same run falls on for its 10 s and stays in
+  physics, its wheels at most 346 rpm, and a chassis that tumbles on two
+  wheels as it falls to 17.8 m/s keeps its hinges within 0.003 mm.
 - **The rotor's own angular momentum** (D209) is in no body: a rotor geared
   by N spins at N times its joint's speed, and its own momentum, J N ω, is a
   ratio less than its armature's, J N² ω. A gear motor's chassis is turned
@@ -1893,7 +1914,8 @@ mechanism ([unresolved](#unresolved)).
     the clock, and the waterer, each run of its round's script, before and
     after.
 52. (D209) Rapier built twice at its folder gives the module and the
-    JavaScript of its record, criterion 34, with the fourth and fifth patches.
+    JavaScript of its record, criterion 34, with the fourth, fifth, and sixth
+    patches.
 53. (D209) The speed of the 36 boxes, the sorter, and the gears is measured
     before and after.
 54. (D209) Two wheels on a chassis that moves free, each turned alike by a
@@ -1907,6 +1929,11 @@ mechanism ([unresolved](#unresolved)).
     block of 100 g that a push of 1 N moves 200 mm in 0.2 s with no gravity,
     within 1%, and the carriage, do not leave physics, the hand's work
     counted among what came from outside.
+56. (D209) A free chassis on two wheels hinged to it, set tumbling and falling
+    to 17 m/s, keeps its hinges within 0.02 mm and does not leave physics:
+    the sweep of a fast body skips the bodies its joints keep it from
+    touching; and the balancing robot of the trials, off the end of its floor,
+    falls for its 10 s and does not leave physics.
 
 ## Verification
 
@@ -1959,14 +1986,16 @@ mechanism ([unresolved](#unresolved)).
   hand in the test; criterion 43 in `basehalfWorldHandRunning.test.ts`,
   with firmware built by the Arduino command line.
 - Light parts, joint friction, contacts, and a run that leaves physics
-  (D209): criteria 44 to 50, 54, and 55 in
+  (D209): criteria 44 to 50 and 54 to 56 in
   `basehalfWorldPhysicsStable.test.ts`, the smallest worlds the trials'
   failures came down to and scenes with a closed form, each figure worked by
   hand in the test; the reader of a friction without a range in
   `basehalfWorldRunFile.test.ts`; criterion 51 by the round's script, which
   runs each trial's request through the engine of the trial's own commit and
   through this one; criterion 52 by building twice; criterion 53 by the
-  round's script, before and after in turn.
+  round's script, before and after in turn; the balancing robot of criterion
+  56 by the round's script, its run of 10 s with the sixth patch and without
+  it.
 
 ## Unresolved
 
