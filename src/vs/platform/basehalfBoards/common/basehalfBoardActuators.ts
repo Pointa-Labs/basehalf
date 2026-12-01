@@ -433,8 +433,8 @@ export class BaseHalfBoardActuators {
 		/** Whether the currents of the board are worked out: a motor turns only by the voltage they put across it. */
 		private readonly worked: boolean,
 		private readonly found: Found,
-		/** The temperature of the air around the board, in degrees Celsius, which its bodies lose their heat to. */
-		ambient = BASEHALF_BOARD_AMBIENT
+		/** The temperature of the air around the board at a moment, in degrees Celsius, which its bodies lose their heat to (D210). */
+		air: (at: number) => number = () => BASEHALF_BOARD_AMBIENT
 	) {
 		for (const part of circuit.parts) {
 			const model = part.model;
@@ -457,7 +457,7 @@ export class BaseHalfBoardActuators {
 			}
 		}
 		this.names = circuit.parts.filter(part => part.model.is === 'motor' || part.model.is === 'stepper' || part.model.is === 'servo').map(part => part.name);
-		const heat = new BaseHalfBoardHeat(circuit, ambient, found);
+		const heat = new BaseHalfBoardHeat(circuit, air, found);
 		this.heat = heat.any ? heat : undefined;
 		this.follows = this.motors.length > 0 || this.servos.length > 0 || this.heat !== undefined;
 	}

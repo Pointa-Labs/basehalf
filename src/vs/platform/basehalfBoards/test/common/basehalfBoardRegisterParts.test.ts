@@ -336,8 +336,8 @@ suite('BaseHalf boards: parts of registers on I2C and SPI, and sensor chips by t
 	test('`sense` of the request is held against the board\'s sensor chips and refused in words', () => {
 		const board = read(mpuBoard()).board!;
 		const problem = (sense: unknown) => readBaseHalfBoardRunSense(sense, board.parts).problem;
-		assert.match(problem({ U1: { acceleration: [0, 0, 1] } })!, /"U1".*no sensor chip.*"U2"/);
-		assert.match(problem({ U2: { pressure: 1 } })!, /does not sense: it senses "acceleration", "temperature", "rotation"/);
+		assert.match(problem({ U1: { acceleration: [0, 0, 1] } })!, /"U1".*reads nothing a run is given.*"U2"/);
+		assert.match(problem({ U2: { pressure: 1 } })!, /which it does not read: it reads "acceleration", "temperature", "rotation"/);
 		assert.match(problem({ U2: { acceleration: 1 } })!, /a list of 3/);
 		assert.match(problem({ U2: { temperature: [1, 2, 3] } })!, /one number/);
 		assert.match(problem({ U2: { temperature: 'tilt + t' } })!, /names "tilt"/);

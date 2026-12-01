@@ -15,6 +15,7 @@ import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BASEHALF_BOARD_RESET_SHARES, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches, baseHalfBoardWherePowerStops } from './basehalfBoardPower.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_RUN_NOT_MODELLED_GIVEN, BaseHalfBoardGivenDriver, IBaseHalfBoardGiven, IBaseHalfBoardRunGiven } from './basehalfBoardGiven.js';
 import { baseHalfBoardFiguresSaid, IBaseHalfBoardRunFigures } from './basehalfBoardFiguresSaid.js';
 import { BaseHalfBoardSerialHost, IBaseHalfBoardLinesSend, IBaseHalfBoardRunStream, IBaseHalfBoardStreamNow } from './basehalfBoardSerialHost.js';
 import { BaseHalfBoardSteady, IBaseHalfBoardSteadyCharges } from './basehalfBoardSteady.js';
@@ -188,6 +189,13 @@ export interface IBaseHalfBoardRunRequest {
 	readonly serial?: readonly (IBaseHalfBoardSend | IBaseHalfBoardLinesSend)[];
 	/** The voltage given to each pin the chip measures, by the pin as `PART.PIN`. */
 	readonly analog?: ReadonlyMap<string, number>;
+	/**
+	 * What the request's `sense` gives the parts of the board over the run
+	 * (D210): an analog sensor, a potentiometer, an encoder, each taken at its
+	 * own times, and a sensor chip's quantities for the report, which the chip
+	 * reads through the runner's own `sense` of it.
+	 */
+	readonly given?: readonly IBaseHalfBoardGiven[];
 }
 
 /**
@@ -341,6 +349,8 @@ export interface IBaseHalfBoardRunReport {
 	readonly heat?: IBaseHalfBoardRunHeat;
 	/** The figures each part was run with that are no part's own, and the ratings it is held to none of, by the part's name (D196). */
 	readonly figures?: Readonly<Record<string, IBaseHalfBoardRunFigures>>;
+	/** What the request gave the parts over the run, which the run does not work out (D210). */
+	readonly given?: IBaseHalfBoardRunGiven;
 	readonly findings: readonly IBaseHalfBoardRunFinding[];
 	readonly notModelled: string;
 }
@@ -409,8 +419,14 @@ export interface IBaseHalfBoardRunnerOptions {
 	readonly watch?: readonly string[];
 	/** The voltage given to each pin the chip measures, by the pin as `PART.PIN`. A pin that is measured and has none reads the circuit's voltage, or 0. */
 	readonly analog?: ReadonlyMap<string, number>;
-	/** The temperature of the air around the board, in degrees Celsius, at which the heat a regulator takes is rated: 25 unless given. */
-	readonly ambient?: number;
+	/**
+	 * The temperature of the air around the board, in degrees Celsius, at
+	 * which the heat a regulator takes is rated: 25 unless given. An
+	 * expression of the time gives the air of each moment (D210), which the
+	 * bodies of the board follow and its thermistors and sensor chips read;
+	 * the heat a regulator and a MOSFET take is rated with its air at 0.
+	 */
+	readonly ambient?: number | ((at: number) => number);
 	/**
 	 * The world the board runs in (docs/specs/world-running.md, "The run"),
 	 * which hears each move of an actuator and answers how far it goes. A
@@ -772,6 +788,9 @@ function turnedAbout(byte: number): number {
  * has no power is not run: its runner says so, and reports that.
  */
 export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Uint8Array | undefined, makeChip: BaseHalfBoardChipMaker, options: IBaseHalfBoardRunnerOptions = {}): IBaseHalfBoardRunner {
+	// The air around the board at a moment: a number, or what an expression of the time gives then (D210).
+	const ambient = options.ambient ?? BASEHALF_BOARD_AMBIENT;
+	const air = typeof ambient === 'function' ? ambient : () => ambient;
 	const findings: { readonly finding: IBaseHalfBoardRunFinding; readonly pins: readonly string[] }[] = [];
 	/**
 	 * The findings of a state while it is not known whether it lasts: a state
@@ -923,11 +942,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 
 	// The currents of the board at rest in each state, where it has a supply and the circuit has the figures of its parts.
 	const currents = circuit.electrical && circuit.parts.some(part => part.model.is === 'supply')
-		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)), ambient: options.ambient, copper: options.copper })
+		? new BaseHalfBoardCurrents(circuit, circuit.electrical, { chip: chipPart, quiet: new Set(clocks.filter(each => each.quiet).map(each => each.part.name)), ambient: air(0), copper: options.copper })
 		: undefined;
 	// The actuators, which a world the board runs in hears and holds (docs/specs/world-running.md). A board without one has
 	// nothing of them: it runs as before.
-	const actuators = new BaseHalfBoardActuators(circuit, options.world, currents?.worked === true, (kind, where, at, message, pins) => found({ kind, where, at: seconds(at), message }, pins), options.ambient);
+	const actuators = new BaseHalfBoardActuators(circuit, options.world, currents?.worked === true, (kind, where, at, message, pins) => found({ kind, where, at: seconds(at), message }, pins), air);
 	// The stretches in which each actuator moved at a steady speed, with what was carried then (D187).
 	const steady = actuators.names.length > 0 ? new BaseHalfBoardSteady(currents?.supplyNames ?? []) : undefined;
 	const steppers = circuit.parts.filter(part => part.model.is === 'stepper').map(part => part.name);
@@ -959,10 +978,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const chipPins = chipPart ? BASEHALF_BOARD_CHIP_PINS[chipPart.model.chip] : undefined;
 	const chipPin = (pin: string) => `${chipPart!.name}.${pin}`;
 	const busParts: IBusPart[] = [];
-	/** The temperature a sensor chip senses: of the body its model names, or of the air around the board. */
-	const temperatureOf = (map: IBaseHalfBoardRegisterMap | undefined): number => {
+	/** The temperature a sensor chip senses: of the body its model names, or of the air around the board at that moment (D210). */
+	const temperatureOf = (map: IBaseHalfBoardRegisterMap | undefined, at: number): number => {
 		const body = map?.body !== undefined ? actuators.heat?.now(map.body)?.celsius : undefined;
-		return body ?? options.ambient ?? BASEHALF_BOARD_AMBIENT;
+		return body ?? air(at);
 	};
 	for (const part of circuit.parts) {
 		const model = part.model;
@@ -980,7 +999,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			...model.is === 'spi' ? { read: model.read } : {},
 			...note !== undefined ? { note } : {},
 			// What the request gives over time; where it gives none, a temperature of a body or the air, and a distance with nothing in front (D207).
-			quantityAt: (quantity, at) => given?.(quantity, at) ?? (quantity === 'temperature' ? [temperatureOf(map)] : quantity === 'distance' ? [BASEHALF_BOARD_CHIP_FAR] : undefined)
+			quantityAt: (quantity, at) => given?.(quantity, at) ?? (quantity === 'temperature' ? [temperatureOf(map, at)] : quantity === 'distance' ? [BASEHALF_BOARD_CHIP_FAR] : undefined)
 		});
 		const display = model.is === 'ssd1306' ? new BaseHalfBoardSsd1306(part.name, model.rows, model.pump) : undefined;
 		const entry: IBusPart = { part, bus, registers, display, note, power: new BaseHalfBoardPowerSpans(), never: false, onBus: false, powered: false, selected: false, held: false };
@@ -2759,6 +2778,24 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 	// A body is sampled as often as the request asks; without `every`, 201 samples at most, further apart for a longer run, as a world's joints (D195).
 	const every = baseHalfBoardRunEvery(request.for, options.every);
 	const runner = startBaseHalfBoardRun(circuit, firmware, makeChip, { ...options, every, ...request.analog ? { analog: request.analog } : {} });
+	// What the request gives the board's parts over the run is set ahead of it, a stretch at a time, each at its own times (D210).
+	const driver = request.given && request.given.length > 0 ? new BaseHalfBoardGivenDriver(request.given, (part, value, at) => runner.sense(part, value, at)) : undefined;
+	const advance = (to: number) => {
+		if (!driver) {
+			runner.advance(to);
+			return;
+		}
+		for (; ;) {
+			const before = runner.time;
+			const until = Math.min(to, (Math.floor(before / GIVEN_STRETCH + 1e-9) + 1) * GIVEN_STRETCH);
+			driver.until(until);
+			runner.advance(until);
+			// A board that does not run, as one whose chip nothing could give power, stands where it is.
+			if (until >= to || !(runner.time > before)) {
+				return;
+			}
+		}
+	};
 	const presses: { part: string; at: number; changed: boolean }[] = [];
 	// The moments a button changes or text is sent, in order; the chip runs from one to the next. At one moment a button is let go before one is pressed, and text is sent last.
 	// Lines sent a line at a time begin at their moment, and go on after each answer (D190).
@@ -2773,7 +2810,7 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 	moments.sort((a, b) => a.at - b.at || order(a) - order(b));
 	const pictures = new Map<string, { at: number; pixels: number }[]>();
 	for (const moment of moments) {
-		runner.advance(moment.at);
+		advance(moment.at);
 		if (moment.picture !== undefined) {
 			const shown = runner.display(moment.part!);
 			if (shown) {
@@ -2792,10 +2829,27 @@ export function runBaseHalfBoard(circuit: IBaseHalfBoardCircuit, firmware: Uint8
 			runner.release(moment.part!);
 		}
 	}
-	runner.advance(request.for);
-	const report = runner.report();
+	advance(request.for);
+	driver?.until(request.for);
+	const report = withGiven(runner.report(), driver?.report.any ? driver.report.report() : undefined);
 	const displays = report.displays && pictures.size > 0
 		? { displays: Object.fromEntries(Object.entries(report.displays).map(([part, display]) => [part, pictures.has(part) ? { ...display, pictures: pictures.get(part)! } : display])) }
 		: {};
 	return presses.length > 0 ? { ...report, ...displays, presses } : { ...report, ...displays };
+}
+
+/** How far ahead of a board alone what the request gives is set, in seconds (D210). */
+const GIVEN_STRETCH = 0.01;
+
+/**
+ * A board's report with what the request gave it, said before its findings,
+ * and its `notModelled` saying that it was given and not worked out (D210):
+ * of a board alone and of a board in a world alike.
+ */
+export function withGiven(report: IBaseHalfBoardRunReport, given: IBaseHalfBoardRunGiven | undefined): IBaseHalfBoardRunReport {
+	if (!given || Object.keys(given).length === 0) {
+		return report;
+	}
+	const { findings, notModelled, ...rest } = report;
+	return { ...rest, given, findings, notModelled: `${notModelled} ${BASEHALF_BOARD_RUN_NOT_MODELLED_GIVEN}` };
 }

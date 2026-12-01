@@ -170,9 +170,12 @@ export type BaseHalfBoardModel =
 	 * while no sense sets it, `reads`; and the time between its readings, the
 	 * time a reading takes to reach its output, and the deviation of its
 	 * noise, where they are its own, which a sense of it takes unless the
-	 * sense gives its own.
+	 * sense gives its own. What it senses may be a quantity the run does not
+	 * work out, a soil's moisture or light, with its `unit`, which a run is
+	 * given (D210); or temperature, which the run works out: of its `body`,
+	 * a body of heat of the board, or else of the air (D210).
 	 */
-	| { readonly is: 'sensor'; readonly senses: BaseHalfBoardSensedQuantity; readonly curve: readonly (readonly [number, number])[]; readonly supply?: number; readonly outputs: readonly string[]; readonly amps: number; readonly ohms: number; readonly reads: number; readonly every?: number; readonly delay?: number; readonly noise?: number; readonly typical?: readonly ('amps' | 'ohms')[] }
+	| { readonly is: 'sensor'; readonly senses: BaseHalfBoardSensorQuantity; readonly unit?: string; readonly body?: string; readonly curve: readonly (readonly [number, number])[]; readonly supply?: number; readonly outputs: readonly string[]; readonly amps: number; readonly ohms: number; readonly reads: number; readonly every?: number; readonly delay?: number; readonly noise?: number; readonly typical?: readonly ('amps' | 'ohms')[] }
 	/** An encoder: two contacts, from `A` and from `B` to `C`. */
 	| { readonly is: 'encoder' }
 	/**
@@ -196,8 +199,15 @@ export interface IBaseHalfBoardAddressPin {
 	readonly high: number;
 }
 
-/** What an analog sensor senses (D195): an acceleration in g, a rotation in degrees a second, a distance in millimetres, a force in newtons. */
+/** What an analog sensor senses that a world works out (D195): an acceleration in g, a rotation in degrees a second, a distance in millimetres, a force in newtons. */
 export type BaseHalfBoardSensedQuantity = 'acceleration' | 'rotation' | 'distance' | 'force';
+
+/**
+ * What an analog sensor senses (D210): one of the quantities a world works
+ * out, or the name of one the run does not, as `moisture` or `light`, which a
+ * run is given and says was given.
+ */
+export type BaseHalfBoardSensorQuantity = string;
 
 /**
  * A body of a board that its heaters heat, its thermistors read, and its

@@ -20,7 +20,8 @@ import { isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } fr
 import { baseHalfBoardNamedFiles } from '../common/basehalfBoardPartFiles.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
-import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
+import { baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
+import { readBaseHalfBoardAmbient } from '../common/basehalfBoardGiven.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BASEHALF_SCHEMATIC_PICTURE_MOST, baseHalfBoardSchematicPictureSize, drawBaseHalfBoardSchematicPicture, writeBaseHalfBoardSchematicSvg } from '../common/basehalfBoardSchematicPicture.js';
@@ -57,7 +58,7 @@ type Request =
 	| { readonly kind: 'schematic'; readonly file: string; readonly out: string; readonly size: Size | undefined; readonly region: readonly [number, number, number, number] | undefined }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined; readonly every: number | undefined; readonly sense: unknown; readonly pictures: unknown };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | ((at: number) => number) | undefined; readonly every: number | undefined; readonly sense: unknown; readonly pictures: unknown };
 
 class RequestError extends Error { }
 
@@ -192,11 +193,12 @@ function parseRequest(argument: string): Request {
 			}
 			set = numbers.set;
 		}
-		// The air around the board, in which the heat a regulator takes is rated.
-		const ambient = fields['ambient'];
-		if (ambient !== undefined && (typeof ambient !== 'number' || !(ambient >= BASEHALF_BOARD_AMBIENT_LEAST && ambient <= BASEHALF_BOARD_AMBIENT_MOST))) {
-			throw new RequestError(`"ambient" is the temperature of the air around the board in degrees Celsius, from ${BASEHALF_BOARD_AMBIENT_LEAST} to ${BASEHALF_BOARD_AMBIENT_MOST}, such as 40; it is ${BASEHALF_BOARD_AMBIENT} unless given.`);
+		// The air around the board, in which the heat a regulator takes is rated: a number, or an expression of the time (D210).
+		const air = readBaseHalfBoardAmbient(fields['ambient'], time);
+		if (air.problem !== undefined) {
+			throw new RequestError(air.problem);
 		}
+		const ambient = air.ambient;
 		// The time between two samples of a body's temperature, as for the joints of a world (docs/specs/world-running.md, "In a board's report: heat").
 		const every = fields['every'];
 		if (every !== undefined && !(typeof every === 'number' && every >= 0.001 && Math.abs(every * 1000 - Math.round(every * 1000)) < 1e-9 && every <= time)) {
@@ -533,7 +535,7 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		const taken: Uint8Array[] = [];
 		try {
 			ran = runBaseHalfBoard(circuit, firmware, engine.chip, {
-				for: request.for, presses: request.presses, serial, analog: request.analog,
+				for: request.for, presses: request.presses, serial, analog: request.analog, ...sense?.given.length ? { given: sense.given } : {},
 				...pictures?.pictures ? { pictures: pictures.pictures, picture: (index, shown) => taken[index] = encodeBaseHalfWorldPng(drawBaseHalfBoardDisplayPicture(shown), raw => deflateSync(raw)) } : {}
 			}, { netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, copper, ...sense?.sense ? { sense: sense.sense } : {} });
 		} catch (error) {

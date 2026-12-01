@@ -49,6 +49,24 @@ export const ADXL335_PART = `{
 	}
 }`;
 
+/**
+ * The TMP36, an analog sensor of temperature (D210): its output in volts
+ * whatever its supply from 2.7 to 5.5 V, read through its curve at the
+ * temperature of the body it is on or of the air.
+ */
+export const TMP36_PART = `{
+	"part": 1,
+	"name": "TMP36",
+	"maker": "Analog Devices",
+	"datasheet": "Analog Devices, TMP35/TMP36/TMP37 Low Voltage Temperature Sensors, Rev. H (May 2015)",
+	"model": { "is": "sensor", "senses": "temperature", "curve": [[-40, 0.1], [125, 1.75]], "amps": 0.00005 },
+	"from": {
+		"senses": "p. 1, Features: calibrated directly in degrees Celsius",
+		"curve": "p. 3, Table 1: the TMP36's output of 750 mV at 25 degrees C and its scale factor of 10 mV a degree from -40 to +125 degrees C",
+		"amps": "p. 3, Table 1: a supply current of 50 microamperes at most, unloaded"
+	}
+}`;
+
 export const ADXRS620_PART = `{
 	"part": 1,
 	"name": "ADXRS620",

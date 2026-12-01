@@ -227,7 +227,7 @@ not a box of four pins.
 | DC motor | a circle with M | two ends |
 | stepper motor | a circle with M and two coils | `1A`, `1B`, `2A`, `2B` |
 | servo | a box with its arm on its pivot and the arc of its travel, an arrow at each end of it, its three wires named inside it, and no M: a servo goes to an angle and holds it | `SIG` to the left, `VCC` on top, `GND` below |
-| sensor | a box with its supply on top, its ground below, its outputs on the right, and the mark of what it senses: an acceleration an arrow with g, a rotation an arc with its arrow, a distance a measure between two bars, a force an arrow onto a plate ([running a board, "An analog sensor"](board-running.md#an-analog-sensor)) | `VCC`, `GND`, its outputs |
+| sensor | a box with its supply on top, its ground below, its outputs on the right, and the mark of what it senses: an acceleration an arrow with g, a rotation an arc with its arrow, a distance a measure between two bars, a force an arrow onto a plate, a temperature `°C`, and a quantity the run does not work out its unit over the word `given`, as a soil probe's `%` (D210) ([running a board, "An analog sensor"](board-running.md#an-analog-sensor)) | `VCC`, `GND`, its outputs |
 | test point | a small circle on its pin | one |
 | regulator, H-bridge, step driver, microcontroller, chip, module | a box with its pins named | as the box |
 | connector | a narrow box with its pins in the order of their pads | as its pads |

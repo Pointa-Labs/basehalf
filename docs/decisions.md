@@ -12838,3 +12838,191 @@ which holds its new words.
 - the owner's review of the boot ROM taken without its floating point library;
 - the next chip of the core, an STM32G0 or a SAMD21, planned in
   [running a board, "Unresolved"](specs/board-running.md#unresolved).
+
+## D210 — A person's hand acts on a running world from outside with a person's force, and what the world does not model is given over time and said to be given (NEW, 2026-12-01)
+
+**Decision.**
+- **A person's hand.** A world run's request may give `hand`, what a person does over the run: `move` a joint `to` a value
+  or `by` an amount in `in` seconds, along the path of least jerk of Flash and Hogan (J. Neurosci. 5(7), 1985); `hold` it
+  where it stands; `release` it; `push` an object with a force in newtons at a point of its own; each from `at`, for `for`
+  seconds or until the hand's next action on it. The hand is outside the machine. On a joint it is a grip by the solver's
+  motor of the joint, as stiff as gives its `most` a tenth of a millimetre or of a degree off its path, damped critically
+  for what the joint moves, and never more than its `most`; on an object, a force at a point of its body. The mechanism
+  decides where the machine goes, and a grip that pushes with its most and comes no nearer its target than its give for
+  0.2 s is `stalled`, a finding that names what holds it and the force it pushed with. The report's `hand` says each
+  action: where its joint started and ended, when it `reached` its target or `stalled`, its `force`, its `most`, and on a
+  hinge its `reach`, and how far a push moved its point. A joint an actuator drives is the actuator's, and a hand on it is
+  refused, naming the actuator.
+- **A person's strength.** Unless an action gives its `most`, the hand gives 40 N at the point where it holds, along the
+  way that point moves: 40 N on a slide, and on a hinge 40 N times the point's distance from the axis, its reach. One
+  method gives a knob, a thumb stick, a lever, and a lid each what a hand at them gives: 0.4 N·m at the rim of a knob 20 mm
+  across, 0.6 N·m at the tip of a thumb stick 15 mm long, 2.4 N·m at the end of a lever of 60 mm. Where the hand holds is
+  the action's `point`, a point of the world as the file places the objects at the start, or else the hinge's body's point
+  farthest from its axis: a knob's rim, a stick's tip, a lever's end, a lid's edge. The figure is what nearly every adult
+  gives: the tip pinch of the 5th percentile man, thumb tip to index finger, is 60 N in a momentary hold (MIL-STD-1472G,
+  Figure 23, p. 80), and the standard takes two thirds of its figures for women (5.1.4.3.2, p. 80), 40 N; with the arm
+  forward the same man's preferred arm gives 62 N in its weakest directions, up and outward (Figure 23), two thirds of
+  which is 41 N. The standard's figures are of U.S. military men at the 5th percentile, and two thirds of them stand for
+  the 5th percentile woman, below whom some 5% of women and almost no men fall. MIL-STD-1472H (2020) supersedes the G
+  revision; its file was beyond what the fetch tool reads, so the figures are G's.
+- **HFDS's figures are a control's design.** The FAA's Human Factors Design Standard gives the most a control should
+  resist (HFDS 2003, chapter 6): 11 N for a push button pressed by one finger (Exhibit 6.1.5.8.1, p. 6-34). A finger that
+  holds a control's key at the end of its travel with more is said in the report's `notes`, not as a finding.
+- **A press is a finger.** A control whose object moves on a joint with a range, a key on its slide, is pressed by the
+  hand: to the far end of its travel with a person's 40 N where it presses, held while the press lasts, then let go, and
+  its spring takes it back. Its part closes as the mechanism closes it, by the world's sense of it: a `closed`
+  condition of the joint at the switch's actuation point, or a `touch`. A control on a joint without such a sense, or
+  resting at neither end of its range, is refused in words. A press may give `in` and `most`; `presses` says `changed`
+  where the switch closed while the finger held the key. A control whose object stands, one that latches, and a button
+  that no control presses are pressed as before.
+- **What the world does not model is given, and said to be given.** An analog sensor `senses` a word in lower case with
+  its `unit` (`moisture` in `%`, `light` in `lx`), besides the four quantities a world works out. The request's `sense`
+  gives each part what it reads, by the part and the thing it reads, in one form on a board alone (numbers, or
+  expressions of `t`) and in a world (expressions of `t` and the world's parameters): an
+  analog sensor its quantity, a sensor chip its quantities, a potentiometer its `wiper`, and an encoder its `cycles`.
+  What a world's sense sets is the world's, and given too is refused. `ambient` is a number or an expression of `t`,
+  within −40 to 125 °C at every moment: a body of heat follows the air of each moment, a thermistor and a chip's
+  temperature read it, and the heat a regulator and a MOSFET take is rated with the air at the run's start. Each board's
+  report has `given`, and its `notModelled` ends with a sentence that says `given` is the request's. The schematic draws
+  such a sensor as the sensor it is, its unit over the word `given`.
+- **An analog sensor of temperature** reads, through its curve, the temperature of the body of heat it is on, its `body`,
+  as a thermistor reads its body, or else the air: on a board alone and in a world alike, at its `every`, its reading out
+  after its `delay` with its `noise` where its part file gives them. A TMP36 is `"senses": "temperature", "curve": [[-40,
+  0.1], [125, 1.75]], "amps": 0.00005`, its 750 mV at 25 °C, 10 mV a degree, and 50 µA at most (Analog Devices,
+  TMP35/TMP36/TMP37 data sheet, Rev. H, Table 1, p. 3). The request gives it nothing: its air is `ambient`.
+- **Each thing a part reads is sensed on its own.** An IMU's `accelerometer` and `gyroscope` are two senses of one part,
+  in the report `pcb.U2.acceleration` and `pcb.U2.rotation`; an output of an analog sensor is sensed once, and a switch's
+  contact once.
+- **An encoder's edges come each at its own time.** Where its cycles pass a quarter or more in a step of the physics,
+  each quarter is an edge at the moment a steady speed through the step passes it, given to the board a step later at
+  its place in the millisecond; on a board alone, at its own moment. At most 1,000 edges a millisecond; the rest are
+  counted `lost`.
+- **An accelerometer and a gyroscope take the motion over each step**: the gyroscope the turn of its object through the
+  step over the step's time, and the accelerometer the change of its point's velocity over the step, at each step
+  whatever their own `every`.
+- **A hinge's motor is given its place within half a turn**, a grip's and the view's hold alike.
+- **A grip's place within a step** is where its path is a share of the step before the step's end, worked out from the
+  solver's motor law so that a grip of its stiffness on its joint's inertia is on its path at each step's end.
+
+[Running a world](specs/world-running.md) is the specification: "A person's hand", "What the world does not model",
+"Controls", "Senses", the limits, and criteria 48 to 57; with [running a board](specs/board-running.md), "An analog
+sensor", "The command for agents", the laws' rows, and criteria 125 to 128; [world physics](specs/world-physics.md),
+"Joints", "Senses", the row "A person's hand at the machine's boundary", and criteria 42 and 43;
+[the schematic](specs/schematic.md); and [the architecture invariants](harness/architecture-invariants.md).
+
+**Why.** The owner, 2026-12-01, of what the engine is: "一个有真实物理效果、有真实电路效果、能交互的3D世界引擎"; and,
+asking where the work stood: "我们现在在干嘛？我们现在在做这个通用的引擎，还是说钻进了一个牛角尖？". The rest of this
+decision and its reasons are the author's:
+- A benchmark answered the question: seven agents, each given one sentence and the skill alone, built a running twin,
+  and five of them stalled on one missing thing, a way to give over time what a person does and what the world does not
+  model. Each built its own way round it: a soil probe written as a potentiometer, which the skill forbids, and drawn so
+  in the schematic; a body of heat warmed from a shared start in place of the air of a day; a second board with servos
+  and firmware to move a thumb stick, some 15 minutes, and one of five servos to turn a knob and press keys, some 40; and
+  a board alone with no way to feed an analog sensor or an encoder.
+- The hand acts from outside the machine, with a person's force and no more, so the physics still decides: a jammed
+  knob does not turn because a request says so, and a key too stiff for a finger stays open. The solver's motor
+  of the joint takes the grip in each substep with every other force, so a grip is stable at any stiffness.
+- The hand's force is a person's strength, a weak adult's: so `stalled` means a person could not move it, the mechanism
+  holds it, and not that a hand was taken weak. HFDS's figures, which the hand first had, are the most a control should
+  resist, a rule of design: with them a key of 12 N stayed open and a lever that needs 0.05 N·m stalled, though any adult
+  moves both. They stay what they are, a note of a control stiffer than a push button is made.
+- What a hand gives on a hinge depends on where it holds: one force at a point, times its reach, gives a knob, a stick, a
+  lever, and a lid each their own, with no kind of part to name.
+- A press that set the switch broke the same law: the switch closed and the key did not move. A press now moves the key,
+  and the mechanism closes the switch where its data sheet says.
+- What is given is said to be given, in the report, in `notModelled`, and on the schematic, so that a run's figures are
+  never taken for what it worked out.
+- One form by the part and the thing it reads, on a board alone and in a world: a test written for a board alone runs in
+  a world with the world's parameters added.
+- The seventh trial, a balancing robot, found two more of the same kind: a part sensed once took its rotation from the
+  world and read no acceleration, so its firmware ran on its gyroscope alone; and an encoder worked out once a
+  millisecond lost 64% of its edges above 250 cycles a second.
+
+**Found.**
+- The solver's motor of a hinge measures its angle within half a turn and turns the shorter way by one turn at the most:
+  a grip given the place of ten turns spun its knob away, to 41,110° at the end of a run that meant 3,600. Its place is
+  now given within half a turn, the view's hold of a hinge too. Near half a turn from where the hinge was made, the
+  solver reads its angle to some hundredths of a degree, within the grip's give.
+- The solver's turn rate of a body at the end of a step is its last substep's, which a stiff motor swings within the
+  step: a grip that turned a body at 36.8° a second left 33.86 at each step's end, with 4 substeps (33.33 with 8, and
+  36.80 with 1 substep or a soft motor), so a gyroscope read a case the hand tilted 10% short. The velocity at each end
+  of a step swings alike, so the acceleration over the step was the body's; an analog accelerometer read every 10 ms
+  divided the change of 10 ms by one millisecond.
+- A case whose weight is a little above its hinge tips from rest where nothing holds it: the IMU's test holds it from
+  the start.
+- A key on a spring with no damping, pressed by a finger too weak for it, swings past where the spring balances the
+  finger, to 2.67 mm and back, closing a switch at 2 mm at each swing: the tests' keys are damped near critically, as a
+  key switch's stem damps it.
+- An encoder held at a transition chattered: the solver's arithmetic rings by thousand-millionths, which gave 130 edges
+  that were not there. The cycles are taken again where they moved by more than a millionth of a cycle, and the tests'
+  encoders rest in the middle of a quarter, as a detent holds one.
+- A hand's `by` is from where its joint stands at its moment, within the grip's give of the last target: a knob turned
+  by 360° and back by −360° ended at −0.000009.
+- A grip given its place at the mean of the substeps' starts, as a stepper's spring is, lagged its path at each step's end
+  by more the stiffer it was: 0.087° for a knob held with 0.032 N·m, 0.19° with a person's 0.4 N·m, toward 3/8 of a step's
+  travel; at the place a substep before the end, a stiff grip came to its path and a soft one led it by 0.17°. Its place
+  is now worked out from Rapier's force-based motor law in each substep, as the periodic solution of a step on a path of
+  steady speed: within 0.024° of the path at any strength from 0.032 to 5 N·m.
+- A contact is as stiff as rings at 300 Hz on what it moves, so a light part a person pushes sinks into what holds it: a
+  lever of 6 g pushed against a block's corner with 2.4 N·m, 54 N at the corner, stands 5.1° past where the corner meets
+  it, about 2° a newton-metre, and rings by some tenths of a degree. Held so, it never stood within its give for 0.2 s, so
+  a grip is now held where it comes no nearer its target than its give in 0.2 s. The contacts are D209's to make stiff.
+
+**Measured**, on 2026-12-01 in Node 24, with firmware that arduino-cli 1.5.1 built with the AVR core 1.8.8:
+- **A knob** held at its rim, 10 mm from its axis, with a person's 0.4 N·m, turned 360° in 1 s and back: within 0.017° of
+  the path at each sample; the firmware counted 80 edges and 20 detents at 1.3 s, and 0 and 0 at the end. Ten turns in 1 s
+  of an encoder of 30 cycles a turn, 6,750° a second at the fastest, 0.56 of a cycle a millisecond: 1,200 edges and 300
+  detents, the knob within 0.035° of the path.
+- **A key** held up by 0.3 N + 0.075 N/mm, its switch at 2 mm, pressed in 0.04 s: closed at 0.321 s (the path passes 2 mm
+  at 0.320), the firmware's `KEY DOWN` at 320,848 µs of its `micros()`, which counts from some 0.15 ms after the chip's
+  start, and `KEY UP` at 405,848; held at its bottom with 0.600 N, the spring's 0.6. A person's finger, 40 N: closed at
+  0.301 s. A finger of 0.4 N: stopped at 1.3333 mm (by hand (0.4 − 0.3)/0.075 = 1.3333), `stalled` from 0.139 s, the
+  switch never closed. Held at 2 mm: 0.450 N, the spring's 0.45. A key of 9 N + 1.5 N/mm, 12 N at its switch: closed
+  under a person's finger, held at its bottom with 14.9 N (by hand 1.5 × 10 × 400/401.5 = 14.94, the grip's give taken),
+  said in `notes` as above HFDS's 11 N.
+- **A lever** turned against a block: with the request's 0.032 N·m it stands at 22.79°, against 22.72° where its edge
+  meets the block's corner by hand; with a person's 40 N at its end, 60.07 mm from the axis, 2.403 N·m, at 27.86°, and
+  held at 30 mm, 1.2 N·m, at 25.26°, the corner's contact giving; each `stalled` from 0.399 s. **A box** of 100 g pushed by
+  1 N above its friction of 0.49 N for 0.2 s: 102.03 mm, against 101.9 by (F − μmg)/m; by 0.4 N, 0.
+- **A soil probe** given 20 + 3 × valve + 10t % while a hand moved the valve: 200 readings, each within one step of the
+  ADC of its curve worked by hand. On a board alone, 60 − 20t %, a wiper at 0.5 + 0.4 sin(36t°), and 20t cycles, each
+  read within a step or an edge; 400 cycles a second, 800 edges in 0.5 s, none lost.
+- **An MPU-6050** on a case a hand tilted by 60° in 3 s, held 26 mm from the axis with 1.04 N·m: 195 readings, 135 while
+  it tilted; the rate within 0.099° a second of the path 4.8 ms before, the chip's own delay, 1.76% at most where above 5°
+  a second, 37.5° a second at the fastest against the path's 37.48; the tilt from the accelerometer within 0.89°; settled,
+  60° and at most 0.1° a second.
+- **A TMP36** in air given as 20 + 10t °C, and a sensor on a body of 1 J/K and 1 W/K 0.1 s late: on a board alone and in a
+  world, 100 readings each, the TMP36 within one step of the ADC of its curve at the air (163 at 0.99 s, by hand 163), the
+  other exact at its body's 20 + 10 (t − 1 + e^(−t)) 0.1 s before (149, by hand 149).
+- **The air** as a ramp of 0.01 °C a second: a body of 100 J/K and 0.5 W/K follows 20 + 0.01 (t − 200 (1 − e^(−t/200)))
+  within 0.01 °C at each sample of 10 s for 600 s; as a sine of 600 s, it swings by 1/√(1 + (2πτ/600)²) of the air's
+  swing, within 1%.
+
+**Tests.** `basehalfWorldHandRunning.test.ts`, criteria 48, 49, 51 to 53, and 55 to 58 in a world with firmware;
+`basehalfWorldHand.test.ts`, criteria 42 and 50 to 52 with the hand alone; `basehalfBoardGivenRunning.test.ts`,
+criteria 125 and 129 on a board alone; and `basehalfBoardGiven.test.ts`, criteria 126 to 129 and the laws' rows. The TMP36's
+part file is `basehalfBoardTestPartFiles.ts`'s, from its data sheet. Their firmware
+is `basehalfBoardGivenFirmware.ts`, the two sketches with their HEX files. Rewritten where D210 changed what they expect:
+the heat's air, now a function of the time (`basehalfBoardHeat.test.ts`); the words of a `sense` refused, now said for
+every kind of part (`basehalfBoardRegisterParts.test.ts`, `basehalfBoardSensorChipsRunning.test.ts`); a `senses` of a
+new word, now a quantity given with its unit (`basehalfBoardSensor.test.ts`); `ambient` as an expression
+(`basehalfBoardCurrentsRunning.test.ts`); the words of a part sensed twice (`basehalfWorldRunFile.test.ts`); the fields
+of a run (`basehalfWorldRunning.test.ts`); D207's chip sense, now named `pcb.U2.acceleration`
+(`basehalfWorldSensorChipRunning.test.ts`); the words of a sensor's `senses`, which now name `temperature`
+(`basehalfBoardSensor.test.ts`); and the skill's test, which holds its new words. The hand's own tests were rewritten for a
+person's strength: the knob held at its rim, the key pressed with 40 N, and the lever pushed lightly by the request's
+`most` against the block's corner and with a person's strength.
+
+**Not done here:**
+- a hand of its own mass and shape, a fingertip that touches what it presses and slides on it, and a grip of a person's
+  own stiffness; the view's hand, its sliders and its pointer, has no bound to its force yet;
+- a potentiometer's and an encoder's own law on the joint of their knob, their travel and cycles from their data sheets,
+  in place of a sense's expression; an encoder's detents as a torque, and its push switch; a joint's friction while a
+  hand holds it, which the solver's one motor of a joint cannot give beside the hand;
+- a person's strength held for long (the 5th percentile man's tip pinch held is 35 N, Figure 23) and by direction, a
+  hand's push forward being stronger than its push outward; a sensor's own lag of heat, its package's time constant;
+- contacts that stay stiff under a person's force on a light part, D209's;
+- the air of each moment for the heat a regulator and a MOSFET take; and given quantities in the world view and the board
+  view, which run without a request;
+- a grip's place along its path within a step: the solver holds a place through the step's substeps, so a grip on a
+  light body far faster than the knob's 6,750° a second lags its path at the step's ends by a share of a step's travel.

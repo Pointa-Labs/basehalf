@@ -3,7 +3,8 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import type { BaseHalfBoardSensedQuantity } from './basehalfBoardCircuit.js';
+import type { BaseHalfBoardSensorQuantity } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_SENSED_QUANTITIES } from './basehalfBoardSensors.js';
 import { BaseHalfBoardVec2 } from './basehalfBoardFormat.js';
 import {
 	BaseHalfBoardSchematicBox,
@@ -535,20 +536,30 @@ export function baseHalfBoardSchematicDisplayRows(part: IBaseHalfBoardSchematicP
 	return model?.is === 'ssd1306' ? model.rows : undefined;
 }
 
-/** What a sensor's model says it senses, where it says one the schematic draws. */
-function senseOf(part: IBaseHalfBoardSchematicPart): BaseHalfBoardSensedQuantity | undefined {
+/** What a sensor's model says it senses, with the unit of a quantity the run does not work out (D210), where it says one the schematic draws. */
+function senseOf(part: IBaseHalfBoardSchematicPart): { readonly senses: BaseHalfBoardSensorQuantity; readonly unit?: string } | undefined {
 	const model = part.part.model;
-	return model?.is === 'sensor' ? model.senses : undefined;
+	return model?.is === 'sensor' ? { senses: model.senses, ...model.unit !== undefined ? { unit: model.unit } : {} } : undefined;
 }
 
 /**
  * The mark of what a sensor senses, about `at`, within a square of
  * {@link SENSOR_MARK} (D195): an acceleration an arrow with g beside it, a
  * rotation an arc with its arrow, a distance a measure between two bars,
- * and a force an arrow onto a plate. None where its model says none.
+ * and a force an arrow onto a plate; a temperature, which the run works
+ * out, its unit, degrees Celsius; a quantity the run does not work out,
+ * which a run is given, its unit over the word `given` (D210). None where
+ * its model says none.
  */
-export function baseHalfBoardSchematicSensorMark(senses: BaseHalfBoardSensedQuantity | undefined, at: BaseHalfBoardVec2): BaseHalfBoardSchematicShape[] {
+export function baseHalfBoardSchematicSensorMark(senses: BaseHalfBoardSensorQuantity | undefined, at: BaseHalfBoardVec2, unit?: string): BaseHalfBoardSchematicShape[] {
 	const [x, y] = at;
+	if (senses === 'temperature') {
+		return [text('\u00b0C', x, y + 0.2, 'center', 'sign')];
+	}
+	if (senses !== undefined && !(BASEHALF_BOARD_SENSED_QUANTITIES as readonly string[]).includes(senses)) {
+		// Its unit as its data sheet writes it, and under it that the run is given what it reads.
+		return [text(unit ?? '', x, y - 0.05, 'center', 'sign'), text('given', x, y + 0.75, 'center', 'sign', 'small')];
+	}
 	switch (senses) {
 		case 'acceleration':
 			return [line([x - 0.3, y + 0.7], [x - 0.3, y - 0.55]), arrowhead([x - 0.3, y + 0.7], [x - 0.3, y - 0.75]), text('g', x + 0.35, y + 0.2, 'center', 'sign')];
@@ -639,7 +650,8 @@ export function baseHalfBoardSchematicBox(part: IBaseHalfBoardSchematicPart, wid
 		const leftNames = Math.max(0, ...pins.filter(each => each.side === 'left').map(each => baseHalfBoardSchematicTextWidth(each.pin.name, 'normal') + 0.4));
 		const titleBottom = title.top + normal.height + (title.rows - 1) * BASEHALF_SCHEMATIC_LINE + normal.descent;
 		const bottomNames = pins.some(each => each.side === 'down') ? 0.3 + normal.height + 0.1 : 0;
-		shapes.push(...baseHalfBoardSchematicSensorMark(senseOf(part), [0.3 + leftNames + SENSOR_MARK / 2, (titleBottom + height - bottomNames) / 2]));
+		const sense = senseOf(part);
+		shapes.push(...baseHalfBoardSchematicSensorMark(sense?.senses, [0.3 + leftNames + SENSOR_MARK / 2, (titleBottom + height - bottomNames) / 2], sense?.unit));
 	}
 	if (part.is === 'connector' || part.is === 'stepper motor') {
 		// A connector's name stands above it and its value under it.

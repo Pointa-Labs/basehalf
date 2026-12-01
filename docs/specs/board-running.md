@@ -66,7 +66,14 @@ command show; and D208: the RP2040, the first chip of a second family, run by
 BaseHalf's own code, an ARMv6-M core, its peripheral blocks, and the chip
 described as data, from its boot ROM through the flash on its QSPI pins to
 its firmware as the Arduino core writes it, with its supplies and its core
-regulator, its pins on its QFN of 56, and USB CDC as a serial port)
+regulator, its pins on its QFN of 56, and USB CDC as a serial port; and
+D210: every sensor of a board alone takes what it reads over the run, in
+one form, the request's `sense` (an analog sensor its quantity, a
+potentiometer its wiper as a hand turns it, an encoder its cycles, each
+edge at its own time, a sensor chip its quantities as before), a sensor of
+a quantity the run does not work out, as a soil's moisture, light, or a
+gas, read through its own curve and said to be given, and the air of a run
+as an expression of the time)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -87,7 +94,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D204](../decisions.md#d204--a-capacitor-holds-its-charge-its-voltage-a-state-of-the-run-carried-exactly-between-the-runs-moments-new-2026-12-01),
 [D206](../decisions.md#d206--a-capacitor-and-a-winding-ring-together-a-windings-freewheel-follows-its-diodes-curve-and-a-pulse-is-held-to-its-parts-rating-new-2026-12-01),
 [D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01),
-[D208](../decisions.md#d208--the-rp2040-runs-its-real-firmware-in-a-boards-run-the-first-chip-of-a-second-family-built-as-basehalfs-own-code-an-armv6-m-core-peripheral-blocks-and-the-chip-described-new-2026-12-01)
+[D208](../decisions.md#d208--the-rp2040-runs-its-real-firmware-in-a-boards-run-the-first-chip-of-a-second-family-built-as-basehalfs-own-code-an-armv6-m-core-peripheral-blocks-and-the-chip-described-new-2026-12-01),
+[D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -1281,11 +1289,34 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
   its part file ([part files](#part-files), D196): what it `senses` and its
   `curve` at least. The run knows no sensor by its name: a part's `value`
   names it and gives it no figures.
-  - `senses`: what it senses: `acceleration` in g, `rotation` in degrees a
-    second, `distance` in millimetres, `force` in newtons.
+  - `senses`: what it senses. Of what a world works out: `acceleration` in
+    g, `rotation` in degrees a second, `distance` in millimetres, `force` in
+    newtons, which a world's senses of the bodies set. Or a quantity the run
+    does not work out (D210): its name, a word in lower case (`moisture`,
+    `light`, `humidity`, `co2`), with its `unit`, the unit its curve and
+    what is given it are in, as its data sheet writes it (`"%"`, `"lx"`,
+    `"%RH"`, `"ppm"`); a run is given it ([what sets it](#an-analog-sensor)),
+    and says that it was given. And `temperature`, in degrees Celsius
+    (D210), which the run works out: the temperature of the body of heat
+    it is on, as a thermistor reads its body, or else the air around the
+    board.
+  - `body`: the body of heat a sensor of `temperature` is on, one of the
+    board's `bodies` ([running a world, "Bodies"](world-running.md#bodies));
+    the air around the board unless given.
+    A TMP36, whose output is 750 mV at 25 °C and rises 10 mV a degree from
+    −40 to 125 °C, drawing 50 µA at most (Analog Devices, TMP35/TMP36/TMP37
+    data sheet, Rev. H, Table 1, p. 3), is `"senses": "temperature",
+    "curve": [[-40, 0.1], [125, 1.75]], "amps": 0.00005`, its output in
+    volts whatever its supply from 2.7 to 5.5 V.
+  - `unit`: the unit of a quantity the run does not work out, and of none of
+    the four the world works out, whose units are theirs.
   - `curve`: what it senses against the volts of its output, from its data
     sheet: at least two points, what it senses rising. The run interpolates
-    it in a straight line between its points and holds it at its ends.
+    it in a straight line between its points and holds it at its ends. A
+    capacitive soil probe whose output falls from 2.95 V in dry air to
+    1.40 V in water is `"senses": "moisture", "unit": "%", "curve": [[0,
+    2.95], [100, 1.40]]`: its curve goes down as the moisture goes up, the
+    volts of a point need not rise.
   - `supply`: the supply its curve is at, where its output is a share of its
     supply and follows it: an ADXL335 of 3.3 V gives 1.1 times its curve at
     3 V. Without it, the output is in volts whatever its supply.
@@ -1311,10 +1342,28 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
   Its outputs carry a level weakly from its supply and its ground, as a
   potentiometer's wiper does. A pin of the chip measures them
   ([what the chip measures](#what-the-chip-measures)).
-- **What sets it.** In a world, its sense: an `accelerometer`, a
-  `gyroscope`, a `distance`, or a `force` sets what it reads, at the output
-  the sense names where it has several. On a board alone it reads its
-  `reads`, which `set` may give through a parameter.
+- **What sets it.** A sensor of `temperature` reads its body, or the air,
+  at each moment the run follows its bodies (each millisecond, D210): the
+  air of a number or of an expression of the time ([the command for
+  agents](#the-command-for-agents)), on a board alone and in a world alike,
+  at its `every`, its reading coming out after its `delay` with its `noise`,
+  as its part file's figures from its data sheet say. Nothing else sets it:
+  a request that gives it a temperature is refused, and its air is
+  `ambient`. A sensor of what a world works out is set, in a world, by its
+  sense: an `accelerometer`, a `gyroscope`, a `distance`, or a `force` sets
+  what it reads, at the output the sense names where it has several. A quantity the run does not work
+  out, and one that no sense of a world sets, is given by the request's
+  `sense`, on a board alone as an expression of the time and in a world of
+  the time and the world's parameters (D210, [the command for
+  agents](#the-command-for-agents)), and is read at its `every`, with its
+  `delay` and its `noise`, as a world's sense reads it. What nothing sets
+  it reads its `reads`, which `set` may give through a parameter.
+- **The schematic draws it as the sensor it is**, a box with the mark of
+  what it senses ([the schematic](schematic.md)): of a quantity the run
+  does not work out, its unit over the word `given`. Before D210 such a
+  sensor could be written only as a potentiometer whose wiper an expression
+  of the world set, which the skill forbids, and the schematic drew a soil
+  probe as a potentiometer.
 - **Three part files of sensors**, which the tests hold and the skill shows
   (D196): the three D195 had built into the engine by their names, written
   then from memory, held against their data sheets on 2026-11-30. The
@@ -1333,11 +1382,15 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
   32 kΩ and the capacitor on each output), its warm-up, the fold of a
   GP2Y0A41SK0F's curve below 40 mm, where it reads as if farther, and the
   input's own resistance of the chip's ADC against the source's.
-- An unknown `senses`, a `curve` of fewer than two points or whose sensed
-  values do not rise, an output that is `VCC` or `GND` or named twice, a pin
-  of the model the part does not name, and a sensor without `senses` and
-  `curve` in its model or its part file are errors of the file at the
-  model.
+- A `senses` that is no word in lower case, a quantity the run does not
+  work out without its `unit`, a `unit` of one of the four a world works
+  out or of `temperature`, or one that is no short text, a `body` of a
+  sensor of anything but `temperature`, or one that is no body of the
+  board, a `curve` of fewer than two
+  points or whose sensed values do not rise, an output that is `VCC` or
+  `GND` or named twice, a pin of the model the part does not name, and a
+  sensor without `senses` and `curve` in its model or its part file are
+  errors of the file at the model.
 
 ## The ATmega2560
 
@@ -3578,13 +3631,22 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   object of numbers and expressions is refused in words. The board view
   runs the file as it is.
 - `"ambient": 60` gives the temperature of the air around the board, in
-  degrees Celsius, for the whole run: 25 unless given. It rates the heat a
+  degrees Celsius: 25 unless given. It rates the heat a
   regulator takes ([what a part is in the solve](#what-a-part-is-in-the-solve)),
   so a board for a warm box is run in its air without a change of the
-  file. A number from −40 to 125 is taken; anything else is refused in
-  words. It is the run's, as `set` is: the air is where the board is used,
-  not a rule of how it is made, which the board's `rules` hold for the
-  router, the check, and a factory. The board view runs in air of 25 °C.
+  file. A number from −40 to 125 is taken, or an expression of `t`, the time
+  of the run in seconds, in quotes, whose value stays within them over the
+  run, worked out every tenth of a second to hold it so (D210):
+  `"ambient": "20 + 0.01 * t"`, a room that warms. A body of the board loses
+  its heat to the air of each moment, exactly where the air goes in a
+  straight line through a span of the run, so that it follows the air by
+  its own time constant; a thermistor without a body and a sensor chip's
+  temperature without a body take the air of each moment; the heat a
+  regulator and a MOSFET take is rated with the air at the run's start.
+  Anything else is refused in words. It is the run's, as `set` is: the air
+  is where the board is used, not a rule of how it is made, which the
+  board's `rules` hold for the router, the check, and a factory. The board
+  view runs in air of 25 °C.
 - `"every": 0.05` is the time between two samples of a body's temperature
   in the report's `heat` ([running a world, "Heat"](world-running.md#in-a-boards-report-heat)),
   as for the joints of a world: a whole number of milliseconds, the samples
@@ -3601,6 +3663,44 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   does not give is 0, and a temperature the air's. The quantities of the
   world's senses are in their units: acceleration in g (1 g up, along `z`,
   for a board lying still), rotation in degrees a second.
+- **Every sensor takes what it reads in the same form** (D210), by the
+  part's name and the thing it reads:
+  - an analog sensor ([an analog sensor](#an-analog-sensor)) its own
+    quantity, whatever it is, one value for a sensor of one output and a
+    list, one for each of its `outputs` in their order, for one of several:
+    `"U5": { "moisture": "60 - 2 * t" }`, `"U4": { "acceleration": [0, 0, 1] }`.
+    It reads what is given at its `every`, a millisecond unless its part
+    gives one, with its `delay` and a normal `noise` of its deviation drawn
+    from a sequence seeded by the part's name and the output, so the same
+    request reads the same, as a world's sense reads it; before its first
+    reading comes out it reads what is given at 0;
+  - a potentiometer its `wiper`, from 0 at pad 1 to 1 at pad 3 and held
+    within them, as a hand turns its shaft: `"RV1": { "wiper": "0.5 + 0.4 * sin(36 * t)" }`;
+  - an encoder its `cycles`, the cycles it has turned: `"ENC1": { "cycles": "20 * t" }`,
+    a turn a second of an encoder of 20 cycles a turn. Each quarter of a
+    cycle it passes is an edge of one contact at its own time, where the
+    cycles pass it going in a straight line between two of the run's
+    milliseconds, so that no edge is lost at any speed;
+  - a sensor chip its quantities, as above;
+  - and a button its `press`.
+  A value given is taken at each millisecond of the run, and set where it
+  changed; a part sensed for what it does not read, a value of the wrong
+  count, and an expression that names anything but `t` are refused in words
+  that say what the part reads. An expression that cannot be worked out at
+  a moment, as `1 / t` at 0, gives 0 there.
+- **What the report says it was given** (D210): `given`, each part the
+  request gave something, by the thing it reads, with what it was at the
+  start and the end of the run and its least and most (a list, one for each
+  output or axis, where it has several), and the `unit` of a quantity of an
+  analog sensor; of an encoder its `cycles` at the end and how many `edges`
+  its contacts made. `notModelled` ends with one more sentence: "What `given`
+  holds is the request's, as a test fixture gives it, and not worked out by
+  the run."
+
+  ```json
+  "given": { "U5": { "moisture": { "unit": "%", "start": 60, "end": 40, "least": 40, "most": 60 } },
+             "ENC1": { "cycles": { "end": 10, "edges": 40 } } }
+  ```
 - `"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]` writes a
   picture of a display at a moment of the run (D207): its panel as it was
   then, each pixel four pixels of the picture square, lit ones white at the
@@ -3615,10 +3715,12 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   for a chip without a serial port; text for a pin that is no receiving
   pin of the chip, with those that are; a voltage for a part that is not the
   microcontroller, or for a pin the chip does not measure, with the pins
-  it does; a `sense` of a part that is no sensor chip, of a quantity the
-  part does not sense, with those it does, of three values for a quantity of
-  one or of one for a quantity of three, and an expression that names
-  anything but `t`; and a picture of a part that is no display, at a time
+  it does; a `sense` of a part that reads nothing a request gives (a sensor
+  chip, an analog sensor, a potentiometer, or an encoder), of a thing the
+  part does not read, with those it does, of a count of values that is not
+  the part's, and an expression that names anything but `t`; an `ambient`
+  that is no number and no expression of `t`, or whose value leaves −40 to
+  125 in the run; and a picture of a part that is no display, at a time
   outside the run, or more than 20 of them.
 - It exits with 0 when the board ran and nothing was found, and with 1 for
   a finding, an error of the file, a firmware or a netlist that cannot be
@@ -4052,6 +4154,8 @@ A row not yet kept is the next round's work, before any new part model
 | A diode's curve | a diode forward, and nothing back | 5 V through a 1N4001's curve and 100 ohms, worked by hand, within 0.01 V | `basehalfBoardPowerOverTime.test.ts` (a diode drops its forward voltage on its curve) | kept |
 | Power in is power out and the losses | each state at rest, and with its capacitors and windings at any moment within it | what the supplies give against what every part delivers and loses, each part by all its elements, and what each capacitor and each winding stores, the rate of ½CV² and of ½LI², to a millionth; no part but a supply gives | `basehalfBoardPowerBalance.test.ts` (a supply with its own resistance, a regulator, a chip, a light, a bridge and a turning motor, a MOSFET and its load, a pressed button, a potentiometer, and a sensor and its load): measured within 3e-9 of the supply's 4.18 W, as the solve works a voltage out to a thousand-millionth of a volt; `basehalfBoardCapacitor.test.ts` (a capacitor charging through a resistor at τ, within 1e-9 of the supply's 0.92 mW, its stored power the rate of ½CV² within 1 nW); `basehalfBoardRinging.test.ts` (a series RLC as it rings, within 1e-9 of the supply's power, its winding's stored power the rate of ½LI² within 1 nW) | kept: a sensor's output, held over its ground alone, gave power from nothing, and is fed by its own supply (D197) |
 | A body's energy balance and Newton's cooling | a body's one temperature, heated and losing to the air | T(t) = T∞ + (T0 − T∞) e^(−tG/C) at each sample, to a hundredth of a degree; the energy a heater gives is its power times its time on | `basehalfBoardHeat.test.ts` (a body heated from the air follows its closed form) | kept |
+| A body that follows the air it is given (D210) | the air of a run as an expression of the time, given and not worked out, a body losing its heat to the air of each moment | a body of 100 J/K and 0.5 W/K (τ = 200 s) in air that rises by 0.01 °C a second from 20 °C: T(t) = 20 + 0.01 (t − τ (1 − e^(−t/τ))), within 0.01 °C at each sample of 600 s; in air that goes as a sine of a period of 600 s, its swing 1/√(1 + (2πτ/600)²) of the air's within 1% | `basehalfBoardGiven.test.ts` | kept: exact for air that goes in a straight line through each span of the run |
+| What is given, read through a part's own law (D210) | a quantity the run does not work out, given by the request, through an analog sensor's curve, `every`, `delay`, and `noise`; a wiper and an encoder given over time | a soil probe of 2.95 V at 0% and 1.40 V at 100% given 60 − 2t %: its output at each moment by the curve, read by the ADC within one step of 1024·V/Vref; an encoder given 20t cycles: 80 edges a second, each within a microsecond of its time | `basehalfBoardGiven.test.ts` | kept: the given quantity is the request's, said so in `given` |
 
 ## Limits
 
@@ -4163,7 +4267,12 @@ A row not yet kept is the next round's work, before any new part model
 - The air of a run rates the heat a regulator takes, and is what a body
   loses its heat to (D185). A resistor is held to its rating at 70 °C in any
   air, though a resistor takes less above 70 °C, and no other figure follows
-  the air.
+  the air. The air given over time (D210) is followed by the bodies, the
+  thermistors that read it, and the sensor chips, and rates a regulator's
+  and a MOSFET's heat at its value at the run's start.
+- What the request gives (D210) is taken at each millisecond of the run,
+  and an encoder's edges between them as the cycles go in a straight line
+  from one millisecond to the next.
 - A light's curve is its family's, from its forward voltage at 20 mA: the
   curve of a light of its maker is not read, and the brightness of a light
   is not modelled beyond whether it is seen.
@@ -4945,6 +5054,35 @@ A row not yet kept is the next round's work, before any new part model
     same counts. Read in mode 0, the part takes nothing and sends nothing
     back, the firmware reads 0, and the board has `wrong mode`, whose
     message names SSPCR0's SPO and SPH.
+125. (D210) A board alone whose ATmega328P reads an analog soil probe, a
+     potentiometer, and an encoder, its firmware built by the Arduino
+     command line from a sketch kept beside it, is given each over time by
+     the request's `sense`: the probe's moisture as 60 − 20t %, read by the
+     firmware at each moment within one step of the ADC of its curve worked
+     by hand; the wiper as 0.5 + 0.4 sin(36t°), its readings within one step
+     of 1024 times the wiper; and the encoder as 20t cycles, all 4 × 20t
+     edges counted by the firmware at each moment, and none lost at 400
+     cycles a second. The report's `given` says each, its `notModelled`
+     says they were given, and the same request gives the same report.
+126. (D210) A sensor of a quantity the run does not work out reads with its
+     `unit`, and its errors are at the model: no `unit`, `temperature`, a
+     `unit` of one of the four. Its noise and its delay are its part's, as
+     in a world; the schematic draws its mark, its unit over `given`.
+127. (D210) `ambient` of an expression of `t`: a body follows the air by its
+     time constant within 0.01 °C of its closed form (the law's row above);
+     an expression that leaves −40 to 125 in the run, or names anything but
+     `t`, is refused in words.
+128. (D210) A request's `sense` of a part that reads nothing given, of a
+     thing it does not read, of the wrong count of values, and of an
+     expression of another name is refused in words that say what it reads.
+129. (D210) A board alone whose ATmega328P reads a TMP36 in the air, given
+     as 20 + 10t °C, and a sensor of temperature on a body of 1 J/K that
+     loses 1 W/K to that air, with a `delay` of 0.1 s in its part file: the
+     firmware reads the TMP36 at each moment within one step of the ADC of
+     its curve at the air then, and the other at its body's closed form,
+     20 + 10 (t − 1 + e^(−t)), 0.1 s before; a request that gives a sensor of
+     temperature its temperature is refused, and so is a `body` of a sensor
+     of another quantity.
 
 ## Verification
 
@@ -5332,9 +5470,24 @@ A row not yet kept is the next round's work, before any new part model
   criterion 120 (`basehalfWorldRp2040Running.test.ts`). Measured once: how
   fast a busy RP2040 runs in Node and in the window's worker
   ([how a run keeps up](#how-a-run-keeps-up)).
+- D210: tests of the command with firmware that `arduino-cli` 1.5.1 built
+  with the AVR core 1.8.8 from a sketch kept beside it
+  (`basehalfBoardGivenRunning.test.ts`, criteria 125 and 129); unit tests of the
+  reader of a sensor of a given quantity, of the request's `sense` and
+  `ambient` with each refusal, of the encoder's edges at their own times,
+  of a body in air over time against its closed form, and of the
+  schematic's mark of a given quantity (`basehalfBoardGiven.test.ts`,
+  criteria 126 to 128 and the law's rows).
 
 ## Unresolved
 
+- (D210) A sensor's own lag of heat, its package's time constant in still
+  air (the TMP36's, Figure 17 of its data sheet), which the run gives it only
+  as the body it is on; a potentiometer's travel and an encoder's cycles
+  a turn from their data sheets, by which a hand would turn their shafts by
+  degrees; the air of each moment for the heat a regulator and a MOSFET
+  take, which is the air at the run's start; and given quantities in the
+  board view, which runs without a request.
 - (D208) **The next chip of the RP2040's core**, an STM32G0 or a SAMD21, a
   Cortex-M0+ as well, from its maker's SVD file, which describes each
   peripheral's registers and fields, its addresses, and its interrupts:

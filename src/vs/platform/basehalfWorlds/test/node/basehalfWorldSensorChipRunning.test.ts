@@ -135,7 +135,7 @@ suite('BaseHalf worlds: a sensor chip on a bus reads the world, and a display sh
 		const tilt = report.joints['tilt'];
 		// The servo stands at its middle with the case level, and tilts it by 60 degrees, where it holds it within its dead band.
 		assert.ok(Math.abs(tilt.end - 60) < 0.5, String(tilt.end));
-		const sensed = report.senses!['pcb.U2'] as { readonly is: string; readonly chip: string; readonly start: readonly number[]; readonly end: readonly number[] };
+		const sensed = report.senses!['pcb.U2.acceleration'] as { readonly is: string; readonly chip: string; readonly start: readonly number[]; readonly end: readonly number[] };
 		const radians = tilt.end * Math.PI / 180;
 		// In the chip's directions: its x is the case's -y, which tilts away from the world's up, and its y the case's x, the axis.
 		assert.deepStrictEqual([sensed.is, sensed.chip], ['accelerometer', 'acceleration']);
