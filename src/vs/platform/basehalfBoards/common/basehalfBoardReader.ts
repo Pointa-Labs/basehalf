@@ -1348,8 +1348,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs(BASEHALF_BOARD_MODEL_PINS.stepper, 'A stepper') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'servo': {
-				// Under physics, its stall torque and its rotor through its gears in g·cm^2 (D193).
-				const given = figures(['angle', 'speed', 'amps', 'torque', 'inertia', 'mass']);
+				// Under physics, its stall torque and its rotor through its gears in g·cm^2 (D193); its dead band in microseconds, which may be 0 (D214).
+				const given = figures(['angle', 'speed', 'amps', 'torque', 'inertia', 'mass', 'deadBand'], ['deadBand']);
 				const pulseNode = fields?.get('pulse');
 				const pulse = pulseNode ? this.vec2(pulseNode, `${path}.pulse`) : undefined;
 				if (pulseNode && pulse && !(pulse[0] > 0 && pulse[1] > pulse[0])) {

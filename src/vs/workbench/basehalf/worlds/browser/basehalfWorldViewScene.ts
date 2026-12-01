@@ -6,16 +6,16 @@
 import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { BaseHalfWorldVec3 } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_PICTURE_EDGE } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
-import { BASEHALF_WORLD_EDGE_WIDTH, BASEHALF_WORLD_LIGHT, BaseHalfWorldColor, IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
+import { BASEHALF_WORLD_EDGE_WIDTH, BASEHALF_WORLD_LIGHT, BASEHALF_WORLD_TRAIL_LEAST_PIXELS, BASEHALF_WORLD_TRAIL_WIDTH, BaseHalfWorldColor, IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import type { BufferGeometry, DataTexture, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Object3D, OrthographicCamera, Plane, Scene, ShaderMaterial, WebGLRenderer } from 'three';
 import type { IBaseHalfBoardShownDisplay } from '../../boards/common/basehalfBoardDisplays.js';
+import { BASEHALF_BOARD_DISPLAY_WHITE } from '../../../../platform/basehalfBoards/common/basehalfBoardDisplay.js';
 import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
 import { BaseHalfWorldBodyLook, baseHalfWorldSectionSide, IBaseHalfWorldBox } from '../common/basehalfWorldLooking.js';
 import { baseHalfWorldLookAxes, IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../common/basehalfWorldLook.js';
 import { BASEHALF_WORLD_AXES, BaseHalfWorldAxis, baseHalfWorldArrows } from '../common/basehalfWorldMove.js';
-import { BASEHALF_WORLD_TRAIL_LEAST_PIXELS, BASEHALF_WORLD_TRAIL_WIDTH } from '../common/basehalfWorldRunTrails.js';
 import { IBaseHalfWorldViewVendor } from './basehalfWorldViewVendor.js';
 
 /** A body as the view draws it: its triangles and edges, and its colour as red, green, and blue from 0 to 255. */
@@ -442,8 +442,6 @@ void main() {
 	#include <clipping_planes_fragment>
 	gl_FragColor = texture2D(panel, vUv);
 }`;
-/** The light of a lit pixel at its full strength: the panel's white, as the board view draws it. */
-const PANEL_WHITE: readonly [number, number, number] = [236, 242, 248];
 
 const FLAT_VERTEX_SHADER = `
 void main() {
@@ -693,7 +691,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 						const lit = ((display.shown.pages[(row >> 3) * columns + column] >> (row & 7)) & 1) === 1;
 						const at = (row * columns + column) * 4;
 						for (let channel = 0; channel < 3; channel++) {
-							data[at + channel] = lit ? Math.round(PANEL_WHITE[channel] * display.shown.strength) : 0;
+							data[at + channel] = lit ? Math.round(BASEHALF_BOARD_DISPLAY_WHITE[channel] * display.shown.strength) : 0;
 						}
 						data[at + 3] = 255;
 					}

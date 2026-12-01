@@ -7,7 +7,7 @@ import { BASEHALF_WORLD_MATERIALS, baseHalfWorldMaterial } from './basehalfWorld
 import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
-import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
+import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldHeadsOf, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, baseHalfWorldThreadsSaid, isBaseHalfWorldInchThread, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
 import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldDisplay, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair, IBaseHalfWorldPin, IBaseHalfWorldSpring, BaseHalfWorldGear } from './basehalfWorldFormat.js';
 import { baseHalfWorldGearProblem } from './basehalfWorldGears.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
@@ -830,24 +830,32 @@ class WorldReader extends BaseHalfWorldFileReader {
 					}
 					return wide;
 				};
-				// A mouth for a head by its standard is that of a clearance hole: the head sits on the part the screw passes through.
-				const forHead = (mouthNode: Node, mouth: 'sink' | 'counterbore', standard: 'ISO 10642' | 'ISO 4762'): IBaseHalfWorldHoleNamed | undefined => {
+				// A mouth for a head by its standard is that of a clearance hole: the head sits on the part the screw passes through. A metric
+				// thread's heads are named by their ISO standards, and an inch thread's by their names (D214).
+				const forHead = (mouthNode: Node, mouth: 'sink' | 'counterbore'): IBaseHalfWorldHoleNamed | undefined => {
 					const sizes = mouth === 'sink' ? '{ "radius": 4.5, "angle": 90 }' : '{ "radius": 4, "depth": 3 }';
-					if (mouthNode.value !== standard) {
-						return this.fail(`${path}.${mouth}`, mouthNode, `"${mouth}" is its sizes, ${sizes}, or the head it is for by its standard, "${standard}".`);
+					const heads = named ? baseHalfWorldHeadsOf(named.thread) : undefined;
+					const standards: readonly string[] = mouth === 'sink' ? ['ISO 10642', 'flat head'] : ['ISO 4762', 'socket head'];
+					if (!standards.includes(String(mouthNode.value))) {
+						return this.fail(`${path}.${mouth}`, mouthNode, `"${mouth}" is its sizes, ${sizes}, or the head it is for by its standard, ${heads ? `"${heads[mouth]}"` : `"${standards[0]}", or "${standards[1]}" for an inch thread`}.`);
 					}
 					if (named?.kind !== 'clearance') {
-						return this.fail(`${path}.${mouth}`, mouthNode, `"${mouth}": "${standard}" goes with "clearance", the hole a screw passes through, since the head sits on that part. A ${mouth} of another hole is given its sizes, ${sizes}.`);
+						return this.fail(`${path}.${mouth}`, mouthNode, `"${mouth}": "${mouthNode.value}" goes with "clearance", the hole a screw passes through, since the head sits on that part. A ${mouth} of another hole is given its sizes, ${sizes}.`);
 					}
-					return { ...named, head: standard };
+					if (mouthNode.value !== heads![mouth]) {
+						return this.fail(`${path}.${mouth}`, mouthNode, `"${mouthNode.value}" is the head of ${isBaseHalfWorldInchThread(named.thread) ? 'a metric screw' : 'an inch screw'}, and ${named.thread} is ${isBaseHalfWorldInchThread(named.thread) ? 'an inch thread' : 'a metric thread'}: its ${mouth} is "${heads![mouth]}".`);
+					}
+					return { ...named, head: heads![mouth] };
 				};
 				if (sinkNode) {
 					let angleNode: Node | undefined;
 					if (sinkNode.type === 'string') {
-						const head = forHead(sinkNode, 'sink', 'ISO 10642');
+						const head = forHead(sinkNode, 'sink');
 						const countersink = head && baseHalfWorldCountersink(head.thread);
 						if (head && !countersink) {
-							this.fail(`${path}.sink`, sinkNode, `ISO 10642 has countersunk screws of ${baseHalfWorldListed(BASEHALF_WORLD_COUNTERSUNK_THREADS, true)}, and none of ${head.thread}: give the sink its sizes from the drawing of the screw's head, { "radius": 2.5, "angle": 90 }.`);
+							const inch = isBaseHalfWorldInchThread(head.thread);
+							const threads = baseHalfWorldListed(BASEHALF_WORLD_COUNTERSUNK_THREADS.filter(thread => isBaseHalfWorldInchThread(thread) === inch), true);
+							this.fail(`${path}.sink`, sinkNode, `${inch ? `The flat heads of ASME B18.3 in BaseHalf's table are of ${threads}` : `ISO 10642 has countersunk screws of ${threads}`}, and none of ${head.thread}: give the sink its sizes from the drawing of the screw's head, { "radius": 2.5, "angle": ${inch ? 82 : 90} }.`);
 						}
 						if (!head || !countersink) {
 							break;
@@ -878,14 +886,14 @@ class WorldReader extends BaseHalfWorldFileReader {
 					}
 				}
 				if (boreNode && boreNode.type === 'string') {
-					const head = forHead(boreNode, 'counterbore', 'ISO 4762');
+					const head = forHead(boreNode, 'counterbore');
 					if (!head) {
 						break;
 					}
 					named = head;
 					counterbore = baseHalfWorldCounterbore(head.thread);
 					if (!(counterbore.depth < deep)) {
-						this.fail(`${path}.counterbore`, boreNode, `The counterbore for the head of an ${head.thread} screw of ISO 4762 is ${counterbore.depth} deep, and the hole ${shown(deep)}: the hole goes on below its counterbore.`);
+						this.fail(`${path}.counterbore`, boreNode, `The counterbore for the head of ${isBaseHalfWorldInchThread(head.thread) ? `a ${head.thread} socket head cap screw of ASME B18.3` : `an ${head.thread} screw of ISO 4762`} is ${shown(counterbore.depth)} deep, and the hole ${shown(deep)}: the hole goes on below its counterbore.`);
 						break;
 					}
 				} else if (boreNode) {
@@ -1026,15 +1034,16 @@ class WorldReader extends BaseHalfWorldFileReader {
 			return radius === undefined ? undefined : { radius };
 		}
 		const node = fields.get(kind)!;
-		const written = node.type === 'string' ? /^(M\d+(?:\.\d+)?)(?:x(\d+(?:\.\d+)?))?$/.exec(node.value) : null;
-		const thread = written?.[1] ?? '';
+		// A metric thread, with an insert's length after it, or an inch thread of ASME B1.1 (D214).
+		const written = node.type === 'string' ? /^(M\d+(?:\.\d+)?)(?:x(\d+(?:\.\d+)?))?$|^(#\d+-\d+|\d+\/\d+-\d+)$/.exec(node.value) : null;
+		const thread = written?.[1] ?? written?.[3] ?? '';
 		if (!written || !isBaseHalfWorldThread(thread) || (written[2] !== undefined && kind !== 'insert')) {
-			return this.fail(`${path}.${kind}`, node, `"${kind}" is a thread of the coarse pitch, ${baseHalfWorldListed(BASEHALF_WORLD_THREADS, true)}${kind === 'insert' ? ', or a thread and the length of the insert, as "M3x4"' : ''}; it is ${JSON.stringify(node.value)}.`);
+			return this.fail(`${path}.${kind}`, node, `"${kind}" is a thread, one of ${baseHalfWorldThreadsSaid()}${kind === 'insert' ? ', or a metric thread and the length of the insert, as "M3x4"' : ''}; it is ${JSON.stringify(node.value)}.`);
 		}
 		if (kind === 'clearance') {
 			const series = seriesNode?.value ?? 'medium';
 			if (!BASEHALF_WORLD_CLEARANCE_SERIES.includes(series)) {
-				return this.fail(`${path}.series`, seriesNode!, '"series" is "fine", "medium", or "coarse", the series of ISO 273, and "medium" where it is left out.');
+				return this.fail(`${path}.series`, seriesNode!, '"series" is "fine", "medium", or "coarse", the series of ISO 273, or for an inch thread the close, normal, and loose fits of ASME B18.2.8, and "medium" where it is left out.');
 			}
 			const named: IBaseHalfWorldHoleNamed = { kind, thread, series };
 			return { radius: baseHalfWorldNamedHoleRadius(named), named };
@@ -1042,7 +1051,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (kind === 'insert') {
 			const usual = baseHalfWorldInsertLength(thread);
 			if (usual === undefined) {
-				return this.fail(`${path}.insert`, node, `No heat-set insert of ${thread} is in BaseHalf's table, which has inserts of ${baseHalfWorldListed(BASEHALF_WORLD_INSERT_THREADS, true)}: give the hole the "radius" of the insert's own drawing.`);
+				return this.fail(`${path}.insert`, node, `No heat-set insert of ${isBaseHalfWorldInchThread(thread) ? `an inch thread, ${thread},` : thread} is in BaseHalf's table, which has inserts of ${baseHalfWorldListed(BASEHALF_WORLD_INSERT_THREADS, true)}: give the hole the "radius" of the insert's own drawing.`);
 			}
 			const length = written[2] === undefined ? usual : Number(written[2]);
 			if (!(length > 0)) {

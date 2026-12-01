@@ -342,7 +342,43 @@ suite('BaseHalf worlds: holes, screws, nuts, washers, and standoffs (D178)', fun
 		assert.deepStrictEqual([holes.exitCode, said.ok, said.clearance, said.tap.diameter, said.pilot.diameter, said.insert.diameter, said.insert.length, said.counterbore.diameter, said.counterbore.depth, said.sink],
 			[0, true, { fine: 2.7, medium: 2.9, coarse: 3.1, standard: 'ISO 273' }, 2.05, 2, 3.6, 4, 5.5, 2.9, undefined]);
 		assert.deepStrictEqual(await run({ fastener: 'M2.5x7 ISO 4762' }), { exitCode: 1, output: { ok: false, error: 'ISO 4762 gives a screw of M2.5 the lengths 4, 5, 6, 8, 10, 12, 16, 20, and 25 under its head, and not 7.' } });
-		assert.deepStrictEqual(await run({ hole: 'M7' }), { exitCode: 1, output: { ok: false, error: '"M7" is no thread here: the threads are "M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", and "M8", of the coarse pitch.' } });
+		assert.deepStrictEqual(await run({ hole: 'M7' }), { exitCode: 1, output: { ok: false, error: '"M7" is no thread here: the threads are the metric threads of the coarse pitch, "M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", and "M8", and the inch threads of ASME B1.1, "#2-56", "#4-40", "#6-32", "#8-32", "#10-24", "#10-32", "1/4-20", and "1/4-28".' } });
 		assert.deepStrictEqual(await run({ hole: 'M3', out: 'x.png' }), { exitCode: 1, output: { ok: false, error: '"out" does not go with "hole". Its fields are "hole".' } });
+	});
+	/**
+	 * A camera with a tripod mount tapped 1/4-20, a plate of 10 mm on it with a counterbored clearance hole of its screw, and a 1/4-20
+	 * socket head cap screw of 1/2 inch in it, its head on the counterbore's floor, 6.35 mm down; or the mount tapped another thread,
+	 * or the plate's hole cleared for a #10 screw with the screw's head on the plate (D214).
+	 */
+	const tripod = (tap: string, clearance: string) => world(`
+		{ "name": "camera", "steps": [ { "name": "body", "do": "box", "from": [-30, -20, -40], "to": [30, 20, 0] },
+			{ "name": "mount", "do": "hole", "from": [0, 0, 0], "to": [0, 0, -10], "tap": "${tap}" } ] },
+		{ "name": "plate", "steps": [ { "name": "body", "do": "box", "from": [-30, -20, 0], "to": [30, 20, 10] },
+			{ "name": "pass", "do": "hole", "from": [0, 0, 10], "to": [0, 0, 0], "through": true, "clearance": "${clearance}"${clearance === '1/4-20' ? ', "counterbore": "socket head"' : ''} } ] },
+		{ "name": "screw", "fastener": "1/4-20x1/2 socket head", "at": [0, 0, ${clearance === '1/4-20' ? 10 - 6.35 : 10}] }`);
+
+	test('a 1/4-20 screw holds in its tapped hole and passes its clearance hole, and in a thread or a clearance hole not its own it is an interference (criterion 61 of worlds, D214)', () => {
+		// The plate keeps its counterbore of 7/16 inch, 0.25 deep, over its clearance hole of the normal fit, 0.281 inch.
+		const own = tripod('1/4-20', '1/4-20');
+		assert.deepStrictEqual(builder.interferences(own), []);
+		const [camera, plate, screw] = own.objects;
+		const inch = 25.4;
+		near(60 * 40 * 10 - volumeOf(plate), Math.PI / 4 * ((7 / 16 * inch) ** 2 * 0.25 * inch + (0.281 * inch) ** 2 * (10 - 0.25 * inch)), 60 * 40 * 10 * 1e-6, 'the plate');
+		near(60 * 40 * 40 - volumeOf(camera), Math.PI / 4 * (0.201 * inch) ** 2 * 10, 60 * 40 * 40 * 1e-6, 'the camera');
+		// The screw's head of 0.375 inch and its socket of 3/16 inch, 0.120 deep, and its shank of 0.25 inch, half an inch long.
+		near(volumeOf(screw), Math.PI / 4 * ((0.375 * inch) ** 2 * 0.25 * inch + (0.25 * inch) ** 2 * 0.5 * inch) - Math.sqrt(3) / 2 * (3 / 16 * inch) ** 2 * 0.12 * inch, 1e-3 * 0.8, 'the screw');
+		// In a hole tapped M6 its thread is not the hole's: it strikes the camera; through a #10 clearance hole, narrower than it, the plate.
+		assert.deepStrictEqual(builder.interferences(tripod('M6', '1/4-20')).map(pair => [pair.a, pair.b]), [['camera', 'screw']]);
+		assert.deepStrictEqual(builder.interferences(tripod('1/4-20', '#10-24')).map(pair => [pair.a, pair.b]), [['plate', 'screw']]);
+	});
+
+	test('every inch fastener of every size builds one closed solid of its table\'s sizes (criterion 61 of worlds, D214)', () => {
+		const names = ['#2-56', '#4-40', '#6-32', '#8-32', '#10-24', '#10-32', '1/4-20', '1/4-28'].flatMap(thread => [
+			`${thread}x1/2 socket head`, ...thread === '#2-56' ? [] : [`${thread}x1/2 flat head`], `${thread} hex nut`, `${thread} washer`, `${thread}x1/2 standoff`]);
+		const built = world(names.map((name, index) => `{ "name": "f${index}", "fastener": "${name}", "at": [${index * 30}, 0, 0] }`).join(', '));
+		built.objects.forEach((object, index) => assert.ok(volumeOf(object) > 0, names[index]));
+		// A washer of 1/4 inch: its ring of 0.625 and 0.281 inch, 0.065 thick.
+		const washer = built.objects[names.indexOf('1/4-20 washer')];
+		near(volumeOf(washer), Math.PI / 4 * (0.625 ** 2 - 0.281 ** 2) * 0.065 * 25.4 ** 3, 1e-4, 'the washer');
 	});
 });

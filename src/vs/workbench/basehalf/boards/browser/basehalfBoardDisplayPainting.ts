@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { BASEHALF_BOARD_DISPLAY_WHITE } from '../../../../platform/basehalfBoards/common/basehalfBoardDisplay.js';
 import { BASEHALF_BOARD_DISPLAY_PAGE, IBaseHalfBoardShownDisplay, baseHalfBoardDisplayLit } from '../common/basehalfBoardDisplays.js';
 
 /**
@@ -16,9 +17,6 @@ import { BASEHALF_BOARD_DISPLAY_PAGE, IBaseHalfBoardShownDisplay, baseHalfBoardD
  * once for each thing it shows, and that picture is drawn where the panel
  * lies at each frame of the view.
  */
-
-/** The light of a lit pixel at its full strength: the panel's white. */
-const PANEL_WHITE: readonly [number, number, number] = [236, 242, 248];
 
 const pictures = new WeakMap<IBaseHalfBoardShownDisplay, HTMLCanvasElement>();
 
@@ -36,7 +34,7 @@ function pictureOf(document: Document, shown: IBaseHalfBoardShownDisplay): HTMLC
 				const at = (row * BASEHALF_BOARD_DISPLAY_PAGE + column) * 4;
 				const lit = baseHalfBoardDisplayLit(shown, column, row);
 				for (let channel = 0; channel < 3; channel++) {
-					image.data[at + channel] = lit ? Math.round(PANEL_WHITE[channel] * shown.strength) : 0;
+					image.data[at + channel] = lit ? Math.round(BASEHALF_BOARD_DISPLAY_WHITE[channel] * shown.strength) : 0;
 				}
 				image.data[at + 3] = 255;
 			}

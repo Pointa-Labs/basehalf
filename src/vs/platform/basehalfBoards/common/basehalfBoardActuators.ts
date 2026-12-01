@@ -36,8 +36,9 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 	bridge: ['ohms', 'amps', 'inputVolts', 'diodeVolts', 'diodeAmps'],
 	// Under physics, its holding torque, the speed at which its torque falls to none, its rotor, and its detent torque (D193).
 	stepper: ['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent', 'mass'],
-	// Under physics, its stall torque and its rotor through its gears (D193).
-	servo: ['pulse', 'angle', 'speed', 'amps', 'torque', 'inertia', 'mass'],
+	// Under physics, its stall torque and its rotor through its gears (D193); its dead band, the change of its pulse within which it
+	// does not move (D214).
+	servo: ['pulse', 'angle', 'speed', 'amps', 'torque', 'inertia', 'mass', 'deadBand'],
 	// Its heat: the time it takes to switch, its junction's most, and the heat it takes (D191); its pulsed drain current and its
 	// width (D206); its body diode's drop at a current, its drain's breakdown voltage, and the energy it takes in one avalanche
 	// (D211).
@@ -76,7 +77,7 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05, winding: 0.0005, mass: 9.5 } as const;
 export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, diodeVolts: 0.8, diodeAmps: 1 } as const;
 export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5, torque: 0.4, rpm: 1500, inertia: 54, detent: 0.022, mass: 280 } as const;
-export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25, torque: 0.1765, inertia: 3000, mass: 9 } as const;
+export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25, torque: 0.1765, inertia: 3000, mass: 9, deadBand: 10 } as const;
 /** A servo pushes with its stall torque from this far from where it is told, in degrees (docs/specs/world-physics.md, "A servo"). */
 export const BASEHALF_BOARD_SERVO_BAND = 5;
 export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05, diodeVolts: 0.7, diodeAmps: 1, drainVolts: 30 } as const;
@@ -98,11 +99,19 @@ export function baseHalfBoardPotentiometerHalves(ohms: number, wiper: number): r
 export const BASEHALF_BOARD_SERVO_PULSE_LEAST = 300;
 export const BASEHALF_BOARD_SERVO_PULSE_MOST = 3000;
 /**
- * A servo's dead band, in microseconds of its pulse: a command that differs
- * from the one it follows by less moves nothing, so that a servo held still
- * does not dither (the SG90's class gives some 10; not read).
+ * A servo's dead band in degrees of its travel (docs/specs/world-running.md,
+ * "A servo", D214): its data sheet's dead band width, `deadBand`
+ * microseconds of its pulse, the SG90's 10 unless given (Tower Pro's SG90
+ * data sheet, p. 1), as a share of the widths at the two ends of its travel.
+ * It drives its motor only while it stands farther than that from where its
+ * command sends it, as its own loop does: so a servo held still does not
+ * dither with the jitter of a chip's pulses, stops within its band of its
+ * command, and follows a slow ramp of commands at each pulse.
  */
-export const BASEHALF_BOARD_SERVO_DEAD_BAND = 4;
+export function baseHalfBoardServoBand(model: Extract<BaseHalfBoardModel, { is: 'servo' }>): number {
+	const pulse = model.pulse ?? BASEHALF_BOARD_SERVO.pulse;
+	return (model.deadBand ?? BASEHALF_BOARD_SERVO.deadBand) / (pulse[1] - pulse[0]) * (model.angle ?? BASEHALF_BOARD_SERVO.angle);
+}
 
 /** A motor turns, for a report, while it is faster than this share of its own speed. */
 const TURNING = 0.01;
@@ -389,6 +398,8 @@ interface IServo {
 	readonly part: IBaseHalfBoardCircuitPart;
 	readonly pulse: readonly [number, number];
 	readonly travel: number;
+	/** Its dead band, in degrees of its travel: it drives only while it stands farther than this from where it is told (D214). */
+	readonly band: number;
 	/** Degrees a second. */
 	readonly rate: number;
 	angle: number;
@@ -451,7 +462,7 @@ export class BaseHalfBoardActuators {
 				this.steppers.push({ part, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, microsteps: model.microsteps, high: false, last: 0, turns: 0, forward: 0, back: 0, ignored: 0, lost: 0, stepping: model.microsteps ?? 1, previous: undefined, shortest: undefined });
 			} else if (model.is === 'servo') {
 				const travel = model.angle ?? BASEHALF_BOARD_SERVO.angle;
-				this.servos.push({ part, pulse: model.pulse ?? BASEHALF_BOARD_SERVO.pulse, travel, rate: 60 / (model.speed ?? BASEHALF_BOARD_SERVO.speed), angle: travel / 2, target: undefined, turns: 0, high: false, rose: undefined, pulses: 0, width: undefined, held: 0, pushing: false, pushingSince: undefined, stalls: new Spans(STALL_JOIN), followed: 0 });
+				this.servos.push({ part, pulse: model.pulse ?? BASEHALF_BOARD_SERVO.pulse, travel, band: baseHalfBoardServoBand(model), rate: 60 / (model.speed ?? BASEHALF_BOARD_SERVO.speed), angle: travel / 2, target: undefined, turns: 0, high: false, rose: undefined, pulses: 0, width: undefined, held: 0, pushing: false, pushingSince: undefined, stalls: new Spans(STALL_JOIN), followed: 0 });
 			} else if (model.is === 'bridge') {
 				this.bridges.push(part);
 			} else if (model.is === 'potentiometer') {
@@ -577,16 +588,12 @@ export class BaseHalfBoardActuators {
 			this.followServo(servo, at);
 			servo.pulses++;
 			servo.width = Math.round(width);
-			// A command within its dead band of the one it follows, or of where it stands, moves nothing.
-			const band = BASEHALF_BOARD_SERVO_DEAD_BAND / (servo.pulse[1] - servo.pulse[0]) * servo.travel;
-			if (Math.abs(target - (servo.target ?? servo.angle)) < band) {
-				continue;
-			}
-			const resting = servo.target === undefined || servo.target === servo.angle;
+			// Every command is taken: its dead band is a band of its error, within which it does not drive (D214).
+			const resting = !this.servoDrives(servo);
 			servo.target = target;
 			// In a world its own loop pushes it there, which the world's physics follows (D193).
 			this.world?.command(servo.part.name, target, at);
-			changed = changed || (resting && target !== servo.angle);
+			changed = changed || (resting && this.servoDrives(servo));
 		}
 		return changed;
 	}
@@ -706,7 +713,12 @@ export class BaseHalfBoardActuators {
 		return changed;
 	}
 
-	/** Follows a servo to `at`: it moves toward where its last command sends it at its speed, and holds against an end it meets. Answers whether it moved or began or ended to push. */
+	/** Whether a servo drives its motor now: it stands beyond its dead band of where it is told, or pushes against an end (D214). */
+	private servoDrives(servo: IServo): boolean {
+		return servo.pushing || (servo.target !== undefined && Math.abs(servo.target - servo.angle) > servo.band + 1e-9);
+	}
+
+	/** Follows a servo to `at`: it moves toward where its last command sends it at its speed until it stands within its dead band of it, and holds against an end it meets. Answers whether it moved or began or ended to push. */
 	private followServo(servo: IServo, at: number): boolean {
 		const time = at - servo.followed;
 		if (!(time > 0)) {
@@ -720,7 +732,9 @@ export class BaseHalfBoardActuators {
 		// Its command was the same from `from` to `at`, as a motor's circuit is.
 		const from = servo.followed;
 		servo.followed = at;
-		const wanted = servo.target === undefined ? 0 : servo.target - servo.angle;
+		// It drives until it stands within its dead band of where it is told, on the side it comes from (D214).
+		const off = servo.target === undefined ? 0 : servo.target - servo.angle;
+		const wanted = Math.abs(off) > servo.band + 1e-9 ? off - Math.sign(off) * servo.band : 0;
 		const push = (pushing: boolean, since: number) => {
 			const was = servo.pushing;
 			servo.pushing = pushing;
@@ -736,7 +750,7 @@ export class BaseHalfBoardActuators {
 		}
 		const by = Math.sign(wanted) * Math.min(Math.abs(wanted), servo.rate * time);
 		const moved = by;
-		servo.angle = Math.abs(moved - wanted) < 1e-9 ? servo.target! : servo.angle + moved;
+		servo.angle = Math.abs(moved - wanted) < 1e-9 ? servo.target! - Math.sign(off) * servo.band : servo.angle + moved;
 		servo.turns += moved / 360;
 		servo.held = 0;
 		const held = Math.abs(moved) < Math.abs(by) * (1 - 1e-9);
@@ -767,7 +781,7 @@ export class BaseHalfBoardActuators {
 			values.set(output, reads);
 		}
 		for (const servo of this.servos) {
-			values.set(servo.part.name, servo.pushing || (servo.target !== undefined && servo.target !== servo.angle) ? 1 : 0);
+			values.set(servo.part.name, this.servoDrives(servo) ? 1 : 0);
 		}
 		// A thermistor's resistance, which follows its body's temperature.
 		this.heat?.variables(values);
@@ -813,14 +827,10 @@ export class BaseHalfBoardActuators {
 		}
 		const servo = this.servos.find(each => each.part.name === part);
 		if (servo) {
-			const moving = servo.pushing || (servo.target !== undefined && servo.target !== servo.angle);
+			const moving = this.servoDrives(servo);
 			servo.turns = motion.turns;
+			// It stands where the physics has it: within its dead band of where it is told it does not drive (D214).
 			servo.angle = servo.travel / 2 + motion.turns * 360;
-			// Where it stands within its dead band of where it is told, at rest, it has come there.
-			const band = BASEHALF_BOARD_SERVO_DEAD_BAND / (servo.pulse[1] - servo.pulse[0]) * servo.travel;
-			if (servo.target !== undefined && Math.abs(servo.target - servo.angle) < band && Math.abs(motion.speed) * 360 < servo.rate * 0.01) {
-				servo.angle = servo.target;
-			}
 			if (motion.held && !servo.pushing) {
 				servo.pushingSince = motion.since ?? at;
 			} else if (!motion.held) {
@@ -828,8 +838,7 @@ export class BaseHalfBoardActuators {
 			}
 			servo.pushing = motion.held;
 			servo.stalls.set(motion.held, motion.held ? motion.since ?? at : at);
-			const now = servo.pushing || (servo.target !== undefined && servo.target !== servo.angle);
-			return now !== moving;
+			return this.servoDrives(servo) !== moving;
 		}
 		return false;
 	}

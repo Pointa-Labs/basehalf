@@ -317,7 +317,8 @@ export abstract class BaseHalfWorldFileReader {
 	protected refuseUnknownSet(owner: Node): void {
 		for (const name of this.set?.keys() ?? []) {
 			if (!this.parameters.has(name)) {
-				this.fail(`set.${name}`, owner, `The file has no parameter named "${name}"${this.parameters.size > 0 ? `; it has ${[...this.parameters.keys()].map(each => `"${each}"`).join(', ')}` : ''}.`);
+				// The words lead to `shared`, by which a size another file keeps is reached (D214).
+				this.fail(`set.${name}`, owner, `The file has no parameter named "${name}"${this.parameters.size > 0 ? `; it has ${[...this.parameters.keys()].map(each => `"${each}"`).join(', ')}` : ''}. "set" reaches a parameter of the file, or one it takes from a file it names in "shared".`);
 			}
 		}
 	}

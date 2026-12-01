@@ -10,7 +10,7 @@ import { BASEHALF_WORLD_PHYSICS_STEP, BASEHALF_WORLD_PHYSICS_SUBSTEPS, BaseHalfW
 import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BASEHALF_WORLD_HAND_STALL, BASEHALF_WORLD_PUSH_BUTTON_MOST, IBaseHalfWorldHandAction, baseHalfWorldHandJoints, baseHalfWorldHandMost, baseHalfWorldHandPath, baseHalfWorldHandTypical } from '../../basehalfWorlds/common/basehalfWorldHand.js';
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
-import { BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_SERVO_BAND, BASEHALF_BOARD_STEPPER, IBaseHalfBoardActuatorMotion, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
+import { BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_SERVO_BAND, BASEHALF_BOARD_STEPPER, IBaseHalfBoardActuatorMotion, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoBand, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
@@ -283,6 +283,8 @@ export interface IBaseHalfWorldRunner {
 	readonly trails: readonly string[];
 	/** A trail's path so far, by its name. */
 	trail(name: string): IBaseHalfWorldRunTrailNow | undefined;
+	/** A trail's polylines so far in the world's millimetres, by its name: one made on an object where that object stands now (D214). */
+	trailPlaced(name: string): readonly (readonly BaseHalfWorldVec3[])[] | undefined;
 	/** What a trail's path grew by from its `from`th point kept for good on, by its name (D189). */
 	trailGrown(name: string, from: number, most: number): IBaseHalfWorldRunTrailGrown | undefined;
 	report(): IBaseHalfWorldRunReport;
@@ -400,6 +402,8 @@ interface ISense {
 	felt?: BaseHalfWorldVec3;
 	rate?: BaseHalfWorldVec3;
 	turn?: readonly number[];
+	/** Of a switch's sense, whether its button is closed at rest, `"normally": "closed"`, so that a touch opens it (D214). */
+	readonly closedAtRest?: boolean;
 	/** Of a sensor chip on a bus, the quantity it sets, which its part reads at its own rate, and how many axes it has (D207); and what it gave first and last. */
 	readonly chip?: BaseHalfBoardChipQuantity;
 	readonly chipAxes?: number;
@@ -689,6 +693,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		senses.push({
 			sense, board: index, name, output, every: sense.every ?? model?.every, delay: sense.delay ?? model?.delay, noise: sense.noise ?? model?.noise, far,
 			...chipQuantity ? { chip: chipQuantity, chipAxes: chip!.map!.senses.get(chipQuantity)!.outputs.length } : {},
+			...part.model.is === 'button' && part.model.normally === 'closed' ? { closedAtRest: true } : {},
 			last: undefined, contacts: undefined, closed: [], times: 0, start: undefined, least: Infinity, most: -Infinity, edges: 0, lost: 0, queue: [], random: sequence(0x5EED + place * 7919), velocity: undefined
 		});
 	});
@@ -847,7 +852,9 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			return { holds: reading as boolean, sensed: { is: 'closed', closed: reading as boolean } };
 		}
 		if (sense.is === 'touch') {
-			const closed = (reading as number) >= (sense.force ?? TOUCH_FORCE);
+			// A touch presses the switch's lever as a finger does: a contact open at rest closes, and one closed at rest opens (D214).
+			const pressed = (reading as number) >= (sense.force ?? TOUCH_FORCE);
+			const closed = pressed !== (entry.closedAtRest === true);
 			return { holds: closed, sensed: { is: 'closed', closed } };
 		}
 		if (sense.is === 'cycles') {
@@ -1566,6 +1573,18 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	}
 	sample();
 
+	/** A servo's dead band, in radians of its shaft, from its part's figures (D214). */
+	const servoBands = new Map<IActuator, number>();
+	const servoBandOf = (actuator: IActuator): number => {
+		let band = servoBands.get(actuator);
+		if (band === undefined) {
+			const model = given[actuator.board].circuit.parts.find(part => part.name === actuator.part)?.model;
+			band = model?.is === 'servo' ? baseHalfBoardServoBand(model) * Math.PI / 180 : 0;
+			servoBands.set(actuator, band);
+		}
+		return band;
+	};
+
 	/** An actuator's torque and motor for the next step of the physics, from what its board did in the millisecond before (docs/specs/world-physics.md, "Actuators"). */
 	const drive = (actuator: IActuator) => {
 		const runner = boards[actuator.board].runner;
@@ -1611,7 +1630,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			physics.motor(actuator.index, { position: held, speed, stiffness, damping: 2 * Math.sqrt(stiffness * physics.shaftInertia(actuator.index)), most: torque });
 			return 0;
 		}
-		// A servo's own loop: its stall torque toward where it is told from 5 degrees off, less by its speed over its speed at no load.
+		// A servo's own loop: no push within its dead band of where it is told (D214), and beyond it a push in proportion to how far beyond,
+		// its stall torque from 5 degrees beyond, less by its speed over its speed at no load; its motor brakes it by its speed throughout.
 		const told = runner.told(actuator.part);
 		if (told === undefined) {
 			physics.motor(actuator.index, undefined);
@@ -1620,7 +1640,9 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		const shaft = physics.shaft(actuator.index);
 		const target = (told - actuator.travel / 2) * Math.PI / 180;
 		const band = BASEHALF_BOARD_SERVO_BAND * Math.PI / 180;
-		const push = Math.max(-actuator.servoTorque, Math.min(actuator.servoTorque, actuator.servoTorque * (target - shaft.angle) / band));
+		const off = target - shaft.angle;
+		const beyond = Math.sign(off) * Math.max(0, Math.abs(off) - servoBandOf(actuator));
+		const push = Math.max(-actuator.servoTorque, Math.min(actuator.servoTorque, actuator.servoTorque * beyond / band));
 		const damping = actuator.servoTorque / actuator.noLoadSpeed;
 		physics.motor(actuator.index, { position: 0, speed: push / damping, stiffness: 0, damping, most: 2 * actuator.servoTorque });
 		return 0;
@@ -1668,7 +1690,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		} else if (actuator.is === 'servo') {
 			const told = runner.told(actuator.part);
 			const off = told === undefined ? 0 : (told - actuator.travel / 2) * Math.PI / 180 - shaft.angle;
-			driven = told !== undefined && Math.abs(off) > BASEHALF_BOARD_SERVO_BAND * Math.PI / 180 / 2;
+			// Driven where it stands beyond its dead band by half the angle over which its push grows to its stall torque (D214).
+			driven = told !== undefined && Math.abs(off) > servoBandOf(actuator) + BASEHALF_BOARD_SERVO_BAND * Math.PI / 180 / 2;
 			pushWay = Math.sign(off);
 		} else if (runner.holds(actuator.part)) {
 			// A stepper whose told place runs more than two full steps from its rotor falls to the next place its magnets hold, four full steps away.
@@ -1934,6 +1957,14 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		};
 	};
 
+	/** A trail's path so far, with the stretch being made as it stands, by its name. */
+	const trailNow = (name: string): IBaseHalfWorldRunTrailNow | undefined => {
+		const entry = trails.find(each => each.name === name);
+		const making = entry?.trail.while.is === 'condition' ? entry.path.open
+			: !!entry && entry.path.open && !entry.held && (entry.lastWay === undefined || entry.pendingWay <= 2 * entry.lastWay + WAY_NEAR);
+		return entry && entry.path.now(making);
+	};
+
 	let disposed = false;
 	return {
 		boards,
@@ -2012,7 +2043,12 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 					endGrip(pressing.joint);
 				}
 				const closes = senses.find(entry => (entry.sense.is === 'closed' || entry.sense.is === 'touch') && partText(entry.sense.part) === pressing.part);
-				return !!closes && closes.closed.some(([from, to]) => from <= time + 1e-9 && (to === undefined || to >= press.at - 1e-9));
+				if (!closes) {
+					return false;
+				}
+				const during = closes.closed.filter(([from, to]) => from <= time + 1e-9 && (to === undefined || to >= press.at - 1e-9));
+				// A switch closed at rest changed where its contact opened while the finger held its key (D214).
+				return closes.closedAtRest ? !during.some(([from, to]) => from <= press.at + 1e-9 && (to === undefined || to >= time - 1e-9)) : during.length > 0;
 			}
 			const found = targetOf(target);
 			return found && !latching.has(`${given[found.board].object}.${found.part}`) ? boards[found.board].runner.release(found.part) : false;
@@ -2073,11 +2109,16 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		},
 		trails: trails.map(entry => entry.name),
 		trailGrown: (name, from, most) => trails.find(each => each.name === name)?.path.grown(from, most),
-		trail: name => {
-			const entry = trails.find(each => each.name === name);
-			const making = entry?.trail.while.is === 'condition' ? entry.path.open
-				: !!entry && entry.path.open && !entry.held && (entry.lastWay === undefined || entry.pendingWay <= 2 * entry.lastWay + WAY_NEAR);
-			return entry && entry.path.now(making);
+		trail: trailNow,
+		trailPlaced: name => {
+			const polylines = trailNow(name)?.polylines;
+			const on = trails.find(each => each.name === name)?.trail.on;
+			if (!polylines || !on) {
+				return polylines;
+			}
+			// A trail made on an object is in that object's own coordinates, which its turn now takes into the world's.
+			const turn = physics.turnOfObject(on.object);
+			return polylines.map(polyline => polyline.map(point => [0, 1, 2].map(row => turn[row * 4] * point[0] + turn[row * 4 + 1] * point[1] + turn[row * 4 + 2] * point[2] + turn[row * 4 + 3]) as unknown as BaseHalfWorldVec3));
 		},
 		report: () => reportedRun ??= report(),
 		dispose: () => {
@@ -2113,8 +2154,11 @@ export interface IBaseHalfWorldRunRequest {
  */
 export interface IBaseHalfWorldRunMoments {
 	readonly at: readonly number[];
-	/** `shown` gives what a display of a board shows then, by its board's object and its part, as `pcb.U5` (D207). */
-	take(at: number, moving: readonly string[], poses: Float64Array, values: ReadonlyMap<string, number>, shown: (part: string) => IBaseHalfBoardDisplayNow | undefined): void;
+	/**
+	 * `shown` gives what a display of a board shows then, by its board's object and its part, as `pcb.U5` (D207); `placed`
+	 * each trail's polylines as far as it was made, by its name, in the world's millimetres (D214).
+	 */
+	take(at: number, moving: readonly string[], poses: Float64Array, values: ReadonlyMap<string, number>, shown: (part: string) => IBaseHalfBoardDisplayNow | undefined, placed: (trail: string) => readonly (readonly BaseHalfWorldVec3[])[] | undefined): void;
 }
 
 export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHalfWorldRunBoard[], makeChip: BaseHalfBoardChipMaker, physics: IBaseHalfWorldRunPhysics, request: IBaseHalfWorldRunRequest, options: IBaseHalfWorldRunOptions = {}, moments?: IBaseHalfWorldRunMoments): IBaseHalfWorldRunReport {
@@ -2147,7 +2191,7 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 		for (const moment of changes) {
 			runner.advance(moment.at);
 			if (moment.take) {
-				moments!.take(moment.at, runner.moving, runner.poses(), runner.values(), shownOf);
+				moments!.take(moment.at, runner.moving, runner.poses(), runner.values(), shownOf, name => runner.trailPlaced(name));
 			} else if (moment.hand !== undefined) {
 				if (moment.ends) {
 					runner.endHand(moment.hand);
@@ -2184,7 +2228,7 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 		}
 		for (const at of moments?.at ?? []) {
 			if (at === request.for) {
-				moments!.take(at, runner.moving, runner.poses(), runner.values(), shownOf);
+				moments!.take(at, runner.moving, runner.poses(), runner.values(), shownOf, name => runner.trailPlaced(name));
 			}
 		}
 		const { boards: boardReports, findings, notes, notModelled, ...report } = runner.report();

@@ -13308,3 +13308,107 @@ which holds its new words.
   and the times of a particular host;
 - a world's physics too slow for the machine, which only its boards' runs are held against;
 - the RP2040's second core, its sleep and dormant states, and its other blocks not run, each said.
+
+## D214 — A picture of a running world shows what the run made, and the skill says what the first benchmark's agents had to find out (NEW, 2026-12-01)
+
+**Decision.**
+- **A picture of a run draws what the run made by its moment**, over the bodies, as the world view draws it: each trail
+  as far as it was made, a thread 0.4 mm wide (or 2 points of the picture where that is wider) in its colour, lit as a body
+  is and hidden where a body stands before it; and each display of `displays` on its face, its pixels as the panel had
+  them, unlit by the picture's light, dark until the firmware lights it. Neither changes what the picture frames.
+  `picture` of a world file, which does not run, draws neither.
+- **The first benchmark's [doc] items are said in the skill**, where an agent looks for them: the contacts of
+  `usbcmidmount` by name; `on` acting in a run alone; a board object's `mass`, `density`, and `material`; a joint of a
+  shared file being a size; `set` reaching the sizes of shared files; a sense's `closed` as the contact's state whatever
+  the switch's `normally`; `every` in whole milliseconds; a custom pad's round hole with its copper, and where a slot or a
+  hole without copper comes from; a shared world file's joints; `watch` as a board's; `w` or `h` alone in every family of
+  pads on four sides; `from` for each register and quantity; and `bias` as a number or one for each axis.
+- **Where the behaviour was the fault, it is fixed.** A `set` of a size that the world does not have now names the file
+  that has it and says to share that file; a `touch` presses a switch as a finger does, so one closed at rest opens; and a
+  servo's dead band is a band of its error, its data sheet's 10 µs unless given (`deadBand`), in place of a band between
+  two commands.
+- **The two ways round are said**: a part of several things is a part for each at one place, the others with
+  `"place": false`; and a net's one width is the width that reaches its finest pin, with its current carried by a pour of
+  the net.
+- **Holes and fasteners of the unified inch threads** of ASME B1.1, `#2-56`, `#4-40`, `#6-32`, `#8-32`, `#10-24`, and
+  `1/4-20` (UNC), and `#10-32` and `1/4-28` (UNF): clearance holes of ASME B18.2.8, tap drills of a thread of 75%,
+  counterbores and sinks for the heads of ASME B18.3, and socket head and flat head cap screws, hex nuts of ASME B18.6.3,
+  plain washers of ASME B18.22.1, and standoffs, named with their lengths in inches.
+- The skill is published at its version 23, which is raised once when D209 to D214 are merged.
+
+[World running, "The command for agents"](specs/world-running.md#the-command-for-agents), ["A servo"](specs/world-running.md#a-servo),
+and ["Senses"](specs/world-running.md#senses) are the specification, with criteria 59 to 62; [worlds, "Inch
+threads"](specs/worlds.md#inch-threads), ["Fasteners"](specs/worlds.md#fasteners), and ["Sizes that files
+share"](specs/worlds.md#sizes-that-files-share), with criteria 61 to 63; [boards](specs/boards.md),
+[running a board](specs/board-running.md), [world physics, "A servo"](specs/world-physics.md#a-servo), and [the agent
+skill](specs/agent-skill.md).
+
+**Why.** The owner, on the engine, "一个有真实物理效果、有真实电路效果、能交互的3D世界引擎", and on 2026-12-01,
+"我们现在在干嘛？我们现在在做这个通用的引擎，还是说钻进了一个牛角尖？". The rest of this decision and its reasons are
+the author's:
+- Seven agents, each given one sentence and the skill alone, built running twins. This round is where they had to find
+  out for themselves, or could not see what they made: the plotter drew its ink to a picture of its own from the report's
+  `path`, since a picture of the run drew no trail, and no picture showed the clock's display as a person sees it.
+- A picture is how an agent sees a run. What the run made at a moment belongs in the picture of that moment, drawn as
+  the view draws it, so the agent and the person see one thing.
+- An item that the words leave out is said in the words, at the place an agent reads for that thing, and not in a list of
+  its own. Where the engine did what no real thing does, the engine is fixed instead: a switch closed at rest opens when a
+  lever presses it, and a servo's loop stops within its band of where it is told, not at a command it filtered.
+- A way round that the engine does not offer yet is said with the thing it is missing, so an agent does not search for a
+  field that is not there.
+- A camera's tripod screw is 1/4-20. The inch threads in common use beside the metric ones are given from their standards'
+  tables as the metric ones are, and the names say which kind of thread a fastener has.
+
+**Found.**
+- Item 1: `usbcmidmount` puts its shell's tabs at pads 1 to 4 and its contacts at pads 5 to 16 in the order of the USB
+  Type-C receptacle seen from the top: GND, VBUS, SBU2, CC1, D-, D+, D-, D+, SBU1, CC2, VBUS, GND.
+- Item 2: `check`, `vary`, `picture`, and `export` place an object by its own `at`, `rotate`, and `turn`; its `on` acts
+  only in a run.
+- Item 3: a board object with a `mass` was already weighed in a check; only the words were missing. A test now holds it.
+- Item 4: the words of a `set` that the world's file does not have said nothing of `shared`. Fixed: they name the file
+  that has the name, a board's or a shared file's, and say to share it from the file that is run or checked.
+- Item 5: a `closed` condition was already the contact's state, whatever `normally`; a `touch` closed the contact when
+  pressed whatever `normally`, so a switch closed at rest stayed closed under its lever. Fixed: a touch presses the switch.
+- Item 6: `every` is refused unless it is whole milliseconds, as the physics steps a millisecond at a time.
+- Item 7: a pad written in the file has a round hole with copper around it, and slots and holes without copper come from
+  a footprint file or the board's `holes`; a shared file's parameters, a joint's among them, are sizes in the file that
+  shares it; `watch` is a field of a board's run, refused in a world's.
+- Item 8: `w` or `h` alone sets both in every family of pads on four sides, `qfn`, `mlp`, and `quad` with `tqfp` and
+  `lqfp`; `from` is given for each register and each quantity; `bias` is a number or one for each axis, as `noise` is.
+- Item 9: the servo was not held by a dead band of its error. A command less than 4 µs from the one it followed was
+  dropped, and a command taken was followed to its angle exactly. So a servo stopped short of a stick that came to rest by
+  the commands it dropped, up to 0.72 degrees on the pan-tilt's 1000 to 2000 µs, and a slow stick moved it in jumps:
+  nothing until 4 µs had gathered, then a jump there. A real servo's loop does nothing within its dead band of its error
+  and drives beyond it at each pulse; the SG90's data sheet gives its dead band width as 10 µs.
+
+**Measured**, on 2026-12-01 in Node 24 on one machine, with an arm of 60 mm of 20 g about z on a servo of the pan-tilt's
+1000 to 2000 µs (a band of 1.8 degrees):
+- before D214: a step to 36 degrees stood at 36.09; a ramp of 16 degrees a second moved in jumps of 1.1 to 1.5 degrees
+  every 60 ms, each settling back 0.15 to 0.28 degrees (moves from 0.161 to 0.203 s, 0.225 to 0.267 s, 0.283 to 0.325 s,
+  and so on);
+- after: the step stands at 35.85, and a step down from there to 27 at 25.80, both within the band; the ramp is one move
+  from 0.221 s to the end, some 2 degrees behind its command at 16 degrees a second; a command that jitters by 2 µs moves
+  nothing; an arm of 60 g about y stands its band and its droop, 2.30 degrees, from where it is told, where it stood
+  0.50 before;
+- a board's servo alone stops at its band's edge, 0.969828 degrees short of 0 over the widths unless given;
+- the plotter of criterion 59 in a picture from above: its ink a square of 20 mm along the report's `path`, which runs
+  from (10, 10) to (30.003, 10.033), (30, 29.984), (10.003, 30), and back; the tilt's display of criterion 60 drawn on
+  its case with the panel's own pixels of the same moment.
+
+**Tests.** `basehalfWorldPictureMade.test.ts` (how a picture draws a trail and a panel), `basehalfWorldRunPictures.test.ts`
+(the plotter, criterion 59), `basehalfWorldSensorChipRunning.test.ts` (the display, criterion 60),
+`basehalfWorldSwitchesAndServos.test.ts` (a touch on a switch closed at rest, criterion 61, and the servo's dead band,
+criterion 62), `basehalfSharedSizes.test.ts` (the words of a `set`), `basehalfWorldBoards.test.ts` (a board's mass),
+`basehalfWorldFasteners.test.ts`, unit and with the engine (the inch holes and fasteners, and a 1/4-20 screw that holds in
+its tapped hole and passes its clearance hole), and the skill's test of the new words with fragments its readers read.
+`basehalfWorldDisplayPlace.test.ts` moved with its module to the platform. Rewritten where D214 changed what they expect:
+the servo of a board alone, which stops at its band's edge, and the servo of a world, which stands within its band; the
+metric fasteners' words, which now name the inch threads too; the words of a `set` in the tests of shared sizes, the
+night light, and the board's power; and the skill's words of a display's picture.
+
+**Not done here:**
+- a net of two widths, and a part of pads on the surface that is several things, each said with its way round;
+- heat-set inserts of the inch threads, and the flat head of `#2`, which the table read here did not give;
+- the inch tables held against the standards' own documents: they are from public reproductions of them;
+- the gain of a servo's loop beyond its band, which no data sheet of a hobby servo gives;
+- a display on a face that is no plane, drawn neither in the view nor in a picture.

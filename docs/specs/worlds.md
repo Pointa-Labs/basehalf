@@ -18,7 +18,10 @@ of a world that runs, 2026-11-30; a run of the world played in the view, and
 the lights of a world, 2026-11-30; an object drawn by the temperature of a
 board's body, and trails drawn as they grow, 2026-11-30; an export that
 makes its folder, and trails made on an object, 2026-11-30; spur gears and
-racks by their standard, 2026-11-30)
+racks by their standard, 2026-11-30; D214, 2026-12-01: holes and fasteners
+of the unified inch threads, the mass of a board object, `on` as a run's
+alone, a shared file's joints as sizes, and words of a `set` that lead to
+`shared`)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
@@ -29,7 +32,8 @@ Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-bui
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30),
 [D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
-[D198](../decisions.md#d198--a-gear-is-an-object-by-its-standard-and-a-body-that-touches-by-its-teeth-and-a-pair-through-its-teeth-in-contact-is-measured-and-not-yet-kept-new-2026-11-30)
+[D198](../decisions.md#d198--a-gear-is-an-object-by-its-standard-and-a-body-that-touches-by-its-teeth-and-a-pair-through-its-teeth-in-contact-is-measured-and-not-yet-kept-new-2026-11-30),
+[D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -385,6 +389,56 @@ held against its document ([unresolved](#unresolved)).
   theoretical cone, and the head of every screw of the standard lies inside
   it.
 
+#### Inch threads
+
+A thread may also be of the unified inch series of ASME B1.1 (D214), as a
+camera's tripod screw is 1/4-20: `#2-56`, `#4-40`, `#6-32`, `#8-32`,
+`#10-24`, and `1/4-20` of the coarse series (UNC), and `#10-32` and
+`1/4-28` of the fine series (UNF), the two of it in common use. A thread is
+written as its size and its threads an inch, a numbered size with `#`.
+
+```json
+{ "name": "tripod", "do": "hole", "from": [0, 0, 6], "to": [0, 0, -4], "tap": "1/4-20" }
+```
+
+- `clearance`, `tap`, and `pilot` take an inch thread as they take a metric
+  one. `clearance` is of ASME B18.2.8, its `series` `fine`, `medium`, and
+  `coarse` that standard's close, normal, and loose fits. `tap` is the
+  usual tap drill of a thread of 75% of its depth, a number or letter drill,
+  `#7` (0.201 in) for 1/4-20. `pilot` is 0.8 of the diameter, as for a
+  metric thread. No heat-set insert of an inch thread is in the table:
+  `insert` of one is an error that says so.
+- With `clearance`, `"counterbore": "socket head"` is the bore for the head
+  of a socket head cap screw of ASME B18.3, and `"sink": "flat head"` the
+  cone of 82 degrees for the head of its flat countersunk head cap screw,
+  from `#4`. A metric thread's heads are named by their ISO standards and an
+  inch thread's by these words: `"counterbore": "ISO 4762"` with an inch
+  thread, or `"socket head"` with a metric one, is an error that says which
+  goes with the thread.
+- The report gives the sizes as for a metric thread, in millimetres:
+  `"hole": { "tap": "1/4-20", "diameter": 5.1054 }`.
+
+The figures, in inches as the standards give them; the engine holds them in
+millimetres, at 25.4 to the inch. They are from public reproductions of the
+standards' tables, read on 2026-12-01, each to be held against its document
+([unresolved](#unresolved)).
+
+| Thread | #2-56 | #4-40 | #6-32 | #8-32 | #10-24 | #10-32 | 1/4-20 | 1/4-28 | From |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Diameter | 0.086 | 0.112 | 0.138 | 0.164 | 0.190 | 0.190 | 0.250 | 0.250 | ASME B1.1, the basic major diameter, 0.060 + 0.013 N for size N |
+| Threads an inch | 56 | 40 | 32 | 32 | 24 | 32 | 20 | 28 | ASME B1.1, UNC and UNF |
+| `clearance`, `fine` | 0.094 | 0.120 | 0.154 | 0.180 | 0.206 | 0.206 | 0.266 | 0.266 | ASME B18.2.8, close fit |
+| `clearance`, `medium` | 0.102 | 0.128 | 0.170 | 0.196 | 0.221 | 0.221 | 0.281 | 0.281 | ASME B18.2.8, normal fit |
+| `clearance`, `coarse` | 0.116 | 0.144 | 0.185 | 0.213 | 0.238 | 0.238 | 0.297 | 0.297 | ASME B18.2.8, loose fit |
+| `tap` | 0.0700 (#50) | 0.0890 (#43) | 0.1065 (#36) | 0.1360 (#29) | 0.1495 (#25) | 0.1590 (#21) | 0.2010 (#7) | 0.2130 (#3) | the usual tap drill of a thread of 75% of its depth, the diameter less 0.975 over the threads an inch, to the nearest drill |
+| `"counterbore": "socket head"`, its diameter | 3/16 | 7/32 | 9/32 | 5/16 | 3/8 | 3/8 | 7/16 | 7/16 | the counterbores of ASME B18.3's socket head cap screws, as Machinery's Handbook gives them |
+| `"counterbore": "socket head"`, its depth | 0.086 | 0.112 | 0.138 | 0.164 | 0.190 | 0.190 | 0.250 | 0.250 | the head's height, `H` max of ASME B18.3, as the same table gives it |
+| `"sink": "flat head"`, its diameter at the face | | 0.255 | 0.307 | 0.359 | 0.411 | 0.411 | 0.531 | 0.531 | the head's theoretical sharp diameter, `A` max of ASME B18.3, at 82 degrees |
+
+- The counterbore of an inch screw is as deep as its head is high, so the
+  head of the tallest screw the standard allows is flush with the face, and
+  every other one below it; a metric counterbore leaves 0.4 mm more.
+
 ### Steps that change the body
 
 | `do` | Fields | Faces |
@@ -723,6 +777,14 @@ has them stand.
     beyond it.
 - A body that does not change between two poses is not built again: a
   pose costs what its placements and its checks cost.
+- An object is placed by its own `rotate`, `at`, and `turn` alone, in
+  `check`, `vary`, `picture`, `export`, and the view's sliders: its `on`
+  ([world physics](world-physics.md#joints)), which fixes it to the body of
+  another object in a run, places nothing here. A part that rides on a part
+  that moves names the joints of that part in its own placement, as the
+  part does, where `vary` is to move it too (D214 says it in the skill,
+  where the first benchmark's pan-tilt found it out by writing every
+  placement through the joints above it).
 - The card shows the world as the file has it, and so does the view until
   a joint is moved in it ([joints in the view](#joints-in-the-view)).
   Changing the parameter's number in the panel writes it, as every change
@@ -889,6 +951,21 @@ files is changed in two and forgotten in the third.
   left out: its card says how many sizes it holds, and it opens to the
   panel of numbers, where they are changed; a part may take the sizes
   of the board file it is made for.
+- A parameter is taken with its value alone: a joint of a shared file, a
+  parameter with a `range`, is a size of the file that shares it, with no
+  range, and no joint there. A world whose parts move by a joint writes the
+  joint in its own `parameters` (D214 says it in the skill, where the first
+  benchmark's keypad looked for it).
+- `set` of `check`, `picture`, `export`, and `run` reaches a parameter of
+  the file or of a file it shares, as their own number. A name that neither
+  has is refused in words that list the file's parameters and say that
+  `set` reaches those of the files it names in `shared`; where a file the
+  world uses has the name (a board it holds, a world file an object is
+  taken from, or a file one of those shares), the words name that file and
+  say to share it from the file that is run or checked (D214). Before D214
+  the words said only that the file had no such parameter, and the first
+  benchmark's clock, whose board shared a size its world did not, read
+  nothing in them that led to `shared`.
 - A file that is shared may share files itself, and their parameters come
   with it. A file that would share itself, through however many files, is
   refused with the files in the order they lead back.
@@ -978,6 +1055,14 @@ against what is around it.
   parts on it are drawn dark in the command's pictures, on the card, and
   in the world view, so that they are told from the board; a section
   draws the whole object in its one colour.
+- It weighs as any object does ([what a world weighs](#what-a-world-weighs)):
+  its `mass` in grams, the board and its parts together, or its volume at
+  its `density` or its `material`'s. A board object that gives none is
+  among `unweighed` in a check, and weighs as water in a run, which a note
+  says; one that gives its `mass` is weighed, at the centre of its body's
+  volume. The first benchmark's clock gave its board `mass` from the
+  error of a run's file, since the skill named only `at`, `rotate`, `turn`,
+  and `color` for a board object; D214 says it in the skill.
 - The place a footprint takes is pads and all, and a part's own body is
   often smaller or lies elsewhere: a header's pads are wider than its
   plastic, and a connector reaches over the board's edge. A part without a
@@ -1119,14 +1204,33 @@ screw that goes into a hole is in the world and is checked with it.
   - `"M3 ISO 7089"`: a plain washer;
   - `"M3x10 standoff"`: a hex standoff 10 long with a thread inside it from
     end to end, for a screw at each end.
+
+  And of an inch thread (D214), here of 1/4-20, each length in inches as a
+  whole number, a fraction, or both, `1`, `3/8`, `1-1/4`:
+  - `"1/4-20x1/2 socket head"`: a socket head cap screw of ASME B18.3, 1/2
+    long under its head;
+  - `"1/4-20x1/2 flat head"`: its flat countersunk head cap screw, 1/2 long
+    with its head, of 82 degrees, from `#4`;
+  - `"1/4-20 hex nut"`: a hex machine screw nut of ASME B18.6.3;
+  - `"1/4-20 washer"`: a plain washer of ASME B18.22.1, type A, of its
+    preferred sizes, the one whose hole takes the screw;
+  - `"1/4-20x1/2 standoff"`: a hex standoff, its across flats the nut's.
+
+  A metric thread takes the metric names and an inch thread the inch ones:
+  `"M3x10 socket head"` and `"1/4-20x1/2 ISO 4762"` are errors that say
+  which names go with the thread.
 - The thread is one of those of [holes by what goes in
   them](#holes-by-what-goes-in-them) that the standard has: ISO 10642 has M3
   and above. A screw's length is one that its standard gives that thread,
   from the lengths 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45,
   50, 55, 60, 65, 70, and 80 (the table below); a standoff is from 1 to 100
-  long, as no standard fixes its length. A name that is none of these is an
-  error of the file at `fastener`, in words that say what is written: the
-  lengths of that thread, the threads of that standard, or the five forms.
+  long, as no standard fixes its length. An inch screw's length is one of
+  1/8, 3/16, 1/4, 5/16, 3/8, 7/16, 1/2, 5/8, 3/4, 7/8, 1, 1-1/4, 1-1/2,
+  1-3/4, 2, 2-1/4, 2-1/2, 2-3/4, and 3 between the two its table gives its
+  size, and an inch standoff is from 1/8 to 4 long. A name that is none of
+  these is an error of the file at `fastener`, in words that say what is
+  written: the lengths of that thread, the threads of that standard, or the
+  forms.
 - Its body is built from the standard's sizes in its own directions, its
   axis along `z`, and then turned and moved by `rotate`, `at`, and `turn` as
   any object's. `z = 0` is the face of the part it stands on or in, and the
@@ -1135,8 +1239,9 @@ screw that goes into a hole is in the world and is checked with it.
     the head's diameter from `z = 0` up to the head's height, with a hexagon
     socket in its top, and its shank goes down to `−l`;
   - a countersunk screw lies in the face: the top of its head is at
-    `z = 0`, the head a cone of 90 degrees below it down to the shank, and
-    the shank goes to `−l`, since its length is with its head;
+    `z = 0`, the head a cone of 90 degrees (82 for an inch flat head) below
+    it down to the shank, and the shank goes to `−l`, since its length is
+    with its head;
   - a nut, a washer, and a standoff lie below `z = 0`, which is their face
     towards the head of the screw. So a screw put in from above, a washer
     under its head, and a nut under the part have the same direction, with
@@ -1233,6 +1338,36 @@ document, [unresolved](#unresolved)):
 A screw's lengths are those of the series above between the two of its
 thread, both with them. The thread inside a nut and a standoff is the
 tap drill of [holes by what goes in them](#holes-by-what-goes-in-them).
+
+The sizes of the inch fasteners (D214), in inches as the standards give
+them, from public reproductions of their tables read on 2026-12-01 (the
+socket head cap screws and flat heads of ASME B18.3-2003, the hex machine
+screw nuts of ASME B18.6.3, the plain washers of ASME B18.22.1, type A),
+each to be held against its document ([unresolved](#unresolved)). A size
+holds for both its threads: `#10-24` and `#10-32`, `1/4-20` and `1/4-28`.
+
+| Size | #2 | #4 | #6 | #8 | #10 | 1/4 | From |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Socket head: head diameter | 0.140 | 0.183 | 0.226 | 0.270 | 0.312 | 0.375 | ASME B18.3, `A` max |
+| Socket head: head height | 0.086 | 0.112 | 0.138 | 0.164 | 0.190 | 0.250 | ASME B18.3, `H` max |
+| Socket head: socket across | 5/64 | 3/32 | 7/64 | 9/64 | 5/32 | 3/16 | ASME B18.3, `J` |
+| Socket head: socket depth | 0.038 | 0.051 | 0.064 | 0.077 | 0.090 | 0.120 | ASME B18.3, `T` min |
+| Socket head: lengths | 1/8 to 1 | 1/8 to 1-1/2 | 1/8 to 2 | 1/8 to 2-1/2 | 1/8 to 3 | 1/4 to 3 | the lengths the usual catalogs stock of each size |
+| Flat head: head diameter | | 0.255 | 0.307 | 0.359 | 0.411 | 0.531 | ASME B18.3, `A` max, theoretical sharp, at 82 degrees |
+| Flat head: head height | | 0.083 | 0.097 | 0.112 | 0.127 | 0.161 | ASME B18.3, `H` reference |
+| Flat head: socket across | | 1/16 | 5/64 | 3/32 | 1/8 | 5/32 | ASME B18.3, `J` |
+| Flat head: socket depth | | 0.055 | 0.066 | 0.076 | 0.087 | 0.111 | ASME B18.3, `T` min |
+| Flat head: lengths | | 3/16 to 1 | 1/4 to 1-1/4 | 1/4 to 1-1/2 | 3/8 to 2 | 1/2 to 2-1/2 | the lengths the usual catalogs stock of each size |
+| Hex nut: across flats | 0.188 | 0.250 | 0.312 | 0.344 | 0.375 | 0.438 | ASME B18.6.3, `F` max |
+| Hex nut: height | 0.066 | 0.098 | 0.114 | 0.130 | 0.130 | 0.193 | ASME B18.6.3, `H` max |
+| Washer: hole | 0.094 | 0.125 | 0.156 | 0.188 | 0.219 | 0.281 | ASME B18.22.1, type A: the preferred size whose hole takes the screw (the 1/4's of its narrow series) |
+| Washer: outside | 0.250 | 0.312 | 0.375 | 0.438 | 0.500 | 0.625 | the same |
+| Washer: thickness | 0.020 | 0.032 | 0.049 | 0.049 | 0.049 | 0.065 | the same, its basic thickness |
+| Standoff: across flats | 0.188 | 0.250 | 0.312 | 0.344 | 0.375 | 0.438 | no standard: the nut's, as for a metric standoff |
+
+- The flat head of ASME B18.3 has a size `#2` too, which the table read here
+  did not give; `"flat head"` of `#2-56` is an error that says it begins at
+  `#4`.
 
 ## Gears
 
@@ -1496,7 +1631,9 @@ in:
   where its `z = 0` is. `standard` says, for a standoff, that no standard
   fixes its sizes and whose they are. A name that is not read is answered
   with its error, in the words of the reader of a world file, and exits
-  with 1.
+  with 1. An inch fastener (D214), as `{"fastener": "1/4-20x1/2 socket
+  head"}`, is answered so too, every size in millimetres, with its
+  `threadsPerInch`, and its `lengths` in inches as its name writes them.
 - `basehalf --world '{"hole": "M2.5"}'` says the holes of a thread
   ([holes by what goes in them](#holes-by-what-goes-in-them)): its
   `diameter` and `pitch` with the `standard` they are from, and in
@@ -1504,7 +1641,9 @@ in:
   `length`, and the `counterbore` and the `sink` for the heads of that
   thread that the standards have, each with the `standard` it is from; a
   figure that is a maker's says so there. A thread the table does not have
-  is answered with its error and exits with 1.
+  is answered with its error and exits with 1. An inch thread (D214),
+  `{"hole": "1/4-20"}`, is answered in millimetres too, with its
+  `threadsPerInch` and its tap drill's name, as `"#7"`.
 
 The command reads the world file and writes only the file named by `out`,
 and it does not need a window of BaseHalf to be open. It refuses an `out`
@@ -2422,6 +2561,24 @@ a lit lamp's are.
     and writes the file (D190); one that cannot be written all the same,
     and one that writes nothing, answer `"ok": false` with `"written": null`
     and the `error`, and exit with 1, for a world that is `ok`.
+61. (D214) A hole by an inch thread takes out a cylinder of the diameter of
+    its table, 25.4 mm to the inch, its counterbore and sink their own; a
+    1/4-20 socket head cap screw holds in a hole tapped 1/4-20, sharing
+    only its thread, and passes the 1/4-20 clearance hole of the plate it
+    holds, so the world is `ok`; the same screw in a hole tapped M6, whose
+    thread is not its own, and through a #10 clearance hole, narrower than
+    it, is an interference. Each inch fastener builds one closed solid of
+    its table's sizes, and a name of a metric thread with an inch kind, an
+    inch thread with a metric standard, a length the table does not give,
+    and an insert of an inch thread are errors in words that say what there
+    is.
+62. (D214) A `set` of a name the file does not have, whose name a board the
+    world holds takes from a file it shares, is refused in words that name
+    that file and `shared`; with the file shared from the world, the same
+    `set` gives the size its number in the world and in the board.
+63. (D214) A board object with a `mass` is weighed in a check, the world's
+    `mass` holding its grams at the centre of its body, and it is not
+    `unweighed`; without one it is.
 
 ## Verification
 
@@ -2646,6 +2803,13 @@ a lit lamp's are.
 - A test of the command in a fixture folder (D190): an export and a
   picture into a folder that is not there, and into a place that cannot be
   written: criterion 60.
+- D214: unit tests of the names and the tables of inch threads and
+  fasteners (`basehalfWorldFasteners.test.ts` of `common`), and tests with
+  the engine's module of their holes, their bodies, and a 1/4-20 screw in
+  its tapped hole and through its clearance hole and in holes not its own
+  (`basehalfWorldFasteners.test.ts` of `node`): criterion 61; a test of the
+  command whose board shares a size its world does not (criterion 62); and a
+  test of a board object's mass in a check (criterion 63).
 
 ## Unresolved
 
@@ -2666,6 +2830,16 @@ None that blocks the first part. The parts named under
   maker's table of thread-forming screws for plastics; and the holes and
   lengths of inserts, and the across flats of standoffs, against the
   tables of makers of them.
+- The figures of inch threads and fasteners (D214) were read from public
+  reproductions of the standards' tables, not from the standards: each is
+  to be held against its document, the diameters and threads against
+  ASME B1.1, the clearance holes against ASME B18.2.8, the tap drills
+  against a table of tap drills for a thread of 75%, the counterbores
+  against ASME B18.3's own table, the screws against ASME B18.3, the nuts
+  against ASME B18.6.3, and the washers against ASME B18.22.1. The lengths
+  of each size are those the usual catalogs stock, which ASME B18.3 does
+  not fix by size; the flat head of `#2`, which the standard has, is not
+  in the table.
 - A hole of a board by what goes in it, as `"clearance": "M2.5"` for a
   board's mounting hole, belongs to the board file and is not in it.
 - Other fasteners (a button head, a pan head, a fine pitch, a thin nut, a

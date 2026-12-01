@@ -7,7 +7,7 @@ import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BASEHALF_BOARD_CHIP_PINS } from '../../basehalfBoards/common/basehalfBoardCircuit.js';
-import { IBaseHalfBoardDisplayNow, drawBaseHalfBoardDisplayPicture } from '../../basehalfBoards/common/basehalfBoardDisplay.js';
+import { BASEHALF_BOARD_DISPLAY_COLUMNS, IBaseHalfBoardDisplayNow, baseHalfBoardDisplayPixelColors, drawBaseHalfBoardDisplayPicture } from '../../basehalfBoards/common/basehalfBoardDisplay.js';
 import { readBaseHalfBoardEeprom, readBaseHalfBoardFirmwareFile } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfBoardNamedFiles } from '../../basehalfBoards/common/basehalfBoardPartFiles.js';
 import { IBaseHalfBoardGiven, baseHalfBoardReadsGiven, baseHalfBoardWorkedOutSense, readBaseHalfBoardAmbient, readBaseHalfBoardGivenOf } from '../../basehalfBoards/common/basehalfBoardGiven.js';
@@ -19,15 +19,17 @@ import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../baseha
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { baseHalfBoardSecondStream, readBaseHalfBoardSerialSends } from '../../basehalfBoards/node/basehalfBoardSerialFiles.js';
 import { baseHalfWorldUsedPath } from '../common/basehalfWorldFiles.js';
-import { isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
-import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE } from '../common/basehalfWorldMeshFiles.js';
+import { baseHalfWorldDisplayPlace } from '../common/basehalfWorldDisplayPlace.js';
+import { baseHalfWorldFaceNameMatches } from '../common/basehalfWorldFaceNames.js';
+import { BaseHalfWorldVec3, IBaseHalfWorldDisplay, IBaseHalfWorldTrail, baseHalfWorldTrailName, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
+import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE, baseHalfWorldColor } from '../common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, IBaseHalfWorldPictureBody, baseHalfWorldMovedMesh, drawBaseHalfWorldPicture } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { baseHalfWorldSetNumbers } from '../common/basehalfWorldExpressions.js';
 import { readBaseHalfWorldHand } from '../common/basehalfWorldHand.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
-import { buildBaseHalfWorldMeshes } from './basehalfWorldGather.js';
+import { baseHalfWorldSetErrorsLed, buildBaseHalfWorldMeshes } from './basehalfWorldGather.js';
 import { BaseHalfWorldPhysicsMissingError, loadBaseHalfWorldPhysics } from './basehalfWorldPhysicsLoader.js';
 
 /**
@@ -51,6 +53,14 @@ export const BASEHALF_WORLD_RUN_PICTURES_MOST = 50;
 const PICTURE_FIELDS = ['at', 'out', 'view', 'size', 'objects', 'hide', 'part'];
 
 class Refused extends Error { }
+
+/** A moment of a run that a picture is of: where the objects that move stand, what each display shows, and each trail as far as it was made (D195, D214). */
+interface IRunMoment {
+	readonly moving: readonly string[];
+	readonly poses: Float64Array;
+	readonly shown: ReadonlyMap<string, IBaseHalfBoardDisplayNow | undefined>;
+	readonly trails: readonly { readonly trail: IBaseHalfWorldTrail; readonly polylines: readonly (readonly BaseHalfWorldVec3[])[] }[];
+}
 
 /** A picture of the world at a moment of the run (D195). */
 interface IRunPicture {
@@ -226,7 +236,8 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	const shared = await gatherBaseHalfWorldShared(text, worldFile, readText);
 	const reading = readBaseHalfWorld(text, { set, shared });
 	if (!reading.world) {
-		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
+		// A `set` of a name a file the world uses has is led to `shared` (D214).
+		return { exitCode: 1, output: { ok: false, errors: await baseHalfWorldSetErrorsLed(reading.errors ?? [], text, worldFile, readText) } };
 	}
 	const world = reading.world;
 	const sharedSet = baseHalfWorldSharedSet(set, world.sharedParameters);
@@ -379,7 +390,7 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	}
 	const sent = read.sends.map(send => ({ ...send, board: send.board!, ...send.pin !== undefined ? { pin: send.pin.slice(send.pin.indexOf('.') + 1) } : {} }));
 	// The bodies of the run are the world's solids where they stand at the start, built as `check` builds them (D193).
-	const { meshes, shared: sharing, bodies } = await buildBaseHalfWorldMeshes(world, worldFile, readText, set, pictures.length > 0);
+	const { meshes, shared: sharing, bodies, faced } = await buildBaseHalfWorldMeshes(world, worldFile, readText, set, pictures.length > 0);
 	// A picture of a display is of an SSD1306 of a board of the world (D207).
 	for (const [index, picture] of pictures.entries()) {
 		if (picture.part === undefined) {
@@ -409,16 +420,37 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		}
 		return meant;
 	});
-	// Where the objects that move stand at each moment of a picture, taken as the run goes (D195).
-	const taken = new Map<number, { readonly moving: readonly string[]; readonly poses: Float64Array; readonly shown: ReadonlyMap<string, IBaseHalfBoardDisplayNow | undefined> }>();
+	// Where the objects that move stand at each moment of a picture, taken as the run goes (D195), with what each display shows
+	// then and each trail as far as it was made (D214).
+	const taken = new Map<number, IRunMoment>();
 	const moments = [...new Set(pictures.map(picture => picture.at))].sort((a, b) => a - b);
+	const shownParts = (at: number) => [...new Set([
+		...pictures.filter(picture => picture.at === at && picture.part !== undefined).map(picture => picture.part!),
+		...pictures.some(picture => picture.at === at && picture.part === undefined) ? (world.displays ?? []).map(display => `${display.part.object}.${display.part.part}`) : []
+	])];
 	const physics = await loadBaseHalfWorldPhysics();
 	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes, shared: sharing }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for, ...one.in !== undefined ? { in: one.in } : {}, ...one.most !== undefined ? { most: one.most } : {} })), serial: sent },
 		{ ambient, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, machine: () => performance.now(), ...hand.hand.length > 0 ? { hand: hand.hand } : {}, ...given.length > 0 ? { given } : {} },
-		moments.length > 0 ? { at: moments, take: (at, moving, poses, _values, shown) => taken.set(at, { moving, poses, shown: new Map(pictures.filter(picture => picture.at === at && picture.part !== undefined).map(picture => [picture.part!, shown(picture.part!)])) }) } : undefined);
+		moments.length > 0 ? {
+			at: moments, take: (at, moving, poses, _values, shown, placed) => taken.set(at, {
+				moving, poses, shown: new Map(shownParts(at).map(part => [part, shown(part)])),
+				trails: pictures.some(picture => picture.at === at && picture.part === undefined) ? (world.trails ?? []).map(trail => ({ trail, polylines: placed(baseHalfWorldTrailName(trail)) ?? [] })) : []
+			})
+		} : undefined);
 	if (pictures.length === 0) {
 		return { exitCode: report.ok ? 0 : 1, output: report };
 	}
+	// Where each display's panel lies on its face as the world is drawn from its file, worked out once for its rows, as the view does (D214).
+	const panelPlaces = new Map<string, readonly [BaseHalfWorldVec3, BaseHalfWorldVec3, BaseHalfWorldVec3] | undefined>();
+	const panelPlace = (display: IBaseHalfWorldDisplay, rows: number) => {
+		const key = `${display.object}\n${display.face}\n${rows}`;
+		if (!panelPlaces.has(key)) {
+			const shown = faced?.get(display.object);
+			const faces = shown ? shown.faces.flatMap((name, face) => baseHalfWorldFaceNameMatches(display.face, name) ? [face] : []) : [];
+			panelPlaces.set(key, shown && faces.length > 0 ? baseHalfWorldDisplayPlace(shown.mesh, faces, { columns: BASEHALF_BOARD_DISPLAY_COLUMNS, rows }, display) : undefined);
+		}
+		return panelPlaces.get(key);
+	};
 	// Each picture of the world as the run had it at its moment: what moves where it stood then, the rest where it stands.
 	const written: string[] = [];
 	for (const [index, picture] of pictures.entries()) {
@@ -440,7 +472,26 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 			const place = at.moving.indexOf(name);
 			return place < 0 ? own : own.map(body => ({ mesh: baseHalfWorldMovedMesh(body.mesh, at.poses, place * 12), color: body.color }));
 		});
-		const image = drawBaseHalfWorldPicture(placed, { width: picture.size[0], height: picture.size[1], view: picture.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE, legend: true });
+		// What the run made by then, as the world view draws it (D214): each trail, unless the object it is made on is not drawn, and each
+		// display whose object is drawn, on its face where the object stands then.
+		const trails = at.trails.filter(each => !each.trail.on || drawn[index].includes(each.trail.on.object)).map(each => ({
+			polylines: each.polylines,
+			color: baseHalfWorldColor(each.trail.color ?? world.objects.find(object => object.name === each.trail.object)?.color)
+		}));
+		const panels = (world.displays ?? []).flatMap(display => {
+			const shown = at.shown.get(`${display.part.object}.${display.part.part}`);
+			const corners = drawn[index].includes(display.object) && shown ? panelPlace(display, shown.rows) : undefined;
+			if (!shown || !corners) {
+				return [];
+			}
+			const place = at.moving.indexOf(display.object);
+			const moved = place < 0 ? corners : corners.map(corner => [0, 1, 2].map(row => {
+				const m = place * 12 + row * 4;
+				return at.poses[m] * corner[0] + at.poses[m + 1] * corner[1] + at.poses[m + 2] * corner[2] + at.poses[m + 3];
+			}) as unknown as BaseHalfWorldVec3) as unknown as typeof corners;
+			return [{ corners: moved, columns: BASEHALF_BOARD_DISPLAY_COLUMNS, rows: shown.rows, pixels: baseHalfBoardDisplayPixelColors(shown) }];
+		});
+		const image = drawBaseHalfWorldPicture(placed, { width: picture.size[0], height: picture.size[1], view: picture.view, background: BASEHALF_WORLD_PICTURE_BACKGROUND, edgeColor: BASEHALF_WORLD_PICTURE_EDGE, legend: true, trails, panels });
 		try {
 			// The folder of the file is made where it is not there, as the picture's of a world is.
 			await fs.mkdir(dirname(path(picture.out)), { recursive: true });

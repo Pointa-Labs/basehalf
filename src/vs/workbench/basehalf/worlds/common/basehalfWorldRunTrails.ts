@@ -20,11 +20,6 @@ import { BASEHALF_WORLD_TRAIL_KEPT_MOST } from '../../../../platform/basehalfWor
 /** The points of the stretch being made that a trail has room for: the runner keeps a stretch in pieces of 4,096 points, and no more of it stands. */
 const STANDING_MOST = 4096;
 
-/** The tube a trail is drawn as is this wide, in millimetres: the bore of the common nozzle. */
-export const BASEHALF_WORLD_TRAIL_WIDTH = 0.4;
-/** A trail is drawn never thinner than this, in pixels of the view, so that a long trail seen whole stays a line. */
-export const BASEHALF_WORLD_TRAIL_LEAST_PIXELS = 2;
-
 export class BaseHalfWorldDrawnTrail {
 
 	/** Four numbers a point: x, y, z, and 1 where it begins a polyline; with room for the points kept, the stretch being made, and the point after the last. */

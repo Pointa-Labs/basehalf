@@ -391,6 +391,32 @@ export function baseHalfBoardDisplayPixels(shown: IBaseHalfBoardDisplayNow): num
 	return pixels;
 }
 
+/**
+ * The light of a lit pixel at its full strength, as the board view, the
+ * schematic, the world view, and a picture of a run draw a panel (D207,
+ * D214): the panel's white. A panel's own picture draws its pixels white.
+ */
+export const BASEHALF_BOARD_DISPLAY_WHITE: readonly [number, number, number] = [236, 242, 248];
+
+/**
+ * The colour of each pixel of a panel as the world view and a picture of a
+ * run draw it (D214): red, green, and blue, row by row from its top, a lit
+ * pixel the panel's white at the strength of its contrast and a dark one
+ * black.
+ */
+export function baseHalfBoardDisplayPixelColors(shown: IBaseHalfBoardDisplayNow): Uint8Array {
+	const colors = new Uint8Array(BASEHALF_BOARD_DISPLAY_COLUMNS * shown.rows * 3);
+	const lit = BASEHALF_BOARD_DISPLAY_WHITE.map(channel => Math.round(channel * shown.strength));
+	for (let row = 0; row < shown.rows; row++) {
+		for (let column = 0; column < BASEHALF_BOARD_DISPLAY_COLUMNS; column++) {
+			if ((shown.pages[(row >> 3) * BASEHALF_BOARD_DISPLAY_COLUMNS + column] >> (row & 7)) & 1) {
+				colors.set(lit, (row * BASEHALF_BOARD_DISPLAY_COLUMNS + column) * 3);
+			}
+		}
+	}
+	return colors;
+}
+
 /** The side of a pixel of a display's picture, in pixels of the picture (D207). */
 export const BASEHALF_BOARD_DISPLAY_PICTURE_PIXEL = 4;
 

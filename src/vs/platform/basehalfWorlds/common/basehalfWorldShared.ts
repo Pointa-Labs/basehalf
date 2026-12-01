@@ -71,6 +71,20 @@ export function baseHalfWorldSharedNames(text: string): string[] {
 }
 
 /**
+ * The names of the parameters a text of a world file or a board file has of
+ * its own, as it writes them: what is no object gives none here, as the
+ * reader of the file says what is wrong with it.
+ */
+export function baseHalfWorldParameterNames(text: string): string[] {
+	const root = parseTree(text, [], { allowTrailingComma: true, allowEmptyContent: false }) as Node | undefined;
+	if (root?.type !== 'object') {
+		return [];
+	}
+	const parameters = root.children?.find(property => property.children?.[0]?.value === 'parameters')?.children?.[1];
+	return parameters?.type === 'object' ? (parameters.children ?? []).map(property => String(property.children?.[0]?.value)) : [];
+}
+
+/**
  * Reads every file a file shares sizes with, and the files those share.
  * Each file is read once, so files that share each other in a circle end
  * the reading; the reader of the file refuses the circle in words. `also`

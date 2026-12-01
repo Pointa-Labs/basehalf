@@ -124,6 +124,8 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 			assume('amps', model.amps, `${amps(BASEHALF_BOARD_SERVO.amps)} drawn while it moves: a typical micro servo's`, worked);
 			assume('torque', model.torque, `${BASEHALF_BOARD_SERVO.torque} N m of stall torque: a typical micro servo's`, world);
 			assume('inertia', model.inertia, `${BASEHALF_BOARD_SERVO.inertia} g cm^2 of its rotor through its gears: a typical micro servo's`, world);
+			// The change of its pulse within which it does not drive (D214).
+			assume('deadBand', model.deadBand, `${BASEHALF_BOARD_SERVO.deadBand} microseconds of its pulse, within which it does not move: a typical micro servo's, the SG90's`);
 			break;
 		case 'motor':
 			assume('volts', model.volts, `${BASEHALF_BOARD_MOTOR.volts} V rated: a typical small DC gear motor's`, worked);

@@ -97,7 +97,7 @@ suite('BaseHalf worlds: sizes that files share (D161)', () => {
 			'case/base.world.json': `{ "world": 1, "shared": ["sizes.world.json"], "parameters": { "h": "d / 2" }, ${box} }`
 		};
 		assert.deepStrictEqual([...(await read(files, 'case/base.world.json', new Map([['w', 80]]))).reading.world!.parameters], [['w', 80], ['d', 40], ['h', 20]]);
-		assert.deepStrictEqual((await read(files, 'case/base.world.json', new Map([['x', 80]]))).errors?.map(error => error[2]), ['The file has no parameter named "x"; it has "w", "d", "h".']);
+		assert.deepStrictEqual((await read(files, 'case/base.world.json', new Map([['x', 80]]))).errors?.map(error => error[2]), ['The file has no parameter named "x"; it has "w", "d", "h". "set" reaches a parameter of the file, or one it takes from a file it names in "shared".']);
 	});
 
 	test('the files a text names, and the paths that are followed', async () => {

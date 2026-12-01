@@ -3,8 +3,8 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfWorldVec2, BaseHalfWorldVec3 } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
-import { IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
+import { BaseHalfWorldVec2, BaseHalfWorldVec3 } from './basehalfWorldFormat.js';
+import { IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 
 /**
  * Where a display's panel lies on a face of an object while a world runs

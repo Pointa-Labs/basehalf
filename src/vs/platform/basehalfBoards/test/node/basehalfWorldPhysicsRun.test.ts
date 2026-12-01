@@ -191,8 +191,11 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 		const pulses = playedChip(['PB1'], 100, (cycle, io) => io.set('PB1', cycle % 20000 < 1800 ? 'high' : 'low'));
 		const report = runBaseHalfWorld(arm, [{ object: 'pcb', circuit: board, firmware }], pulses, { engine, meshes: new Map([['frame', boxMesh([-300, -300, -20], [300, 300, -10])], ['horn', boxMesh([0, -5, 0], [100, 5, 4])]]) }, { for: 0.5, presses: [] });
 		const target = (1800 - 544) / 1856 * 180 - 90;
-		// Within its dead band of 4 µs of the 1856 of its travel, 0.39 degrees.
-		assert.ok(Math.abs(report.joints['arm'].end - target) <= 0.4, `${report.joints['arm'].end} where it is told ${target}`);
+		// Within its dead band of 10 µs of the 1856 of its travel, 0.97 degrees, on the side it came from: its push ends at the band's
+		// edge, and its motor brakes the little the arm coasts on (D214).
+		const band = 10 / 1856 * 180;
+		const end = report.joints['arm'].end;
+		assert.ok(end >= target - band && end <= target, `${end} where it is told ${target}, its band ${band}`);
 		// At 600 degrees a second unloaded it comes there in some 53 ms after its first pulse ends.
 		const move = (report.joints['arm'].moves as readonly { from: number; to: number }[])[0];
 		assert.ok(move.to - move.from < 0.1, JSON.stringify(move));

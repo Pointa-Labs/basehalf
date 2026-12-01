@@ -35,7 +35,10 @@ SSOP held to the pitch of their outlines, a footprint whose pads of two pins
 meet refused, and the board's `rise` and `copper`, by which a run holds the
 copper of each net to its current; and D194: the schematic, a projection
 of its own that BaseHalf draws from the parts and nets, in
-[the schematic](schematic.md))
+[the schematic](schematic.md); and D214: the contacts of the USB-C
+receptacle by name, the families of four sides whose `w` sets their `h`,
+the holes a pad written in the file has, and two ways round, a part of
+several things and a net's one width)
 Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-basehalfs-engine-routes-checks-and-writes-for-a-factory-new-2026-11-29),
 [D166](../decisions.md#d166--a-footprint-may-be-a-kicad-footprint-file-and-a-board-goes-out-as-a-kicad-board-with-its-rules-new-2026-11-29),
 [D167](../decisions.md#d167--a-board-has-copper-areas-poured-after-routing-from-the-routed-copper-new-2026-11-29),
@@ -46,7 +49,8 @@ Decision: [D162](../decisions.md#d162--a-board-is-a-file-of-parts-and-nets-that-
 [D177](../decisions.md#d177--a-pour-may-carry-its-net-in-place-of-traces-each-pad-joined-to-it-by-its-hole-its-copper-or-a-via-beside-the-pad-new-2026-11-29),
 [D188](../decisions.md#d188--the-router-is-held-to-the-boards-rules-it-is-asked-the-boards-own-distances-draws-each-net-at-its-width-and-what-breaks-a-rule-is-drawn-again-or-is-a-finding-of-its-own-new-2026-11-30),
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
-[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30)
+[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30),
+[D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01)
 Related: [worlds](worlds.md), [the schematic](schematic.md), [agent skill](agent-skill.md),
 [the selection agents can see](selection-for-agents.md),
 [dependency policy](../dependency-policy.md),
@@ -271,6 +275,20 @@ cathode ([a light's mark](#a-lights-mark)).
   test at, a place left empty. The part has its pads and its copper as every
   part has, it gets no paste, and neither `parts.csv` nor `positions.csv`
   has a line for it. `place` is `true` where it is left out.
+- **A part of several things** (D214, its way round said in the skill). A
+  part has one model, so a part that is several things at once is written
+  as a part for each at one place: a thumb joystick of two potentiometers
+  and a switch, or an encoder with a push switch, is a part whose model is
+  the first, with the `value`, `part`, `height`, and `body` of what is
+  bought and the pads of its own pins, and a part for each other thing at
+  the same `at` and `rotate`, with `"place": false` and the pads of its own
+  pins, so that the lists of an export hold the part bought once. Each such
+  part takes the box of its own pads as its place, which the check of parts
+  holds against the others': it fits a part whose things have their pins
+  apart, as these two have. Its pads get no paste, which pins in holes do
+  not need; a part of pads on the surface and several models has no way
+  round yet, and is written as one part of the model the run needs most.
+  The first benchmark's pan-tilt and keypad found this way themselves.
 - A part stands as its footprint, turned by `rotate` about the footprint's
   origin, and moved to `at`. A part on the bottom is first mirrored from
   left to right, as a part looks that is seen through the board from the
@@ -289,7 +307,14 @@ cathode ([a light's mark](#a-lights-mark)).
   the shorter side, which makes a circle of a square and a rounded slot of
   a rectangle. `drill` is the diameter of a round hole through its middle,
   smaller than the pad. A pad with a hole has copper on both sides of the
-  board; a pad without one on the side of its part. `pin` is a whole
+  board; a pad without one on the side of its part. A pad written in the
+  file has only a round hole and always copper around it: a slot, and a
+  hole that carries no copper (a switch's peg, a connector's locating
+  post), come from a footprint file, whose oval drills and holes without
+  copper are read ([footprints from KiCad
+  files](#footprints-from-kicad-files)), or a hole without copper is one of
+  the board's `holes`, at the part's place (D214 says it in the skill,
+  where the first benchmark's keypad met it). `pin` is a whole
   number, or letters and digits in quotes; several pads may have one
   number and are then one pin. Beside `pads` such a footprint may say
   `"overEdge": true`: its part is made to hang over the board's edge.
@@ -430,6 +455,19 @@ of TQFP and LQFP and the numbers of headers and of `son` with D175.)
     library's numbers.
   - A footprint file numbers its pads itself
     ([footprints from KiCad files](#footprints-from-kicad-files)).
+  - The USB-C receptacle `usbcmidmount` (D214, said in the skill, where the
+    first benchmark's waterer had to guess it): pads 1 to 4 are the four
+    tabs of its shell, 1 and 2 at the back, 3 and 4 at the front, and pads
+    5 to 16 its contacts in one row at its back, from left to right seen
+    from the top with its mouth toward `-y`: GND (A1, B12), VBUS (A4, B9),
+    SBU2 (B8), CC1 (A5), D− (B7), D+ (A6), D− (A7), D+ (B6), SBU1 (A8),
+    CC2 (B5), VBUS (A9, B4), and GND (A12, B1), the order of the USB Type-C
+    specification's receptacle seen so, and of the 16-contact receptacles
+    whose land pattern it is. So a sink names `"VBUS": [6, 15]`, `"CC1": 8`,
+    `"CC2": 14`, `"GND": [5, 16]` with the shell's tabs where its maker
+    grounds them, and the two D+ and the two D− are each joined on the
+    board, as the plug's turn needs. A part bought is held against its own
+    drawing, as every footprint is.
 
   The numbers of a header of two rows, and those of `msop` and `son`, are
   given by the places of the pads after the library made them (D162, D175).
@@ -587,7 +625,11 @@ diode, of the two pads).
   rows are `w + pl - 0.4` apart. In `tqfp` and `lqfp` the inner ends of the
   left and the right row are `w - 0.2` apart, and those of the upper and
   the lower row `h - 0.2`; `w` or `h` alone sets both. (Measured at the
-  version taken.)
+  version taken.) So it is in every family of pads on four sides, `qfn`,
+  `mlp`, and `quad` with them: `qfn24_w4mm` is 4 by 4 mm, and a name that
+  gives both where they are equal is refused, the one piece changing
+  nothing beside the other (measured 2026-12-01; D214 says it in the skill,
+  where the first benchmark's balancer found it by the refusal).
 - **What BaseHalf's sizes are, as pieces:** `soic8`, `soic14`, and `soic16`
   are read as `_w6.95mm_pl1.55mm_pw0.6mm`; `ms012` as `_w3.85mm_pl1.55mm`;
   `ms013` as `_pl1.9mm`; `tssop8`, `tssop14`, `tssop16`, and `tssop20` as
@@ -1184,6 +1226,17 @@ failed. (Decided 2026-11-30, D188.)
     and no move of a part gives it more room there. Give the net a width of
     0.45 mm or less, and check again." Before D195 it was told to move the
     parts there apart, where the limit was a fine-pitch chip's own pads.
+  - **One width a net, and its way round** (D214, said in the skill). The
+    router draws a net at one width, so a power net cannot be wide where
+    its current runs and narrow where it meets a fine-pitch pin. The way
+    round: give the net the width that reaches its finest pin, which the
+    finding names, and carry its current in copper poured for it, a pour of
+    the net with an `outline` over the way from where the current comes in
+    to what draws most, poured before the ground's pour of that side
+    ([pours](#pours)); a run holds such a net to its current on the board's
+    copper, the pour with it ([running a board](board-running.md)). The
+    first benchmark's sorter gave its 5 V net 0.6 mm in place of 0.8 for
+    its TQFP and USB-C pads. A net of two widths stays to come.
   The check's own finding of `connected` of the net stays: the check does
   not know why copper is missing, and says which pins are apart. A net
   that is connected all the same, by the copper of a pour, has no finding

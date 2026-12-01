@@ -366,7 +366,10 @@ names it in its model, as it names a footprint file:
   not data ([a display](#a-display)).
   The `from` of a part of registers says where each of its top fields is
   from, and each register, each field, and each of its quantities says its
-  own place with `from` in it ([a part of registers](#a-part-of-registers)).
+  own place with `from` in it ([a part of registers](#a-part-of-registers)):
+  `"0x6B": { "name": "PWR_MGMT_1", "holds": "0x40", "from": "RM p. 41, Register 107" }`,
+  and a quantity's `"from": "PS p. 13"` beside its `scale` (D214 says it in
+  the skill, where the first benchmark's balancer found it by the refusal).
 - **What BaseHalf checks of it**, each wrong thing an error of the board at
   the model's `file`, which says the part file's own place and line:
   - its format: its fields, its version, and text where text is written;
@@ -980,8 +983,11 @@ them and its data sheet says (D207).
     for each axis, `{ "x": …, "y": …, "z": … }`: the deviation of a reading
     is that times the root of its `bandwidth`, or of half its `rate` where it
     gives none;
-  - `bias`: what it reads at no quantity, in its unit, 0 unless given; a
-    data sheet's spread of offsets is no part's own bias;
+  - `bias`: what it reads at no quantity, in its unit, 0 unless given, or
+    one for each axis as `noise` is, `{ "x": …, "y": …, "z": … }`, and never
+    a list (D214 says it in the skill, where the first benchmark's balancer
+    met the refusal of a list); a data sheet's spread of offsets is no
+    part's own bias;
   - `on`: whether it measures, by the fields of its power: 1 unless given.
 
   A setting is worked out at each reading from what the registers hold

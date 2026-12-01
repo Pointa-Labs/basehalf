@@ -166,7 +166,7 @@ suite('BaseHalf boards: the night light of a trial, run with its currents (D170)
 		assert.deepStrictEqual((await run({ run: 'cells.board.json', for: 0.01, set: { ldr: '2 * 100000' } })).report.lights.D1.times, (await run({ run: 'cells.board.json', for: 0.01, set: { ldr: 200000 } })).report.lights.D1.times);
 		assert.deepStrictEqual((await run({ run: 'cells.board.json', for: 0.01, set: { ldr: '5000 * cos(0)' } })).report.lights.D1.times, (await run({ run: 'cells.board.json', for: 0.01, set: { ldr: 5000 } })).report.lights.D1.times);
 		const unknown = await run({ run: 'cells.board.json', set: { light: 1 } });
-		assert.deepStrictEqual([unknown.exitCode, unknown.report.errors], [1, [{ path: 'set.light', line: 1, message: 'The file has no parameter named "light"; it has "cells", "ldr".' }]]);
+		assert.deepStrictEqual([unknown.exitCode, unknown.report.errors], [1, [{ path: 'set.light', line: 1, message: 'The file has no parameter named "light"; it has "cells", "ldr". "set" reaches a parameter of the file, or one it takes from a file it names in "shared".' }]]);
 		// The file is as it was: the next run without set is in the dark again.
 		assert.deepStrictEqual((await run({ run: 'cells.board.json', for: 0.01 })).report.lights.D1.times, 1);
 		// "set" goes with "run" only.
