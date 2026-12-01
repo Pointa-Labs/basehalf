@@ -1,6 +1,7 @@
 // Changed by BaseHalf (Pointa Labs), 2026-12-01, from rp2040js 1.4.3's src/clock/simulation-clock.ts: it says when its next
 // alarm is (nextAlarmNanos), so that a core that waits is moved to that moment and no further.
-// Also changed by BaseHalf: its imports, for its place in chips/.
+// Also changed by BaseHalf: its imports, for its place in chips/; and (D212) it stops where its time stands still, more
+// alarms at one moment than any chip takes, and says so (`stuck`), where it went on taking them for good.
 import { AlarmCallback, IAlarm, IClock } from './clock.js';
 
 type ClockEventCallback = () => void;
@@ -28,10 +29,16 @@ export class ClockAlarm implements IAlarm {
   }
 }
 
+/** BaseHalf: the most alarms one moment of the clock takes; more is a clock whose time stands still (D212). */
+export const MOST_ALARMS_AT_ONCE = 100_000;
+
 export class SimulationClock implements IClock {
   private nextAlarm: ClockAlarm | null = null;
 
   private nanosCounter = 0;
+
+  /** BaseHalf: where its time stood still, the moment and the alarms it took there; a clock that stuck takes no more. */
+  stuck: { readonly nanos: number; readonly alarms: number } | undefined;
 
   constructor(readonly frequency = 125e6) {}
 
@@ -88,9 +95,24 @@ export class SimulationClock implements IClock {
   }
 
   tick(deltaNanos: number) {
+    if (this.stuck) {
+      return;
+    }
     const targetNanos = this.nanosCounter + deltaNanos;
     let alarm = this.nextAlarm;
+    let at = NaN;
+    let alarms = 0;
     while (alarm && alarm.nanos <= targetNanos) {
+      // BaseHalf: an alarm that sets itself, or another, again for the same moment, for good, is time that stands still.
+      if (alarm.nanos === at) {
+        if (++alarms > MOST_ALARMS_AT_ONCE) {
+          this.stuck = { nanos: at, alarms };
+          return;
+        }
+      } else {
+        at = alarm.nanos;
+        alarms = 1;
+      }
       this.nextAlarm = alarm.next;
       this.nanosCounter = alarm.nanos;
       alarm.callback();

@@ -85,7 +85,7 @@ export type BaseHalfBoardModel =
 	 * pulse, `surge`, with the width it is given for, `surgeSeconds` (D206).
 	 */
 	| { readonly is: 'diode'; readonly volts?: number; readonly amps?: number; readonly reverseVolts?: number; readonly surge?: number; readonly surgeSeconds?: number }
-	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined }
+	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined; readonly eeprom?: string }
 	/**
 	 * While it has power, drives `OUT` low and high in turn, so many times a
 	 * second. `amps`, of it and of the three models after it: the current it
@@ -494,7 +494,7 @@ export type BaseHalfBoardPinState = 'high' | 'low' | 'input' | 'pullup' | 'pulld
 /** What a net is at: high, low, held by nothing, or held both ways weakly. */
 export type BaseHalfBoardLevel = 'high' | 'low' | 'none' | 'unknown';
 
-export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down' | 'too hot' | 'no answer' | 'wrong mode' | 'no flash';
+export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down' | 'too hot' | 'no answer' | 'wrong mode' | 'no flash' | 'stopped';
 
 /** What a solving of the circuit found wrong, without the time, which the run adds. */
 export interface IBaseHalfBoardCircuitFinding {

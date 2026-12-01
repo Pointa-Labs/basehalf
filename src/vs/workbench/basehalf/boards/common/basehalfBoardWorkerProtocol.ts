@@ -111,6 +111,8 @@ export interface IBaseHalfBoardRunRequest {
 	 * why. The worker reads them, and says in words what cannot be run.
 	 */
 	readonly netlists?: Readonly<Record<string, BaseHalfBoardNetlistFile>>;
+	/** The file its microcontroller's EEPROM is written from, by its path as the model writes it, which the worker reads (D212). */
+	readonly eeprom?: { readonly name: string; readonly content: Uint8Array };
 }
 
 /** A button of a running board goes down, or is let go. */
@@ -213,6 +215,8 @@ export interface IBaseHalfBoardPartData {
 	readonly model?: BaseHalfBoardModel['is'];
 	/** For a microcontroller whose model names one: the path of its firmware file, from the board file's folder. */
 	readonly firmware?: string;
+	/** For a microcontroller whose model names one: the path of the file its EEPROM is written from (D212). */
+	readonly eeprom?: string;
 	/** For a logic part: the path of its netlist file, from the board file's folder. */
 	readonly netlist?: string;
 }
@@ -223,6 +227,7 @@ export function baseHalfBoardPartData(part: IBaseHalfBoardPart): IBaseHalfBoardP
 		name: part.name, value: part.value, footprint: part.footprintName,
 		...(part.model ? { model: part.model.is } : {}),
 		...(part.model?.is === 'chip' && part.model.firmware !== undefined ? { firmware: part.model.firmware } : {}),
+		...(part.model?.is === 'chip' && part.model.eeprom !== undefined ? { eeprom: part.model.eeprom } : {}),
 		...(part.model?.is === 'logic' ? { netlist: part.model.netlist } : {})
 	};
 }

@@ -12838,3 +12838,112 @@ which holds its new words.
 - the owner's review of the boot ROM taken without its floating point library;
 - the next chip of the core, an STM32G0 or a SAMD21, planned in
   [running a board, "Unresolved"](specs/board-running.md#unresolved).
+
+## D212 — A chip does what its silicon does and says what the run does not run: its EEPROM, its watchdog, the RP2040's USB boot, and USB as a host reads it (NEW, 2026-12-01)
+
+**Decision.**
+- **An EEPROM in every AVR chip that has one**, by its data sheet: the ATmega328P's 1 KB, the ATtiny85's 512 bytes, and the
+  ATmega2560's 4 KB, each at its registers' addresses, with its ready interrupt and its three modes' times (3.4 ms erased
+  and written, 1.8 ms each alone), erased (0xFF) at a new chip and kept through a power-down and every reset.
+- **`eeprom`, a field of the chip's model**, names the Intel HEX file its EEPROM is written from, as the Arduino command line
+  writes `<sketch>.ino.eep`; without it the EEPROM is erased. A request may give it as it gives `firmware`.
+- **The watchdog of every AVR chip**: its interrupt, its reset, and both, its timed sequence, WDRF holding WDE on, and its
+  time-outs counted at its own oscillator's typical frequency at 25 °C and 5 V from its data sheet's curve (114.2, 120.1,
+  and 122.4 kHz), with the spread of those curves said.
+- **Resets by their causes.** A power-on, `RESET`, and the watchdog each start the chip from its reset and keep what the
+  silicon keeps: MCUSR says PORF, EXTRF, or WDRF; working memory is kept but at a power-on; the report's `chip.resets`
+  says each reset by `RESET` or the watchdog with its time.
+- **What is not run is said.** Each chip's description, `basehalfBoardChipBlocks.ts`, lists what the run runs of it and each
+  block it does not, with the registers by which firmware uses that block; the first write that uses one is said beside
+  the chip in `chip.notRun`, with the block and the time.
+- **The RP2040's watchdog resets the chip**, keeping its scratch registers and its reason, so its boot ROM does what it does
+  after `reset_usb_boot()`: its USB boot, which the run's host enumerates.
+- **A run never hangs.** A chip whose time stands still, and a run that takes more than 60 s of the machine's time for each
+  second of its own once it has taken 20 s, stop with `stopped` and their figures.
+- **USB as a host reads it.** The run's host enumerates a device at the least times USB 2.0 lets a host (100 ms, a reset of
+  50 ms, 10 ms, and 2 ms after the address), a request a frame, reads its descriptors, opens its CDC port, reads each HID
+  interface's report descriptor, and polls each interrupt endpoint at the power of two of milliseconds not above its
+  `bInterval`. The report's `usb` gives each device's descriptors and its HID reports decoded: a keyboard's keys, a
+  consumer control's usages, a mouse's moves.
+
+[Running a board, "What a chip does of itself"](specs/board-running.md#what-a-chip-does-of-itself) and
+["USB"](specs/board-running.md#usb) are the specification, with criteria 125 to 131.
+
+**Why.** The owner, on the engine, "一个有真实物理效果、有真实电路效果、能交互的3D世界引擎", and on 2026-12-01,
+"我们现在在干嘛？我们现在在做这个通用的引擎，还是说钻进了一个牛角尖？". The rest of this decision and its reasons are
+the author's:
+- Seven agents, each given one sentence and the skill alone, built running twins. Where they stalled on chips is this
+  round: a clock's EEPROM read 0 where a new chip reads 0xFF, its watchdog was not run, a keypad's firmware that asks for
+  its boot loader hung the run, and its HID reports could be seen only through its own serial port.
+- A firmware a real chip runs must run the same, or the report must say what was not run: an agent cannot see in a run
+  that ended `ok` that a block of the chip did nothing.
+- The list of what is not run is data of each chip, so that a chip described later says its own.
+- `eeprom` is a field and not the `.eep` beside the HEX file, read of itself: the command line writes an `.eep` for every
+  sketch, empty where it has no `EEMEM` data, and its upload, by a boot loader or a programmer, writes only the program
+  memory. A chip a person programs has an erased EEPROM unless its EEPROM is written as a step of its own; a file that
+  names the EEPROM's contents says that step, and a board without it is a new chip.
+- The watchdog's time-outs are counted at its oscillator's typical frequency from the data sheet's curve at 25 °C and 5 V,
+  and not at the 128 kHz of the table of prescale selects, whose "typical time-out at VCC = 5.0V" is 128 kHz's: the curves
+  of all three chips' typical devices lie 4 to 11% below it, so a real `WDTO_2S` is some 2.2 to 2.3 s. Its spread is said,
+  and the data sheets give no limit of one chip's own.
+- A reset that is no power-on keeps working memory, as the silicon does; a power-on still starts with memory 0 (D187),
+  so a run is the same however it is cut.
+- The RP2040's boot ROM is run after `reset_usb_boot()`, not stopped there: its watchdog reset was the one thing missing,
+  and with it the ROM enumerates as its drive on the run's host as on the desk. The run's host goes no further than a
+  computer's enumeration: it mounts no drive.
+- The bound of a run too slow for the machine is 60 s of the machine's time for each second of the board's, once the run
+  has taken 20 s: a board asks a third of real time at the slowest the engine's chips run, and 60 times slower than real
+  time is a spin. It is the one result of a run the machine decides, so only the command reads the machine's clock; a
+  chip whose time stands still is found by a count that every machine gives alike, 100,000 alarms at one moment.
+- The host's times are USB 2.0's least, which a computer's own port takes: 100 ms for an attach to settle, a root port's
+  reset of 50 ms, 10 ms to recover, 2 ms after the address, and a request a frame, typical of a host's software; its polls
+  are at powers of two of milliseconds, as an xHCI controller must schedule them.
+
+**Found.**
+- Only the ATmega2560 built an EEPROM: on the ATmega328P and the ATtiny85, EEDR read 0, and a write left EEPE set for good,
+  which avr-libc's next access of the EEPROM waits on. avr8js's EEPROM times a byte erased and written as its erase and its
+  write added, so no two figures give the data sheets' 3.4 ms with 1.8 ms each alone; it takes an address beyond the
+  EEPROM, and lets EEMPE and EEPE be set by one write.
+- avr8js's watchdog was wired to no chip. It counts 128 kHz, keeps WDE from being set without the timed sequence, and
+  resets the chip by clearing its processor's list of clock events, which stops every timer.
+- The keypad's run hung in the RP2040's watchdog: `reset_usb_boot()` lets the watchdog run out, and rp2040js's watchdog,
+  which reset nothing, set its alarm again for the moment it ran out, so the clock took that alarm for good at 19.1187 ms of
+  the chip's time and the run never went on.
+- The data sheets' curves of the watchdog's oscillator: the ATmega328P's 114.2 kHz at 25 °C and 5 V (A Fig. 31-367,
+  p. 520), 107.4 to 119.0 kHz over 2.1 to 5.5 V and −40 to 105 °C; the ATtiny85's 120.1 kHz (T Fig. 22-38, p. 192), its
+  figure against temperature giving 115.2 kHz at 25 °C and 5.5 V for its device; the ATmega2560's 122.4 kHz (M Fig. 32-35,
+  p. 392). The ATmega2560's §12.5.1 puts MCUSR at 0x35 (0x55), MCUCR's address; its §28.6.2 and avr-libc put it at
+  0x34 (0x54).
+- The Arduino core for the RP2040 selects 1.15 V of the core regulator for 200 MHz, which the run says beside the chip,
+  as it does not run it. A plain Arduino sketch on an AVR chip uses no block that is not run.
+- rp2040js's USB controller completed a transfer to the host at once, as no host polls, so the keypad's firmware saw every
+  report taken in the millisecond it sent it, and gave a double buffer's buffer 1 before its buffer 0. Its host of a CDC
+  port read no device descriptor and set the configuration without the line's coding.
+- A device that attaches and lets go within 100 ms, as the Arduino core's USB does at its start and as a firmware that
+  reboots at once does, is no device a host meets: the run's host says only those that held.
+- The UF2 file pads its last block with zeros, and the binary image the command line writes beside it ends where the image
+  does.
+
+**Measured**, on 2026-12-01 in Node 24 on one machine while other worktrees' agents kept it busy:
+- the ATmega328P's byte in 3400 µs by `micros()`; `WDTO_2S` at 2.295916 s and 4.591831 s; the ATmega2560's at 2.142143 s;
+  the ATtiny85's at 2.183719 s; the interrupt mode at 27.88 Hz, toggled at each interrupt;
+- the RP2040's keyboard configured 182 ms after it attached, each report at a poll of 8 ms; the boot ROM's drive
+  configured 191.3 ms into the run after a reset at 19.1 ms;
+- the trials: the clock's watchdog probe resets at 5.388247 s, where it ran on with `ok: true`; its trim reads 0xFFFF,
+  `clock trim -1 -> 200`, where it read 0 and printed `clock trim 0 -> 0`; the keypad held at its start runs 1 s in 0.4 s
+  of the machine's, where 0.05 s had not ended in 30 s; its keys are in `usb.hid` decoded, where the report had no USB.
+
+**Tests.** `basehalfBoardChipItself.test.ts` and `basehalfBoardUsb.test.ts` (unit); `basehalfBoardChipsRunning.test.ts` and
+`basehalfBoardUsbRunning.test.ts` (the command with the engine), with `basehalfBoardChipsFirmware.ts`: one AVR sketch for
+the ATmega328P and the ATmega2560, the ATtiny85's C program, and the RP2040's keyboard, with their sources and the versions
+they were built with; and the RP2040's clock where its time stands still in the board steps. Rewritten where D212 changed
+what they expect: the RP2040's first run of D208, whose chip now says the core regulator's voltage, and the skill's test,
+which holds its new words.
+
+**Not done here:**
+- sleep, and the other blocks the AVR chips' descriptions list as not run: each said, none run;
+- the watchdog's oscillator and the EEPROM's times at the chip's own supply and the board's air;
+- USB: a drive mounted and a UF2 file written to the boot ROM's drive, a HID output report, a second configuration, a hub,
+  and the times of a particular host;
+- a world's physics too slow for the machine, which only its boards' runs are held against;
+- the RP2040's second core, its sleep and dormant states, and its other blocks not run, each said.

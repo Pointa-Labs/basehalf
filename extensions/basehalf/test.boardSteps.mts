@@ -24,6 +24,7 @@ const ownSteps = path.join(source, 'test', 'boardStepsOwn.ts');
 interface IEntry {
 	readonly STEPS_CASES: readonly { readonly name: string }[];
 	runSteps(name: string): string[];
+	standingStill(): { readonly stuck: { readonly nanos: number; readonly alarms: number } | undefined; readonly nanos: number };
 }
 
 /** avr8js's own steps in the place of the engine's, for the chip of the engine and nothing else. */
@@ -79,5 +80,13 @@ for (const { name } of engine.STEPS_CASES) {
 		console.log(`not ok  ${(error as Error).message}`);
 	}
 }
-console.log(`${engine.STEPS_CASES.length - failed} of ${engine.STEPS_CASES.length} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+// The RP2040's clock stops where its time stands still, and says where (D212).
+try {
+	assert.deepStrictEqual(engine.standingStill(), { stuck: { nanos: 1000, alarms: 100001 }, nanos: 1000 });
+	console.log('ok  the RP2040\'s clock stops where its time stands still: 100001 alarms at 1000 ns');
+} catch (error) {
+	failed++;
+	console.log(`not ok  the RP2040's clock where its time stands still: ${(error as Error).message}`);
+}
+console.log(`${engine.STEPS_CASES.length + 1 - failed} of ${engine.STEPS_CASES.length + 1} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 process.exitCode = failed === 0 ? 0 : 1;

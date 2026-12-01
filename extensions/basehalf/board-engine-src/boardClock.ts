@@ -48,7 +48,7 @@ interface IEntry {
 interface IProcessor {
 	nextClockEvent: IEntry | null;
 	readonly clockEventPool: IEntry[];
-	readonly pendingInterrupts: ({ readonly address: number; readonly constant?: boolean; readonly flagRegister: number; readonly flagMask: number; readonly enableRegister: number; readonly enableMask: number } | null)[];
+	readonly pendingInterrupts: ({ readonly address: number; readonly constant?: boolean; readonly flagRegister: number; readonly flagMask: number; readonly enableRegister: number; readonly enableMask: number; readonly taken?: () => void } | null)[];
 }
 
 /** avr8js's modes of a timer that counts up and down. */
@@ -177,6 +177,8 @@ export function keepBaseHalfBoardTimerCounts(cpu: CPU): IBaseHalfBoardClock {
 				if (!interrupt.constant) {
 					cpu.clearInterrupt(interrupt);
 				}
+				// An interrupt that does more when it is taken, as the watchdog's that clears WDIE (D212).
+				interrupt.taken?.();
 			}
 		}
 	};

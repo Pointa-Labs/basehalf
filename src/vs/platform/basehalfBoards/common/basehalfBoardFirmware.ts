@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { BASEHALF_BOARD_CHIP_DESCRIPTIONS } from './basehalfBoardChipBlocks.js';
 import { BASEHALF_BOARD_FLASH_MOST, BaseHalfBoardChipKind } from './basehalfBoardCircuit.js';
 
 /**
@@ -27,6 +28,31 @@ export const BASEHALF_BOARD_FIRMWARE_MOST = 1 << 20;
  * chip has it.
  */
 export function readBaseHalfBoardFirmware(text: string): BaseHalfBoardFirmware {
+	const read = readIntelHex(text);
+	return read.bytes && read.bytes.length === 0 ? { problem: 'holds no program' } : read;
+}
+
+/**
+ * Reads what an AVR chip's EEPROM holds from its file (D212): Intel HEX, as
+ * the Arduino command line writes `<sketch>.ino.eep` beside the firmware, its
+ * addresses the EEPROM's own. A file without a byte, as the command line
+ * writes for a sketch without `EEMEM` data, leaves it erased; a byte beyond
+ * the chip's EEPROM is refused.
+ */
+export function readBaseHalfBoardEeprom(content: Uint8Array, kind: BaseHalfBoardChipKind): BaseHalfBoardFirmware {
+	const bytes = BASEHALF_BOARD_CHIP_DESCRIPTIONS[kind].eeprom?.bytes;
+	if (bytes === undefined) {
+		return { problem: `is for an EEPROM, and an ${kind} has none` };
+	}
+	const read = readIntelHex(asciiOf(content));
+	if (read.bytes && read.bytes.length > bytes) {
+		return { problem: `places bytes up to the address ${read.bytes.length - 1}, beyond the ${bytes} bytes of an ${kind}'s EEPROM` };
+	}
+	return read;
+}
+
+/** Reads an Intel HEX file's bytes from address 0, none where it gives none. */
+function readIntelHex(text: string): BaseHalfBoardFirmware {
 	const placed: { readonly at: number; readonly data: number[] }[] = [];
 	let base = 0;
 	let end = 0;
@@ -86,9 +112,6 @@ export function readBaseHalfBoardFirmware(text: string): BaseHalfBoardFirmware {
 	}
 	if (!ended) {
 		return { problem: 'is cut: it has no last record' };
-	}
-	if (end === 0) {
-		return { problem: 'holds no program' };
 	}
 	const bytes = new Uint8Array(end).fill(0xff);
 	for (const { at, data } of placed) {

@@ -8,7 +8,7 @@ import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BASEHALF_BOARD_CHIP_PINS } from '../../basehalfBoards/common/basehalfBoardCircuit.js';
 import { IBaseHalfBoardDisplayNow, drawBaseHalfBoardDisplayPicture } from '../../basehalfBoards/common/basehalfBoardDisplay.js';
-import { readBaseHalfBoardFirmwareFile } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
+import { readBaseHalfBoardEeprom, readBaseHalfBoardFirmwareFile } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfBoardNamedFiles } from '../../basehalfBoards/common/basehalfBoardPartFiles.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST } from '../../basehalfBoards/common/basehalfBoardRatings.js';
 import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardRunLeastEvery } from '../../basehalfBoards/common/basehalfBoardRun.js';
@@ -268,6 +268,21 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 			}
 			firmware = bytes.bytes;
 		}
+		// What its EEPROM holds when the board is made, from the file its model names in the board's folder (D212).
+		let eeprom: Uint8Array | undefined;
+		if (chip?.eeprom !== undefined) {
+			let content: Uint8Array;
+			try {
+				content = await fs.readFile(resolve(folder, chip.eeprom));
+			} catch (error) {
+				throw new Refused(`The EEPROM's file ${chip.eeprom} of "${object.name}.${chip.part}" cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.`);
+			}
+			const bytes = readBaseHalfBoardEeprom(content, chip.kind);
+			if (!bytes.bytes) {
+				throw new Refused(`The EEPROM's file ${chip.eeprom} of "${object.name}.${chip.part}" ${bytes.problem}.`);
+			}
+			eeprom = bytes.bytes;
+		}
 		const netlistFiles = new Map<string, BaseHalfBoardNetlistFile>();
 		for (const netlist of baseHalfBoardNetlistFiles(read.board)) {
 			try {
@@ -276,7 +291,7 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 				netlistFiles.set(netlist, (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : { why: (error as Error).message });
 			}
 		}
-		const run = baseHalfWorldRunBoardOf(object.name, read.board, firmware, netlist => netlistFiles.get(netlist) ?? {});
+		const run = baseHalfWorldRunBoardOf(object.name, read.board, firmware, netlist => netlistFiles.get(netlist) ?? {}, eeprom);
 		if (!run.board) {
 			throw new Refused(run.problem);
 		}
@@ -358,7 +373,7 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	const moments = [...new Set(pictures.map(picture => picture.at))].sort((a, b) => a - b);
 	const physics = await loadBaseHalfWorldPhysics();
 	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes, shared: sharing }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent },
-		{ ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST },
+		{ ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, machine: () => performance.now() },
 		moments.length > 0 ? { at: moments, take: (at, moving, poses, _values, shown) => taken.set(at, { moving, poses, shown: new Map(pictures.filter(picture => picture.at === at && picture.part !== undefined).map(picture => [picture.part!, shown(picture.part!)])) }) } : undefined);
 	if (pictures.length === 0) {
 		return { exitCode: report.ok ? 0 : 1, output: report };

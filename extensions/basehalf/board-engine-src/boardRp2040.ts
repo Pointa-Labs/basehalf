@@ -9,14 +9,20 @@
 // UARTs and of its USB's CDC port, the transfers of I2C0 and SPI0, and what its ADC measures. Its time is the run's: the
 // chip counts nanoseconds, an instruction takes its cycles at the system clock of that moment, and its `cycles` are
 // periods of its crystal, the board's `clock`, so that the run turns them into seconds as for every chip. A core that
-// waits for an interrupt is moved to the next moment something of the chip is due, and runs nothing until then.
+// waits for an interrupt is moved to the next moment something of the chip is due, and runs nothing until then. Its watchdog
+// resets it, which the run starts again from its boot ROM with what a reset by the watchdog keeps; its USB's host is the run's
+// (chips/blocks/usb/host.ts); a block the run does not run is told at the first write that uses it; and a chip whose clock's
+// time stands still stops and says so (D212).
 
+import { BASEHALF_BOARD_CHIP_DESCRIPTIONS, baseHalfBoardBlockUsed } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardChipBlocks.js';
 import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardPinState } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents, IBaseHalfBoardChipOptions } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
 import { GPIOPinState } from './chips/blocks/gpio-pin.js';
 import { I2CMode } from './chips/blocks/i2c.js';
 import type { Peripheral } from './chips/blocks/peripheral.js';
-import { USBCDC } from './chips/blocks/usb/cdc.js';
+import { BaseHalfUsbHost } from './chips/blocks/usb/host.js';
+import { HAD_RUN } from './chips/blocks/vreg.js';
+import type { RPWatchdog } from './chips/blocks/watchdog.js';
 import { SimulationClock } from './chips/clock/simulation-clock.js';
 import { BOOTROM_FLOATS_END, BOOTROM_FLOATS_START, bootromB1 } from './chips/rp2040/bootrom.js';
 import { RP2040_BLOCKS, RP2040_FUNCTION_NULL, RP2040_GPIO_FUNCTIONS } from './chips/rp2040/description.js';
@@ -45,8 +51,14 @@ const SSPCR0 = 0x000;
 const SSPCR0_SPO = 0x40;
 const SSPCR0_SPH = 0x80;
 
-/** The flash of each chip, which the chip after it on a board keeps through a power-down (D187). */
-const flashes = new WeakMap<IBaseHalfBoardChip, Uint8Array>();
+/**
+ * What each chip keeps for the chip after it on a board (D187, D212): its flash through a power-down and every reset, and
+ * the chip, whose working memory a reset that is no power-on keeps, and whose watchdog's scratch registers, its reason,
+ * and its CHIP_RESET a reset by its watchdog keeps.
+ */
+const kept = new WeakMap<IBaseHalfBoardChip, { readonly flash: Uint8Array; readonly mcu: RP2040 }>();
+/** The instructions between two askings whether the run goes on (D212). */
+const ASK_INSTRUCTIONS = 1 << 20;
 
 /**
  * The registers that change what a pin does, by the kind of their block: every register of the banks of IO and pads, and
@@ -66,7 +78,8 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 	}
 	// The flash keeps what it holds through the chip's power-downs within a run: what the firmware wrote into it, as the
 	// firmware it was given at the start.
-	let flash = after ? flashes.get(after) : undefined;
+	const before = after ? kept.get(after) : undefined;
+	let flash = before?.flash;
 	if (!flash || flash.length !== bytes) {
 		flash = new Uint8Array(bytes).fill(0xff);
 		flash.set(firmware.subarray(0, bytes));
@@ -83,6 +96,26 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 	mcu.core.onRomCall = address => floats.call(mcu.core, address);
 	// Its QSPI chip select reads high, held by its pad's pull-up: the boot ROM's BOOTSEL button is not pressed.
 	mcu.qspi[1].setInputValue(true);
+	// What a reset that is no power-on keeps (D212): its working memory; and after one by its watchdog, the watchdog's scratch
+	// registers and its reason, which its boot ROM reads, and CHIP_RESET as it was; after one by RUN, CHIP_RESET says so.
+	const watchdog = mcu.findPeripheral(RP2040_BLOCKS.find(block => block.is === 'watchdog')!.at) as RPWatchdog;
+	const reset = options?.reset ?? 'power';
+	if (before && reset !== 'power') {
+		mcu.sram.set(before.mcu.sram);
+		if (reset === 'watchdog') {
+			const old = before.mcu.findPeripheral(RP2040_BLOCKS.find(block => block.is === 'watchdog')!.at) as RPWatchdog;
+			watchdog.keep(old.scratchData, old.reason);
+			mcu.vreg.chipReset = before.mcu.vreg.chipReset;
+		} else {
+			mcu.vreg.chipReset = HAD_RUN;
+		}
+	}
+	/** The cause of a reset the chip made of itself, which ends its run at that instruction and is told after it. */
+	let restartBy: 'watchdog' | undefined;
+	watchdog.onWatchdogTrigger = () => {
+		restartBy = 'watchdog';
+		stopped = true;
+	};
 
 	const table = BASEHALF_BOARD_CHIP_PINS.rp2040;
 	const ports = table.serial ?? [];
@@ -196,16 +229,55 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 		}
 	}));
 
-	// Its USB device, which the run's host enumerates and whose CDC port it opens, where a host answers (D208).
-	const cdc = options?.usb ? new USBCDC(mcu.usbCtrl) : undefined;
-	let usbOpen = false;
-	if (cdc) {
-		cdc.onDeviceConnected = () => usbOpen = true;
-		cdc.onSerialData = buffer => {
-			for (const byte of buffer) {
-				events.serial('USB_DP', USB_BAUD, byte);
+	// Its USB device, which the run's host enumerates and whose CDC port it opens, where a host answers (D208, D212).
+	const host = options?.usb ? new BaseHalfUsbHost(mcu.usbCtrl, clock, heard => events.usb?.(heard), buffer => {
+		for (const byte of buffer) {
+			events.serial('USB_DP', USB_BAUD, byte);
+		}
+	}) : undefined;
+
+	// A block the run does not run is told at the first write that uses it, each once (D212): each register by the place it
+	// is written at, the SIO, the private peripheral bus, or a block, whose value after an atomic write is read back.
+	const said = new Set<string>();
+	const tell = (block: string, name: string) => {
+		if (!said.has(block)) {
+			said.add(block);
+			events.notRun?.(block, name);
+		}
+	};
+	for (const { block, registers } of BASEHALF_BOARD_CHIP_DESCRIPTIONS.rp2040.notRun) {
+		for (const register of registers) {
+			const offset = register.at & 0xfff;
+			if (register.at >>> 28 === 0xd) {
+				const write = mcu.sio.writeUint32.bind(mcu.sio);
+				mcu.sio.writeUint32 = (at: number, value: number) => {
+					write(at, value);
+					if (at === (register.at & 0xfffffff) && baseHalfBoardBlockUsed(register, value)) {
+						tell(block, register.name);
+					}
+				};
+			} else if (register.at >>> 12 === 0xe000e) {
+				const write = mcu.ppb.writeUint32.bind(mcu.ppb);
+				mcu.ppb.writeUint32 = (at: number, value: number) => {
+					write(at, value);
+					if (at === offset && baseHalfBoardBlockUsed(register, value)) {
+						tell(block, register.name);
+					}
+				};
+			} else {
+				const peripheral = mcu.findPeripheral(register.at) as Peripheral | undefined;
+				if (!peripheral) {
+					continue;
+				}
+				const write = peripheral.writeUint32Atomic.bind(peripheral);
+				peripheral.writeUint32Atomic = (at, value, atomicType) => {
+					write(at, value, atomicType);
+					if (at === offset && baseHalfBoardBlockUsed(register, atomicType === 0 ? value : peripheral.readUint32(at))) {
+						tell(block, register.name);
+					}
+				};
 			}
-		};
+		}
 	}
 
 	// I2C0, the run's bus: a start and a stop take a period of its clock, an address and a byte nine.
@@ -266,6 +338,8 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 	let target = 0;
 	let limit = 0;
 	const toNanos = (cycle: number) => cycle * 1e9 / crystal;
+	/** The instructions since the run was last asked whether it goes on. */
+	let since = 0;
 	const run = (untilCycle: number) => {
 		target = toNanos(untilCycle);
 		limit = target;
@@ -275,13 +349,30 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 				// Nothing runs until the next moment something of the chip is due, or the end of the run.
 				const next = clock.nextAlarmNanos;
 				clock.tick((next === undefined ? limit : Math.min(next, limit)) - clock.nanos);
-				continue;
+			} else {
+				const cycles = core.executeInstruction();
+				if (mcu.pioRunning) {
+					mcu.stepPIO(cycles);
+				}
+				clock.tick(cycles * 1e9 / mcu.clkSys);
 			}
-			const cycles = core.executeInstruction();
-			if (mcu.pioRunning) {
-				mcu.stepPIO(cycles);
+			if (clock.stuck) {
+				// The chip's time stands still: it cannot go on, and the run says so (D212).
+				stopped = true;
+				events.halted?.(`its time stood still at ${clock.stuck.nanos} ns of its own: its blocks took ${clock.stuck.alarms} alarms at that moment, which no chip takes. This is a fault of the run's model of the RP2040, and not of the board.`);
+				break;
 			}
-			clock.tick(cycles * 1e9 / mcu.clkSys);
+			if (++since >= ASK_INSTRUCTIONS) {
+				since = 0;
+				if (events.goOn?.() === false) {
+					break;
+				}
+			}
+		}
+		if (restartBy) {
+			const cause = restartBy;
+			restartBy = undefined;
+			events.restarted?.(cause);
 		}
 	};
 
@@ -322,11 +413,9 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 		}),
 		receive(received: readonly number[], port = 0): void {
 			if (port === USB_PORT) {
+				const taken = host?.send(received) ?? false;
 				for (const byte of received) {
-					if (cdc && usbOpen) {
-						cdc.sendSerialByte(byte);
-					}
-					events.received(byte, !!cdc && usbOpen, port);
+					events.received(byte, taken, port);
 				}
 				return;
 			}
@@ -345,6 +434,6 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 	for (let index = 0; index < GPIO_NAMES.length; index++) {
 		told[index] = stateOf(index);
 	}
-	flashes.set(chip, flash);
+	kept.set(chip, { flash, mcu });
 	return chip;
 }

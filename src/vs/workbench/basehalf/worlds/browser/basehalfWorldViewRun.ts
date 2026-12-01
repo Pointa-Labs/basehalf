@@ -455,11 +455,12 @@ export class BaseHalfWorldViewRun extends Disposable {
 		const named = boards.map(board => ({
 			board,
 			firmware: board.names.chip?.firmware !== undefined ? resolvePath(folderOf(board), board.names.chip.firmware) : undefined,
+			eeprom: board.names.chip?.eeprom !== undefined ? resolvePath(folderOf(board), board.names.chip.eeprom) : undefined,
 			netlists: board.names.netlists.map(netlist => ({ netlist, file: resolvePath(folderOf(board), netlist) }))
 		}));
-		this.follow(named.flatMap(each => [...(each.firmware ? [each.firmware] : []), ...each.netlists.map(netlist => netlist.file)]));
+		this.follow(named.flatMap(each => [...(each.firmware ? [each.firmware] : []), ...(each.eeprom ? [each.eeprom] : []), ...each.netlists.map(netlist => netlist.file)]));
 		const given: IBaseHalfWorldRunBoardFiles[] = [];
-		for (const { board, firmware, netlists } of named) {
+		for (const { board, firmware, eeprom: eepromFile, netlists } of named) {
 			if (board.text === undefined) {
 				refuse(localize('basehalf.world.run.boardMissing', "The board file {0} of \"{1}\" is not there or cannot be read.", board.file, board.object));
 				return;
@@ -488,6 +489,24 @@ export class BaseHalfWorldViewRun extends Disposable {
 					return;
 				}
 			}
+			// The file the chip's EEPROM is written from goes to the worker as it is, which reads it by the chip's kind (D212).
+			let eeprom: { readonly name: string; readonly content: Uint8Array } | undefined;
+			if (eepromFile && chip?.eeprom !== undefined) {
+				try {
+					const content = await this.view.fileService.readFile(eepromFile, { limits: { size: FIRMWARE_MAX_BYTES } });
+					if (replaced()) {
+						return;
+					}
+					eeprom = { name: chip.eeprom, content: content.value.buffer };
+				} catch (error) {
+					if (!replaced()) {
+						refuse(toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND
+							? localize('basehalf.world.run.eepromMissing', "The EEPROM's file {0} of \"{1}.{2}\" cannot be read: there is no such file.", chip.eeprom, board.object, chip.part)
+							: localize('basehalf.world.run.eepromUnreadable', "The EEPROM's file {0} of \"{1}.{2}\" cannot be read: {3}", chip.eeprom, board.object, chip.part, getErrorMessage(error)));
+					}
+					return;
+				}
+			}
 			// The netlists go to the worker as the text of their files; it says of one that is not there, or cannot be run, what the command says.
 			const texts: Record<string, BaseHalfBoardNetlistFile> = {};
 			for (const { netlist, file } of netlists) {
@@ -501,7 +520,7 @@ export class BaseHalfWorldViewRun extends Disposable {
 				}
 			}
 			const shared = read.boardShared?.get(board.path);
-			given.push({ object: board.object, file: board.file, text: board.text, ...(shared ? { shared } : {}), ...(bytes ? { firmware: bytes } : {}), ...(netlists.length > 0 ? { netlists: texts } : {}) });
+			given.push({ object: board.object, file: board.file, text: board.text, ...(shared ? { shared } : {}), ...(bytes ? { firmware: bytes } : {}), ...(netlists.length > 0 ? { netlists: texts } : {}), ...(eeprom ? { eeprom } : {}) });
 		}
 		if (replaced()) {
 			return;

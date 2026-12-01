@@ -577,8 +577,9 @@ export class BaseHalfBoardSession extends Disposable {
 		// The firmware and the netlists are named from the board file's folder, and followed from here on.
 		const folder = dirname(this.resource);
 		const firmware = runnable.firmware !== undefined ? resolvePath(folder, runnable.firmware) : undefined;
+		const eepromFile = runnable.eeprom !== undefined ? resolvePath(folder, runnable.eeprom) : undefined;
 		const netlistFiles = runnable.netlists.map(netlist => ({ netlist, file: resolvePath(folder, netlist) }));
-		this.followRunFiles([...(firmware ? [firmware] : []), ...netlistFiles.map(each => each.file)]);
+		this.followRunFiles([...(firmware ? [firmware] : []), ...(eepromFile ? [eepromFile] : []), ...netlistFiles.map(each => each.file)]);
 		let bytes: Uint8Array | undefined;
 		if (firmware && runnable.firmware !== undefined) {
 			try {
@@ -602,6 +603,24 @@ export class BaseHalfBoardSession extends Disposable {
 				return;
 			}
 		}
+		// The file the chip's EEPROM is written from goes to the worker as it is, which reads it by the chip's kind (D212).
+		let eeprom: { readonly name: string; readonly content: Uint8Array } | undefined;
+		if (eepromFile && runnable.eeprom !== undefined) {
+			try {
+				const content = await this.fileService.readFile(eepromFile, { limits: { size: FIRMWARE_MAX_BYTES } });
+				if (replaced()) {
+					return;
+				}
+				eeprom = { name: runnable.eeprom, content: content.value.buffer };
+			} catch (error) {
+				if (!replaced()) {
+					refuse(toFileOperationResult(error) === FileOperationResult.FILE_NOT_FOUND
+						? localize('basehalf.board.run.eepromMissing', "The EEPROM's file {0} cannot be read: there is no such file.", runnable.eeprom)
+						: localize('basehalf.board.run.eepromUnreadable', "The EEPROM's file {0} cannot be read: {1}", runnable.eeprom, getErrorMessage(error)));
+				}
+				return;
+			}
+		}
 		// The netlists go to the worker as the text of their files. It reads them, and says of one that is not there, or cannot
 		// be run, what the command says of it.
 		const netlists: Record<string, BaseHalfBoardNetlistFile> = {};
@@ -617,7 +636,7 @@ export class BaseHalfBoardSession extends Disposable {
 			}
 		}
 		let began = false;
-		this.run = this.engineService.run({ text, ...(shared ? { shared } : {}), ...(bytes ? { firmware: bytes } : {}), ...(netlistFiles.length > 0 ? { netlists } : {}) }, {
+		this.run = this.engineService.run({ text, ...(shared ? { shared } : {}), ...(bytes ? { firmware: bytes } : {}), ...(netlistFiles.length > 0 ? { netlists } : {}), ...(eeprom ? { eeprom } : {}) }, {
 			started: run => {
 				if (!replaced()) {
 					began = true;
