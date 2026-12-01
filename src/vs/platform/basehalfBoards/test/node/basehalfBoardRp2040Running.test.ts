@@ -15,11 +15,13 @@ import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { IBaseHalfBoardRunReport, startBaseHalfBoardRun } from '../../common/basehalfBoardRun.js';
 import { runBaseHalfBoardCommand } from '../../node/basehalfBoardCommand.js';
 import { loadBaseHalfBoardEngine } from '../../node/basehalfBoardEngineLoader.js';
+import { ADXL345_PART } from '../common/basehalfBoardTestSensorChips.js';
+import { RP2040_ADXL_BIN_BYTES, RP2040_ADXL_BIN_SHA256, rp2040AdxlUf2 } from './basehalfBoardRp2040AdxlFirmware.js';
 import { RP2040_BOARD_BIN_BYTES, RP2040_BOARD_BIN_SHA256, rp2040BoardUf2 } from './basehalfBoardRp2040Firmware.js';
 
 /**
  * An RP2040 run with BaseHalf's own code of the chip (docs/specs/board-running.md,
- * "The RP2040", criteria 113 to 119 and 121 to 123): firmware the Arduino
+ * "The RP2040", criteria 113 to 119 and 121 to 124): firmware the Arduino
  * command line built for the generic board of the Arduino core for the RP2040,
  * started from the chip's boot ROM through the second stage in its flash, on
  * a board of the chip on its QFN of 56 pins with a flash of 2 MB on its QSPI
@@ -45,7 +47,12 @@ suite('BaseHalf boards: a board runs an RP2040 from its boot ROM (D208)', functi
 		readonly noPart?: boolean;
 		/** ADC_AVDD in no net. */
 		readonly noAdcSupply?: boolean;
+		/** An ADXL345 by its part file on SPI0, its select on GPIO17, in place of the loop of its MOSI to its MISO, and the firmware that reads it. */
+		readonly adxl?: boolean;
 	}
+
+	/** The ADXL345's LGA of 14 pads in two rows of seven, as D207's tests lay it out. */
+	const lga = { pads: [...Array.from({ length: 7 }, (_, index) => ({ pin: String(index + 1), at: [-2.4 + 0.8 * index, -1.2], size: [0.5, 0.8] })), ...Array.from({ length: 7 }, (_, index) => ({ pin: String(index + 8), at: [2.4 - 0.8 * index, 1.2], size: [0.5, 0.8] }))] };
 
 	/**
 	 * The board: an RP2040 at its 12 MHz crystal on its QFN of 56 pins, on the
@@ -74,9 +81,9 @@ suite('BaseHalf boards: a board runs an RP2040 from its boot ROM (D208)', functi
 						IOVDD: [1, 10, 22, 33, 42, 49], DVDD: [23, 50], VREG_VIN: 44, VREG_VOUT: 45, USB_VDD: 48, ADC_AVDD: 43, GND: 'thermalpad',
 						RUN: 26, XIN: 20, XOUT: 21, USB_DM: 46, USB_DP: 47, QSPI_SD3: 51, QSPI_SCLK: 52, QSPI_SD0: 53, QSPI_SD2: 54, QSPI_SD1: 55, QSPI_CSn: 56,
 						GPIO0: 2, GPIO1: 3, GPIO2: 4, GPIO4: 6, GPIO5: 7, GPIO8: 11, GPIO9: 12, GPIO16: 27, GPIO18: 29, GPIO19: 30, GPIO20: 31, GPIO21: 32,
-						GPIO25: 37, GPIO26: 38, GPIO27: 39
+						GPIO25: 37, GPIO26: 38, GPIO27: 39, ...variant.adxl ? { GPIO17: 28 } : {}
 					},
-					model: { is: 'rp2040', clock: 12000000, firmware: 'rp2040_board.ino.uf2' }
+					model: { is: 'rp2040', clock: 12000000, firmware: variant.adxl ? 'rp2040_adxl.ino.uf2' : 'rp2040_board.ino.uf2' }
 				},
 				...variant.flash === 'none' ? [] : [{
 					name: 'U2', footprint: 'soic8', at: [14, 0], value: 'W25Q16JV', pins: { CS: 1, IO1: 2, IO2: 3, GND: 4, IO0: 5, CLK: 6, IO3: 7, VCC: 8 },
@@ -92,13 +99,14 @@ suite('BaseHalf boards: a board runs an RP2040 from its boot ROM (D208)', functi
 				{ name: 'J2', footprint: 'pinrow8', at: [-15, -15], value: 'header' },
 				{ name: 'J3', footprint: 'usbcmidmount', at: [-25, 15], value: 'USB' },
 				{ name: 'J4', footprint: 'pinrow2', at: [-15, 15], value: 'UART1' },
-				...variant.switched ? [{ name: 'SW1', footprint: 'pinrow2', at: [-20, -5], value: 'power', model: 'button' }] : []
+				...variant.switched ? [{ name: 'SW1', footprint: 'pinrow2', at: [-20, -5], value: 'power', model: 'button' }] : [],
+				...variant.adxl ? [{ name: 'U5', footprint: lga, at: [20, 0], value: 'ADXL345', pins: { VCC: 1, GND: 2, CS: 7, MISO: 12, MOSI: 13, SCK: 14 }, model: { file: 'parts/ADXL345.part.json' } }] : []
 			],
 			nets: [
 				...variant.switched ? [{ name: 'IN', pins: ['J1.VCC', 'SW1.1'] }] : [],
-				{ name: '3V3', pins: [variant.switched ? 'SW1.2' : 'J1.VCC', 'U1.IOVDD', 'U1.VREG_VIN', 'U1.USB_VDD', ...variant.noAdcSupply ? [] : ['U1.ADC_AVDD'], ...variant.flash === 'none' ? [] : ['U2.VCC'], ...variant.noPart ? [] : ['U3.VCC'], 'R2.2', 'R3.2', 'R4.1'] },
+				{ name: '3V3', pins: [variant.switched ? 'SW1.2' : 'J1.VCC', 'U1.IOVDD', 'U1.VREG_VIN', 'U1.USB_VDD', ...variant.noAdcSupply ? [] : ['U1.ADC_AVDD'], ...variant.flash === 'none' ? [] : ['U2.VCC'], ...variant.noPart ? [] : ['U3.VCC'], ...variant.adxl ? ['U5.VCC'] : [], 'R2.2', 'R3.2', 'R4.1'] },
 				...variant.coreApart ? [] : [{ name: '1V1', pins: ['U1.VREG_VOUT', 'U1.DVDD'] }],
-				{ name: 'GND', pins: ['J1.GND', 'U1.GND', ...variant.flash === 'none' ? [] : ['U2.GND'], ...variant.noPart ? [] : ['U3.GND'], 'D1.K', 'R5.2'] },
+				{ name: 'GND', pins: ['J1.GND', 'U1.GND', ...variant.flash === 'none' ? [] : ['U2.GND'], ...variant.noPart ? [] : ['U3.GND'], ...variant.adxl ? ['U5.GND'] : [], 'D1.K', 'R5.2'] },
 				...flashOn ? qspi.map(([name, chip, flash]) => ({ name, pins: [`U1.${chip}`, `U2.${flash}`] })) : [],
 				// The flash with its IO1 on a net of its own, where the chip's QSPI_SD1 is in none.
 				...variant.flash === 'io1' ? [...qspi.filter(([, , flash]) => flash !== 'IO1').map(([name, chip, flash]) => ({ name, pins: [`U1.${chip}`, `U2.${flash}`] })), { name: 'STRAY', pins: ['U2.IO1', 'J2.8'] }] : [],
@@ -109,8 +117,10 @@ suite('BaseHalf boards: a board runs an RP2040 from its boot ROM (D208)', functi
 				{ name: 'TX0', pins: ['U1.GPIO0', 'J2.1'] },
 				{ name: 'RX0', pins: ['U1.GPIO1', 'J2.2'] },
 				{ name: 'WAVE', pins: ['U1.GPIO2', 'J2.3'] },
-				{ name: 'SPI_LOOP', pins: ['U1.GPIO16', 'U1.GPIO19'] },
-				{ name: 'SCK', pins: ['U1.GPIO18', 'J2.4'] },
+				...variant.adxl
+					? [{ name: 'MISO', pins: ['U1.GPIO16', 'U5.MISO'] }, { name: 'MOSI', pins: ['U1.GPIO19', 'U5.MOSI'] }, { name: 'CS', pins: ['U1.GPIO17', 'U5.CS'] }]
+					: [{ name: 'SPI_LOOP', pins: ['U1.GPIO16', 'U1.GPIO19'] }],
+				{ name: 'SCK', pins: ['U1.GPIO18', 'J2.4', ...variant.adxl ? ['U5.SCK'] : []] },
 				{ name: 'IN1', pins: ['U1.GPIO20', 'J2.5'] },
 				{ name: 'IN2', pins: ['U1.GPIO21', 'J2.6'] },
 				{ name: 'SENSE', pins: ['U1.GPIO26', 'J2.7'] },
@@ -131,8 +141,12 @@ suite('BaseHalf boards: a board runs an RP2040 from its boot ROM (D208)', functi
 		const files: Record<string, string> = {
 			'rp.board.json': board(), 'none.board.json': board({ flash: 'none' }), 'io1.board.json': board({ flash: 'io1' }),
 			'small.board.json': board({ flash: 65536 }), 'core.board.json': board({ coreApart: true }), 'nousb.board.json': board({ noUsb: true }),
-			'switched.board.json': board({ switched: true }), 'nopart.board.json': board({ noPart: true }), 'noadc.board.json': board({ noAdcSupply: true })
+			'switched.board.json': board({ switched: true }), 'nopart.board.json': board({ noPart: true }), 'noadc.board.json': board({ noAdcSupply: true }),
+			'adxl.board.json': board({ adxl: true }), 'parts/ADXL345.part.json': ADXL345_PART
 		};
+		const adxl = rp2040AdxlUf2();
+		await fs.writeFile(join(folder, 'rp2040_adxl.ino.uf2'), adxl);
+		await fs.mkdir(join(folder, 'parts'));
 		for (const [name, text] of Object.entries(files)) {
 			await fs.writeFile(join(folder, name), text);
 		}
@@ -224,6 +238,23 @@ suite('BaseHalf boards: a board runs an RP2040 from its boot ROM (D208)', functi
 		const alone = await run({ run: 'nopart.board.json', for: 0.03 });
 		assert.deepStrictEqual([alone.exitCode, alone.report.i2c!.transfers.map(transfer => [transfer.is, transfer.acknowledged]), alone.report.findings], [0, [['write', false], ['read', false]], []]);
 		assert.match(alone.report.serial![0].text, /\r\ni2c -1 -1\r\nspi 165\r\n/);
+	});
+
+	test('SPI0 gives the run its mode by SSPCR0\'s SPO and SPH: an ADXL345 by its part file reads in mode 3 as on an AVR chip, and in mode 0 it reads nothing and is `wrong mode` (criterion 124)', async () => {
+		// The UF2 file places the image the compiler wrote, and nothing after it but the rest of its last block, cleared.
+		const placed = readBaseHalfBoardUf2(rp2040AdxlUf2()).bytes!;
+		assert.deepStrictEqual([createHash('sha256').update(placed.subarray(0, RP2040_ADXL_BIN_BYTES)).digest('hex'), placed.subarray(RP2040_ADXL_BIN_BYTES).every(byte => byte === 0)], [RP2040_ADXL_BIN_SHA256, true]);
+		const { exitCode, report } = await run({ run: 'adxl.board.json', for: 0.25, sense: { U5: { acceleration: ['sin(30)', 0, 'cos(30)'] } } });
+		assert.strictEqual(report.error, undefined, report.error);
+		const said = report.serial.find(port => port.pin === 'U1.GPIO0')!.text.split(/\r?\n/).filter(line => line.length > 0);
+		assert.deepStrictEqual([said[0], said[1], said[4]], ['id E5', 'standby 0 0 0', 'mode0 0']);
+		// 256 counts a g at full resolution, its noise 0.75 and 1.1 counts; 64 counts a g at 8 g in 10 bits, a quarter of that: as
+		// D207's criterion 110 reads the same part from an ATmega328P.
+		const [full, ten] = [said[2], said[3]].map(line => line.split(' ').slice(1).map(Number));
+		assert.ok(Math.abs(full[0] - 128) <= 4 && Math.abs(full[1]) <= 4 && Math.abs(full[2] - Math.cos(Math.PI / 6) * 256) <= 5, said[2]);
+		assert.ok(Math.abs(ten[0] - 32) <= 2 && Math.abs(ten[1]) <= 2 && Math.abs(ten[2] - Math.cos(Math.PI / 6) * 64) <= 2, said[3]);
+		assert.deepStrictEqual([report.findings.map(finding => [finding.kind, finding.where]), report.spi!.mode, exitCode], [[['wrong mode', 'U5']], 0, 1]);
+		assert.match(report.findings[0].message, /SSPCR0's SPO and SPH/);
 	});
 
 	test('the ADC reads 1.65 V given to GPIO26 against ADC_AVDD as 2048 of 4096, and the divider on GPIO27 as the currents give it (criterion 117)', async () => {

@@ -12811,10 +12811,15 @@ author's:
   25%, and the circuit almost none.
 - **Size.** The RP2040's code is 168 KB of the board engine's bundle of 3.57 MB, its boot ROM 30 KB of it.
 
-**Tests.** `basehalfBoardRp2040Running.test.ts`, eleven tests of criteria 113 to 119 and 121 to 123, the reader of the
+**Tests.** `basehalfBoardRp2040Running.test.ts`, twelve tests of criteria 113 to 119 and 121 to 124, the reader of the
 `rp2040` and `flash` models, and the reader of UF2 files and binary images with each refusal; and
 `basehalfWorldRp2040Running.test.ts`, criterion 120. Their firmware is `basehalfBoardRp2040Firmware.ts`: the sketch, the
 versions it was built with, and its UF2 file compressed by Brotli as base64, 80 KB, the binary image kept by its hash.
+
+**At its merge with D207.** The RP2040 gave the run each SPI byte without its mode, so D207's check of a part's mode saw
+mode 0 always, and an ADXL345 in mode 3 read 0. It now gives the mode by SSPCR0's SPO and SPH, and the finding of a wrong
+mode names those bits for an RP2040. Criterion 124 holds it, with a firmware of its own that reads the ADXL345 as D207's
+criterion 110 does from an ATmega328P (`basehalfBoardRp2040AdxlFirmware.ts`, 71 KB); without the fix, it reads `id 0`.
 Rewritten where the RP2040 changed what they expect: the list of models in the reader's error, which now names `flash`
 and `rp2040` (`basehalfBoardRunning.test.ts`); the chips that have a serial port (`basehalfBoardBusRunning.test.ts`);
 a world's board read with its chip's kind (`basehalfWorldRunPower.test.ts`); the words of a world's `firmware` of

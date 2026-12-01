@@ -4937,6 +4937,14 @@ A row not yet kept is the next round's work, before any new part model
     its power-up (D187): `chip.powered` is `[[0.1, 0.8]]`, and its light is
     on from 0.35 s to 0.6 s, each within 10 µs, by a `millis()` that counts
     from the power-up.
+124. (D208, at its merge with D207) An RP2040 gives its SPI0's mode by
+    SSPCR0's SPO and SPH. A firmware that reads D207's ADXL345 by its part
+    file on SPI0, its select on `GPIO17`, in mode 3 reads it as criterion
+    110 does from an ATmega328P: its identity 0xE5, 0 in standby, and a
+    tilt of 30° at full resolution and at 10 bits of 8 g, each within the
+    same counts. Read in mode 0, the part takes nothing and sends nothing
+    back, the firmware reads 0, and the board has `wrong mode`, whose
+    message names SSPCR0's SPO and SPH.
 
 ## Verification
 
@@ -5317,9 +5325,10 @@ A row not yet kept is the next round's work, before any new part model
   a firmware the Arduino command line built with `--fqbn
   rp2040:rp2040:generic` from the sketch kept beside it, with the versions
   of the command line, the core (`rp2040:rp2040` 6.4.0), its compiler, and
-  its SDK: criteria 113 to 119 and 121 to 123, and the reader of the
-  `rp2040` and `flash` models and of UF2 files and binary images with
-  each refusal (`basehalfBoardRp2040Running.test.ts`); the world of
+  its SDK: criteria 113 to 119 and 121 to 124, criterion 124 with a
+  firmware of its own (`basehalfBoardRp2040AdxlFirmware.ts`), and the
+  reader of the `rp2040` and `flash` models and of UF2 files and binary
+  images with each refusal (`basehalfBoardRp2040Running.test.ts`); the world of
   criterion 120 (`basehalfWorldRp2040Running.test.ts`). Measured once: how
   fast a busy RP2040 runs in Node and in the window's worker
   ([how a run keeps up](#how-a-run-keeps-up)).
