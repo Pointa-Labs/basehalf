@@ -15,8 +15,8 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2188183,
-		"sha256": "8b00363207d635265460f1d87d1b07696d6c53e5a3f5077f38ac78c2c1a86691"
+		"bytes": 2188171,
+		"sha256": "f0eddf3de127acd8421588665d49ab2bb7a6c7588bca779ec372ba8035e3a74f"
 	},
 	"javascript": {
 		"file": "rapier.js",
@@ -27,7 +27,7 @@
 		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052",
 		"0002-contacts-at-each-substep.diff": "e1779b70bf9a89517e773339b730924d9998282a1ce25b546fb4f22a7fc7e380",
 		"0003-contact-surfaces.diff": "03f0c6205c96bbfd578a186c1ae87d51238c3fa81bb17bd79f4ae629d6f01c5e",
-		"0004-joint-armature-and-friction.diff": "8dfc36c6c9c4b9a8565f6d04527a2ce4213e79e074fd5a91a36fba586e428cc5",
+		"0004-joint-armature-and-friction.diff": "3127e1710eff1e0bf1688cb36152fd7bd505f2fe27df455e60bccc8b0e1402aa",
 		"0005-gyroscopic-armature.diff": "e6fe0bab5ad543f18c18ad6a72b66bf3beffa639810aa4d047cf4d7e7ea819c5"
 	},
 	"sources": {

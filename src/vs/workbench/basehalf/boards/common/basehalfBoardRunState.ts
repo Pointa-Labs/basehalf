@@ -28,6 +28,8 @@ export interface IBaseHalfBoardRunnable {
 	/** The microcontroller and its firmware file: nothing for a board that runs logic alone. */
 	readonly chip?: string;
 	readonly firmware?: string;
+	/** The file its EEPROM is written from, where its model names one (D212). */
+	readonly eeprom?: string;
 	/** The netlist files of its logic parts, each once, in the order of the file. */
 	readonly netlists: readonly string[];
 }
@@ -44,7 +46,7 @@ export function baseHalfBoardRunnable(board: IBaseHalfBoardBuiltData | undefined
 	if (chip ? chip.firmware === undefined : netlists.length === 0) {
 		return undefined;
 	}
-	return { ...(chip ? { chip: chip.name, firmware: chip.firmware } : {}), netlists };
+	return { ...(chip ? { chip: chip.name, firmware: chip.firmware, ...chip.eeprom !== undefined ? { eeprom: chip.eeprom } : {} } : {}), netlists };
 }
 
 /**

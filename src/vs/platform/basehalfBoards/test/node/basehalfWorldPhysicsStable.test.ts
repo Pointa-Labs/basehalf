@@ -16,11 +16,12 @@ import { circuitOf, playedChip } from '../common/basehalfBoardTestPlayed.js';
 import { boxMesh, meshesOfBoxes } from './basehalfWorldTestPhysics.js';
 
 /**
- * A run that stays physical with light parts, joint friction that acts, contact
- * figures that are true, wheels driven alike that turn alike, and a run that
- * leaves physics saying so (docs/specs/world-physics.md, criteria 42 to 48 and
- * 52, D209). The worlds are the smallest that the trials' failures came down
- * to, and scenes with a closed form, each figure worked by hand beside it.
+ * A run that stays physical with light parts, joint friction that acts, also
+ * against a person's hand, contact figures that are true, wheels driven alike
+ * that turn alike, and a run that leaves physics saying so
+ * (docs/specs/world-physics.md, criteria 44 to 50, 54, and 55, D209). The
+ * worlds are the smallest that the trials' failures came down to, and scenes
+ * with a closed form, each figure worked by hand beside it.
  */
 suite('BaseHalf boards: a world stays physical with light parts, its joints\' friction acts, and its contacts\' figures are true (D209)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -250,6 +251,41 @@ suite('BaseHalf boards: a world stays physical with light parts, its joints\' fr
 		assert.strictEqual(held(35).end, 80);
 		// A joint without ends takes a friction too, and holds as the same joint with them.
 		assert.ok(Math.abs(held(29.5, false).end - 29.5) < 0.001);
+	});
+
+	test('a hand turns a joint against its friction, and what its grip and its push give is work from outside the world (D210)', () => {
+		// A carriage of 100 g on a slide along x, its joint's friction 0.3 N, gravity across the slide. A grip of 0.5 N toward 150 mm
+		// ahead gives its most all the way, and the friction holds 0.3 N of it back: the carriage goes with (0.5 - 0.3) / 0.1 = 2 m/s²,
+		// 40 mm in 0.2 s, where a grip that felt no friction took it 100 mm. A grip of 0.25 N, below the friction, moves it not at all.
+		const carriage = world({
+			world: 1,
+			parameters: { x: { value: 20, range: [0, 200], friction: 0.3 } },
+			objects: [
+				{ name: 'rail', steps: [{ name: 'bar', do: 'box', from: [-50, -40, -30], to: [250, -30, -20] }] },
+				{ name: 'carriage', mass: 100, at: ['x', 0, 0], steps: [{ name: 'block', do: 'box', from: [-10, -10, -10], to: [10, 10, 10] }] }
+			]
+		});
+		const meshes = new Map([['rail', boxMesh([-50, -40, -30], [250, -30, -20])], ['carriage', boxMesh([10, -10, -10], [30, 10, 10])]]);
+		const pulled = (most: number, seconds: number) => runBaseHalfWorld(carriage, [], noChip, { engine, meshes }, { for: seconds, presses: [] }, { hand: [{ index: 0, at: 0, move: 'x', to: 170, in: 0.05, most }] });
+		const moved = pulled(0.5, 0.2);
+		const grip = moved.hand![0] as { readonly end: number; readonly force: number };
+		assert.ok(Math.abs(grip.end - 20 - 40) < 0.01 * 40 && grip.force === 0.5, JSON.stringify(grip));
+		// The grip gave 0.5 N over 40 mm, 0.02 J, of which the carriage holds 0.1 × 0.4² / 2 = 0.008 J: the run stays in physics.
+		assertPhysical(moved);
+		const held = pulled(0.25, 0.5);
+		const weak = held.hand![0] as { readonly end: number; readonly stalled?: number };
+		assert.ok(Math.abs(weak.end - 20) < 0.001 && weak.stalled !== undefined, JSON.stringify(weak));
+		assert.deepStrictEqual(held.findings.map(finding => [finding.kind, finding.where]), [['stalled', 'hand[0]']]);
+		// A push of 1 N for 0.2 s on a free block of 100 g with no gravity: it goes 10 m/s² × 0.2² / 2 = 200 mm, and holds 0.2 J of
+		// motion the push gave it, which nothing inside the world could have.
+		const free = world({
+			world: 1, gravity: [0, 0, 0],
+			objects: [{ name: 'block', moves: 'free', mass: 100, steps: [{ name: 'cube', do: 'box', from: [-10, -10, -10], to: [10, 10, 10] }] }]
+		});
+		const pushed = runBaseHalfWorld(free, [], noChip, { engine, meshes: new Map([['block', boxMesh([-10, -10, -10], [10, 10, 10])]]) }, { for: 0.2, presses: [] }, { hand: [{ index: 0, at: 0, push: 'block', force: [1, 0, 0] }] });
+		const push = pushed.hand![0] as { readonly moved: number };
+		assert.ok(Math.abs(push.moved - 200) < 0.01 * 200, JSON.stringify(push));
+		assertPhysical(pushed);
 	});
 
 	test('a belt that a motor drives against a drag on its joint runs at the speed and draws the current of the motor\'s line', () => {

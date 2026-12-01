@@ -3,18 +3,20 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBaseHalfWorldExpression } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
 import { BaseHalfBoardModel } from './basehalfBoardCircuit.js';
-import { BASEHALF_BOARD_CHIP_QUANTITIES, BaseHalfBoardChipQuantity } from './basehalfBoardRegisterMap.js';
+import { IBaseHalfBoardGiven, baseHalfBoardGivenValue, baseHalfBoardReadsGiven, baseHalfBoardWorkedOutSense, readBaseHalfBoardGivenOf } from './basehalfBoardGiven.js';
+import { BaseHalfBoardChipQuantity } from './basehalfBoardRegisterMap.js';
 import { BaseHalfBoardQuantityAt } from './basehalfBoardRegisterParts.js';
 
 /**
- * What a request of a board's run gives its sensor chips and asks of its
- * displays (docs/specs/board-running.md, "The command for agents", D207):
- * `sense`, the quantities each sensor chip senses over the run, as numbers or
- * expressions of the time `t`, as a test fixture moves the board on the desk;
- * and `pictures`, the displays' panels at moments of the run. Each is read
- * and held against the board's parts here, and refused in words.
+ * What a request of a board's run gives its parts and asks of its displays
+ * (docs/specs/board-running.md, "The command for agents", D207, D210):
+ * `sense`, what each part that reads something reads over the run, as
+ * numbers or expressions of the time `t`, as a test fixture gives it (a
+ * sensor chip's quantities, an analog sensor's, a potentiometer's wiper, an
+ * encoder's cycles); and `pictures`, the displays' panels at moments of the
+ * run. Each is read and held against the board's parts here, and refused in
+ * words.
  */
 
 /** The most pictures of displays a request asks. */
@@ -27,7 +29,7 @@ export interface IBaseHalfBoardRunSensePart {
 }
 
 /** What a sensor chip senses, by its quantities and how many values each has. */
-function sensesOf(model: BaseHalfBoardModel | undefined): ReadonlyMap<BaseHalfBoardChipQuantity, number> | undefined {
+function chipSenses(model: BaseHalfBoardModel | undefined): ReadonlyMap<BaseHalfBoardChipQuantity, number> | undefined {
 	if (model?.is !== 'i2c' && model?.is !== 'spi') {
 		return undefined;
 	}
@@ -36,75 +38,45 @@ function sensesOf(model: BaseHalfBoardModel | undefined): ReadonlyMap<BaseHalfBo
 }
 
 /**
- * Reads `sense`: by a sensor chip's name, each quantity it senses as a
- * number or an expression of `t` for one of one value, and a list of three
- * for one of three axes. Answers what gives each part its quantities at a
- * time, or the words of what is wrong.
+ * Reads `sense` (D207, D210): by a part's name, what it reads over the run,
+ * in one form for every kind of part. A sensor chip each quantity it senses
+ * as a number or an expression of `t` for one of one value, and a list of
+ * three for one of three axes; an analog sensor its quantity, one value for
+ * each of its outputs; a potentiometer its `wiper`; an encoder its
+ * `cycles`. Answers what gives each sensor chip its quantities at a time,
+ * and every thing given, which a board alone's driver sets and the report
+ * says; or the words of what is wrong.
  */
-export function readBaseHalfBoardRunSense(field: unknown, parts: readonly IBaseHalfBoardRunSensePart[]): { readonly sense: Map<string, BaseHalfBoardQuantityAt>; readonly problem?: undefined } | { readonly sense?: undefined; readonly problem: string } {
-	const example = '{"U3": {"acceleration": ["sin(30 * t)", 0, "cos(30 * t)"], "temperature": 30}}';
+export function readBaseHalfBoardRunSense(field: unknown, parts: readonly IBaseHalfBoardRunSensePart[]): { readonly sense: Map<string, BaseHalfBoardQuantityAt>; readonly given: readonly IBaseHalfBoardGiven[]; readonly problem?: undefined } | { readonly sense?: undefined; readonly given?: undefined; readonly problem: string } {
+	const example = '{"U3": {"acceleration": ["sin(30 * t)", 0, "cos(30 * t)"], "temperature": 30}, "U5": {"moisture": "60 - 2 * t"}, "RV1": {"wiper": 0.25}, "ENC1": {"cycles": "20 * t"}}';
 	if (typeof field !== 'object' || field === null || Array.isArray(field)) {
-		return { problem: `"sense" gives each sensor chip of the board what it senses over the run, by the part's name and the quantity's, a number or an expression of the time "t" in seconds, three for a quantity of three axes: ${example}.` };
+		return { problem: `"sense" gives each part of the board that reads something what it reads over the run, by the part's name and the thing's, a number or an expression of the time "t" in seconds, a list for a quantity of several axes or outputs: ${example}.` };
 	}
-	const chips = parts.filter(part => sensesOf(part.model) !== undefined).map(part => `"${part.name}"`);
+	const readers = parts.filter(part => baseHalfBoardReadsGiven(part.model)).map(part => `"${part.name}"`);
 	const sense = new Map<string, BaseHalfBoardQuantityAt>();
-	for (const [name, given] of Object.entries(field)) {
+	const given: IBaseHalfBoardGiven[] = [];
+	for (const [name, what] of Object.entries(field)) {
 		const part = parts.find(each => each.name === name);
-		const senses = sensesOf(part?.model);
-		if (!senses) {
-			return { problem: `"sense" gives "${name}" quantities, and it is no sensor chip of the board: a part of registers with "senses", ${chips.length > 0 ? `as ${chips.join(', ')}` : 'which the board has none of'}.` };
+		const worked = baseHalfBoardWorkedOutSense(name, part?.model);
+		if (worked !== undefined) {
+			return { problem: worked };
 		}
-		if (typeof given !== 'object' || given === null || Array.isArray(given)) {
-			return { problem: `"sense" gives "${name}" its quantities by their names: ${example}.` };
+		if (!part || !baseHalfBoardReadsGiven(part.model)) {
+			return { problem: `"sense" gives "${name}" what it reads, and it is ${part ? 'a part that reads nothing a run is given' : 'no part of the board'}: ${readers.length > 0 ? `the parts that read what is given are ${readers.join(', ')}` : 'the board has no sensor chip, analog sensor, potentiometer, or encoder'}.` };
 		}
-		const values = new Map<BaseHalfBoardChipQuantity, readonly (number | string)[]>();
-		for (const [quantity, value] of Object.entries(given as Record<string, unknown>)) {
-			const axes = senses.get(quantity as BaseHalfBoardChipQuantity);
-			if (!(BASEHALF_BOARD_CHIP_QUANTITIES as readonly string[]).includes(quantity) || axes === undefined) {
-				return { problem: `"sense" gives "${name}" "${quantity}", which it does not sense: it senses ${[...senses.keys()].map(each => `"${each}"`).join(', ')}.` };
-			}
-			const list = Array.isArray(value) ? value : [value];
-			if (list.length !== axes || (Array.isArray(value) && axes === 1) || !list.every(one => typeof one === 'number' && Number.isFinite(one) || typeof one === 'string')) {
-				return { problem: `"sense" gives "${name}" its "${quantity}" as ${axes === 1 ? 'one number, or an expression of "t" in quotes' : `a list of ${axes}, one for each of its axes, each a number or an expression of "t" in quotes`}.` };
-			}
-			for (const one of list) {
-				if (typeof one !== 'string') {
-					continue;
-				}
-				const other = baseHalfWorldExpressionNames(one).filter(each => each !== 't');
-				if (other.length > 0) {
-					return { problem: `"sense" gives "${name}" its "${quantity}" as "${one}", which names ${other.map(each => `"${each}"`).join(', ')}: an expression of what a part senses names the time "t" alone.` };
-				}
-				try {
-					evaluateBaseHalfWorldExpression(one, each => each === 't' ? 0 : undefined);
-				} catch (error) {
-					if (error instanceof BaseHalfWorldExpressionError) {
-						return { problem: `"sense" gives "${name}" its "${quantity}" as "${one}", which cannot be worked out: ${error.message}.` };
-					}
-					throw error;
-				}
-			}
-			values.set(quantity as BaseHalfBoardChipQuantity, list as readonly (number | string)[]);
+		const read = readBaseHalfBoardGivenOf(name, name, what, part.model);
+		if (!read.entries) {
+			return { problem: read.problem };
 		}
-		sense.set(name, (quantity, at) => {
-			const list = values.get(quantity);
-			return list?.map(one => {
-				if (typeof one === 'number') {
-					return one;
-				}
-				try {
-					return evaluateBaseHalfWorldExpression(one, each => each === 't' ? at : undefined);
-				} catch (error) {
-					// An expression with no value at a time, as 1 / t at 0, reads 0 then.
-					if (error instanceof BaseHalfWorldExpressionError) {
-						return 0;
-					}
-					throw error;
-				}
-			});
-		});
+		given.push(...read.entries);
+		if (chipSenses(part.model) === undefined) {
+			continue;
+		}
+		// A sensor chip reads what is given itself, at its own rate, through what gives it its quantities at a time (D207).
+		const values = new Map(read.entries.map(entry => [entry.thing as BaseHalfBoardChipQuantity, entry.values]));
+		sense.set(name, (quantity, at) => values.get(quantity)?.map(one => baseHalfBoardGivenValue(one, at)));
 	}
-	return { sense };
+	return { sense, given };
 }
 
 /** A picture of a display at a moment of a run, and the file it is written to. */

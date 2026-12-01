@@ -136,7 +136,7 @@ suite('BaseHalf boards: a heater, a thermistor, and the body they are in, worked
 		// The heat alone, followed by hand: the loss a fan adds is its loss times its speed over its rated speed.
 		const circuit = hotEnd({ capacity: 1, loss: 0.1 });
 		const heat = (speed: number) => {
-			const followed = new BaseHalfBoardHeat(circuit, 25, () => { });
+			const followed = new BaseHalfBoardHeat(circuit, () => 25, () => { });
 			followed.follow(0, 1000, () => 10, () => speed);
 			return followed.now('hotend')!.celsius;
 		};
@@ -172,7 +172,7 @@ suite('BaseHalf boards: a heater, a thermistor, and the body they are in, worked
 		// The resistance the circuit takes moves only where the thermistor's own moved by more than a thousandth of it: from 25 to
 		// 200 degrees at most ln(100 kilohms over 745 ohms) / ln(1.001) times, 4,902, and fewer by what it moves in a millisecond
 		// beyond the thousandth before it is followed again.
-		const heat = new BaseHalfBoardHeat(hotEnd({ capacity: 13, loss: 0.065 }), 25, () => { });
+		const heat = new BaseHalfBoardHeat(hotEnd({ capacity: 13, loss: 0.065 }), () => 25, () => { });
 		const taken = () => {
 			const values = new Map<string, number>();
 			heat.variables(values);

@@ -11,13 +11,13 @@ import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfW
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
-import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
 import { readBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMapReader.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_BODY_FIELDS, BASEHALF_BOARD_HEAT_FIELDS, BASEHALF_BOARD_HEAT_MODELS, BASEHALF_BOARD_KELVIN } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
 import { BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
-import { BASEHALF_BOARD_SENSED_QUANTITIES, BASEHALF_BOARD_SENSOR_FIELDS, BASEHALF_BOARD_SENSOR_OUTPUT } from './basehalfBoardSensors.js';
+import { BASEHALF_BOARD_GIVEN_QUANTITY, BASEHALF_BOARD_GIVEN_UNIT_MOST, BASEHALF_BOARD_SENSED_QUANTITIES, BASEHALF_BOARD_SENSOR_FIELDS, BASEHALF_BOARD_SENSOR_OUTPUT, BASEHALF_BOARD_TEMPERATURE, baseHalfBoardSensorUnit, isBaseHalfBoardGivenQuantity } from './basehalfBoardSensors.js';
 import { BASEHALF_BOARD_PART_FILE_KINDS, BASEHALF_BOARD_PART_FILE_SUFFIX, BASEHALF_BOARD_PART_FILE_VERSION, baseHalfBoardPackagesMatch, isBaseHalfBoardPartFileName } from './basehalfBoardPartFiles.js';
 
 /** The supply pins a chip's model needs, by its kind: an AVR chip's VCC, an RP2040's IOVDD, DVDD, and VREG_VIN (D208). */
@@ -391,12 +391,29 @@ class BoardReader extends BaseHalfWorldFileReader {
 	private readSensor(fields: Fields | undefined, path: string, node: Node, needs: (needed: readonly string[], who: string) => boolean): BaseHalfBoardModel | undefined {
 		const example = '{ "is": "sensor", "senses": "distance", "curve": [[40, 2.72], [100, 1.27], [300, 0.43]] }';
 		const sensesNode = fields?.get('senses');
-		let senses: BaseHalfBoardSensedQuantity | undefined;
+		let senses: BaseHalfBoardSensorQuantity | undefined;
 		if (sensesNode) {
-			if (sensesNode.type !== 'string' || !(BASEHALF_BOARD_SENSED_QUANTITIES as readonly string[]).includes(sensesNode.value)) {
-				return this.fail(`${path}.senses`, sensesNode, `"senses" is what the sensor senses: ${quoted(BASEHALF_BOARD_SENSED_QUANTITIES)}, which a world's "accelerometer", "gyroscope", "distance", or "force" sets.`);
+			// One of the quantities a world works out, temperature, which the board's heat works out, or the name of one the run does not,
+			// which a run is given (D210).
+			if (sensesNode.type !== 'string' || !BASEHALF_BOARD_GIVEN_QUANTITY.test(sensesNode.value)) {
+				return this.fail(`${path}.senses`, sensesNode, `"senses" is what the sensor senses: ${quoted(BASEHALF_BOARD_SENSED_QUANTITIES)}, which a world's "accelerometer", "gyroscope", "distance", or "force" sets; "temperature", of the body it is on or the air; or the name of a quantity the run does not work out, a word in lower case with its "unit", as "moisture" in "%", which a run is given.`);
 			}
-			senses = sensesNode.value as BaseHalfBoardSensedQuantity;
+			senses = sensesNode.value as BaseHalfBoardSensorQuantity;
+		}
+		// The unit of a quantity the run does not work out, as its data sheet writes it (D210); the four a world works out have theirs.
+		const unitNode = fields?.get('unit');
+		let unit: string | undefined;
+		if (unitNode) {
+			if (unitNode.type !== 'string' || unitNode.value.trim().length === 0 || unitNode.value.length > BASEHALF_BOARD_GIVEN_UNIT_MOST) {
+				return this.fail(`${path}.unit`, unitNode, `"unit" is the unit a quantity the run does not work out is in, as its data sheet writes it, ${BASEHALF_BOARD_GIVEN_UNIT_MOST} characters at most: "%", "lx", "ppm".`);
+			}
+			if (senses !== undefined && !isBaseHalfBoardGivenQuantity(senses)) {
+				return this.fail(`${path}.unit`, unitNode, `"${senses}" is a quantity the run works out, in ${baseHalfBoardSensorUnit(senses, undefined)}: "unit" goes with a quantity the run does not work out, which a run is given.`);
+			}
+			unit = unitNode.value as string;
+		}
+		if (senses !== undefined && isBaseHalfBoardGivenQuantity(senses) && unit === undefined) {
+			return this.fail(`${path}.senses`, sensesNode!, `"${senses}" is a quantity the run does not work out, which a run is given: give the unit its curve is in, "unit", as its data sheet writes it, as "%".`);
 		}
 		const curveNode = fields?.get('curve');
 		const curve = curveNode ? this.readSensorCurve(curveNode, `${path}.curve`) : undefined;
@@ -432,13 +449,25 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			outputs = names as string[];
 		}
+		// The body of heat a sensor of temperature is on, as a thermistor's (D210); the air unless given.
+		const bodyNode = fields?.get('body');
+		let body: string | undefined;
+		if (bodyNode) {
+			if (senses !== BASEHALF_BOARD_TEMPERATURE) {
+				return this.fail(`${path}.body`, bodyNode, `"body" is the body of heat a sensor of "temperature" is on, which it reads as a thermistor reads its body: a sensor of "${senses}" reads none.`);
+			}
+			body = this.bodyOf(bodyNode, `${path}.body`);
+			if (body === undefined) {
+				return undefined;
+			}
+		}
 		if (wrong || !needs(['VCC', 'GND', ...outputs], 'A sensor')) {
 			return undefined;
 		}
 		// What it draws and the resistance of its outputs are its own, or a typical small part's, said as assumed (D196).
 		const typical = [...amps === undefined ? ['amps' as const] : [], ...ohms === undefined ? ['ohms' as const] : []];
 		return {
-			is: 'sensor', senses, curve, ...supply !== undefined ? { supply } : {}, outputs,
+			is: 'sensor', senses, ...unit !== undefined ? { unit } : {}, ...body !== undefined ? { body } : {}, curve, ...supply !== undefined ? { supply } : {}, outputs,
 			amps: amps ?? BASEHALF_BOARD_SMALL_PART_AMPS, ohms: ohms ?? BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS,
 			reads: reads ?? (senses === 'distance' ? curve[curve.length - 1][0] : 0),
 			...every !== undefined ? { every } : {}, ...delay !== undefined ? { delay } : {}, ...noise !== undefined ? { noise } : {},
@@ -998,11 +1027,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects', 'henries', 'pulse', 'pulseSeconds'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
 				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'],
 				i2c: ['address', 'registers', 'senses', 'multiple', 'hertz', 'ready', 'resets', 'body', 'amps'],
 				spi: ['select', 'modes', 'read', 'multiple', 'registers', 'senses', 'hertz', 'ready', 'resets', 'body', 'amps'],
-				ssd1306: ['bus', 'address', 'rows', 'pump', 'amps'], flash: ['bytes', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'], rp2040: ['clock', 'firmware'],
+				ssd1306: ['bus', 'address', 'rows', 'pump', 'amps'], flash: ['bytes', 'amps'], atmega328p: ['clock', 'firmware', 'eeprom'], attiny85: ['clock', 'firmware', 'eeprom'], atmega2560: ['clock', 'firmware', 'eeprom'], rp2040: ['clock', 'firmware', 'eeprom'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
@@ -1293,13 +1322,17 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'mosfet': {
 				// Its heat: the time its drain takes to switch, the most temperature of its junction, and the heat it takes (D191).
-				const given = figures(['volts', 'ohms', 'amps', 'switching', 'junction', 'watts', 'pulse', 'pulseSeconds']);
+				const given = figures(['volts', 'ohms', 'amps', 'switching', 'junction', 'watts', 'pulse', 'pulseSeconds', 'diodeVolts', 'diodeAmps', 'drainVolts', 'avalanche']);
 				if (!wrong && given.junction !== undefined && !(given.junction > 25)) {
 					return this.fail(`${path}.junction`, fields!.get('junction')!, `"junction" is the most temperature of the MOSFET's junction, in degrees Celsius, above 25: 175 for a part whose data sheet gives that; it is ${given.junction}.`);
 				}
 				// Its pulsed drain current, with the width it is given for where its data sheet gives one (D206).
 				if (!wrong && given.pulseSeconds !== undefined && given.pulse === undefined) {
 					return this.fail(`${path}.pulseSeconds`, fields!.get('pulseSeconds')!, '"pulseSeconds" is the width of the pulse a MOSFET\'s pulsed drain current is given for: give that current as "pulse" too, as "pulse": 30.');
+				}
+				// Its body diode's drop is at a current (D211).
+				if (!wrong && given.diodeAmps !== undefined && given.diodeVolts === undefined) {
+					return this.fail(`${path}.diodeAmps`, fields!.get('diodeAmps')!, '"diodeAmps" is the current a MOSFET\'s body diode drops its "diodeVolts" at: give that drop as "diodeVolts" too, as "diodeVolts": 0.7.');
 				}
 				return needs(BASEHALF_BOARD_MODEL_PINS.mosfet, 'A MOSFET') && !wrong ? { is, ...given } : undefined;
 			}
@@ -1385,7 +1418,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 					}
 					volts.set(pin, value);
 				}
-				const rated = figures(['ohms', 'amps', 'capacity'], ['ohms']);
+				// Its lead's inductance, and the most current it gives in a pulse with the width it is given for (D211).
+				const rated = figures(['ohms', 'amps', 'capacity', 'henries', 'pulse', 'pulseSeconds'], ['ohms', 'henries']);
+				if (!wrong && rated.pulseSeconds !== undefined && rated.pulse === undefined) {
+					return this.fail(`${path}.pulseSeconds`, fields!.get('pulseSeconds')!, '"pulseSeconds" is the width of the pulse a supply\'s "pulse" is given for: give that current as "pulse" too, as "pulse": 2.');
+				}
 				// The CC pins of a USB-C receptacle, which give the supply only while one has its resistor to the ground.
 				const ccNode = fields?.get('cc');
 				const cc = ccNode?.type === 'array' && (ccNode.children ?? []).length === 2 ? (ccNode.children ?? []).map(pinOf) : undefined;
@@ -1412,8 +1449,16 @@ class BoardReader extends BaseHalfWorldFileReader {
 						? '"firmware" is the path of a UF2 file or of a binary image, whose name ends in .uf2 or .bin, from the folder of this file: what the Arduino command line writes beside the sketch, <sketch>.ino.uf2.'
 						: '"firmware" is the path of an Intel HEX file, whose name ends in .hex, from the folder of this file.');
 				}
+				// What an AVR chip's EEPROM holds when the board is made: the Intel HEX file the Arduino command line writes beside
+				// the HEX file of the firmware, <sketch>.ino.eep (D212). An RP2040 keeps its Arduino core's EEPROM in its flash.
+				const eepromNode = fields?.get('eeprom');
+				if (eepromNode && (rp2040 || eepromNode.type !== 'string' || !/\.(eep|hex)$/i.test(eepromNode.value))) {
+					return this.fail(`${path}.eeprom`, eepromNode, rp2040
+						? 'An RP2040 has no EEPROM: the Arduino core for the RP2040 keeps its EEPROM in the last sector of the flash, which the firmware writes, so "eeprom" is for the AVR chips alone.'
+						: '"eeprom" is the path of the Intel HEX file the chip\'s EEPROM is written from, whose name ends in .eep or .hex, from the folder of this file: what the Arduino command line writes beside the sketch, <sketch>.ino.eep.');
+				}
 				const supplies = [...baseHalfBoardSupplyPinsOf(is as BaseHalfBoardChipKind), 'GND'];
-				return clock !== undefined && needs(supplies, rp2040 ? 'An RP2040' : 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value } : undefined;
+				return clock !== undefined && needs(supplies, rp2040 ? 'An RP2040' : 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value, ...eepromNode ? { eeprom: eepromNode.value as string } : {} } : undefined;
 			}
 		}
 	}

@@ -12,7 +12,7 @@ import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIPS } from '../common/baseha
 import { baseHalfBoardCircuitOf } from '../common/basehalfBoardCircuitOf.js';
 import { baseHalfBoardCopperAt } from '../common/basehalfBoardCopperAt.js';
 import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoardEngine.js';
-import { readBaseHalfBoardFirmwareFile } from '../common/basehalfBoardFirmware.js';
+import { readBaseHalfBoardEeprom, readBaseHalfBoardFirmwareFile } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
 import { BASEHALF_BOARD_ROUTING_TIME, BASEHALF_BOARD_ROUTING_TIME_MOST, BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
 import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, BASEHALF_BOARD_KICAD_RULES_SUFFIX, baseHalfBoardKicadSideRules, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject, writeBaseHalfBoardKicadRules } from '../common/basehalfBoardKicadBoard.js';
@@ -20,7 +20,8 @@ import { isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } fr
 import { baseHalfBoardNamedFiles } from '../common/basehalfBoardPartFiles.js';
 import { writeBaseHalfBoardPartsList, writeBaseHalfBoardPositionsList } from '../common/basehalfBoardLists.js';
 import { drawBaseHalfBoardFootprintPicture, drawBaseHalfBoardPicture } from '../common/basehalfBoardPicture.js';
-import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST, baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
+import { baseHalfBoardElectricalOf } from '../common/basehalfBoardRatings.js';
+import { readBaseHalfBoardAmbient } from '../common/basehalfBoardGiven.js';
 import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BASEHALF_SCHEMATIC_PICTURE_MOST, baseHalfBoardSchematicPictureSize, drawBaseHalfBoardSchematicPicture, writeBaseHalfBoardSchematicSvg } from '../common/basehalfBoardSchematicPicture.js';
@@ -57,7 +58,7 @@ type Request =
 	| { readonly kind: 'schematic'; readonly file: string; readonly out: string; readonly size: Size | undefined; readonly region: readonly [number, number, number, number] | undefined }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined; readonly every: number | undefined; readonly sense: unknown; readonly pictures: unknown };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly eeprom: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | ((at: number) => number) | undefined; readonly every: number | undefined; readonly sense: unknown; readonly pictures: unknown };
 
 class RequestError extends Error { }
 
@@ -80,7 +81,7 @@ const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
-	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog', 'set', 'ambient', 'every', 'sense', 'pictures']
+	run: ['run', 'for', 'firmware', 'eeprom', 'press', 'watch', 'serial', 'analog', 'set', 'ambient', 'every', 'sense', 'pictures']
 };
 
 function pictureName(out: unknown): string {
@@ -154,6 +155,11 @@ function parseRequest(argument: string): Request {
 		if (firmware !== undefined && (typeof firmware !== 'string' || !/\.(hex|uf2|bin)$/i.test(firmware))) {
 			throw new RequestError('"firmware" names the firmware file to run: an Intel HEX file, whose name ends in .hex, for an AVR chip, or a UF2 file (.uf2) or a binary image (.bin) for an RP2040.');
 		}
+		// What the chip's EEPROM holds, in place of what its model names (D212).
+		const eeprom = fields['eeprom'];
+		if (eeprom !== undefined && (typeof eeprom !== 'string' || !/\.(eep|hex)$/i.test(eeprom))) {
+			throw new RequestError('"eeprom" names the file an AVR chip\'s EEPROM is written from: an Intel HEX file, whose name ends in .eep or .hex, as the Arduino command line writes <sketch>.ino.eep beside the firmware.');
+		}
 		const press = fields['press'] ?? [];
 		const pressed = (one: unknown): one is { part: string; at: number; for: number } => typeof one === 'object' && one !== null
 			&& typeof (one as { part?: unknown }).part === 'string' && typeof (one as { at?: unknown }).at === 'number' && (one as { at: number }).at >= 0
@@ -192,11 +198,12 @@ function parseRequest(argument: string): Request {
 			}
 			set = numbers.set;
 		}
-		// The air around the board, in which the heat a regulator takes is rated.
-		const ambient = fields['ambient'];
-		if (ambient !== undefined && (typeof ambient !== 'number' || !(ambient >= BASEHALF_BOARD_AMBIENT_LEAST && ambient <= BASEHALF_BOARD_AMBIENT_MOST))) {
-			throw new RequestError(`"ambient" is the temperature of the air around the board in degrees Celsius, from ${BASEHALF_BOARD_AMBIENT_LEAST} to ${BASEHALF_BOARD_AMBIENT_MOST}, such as 40; it is ${BASEHALF_BOARD_AMBIENT} unless given.`);
+		// The air around the board, in which the heat a regulator takes is rated: a number, or an expression of the time (D210).
+		const air = readBaseHalfBoardAmbient(fields['ambient'], time);
+		if (air.problem !== undefined) {
+			throw new RequestError(air.problem);
 		}
+		const ambient = air.ambient;
 		// The time between two samples of a body's temperature, as for the joints of a world (docs/specs/world-running.md, "In a board's report: heat").
 		const every = fields['every'];
 		if (every !== undefined && !(typeof every === 'number' && every >= 0.001 && Math.abs(every * 1000 - Math.round(every * 1000)) < 1e-9 && every <= time)) {
@@ -207,7 +214,7 @@ function parseRequest(argument: string): Request {
 			throw new RequestError(`"every" of ${every} s asks ${Math.floor(time / every + 1e-9) + 1} samples of a run of ${time} s, and a report holds ${BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST} at most: an "every" of ${baseHalfBoardRunLeastEvery(time)} s or more, or a shorter run, keeps within them.`);
 		}
 		// What sensor chips sense over the run, and pictures of displays, are held against the board when it is read (D207).
-		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined, sense: fields['sense'], pictures: fields['pictures'] };
+		return { kind, file, for: time, firmware, eeprom, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined, sense: fields['sense'], pictures: fields['pictures'] };
 	}
 	const out = fields['out'];
 	if (kind === 'schematic') {
@@ -518,6 +525,23 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			}
 			firmware = read.bytes;
 		}
+		// What the chip's EEPROM holds when the board is made: the file the request names from the folder the command runs in, or
+		// the model's from the board's folder; erased without either (D212).
+		let eeprom: Uint8Array | undefined;
+		const eepromName = request.eeprom ?? (chip?.model?.is === 'chip' ? chip.model.eeprom : undefined);
+		if (chip && chip.model?.is === 'chip' && eepromName !== undefined) {
+			let content: Uint8Array;
+			try {
+				content = await fs.readFile(request.eeprom !== undefined ? path(request.eeprom) : resolve(dirname(path(request.file)), eepromName));
+			} catch (error) {
+				return { exitCode: 1, output: { ok: false, error: `The EEPROM's file ${eepromName} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
+			}
+			const read = readBaseHalfBoardEeprom(content, chip.model.chip);
+			if (!read.bytes) {
+				return { exitCode: 1, output: { ok: false, error: `The EEPROM's file ${eepromName} ${read.problem}.` } };
+			}
+			eeprom = read.bytes;
+		}
 		// The copper of each net is held to its current: a net with a pour is measured on the board's copper, which is built for it,
 		// once, when a pin of such a net first carries more than its width carries (D191).
 		const board = reading.board;
@@ -533,9 +557,13 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 		const taken: Uint8Array[] = [];
 		try {
 			ran = runBaseHalfBoard(circuit, firmware, engine.chip, {
-				for: request.for, presses: request.presses, serial, analog: request.analog,
+				for: request.for, presses: request.presses, serial, analog: request.analog, ...sense?.given.length ? { given: sense.given } : {},
 				...pictures?.pictures ? { pictures: pictures.pictures, picture: (index, shown) => taken[index] = encodeBaseHalfWorldPng(drawBaseHalfBoardDisplayPicture(shown), raw => deflateSync(raw)) } : {}
-			}, { netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, copper, ...sense?.sense ? { sense: sense.sense } : {} });
+			}, {
+				netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, copper, ...sense?.sense ? { sense: sense.sense } : {},
+				// The EEPROM's file, and the machine's time, by which a run too slow for the machine stops (D212).
+				...eeprom ? { eeprom } : {}, machine: () => performance.now()
+			});
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };
 		}

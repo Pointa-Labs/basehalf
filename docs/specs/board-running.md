@@ -66,7 +66,32 @@ command show; and D208: the RP2040, the first chip of a second family, run by
 BaseHalf's own code, an ARMv6-M core, its peripheral blocks, and the chip
 described as data, from its boot ROM through the flash on its QSPI pins to
 its firmware as the Arduino core writes it, with its supplies and its core
-regulator, its pins on its QFN of 56, and USB CDC as a serial port)
+regulator, its pins on its QFN of 56, and USB CDC as a serial port; and
+D210: every sensor of a board alone takes what it reads over the run, in
+one form, the request's `sense` (an analog sensor its quantity, a
+potentiometer its wiper as a hand turns it, an encoder its cycles, each
+edge at its own time, a sensor chip its quantities as before), a sensor of
+a quantity the run does not work out, as a soil's moisture, light, or a
+gas, read through its own curve and said to be given, and the air of a run
+as an expression of the time; and
+D211: the report tells the truth, after seven agents' trials: a freewheel's current
+is its diode's, held by its peak and its mean, a winding cut off goes on
+through what conducts, a MOSFET's avalanche among them with its energy, a
+supply's lead in the circuit and a power-up held to the supply's own figures
+and a USB-C sink's 10 µF, a regulator, a light, and a diode on the piece of
+their curve that what the capacitors and windings carry puts them on at every
+moment, a part's output measured from its own ground, and a part's power
+decided by the solve, which the levels follow; and
+D212: a chip does what its silicon does and says what the run does not run:
+an EEPROM in each AVR chip by its data sheet, erased at a new chip and
+written from the Arduino command line's `.eep` file where the board names
+one, the watchdog of each AVR chip with its reset and its interrupt and the
+cause of each reset in MCUSR, the RP2040's watchdog reset and its boot ROM's
+USB boot, each chip's blocks that the run does not run listed in its
+description and said beside the chip when firmware writes their registers,
+a run that cannot go on stopped and said, and USB read as a host reads it:
+the device's descriptors at enumeration, in the host's own time, and its
+HID reports decoded)
 Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmware-against-a-circuit-of-digital-nets-and-reports-what-it-did-new-2026-11-29),
 [D164](../decisions.md#d164--a-chip-of-ones-own-is-logic-that-a-synthesizer-wrote-as-gates-and-a-board-runs-it-beside-its-microcontroller-new-2026-11-29),
 [D165](../decisions.md#d165--a-run-knows-the-buses-at-the-level-of-bytes-what-the-chips-bus-hardware-sent-a-part-on-the-i2c-bus-serial-input-and-what-the-chip-measures-new-2026-11-29),
@@ -87,7 +112,10 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D204](../decisions.md#d204--a-capacitor-holds-its-charge-its-voltage-a-state-of-the-run-carried-exactly-between-the-runs-moments-new-2026-12-01),
 [D206](../decisions.md#d206--a-capacitor-and-a-winding-ring-together-a-windings-freewheel-follows-its-diodes-curve-and-a-pulse-is-held-to-its-parts-rating-new-2026-12-01),
 [D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01),
-[D208](../decisions.md#d208--the-rp2040-runs-its-real-firmware-in-a-boards-run-the-first-chip-of-a-second-family-built-as-basehalfs-own-code-an-armv6-m-core-peripheral-blocks-and-the-chip-described-new-2026-12-01)
+[D208](../decisions.md#d208--the-rp2040-runs-its-real-firmware-in-a-boards-run-the-first-chip-of-a-second-family-built-as-basehalfs-own-code-an-armv6-m-core-peripheral-blocks-and-the-chip-described-new-2026-12-01),
+[D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01),
+[D211](../decisions.md#d211--the-circuits-report-tells-the-truth-a-freewheels-current-is-its-diodes-a-winding-cut-off-goes-somewhere-a-power-up-is-held-to-its-supply-a-parts-output-is-measured-from-its-own-ground-and-a-part-has-power-by-the-solve-new-2026-12-01),
+[D212](../decisions.md#d212--a-chip-does-what-its-silicon-does-and-says-what-the-run-does-not-run-its-eeprom-its-watchdog-the-rp2040s-usb-boot-and-usb-as-a-host-reads-it-new-2026-12-01)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -163,11 +191,11 @@ Meant, each with its own part of this specification first:
   library does ([the RP2040](#the-rp2040)).
 - What changes in time within a state of the circuit and what alternates,
   but a capacitor's charge and a winding's current, carried together
-  (D187, D204, D206), and a winding's current on its diodes' curve after
-  its way opens (D206): a light, a diode, or a regulator that a capacitor
-  or a winding carries onto another piece of its curve within a state, a
-  signal of a frequency, and brightness. They are a simulator's, a tool
-  the user's machine has, as the synthesizer is. The figures of parts
+  (D187, D204, D206), a winding's current on its diodes' curve after its
+  way opens (D206), and the pieces of lights, diodes, and regulators they
+  carry (D211): a signal of a frequency, and brightness. They are a
+  simulator's, a tool the user's machine has, as the synthesizer is. The
+  figures of parts
   away from 25 °C (the air of a run rates the heat a regulator takes and
   is what a body loses its heat to, and a thermistor follows its body,
   D185; no other figure follows a temperature), and the ratings of a part
@@ -213,7 +241,7 @@ takes, or an object with `file`, the part file of the part
 | `capacitor` | pads 1 and 2 | its farads in the part's `value` or as `farads`; `ohms`, `volts`, `leakage`, `ripple` ([a capacitor](#a-capacitor)) | carries no level |
 | `inductor` | pads 1 and 2 | its henries in the part's `value` or as `henries`; `ohms`, `amps` ([a winding](#a-winding), D206) | joins its two nets weakly |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]`; `normally`, `"open"` unless given, or `"closed"` for a switch that is closed at rest | joins its two nets while it is pressed; one that is `"normally": "closed"` joins them while it is not pressed, and parts them while it is |
-| `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder | runs the firmware ([the ATmega2560](#the-atmega2560) for the third) |
+| `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder; `eeprom`, the path of the Intel HEX file its EEPROM is written from, the Arduino command line's `.eep` file (D212) | runs the firmware ([the ATmega2560](#the-atmega2560) for the third), with its EEPROM and its watchdog ([what a chip does of itself](#what-a-chip-does-of-itself)) |
 | `rp2040` | the chip's own names: `IOVDD`, `DVDD`, `VREG_VIN`, `GND`, and those it uses of `VREG_VOUT`, `USB_VDD`, `ADC_AVDD`, `GPIO0`… | `clock`, the frequency of its crystal in hertz; `firmware`, the path of a UF2 file or of a binary image from the board file's folder | runs its boot ROM, which runs the firmware from the flash on its QSPI pins ([the RP2040](#the-rp2040), D208) |
 | `flash` | `CS`, `CLK`, `IO0`, `IO1`, `IO2`, `IO3`, `VCC`, `GND` | `bytes`, what it holds; and for the currents `amps` | holds what an RP2040 runs, which the chip reads through its QSPI pins ([its flash](#its-flash)) |
 | `i2c` | `SDA`, `SCL`, `VCC`, `GND`, and the pin its address is set by where it names one | `address`; `registers`, what each holds at the start, with its name, its fields, and whether it is only read; `senses`, the quantities its outputs carry; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written, and a sensor chip's outputs as its configuration sets them: [a part of registers](#a-part-of-registers), [a sensor chip](#a-sensor-chip) |
@@ -234,6 +262,11 @@ takes, or an object with `file`, the part file of the part
   `firmware` is what its flash holds: `<sketch>.ino.uf2` or
   `<sketch>.ino.bin` of the Arduino core for the RP2040, from which the
   chip's boot ROM starts it as the chip does ([the RP2040](#the-rp2040)).
+- `eeprom` (D212) is what an AVR chip's EEPROM holds when the board is made:
+  an Intel HEX file of its bytes from address 0, as the Arduino command line
+  writes `<sketch>.ino.eep` beside the HEX file from a sketch's `EEMEM` data.
+  Without it the EEPROM is erased, every byte 0xFF, as a new chip's is
+  ([its EEPROM](#its-eeprom)).
 - `clock` is the frequency the chip runs at on the board: its crystal's,
   its resonator's, or its own oscillator's. The run runs the firmware at
   that frequency and knows nothing of the frequency the firmware was built
@@ -429,6 +462,23 @@ not draw copper and takes no time for it.
   level: a high from its anode's net to its cathode's, and a low from its
   cathode's net to its anode's. So a supply behind a diode put in for
   reverse polarity reaches what the diode feeds, and nothing reaches back.
+- A MOSFET's body diode, from its source to its drain, carries a level as a
+  diode does (D211): a high from its source's net to its drain's, and a low
+  from its drain's net to its source's. So a MOSFET in a board's ground
+  return, its drain on the supply's 0 V and its source on the board's
+  ground, gives the board's ground a low before its gate turns it on, as its
+  body diode conducts on the desk.
+- **The levels follow the solve** (D211). Where the currents of a state are
+  worked out, a MOSFET joins its drain to its source in the levels where the
+  solve has it conducting, by its gate over its source (D187), and a
+  regulator drives its output where the solve has it giving, by its input
+  and its enable over its ground; the solve and the levels are one model of
+  the circuit, and a part's power is the solve's ([power over
+  time](#power-over-time)). Where the currents are not worked out, the
+  levels decide both as this section says. Before D211 a regulator gave in
+  the levels only while its input had a high and no low, so one behind a
+  diode whose rail a divider to the ground also reached gave nothing at
+  7.1 V, and a chip behind it had `no power` while the currents ran it.
 - An LED is on while its anode's net is high and its cathode's low, by
   whatever way the levels come. Where the
   [currents](#the-currents-of-a-run) are worked out, its current decides
@@ -534,10 +584,16 @@ closes the supply's way, a regulator whose enable rises. A chip whose power
 goes stops, and starts again from its reset when it comes back, as a chip on
 the desk does.
 
-- **When a microcontroller has power.** While its `VCC` reaches a high and
-  its `GND` a low, by the levels of the circuit; and where the currents of
-  the state are worked out, while its supply, its `VCC` over its `GND`, is
-  1.8 V or more as well: the least supply at which its data sheet runs any
+- **When a microcontroller has power.** Where the currents of the state are
+  worked out, by the solve alone (D211): while its `VCC` and its `GND` have
+  voltages, which a source reaches, and its supply, its `VCC` over its
+  `GND`, is 1.8 V or more; a state whose currents are not worked out, as one
+  of a `conflict`, is taken by its levels. Where the currents are not worked
+  out, while its `VCC` reaches a high and its `GND` a low, by the levels of
+  the circuit. Before D211 a chip had power where both held, and the levels
+  and the solve disagreed: a chip whose ground returns through a MOSFET that
+  the solve had conducting was `no power` by its levels. 1.8 V is the least
+  supply at which its data sheet runs any
   grade of it at any clock (A §29.3, Fig. 29-1: the ATmega328P from 1.8 V up
   to 4 MHz; T, the ATtiny85V from 1.8 V; M Figs 31-1 and 31-2, p. 357: the
   ATmega2560V from 1.8 V up to 2 MHz), which is also the lowest level of
@@ -564,14 +620,17 @@ the desk does.
   stack at the top of its memory, every pin an input without its pull-up,
   every timer and serial port as after a reset. Its working memory is 0 at
   each power-up, so that a run is the same however it is cut; a real chip's
-  memory holds what it held by chance. The ATmega2560's EEPROM keeps what
-  was written, as the chip's does. A chip starts at the moment its supply
+  memory holds what it held by chance. An AVR chip's EEPROM keeps what was
+  written, as the chip's does, and its MCUSR says a power-on reset, PORF
+  (D212). A chip starts at the moment its supply
   holds it: the start-up time that a chip's fuses choose, some milliseconds,
   is not run, as it is not at the start of a run.
 - **Its `RESET`** (D204). A chip runs while its `RESET` lets it, and is held
   in reset while it does not: it runs nothing, its pins let go as at a
   power-down, and when it is let go it starts from its reset as at a
-  power-up. A `RESET` in no net, or on a net that no source reaches, is held
+  power-up, but for what a reset that is no power-on keeps (D212): its
+  working memory as it was, and on an AVR chip MCUSR with EXTRF set beside
+  the flags it had ([its resets](#its-resets)). A `RESET` in no net, or on a net that no source reaches, is held
   high by the chip's own pull-up and lets it run. Where the currents give
   its net a voltage, the chip is held once `RESET` falls to 0.2 of its
   supply and let go once it rises to 0.9, and between the two it does what
@@ -638,10 +697,15 @@ the desk does.
   that has power on its far side and passes none on, and why: a regulator
   that gives nothing, with its input or its enable below what it needs; a
   diode put in backwards, or whose anode is not above its cathode; a switch
-  that is open; a supply that gives nothing, or less than the part runs
-  from, or whose resistance within leaves too little. It is said from the
-  moment the chip's supply was at its most, or from the levels at the start
-  where the board is not run. "U1 had no power at any moment of the run …
+  that is open; a MOSFET that does not conduct, its gate over its source
+  below its `volts` (D211); a supply that gives nothing, or less than the
+  part runs from, or whose resistance within leaves too little. The way to
+  its `GND` is sought as the way to its `VCC` is, back to a supply's pin at
+  0 V (D211). It is said from the moment the chip's supply was at its most,
+  or from the levels at the start where the board is not run, and in every
+  finding `no power` of a microcontroller: before D211 one whose pins
+  reached no level was told only that "a switch or a regulator's enable"
+  never gave it power, where a MOSFET in its ground's way had stopped it. "U1 had no power at any moment of the run …
   0 V" named no part before, and an agent bisected eight commands to find
   where the way stopped.
 - **What could give a part power** is sought with each button and contact
@@ -1104,11 +1168,9 @@ command gives it, each text at a time.
   `Serial` of the Arduino core, named by `USB_DP` both ways: its text is
   `serial` at `U1.USB_DP`, and a request sends to it with `"pin":
   "U1.USB_DP"`. The run plays the host a computer is at the other end of
-  the USB cable: from the moment the chip's USB device asks for the bus, it
-  resets the bus, gives the device its address, reads its descriptors,
-  takes its configuration, and opens its CDC port with DTR and RTS, as a
-  terminal does: a reset of 10 ms, the least the USB 2.0 specification
-  lets a host hold one, and a frame each millisecond, as at full speed. The
+  the USB cable ([USB](#usb), D212): it enumerates the device in the time a
+  host takes, reads its descriptors, and opens its CDC port with its line's
+  coding and DTR and RTS, as a terminal does. The
   host is there
   while the chip's `USB_DP` and `USB_DM` are both on nets and its `USB_VDD`
   has power; otherwise no host answers, the firmware's `Serial` sends to
@@ -1201,6 +1263,108 @@ answer, and nothing is lost.
   port while the world runs ([running a world, "A run in the world
   view"](world-running.md#a-run-in-the-world-view)).
 
+## USB
+
+An RP2040's USB device is on a cable to a computer, which the run plays
+(D212): the run's host reads the device as a host reads it, in the time a
+host takes, and says what it read and what came over each interface. A
+device a person plugs in is a keyboard, a mouse, a serial port, or several
+at once, and the agent who built it reads in the report what the computer
+saw: which device enumerated, with which interfaces, and which keys it
+sent.
+
+- **When the host is there**: while the chip's `USB_DP` and `USB_DM` are both
+  on nets and its `USB_VDD` has power when the chip starts (D208);
+  otherwise the report says beside the chip that no host answered.
+- **Attach.** The device attaches when its firmware connects its pull-up on
+  `USB_DP` (the USB controller's `SIE_CTRL.PULLUP_EN`), and detaches when it
+  lets it go or the chip stops or restarts. The host takes a device that
+  attaches as a computer's own port takes one, by the least times the USB
+  2.0 specification allows a host, which common hosts take and some take
+  more of:
+  - it waits 100 ms for the attach to settle (TATTDB, §7.1.7.3);
+  - it resets the bus for 50 ms, as a root port must (TDRSTR, §7.1.7.5);
+  - it waits 10 ms for the device to recover from the reset (TRSTRCY);
+  - it gives the device its address, and waits 2 ms after it
+    (TDSETADDR, §9.2.6.3).
+- **Enumeration**, each request in a frame of its own, a millisecond apart,
+  as a host's software sends the next once the last is done (typical: a
+  host may send them closer, or further apart):
+  - the device descriptor's first 64 bytes at address 0, then the address;
+  - the device descriptor, the configuration descriptor's 9 bytes, and then
+    all of it;
+  - the string descriptors of its languages, and its manufacturer, product,
+    and serial number in the first language;
+  - its first configuration, by `SET_CONFIGURATION`;
+  - for each HID interface, `SET_IDLE` of 0 and its report descriptor, by
+    the length its HID descriptor gives;
+  - for each CDC interface, the line's coding (115,200 baud, 8 bits, no
+    parity, 1 stop bit) and DTR and RTS, as a terminal opens the port.
+  A device answers each request within what the specification allows it
+  (§9.2.6.4): its data within 500 ms and a request without data within
+  50 ms. A request it refuses (a STALL) or does not answer in time is
+  said, and the host goes on with the next, as a host does with a request
+  a device may refuse, as `SET_IDLE`.
+- **Traffic.** The host polls each interrupt endpoint that sends to it every
+  so many frames: the largest power of two of milliseconds not above the
+  endpoint's `bInterval`, as a computer's host controller schedules a
+  full-speed endpoint (an xHCI controller polls only at powers of two), in
+  the frames counted from the configuration. A report the device gives
+  between two polls waits in its endpoint for the next poll, as on the
+  cable, and the device hears that it was taken only then. A bulk endpoint
+  that sends to the host is read as soon as the device gives it data, as a
+  host that keeps a read waiting on it does.
+  - **CDC**: what comes in on its bulk endpoint is the `serial` text at
+    `U1.USB_DP`, as before (D208), and text sent there goes out on its bulk
+    endpoint that comes from the host.
+  - **HID**: each input report the host took is decoded by the device's
+    report descriptor (HID 1.11 §6.2.2: its usage pages, usages, report
+    IDs, sizes, counts, and whether each field is an array or variables):
+    a keyboard's keys and modifiers, by their names in the HID Usage
+    Tables' keyboard page, short (`A` for "Keyboard a and A", `F13`,
+    `Left Shift`); a consumer control's usages by their names in its
+    consumer page (`Volume Increment`, `Volume Decrement`, `Mute`); the
+    generic desktop page's system controls (`System Sleep`); a mouse's
+    buttons, by their numbers, and its moves, `x`, `y`, and `wheel`, each as
+    the report gives it; and absolute axes, as a joystick's. A usage
+    without a name is written by its page and its number, `0x0c:0x0123`.
+  - **Mass storage** and **vendor** interfaces (the RP2040's boot ROM's
+    drive and its PICOBOOT interface among them) are enumerated and said;
+    the host mounts no drive and sends nothing to them.
+- **The report's `usb`**: each device that attached, in order, with:
+  - `attached`, `configured`, and `detached`, its times;
+  - `device`: `vendor` and `product`, its IDs as hexadecimal text
+    (`"2e8a"`, `"000a"`), `release`, its class where the device gives one,
+    and `manufacturer`, `name`, and `serial`, its strings;
+  - `configuration`: `value`, the current it asks for, `amps`
+    (`bMaxPower`), and whether it is `selfPowered`;
+  - `interfaces`: each with its `number`, its `class` by name
+    (`CDC communications`, `CDC data`, `HID`, `mass storage`, `vendor`, or
+    its number), its endpoints (`address`, `type`, `bytes`, and for an
+    interrupt endpoint the host's `every`, in seconds), and for a HID
+    interface its `reports`, each report ID with what it is (`keyboard`,
+    `consumer control`, `mouse`, `system control`, `joystick`, or
+    `vendor`);
+  - `hid`: the first 200 input reports the host took, each with `at`, its
+    `interface`, its `report` ID where it has one, its `bytes` as
+    hexadecimal text, and what they say: `keys` for a keyboard (empty when
+    none is held), `consumer`, `system`, `buttons`, `moves`, or `axes`; and
+    `reports`, how many there were where there were more;
+  - `refused`: each request the device refused or did not answer in time,
+    with its name and the time.
+
+  ```json
+  "usb": [{ "attached": 0.014125, "configured": 0.196107,
+    "device": { "vendor": "2e8a", "product": "f00b", "release": "1.00", "class": "miscellaneous", "manufacturer": "Generic", "name": "RP2040", "serial": "15161718191A1B1C" },
+    "configuration": { "value": 1, "amps": 0.25, "selfPowered": false },
+    "interfaces": [{ "number": 0, "class": "CDC communications", "endpoints": [{ "address": "0x81", "type": "interrupt", "bytes": 8, "every": 0.016 }] },
+      { "number": 1, "class": "CDC data", "endpoints": [{ "address": "0x01", "type": "bulk", "bytes": 64 }, { "address": "0x82", "type": "bulk", "bytes": 64 }] },
+      { "number": 2, "class": "HID", "endpoints": [{ "address": "0x83", "type": "interrupt", "bytes": 64, "every": 0.008 }],
+        "reports": [{ "id": 1, "is": "keyboard" }, { "id": 2, "is": "consumer control" }] }],
+    "hid": [{ "at": 0.307125, "interface": 2, "bytes": "01 00 00 68 00 00 00 00 00", "report": 1, "keys": ["F13"] },
+      { "at": 0.811125, "interface": 2, "bytes": "02 e9 00", "report": 2, "consumer": ["Volume Increment"] }] }]
+  ```
+
 ## What the chip measures
 
 A chip measures the voltage of a pin against a reference. Where the
@@ -1238,9 +1402,15 @@ out, reads only what the request gives (D165).
   have it, and is never a pin at an unknown level. A pin whose digital input
   is on and whose net lies between its two levels is `unknown` where the
   firmware reads its port, as before: a real chip reads it by chance.
-- The reading is the voltage over the reference times 1024, as a whole
-  number from 0 to 1023: a voltage at or above the reference reads 1023.
-  A measurement takes the time the chip's own takes.
+- The reading is the voltage of the pin over the chip's own `GND`, over the
+  reference, times 1024, as a whole number from 0 to 1023: a voltage at or
+  above the reference reads 1023. A measurement takes the time the chip's
+  own takes. Every voltage a part gives or reads is over its own ground
+  pin, not the ground of the solve (D211): a chip's pin over its `GND`, a
+  regulator's output and its enable over its `GND`, a MOSFET's gate over
+  its source, and an analog sensor's output over its `GND`
+  ([an analog sensor](#an-analog-sensor)). A measured pin's `volts` in
+  `analog` is the voltage the chip read, over its `GND`.
 - A pin that is measured, was given no voltage, and has no voltage of
   the circuit reads 0. Nothing in
   the circuit is wrong then, so it is no finding and the run stays `ok`:
@@ -1281,11 +1451,34 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
   its part file ([part files](#part-files), D196): what it `senses` and its
   `curve` at least. The run knows no sensor by its name: a part's `value`
   names it and gives it no figures.
-  - `senses`: what it senses: `acceleration` in g, `rotation` in degrees a
-    second, `distance` in millimetres, `force` in newtons.
+  - `senses`: what it senses. Of what a world works out: `acceleration` in
+    g, `rotation` in degrees a second, `distance` in millimetres, `force` in
+    newtons, which a world's senses of the bodies set. Or a quantity the run
+    does not work out (D210): its name, a word in lower case (`moisture`,
+    `light`, `humidity`, `co2`), with its `unit`, the unit its curve and
+    what is given it are in, as its data sheet writes it (`"%"`, `"lx"`,
+    `"%RH"`, `"ppm"`); a run is given it ([what sets it](#an-analog-sensor)),
+    and says that it was given. And `temperature`, in degrees Celsius
+    (D210), which the run works out: the temperature of the body of heat
+    it is on, as a thermistor reads its body, or else the air around the
+    board.
+  - `body`: the body of heat a sensor of `temperature` is on, one of the
+    board's `bodies` ([running a world, "Bodies"](world-running.md#bodies));
+    the air around the board unless given.
+    A TMP36, whose output is 750 mV at 25 °C and rises 10 mV a degree from
+    −40 to 125 °C, drawing 50 µA at most (Analog Devices, TMP35/TMP36/TMP37
+    data sheet, Rev. H, Table 1, p. 3), is `"senses": "temperature",
+    "curve": [[-40, 0.1], [125, 1.75]], "amps": 0.00005`, its output in
+    volts whatever its supply from 2.7 to 5.5 V.
+  - `unit`: the unit of a quantity the run does not work out, and of none of
+    the four the world works out, whose units are theirs.
   - `curve`: what it senses against the volts of its output, from its data
     sheet: at least two points, what it senses rising. The run interpolates
-    it in a straight line between its points and holds it at its ends.
+    it in a straight line between its points and holds it at its ends. A
+    capacitive soil probe whose output falls from 2.95 V in dry air to
+    1.40 V in water is `"senses": "moisture", "unit": "%", "curve": [[0,
+    2.95], [100, 1.40]]`: its curve goes down as the moisture goes up, the
+    volts of a point need not rise.
   - `supply`: the supply its curve is at, where its output is a share of its
     supply and follows it: an ADXL335 of 3.3 V gives 1.1 times its curve at
     3 V. Without it, the output is in volts whatever its supply.
@@ -1301,20 +1494,45 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
     ([world physics, "Senses"](world-physics.md#senses)).
 - **In the circuit.** While its `VCC` and its `GND` have power, it draws its
   `amps`, and each output is the voltage its curve gives for what it reads,
-  over its `GND`, through its `ohms`; without power its outputs are open.
-  Its output stage is fed by its own supply (D197): what an output gives
-  its load comes in at its `VCC`, the output held below its `VCC` by its
-  supply less what its curve gives, which is what the curve gives over its
-  `GND` while its supply is what it is made for. An output held over its
-  `GND` alone gave its load a power that no supply gave, 0.39 mW into 10 kΩ
-  at 2 V.
+  over its own `GND`, through its `ohms`; where it gives its `supply`, that
+  voltage is in proportion to its `VCC` over its `GND` at each moment, as a
+  curve that is a share of its supply follows it; without power its outputs
+  are open. Its output stage is fed by its own supply (D197): a regulator of
+  the solve from its `VCC`, which holds a node of its own at that voltage
+  over its `GND` (D211) and gives its output through its `ohms`, so what an
+  output gives its load comes in at its `VCC`, it gives no more than its
+  `VCC`, and it gives nothing into an output that something holds above
+  what it gives. Before D211 its output was held below its `VCC` by its
+  supply less what its curve gives, and moved with every drop on its
+  supply's way: the sorter's GP2Y0A41SK0F, on a USB-C supply of 0.15 Ω,
+  read 37.3 mm for a box at 40 mm, and 37 mV less again while its servo
+  moved. Before D197 it was held over its `GND` alone, and gave its load a
+  power that no supply gave, 0.39 mW into 10 kΩ at 2 V.
   Its outputs carry a level weakly from its supply and its ground, as a
   potentiometer's wiper does. A pin of the chip measures them
   ([what the chip measures](#what-the-chip-measures)).
-- **What sets it.** In a world, its sense: an `accelerometer`, a
-  `gyroscope`, a `distance`, or a `force` sets what it reads, at the output
-  the sense names where it has several. On a board alone it reads its
-  `reads`, which `set` may give through a parameter.
+- **What sets it.** A sensor of `temperature` reads its body, or the air,
+  at each moment the run follows its bodies (each millisecond, D210): the
+  air of a number or of an expression of the time ([the command for
+  agents](#the-command-for-agents)), on a board alone and in a world alike,
+  at its `every`, its reading coming out after its `delay` with its `noise`,
+  as its part file's figures from its data sheet say. Nothing else sets it:
+  a request that gives it a temperature is refused, and its air is
+  `ambient`. A sensor of what a world works out is set, in a world, by its
+  sense: an `accelerometer`, a `gyroscope`, a `distance`, or a `force` sets
+  what it reads, at the output the sense names where it has several. A quantity the run does not work
+  out, and one that no sense of a world sets, is given by the request's
+  `sense`, on a board alone as an expression of the time and in a world of
+  the time and the world's parameters (D210, [the command for
+  agents](#the-command-for-agents)), and is read at its `every`, with its
+  `delay` and its `noise`, as a world's sense reads it. What nothing sets
+  it reads its `reads`, which `set` may give through a parameter.
+- **The schematic draws it as the sensor it is**, a box with the mark of
+  what it senses ([the schematic](schematic.md)): of a quantity the run
+  does not work out, its unit over the word `given`. Before D210 such a
+  sensor could be written only as a potentiometer whose wiper an expression
+  of the world set, which the skill forbids, and the schematic drew a soil
+  probe as a potentiometer.
 - **Three part files of sensors**, which the tests hold and the skill shows
   (D196): the three D195 had built into the engine by their names, written
   then from memory, held against their data sheets on 2026-11-30. The
@@ -1333,11 +1551,15 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
   32 kΩ and the capacitor on each output), its warm-up, the fold of a
   GP2Y0A41SK0F's curve below 40 mm, where it reads as if farther, and the
   input's own resistance of the chip's ADC against the source's.
-- An unknown `senses`, a `curve` of fewer than two points or whose sensed
-  values do not rise, an output that is `VCC` or `GND` or named twice, a pin
-  of the model the part does not name, and a sensor without `senses` and
-  `curve` in its model or its part file are errors of the file at the
-  model.
+- A `senses` that is no word in lower case, a quantity the run does not
+  work out without its `unit`, a `unit` of one of the four a world works
+  out or of `temperature`, or one that is no short text, a `body` of a
+  sensor of anything but `temperature`, or one that is no body of the
+  board, a `curve` of fewer than two
+  points or whose sensed values do not rise, an output that is `VCC` or
+  `GND` or named twice, a pin of the model the part does not name, and a
+  sensor without `senses` and `curve` in its model or its part file are
+  errors of the file at the model.
 
 ## The ATmega2560
 
@@ -1354,10 +1576,8 @@ where a vector is two words.
 
 - **Memory.** 256 KB of program memory, 262,144 bytes, which the firmware
   fills from address 0; 8 KB of working memory, at 0x0200 to 0x21FF, with
-  the stack at its top; and 4 KB of EEPROM, all 0xFF at the start of every
-  run and kept by no run: a byte written takes 3.4 ms, erasing and writing
-  at once (Table 9-1, p. 35). A firmware larger than the program memory is
-  refused in words.
+  the stack at its top; and 4 KB of EEPROM ([its EEPROM](#its-eeprom)). A
+  firmware larger than the program memory is refused in words.
 - **The 22-bit program counter.** Above 128 KB an address of the program
   needs more than 16 bits, and avr8js takes a program memory larger than
   128 KB as the data sheet's instruction set does (§34): CALL, RCALL,
@@ -1464,10 +1684,12 @@ What avr8js does not do of this chip, and so a run does not:
 - **The measuring's auto trigger.** A measurement starts when the firmware
   sets ADSC; one that a timer or the end of the last one would start is
   not. Differences of two pins read 0 (above).
-- **The watchdog, sleep, the external memory, the analog comparator,
-  JTAG, and writing the program memory**: none is run. Firmware that waits
-  for the watchdog to reset the chip waits for good; SLEEP goes on to the
-  next instruction.
+- **Sleep, the external memory, the analog comparator, JTAG, and writing
+  the program memory**: none is run; SLEEP goes on to the next
+  instruction. The chip's description lists each, and the report says it
+  beside the chip when firmware writes its registers
+  ([what is not run, said](#what-is-not-run-said), D212). Its watchdog is
+  run ([its watchdog](#its-watchdog)).
 - **An interrupt's time.** avr8js takes an interrupt in two cycles, where
   the data sheet takes five (§7.8.1), so firmware interrupted often runs
   a little early: a timer's interrupt at 1 kHz moves its firmware 3,000
@@ -1566,13 +1788,22 @@ below):
   net is not read (R Table 346, IE); this is how the ADC's pins are kept
   from reading between their levels.
 - **Interrupts of the pins**, by edge and by level, SysTick, the NVIC, and
-  the timer with its four alarms; the watchdog; the RTC.
+  the timer with its four alarms; the RTC.
+- **The watchdog** (D212), which resets the chip when its count runs out or
+  its trigger is written: the chip starts again from its boot ROM, its
+  watchdog's scratch registers and its reason kept, as the ROM reads them
+  ([its resets](#its-resets)). So the SDK's `watchdog_reboot()` and the
+  Arduino core's `rp2040.reboot()` start the firmware again, and
+  `reset_usb_boot()`, the Arduino core's `rp2040.rebootToBootloader()`,
+  starts the boot ROM's USB boot: the chip waits as a USB drive, which the
+  run's host enumerates ([USB](#usb)).
 - **UART0 and UART1**, each with its FIFOs of 32 and its character's time
   at its baud (start, data, parity, and stop bits): a byte the firmware
   writes is sent when the one before has gone, and waits in the FIFO while
   the line is busy, as on the chip.
 - **USB**: the device controller with its memory, and a host played by the
-  run at its CDC port ([serial input](#serial-input)).
+  run ([USB](#usb), D212), at its CDC port as a serial port
+  ([serial input](#serial-input)).
 - **I2C0** as the master of the run's I2C bus, and **SPI0** as the master
   of its SPI bus ([the buses](#the-buses)); their speed is the firmware's,
   from their registers and the system or peripheral clock.
@@ -1737,6 +1968,203 @@ which the [dependency policy](../dependency-policy.md) allows. So:
   is built on does on an RP2040, so every `float` and `double` of a sketch
   runs on BaseHalf's functions.
 
+## What a chip does of itself
+
+A chip does more than its pins show: it keeps bytes in its EEPROM, its
+watchdog resets it when its firmware hangs, and it has blocks that the run
+does not run. A firmware that a real chip runs runs the same in the run, or
+the report says what the run did not run (D212). On 2026-12-01 a clock's
+firmware read its calibration from an EEPROM that the run gave none of, and
+its watchdog, which would have reset a hung loop, was not run: the run went
+on with `ok: true`.
+
+### Its EEPROM
+
+Each AVR chip has its EEPROM, run by BaseHalf's own code
+(`boardEeprom.ts`) by its data sheet:
+
+| | ATmega328P | ATtiny85 | ATmega2560 |
+| --- | --- | --- | --- |
+| Its bytes | 1,024 (A §8.4, p. 29) | 512 (T §5.3, p. 16) | 4,096 (M §8.3, p. 22) |
+| EEARH, EEARL, EEDR, EECR, by their data addresses | 0x42, 0x41, 0x40, 0x3F (A §8.6, p. 31) | 0x3F, 0x3E, 0x3D, 0x3C (T §5.5, pp. 20–21) | 0x42, 0x41, 0x40, 0x3F (M §9.2.1, p. 34) |
+| Its ready interrupt | vector 23, at 0x002C (A Table 12-6, p. 74) | vector 7, at 0x0006 (T Table 9-1, p. 48) | vector 31, at 0x003C (M Table 14-1, p. 102) |
+| A byte erased and written, erased, written | 3.4, 1.8, 1.8 ms (A Table 8-1, p. 32) | 3.4, 1.8, 1.8 ms (T Table 5-1, p. 21) | 3.4, 1.8, 1.8 ms (M Table 9-1, p. 35) |
+
+- **A new chip's is erased**: every byte 0xFF, at the start of a run, unless
+  the chip's model gives `eeprom`, whose bytes are written at their addresses
+  and the rest erased. It keeps what was written through a power-down within
+  the run and through each reset (D187), as the chip's does.
+- **Reading**: EERE reads the byte at EEAR into EEDR, and the chip stops for
+  four cycles. While a byte is being written, a read and a write of EEAR do
+  nothing, as the data sheets say.
+- **Writing**: EEMPE allows EEPE for four cycles; EEPE then starts what the
+  EEPM bits choose: an erase and a write at once, an erase alone, which
+  leaves 0xFF, or a write alone, which clears bits and sets none. EEPE stays
+  set for the mode's time, the chip stops for two cycles, and when EEPE
+  clears the ready interrupt is raised while EERIE is set, for as long as
+  it is, as the data sheets have it. EEPE without EEMPE, and a write while
+  one is going on, do nothing. The EEPM bits are not changed while EEPE is
+  set.
+- **Its time** is the mode's from the data sheet, timed by the chip's own
+  RC oscillator and not its clock: 3.4 ms at any `clock`. Each data sheet
+  also gives 26,368 cycles of that oscillator, 3.3 ms typical, for a write
+  from the processor (A Table 8-2, p. 33; M Table 8-1, p. 23): the run takes
+  each mode's own time.
+- **An address** above the chip's EEPROM wraps within it, as its address
+  register keeps only the bits the EEPROM has (the bits above read 0).
+- **`eeprom`** is read as the Arduino command line writes `<sketch>.ino.eep`,
+  Intel HEX whose addresses are those of the EEPROM, as the firmware is
+  read ([what a part is](#what-a-part-is)): a file that is cut, changed,
+  or holds bytes beyond the chip's EEPROM is refused in words, as is an
+  `eeprom` of an RP2040, whose Arduino core keeps its EEPROM in its flash.
+  A request of the command may give `eeprom` in place of the model's, as it
+  gives `firmware`, from the folder the command runs in.
+
+The Arduino command line writes the `.eep` file beside the HEX file, from
+the sketch's `EEMEM` data, and an empty one where there is none, and its
+upload writes only the program memory: a chip a person programs has an
+erased EEPROM unless its EEPROM is written too. So the run reads `firmware`
+alone as such a chip, and a board says `eeprom` where it means a chip whose
+EEPROM was written.
+
+### Its watchdog
+
+Each AVR chip has its watchdog, run by BaseHalf's own code
+(`boardWatchdog.ts`): a counter of the cycles of the chip's own oscillator
+of 128 kHz, which gives an interrupt or resets the chip when it reaches the
+time-out its firmware set, unless the firmware restarts it with WDR first.
+
+| | ATmega328P | ATtiny85 | ATmega2560 |
+| --- | --- | --- | --- |
+| Its control register | WDTCSR at 0x60 (A §11.9.2, pp. 63–64) | WDTCR at 0x41 (T §8.5.2, pp. 45–46) | WDTCSR at 0x60 (M §12.5.2, p. 65) |
+| MCUSR | 0x54 (A §11.9.1, p. 63) | 0x54 (T §8.5.1, pp. 44–45) | 0x54 (M §28.6.2, p. 301) |
+| Its interrupt | vector 7, at 0x000C (A Table 12-6, p. 74) | vector 13, at 0x000C (T Table 9-1, p. 48) | vector 13, at 0x0018 (M Table 14-1, p. 101) |
+| Its oscillator at 25 °C, taken | 114.2 kHz (A Fig. 31-367, p. 520, at 5 V) | 120.1 kHz (T Fig. 22-38, p. 192, at 5 V) | 122.4 kHz (M Fig. 32-35, p. 392, at 5 V) |
+| Its curves over their supplies and temperatures | 107.4 kHz (105 °C, 5.5 V) to 119.0 kHz (−40 °C, 2.1 V) (Figs 31-366 and 31-367, pp. 519–520) | 108.7 kHz (85 °C, 5.5 V, Fig. 22-39) to 125.8 kHz (−40 °C, 2 V, Fig. 22-38), p. 192 | 115.9 kHz (85 °C, 5.5 V) to 127.4 kHz (−40 °C, 2.1 V) (Figs 32-35 and 32-36, p. 392) |
+
+- **Its time-out** is 2048 cycles of its oscillator times two to the power
+  of its WDP bits, 0 to 9: 2K to 1024K cycles, which the data sheets' Table
+  of prescale selects gives (A Table 11-2, pp. 64–65; T Table 8-3, pp. 46–47;
+  M Table 12-2, p. 66), with their "typical time-out at VCC = 5.0V" of 16 ms
+  to 8 s, which are 128 kHz's. The run counts them at the oscillator's own
+  typical frequency at 25 °C and 5 V, read from its curve, so the time-out
+  that firmware sets as 2 s (`WDTO_2S`, 256K cycles) is 2.296 s on an
+  ATmega328P, 2.183 s on an ATtiny85, and 2.142 s on an ATmega2560. The
+  data sheets call the oscillator "not designed for high accuracy" (A §9.7,
+  p. 43) and give no limits of one chip's own; over their supplies and
+  temperatures their curves span what the table above gives, some −6% to
+  +5% of the run's figure, and a real chip's own differs again. A setting
+  of WDP above 9, which the data sheets reserve, is taken as 9, 1024K
+  cycles: the ATtiny85's says only that "one of the valid settings below
+  0b1010 will be used".
+- **Its modes**, by WDE and WDIE (A Table 11-1, p. 64; T Table 8-2, p. 45;
+  M Table 12-1, p. 65), the fuse WDTON unprogrammed, as a new chip's is:
+  stopped; an interrupt at each time-out, which sets WDIF; a reset; and an
+  interrupt and then a reset. In the last, the first time-out sets WDIF and
+  clears WDIE (on the ATmega328P and the ATmega2560 when the interrupt is
+  taken, on the ATtiny85 at the time-out, as each data sheet says), so the
+  next time-out resets the chip unless the firmware set WDIE again.
+- **Its timed sequence.** WDE and WDIE may be set at any time. WDE is
+  cleared, and WDP changed, only by a write within four cycles of one that
+  sets WDCE and WDE together; WDCE clears itself after four cycles. While
+  MCUSR's WDRF is set, WDE stays set, so that a chip reset by its watchdog
+  keeps it on (at 2K cycles, 17.9 ms on an ATmega328P) until its firmware
+  clears WDRF and then WDE, as avr-libc's `wdt_disable()` does after
+  `MCUSR = 0`.
+- **Its count** starts when the watchdog starts from stopped, and again at
+  each WDR. A change of WDP times out from the last start by the new
+  setting, at once where that time has passed.
+- **A reset by it** stops the chip at that instruction and starts it again
+  from its reset at once ([its resets](#its-resets)): the report's `chip`
+  has `resets`, each with its time and its cause, `watchdog`.
+
+### Its resets
+
+A chip starts from its reset at a power-on, when its `RESET` (an RP2040's
+`RUN`) lets it go, and when its watchdog resets it (D212). What each keeps
+is the chip's:
+
+| Reset | MCUSR of an AVR chip | Working memory | EEPROM, an RP2040's flash | Its watchdog |
+| --- | --- | --- | --- | --- |
+| Power-on | PORF alone | 0 | kept | stopped |
+| `RESET`, `RUN` | EXTRF set, the rest as they were | kept | kept | stopped, but on while WDRF is set |
+| The watchdog | WDRF set, the rest as they were | kept | kept | on at 2K cycles while WDRF is set |
+
+- The data sheets have MCUSR's PORF cleared only by firmware, and WDRF,
+  BORF, and EXTRF by a power-on as well (A §11.9.1, p. 63; T §8.5.1, p. 44;
+  M §28.6.2, p. 301). BORF is never set: the brown-out detector, which a
+  fuse sets, is not run ([power over time](#power-over-time)).
+- An RP2040 reset by its watchdog keeps its watchdog's eight scratch
+  registers, which a power-on and its `RUN` clear (R §4.7.4, p. 521), and
+  says in its REASON whether its count ran out (TIMER) or its trigger was
+  written (FORCE), both 0 after a reset of any other kind (R Table 569,
+  p. 523); everything else of the chip starts from its reset, as the SDK's
+  watchdog resets all but its two oscillators, which the run starts again
+  too. The boot ROM reads the scratch registers: a magic number that the
+  SDK's `watchdog_reboot()` and the ROM's `reset_usb_boot()` leave there
+  starts the program they name, or the ROM's USB boot.
+- Its working memory is kept through a reset that is no power-on, as on
+  the chip: the start of a program built with avr-libc or the SDK sets its
+  variables again, and what it keeps in `.noinit` it finds as it left it.
+- The report's `chip.resets` lists each reset by the chip's watchdog, with
+  `at` and `cause`, `watchdog`; a reset by `RESET` is in `chip.reset`, the
+  spans it held the chip (D204), and a power-up in `powered`.
+
+### What is not run, said
+
+Each chip's description lists what of the chip the run runs and each block
+it does not, with the registers by which firmware uses that block
+(`basehalfBoardChipBlocks.ts`): a chip is described by data, and a new
+chip gets the list by its own. When firmware writes a register of a block
+the run does not run, with a bit that uses it, the report says so beside the
+chip, with the block and the time it was first so:
+
+```json
+"chip": { "part": "U2", "is": "atmega328p", "clock": 8000000,
+  "notRun": [{ "block": "sleep", "at": 3.120544, "register": "SMCR", "says": "SLEEP goes on to the next instruction: no clock stops, and the chip waits for no interrupt" }] }
+```
+
+What each chip runs, and what it does not:
+
+| Chip | Runs | Not run, and the registers that say it |
+| --- | --- | --- |
+| ATmega328P | its three ports with their outside and pin change interrupts, its three timers with their outputs, its USART, its I2C and SPI hardware as the master, its measuring of voltages, its EEPROM, and its watchdog | sleep (SMCR's SE, MCUCR's BODS and BODSE); the power reduction register (PRR); the clock prescaler (CLKPR); the internal oscillator's calibration (OSCCAL); the analog comparator (ACSR, read or written, and ADCSRB's ACME); timer 1's input capture (TCCR1B's ICNC1 and ICES1, TIMSK1's ICIE1); timer 2 from its own crystal (ASSR's AS2 and EXCLK); the measuring's auto trigger (ADCSRA's ADATE); the USART's synchronous and SPI modes (UCSR0C's UMSEL); the pull-ups' disable (MCUCR's PUD); the interrupt vectors in the boot section (MCUCR's IVSEL); writing the program memory (SPMCSR) |
+| ATtiny85 | port B with its outside and pin change interrupts, timer 0 with its outputs, timer 1 from the system clock, its measuring of voltages on its four pins, its EEPROM, and its watchdog | sleep (MCUCR's SE, BODS, and BODSE); PRR; CLKPR; OSCCAL; the analog comparator (ACSR, ADCSRB's ACME); the USI, its serial interface (USICR); timer 1 from its PLL (PLLCSR's PCKE, PLLE, and LSM); timer 1's dead time (DTPS1, DT1A, DT1B); the measuring's auto trigger (ADCSRA's ADATE) and its differential channels (ADMUX's MUX of 4 to 11, which read 0); the pull-ups' disable (MCUCR's PUD); writing the program memory (SPMCSR) |
+| ATmega2560 | its eleven ports with their outside and pin change interrupts, its six timers with their outputs, its four USARTs, its I2C and SPI hardware as the master, its measuring of voltages on sixteen pins, its EEPROM, and its watchdog | as the ATmega328P's, at its own addresses, with timers 1, 3, 4, and 5's input capture, its four USARTs' modes, PRR0 and PRR1, and the external memory (XMCRA's SRE, XMCRB) |
+| RP2040 | one core, its pins and pads with their interrupts, SysTick, the timer, the watchdog, the RTC, UART0 and UART1, USB as a device, I2C0 and SPI0 on the run's buses, PWM, the ADC, DMA, the SIO, the PIOs, and its clocks, PLLs, and crystal oscillator | the second core (the SIO's FIFO to it written); deep sleep (the SCB's SLEEPDEEP); the dormant state (XOSC's or ROSC's DORMANT given its word); USB as a host (USB MAIN_CTRL's HOST_NDEVICE); I2C1 and SPI1 on a bus of the run (IC_ENABLE, SSPCR1's SSE: they run, and no part is on their bus); a pin's drive other than 4 mA (a pad's DRIVE); the core regulator's voltage other than 1.1 V (VREG's VSEL) |
+
+- A block is said once, at the first write that uses it, in the order of
+  the times; a chip's list is cut at 200.
+- A write that turns a block off is no use of it: ACSR's ACD, which
+  firmware sets to save the comparator's current, is not said.
+- The quirks of what is run (a timer's third compare, the pin change
+  control register, an interrupt's cycles) are in their chips' sections,
+  and not in the list: they are of blocks that run.
+
+### A run that cannot go on
+
+A run never hangs (D212). Two things stop it, each a finding `stopped` at
+the chip, at the time the run reached, with its figures; `ran` is that time,
+and the board runs no further:
+
+- **The chip's time stands still.** A chip whose blocks do more than
+  100,000 things at one moment of its own, as a timer's alarm that sets
+  itself again for that moment, cannot go on: no chip does that, and it is a
+  fault of the run's model of the chip, which the finding says, with the
+  moment and what was last done. On 2026-12-01 the RP2040's watchdog, which
+  reset nothing, set its alarm again at the moment it ran out, for good, and
+  a run of 0.05 s did not end in 150 s.
+- **The run is too slow.** A run that, once it has taken 20 s of the
+  machine's time, has taken more than 60 s of it for each second of the
+  board's, so far, stops there and says the board's time it reached, the
+  machine's, and how many times slower than real time it ran, with what the
+  chip was doing: its system clock. A board runs at a third of real time
+  at the slowest the engine's chips ask of it now ([how a run keeps
+  up](#how-a-run-keeps-up)), and one that takes a minute for a second spins.
+  This is the one result of a run that the machine decides: the command
+  reads the machine's time for it, and the board view, which runs in real
+  time and says how far behind it is, does not.
+
 ## The currents of a run
 
 The circuit of a run has levels: a net is high, low, fought over, or
@@ -1816,13 +2244,23 @@ than its rating is a finding.
   the ends of its piece goes to the piece that holds that current, or is
   dark for a current below 0, and a dark light across which the circuit
   puts more than its first point's voltage goes to the piece that holds
-  that voltage. A regulator that holds its output goes into dropout where
+  that voltage. A current within a microampere of none is none, for
+  whether a light is dark or on its first piece (D211): the conductance of
+  a billionth that eases a way leaves a winding's current and that of a
+  diode in a row with it some nanoamperes apart, and a diode that a supply's
+  lead holds at no current as the power comes on is on its first piece. A
+  regulator that holds its output goes into dropout where
   its input less what it drops at its current is below its output; in
   dropout it holds its output again where the output would be above it,
   and gives nothing where its input is not above its ground or its current
   would run back from its output; one that gives nothing gives again once
   its input is above its ground, but not into an output that something
-  holds at its input or above. A
+  holds at its input less what it drops at no current or above, where its
+  current in dropout would run back (D211): an L7805 that drops 1.4 V at no
+  current gives nothing while a capacitor holds its output at 0 V and its
+  input is below 1.4 V. Before D211 it gave from any input above its ground,
+  so the two rules sent it back and forth while its input rose through its
+  drop, and a power-up whose pieces follow its capacitors stopped there. A
   piece's line, drawn on beyond its ends, lies above the curve, since the
   pieces grow less steep as the current grows; so a guess that is wrong
   gives a light less current than its answer, and the guesses of one light
@@ -1891,13 +2329,55 @@ own data sheets'. The documents, by the letters the places below use:
 | R | Raspberry Pi Ltd, RP2040 Datasheet, release 13, build date 19/11/2026, build version 4c5ccacb2c2f, read on 2026-12-01 (D208); its pages are those it prints |
 
 - `supply`: each pin is held at its `volts` from the ground. `ohms` is its
-  inside resistance, in series with each pin above 0 V: 0 unless given.
-  `amps` is the most it gives, its pins above 0 V together. `capacity` is
-  what a battery holds, in milliampere-hours. Its current is what its pins
-  above 0 V give together. With `cc`, its pins above 0 V give nothing
-  while neither CC pin has its Rd ([a USB-C sink](#a-usb-c-sink)).
-  A number of `volts` may be an expression over the file's parameters, so
-  that `set` runs the board at another voltage of its battery.
+  inside resistance, with its lead's, in series with each pin above 0 V: 0
+  unless given. `amps` is the most it gives for good, its pins above 0 V
+  together. `capacity` is what a battery holds, in milliampere-hours. Its
+  current is what its pins above 0 V give together. With `cc`, its pins
+  above 0 V give nothing while neither CC pin has its Rd ([a USB-C
+  sink](#a-usb-c-sink)). A number of `volts` may be an expression over the
+  file's parameters, so that `set` runs the board at another voltage of its
+  battery.
+  - **Its lead** (D211). `henries` is the inductance of what joins its
+    source to the board, a cable or a battery's wires, a winding in each
+    pin's row with its `ohms` ([a winding](#a-winding)). Where the supply
+    gives its `ohms` and not its `henries`, 1 µH, the least of the lumped
+    inductance of a lead of 3 to 10 feet and an adapter's filter, 1 to
+    10 µH, that Linear Technology's Application Note 88 draws (Goran Perica,
+    March 2001, Figure 1, p. 1), and the input inductance its measurements
+    take; 0 is a source with no lead. A supply that gives no `ohms` has no
+    lead unless it gives its `henries`: AN88's lumped resistance, of the
+    capacitor, the lead, and its filter, is what damps the ringing, and a
+    typical lead with none would ring with the board's capacitors without
+    end, which no lead does, so such a supply charges a capacitor across it
+    at once, as before D211. The lead is carried in a state where a
+    capacitor shares its way, so that the capacitors across a supply charge
+    through it as an LC at its power-up and ring at a load's step, as AN88
+    measures them (a 10 µF ceramic capacitor and 1 µH ring a 24 V step to
+    57.2 V, p. 2); where no capacitor shares its way, its current is at rest
+    at once, as the parts' own capacitance, which the run does not model,
+    holds a rail through a lead's nanoseconds. A capacitor that a source
+    holds whatever the lead does, as one on a regulator's output, is held,
+    though its current passes the lead. Its current through the lead is no
+    part of what lasts: it passes with the capacitors' charge. Where it is
+    carried, the report's `figures` says its typical `henries` as assumed,
+    and, for one that gives its `henries` and no `ohms`, its `ohms` as none
+    of its own or of its lead, which gives its peaks and its ringing at
+    their most, without end.
+  - **Its peak** (D211). Its current is taken at the run's moments, and
+    between them where its lead turns it: where the voltage across the
+    lead's inductance is 0, sought as a crossing is. A supply of several
+    pins above 0 V has a lead in each pin's row, and its current is theirs
+    together: its turns are where the sum of each lead's voltage over its
+    henries is 0, and its peak and its width are of the sum. Where its most is such
+    a pulse, the report says so beside it, with its width above half of it:
+    "Its most is a pulse as the board's capacitors charge through its lead:
+    9.62 A at 0.000004 s, above half of it for 6.2 µs." Its `amps` is held to
+    what lasts, as before; `pulse` is the most current it gives in a pulse,
+    with `pulseSeconds` the width that is given for, its own figures, as a
+    USB port's or an adapter's limit of current: a peak above `pulse` is
+    `over rating`, and a current above its `amps` for longer than
+    `pulseSeconds` is said beside it ([a pulse](#a-pulse)). A supply that
+    gives none is held to no peak, and `figures` says so.
 - `regulator`: `VOUT` is held at `volts` above `GND` while `VIN` less what
   it drops at its current is at least `volts` above `GND`. What it drops is
   a line of its current (D196): `dropoutLeast` at no current, rising to
@@ -2206,7 +2686,12 @@ Where the currents of a state are worked out, a light is lit while it
 carries **1 mA** or more, whatever its levels say; in a state that is not
 worked out, and in a run whose currents are not worked out at all, its
 levels decide ([the circuit](#the-circuit)). `lights` in the report, the
-runner's lights, and the lights the board view draws follow this.
+runner's lights, and the lights the board view draws follow this. Within a
+state whose capacitors or windings move a light's current, it is lit by its
+current at each moment, and the moment its current crosses 1 mA either way
+is a moment of the run's own (D211): a light fed by a capacitor whose way to
+the supply a key opens fades and goes dark when its current falls below
+1 mA, where before D211 it was dark from the key's release, its state's rest.
 
 - **Why 1 mA.** Data sheets give a small light's brightness at 20 mA, and
   at currents of this size its brightness is about in proportion to its
@@ -2293,6 +2778,15 @@ point, and nothing backward.
   the law's at 1, 1.5, 2, 3, 4, 5, and 7 of each decade from a millionth of
   `amps` to `amps`, and before them the point at no current, as a light's
   are; beyond `amps` the line of the last piece goes on.
+- **Never below 0 V** (D211). A diode carries nothing at 0 V or below: the
+  law, the 1N4001's shape, reaches 0 V some decades below the rated current
+  of a diode of a low `volts`, as a Schottky's (the SS34's 0.5 V at 3 A is
+  −0.01 V at 3 µA), so its points at 0 V or below are left out, and the
+  point at no current is at 0 V where the line of its first piece would
+  reach it below. Before D211 the SS34's curve began at −0.02 V, the diode
+  conducted with nothing across it, and the solve of a board whose rail
+  behind it floated with the switch before it open did not come to rest:
+  `unsettled` at the diode and the regulator it fed.
 - **Where it is from.** N's Fig. 2 (p. 3), the typical forward
   characteristics of the 1N4001 to 1N4007 at 25 °C, read from its picture to
   some 0.02 V: 0.70 V at 10 mA, 0.78 V at 0.1 A, and 0.93 V at 1 A, which the
@@ -2321,9 +2815,12 @@ point, and nothing backward.
   carries nothing at rest: its work is the moment after the motor's way
   opens, when the winding's current flows on through it, along its curve,
   and falls to nothing ([a winding's freewheel](#a-windings-freewheel),
-  D195, D206). The spike it saves the driver from is the voltage a winding
-  whose way opens would make with nothing to carry its current, which the
-  run does not reach: such a winding's current ends at once.
+  D195, D206). That current is the diode's (D211): its peak at each
+  turn-off is held to its `surge`, and its mean over each second of the run
+  to its `amps`, its average forward current. Without it, the winding's
+  current goes on through what else conducts on its way, a MOSFET's
+  avalanche that takes the winding's energy at each turn-off among them,
+  or, with nothing, ends at once and is `over rating` at the winding.
 
 ### A capacitor
 
@@ -2433,10 +2930,10 @@ so its voltage cannot step.
   [power in is power out](#power-in-is-power-out), as what it stores, its
   voltage times its current, the rate of ½CV².
 - **Limits.**
-  - The pieces of lights, diodes, and regulators within a state are those
-    at rest: a capacitor that carries a regulator's input below its dropout,
-    or a light across its knee, within a state, is not followed onto the
-    other piece.
+  - The pieces of lights, diodes, and regulators within a state follow what
+    the capacitors carry ([capacitors and windings in one
+    state](#capacitors-and-windings-in-one-state), D211); before D211 they
+    were those at rest.
   - A pin's own capacitance and a part's are no capacitors. Logic, a
     bridge's and a driver's inputs read their nets by the levels, and a
     MOSFET conducts by its gate's voltage at rest, not as a capacitor
@@ -2535,7 +3032,16 @@ windings are carried together, as one linear system with one exponential
   current of one changes another's voltage or the voltage of one another's
   current, are carried together by the exponential of their matrix, by
   scaling and squaring (D204), kept for each span a wave repeats; one alone
-  has its own closed form. A group whose *H* has no inverse takes a series
+  has its own closed form. A group whose modes can be worked out is
+  carried by them (D211): e^(*A*·*t*) is *V*·e^(Λ·*t*)·*V*⁻¹, *V* the
+  eigenvector of each mode, the same closed form at the cost of a product
+  instead of a power series and squarings. Its modes are taken where *A*·*V*
+  is *V*·Λ within 1e-11 of the size of *A*, *V*⁻¹·*V* is the identity within
+  1e-9, and the condition of *V*, the largest sum of the sizes of a row's
+  entries of *V* times that of *V*⁻¹, is at most a million, so what they
+  lose to rounding is below a ten-billionth of how far the group stood; a
+  group whose modes repeat, whose vectors are then nearly one, is carried
+  by the exponential. A group whose *H* has no inverse takes a series
   resistance of a billionth of its largest impedance in each capacitor, as
   D204's way does, and a winding held by others in a row with it, two
   windings without resistance in a row with nothing between, has no
@@ -2589,9 +3095,68 @@ windings are carried together, as one linear system with one exponential
   stood at its rest, and an LC could not ring. Within a state the two are
   one linear system with constant sources, so its exact answer is one
   exponential, as D204's was for capacitors alone.
+- **Pieces follow what the members carry** (D211). The system is linear on
+  the pieces of its lights, diodes, and regulators, and a piece holds only
+  between its ends: a light's or a diode's current between the two currents
+  of its piece, or what is across it below its first point's voltage while
+  it is dark; a regulator's input less what it drops at its current at
+  least what it holds while it holds it, its output at most that, its input
+  above its ground, and its current not running back while it is in
+  dropout, and while it gives nothing its input not above its ground, or
+  its output held at its input less what it drops at no current or above
+  while its input is below what it holds, each with its enable. Each end is a sum of the state's voltages and currents,
+  which the run seeks as it seeks a reading's crossing, and makes a moment
+  of its own past it. From there the state goes on on the pieces that what
+  the members hold then gives, found as the solve finds its guesses from
+  the pieces it was on: a **phase** of the state, the same circuit on those
+  pieces, with its own rest, the rest its members go toward while its pieces
+  are those, and its own way, *H*, worked out once for each. As a state
+  begins, its pieces are those that what the members hold gives, before a
+  capacitor that sources hold takes their voltage. So a regulator whose
+  input a capacitor carries up from 0 as the power comes on gives nothing at
+  first, then drops its line from its input, and holds its output from the
+  moment its input less what it drops reaches it: its output is never above
+  its input less its dropout, and its heat, its input less its output times
+  its current and its input times its own current, never below 0. Before
+  D211 it held its output from the first instant, with its input at 0, and
+  the trial's AP2112K showed −0.0619 W at 0 s.
+  - What lasts is the state's own rest: a rating of what a part takes for
+    good is held to it in a phase, which the members only pass through.
+  - A search for an end is spared where it cannot be reached (D211): the
+    energy a group holds above its rest, half its farads and henries times
+    the squares of how far each member is from rest, only falls in a
+    circuit of resistances, so it bounds how far any sum of the group can
+    stand from its rest, by the inequality of Cauchy and Schwarz; a member
+    alone only goes toward its rest. A group with modes, none of which
+    grows, is bounded by them as tightly as it can move: the sum less its
+    rest is the real part of the sum of each mode's part, c·e^(λ·t), so it
+    is never farther from its rest than the sum of their sizes, each by its
+    decay to then, a thousandth more for rounding. The smaller of the two
+    bounds holds. Where a sum's rest lies on its side of its end farther
+    than the bound, it is not sought, and a search ends at the first time
+    it reaches from which the bound shows it cannot reach its end any more.
+    A group whose energy may grow and whose modes cannot be worked out is
+    always sought. The same bounds spare a reading's search, and a supply's
+    lead's turns where its current cannot pass its most so far.
+  - Why the modes: a supply's lead joins the bulk capacitor on its rail and
+    a motor's winding in one group of three, which rings. The energy bound
+    let no search on it be spared, since the motor's winding holds most of
+    the energy, which it may give to no other member in fact; each search
+    then took an exponential of the group's matrix at each of its times.
+    The trial's waterer enters some 7,000 states a second, each with its
+    searches: its 10 s had not ended after five minutes, when the run was
+    stopped, and takes 3.33 s with the modes, against 2.92 s before D211.
+  - A light is lit by its current at each moment (above).
 - **Limits.**
-  - The pieces of lights, diodes, and regulators are those at rest within a
-    state, as for a capacitor alone.
+  - A phase's pieces are found at the run's moments and at the ends the
+    run seeks; an end crossed and crossed back between two moments faster
+    than its search's steps is not seen, as a reading's is not.
+  - A regulator's own limit of its current is not followed (D211): at a
+    power-up the capacitors on its output charge through its dropout line at
+    once, the trial's AP2112K at 5.08 A for microseconds where its own limit
+    holds it lower, and a `note` beside it says its most was such a moment.
+    It would be a fourth piece of its solve, a current from its input to its
+    output at its limit, with its own ends.
   - A motor's back EMF holds through a span: the coupling of its speed and
     its current within a millisecond is followed at the run's moments, not
     within them.
@@ -2602,30 +3167,86 @@ windings are carried together, as one linear system with one exponential
 ### A winding's freewheel
 
 When the way of a winding opens, as when a bridge lets go of a motor or a
-MOSFET in a row with it turns off, its current goes on through the diodes
-its way meets: a diode across it, its cathode on the side that was driven
-high, or a bridge's diodes, from the ground to one output and from the
-other output into `VM` (running a world,
-["A motor driver"](world-running.md#a-motor-driver), D195). They hold it
-against the current along their curve, and its current falls to 0, where
-they carry nothing back (D206).
+MOSFET in a row with it turns off, its current goes on through what conducts
+on its way, and falls to 0 (D206, D211). Its current leaves the winding at the
+end it flows out of and comes back in at the other; an end that a source
+holds (a supply's rail, a pin that drives, a bridge's output that drives)
+takes it and gives it back as the circuit does, and an end that nothing holds
+passes it only through a part that carries it from there to a node a source
+holds:
 
-- **The way.** The winding's resistance, its turning, and the diodes on its
-  way, each by its curve: a diode part by its own ([a diode](#a-diode)), and
-  a bridge's two by the same law from its `diodeVolts` at its `diodeAmps`,
-  1 A unless given, with its `VM` between them. Where both are there, the
-  way of the lower voltage at the current it carries as the state begins
-  takes it for the state.
-- **Exactly.** On each piece of the curves the diodes are a voltage *v*₀
-  and a resistance *r*, so L·di/dt = −(*R* + *r*)·*i* − (*v*₀ + *E*), *E* the
+- **A diode**, from its anode on that end to its cathode, by its own curve
+  ([a diode](#a-diode)): a diode across the winding, its cathode on the side
+  that was driven high, carries it round the winding.
+- **A bridge's diodes**, from an open output into `VM` and from the ground
+  into the other open output (running a world,
+  ["A motor driver"](world-running.md#a-motor-driver), D195), each by the
+  diode's law through the bridge's `diodeVolts` at its `diodeAmps`.
+- **A MOSFET** (D211), from its source to its drain through its body diode,
+  by its `diodeVolts` at its `diodeAmps`; and from its drain to its source in
+  avalanche, its drain at its breakdown voltage, `drainVolts`, over its
+  source, as a low-side switch's drain when it turns off with no diode
+  across the winding (running a world, ["A
+  MOSFET"](world-running.md#a-mosfet)).
+- **A pin's clamp** (D211): a pin of the microcontroller that drives
+  nothing, an input or a chip without power, carries it out to the chip's
+  supply and in from its ground through the diodes that clamp every pin,
+  by the run's typical diode's law (0.93 V at 1 A, [a diode](#a-diode)),
+  said as assumed: the chip's data sheet gives no curve of them.
+
+- **The way.** The winding's resistance, its turning, what the circuit at
+  rest holds between the two nodes the way closes at (a supply's voltage, as
+  a bridge's `VM`, or none round a diode across it), and the parts on its
+  way, each by its curve: a voltage and a resistance on each piece, and an
+  avalanche a voltage alone. Where several ways are there, the way of the
+  lowest voltage at the current it carries as the state begins takes it for
+  the state: a diode across a motor before the MOSFET's avalanche.
+- **Exactly.** On each piece of the curves the way is a voltage *v*₀ and a
+  resistance *r*, so L·di/dt = −(*R* + *r*)·*i* − (*v*₀ + *E*), *E* the
   turning against the current: an exponential, toward −(*v*₀ + *E*)/(*R* +
   *r*) by L/(*R* + *r*), worked out to the current at the end of its piece,
   the next piece from there, down to 0, where it stops. What it carries, its
   charge, is the sum of each piece's.
+- **Whose current it is** (D211). At each moment of the run's own, the
+  winding's current on its way is the current of each part it passes: a
+  diode's, a MOSFET's (its drain's), a bridge's outputs', and a pin's. So
+  its peak, the winding's current as its way opens, is held to each part's
+  figure of a pulse ([a pulse](#a-pulse)), and a diode's mean over each
+  second to its `amps`. Before D211 a flyback diode carried nothing in the
+  report: the waterer's B5819W read 0 A while it carried its pump's 0.258 A
+  at each turn-off of a wave of 31 kHz.
+- **A MOSFET's avalanche** (D211). The energy it takes at each turn-off is
+  its breakdown voltage times the charge the winding carries through it,
+  worked out exactly as the charge is: ½LI² from the winding, and what the
+  supply gives meanwhile, ½LI²·*V*/(*V* − *V*s) for a winding without
+  resistance on a supply *V*s. An avalanche lasts from the turn-off until
+  the winding's current is 0 or goes another way, as when the MOSFET turns
+  on again before it is 0: the energy is counted over each span of the
+  states it passes as the winding carries it, once, and an avalanche that a
+  change elsewhere on the board splits into states is one. It is held to
+  the MOSFET's `avalanche`, its single pulse avalanche energy, where it
+  gives one, as the avalanche ends: above it is `over rating`. A MOSFET that gives none is `over rating` at its first avalanche,
+  since its data sheet rates no avalanche and its drain passes its absolute
+  maximum: "Q1 takes the energy of J3's winding in avalanche at 0.1 s: 0.15 mJ
+  at its 30 V from 0.26 A, with no avalanche energy of its own to hold it,
+  and its drain passes its absolute maximum. A diode across J3, its cathode
+  on the supply's side, carries the current on instead." Its avalanches go
+  into its heat at the rate of the wave that drives it, with its switching
+  ([a MOSFET's heat](#a-mosfets-heat)). The report says it beside the
+  MOSFET: the most energy of an avalanche, and when.
+- **Where nothing carries it** (D211), as a switch's contacts that open the
+  way of a coil with no diode across it, its current ends at once, which no
+  winding's can: the winding is `over rating` the first time, with its
+  current, its energy, ½LI², and the fix: "J3's way opens at 0.2 s while it
+  carries 0.26 A, and nothing on its way carries the current on: its 0.14 mJ
+  goes into the gap that opened its way, which arcs, or a part on its way
+  that breaks down. A diode across J3, its cathode on the supply's side,
+  carries it on." A current of a microampere or less is none.
 - **Where it goes.** Through a bridge's diodes it is given back to the
-  supply of `VM`'s rail, against the supply's own current; through a diode
-  across the motor it goes round the motor. It is the winding's own, and of
-  no part of the state's solve.
+  supply of `VM`'s rail, against the supply's own current; through an
+  avalanche or a clamp whose way closes through a supply's rail, the supply
+  gives it; through a diode across the motor it goes round the motor. It is
+  the winding's own, and of no part of the state's solve.
 - **Before D206** the diodes were one voltage at any current: a diode
   across a motor the voltage of the first point of its curve with a
   current, 0.42 V for a 1N4001, where it drops 0.93 V at 1 A; a bridge's two
@@ -2634,9 +3255,13 @@ they carry nothing back (D206).
   one drop ended the current at 1.356 ms, 26% after the curve's 1.074 ms;
   the trial's conveyor, coasting on its bridge's diodes between pulses of
   976 Hz, carries 1.8 mA more into each pulse, and its most is 0.789 A
-  where it was 0.787 A.
+  where it was 0.787 A. Before D211 a winding whose way opened with no
+  diode and no bridge across it ended its current at once, with no finding.
 - **Limits.** A capacitor on its way is not followed in it (above); the
-  turning holds for the span, as a winding's does in a state.
+  turning holds for the span, as a winding's does in a state; the voltages
+  its way closes at are those the circuit holds at rest, not what the
+  winding's current does to them; a part's clamp is a microcontroller's,
+  not logic's or a part's on a bus.
 
 ### A MOSFET's heat
 
@@ -2829,7 +3454,19 @@ rating, and ends with the plain fix where there is one.
   125 °C at most inside." The fix is a regulator made for more, less on
   its output, a lower input, a package that takes the heat (the smallest
   of the table that does, in that air), or a regulator that switches.
-- A supply above its `amps`.
+- A supply above its `amps`. Where a winding's current makes half of it or
+  more and has risen toward what its way gives it at rest through a pulse
+  longer than its time constant, its inductance over the resistance of its
+  way, the message says so, and that a wave whose pulses are short beside
+  that time carries their mean (D211): "J1 gives 512 mA, above its most
+  current of 500 mA. 487 mA of it is J3's winding, whose current rose toward
+  the 597 mA its way gives it at rest through this pulse of 1.02 ms, longer
+  than its time constant of 0.5 ms, …: it follows each pulse of the wave that
+  drives it, rather than their mean. A wave whose pulses are short beside
+  0.5 ms, as one of 20 kHz or more, carries their mean, which a duty that
+  rises slowly keeps low; or a supply that gives more." Before D211 it said
+  only that a supply that gives more keeps it in its rating, for a soft start
+  of 488 Hz whose winding followed each pulse to near its stall.
 - A heater that turns more into heat than its rating, as a resistor above
   its `watts` is ([running a world, "Heat"](world-running.md#what-is-found)).
 - A regulator whose input is above its own `inputVolts` over its `GND`:
@@ -2897,6 +3534,9 @@ may give the most current it takes in a pulse:
 | `diode` | its non-repetitive peak forward surge current, and the width of the pulse it is given for | `surge`, `surgeSeconds` | its data sheet: the 1N4001's 30 A for a single half sine of 8.3 ms (N p. 2) |
 | `mosfet` | its pulsed drain current, and the width of the pulse it is given for where its data sheet gives one | `pulse`, `pulseSeconds` | its data sheet: the AO3400A's 30 A, a width limited by its junction's temperature (Alpha and Omega's AO3400A, Rev. 3.1, July 2023, p. 1 and note C, p. 2) |
 | `capacitor` | its ripple current, in amperes rms | `ripple` | its data sheet, at the frequency it gives it for |
+| `diode` (D211) | its mean forward current over each second of the run, against its average rectified forward current | `amps` | its data sheet: the 1N4001's 1.0 A (N p. 2) |
+| `supply` (D211) | the most current it gives in a pulse, and the width it is given for | `pulse`, `pulseSeconds` | its maker's: a USB port's or an adapter's limit of current |
+| `mosfet` (D211) | the energy it takes in one avalanche, in joules | `avalanche` | its data sheet's single pulse avalanche energy, EAS: the IRLZ44N's 210 mJ (International Rectifier PD-94831, p. 1); the AO3400A gives none |
 
 - **The peaks.** At each moment of the run's own, a part's current with
   what the capacitors and the windings carry then, as its most in the
@@ -2935,11 +3575,18 @@ may give the most current it takes in a pulse:
   pulse is not held: give its surge current, \"surge\", with the width it is
   given for, \"surgeSeconds\""`. A typical figure of a kind is no part's
   own, and no pulse is held to it (D196).
+- **A diode's mean** (D211) is what heats it for good, by its average
+  forward current, as its data sheet rates it over a period of a wave of
+  the mains. The run holds the mean of its current over each second of the
+  run, from the start, to its `amps`, worked out exactly from what it
+  carries in each state and on each winding's freewheel, as a capacitor's
+  ripple is: "D1 carries 0.31 A on average over the second from 3 s, above
+  its rated 0.3 A. A diode made for more, or less current through it, keeps
+  it in its rating." What lasts is held to its `amps` too, as before.
 - **Not held:** the peak of a part between two of the run's moments; a
-  pulse's energy against the curve of a part's surge against its width; a
-  winding's freewheel current in its diode; and the peaks of the copper, a
-  resistor's heat, a regulator, a supply, a light, and a bridge, which are
-  held to what lasts as before.
+  pulse's energy against the curve of a part's surge against its width;
+  and the peaks of the copper, a resistor's heat, a regulator, a light, and
+  a bridge, which are held to what lasts as before.
 
 ### What is too little
 
@@ -3082,8 +3729,27 @@ the way round it is put in.
   pull-down` gives it with the resistors on its way and the range: "J1.CC1
   has 10 kilohms to the ground through R1, outside the 4.08 kilohms to
   6.12 kilohms of a sink's Rd".
+- **The capacitance on its VBUS** (D211). A sink may show 10 µF on VBUS at
+  its connector and no more: Texas Instruments' TUSB422 gives a sink's
+  external bulk capacitance on VBUS at its connector as 1 to 10 µF, and to
+  100 µF only after a negotiation of USB Power Delivery, which the run's
+  sinks do not make (SLLSEW6C, section 6.5, p. 6, C(SNK) and C(SNKPD)). A
+  source takes more for a short and cuts VBUS, or its limit of current
+  trips at the inrush, which is a rule of the port and not of a part: so a
+  supply with `cc` is held to it, by the capacitors between a net its VBUS
+  reaches and one its ground reaches, each through resistors and inductors
+  alone, added. Above 10 µF is `over rating` at the supply's VBUS before
+  the run: "J1 is a USB-C sink with 470 µF on its VBUS at its connector
+  (C9), above the 10 µF a sink may show there: a source may take it for a
+  short and cut VBUS, or its current limit trips at the inrush. Less
+  capacitance on VBUS, or a load switch with a slow start between VBUS and
+  the larger capacitors, keeps it within it." A capacitor behind a
+  regulator, a switch, or a diode is not on VBUS at the connector. A
+  supply without `cc`, as a receptacle of USB 2.0, is held to none: the
+  run does not know it is a port of USB.
 - Not modelled: the current a source offers on CC, D+ and D−, a board that
-  is itself the source, and a cable whose plug is on the board.
+  is itself the source, a cable whose plug is on the board, and a
+  negotiation of USB Power Delivery.
 
 ### Power in is power out
 
@@ -3147,6 +3813,14 @@ run as there:
   `dropout` at its `amps`, and what it gives), a regulator that its enable
   holds off, each with the time it was first so. A light that its levels light and that carries less than
   1 mA is the finding `dim`, and no note.
+- A regulator whose most is above its rated `amps` only at a moment, as
+  the capacitors on its output charge through it at a power-up, says so,
+  since the run does not follow its own limit of its current (D211): "It
+  gave 1.75 A at 0.000011 s, above the 1.5 A it gives for good: what it
+  gives at a moment, as the capacitors on its output charge through it, is
+  held to no rating, and the run does not follow its own limit of its
+  current, which holds it lower in the part." One found above its rating
+  for good is `over rating`, and has no such note.
 - A number is given to three figures, and a time to a millionth of a
   second.
 - A run whose currents are not worked out, as for a resistor without a
@@ -3158,16 +3832,22 @@ run as there:
 - A measured pin in `analog` that read the circuit's voltage has that
   voltage as `volts`, of the last time it was measured.
 - `notModelled` of a run whose currents are worked out is: "What changes
-  within a state beside the charges of capacitors and the currents of
-  windings (a light, a diode, or a regulator that they carry onto another
-  piece of its curve keeps the piece it has at rest), signals that
-  alternate, the figures of parts away from 25 °C, the timing of parts
-  other than the microcontroller, and whether the copper joins the nets."
+  within a state beside the charges of capacitors, the currents of
+  windings, and the pieces of lights, diodes, and regulators they carry,
+  signals that alternate, a regulator's own limit of its current, the
+  figures of parts away from 25 °C, the timing of parts other than the
+  microcontroller, and whether the copper joins the nets." (D211)
   The air of the run rates the heat a regulator takes, and changes no
   figure (D173).
 - `figures` says beside a diode, a MOSFET, and a capacitor that gives no
   figure of a pulse that its pulse is not held ([a pulse](#a-pulse)), and
   beside an inductor that gives no `amps` that its current is not held.
+- A diode that carried a winding's current on its freewheel (D211) has
+  `mean` beside its most: the most of its mean current over a second of the
+  run, and the second it was in, `{ "amps": 0.104, "from": 73 }`. A MOSFET
+  that took a winding's energy in avalanche has a `note` with the most
+  energy of an avalanche and when, and the `figures` of its `drainVolts`
+  where it gives none.
 
 **How long a battery lasts.** `hours` is the capacity over the average of
 this run, as if the board did what it did in the run for as long as the
@@ -3578,13 +4258,22 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   object of numbers and expressions is refused in words. The board view
   runs the file as it is.
 - `"ambient": 60` gives the temperature of the air around the board, in
-  degrees Celsius, for the whole run: 25 unless given. It rates the heat a
+  degrees Celsius: 25 unless given. It rates the heat a
   regulator takes ([what a part is in the solve](#what-a-part-is-in-the-solve)),
   so a board for a warm box is run in its air without a change of the
-  file. A number from −40 to 125 is taken; anything else is refused in
-  words. It is the run's, as `set` is: the air is where the board is used,
-  not a rule of how it is made, which the board's `rules` hold for the
-  router, the check, and a factory. The board view runs in air of 25 °C.
+  file. A number from −40 to 125 is taken, or an expression of `t`, the time
+  of the run in seconds, in quotes, whose value stays within them over the
+  run, worked out every tenth of a second to hold it so (D210):
+  `"ambient": "20 + 0.01 * t"`, a room that warms. A body of the board loses
+  its heat to the air of each moment, exactly where the air goes in a
+  straight line through a span of the run, so that it follows the air by
+  its own time constant; a thermistor without a body and a sensor chip's
+  temperature without a body take the air of each moment; the heat a
+  regulator and a MOSFET take is rated with the air at the run's start.
+  Anything else is refused in words. It is the run's, as `set` is: the air
+  is where the board is used, not a rule of how it is made, which the
+  board's `rules` hold for the router, the check, and a factory. The board
+  view runs in air of 25 °C.
 - `"every": 0.05` is the time between two samples of a body's temperature
   in the report's `heat` ([running a world, "Heat"](world-running.md#in-a-boards-report-heat)),
   as for the joints of a world: a whole number of milliseconds, the samples
@@ -3601,6 +4290,44 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   does not give is 0, and a temperature the air's. The quantities of the
   world's senses are in their units: acceleration in g (1 g up, along `z`,
   for a board lying still), rotation in degrees a second.
+- **Every sensor takes what it reads in the same form** (D210), by the
+  part's name and the thing it reads:
+  - an analog sensor ([an analog sensor](#an-analog-sensor)) its own
+    quantity, whatever it is, one value for a sensor of one output and a
+    list, one for each of its `outputs` in their order, for one of several:
+    `"U5": { "moisture": "60 - 2 * t" }`, `"U4": { "acceleration": [0, 0, 1] }`.
+    It reads what is given at its `every`, a millisecond unless its part
+    gives one, with its `delay` and a normal `noise` of its deviation drawn
+    from a sequence seeded by the part's name and the output, so the same
+    request reads the same, as a world's sense reads it; before its first
+    reading comes out it reads what is given at 0;
+  - a potentiometer its `wiper`, from 0 at pad 1 to 1 at pad 3 and held
+    within them, as a hand turns its shaft: `"RV1": { "wiper": "0.5 + 0.4 * sin(36 * t)" }`;
+  - an encoder its `cycles`, the cycles it has turned: `"ENC1": { "cycles": "20 * t" }`,
+    a turn a second of an encoder of 20 cycles a turn. Each quarter of a
+    cycle it passes is an edge of one contact at its own time, where the
+    cycles pass it going in a straight line between two of the run's
+    milliseconds, so that no edge is lost at any speed;
+  - a sensor chip its quantities, as above;
+  - and a button its `press`.
+  A value given is taken at each millisecond of the run, and set where it
+  changed; a part sensed for what it does not read, a value of the wrong
+  count, and an expression that names anything but `t` are refused in words
+  that say what the part reads. An expression that cannot be worked out at
+  a moment, as `1 / t` at 0, gives 0 there.
+- **What the report says it was given** (D210): `given`, each part the
+  request gave something, by the thing it reads, with what it was at the
+  start and the end of the run and its least and most (a list, one for each
+  output or axis, where it has several), and the `unit` of a quantity of an
+  analog sensor; of an encoder its `cycles` at the end and how many `edges`
+  its contacts made. `notModelled` ends with one more sentence: "What `given`
+  holds is the request's, as a test fixture gives it, and not worked out by
+  the run."
+
+  ```json
+  "given": { "U5": { "moisture": { "unit": "%", "start": 60, "end": 40, "least": 40, "most": 60 } },
+             "ENC1": { "cycles": { "end": 10, "edges": 40 } } }
+  ```
 - `"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]` writes a
   picture of a display at a moment of the run (D207): its panel as it was
   then, each pixel four pixels of the picture square, lit ones white at the
@@ -3615,10 +4342,12 @@ basehalf --board '{"run": "main.board.json", "for": 2, "firmware": "build/main.h
   for a chip without a serial port; text for a pin that is no receiving
   pin of the chip, with those that are; a voltage for a part that is not the
   microcontroller, or for a pin the chip does not measure, with the pins
-  it does; a `sense` of a part that is no sensor chip, of a quantity the
-  part does not sense, with those it does, of three values for a quantity of
-  one or of one for a quantity of three, and an expression that names
-  anything but `t`; and a picture of a part that is no display, at a time
+  it does; a `sense` of a part that reads nothing a request gives (a sensor
+  chip, an analog sensor, a potentiometer, or an encoder), of a thing the
+  part does not read, with those it does, of a count of values that is not
+  the part's, and an expression that names anything but `t`; an `ambient`
+  that is no number and no expression of `t`, or whose value leaves −40 to
+  125 in the run; and a picture of a part that is no display, at a time
   outside the run, or more than 20 of them.
 - It exits with 0 when the board ran and nothing was found, and with 1 for
   a finding, an error of the file, a firmware or a netlist that cannot be
@@ -3788,9 +4517,17 @@ report of a board without them is as above.
 
 - The microcontroller is run by avr8js (MIT), at one exact version, behind
   the adapter of the board engine. It gives the instruction set and the
-  chip's timers, ports, serial ports, I2C and SPI hardware, its measuring
-  of voltages, and the ATmega2560's EEPROM; which of them a chip has, and
-  at which addresses, is BaseHalf's own table for each chip. Which pins
+  chip's timers, ports, serial ports, I2C and SPI hardware, and its measuring
+  of voltages; which of them a chip has, and
+  at which addresses, is BaseHalf's own table for each chip. The EEPROM and
+  the watchdog of each chip are BaseHalf's own code (D212):
+  `boardEeprom.ts` and `boardWatchdog.ts`, by each chip's data sheet, where
+  avr8js's EEPROM timed a byte as its erase and its write added, and its
+  watchdog counted 128 kHz, could not set WDE without the timed sequence,
+  and reset the chip by clearing its processor's list of clock events, which
+  stops its timers. What each chip runs and does not is its description,
+  `basehalfBoardChipBlocks.ts`, which the adapters read
+  ([what is not run, said](#what-is-not-run-said)). Which pins
   they are on is a table of the runner's, so that a run knows a chip's
   bus without the emulator. Where avr8js gets the ATmega2560 wrong, the
   adapter puts it right: a return to an address whose lower 16 bits are
@@ -3892,7 +4629,14 @@ report of a board without them is as above.
   system clock, where rp2040js stepped them from a timer of the machine,
   which no run can repeat; the RTC in universal time; the ROM's floating
   point library replaced by BaseHalf's own ([its boot ROM](#its-boot-rom));
-  and messages kept by no console. Not taken: rp2040js's server for a
+  and messages kept by no console. And in D212: a watchdog whose count runs
+  out stops counting and resets the chip, where rp2040js's set its alarm
+  again for the same moment, for good; a clock that says when its time
+  stands still; a USB controller that tells the host when the device
+  connects its pull-up and when it stalls an endpoint, and completes a
+  transfer to the host only when the host takes it; and BaseHalf's own host
+  (`chips/blocks/usb/host.ts`, [USB](#usb)) in place of rp2040js's host of a
+  CDC port. Not taken: rp2040js's server for a
   debugger, its runners, the assemblers its tests use, and its tests, which
   BaseHalf's replace.
 
@@ -4052,6 +4796,13 @@ A row not yet kept is the next round's work, before any new part model
 | A diode's curve | a diode forward, and nothing back | 5 V through a 1N4001's curve and 100 ohms, worked by hand, within 0.01 V | `basehalfBoardPowerOverTime.test.ts` (a diode drops its forward voltage on its curve) | kept |
 | Power in is power out and the losses | each state at rest, and with its capacitors and windings at any moment within it | what the supplies give against what every part delivers and loses, each part by all its elements, and what each capacitor and each winding stores, the rate of ½CV² and of ½LI², to a millionth; no part but a supply gives | `basehalfBoardPowerBalance.test.ts` (a supply with its own resistance, a regulator, a chip, a light, a bridge and a turning motor, a MOSFET and its load, a pressed button, a potentiometer, and a sensor and its load): measured within 3e-9 of the supply's 4.18 W, as the solve works a voltage out to a thousand-millionth of a volt; `basehalfBoardCapacitor.test.ts` (a capacitor charging through a resistor at τ, within 1e-9 of the supply's 0.92 mW, its stored power the rate of ½CV² within 1 nW); `basehalfBoardRinging.test.ts` (a series RLC as it rings, within 1e-9 of the supply's power, its winding's stored power the rate of ½LI² within 1 nW) | kept: a sensor's output, held over its ground alone, gave power from nothing, and is fed by its own supply (D197) |
 | A body's energy balance and Newton's cooling | a body's one temperature, heated and losing to the air | T(t) = T∞ + (T0 − T∞) e^(−tG/C) at each sample, to a hundredth of a degree; the energy a heater gives is its power times its time on | `basehalfBoardHeat.test.ts` (a body heated from the air follows its closed form) | kept |
+| A body that follows the air it is given (D210) | the air of a run as an expression of the time, given and not worked out, a body losing its heat to the air of each moment | a body of 100 J/K and 0.5 W/K (τ = 200 s) in air that rises by 0.01 °C a second from 20 °C: T(t) = 20 + 0.01 (t − τ (1 − e^(−t/τ))), within 0.01 °C at each sample of 600 s; in air that goes as a sine of a period of 600 s, its swing 1/√(1 + (2πτ/600)²) of the air's within 1% | `basehalfBoardGiven.test.ts` | kept: exact for air that goes in a straight line through each span of the run |
+| What is given, read through a part's own law (D210) | a quantity the run does not work out, given by the request, through an analog sensor's curve, `every`, `delay`, and `noise`; a wiper and an encoder given over time | a soil probe of 2.95 V at 0% and 1.40 V at 100% given 60 − 2t %: its output at each moment by the curve, read by the ADC within one step of 1024·V/Vref; an encoder given 20t cycles: 80 edges a second, each within a microsecond of its time | `basehalfBoardGiven.test.ts` | kept: the given quantity is the request's, said so in `given` |
+| A part on the piece its input puts it on | a light's, a diode's, and a regulator's piece within a state, followed at the ends the capacitors and windings carry it past (D211) | a regulator of 3.3 V and 0.4167 ohms of dropout behind 1 ohm and 10 µF, with 1 µF and 330 ohms on its output, at its power-up: its input and its output within 20 µV of a fine step of Runge and Kutta of the same law at each microsecond to 60 µs, its output never above its input nor 3.3 V, its heat never below 0; a red light behind 1 kilohm fed by 100 µF that a key lets go: lit from where its current reaches 1 mA within 0.5 µs of the closed form, and dark within 0.1 ms of a fine step | `basehalfBoardPieces.test.ts` | kept: an end crossed and crossed back between the steps of its search is not seen |
+| An inductive switch's avalanche | a winding whose way opens at a MOSFET's drain with no diode across it (D211) | 1 mH and 0.5 ohms from 5 V, cut off at 3.85 A: the MOSFET's energy 30 V times the charge of L di/dt = −(0.5 i + 30 − 5) to 0, as the report gives it to three figures, between ½LI² and ½LI²·30/25 | `basehalfBoardCutOff.test.ts` | kept |
+| A freewheel's current in its diode | a winding's current on a diode across it at each turn-off, its peak and its mean over each second (D211) | a held motor of 6 ohms and 3 mH, closed 0.5 ms of each 2.5 ms: the diode's peak the winding's 6/6.1 (1 − e^(−0.5 ms / L/R)) at the turn-off, and its mean 400 times the charge on the diode's pieces by hand, to three figures | `basehalfBoardCutOff.test.ts` | kept |
+| A power-up through a supply's lead | a supply's lead carried with the capacitors it charges (D211) | 5 V through 0.2 ohm and 1 µH into 10 µF: the supply's peak V/(ωL)·e^(−αt)·sin ωt at atan(ω/α)/ω, 10.4 A at 4 µs, and its width above half of it, as the closed form gives them to three figures | `basehalfBoardPowerUp.test.ts` | kept: the lead's resistance is the supply's `ohms` |
+| An output measured from its own ground | an analog sensor's output over its `GND`, and a chip's reading over its `GND` (D211) | a GP2Y0A41SK0F at 40 mm read 928 against 3 V with a load of 0.25 A on and off its supply of 0.15 ohm, and an ADXL335 at 0 g half its supply, 512, as by hand | `basehalfBoardOwnGround.test.ts` | kept |
 
 ## Limits
 
@@ -4085,6 +4836,20 @@ A row not yet kept is the next round's work, before any new part model
   net that an LC rings on pays that at each change of the circuit.
   Its limits are those of [capacitors and windings in one
   state](#capacitors-and-windings-in-one-state).
+- The pieces of lights, diodes, and regulators follow what a state's
+  members carry, a supply's lead joins the group of its rail, and a group
+  goes by its modes (D211): each end of a piece that the members move is
+  sought as a crossing, spared where the modes show it cannot be reached,
+  and a group is carried by a product where it took an exponential of its
+  matrix. Measured on 2026-12-01 in Node 24 while other worktrees kept the
+  machine busy, each the median of three runs of three, alternating with
+  the trials' engine: the trial's conveyor, 3 s with START at 0.5 s,
+  0.80 s against 0.73 s; with its three capacitors on a battery of 0.1 Ω, whose
+  lead now rings with them, 0.93 s against 0.83 s; the printer, 5 s idle,
+  1.25 s against 1.21 s; and the trial's waterer, 10 s, whose pump's lead, bulk
+  capacitor, and motor are one ringing group through some 7,000 states a
+  second, 3.33 s against 2.92 s. Without the modes the waterer's 10 s had not
+  ended after five minutes.
 - In the board view, a board whose clocks ask more of the machine than
   it gives runs slower than real time, every edge of it, and reads as
   two seconds behind for as long as it runs: a counter of four bits keeps
@@ -4106,10 +4871,11 @@ A row not yet kept is the next round's work, before any new part model
   clocks it stops; its pins at the drive of 4 mA whatever the firmware
   sets; its bus keeper as an input without a pull; its core regulator at
   1.1 V whatever voltage the firmware selects; the boot ROM's BOOTSEL
-  button, whose `QSPI_CSn` the chip reads high; USB as a device at full
-  speed to the run's host and nothing else (no host mode, no second
-  interface, no low speed); its USB's transfers at the times its USB block
-  gives them, not at the bits of the cable; I2C1, SPI1, and the buses on
+  button, whose `QSPI_CSn` the chip reads high (its USB boot is run where
+  the firmware asks for it, D212); USB as a device at full
+  speed to the run's host and nothing else (no host mode, no low speed);
+  its USB's transfers at the frames the run's host takes them, not at the
+  bits of the cable; I2C1, SPI1, and the buses on
   other pins run and not read as the run's bus; a UART elsewhere named by
   the table's pins; the flash at the commands of its standard mode, its
   timing not run, and its power held at each start of the chip; the debug
@@ -4144,17 +4910,26 @@ A row not yet kept is the next round's work, before any new part model
 - The serial input takes bytes one at a time: a byte that arrives before
   the firmware read the one before takes its place, where the chip keeps
   two. So does each of the ATmega2560's four.
-- The EEPROM is the ATmega2560's alone: it is empty at the start of each
-  run and keeps nothing after it. The ATmega328P's and the ATtiny85's are
-  not run, so firmware that waits for one of their writes to end waits for
-  good.
-- Of the ATmega2560, what avr8js does not do
-  ([the ATmega2560](#the-atmega2560)): input capture, timer 2 from its own
-  crystal, the modulator of `PB7`, the flag and the mask of a timer's third
-  compare, a pin change's control register, the measuring's auto trigger,
-  the watchdog, sleep, the external memory, the analog comparator, an
-  interrupt's five cycles, and the count at which a compare changes its
-  output.
+- An AVR chip's EEPROM (D212) is erased at the start of each run, or as its
+  `eeprom` file says, and keeps nothing after it; its times are its data
+  sheet's typical ones, at any supply and temperature, and its endurance,
+  100,000 writes, is not held. Its watchdog counts its oscillator's typical
+  frequency at 25 °C and 5 V, which a real chip's differs from by its making,
+  its supply, and its warmth; the fuse WDTON is not run. The brown-out
+  detector is not run, so MCUSR's BORF is never set.
+- Of the AVR chips, what their descriptions list as not run
+  ([what is not run, said](#what-is-not-run-said)), and of the ATmega2560
+  what avr8js does not do of the blocks it runs
+  ([the ATmega2560](#the-atmega2560)): the modulator of `PB7`, the flag and
+  the mask of a timer's third compare, a pin change's control register,
+  differences of two pins, an interrupt's five cycles, and the count at
+  which a compare changes its output.
+- USB (D212): the run's host enumerates at the least times USB 2.0 allows a
+  host and sends a request a frame; it reads no descriptor of a second
+  configuration, sends no output report to a HID interface (a keyboard's
+  lights), mounts no drive, and speaks to no vendor interface; it takes a
+  transfer at the frame it is due and not at the bits of the cable, and
+  its data toggles and its errors are not run.
 - The currents are those at rest in each state, with the typical figures
   of the parts at 25 °C. A run keeps the figures of 100,000 states at most,
   and a state beyond them is worked out again each time it is reached. The
@@ -4163,7 +4938,12 @@ A row not yet kept is the next round's work, before any new part model
 - The air of a run rates the heat a regulator takes, and is what a body
   loses its heat to (D185). A resistor is held to its rating at 70 °C in any
   air, though a resistor takes less above 70 °C, and no other figure follows
-  the air.
+  the air. The air given over time (D210) is followed by the bodies, the
+  thermistors that read it, and the sensor chips, and rates a regulator's
+  and a MOSFET's heat at its value at the run's start.
+- What the request gives (D210) is taken at each millisecond of the run,
+  and an encoder's edges between them as the cycles go in a straight line
+  from one millisecond to the next.
 - A light's curve is its family's, from its forward voltage at 20 mA: the
   curve of a light of its maker is not read, and the brightness of a light
   is not modelled beyond whether it is seen.
@@ -4945,6 +5725,135 @@ A row not yet kept is the next round's work, before any new part model
     same counts. Read in mode 0, the part takes nothing and sends nothing
     back, the firmware reads 0, and the board has `wrong mode`, whose
     message names SSPCR0's SPO and SPH.
+125. (D212) An ATmega328P whose model gives no `eeprom` reads 0xFF from
+    each byte of its 1,024. A firmware that writes a byte with avr-libc's
+    `eeprom_update_byte` reads back what it wrote, its EEPE set for 3.4 ms
+    of the run's time at its clock; with its power cut and given back in
+    the run, it reads what it wrote; and with `eeprom` naming the `.eep`
+    file the Arduino command line wrote from its `EEMEM` data, it reads
+    those bytes from its first. An ATtiny85 and an ATmega2560 alike, each
+    at its own addresses and its own size, an address beyond it wrapping.
+126. (D212) An `eeprom` that is no Intel HEX file, is cut, places a byte
+    beyond the chip's EEPROM, or is an RP2040's is refused in words.
+127. (D212) An ATmega328P whose firmware enables its watchdog at
+    `WDTO_2S` and then hangs is reset 262,144 cycles of 114.2 kHz,
+    2.2955 s, after its last WDR: `chip.resets` has the moment and
+    `watchdog`, the firmware starts again and reads WDRF in MCUSR, and its
+    working memory's `.noinit` count goes on. A firmware that feeds its
+    watchdog in its loop is never reset in 10 s. In its interrupt mode at
+    `WDTO_15MS` its interrupt comes every 2048 cycles of its oscillator,
+    17.93 ms; in its interrupt and reset mode, an interrupt and then a
+    reset a time-out later. An ATtiny85 and an ATmega2560 alike at their
+    own oscillators.
+128. (D212) A firmware that sets SMCR's SE has `sleep` in `chip.notRun` at
+    that moment, once; one that sets ACSR's ACD alone has no
+    `analog comparator`. Each chip's description lists what it runs and
+    what it does not, and the skill names each block not run.
+129. (D212) An RP2040 whose firmware calls `rp2040.rebootToBootloader()`
+    with a key held at its start is reset by its watchdog: `chip.resets`
+    has the moment and `watchdog`, its boot ROM starts its USB boot, and
+    the run's host enumerates the boot ROM's device, 2e8a:0003, with its
+    mass storage and its vendor interface; a run of 1 s ends in seconds of
+    the machine's, where it did not end at all.
+130. (D212) A chip whose time stands still, as a clock whose alarm sets
+    itself again for its own moment, stops the run with `stopped` at that
+    moment, and `ran` is that moment; a run that takes more than 60 s of a
+    played machine's time for each second of its own, once it has taken
+    20 s, stops so too, with its figures.
+131. (D212) An RP2040 keyboard of four keys and a consumer control, built
+    with the Arduino core for the RP2040 and its own USB stack: the run's
+    host enumerates it 100 ms, 50 ms, and 10 ms after it attaches and a
+    request a frame, and the report gives its device descriptor, its
+    strings, its configuration, its interfaces, and its HID endpoint
+    polled at the power of two of milliseconds not above its `bInterval`.
+    Each press of a key gives a report of its key, decoded as `F13` to
+    `F16`, and each release an empty one; the consumer control's
+    `Volume Increment`, `Volume Decrement`, and `Mute`, each pressed and
+    let go; each taken at a poll of the endpoint, as the firmware sent
+    them. The same request gives the same report twice.
+132. (D210) A board alone whose ATmega328P reads an analog soil probe, a
+     potentiometer, and an encoder, its firmware built by the Arduino
+     command line from a sketch kept beside it, is given each over time by
+     the request's `sense`: the probe's moisture as 60 − 20t %, read by the
+     firmware at each moment within one step of the ADC of its curve worked
+     by hand; the wiper as 0.5 + 0.4 sin(36t°), its readings within one step
+     of 1024 times the wiper; and the encoder as 20t cycles, all 4 × 20t
+     edges counted by the firmware at each moment, and none lost at 400
+     cycles a second. The report's `given` says each, its `notModelled`
+     says they were given, and the same request gives the same report.
+133. (D210) A sensor of a quantity the run does not work out reads with its
+     `unit`, and its errors are at the model: no `unit`, `temperature`, a
+     `unit` of one of the four. Its noise and its delay are its part's, as
+     in a world; the schematic draws its mark, its unit over `given`.
+134. (D210) `ambient` of an expression of `t`: a body follows the air by its
+     time constant within 0.01 °C of its closed form (the law's row above);
+     an expression that leaves −40 to 125 in the run, or names anything but
+     `t`, is refused in words.
+135. (D210) A request's `sense` of a part that reads nothing given, of a
+     thing it does not read, of the wrong count of values, and of an
+     expression of another name is refused in words that say what it reads.
+136. (D210) A board alone whose ATmega328P reads a TMP36 in the air, given
+     as 20 + 10t °C, and a sensor of temperature on a body of 1 J/K that
+     loses 1 W/K to that air, with a `delay` of 0.1 s in its part file: the
+     firmware reads the TMP36 at each moment within one step of the ADC of
+     its curve at the air then, and the other at its body's closed form,
+     20 + 10 (t − 1 + e^(−t)), 0.1 s before; a request that gives a sensor of
+     temperature its temperature is refused, and so is a `body` of a sensor
+     of another quantity.
+137. (D211) A held motor of 6 ohms and 3 mH, switched from 6 V for 0.5 ms
+    of each 2.5 ms with a 1N4001 across it, has the diode's most current
+    the winding's 6/6.1 (1 − e^(−0.5 ms·6.1/3 mH)) at the first turn-off,
+    and its `mean` 400 times the charge each freewheel carries on the
+    diode's pieces, worked by hand, to three figures. A winding that keeps
+    a diode of 1 A above 1 A on average over a second is `over rating` at
+    the diode.
+138. (D211) A winding of 1 mH and 0.5 ohms, switched from 5 V by a MOSFET
+    with no diode across it, cut off at 3.85 A, gives the MOSFET the energy
+    of its avalanche at 30 V, 30 times the charge of L di/dt = −(0.5 i +
+    30 − 5), to three figures; the MOSFET that gives no `avalanche` is
+    `over rating` at its first one, one that gives 0.21 J is no finding, and
+    one that gives 5 mJ is. A winding whose way a button opens with nothing
+    to carry its current is `over rating` at the winding with its ½LI²; one
+    whose way a MOSFET's body diode carries, as a buck's low-side switch
+    does, gives the MOSFET its current; and a coil on a pin that becomes an
+    input carries its 30.3 mA through the pin's clamp, which holds the pin
+    0.736 V beyond its ground, `over rating` at the pin.
+139. (D211) A supply of 5 V, 0.2 ohm, and 1 µH charging 10 µF has its most
+    current and its time, and the width of its pulse above half of it, as
+    the series RLC's closed form gives them to three figures: 10.4 A at
+    4 µs. With `"pulse": 5` it is `over rating` there. A supply that gives
+    neither `henries` nor `ohms` says them as assumed in `figures`; one of
+    `"henries": 0` charges its capacitor at once, as before.
+140. (D211) A USB-C sink with 4.7 µF on its VBUS and 22 µF behind 1 ohm is
+    `over rating` at its VBUS at 0 with 26.7 µF, above the 10 µF a sink may
+    show at its connector.
+141. (D211) A regulator of 3.3 V behind 1 ohm and 10 µF, with 1 µF on its
+    output, at its power-up gives nothing, then drops its line from its
+    input, and holds its output from where its input less its drop reaches
+    it: its input and its output within 20 µV of a fine step of the same law
+    at each microsecond to 60 µs, its output never above its input, and its
+    heat never below 0. A red light fed by 100 µF that a key lets go stays
+    lit by its current, and goes dark where its current falls below 1 mA,
+    within 0.1 ms of a fine step.
+142. (D211) A GP2Y0A41SK0F at 40 mm on a supply of 0.15 ohm reads 928
+    against the chip's 3 V with a load of 0.25 A off and on, and an ADXL335
+    at 0 g reads 512 against the supply it shares with the chip.
+143. (D211) A chip whose ground returns through a MOSFET whose gate a
+    divider holds up from the battery runs, the MOSFET carrying all the
+    battery gives; a chip behind an SS34 whose rail a divider to the ground
+    also reaches runs; with the switch before the diode open the board is no
+    `unsettled`; and a MOSFET in the ground return that does not conduct is
+    named where the way back to the supply's ground stops, with its gate
+    over its source. A diode's curve never goes below 0 V.
+144. (D211) A step driver that never stepped says the microsteps its pins
+    set at the end of the run, and a supply over its rating whose winding
+    follows each pulse of a wave of 488 Hz says the winding's time constant
+    and that a faster wave carries the mean.
+145. (D211) A regulator of 5 V that drops 1.4 V at no current, behind a
+    Schottky and a supply of 12 V, 0.2 ohm, and 1 µH, gives nothing while its
+    input less its output is below 1.4 V, holds its 5 V within 200 µs, and
+    says beside it that its most was a moment's, as its output's capacitor
+    charged through it.
 
 ## Verification
 
@@ -5332,9 +6241,69 @@ A row not yet kept is the next round's work, before any new part model
   criterion 120 (`basehalfWorldRp2040Running.test.ts`). Measured once: how
   fast a busy RP2040 runs in Node and in the window's worker
   ([how a run keeps up](#how-a-run-keeps-up)).
+- D210: tests of the command with firmware that `arduino-cli` 1.5.1 built
+  with the AVR core 1.8.8 from a sketch kept beside it
+  (`basehalfBoardGivenRunning.test.ts`, criteria 132 and 136); unit tests of the
+  reader of a sensor of a given quantity, of the request's `sense` and
+  `ambient` with each refusal, of the encoder's edges at their own times,
+  of a body in air over time against its closed form, and of the
+  schematic's mark of a given quantity (`basehalfBoardGiven.test.ts`,
+  criteria 133 to 135 and the law's rows).
+- D212: unit tests of what the run makes of a chip that resets itself, of
+  a block not run, of a chip whose time stands still, of a run too slow for
+  a played machine's clock, of each chip's description, and of the EEPROM's
+  file (`basehalfBoardChipItself.test.ts`, criteria 126, 128, and 130); of
+  USB's descriptors, a keyboard's, a consumer control's, and a mouse's
+  report descriptors as TinyUSB's macros give them, their reports decoded,
+  the host's polls, and the report's `usb`
+  (`basehalfBoardUsb.test.ts`); tests of the command with the engine's
+  chips and firmware the Arduino command line built, kept beside its
+  sources (`basehalfBoardChipsFirmware.ts`): one AVR sketch for the
+  ATmega328P and the ATmega2560 whose pins A0 to A2 choose what it does,
+  the ATtiny85's C program built by the core's avr-gcc, and the RP2040's
+  keyboard of four keys and a consumer control built with its core's own
+  USB stack (`basehalfBoardChipsRunning.test.ts`, criteria 125 to 128;
+  `basehalfBoardUsbRunning.test.ts`, criteria 127, 129, and 131); and the
+  RP2040's clock that stops where its time stands still
+  (`npm run basehalf:test-board-steps`). Measured, against the hand
+  figures:
+  - an ATmega328P's byte written in 3400 µs by `micros()`, its EEPROM
+    erased, then 0x12 0x34 0x56 0x78 from its `.eep`, and the byte written
+    before a power-down read after it; the same on the ATmega2560, and the
+    ATtiny85's pins high 3.419 ms after its start, its byte's 3.4 ms after
+    its 19 µs of start;
+  - `WDTO_2S` resets at 2.295916 s and 4.591831 s: 262,144 cycles of
+    114.2 kHz, 2.295482 s, after the WDR of `wdt_enable()`, which comes
+    0.43 ms after each start; the ATmega2560 at 2.142143 s (2.141699 s by
+    hand at 122.4 kHz) and the ATtiny85 at 2.183719 s and 4.367437 s
+    (2.182714 s at 120.1 kHz, after its start of 1 ms); the interrupt
+    mode's light at 27.88 Hz, 114,200 over 2048 over two, 27.881; the
+    interrupt and reset mode's interrupt at 18.328 ms by `micros()` and
+    its reset at 36.301 ms;
+  - the RP2040's keyboard attached at 14.125 ms and configured at
+    196.107 ms (160 ms of the host's waits, its requests a frame apart),
+    and each report taken a multiple of 8 ms after the first; its boot
+    ROM's device configured at 191.292 ms after a reset by its watchdog at
+    19.101 ms; its watchdog of 100 ms resetting it every 115.1 ms, its
+    start in the boot ROM and the firmware 15.1 ms of it.
+  The trials' firmware, run again: the clock's watchdog probe, which ran 9 s
+  with `ok: true` and no reset, resets at 5.388247 s and starts again; its
+  trim, which read 0x0000 and printed `clock trim 0 -> 0`, reads 0xFFFF and
+  takes its default, `clock trim -1 -> 200`; the keypad held at its start,
+  whose run of 0.05 s had not ended in 30 s of the machine's, runs 1 s in
+  0.4 s and enumerates as the boot ROM's drive; and its keys, whose reports
+  its own firmware said the host took in the millisecond it sent them, are
+  in `usb.hid` decoded, taken at the endpoint's polls of 8 ms.
 
 ## Unresolved
 
+- (D210) A sensor's own lag of heat, its package's time constant in still
+  air (the TMP36's, Figure 17 of its data sheet), which the run gives it only
+  as the body it is on; a potentiometer's travel and an encoder's cycles
+  a turn from their data sheets, by which a hand would turn their shafts by
+  degrees; the air of each moment for the heat a regulator and a MOSFET
+  take, which is the air at the run's start; and given quantities in the
+  board view, which runs without a request.
 - (D208) **The next chip of the RP2040's core**, an STM32G0 or a SAMD21, a
   Cortex-M0+ as well, from its maker's SVD file, which describes each
   peripheral's registers and fields, its addresses, and its interrupts:
@@ -5359,29 +6328,53 @@ A row not yet kept is the next round's work, before any new part model
   button read on `QSPI_CSn`, a pad's drive strength in its pin's
   resistance, the core regulator's voltage as the firmware selects it, the
   QSPI pins in the circuit, the flash's power while the chip runs, and its
-  buses on other pins than the table's.
+  buses on other pins than the table's. Each is said beside the chip when
+  firmware uses it (D212).
+- (D212) The blocks the AVR chips' descriptions list as not run, the first
+  of them sleep: a chip asleep stops its clocks by its mode and wakes by an
+  interrupt its mode allows, the watchdog's among them, which is how a
+  battery's board runs for months; each is a block of BaseHalf's own, as
+  the EEPROM and the watchdog are now.
+- (D212) A watchdog's oscillator and an EEPROM's time at the chip's own
+  supply and the board's air, as the curves give them; the run takes
+  25 °C and 5 V.
+- (D212) USB: a mass storage interface mounted, and a UF2 file written to
+  the boot ROM's drive, as a person updates the firmware; a HID output
+  report, a keyboard's lights; a second configuration; a hub; and the
+  times of a particular host, which differ from the least the
+  specification allows.
 - (D196) The laws not yet kept, before any new part model, in the order of
   [the laws it keeps](#the-laws-it-keeps): none of the table. Power in is
   power out and the losses is kept (D197), an RC time constant (D204), and
   an LC's ringing and a winding's freewheel along its diodes' curve (D206).
-- (D204, D206) Within a state, a capacitor or a winding moves the voltages
-  and currents on the pieces of lights, diodes, and regulators at rest: one
-  that carries a regulator's input below its dropout as the power comes on
-  through a supply's resistance, a light across its knee, or a winding's
-  way onto a diode that turns on, is not followed onto the other piece until
-  the next change of the circuit. Following it needs the moments at which a
-  piece's ends are crossed, as the crossings of a reading are found now.
-  So a capacitor across a motor is not followed in its freewheel, and a
-  winding whose way opens with nothing to carry its current makes no
-  spike: its current ends at once.
+- (D211) A winding's freewheel is the winding's own, outside the state's
+  solve: a capacitor on its way is not followed in it, the voltages its way
+  closes at are those the circuit holds at rest, and a way through a
+  resistor alone carries the winding as at rest, its spike being the
+  resistor's drop. A part's clamp is a microcontroller pin's alone, by the
+  typical diode's law. A MOSFET's repetitive avalanche is held to its single
+  pulse's `avalanche` and to its junction by its heat, not to an EAR.
+- (D211) A supply's lead is one inductance in a row with its `ohms`: a
+  source's own output capacitance, as a charger's or a host port's 120 µF,
+  is not drawn, so a power-up is a step of the supply's volts. Its typical
+  1 µH is the least of AN88's range, and is taken only with the supply's
+  `ohms`: a supply that gives none has no peak of its power-up, as before
+  D211; one that gives its `henries` and no `ohms` rings without end. The
+  USB-C sink's 10 µF is held at the connector, by what VBUS reaches through
+  resistors and inductors; a receptacle of USB 2.0 without `cc` is not known
+  for USB and is held to none.
+- (D211) A light, a diode, and a regulator are followed onto their pieces at
+  the ends a search finds; an analog sensor's output stage sinks no current,
+  as the regulator of the solve it is gives none back. A regulator's own
+  limit of its current is not followed (above, "Limits").
 - (D206) A pulse is held by its peak at the run's moments: a peak between
   two of them, as an LC's that rings faster than a millisecond while
-  nothing else changes, is not seen; a pulse's energy is not held against
+  nothing else changes, is not seen, but for a supply's, whose lead's turn
+  is a moment of its own (D211); a pulse's energy is not held against
   the curve of a part's surge against its width, which some data sheets
-  draw; the copper, a resistor's heat, a regulator, a supply, a light, and
-  a bridge are held to what lasts alone, so a resistor that a filter's
-  wave heats and the copper of a capacitor's pulse are not found; and a
-  winding's freewheel current is in no diode's currents.
+  draw; the copper, a resistor's heat, a regulator, a light, and a bridge
+  are held to what lasts alone, so a resistor that a filter's wave heats and
+  the copper of a capacitor's pulse are not found.
 - (D206) A motor's back EMF holds for each span, and its speed follows its
   winding's mean current at the run's moments: the electrical and the
   mechanical are one system only at a millisecond's grain.

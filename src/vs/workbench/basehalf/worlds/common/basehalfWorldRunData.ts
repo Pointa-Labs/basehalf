@@ -33,6 +33,8 @@ export interface IBaseHalfWorldRunBoardFiles {
 	readonly firmware?: Uint8Array;
 	/** The netlist files its logic parts name, each by its path as the board file writes it: its text, or why it was not read. */
 	readonly netlists?: Readonly<Record<string, BaseHalfBoardNetlistFile>>;
+	/** The file its microcontroller's EEPROM is written from, by its path as the model writes it, which the worker reads (D212). */
+	readonly eeprom?: { readonly name: string; readonly content: Uint8Array };
 }
 
 /** What a run of a world is started with: the world as the window read it, at the values its joints start from, and its boards. */

@@ -453,7 +453,14 @@ to a world, a board, or their runs is held to all of them (D196).
   has its limits written in its specification.
 - **The outside acts only at the machine's boundary, physically:** a
   person's press as a force on a control, the operator's serial line as bits
-  on a pin, and the air as its temperature. Nothing else reaches in.
+  on a pin, and the air as its temperature. Nothing else reaches in. A
+  person's hand is outside the machine: it grips a joint or pushes at a
+  point with no more than a person's force, and the mechanism decides what
+  follows (D210).
+- **What the engine does not model is given, and said to be given:** a
+  soil's moisture, light, a gas, or the air over a day reaches a sensor as
+  the request gives it, read through the sensor's own law, and the report
+  says it was given and not worked out (D210).
 - **Where physics cannot decide what a file left out, the engine says so**
   and invents nothing.
 - **The engine states the laws it keeps, and proves each one.** The owner,

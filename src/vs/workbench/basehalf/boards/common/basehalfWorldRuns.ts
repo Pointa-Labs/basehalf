@@ -8,6 +8,7 @@ import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/comm
 import type { BaseHalfBoardChipMaker, IBaseHalfBoardRunner } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
 import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
+import { readBaseHalfBoardEeprom } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
 import type { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBodySense } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import type { IBaseHalfWorldPhysicsMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPhysics.js';
@@ -82,6 +83,9 @@ function figures(value: number, decimals: number): number {
 	return Math.round(value * scale) / scale + 0;
 }
 
+/** The quantity a sense of the bodies sets of a sensor chip, by which its row is named (D210). */
+const CHIP_QUANTITY: Readonly<Record<string, string>> = { accelerometer: 'acceleration', gyroscope: 'rotation', distance: 'distance', force: 'force' };
+
 /**
  * The numbers of a run (docs/specs/world-running.md, "A run in the world
  * view", "The numbers of the run"): each body of a board with its
@@ -109,8 +113,11 @@ function numbersOf(world: IBaseHalfWorld, runner: IBaseHalfWorldRunner, driven: 
 			...senses.flatMap((sense): IBaseHalfWorldRunNumber[] => {
 				// A sensor of several outputs is said by the output each sense sets (D195).
 				const output = sense.is === 'closed' || sense.is === 'wiper' || sense.is === 'cycles' ? undefined : (sense as IBaseHalfWorldBodySense).output;
-				const of = `${sense.part.object}.${sense.part.part}${output !== undefined ? `.${output}` : ''}`;
-				// A sensor chip of three axes by each of its axes, in its own directions (D207).
+				const part = `${sense.part.object}.${sense.part.part}${output !== undefined ? `.${output}` : ''}`;
+				// A sensor chip is said by its part and its quantity, a chip sensed once for each (D210); one of three axes by each of its
+				// axes, in its own directions (D207).
+				const quantity = CHIP_QUANTITY[sense.is];
+				const of = !held.has(part) && quantity !== undefined && (held.has(`${part}.${quantity}`) || held.has(`${part}.${quantity}.x`)) ? `${part}.${quantity}` : part;
 				if (!held.has(of) && held.has(`${of}.x`)) {
 					return ['x', 'y', 'z'].map(axis => ({ of: `${of}.${axis}`, kind: sense.is, value: figures(Number(held.get(`${of}.${axis}`) ?? 0), 3) }));
 				}
@@ -206,7 +213,17 @@ export class BaseHalfWorldRuns {
 					ended(`No firmware is given for "${given.object}.${read.chip.part}".`);
 					return;
 				}
-				const run = baseHalfWorldRunBoardOf(given.object, read.board, read.chip ? given.firmware : undefined, netlist => given.netlists?.[netlist] ?? {});
+				// What its EEPROM holds is read here from the file the window gave, by its chip's kind, in the command's words (D212).
+				let eeprom: Uint8Array | undefined;
+				if (read.chip && given.eeprom) {
+					const bytes = readBaseHalfBoardEeprom(given.eeprom.content, read.chip.kind);
+					if (!bytes.bytes) {
+						ended(`The EEPROM's file ${given.eeprom.name} of "${given.object}.${read.chip.part}" ${bytes.problem}.`);
+						return;
+					}
+					eeprom = bytes.bytes;
+				}
+				const run = baseHalfWorldRunBoardOf(given.object, read.board, read.chip ? given.firmware : undefined, netlist => given.netlists?.[netlist] ?? {}, eeprom);
 				if (!run.board) {
 					ended(run.problem);
 					return;

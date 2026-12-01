@@ -5,17 +5,23 @@
 
 // The microcontroller of a board that is run (docs/specs/board-running.md, "The
 // engine and what ships"). avr8js gives the instruction set and the parts of a chip:
-// ports, timers, serial ports, the hardware of the I2C and the SPI bus, the measuring
-// of voltages, and the EEPROM. Which of them a chip has, and at which addresses, is
-// the table of each chip here, written from the chip's data sheet; which pins they
-// are on is the runner's table. Where avr8js gets the ATmega2560 wrong, the adapter
-// puts it right (docs/specs/board-running.md, "The ATmega2560").
+// ports, timers, serial ports, the hardware of the I2C and the SPI bus, and the
+// measuring of voltages. Which of them a chip has, and at which addresses, is the
+// table of each chip here, written from the chip's data sheet; which pins they are on
+// is the runner's table. Its EEPROM and its watchdog are BaseHalf's own, by its
+// description (boardEeprom.ts, boardWatchdog.ts, basehalfBoardChipBlocks.ts, D212),
+// and so is what it says of the blocks the run does not run. Where avr8js gets the
+// ATmega2560 wrong, the adapter puts it right (docs/specs/board-running.md, "The
+// ATmega2560").
 
-import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, ADCReference, ATtinyTimer1, AVRADC, AVREEPROM, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, EEPROMMemoryBackend, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, avrInstruction, eepromConfig, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
+import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, ADCReference, ATtinyTimer1, AVRADC, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, avrInstruction, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
+import { BASEHALF_BOARD_CHIP_DESCRIPTIONS, BASEHALF_BOARD_MCUSR, baseHalfBoardBlockUsed } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardChipBlocks.js';
 import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardChipKind, type BaseHalfBoardPinState } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents, IBaseHalfBoardChipOptions } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
 import { keepBaseHalfBoardTimerCounts } from './boardClock.js';
+import { giveBaseHalfBoardEeprom } from './boardEeprom.js';
 import { makeRp2040Chip } from './boardRp2040.js';
+import { giveBaseHalfBoardWatchdog } from './boardWatchdog.js';
 
 /** The registers of a serial port, as avr8js has them for the first. */
 type USARTConfig = typeof usart0Config;
@@ -28,8 +34,6 @@ interface IChipParts {
 	readonly spi?: AVRSPI;
 	/** The measuring of voltages, with the registers it is at. */
 	readonly adc?: { readonly adc: AVRADC; readonly config: ADCConfig };
-	/** Its EEPROM, which keeps what was written through a power-down (D187). */
-	readonly eeprom?: Uint8Array;
 }
 
 /** What a chip is made of: its memory, its ports by their letter, and what else is built on its processor. */
@@ -42,9 +46,11 @@ interface IChipTable {
 	 * stack begins.
 	 */
 	readonly memory: number;
+	/** The data address its working memory begins at, which a reset that is no power-on keeps (D212). */
+	readonly sram: number;
 	readonly ports: Readonly<Record<string, { readonly config: AVRPortConfig; readonly pins: number }>>;
-	/** Builds the timers and what else the chip has; `eeprom` is what its EEPROM held before a power-down, where it has one. */
-	readonly build: (cpu: CPU, clock: number, eeprom?: Uint8Array) => IChipParts;
+	/** Builds the timers and what else the chip has. */
+	readonly build: (cpu: CPU, clock: number) => IChipParts;
 	/**
 	 * The reference a voltage is measured against, by the register that chooses
 	 * it: one inside the chip in volts, its reference pin by its name for a
@@ -208,9 +214,6 @@ const megaAdc: ADCConfig = {
 const megaSpi: SPIConfig = { ...spiConfig, spiInterrupt: 0x30 };
 const megaTwi: TWIConfig = { ...twiConfig, twiInterrupt: 0x4e };
 
-/** A write of its EEPROM that erases and writes at once takes 3.4 ms (Table 9-1): half of it each. */
-const MEGA_EEPROM_SECONDS = 0.0017;
-
 /** The modes of a timer of 16 bits that are fast PWM: up to 0xFF, 0x1FF, 0x3FF, ICR, or OCRA. */
 const FAST_PWM = new Set([5, 6, 7, 14, 15]);
 /** avr8js's PinOverrideMode.Set and .Clear, which its package does not export. */
@@ -336,6 +339,7 @@ const TABLES: Readonly<Record<Exclude<BaseHalfBoardChipKind, 'rp2040'>, IChipTab
 	atmega328p: {
 		flash: 0x8000,
 		memory: 2048,
+		sram: 0x100,
 		ports: { B: { config: portBConfig, pins: 8 }, C: { config: portCConfig, pins: 7 }, D: { config: portDConfig, pins: 8 } },
 		build: (cpu, clock) => {
 			timerOf(cpu, timer0Config);
@@ -355,6 +359,7 @@ const TABLES: Readonly<Record<Exclude<BaseHalfBoardChipKind, 'rp2040'>, IChipTab
 	attiny85: {
 		flash: 0x2000,
 		memory: 512,
+		sram: 0x60,
 		ports: { B: { config: attinyPortB, pins: 6 } },
 		build: cpu => {
 			timerOf(cpu, attinyTimer0);
@@ -376,23 +381,16 @@ const TABLES: Readonly<Record<Exclude<BaseHalfBoardChipKind, 'rp2040'>, IChipTab
 		// 8 KB at 0x0200 to 0x21FF, after its 512 bytes of registers and I/O: avr8js keeps 256 of those before what it is
 		// given, so it is given 256 more, and the stack begins at 0x21FF, the chip's RAMEND.
 		memory: 0x2100,
+		sram: 0x200,
 		ports: megaPorts,
-		build: (cpu, clock, eeprom) => {
+		build: (cpu, clock) => {
 			for (const config of megaTimers) {
 				const timer = timerOf(cpu, config);
 				if (config.OCRC) {
 					giveThirdOutput(cpu, timer, config);
 				}
 			}
-			// Its EEPROM of 4 KB, erased at the start of a run, and as it was after a power-down within one: its vector is 0x3C.
-			const cycles = Math.round(MEGA_EEPROM_SECONDS * clock);
-			const backend = new EEPROMMemoryBackend(4096);
-			if (eeprom) {
-				backend.memory.set(eeprom);
-			}
-			new AVREEPROM(cpu, backend, { ...eepromConfig, eepromReadyInterrupt: 0x3c, eraseCycles: cycles, writeCycles: cycles });
 			return {
-				eeprom: backend.memory,
 				usarts: megaUsarts.map(config => ({ usart: new AVRUSART(cpu, config, clock), config })),
 				twi: { twi: new AVRTWI(cpu, megaTwi, clock), config: megaTwi },
 				spi: new AVRSPI(cpu, megaSpi, clock),
@@ -421,14 +419,24 @@ const RETURN_MASK = 0xffef, RETURN = 0x9508, RETI = 0x9518;
 /** The status register in the data space, and its bit that lets interrupts be taken. */
 const SREG = 0x5f, INTERRUPTS = 0x80;
 
-/** The EEPROM of each chip that has one, by which a chip after a power-down keeps what the one before it wrote (D187). */
-const eeproms = new WeakMap<IBaseHalfBoardChip, Uint8Array>();
+/**
+ * What each chip keeps for the chip that follows it on its board, after a
+ * power-down or a reset (D187, D212): its EEPROM, and its processor, whose
+ * working memory and MCUSR a reset that is no power-on keeps.
+ */
+const kept = new WeakMap<IBaseHalfBoardChip, { readonly eeprom: Uint8Array; readonly cpu: CPU }>();
+
+/** The cycles of the chip between two askings whether its run goes on (D212). */
+const ASK_CYCLES = 1 << 20;
 
 /**
  * The chip of a board with its firmware loaded, which tells the circuit what
  * its pins do: from its reset, its working memory 0. `after` is the chip it
- * follows after a power-down, whose EEPROM it keeps (D187). An RP2040 is BaseHalf's
- * own chip of a second family (boardRp2040.ts, D208), which takes its flash and its USB's host from `options`.
+ * follows after a power-down or a reset, whose EEPROM it keeps (D187), and
+ * after a reset that is no power-on its working memory and MCUSR, as
+ * `options.reset` says (D212); a new chip's EEPROM is `options.eeprom`, or
+ * erased. An RP2040 is BaseHalf's own chip of a second family (boardRp2040.ts,
+ * D208), which takes its flash and its USB's host from `options`.
  */
 export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: Uint8Array, events: IBaseHalfBoardChipEvents, after?: IBaseHalfBoardChip, options?: IBaseHalfBoardChipOptions): IBaseHalfBoardChip {
 	if (kind === 'rp2040') {
@@ -485,8 +493,50 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			return cpu.data[address] & ~mask;
 		};
 	}
-	const { usarts = [], twi, spi, adc, eeprom } = table.build(cpu, clock, after && eeproms.get(after));
+	const { usarts = [], twi, spi, adc } = table.build(cpu, clock);
 	steps.keep(timersOf.get(cpu) ?? []);
+	// What the chip before it keeps for it (D187, D212): its EEPROM always, and its working memory and MCUSR after a reset
+	// that is no power-on, which says its cause there beside the flags it had. A power-on says PORF alone.
+	const description = BASEHALF_BOARD_CHIP_DESCRIPTIONS[kind];
+	const before = after && kept.get(after);
+	const reset = options?.reset ?? 'power';
+	const eeprom = before?.eeprom ?? new Uint8Array(description.eeprom?.bytes ?? 0).fill(0xff);
+	if (!before && options?.eeprom) {
+		eeprom.set(options.eeprom.subarray(0, eeprom.length));
+	}
+	const watchdog = description.watchdog;
+	if (before && reset !== 'power') {
+		cpu.data.set(before.cpu.data.subarray(table.sram), table.sram);
+	}
+	if (watchdog) {
+		const flags = before && reset !== 'power' ? before.cpu.data[watchdog.MCUSR] & watchdog.flags : 0;
+		cpu.data[watchdog.MCUSR] = reset === 'pin' ? flags | BASEHALF_BOARD_MCUSR.EXTRF : reset === 'watchdog' ? flags | BASEHALF_BOARD_MCUSR.WDRF : BASEHALF_BOARD_MCUSR.PORF;
+	}
+	if (description.eeprom) {
+		giveBaseHalfBoardEeprom(cpu, clock, description.eeprom, eeprom);
+	}
+	/** The cause of a reset the chip made of itself, which ends its run at that instruction and is told after it. */
+	let restartBy: 'watchdog' | undefined;
+	if (watchdog) {
+		giveBaseHalfBoardWatchdog(cpu, clock, watchdog, () => {
+			restartBy = 'watchdog';
+			stopped = true;
+		});
+	}
+	// A block the run does not run is told at the first write that uses it, each once (D212).
+	const told = new Set<string>();
+	for (const { block, registers } of description.notRun) {
+		for (const register of registers) {
+			const hook = cpu.writeHooks[register.at];
+			cpu.writeHooks[register.at] = (value, old, address, mask) => {
+				if (!told.has(block) && baseHalfBoardBlockUsed(register, value)) {
+					told.add(block);
+					events.notRun?.(block, register.name);
+				}
+				return hook ? hook(value, old, address, mask) : false;
+			};
+		}
+	}
 	const on = BASEHALF_BOARD_CHIP_PINS[kind];
 	// Each serial port with its pins, and what was sent to its input and has not arrived: each byte takes the time of one
 	// character, at the speed and in the form the firmware has set for that port when it begins. A byte that arrives while
@@ -588,22 +638,21 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	let limit = 0;
 
 	/**
-	 * Runs the firmware. A chip whose program needs 22 bits makes its own
-	 * returns to an address whose lower 16 bits are 0: avr8js takes one from
-	 * those bits before it puts the upper ones beside them, and goes to 0.
+	 * Runs the firmware up to a cycle, or up to the cycle `end` before it. A
+	 * chip whose program needs 22 bits makes its own returns to an address
+	 * whose lower 16 bits are 0: avr8js takes one from those bits before it
+	 * puts the upper ones beside them, and goes to 0.
 	 */
-	const run = (untilCycle: number) => {
-		target = untilCycle;
-		limit = untilCycle;
+	const runTo = (end: number) => {
 		if (!cpu.pc22Bits) {
-			while (cpu.cycles < limit && !stopped) {
+			while (cpu.cycles < limit && cpu.cycles < end && !stopped) {
 				avrInstruction(cpu);
 				steps.tick();
 			}
 			return;
 		}
 		const { progMem, data } = cpu;
-		while (cpu.cycles < limit && !stopped) {
+		while (cpu.cycles < limit && cpu.cycles < end && !stopped) {
 			const opcode = progMem[cpu.pc];
 			if ((opcode & RETURN_MASK) === RETURN) {
 				// The three bytes of the return address are above the stack pointer, the upper first.
@@ -622,6 +671,26 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			}
 			avrInstruction(cpu);
 			steps.tick();
+		}
+	};
+	/**
+	 * Runs the firmware, asking the run every so many cycles whether it goes
+	 * on, which a run too slow for the machine does not (D212). A reset the
+	 * chip made of itself ends the run at that instruction and is told.
+	 */
+	const run = (untilCycle: number) => {
+		target = untilCycle;
+		limit = untilCycle;
+		while (cpu.cycles < limit && !stopped) {
+			runTo(cpu.cycles + ASK_CYCLES);
+			if (cpu.cycles < limit && !stopped && events.goOn?.() === false) {
+				break;
+			}
+		}
+		if (restartBy) {
+			const cause = restartBy;
+			restartBy = undefined;
+			events.restarted?.(cause);
 		}
 	};
 
@@ -678,8 +747,6 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			}
 		} : {}
 	};
-	if (eeprom) {
-		eeproms.set(chip, eeprom);
-	}
+	kept.set(chip, { eeprom, cpu });
 	return chip;
 }

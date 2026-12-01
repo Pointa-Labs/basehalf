@@ -185,6 +185,13 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 		assert.strictEqual((sixteenth.actuators?.['U2'] as { turns: number }).turns, Math.round(5 / 3200 * 1e6) / 1e6);
 		// Its driver draws its half an ampere from VM while enabled.
 		assert.deepStrictEqual(full.currents?.parts?.['U2'], { amps: 0.5, at: 0 });
+		// A driver held off by its EN the whole run says the microsteps its pins set at the end, not 1 (D211).
+		const never = playedChip(['PD2', 'PD4'], 500, (cycle, io) => {
+			io.set('PD4', 'high');
+			io.set('PD2', cycle % 1000 === 0 ? 'high' : 'low');
+		});
+		const held = runBaseHalfBoard(board({ MS1: '5V', MS2: '5V', MS3: '5V' }), new Uint8Array(2), never, { for: 0.0095, presses: [] });
+		assert.deepStrictEqual([(held.actuators?.['U2'] as { microsteps: number }).microsteps, (held.actuators?.['U2'] as { ignored: number }).ignored], [16, 10]);
 	});
 
 	test('a servo goes where its pulse sends it at 60 degrees a tenth of a second, from the middle of its travel', () => {

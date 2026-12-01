@@ -41,6 +41,8 @@ export interface IBaseHalfWorldReadOptions {
 }
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
+/** What each sense of the bodies reads, by which a part is sensed once for each thing it reads (D210). */
+const BODY_QUANTITY: Readonly<Record<'accelerometer' | 'gyroscope' | 'distance' | 'force', string>> = { accelerometer: 'acceleration', gyroscope: 'rotation', distance: 'distance', force: 'force' };
 const AXES: Readonly<Record<string, BaseHalfWorldVec3>> = {
 	'x': [1, 0, 0], '+x': [1, 0, 0], '-x': [-1, 0, 0],
 	'y': [0, 1, 0], '+y': [0, 1, 0], '-y': [0, -1, 0],
@@ -1334,9 +1336,14 @@ class WorldReader extends BaseHalfWorldFileReader {
 					this.fail(`${path}.output`, outputNode, bodyForm === 'touch' ? '"output" goes with a sensor\'s reading; a touch closes a button.' : '"output" names the pin of the sensor this sense sets, as "XOUT".');
 					return;
 				}
-				const key = `${part?.object}.${part?.part}${output !== undefined ? `.${output}` : ''}`;
+				// A part is sensed once for each thing it reads: a switch's contact, an output of a sensor, a quantity of a chip (D210).
+				const sensedName = `${part?.object}.${part?.part}${output !== undefined ? `.${output}` : ''}`;
+				const reads = bodyForm === 'touch' ? 'its contact' : `its ${BODY_QUANTITY[bodyForm]}`;
+				const key = output !== undefined ? sensedName : `${sensedName}\n${bodyForm === 'touch' ? 'contact' : BODY_QUANTITY[bodyForm]}`;
 				if (sense && part && sensed.has(key)) {
-					this.fail(`${path}.part`, fields.get('part')!, `"${key}" is sensed by a sense before this one: a part, or an output of a sensor, is sensed once.`);
+					this.fail(`${path}.part`, fields.get('part')!, output !== undefined
+						? `"${sensedName}" is sensed by a sense before this one: an output of a sensor is sensed once.`
+						: `"${sensedName}" is sensed for ${reads} by a sense before this one: a part is sensed once for each thing it reads, and a sensor chip once for each quantity.`);
 					return;
 				}
 				if (sense && part) {
@@ -1370,12 +1377,13 @@ class WorldReader extends BaseHalfWorldFileReader {
 				this.fail(`${path}.${is}`, textNode, `"${textNode.value}" cannot be worked out: ${error.message}.`);
 				return;
 			}
-			if (part && sensed.has(`${part.object}.${part.part}`)) {
-				this.fail(`${path}.part`, fields.get('part')!, `"${part.object}.${part.part}" is sensed by a sense before this one: a part is sensed once.`);
+			const key = `${part?.object}.${part?.part}\n${is === 'closed' ? 'contact' : is}`;
+			if (part && sensed.has(key)) {
+				this.fail(`${path}.part`, fields.get('part')!, `"${part.object}.${part.part}" is sensed for ${is === 'closed' ? 'its contact' : `its ${is}`} by a sense before this one: a part is sensed once for each thing it reads.`);
 				return;
 			}
 			if (part) {
-				sensed.add(`${part.object}.${part.part}`);
+				sensed.add(key);
 				senses.push({ line: this.lineAt(node.offset), path, part, is, text: textNode.value, ...figures });
 			}
 		});

@@ -557,6 +557,17 @@ suite('BaseHalfAgentSkill', () => {
 				'join `VREG_VOUT` to `DVDD`', '`U1/VREG`', '`qfn56_p0.4mm_w7.95mm_pw0.2mm_thermalpad3.2mmx3.2mm`', '"GND": "thermalpad"', '"QSPI_CSn": 56', '"GPIO29": 41',
 				'`arduino-cli compile --fqbn rp2040:rp2040:generic --output-dir build sketch`', '`build/sketch.ino.uf2`', '"pin": "U1.USB_DP"', 'on an `rp2040` I2C is `GPIO4` (SDA)',
 				'`GPIO26` to `GPIO29` against `ADC_AVDD`', 'waits for good',
+				// What a chip does of itself and USB as the run's host reads it (board running, "What a chip does of itself", "USB", D212).
+				'`clock`, `firmware`, and `eeprom` (below)', '1024 bytes on an `atmega328p`, 512 on an `attiny85`, and 4096 on an `atmega2560`', 'every byte 0xFF at the start of a run',
+				'`build/sketch.ino.eep`', 'its upload writes only the program memory', '`"eeprom": "build/sketch.ino.eep"`', 'keeps its Arduino core\'s `EEPROM` in its flash',
+				'114.2 kHz on an `atmega328p`, 120.1 on an `attiny85`, and 122.4 on an `atmega2560`', '`WDTO_2S` resets an `atmega328p` 2.296 s after its last `wdt_reset()`',
+				'`chip.resets`', '`{ "at": 2.295916, "cause": "watchdog" }`', 'MCUSR says WDRF', 'set `MCUSR = 0` and call `wdt_disable()` first in `setup()`',
+				'`chip.notRun`', 'a plain Arduino sketch on an AVR chip uses none', 'SLEEP goes on to the next instruction', 'turning it off with `ACD` is no use of it',
+				'its USI, timer 1 from its PLL and its dead time', 'its second core, deep sleep and the dormant state, USB as a host', 'the Arduino core sets 1.15 V for 200 MHz, which is said',
+				'`rp2040.rebootToBootloader()` starts the boot ROM\'s USB boot', '`2e8a:0003` "RP2 Boot"', '`watchdog_caused_reboot()`',
+				'100 ms after the firmware connects its pull-up, a reset of 50 ms, 10 ms after it, and a request each millisecond', 'every power of two of milliseconds not above its `bInterval`',
+				'The report\'s `usb` lists each device that attached for 100 ms', '`keys` of a keyboard by their names', '`consumer` usages (`Volume Increment`, `Volume Decrement`, `Mute`)',
+				'a mouse\'s `buttons` and `moves`', 'send the next only when `tud_hid_ready()`', 'A run never hangs', 'the finding `stopped`', '`stopped` (the run could not go on, below)',
 				// A MOSFET's heat in the report and the copper of each net held to its current (board running, D191).
 				'a regulator, and a MOSFET, which also has `junction`', 'a MOSFET whose heat puts its junction above its `junction`', 'the copper of a net too narrow for its current',
 				'by the curves of IPC-2221 for an outer layer', '1 A needs 0.3 mm, 3.33 A 1.58 mm, 10 A 7.2 mm', 'with `"copper": 0.07`, half of each', 'A net is as wide as its `width` at each pin',
@@ -568,7 +579,10 @@ suite('BaseHalfAgentSkill', () => {
 				'**A sensor chip** is such a part with `senses`', '"model": { "file": "parts/MPU-6050.part.json" }', 'The run knows no part of a bus by its name', '{ "by": "AFS_SEL", "is": [16384, 8192, 4096, 2048] }',
 				'changes its readings from then on', 'a noise of its density drawn the same for the same request', 'one reading of them all', '"sense": { "U2": { "acceleration": ["sin(30)", 0, "cos(30)"]',
 				'reads 0 until the firmware wakes it', '**An SSD1306**', '"model": { "is": "ssd1306", "bus": "i2c", "address": 60 }', 'send `8Dh`, `14h` before `AFh`', 'the board view and the schematic draw its pixels there',
-				'"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]', 'on SPI its `select` and `selected`', 'the `mode` it last sent in', '`capacitor`, `inductor`, `i2c`, or `spi` (a sensor chip, below)'
+				'"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]', 'on SPI its `select` and `selected`', 'the `mode` it last sent in', '`capacitor`, `inductor`, `i2c`, or `spi` (a sensor chip, below)',
+				// Every sensor given what it reads over time in one form, and the air over time (board running, D210).
+				'**Every sensor takes what it reads over time, in one form**', '"RV1": { "wiper": "0.5 + 0.4 * sin(36 * t)" }', '"ENC1": { "cycles": "20 * t" }', '"U5": { "moisture": "60 - 2 * t" }',
+				'each quarter of a cycle an edge at its own time', 'The report has `given`', 'needs no part that stands in for it', '`"ambient": "20 + 0.01 * t"`', '`sense` gives every sensor what it reads over time', 'a sensor of `temperature` reads what the run works out'
 			].filter(word => !section.includes(word))
 		}, { held: true, inSkill: false, beforeTheWorld: true, inTheLaunchInstruction: false, untold: [] });
 	});
@@ -626,6 +640,12 @@ suite('BaseHalfAgentSkill', () => {
 				'**An analog sensor** is a part of its own', 'GP2Y0A41SK0F', 'ADXL335', '"model": { "file": "parts/ADXL335.part.json" }', 'the run knows no sensor by its name', '`"curve"`', '"output": "XOUT"', 'it reads what it reads at the start', 'do not write a sensor as one',
 				'the centre of its mass', 'its `turn` at the end', '`mass` in grams', 'each its centre and its turn, six numbers', '2001 at most', '"pictures": [{ "at": 2.5', 'not what speeds up its motor\'s own rotor',
 				'"controls"', 'by the object or by the part', 'its actuators are free',
+				// A press is a finger, a person's hand, what the world does not model given, and a part sensed for each thing it reads (world running, D210).
+				'is pressed as a finger presses it', '`"closed": "k <= -2"`', '`"in": 0.04`', 'A key too stiff for the finger does not close', '**A person\'s hand.**', '"move": "knob", "by": 360, "in": 1',
+				'"push": "box", "point": [0, 0, 10], "force": [0, 2, 0]', 'a person\'s strength, 40 N where the hand holds', '2.4 N\u00b7m at the end of a lever of 60 mm', '"point": [55, 0, 3]', 'a weak adult pulls some 100 N with one hand', 'the 11 N a push button should resist', 'not with a second board of servos', 'when it `reached` its target or `stalled`',
+				'**What the world does not model**', '"sense": { "pcb.U5": { "moisture": "40 - 0.02 * t + 3 * water" } }', '`"ambient": "20 + 5 * sin(t / 86400 * 360)"`', 'and given too it is refused',
+				'`"senses": "moisture", "unit": "%", "curve": [[0, 2.95], [100, 1.40]]`', '`temperature`, of the body of heat it is on, `"body": "hotend"`', 'its unit over the word `given`', 'a probe of moisture or of light included',
+				'A part is sensed once for each thing it reads', 'an IMU has both', '(`pcb.U2.acceleration`, `pcb.U2.rotation`)', 'each edge comes at its own time', 'the air around every board, a number or an expression of `t`',
 				// A sensor chip set by the senses of the bodies, and a display on a face of an object (world running, D207).
 				'A sensor chip on a bus', '"axes": [[0, -1, 0], [1, 0, 0], [0, 0, 1]]', 'a sense of a chip with `every`, `delay`, `noise`, `bias`, `output`, or `axis` is refused', '**Displays.**',
 				'"displays": [{ "object": "case", "part": "pcb.U5", "face": "shell.+z", "size": [21.74, 10.86] }]', '{ "at": 2, "part": "pcb.U5", "out": "frames/screen.png" }', 'A picture of the world draws no pixels', 'a sensor chip\'s, the quantity it set (`chip`)',
@@ -956,6 +976,29 @@ suite('BaseHalfAgentSkill', () => {
 			models: [{ is: 'inductor', ohms: 1.2, amps: 0.5 }, { is: 'diode', surge: 30, surgeSeconds: 0.0083 }, { is: 'capacitor', ripple: 0.5 }],
 			untold: [],
 			told: [],
+			world: []
+		});
+	});
+
+	test('tells agents that a freewheel\'s current is its part\'s, a winding cut off goes somewhere, a supply has a lead, a part follows its input, an output is from its own ground, and power is the solve\'s, with the fields the readers read (board running, D211)', () => {
+		const board = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		const read = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [30, 20] }, "parts": [
+			{ "name": "J1", "footprint": "pinrow2", "at": [0, 0], "pins": { "V": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "V": 5, "GND": 0 }, "ohms": 0.2, "henries": 0.000001, "pulse": 2, "pulseSeconds": 0.001 } },
+			{ "name": "Q1", "footprint": { "pads": [{ "pin": 1, "at": [0, 0], "size": [0.6, 1] }, { "pin": 2, "at": [1.9, 0], "size": [0.6, 1] }, { "pin": 3, "at": [0.95, 2.2], "size": [0.6, 1] }] }, "at": [5, 0], "pins": { "G": 1, "S": 2, "D": 3 }, "model": { "is": "mosfet", "diodeVolts": 1.3, "diodeAmps": 25, "drainVolts": 55, "avalanche": 0.21 } }] }`, testFootprints);
+		assert.deepStrictEqual({
+			errors: read.errors,
+			models: read.board?.parts.map(part => part.model?.is),
+			untold: [
+				'`henries`, `pulse`, `pulseSeconds`', 'peaks at 10.4 A at 4 us', '10 uF on VBUS at its connector', 'has `mean`, the most of its mean current over a second', 'a MOSFET\'s body diode',
+				'the MOSFET\'s avalanche at its `drainVolts`', 'held to its `avalanche`', 'through its clamp beyond its supply', 'With nothing, the winding is `over rating`', 'Put a diode across every motor, coil, and relay',
+				'never above its input', 'over the chip\'s own `GND`', 'over its own `GND`, fed from its `VCC`', 'by the same circuit that gives the currents', 'a MOSFET that does not conduct',
+				'a wave much faster than the winding\'s time constant carries the mean', 'none where you give no `ohms`', 'its own limit of its current is not followed'
+			].filter(word => !board.includes(word)),
+			world: ['`drainVolts` 30', '`avalanche`, its single pulse avalanche energy EAS', 'Its body diode, from its source to its drain'].filter(word => !BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n').includes(word))
+		}, {
+			errors: undefined,
+			models: ['supply', 'mosfet'],
+			untold: [],
 			world: []
 		});
 	});

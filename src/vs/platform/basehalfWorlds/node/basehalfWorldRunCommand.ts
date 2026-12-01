@@ -8,9 +8,9 @@ import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BASEHALF_BOARD_CHIP_PINS } from '../../basehalfBoards/common/basehalfBoardCircuit.js';
 import { IBaseHalfBoardDisplayNow, drawBaseHalfBoardDisplayPicture } from '../../basehalfBoards/common/basehalfBoardDisplay.js';
-import { readBaseHalfBoardFirmwareFile } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
+import { readBaseHalfBoardEeprom, readBaseHalfBoardFirmwareFile } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfBoardNamedFiles } from '../../basehalfBoards/common/basehalfBoardPartFiles.js';
-import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST } from '../../basehalfBoards/common/basehalfBoardRatings.js';
+import { IBaseHalfBoardGiven, baseHalfBoardReadsGiven, baseHalfBoardWorkedOutSense, readBaseHalfBoardAmbient, readBaseHalfBoardGivenOf } from '../../basehalfBoards/common/basehalfBoardGiven.js';
 import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardRunLeastEvery } from '../../basehalfBoards/common/basehalfBoardRun.js';
 import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles } from '../../basehalfBoards/common/basehalfBoardRunFiles.js';
 import { readBaseHalfBoardSerialEntry } from '../../basehalfBoards/common/basehalfBoardSerialHost.js';
@@ -24,6 +24,7 @@ import { BASEHALF_WORLD_PICTURE_BACKGROUND, BASEHALF_WORLD_PICTURE_EDGE } from '
 import { BASEHALF_WORLD_VIEWS, BaseHalfWorldView, IBaseHalfWorldPictureBody, baseHalfWorldMovedMesh, drawBaseHalfWorldPicture } from '../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { baseHalfWorldSetNumbers } from '../common/basehalfWorldExpressions.js';
+import { readBaseHalfWorldHand } from '../common/basehalfWorldHand.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
 import { baseHalfWorldSharedSet, gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
 import { buildBaseHalfWorldMeshes } from './basehalfWorldGather.js';
@@ -41,7 +42,7 @@ import { BaseHalfWorldPhysicsMissingError, loadBaseHalfWorldPhysics } from './ba
  */
 
 /** The fields of the form. */
-export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'press', 'serial', 'set', 'ambient', 'every', 'firmware', 'pictures'];
+export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'press', 'serial', 'set', 'ambient', 'every', 'firmware', 'pictures', 'hand', 'sense'];
 
 /** The most pictures a run draws (D195). */
 export const BASEHALF_WORLD_RUN_PICTURES_MOST = 50;
@@ -153,11 +154,15 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		throw new Refused(`"for" is how long the world runs, in seconds of its own time: more than 0 and at most ${BASEHALF_BOARD_RUN_LONGEST}.`);
 	}
 	const press = fields['press'] ?? [];
-	const pressed = (one: unknown): one is { part: string; at: number; for: number } => typeof one === 'object' && one !== null
+	// A press of a control that a finger presses along its joint may give the seconds the finger takes and its most (D210).
+	const pressed = (one: unknown): one is { part: string; at: number; for: number; in?: number; most?: number } => typeof one === 'object' && one !== null
 		&& typeof (one as { part?: unknown }).part === 'string' && typeof (one as { at?: unknown }).at === 'number' && (one as { at: number }).at >= 0
-		&& typeof (one as { for?: unknown }).for === 'number' && (one as { for: number }).for > 0;
+		&& typeof (one as { for?: unknown }).for === 'number' && (one as { for: number }).for > 0
+		&& ((one as { in?: unknown }).in === undefined || (typeof (one as { in?: unknown }).in === 'number' && (one as { in: number }).in >= 0))
+		&& ((one as { most?: unknown }).most === undefined || (typeof (one as { most?: unknown }).most === 'number' && (one as { most: number }).most > 0))
+		&& Object.keys(one).every(key => ['part', 'at', 'for', 'in', 'most'].includes(key));
 	if (!Array.isArray(press) || !press.every(pressed)) {
-		throw new Refused('"press" is a list of presses, each with the part, a board\'s button as "pcb.SW1" or a control\'s object, when, and for how long, in seconds: [{"part": "startButton", "at": 0.5, "for": 0.1}].');
+		throw new Refused('"press" is a list of presses, each with the part, a board\'s button as "pcb.SW1" or a control\'s object, when, and for how long, in seconds, and for a control a finger presses along its joint the seconds the finger takes, "in", and its most force or torque, "most": [{"part": "startButton", "at": 0.5, "for": 0.1}].');
 	}
 	// Each text of "serial": a text at a time, or a file or lines a line at a time after each answer, at a port by its pin (D190).
 	const serialField = fields['serial'] ?? [];
@@ -181,10 +186,12 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		}
 		set = numbers.set;
 	}
-	const ambient = fields['ambient'];
-	if (ambient !== undefined && (typeof ambient !== 'number' || !(ambient >= BASEHALF_BOARD_AMBIENT_LEAST && ambient <= BASEHALF_BOARD_AMBIENT_MOST))) {
-		throw new Refused(`"ambient" is the temperature of the air around every board in degrees Celsius, from ${BASEHALF_BOARD_AMBIENT_LEAST} to ${BASEHALF_BOARD_AMBIENT_MOST}; it is ${BASEHALF_BOARD_AMBIENT} unless given.`);
+	// The air around every board: a number, or an expression of the time (D210).
+	const air = readBaseHalfBoardAmbient(fields['ambient'], time, 'every board');
+	if (air.problem !== undefined) {
+		throw new Refused(air.problem);
 	}
+	const ambient = air.ambient;
 	const every = fields['every'];
 	if (every !== undefined && !(typeof every === 'number' && every >= 0.001 && Math.abs(every * 1000 - Math.round(every * 1000)) < 1e-9 && every <= time)) {
 		throw new Refused(`"every" is the time between two samples of a joint and of a body in the report, in seconds: a whole number of milliseconds, from 0.001 to the time of the run; without it the samples are 0.1 s apart, or further apart for a run of more than 20 s, 201 at most.`);
@@ -223,6 +230,11 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	}
 	const world = reading.world;
 	const sharedSet = baseHalfWorldSharedSet(set, world.sharedParameters);
+	// What a person's hand does over the run, held against the world (D210).
+	const hand = readBaseHalfWorldHand(fields['hand'], time, world);
+	if (hand.problem !== undefined) {
+		throw new Refused(hand.problem);
+	}
 	// What "firmware" names is a board of the world.
 	const boardObjects = world.objects.filter(object => object.board !== undefined).map(object => object.name);
 	for (const object of otherFirmware.keys()) {
@@ -268,6 +280,21 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 			}
 			firmware = bytes.bytes;
 		}
+		// What its EEPROM holds when the board is made, from the file its model names in the board's folder (D212).
+		let eeprom: Uint8Array | undefined;
+		if (chip?.eeprom !== undefined) {
+			let content: Uint8Array;
+			try {
+				content = await fs.readFile(resolve(folder, chip.eeprom));
+			} catch (error) {
+				throw new Refused(`The EEPROM's file ${chip.eeprom} of "${object.name}.${chip.part}" cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.`);
+			}
+			const bytes = readBaseHalfBoardEeprom(content, chip.kind);
+			if (!bytes.bytes) {
+				throw new Refused(`The EEPROM's file ${chip.eeprom} of "${object.name}.${chip.part}" ${bytes.problem}.`);
+			}
+			eeprom = bytes.bytes;
+		}
 		const netlistFiles = new Map<string, BaseHalfBoardNetlistFile>();
 		for (const netlist of baseHalfBoardNetlistFiles(read.board)) {
 			try {
@@ -276,11 +303,40 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 				netlistFiles.set(netlist, (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : { why: (error as Error).message });
 			}
 		}
-		const run = baseHalfWorldRunBoardOf(object.name, read.board, firmware, netlist => netlistFiles.get(netlist) ?? {});
+		const run = baseHalfWorldRunBoardOf(object.name, read.board, firmware, netlist => netlistFiles.get(netlist) ?? {}, eeprom);
 		if (!run.board) {
 			throw new Refused(run.problem);
 		}
 		boards.push(run.board);
+	}
+
+	// What the request gives parts of the world's boards over the run, by their board's object and part, in the form a board alone
+	// takes, its expressions of the time and of the world's parameters (D210).
+	const given: (IBaseHalfBoardGiven & { readonly board: string })[] = [];
+	const senseField = fields['sense'];
+	if (senseField !== undefined) {
+		if (typeof senseField !== 'object' || senseField === null || Array.isArray(senseField)) {
+			throw new Refused('"sense" gives parts of the world\'s boards what they read over the run that the world does not work out, by the part written as "pcb.U5" and the thing it reads, a number or an expression of the time "t" and the world\'s parameters: {"pcb.U5": {"moisture": "60 - 2 * t"}}.');
+		}
+		const parameter = (name: string) => world.parameters.get(name);
+		for (const [name, what] of Object.entries(senseField)) {
+			const dot = name.indexOf('.');
+			const board = boards.find(each => each.object === name.slice(0, dot));
+			const part = board?.circuit.parts.find(each => each.name === name.slice(dot + 1));
+			const worked = baseHalfBoardWorkedOutSense(name, part?.model);
+			if (worked !== undefined) {
+				throw new Refused(worked);
+			}
+			if (dot <= 0 || !board || !part || !baseHalfBoardReadsGiven(part.model)) {
+				const readers = boards.flatMap(each => each.circuit.parts.filter(one => baseHalfBoardReadsGiven(one.model)).map(one => `"${each.object}.${one.name}"`));
+				throw new Refused(`"sense" gives "${name}" what it reads, and it is ${!board || !part ? 'no part of a board of the world, written as "pcb.U5"' : 'a part that reads nothing a run is given'}: ${readers.length > 0 ? `the parts that read what is given are ${readers.join(', ')}` : 'the world\'s boards have no sensor chip, analog sensor, potentiometer, or encoder'}.`);
+			}
+			const read = readBaseHalfBoardGivenOf(name, part.name, what, part.model, parameter, ' and the world\'s parameters');
+			if (!read.entries) {
+				throw new Refused(read.problem);
+			}
+			given.push(...read.entries.map(entry => ({ ...entry, board: board.object })));
+		}
 	}
 
 	// What is pressed is a control's object, or a button of a board the world holds.
@@ -357,8 +413,8 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	const taken = new Map<number, { readonly moving: readonly string[]; readonly poses: Float64Array; readonly shown: ReadonlyMap<string, IBaseHalfBoardDisplayNow | undefined> }>();
 	const moments = [...new Set(pictures.map(picture => picture.at))].sort((a, b) => a - b);
 	const physics = await loadBaseHalfWorldPhysics();
-	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes, shared: sharing }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), serial: sent },
-		{ ambient: ambient as number | undefined, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST },
+	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes, shared: sharing }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for, ...one.in !== undefined ? { in: one.in } : {}, ...one.most !== undefined ? { most: one.most } : {} })), serial: sent },
+		{ ambient, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, machine: () => performance.now(), ...hand.hand.length > 0 ? { hand: hand.hand } : {}, ...given.length > 0 ? { given } : {} },
 		moments.length > 0 ? { at: moments, take: (at, moving, poses, _values, shown) => taken.set(at, { moving, poses, shown: new Map(pictures.filter(picture => picture.at === at && picture.part !== undefined).map(picture => [picture.part!, shown(picture.part!)])) }) } : undefined);
 	if (pictures.length === 0) {
 		return { exitCode: report.ok ? 0 : 1, output: report };

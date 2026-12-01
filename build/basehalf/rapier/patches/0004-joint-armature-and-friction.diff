@@ -238,7 +238,7 @@
 +++ b/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs
 @@ -1,3 +1,6 @@
 +// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a joint's rows are
-+// one group, its locked axes first and then each free degree of freedom's armature, friction, motor, and limit, each
++// one group, its locked axes first and then each free degree of freedom's armature, motor, friction, and limit, each
 +// orthogonalized against the locked axes, and an armature is solved with the rows of its degree of freedom.
  use crate::dynamics::solver::SolverVel;
  use crate::dynamics::solver::joint_constraint::{AngularLimitParams, JointConstraintHelper};
@@ -316,8 +316,8 @@
 +            }
 +        }
 +
-+        // BaseHalf (0004): each free, uncoupled degree of freedom's rows, the angular ones first: its armature, its friction,
-+        // its motor, and its limit, the limit last so that an end holds against the motor.
++        // BaseHalf (0004): each free, uncoupled degree of freedom's rows, the angular ones first: its armature, its motor, its
++        // friction, and its limit, the limit last so that an end holds against the motor.
 +        for i in (DIM..SPATIAL_DIM).chain(0..DIM) {
 +            if (!locked_axes & !coupled_axes) & (1 << i) == 0 {
 +                continue;
@@ -344,20 +344,6 @@
 +                out[len] = along(&flywheel, None, WritebackId::Armature(i));
 +                len += 1;
 +            }
-+            if joint.frictions[i] > 0.0 {
-+                // Coulomb's friction of the degree of freedom: it holds it still, or slows it, with as much as is needed, up to
-+                // its friction.
-+                let friction = MotorParameters {
-+                    erp_inv_dt: 0.0,
-+                    cfm_coeff: 0.0,
-+                    cfm_gain: 0.0,
-+                    target_pos: 0.0,
-+                    target_vel: 0.0,
-+                    max_impulse: joint.frictions[i] * params.dt,
-+                };
-+                out[len] = along(&friction, None, WritebackId::Friction(i));
-+                len += 1;
-+            }
 +            if motor_axes & (1 << i) != 0 {
 +                let limits = if i < DIM && limit_axes & (1 << i) != 0 {
 +                    Some([joint.limits[i].min, joint.limits[i].max])
@@ -371,6 +357,20 @@
                  );
                  len += 1;
              }
++            if joint.frictions[i] > 0.0 {
++                // Coulomb's friction of the degree of freedom, after its motor: it holds it still, or slows it, with as much as
++                // is needed, up to its friction, so that a motor weaker than the friction does not move it.
++                let friction = MotorParameters {
++                    erp_inv_dt: 0.0,
++                    cfm_coeff: 0.0,
++                    cfm_gain: 0.0,
++                    target_pos: 0.0,
++                    target_vel: 0.0,
++                    max_impulse: joint.frictions[i] * params.dt,
++                };
++                out[len] = along(&friction, None, WritebackId::Friction(i));
++                len += 1;
++            }
 +            if limit_axes & (1 << i) != 0 {
 +                out[len] = if i >= DIM {
 +                    builder.limit_angular(

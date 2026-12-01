@@ -316,6 +316,16 @@ export const BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS = 1.5;
  * at, said as assumed.
  */
 export const BASEHALF_BOARD_REGULATOR_JUNCTION = 125;
+/**
+ * The inductance of a supply's lead where its board gives none and gives its
+ * resistance (D211): 1 uH, the least of the lumped inductance of a lead of 3
+ * to 10 feet and an adapter's filter, 1 to 10 uH, that Linear Technology's
+ * Application Note 88 (Goran Perica, March 2001, Figure 1, p. 1) draws, and
+ * the input inductance its measurements take. Said as assumed where a run
+ * carries it. A supply of no resistance takes none: its lead and the board's
+ * capacitors would ring without end.
+ */
+export const BASEHALF_BOARD_SUPPLY_HENRIES = 1e-6;
 /** The temperature of the air around a board, in degrees Celsius, where a run gives none; a part's `watts` is the heat it takes in it. */
 export const BASEHALF_BOARD_AMBIENT = 25;
 /** The temperatures of the air a board is run in, in degrees Celsius. */
@@ -596,7 +606,13 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 				break;
 			}
 			case 'supply':
-				parts.set(part.name, { is: 'supply', ohms: model.ohms ?? 0, amps: model.amps, capacity: model.capacity });
+				// Its lead's inductance, its own, or a typical lead's where it gives the resistance that damps it: a typical lead with none
+				// would ring with the board's capacitors without end, which no lead does, so a supply of no "ohms" has none of a lead
+				// unless it gives it; and its own figure of a pulse (D211).
+				parts.set(part.name, {
+					is: 'supply', ohms: model.ohms ?? 0, amps: model.amps, capacity: model.capacity, henries: model.henries ?? ((model.ohms ?? 0) > 0 ? BASEHALF_BOARD_SUPPLY_HENRIES : 0),
+					...model.pulse !== undefined ? { pulse: model.pulse } : {}, ...model.pulseSeconds !== undefined ? { pulseSeconds: model.pulseSeconds } : {}
+				});
 				break;
 			case 'chip':
 				// An RP2040's core regulator, a part of the run inside the chip, with the figures of the chip's data sheet (D208).

@@ -1,6 +1,11 @@
 // Changed by BaseHalf (Pointa Labs), 2026-12-01, from rp2040js 1.4.3's src/peripherals/usb.ts: its imports, for its
 // place in chips/; `override` on what overrides a block's base, as the engine's TypeScript asks; `export` on constants
 // of its registers that it does not read, which the engine's TypeScript asks of a constant left unread.
+// Also changed by BaseHalf, 2026-12-01 (D212), in device mode, for the run's host (usb/host.ts): it tells when the device
+// connects or lets go its pull-up on D+ (SIE_CTRL.PULLUP_EN), which is how a host sees a device attach; it tells when the
+// device stalls an endpoint (a buffer control's STALL); a transfer to the host completes only when the host takes it
+// (onEndpointIn), where rp2040js's completed each at once, as no host polls; a double buffer gives its buffer 0 before its
+// buffer 1, where rp2040js gave buffer 1 first; and its reset takes the host's time.
 import { IAlarm } from '../clock/clock.js';
 import { IRQ } from '../rp2040/irq.js';
 import { RP2040 } from '../rp2040/rp2040.js';
@@ -46,6 +51,7 @@ const EP_CTRL_HOST_INTERRUPT_INTERVAL_LSB = 16;
 
 // Buffer Control bits
 const USB_BUF_CTRL_AVAILABLE = 1 << 10;
+const USB_BUF_CTRL_STALL = 1 << 11;
 const USB_BUF_CTRL_FULL = 1 << 15;
 const USB_BUF_CTRL_LEN_MASK = 0x3ff;
 const USB_BUF_CTRL_DATA1_PID = 1 << 13;
@@ -246,6 +252,12 @@ export class RPUSBController extends BasePeripheral {
   onResetReceived?: () => void;
   onEndpointWrite?: (endpoint: number, buffer: Uint8Array) => void;
   onEndpointRead?: (endpoint: number, byteCount: number) => void;
+  /** BaseHalf: the device connected or let go its pull-up on D+, by which a host sees it attach and detach. */
+  onPullup?: (connected: boolean) => void;
+  /** BaseHalf: the device gave a transfer to the host, which completes for the device when the host calls `taken`. */
+  onEndpointIn?: (endpoint: number, buffer: Uint8Array, taken: () => void) => void;
+  /** BaseHalf: the device stalled an endpoint, in (to the host) or out. */
+  onEndpointStall?: (endpoint: number, out: boolean) => void;
 
   readDelayMicroseconds = 10;
   writeDelayMicroseconds = 10; // Determined empirically
@@ -472,13 +484,16 @@ export class RPUSBController extends BasePeripheral {
     if (this.hostMode) {
       return;
     }
-    if (
-      value & USB_BUF_CTRL_AVAILABLE &&
-      offset >= EP0_IN_BUFFER_CONTROL &&
-      offset <= EP15_OUT_BUFFER_CONTROL
-    ) {
-      const endpoint = (offset - EP0_IN_BUFFER_CONTROL) >> 3;
-      const bufferOut = offset & 4 ? true : false;
+    if (offset < EP0_IN_BUFFER_CONTROL || offset > EP15_OUT_BUFFER_CONTROL) {
+      return;
+    }
+    const endpoint = (offset - EP0_IN_BUFFER_CONTROL) >> 3;
+    const bufferOut = offset & 4 ? true : false;
+    // BaseHalf: a stall the device sets is told to the host, which takes it as the device's refusal.
+    if (value & USB_BUF_CTRL_STALL) {
+      this.onEndpointStall?.(endpoint, bufferOut);
+    }
+    if (value & USB_BUF_CTRL_AVAILABLE) {
       let doubleBuffer = false;
       let interrupt = true;
       if (endpoint != 0) {
@@ -486,27 +501,8 @@ export class RPUSBController extends BasePeripheral {
         doubleBuffer = !!(control & USB_CTRL_DOUBLE_BUF);
         interrupt = !!(control & USB_CTRL_INTERRUPT_PER_TRANSFER);
       }
-
-      if (doubleBuffer && (value >> USB_BUF1_SHIFT) & USB_BUF_CTRL_AVAILABLE) {
-        const bufferLength = (value >> USB_BUF1_SHIFT) & USB_BUF_CTRL_LEN_MASK;
-        const bufferOffset = this.getEndpointBufferOffset(endpoint, bufferOut) + USB_BUF1_OFFSET;
-        this.debug(
-          `Start USB transfer, endPoint=${endpoint}, direction=${
-            bufferOut ? 'out' : 'in'
-          } buffer=${bufferOffset.toString(16)} length=${bufferLength}`,
-        );
-        value &= ~(USB_BUF_CTRL_AVAILABLE << USB_BUF1_SHIFT);
-        this.rp2040.usbDPRAMView.setUint32(offset, value, true);
-        if (bufferOut) {
-          this.onEndpointRead?.(endpoint, bufferLength);
-        } else {
-          value &= ~(USB_BUF_CTRL_FULL << USB_BUF1_SHIFT);
-          this.rp2040.usbDPRAMView.setUint32(offset, value, true);
-          const buffer = this.rp2040.usbDPRAM.slice(bufferOffset, bufferOffset + bufferLength);
-          this.indicateBufferReady(endpoint, false);
-          this.endpointWriteAlarms[endpoint].schedule(buffer, this.writeDelayMicroseconds * 1000);
-        }
-      }
+      // BaseHalf: buffer 0 goes first and then buffer 1, as the controller takes them; rp2040js gave buffer 1 first.
+      const second = doubleBuffer && (value >> USB_BUF1_SHIFT) & USB_BUF_CTRL_AVAILABLE;
 
       const bufferLength = value & USB_BUF_CTRL_LEN_MASK;
       const bufferOffset = this.getEndpointBufferOffset(endpoint, bufferOut);
@@ -523,10 +519,40 @@ export class RPUSBController extends BasePeripheral {
         value &= ~USB_BUF_CTRL_FULL;
         this.rp2040.usbDPRAMView.setUint32(offset, value, true);
         const buffer = this.rp2040.usbDPRAM.slice(bufferOffset, bufferOffset + bufferLength);
-        if (interrupt || !doubleBuffer) {
-          this.indicateBufferReady(endpoint, false);
+        const ready = interrupt || !doubleBuffer;
+        if (this.onEndpointIn) {
+          this.onEndpointIn(endpoint, buffer, () => ready && this.indicateBufferReady(endpoint, false));
+        } else {
+          if (ready) {
+            this.indicateBufferReady(endpoint, false);
+          }
+          this.endpointWriteAlarms[endpoint].schedule(buffer, this.writeDelayMicroseconds * 1000);
         }
-        this.endpointWriteAlarms[endpoint].schedule(buffer, this.writeDelayMicroseconds * 1000);
+      }
+
+      if (second) {
+        const bufferLength = (value >> USB_BUF1_SHIFT) & USB_BUF_CTRL_LEN_MASK;
+        const bufferOffset = this.getEndpointBufferOffset(endpoint, bufferOut) + USB_BUF1_OFFSET;
+        this.debug(
+          `Start USB transfer, endPoint=${endpoint}, direction=${
+            bufferOut ? 'out' : 'in'
+          } buffer=${bufferOffset.toString(16)} length=${bufferLength}`,
+        );
+        value &= ~(USB_BUF_CTRL_AVAILABLE << USB_BUF1_SHIFT);
+        this.rp2040.usbDPRAMView.setUint32(offset, value, true);
+        if (bufferOut) {
+          this.onEndpointRead?.(endpoint, bufferLength);
+        } else {
+          value &= ~(USB_BUF_CTRL_FULL << USB_BUF1_SHIFT);
+          this.rp2040.usbDPRAMView.setUint32(offset, value, true);
+          const buffer = this.rp2040.usbDPRAM.slice(bufferOffset, bufferOffset + bufferLength);
+          if (this.onEndpointIn) {
+            this.onEndpointIn(endpoint, buffer, () => this.indicateBufferReady(endpoint, false));
+          } else {
+            this.indicateBufferReady(endpoint, false);
+            this.endpointWriteAlarms[endpoint].schedule(buffer, this.writeDelayMicroseconds * 1000);
+          }
+        }
       }
     }
   }
@@ -553,8 +579,9 @@ export class RPUSBController extends BasePeripheral {
     this.rp2040.setInterrupt(IRQ.USBCTRL, !!intStatus);
   }
 
-  resetDevice() {
-    this.resetAlarm.schedule(10_000_000); // USB reset takes ~10ms
+  /** BaseHalf: the device sees the bus reset after `nanos`, which the host gives. */
+  resetDevice(nanos = 10_000_000) {
+    this.resetAlarm.schedule(nanos);
   }
 
   sendSetupPacket(setupPacket: Uint8Array) {
@@ -659,7 +686,12 @@ export class RPUSBController extends BasePeripheral {
   }
 
   private handleSieCtrlWrite(value: number): void {
+    const before = this.sieCtrl;
     this.sieCtrl = value;
+    // BaseHalf: a device connects to the bus by its pull-up on D+.
+    if (!this.hostMode && (before ^ value) & SIE_CTRL_PULLUP_EN) {
+      this.onPullup?.((value & SIE_CTRL_PULLUP_EN) !== 0);
+    }
 
     // Handle SOF enable/disable
     if (value & SIE_CTRL_SOF_EN && !this.sofEnabled) {

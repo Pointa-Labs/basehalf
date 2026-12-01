@@ -41,9 +41,12 @@ export type BaseHalfBoardDcElement =
 	 * while it gives, its own `quiescent` current flows from `vin` to `gnd`.
 	 * Its current is what it gives at `vout`. With `enable`, it gives nothing
 	 * while the voltage of that node over `gnd` is below the enable's
-	 * `volts`, or no source reaches it; the enable carries no current.
+	 * `volts`, or no source reaches it; the enable carries no current. With
+	 * `ratio`, what it holds `vout` at follows its input: `volts` and `ratio`
+	 * times `vin` over `gnd`, as a sensor's output stage whose curve is a share
+	 * of its supply holds its output (D211).
 	 */
-	| { readonly is: 'regulator'; readonly vin: string; readonly gnd: string; readonly vout: string; readonly volts: number; readonly dropoutVolts: number; readonly dropoutOhms: number; readonly quiescent: number; readonly enable?: { readonly node: string; readonly volts: number } };
+	| { readonly is: 'regulator'; readonly vin: string; readonly gnd: string; readonly vout: string; readonly volts: number; readonly dropoutVolts: number; readonly dropoutOhms: number; readonly quiescent: number; readonly enable?: { readonly node: string; readonly volts: number }; readonly ratio?: number };
 
 /**
  * What a light or a regulator does in a guess: a light is off or on a piece
@@ -119,6 +122,8 @@ export interface IBaseHalfBoardDcSolution {
 	 * pieces, and differ only in the values of their sources (D192).
 	 */
 	readonly plan?: object;
+	/** For each regulator, whether its input and its ground are reached, without which it gives nothing (D211). */
+	readonly usable?: readonly boolean[];
 }
 
 /** Why a circuit could not be worked out. */
@@ -142,6 +147,14 @@ export type BaseHalfBoardDcResult =
 const STEPS_A_VOLT = 1e9;
 const VOLTS_STEP = 1 / STEPS_A_VOLT;
 const AMPS_LEAST = 1e-9;
+/**
+ * Within a state, a light's current within this of no current is none, for
+ * whether it is dark or on its first piece (D211): the conductances the solve
+ * eases a way with, a billionth of its own, leave a winding's current and a
+ * light's in a row with it some nanoamperes apart, as a lead's held at 0 as
+ * the power comes on and the diode behind it.
+ */
+const AMPS_NONE = 1e-6;
 /**
  * The resistance from the input of a regulator that gives nothing to its
  * ground, in ohms (D195): 100 gigohms, which takes a tenth of a nanoampere from
@@ -315,7 +328,7 @@ function sameStructure(one: readonly BaseHalfBoardDcElement[], other: readonly B
 				break;
 			case 'regulator':
 				if (b.is !== 'regulator' || a.vin !== b.vin || a.gnd !== b.gnd || a.vout !== b.vout || a.volts !== b.volts || a.dropoutVolts !== b.dropoutVolts || a.dropoutOhms !== b.dropoutOhms || a.quiescent !== b.quiescent
-					|| a.enable?.node !== b.enable?.node || a.enable?.volts !== b.enable?.volts) {
+					|| a.enable?.node !== b.enable?.node || a.enable?.volts !== b.enable?.volts || (a.ratio ?? 0) !== (b.ratio ?? 0)) {
 					return false;
 				}
 				break;
@@ -332,7 +345,7 @@ function sameStructure(one: readonly BaseHalfBoardDcElement[], other: readonly B
  * and `shape`, each set of equations takes the plan of its structure where
  * one is kept, and keeps its own (D192): the answer is the same either way.
  */
-export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[], options: { readonly guess?: readonly BaseHalfBoardDcMode[]; readonly rounds?: number; readonly plans?: BaseHalfBoardDcPlans; readonly shape?: string } = {}): BaseHalfBoardDcResult {
+export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[], options: { readonly guess?: readonly BaseHalfBoardDcMode[]; readonly rounds?: number; readonly plans?: BaseHalfBoardDcPlans; readonly shape?: string; readonly fixed?: boolean } = {}): BaseHalfBoardDcResult {
 	const lines = elements.map(element => element.is === 'light' ? linesOf(element.curve) : undefined);
 	const modes: BaseHalfBoardDcMode[] = elements.map((element, index) => {
 		const guessed = options.guess?.[index];
@@ -368,6 +381,11 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
 		if (worked.problem) {
 			return { problem: worked.problem };
 		}
+		// On the pieces given, whatever its answer says of them: the rest a state's members go toward while its pieces are those
+		// (D211).
+		if (options.fixed) {
+			return { solution: { volts: worked.volts, amps: worked.amps, modes, rounds: round, usable: worked.usable, ...key !== undefined ? { plan } : {} } };
+		}
 		// The guesses that the answer contradicts, each with how far, in volts, and the piece it is to be on.
 		const wrong: { readonly index: number; readonly by: number; readonly to: BaseHalfBoardDcMode }[] = [];
 		for (const index of pieces) {
@@ -377,7 +395,7 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
 			}
 		}
 		if (wrong.length === 0) {
-			return { solution: { volts: worked.volts, amps: worked.amps, modes, rounds: round, ...key !== undefined ? { plan } : {} } };
+			return { solution: { volts: worked.volts, amps: worked.amps, modes, rounds: round, usable: worked.usable, ...key !== undefined ? { plan } : {} } };
 		}
 		const seenSoFar = seen ??= new Set<string>();
 		const changedSoFar = changed ??= new Set<number>();
@@ -407,6 +425,27 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
 }
 
 /**
+ * Whether voltages and currents from outside a solve, as a state's at a
+ * moment within it with what its capacitors and windings carry then,
+ * contradict the piece an element is on (D211): how far, and the piece it is
+ * to be on, by the solve's own rules; nothing where they do not. `usable` says
+ * of a regulator whether its input and its ground are reached.
+ */
+export function baseHalfBoardDcContradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode, volts: IBaseHalfBoardDcVolts, amps: readonly number[], index: number, usable: boolean): { readonly by: number; readonly to: BaseHalfBoardDcMode } | undefined {
+	if (element.is !== 'light' && element.is !== 'regulator') {
+		return undefined;
+	}
+	const usables: boolean[] = [];
+	usables[index] = usable;
+	return contradicted(element, mode, { volts, amps: amps as number[], usable: usables }, index, element.is === 'light' ? linesOf(element.curve) : undefined, AMPS_NONE);
+}
+
+/** The lines of a light's curve, each piece's voltage at no current, its resistance, and the currents of its ends (D211). */
+export function baseHalfBoardDcLines(curve: readonly (readonly [number, number])[]): readonly { readonly threshold: number; readonly ohms: number; readonly from: number; readonly to: number }[] {
+	return linesOf(curve);
+}
+
+/**
  * Whether the answer contradicts the piece an element is on, how far, and
  * the piece it is to be on. A light whose current lies beyond the ends of
  * its piece goes to the piece that holds that current, and is dark for a
@@ -416,15 +455,17 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
  * gives a light less than its answer: the guesses of one light come to it
  * from below, after one step down at most.
  */
-function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode, worked: IWorked, index: number, lines: readonly ILine[] | undefined): { readonly by: number; readonly to: BaseHalfBoardDcMode } | undefined {
+function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode, worked: IWorked, index: number, lines: readonly ILine[] | undefined, none = 0): { readonly by: number; readonly to: BaseHalfBoardDcMode } | undefined {
 	if (element.is === 'light' && lines) {
 		if (typeof mode === 'number') {
 			const line = lines[mode];
 			const amps = worked.amps[index];
-			// A current at the end of a piece is on both; one beyond them by more than its last digits is on another.
+			// A current at the end of a piece is on both; one beyond them by more than its last digits is on another. Within a
+			// state, one within `none` of no current, as a winding holds a diode's at 0 as the power comes on, is on the first piece
+			// (D211); the solve's own guesses keep to its last digits.
 			const slack = AMPS_LEAST + Math.abs(amps) * 1e-9;
-			if (amps < line.from - slack) {
-				return { by: (line.from - amps) * line.ohms, to: amps < 0 ? 'off' : pieceOfAmps(lines, amps) };
+			if (amps < (none > 0 && mode === 0 ? -none : line.from - slack)) {
+				return { by: (line.from - amps) * line.ohms, to: amps < -none ? 'off' : pieceOfAmps(lines, Math.max(0, amps)) };
 			}
 			return amps > line.to + slack ? { by: (amps - line.to) * line.ohms, to: pieceOfAmps(lines, amps) } : undefined;
 		}
@@ -445,11 +486,13 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 	const enabled = enable ? worked.volts.get(enable.node) : undefined;
 	const below = !enable ? 0 : enabled === undefined || gnd === undefined ? enable.volts : Math.max(0, enable.volts - (enabled - gnd));
 	const held = below > VOLTS_STEP;
+	// What it holds its output at: its volts, and its share of its input where it follows it (D211).
+	const target = element.volts + (element.ratio ?? 0) * Math.max(0, input);
 	switch (mode) {
 		case 'regulating': {
 			// Its input less what it drops at the current it gives: it holds its output while that is not below it.
 			const head = input - element.dropoutVolts - element.dropoutOhms * Math.max(0, amps);
-			return !usable || held ? { by: held ? below : 1, to: 'off' } : head < element.volts - VOLTS_STEP ? { by: element.volts - head, to: 'dropout' } : undefined;
+			return !usable || held ? { by: held ? below : 1, to: 'off' } : head < target - VOLTS_STEP ? { by: target - head, to: 'dropout' } : undefined;
 		}
 		case 'dropout': {
 			// Its output is its input less its drop: above what it holds, it holds it; with no input, or a current that runs back
@@ -458,13 +501,14 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 				return { by: held ? below : Math.max(1e-6, -input, -amps * element.dropoutOhms), to: 'off' };
 			}
 			const out = vout !== undefined && gnd !== undefined ? vout - gnd : -Infinity;
-			return out > element.volts + VOLTS_STEP ? { by: out - element.volts, to: 'regulating' } : undefined;
+			return out > target + VOLTS_STEP ? { by: out - target, to: 'regulating' } : undefined;
 		}
 		default: {
-			// It gives once its input is above its ground, but not into an output that something holds at its input or above,
-			// below what it holds, where its current would run back.
-			const back = vin !== undefined && vout !== undefined && vout - vin >= -VOLTS_STEP && input < element.volts;
-			return !held && !back && input > VOLTS_STEP ? { by: input, to: input >= element.volts ? 'regulating' : 'dropout' } : undefined;
+			// It gives once its input is above its ground, but not into an output that something holds at its input less what it
+			// drops at no current or above, below what it holds, where its current in dropout would run back (D211): as a capacitor
+			// on its output holds it at 0 V while its input rises from 0 V through what it drops.
+			const back = vin !== undefined && vout !== undefined && vout - vin >= -element.dropoutVolts - VOLTS_STEP && input < target;
+			return !held && !back && input > VOLTS_STEP ? { by: input, to: input >= target ? 'regulating' : 'dropout' } : undefined;
 		}
 	}
 }
@@ -540,6 +584,10 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 		let plus: string, minus: string, volts: number;
 		if (element.is === 'source' && element.ohms === 0 && grounded(element.plus)) {
 			[plus, minus, volts] = [element.plus, element.minus, element.volts];
+		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'regulating' && element.ratio) {
+			// One whose output follows its input holds no voltage of its own: its current is an unknown all the same (D211).
+			branch[index] = branches++;
+			continue;
 		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'regulating') {
 			[plus, minus, volts] = [element.vout, element.gnd, element.volts];
 		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'dropout' && element.dropoutOhms === 0) {
@@ -642,6 +690,11 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 					if (modes[index] === 'regulating') {
 						stamp(row, at(element.vout), 1);
 						stamp(row, at(element.gnd), -1);
+						// Its output over its ground less its share of its input over its ground is its volts (D211).
+						if (element.ratio) {
+							stamp(row, at(element.vin), -element.ratio);
+							stamp(row, at(element.gnd), element.ratio);
+						}
 					} else {
 						// In dropout its input less its output is what it drops at no current and its resistance times what it gives, -J.
 						stamp(row, at(element.vin), 1);

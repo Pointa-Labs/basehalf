@@ -12877,7 +12877,7 @@ which holds its new words.
 
 [World physics](specs/world-physics.md) is the specification: "Joints" (friction), "Actuators" (its rotor's inertia, and a
 body that turns about its own joint's line alone), "What the report says" (contacts and findings), "A run that leaves
-physics", "BaseHalf's changes", the laws, the limits, and criteria 42 to 52; [world running](specs/world-running.md) has a
+physics", "BaseHalf's changes", the laws, the limits, and criteria 44 to 55; [world running](specs/world-running.md) has a
 joint's friction and the finding; `build/basehalf/rapier/README.md` names the patches and the files they change.
 
 **Why.** The reasons are the author's:
@@ -12965,13 +12965,22 @@ D209's (`.build/stable/runs/trials.sh` of the worktree, and `trials-new2.sh` for
   both. What it costs is the check of each step's energy and the contacts' points, some 1 to 2%.
 - Two wheels a motor each drives alike on a free chassis, through the command: 516.71 and 516.55 degrees in 0.5 s, the
   chassis turned 0.003 degrees and went 0.012 mm aside; before, 522.7 and 499.3, the chassis turned 4.7 degrees.
-- The module 2,188,183 bytes against 2,180,879, the physics' bundle 3,094,238 against 3,082,999; built twice at
+- The module 2,188,171 bytes against 2,180,879, the physics' bundle 3,094,222 against 3,082,999; built twice at
   `/tmp/basehalf-rapier`, the same module and JavaScript, their hashes in the record.
 
-**Tests.** New: `basehalfWorldPhysicsStable.test.ts`, criteria 42 to 48 and 52: two servos on a gimbal, a horn slammed under a
-pen's tab, a motor between two loose bodies, two wheels a motor each drives alike on a free chassis (which fails with the
-joints taken in one order: 523.4 and 517.1 degrees), a stick that its joint's friction holds with ends and without, a belt
-against a drag, a box dropped and boxes at rest and pressed, and a run that leaves physics; and the reader of a friction
+**With D210's hand**, which comes after it: a grip is its joint's motor, and turns the joint against the joint's friction as
+against any load. The merge of the two found the friction solved before the motor in a joint's rows, by which a motor weaker
+than the friction moved the joint by its impulse in each substep: a carriage of 100 g that 0.3 N held crept 0.31 mm in 0.5 s
+under a hand of 0.25 N, and a knob of aluminium that 0.5 N·m held turned a full turn in 0.2 s under a hand's 0.4 N·m. The
+friction now comes after the motor (`0004-joint-armature-and-friction.diff`): the carriage and the knob stand, the hand
+`stalled`, and under 0.5 N the carriage goes 40.009 mm in 0.2 s, 40 by hand. The bound of `unphysical` counts the hand's
+work: a grip's most times how far its joint went in the step, and a push's force times how far its point went.
+
+**Tests.** New: `basehalfWorldPhysicsStable.test.ts`, criteria 44 to 50, 54, and 55: two servos on a gimbal, a horn slammed
+under a pen's tab, a motor between two loose bodies, two wheels a motor each drives alike on a free chassis (which fails with
+the joints taken in one order: 523.4 and 517.1 degrees), a stick that its joint's friction holds with ends and without, a
+belt against a drag, a box dropped and boxes at rest and pressed, a run that leaves physics, and a hand that turns a joint
+against its friction and pushes a free block (which fails with the friction before the motor); and the reader of a friction
 without a range
 (`basehalfWorldRunFile.test.ts`). Rewritten with right expectations: the contacts of a belt's side and of the trial
 conveyor, which now list the pairs touching from the start (`basehalfWorldBodies.test.ts`,
@@ -12987,3 +12996,473 @@ asked, above.
 - a rotor's own angular momentum, a ratio less than its armature's, which no body carries: a gear motor's chassis feels none
   of its rotor's gyroscopic torque;
 - the trial firmware of the balancing robot, which falls now: the trial's to tune again against the engine as it is.
+
+## D210 — A person's hand acts on a running world from outside with a person's force, and what the world does not model is given over time and said to be given (NEW, 2026-12-01)
+
+**Decision.**
+- **A person's hand.** A world run's request may give `hand`, what a person does over the run: `move` a joint `to` a value
+  or `by` an amount in `in` seconds, along the path of least jerk of Flash and Hogan (J. Neurosci. 5(7), 1985); `hold` it
+  where it stands; `release` it; `push` an object with a force in newtons at a point of its own; each from `at`, for `for`
+  seconds or until the hand's next action on it. The hand is outside the machine. On a joint it is a grip by the solver's
+  motor of the joint, as stiff as gives its `most` a tenth of a millimetre or of a degree off its path, damped critically
+  for what the joint moves, and never more than its `most`; on an object, a force at a point of its body. The mechanism
+  decides where the machine goes, and a grip that pushes with its most and comes no nearer its target than its give for
+  0.2 s is `stalled`, a finding that names what holds it and the force it pushed with. The report's `hand` says each
+  action: where its joint started and ended, when it `reached` its target or `stalled`, its `force`, its `most`, and on a
+  hinge its `reach`, and how far a push moved its point. A joint an actuator drives is the actuator's, and a hand on it is
+  refused, naming the actuator.
+- **A person's strength.** Unless an action gives its `most`, the hand gives 40 N at the point where it holds, along the
+  way that point moves: 40 N on a slide, and on a hinge 40 N times the point's distance from the axis, its reach. One
+  method gives a knob, a thumb stick, a lever, and a lid each what a hand at them gives: 0.4 N·m at the rim of a knob 20 mm
+  across, 0.6 N·m at the tip of a thumb stick 15 mm long, 2.4 N·m at the end of a lever of 60 mm. Where the hand holds is
+  the action's `point`, a point of the world as the file places the objects at the start, or else the hinge's body's point
+  farthest from its axis: a knob's rim, a stick's tip, a lever's end, a lid's edge. The figure is what nearly every adult
+  gives: the tip pinch of the 5th percentile man, thumb tip to index finger, is 60 N in a momentary hold (MIL-STD-1472G,
+  Figure 23, p. 80), and the standard takes two thirds of its figures for women (5.1.4.3.2, p. 80), 40 N; with the arm
+  forward the same man's preferred arm gives 62 N in its weakest directions, up and outward (Figure 23), two thirds of
+  which is 41 N. The standard's figures are of U.S. military men at the 5th percentile, and two thirds of them stand for
+  the 5th percentile woman, below whom some 5% of women and almost no men fall. MIL-STD-1472H (2020) supersedes the G
+  revision; its file was beyond what the fetch tool reads, so the figures are G's.
+- **HFDS's figures are a control's design.** The FAA's Human Factors Design Standard gives the most a control should
+  resist (HFDS 2003, chapter 6): 11 N for a push button pressed by one finger (Exhibit 6.1.5.8.1, p. 6-34). A finger that
+  holds a control's key at the end of its travel with more is said in the report's `notes`, not as a finding.
+- **A press is a finger.** A control whose object moves on a joint with a range, a key on its slide, is pressed by the
+  hand: to the far end of its travel with a person's 40 N where it presses, held while the press lasts, then let go, and
+  its spring takes it back. Its part closes as the mechanism closes it, by the world's sense of it: a `closed`
+  condition of the joint at the switch's actuation point, or a `touch`. A control on a joint without such a sense, or
+  resting at neither end of its range, is refused in words. A press may give `in` and `most`; `presses` says `changed`
+  where the switch closed while the finger held the key. A control whose object stands, one that latches, and a button
+  that no control presses are pressed as before.
+- **What the world does not model is given, and said to be given.** An analog sensor `senses` a word in lower case with
+  its `unit` (`moisture` in `%`, `light` in `lx`), besides the four quantities a world works out. The request's `sense`
+  gives each part what it reads, by the part and the thing it reads, in one form on a board alone (numbers, or
+  expressions of `t`) and in a world (expressions of `t` and the world's parameters): an
+  analog sensor its quantity, a sensor chip its quantities, a potentiometer its `wiper`, and an encoder its `cycles`.
+  What a world's sense sets is the world's, and given too is refused. `ambient` is a number or an expression of `t`,
+  within −40 to 125 °C at every moment: a body of heat follows the air of each moment, a thermistor and a chip's
+  temperature read it, and the heat a regulator and a MOSFET take is rated with the air at the run's start. Each board's
+  report has `given`, and its `notModelled` ends with a sentence that says `given` is the request's. The schematic draws
+  such a sensor as the sensor it is, its unit over the word `given`.
+- **An analog sensor of temperature** reads, through its curve, the temperature of the body of heat it is on, its `body`,
+  as a thermistor reads its body, or else the air: on a board alone and in a world alike, at its `every`, its reading out
+  after its `delay` with its `noise` where its part file gives them. A TMP36 is `"senses": "temperature", "curve": [[-40,
+  0.1], [125, 1.75]], "amps": 0.00005`, its 750 mV at 25 °C, 10 mV a degree, and 50 µA at most (Analog Devices,
+  TMP35/TMP36/TMP37 data sheet, Rev. H, Table 1, p. 3). The request gives it nothing: its air is `ambient`.
+- **Each thing a part reads is sensed on its own.** An IMU's `accelerometer` and `gyroscope` are two senses of one part,
+  in the report `pcb.U2.acceleration` and `pcb.U2.rotation`; an output of an analog sensor is sensed once, and a switch's
+  contact once.
+- **An encoder's edges come each at its own time.** Where its cycles pass a quarter or more in a step of the physics,
+  each quarter is an edge at the moment a steady speed through the step passes it, given to the board a step later at
+  its place in the millisecond; on a board alone, at its own moment. At most 1,000 edges a millisecond; the rest are
+  counted `lost`.
+- **An accelerometer and a gyroscope take the motion over each step**: the gyroscope the turn of its object through the
+  step over the step's time, and the accelerometer the change of its point's velocity over the step, at each step
+  whatever their own `every`.
+- **A hinge's motor is given its place within half a turn**, a grip's and the view's hold alike.
+- **A grip's place within a step** is where its path is a share of the step before the step's end, worked out from the
+  solver's motor law so that a grip of its stiffness on its joint's inertia is on its path at each step's end.
+
+[Running a world](specs/world-running.md) is the specification: "A person's hand", "What the world does not model",
+"Controls", "Senses", the limits, and criteria 48 to 58; with [running a board](specs/board-running.md), "An analog
+sensor", "The command for agents", the laws' rows, and criteria 132 to 136; [world physics](specs/world-physics.md),
+"Joints", "Senses", the row "A person's hand at the machine's boundary", and criteria 42 and 43;
+[the schematic](specs/schematic.md); and [the architecture invariants](harness/architecture-invariants.md).
+
+**Why.** The owner, 2026-12-01, of what the engine is: "一个有真实物理效果、有真实电路效果、能交互的3D世界引擎"; and,
+asking where the work stood: "我们现在在干嘛？我们现在在做这个通用的引擎，还是说钻进了一个牛角尖？". The rest of this
+decision and its reasons are the author's:
+- A benchmark answered the question: seven agents, each given one sentence and the skill alone, built a running twin,
+  and five of them stalled on one missing thing, a way to give over time what a person does and what the world does not
+  model. Each built its own way round it: a soil probe written as a potentiometer, which the skill forbids, and drawn so
+  in the schematic; a body of heat warmed from a shared start in place of the air of a day; a second board with servos
+  and firmware to move a thumb stick, some 15 minutes, and one of five servos to turn a knob and press keys, some 40; and
+  a board alone with no way to feed an analog sensor or an encoder.
+- The hand acts from outside the machine, with a person's force and no more, so the physics still decides: a jammed
+  knob does not turn because a request says so, and a key too stiff for a finger stays open. The solver's motor
+  of the joint takes the grip in each substep with every other force, so a grip is stable at any stiffness.
+- The hand's force is a person's strength, a weak adult's: so `stalled` means a person could not move it, the mechanism
+  holds it, and not that a hand was taken weak. HFDS's figures, which the hand first had, are the most a control should
+  resist, a rule of design: with them a key of 12 N stayed open and a lever that needs 0.05 N·m stalled, though any adult
+  moves both. They stay what they are, a note of a control stiffer than a push button is made.
+- What a hand gives on a hinge depends on where it holds: one force at a point, times its reach, gives a knob, a stick, a
+  lever, and a lid each their own, with no kind of part to name.
+- A press that set the switch broke the same law: the switch closed and the key did not move. A press now moves the key,
+  and the mechanism closes the switch where its data sheet says.
+- What is given is said to be given, in the report, in `notModelled`, and on the schematic, so that a run's figures are
+  never taken for what it worked out.
+- One form by the part and the thing it reads, on a board alone and in a world: a test written for a board alone runs in
+  a world with the world's parameters added.
+- The seventh trial, a balancing robot, found two more of the same kind: a part sensed once took its rotation from the
+  world and read no acceleration, so its firmware ran on its gyroscope alone; and an encoder worked out once a
+  millisecond lost 64% of its edges above 250 cycles a second.
+
+**Found.**
+- The solver's motor of a hinge measures its angle within half a turn and turns the shorter way by one turn at the most:
+  a grip given the place of ten turns spun its knob away, to 41,110° at the end of a run that meant 3,600. Its place is
+  now given within half a turn, the view's hold of a hinge too. Near half a turn from where the hinge was made, the
+  solver reads its angle to some hundredths of a degree, within the grip's give.
+- The solver's turn rate of a body at the end of a step is its last substep's, which a stiff motor swings within the
+  step: a grip that turned a body at 36.8° a second left 33.86 at each step's end, with 4 substeps (33.33 with 8, and
+  36.80 with 1 substep or a soft motor), so a gyroscope read a case the hand tilted 10% short. The velocity at each end
+  of a step swings alike, so the acceleration over the step was the body's; an analog accelerometer read every 10 ms
+  divided the change of 10 ms by one millisecond.
+- A case whose weight is a little above its hinge tips from rest where nothing holds it: the IMU's test holds it from
+  the start.
+- A key on a spring with no damping, pressed by a finger too weak for it, swings past where the spring balances the
+  finger, to 2.67 mm and back, closing a switch at 2 mm at each swing: the tests' keys are damped near critically, as a
+  key switch's stem damps it.
+- An encoder held at a transition chattered: the solver's arithmetic rings by thousand-millionths, which gave 130 edges
+  that were not there. The cycles are taken again where they moved by more than a millionth of a cycle, and the tests'
+  encoders rest in the middle of a quarter, as a detent holds one.
+- A hand's `by` is from where its joint stands at its moment, within the grip's give of the last target: a knob turned
+  by 360° and back by −360° ended at −0.000009.
+- A grip given its place at the mean of the substeps' starts, as a stepper's spring is, lagged its path at each step's end
+  by more the stiffer it was: 0.087° for a knob held with 0.032 N·m, 0.19° with a person's 0.4 N·m, toward 3/8 of a step's
+  travel; at the place a substep before the end, a stiff grip came to its path and a soft one led it by 0.17°. Its place
+  is now worked out from Rapier's force-based motor law in each substep, as the periodic solution of a step on a path of
+  steady speed: within 0.024° of the path at any strength from 0.032 to 5 N·m.
+- A contact is as stiff as rings at 300 Hz on what it moves, so a light part a person pushes sinks into what holds it: a
+  lever of 6 g pushed against a block's corner with 2.4 N·m, 54 N at the corner, stands 5.1° past where the corner meets
+  it, about 2° a newton-metre, and rings by some tenths of a degree. Held so, it never stood within its give for 0.2 s, so
+  a grip is now held where it comes no nearer its target than its give in 0.2 s. The contacts are D209's to make stiff.
+
+**Measured**, on 2026-12-01 in Node 24, with firmware that arduino-cli 1.5.1 built with the AVR core 1.8.8:
+- **A knob** held at its rim, 10 mm from its axis, with a person's 0.4 N·m, turned 360° in 1 s and back: within 0.017° of
+  the path at each sample; the firmware counted 80 edges and 20 detents at 1.3 s, and 0 and 0 at the end. Ten turns in 1 s
+  of an encoder of 30 cycles a turn, 6,750° a second at the fastest, 0.56 of a cycle a millisecond: 1,200 edges and 300
+  detents, the knob within 0.035° of the path.
+- **A key** held up by 0.3 N + 0.075 N/mm, its switch at 2 mm, pressed in 0.04 s: closed at 0.321 s (the path passes 2 mm
+  at 0.320), the firmware's `KEY DOWN` at 320,848 µs of its `micros()`, which counts from some 0.15 ms after the chip's
+  start, and `KEY UP` at 405,848; held at its bottom with 0.600 N, the spring's 0.6. A person's finger, 40 N: closed at
+  0.301 s. A finger of 0.4 N: stopped at 1.3333 mm (by hand (0.4 − 0.3)/0.075 = 1.3333), `stalled` from 0.139 s, the
+  switch never closed. Held at 2 mm: 0.450 N, the spring's 0.45. A key of 9 N + 1.5 N/mm, 12 N at its switch: closed
+  under a person's finger, held at its bottom with 14.9 N (by hand 1.5 × 10 × 400/401.5 = 14.94, the grip's give taken),
+  said in `notes` as above HFDS's 11 N.
+- **A lever** turned against a block: with the request's 0.032 N·m it stands at 22.79°, against 22.72° where its edge
+  meets the block's corner by hand; with a person's 40 N at its end, 60.07 mm from the axis, 2.403 N·m, at 27.86°, and
+  held at 30 mm, 1.2 N·m, at 25.26°, the corner's contact giving; each `stalled` from 0.399 s. **A box** of 100 g pushed by
+  1 N above its friction of 0.49 N for 0.2 s: 102.03 mm, against 101.9 by (F − μmg)/m; by 0.4 N, 0.
+- **A soil probe** given 20 + 3 × valve + 10t % while a hand moved the valve: 200 readings, each within one step of the
+  ADC of its curve worked by hand. On a board alone, 60 − 20t %, a wiper at 0.5 + 0.4 sin(36t°), and 20t cycles, each
+  read within a step or an edge; 400 cycles a second, 800 edges in 0.5 s, none lost.
+- **An MPU-6050** on a case a hand tilted by 60° in 3 s, held 26 mm from the axis with 1.04 N·m: 195 readings, 135 while
+  it tilted; the rate within 0.099° a second of the path 4.8 ms before, the chip's own delay, 1.76% at most where above 5°
+  a second, 37.5° a second at the fastest against the path's 37.48; the tilt from the accelerometer within 0.89°; settled,
+  60° and at most 0.1° a second.
+- **A TMP36** in air given as 20 + 10t °C, and a sensor on a body of 1 J/K and 1 W/K 0.1 s late: on a board alone and in a
+  world, 100 readings each, the TMP36 within one step of the ADC of its curve at the air (163 at 0.99 s, by hand 163), the
+  other exact at its body's 20 + 10 (t − 1 + e^(−t)) 0.1 s before (149, by hand 149).
+- **The air** as a ramp of 0.01 °C a second: a body of 100 J/K and 0.5 W/K follows 20 + 0.01 (t − 200 (1 − e^(−t/200)))
+  within 0.01 °C at each sample of 10 s for 600 s; as a sine of 600 s, it swings by 1/√(1 + (2πτ/600)²) of the air's
+  swing, within 1%.
+
+**Tests.** `basehalfWorldHandRunning.test.ts`, criteria 48, 49, 51 to 53, and 55 to 58 in a world with firmware;
+`basehalfWorldHand.test.ts`, criteria 42 and 50 to 52 with the hand alone; `basehalfBoardGivenRunning.test.ts`,
+criteria 132 and 136 on a board alone; and `basehalfBoardGiven.test.ts`, criteria 133 to 136 and the laws' rows. The TMP36's
+part file is `basehalfBoardTestPartFiles.ts`'s, from its data sheet. Their firmware
+is `basehalfBoardGivenFirmware.ts`, the two sketches with their HEX files. Rewritten where D210 changed what they expect:
+the heat's air, now a function of the time (`basehalfBoardHeat.test.ts`); the words of a `sense` refused, now said for
+every kind of part (`basehalfBoardRegisterParts.test.ts`, `basehalfBoardSensorChipsRunning.test.ts`); a `senses` of a
+new word, now a quantity given with its unit (`basehalfBoardSensor.test.ts`); `ambient` as an expression
+(`basehalfBoardCurrentsRunning.test.ts`); the words of a part sensed twice (`basehalfWorldRunFile.test.ts`); the fields
+of a run (`basehalfWorldRunning.test.ts`); D207's chip sense, now named `pcb.U2.acceleration`
+(`basehalfWorldSensorChipRunning.test.ts`); the words of a sensor's `senses`, which now name `temperature`
+(`basehalfBoardSensor.test.ts`); and the skill's test, which holds its new words. The hand's own tests were rewritten for a
+person's strength: the knob held at its rim, the key pressed with 40 N, and the lever pushed lightly by the request's
+`most` against the block's corner and with a person's strength.
+
+**Not done here:**
+- a hand of its own mass and shape, a fingertip that touches what it presses and slides on it, and a grip of a person's
+  own stiffness; the view's hand, its sliders and its pointer, has no bound to its force yet;
+- a potentiometer's and an encoder's own law on the joint of their knob, their travel and cycles from their data sheets,
+  in place of a sense's expression; an encoder's detents as a torque, and its push switch; a joint's friction while a
+  hand holds it, which the solver's one motor of a joint cannot give beside the hand;
+- a person's strength held for long (the 5th percentile man's tip pinch held is 35 N, Figure 23) and by direction, a
+  hand's push forward being stronger than its push outward; a sensor's own lag of heat, its package's time constant;
+- contacts that stay stiff under a person's force on a light part, D209's;
+- the air of each moment for the heat a regulator and a MOSFET take; and given quantities in the world view and the board
+  view, which run without a request;
+- a grip's place along its path within a step: the solver holds a place through the step's substeps, so a grip on a
+  light body far faster than the knob's 6,750° a second lags its path at the step's ends by a share of a step's travel.
+
+## D211 — The circuit's report tells the truth: a freewheel's current is its diode's, a winding cut off goes somewhere, a power-up is held to its supply, a part's output is measured from its own ground, and a part has power by the solve (NEW, 2026-12-01)
+
+**Decision.**
+- **A freewheel's current is its diode's.** Where a winding's way opens and its current goes on through a diode, a
+  MOSFET, a bridge's diodes, or a pin's clamp, that current is theirs at each moment of the run's own: its peak, the
+  winding's current as its way opens, is held to the part's figure of a pulse (a diode's `surge`, a MOSFET's `pulse`, a
+  pin's absolute maximum), and a diode's mean current over each second of the run to its `amps`, its average forward
+  current. The report gives a diode its most current and its `mean`, the most of its mean over a second.
+- **A winding cut off goes on through what conducts.** Its current exits the end that nothing holds through what can
+  carry it from there to a node a source holds: a diode, a bridge's diode, a MOSFET's body diode where the current runs
+  from its source to its drain, its avalanche where it runs from its drain to its source (its drain at its breakdown
+  voltage, `drainVolts`), or a pin's clamp to its chip's supply or ground; the way of the lowest voltage takes it. The
+  energy it gives a MOSFET in avalanche, its breakdown voltage times what it carries, is worked out exactly over each
+  avalanche and held to its `avalanche` (its data sheet's EAS); a MOSFET that gives none is `over rating` the first time,
+  since it is driven past its absolute maximum drain voltage with no rating of avalanche. The energy goes into its heat
+  at the rate of its wave. Where nothing carries the current, the winding is `over rating`: the gap that opened its way
+  arcs.
+- **A power-up is held to its supply.** A supply's lead is a winding of the circuit: `henries`, the inductance of what
+  joins its source to the board, in a row with its `ohms` at each pin above 0 V, carried in a state where a capacitor
+  shares its way, and taken at rest at once where none does, as the parts' own capacitance holds a rail through a lead's
+  nanoseconds. Where the supply gives its `ohms` and not its `henries` it is 1 µH, the least of Linear Technology's
+  Application Note 88 (Figure 1: a lead of 3 to 10 feet and an adapter's filter, 1 to 10 µH), said as assumed. A supply
+  of no `ohms` has no lead unless it gives one: what damps a lead's ringing is the resistance AN88 lumps with it, and a
+  typical lead with none would ring with the board's capacitors without end; one that gives its `henries` and no `ohms`
+  is said to take none of its own or of its lead. A capacitor that a source holds whatever the lead does, as one on a
+  regulator's output, is held. Its current through the lead is no part of what lasts. A supply's peak is held to its own
+  figure of a pulse, `pulse` for `pulseSeconds`, where its board gives one, and is said with its width above its `amps`;
+  without one it is held to none, and `figures` says so. A USB-C sink (a supply with `cc`) is held to the most
+  capacitance a sink may show on VBUS at its connector, 10 µF (C(SNK) of Texas Instruments' TUSB422, SLLSEW6C §6.5,
+  p. 6): the capacitors its VBUS charges with nothing but resistance or inductance between are found before the run
+  where they are more.
+- **A part follows its input at every moment.** Within a state, a light, a diode, and a regulator stay on their piece
+  only while what the capacitors and windings carry keeps them there: the run finds the moment a piece's end is crossed,
+  as it finds a reading's, and carries the state on from there on the other piece, with its own rest and way. At a
+  state's start the pieces are those that what the members hold gives. So a regulator gives nothing while its input is
+  not above its ground, drops its line from its input while its input less what it drops is below its output, and holds
+  its output from then on; its heat is never below 0. A search for a crossing is spared where a bound shows it cannot be
+  reached: the energy a group of capacitors and windings holds above its rest, which falls in a circuit of resistances,
+  bounds every sum of its voltages and currents.
+- **A part's output is measured from its own ground.** An analog sensor's output stage is a regulator of the solve from
+  its `VCC`, which holds its output at what its curve gives over its own `GND`, in proportion to its `VCC` over its
+  `GND` where its curve follows its supply; what the chip measures is its pin over its own `GND`.
+- **A part has power by the solve.** Where the currents of a state are worked out, the levels follow the solve: a
+  regulator drives its output where the solve has it giving, a MOSFET joins its drain to its source where its gate over
+  its source makes it conduct, and a MOSFET's body diode carries a level as a diode does; a chip has power while its
+  supply, its `VCC` over its `GND`, is what it runs from. A diode's curve never goes below 0 V. The finding `no power`
+  names where the way from the supply stops, a MOSFET that does not conduct among them.
+- **A group goes by its modes.** Where its modes can be worked out, a group of capacitors and windings is carried by
+  them, V e^(Λt) V⁻¹, the same closed form at the cost of a product, and a search for a crossing is spared, or ends,
+  where the sum of the sizes of each mode's part shows that the level cannot be reached any more. A supply's lead puts
+  the bulk capacitor on its rail and a motor's winding in one group that rings, which made every search of the
+  trial's waterer take an exponential of the group at each of its times.
+- **A regulator gives from its input less what it drops.** One that gives nothing gives again where its input less
+  what it drops at no current is above its output, which its dropout's line needs for its current not to run back; and
+  within a state, a light's current within a microampere of none is none, for whether it is dark or on its first
+  piece, as a lead holds a diode's at 0 as the power comes on.
+- **An avalanche is counted as the winding carries it**, over the span of each state it passes, once, from the
+  turn-off until the current is 0 or goes another way, as when the MOSFET turns on again first; it is held to the
+  MOSFET's `avalanche` as it ends.
+- **A regulator's own limit of its current is not followed.** At a power-up the capacitors on its output charge
+  through it at once: where its most is above its rated `amps` only at such a moment, a `note` beside it says so, and
+  `notModelled` names the limit.
+- **The smaller two.** A step driver's `microsteps` in the report are those of its last step, and where it never
+  stepped, those its pins set at the end of the run. A supply over its rating where a winding carries most of its current
+  says the winding's current, its time constant, and the period of the wave that drives it, where that is what makes
+  the current: a wave slower than the winding lets its current follow each pulse.
+
+[Running a board](specs/board-running.md) is the specification: "Power over time", "The circuit", "What a part is in
+the solve", "A diode", "Capacitors and windings in one state", "A winding's freewheel", "What is too much", "A pulse",
+"What the report says of the currents", "An analog sensor", "What the chip measures", and the rows of "The laws it
+keeps"; [running a world](specs/world-running.md) for a MOSFET's fields and a stepper's report.
+
+**Why.** The owner's words, 2026-12-01: "一个有真实物理效果、有真实电路效果、能交互的3D世界引擎", and, asking whether this
+was still the general engine: "我们现在在干嘛？我们现在在做这个通用的引擎，还是说钻进了一个牛角尖？". The rest is the
+author's:
+- Seven agents each built a running twin from one sentence and the skill alone. Where they stalled, the report had
+  said a figure the circuit does not have: a flyback diode that carried nothing, a supply's 25 A at its power-up held to
+  nothing, a regulator that gave out more than it took in, a sensor's reading that moved with a servo, a chip without
+  power behind a MOSFET that the currents had conducting. Each is a law the run broke or a figure it said without its
+  time base, and each is fixed at its cause, in the general engine, with a closed form, and not in a trial's board.
+- One model: the levels and the currents decided a part's power apart, and disagreed; where the currents are worked
+  out they are the circuit, and the levels follow them.
+
+**Considered.**
+- A freewheel's peak alone in its diode, as D206 held it: a diode's `amps` is its average forward current, which a
+  peak does not say, so its mean over each second is held to it too.
+- A winding whose way opens ending its current at once, or a fixed clamp for every open way: the current goes on
+  through what conducts there, each part by its own law, and where nothing does, the report says the gap arcs.
+- ½LI² as a MOSFET's avalanche energy: the supply gives energy while the winding's current falls through the
+  breakdown, so the energy is the breakdown voltage times the charge, ½LI²·V/(V − Vs) without resistance.
+- A supply's `ohms` alone at its power-up, as before: its peak was V/R at 0 s with no width to hold it by. A lead with
+  no resistance, for a supply that gives none: it rings without end, so such a supply has no lead.
+- USB's inrush as a charge: the 10 µF a USB-C sink may show on VBUS is a figure of the part, held before the run.
+- A regulator's current limit as a fourth piece of its solve: left for a round of its own (below).
+- The levels' own graph of power beside the solve, made to agree with it: two models disagree again at the next
+  part; the solve is the circuit.
+- A sensor's reading corrected by its ground's voltage after the solve: its output stage is a source of the solve
+  from its own `VCC` over its own `GND`, and the chip reads over its own `GND`, so no correction is needed.
+- For speed, the lead carried only at a power-up, or searches cut to a window: each leaves a crossing unseen; the
+  modes keep every one.
+
+**Found.**
+- An SS34's curve began at −0.035 V, its law's line run back to no current: a rail behind it that nothing else fed
+  had no answer with the switch open, the balancer's "unsettled: what D3 and U4 do kept changing".
+- The plotter's chip had power 57 ms in, where it had at once: as its 12 V came on through its lead, the settling of
+  pieces went back and forth between an L7805 that gives from any input above its ground and the same regulator in
+  dropout, whose current ran back below its 1.4 V, and a diode its lead held at 0 A flipped between dark and its last
+  piece; the settling gave up, and the state went on with the diode as 2.26 kΩ. With the two rules, and the regulator's
+  dropout line sought as an end of its piece, it has power at 16 µs.
+- The waterer's 10 s had not ended after five minutes: its pump's states, some 7,000 a second, each sought the
+  ends of pieces and the lead's turns in a group of three that rings, with an exponential at each time, and the
+  energy bound spared none, since the motor's winding holds most of the energy. With the modes it takes 3.33 s.
+- An avalanche was counted to the winding's zero at each state the run entered while it went on, and in full where
+  the MOSFET turned on again first: the waterer without its flyback diode said 388 µJ an avalanche and 12.1 W at
+  31.6 kHz, a junction of 1110 °C. Counted as taken, 68.8 µJ, 0.787 W, 95.2 °C.
+- The clock's and the keypad's supplies give no `ohms`: with the typical lead their most was 0 A, as the capacitor
+  on the regulator's output, whose current passes the lead but which nothing the lead does moves, was kept free, and
+  the group's matrix had no inverse. Such a capacitor is held, and such a supply has no lead.
+- A regulator follows its pieces at a power-up, so its output's capacitors charge through its dropout at once: the
+  waterer's AP2112K 5.08 A at 7 µs, the plotter's L7805 1.75 A at 11 µs, where each part's current limit holds it
+  lower.
+- The trial boards, before and after: the waterer's supply 25 A at 0 s became 10.9 A at 5 µs, above half of it for
+  7.87 µs; its regulator's −0.0619 W is gone; its flyback diode carried 0 A and carries 0.256 A at each turn-off,
+  33.3 mA on average over its second from 3 s. The plotter's 6.09 A at 0 s became 35.3 A at 11 µs through its SS34,
+  whose surge is 80 A, above half of it for 51 µs; its idle drivers say 16 microsteps, as their pins set, not 1. The
+  pan-tilt's 480 µF and the sorter's 40.4 µF on VBUS are over the 10 µF of a USB-C sink; the waterer's 10 µF is at it.
+  The sorter's sensor read 476, 683, and 513 to 526 counts for its boxes of 30, 60, and 40 mm, 28.6, 59.2, and
+  37.4 mm, moving with its servo; it reads 483, 690, and 533, 30.0, 60.0, and 40.1 mm, as the trial worked them out by
+  hand. The balancer's divider on the rail its diode feeds was `no power` and runs; with its switch open and the
+  divider between the switch and the diode it was `unsettled` and `no power` naming "a switch or a regulator's
+  enable", and is `no power` naming J8, open; pressed at 0.1 s it was `unsettled`, and runs from 0.1 s. The clock and
+  the keypad report as before.
+
+**Measured**, on 2026-12-01 in Node 24 while other worktrees kept the machine busy, each the median of three runs of
+three, alternating with the trials' engine (`.build/rt/speed.mjs`): the trial's conveyor, 3 s with START at 0.5 s,
+0.80 s against 0.73 s; with its three capacitors on a battery of 0.1 Ω, whose lead now rings with them, 0.93 s against
+0.83 s; the printer, 5 s idle, 1.25 s against 1.21 s; and the trial's waterer, 10 s, 3.33 s against 2.92 s, where it
+had not ended after five minutes before the modes. The closed forms against the run, by the run's own figures before
+the report rounds them: a held motor's flyback 1N4001, its peak within 3e-11 A of 6/6.1 (1 − e^(−0.5 ms × 6.1/3 mH)),
+0.62774 A, and its mean over the second within 5e-12 A of 400 times the charge on the diode's pieces by hand,
+78.435 mA; a MOSFET's avalanche from 3.846 A in 1 mH and 0.5 ohm at 30 V, within 2e-10 of the closed form, 8.4443 mJ,
+where ½LI² is 7.3955 mJ; a supply's power-up through 0.2 ohm and 1 µH into 10 µF beside 1 kilohm, its peak within
+0.2 µA and 0.6 ns of the exact law of that circuit, 10.4272 A at 4.1638 µs, and its width above half of it within
+0.2 ns, 6.7278 µs; a regulator's power-up within 65 pV of a fine step of Runge and Kutta until it holds, and within
+11 µV after, as the run finds the moment it holds 0.75 ns late, within its billionth of a second; a light that a
+capacitor feeds dark within 0.1 ms of a fine step; and the GP2Y0A41SK0F at 40 mm 928 of 1024, with and without a load
+of 0.25 A on its supply of 0.15 ohm, and the ADXL335 at 0 g 512, as by hand.
+
+**Tests.** Twenty new: `basehalfBoardCutOff.test.ts`, seven (a flyback diode's peak and mean over its second by hand, a
+diode over its average forward current, a MOSFET's avalanche against an inductive switch's closed form and held to its
+`avalanche`, a body diode, a pin's clamp beyond its absolute maximum, a winding with nothing to carry it, and a supply
+over its rating where a winding follows each pulse of a slow wave); `basehalfBoardPowerBySolve.test.ts`, five (a chip
+whose ground returns through a MOSFET that conducts, a diode-fed rail with a divider, the state with the switch before
+the diode open, a Schottky's curve from 0 V, and `no power` at a MOSFET that does not conduct);
+`basehalfBoardOwnGround.test.ts`, two (a distance sensor that a load on the supply does not move, and one whose curve
+follows its supply); `basehalfBoardPieces.test.ts`, three (a regulator's power-up against a fine step of Runge and
+Kutta, an L7805's behind a diode and a lead, and a light that a capacitor discharges); `basehalfBoardPowerUp.test.ts`,
+three (a series RLC's peak and width, a supply's pulse and its typical lead, and a USB-C sink's capacitance). Changed:
+the message of `no power` (`basehalfBoardPowerOverTime.test.ts`), a supply's figures and fields
+(`basehalfBoardRatings.test.ts`), a stepper that never stepped (`basehalfBoardActuators.test.ts`), and the skill's lines
+(`basehalfAgentSkill.test.ts`). With them the boards' node tests pass, 550 of 550; the worlds', 242; the workbench's,
+1663, and 2635 in Electron; the board steps, 3 of 3; and the smoke suites `worlds` (16 steps) and `boards` (12).
+
+**Not done here:**
+- a regulator's own limit of its current, a fourth piece of its solve: at a power-up its output's capacitors charge
+  through its dropout line at once, and a note says so;
+- a lead's resistance where the supply gives none, which has no lead; a source's own output capacitance, as a
+  charger's; and a lead's peak between two of the run's moments other than at its turns;
+- a MOSFET's repetitive avalanche (EAR), held to its single pulse's `avalanche` and to its junction by its heat; the
+  clamps of a pin of a part other than the microcontroller;
+- a group whose modes repeat, whose vectors are nearly one, is carried by the exponential and sought by its steps,
+  as before.
+
+## D212 — A chip does what its silicon does and says what the run does not run: its EEPROM, its watchdog, the RP2040's USB boot, and USB as a host reads it (NEW, 2026-12-01)
+
+**Decision.**
+- **An EEPROM in every AVR chip that has one**, by its data sheet: the ATmega328P's 1 KB, the ATtiny85's 512 bytes, and the
+  ATmega2560's 4 KB, each at its registers' addresses, with its ready interrupt and its three modes' times (3.4 ms erased
+  and written, 1.8 ms each alone), erased (0xFF) at a new chip and kept through a power-down and every reset.
+- **`eeprom`, a field of the chip's model**, names the Intel HEX file its EEPROM is written from, as the Arduino command line
+  writes `<sketch>.ino.eep`; without it the EEPROM is erased. A request may give it as it gives `firmware`.
+- **The watchdog of every AVR chip**: its interrupt, its reset, and both, its timed sequence, WDRF holding WDE on, and its
+  time-outs counted at its own oscillator's typical frequency at 25 °C and 5 V from its data sheet's curve (114.2, 120.1,
+  and 122.4 kHz), with the spread of those curves said.
+- **Resets by their causes.** A power-on, `RESET`, and the watchdog each start the chip from its reset and keep what the
+  silicon keeps: MCUSR says PORF, EXTRF, or WDRF; working memory is kept but at a power-on; the report's `chip.resets`
+  says each reset by `RESET` or the watchdog with its time.
+- **What is not run is said.** Each chip's description, `basehalfBoardChipBlocks.ts`, lists what the run runs of it and each
+  block it does not, with the registers by which firmware uses that block; the first write that uses one is said beside
+  the chip in `chip.notRun`, with the block and the time.
+- **The RP2040's watchdog resets the chip**, keeping its scratch registers and its reason, so its boot ROM does what it does
+  after `reset_usb_boot()`: its USB boot, which the run's host enumerates.
+- **A run never hangs.** A chip whose time stands still, and a run that takes more than 60 s of the machine's time for each
+  second of its own once it has taken 20 s, stop with `stopped` and their figures.
+- **USB as a host reads it.** The run's host enumerates a device at the least times USB 2.0 lets a host (100 ms, a reset of
+  50 ms, 10 ms, and 2 ms after the address), a request a frame, reads its descriptors, opens its CDC port, reads each HID
+  interface's report descriptor, and polls each interrupt endpoint at the power of two of milliseconds not above its
+  `bInterval`. The report's `usb` gives each device's descriptors and its HID reports decoded: a keyboard's keys, a
+  consumer control's usages, a mouse's moves.
+
+[Running a board, "What a chip does of itself"](specs/board-running.md#what-a-chip-does-of-itself) and
+["USB"](specs/board-running.md#usb) are the specification, with criteria 125 to 131.
+
+**Why.** The owner, on the engine, "一个有真实物理效果、有真实电路效果、能交互的3D世界引擎", and on 2026-12-01,
+"我们现在在干嘛？我们现在在做这个通用的引擎，还是说钻进了一个牛角尖？". The rest of this decision and its reasons are
+the author's:
+- Seven agents, each given one sentence and the skill alone, built running twins. Where they stalled on chips is this
+  round: a clock's EEPROM read 0 where a new chip reads 0xFF, its watchdog was not run, a keypad's firmware that asks for
+  its boot loader hung the run, and its HID reports could be seen only through its own serial port.
+- A firmware a real chip runs must run the same, or the report must say what was not run: an agent cannot see in a run
+  that ended `ok` that a block of the chip did nothing.
+- The list of what is not run is data of each chip, so that a chip described later says its own.
+- `eeprom` is a field and not the `.eep` beside the HEX file, read of itself: the command line writes an `.eep` for every
+  sketch, empty where it has no `EEMEM` data, and its upload, by a boot loader or a programmer, writes only the program
+  memory. A chip a person programs has an erased EEPROM unless its EEPROM is written as a step of its own; a file that
+  names the EEPROM's contents says that step, and a board without it is a new chip.
+- The watchdog's time-outs are counted at its oscillator's typical frequency from the data sheet's curve at 25 °C and 5 V,
+  and not at the 128 kHz of the table of prescale selects, whose "typical time-out at VCC = 5.0V" is 128 kHz's: the curves
+  of all three chips' typical devices lie 4 to 11% below it, so a real `WDTO_2S` is some 2.2 to 2.3 s. Its spread is said,
+  and the data sheets give no limit of one chip's own.
+- A reset that is no power-on keeps working memory, as the silicon does; a power-on still starts with memory 0 (D187),
+  so a run is the same however it is cut.
+- The RP2040's boot ROM is run after `reset_usb_boot()`, not stopped there: its watchdog reset was the one thing missing,
+  and with it the ROM enumerates as its drive on the run's host as on the desk. The run's host goes no further than a
+  computer's enumeration: it mounts no drive.
+- The bound of a run too slow for the machine is 60 s of the machine's time for each second of the board's, once the run
+  has taken 20 s: a board asks a third of real time at the slowest the engine's chips run, and 60 times slower than real
+  time is a spin. It is the one result of a run the machine decides, so only the command reads the machine's clock; a
+  chip whose time stands still is found by a count that every machine gives alike, 100,000 alarms at one moment.
+- The host's times are USB 2.0's least, which a computer's own port takes: 100 ms for an attach to settle, a root port's
+  reset of 50 ms, 10 ms to recover, 2 ms after the address, and a request a frame, typical of a host's software; its polls
+  are at powers of two of milliseconds, as an xHCI controller must schedule them.
+
+**Found.**
+- Only the ATmega2560 built an EEPROM: on the ATmega328P and the ATtiny85, EEDR read 0, and a write left EEPE set for good,
+  which avr-libc's next access of the EEPROM waits on. avr8js's EEPROM times a byte erased and written as its erase and its
+  write added, so no two figures give the data sheets' 3.4 ms with 1.8 ms each alone; it takes an address beyond the
+  EEPROM, and lets EEMPE and EEPE be set by one write.
+- avr8js's watchdog was wired to no chip. It counts 128 kHz, keeps WDE from being set without the timed sequence, and
+  resets the chip by clearing its processor's list of clock events, which stops every timer.
+- The keypad's run hung in the RP2040's watchdog: `reset_usb_boot()` lets the watchdog run out, and rp2040js's watchdog,
+  which reset nothing, set its alarm again for the moment it ran out, so the clock took that alarm for good at 19.1187 ms of
+  the chip's time and the run never went on.
+- The data sheets' curves of the watchdog's oscillator: the ATmega328P's 114.2 kHz at 25 °C and 5 V (A Fig. 31-367,
+  p. 520), 107.4 to 119.0 kHz over 2.1 to 5.5 V and −40 to 105 °C; the ATtiny85's 120.1 kHz (T Fig. 22-38, p. 192), its
+  figure against temperature giving 115.2 kHz at 25 °C and 5.5 V for its device; the ATmega2560's 122.4 kHz (M Fig. 32-35,
+  p. 392). The ATmega2560's §12.5.1 puts MCUSR at 0x35 (0x55), MCUCR's address; its §28.6.2 and avr-libc put it at
+  0x34 (0x54).
+- The Arduino core for the RP2040 selects 1.15 V of the core regulator for 200 MHz, which the run says beside the chip,
+  as it does not run it. A plain Arduino sketch on an AVR chip uses no block that is not run.
+- rp2040js's USB controller completed a transfer to the host at once, as no host polls, so the keypad's firmware saw every
+  report taken in the millisecond it sent it, and gave a double buffer's buffer 1 before its buffer 0. Its host of a CDC
+  port read no device descriptor and set the configuration without the line's coding.
+- A device that attaches and lets go within 100 ms, as the Arduino core's USB does at its start and as a firmware that
+  reboots at once does, is no device a host meets: the run's host says only those that held.
+- The UF2 file pads its last block with zeros, and the binary image the command line writes beside it ends where the image
+  does.
+
+**Measured**, on 2026-12-01 in Node 24 on one machine while other worktrees' agents kept it busy:
+- the ATmega328P's byte in 3400 µs by `micros()`; `WDTO_2S` at 2.295916 s and 4.591831 s; the ATmega2560's at 2.142143 s;
+  the ATtiny85's at 2.183719 s; the interrupt mode at 27.88 Hz, toggled at each interrupt;
+- the RP2040's keyboard configured 182 ms after it attached, each report at a poll of 8 ms; the boot ROM's drive
+  configured 191.3 ms into the run after a reset at 19.1 ms;
+- the trials: the clock's watchdog probe resets at 5.388247 s, where it ran on with `ok: true`; its trim reads 0xFFFF,
+  `clock trim -1 -> 200`, where it read 0 and printed `clock trim 0 -> 0`; the keypad held at its start runs 1 s in 0.4 s
+  of the machine's, where 0.05 s had not ended in 30 s; its keys are in `usb.hid` decoded, where the report had no USB.
+
+**Tests.** `basehalfBoardChipItself.test.ts` and `basehalfBoardUsb.test.ts` (unit); `basehalfBoardChipsRunning.test.ts` and
+`basehalfBoardUsbRunning.test.ts` (the command with the engine), with `basehalfBoardChipsFirmware.ts`: one AVR sketch for
+the ATmega328P and the ATmega2560, the ATtiny85's C program, and the RP2040's keyboard, with their sources and the versions
+they were built with; and the RP2040's clock where its time stands still in the board steps. Rewritten where D212 changed
+what they expect: the RP2040's first run of D208, whose chip now says the core regulator's voltage, and the skill's test,
+which holds its new words.
+
+**Not done here:**
+- sleep, and the other blocks the AVR chips' descriptions list as not run: each said, none run;
+- the watchdog's oscillator and the EEPROM's times at the chip's own supply and the board's air;
+- USB: a drive mounted and a UF2 file written to the boot ROM's drive, a HID output report, a second configuration, a hub,
+  and the times of a particular host;
+- a world's physics too slow for the machine, which only its boards' runs are held against;
+- the RP2040's second core, its sleep and dormant states, and its other blocks not run, each said.

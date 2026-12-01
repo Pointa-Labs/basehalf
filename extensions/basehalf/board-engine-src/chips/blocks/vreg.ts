@@ -21,9 +21,14 @@ const VREG_RESET = 0xb1;
 /** BOD: VSEL (bits 7:4, 0x9 for 0.86 V at reset) and EN (bit 0, 1 at reset). */
 const BOD_WRITABLE = 0xf1;
 const BOD_RESET = 0x91;
-/** CHIP_RESET: PSM_RESTART_FLAG (bit 24, written by the debugger), and HAD_POR (bit 8), which a power-on sets. */
+/**
+ * CHIP_RESET (R Table 192): PSM_RESTART_FLAG (bit 24, written by the debugger), HAD_RUN (bit 16), which a reset by the RUN
+ * pin sets, and HAD_POR (bit 8), which a power-on sets. A reset by the watchdog is no reset of the chip's level, and
+ * leaves the register as it was (D212).
+ */
 const PSM_RESTART_FLAG = 1 << 24;
-const HAD_POR = 1 << 8;
+export const HAD_RUN = 1 << 16;
+export const HAD_POR = 1 << 8;
 
 /** The output voltage of each VSEL, from 0.80 V at 0 to 5 up to 1.30 V at 15, in steps of 50 mV (R Table 190). */
 export function regulatorVolts(vsel: number) {
@@ -33,7 +38,8 @@ export function regulatorVolts(vsel: number) {
 export class RPVREG extends BasePeripheral implements Peripheral {
   private vreg = VREG_RESET;
   private bod = BOD_RESET;
-  private chipReset = HAD_POR;
+  /** What the last reset of the chip's level was: a power-on unless the chip's runner says another (D212). */
+  chipReset = HAD_POR;
 
   constructor(rp2040: RP2040, name: string) {
     super(rp2040, name);

@@ -17,14 +17,33 @@
  * (basehalfBoardCapacitors.ts). Nothing here knows a board.
  */
 
+/**
+ * A part a winding's current passes on its way (D211): a diode, a bridge's
+ * diode at an output, a MOSFET's body diode or its avalanche, or a chip's
+ * pin's clamp. `element` is the place of the state's element whose current it
+ * adds to, a diode's or a body diode's; `volts` an avalanche's breakdown
+ * voltage, by which the energy it takes is its charge times it.
+ */
+export interface IBaseHalfBoardFreewheelCarrier {
+	readonly part: string;
+	readonly pin?: string;
+	readonly kind: 'diode' | 'bridge' | 'body' | 'avalanche' | 'clamp';
+	readonly element?: number;
+	readonly volts?: number;
+}
+
 /** A way a winding's current goes on through: the voltage it holds against the current, beside its diodes, and the diodes' curves. */
 export interface IBaseHalfBoardFreewheelWay {
-	/** What it holds beside its diodes, in volts: a bridge's `VM`, or 0 round a diode across the winding. */
+	/** What it holds beside its diodes, in volts: what the circuit at rest holds between the two nodes the way closes at, as a bridge's `VM`, or 0 round a diode across the winding. */
 	readonly volts: number;
-	/** The curves of the diodes in a row on it, each as points of a voltage and a current, the first at no current. */
+	/** The curves of the diodes in a row on it, each as points of a voltage and a current, the first at no current; an avalanche's is a voltage at every current. */
 	readonly curves: readonly (readonly (readonly [number, number])[])[];
 	/** The supply whose own rail it gives the current back into, where it ends in a bridge's `VM`. */
 	readonly returns?: string;
+	/** The supply that gives the current, where the way closes through its rail, as an avalanche's to the ground and back through the supply (D211). */
+	readonly draws?: string;
+	/** The parts the current passes, whose current it is (D211). */
+	readonly carriers?: readonly IBaseHalfBoardFreewheelCarrier[];
 }
 
 /**
