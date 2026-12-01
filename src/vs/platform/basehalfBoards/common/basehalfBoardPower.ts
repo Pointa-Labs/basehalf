@@ -26,6 +26,17 @@ import { IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuit
 export const BASEHALF_BOARD_CHIP_RUN_VOLTS = 1.8;
 
 /**
+ * The shares of a microcontroller's supply at which its `RESET` holds it in
+ * reset and lets it go, where the currents are worked out (D204): a chip's
+ * threshold of `RESET` is somewhere from 0.2 to 0.9 of its supply, the
+ * ATmega328P's VRST in its System and Reset Characteristics, so every chip
+ * is held once `RESET` falls to 0.2 of its supply and let go once it rises to
+ * 0.9, and between the two it does what it did. The ATtiny85 and the
+ * ATmega2560 take the ATmega328P's, which was not read again in this round.
+ */
+export const BASEHALF_BOARD_RESET_SHARES = { hold: 0.2, release: 0.9 } as const;
+
+/**
  * Whether a part's supply pin reaches its level: `VCC` a high, `GND` a low.
  * A net that two drivers fight over, as a ground that a pin drives high,
  * still has its supply's level: the fight is a `conflict`, and no loss of

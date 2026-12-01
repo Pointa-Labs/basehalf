@@ -10,7 +10,7 @@ import { BASEHALF_BOARD_CHIP_PINS, BaseHalfBoardChipKind, BaseHalfBoardLevel, Ba
 import { BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
-import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches, baseHalfBoardWherePowerStops } from './basehalfBoardPower.js';
+import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BASEHALF_BOARD_RESET_SHARES, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches, baseHalfBoardWherePowerStops } from './basehalfBoardPower.js';
 import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
 import { baseHalfBoardFiguresSaid, IBaseHalfBoardRunFigures } from './basehalfBoardFiguresSaid.js';
 import { BaseHalfBoardSerialHost, IBaseHalfBoardLinesSend, IBaseHalfBoardRunStream, IBaseHalfBoardStreamNow } from './basehalfBoardSerialHost.js';
@@ -99,6 +99,13 @@ export interface IBaseHalfBoardChip {
 	reading?(): readonly string[];
 	/** Stops a `run` that goes on, at once: the chip lost its power (D187). */
 	stop?(): void;
+	/**
+	 * Ends a `run` that goes on at this cycle, or at its own end where that
+	 * comes first: a moment of the run's own comes first, as a capacitor that
+	 * carries a pin's net past what changes its reading (D204). Each call
+	 * takes the place of the one before; Infinity ends it at its own end.
+	 */
+	stopAt?(cycle: number): void;
 }
 
 /**
@@ -174,6 +181,8 @@ const ROUNDS = 100;
 const LINE_MOST = 4096;
 /** How many states of the levels of a circuit a run keeps; one beyond them is worked out each time it is reached (D192). */
 const LEVELS_KEPT = 10_000;
+/** How far ahead of a moment the run seeks a capacitor's crossing, in seconds: beyond the longest run (D204). */
+const CROSSING_HORIZON = 1000;
 
 export interface IBaseHalfBoardRunFinding {
 	readonly kind: BaseHalfBoardRunFindingKind;
@@ -263,7 +272,7 @@ export interface IBaseHalfBoardRunReport {
 	/** How long the board ran, in seconds of its own time: 0 for a board whose microcontroller nothing could give power (D187). */
 	readonly ran: number;
 	/** The microcontroller, for a board that has one. */
-	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly powered?: readonly (readonly [number, number])[] };
+	readonly chip?: { readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly powered?: readonly (readonly [number, number])[]; readonly reset?: readonly (readonly [number, number])[] };
 	/** The logic parts by their names, for a board that has some. */
 	readonly logic?: Readonly<Record<string, IBaseHalfBoardRunLogic>>;
 	/** What was watched, by its name as the request gave it. */
@@ -524,7 +533,7 @@ export interface IBaseHalfBoardRunner {
 
 export const BASEHALF_BOARD_RUN_NOT_MODELLED = 'Voltages and currents, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 /** What a run whose currents are worked out does not model: what a solve at rest leaves out. */
-export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes in time within a state (a capacitor that charges, the rush of current when the power comes on), signals that alternate, the figures of parts away from 25 \u00b0C, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
+export const BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST = 'What changes within a state beside a capacitor\'s charge and a winding\'s current (a light, a diode, or a regulator that a capacitor carries onto another piece of its curve keeps the piece it has at rest), signals that alternate, the figures of parts away from 25 \u00b0C, the timing of parts other than the microcontroller, and whether the copper joins the nets.';
 /** What a run of a board with bodies does not model of their heat, after what it says of the rest (docs/specs/world-running.md, "In a board's report: heat"). */
 export const BASEHALF_BOARD_RUN_NOT_MODELLED_HEAT = 'A body has one temperature through all of it, which its thermistors read at once, and it gives its heat to the air alone.';
 /** The time between two samples of a body's temperature in a report, in seconds, unless a request gives another. */
@@ -1014,6 +1023,20 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	let chipOn = false;
 	let chipBase = 0;
 	const chipPower = new BaseHalfBoardPowerSpans();
+	/**
+	 * The capacitors of the board (D204): the pins of the chip that read a net
+	 * whose voltage they carry, each with what it reads now, by its Schmitt
+	 * trigger; the nets the report follows by their voltages, with their
+	 * levels now; the spans in which the chip's RESET held it, and whether it
+	 * holds it now; and the next moment at which a capacitor carries one of
+	 * them past what changes it, and the time the chip is run to.
+	 */
+	const readAs = new Map<string, boolean>();
+	const netAs = new Map<string, boolean>();
+	const chipReset = new BaseHalfBoardPowerSpans();
+	let resetHeld = true;
+	let crossingAt = Infinity;
+	let chipTarget = 0;
 	/** The time the board was last advanced to, the moment that is being worked out, and whether the run has ended in its report. */
 	let time = 0;
 	let moment = 0;
@@ -1057,13 +1080,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	 * high from 0.6 of the way, low up to 0.3, and not known between.
 	 */
 	const levelOf = (node: string): BaseHalfBoardLevel => {
+		// A net the capacitors carry is high and low by its voltage, as the run follows it (D204).
+		const carried = netAs.get(node);
+		if (carried !== undefined) {
+			return carried ? 'high' : 'low';
+		}
 		const level = state.level(node);
 		if (level !== 'unknown' || state.conflicted(node) || !currents?.worked) {
 			return level;
 		}
-		const volts = currents.volts(node);
+		const volts = currents.volts(node, now());
 		const holders = state.holding?.(node);
-		const of = (nodes: readonly string[]) => nodes.map(each => currents.volts(each)).filter((value): value is number => value !== undefined);
+		const of = (nodes: readonly string[]) => nodes.map(each => currents.volts(each, now())).filter((value): value is number => value !== undefined);
 		const highs = holders ? of(holders.high) : [], lows = holders ? of(holders.low) : [];
 		if (volts === undefined || highs.length === 0 || lows.length === 0) {
 			return level;
@@ -1232,8 +1260,27 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			conductingGiven = conducting;
 		}
 		litNow = currents?.lit() ?? state.lit;
+		// A net whose voltage the capacitors carry is high and low by its voltage, as the chip's inputs read it: high from 0.6 of the
+		// chip's supply, low up to 0.3, and between the two what it was, as a Schmitt trigger reads (D204).
+		const supplyNow = currents?.charges && chipPart ? currents.chipSupply(at) : undefined;
+		const thresholds = supplyNow !== undefined && supplyNow > 0 ? baseHalfBoardInputLevels(BASEHALF_BOARD_CHIP_FIGURES[chipPart!.model.chip], supplyNow) : undefined;
+		const groundNow = thresholds ? currents!.volts(nodeOfChipPin('GND'), at) ?? 0 : 0;
+		const byVoltage = (node: string, last: boolean | undefined): boolean | undefined => {
+			const volts = thresholds && !state.conflicted(node) && currents!.moved(node) ? currents!.volts(node, at) : undefined;
+			if (volts === undefined) {
+				return undefined;
+			}
+			const share = (volts - groundNow) / supplyNow!;
+			return share >= thresholds!.high - 1e-9 ? true : share <= thresholds!.low + 1e-9 ? false : last ?? false;
+		};
 		for (const net of circuit.nets) {
-			follow(net, state.level(net) === 'high', at);
+			const by = byVoltage(net, netAs.get(net));
+			if (by === undefined) {
+				netAs.delete(net);
+			} else {
+				netAs.set(net, by);
+			}
+			follow(net, by ?? state.level(net) === 'high', at);
 		}
 		floating = new Set();
 		between = new Map();
@@ -1246,8 +1293,22 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					floating.add(pin);
 				}
 				let high = level === 'high';
-				// A net that two drivers fight over is found as their conflict, and not again here.
-				if (level === 'unknown' && !state.conflicted(node)) {
+				const by = byVoltage(node, readAs.get(pin));
+				if (by === undefined) {
+					readAs.delete(pin);
+				} else {
+					// A net the capacitors carry (D204). Between the two levels at rest, its level is not known, as a divider's is (D187);
+					// passing between them on its way, it is what it was.
+					high = by;
+					readAs.set(pin, by);
+					const rest = currents!.restVolts(node);
+					const share = rest === undefined ? undefined : (rest - groundNow) / supplyNow!;
+					if (!by && share !== undefined && share > thresholds!.low + 1e-9 && share < thresholds!.high - 1e-9) {
+						between.set(pin, { volts: currents!.volts(node, at)!, supply: supplyNow! });
+					}
+				}
+				if (by === undefined && level === 'unknown' && !state.conflicted(node)) {
+					// A net that two drivers fight over is found as their conflict, and not again here.
 					// Where the currents are worked out the net has a voltage, and the pin reads it against its thresholds.
 					const volts = currents?.volts(node), supply = currents?.chipSupply();
 					if (volts !== undefined && supply !== undefined && supply > 0) {
@@ -1262,8 +1323,11 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					}
 				}
 				chip!.setInput(pin, high);
-			} else if (chipPart!.nodes.has(pin)) {
-				traceOf(node).set(level === 'high', at);
+			} else {
+				readAs.delete(pin);
+				if (chipPart!.nodes.has(pin)) {
+					traceOf(node).set(level === 'high', at);
+				}
 			}
 		}
 		// The chip's own hardware that reads a pin at every moment, as its serial receiver while it is on, reads it as a port
@@ -1350,9 +1414,61 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					break;
 				}
 			}
+			// The next moment a capacitor carries a net the run reads past what changes it: a chip that runs past it stops there (D204).
+			crossingAt = nextCrossing(now());
+			if (inChip && chip?.stopAt) {
+				chip.stopAt(crossingAt < chipTarget ? Math.ceil(crossingAt * clock - 1e-6) - chipBase : Infinity);
+			}
 		} finally {
 			busy--;
 		}
+	};
+
+	/**
+	 * The first moment after `at` at which a capacitor carries what the run
+	 * reads past the level that changes it (D204): the net of a pin that reads
+	 * by its voltage, a net the report follows by its voltage, the chip's
+	 * RESET, and its supply; Infinity where none.
+	 */
+	const nextCrossing = (at: number): number => {
+		if (!currents?.charges || !chipPart) {
+			return Infinity;
+		}
+		const vcc = nodeOfChipPin('VCC'), gnd = nodeOfChipPin('GND');
+		let soonest = Infinity;
+		const reach = (of: readonly (readonly [string, number])[], level: number) => {
+			const when = currents.crossing(of, level, at, at + CROSSING_HORIZON);
+			if (when !== undefined && when > at && when < soonest) {
+				soonest = when;
+			}
+		};
+		// Where a net is at a share of the chip's supply: its voltage less the share of VCC's and the rest of GND's is 0.
+		const seen = new Set<string>();
+		const atShare = (node: string, share: number) => {
+			const key = `${node}|${share}`;
+			if (!seen.has(key)) {
+				seen.add(key);
+				reach([[node, 1], [vcc, -share], [gnd, share - 1]], 0);
+			}
+		};
+		const supply = currents.chipSupply(at);
+		const shares = supply !== undefined && supply > 0 ? baseHalfBoardInputLevels(BASEHALF_BOARD_CHIP_FIGURES[chipPart.model.chip], supply) : undefined;
+		if (shares) {
+			for (const [pin, high] of readAs) {
+				atShare(nodeOfChipPin(pin), high ? shares.low : shares.high);
+			}
+			for (const [net, high] of netAs) {
+				atShare(net, high ? shares.low : shares.high);
+			}
+		}
+		const reset = chipPart.nodes.get('RESET');
+		if (reset !== undefined && chipPower.on && currents.moved(reset)) {
+			atShare(reset, resetHeld ? BASEHALF_BOARD_RESET_SHARES.release : BASEHALF_BOARD_RESET_SHARES.hold);
+		}
+		if (currents.moved(vcc) || currents.moved(gnd)) {
+			reach([[vcc, 1], [gnd, -1]], BASEHALF_BOARD_CHIP_RUN_VOLTS);
+		}
+		return soonest;
 	};
 
 	/** The output of logic that is not known on the net of a pin, if there is one. */
@@ -1473,12 +1589,12 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				let refNote: string | undefined;
 				let against: number | undefined;
 				if (typeof reference === 'object') {
-					const pin = chipPart.nodes.has(reference.pin) ? currents?.volts(nodeOfChipPin(reference.pin)) : undefined;
-					const ground = currents?.volts(nodeOfChipPin('GND')) ?? 0;
+					const pin = chipPart.nodes.has(reference.pin) ? currents?.volts(nodeOfChipPin(reference.pin), now()) : undefined;
+					const ground = currents?.volts(nodeOfChipPin('GND'), now()) ?? 0;
 					against = pin !== undefined && pin - ground > 0 ? pin - ground : undefined;
 					refNote = against === undefined ? `The firmware measures against ${chipPin(reference.pin)}, the reference from outside the chip, which ${!chipPart.nodes.has(reference.pin) ? 'the part does not name in "pins"' : !currents ? 'has no voltage, since the currents of the board are not worked out' : 'no source reaches'}, so ${chipPart.name}'s readings are 0: give the pin its voltage on the board, or choose the chip's supply or its own reference in the firmware.` : undefined;
 				} else {
-					against = reference ?? currents?.chipSupply() ?? supplyVolts;
+					against = reference ?? currents?.chipSupply(now()) ?? supplyVolts;
 				}
 				// A voltage that is a whole count of steps is that count, whatever its last binary digits say.
 				const reading = (volts: number) => against === undefined ? 0 : Math.min(steps - 1, Math.max(0, Math.floor(volts / against * steps + 1e-9)));
@@ -1490,7 +1606,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				const of = analog.get(at) ?? { given: undefined, read: undefined, against: undefined, times: 0, reads: undefined, note: undefined };
 				analog.set(at, of);
 				// A voltage the request gives takes the place of the circuit's.
-				of.read = of.given === undefined ? currents?.volts(nodeOfChipPin(what)) : undefined;
+				// At the chip's moment, with what its capacitors carry then (D204).
+				of.read = of.given === undefined ? currents?.volts(nodeOfChipPin(what), now()) : undefined;
 				const volts = of.given ?? of.read;
 				of.against = against;
 				of.times++;
@@ -1536,32 +1653,61 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	/** The chip before the one that runs now, whose EEPROM the next keeps. */
 	let lastChip: IBaseHalfBoardChip | undefined;
 	/** A power-up: a chip from its reset, as at the start of a run, whose working memory is 0. */
-	const powerUp = (at: number) => {
+	const powerUp = (at: number, powered = true) => {
 		chipBase = Math.round(at * clock);
 		chip = makeChip(chipPart!.model.chip, clock, firmware ?? new Uint8Array(0), events!, lastChip);
 		lastChip = chip;
 		chipOn = true;
 		pinsStale = true;
-		chipPower.up(at);
+		if (powered) {
+			chipPower.up(at);
+		}
 		if (quietOf) {
 			quietPins = quietOf(chip.pins);
 			quietOf = undefined;
 		}
 	};
 	/** A power-down: the chip stops where it is, its pins let go, and what was arriving at its serial input is lost. */
-	const powerDown = (at: number) => {
+	const powerDown = (at: number, powered = true) => {
 		chipOn = false;
 		chip?.stop?.();
 		chip = undefined;
 		moment = at;
 		downAt = at;
-		chipPower.down(at);
+		readAs.clear();
+		if (powered) {
+			chipPower.down(at);
+		}
 		arriving.forEach(port => port.length = 0);
 		linesSoFar.fill('');
 		i2c.stop();
 		floating = new Set();
 		between = new Map();
 	};
+	/**
+	 * Whether the chip's RESET holds it in reset now (D204): a RESET in no net,
+	 * or on a net that no source reaches, is held high by the chip's own
+	 * pull-up, and lets it run. Where the currents give its net a voltage, the
+	 * chip is held once RESET falls to 0.2 of its supply and let go once it
+	 * rises to 0.9, and between the two it does what it did; a chip whose power
+	 * comes is held until RESET rises to 0.9. Otherwise a low level holds it.
+	 */
+	const resetHolds = (at: number, supply: number | undefined): boolean => {
+		const node = chipPart!.nodes.get('RESET');
+		if (node === undefined) {
+			resetHeld = false;
+			return false;
+		}
+		const volts = currents?.worked && supply !== undefined && supply > 0 ? currents.volts(node, at) : undefined;
+		if (volts !== undefined) {
+			const share = (volts - (currents!.volts(nodeOfChipPin('GND'), at) ?? 0)) / supply!;
+			resetHeld = share >= BASEHALF_BOARD_RESET_SHARES.release - 1e-9 ? false : share <= BASEHALF_BOARD_RESET_SHARES.hold + 1e-9 ? true : resetHeld;
+		} else {
+			resetHeld = state.level(node) === 'low';
+		}
+		return resetHeld;
+	};
+
 	/**
 	 * Whether each part that needs power has it, by the circuit as it is now
 	 * (docs/specs/board-running.md, "Power over time", D187): one whose power
@@ -1575,9 +1721,12 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		if (chipPart && !neverPowered) {
 			// A supply pin that a weak high and a weak low both reach has power by its voltage, where the currents give one.
 			const pins = (['VCC', 'GND'] as const).filter(pin => !baseHalfBoardReaches(state, chipPart, pin, currents?.worked === true));
-			const supply = pins.length === 0 ? currents?.chipSupply() : undefined;
-			const wants = pins.length === 0 && (supply === undefined || supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9);
-			if (!wants) {
+			const supply = pins.length === 0 ? currents?.chipSupply(at) : undefined;
+			const supplied = pins.length === 0 && (supply === undefined || supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9);
+			// Its RESET holds it while it is low, its own as much as its power's (D204).
+			const holds = supplied && resetHolds(at, supply);
+			const wants = supplied && !holds;
+			if (!supplied) {
 				if (pins.length > 0) {
 					lacked = pins.map(pin => `${chipPart.name}.${pin}`);
 				} else {
@@ -1588,11 +1737,27 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 			}
 			if (chipOn && !wants) {
-				powerDown(at);
+				powerDown(at, !supplied);
 				changed = true;
 			} else if (!chipOn && wants && downAt !== at) {
-				powerUp(at);
+				powerUp(at, !chipPower.on);
 				changed = true;
+			}
+			// Power that comes or goes while RESET holds the chip; and the spans RESET held it.
+			if (!chipOn && supplied && holds && !chipPower.on) {
+				chipPower.up(at);
+			} else if (!chipOn && !supplied && chipPower.on) {
+				chipPower.down(at);
+			}
+			if (holds !== chipReset.on) {
+				if (holds) {
+					chipReset.up(at);
+				} else {
+					chipReset.down(at);
+				}
+			}
+			if (!supplied) {
+				resetHeld = true;
 			}
 		}
 		for (const each of logics) {
@@ -1675,15 +1840,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	}
 
 	/** Runs the chip up to a time, while it has power; a chip that loses its power on the way stops there. */
-	const runChip = (to: number) => {
+	const runChip = (to: number): boolean => {
 		if (chip && chipOn) {
 			inChip = true;
+			chipTarget = to;
 			try {
 				chip.run(Math.round(to * clock) - chipBase);
 			} finally {
 				inChip = false;
 			}
 		}
+		// Whether a capacitor's moment, found while the chip ran, came first, where the chip stopped (D204).
+		return crossingAt < to;
 	};
 	/** An edge of a clock, at the moment that is being worked out. */
 	const tick = (each: IRunningClock) => {
@@ -1845,6 +2013,13 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			return said;
 		};
 		/** The spans a part had power, for the report: none where it had it for the whole run, or where the board did not run. */
+		// The spans in which the chip's RESET held it while it had power, where it did (D204).
+		const heldInReset = () => {
+			if (!chipReset.ever) {
+				return {};
+			}
+			return { reset: chipReset.report(ran, BASEHALF_BOARD_RUN_LIST_MOST, seconds) ?? [[0, seconds(ran)] as const] };
+		};
 		const poweredOf = (spans: BaseHalfBoardPowerSpans, never: boolean) => {
 			const said = never ? undefined : spans.report(ran, BASEHALF_BOARD_RUN_LIST_MOST, seconds);
 			return said ? { powered: said } : {};
@@ -1934,7 +2109,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			ok: findings.length === 0,
 			ran,
 			// The spans in which the chip and each logic part had power, where they did not have it for the whole run (D187).
-			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock, ...poweredOf(chipPower, neverPowered) } } : {},
+			...chipPart ? { chip: { part: chipPart.name, is: chipPart.model.chip, clock, ...poweredOf(chipPower, neverPowered), ...heldInReset() } } : {},
 			...logics.some(each => !each.never) ? { logic: Object.fromEntries(logics.filter(each => !each.never).map(each => [each.part.name, { gates: each.logic.gates, registers: each.logic.registers, edges: each.logic.edges, ...poweredOf(each.power, false) }])) } : {},
 			serial: [...serial].map(([pin, line]) => ({ pin, baud: line.baud, text: line.text.length > serialMost ? line.text.slice(-serialMost) : line.text, ...line.sent > serialMost ? { sent: line.sent } : {} })),
 			...sent.length > 0 ? { serialIn: sent.map(each => ({ pin: chipPin(each.pin), at: each.at, text: each.text, taken: each.taken })) } : {},
@@ -2006,14 +2181,6 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 				// A reset is let go at its time, before a clock's edge at the same time.
 				const reset = resets.find(each => each.power.on && !each.released && each.until <= at && each.until <= to);
-				if (reset) {
-					runChip(reset.until);
-					moment = reset.until;
-					reset.released = true;
-					others.get(reset.part.name)!.set('OUT', 'high');
-					solve();
-					continue;
-				}
 				// What a world set for a time to come is applied at its time; then the end of a step of following what follows
 				// time (docs/specs/world-running.md, "The run"); both before a clock's edge at the same time.
 				const sensed = scheduled[0];
@@ -2026,8 +2193,32 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					}
 				}
 				const stepsEnd = actuators.follows ? step / STEPS_A_SECOND : Infinity;
+				// A capacitor that carries a net the run reads past what changes it, before anything else at the same time (D204).
+				if (crossingAt <= Math.min(at, to, reset?.until ?? Infinity, waitEnds, sensed?.at ?? Infinity, stepsEnd)) {
+					const when = crossingAt;
+					if (runChip(when)) {
+						continue;
+					}
+					moment = when;
+					crossingAt = Infinity;
+					solve();
+					continue;
+				}
+				// Each run of the chip up to a moment stops sooner where a capacitor's moment comes first, which is taken first (D204).
+				if (reset) {
+					if (runChip(reset.until)) {
+						continue;
+					}
+					moment = reset.until;
+					reset.released = true;
+					others.get(reset.part.name)!.set('OUT', 'high');
+					solve();
+					continue;
+				}
 				if (waitEnds <= to && waitEnds <= at && waitEnds <= (sensed?.at ?? Infinity) && waitEnds <= stepsEnd) {
-					runChip(waitEnds);
+					if (runChip(waitEnds)) {
+						continue;
+					}
 					moment = waitEnds;
 					for (const host of hosts) {
 						if (host?.deadline === waitEnds) {
@@ -2037,8 +2228,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					continue;
 				}
 				if (sensed && sensed.at <= at && sensed.at <= to) {
+					if (runChip(sensed.at)) {
+						continue;
+					}
 					scheduled.shift();
-					runChip(sensed.at);
 					moment = sensed.at;
 					if (sensed.apply()) {
 						solve();
@@ -2047,8 +2240,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 				const stepEnds = actuators.follows ? step / STEPS_A_SECOND : Infinity;
 				if (stepEnds <= at && stepEnds <= to) {
+					if (runChip(stepEnds)) {
+						continue;
+					}
 					step++;
-					runChip(stepEnds);
 					moment = stepEnds;
 					solve();
 					if (heat && (step - 1) % everySteps === 0) {
@@ -2057,13 +2252,17 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					continue;
 				}
 				if (!next || at > to) {
+					if (runChip(to)) {
+						continue;
+					}
 					break;
 				}
-				runChip(at);
+				if (runChip(at)) {
+					continue;
+				}
 				moment = at;
 				tick(next);
 			}
-			runChip(to);
 			moment = to;
 			time = to;
 		},
@@ -2120,7 +2319,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		},
 		volts: net => {
 			current();
-			return currents?.volts(net);
+			return currents?.volts(net, time);
 		},
 		highFor: net => {
 			current();

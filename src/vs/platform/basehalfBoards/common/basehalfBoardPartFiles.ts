@@ -23,7 +23,7 @@ export const BASEHALF_BOARD_PART_FILE_SUFFIX = '.part.json';
 export const BASEHALF_BOARD_PART_FILE_VERSION = 1;
 
 /** The models a part file may hold: those whose figures are a data sheet's, and none that is a chip the engine executes. */
-export const BASEHALF_BOARD_PART_FILE_KINDS: readonly string[] = ['regulator', 'diode', 'led', 'mosfet', 'bridge', 'stepper', 'servo', 'motor', 'sensor', 'potentiometer', 'thermistor'];
+export const BASEHALF_BOARD_PART_FILE_KINDS: readonly string[] = ['regulator', 'diode', 'led', 'mosfet', 'bridge', 'stepper', 'servo', 'motor', 'sensor', 'potentiometer', 'thermistor', 'capacitor'];
 
 /** Whether a name is that of a part file. */
 export function isBaseHalfBoardPartFileName(name: string): boolean {

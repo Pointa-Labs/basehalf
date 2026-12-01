@@ -29,8 +29,10 @@ export function playedChip(pins: readonly string[], every: number, play: (cycle:
 		const inputs = new Map<string, boolean>();
 		let cycles = 0;
 		let next = 0;
-		// A chip that lost its power stops where it is (D187).
+		// A chip that lost its power stops where it is (D187); one whose run a moment of the run's own ends sooner stops there (D204).
 		let stopped = false;
+		let target = Infinity;
+		let limit = Infinity;
 		const io: IPlayedPins = {
 			set: (pin, state) => {
 				const before = states.get(pin);
@@ -56,16 +58,21 @@ export function playedChip(pins: readonly string[], every: number, play: (cycle:
 			pin: name => states.get(name) ?? 'input',
 			setInput: (name, high) => inputs.set(name, high),
 			run: until => {
-				for (; next <= until && !stopped; next += every) {
+				target = until;
+				limit = until;
+				for (; next <= limit && !stopped; next += every) {
 					cycles = next;
 					play(next, io);
 				}
 				if (!stopped) {
-					cycles = Math.max(cycles, until);
+					cycles = Math.max(cycles, limit);
 				}
 			},
 			stop: () => {
 				stopped = true;
+			},
+			stopAt: cycle => {
+				limit = Math.min(target, cycle);
 			}
 		};
 	};
@@ -85,6 +92,11 @@ export function circuitOf(parts: Record<string, [BaseHalfBoardModel, Record<stri
 			case 'potentiometer': return [[part.name, { is: 'potentiometer', ohms: figures[part.name]?.ohms ?? 10000 }]];
 			case 'resistor': return [[part.name, { is: 'resistor', ohms: figures[part.name]?.ohms ?? 330, watts: undefined, size: undefined }]];
 			case 'led': return [[part.name, { is: 'led', volts: 2, amps: 0.02 }]];
+			// A capacitor of its model's farads, 1 uF where it gives none, and its series resistance, rating, and leakage (D204).
+			case 'capacitor': {
+				const model = part.model;
+				return [[part.name, { is: 'capacitor', farads: model.farads ?? 1e-6, ohms: model.ohms ?? 0, volts: model.volts, leakOhms: model.leakage !== undefined && model.volts !== undefined ? model.volts / model.leakage : undefined }]];
+			}
 			default: return [];
 		}
 	}));

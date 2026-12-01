@@ -59,6 +59,10 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 				assumed.watts = `${figures.thermal} \u00b0C/W from its inside to the air: a typical ${figures.package}'s, on little copper in still air`;
 			}
 			break;
+		case 'capacitor':
+			// Its farads are its own, from its value; its rated voltage, where it gives none, is held to none (D204).
+			leave('volts', model.volts, 'its rated voltage is not held', worked);
+			break;
 		case 'led':
 			assume('volts', model.volts, `${figures?.is === 'led' ? figures.volts : 2} V at 20 mA: typical of its colour`, worked);
 			leave('amps', model.amps, 'its most current is not held', worked);

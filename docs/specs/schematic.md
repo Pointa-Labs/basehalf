@@ -136,6 +136,8 @@ these that tells:
    N-channel MOSFET, `potentiometer` a potentiometer, `heater` a heater,
    `thermistor` a thermistor, `regulator` a regulator, `bridge` an H-bridge,
    `stepper` a step driver, `servo` a servo, `sensor` an analog sensor,
+   `capacitor` a capacitor, polarized where its footprint or its `value`
+   says electrolytic, tantalum, or polarized (D204),
    `atmega328p`, `attiny85`, and `atmega2560` a microcontroller, `logic` a
    box of logic, and `clock`, `reset`, `i2c`, and `encoder` boxes of their
    pins. `supply` is a battery

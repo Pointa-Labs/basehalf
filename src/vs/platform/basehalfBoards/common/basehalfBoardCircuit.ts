@@ -49,6 +49,16 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'regulator'; readonly volts: number; readonly amps?: number; readonly dropout?: number; readonly dropoutLeast?: number; readonly quiescent?: number; readonly watts?: number; readonly junction?: number; readonly enable?: string; readonly enableVolts?: number; readonly inputVolts?: number }
 	/** Its ohms are its `ohms` where it gives them, as a sensor's, and otherwise its part's `value`; `watts` is the heat it takes. */
 	| { readonly is: 'resistor'; readonly watts?: number; readonly ohms?: number }
+	/**
+	 * A capacitor between pads 1 and 2, pad 1 the plus of a polarized one
+	 * (docs/specs/board-running.md, "A capacitor", D204): its `farads` where
+	 * it gives them, and otherwise its part's `value`; `ohms`, its equivalent
+	 * series resistance; `volts`, the most voltage it is rated for; and
+	 * `leakage`, the current it leaks at `volts`, in amperes. With no other
+	 * figure it is the ideal law, a current of its capacitance times the
+	 * rate its voltage changes.
+	 */
+	| { readonly is: 'capacitor'; readonly farads?: number; readonly ohms?: number; readonly volts?: number; readonly leakage?: number }
 	/** `volts`: its forward voltage at 20 mA, where its part's `value` names no colour or another; `amps`: its most current. */
 	| { readonly is: 'led'; readonly volts?: number; readonly amps?: number }
 	/**
@@ -205,6 +215,7 @@ export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardMod
 	reset: ['OUT', 'VCC', 'GND'],
 	regulator: ['VIN', 'GND', 'VOUT'],
 	resistor: ['1', '2'],
+	capacitor: ['1', '2'],
 	led: ['A', 'K'],
 	diode: ['A', 'K'],
 	button: ['1', '2'],
@@ -319,7 +330,15 @@ export type BaseHalfBoardPartFigures =
 	 */
 	| { readonly is: 'mosfet'; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly switching: number; readonly note?: string }
 	/** The whole resistance of a potentiometer, from pad 1 to pad 3 (docs/specs/world-running.md, "Actuators on a board"). */
-	| { readonly is: 'potentiometer'; readonly ohms: number };
+	| { readonly is: 'potentiometer'; readonly ohms: number }
+	/**
+	 * A capacitor (D204): its `farads`; its equivalent series resistance,
+	 * `ohms`, 0 for the ideal law; the most voltage it is rated for, `volts`,
+	 * none where it is held to none; and the resistance its leakage is across
+	 * it, `leakOhms`, its rated voltage over the current it leaks there, none
+	 * where its part gives no leakage.
+	 */
+	| { readonly is: 'capacitor'; readonly farads: number; readonly ohms: number; readonly volts: number | undefined; readonly leakOhms: number | undefined };
 
 /** The figures of a board's parts, by their names, and the resistors whose ohms are not known for want of a `value`. */
 export interface IBaseHalfBoardElectrical {

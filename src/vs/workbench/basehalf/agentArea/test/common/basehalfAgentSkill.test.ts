@@ -887,4 +887,26 @@ suite('BaseHalfAgentSkill', () => {
 			ownSkill: baseHalfIsAgentSkillFolder(ownSkill, [file('SKILL.md'), file('notes.md')])
 		}, { published: true, onlySkill: true, someOfItsFiles: true, withAFileOfTheUser: false, withAFolder: false, ofALaterText: true, namedByThisTextOnly: false, ownSkill: false });
 	});
+
+	test('tells agents that a capacitor holds its charge: its model and figures, a filter, a reset, a pin\'s Schmitt trigger, and its peak that no rating holds, with capacitors the readers read (board running, D204)', () => {
+		const board = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		const read = readBaseHalfBoard(`{ "board": 1, "outline": { "rect": [30, 20] }, "parts": [
+			{ "name": "C1", "footprint": "0603", "at": [0, 0], "value": "4u7", "model": "capacitor" },
+			{ "name": "C2", "footprint": "0603", "at": [0, 5], "value": "10uF", "model": { "is": "capacitor", "ohms": 0.05, "volts": 16, "leakage": 0.000003 } }] }`, testFootprints);
+		assert.deepStrictEqual({
+			errors: read.errors,
+			models: read.board?.parts.map(part => part.model),
+			untold: [
+				'`"model": "capacitor"`', '`"4u7"`', '`ohms` (its ESR)', '`volts` (its rated voltage', '`leakage` (the amperes it leaks at `volts`)', 'C dv/dt = i exactly',
+				'RC ln 10, 23 ms', '`chip.reset`', 'as a Schmitt trigger', 'high from 0.6 of the supply, low up to 0.3', 'takes its bounces', 'A capacitor starts empty', 'ratings are of what lasts'
+			].filter(word => !board.includes(word)),
+			// What the section no longer says: that a capacitor carries no current.
+			told: ['a capacitor among them', 'no capacitor charging', '(a connector, a capacitor, a test point)'].filter(word => board.includes(word))
+		}, {
+			errors: undefined,
+			models: [{ is: 'capacitor' }, { is: 'capacitor', ohms: 0.05, volts: 16, leakage: 0.000003 }],
+			untold: [],
+			told: []
+		});
+	});
 });

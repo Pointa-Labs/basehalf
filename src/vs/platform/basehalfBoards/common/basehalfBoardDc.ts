@@ -804,6 +804,101 @@ function solveWith(plan: IPlan, elements: readonly BaseHalfBoardDcElement[], mod
 }
 
 /**
+ * How a circuit at rest answers currents drawn at its ports (D204): with each
+ * element on the piece its solve found and every source at 0, the voltage of
+ * each node and the current of each element for one ampere drawn out of a
+ * port's first node and given back at its second, port by port. A circuit is
+ * linear on its pieces, so what a capacitor carries changes every voltage and
+ * current of the state by these in proportion. It is worked out by the plan
+ * the solve was worked out by: the same equations, with only their right
+ * side new. A port with a node that no source reaches has no answer, since
+ * no current can come out of such a node but through the port itself.
+ */
+export interface IBaseHalfBoardDcResponse {
+	/** The place of each node among the entries of `volts`, as the solve's unknowns have them; the ground is 0 and has none. */
+	readonly nodes: ReadonlyMap<string, number>;
+	/** For each port, the voltage of each node for one ampere drawn: nothing for a port with a node no source reaches. */
+	readonly volts: readonly (Float64Array | undefined)[];
+	/** For each port, the current of each element for one ampere drawn, as the solve's currents are written. */
+	readonly amps: readonly (Float64Array | undefined)[];
+}
+
+/** The answer of a solved circuit to one ampere drawn at each of its ports, or nothing where its equations have no single answer. */
+export function baseHalfBoardDcResponse(elements: readonly BaseHalfBoardDcElement[], solution: IBaseHalfBoardDcSolution, ports: readonly (readonly [string, string])[]): IBaseHalfBoardDcResponse | undefined {
+	const lines = elements.map(element => element.is === 'light' ? linesOf(element.curve) : undefined);
+	const plan = (solution.plan as IPlan | undefined) ?? planOf(elements, solution.modes, lines);
+	if (plan.problem || !plan.upper) {
+		return undefined;
+	}
+	const { nodes, size, upper, row, at, swapped, starts, rows, factors } = plan;
+	const modes = solution.modes;
+	const placeOf = (node: string) => node === BASEHALF_BOARD_GROUND ? AT_GROUND : nodes.get(node) ?? AT_NONE;
+	const volts: (Float64Array | undefined)[] = [];
+	const amps: (Float64Array | undefined)[] = [];
+	for (const [from, to] of ports) {
+		const p = placeOf(from), m = placeOf(to);
+		if (p === AT_NONE || m === AT_NONE) {
+			volts.push(undefined);
+			amps.push(undefined);
+			continue;
+		}
+		// One ampere out of the first node and into the second; the voltages the sources hold are 0.
+		const right = new Float64Array(size);
+		if (p >= 0) {
+			right[p] -= 1;
+		}
+		if (m >= 0) {
+			right[m] += 1;
+		}
+		for (let pivot = 0; pivot < size; pivot++) {
+			const best = swapped[pivot];
+			if (best !== pivot) {
+				const swap = right[pivot];
+				right[pivot] = right[best];
+				right[best] = swap;
+			}
+			for (let step = starts[pivot]; step < starts[pivot + 1]; step++) {
+				right[rows[step]] -= factors[step] * right[pivot];
+			}
+		}
+		const values = new Float64Array(size);
+		for (let line = size - 1; line >= 0; line--) {
+			let sum = right[line];
+			for (let column = line + 1; column < size; column++) {
+				sum -= upper[line * size + column] * values[column];
+			}
+			values[line] = sum / upper[line * size + line];
+		}
+		const voltage = (place: number) => place >= 0 ? values[place] : 0;
+		const current = new Float64Array(elements.length);
+		for (let index = 0; index < elements.length; index++) {
+			const element = elements[index];
+			const a = at[index * 3], b = at[index * 3 + 1];
+			switch (element.is) {
+				case 'resistor':
+					current[index] = a !== AT_NONE && b !== AT_NONE && element.a !== element.b ? (voltage(a) - voltage(b)) / element.ohms : 0;
+					break;
+				case 'source':
+					current[index] = row[index] >= 0 ? -values[row[index]] : element.ohms > 0 && a !== AT_NONE && b !== AT_NONE ? -(voltage(a) - voltage(b)) / element.ohms : 0;
+					break;
+				case 'light': {
+					const mode = modes[index];
+					const line = typeof mode === 'number' ? lines[index]?.[mode] : undefined;
+					current[index] = line && a !== AT_NONE && b !== AT_NONE && element.a !== element.k ? (voltage(a) - voltage(b)) / line.ohms : 0;
+					break;
+				}
+				case 'regulator':
+					current[index] = row[index] >= 0 ? -values[row[index]] : 0;
+					break;
+			}
+		}
+		volts.push(values.slice(0, nodes.size));
+		amps.push(current);
+	}
+	return { nodes, volts, amps };
+}
+
+/**
  * Eliminates a square set of linear equations, written row by row, with the
  * largest pivot of each column, and keeps each step: for each pivot the row
  * it was swapped with, and each row below it less a factor of its row. The

@@ -569,6 +569,9 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	const twiPins = twi && on.i2c ? [on.i2c.sda, on.i2c.scl] : [];
 	/** Whether the chip lost its power: a run that goes on stops at its next instruction (D187). */
 	let stopped = false;
+	/** The cycle a run goes on to, and the one it stops at, which a moment of the run's own may bring sooner (D204). */
+	let target = 0;
+	let limit = 0;
 
 	/**
 	 * Runs the firmware. A chip whose program needs 22 bits makes its own
@@ -576,15 +579,17 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	 * those bits before it puts the upper ones beside them, and goes to 0.
 	 */
 	const run = (untilCycle: number) => {
+		target = untilCycle;
+		limit = untilCycle;
 		if (!cpu.pc22Bits) {
-			while (cpu.cycles < untilCycle && !stopped) {
+			while (cpu.cycles < limit && !stopped) {
 				avrInstruction(cpu);
 				steps.tick();
 			}
 			return;
 		}
 		const { progMem, data } = cpu;
-		while (cpu.cycles < untilCycle && !stopped) {
+		while (cpu.cycles < limit && !stopped) {
 			const opcode = progMem[cpu.pc];
 			if ((opcode & RETURN_MASK) === RETURN) {
 				// The three bytes of the return address are above the stack pointer, the upper first.
@@ -640,6 +645,9 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 		run,
 		stop: () => {
 			stopped = true;
+		},
+		stopAt: (cycle: number) => {
+			limit = Math.min(target, cycle);
 		},
 		// A serial receiver reads its pin at every moment while it is on (D175).
 		reading: () => ports.filter(port => port.usart.rxEnable).map(port => port.pins.in),

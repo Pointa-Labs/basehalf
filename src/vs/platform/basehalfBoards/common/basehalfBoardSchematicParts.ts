@@ -148,6 +148,8 @@ function kindOfModel(part: IBaseHalfBoardPart): BaseHalfBoardSchematicKind | und
 			return model.capacity !== undefined || has(part.value, BATTERY) || has(part.footprintName, /batt/i) ? 'battery' : 'connector';
 		case 'regulator': return 'regulator';
 		case 'resistor': return resistorKind(part.value);
+		// A capacitor of the run (D204): polarized where its footprint or its value says so.
+		case 'capacitor': return /electrolytic|tantal|polar/i.test(`${part.footprintName ?? ''} ${part.value ?? ''}`) ? 'polarized capacitor' : 'capacitor';
 		case 'led': return 'light';
 		case 'diode': return has(part.value, ZENER) ? 'Zener diode' : 'diode';
 		case 'button': return isPushButton(part) ? 'push button' : 'switch';

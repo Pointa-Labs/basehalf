@@ -384,6 +384,30 @@ export function baseHalfBoardOhms(value: string): number | undefined {
 	return undefined;
 }
 
+/** The powers of ten a letter of a capacitor's value stands for: pico, nano, micro (written `u` or as the sign of micro), and milli. */
+const FARAD_POWERS: Readonly<Record<string, number>> = { p: -12, n: -9, u: -6, '\u00b5': -6, '\u03bc': -6, m: -3 };
+
+/**
+ * The farads a capacitor's `value` says (D204): a number with `p`, `n`, `u`
+ * or the sign of micro, or `m` after it or in place of its point, and `F`
+ * after all, or a number of farads: `100nF`, `100n`, `0.1uF`, `4u7`, `10uF`,
+ * `1000pF`, `0.000001`. Nothing for a value that is no such text.
+ */
+export function baseHalfBoardFarads(value: string): number | undefined {
+	const text = value.trim().replace(/\s*F$/, '');
+	const plain = /^(\d+(?:\.\d+)?|\.\d+)\s*([pnu\u00b5\u03bcm]?)$/.exec(text);
+	// Written as a number in tens, so that 100n is 1e-7 to the last digit.
+	if (plain) {
+		return Number(`${plain[1]}e${plain[2] ? FARAD_POWERS[plain[2]] : 0}`);
+	}
+	// A letter in place of the point: 4u7, 2n2, 1p5.
+	const pointed = /^(\d*)([pnu\u00b5\u03bcm])(\d+)$/.exec(text);
+	if (pointed) {
+		return Number(`${pointed[1] || '0'}.${pointed[3]}e${FARAD_POWERS[pointed[2]]}`);
+	}
+	return undefined;
+}
+
 /** The colour a light's `value` names, the first of the colour words in it, with its forward voltage. */
 export function baseHalfBoardLightColour(value: string | undefined): { readonly colour: string; readonly volts: number } | undefined {
 	const words = BASEHALF_BOARD_LIGHT_COLOURS.map(([word]) => word).join('|');
@@ -454,6 +478,22 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 				parts.set(part.name, {
 					is: 'resistor', ohms: ohms === 0 ? BASEHALF_BOARD_ZERO_OHMS : ohms, watts, size: watts === undefined ? undefined : size,
 					...watts === undefined ? { note: `Its footprint names no size of resistor, so its heat is held to no rating: give its "watts" in its model, as { "is": "resistor", "watts": 0.25 }.` } : {}
+				});
+				break;
+			}
+			case 'capacitor': {
+				// Its farads are its model's, or its value's (D204); its rated voltage is its own, or it is held to none (D196).
+				const farads = model.farads ?? (part.value !== undefined ? baseHalfBoardFarads(part.value) : undefined);
+				if (farads === undefined || !(farads > 0)) {
+					errors.push(part.value === undefined || model.farads !== undefined
+						? { path: `${part.path}.model`, line: part.line, message: 'A capacitor in a run of a board with a supply has its farads: its "value", as "100nF", "0.1uF", "4u7", or "10\u00b5F", or "farads" in its model.' }
+						: { path: `${part.path}.value`, line: part.line, message: `The "value" of a capacitor is its farads in a run of a board with a supply: a number with p, n, u, or m after it or in place of its point, and F after all, as "100nF", "100n", "0.1uF", "4u7", "10\u00b5F", or "1000pF"; "${part.value}" is none of these. Its model may give its "farads" instead: { "is": "capacitor", "farads": 1e-6 }.` });
+					break;
+				}
+				// Its rated voltage not given is said in the report's figures, as a light's most current is (D196).
+				parts.set(part.name, {
+					is: 'capacitor', farads, ohms: model.ohms ?? 0, volts: model.volts,
+					leakOhms: model.leakage !== undefined && model.volts !== undefined ? model.volts / model.leakage : undefined
 				});
 				break;
 			}

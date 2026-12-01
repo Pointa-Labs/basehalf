@@ -12280,3 +12280,96 @@ With steel's friction, the pair of module 5 at 600 rpm takes 0.525 N·m against 
 - whether a pair in touch should turn its friction's directions with a normal it takes, which no pair in touch does now;
 - the cost, one query of parry for each pair that turned, at each substep after the first and in each relax pass: 11% on
   the pair of module 5, more where many convex pairs turn.
+
+## D204 — A capacitor holds its charge: its voltage a state of the run, carried exactly between the run's moments (NEW, 2026-12-01)
+
+**Decision.**
+- **A model `capacitor`.** Between pads 1 and 2, its farads from its `value` (`100nF`, `4u7`, `10µF`) or `farads`; from
+  its data sheet, where given, `ohms` (its equivalent series resistance), `volts` (its rated voltage), and `leakage` (the
+  current it leaks at `volts`, a resistance across it). A part file may hold it (D196). With none of these it is the ideal
+  law, held to no voltage, which the report's `figures` says.
+- **Its voltage is a state**, as a winding's current is (D187): C·dv/dt = i. A state is worked out at rest as before, a
+  capacitor carrying nothing; within it the circuit is linear on its pieces, and each capacitor sees the voltage at rest
+  across its pads and the impedance Z of its way, found by one more pass of the state's own elimination (an ampere drawn
+  at its pads, every source at 0), once for each structure on each set of pieces. With its series resistance on Z's
+  diagonal, u(t) = u₀ + e^(−(Z·C)⁻¹·t)·(u(0) − u₀): one capacitor alone is e^(−t/τ), τ = Z·C; capacitors that share a way
+  are carried together by the exponential of their matrix, by scaling and squaring. One without series resistance across
+  what sources hold takes their voltage at once, with their charge; two without it on the same two nets are one. Every
+  voltage and current of the state is its value at rest and its answer to what each capacitor carries.
+- **Exact, not an implicit step.** Between the run's moments the circuit is linear with sources that hold still, so the
+  answer has a closed form; the moments come 25 µs apart in a wave or seconds apart, and an exact answer costs the same
+  for any span, where an implicit step costs the span over the smallest time constant (a decoupling capacitor's
+  microsecond would take thousands of steps for each millisecond of a wave). Each state's capacitors are worked out from
+  their voltages at its start, as a function of the time since, so a run asked at more moments gives the same report.
+- **What the run reads.** A pin of the chip on a net a capacitor carries reads its voltage as a Schmitt trigger: high
+  from 0.6 of the supply, low up to 0.3, and between, what it read last; `unknown` when read only where its voltage at
+  rest lies between. The run finds the moment the voltage crosses the level that changes a reading (exactly for one
+  capacitor, by halving otherwise) and makes it a moment of its own; a chip that runs past it stops there. A watched net
+  is high and low by its voltage too; a measurement reads the voltage at its moment.
+- **`RESET` holds the chip.** In no net, or reached by no source, it is high by the chip's own pull-up. With a voltage,
+  the chip is held from 0.2 of its supply down and let go from 0.9 up (VRST, 0.2 to 0.9 of VCC); otherwise a low level
+  holds it. The report's `chip.reset` gives the spans.
+- **The report.** Each part's most current with the capacitors as they are at each moment of the run's own; a
+  capacitor's own most current; the supplies' charges by C·Δu, exactly. A rating is held to what lasts, a part's current
+  at rest and with its windings at the voltages at rest, as before; a capacitor to its rated voltage. Power in is power
+  out counts what a capacitor stores, its voltage times its current.
+
+[Running a board, "A capacitor"](specs/board-running.md#a-capacitor) is the specification, with "Power over time" for
+`RESET` and the law's row in "The laws it keeps".
+
+**Why.** The reasons are the author's:
+- The law table marked the RC time constant not yet, and real boards need it: a power-on reset on `RESET`, a button's
+  debounce, an RC that turns PWM into a voltage, a timing RC, the bulk capacitor on a rail.
+- The run already carries a winding exactly between its moments; a capacitor is the same law turned about (a voltage
+  that cannot step, where the winding's current cannot), and the same exactness keeps the report deterministic and the
+  closed forms held to rounding, not to a step's error.
+- Ratings of current and of heat are a part's for what lasts. The ideal law's peaks are real but short: a button closed
+  across a charged 100 nF (its 0.1 Ω) carries 50 A for some 10 ns, and the copper's rating, IPC-2221's, found it; a
+  supply of 0.1 Ω into an empty 100 µF gives 110 A at its first instant. Holding ratings to them would find faults no
+  board has; holding them to what they were held to before weakens no check.
+
+**Considered.**
+- An implicit step (backward Euler) chosen from the smallest time constant: simple for every topology, but its cost is
+  each span over the smallest τ, its error first order, and a stiff decoupling capacitor sets the step for the board.
+- Each capacitor apart from the others, as each winding is: exact alone, and wrong for a ladder of two filters, which
+  the matrix carries exactly; one capacitor alone keeps its closed form.
+- A capacitor as a source in the solve at its present voltage: two without series resistance in parallel, or one across
+  a supply, hold one node at two voltages, and the structure of the equations would change at every moment. Drawn at
+  its pads as a current, it never conflicts, and the state at rest stays as it was.
+- A series resistance for every capacitor, so that none is held: a figure no data sheet gave.
+
+**Found.**
+- A moment found while the chip ran ended its run there, but each solve sought a new one and the earliest was kept: a
+  wave's later edges left the chip stopped at a moment that was no longer one, and the run took that for its end, the
+  chip falling behind its board. Each solve's moment now takes the place of the one before, and each run of the chip in
+  `advance` goes on after such a moment.
+- A capacitor on a button's net starts empty, so the pin reads the button pressed until it charges (RC·ln 2.5): a board's
+  start-up, as on the desk. The conveyor given an RC on its START saw a press at its start and ran its belt.
+
+**Measured**, on 2026-12-01 in Node 24, the median of three, a load of 12 to 22 from other worktrees
+(`.build/d204/speed.mjs`): the conveyor of `.build/exp/conv`, 3 s with START pressed at 0.5 s, in 0.67 s, 0.68 s at the
+base; the printer of `.build/d190/printer`, 5 s idle, in 1.15 s, 1.14 s at the base. Both reports are the base's to the
+byte but the sentence of what is not modelled. The conveyor with 100 µF on its 6 V, 100 nF on its 5 V, and 100 nF on its
+light's pin, 0.72 s; the same on a supply of 0.1 Ω, whose rail capacitors then carry each of the wave's edges, 0.76 s.
+
+**Tests.** `basehalfBoardCapacitor.test.ts`, eleven: the charge through 10 kΩ into 1 µF, 63.2% at τ and 99.3% at 5τ,
+within 1 µV of the closed form, and with 1 kΩ of ESR; the crossing of a level at τ·ln 2.5 to 1e-12 s, and the same
+voltage asked at more moments; a ladder of two filters against a step of 0.1 µs, within 1 µV, and the matrix exponential
+against its closed form; the power at τ, given against lost and stored within 1e-9, the stored power the rate of ½CV²; a
+1 kHz wave through RC, its mean within 2 mV and its ripple within 0.1 mV of the exact and 1% of V·D(1 − D)/(f·RC), at
+duties 0.5 and 0.25; 10 kΩ and 1 µF on `RESET` letting the chip go at 23.026 ms, and a reset button; a bouncing button
+read once with RC and at every bounce without; the same report however often the runner is asked; the reader's figures
+and errors; a capacitor over its rated voltage. Rewritten: the list of models in the reader's error
+(`basehalfBoardRunning.test.ts`), which now names `capacitor`. The skill's test holds its new line. With them the boards'
+node tests pass, 476 of 476; the worlds', 237; the workbench's, 1658, and 2630 in Electron; the board steps, 3 of 3;
+and the smoke suites `worlds` (16 steps) and `boards` (12).
+
+**Not done here:**
+- within a state, the pieces of lights, diodes, and regulators are those at rest, so a capacitor that carries a
+  regulator's input below its dropout as the power comes on is not followed onto the other piece;
+- a capacitor and a winding in one state are carried apart, each with the other as at rest: no LC ringing;
+- a rating of a pulse, by its energy against a part's own: a pin into a large capacitor without a resistor is not found;
+- logic, a bridge's and a driver's inputs, and a MOSFET's gate read their nets by the levels and the voltages at rest;
+- the threshold of `RESET` and the inputs' levels as a Schmitt trigger's are the ATmega328P's, as BaseHalf's authors know
+  its data sheet, not read again in this round; the reset pull-up of 30 to 60 kΩ is no element of the solve, and a chip
+  held in reset draws nothing.

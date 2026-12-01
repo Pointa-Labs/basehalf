@@ -977,7 +977,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>, anyPins = false): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
+		const kinds = ['supply', 'regulator', 'resistor', 'capacitor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -987,7 +987,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], led: ['volts', 'amps'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage'], led: ['volts', 'amps'],
 				diode: ['volts', 'amps', 'reverseVolts'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
@@ -1058,6 +1058,15 @@ class BoardReader extends BaseHalfWorldFileReader {
 				// A sensor that is a resistor gives its ohms here, as a number or an expression over the file's parameters.
 				const given = figures(['watts', 'ohms'], ['ohms']);
 				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A resistor') && !wrong ? { is, ...given } : undefined;
+			}
+			case 'capacitor': {
+				// Its farads, where it does not take them from its value; its equivalent series resistance, which may be nothing; the most
+				// voltage it is rated for; and the current it leaks at that voltage (D204).
+				const given = figures(['farads', 'ohms', 'volts', 'leakage'], ['ohms']);
+				if (given.leakage !== undefined && given.volts === undefined && !wrong) {
+					return this.fail(`${path}.leakage`, fields!.get('leakage')!, '"leakage" is the current the capacitor leaks at its rated voltage, as its data sheet gives it: give that voltage as "volts" too.');
+				}
+				return needs(BASEHALF_BOARD_MODEL_PINS[is], 'A capacitor') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'led': {
 				const given = figures(['volts', 'amps']);
