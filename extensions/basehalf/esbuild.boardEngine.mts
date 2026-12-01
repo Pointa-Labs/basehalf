@@ -185,6 +185,13 @@ run({
 	if (unrecorded.length > 0 || gone.length > 0) {
 		refuse(`The packages the router carries are not the ones recorded in CARRIED_BY_ROUTER of esbuild.boardEngine.mts. Not recorded: ${unrecorded.join(', ') || 'none'}. Recorded and no longer carried: ${gone.join(', ') || 'none'}.`);
 	}
+	// BaseHalf's own code that was taken from other projects (D208): rp2040js's sources, made BaseHalf's in board-engine-src/chips/,
+	// under rp2040js's licence, and the RP2040's boot ROM without its floating point library, under the licence of its sources.
+	if (inputs.some(file => file.includes('board-engine-src/chips/'))) {
+		const chips = path.join(srcDir, 'chips');
+		notices.push(`rp2040js 1.4.3, taken into BaseHalf's own code of the RP2040 (board-engine-src/chips/), changed as its files say\n\n${(await fs.readFile(path.join(chips, 'LICENSE'), 'utf8')).trim()}\n`);
+		notices.push(`The RP2040's boot ROM, revision B1, without its floating point library (board-engine-src/chips/rp2040/bootrom.ts)\n\n${(await fs.readFile(path.join(chips, 'rp2040', 'BOOTROM-LICENSE'), 'utf8')).trim()}\n`);
+	}
 	notices.push([
 		'Packages that @tscircuit/capacity-autorouter carries within its file',
 		'',

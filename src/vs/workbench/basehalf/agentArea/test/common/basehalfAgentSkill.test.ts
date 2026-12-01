@@ -544,13 +544,19 @@ suite('BaseHalfAgentSkill', () => {
 				'the serial receiver is on and its pin, `PD0`', 'not what is left of the battery after the run',
 				// The ATmega2560 (board running, "The ATmega2560", D183): the chip, its pins on its TQFP of 100 pins to copy, its
 				// serial ports and `pin` of a text, firmware above 128 KB, its figures, and how firmware is built.
-				'| `atmega328p`, `attiny85`, `atmega2560` |', '`atmega328p`, `attiny85`, and `atmega2560`, one on a board', 'firmware larger than 128 KB runs', '`tqfp100`',
+				'| `atmega328p`, `attiny85`, `atmega2560` |', 'firmware larger than 128 KB runs', '`tqfp100`',
 				'"VCC": [10, 31, 61, 80], "GND": [11, 32, 62, 81, 99]', '"PK0": 89, "PF7": 90', '"AREF": 98, "AVCC": 100', 'put `AVCC` on the supply\'s net',
 				'USART3 `PJ0`, `PJ1`', '`OC4C` `PH3`, `PH4`, `PH5`', '"pin": "U1.PJ0"', 'by its sending pin', '`PF0` to `PF7` and `PK0` to `PK7` (its channels 0 to 15)',
 				'on an `atmega2560` I2C is `PD1` (SDA) and `PD0` (SCL)', '20.3 mA at 16 MHz at 5 V', '36 on an `atmega2560`', '800 mA on an `atmega2560`',
 				'an `atmega2560` 4.5 V at any clock up to 16 MHz', 'a group of an `atmega2560`\'s pins that sinks or sources more',
 				'`arduino-cli compile --fqbn arduino:avr:uno --output-dir build sketch`', '`--fqbn arduino:avr:mega` for the `atmega2560`', '`build/sketch.ino.hex`, not `sketch.ino.with_bootloader.hex`',
 				'An `attiny85` needs a core of the command line for it, which you install yourself', '`arduino:avr:uno` and `arduino:avr:mega` build for 16 MHz', 'above 200 mA (800 mA on an `atmega2560`)',
+				// The RP2040 (board running, "The RP2040", D208): the chip and its flash, its supplies and its regulator, its pins on its
+				// datasheet's land pattern to copy, how its firmware is built, and the Arduino core's pins of its ports and buses.
+				'| `rp2040` |', '| `flash` |', '`atmega328p`, `attiny85`, `atmega2560`, and `rp2040`, one on a board', 'no other chip runs', '{ "is": "flash", "bytes": 2097152 }', '`no flash` at `U1.QSPI_CSn`',
+				'join `VREG_VOUT` to `DVDD`', '`U1/VREG`', '`qfn56_p0.4mm_w7.95mm_pw0.2mm_thermalpad3.2mmx3.2mm`', '"GND": "thermalpad"', '"QSPI_CSn": 56', '"GPIO29": 41',
+				'`arduino-cli compile --fqbn rp2040:rp2040:generic --output-dir build sketch`', '`build/sketch.ino.uf2`', '"pin": "U1.USB_DP"', 'on an `rp2040` I2C is `GPIO4` (SDA)',
+				'`GPIO26` to `GPIO29` against `ADC_AVDD`', 'waits for good',
 				// A MOSFET's heat in the report and the copper of each net held to its current (board running, D191).
 				'a regulator, and a MOSFET, which also has `junction`', 'a MOSFET whose heat puts its junction above its `junction`', 'the copper of a net too narrow for its current',
 				'by the curves of IPC-2221 for an outer layer', '1 A needs 0.3 mm, 3.33 A 1.58 mm, 10 A 7.2 mm', 'with `"copper": 0.07`, half of each', 'A net is as wide as its `width` at each pin',

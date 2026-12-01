@@ -1553,8 +1553,10 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   from the folder the command runs in. So a variant of a machine, a probe
   firmware or a mistake planted on purpose, needs no copy of the board file.
   An object that is no board of the world, a board without a
-  microcontroller, and a file whose name does not end in `.hex` are refused
-  in words that say what there is.
+  microcontroller, and a file whose name ends in none of `.hex`, `.uf2`,
+  and `.bin` (an RP2040's two, D208) are refused in words that say what
+  there is; a file of the other chips' kind is refused as the board's own
+  would be.
 - `pictures` draws the world at moments of the run (D195): a list of 50 at
   most, each with `at`, the moment in seconds, from 0 to the end of the
   run, and `out`, the PNG it is written to, from the folder the command

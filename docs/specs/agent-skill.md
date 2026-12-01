@@ -417,14 +417,18 @@ no `point` (D194; [the schematic](schematic.md)).
 
 "Running a board" says how a board is run
 ([running a board](board-running.md)): `model` with what each model needs
-and does, the three microcontrollers with their pins by the chip's own
-names, the ATmega2560's pins on its TQFP of 100 pins as `pins` to copy, its
-four serial ports and `pin` of a text sent to one, and that firmware above
-128 KB runs, that BaseHalf has no compiler and runs the file one wrote, with
-a recipe for the Arduino command line (its names of a board for the
-ATmega328P and the ATmega2560, a core the agent installs for the ATtiny85,
-the `.ino.hex` without the bootloader, and timing scaled by the ratio of the
-clock built for to the board's `clock`), the `run` form with `for`,
+and does, the four microcontrollers with their pins by the chip's own
+names and that no other chip runs, the ATmega2560's pins on its TQFP of 100
+pins as `pins` to copy, its four serial ports and `pin` of a text sent to
+one, and that firmware above 128 KB runs; the RP2040 (D208) with its flash
+on its QSPI pins, its three supplies and its core regulator, its pins on
+its data sheet's land pattern as `pins` to copy, and the ports and buses of
+the Arduino core's generic board; that BaseHalf has no compiler and runs the
+file one wrote, with a recipe for the Arduino command line (its names of a
+board for the ATmega328P, the ATmega2560, and the RP2040, a core the agent
+installs for the ATtiny85 and the RP2040, the `.ino.hex` without the
+bootloader or the `.ino.uf2`, and timing scaled by the ratio of the clock
+built for to the board's `clock`), the `run` form with `for`,
 `firmware`, and `press`, what the report holds, the kinds of findings, and
 that the report says what happened and the reader judges it; and logic of
 one's own: the `clock` and `logic` models, that BaseHalf has no synthesizer

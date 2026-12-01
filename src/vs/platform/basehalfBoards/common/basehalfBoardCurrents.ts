@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves } from './basehalfBoardActuators.js';
-import { BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve } from './basehalfBoardDiode.js';
 import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
@@ -92,6 +92,12 @@ interface IHeld {
 	readonly pinNotes: (readonly [string, string])[];
 }
 
+/**
+ * The value of a state by which the run gives a chip's system clock, after its name: `U1#hertz`, for a chip whose core's
+ * current follows the clock its firmware sets (D208).
+ */
+export const BASEHALF_BOARD_CHIP_HERTZ = '#hertz';
+
 /** How many states a run keeps the figures of; one beyond them is worked out again each time it is reached. */
 const MOST_STATES = 100_000;
 /** A figure is over its rating by more than this share of it, which is no rounding. */
@@ -108,7 +114,7 @@ const OVER = 1 + 1e-9;
 interface ITag {
 	readonly part: string;
 	readonly pin?: string;
-	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'high' | 'low' | 'pull-up' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact' | 'heater' | 'thermistor' | 'diode' | 'sensor' | 'capacitor' | 'inductor';
+	readonly role: 'supply' | 'regulator' | 'resistor' | 'light' | 'button' | 'own' | 'core' | 'high' | 'low' | 'pull-up' | 'pull-down' | 'motor' | 'bridge' | 'draw' | 'mosfet' | 'potentiometer' | 'contact' | 'heater' | 'thermistor' | 'diode' | 'sensor' | 'capacitor' | 'inductor';
 }
 
 
@@ -128,12 +134,14 @@ interface IActuated {
 	readonly thermistors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number }[];
 }
 
-/** A part whose pins drive: the microcontroller, or a clock, a reset, logic, or a part on the I2C bus. */
+/** A part whose pins drive: the microcontroller, or a clock, a reset, logic, a part on the I2C bus, or a flash. */
 interface IDriver {
 	readonly part: IBaseHalfBoardCircuitPart;
+	/** The pin its pins drive from: `VCC`, or an RP2040's `IOVDD` (D208). */
+	readonly vcc: string;
 	/** The chip's kind for a microcontroller, with its figures; nothing for a small part. */
 	readonly chip?: { readonly kind: BaseHalfBoardChipKind; readonly figures: IBaseHalfBoardChipFigures };
-	/** The resistance its own current is drawn through, between its `VCC` and its `GND`. */
+	/** The resistance its own current is drawn through, between its `VCC` and its `GND`: none for a chip whose own current is all its core's. */
 	readonly ownOhms: number;
 	readonly outputOhms: number;
 	/** The voltage of the supply that holds its `VCC`, at which its figures are taken. */
@@ -677,15 +685,20 @@ export class BaseHalfBoardCurrents {
 				case 'logic':
 				case 'i2c':
 				case 'spi':
-				case 'ssd1306': {
-					const nominal = baseHalfBoardSupplyVolts(circuit, nodeOf(part, 'VCC')) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN;
+				case 'ssd1306':
+				case 'flash': {
+					const vcc = model.is === 'chip' ? BASEHALF_BOARD_CHIP_SUPPLY[model.chip].vcc : 'VCC';
+					const nominal = baseHalfBoardSupplyVolts(circuit, nodeOf(part, vcc)) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN;
 					if (model.is === 'chip') {
 						const chipFigures = BASEHALF_BOARD_CHIP_FIGURES[model.chip];
-						this.drivers.push({ part, chip: { kind: model.chip, figures: chipFigures }, ownOhms: baseHalfBoardOwnOhms(chipFigures, model.clock), outputOhms: baseHalfBoardAtSupply(chipFigures.outputOhms, nominal), nominal });
+						// A chip whose own current is its core's on a pin of its own, as an RP2040's on DVDD, draws only its pins' own
+						// from VCC (D208); its core's is drawn at its system clock in each state.
+						const own = chipFigures.ownAt ? (chipFigures.pinsOwn ? chipFigures.pinsOwn.volts / chipFigures.pinsOwn.amps : Infinity) : baseHalfBoardOwnOhms(chipFigures, model.clock);
+						this.drivers.push({ part, vcc, chip: { kind: model.chip, figures: chipFigures }, ownOhms: own, outputOhms: baseHalfBoardAtSupply(chipFigures.outputOhms, nominal), nominal });
 					} else {
 						// What a small part draws from its supply: its model's `amps`, or the round figure (D175).
-						this.drivers.push({ part, ownOhms: nominal / (model.amps ?? BASEHALF_BOARD_SMALL_PART_AMPS), outputOhms: BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, nominal });
-						if (model.is !== 'i2c' && model.is !== 'spi' && model.is !== 'ssd1306' && !setup.quiet.has(part.name)) {
+						this.drivers.push({ part, vcc, ownOhms: nominal / (model.amps ?? BASEHALF_BOARD_SMALL_PART_AMPS), outputOhms: BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, nominal });
+						if (model.is !== 'i2c' && model.is !== 'spi' && model.is !== 'ssd1306' && model.is !== 'flash' && !setup.quiet.has(part.name)) {
 							this.others.push(part);
 						}
 					}
@@ -740,12 +753,14 @@ export class BaseHalfBoardCurrents {
 		this.motorNames = new Set(actuated.motors.map(motor => motor.part.name));
 		for (const driver of this.drivers) {
 			const part = driver.part;
+			// A chip's pins that drive and pull, without its supply pins: an RP2040's GPIO alone (D208).
+			const supplies = new Set([...baseHalfBoardSupplyPins(part), 'GND']);
 			this.chips.push(driver.chip && part.model.is === 'chip' ? {
-				vcc: nodeOf(part, 'VCC'), gnd: nodeOf(part, 'GND'),
-				pins: [...part.nodes].filter(([pin]) => pin !== 'VCC' && pin !== 'GND'),
+				vcc: nodeOf(part, driver.vcc), gnd: nodeOf(part, 'GND'),
+				pins: [...part.nodes].filter(([pin]) => !supplies.has(pin) && (part.model.is !== 'chip' || part.model.chip !== 'rp2040' || /^GPIO\d+$/.test(pin))),
 				least: baseHalfBoardLeastSupply(driver.chip.figures, part.model.clock),
 				recommended: baseHalfBoardAtSupply(driver.chip.figures.pinAmpsRecommended, driver.nominal),
-				low: `low supply|${part.name}.VCC`
+				low: `low supply|${part.name}.${driver.vcc}`
 			} : undefined);
 		}
 	}
@@ -763,7 +778,7 @@ export class BaseHalfBoardCurrents {
 		// A chip without power draws nothing and its pins drive nothing: its state is another (D187).
 		let key = pins ? '' : '-';
 		for (const state of pins?.values() ?? []) {
-			key += state[0];
+			key += state === 'pulldown' ? 'd' : state[0];
 		}
 		key += '|';
 		// What each output drives, part by part: a part's outputs keep the order they were first driven in.
@@ -1804,7 +1819,8 @@ export class BaseHalfBoardCurrents {
 		if (!chip) {
 			return undefined;
 		}
-		const vcc = this.volts(chip.nodes.get('VCC') ?? baseHalfBoardLoneNode(chip.name, 'VCC'), at);
+		const pin = chip.model.is === 'chip' ? BASEHALF_BOARD_CHIP_SUPPLY[chip.model.chip].vcc : 'VCC';
+		const vcc = this.volts(chip.nodes.get(pin) ?? baseHalfBoardLoneNode(chip.name, pin), at);
 		const gnd = this.volts(chip.nodes.get('GND') ?? baseHalfBoardLoneNode(chip.name, 'GND'), at);
 		return vcc !== undefined && gnd !== undefined ? Math.round((vcc - gnd) * 1e9) / 1e9 : undefined;
 	}
@@ -1913,15 +1929,23 @@ export class BaseHalfBoardCurrents {
 		}
 		for (const driver of this.drivers) {
 			const part = driver.part;
-			const vcc = nodeOf(part, 'VCC'), gnd = nodeOf(part, 'GND');
-			// A microcontroller has power as the run says; a part on the I2C bus while its levels give it; the others while they drive.
+			const vcc = nodeOf(part, driver.vcc), gnd = nodeOf(part, 'GND');
+			// A microcontroller has power as the run says; a part on the I2C or the SPI bus, a display, or a flash while its levels give it; the others while they drive.
 			const does = driver.chip ? pins
-				: part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306' ? (levels.level(vcc) === 'high' && levels.level(gnd) === 'low' ? new Map<string, BaseHalfBoardPinState>() : undefined)
+				: part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306' || part.model.is === 'flash' ? (levels.level(vcc) === 'high' && levels.level(gnd) === 'low' ? new Map<string, BaseHalfBoardPinState>() : undefined)
 					: others.get(part.name);
 			if (!does) {
 				continue;
 			}
-			all.push({ element: { is: 'resistor', a: vcc, b: gnd, ohms: driver.ownOhms }, tag: { part: part.name, role: 'own' } });
+			if (driver.ownOhms < Infinity) {
+				all.push({ element: { is: 'resistor', a: vcc, b: gnd, ohms: driver.ownOhms }, tag: { part: part.name, role: 'own' } });
+			}
+			// A chip's core on a pin of its own, as an RP2040's on DVDD, at the system clock its firmware runs it at now (D208).
+			const ownAt = driver.chip?.figures.ownAt;
+			if (ownAt && part.model.is === 'chip') {
+				const hertz = variables?.get(`${part.name}${BASEHALF_BOARD_CHIP_HERTZ}`) ?? part.model.clock;
+				all.push({ element: { is: 'resistor', a: nodeOf(part, ownAt.pin), b: gnd, ohms: baseHalfBoardOwnOhms(driver.chip!.figures, hertz) }, tag: { part: part.name, role: 'core' } });
+			}
 			for (const [pin, state] of does) {
 				const node = nodeOf(part, pin);
 				if (state === 'high') {
@@ -1930,6 +1954,8 @@ export class BaseHalfBoardCurrents {
 					all.push({ element: { is: 'resistor', a: node, b: gnd, ohms: driver.outputOhms }, tag: { part: part.name, pin, role: 'low' } });
 				} else if (state === 'pullup' && driver.chip) {
 					all.push({ element: { is: 'resistor', a: vcc, b: node, ohms: driver.chip.figures.pullUpOhms }, tag: { part: part.name, pin, role: 'pull-up' } });
+				} else if (state === 'pulldown' && driver.chip?.figures.pullDownOhms !== undefined) {
+					all.push({ element: { is: 'resistor', a: node, b: gnd, ohms: driver.chip.figures.pullDownOhms }, tag: { part: part.name, pin, role: 'pull-down' } });
 				}
 			}
 		}
@@ -1952,7 +1978,7 @@ export class BaseHalfBoardCurrents {
 			decided += levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' && (part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1) ? '1' : '0';
 		}
 		for (const { part } of this.drivers) {
-			if (part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306') {
+			if (part.model.is === 'i2c' || part.model.is === 'spi' || part.model.is === 'ssd1306' || part.model.is === 'flash') {
 				decided += levels.level(nodeOf(part, 'VCC')) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' ? '1' : '0';
 			} else if (part.model.is !== 'chip' && !this.others.includes(part)) {
 				for (const state of others.get(part.name)?.values() ?? []) {
@@ -2179,9 +2205,11 @@ export class BaseHalfBoardCurrents {
 					break;
 				}
 				case 'own':
+				case 'core':
 				case 'high':
 				case 'low':
-				case 'pull-up': {
+				case 'pull-up':
+				case 'pull-down': {
 					const driver = this.drivers.findIndex(each => each.part.name === tag.part);
 					driverOf[index] = driver;
 					drives[driver] = 1;
@@ -2207,7 +2235,7 @@ export class BaseHalfBoardCurrents {
 		// The elements of each group of a chip's pins whose currents its data sheet sums, each with whether it sinks.
 		const groups = this.drivers.map(driver => (driver.chip?.figures.groups ?? []).map(group => {
 			const of = new Set(baseHalfBoardGroupPins(group.of));
-			return placed.flatMap(({ tag }, index) => tag.part === driver.part.name && tag.pin !== undefined && of.has(tag.pin) && (tag.role === 'low' || tag.role === 'high' || tag.role === 'pull-up') ? [{ index, sinks: tag.role === 'low' }] : []);
+			return placed.flatMap(({ tag }, index) => tag.part === driver.part.name && tag.pin !== undefined && of.has(tag.pin) && (tag.role === 'low' || tag.role === 'high' || tag.role === 'pull-up' || tag.role === 'pull-down') ? [{ index, sinks: tag.role === 'low' || tag.role === 'pull-down' }] : []);
 		}));
 		const plan: IRecordPlan = {
 			parts, partOf, pinOf: pinOfElement, supplyOf, driverOf, fromVm, pins, drives, driverSlots, supplySlots, diodes, groups,
@@ -2303,12 +2331,13 @@ export class BaseHalfBoardCurrents {
 					put(slot, Math.max(set[slot] ? carried[slot] : 0, Math.abs(amps)), undefined);
 					break;
 				default: {
-					// A driver's own current, and its pins': what comes in at its VCC and goes out at its GND.
+					// A driver's own current, and its pins': what comes in at its VCC and goes out at its GND. A chip's core's comes in
+					// at its own pin, an RP2040's DVDD, and goes out at its GND (D208).
 					const driver = plan.driverOf[index];
 					if (tag.role === 'own') {
 						vcc[driver] += amps;
 						gnd[driver] += amps;
-					} else if (tag.role === 'low') {
+					} else if (tag.role === 'low' || tag.role === 'pull-down' || tag.role === 'core') {
 						gnd[driver] += amps;
 					} else {
 						vcc[driver] += amps;
@@ -2652,7 +2681,7 @@ export class BaseHalfBoardCurrents {
 			if (part.model.is === 'chip' && supply !== undefined && supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9 && (own.least === undefined || Math.max(0, supply) < own.least - 1e-9) && !this.said.has(own.low)) {
 				const message = lowSupply(part.name, part.model.clock, Math.max(0, supply), figures);
 				if (message) {
-					this.find(findings, 'low supply', `${part.name}.VCC`, [`${part.name}.VCC`], message);
+					this.find(findings, 'low supply', `${part.name}.${driver.vcc}`, [`${part.name}.${driver.vcc}`], message);
 				}
 			}
 			// Its supply pins: the current of each, and the voltage between them.
@@ -2661,10 +2690,10 @@ export class BaseHalfBoardCurrents {
 				atVcc.push(`carries ${ampsText(Math.abs(sums.vcc))}, above its absolute maximum of ${ampsText(figures.supplyAmpsMost)}: its own current and what its pins give from it. Less from its pins keeps it in its rating`);
 			}
 			if (supply !== undefined && supply > figures.supplyVoltsMost * OVER) {
-				atVcc.push(`is at ${voltsText(supply)} above its GND, more than its absolute maximum of ${voltsText(figures.supplyVoltsMost)}. A regulator in front of it, of 5.5 V or less, keeps it in its rating`);
+				atVcc.push(`is at ${voltsText(supply)} above its GND, more than its absolute maximum of ${voltsText(figures.supplyVoltsMost)}. A regulator in front of it, of ${voltsText(figures.supplyVoltsRun)} or less, keeps it in its rating`);
 			}
 			if (atVcc.length > 0) {
-				this.find(findings, 'over rating', `${part.name}.VCC`, [`${part.name}.VCC`], `${part.name}.VCC ${atVcc.join('. It ')}.`);
+				this.find(findings, 'over rating', `${part.name}.${driver.vcc}`, [`${part.name}.${driver.vcc}`], `${part.name}.${driver.vcc} ${atVcc.join('. It ')}.`);
 			}
 			if (supply !== undefined && supply > figures.supplyVoltsRun * OVER && !(supply > figures.supplyVoltsMost * OVER)) {
 				// Above the supply its data sheet runs it at, and within its absolute maximum: said beside it, and no finding.
@@ -2686,7 +2715,7 @@ export class BaseHalfBoardCurrents {
 					this.saying?.pinNotes.push([part.name, pin]);
 					const notes = this.pinNotes.get(part.name) ?? new Map<string, string>();
 					this.pinNotes.set(part.name, notes);
-					notes.set(pin, `Above its recommended ${ampsText(recommended)} at ${voltsText(driver.nominal)} from ${seconds(at)} s, and within its absolute maximum of ${ampsText(figures.pinAmpsMost)}: the data sheet gives the pin's levels only up to its recommended current.`);
+					notes.set(pin, `Above its recommended ${ampsText(recommended)} at ${voltsText(driver.nominal)} from ${seconds(at)} s, ${figures.pinAmpsMost < Infinity ? `and within its absolute maximum of ${ampsText(figures.pinAmpsMost)}` : 'where its data sheet gives no absolute maximum of a pin\'s current'}: the data sheet gives the pin's levels only up to its recommended current.`);
 				}
 			}
 			// Each group of its pins whose currents its data sheet sums: what they sink together, and what they source.

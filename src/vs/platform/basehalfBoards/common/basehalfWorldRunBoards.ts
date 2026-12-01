@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
+import { BaseHalfBoardChipKind } from './basehalfBoardCircuit.js';
 import { baseHalfBoardCircuitOf } from './basehalfBoardCircuitOf.js';
 import { baseHalfBoardCopperAt } from './basehalfBoardCopperAt.js';
 import { BaseHalfBoardFootprintLibrary, IBaseHalfBoard } from './basehalfBoardFormat.js';
@@ -26,7 +27,7 @@ import { IBaseHalfWorldRunBoard } from './basehalfWorldRun.js';
  * request gives it in its place (`given`), or why it cannot run.
  */
 export type BaseHalfWorldRunBoardReading =
-	| { readonly board: IBaseHalfBoard; readonly chip: { readonly part: string; readonly firmware: string; readonly given?: boolean } | undefined; readonly problem?: undefined }
+	| { readonly board: IBaseHalfBoard; readonly chip: { readonly part: string; readonly firmware: string; readonly given?: boolean; readonly kind: BaseHalfBoardChipKind } | undefined; readonly problem?: undefined }
 	| { readonly board?: undefined; readonly chip?: undefined; readonly problem: string };
 
 /**
@@ -50,16 +51,18 @@ export function readBaseHalfWorldRunBoard(object: string, file: string, text: st
 		return { problem: `${named} has an error on line ${figures.errors[0].line}: ${figures.errors[0].message}` };
 	}
 	const chip = read.board.parts.find(part => part.model?.is === 'chip');
+	// The kind of its chip, by which its firmware is read: Intel HEX for an AVR chip, a UF2 file or a binary image for an RP2040 (D208).
+	const kind = chip?.model?.is === 'chip' ? chip.model.chip : 'atmega328p';
 	if (firmware !== undefined) {
 		return chip
-			? { board: read.board, chip: { part: chip.name, firmware, given: true } }
+			? { board: read.board, chip: { part: chip.name, firmware, given: true, kind } }
 			: { problem: `"firmware" gives "${object}" the firmware ${firmware}, and its board ${file} has no microcontroller to run it.` };
 	}
 	const own = chip?.model?.is === 'chip' ? chip.model.firmware : undefined;
 	if (chip && own === undefined) {
 		return { problem: `No firmware is named for "${object}.${chip.name}": give "firmware" in the model of "${chip.name}" in ${file}.` };
 	}
-	return { board: read.board, chip: chip && own !== undefined ? { part: chip.name, firmware: own } : undefined };
+	return { board: read.board, chip: chip && own !== undefined ? { part: chip.name, firmware: own, kind } : undefined };
 }
 
 /**

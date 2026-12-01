@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_MODEL_OPTIONAL_PINS, BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardBridgePins, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CORE_REGULATOR, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_MODEL_OPTIONAL_PINS, BASEHALF_BOARD_MODEL_PINS, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardBridgePins, baseHalfBoardCoreRegulator, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { IBaseHalfBoard } from './basehalfBoardFormat.js';
 import { baseHalfBoardElectricalOf } from './basehalfBoardRatings.js';
 
@@ -67,6 +67,11 @@ export function baseHalfBoardCircuitOf(board: IBaseHalfBoard): IBaseHalfBoardCir
 			nodes.set(pin, netOfPad.get(`${part.name}.${pad}`) ?? baseHalfBoardLoneNode(part.name, pin));
 		}
 		parts.push({ name: part.name, model, nodes });
+		// An RP2040's core regulator, inside it, from its VREG_VIN to its VREG_VOUT, which the board joins to its DVDD (D208).
+		if (model.is === 'chip' && model.chip === 'rp2040') {
+			const node = (pin: string) => nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
+			parts.push({ name: baseHalfBoardCoreRegulator(part.name), model: BASEHALF_BOARD_CORE_REGULATOR, nodes: new Map([['VIN', node('VREG_VIN')], ['GND', node('GND')], ['VOUT', node('VREG_VOUT')]]), within: part.name });
+		}
 	}
 	const electrical = baseHalfBoardElectricalOf(board).electrical;
 	// The bodies its heaters heat and its thermistors read (docs/specs/world-running.md, "Bodies").

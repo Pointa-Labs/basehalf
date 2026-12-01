@@ -8,7 +8,10 @@
 		],
 		"types": [],
 		"skipLibCheck": true,
-		"noEmit": true
+		"noEmit": true,
+		// The initialisers of the RP2040's blocks' fields (chips/, D208) read their constructors' parameter properties,
+		// which TypeScript assigns before the fields only where this is false, as rp2040js is built.
+		"useDefineForClassFields": false
 	},
 	"include": [
 		"./**/*.ts"

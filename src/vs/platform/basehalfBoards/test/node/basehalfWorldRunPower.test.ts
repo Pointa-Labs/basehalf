@@ -164,7 +164,7 @@ suite('BaseHalf boards: a key that latches powers a world\'s board, and what its
 	test('a board of a world is given another firmware by its object, which its microcontroller runs in place of its own; a board without one is refused it in words', () => {
 		const chipBoard = `{ "board": 1, "outline": { "rect": [20, 10] }, "parts": [{ "name": "U1", "footprint": "0603", "at": [0, 0], "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "atmega328p", "clock": 1000000, "firmware": "build/main.hex" } }], "nets": [] }`;
 		assert.deepStrictEqual([readBaseHalfWorldRunBoard('pcb', 'main.board.json', chipBoard, testFootprints, undefined).chip, readBaseHalfWorldRunBoard('pcb', 'main.board.json', chipBoard, testFootprints, undefined, 'probe.hex').chip],
-			[{ part: 'U1', firmware: 'build/main.hex' }, { part: 'U1', firmware: 'probe.hex', given: true }]);
+			[{ part: 'U1', firmware: 'build/main.hex', kind: 'atmega328p' }, { part: 'U1', firmware: 'probe.hex', given: true, kind: 'atmega328p' }]);
 		const lampBoard = `{ "board": 1, "outline": { "rect": [20, 10] }, "parts": [{ "name": "R1", "footprint": "0603", "at": [0, 0], "model": "resistor" }], "nets": [] }`;
 		assert.deepStrictEqual(readBaseHalfWorldRunBoard('lamp', 'lamp.board.json', lampBoard, testFootprints, undefined, 'probe.hex').problem,
 			'"firmware" gives "lamp" the firmware probe.hex, and its board lamp.board.json has no microcontroller to run it.');

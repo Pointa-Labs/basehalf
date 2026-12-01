@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardChipKind, BaseHalfBoardPartFigures, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardElectrical, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_CORE_REGULATOR, BaseHalfBoardChipKind, BaseHalfBoardPartFigures, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardElectrical, baseHalfBoardCoreRegulator, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
 import { IBaseHalfBoard, IBaseHalfBoardFileError } from './basehalfBoardFormat.js';
 
@@ -62,6 +62,21 @@ export interface IBaseHalfBoardChipFigures {
 	 * it has, and single pins: `['J', 'A', 'PG2']`.
 	 */
 	readonly groups?: readonly { readonly of: readonly string[]; readonly amps: number }[];
+	/**
+	 * For a chip whose own current is its core's on a supply pin of its own,
+	 * as an RP2040's on its DVDD (D208): that pin, and the voltage its `own`
+	 * points are at, in proportion to which it is drawn. Without it, `own`
+	 * is at 5 V of `VCC`.
+	 */
+	readonly ownAt?: { readonly pin: string; readonly volts: number };
+	/** The own current of its pins' supply, at a voltage of it, in proportion to which it is drawn, where its data sheet gives one apart. */
+	readonly pinsOwn?: { readonly amps: number; readonly volts: number };
+	/** Its pull-down, for a chip whose pins have one. */
+	readonly pullDownOhms?: number;
+	/** The least voltage of each supply pin at which it runs, for a chip of several supplies; without it, its `VCC` from 1.8 V. */
+	readonly runVolts?: Readonly<Record<string, number>>;
+	/** That its reset pin holds it below what its inputs read as low, and lets it go from what they read as high, as an RP2040's `RUN`. */
+	readonly resetAtInputs?: boolean;
 }
 
 /** The pins of a group of a chip: of each port by its letter, `PA0` to `PA7`, and each single pin. */
@@ -121,6 +136,23 @@ export const BASEHALF_BOARD_CHIP_FIGURES: Readonly<Record<BaseHalfBoardChipKind,
 			{ of: ['E', 'PG5'], amps: 0.1 },
 			{ of: ['F', 'K'], amps: 0.1 }
 		]
+	},
+	// The RP2040 by Raspberry Pi Ltd's RP2040 Datasheet, release 13 (docs/specs/board-running.md, "The RP2040", D208): its core's
+	// current at DVDD of 1.1 V against its system clock, Fig. 173 at room temperature (both cores busy), and its pins' own at
+	// IOVDD, Table 658; a pin at its drive of 4 mA, Fig. 172, the mean of 42 ohms sourcing and 31 sinking at 3.3 V; its
+	// pull-up and pull-down, the middle of Table 646's 50 to 80 kilohms; no current of a pin or of a supply that it gives as a
+	// maximum (Tables 643 and 646), so none held; a pin from -0.5 V to IOVDD and 0.5 V, and IOVDD to 3.63 V (Table 643); the
+	// IOH and IOL of its output voltages, 4 mA, and its input levels by IOVDD (Table 646); IOVDD from 1.62 V with a crystal
+	// of 1 to 15 MHz (Table 655, section 2.15.2.2); the sums of what its pins source and sink, 50 mA each (Table 646); its
+	// supplies' least voltages (Table 655); and its RUN, held and let go at its inputs' levels.
+	rp2040: {
+		own: [[12e6, 4.7e-3], [50e6, 13.7e-3], [100e6, 23.6e-3], [150e6, 33.3e-3]], ownAt: { pin: 'DVDD', volts: 1.1 }, pinsOwn: { amps: 1.2e-3, volts: 3.3 },
+		outputOhms: [37, 37], pullUpOhms: 65000, pullDownOhms: 65000, pinAmpsMost: Infinity, supplyAmpsMost: Infinity, pinVoltsBeyond: 0.5, supplyVoltsMost: 3.63, supplyVoltsRun: 3.63,
+		pinAmpsRecommended: [0.004, 0.004], input: [{ below: 2.15, low: 0.35, high: 0.65 }, { below: 2.9, low: 0.7 / 2.5, high: 1.7 / 2.5 }, { below: Infinity, low: 0.8 / 3.3, high: 2 / 3.3 }],
+		speed: [[15e6, 1.62]],
+		groups: [{ of: Array.from({ length: 30 }, (_, index) => `GPIO${index}`), amps: 0.05 }],
+		runVolts: { IOVDD: 1.62, DVDD: 1.05, VREG_VIN: 1.62 },
+		resetAtInputs: true
 	}
 };
 
@@ -144,9 +176,9 @@ export function baseHalfBoardOwnAmps(figures: IBaseHalfBoardChipFigures, hertz: 
 	return fromAmps + (toAmps - fromAmps) * (hertz - fromHertz) / (toHertz - fromHertz);
 }
 
-/** The resistance a chip's own current is drawn through between its `VCC` and its `GND` at a clock: what draws its current at 5 V, and in proportion at another supply. */
+/** The resistance a chip's own current is drawn through between its `VCC` (or the pin of `ownAt`) and its `GND` at a clock: what draws its current at the voltage its figures are at, and in proportion at another supply. */
 export function baseHalfBoardOwnOhms(figures: IBaseHalfBoardChipFigures, hertz: number): number {
-	return OWN_AT_VOLTS / baseHalfBoardOwnAmps(figures, hertz);
+	return (figures.ownAt?.volts ?? OWN_AT_VOLTS) / baseHalfBoardOwnAmps(figures, hertz);
 }
 
 /** The shares of a supply that an input reads as low at most and as high at least, at that supply. */
@@ -565,6 +597,13 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 			}
 			case 'supply':
 				parts.set(part.name, { is: 'supply', ohms: model.ohms ?? 0, amps: model.amps, capacity: model.capacity });
+				break;
+			case 'chip':
+				// An RP2040's core regulator, a part of the run inside the chip, with the figures of the chip's data sheet (D208).
+				if (model.chip === 'rp2040') {
+					const core = BASEHALF_BOARD_CORE_REGULATOR;
+					parts.set(baseHalfBoardCoreRegulator(part.name), { is: 'regulator', dropout: core.dropout, dropoutLeast: core.dropoutLeast, amps: core.amps, rated: core.amps, quiescent: core.quiescent, thermal: undefined, junction: BASEHALF_BOARD_REGULATOR_JUNCTION, package: undefined });
+				}
 				break;
 			case 'mosfet': {
 				// Its heat warms its junction through its package's resistance to the air, as a regulator's warms its inside (D191), and

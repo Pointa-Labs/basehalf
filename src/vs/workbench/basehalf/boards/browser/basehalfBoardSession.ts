@@ -10,7 +10,7 @@ import { Disposable, DisposableMap, IReference } from '../../../../base/common/l
 import { dirname, isEqual, resolvePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { readBaseHalfBoardFirmware } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
+import { readBaseHalfBoardFirmwareNamed } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { IBaseHalfBoardFileError } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
@@ -41,8 +41,11 @@ import { IBaseHalfBoardBuilt, IBaseHalfBoardEngineService, IBaseHalfBoardRun } f
 
 /** How long the session waits for more changes of a file before it reads it again. */
 const FILE_CHANGE_DELAY_MS = 100;
-/** A firmware file is text that a compiler wrote: a larger one is not read. */
-const FIRMWARE_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * A firmware file is what a compiler wrote: a larger one is not read. A UF2 file of an RP2040 takes two of its bytes for
+ * each of its flash's 16 MB at most (D208).
+ */
+const FIRMWARE_MAX_BYTES = 32 * 1024 * 1024;
 /** A netlist file is text that a synthesizer wrote: a larger one is not read. */
 const NETLIST_MAX_BYTES = 16 * 1024 * 1024;
 
@@ -583,7 +586,8 @@ export class BaseHalfBoardSession extends Disposable {
 				if (replaced()) {
 					return;
 				}
-				const read = readBaseHalfBoardFirmware(content.value.toString());
+				// Intel HEX, or for an RP2040 a UF2 file or a binary image, by its name (D208).
+				const read = readBaseHalfBoardFirmwareNamed(content.value.buffer, runnable.firmware);
 				if (!read.bytes) {
 					refuse(localize('basehalf.board.run.firmwareWrong', "The firmware {0} {1}.", runnable.firmware, read.problem));
 					return;

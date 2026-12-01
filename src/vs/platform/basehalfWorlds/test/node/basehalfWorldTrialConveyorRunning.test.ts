@@ -139,7 +139,7 @@ suite('BaseHalf worlds: the trial\'s conveyor, behind its key, runs as its agent
 			return result.report.error;
 		};
 		assert.strictEqual(await refused({ run: 'conveyor.world.json', firmware: { panel: 'build/nostop.hex' } }), '"firmware" gives "panel" a firmware, and it is no board of the world: its board is "pcb".');
-		assert.strictEqual(await refused({ run: 'conveyor.world.json', firmware: { pcb: 'build/nostop.elf' } }), '"firmware" gives boards of the world other firmware, each by the board\'s object with the path of an Intel HEX file from the folder the command runs in, whose name ends in .hex: {"pcb": "build/probe.hex"}.');
+		assert.strictEqual(await refused({ run: 'conveyor.world.json', firmware: { pcb: 'build/nostop.elf' } }), '"firmware" gives boards of the world other firmware, each by the board\'s object with the path of a firmware file from the folder the command runs in: an Intel HEX file, whose name ends in .hex, for an AVR chip, or a UF2 file (.uf2) or a binary image (.bin) for an RP2040: {"pcb": "build/probe.hex"}.');
 		assert.strictEqual(await refused({ run: 'conveyor.world.json', firmware: { pcb: 'build/none.hex' } }), 'The firmware build/none.hex of "pcb.U1" cannot be read: there is no such file.');
 	});
 

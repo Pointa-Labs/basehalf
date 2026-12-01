@@ -12,7 +12,7 @@ import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIPS } from '../common/baseha
 import { baseHalfBoardCircuitOf } from '../common/basehalfBoardCircuitOf.js';
 import { baseHalfBoardCopperAt } from '../common/basehalfBoardCopperAt.js';
 import { IBaseHalfBoardEngine, buildBaseHalfBoard } from '../common/basehalfBoardEngine.js';
-import { readBaseHalfBoardFirmware } from '../common/basehalfBoardFirmware.js';
+import { readBaseHalfBoardFirmwareFile } from '../common/basehalfBoardFirmware.js';
 import { describeBaseHalfBoardFootprint } from '../common/basehalfBoardFootprintDescription.js';
 import { BASEHALF_BOARD_ROUTING_TIME, BASEHALF_BOARD_ROUTING_TIME_MOST, BaseHalfBoardSide, IBaseHalfBoardFootprint, isBaseHalfBoardFileName } from '../common/basehalfBoardFormat.js';
 import { BASEHALF_BOARD_KICAD_BOARD_SUFFIX, BASEHALF_BOARD_KICAD_PROJECT_SUFFIX, BASEHALF_BOARD_KICAD_RULES_SUFFIX, baseHalfBoardKicadSideRules, isBaseHalfBoardKicadBoardName, writeBaseHalfBoardKicadBoard, writeBaseHalfBoardKicadProject, writeBaseHalfBoardKicadRules } from '../common/basehalfBoardKicadBoard.js';
@@ -150,8 +150,9 @@ function parseRequest(argument: string): Request {
 			throw new RequestError(`"for" is how long the board runs, in seconds of the microcontroller's own time: more than 0 and at most ${BASEHALF_BOARD_RUN_LONGEST}.`);
 		}
 		const firmware = fields['firmware'];
-		if (firmware !== undefined && (typeof firmware !== 'string' || !/\.hex$/i.test(firmware))) {
-			throw new RequestError('"firmware" names the Intel HEX file to run, whose name ends in .hex.');
+		// Intel HEX for an AVR chip, a UF2 file or a binary image for an RP2040 (D208), which the chip's kind holds it to.
+		if (firmware !== undefined && (typeof firmware !== 'string' || !/\.(hex|uf2|bin)$/i.test(firmware))) {
+			throw new RequestError('"firmware" names the firmware file to run: an Intel HEX file, whose name ends in .hex, for an AVR chip, or a UF2 file (.uf2) or a binary image (.bin) for an RP2040.');
 		}
 		const press = fields['press'] ?? [];
 		const pressed = (one: unknown): one is { part: string; at: number; for: number } => typeof one === 'object' && one !== null
@@ -504,13 +505,14 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 			if (firmwarePath === undefined) {
 				return { exitCode: 1, output: { ok: false, error: `No firmware is named: give "firmware" with the request, or in the model of "${chip.name}".` } };
 			}
-			let hex: string;
+			let content: Uint8Array;
 			try {
-				hex = await fs.readFile(firmwarePath, 'utf8');
+				content = await fs.readFile(firmwarePath);
 			} catch (error) {
 				return { exitCode: 1, output: { ok: false, error: `The firmware ${request.firmware ?? chip.model.firmware} cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.` } };
 			}
-			const read = readBaseHalfBoardFirmware(hex);
+			// Intel HEX for an AVR chip, a UF2 file or a binary image for an RP2040 (D208).
+			const read = readBaseHalfBoardFirmwareFile(content, firmwarePath, chip.model.chip);
 			if (!read.bytes) {
 				return { exitCode: 1, output: { ok: false, error: `The firmware ${request.firmware ?? chip.model.firmware} ${read.problem}.` } };
 			}

@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardBridgeChannels, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, baseHalfBoardBridgeChannels, baseHalfBoardLoneNode, baseHalfBoardSupplyPins } from './basehalfBoardCircuit.js';
 
 /**
  * Power over time (docs/specs/board-running.md, "Power over time", D187): a
@@ -49,9 +49,9 @@ export function baseHalfBoardReaches(state: IBaseHalfBoardCircuitState, part: IB
 	return level === (pin === 'GND' ? 'low' : 'high') || state.conflicted(node) || (weak && level === 'unknown');
 }
 
-/** Whether a part's supply pins reach their levels: its `VCC` a high and its `GND` a low. */
+/** Whether a part's supply pins reach their levels: its `VCC` (an RP2040's `IOVDD`, `DVDD`, and `VREG_VIN`, D208) a high and its `GND` a low. */
 export function baseHalfBoardHasLevels(state: IBaseHalfBoardCircuitState, part: IBaseHalfBoardCircuitPart): boolean {
-	return baseHalfBoardReaches(state, part, 'VCC') && baseHalfBoardReaches(state, part, 'GND');
+	return baseHalfBoardSupplyPins(part).every(pin => baseHalfBoardReaches(state, part, pin)) && baseHalfBoardReaches(state, part, 'GND');
 }
 
 /**
@@ -70,7 +70,7 @@ export function baseHalfBoardCouldHavePower(circuit: IBaseHalfBoardCircuit): (pa
 	return part => {
 		could ??= couldReach(circuit);
 		const nodeOf = (pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
-		return could.high.has(nodeOf('VCC')) && could.low.has(nodeOf('GND'));
+		return baseHalfBoardSupplyPins(part).every(pin => could!.high.has(nodeOf(pin))) && could.low.has(nodeOf('GND'));
 	};
 }
 
@@ -79,8 +79,8 @@ interface ICould {
 	readonly low: ReadonlySet<string>;
 }
 
-/** The pins of a microcontroller's ports, which drive while it has power. */
-const PORT_PIN = /^P[A-L][0-7]$/;
+/** The pins of a microcontroller's ports, which drive while it has power: an AVR chip's, and an RP2040's GPIO (D208). */
+const PORT_PIN = /^(P[A-L][0-7]|GPIO([0-9]|[12][0-9]))$/;
 
 /**
  * The nodes each level could reach. A level comes from a supply's pin, from a
@@ -103,7 +103,8 @@ function couldReach(circuit: IBaseHalfBoardCircuit): ICould {
 	const drivers: { readonly needs: () => boolean; readonly nodes: readonly string[]; readonly both: boolean }[] = [];
 	for (const part of circuit.parts) {
 		const nodeOf = (pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
-		const powered = () => high.has(nodeOf('VCC')) && low.has(nodeOf('GND'));
+		const supplies = baseHalfBoardSupplyPins(part);
+		const powered = () => supplies.every(pin => high.has(nodeOf(pin))) && low.has(nodeOf('GND'));
 		const model = part.model;
 		switch (model.is) {
 			case 'supply':
@@ -275,16 +276,16 @@ export class BaseHalfBoardPowerSpans {
  * they are not, `high` says the nodes that reach a high level, and the words
  * say levels. `closed` says whether a button joins its pins now.
  */
-export function baseHalfBoardWherePowerStops(circuit: IBaseHalfBoardCircuit, part: IBaseHalfBoardCircuitPart, look: { readonly volts: (node: string) => number | undefined; readonly high?: undefined } | { readonly high: (node: string) => boolean; readonly volts?: undefined }, closed: (button: string) => boolean): string | undefined {
+export function baseHalfBoardWherePowerStops(circuit: IBaseHalfBoardCircuit, part: IBaseHalfBoardCircuitPart, look: { readonly volts: (node: string) => number | undefined; readonly high?: undefined } | { readonly high: (node: string) => boolean; readonly volts?: undefined }, closed: (button: string) => boolean, pin = 'VCC', least = BASEHALF_BOARD_CHIP_RUN_VOLTS): string | undefined {
 	const nodeOf = (of: IBaseHalfBoardCircuitPart, pin: string) => of.nodes.get(pin) ?? baseHalfBoardLoneNode(of.name, pin);
 	const text = (value: number) => `${Number(value.toPrecision(3)) + 0} V`;
 	const volts = look.volts;
 	const high = look.high;
 	/** A node that has power: more than the least a part runs from, or a high level. */
-	const live = (node: string) => volts ? (volts(node) ?? 0) >= BASEHALF_BOARD_CHIP_RUN_VOLTS : !!high?.(node);
+	const live = (node: string) => volts ? (volts(node) ?? 0) >= Math.min(least, BASEHALF_BOARD_CHIP_RUN_VOLTS) : !!high?.(node);
 	const at = (node: string) => !volts ? (live(node) ? 'has a high level' : 'has no high level') : volts(node) === undefined ? 'nothing reaches it' : `is at ${text(volts(node)!)}`;
 	const seen = new Set<string>();
-	const queue = [nodeOf(part, 'VCC')];
+	const queue = [nodeOf(part, pin)];
 	while (queue.length > 0) {
 		const node = queue.shift()!;
 		if (seen.has(node)) {

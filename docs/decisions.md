@@ -12706,3 +12706,130 @@ running, the frame, the checkerboard, and BASEHALF in the module's place and in 
   sensors and chips together;
 - the world's gravity is 9810 mm/s² and an accelerometer's g 9806.65, so one at rest reads 1.00034 g: older than this
   round, and left as it is.
+
+## D208 — The RP2040 runs its real firmware in a board's run, the first chip of a second family, built as BaseHalf's own code: an ARMv6-M core, peripheral blocks, and the chip described (NEW, 2026-12-01)
+
+**Decision.**
+- **A microcontroller `rp2040`** beside the ATmega328P, the ATtiny85, and the ATmega2560: its pins by R's names on its QFN
+  of 56 (R is Raspberry Pi Ltd's RP2040 Datasheet, release 13), its land pattern R Figure 168's,
+  `qfn56_p0.4mm_w7.95mm_pw0.2mm_thermalpad3.2mmx3.2mm`; `clock` its crystal's; `firmware` a UF2 file or a binary image, as
+  the Arduino core for the RP2040 writes them (`arduino-cli compile --fqbn rp2040:rp2040:generic`).
+- **It starts as the chip starts.** Its boot ROM runs from its reset, reads the second stage from a flash on its QSPI
+  pins through its SSI, checks its sum, and runs it, which starts the firmware in place. The flash is a part of its own,
+  `{ "is": "flash", "bytes": 2097152 }`, found by its six lines on the nets of the chip's; where none is, the boot ROM finds
+  no program, as on the desk, and `no flash` says which line is where. A firmware larger than its flash is refused.
+- **Its supplies are R's**: `IOVDD`, `DVDD`, and `VREG_VIN`, each needed to run, and its core regulator a part of the run of
+  its own, `U1/VREG`, from `VREG_VIN` to `VREG_VOUT`, which the board joins to `DVDD`. Its figures are R's, each with its
+  page ([running a board, "What a part is in the solve"](specs/board-running.md#what-a-part-is-in-the-solve)): its core's
+  current on R Figure 173's points at the system clock the firmware sets, a pin's 37 Ω, its pulls of 65 kΩ, its input
+  levels, its recommended 4 mA, and the sums of its pins.
+- **What runs of it**: one core of two, GPIO with its pads' pulls (a pull-down is a state of a pin of the run's own),
+  UART0 and UART1 with their FIFOs and each character in its time, its USB device with a host of the run's at its CDC port
+  as `Serial`, I2C0 and SPI0 on the run's buses, PWM, the ADC in 12 bits against `ADC_AVDD`, the timer, SysTick, DMA, the
+  PIOs, the watchdog, and the RTC, all on the run's time: an instruction takes its cycles at the system clock of that
+  moment, and a core that waits (WFI, or WFE with no event pending) runs nothing until the next moment one of its alarms
+  is due.
+- **BaseHalf's own code, taken from rp2040js 1.4.3** (MIT), the tag `v1.4.3`, commit
+  `a4068f7b65aafd313a9bf41c1256252f7a0df0c6`, which npm's `rp2040js` 1.4.3 names as its `gitHead`. It is in the repository,
+  in `extensions/basehalf/board-engine-src/chips/`, with its licence beside it and its record in that folder's `README.md`,
+  each file BaseHalf changed marked so at its top with what changed. It is in three parts: the ARMv6-M core
+  (`chips/armv6m/`), which knows no RP2040, so that the next chip of its core takes it as it is; the peripheral blocks
+  (`chips/blocks/`), which are behaviour and stay code; and the RP2040 described as data (`chips/rp2040/description.ts`:
+  its memory map with the wait of each place, which block is at which address with its interrupt and DMA requests, its
+  pins and their functions, its pads and clocks at reset), from which `chips/rp2040/rp2040.ts` assembles the chip.
+  `boardRp2040.ts` is the adapter to the run, as `boardChip.ts` is avr8js's.
+- **The boot ROM, revision B1, without its floating point library.** The ROM as rp2040js holds it, built from Raspberry Pi
+  Ltd's `pico-bootrom` at commit `00a4a19114195e20fb817bdfbca1165e157eef37`, under the BSD 3-clause licence, except its
+  single- and double-precision floating point, whose two source files are licensed for use on an RP2040 device alone or
+  under the GPL version 2. Their bytes, from the ROM's `FS` (0x2758) to its `DE` (0x3dac), are 0 in BaseHalf's copy, and a
+  call to an entry of the ROM's tables of floating point runs BaseHalf's own function, by R section 2.8.3.2 and its rules.
+
+[Running a board, "The RP2040"](specs/board-running.md#the-rp2040) is the specification, with "Its pins", "Its
+supplies", "Its flash", "Its firmware", "Its boot ROM", the RP2040's figures, "An RP2040" in "How a run keeps up", and
+criteria 113 to 123; [the dependency policy](dependency-policy.md) records rp2040js and the boot ROM.
+
+**Why.** The owner, 2026-12-01: "同意这个定位，开始做RP2040吧". The rest of this decision and its reasons are the
+author's:
+- rp2040js runs the RP2040's instructions and its blocks, but not as a board's run needs: its own runners skip the boot
+  ROM and start the chip at the flash, its SSI gives back nothing, its UART sends every byte at once, its PIOs are stepped
+  by a timer of the machine that no run repeats, and its logger prints and throws. Each is a change of its code, so the
+  code is BaseHalf's, as Rapier's is since D201.
+- The code is kept in the repository and not as patches against a pinned commit, as Rapier is: some 10,000 lines of
+  TypeScript, compiled with the engine's own source, which BaseHalf changed in its core, its SSI, its UART, its I2C, its
+  PIO, its logger, and its chip, where a patch would be most of each file. It keeps rp2040js's style of two spaces, so that a later
+  rp2040js can be compared with it, and the repository's checks of style leave its folder out.
+- The core apart from the chip, and the chip as data: the Cortex-M0+ is the core of the STM32G0 and the SAMD21 too, whose
+  blocks are their own; what is written once of it is its instructions, its exceptions, and its private peripheral bus.
+- The full boot, not a start at the flash: the second stage the Arduino core links into each firmware sets up the flash
+  to be read in place, and what the chip does without a flash, or with one on the wrong pins, is what a board's author
+  needs to see.
+- The floating point library is left out because neither of its licences is one the dependency policy allows: a run of a
+  board is no RP2040 device, and the GPL is not accepted. The Arduino core's `float` and `double` go through the ROM's
+  tables, so BaseHalf's functions are what a sketch's arithmetic runs on.
+
+**Found.**
+- The boot ROM's two files of floating point (`bootrom/mufplib.S`, `bootrom/mufplib-double.S`) are excluded from the
+  BSD 3-clause licence of its sources by the note at the top of the sources' `LICENSE`, and their headers license them for
+  use on an RP2040 device or under the GPL version 2. rp2040js's `demo/bootrom.ts` carries the whole ROM, floating point and
+  all, with no word of either licence.
+- rp2040js left the regulator and chip reset unimplemented, so `CHIP_RESET` read all ones and the boot ROM took the chip
+  for one a debugger had restarted, and waited for good; it read the QSPI chip select low, which the boot ROM takes for
+  BOOTSEL pressed; and its pads came out of reset with their inputs off and a drive of 12 mA, where R Table 346 gives
+  inputs on, 4 mA, and a pull-down.
+- rp2040js's I2C block left `TX_EMPTY` clear when it aborted a transfer at an address no part acknowledged, so the SDK's
+  write, which waits for it, waited for good: a sketch that scans a bus, or reads a part that is not there, stopped. The
+  block now sets it with `TX_ABRT`, as the flushed FIFO is at its threshold.
+- The SDK under the Arduino core takes `GPIO15` for about a millisecond while USB enumerates, for the RP2040-E5 erratum:
+  a wave on `GPIO15` is cut there, so the tests' wave is on `GPIO2`.
+- Without a flash, the boot ROM tries the flash for some 0.48 s from its ring oscillator, then starts its USB with the
+  system clock at 48 MHz and waits as a drive.
+- The generic board of the Arduino core runs the system clock at 200 MHz, the first entry of its menu, and the peripheral
+  clock at 48 MHz; its UART0 at 115200 baud runs at 115,177, its divider being 26 + 3/64.
+- rp2040js's classes give a field the value of a parameter of their constructor, which TypeScript's `useDefineForClassFields`
+  breaks; the engine's TypeScript sets it false.
+- The cache of the levels by the pins' states took a pin's state by its first letter, which `pullup` and `pulldown`
+  share; a pull-down now has its own letter.
+- The Arduino core for the RP2040 and the AVR core are under the LGPL version 2.1: the tests' firmware holds their code, as
+  the AVR tests' firmware does. It is data of the tests and ships in nothing.
+
+**Measured**, on 2026-12-01 in Node 24 and in a real window, a load of 7 to 25 from other worktrees:
+- **The tests' firmware**, built by arduino-cli 1.5.1 with `rp2040:rp2040` 6.4.0 (arm-none-eabi-gcc 16.1.0, the SDK
+  2.3.1), on a board of the chip, a W25Q16JV, and 3.3 V: the light on `GPIO25` on from 0.250002 to 0.500002 s and from
+  0.750004 to 1.000004 s by `millis()`; `GPIO2` at 1000 Hz and 0.25, `GPIO20` at 20 kHz and 0.75; UART0 at 115,177 baud,
+  a line of 100 characters in 8684 µs by `micros()` against 8682 µs of characters; UART1 at 38,400 baud; `Serial` at
+  `USB_DP` once the run's host opened it, and the line sent to it echoed; I2C at 100 kHz, the part at 0x48 read; SPI at
+  1 MHz; 1.65 V read as 2048, given and through a divider; the core regulator's 43 mA at 200 MHz; 38 values of BaseHalf's
+  floating point called at the ROM's tables, each the value worked by hand. With its supply switched on at 0.1 s and off
+  at 0.8 s, the chip ran in that span from its reset, its light on from 0.350001 to 0.600003 s.
+- **A motor through a bridge** from `GPIO20` at 20 kHz and 0.75: 75.8 rpm in a world, against 75.9 by its line at the
+  wave's mean voltage, the bridge's two diodes at 1.30 V on their curve (D206). Before D206 joined it, with the two held
+  at 1.6 V, it was 73.1 against 73.07.
+- **Speed**, the share of real time: a `loop()` that counts as fast as it can, 0.50 at 125 MHz and 0.31 at 200 MHz in
+  Node, 0.64 and 0.38 in the window's worker; the tests' firmware 0.30 and 0.33; a blink that waits in `delay()` 54 times
+  as fast as real time in Node and in step in the window. The window drew 120 frames a second while each ran, the longest
+  gap 11 ms. In a profile of the counting loop, the core's instructions take 37% of the time, the run's loop 19%, memory
+  25%, and the circuit almost none.
+- **Size.** The RP2040's code is 168 KB of the board engine's bundle of 3.57 MB, its boot ROM 30 KB of it.
+
+**Tests.** `basehalfBoardRp2040Running.test.ts`, eleven tests of criteria 113 to 119 and 121 to 123, the reader of the
+`rp2040` and `flash` models, and the reader of UF2 files and binary images with each refusal; and
+`basehalfWorldRp2040Running.test.ts`, criterion 120. Their firmware is `basehalfBoardRp2040Firmware.ts`: the sketch, the
+versions it was built with, and its UF2 file compressed by Brotli as base64, 80 KB, the binary image kept by its hash.
+Rewritten where the RP2040 changed what they expect: the list of models in the reader's error, which now names `flash`
+and `rp2040` (`basehalfBoardRunning.test.ts`); the chips that have a serial port (`basehalfBoardBusRunning.test.ts`);
+a world's board read with its chip's kind (`basehalfWorldRunPower.test.ts`); the words of a world's `firmware` of
+another kind, which now name the RP2040's two (`basehalfWorldTrialConveyorRunning.test.ts`); and the skill's test,
+which holds its new words.
+
+**Not done here:**
+- the RP2040's second core, its sleep and dormant states, which stop its clocks, its BOOTSEL button, a pad's drive in its
+  pin's resistance, the core regulator's voltage as the firmware selects it, the QSPI pins in the circuit, the flash's
+  power while the chip runs, its timing and its quad mode, and the buses on other pins than the table's (I2C1 and SPI1 run
+  and are not on the run's buses);
+- USB as anything but a device at full speed to the run's host at its CDC port;
+- the scientific functions of the ROM's tables to the ROM's own bits: they are within its unit of the last place;
+- speed: a firmware that never waits runs at a third of real time at 200 MHz, its instructions most of it;
+- an RP2040 in the smoke: the window ran one in this round's measurement alone;
+- the owner's review of the boot ROM taken without its floating point library;
+- the next chip of the core, an STM32G0 or a SAMD21, planned in
+  [running a board, "Unresolved"](specs/board-running.md#unresolved).

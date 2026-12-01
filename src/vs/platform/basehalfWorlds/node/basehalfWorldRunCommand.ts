@@ -8,7 +8,7 @@ import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BASEHALF_BOARD_CHIP_PINS } from '../../basehalfBoards/common/basehalfBoardCircuit.js';
 import { IBaseHalfBoardDisplayNow, drawBaseHalfBoardDisplayPicture } from '../../basehalfBoards/common/basehalfBoardDisplay.js';
-import { readBaseHalfBoardFirmware } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
+import { readBaseHalfBoardFirmwareFile } from '../../basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfBoardNamedFiles } from '../../basehalfBoards/common/basehalfBoardPartFiles.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_AMBIENT_LEAST, BASEHALF_BOARD_AMBIENT_MOST } from '../../basehalfBoards/common/basehalfBoardRatings.js';
 import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardRunLeastEvery } from '../../basehalfBoards/common/basehalfBoardRun.js';
@@ -197,8 +197,8 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	// Another firmware for a board of the world, by its object: a variant of a machine needs no copy of its board file (D187).
 	const firmwareField = fields['firmware'];
 	if (firmwareField !== undefined && (typeof firmwareField !== 'object' || firmwareField === null || Array.isArray(firmwareField) || Object.keys(firmwareField).length === 0
-		|| !Object.values(firmwareField).every(file => typeof file === 'string' && /\.hex$/i.test(file)))) {
-		throw new Refused('"firmware" gives boards of the world other firmware, each by the board\'s object with the path of an Intel HEX file from the folder the command runs in, whose name ends in .hex: {"pcb": "build/probe.hex"}.');
+		|| !Object.values(firmwareField).every(file => typeof file === 'string' && /\.(hex|uf2|bin)$/i.test(file)))) {
+		throw new Refused('"firmware" gives boards of the world other firmware, each by the board\'s object with the path of a firmware file from the folder the command runs in: an Intel HEX file, whose name ends in .hex, for an AVR chip, or a UF2 file (.uf2) or a binary image (.bin) for an RP2040: {"pcb": "build/probe.hex"}.');
 	}
 	const otherFirmware = new Map(Object.entries((firmwareField ?? {}) as Record<string, string>));
 	// Pictures of the world at moments of the run, drawn as "picture" draws it, each object where the run has it (D195).
@@ -254,14 +254,15 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		let firmware: Uint8Array | undefined;
 		const chip = read.chip;
 		if (chip) {
-			let hex: string;
+			let content: Uint8Array;
 			try {
 				// The firmware the request gives is taken from the folder the command runs in, as `--board` takes its own.
-				hex = await fs.readFile(chip.given ? path(chip.firmware) : resolve(folder, chip.firmware), 'utf8');
+				content = await fs.readFile(chip.given ? path(chip.firmware) : resolve(folder, chip.firmware));
 			} catch (error) {
 				throw new Refused(`The firmware ${chip.firmware} of "${object.name}.${chip.part}" cannot be read: ${(error as NodeJS.ErrnoException).code === 'ENOENT' ? 'there is no such file' : (error as Error).message}.`);
 			}
-			const bytes = readBaseHalfBoardFirmware(hex);
+			// Intel HEX for an AVR chip, a UF2 file or a binary image for an RP2040 (D208).
+			const bytes = readBaseHalfBoardFirmwareFile(content, chip.firmware, chip.kind);
 			if (!bytes.bytes) {
 				throw new Refused(`The firmware ${chip.firmware} of "${object.name}.${chip.part}" ${bytes.problem}.`);
 			}
