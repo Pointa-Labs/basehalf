@@ -7,7 +7,7 @@ import { promises as fs } from 'fs';
 import { deflateSync } from 'zlib';
 import { dirname, isAbsolute, resolve } from '../../../base/common/path.js';
 import { BaseHalfWorldBuilder, BaseHalfWorldGapError, IBaseHalfWorldBuild } from '../common/basehalfWorldBuilder.js';
-import { BASEHALF_WORLD_THREADS, baseHalfWorldListed, describeBaseHalfWorldFastener, describeBaseHalfWorldHoles, isBaseHalfWorldThread, readBaseHalfWorldFastener } from '../common/basehalfWorldFasteners.js';
+import { baseHalfWorldThreadsSaid, describeBaseHalfWorldFastener, describeBaseHalfWorldHoles, isBaseHalfWorldThread, readBaseHalfWorldFastener } from '../common/basehalfWorldFasteners.js';
 import { BASEHALF_WORLD_FILE_SUFFIX, IBaseHalfWorld, isBaseHalfWorldFileName } from '../common/basehalfWorldFormat.js';
 import { BaseHalfWorldKernelError } from '../common/basehalfWorldKernel.js';
 import { baseHalfWorldReport } from '../common/basehalfWorldReport.js';
@@ -17,7 +17,7 @@ import { encodeBaseHalfWorldPng } from '../common/basehalfWorldPng.js';
 import { encodeBaseHalfWorldUsd } from '../common/basehalfWorldUsd.js';
 import { baseHalfWorldSetNumbers } from '../common/basehalfWorldExpressions.js';
 import { readBaseHalfWorld } from '../common/basehalfWorldReader.js';
-import { gatherBaseHalfWorldUsedFiles } from './basehalfWorldGather.js';
+import { baseHalfWorldSetErrorsLed, gatherBaseHalfWorldUsedFiles } from './basehalfWorldGather.js';
 import { loadBaseHalfWorldKernel } from './basehalfWorldKernelLoader.js';
 import { BASEHALF_WORLD_RUN_FIELDS, runBaseHalfWorldRunCommand } from './basehalfWorldRunCommand.js';
 import { gatherBaseHalfWorldShared } from '../common/basehalfWorldShared.js';
@@ -294,7 +294,7 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 	if (parsed.kind === 'hole') {
 		return isBaseHalfWorldThread(parsed.name)
 			? { exitCode: 0, output: { ok: true, ...describeBaseHalfWorldHoles(parsed.name) } }
-			: { exitCode: 1, output: { ok: false, error: `"${parsed.name}" is no thread here: the threads are ${baseHalfWorldListed(BASEHALF_WORLD_THREADS, true)}, of the coarse pitch.` } };
+			: { exitCode: 1, output: { ok: false, error: `"${parsed.name}" is no thread here: the threads are ${baseHalfWorldThreadsSaid()}.` } };
 	}
 	const request = parsed;
 	const path = (name: string) => isAbsolute(name) ? name : resolve(cwd, name);
@@ -315,7 +315,8 @@ export async function runBaseHalfWorldCommand(argument: string, cwd: string): Pr
 	const shared = await gatherBaseHalfWorldShared(text, request.file.replace(/\\/g, '/'), readText);
 	const reading = readBaseHalfWorld(text, { set: request.set, shared });
 	if (!reading.world) {
-		return { exitCode: 1, output: { ok: false, errors: reading.errors } };
+		// A `set` of a name a file the world uses has is led to `shared` (D214).
+		return { exitCode: 1, output: { ok: false, errors: await baseHalfWorldSetErrorsLed(reading.errors ?? [], text, request.file, readText) } };
 	}
 	// The files the world uses are read as it is: from the folder of the file that names them. A number set from
 	// outside for a size the world shares is that size's number in each of them.

@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
-import { deflateSync } from 'zlib';
+import { deflateSync, inflateSync } from 'zlib';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { drawBaseHalfBoardDisplayPicture } from '../../../basehalfBoards/common/basehalfBoardDisplay.js';
@@ -133,8 +133,10 @@ suite('BaseHalf worlds: a sensor chip on a bus reads the world, and a display sh
 		assert.strictEqual(report.error, undefined, report.error);
 		assert.deepStrictEqual([exitCode, report.ok, report.findings, report.written], [0, true, [], ['shots/screen.png']]);
 		const tilt = report.joints['tilt'];
-		// The servo stands at its middle with the case level, and tilts it by 60 degrees, where it holds it within its dead band.
-		assert.ok(Math.abs(tilt.end - 60) < 0.5, String(tilt.end));
+		// The servo stands at its middle with the case level, and tilts it by 60 degrees, where it holds it within its dead band of 10
+		// microseconds, 0.97 degrees, and the droop of its loop under the case's weight, a degree at the most (D214): the case's weight
+		// takes it past 60, toward where it hangs.
+		assert.ok(Math.abs(tilt.end - 60) < 2, String(tilt.end));
 		const sensed = report.senses!['pcb.U2.acceleration'] as { readonly is: string; readonly chip: string; readonly start: readonly number[]; readonly end: readonly number[] };
 		const radians = tilt.end * Math.PI / 180;
 		// In the chip's directions: its x is the case's -y, which tilts away from the world's up, and its y the case's x, the axis.
@@ -155,6 +157,54 @@ suite('BaseHalf worlds: a sensor chip on a bus reads the world, and a display sh
 			picture.equals(Buffer.from(encodeBaseHalfWorldPng(drawBaseHalfBoardDisplayPicture({ rows: 64, pages: panel(read), strength: 0xcf / 255, version: 0 }), raw => deflateSync(raw)))));
 		assert.ok(shown !== undefined && settled.some(([, , read]) => read === shown), `the display shows no tilt within a degree of ${tilt.end}`);
 		assert.deepStrictEqual([report.boards['pcb'].displays!['U3'].on, report.boards['pcb'].displays!['U3'].lit], [true, true]);
+	});
+
+	test('a picture of the run from above draws the display on the case\'s top with its pixels as the panel\'s own picture of the same moment has them, dark before the firmware lit it (criterion 60, D214)', async () => {
+		// Level, before the servo moves at 0.5 s: the case's top faces up, and the panel of 44 by 22 mm lies on it, its top toward y. The
+		// case alone frames the picture, 72 by 48 mm in 720 by 480 points: 8.4 points a millimetre, and 2.89 a pixel of the panel.
+		const shots = [
+			{ at: 0, out: 'shown/0.png', view: 'top', size: [720, 480], objects: ['case'] }, { at: 0.45, out: 'shown/0.45.png', view: 'top', size: [720, 480], objects: ['case'] },
+			{ at: 0.45, part: 'pcb.U3', out: 'shown/panel.png' }
+		];
+		const { exitCode, report } = await run({ run: 'tilt.world.json', for: 0.5, every: 0.05, pictures: shots });
+		assert.deepStrictEqual([exitCode, report.written], [0, ['shown/0.png', 'shown/0.45.png', 'shown/panel.png']], report.error);
+		// The case stands where the servo's dead band holds it, within a degree of level: the panel and the frame of the picture turn with it
+		// about the hinge, 10 mm under the panel.
+		const turned = report.joints['tilt'].samples[9] as number * Math.PI / 180;
+		assert.ok(Math.abs(turned) < Math.PI / 180, String(turned));
+		const across = (y: number, z: number) => y * Math.cos(turned) - (z - 40) * Math.sin(turned);
+		const ends = [[-24, 36], [-24, 50], [24, 36], [24, 50]].map(([y, z]) => across(y, z));
+		const [low, high] = [Math.min(...ends), Math.max(...ends)];
+		const scale = Math.min(720 * 0.84 / 72, 480 * 0.84 / (high - low));
+		const decoded = async (file: string, width: number) => {
+			const png = await fs.readFile(join(folder, file));
+			const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+			return (x: number, y: number) => raw[Math.floor(y) * (width * 4 + 1) + 1 + Math.floor(x) * 4];
+		};
+		const [world, start, panel] = [await decoded('shown/0.45.png', 720), await decoded('shown/0.png', 720), await decoded('shown/panel.png', 512)];
+		// The middle of each pixel of the panel, in points of the picture of the world, and in those of the panel's own, four a pixel.
+		const middle = (column: number, row: number) => [360 + (-22 + (column + 0.5) * 44 / 128) * scale, 240 - (across(11 - (row + 0.5) * 22 / 64, 50.1) - (low + high) / 2) * scale] as const;
+		let lit = 0;
+		const differ: string[] = [];
+		const dark: string[] = [];
+		for (let row = 0; row < 64; row++) {
+			for (let column = 0; column < 128; column++) {
+				const own = panel(column * 4 + 1, row * 4 + 1) > 100;
+				const drawn = world(...middle(column, row)) > 100;
+				lit += own ? 1 : 0;
+				if (own !== drawn) {
+					differ.push(`${column},${row}`);
+				}
+				if (start(360 + (-22 + (column + 0.5) * 44 / 128) * 8.4, 240 - (11 - (row + 0.5) * 22 / 64) * 8.4) !== 0) {
+					dark.push(`${column},${row}`);
+				}
+			}
+		}
+		// The firmware had written TILT and the tilt by then, and every pixel of the world's picture is as the panel's own has it.
+		assert.ok(lit > 100, String(lit));
+		assert.deepStrictEqual(differ.slice(0, 5), []);
+		// At the start the panel is drawn dark: the firmware has not lit it.
+		assert.deepStrictEqual(dark.slice(0, 5), []);
 	});
 
 	test('the chip reads in its own directions: without "axes" its x is the case\'s, along the turn\'s axis, and the firmware reads no tilt (criterion 46)', async () => {

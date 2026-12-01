@@ -91,8 +91,21 @@ suite('BaseHalf: the commands read the sizes that files share (D161, D162)', fun
 		// And varied: each pose is the whole product at that size.
 		const varied = await world({ check: 'product.world.json', vary: { boardWidth: [20, 60], steps: 3 } }) as unknown as { ok: boolean; poses: { ok: boolean; boardWidth: number }[] };
 		assert.deepStrictEqual([varied.ok, varied.poses.map(pose => [pose.boardWidth, pose.ok])], [true, [[20, true], [40, true], [60, true]]]);
-		// A size of the tray's own is not the product's to set.
-		assert.deepStrictEqual((await world({ check: 'product.world.json', set: { inner: 50 } })).errors?.map(error => error.message), ['The file has no parameter named "inner"; it has "boardWidth", "boardDepth", "gap", "wall".']);
+		// A size of the tray's own is not the product's to set, which the words say, and where it is (D214).
+		assert.deepStrictEqual((await world({ check: 'product.world.json', set: { inner: 50 } })).errors?.map(error => error.message), ['The file has no parameter named "inner"; it has "boardWidth", "boardDepth", "gap", "wall". "set" reaches a parameter of the file, or one it takes from a file it names in "shared". "inner" is a parameter of tray.world.json itself, which "set" on product.world.json does not reach: keep it in a file that both share, as "shared": ["sizes.world.json"] in each, and "set" gives it its number in both.']);
+	});
+
+	test('a set of a size that a board of the world shares and the world does not is led to "shared", and shared from the world it reaches the board (criterion 62 of worlds, D214)', async () => {
+		await write('lonely.world.json', `{ "world": 1, "objects": [ { "name": "pcb", "board": "main.board.json" } ] }`);
+		const refused = await world({ check: 'lonely.world.json', set: { boardWidth: 50 } });
+		assert.deepStrictEqual([refused.ok, refused.errors?.map(error => [error.path, error.message])], [false, [['set.boardWidth', 'The file has no parameter named "boardWidth". "set" reaches a parameter of the file, or one it takes from a file it names in "shared". "boardWidth" is a parameter of sizes.world.json, which main.board.json shares: share it from lonely.world.json too, as "shared": ["sizes.world.json"], and "set" gives it its number in every file that shares it.']]]);
+		// The run says the same, before it runs.
+		const run = (await runBaseHalfWorldCommand(JSON.stringify({ run: 'lonely.world.json', set: { boardWidth: 50 } }), folder)).output as { errors?: { message: string }[] };
+		assert.strictEqual(run.errors?.[0].message, refused.errors?.[0].message);
+		// Shared from the world, the size is reached, and the board takes the number.
+		await write('lonely.world.json', `{ "world": 1, "shared": ["sizes.world.json"], "objects": [ { "name": "pcb", "board": "main.board.json" } ] }`);
+		const reached = await world({ check: 'lonely.world.json', set: { boardWidth: 50 } });
+		assert.deepStrictEqual([reached.ok, span(reached, 'pcb')], [true, 50]);
 	});
 
 	test('a shared file that is gone is an error of each file that names it, at its place', async () => {

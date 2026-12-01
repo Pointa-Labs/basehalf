@@ -144,7 +144,7 @@ export type BaseHalfBoardModel =
 	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, the `amps` it draws while enabled, and `inputVolts` the most of its `VM` (D187). */
 	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number; readonly torque?: number; readonly rpm?: number; readonly inertia?: number; readonly detent?: number; readonly mass?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
-	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number; readonly torque?: number; readonly inertia?: number; readonly mass?: number }
+	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly amps?: number; readonly torque?: number; readonly inertia?: number; readonly mass?: number; readonly deadBand?: number }
 	/**
 	 * An N-channel MOSFET: the `volts` of its gate over its source from which
 	 * it conducts, its `ohms` then, and its most `amps`; and for its heat

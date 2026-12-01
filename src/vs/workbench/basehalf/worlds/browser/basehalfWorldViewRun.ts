@@ -59,7 +59,7 @@ import type { BaseHalfWorldView } from './basehalfWorldView.js';
 import { IBaseHalfWorldViewGrab } from './basehalfWorldViewGestures.js';
 import { IBaseHalfWorldSceneDisplay, IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight } from './basehalfWorldViewScene.js';
 import { baseHalfBoardApplyDisplay, baseHalfBoardShownPixels, BASEHALF_BOARD_DISPLAY_PAGE, IBaseHalfBoardShownDisplay } from '../../boards/common/basehalfBoardDisplays.js';
-import { baseHalfWorldDisplayPlace } from '../common/basehalfWorldDisplayPlace.js';
+import { baseHalfWorldDisplayPlace } from '../../../../platform/basehalfWorlds/common/basehalfWorldDisplayPlace.js';
 import { baseHalfWorldFaceNameMatches } from '../../../../platform/basehalfWorlds/common/basehalfWorldFaceNames.js';
 
 /** How long the view waits for more changes of a firmware or a netlist before the run starts again with it. */

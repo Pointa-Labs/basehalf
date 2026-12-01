@@ -208,10 +208,11 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 		assert.strictEqual(Number(runner.actuator('S1')!.angle!.toFixed(6)), 30.3264);
 		runner.advance(0.3);
 		const report = runner.report();
-		// It moved at its one speed from 90 down to 0, which it reached at 0.150544 s: the steady stretch of its report is from the
-		// second millisecond, where its speed is first known from where it stood at the first, to the last millisecond before it
-		// stood, with its 0.25 A and the supply's, beside which the chip draws 0.65 mA at 1 MHz and 5 V (D187).
-		assert.deepStrictEqual(report.actuators?.['S1'], { is: 'servo', angle: 0, pulses: 15, width: 544, steady: { from: 0.002, to: 0.15, degrees: 600, amps: 0.25, supplies: { J1: 0.251 } } });
+		// It moved at its one speed from 90 down to the edge of its dead band, 10 microseconds of the 1856 of its 180 degrees, 0.969828
+		// degrees short of 0, where it stops as a servo does (D214); it reached it at 0.148927 s. The steady stretch of its report is
+		// from the second millisecond, where its speed is first known from where it stood at the first, to the last millisecond before
+		// it stood, with its 0.25 A and the supply's, beside which the chip draws 0.65 mA at 1 MHz and 5 V (D187).
+		assert.deepStrictEqual(report.actuators?.['S1'], { is: 'servo', angle: 0.969828, pulses: 15, width: 544, steady: { from: 0.002, to: 0.148, degrees: 600, amps: 0.25, supplies: { J1: 0.251 } } });
 		// It drew its 0.25 A while it moved.
 		assert.deepStrictEqual(report.currents?.parts?.['S1'], { amps: 0.25, at: 0.000544 });
 	});

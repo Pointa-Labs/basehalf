@@ -41,7 +41,12 @@ moisture, light, a gas, or the air over a day, given by the request as an
 expression of the time and of the world's parameters and said to be given;
 a part sensed once for each quantity, so that a chip's accelerometer and
 gyroscope both follow the world; and an encoder's edges each at its own
-time within the physics' millisecond)
+time within the physics' millisecond; and D214, after the agents of the
+first benchmark said where the skill left them to find out: a picture of a
+running world draws what the run made by then, each trail and each
+display's pixels, a touch presses a switch as a finger does, so that one
+closed at rest opens, and a servo's dead band is a band of its error, of
+its data sheet's width, in place of a band between two commands)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
@@ -53,7 +58,8 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
 [D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01),
-[D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01)
+[D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01),
+[D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -198,7 +204,7 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 | `motor` | pads 1 and 2 | `volts` 6, the rated voltage; `rpm` 200, its speed at `volts` with nothing on its shaft; `stall` 1, its current in amperes at `volts` with its shaft held; `noLoad` 0.1, its current at `volts` with nothing on its shaft; `seconds` 0.05, its time constant; `henries`, the inductance of its winding: what gives its winding a time constant of 0.5 ms, its resistance times 0.0005 (3 mH for these figures); `mass` 9.5 g (D196) | a DC motor: it turns forward while pin 1 is above pin 2, at the speed the voltage across it gives ([a DC motor](#a-dc-motor)) |
 | `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it; for two bridges (D195), `AIN1`, `AIN2`, `AOUT1`, `AOUT2`, `BIN1`, `BIN2`, `BOUT1`, `BOUT2` in place of the first four | `ohms` 0.18, of each of its switches; `diodeVolts` 0.8, the drop of each of its switches' diodes at `diodeAmps`, 1 A, by which their curve is drawn (D196, D206); `amps`, the most current of an output, and `inputVolts`, the most voltage of `VM` over `GND`, its own ratings | a motor driver of the H-bridge kind, of one bridge or two ([a motor driver](#a-motor-driver)) |
 | `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts`, the most voltage of `VM` over `GND`, its own rating; `mass` 280 g (D196) | a step driver with its motor ([a stepper](#a-stepper)) |
-| `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves; `mass` 9 g (D196) | a hobby servo ([a servo](#a-servo)) |
+| `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves; `mass` 9 g (D196); `deadBand` 10, its dead band in microseconds of its pulse (D214) | a hobby servo ([a servo](#a-servo)) |
 | `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps`, its most current, its own rating; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction`, the most temperature of its junction, and `watts`, the heat it takes with 25 °C around it, its own rating of heat (D196); `pulse`, its pulsed drain current, with `pulseSeconds`, the width its data sheet gives it for, its own rating of a pulse (D206); `diodeVolts` 0.7 at `diodeAmps` 1, its body diode's forward voltage at a current; `drainVolts` 30, its drain's breakdown voltage over its source, at which it avalanches; `avalanche`, the energy it takes in one avalanche, in joules, its own rating (D211) | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
 | `potentiometer` | pads 1, 2, and 3; 2 is the wiper | `ohms`, or the part's `value` read as a resistor's is; `wiper` 0.5, where the wiper stands where no sense moves it, from 0 at pad 1 to 1 at pad 3 | two resistors that meet at the wiper ([senses](#senses)) |
 | `encoder` | `A`, `B`, `C` | none | two contacts, from `A` and from `B` to `C`, which a joint closes in turn ([senses](#senses)) |
@@ -249,7 +255,8 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
   - a servo's `pulse` and `angle` are the widths at the ends of its travel
     and its travel, `speed` its seconds for 60 degrees, `torque` its stall
     torque, `amps` what it draws while it moves, `inertia` its rotor through
-    its gears, and `mass` its mass;
+    its gears, `mass` its mass, and `deadBand` its dead band width, the
+    change of its pulse within which it does not move (D214);
   - a MOSFET's `volts` is the gate voltage at which its on-resistance `ohms`
     is given, `amps` its continuous drain current, `switching` its rise or
     fall time at its gate's drive, `junction` its most junction temperature,
@@ -266,7 +273,8 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
   of 280 g are MotionKing's 17HS4401's (catalogue MK1301 Rev. 05, p. 9),
   and the driver's draw and the speed of 1500 rpm round figures; a typical
   micro servo's stall torque of 0.1765 N m (1.8 kgf cm), its 0.1 s for 60
-  degrees, and its 9 g are Tower Pro's SG90's (its product page), its travel,
+  degrees, its 9 g, and its dead band of 10 µs are Tower Pro's SG90's (its
+  data sheet, p. 1, "Specifications", D214), its travel,
   draw, and rotor round figures, and its `pulse` the widths most firmware
   sends; a typical small logic-level MOSFET's are round figures. A part of
   another kind gives its own, as the DRV8871 its `"inputVolts": 50`
@@ -276,7 +284,7 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
   driver, as a regulator's input above its own is ([running a board, "What
   is too much"](board-running.md#what-is-too-much)); a driver that gives
   none is held to none (D196).
-- A field that is no number above 0 (`noLoad` may be 0), a `noLoad` not below
+- A field that is no number above 0 (`noLoad` and `deadBand` may be 0), a `noLoad` not below
   `stall`, `microsteps` that is not a power of 2 from 1 to 256, a `pulse` that
   is not two widths, the lower first, and a `wiper` outside 0 to 1 are errors
   of the file at the field, as the other models' are.
@@ -451,16 +459,36 @@ two outputs.
   The widths are those most firmware sends for 0 and 180 degrees, so a
   firmware that asks 90 degrees sends 1,472 microseconds and the servo goes
   to 90.
-- It moves toward where it is to go at 60 degrees for each `speed` seconds,
-  and holds there; without pulses it stays where it is.
-- A command less than 4 microseconds from the one it follows, or from where
-  it stands, moves nothing. The widths a chip makes fall on its instructions
-  and differ by a microsecond or two from pulse to pulse; a servo has such a
-  band, and without it a servo held still would dither.
+- It moves toward where it is to go at 60 degrees for each `speed` seconds
+  until it stands within its dead band of it, and stops there; without
+  pulses it stays where it is.
+- **Its dead band is a band of its error** (D214), as its own loop has it:
+  it drives its motor only while where it stands is more than `deadBand`
+  microseconds of its pulse from where its last command sends it, which is
+  `deadBand / (pulse[1] - pulse[0])` of its `angle`. `deadBand` is its data
+  sheet's dead band width, 10 unless given: the SG90's ("Dead band width:
+  10 µs", Tower Pro's SG90 data sheet, p. 1), said as assumed, 0.97 degrees
+  for the widths of `pulse` unless given. So a servo of a board alone stops
+  at its band's edge, short of its command on the side it came from; in a
+  world its loop brings it into its band and its motor brakes what it
+  carries on (world-physics.md, "A servo"), so it stands within its band of
+  its command, on either side, or beyond it by the droop of a load or of
+  its joint's friction, where its push meets it. It follows a slow ramp of commands a band
+  behind, moving at each pulse that takes its error beyond the band. Every
+  command is taken: the widths a chip makes fall on
+  its instructions and differ by a microsecond or two from pulse to pulse,
+  which stays within the band, so a servo held still does not dither.
+  Before D214 a command less than 4 microseconds from the one it followed
+  was dropped, and the servo went to each command it took exactly: one that
+  followed a slow stick stood still until the stick had gathered more than
+  4 microseconds and then jumped there, about a degree every 60 ms for the
+  pan-tilt of the first benchmark, where a real servo moves at each pulse
+  and stops within its band.
 - It starts at the middle of its travel, where the joint it drives stands at
   the value the file gives it.
-- In the circuit, it draws `amps` from `VCC` while it moves or holds against
-  an end, and nothing at rest.
+- In the circuit, it draws `amps` from `VCC` while it drives, beyond its
+  dead band of its command or held against an end, and nothing at rest
+  within its band.
 
 ### A MOSFET
 
@@ -809,7 +837,19 @@ A sense sets an input part of a board from the joints.
   `10 <= x <= 12`. The part is a `button`, which is closed while the condition
   holds and open while it does not: a switch at an end of an axis is closed
   while the carriage is within its travel of it, and a switch that is closed
-  at rest and opens there is `"x > 0.2"`.
+  at rest and opens there is `"x > 0.2"`. The condition is when the
+  contact is closed, whatever the button's `normally` (D214): a switch
+  written `"normally": "closed"` that opens at the end of its axis is
+  sensed `"x > 0.2"` too, and its `normally` says only how it rests where no
+  sense names it. A `touch` is a press of the switch's lever instead, which
+  opens a contact that is closed at rest ([world physics,
+  "Senses"](world-physics.md#senses)).
+- `every`, the time between two readings of a sense of the bodies, is a
+  whole number of milliseconds, 0.001 or more, since the physics steps a
+  millisecond at a time: another is an error of the file in words that say
+  so (D214 says it in the skill, where the first benchmark's sorter did not
+  find it). A part's own `every`, from its part file, is taken to the
+  nearest millisecond of the run's steps, as a GP2Y0A41SK0F's 16.5 ms is 17.
 - `wiper` is an expression of the joints whose value, from 0 to 1, is where
   the wiper of a `potentiometer` stands: 0 at pad 1, 1 at pad 3, and a value
   beyond them the nearer end. A pin the chip measures on the wiper reads the
@@ -1234,9 +1274,12 @@ the world view draws them there (D207).
   A part that is no display is said when the world is run, since the world
   file is read without its boards. A face the object does not have, or with
   no flat piece, shows nothing: the world view draws no display there.
-- `check`, `picture`, and `export` read `displays` and leave them out; a
-  picture of the world draws no pixels of a display. The report of a run
-  says the display in its board's `displays`
+- `check`, `picture`, and `export` read `displays` and leave them out: a
+  world file does not run, so its picture draws no panel. A picture of a
+  run draws each display on its face with its pixels as the panel had them
+  at the picture's moment, as the world view draws it (D214, [the command
+  for agents](#the-command-for-agents)). The report of a run says the
+  display in its board's `displays`
   ([running a board, "The command for agents"](board-running.md#the-command-for-agents)).
 
 ## Trails
@@ -1339,6 +1382,9 @@ moves under it, and the report says what the trail is.
   79.85 mm.
 - The runner keeps the first 100,000 points of a trail's path, which the
   view draws; the length, the box, and the layers hold all of it.
+- A picture of a run draws each trail as far as it was made at the
+  picture's moment, as the view draws it (D214, [the command for
+  agents](#the-command-for-agents)); `picture` of the file draws none.
 - A trail is worked out again whenever a joint it reads moves: a joint of
   its object's placement or of its `on` object's, or one a parameter of
   either placement is worked out from, and the joint or the joints of its
@@ -1866,7 +1912,17 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   start among them, as it does for `check`: each a number, or an expression
   of numbers in quotes, `{ "tilt": "atan(5 / 120)" }`, worked out as the
   file's are (D195); `ambient` is the air around every board, as for a
-  board's run.
+  board's run. `set` reaches a parameter of the world's own file or of a
+  file it shares; a name that neither has is refused in words that say so,
+  and where one of the boards the world holds, or a file a board shares,
+  has the name, the words say which file has it and that sharing that file
+  from the world's own reaches it ([worlds, "Sizes that files
+  share"](worlds.md#sizes-that-files-share), D214).
+- `watch` is a field of a board's run and not of a world's: a world's run
+  that gives it is refused, as one that gives any field the form does not
+  have, in words that list the form's fields. A net or a signal of logic is
+  watched in its board's own run, with `press`, `sense`, and `analog`
+  giving what the world would (D214 says it in the skill).
 - `every` is the time between two samples of a joint, of a loose body, and
   of a body's temperature in the `heat` of a board's report, in seconds: a
   whole number of milliseconds. The samples are as far apart as it asks,
@@ -1892,8 +1948,28 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   given), and `objects` or `hide`. A picture is the world as the run had it
   at its moment, drawn as `picture` draws a world: what moves where the run
   put it, a loose body at its place and its turn and a jointed object at its
-  joint's value, and the rest where the file puts it. A picture at 0 is the
-  one `picture` draws of the file, byte for byte. It is not cut open, and
+  joint's value, and the rest where the file puts it. Over it is drawn what
+  the run made by that moment, as the world view draws it while the world
+  runs (D214):
+  - each trail as far as it was made, with the stretch being made as it
+    stands: a thread 0.4 mm wide, or 2 points of the picture where that is
+    wider, in the trail's `color` or else its object's, lit as a body is and
+    hidden where a body stands before it; a trail made on an object is
+    drawn where that object stood then;
+  - each display of `displays` on its face, a tenth of a millimetre off it,
+    with its pixels as the panel had them: a lit one the panel's white at
+    the strength of its contrast, a dark one black, unlit by the picture's
+    light, from the start of the run, where the panel is dark until its
+    firmware lights it.
+
+  They do not change what the picture frames, which is the bodies'. A trail
+  is drawn unless the object it is made `on` is not drawn, and a display
+  where its object is drawn. A picture at 0 of a world with no display, and
+  no trail made at its start, is the one `picture` draws of the file, byte
+  for byte. Before D214 a picture drew neither: the first benchmark's
+  plotter drew its ink to a picture of its own from the report's `path`, and
+  no picture showed its clock's display as a person sees it. A picture is
+  not cut open, and
   the space two objects share is not drawn over it: what shares space at
   the start is what `check` says. A picture whose moment is beyond the run,
   whose file is not a `.png` or is another picture's, whose field is none
@@ -2443,6 +2519,11 @@ after its key and START were pressed with the pointer:
   where the body has a `most`; and a trail is drawn as a tube of 0.4 mm,
   whatever it lays, and as its first 100,000 points since it was last taken
   away.
+- In a picture of a run (D214) a trail is drawn as the view draws it, a
+  tube of 0.4 mm whatever it lays, its first 100,000 points; a display is
+  drawn on a flat face alone, as the view draws it, and its pixels are
+  those of the moment the picture is of, which the panel shows for the
+  frame of its scan.
 
 ## Acceptance criteria
 
@@ -2798,6 +2879,33 @@ after its key and START were pressed with the pointer:
     the body, through their curves: the firmware reads each within one step
     of the ADC of its figure worked by hand, as on a board alone
     ([running a board](board-running.md), criterion 136).
+59. (D214) A plotter's pen, which firmware moves, draws a square of 20 mm on
+    its paper while the pen is down, and lifts it for a second square that
+    leaves no ink; a picture of the run from above at the end shows the ink
+    where the report's `path` has it: every point of the picture in the
+    ink's colour lies within the thread's half width and a point of the
+    picture of the path's polyline, and every corner and the middle of every
+    side of the square, mapped into the picture, is in the ink's colour; a
+    picture at the start, before the pen went down, has no point of it, and
+    a picture of the world file draws none.
+60. (D214) A display of a world's board on a face of its case, which its
+    firmware fills with a pattern: a picture of the run from the front at a
+    moment shows each pixel of the panel lit or dark as the panel's own
+    picture of the same moment has it, at the panel's place on the face;
+    before the firmware lit it, the panel is drawn dark.
+61. (D214) A switch closed at rest (`"normally": "closed"`) sensed by a
+    `touch` opens while a body presses its lever with its operating force,
+    and closes again when the body lifts, which the firmware reads; one
+    closed at rest sensed by a `closed` condition is closed while the
+    condition holds.
+62. (D214) A servo's dead band is a band of its error: a step of its command
+    leaves it within its band of the command, and a board's servo alone at
+    the band's edge on the side it came from; a load holds it its band and
+    its droop away; a ramp of commands slower than its speed is followed at
+    each pulse, behind by its band and what its loop needs to move at the
+    ramp's speed, in one move, where before it stood and jumped by about a
+    degree at a time; a command of the jitter of a chip's timing, within its
+    band, moves nothing; and a servo at rest within its band draws nothing.
 
 ## Verification
 
@@ -2913,6 +3021,18 @@ after its key and START were pressed with the pointer:
   its grip, its stall, its push, and the reader of `hand`
   (`basehalfWorldHand.test.ts`: criteria 50 to 52); and a test of `ambient`
   over time (`basehalfBoardGiven.test.ts`, criterion 54).
+- D214: tests of the command (`basehalfWorldRunPictures.test.ts`): a
+  plotter drawn by the square's firmware of criterion 18, its ink in a
+  picture from above against the report's `path` (criterion 59), and the
+  tilt's world of criterion 46, its display in a picture from above against
+  the panel's own picture of the same moment (criterion 60); unit tests of
+  where a picture puts a trail and a panel and how it draws them
+  (`basehalfWorldPictureMade.test.ts`), and of where a panel lies on its
+  face, moved with the view's own (`basehalfWorldDisplayPlace.test.ts`, now
+  of the platform); a test of a touch on switches closed at rest, with a
+  chip played by a script (criterion 61); and tests of a servo's dead band
+  of its error, alone and in a world, with a chip played by a script
+  (criterion 62), with the measures of the pan-tilt's servo in D214.
 
 ## Unresolved
 
@@ -2974,6 +3094,13 @@ after its key and START were pressed with the pointer:
   between an answer and the next line, and with a bound of time counted
   from what the board last sent rather than from the line, as some hosts
   count it (D190).
-- (D207) A world's picture draws no pixels of a display: a picture of the
-  display is its own (`part` in `pictures`). A display on a face that is no
-  plane, a curved glass, is not drawn.
+- (D207) A display on a face that is no plane, a curved glass, is not
+  drawn, in the view or in a picture of a run (D214).
+- (D214) A servo's loop beyond its dead band pushes in proportion to how far
+  beyond it, its stall torque 5 degrees beyond: no data sheet of a hobby
+  servo gives the gain of its loop, and a real servo's chip may drive at a
+  step at the band's edge. Such a step, a push by the whole error beyond the
+  band, was tried at D214's merge: under a static load it buzzed at about
+  40 Hz, which the accelerometer on the tilt's case read as up to 3 degrees
+  of tilt. Its dead band is that of its data sheet; a servo
+  of another class gives its own (`deadBand`).

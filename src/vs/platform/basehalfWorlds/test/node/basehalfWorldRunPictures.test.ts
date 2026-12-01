@@ -9,7 +9,9 @@ import { tmpdir } from 'os';
 import { inflateSync } from 'zlib';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { IBaseHalfWorldRunReport } from '../../../basehalfBoards/common/basehalfWorldRun.js';
 import { runBaseHalfWorldCommand } from '../../node/basehalfWorldCommand.js';
+import { SQUARE_FIRMWARE } from './basehalfWorldTrailFirmware.js';
 
 /**
  * Pictures of a world at moments of its run (docs/specs/world-running.md,
@@ -40,9 +42,52 @@ suite('BaseHalf worlds: pictures of a world at moments of its run (D195)', funct
 		]
 	};
 
+	/** Four step drivers at a sixteenth on the pins of the square's sketch of criterion 18, which draws a square of 20 mm at two heights. */
+	const plotterBoard = {
+		board: 1,
+		outline: { rect: [90, 60] },
+		parts: [
+			{ name: 'J1', footprint: 'pinrow3', at: [-40, 0], rotate: 90, value: 'supply 12 V and 5 V', pins: { VM: 1, VCC: 2, GND: 3 }, model: { is: 'supply', volts: { VM: 12, VCC: 5, GND: 0 } } },
+			{ name: 'U1', footprint: 'dip28', at: [-18, 0], value: 'ATmega328P', pins: { PD0: 2, PD1: 3, PD2: 4, PD3: 5, PD4: 6, VCC: 7, GND: 8, PD5: 11, PD6: 12, PD7: 13, PB4: 18, PB5: 19 }, model: { is: 'atmega328p', clock: 16000000, firmware: 'square.hex' } },
+			{ name: 'UX', footprint: 'pinrow4', at: [10, 20], value: 'X step driver', pins: { STEP: 1, DIR: 2, VM: 3, GND: 4 }, model: { is: 'stepper', microsteps: 16 } },
+			{ name: 'UY', footprint: 'pinrow4', at: [10, 7], value: 'Y step driver', pins: { STEP: 1, DIR: 2, VM: 3, GND: 4 }, model: { is: 'stepper', microsteps: 16 } },
+			{ name: 'UZ', footprint: 'pinrow4', at: [10, -7], value: 'Z step driver', pins: { STEP: 1, DIR: 2, VM: 3, GND: 4 }, model: { is: 'stepper', microsteps: 16 } },
+			{ name: 'UE', footprint: 'pinrow4', at: [10, -20], value: 'feed step driver', pins: { STEP: 1, DIR: 2, VM: 3, GND: 4 }, model: { is: 'stepper', microsteps: 16 } },
+			{ name: 'J8', footprint: 'pinrow2', at: [-40, 14], value: 'serial', pins: { RX: 1, TX: 2 } }
+		],
+		nets: [
+			{ name: 'VM', pins: ['J1.VM', 'UX.VM', 'UY.VM', 'UZ.VM', 'UE.VM'], width: 0.8 },
+			{ name: '5V', pins: ['J1.VCC', 'U1.VCC'] },
+			{ name: 'GND', pins: ['J1.GND', 'U1.GND', 'UX.GND', 'UY.GND', 'UZ.GND', 'UE.GND'], width: 0.8 },
+			{ name: 'XSTEP', pins: ['U1.PD2', 'UX.STEP'] }, { name: 'XDIR', pins: ['U1.PD5', 'UX.DIR'] },
+			{ name: 'YSTEP', pins: ['U1.PD3', 'UY.STEP'] }, { name: 'YDIR', pins: ['U1.PD6', 'UY.DIR'] },
+			{ name: 'ZSTEP', pins: ['U1.PD4', 'UZ.STEP'] }, { name: 'ZDIR', pins: ['U1.PD7', 'UZ.DIR'] },
+			{ name: 'ESTEP', pins: ['U1.PB4', 'UE.STEP'] }, { name: 'EDIR', pins: ['U1.PB5', 'UE.DIR'] },
+			{ name: 'RX', pins: ['U1.PD0', 'J8.RX'] }, { name: 'TX', pins: ['U1.PD1', 'J8.TX'] }
+		]
+	};
+	/**
+	 * A plotter: a pen at the joints x, y, and z over a sheet of paper of 40 mm, whose ink is the pen's trail while it is down, at
+	 * 0.3 mm or lower. The sketch draws its first square with the pen at 0.2 mm, and lifts it 0.2 mm for its second, which leaves no ink.
+	 */
+	const plotter = {
+		world: 1,
+		parameters: { x: { value: 10, range: [0, 200] }, y: { value: 10, range: [0, 200] }, z: { value: 0.2, range: [0, 100] }, e: 0 },
+		objects: [
+			{ name: 'paper', color: '#f4f1ea', steps: [{ name: 'sheet', do: 'box', from: [0, 0, -1], to: [40, 40, 0] }] },
+			{ name: 'pen', color: '#30343a', at: ['x', 'y', 'z'], steps: [{ name: 'tip', do: 'cylinder', from: [0, 0, 0], to: [0, 0, 20], radius: 1 }] },
+			{ name: 'pcb', board: 'plotter.board.json', at: [100, 0, 0] }
+		],
+		drives: [{ part: 'pcb.UX', joint: 'x', per: 40 }, { part: 'pcb.UY', joint: 'y', per: 40 }, { part: 'pcb.UZ', joint: 'z', per: 8 }, { part: 'pcb.UE', joint: 'e', per: '3200 / 93' }],
+		trails: [{ name: 'ink', object: 'pen', while: 'z <= 0.3', color: '#1d3fbf' }]
+	};
+
 	suiteSetup(async () => {
 		folder = await fs.mkdtemp(join(tmpdir(), 'basehalf-world-run-pictures-'));
 		await fs.writeFile(join(folder, 'drop.world.json'), JSON.stringify(world));
+		await fs.writeFile(join(folder, 'plotter.board.json'), JSON.stringify(plotterBoard));
+		await fs.writeFile(join(folder, 'square.hex'), SQUARE_FIRMWARE);
+		await fs.writeFile(join(folder, 'plotter.world.json'), JSON.stringify(plotter));
 	});
 
 	suiteTeardown(async () => {
@@ -100,6 +145,55 @@ suite('BaseHalf worlds: pictures of a world at moments of its run (D195)', funct
 		const bytes = await fs.readFile(join(folder, 'again.png'));
 		const twice = await run(request);
 		assert.deepStrictEqual([JSON.stringify(twice.output), await fs.readFile(join(folder, 'again.png'))], [JSON.stringify(once.output), bytes]);
+	});
+
+	/** The points of a written picture of a width and a height that a colour takes, as `[x, y]`. */
+	const taking = async (file: string, width: number, height: number, is: (r: number, g: number, b: number) => boolean) => {
+		const png = await fs.readFile(join(folder, file));
+		const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+		const found: [number, number][] = [];
+		for (let y = 0; y < height; y++) {
+			for (let x = 0; x < width; x++) {
+				const at = y * (width * 4 + 1) + 1 + x * 4;
+				if (is(raw[at], raw[at + 1], raw[at + 2])) {
+					found.push([x, y]);
+				}
+			}
+		}
+		return found;
+	};
+
+	test('a picture of a run from above draws the plotter\'s ink where the report\'s path has it, and none of the square the lifted pen drew (criterion 59, D214)', async () => {
+		const pictures = [0, 1.6].map(at => ({ at, out: `ink/${at}.png`, view: 'top', size: [400, 400], objects: ['paper'] }));
+		const result = await runBaseHalfWorldCommand(JSON.stringify({ run: 'plotter.world.json', for: 1.6, pictures }), folder);
+		const report = result.output as IBaseHalfWorldRunReport & { readonly written?: readonly string[] };
+		assert.deepStrictEqual([result.exitCode, report.written], [0, ['ink/0.png', 'ink/1.6.png']], JSON.stringify(report).slice(0, 2000));
+		const ink = report.trails!['ink'];
+		// The paper of 40 mm frames the picture: 8.4 points a millimetre, its middle at the picture's; the thread 0.4 mm, 3.36 points.
+		const place = (x: number, y: number) => [200 + (x - 20) * 8.4, 200 - (y - 20) * 8.4] as const;
+		const blue = (r: number, g: number, b: number) => b > 90 && b > 2 * r && b > 1.6 * g;
+		const drawn = await taking('ink/1.6.png', 400, 400, blue);
+		// The path's pieces in points of the picture; every point of ink lies within the thread's half width of one, and a point and a half.
+		const pieces = ink.path.polylines.flatMap(polyline => polyline.slice(1).map((end, index) => [place(polyline[index][0], polyline[index][1]), place(end[0], end[1])] as const));
+		const away = ([x, y]: readonly [number, number]) => Math.min(...pieces.map(([a, b]) => {
+			const dx = b[0] - a[0], dy = b[1] - a[1];
+			const share = Math.max(0, Math.min(1, ((x + 0.5 - a[0]) * dx + (y + 0.5 - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+			return Math.hypot(x + 0.5 - a[0] - share * dx, y + 0.5 - a[1] - share * dy);
+		}));
+		const astray = drawn.filter(point => away(point) > 1.68 + 1.5);
+		assert.ok(drawn.length > 4 * 20 * 8.4 && astray.length === 0, `${drawn.length} points of ink, ${astray.length} astray: ${JSON.stringify(astray.slice(0, 5))}`);
+		// Each corner of the square and the middle of each side, from (10, 10) to (30, 30), is ink.
+		const at = (x: number, y: number) => drawn.some(([px, py]) => px === Math.floor(place(x, y)[0]) && py === Math.floor(place(x, y)[1]));
+		assert.deepStrictEqual([[10, 10], [20, 10], [30, 10], [30, 20], [30, 30], [20, 30], [10, 30], [10, 20]].filter(([x, y]) => !at(x, y)), []);
+		// The square the lifted pen drew left nothing: the path holds the one square, at 0.3 mm or lower.
+		assert.ok(ink.path.polylines.flat().every(point => point[2] <= 0.3 + 1e-6), JSON.stringify(ink.path));
+		// At the start the pen stands down where the square begins: the ink is a dot there, and no side.
+		const start = await taking('ink/0.png', 400, 400, blue);
+		assert.ok(start.length > 0 && start.every(point => Math.hypot(point[0] + 0.5 - place(10, 10)[0], point[1] + 0.5 - place(10, 10)[1]) < 3), JSON.stringify(start.slice(0, 5)));
+		// A picture of the world file draws no trail, which only a run makes.
+		const file = await runBaseHalfWorldCommand(JSON.stringify({ picture: 'plotter.world.json', out: 'ink/file.png', view: 'top', size: [400, 400], objects: ['paper'] }), folder);
+		assert.strictEqual(file.exitCode, 0);
+		assert.deepStrictEqual(await taking('ink/file.png', 400, 400, blue), []);
 	});
 
 	test('pictures that cannot be drawn are refused in words that say what is wrong and what there is', async () => {

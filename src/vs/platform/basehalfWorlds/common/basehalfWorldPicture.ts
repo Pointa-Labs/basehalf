@@ -103,6 +103,39 @@ export interface IBaseHalfWorldPictureOptions {
 	readonly marks?: readonly IBaseHalfWorldPictureBody[];
 	/** Whether the picture says its size and its directions: a bar with its millimetres, and the three axes. */
 	readonly legend?: boolean;
+	/**
+	 * What a run made by the moment a picture of it is of, drawn over the
+	 * bodies as the world view draws it (docs/specs/world-running.md, "The
+	 * command for agents", D214): its trails and its displays' panels. They
+	 * do not change what the picture frames.
+	 */
+	readonly trails?: readonly IBaseHalfWorldPictureTrail[];
+	readonly panels?: readonly IBaseHalfWorldPicturePanel[];
+}
+
+/**
+ * A trail as a picture of a run draws it (D214): its polylines, in the
+ * world's millimetres, as a tube {@link BASEHALF_WORLD_TRAIL_WIDTH} wide and
+ * never thinner than {@link BASEHALF_WORLD_TRAIL_LEAST_PIXELS} points, in its
+ * colour, lit as a body is, and hidden where a body stands before it. A
+ * polyline of one point is a ball.
+ */
+export interface IBaseHalfWorldPictureTrail {
+	readonly polylines: readonly (readonly (readonly [number, number, number])[])[];
+	readonly color: BaseHalfWorldColor;
+}
+
+/**
+ * A display's panel as a picture of a run draws it (D214): its top left, top
+ * right, and bottom left corners, in the world's millimetres, and the colour
+ * of each of its pixels, red, green, and blue, row by row from its top, which
+ * the picture's light does not change.
+ */
+export interface IBaseHalfWorldPicturePanel {
+	readonly corners: readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
+	readonly columns: number;
+	readonly rows: number;
+	readonly pixels: Uint8Array;
 }
 
 /** How much of a mark's colour lies over what the picture shows under it. */
@@ -142,6 +175,14 @@ export const BASEHALF_WORLD_PICTURE_FILL = 0.84;
 const SAMPLES = 2;
 /** The width of an edge's line, in points of the picture; the world view draws its edges as wide. */
 export const BASEHALF_WORLD_EDGE_WIDTH = 1.25;
+/**
+ * A trail of a run is drawn as a tube this wide, in millimetres, the bore of
+ * the common nozzle, by the world view and by a picture of a run
+ * (docs/specs/world-running.md, "The command for agents", D189, D214).
+ */
+export const BASEHALF_WORLD_TRAIL_WIDTH = 0.4;
+/** A trail is drawn never thinner than this, in points of the picture or pixels of the view, so that a long trail seen whole stays a line. */
+export const BASEHALF_WORLD_TRAIL_LEAST_PIXELS = 2;
 /**
  * The light of a picture, which the world view shares so that a card and the
  * view it opens into are lit alike: it follows the eye, from its upper left,
@@ -219,6 +260,15 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 			for (let i = 0; i < edges.length; i += 6) {
 				drawLine(project(edges[i], edges[i + 1], edges[i + 2]), project(edges[i + 3], edges[i + 4], edges[i + 5]), half, lift, options.edgeColor, color, cover, depth, w, h);
 			}
+		}
+		// What a run made by the picture's moment, as the world view draws it while the world runs (D214): its trails, and its
+		// displays' panels, each where a body before it does not hide it.
+		const view = { w, h, scale, centerX, centerY, right, up, toEye };
+		for (const trail of options.trails ?? []) {
+			drawTrail(trail, view, color, cover, depth);
+		}
+		for (const panel of options.panels ?? []) {
+			drawPanel(panel, project, color, cover, depth, w, h);
 		}
 		// A mark is drawn after everything and through it: nothing is in front of it.
 		for (const mark of options.marks ?? []) {
@@ -379,4 +429,164 @@ function drawLine(a: Vec3, b: Vec3, half: number, lift: number, line: BaseHalfWo
 			color[index * 3 + 2] = line[2];
 		}
 	}
+}
+
+/** How a picture sees the world: its samples, how many a millimetre is, the middle of its frame, and its directions. */
+interface IPictureView {
+	readonly w: number;
+	readonly h: number;
+	readonly scale: number;
+	readonly centerX: number;
+	readonly centerY: number;
+	readonly right: Vec3;
+	readonly up: Vec3;
+	readonly toEye: Vec3;
+}
+
+/**
+ * A trail as the world view draws it (D189, D214): a tube about each piece
+ * of its polylines with a ball at each point, found where the eye's line,
+ * which in a parallel view runs along the view's own depth, first meets it,
+ * lit there as a body is, and drawn where nothing nearer the eye was drawn.
+ */
+function drawTrail(trail: IBaseHalfWorldPictureTrail, view: IPictureView, color: Float32Array, cover: Uint8Array, depth: Float32Array): void {
+	const { w, h, scale, centerX, centerY, right, up, toEye } = view;
+	// As wide as a nozzle's bore, and never thinner than so many points of the picture.
+	const radius = Math.max(BASEHALF_WORLD_TRAIL_WIDTH, BASEHALF_WORLD_TRAIL_LEAST_PIXELS * SAMPLES / scale) / 2;
+	const reach = radius * scale;
+	// The light in the view's own directions: to the right, up, and toward the eye.
+	const light = normalize([BASEHALF_WORLD_LIGHT.right, BASEHALF_WORLD_LIGHT.up, 1]);
+	const ambient = BASEHALF_WORLD_LIGHT.ambient;
+	const paint = trail.color;
+	/** A point in the view's own directions, in millimetres. */
+	const inView = (point: readonly [number, number, number]): Vec3 => [dot(point, right), dot(point, up), dot(point, toEye)];
+	/** Draws the near side of a ball about `a`, or of a tube from `a` to `b` with a ball at each end. */
+	const piece = (a: Vec3, b: Vec3) => {
+		const ax = w / 2 + (a[0] - centerX) * scale, ay = h / 2 - (a[1] - centerY) * scale;
+		const bx = w / 2 + (b[0] - centerX) * scale, by = h / 2 - (b[1] - centerY) * scale;
+		const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - reach)), x1 = Math.min(w - 1, Math.ceil(Math.max(ax, bx) + reach));
+		const y0 = Math.max(0, Math.floor(Math.min(ay, by) - reach)), y1 = Math.min(h - 1, Math.ceil(Math.max(ay, by) + reach));
+		const along: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+		const length = Math.hypot(along[0], along[1], along[2]);
+		const unit: Vec3 = length > 1e-12 ? [along[0] / length, along[1] / length, along[2] / length] : [0, 0, 1];
+		// Across the eye's line the tube is a band only where its axis does not run along that line.
+		const across = 1 - unit[2] * unit[2];
+		for (let y = y0; y <= y1; y++) {
+			const Y = centerY - (y + 0.5 - h / 2) / scale;
+			for (let x = x0; x <= x1; x++) {
+				const X = centerX + (x + 0.5 - w / 2) / scale;
+				// The nearest of the two balls and of the tube where the eye's line meets them, and the direction out of it there.
+				let nearest = -Infinity, nx = 0, ny = 0, nz = 0;
+				for (const center of length > 1e-12 ? [a, b] : [a]) {
+					const dx = X - center[0], dy = Y - center[1];
+					const left = radius * radius - dx * dx - dy * dy;
+					if (left >= 0) {
+						const dz = Math.sqrt(left);
+						if (center[2] + dz > nearest) {
+							nearest = center[2] + dz;
+							nx = dx; ny = dy; nz = dz;
+						}
+					}
+				}
+				if (length > 1e-12 && across > 1e-9) {
+					const wx = X - a[0], wy = Y - a[1];
+					const k = wx * unit[0] + wy * unit[1];
+					const half = -k * unit[2];
+					const rest = wx * wx + wy * wy - k * k - radius * radius;
+					const discriminant = half * half - across * rest;
+					if (discriminant >= 0) {
+						const v = (-half + Math.sqrt(discriminant)) / across;
+						const s = k + v * unit[2];
+						if (s >= 0 && s <= length && a[2] + v > nearest) {
+							nearest = a[2] + v;
+							nx = wx - s * unit[0]; ny = wy - s * unit[1]; nz = v - s * unit[2];
+						}
+					}
+				}
+				const index = y * w + x;
+				if (nearest === -Infinity || nearest <= depth[index]) {
+					continue;
+				}
+				depth[index] = nearest;
+				cover[index] = 1;
+				const lit = ambient + (1 - ambient) * Math.max(0, (nx * light[0] + ny * light[1] + nz * light[2]) / radius);
+				color[index * 3] = paint[0] * lit;
+				color[index * 3 + 1] = paint[1] * lit;
+				color[index * 3 + 2] = paint[2] * lit;
+			}
+		}
+	};
+	for (const polyline of trail.polylines) {
+		const points = polyline.map(inView);
+		if (points.length === 1) {
+			piece(points[0], points[0]);
+		}
+		for (let index = 1; index < points.length; index++) {
+			piece(points[index - 1], points[index]);
+		}
+	}
+}
+
+/**
+ * A display's panel as the world view draws it (D207, D214): each pixel a
+ * square of its own while it is larger than a point of the picture, and
+ * where it is smaller, the mean of the pixels a point covers, so that a line
+ * one pixel wide is not lost; unlit by the picture's light, and drawn where
+ * nothing nearer the eye was drawn.
+ */
+function drawPanel(panel: IBaseHalfWorldPicturePanel, project: (x: number, y: number, z: number) => Vec3, color: Float32Array, cover: Uint8Array, depth: Float32Array, w: number, h: number): void {
+	const [topLeft, topRight, bottomLeft] = panel.corners.map(corner => project(corner[0], corner[1], corner[2]));
+	// A parallel view keeps lines straight and shares even: a point of the picture is the panel's corner and a share of each side.
+	const ux = topRight[0] - topLeft[0], uy = topRight[1] - topLeft[1], vx = bottomLeft[0] - topLeft[0], vy = bottomLeft[1] - topLeft[1];
+	const determinant = ux * vy - uy * vx;
+	if (Math.abs(determinant) < 1e-9) {
+		return;
+	}
+	// The shares of the two sides a step of one point to the right and one down takes, as columns and rows of the panel.
+	const duX = vy / determinant, duY = -vx / determinant, dvX = -uy / determinant, dvY = ux / determinant;
+	const reachColumns = (Math.abs(duX) + Math.abs(duY)) * panel.columns, reachRows = (Math.abs(dvX) + Math.abs(dvY)) * panel.rows;
+	const corners = [topLeft, topRight, bottomLeft, [topRight[0] + vx, topRight[1] + vy]];
+	const x0 = Math.max(0, Math.floor(Math.min(...corners.map(corner => corner[0])))), x1 = Math.min(w - 1, Math.ceil(Math.max(...corners.map(corner => corner[0]))));
+	const y0 = Math.max(0, Math.floor(Math.min(...corners.map(corner => corner[1])))), y1 = Math.min(h - 1, Math.ceil(Math.max(...corners.map(corner => corner[1]))));
+	const depthAlongU = topRight[2] - topLeft[2], depthAlongV = bottomLeft[2] - topLeft[2];
+	for (let y = y0; y <= y1; y++) {
+		for (let x = x0; x <= x1; x++) {
+			const px = x + 0.5 - topLeft[0], py = y + 0.5 - topLeft[1];
+			const u = px * duX + py * duY, v = px * dvX + py * dvY;
+			if (u < 0 || u >= 1 || v < 0 || v >= 1) {
+				continue;
+			}
+			const index = y * w + x;
+			const z = topLeft[2] + u * depthAlongU + v * depthAlongV;
+			if (z <= depth[index]) {
+				continue;
+			}
+			// The pixels whose middles lie within what the point covers, along each side; the nearest where the point covers less than one.
+			const [c0, c1] = covered(u * panel.columns, reachColumns, panel.columns);
+			const [r0, r1] = covered(v * panel.rows, reachRows, panel.rows);
+			let r = 0, g = 0, b = 0, count = 0;
+			for (let row = r0; row <= r1; row++) {
+				for (let column = c0; column <= c1; column++) {
+					const at = (row * panel.columns + column) * 3;
+					r += panel.pixels[at]; g += panel.pixels[at + 1]; b += panel.pixels[at + 2];
+					count++;
+				}
+			}
+			depth[index] = z;
+			cover[index] = 1;
+			color[index * 3] = r / count;
+			color[index * 3 + 1] = g / count;
+			color[index * 3 + 2] = b / count;
+		}
+	}
+}
+
+/** The first and the last pixel of a panel's side whose middles lie within `reach` pixels about `at`, a place along the side in pixels; the pixel at `at` where none does. */
+function covered(at: number, reach: number, count: number): readonly [number, number] {
+	const nearest = Math.min(count - 1, Math.max(0, Math.floor(at)));
+	if (reach <= 1) {
+		return [nearest, nearest];
+	}
+	const first = Math.max(0, Math.ceil(at - reach / 2 - 0.5)), last = Math.min(count - 1, Math.floor(at + reach / 2 - 0.5));
+	return first <= last ? [first, last] : [nearest, nearest];
 }

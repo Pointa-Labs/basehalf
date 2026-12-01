@@ -144,8 +144,15 @@ export interface IBaseHalfWorldHoleStep extends IMakerBase {
 	readonly named?: IBaseHalfWorldHoleNamed;
 }
 
-/** A metric thread of the coarse pitch, as a file names it (docs/specs/worlds.md, "Holes by what goes in them"). */
-export type BaseHalfWorldThread = 'M1.6' | 'M2' | 'M2.5' | 'M3' | 'M4' | 'M5' | 'M6' | 'M8';
+/**
+ * A thread as a file names it (docs/specs/worlds.md, "Holes by what goes in
+ * them"): a metric one of the coarse pitch, or one of the unified inch
+ * series of ASME B1.1, its size and its threads an inch (D214).
+ */
+export type BaseHalfWorldThread = 'M1.6' | 'M2' | 'M2.5' | 'M3' | 'M4' | 'M5' | 'M6' | 'M8' | '#2-56' | '#4-40' | '#6-32' | '#8-32' | '#10-24' | '#10-32' | '1/4-20' | '1/4-28';
+
+/** The head a counterbore or a sink is made for by its standard: a metric screw's by its ISO standard, an inch screw's of ASME B18.3 by its name (D214). */
+export type BaseHalfWorldHead = 'ISO 4762' | 'ISO 10642' | 'socket head' | 'flat head';
 
 /** What goes in a hole that is made by it: a screw that passes, a thread that is cut, a screw that forms its thread, an insert. */
 export type BaseHalfWorldHoleKind = 'clearance' | 'tap' | 'pilot' | 'insert';
@@ -162,13 +169,18 @@ export interface IBaseHalfWorldHoleNamed {
 	/** Of the hole of an insert: the insert's length. */
 	readonly length?: number;
 	/** Of a clearance hole: the head its mouth is made for, by its standard. */
-	readonly head?: 'ISO 4762' | 'ISO 10642';
+	readonly head?: BaseHalfWorldHead;
 }
 
-/** A fastener by its standard (docs/specs/worlds.md, "Fasteners"): its `name` as the file writes it, with the length as a number would be written. */
+/**
+ * A fastener by its standard (docs/specs/worlds.md, "Fasteners"): its `name`
+ * as the file writes it, with the length as a number would be written, or
+ * of an inch fastener as a length in inches is (D214); its `length` in
+ * millimetres.
+ */
 export type BaseHalfWorldFastener =
-	| { readonly kind: 'ISO 4762' | 'ISO 10642' | 'standoff'; readonly name: string; readonly thread: BaseHalfWorldThread; readonly length: number }
-	| { readonly kind: 'ISO 4032' | 'ISO 7089'; readonly name: string; readonly thread: BaseHalfWorldThread; readonly length?: undefined };
+	| { readonly kind: 'ISO 4762' | 'ISO 10642' | 'socket head' | 'flat head' | 'standoff'; readonly name: string; readonly thread: BaseHalfWorldThread; readonly length: number }
+	| { readonly kind: 'ISO 4032' | 'ISO 7089' | 'hex nut' | 'washer'; readonly name: string; readonly thread: BaseHalfWorldThread; readonly length?: undefined };
 
 /**
  * A gear by its standard (docs/specs/worlds.md, "Gears", D198): a spur gear

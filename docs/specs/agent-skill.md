@@ -561,6 +561,26 @@ and the request's `pictures` of a panel. "Running a world" also says that
 the senses of the bodies set a sensor chip in its own directions, `axes`,
 and what a sense of a chip is refused, and `displays` on a face of an
 object, with a display's picture in `pictures`.
+Since D214, where the first benchmark's seven agents found the text silent,
+"Worlds" also says: that a board object takes `mass`, `density`, and
+`material` as any object; that `on` acts in a run alone, so that a part a
+`vary` is to move names its joints itself; that a joint of a shared file is
+a size, with no range, in the file that shares it; that `set` reaches the
+sizes of shared files; and holes and fasteners of the unified inch threads
+by ASME B1.1, B18.2.8, B18.3, B18.6.3, and B18.22.1, with their names.
+"Boards" also says: the contacts of `usbcmidmount` by name; that `w` or `h`
+alone sets both in every family of pads on four sides; that a pad written
+in the file has a round hole with copper around it, and where a slot or a
+hole without copper comes from; and the two ways round, a part of several
+things written as a part for each at one place, and the one width of a net
+carried by a pour where its current runs. "Running a board" also says:
+that each register and each quantity of a part file gives its own `from`;
+and that `bias` is a number or one for each axis. "Running a world" also
+says: how a sense's `closed` and a `touch` take a switch closed at rest;
+that `every` is whole milliseconds; that `watch` is a board's; a servo's
+dead band of its error, `deadBand`; and that a picture of a run draws the
+trails and the displays' pixels. Its version stays 23 until D209 to D214
+are merged, when it is raised once for all they added.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by

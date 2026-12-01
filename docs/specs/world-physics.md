@@ -965,13 +965,25 @@ pulleys, a lead screw.
 ### A servo
 
 - **Its loop** is its own: it pushes toward the angle its pulse asks with a
-  torque in proportion to the angle it is from it, its stall torque `torque`
-  (N·m, 0.18 unless given: the SG90's class at 4.8 V) at 5 degrees and more,
-  and less by its speed over its speed at no load, 60 degrees in `speed`
-  seconds: so unloaded it turns at that speed, and held it gives its stall
-  torque.
-- Its dead band is as before (world-running.md, "A servo"): a command within
-  4 microseconds of the one before moves nothing.
+  torque in proportion to how far it is beyond its dead band of that angle,
+  its stall torque `torque` (N·m, 0.18 unless given: the SG90's class at
+  4.8 V) at 5 degrees beyond it and more, and less by its speed over its
+  speed at no load, 60 degrees in `speed` seconds: so unloaded it turns at
+  that speed, and held it gives its stall torque. Its motor brakes it by its
+  speed at every moment, as a winding that its driver shorts does, so within
+  its band it stops.
+- **Its dead band is a band of its error** (D214; world-running.md, "A
+  servo"): within `deadBand` microseconds of its pulse of where its command
+  sends it, the SG90's 10 unless given, it gives no push, and every command
+  is taken. So a servo stops within its band of its command, a load holds it
+  its band and its droop away, 5 degrees times the load over its stall
+  torque, and a slow ramp of commands moves it at each pulse a band behind.
+  A joint's friction is such a load: a servo that its rotor carries past its
+  band, or into its joint's end, stands where its push meets the friction,
+  up to its band and the friction's droop from its command.
+  Before D214 a command within 4 microseconds of the one before was dropped,
+  and one taken was followed to its angle: the first benchmark's pan-tilt
+  moved in steps of a degree every 60 ms behind a slow stick.
 - **Its rotor's inertia** through its gears is `inertia` in g·cm² at its horn
   (3000 unless given).
 - A servo without pulses, or without power, holds nothing: its joint is free.
@@ -1006,7 +1018,7 @@ encoder's cycles (`cycles`), a sense may be:
 
 | Form | Sets | What it reads |
 | --- | --- | --- |
-| `"touch": "bin"`, with `"by": ["box"]` and `"force": 0.5` | a `button`, closed while it holds | the force with which the objects of `by` (any object, and a person's hand pushing on it, where it is left out, D210) press on the object of `touch`, in newtons, against `force`, the switch's operating force from its data sheet (0.5 unless given) |
+| `"touch": "bin"`, with `"by": ["box"]` and `"force": 0.5` | a `button`, pressed while it holds: its contact closed, or open where it is `"normally": "closed"` (D214) | the force with which the objects of `by` (any object, and a person's hand pushing on it, where it is left out, D210) press on the object of `touch`, in newtons, against `force`, the switch's operating force from its data sheet (0.5 unless given) |
 | `"accelerometer": "chassis"`, with `"at"`, `"axis"` | a `sensor` of `acceleration` | the acceleration a sensor at the point `at` of the object (its own coordinates, `[0, 0, 0]` unless given) reads along `axis` (of the object, `[0, 0, 1]` unless given): its acceleration less gravity, in g, 1 g up at rest and 0 falling |
 | `"gyroscope": "chassis"`, with `"axis"` | a `sensor` of `rotation` | the object's turn rate about `axis`, in degrees a second |
 | `"distance": "head"`, with `"at"`, `"toward"` | a `sensor` of `distance` | the distance from the point `at` of the object along `toward` (its own) to the first body it meets, not its own, in millimetres, as far as its sensor's curve reaches; nothing met reads that far end |
@@ -1884,10 +1896,11 @@ mechanism ([unresolved](#unresolved)).
     turns a knob ten turns along its path.
 44. (D209) Two servos on a gimbal, a stick of 1.25 g on a frame of 0.07 g
     whose two hinges cross at one point, each servo's rotor 0.0003 kg·m² at
-    its horn, turn it as their pulses tell: each joint within 1° of where it
-    is told 0.1 s after, at the servo's 600 degrees a second, and within 0.6°
-    where it stands, short by its servo's band against its joint's friction;
-    the run does not leave physics.
+    its horn, turn it as their pulses tell, at the servo's 600 degrees a
+    second: each joint, 0.1 s after and where it stands, within its servo's
+    dead band and the droop of its loop against its joint's friction of where
+    it is told, 1.8° and 0.01 / 0.1765 × 5 = 0.28°, 2.08° (D214), also at its
+    end where its rotor carries it; the run does not leave physics.
 45. (D209) A servo that slams its horn of 1 g up under the tab of a pen of
     15 g on a free slide lifts the pen, which falls back between, neither
     coming to an end of its range, and the horn presses the pen with no more

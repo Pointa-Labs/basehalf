@@ -91,13 +91,14 @@ suite('BaseHalf boards: a world stays physical with light parts, its joints\' fr
 		const report = runBaseHalfWorld(gimbal, [{ object: 'pcb', circuit: servoBoard(), firmware }], pulses(script), { engine, meshes: meshesOfBoxes(objects) }, { for: 4.4, presses: [] }, { every: 0.01 });
 		assertPhysical(report);
 		const at = (joint: string, seconds: number) => report.joints[joint].samples[Math.round(seconds / 0.01)];
-		// Each servo turns its joint to where it is told within 0.1 s at its 600 degrees a second, and stands there short of it by
-		// its loop's band against its joint's friction, 0.01 N·m of its 0.1765 over 5 degrees, 0.28 degrees.
-		for (const [joint, seconds, told] of [['jx', 1.3, 18], ['jx', 2.5, 0], ['jy', 2.5, 9], ['jx', 3.1, -18], ['jy', 3.1, -9], ['jx', 3.7, 9], ['jy', 3.7, 9], ['jx', 4.3, 0], ['jy', 4.3, 0]] as const) {
-			assert.ok(Math.abs(at(joint, seconds) - told) < 0.6, `${joint} at ${seconds} s: ${at(joint, seconds)} where told ${told}`);
-		}
-		for (const [joint, seconds, told] of [['jx', 0.7, 18], ['jy', 2.1, 9]] as const) {
-			assert.ok(Math.abs(at(joint, seconds) - told) < 1, `${joint} at ${seconds} s: ${at(joint, seconds)} where told ${told}`);
+		// Each servo turns its joint to where it is told within 0.1 s at its 600 degrees a second, and stands there within its dead band
+		// and the droop of its loop against its joint's friction (D214): its band is 10 µs of the 1000 of its 180 degrees, 1.8 degrees,
+		// and beyond the band its push grows to its stall torque of 0.1765 N·m over 5 degrees, so the friction of 0.01 N·m holds it up to
+		// 0.01 / 0.1765 × 5 = 0.28 degrees beyond. Its rotor may carry it on past its band, into its joint's end at 20 degrees, where it
+		// stands as its push meets the friction.
+		const bandAndDroop = 10 / 1000 * 180 + 0.01 / 0.1765 * 5;
+		for (const [joint, seconds, told] of [['jx', 0.7, 18], ['jx', 1.3, 18], ['jy', 2.1, 9], ['jx', 2.5, 0], ['jy', 2.5, 9], ['jx', 3.1, -18], ['jy', 3.1, -9], ['jx', 3.7, 9], ['jy', 3.7, 9], ['jx', 4.3, 0], ['jy', 4.3, 0]] as const) {
+			assert.ok(Math.abs(at(joint, seconds) - told) <= bandAndDroop, `${joint} at ${seconds} s: ${at(joint, seconds)} where told ${told}`);
 		}
 		const angles = Object.values(report.boards['pcb'].actuators!).map(actuator => (actuator as { angle: number }).angle);
 		assert.ok(angles.every(angle => angle >= 0 && angle <= 180), JSON.stringify(angles));

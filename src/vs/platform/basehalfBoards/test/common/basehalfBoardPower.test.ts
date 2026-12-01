@@ -186,7 +186,7 @@ suite('BaseHalf boards: a regulator\'s enable, a USB-C sink, and set (D170)', ()
 		assert.deepStrictEqual(errors(board(text => text.replace('"cc": ["CC1", "CC2"]', '"ccDetects": true'))), [['parts[0].model.ccDetects', '"ccDetects" says how the sink holds its CC pins: give the pins with "cc" too, as "cc": ["CC1", "CC2"].']]);
 		assert.deepStrictEqual(errors(board(text => text.replace('"cc": ["CC1", "CC2"]', '"cc": ["CC1", "CC2"], "ccDetects": false'))), undefined);
 		// A name that is no parameter of the file is refused, with the parameters there are.
-		assert.deepStrictEqual(errors(board(), new Map([['ldr', 5]])), [['set.ldr', 'The file has no parameter named "ldr"; it has "rd".']]);
+		assert.deepStrictEqual(errors(board(), new Map([['ldr', 5]])), [['set.ldr', 'The file has no parameter named "ldr"; it has "rd". "set" reaches a parameter of the file, or one it takes from a file it names in "shared".']]);
 		assert.deepStrictEqual(readBaseHalfBoard(board(), testFootprints, undefined, new Map([['rd', 4700]])).board?.parameters, new Map([['rd', 4700]]));
 	});
 });

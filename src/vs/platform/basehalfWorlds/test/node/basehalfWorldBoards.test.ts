@@ -153,6 +153,17 @@ suite('BaseHalf worlds: a board in a world (D161, D162)', function () {
 		assert.ok(took < 5000, `the world with the measured board built in ${Math.round(took)} ms`);
 	});
 
+	test('a board object with a mass is weighed in a check, at the centre of its body, and one without is unweighed (criterion 63, D214)', async () => {
+		const weighed = baseHalfWorldReport(await build({ 'device.world.json': worldWithBoard('', '{ "name": "pcb", "board": "main.board.json", "at": [0, 0, 5], "mass": 12 }'), 'main.board.json': measuredBoard() }), builder) as unknown as { readonly mass?: { readonly grams: number; readonly centre: readonly number[]; readonly unweighed?: readonly string[] }; readonly objects: readonly { readonly name: string; readonly mass?: number }[] };
+		assert.deepStrictEqual([weighed.mass?.grams, weighed.mass?.unweighed, weighed.objects[0].mass], [12, undefined, 12]);
+		const centre = builder.measure((await build({ 'device.world.json': worldWithBoard(), 'main.board.json': measuredBoard() })).objects[0])!.centre;
+		assert.deepStrictEqual(weighed.mass?.centre, centre.map(value => Math.round(value * 1e4) / 1e4 + 0));
+		// With a block of 1.24 g a cubic centimetre beside it and no mass of its own, the board is unweighed, and the world weighs the block.
+		const block = '{ "name": "block", "density": 1.24, "steps": [ { "name": "body", "do": "box", "from": [40, 0, 0], "to": [50, 10, 10] } ] }';
+		const unweighed = baseHalfWorldReport(await build({ 'device.world.json': worldWithBoard(block), 'main.board.json': measuredBoard() }), builder) as unknown as { readonly mass?: { readonly grams: number; readonly unweighed?: readonly string[] } };
+		assert.deepStrictEqual([unweighed.mass?.grams, unweighed.mass?.unweighed], [1.24, ['pcb']]);
+	});
+
 	test('criterion 27: a box that stands where the regulator is shares space with the board, and none when it is moved off', async () => {
 		// The regulator U1 stands at [-4, 0] and is 1.6 high: from 6.6 to 8.2 above the ground.
 		const box = (at: string) => `{ "name": "block", "at": ${at}, "steps": [ { "name": "body", "do": "box", "from": [-5, -1, 7], "to": [-3, 1, 9] } ] }`;

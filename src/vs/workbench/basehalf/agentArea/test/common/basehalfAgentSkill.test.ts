@@ -648,7 +648,7 @@ suite('BaseHalfAgentSkill', () => {
 				'A part is sensed once for each thing it reads', 'an IMU has both', '(`pcb.U2.acceleration`, `pcb.U2.rotation`)', 'each edge comes at its own time', 'the air around every board, a number or an expression of `t`',
 				// A sensor chip set by the senses of the bodies, and a display on a face of an object (world running, D207).
 				'A sensor chip on a bus', '"axes": [[0, -1, 0], [1, 0, 0], [0, 0, 1]]', 'a sense of a chip with `every`, `delay`, `noise`, `bias`, `output`, or `axis` is refused', '**Displays.**',
-				'"displays": [{ "object": "case", "part": "pcb.U5", "face": "shell.+z", "size": [21.74, 10.86] }]', '{ "at": 2, "part": "pcb.U5", "out": "frames/screen.png" }', 'A picture of the world draws no pixels', 'a sensor chip\'s, the quantity it set (`chip`)',
+				'"displays": [{ "object": "case", "part": "pcb.U5", "face": "shell.+z", "size": [21.74, 10.86] }]', '{ "at": 2, "part": "pcb.U5", "out": "frames/screen.png" }', 'A picture of a run draws the panel on its face with its pixels at that moment', 'a sensor chip\'s, the quantity it set (`chip`)',
 				'"lights": [{ "object": "runLamp", "part": "pcb.D3" }]', 'a lamp of a board\'s `led`', 'a button that lights up', 'runs the world in its view with Run', 'press each control with the pointer on its body', 'give a light a `height`', 'turn a joint that no drive moves by its slider', 'as G-code to a printer',
 				// What a person sees of heat and trails, and every serial port (D189).
 				'any serial port of a board\'s chip', 'each body\'s temperature at the top of the panel', 'a flame while a heater of it is on', 'each trail drawn as it grows', 'a thread 0.4 mm wide', 'stays after Stop until Escape',
@@ -999,6 +999,36 @@ suite('BaseHalfAgentSkill', () => {
 			errors: undefined,
 			models: ['supply', 'mosfet'],
 			untold: [],
+			world: []
+		});
+	});
+
+	test('tells agents what the first benchmark\'s agents had to find out, the two ways round, the inch fasteners, and what a picture of a run draws, with fragments the readers read (D214)', () => {
+		const worlds = BASEHALF_AGENT_WORLDS_SECTION.join('\n');
+		const boards = BASEHALF_AGENT_BOARDS_SECTION.join('\n');
+		const running = BASEHALF_AGENT_RUNNING_BOARD_SECTION.join('\n');
+		const world = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
+		const tripod = readBaseHalfWorld(`{ "world": 1, "objects": [
+			{ "name": "camera", "steps": [{ "name": "body", "do": "box", "from": [-20, -20, -10], "to": [20, 20, 0] }, { "name": "mount", "do": "hole", "from": [0, 0, 0], "to": [0, 0, -8], "tap": "1/4-20" }] },
+			{ "name": "plate", "steps": [{ "name": "slab", "do": "box", "from": [-20, -20, 0], "to": [20, 20, 10] }, { "name": "pass", "do": "hole", "from": [0, 0, 10], "to": [0, 0, 0], "through": true, "clearance": "1/4-20", "counterbore": "socket head" }] },
+			{ "name": "screw", "fastener": "1/4-20x1/2 socket head", "at": [0, 0, 3.65] },
+			{ "name": "pcb", "board": "main.board.json", "at": [0, 0, 20], "mass": 12 }
+		] }`);
+		const pads = (count: number) => ({ pads: Array.from({ length: count }, (_, index) => ({ pin: index + 1, at: [index * 2, 0], size: [1, 1] })) });
+		const servo = readBaseHalfBoard(JSON.stringify({ board: 1, outline: { rect: [40, 40] }, parts: [{ name: 'S1', footprint: pads(3), at: [0, 0], pins: { SIG: 1, VCC: 2, GND: 3 }, model: { is: 'servo', pulse: [1000, 2000], deadBand: 5 } }] }), testFootprints);
+		assert.deepStrictEqual({
+			tripod: tripod.errors,
+			servo: [servo.errors, servo.board?.parts[0].model],
+			worlds: ['a joint of it, a parameter with a `range`, is a size with no range in the file that shares it', 'share that file from the world too', 'and `mass`, `density`, or `material` as one with steps does', 'among `unweighed`', '`on` (running a world, below) fixes it to another object\'s body only in a run', '`#2-56`, `#4-40`, `#6-32`, `#8-32`, `#10-24`, `#10-32`, `1/4-20`', '`"counterbore": "socket head"`', '`"1/4-20x1/2 flat head"`', '`"1/4-20 hex nut"`', '`"1/4-20 washer"`'].filter(word => !worlds.includes(word)),
+			boards: ['a part for each other thing at the same `at` and `rotate`, with `"place": false`', '`qfn`, `mlp`, and `quad`', '`qfn24_w4mm` 4 by 4 mm', 'a round hole, which has copper around it', 'one of the board\'s `holes` at the part\'s place', '`"VBUS": [6, 15]`, `"CC1": 8`, `"CC2": 14`, `"GND": [5, 16]`', 'A net has one width', 'carry its current in copper poured for it'].filter(word => !boards.includes(word)),
+			running: ['each register and each quantity its own', '`bias` (in its unit, a number, or one for each axis as `noise` is, never a list)'].filter(word => !running.includes(word)),
+			world: ['`deadBand` 10', 'A servo\'s dead band is a band of its error', 'whatever the switch\'s `"normally"`', 'so one closed at rest (`"normally": "closed"`) opens while it is pressed', 'a whole number of milliseconds', 'A picture of a run draws the panel on its face with its pixels at that moment', 'A picture of a run draws each trail as far as it was made then', 'A world\'s run takes no `watch`', 'or of a file it shares, another number'].filter(word => !world.includes(word))
+		}, {
+			tripod: undefined,
+			servo: [undefined, { is: 'servo', pulse: [1000, 2000], deadBand: 5 }],
+			worlds: [],
+			boards: [],
+			running: [],
 			world: []
 		});
 	});
