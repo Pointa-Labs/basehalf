@@ -1027,7 +1027,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects', 'henries', 'pulse', 'pulseSeconds'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
 				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'],
 				i2c: ['address', 'registers', 'senses', 'multiple', 'hertz', 'ready', 'resets', 'body', 'amps'],
 				spi: ['select', 'modes', 'read', 'multiple', 'registers', 'senses', 'hertz', 'ready', 'resets', 'body', 'amps'],
@@ -1322,13 +1322,17 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'mosfet': {
 				// Its heat: the time its drain takes to switch, the most temperature of its junction, and the heat it takes (D191).
-				const given = figures(['volts', 'ohms', 'amps', 'switching', 'junction', 'watts', 'pulse', 'pulseSeconds']);
+				const given = figures(['volts', 'ohms', 'amps', 'switching', 'junction', 'watts', 'pulse', 'pulseSeconds', 'diodeVolts', 'diodeAmps', 'drainVolts', 'avalanche']);
 				if (!wrong && given.junction !== undefined && !(given.junction > 25)) {
 					return this.fail(`${path}.junction`, fields!.get('junction')!, `"junction" is the most temperature of the MOSFET's junction, in degrees Celsius, above 25: 175 for a part whose data sheet gives that; it is ${given.junction}.`);
 				}
 				// Its pulsed drain current, with the width it is given for where its data sheet gives one (D206).
 				if (!wrong && given.pulseSeconds !== undefined && given.pulse === undefined) {
 					return this.fail(`${path}.pulseSeconds`, fields!.get('pulseSeconds')!, '"pulseSeconds" is the width of the pulse a MOSFET\'s pulsed drain current is given for: give that current as "pulse" too, as "pulse": 30.');
+				}
+				// Its body diode's drop is at a current (D211).
+				if (!wrong && given.diodeAmps !== undefined && given.diodeVolts === undefined) {
+					return this.fail(`${path}.diodeAmps`, fields!.get('diodeAmps')!, '"diodeAmps" is the current a MOSFET\'s body diode drops its "diodeVolts" at: give that drop as "diodeVolts" too, as "diodeVolts": 0.7.');
 				}
 				return needs(BASEHALF_BOARD_MODEL_PINS.mosfet, 'A MOSFET') && !wrong ? { is, ...given } : undefined;
 			}
@@ -1414,7 +1418,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 					}
 					volts.set(pin, value);
 				}
-				const rated = figures(['ohms', 'amps', 'capacity'], ['ohms']);
+				// Its lead's inductance, and the most current it gives in a pulse with the width it is given for (D211).
+				const rated = figures(['ohms', 'amps', 'capacity', 'henries', 'pulse', 'pulseSeconds'], ['ohms', 'henries']);
+				if (!wrong && rated.pulseSeconds !== undefined && rated.pulse === undefined) {
+					return this.fail(`${path}.pulseSeconds`, fields!.get('pulseSeconds')!, '"pulseSeconds" is the width of the pulse a supply\'s "pulse" is given for: give that current as "pulse" too, as "pulse": 2.');
+				}
 				// The CC pins of a USB-C receptacle, which give the supply only while one has its resistor to the ground.
 				const ccNode = fields?.get('cc');
 				const cc = ccNode?.type === 'array' && (ccNode.children ?? []).length === 2 ? (ccNode.children ?? []).map(pinOf) : undefined;

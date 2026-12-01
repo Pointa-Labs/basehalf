@@ -136,7 +136,8 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 	test('the figures of a board\'s parts: by their values, their footprints, and the figures their models give', () => {
 		const { electrical } = baseHalfBoardElectricalOf(read(board()));
 		assert.deepStrictEqual(electrical && Object.fromEntries(electrical.parts), {
-			J1: { is: 'supply', ohms: 0, amps: undefined, capacity: 220 },
+			// Its lead's inductance: none, as it gives no resistance to damp a typical lead (D211).
+			J1: { is: 'supply', ohms: 0, amps: undefined, capacity: 220, henries: 0 },
 			// A typical LDO's figures, its part giving none: 0.25 V of dropout at 600 mA and its own 55 uA, each said as assumed; no
 			// rating of its own, so no current and no heat it is held to (D196).
 			U1: { is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: undefined, junction: 125, package: undefined },
@@ -204,7 +205,7 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		assert.deepStrictEqual(errors('{ "is": "led", "colour": "red" }', light), [['parts[4].model.colour', '"colour" is not a field here. The fields are "is", "volts", "amps".']]);
 		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "ohms": -1 }', supply), [['parts[4].model.ohms', '"ohms" is not less than 0; it is -1.']]);
 		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "ohms": 0, "capacity": "1000 * 2" }', supply), undefined);
-		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "watts": 1 }', supply), [['parts[4].model.watts', '"watts" is not a field here. The fields are "is", "volts", "ohms", "amps", "capacity", "cc", "ccDetects".']]);
+		assert.deepStrictEqual(errors('{ "is": "supply", "volts": { "V": 5, "G": 0 }, "watts": 1 }', supply), [['parts[4].model.watts', '"watts" is not a field here. The fields are "is", "volts", "ohms", "amps", "capacity", "cc", "ccDetects", "henries", "pulse", "pulseSeconds".']]);
 		assert.deepStrictEqual(errors('{ "is": "regulator", "volts": 3.3, "dropout": 0, "quiescent": 0, "amps": 0 }', '{ "VIN": 1, "VOUT": 2, "GND": 1 }'), [['parts[4].model.amps', '"amps" is larger than 0; it is 0.']]);
 		// The most temperature of a regulator's inside is above the 25 degrees its "watts" are given at.
 		assert.deepStrictEqual(errors('{ "is": "regulator", "volts": 3.3, "junction": 25 }', '{ "VIN": 1, "VOUT": 2, "GND": 1 }'), [['parts[4].model.junction', '"junction" is the most temperature of the regulator\'s inside, in degrees Celsius, above 25: 150 for a part whose data sheet gives that; it is 25.']]);

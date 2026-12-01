@@ -6,7 +6,7 @@
 import { BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_STEPPER, BASEHALF_BOARD_BRIDGE } from './basehalfBoardActuators.js';
 import { BaseHalfBoardPartFigures, IBaseHalfBoardCircuitPart } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_DIODE } from './basehalfBoardDiode.js';
-import { BASEHALF_BOARD_MOSFET_SWITCHING, BASEHALF_BOARD_REGULATOR_AMPS, BASEHALF_BOARD_REGULATOR_DROPOUT, BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS, BASEHALF_BOARD_REGULATOR_QUIESCENT, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_MOSFET_SWITCHING, BASEHALF_BOARD_SUPPLY_HENRIES, BASEHALF_BOARD_REGULATOR_AMPS, BASEHALF_BOARD_REGULATOR_DROPOUT, BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS, BASEHALF_BOARD_REGULATOR_QUIESCENT, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
 
 /**
  * What a run says of the figures of a part (docs/specs/board-running.md,
@@ -33,7 +33,8 @@ function amps(value: number): string {
  * currents of its board are worked out, and `world` whether it runs in a
  * world, under physics.
  */
-export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figures: BaseHalfBoardPartFigures | undefined, worked: boolean, world: boolean): IBaseHalfBoardRunFigures | undefined {
+export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figures: BaseHalfBoardPartFigures | undefined, worked: boolean, world: boolean, run: { readonly avalanches?: boolean; readonly lead?: boolean } = {}): IBaseHalfBoardRunFigures | undefined {
+	const avalanches = run.avalanches === true;
 	const model = part.model;
 	const assumed: Record<string, string> = {};
 	const unchecked: Record<string, string> = {};
@@ -48,6 +49,12 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 		}
 	};
 	switch (model.is) {
+		case 'supply':
+			// Its lead, where a capacitor of the board shares its way, and its peaks (D211).
+			assume('henries', model.henries, `${BASEHALF_BOARD_SUPPLY_HENRIES * 1e6} \u00b5H of its lead: the least of a lead of 3 to 10 feet that Linear Technology's Application Note 88 draws`, worked && run.lead === true);
+			assume('ohms', model.ohms, 'none of its own or of its lead: an ideal source, whose peaks and ringing are at their most, and which rings without end with its lead', worked && run.lead === true);
+			leave('pulse', model.pulse, 'the most current of a pulse is not held: give the most current it gives in a pulse, "pulse", with the width it is given for, "pulseSeconds"', worked && run.lead === true);
+			break;
 		case 'regulator':
 			assume('dropout', model.dropout, `${BASEHALF_BOARD_REGULATOR_DROPOUT} V at ${amps(BASEHALF_BOARD_REGULATOR_AMPS)}, in proportion to its current: a typical LDO's`, worked);
 			assume('quiescent', model.quiescent, `${amps(BASEHALF_BOARD_REGULATOR_QUIESCENT)} of its own: a typical LDO's`, worked);
@@ -83,9 +90,15 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 			assume('volts', model.volts, `${BASEHALF_BOARD_MOSFET.volts} V of its gate, from which it conducts: a typical small logic-level MOSFET's`, worked);
 			assume('ohms', model.ohms, `${BASEHALF_BOARD_MOSFET.ohms} ohms while it conducts: a typical small logic-level MOSFET's`, worked);
 			assume('switching', model.switching, `${BASEHALF_BOARD_MOSFET_SWITCHING * 1e6} microseconds to switch: a typical small logic-level MOSFET's`, worked);
+			// Its body diode is in the circuit, on or off (D211).
+			assume('diodeVolts', model.diodeVolts, `${BASEHALF_BOARD_MOSFET.diodeVolts} V at ${amps(BASEHALF_BOARD_MOSFET.diodeAmps)} of its body diode: a typical small MOSFET's, the AO3400A's`, worked);
+			assume('diodeAmps', model.diodeAmps, `${amps(BASEHALF_BOARD_MOSFET.diodeAmps)}, the current its "diodeVolts" is at: a typical small MOSFET's`, worked && model.diodeVolts !== undefined);
 			leave('amps', model.amps, 'its most current is not held', worked);
 			leave('junction', model.junction ?? model.watts, 'its heat is not held: give the most temperature of its junction, "junction", or the heat it takes, "watts"', worked);
 			leave('pulse', model.pulse, 'the most current of a pulse is not held: give its pulsed drain current, "pulse", with the width it is given for, "pulseSeconds", where its data sheet gives one', worked);
+			// A MOSFET a winding's current may go on through in avalanche: its breakdown voltage, and the energy it takes (D211).
+			assume('drainVolts', model.drainVolts, `${BASEHALF_BOARD_MOSFET.drainVolts} V of its drain over its source, at which it avalanches: a typical small MOSFET's, the AO3400A's`, worked && avalanches);
+			leave('avalanche', model.avalanche, 'the energy it takes in an avalanche is not held, and an avalanche is over its rating: give its single pulse avalanche energy, "avalanche", in joules, where its data sheet gives one', worked && avalanches);
 			break;
 		case 'bridge':
 			assume('ohms', model.ohms, `${BASEHALF_BOARD_BRIDGE.ohms} ohms each switch: a typical bridge's`, worked);

@@ -39,8 +39,9 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 	// Under physics, its stall torque and its rotor through its gears (D193).
 	servo: ['pulse', 'angle', 'speed', 'amps', 'torque', 'inertia', 'mass'],
 	// Its heat: the time it takes to switch, its junction's most, and the heat it takes (D191); its pulsed drain current and its
-	// width (D206).
-	mosfet: ['volts', 'ohms', 'amps', 'switching', 'junction', 'watts', 'pulse', 'pulseSeconds'],
+	// width (D206); its body diode's drop at a current, its drain's breakdown voltage, and the energy it takes in one avalanche
+	// (D211).
+	mosfet: ['volts', 'ohms', 'amps', 'switching', 'junction', 'watts', 'pulse', 'pulseSeconds', 'diodeVolts', 'diodeAmps', 'drainVolts', 'avalanche'],
 	potentiometer: ['ohms', 'wiper'],
 	encoder: []
 };
@@ -61,7 +62,11 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
  * 1.8 kgf cm (0.1765 N m), its 0.1 s for 60 degrees, and its 9 g taken from
  * Tower Pro's SG90 page, its travel, draw, and rotor round figures, and its
  * pulse the widths most firmware sends for 0 and 180 degrees; a typical small
- * logic-level MOSFET, round figures; and a typical bridge's switches, the
+ * logic-level MOSFET, its gate's threshold and its on-resistance round
+ * figures, its body diode's 0.7 V at 1 A and its drain's breakdown at 30 V the
+ * AO3400A's (Alpha and Omega Semiconductor, AO3400A Rev. 3.1, July 2023,
+ * p. 2: VSD 0.7 V typical at IS = 1 A, and BVDSS 30 V at least, D211); and a
+ * typical bridge's switches, the
  * mean of the high-side and low-side switches of Texas Instruments'
  * SLVSAR1E (section 6.5, 200 and 160 milliohms at 5 V), and its diodes'
  * drop while a coasting motor's current goes on through them, the body
@@ -74,7 +79,7 @@ export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5, torque: 0.4, rpm:
 export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25, torque: 0.1765, inertia: 3000, mass: 9 } as const;
 /** A servo pushes with its stall torque from this far from where it is told, in degrees (docs/specs/world-physics.md, "A servo"). */
 export const BASEHALF_BOARD_SERVO_BAND = 5;
-export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05 } as const;
+export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05, diodeVolts: 0.7, diodeAmps: 1, drainVolts: 30 } as const;
 export const BASEHALF_BOARD_POTENTIOMETER_WIPER = 0.5;
 
 /** The microsteps a step driver takes. */
@@ -372,6 +377,8 @@ interface IStepper {
 	back: number;
 	ignored: number;
 	lost: number;
+	/** What its MS pins set when they were last read, for a driver that never stepped (D211). */
+	set?: number;
 	/** The microsteps of the last step, and the shortest time between two steps with when it was. */
 	stepping: number;
 	previous: number | undefined;
@@ -530,6 +537,11 @@ export class BaseHalfBoardActuators {
 	read(level: (node: string) => BaseHalfBoardLevel, at: number): boolean {
 		let changed = false;
 		for (const stepper of this.steppers) {
+			// What its MS pins set now, which its report says where it never steps (D211).
+			if (stepper.microsteps === undefined) {
+				const ms = (pin: string) => stepper.part.nodes.has(pin) && level(nodeOf(stepper.part, pin)) === 'high';
+				stepper.set = baseHalfBoardMicrostepsOf(ms('MS1'), ms('MS2'), ms('MS3'));
+			}
 			const high = level(nodeOf(stepper.part, 'STEP')) === 'high';
 			if (high === stepper.high) {
 				continue;
@@ -905,8 +917,10 @@ export class BaseHalfBoardActuators {
 			}
 			const stepper = this.steppers.find(each => each.part.name === name);
 			if (stepper) {
+				// The microsteps of its last step, or, for a driver that never stepped, what its pins set as the run ended (D211).
+				const stepped = stepper.forward + stepper.back > 0;
 				said[name] = {
-					is: 'stepper', microsteps: stepper.stepping, steps: { forward: stepper.forward, back: stepper.back }, turns: round(stepper.turns),
+					is: 'stepper', microsteps: stepped ? stepper.stepping : stepper.microsteps ?? stepper.set ?? stepper.stepping, steps: { forward: stepper.forward, back: stepper.back }, turns: round(stepper.turns),
 					...stepper.shortest ? { fastest: { hertz: Number((1 / stepper.shortest.seconds).toPrecision(4)), at: seconds(stepper.shortest.at) } } : {},
 					ignored: stepper.ignored,
 					...this.world ? { lost: stepper.lost } : {}
