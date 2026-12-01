@@ -122,11 +122,13 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 		assert.ok(at > 0.101 + 260 / 133.3 && at < 0.101 + 260 / 133.3 + 0.1, String(at));
 		// It stands at the plate, its far face at 300, give or take the give of the contact: its centre at 280 (D195).
 		assert.ok(Math.abs(box.end[0] - 280) < 0.2 && Math.abs(box.end[1]) < 0.5, JSON.stringify(box.end));
-		// The bridge brakes within the millisecond the chip reads the switch in, and the belt stands within a tenth of a second; the switch
-		// opens a moment before, as the belt stops pushing the box against the plate with more than its 0.2 N.
+		// The bridge brakes within the millisecond the chip reads the switch in, and the belt stands within a tenth of a second. The box
+		// stays pressed against the plate: the belt's friction pushed it there with 0.49 N, and once the belt stands its static friction
+		// holds what the plate pushes back with, above the switch's 0.2 N, so the switch stays closed to the end of the run (D205: the
+		// friction is the solver's, which sticks; the run's own friction toward the belt's speed let go of the box once the belt stood).
 		assert.deepStrictEqual(report.boards['pcb'].nets['IN2'], { rises: 1 });
 		const stopped = (belt.moves as readonly { to: number; end: number }[])[0];
-		assert.ok(stopped.to - at < 0.15 && opened > at && opened <= stopped.to, JSON.stringify([closed, belt.moves]));
+		assert.ok(stopped.to - at < 0.15 && opened === 4, JSON.stringify([closed, belt.moves]));
 		assert.deepStrictEqual([report.ok, report.findings], [true, []]);
 		// The motor turned as far as the belt went, at 40 mm a turn.
 		assert.strictEqual(Math.round((report.boards['pcb'].actuators!['M1'] as { turns: number }).turns * 40 * 1e3) / 1e3, Math.round(belt.end * 1e3) / 1e3);

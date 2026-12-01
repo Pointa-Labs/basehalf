@@ -15,17 +15,18 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2163651,
-		"sha256": "1c3ac9ac7bfa6b6fe7158f0067ab779cdecb4884cf31855ccf1ae7dd7209fe6f"
+		"bytes": 2180879,
+		"sha256": "57a56c1141175d95b7a1277a5dc40b758955ed307f064c64b35075a201e7eed6"
 	},
 	"javascript": {
 		"file": "rapier.js",
-		"bytes": 521301,
-		"sha256": "a6b04ad7043fdebda9b74f44d45f777de35f8502c7317a281f332fe83c51656c"
+		"bytes": 529158,
+		"sha256": "9c037bdafecd5406cf968a27648a3e51262b52253919486900e1c8944a7e760e"
 	},
 	"patches": {
 		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052",
-		"0002-contacts-at-each-substep.diff": "e1779b70bf9a89517e773339b730924d9998282a1ce25b546fb4f22a7fc7e380"
+		"0002-contacts-at-each-substep.diff": "e1779b70bf9a89517e773339b730924d9998282a1ce25b546fb4f22a7fc7e380",
+		"0003-contact-surfaces.diff": "03f0c6205c96bbfd578a186c1ae87d51238c3fa81bb17bd79f4ae629d6f01c5e"
 	},
 	"sources": {
 		"Cargo.toml": "c2f6f6c01abc6576cb69b753c8d9c36fb7342c1e1da6f087c4f2a9fcb0559400",

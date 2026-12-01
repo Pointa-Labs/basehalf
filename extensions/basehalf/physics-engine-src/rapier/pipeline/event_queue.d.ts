@@ -38,6 +38,11 @@ export declare class TempContactForceEvent {
      */
     totalForce(target?: Vector): Vector;
     /**
+     * BaseHalf (0003): the sum of the friction forces the first collider gave the second over the step, along their
+     * surfaces: what `totalForce`, along the normals alone, leaves out.
+     */
+    totalFrictionForce(target?: Vector): Vector;
+    /**
      * The sum of the magnitudes of each force between the two colliders.
      *
      * Note that this is **not** the same as the magnitude of `self.total_force`.

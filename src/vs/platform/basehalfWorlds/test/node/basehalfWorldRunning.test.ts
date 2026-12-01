@@ -201,8 +201,12 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		assert.strictEqual(closed.times, 1);
 		assert.ok(Math.abs(parcel.end[0] - 305) < 0.2 && Math.abs(parcel.end[1]) < 0.5, JSON.stringify(parcel.end));
 		assert.ok(belt.end > 290 && belt.end < 295.5, String(belt.end));
-		// The switch opens as the braked belt stops pushing the parcel against the plate with more than its 0.2 N, before it stands.
-		assert.ok(closed.closed[0][1] > closed.closed[0][0] && closed.closed[0][1] <= moved.to, JSON.stringify([closed, belt.moves]));
+		// The braked belt stands, and the parcel stays pressed against the plate: the belt's friction pushed it there with some 0.4 N
+		// while it slid beneath (the plate's own friction holding a part of its weight), and once the belt stands its static friction
+		// holds what the plate pushes back with, some 0.3 N on the physics alone, above the switch's 0.2 N. So the switch stays closed
+		// to the end of the run (D205: the friction is the solver's, which sticks; the run's own friction toward the belt's speed let
+		// go of the parcel once the belt stood, and the switch opened).
+		assert.ok(closed.closed.length === 1 && closed.closed[0][1] === 4 && closed.closed[0][0] < moved.to, JSON.stringify([closed, belt.moves]));
 		// The light is lit while the belt runs, from the press until the firmware reads the switch.
 		const lit = board.lights['D1'].on![0];
 		assert.ok(lit[0] > 0.5 && lit[0] < 0.501 && lit[1] > closed.closed[0][0] && lit[1] < closed.closed[0][0] + 0.0001, JSON.stringify(board.lights));

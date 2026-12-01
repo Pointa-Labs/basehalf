@@ -392,15 +392,20 @@ interface ISurfaceFriction {
 	readonly sliding: number;
 }
 
-/** A belt: its shapes, which the solver gives no friction, its joint, and the direction its top runs in, in the world. */
+/** A belt: its shapes, whose top moves in the solver (D205), its joint, and the direction its top runs in, in the world. */
 interface IBelt {
 	readonly object: string;
 	readonly joint: string;
 	readonly along: BaseHalfWorldVec3;
 	/** The outward normal of its top, its own +z, in the world. */
 	readonly up: BaseHalfWorldVec3;
-	readonly friction: ISurfaceFriction;
 	readonly shapes: ReadonlySet<number>;
+	/**
+	 * Where its joint is its actuator's own shaft: the body of the solver its
+	 * shapes are on, its top (D205), which slides along its travel as its
+	 * motor's rotor seen at its surface while its shapes stand.
+	 */
+	readonly top?: number;
 }
 
 /**
@@ -550,14 +555,12 @@ export class BaseHalfWorldPhysics {
 	private readonly belts: IBelt[] = [];
 	/** What the solver's shape of each moving object that is no ball, box, or cylinder is: its hull, or its convex pieces (D195). */
 	private readonly shapeKinds = new Map<string, 'hull' | 'convex pieces'>();
-	/** The friction of each pair of objects the file gives, by the two names, each way round (D195, D197). */
-	private readonly pairFrictions = new Map<string, ISurfaceFriction>();
 	private readonly placedBodies: IBody[] = [];
 	private readonly ghosts: { readonly object: string; readonly placement: IBaseHalfWorldWrittenPlacement; readonly start: BaseHalfWorldPhysicsMatrix }[] = [];
 	private readonly gravity: BaseHalfWorldVec3;
-	/** The touches after the last step, and the force of each belt's contact with each body the step before, by the pair of shapes. */
+	/** The touches after the last step, with the force of each and of its friction, by the pair of shapes. */
 	private lastContacts: readonly IBaseHalfPhysicsContact[] = [];
-	/** The loads of the belts in the last step on each actuator's shaft, in N·m. */
+	/** The loads of the belts in the last step on each actuator's shaft, in N·m: the friction the solver gave their tops (D205). */
 	private readonly beltLoads = new Map<number, number>();
 	/** The pose of each body after the last step, by its solver's number. */
 	private readonly poses = new Map<number, { readonly at: BaseHalfPhysicsVec3; readonly turn: BaseHalfPhysicsQuat }>();
@@ -668,11 +671,29 @@ export class BaseHalfWorldPhysics {
 			return then(inverse(placementAt(info.placement, base)), placementAt(info.placement, values));
 		};
 
+		// The belt that each actuator drives the surface of, by the actuator's place: the first of its drives whose joint is a belt's
+		// surface, the belt standing as the ground does. Its top is a body of the solver, the actuator's shaft, and its other joints
+		// follow it (D205).
+		const beltOfActuator = new Map<number, { readonly info: IObjectInfo; readonly drive: IBaseHalfWorldPhysicsActuator['drives'][number] }>();
+		setup.actuators.forEach((actuator, index) => {
+			for (const drive of actuator.drives) {
+				const info = infos.find(each => each.object.surface?.joint === drive.joint && !attachedTo.has(each.object.name) && this.roleByFile(each) === 'fixed');
+				if (info) {
+					beltOfActuator.set(index, { info, drive });
+					return;
+				}
+			}
+		});
+
 		// The joints a body of the solver turns: those that an actuator drives first, and those no actuator drives (docs/specs/world-physics.md, "Joints").
 		const isDof = (joint: string) => {
 			const drive = driveOf.get(joint);
 			if (!drive) {
 				return true;
+			}
+			// An actuator that drives a belt turns the belt's top, and its other joints follow it (D205).
+			if (beltOfActuator.has(drive.actuator)) {
+				return false;
 			}
 			const actuator = setup.actuators[drive.actuator];
 			// An actuator's joint is the first of its drives whose joint moves a body; the others follow it.
@@ -785,9 +806,9 @@ export class BaseHalfWorldPhysics {
 			for (let index = 0; index < vertices.length; index++) {
 				vertices[index] = mesh.positions[index] * MM;
 			}
-			// Its surface's friction is its own, or its material's, or a typical surface's, said in a note (D196): at rest and sliding (D197).
+			// Its surface's friction is its own, or its material's, or a typical surface's, said in a note (D196): at rest and sliding
+			// (D197), both held by the solver (D205); a belt's as any surface's, its top moving.
 			const { friction, sliding } = surfaceFrictionOf(info.object), bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
-			const gripless = info.object.surface !== undefined;
 			const gear = info.object.gear;
 			if (gear && moving) {
 				// A gear touches by each tooth, a convex piece of its own, and by its hub or its back (D198): its pieces from z = 0 to its
@@ -800,7 +821,7 @@ export class BaseHalfWorldPhysics {
 						points.set(scaled(apply(info.start, [u, v, gear.width]), MM), index * 6 + 3);
 					});
 					const shape: BaseHalfPhysicsShape = { kind: 'hull', points };
-					return { shape, friction, sliding, bounce, gripless, object: info.object.name };
+					return { shape, friction, sliding, bounce, object: info.object.name };
 				});
 			}
 			let shape: BaseHalfPhysicsShape;
@@ -816,7 +837,7 @@ export class BaseHalfWorldPhysics {
 				shape = hull > 0 && volume < CONVEX_SHARE * hull && mesh.triangles.length / 3 <= PIECES_MOST ? { kind: 'pieces', vertices, triangles: mesh.triangles } : { kind: 'hull', points: vertices };
 				this.shapeKinds.set(info.object.name, shape.kind === 'pieces' ? 'convex pieces' : 'hull');
 			}
-			return [{ shape, friction, sliding, bounce, gripless, object: info.object.name }];
+			return [{ shape, friction, sliding, bounce, object: info.object.name }];
 		};
 		const massOf = (info: IObjectInfo): IBaseHalfWorldMassProperties | undefined => {
 			const mesh = info.mesh;
@@ -877,7 +898,7 @@ export class BaseHalfWorldPhysics {
 			const principal = baseHalfWorldPrincipalInertia(together.inertia);
 			const made = this.solver.body({
 				kind,
-				shapes: shapes.map(({ shape, friction, sliding, bounce, gripless }) => ({ shape, friction, sliding, bounce, gripless })),
+				shapes: shapes.map(({ shape, friction, sliding, bounce }) => ({ shape, friction, sliding, bounce })),
 				...kind === 'dynamic' ? { mass: { mass: together.volume, centre: together.centre, inertia: principal.moments, axes: principal.axes }, gravity: gravityShare, ccd: role === 'free' } : {}
 			});
 			made.shapes.forEach((shape, index) => this.objectOfShape[shape] = shapes[index].object);
@@ -888,23 +909,51 @@ export class BaseHalfWorldPhysics {
 				this.roles.set(info.object.name, role);
 			}
 			shapes.forEach((shape, index) => {
-				if (shape.gripless) {
-					const info = members.find(each => each.object.name === shape.object)!;
-					const surface = info.object.surface!;
+				const info = members.find(each => each.object.name === shape.object)!;
+				const surface = info.object.surface;
+				if (surface) {
 					const belt = this.belts.find(each => each.object === shape.object);
 					if (belt) {
 						(belt.shapes as Set<number>).add(made.shapes[index]);
 					} else {
-						this.belts.push({ object: shape.object, joint: surface.joint, along: unit(turnBy(info.start, surface.along)), up: unit(turnBy(info.start, [0, 0, 1])), friction: surfaceFrictionOf(info.object), shapes: new Set([made.shapes[index]]) });
+						this.belts.push({ object: shape.object, joint: surface.joint, along: unit(turnBy(info.start, surface.along)), up: unit(turnBy(info.start, [0, 0, 1])), shapes: new Set([made.shapes[index]]) });
 					}
 				}
 			});
 			return body;
 		};
 
+		// The belts whose top is a body of the solver, its actuator's shaft (D205), and not a part of the ground; another belt on the
+		// same joint stays on the ground.
+		const topOf = new Map<string, number>();
+		beltOfActuator.forEach((belt, index) => topOf.set(belt.info.object.name, index));
+
 		// The ground: every fixed object, as one body, in the order of the file.
-		const fixed = infos.filter(info => !attachedTo.has(info.object.name) && this.roleByFile(info) === 'fixed');
-		makeBody('fixed', 'fixed', membersOf(fixed));
+		const fixed = infos.filter(info => !attachedTo.has(info.object.name) && this.roleByFile(info) === 'fixed' && !topOf.has(info.object.name));
+		const ground = makeBody('fixed', 'fixed', membersOf(fixed));
+		// The top of each such belt, beside the ground in the order of the file (D205): the body of its actuator's rotor, a slide along
+		// the belt's travel, a metre of the solver a metre of belt, its mass the rotor's inertia seen at the belt's surface, its shapes
+		// the belt's, which stand where the belt is while it slides. What rides the belt, the belt's surface, and its motor are so one
+		// solve: the friction that carries a box, or holds back one that a stop holds, is the motor's load at once. What the world
+		// draws of the belt stays where it is, as the ground does.
+		const tops = new Map<number, { readonly body: number; readonly along: BaseHalfWorldVec3; readonly ratio: number; readonly joint: string }>();
+		for (const info of infos) {
+			const index = topOf.get(info.object.name);
+			if (index === undefined) {
+				continue;
+			}
+			this.bodyOfObject.set(info.object.name, ground);
+			this.roles.set(info.object.name, 'fixed');
+			const actuator = setup.actuators[index];
+			const drive = beltOfActuator.get(index)!.drive;
+			const along = unit(turnBy(info.start, info.object.surface!.along));
+			const ratio = drive.per * MM / (2 * Math.PI);
+			const shapes = shapesOf(info, false);
+			const made = this.solver.body({ kind: 'dynamic', shapes: shapes.map(({ shape, friction, sliding, bounce }) => ({ shape, friction, sliding, bounce })), mass: { mass: Math.max(actuator.rotor, 1e-9) / (ratio * ratio), centre: [0, 0, 0], inertia: [1e-6, 1e-6, 1e-6], axes: [0, 0, 0, 1] }, gravity: 0, stands: true });
+			made.shapes.forEach(shape => this.objectOfShape[shape] = info.object.name);
+			this.belts.push({ object: info.object.name, joint: drive.joint, along, up: unit(turnBy(info.start, [0, 0, 1])), shapes: new Set(made.shapes), top: made.body });
+			tops.set(index, { body: made.body, along, ratio, joint: drive.joint });
+		}
 		for (const info of infos) {
 			if (attachedTo.has(info.object.name)) {
 				continue;
@@ -993,17 +1042,20 @@ export class BaseHalfWorldPhysics {
 			const dof = actuator.drives.map(drive => this.dofs.get(drive.joint)).find((each): each is IDof => each !== undefined && each.actuator === index);
 			let shaftDof = dof;
 			if (!shaftDof) {
-				// A rotor: a slide of the solver of ROTOR_RADIANS_A_METRE radians a metre, its mass its inertia at that scale.
-				const first = actuator.drives[0];
-				const ratio = 1 / ROTOR_RADIANS_A_METRE;
+				// A rotor: a slide of the solver of ROTOR_RADIANS_A_METRE radians a metre, its mass its inertia at that scale; the rotor of
+				// a belt's joint is the belt's top, made beside the ground (D205).
+				const top = tops.get(index);
+				const first = actuator.drives.find(drive => drive.joint === top?.joint) ?? actuator.drives[0];
+				const ratio = top?.ratio ?? 1 / ROTOR_RADIANS_A_METRE;
 				const rotorMass = Math.max(actuator.rotor, 1e-9) / (ratio * ratio);
-				const made = this.solver.body({ kind: 'dynamic', shapes: [], mass: { mass: rotorMass, centre: [0, 0, 0], inertia: [1e-6, 1e-6, 1e-6], axes: [0, 0, 0, 1] }, gravity: 0 });
+				const body = top?.body ?? this.solver.body({ kind: 'dynamic', shapes: [], mass: { mass: rotorMass, centre: [0, 0, 0], inertia: [1e-6, 1e-6, 1e-6], axes: [0, 0, 0, 1] }, gravity: 0 }).body;
 				const range = world.ranges?.get(first.joint);
 				const start = startValues.get(first.joint)!;
 				const rate = 2 * Math.PI / first.per * ratio;
 				const limits: [number, number] | undefined = range ? [Math.min((range[0] - start) * rate, (range[1] - start) * rate), Math.max((range[0] - start) * rate, (range[1] - start) * rate)] : undefined;
-				const id = this.solver.joint({ kind: 'slide', from: undefined, body: made.body, at: [0, 0, 0], axis: [1, 0, 0], ...limits ? { limits } : {} });
-				shaftDof = { name: first.joint, kind: 'rotor', joint: id, body: made.body, from: undefined, axis: [1, 0, 0], point: [0, 0, 0], rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: index, friction: 0, held: undefined };
+				const axis = top?.along ?? [1, 0, 0];
+				const id = this.solver.joint({ kind: 'slide', from: undefined, body, at: [0, 0, 0], axis, ...limits ? { limits } : {} });
+				shaftDof = { name: first.joint, kind: 'rotor', joint: id, body, from: undefined, axis, point: [0, 0, 0], rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: index, friction: 0, held: undefined };
 				this.dofs.set(first.joint, shaftDof);
 			}
 			const ownDrive = actuator.drives.find(drive => drive.joint === shaftDof!.name)!;
@@ -1076,18 +1128,16 @@ export class BaseHalfWorldPhysics {
 			}
 			this.notes.push({ object: a, message: `${a} and ${b} share space at the start, ${deep}, and do not touch each other in the run, as a screw in its nut or a carriage on its rail: parts that are to meet stand apart at the start, or only touch (\`check\` says where they share space).` });
 		}
-		// The friction of each pair the file gives, in place of the mean of the two surfaces' own (D195); a belt's is the run's own.
+		// The friction of each pair the file gives, in place of the mean of the two surfaces' own (D195): its two coefficients (D197),
+		// held by the solver, a belt's as any pair's (D205).
 		for (const pair of world.pairs ?? []) {
 			const [a, b] = pair.objects;
-			const both = { friction: pair.friction, sliding: pair.sliding ?? pair.friction };
-			this.pairFrictions.set(`${a}\n${b}`, both);
-			this.pairFrictions.set(`${b}\n${a}`, both);
-			if (this.belts.some(belt => belt.object === a || belt.object === b) || depths.has(`${a}\n${b}`) || depths.has(`${b}\n${a}`)) {
+			if (depths.has(`${a}\n${b}`) || depths.has(`${b}\n${a}`)) {
 				continue;
 			}
 			const one = shapesByObject.get(a) ?? [], other = shapesByObject.get(b) ?? [];
 			if (one.length > 0 && other.length > 0) {
-				this.solver.pair(one, other, both.friction, both.sliding);
+				this.solver.pair(one, other, pair.friction, pair.sliding ?? pair.friction);
 			}
 		}
 		this.makeSprings(world);
@@ -1453,7 +1503,7 @@ export class BaseHalfWorldPhysics {
 
 	// --- the step
 
-	/** One step of the physics: each actuator's torque and motor, the belts' friction, the placed bodies, then the solver; and the joints taken. */
+	/** One step of the physics: each actuator's torque and motor with its belts' load, the belts' surfaces, the placed bodies, then the solver; and the joints taken. */
 	step(): void {
 		const dt = BASEHALF_WORLD_PHYSICS_STEP;
 		// The motors of the joints: an actuator's, a hand's, or a joint's friction.
@@ -1470,6 +1520,31 @@ export class BaseHalfWorldPhysics {
 				this.solver.motor(dof.joint, { position: 0, speed: 0, stiffness: 0, damping: dof.friction > 0 ? 1e6 : 0, most: dof.friction });
 			}
 		}
+		// Each belt's load from the step before, where its top is no body of the solver (it follows another joint of its actuator):
+		// the friction the solver gave its top, along its travel, which its actuator's shaft turns against (D205). Such a belt stands
+		// in the solver, so its load reaches the shaft through the run, a step after the solve that gave it. A belt whose top is its
+		// actuator's rotor takes its load in the solve itself.
+		this.beltLoads.clear();
+		for (const contact of this.lastContacts) {
+			const beltA = this.belts.find(belt => belt.shapes.has(contact.a)), beltB = this.belts.find(belt => belt.shapes.has(contact.b));
+			const belt = beltA ?? beltB;
+			if (!belt || (beltA && beltB) || belt.top !== undefined) {
+				continue;
+			}
+			// Its top alone moves: a contact by a side is with a part that stands (D195).
+			const fromBelt = beltA ? contact.normal : scaled(contact.normal, -1);
+			if (dot(fromBelt, belt.up) < BELT_TOP) {
+				continue;
+			}
+			// A contact's friction is that on its second shape, from its first.
+			const onBelt = beltB ? contact.friction : scaled(contact.friction, -1);
+			const follower = this.followers.get(belt.joint);
+			const actuator = follower?.actuator ?? this.dofs.get(belt.joint)?.actuator;
+			if (actuator !== undefined) {
+				const per = follower?.per ?? this.shafts[actuator].drives.find(drive => drive.joint === belt.joint)!.per;
+				this.beltLoads.set(actuator, (this.beltLoads.get(actuator) ?? 0) + dot(onBelt, belt.along) * per * MM / (2 * Math.PI));
+			}
+		}
 		for (const shaft of this.shafts) {
 			const dof = shaft.dof;
 			const motor = shaft.motor;
@@ -1479,90 +1554,25 @@ export class BaseHalfWorldPhysics {
 			} else {
 				this.solver.motor(dof.joint, { position: 0, speed: 0, stiffness: 0, damping: 0, most: 0 });
 			}
-			// A torque on the shaft, and the belts' load from the step before, as a force of its joint.
+			// A torque on the shaft, and its belts' load, as a force of its joint.
 			const load = this.beltLoads.get(this.shafts.indexOf(shaft)) ?? 0;
 			const force = (shaft.torque + load) / ratio;
 			if (force !== 0) {
 				this.pushJoint(dof, force);
 			}
 		}
-		// Each belt carries what lies on it toward its surface's speed, at most its friction times the force it presses with.
-		this.beltLoads.clear();
-		for (const contact of this.lastContacts) {
-			const beltA = this.belts.find(belt => belt.shapes.has(contact.a)), beltB = this.belts.find(belt => belt.shapes.has(contact.b));
-			const belt = beltA ?? beltB;
-			if (!belt || (beltA && beltB) || !(contact.force > 0)) {
-				continue;
-			}
-			const other = beltA ? contact.b : contact.a;
-			const object = this.objectOfShape[other];
-			const body = object !== undefined ? this.bodyOfObject.get(object) : undefined;
-			if (!body || (body.role !== 'free' && body.role !== 'jointed')) {
-				continue;
-			}
-			// It carries what touches its top, and nothing it touches by a side (D195).
-			const fromBelt = beltA ? contact.normal : scaled(contact.normal, -1);
-			if (dot(fromBelt, belt.up) < BELT_TOP) {
-				continue;
-			}
-			const surface = scaled(belt.along, this.speed(belt.joint) * MM);
-			const point = contact.point;
-			if (!Number.isFinite(point[0])) {
-				continue;
-			}
-			const velocity = this.solver.velocityAt(body.id, point);
-			const relative = minus(velocity, surface);
-			const normal = contact.normal;
-			const tangential = minus(relative, scaled(normal, dot(relative, normal)));
-			const slip = Math.hypot(tangential[0], tangential[1], tangential[2]);
-			// At most its friction at rest while it holds, and its friction while it slides once it slips (D197).
-			const objectFriction = surfaceFrictionOf(this.world.objects.find(each => each.name === object));
-			const mu = this.pairFrictions.get(`${belt.object}\n${object}`) ?? { friction: (belt.friction.friction + objectFriction.friction) / 2, sliding: (belt.friction.sliding + objectFriction.sliding) / 2 };
-			const most = mu.friction * contact.force;
-			// The body as it stands: where its centre is, and its inertia turned with it, by which a push at the patch moves the patch.
-			const pose = this.solver.pose(body.id);
-			const turnNow = matrixOfPose([0, 0, 0], pose.turn);
-			const centre = scaled(apply(matrixOfPose(pose.at, pose.turn), body.centre), MM);
-			const reach = minus(point, centre);
-			const inverseInertia = (axis: BaseHalfWorldVec3) => {
-				// axis · I^-1 · axis, with I's principal axes turned as the body is.
-				const principal = matrixOfPose([0, 0, 0], body.axes);
-				let sum = 0;
-				for (let k = 0; k < 3; k++) {
-					const direction = turnBy(turnNow, [principal[k], principal[4 + k], principal[8 + k]]);
-					const along = dot(direction, axis);
-					sum += along * along / Math.max(body.moments[k], 1e-12);
+		// Each belt's top moves at its surface's speed (D205). A belt whose top is a body of the solver slides with it, and its other
+		// faces, which ride the same body, are given its speed back, so that they stand; another belt's top is given the speed of its
+		// surface as the step starts, its joint's speed along its travel, which the solver's contacts of its top take as the speed
+		// of the belt's surface. The solver's friction carries what touches the top toward that speed.
+		for (const belt of this.belts) {
+			const speed = this.speed(belt.joint) * MM;
+			for (const shape of belt.shapes) {
+				if (belt.top !== undefined) {
+					this.solver.surface(shape, scaled(belt.along, -speed), scaled(belt.up, -1), -BELT_TOP);
+				} else {
+					this.solver.surface(shape, scaled(belt.along, speed), belt.up, BELT_TOP);
 				}
-				return sum;
-			};
-			let force: [number, number, number] = [0, 0, 0];
-			if (slip > 0) {
-				// So much as stops the patch's slip in a step, by the mass the patch has, at most the friction of what presses.
-				const way = scaled(tangential, 1 / slip);
-				const lever = cross(reach, way);
-				const share = 1 / (1 / body.mass + inverseInertia(lever));
-				const needed = share * slip / dt;
-				const size = needed <= most ? needed : mu.sliding * contact.force;
-				force = scaled(way, -size);
-			}
-			// And the patch's turn about its line, held by the friction over the patch's reach.
-			const spin = dot(this.solver.velocity(body.id).angular, normal);
-			let torque: [number, number, number] | undefined;
-			if (spin !== 0 && contact.spread > 0) {
-				const inertia = 1 / Math.max(inverseInertia(normal), 1e-12);
-				const size = Math.min(most * contact.spread, inertia * Math.abs(spin) / dt);
-				torque = scaled(normal, -Math.sign(spin) * size);
-			}
-			if (slip > 0 || torque) {
-				this.solver.push(body.id, force, point, torque);
-			}
-			// The force that carries the body is the belt's load, against its travel: felt at its actuator's shaft.
-			const follower = this.followers.get(belt.joint);
-			const actuator = follower?.actuator ?? this.dofs.get(belt.joint)?.actuator;
-			if (actuator !== undefined) {
-				const per = follower?.per ?? this.shafts[actuator].drives.find(drive => drive.joint === belt.joint)!.per;
-				const along = -dot(force, belt.along);
-				this.beltLoads.set(actuator, (this.beltLoads.get(actuator) ?? 0) + along * per * MM / (2 * Math.PI));
 			}
 		}
 		// The placed bodies stand where their placements put them at the joints' values at the end of the step.
@@ -1623,7 +1633,8 @@ export class BaseHalfWorldPhysics {
 		const body = this.solver.pose(dof.body);
 		const parent = dof.from === undefined ? undefined : this.solver.pose(dof.from);
 		if (dof.kind === 'rotor') {
-			return body.at[0];
+			// Along its slide: a rotor's own along x, a belt's top along its travel (D205).
+			return dof.axis[0] === 1 ? body.at[0] : dot(body.at, dof.axis);
 		}
 		if (dof.kind === 'slide') {
 			// parent^-1 · body: how the joint's point, the body's centre, moved in the frame its parent had at the start, along the
@@ -1681,7 +1692,7 @@ export class BaseHalfWorldPhysics {
 	/** A force of a joint's own coordinate: along a slide or about a hinge, on its body and back on the one it hangs from. */
 	private pushJoint(dof: IDof, force: number): void {
 		if (dof.kind === 'rotor') {
-			this.solver.push(dof.body, [force, 0, 0], undefined, undefined);
+			this.solver.push(dof.body, dof.axis[0] === 1 ? [force, 0, 0] : scaled(dof.axis, force), undefined, undefined);
 			return;
 		}
 		// The axis as the body it hangs from stands now.

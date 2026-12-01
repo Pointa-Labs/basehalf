@@ -1,0 +1,716 @@
+--- a/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs
++++ b/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs
+@@ -1,6 +1,8 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: a contact of two
+ // convex shapes that turned against each other is worked out again at each substep, as the two shapes stand there: its
+ // separation, and for a pair not in touch at the step's start its normal.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: each manifold's friction
++// impulse of the step is written back with its normal impulses.
+ use super::{
+     ContactConstraintNormalPartSlim, ContactConstraintTangentPartSlim,
+     ContactConstraintTwistPartSlim,
+@@ -999,6 +1001,27 @@
+         let warmstart_twist_impulses: [_; SIMD_WIDTH] =
+             utils::canonicalize_zero(self.twist_part.impulse).into();
+ 
++        // BaseHalf (0003): the manifold's friction impulse over the step, on its second body, in the world: the tangent
++        // part's impulses of every substep, totalled as the normal part's are (`total_impulse`), out of this step's
++        // tangent basis. The solver gave the first body the tangent part's impulse; the second takes it the other way.
++        let friction_total = self.tangent_part.impulse_accumulator + self.tangent_part.impulse;
++        let friction_world = utils::canonicalize_zero(
++            (self.tangent1 * friction_total.x + tangent2 * friction_total.y)
++                * SimdReal::splat(-1.0),
++        );
++        let (fx, fy, fz): ([Real; SIMD_WIDTH], [Real; SIMD_WIDTH], [Real; SIMD_WIDTH]) = (
++            friction_world.x.into(),
++            friction_world.y.into(),
++            friction_world.z.into(),
++        );
++        for ii in 0..SIMD_WIDTH {
++            if !self.manifold_id[ii].is_padding() {
++                // SAFETY: as below, each lane's manifold belongs to this constraint chunk alone.
++                let manifold = unsafe { manifolds_all.get_mut(self.manifold_id[ii]) };
++                manifold.data.friction_impulse = crate::math::Vector::new(fx[ii], fy[ii], fz[ii]);
++            }
++        }
++
+         for k in 0..self.num_contacts as usize {
+             let warmstart_impulses: [_; SIMD_WIDTH] =
+                 utils::canonicalize_zero(self.normal_part[k].impulse).into();
+--- a/src/geometry/contact_pair.rs
++++ b/src/geometry/contact_pair.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a contact manifold keeps the
++// friction impulse the solver gave it in its last step.
+ use super::CollisionEvent;
+ use crate::alloc_prelude::*;
+ use crate::dynamics::{RigidBodyHandle, RigidBodySet};
+@@ -579,6 +581,12 @@
+     /// The effective restitution coefficient of this manifold's contacts.
+     #[cfg_attr(feature = "serde-serialize", serde(default))]
+     pub restitution: Real,
++    /// BaseHalf (0003): the friction impulse the solver gave the second body of this manifold over the last step, in the
++    /// world, summed over the step's substeps as the normal impulses are (`ContactData::impulse`): the first body was given
++    /// as much the other way. Written by the friction model rapier.js uses (`ContactWithTwistFriction`), and zero where a
++    /// manifold was not solved.
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub friction_impulse: Vector,
+ }
+ 
+ /// A single solver contact.
+@@ -803,6 +811,7 @@
+             user_data: 0,
+             friction: 0.0,
+             restitution: 0.0,
++            friction_impulse: Vector::ZERO,
+         }
+     }
+ 
+--- a/src/geometry/mod.rs
++++ b/src/geometry/mod.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a contact force event holds
++// the friction forces of its pair beside the forces along the normal.
+ //! Structures related to geometry: colliders, shapes, etc.
+ 
+ #[cfg(feature = "alloc")]
+@@ -195,6 +197,9 @@
+     pub collider2: ColliderHandle,
+     /// The sum of all the forces between the two colliders.
+     pub total_force: Vector,
++    /// BaseHalf (0003): the sum of the friction forces between the two colliders over the step, those the first gave the
++    /// second, along their surfaces: the part of the pair's force that `total_force`, along the normals alone, leaves out.
++    pub total_friction_force: Vector,
+     /// The sum of the magnitudes of each force between the two colliders.
+     ///
+     /// Note that this is **not** the same as the magnitude of `self.total_force`.
+@@ -245,6 +250,7 @@
+             }
+ 
+             result.total_force += m.data.normal * total_manifold_impulse;
++            result.total_friction_force += m.data.friction_impulse;
+         }
+ 
+         let inv_dt = crate::utils::inv(dt);
+@@ -253,6 +259,7 @@
+         //       because it’s an input of this function already
+         //       assumed to be a force instead of an impulse.
+         result.total_force *= inv_dt;
++        result.total_friction_force *= inv_dt;
+         result.max_force_magnitude *= inv_dt;
+         result
+     }
+--- a/src/geometry/narrow_phase/pair_update.rs
++++ b/src/geometry/narrow_phase/pair_update.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a manifold's friction impulse
++// of the last step is cleared with its solver contacts.
+ //! The per-pair contact-update kernel shared by `compute_contacts`' serial and
+ //! parallel dispatch paths: contact recycling, pair filtering, manifold
+ //! computation, solver-contact generation, and begin/end-touch bookkeeping.
+@@ -378,6 +380,7 @@
+                 manifold.data.solver_flags = solver_flags;
+                 manifold.data.friction = friction;
+                 manifold.data.restitution = restitution;
++                manifold.data.friction_impulse = crate::math::Vector::ZERO;
+                 manifold.data.relative_dominance =
+                     dominance1.effective_group(&rb_type1) - dominance2.effective_group(&rb_type2);
+                 manifold.data.normal = world_pos1.rotation * manifold.local_n1;
+@@ -409,6 +412,7 @@
+             manifold.data.solver_flags = solver_flags;
+             manifold.data.friction = friction;
+             manifold.data.restitution = restitution;
++            manifold.data.friction_impulse = crate::math::Vector::ZERO;
+             manifold.data.relative_dominance =
+                 dominance1.effective_group(&rb_type1) - dominance2.effective_group(&rb_type2);
+             manifold.data.normal = world_pos1.rotation * manifold.local_n1;
+--- a/typescript/src.ts/pipeline/event_queue.ts
++++ b/typescript/src.ts/pipeline/event_queue.ts
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a contact force event gives
++// its pair's friction forces.
+ import {RawContactForceEvent, RawEventQueue} from "../raw";
+ import {RigidBodyHandle} from "../dynamics";
+ import {Collider, ColliderHandle} from "../geometry";
+@@ -58,6 +60,15 @@
+     }
+ 
+     /**
++     * BaseHalf (0003): the sum of the friction forces the first collider gave the second over the step, along their
++     * surfaces: what `totalForce`, along the normals alone, leaves out.
++     */
++    public totalFrictionForce(target?: Vector): Vector {
++        this.raw.total_friction_force(scratchBuffer);
++        return VectorOps.fromBuffer(scratchBuffer, target);
++    }
++
++    /**
+      * The sum of the magnitudes of each force between the two colliders.
+      *
+      * Note that this is **not** the same as the magnitude of `self.total_force`.
+--- a/typescript/src.ts/pipeline/physics_hooks.ts
++++ b/typescript/src.ts/pipeline/physics_hooks.ts
+@@ -1,11 +1,19 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a collider may ask the hook
++// that sets its contacts' friction and surface speed from a table of surfaces, `ContactSurfaces`, which `World.step` takes.
++import {RawContactSurfaces} from "../raw";
+ import {RigidBodyHandle} from "../dynamics";
+ import {ColliderHandle} from "../geometry";
++import {Vector, VectorOps} from "../math";
+ 
+ export enum ActiveHooks {
+     NONE = 0,
+     FILTER_CONTACT_PAIRS = 0b0001,
+     FILTER_INTERSECTION_PAIRS = 0b0010,
+-    // MODIFY_SOLVER_CONTACTS = 0b0100, /* Not supported yet in JS. */
++    /**
++     * BaseHalf (0003): the contacts of the collider take their friction and their surfaces' speeds from the table of
++     * surfaces a step is given (`ContactSurfaces`).
++     */
++    MODIFY_SOLVER_CONTACTS = 0b0100,
+ }
+ 
+ export enum SolverFlags {
+@@ -52,3 +60,66 @@
+         body2: RigidBodyHandle,
+     ): boolean;
+ }
++
++/**
++ * BaseHalf (0003): the surfaces of colliders as the solver's contacts take them, through a hook in Rust: each collider's
++ * coefficients of friction at rest and while it slides, the speed of its face that moves (a belt's top), and a pair of
++ * colliders' own two coefficients. Two colliders in contact have the mean of their two, each coefficient alike, or their
++ * pair's; a collider not in the table has Rapier's friction of the collider for both.
++ *
++ * A contact sticks, with the static coefficient, until its two surfaces have slipped `breakLoose` past each other since
++ * they last stood, and slides, with the dynamic one, from then on; it stands again once it slips slower than `still`. A
++ * collider in the table asks the hook of its contacts by `ActiveHooks.MODIFY_SOLVER_CONTACTS`; `World.step` takes the
++ * table with an event queue.
++ */
++export class ContactSurfaces {
++    raw: RawContactSurfaces;
++
++    /**
++     * @param still - the speed of slip below which a contact stands, in the world's units.
++     * @param breakLoose - how far a contact slips before it slides, in the world's units.
++     */
++    constructor(still: number, breakLoose: number) {
++        this.raw = new RawContactSurfaces(still, breakLoose);
++    }
++
++    public free() {
++        if (!!this.raw) {
++            this.raw.free();
++        }
++        this.raw = undefined;
++    }
++
++    /**
++     * The collider's coefficients of friction at rest and while it slides, the second not above the first.
++     */
++    public setFriction(collider: ColliderHandle, staticFriction: number, dynamicFriction: number) {
++        this.raw.setFriction(collider, staticFriction, dynamicFriction);
++    }
++
++    /**
++     * The speed of the collider's face that moves, against its body, in the collider's own coordinates; the outward
++     * normal of that face, in the same coordinates, of length 1; and the cosine of the cone about it within which a
++     * contact is on that face.
++     */
++    public setSurfaceVelocity(collider: ColliderHandle, velocity: Vector, facing: Vector, within: number) {
++        const rawVelocity = VectorOps.intoRaw(velocity);
++        const rawFacing = VectorOps.intoRaw(facing);
++        this.raw.setVelocity(collider, rawVelocity, rawFacing, within);
++        rawVelocity.free();
++        rawFacing.free();
++    }
++
++    /**
++     * The coefficients of friction where the two colliders touch, at rest and while they slide, in place of the mean of
++     * their own.
++     */
++    public setPairFriction(
++        collider1: ColliderHandle,
++        collider2: ColliderHandle,
++        staticFriction: number,
++        dynamicFriction: number,
++    ) {
++        this.raw.setPairFriction(collider1, collider2, staticFriction, dynamicFriction);
++    }
++}
+--- a/typescript/src.ts/pipeline/physics_pipeline.ts
++++ b/typescript/src.ts/pipeline/physics_pipeline.ts
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a step may take a table of
++// contact surfaces.
+ import {RawPhysicsPipeline} from "../raw";
+ import {Vector, VectorOps} from "../math";
+ import {
+@@ -16,7 +18,7 @@
+     NarrowPhase,
+ } from "../geometry";
+ import {EventQueue} from "./event_queue";
+-import {PhysicsHooks} from "./physics_hooks";
++import {ContactSurfaces, PhysicsHooks} from "./physics_hooks";
+ 
+ export class PhysicsPipeline {
+     raw: RawPhysicsPipeline;
+@@ -45,10 +47,30 @@
+         ccdSolver: CCDSolver,
+         eventQueue?: EventQueue,
+         hooks?: PhysicsHooks,
++        surfaces?: ContactSurfaces,
+     ) {
+         let rawG = VectorOps.intoRaw(gravity);
+ 
+-        if (!!eventQueue) {
++        if (!!eventQueue && !!surfaces) {
++            // BaseHalf (0003): the contacts take their friction and their surfaces' speeds from the table.
++            this.raw.stepWithSurfaces(
++                rawG,
++                integrationParameters.raw,
++                islands.raw,
++                broadPhase.raw,
++                narrowPhase.raw,
++                bodies.raw,
++                colliders.raw,
++                impulseJoints.raw,
++                multibodyJoints.raw,
++                ccdSolver.raw,
++                eventQueue.raw,
++                hooks,
++                !!hooks ? hooks.filterContactPair : null,
++                !!hooks ? hooks.filterIntersectionPair : null,
++                surfaces.raw,
++            );
++        } else if (!!eventQueue) {
+             this.raw.stepWithEvents(
+                 rawG,
+                 integrationParameters.raw,
+--- a/typescript/src.ts/pipeline/world.ts
++++ b/typescript/src.ts/pipeline/world.ts
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a step may take a table of
++// contact surfaces.
+ import {
+     RawBroadPhase,
+     RawCCDSolver,
+@@ -51,7 +53,7 @@
+ import {QueryFilterFlags} from "./query_pipeline";
+ import {SerializationPipeline} from "./serialization_pipeline";
+ import {EventQueue} from "./event_queue";
+-import {PhysicsHooks} from "./physics_hooks";
++import {ContactSurfaces, PhysicsHooks} from "./physics_hooks";
+ import {DebugRenderBuffers, DebugRenderPipeline} from "./debug_render_pipeline";
+ import {
+     KinematicCharacterController,
+@@ -264,8 +266,10 @@
+      *
+      * @param EventQueue - (optional) structure responsible for collecting
+      *   events generated by the physics engine.
++     * @param surfaces - (optional, BaseHalf 0003) the table of contact surfaces whose hook sets the friction and the
++     *   surfaces' speeds of the contacts of the colliders that ask it; taken with an event queue.
+      */
+-    public step(eventQueue?: EventQueue, hooks?: PhysicsHooks) {
++    public step(eventQueue?: EventQueue, hooks?: PhysicsHooks, surfaces?: ContactSurfaces) {
+         this.physicsPipeline.step(
+             this.gravity,
+             this.integrationParameters,
+@@ -279,6 +283,7 @@
+             this.ccdSolver,
+             eventQueue,
+             hooks,
++            surfaces,
+         );
+     }
+ 
+--- a/typescript/src/pipeline/event_queue.rs
++++ b/typescript/src/pipeline/event_queue.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a contact force event gives
++// its pair's friction forces.
+ use crate::utils;
+ use crate::utils::FlatHandle;
+ use rapier::geometry::{CollisionEvent, ContactForceEvent};
+@@ -39,6 +41,16 @@
+         scratch_buffer.set_index(2, u.z);
+     }
+ 
++    /// BaseHalf (0003): the sum of the friction forces the first collider gave the second over the step, along their
++    /// surfaces: what `total_force`, along the normals alone, leaves out.
++    pub fn total_friction_force(&self, scratch_buffer: &js_sys::Float32Array) {
++        let u = self.0.total_friction_force;
++        scratch_buffer.set_index(0, u.x);
++        scratch_buffer.set_index(1, u.y);
++        #[cfg(feature = "dim3")]
++        scratch_buffer.set_index(2, u.z);
++    }
++
+     /// The sum of the magnitudes of each force between the two colliders.
+     ///
+     /// Note that this is **not** the same as the magnitude of `self.total_force`.
+--- a/typescript/src/pipeline/physics_hooks.rs
++++ b/typescript/src/pipeline/physics_hooks.rs
+@@ -1,6 +1,15 @@
+-use crate::utils;
+-use rapier::geometry::SolverFlags;
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a hook in Rust that sets each
++// contact's friction, static or dynamic by how far the contact has slipped, and the speed of its two surfaces, from a
++// table that JavaScript fills (`RawContactSurfaces`), so that a belt's surface and Coulomb's two coefficients are held by the
++// solver in its one solve.
++use crate::math::RawVector;
++use crate::utils::{self, FlatHandle};
++use rapier::dynamics::RigidBodyHandle;
++use rapier::geometry::{Collider, ColliderHandle, SolverFlags};
++use rapier::math::{Real, Vector};
+ use rapier::pipeline::{ContactModificationContext, PairFilterContext, PhysicsHooks};
++use std::collections::BTreeMap;
++use std::sync::Mutex;
+ use wasm_bindgen::prelude::*;
+ 
+ pub struct RawPhysicsHooks {
+@@ -69,6 +78,268 @@
+     fn modify_solver_contacts(&self, _ctxt: &mut ContactModificationContext) {}
+ }
+ 
++/// BaseHalf (0003): a collider's handle as one number, its index and its generation, by which the table keeps it.
++fn key_of(handle: ColliderHandle) -> u64 {
++    let (index, generation) = handle.0.into_raw_parts();
++    index as u64 | ((generation as u64) << 32)
++}
++
++/// BaseHalf (0003): the key of a pair of colliders, the same whichever comes first.
++fn pair_key(one: ColliderHandle, other: ColliderHandle) -> (u64, u64) {
++    let (a, b) = (key_of(one), key_of(other));
++    if a <= b {
++        (a, b)
++    } else {
++        (b, a)
++    }
++}
++
++/// BaseHalf (0003): what the table holds of a collider.
++#[derive(Copy, Clone)]
++struct Surface {
++    /// The generation of the collider's handle at its index.
++    generation: u32,
++    /// Its coefficients of friction at rest and while it slides; Rapier's friction of the collider for both where none.
++    frictions: Option<(Real, Real)>,
++    /// The speed of its face that moves, against its body, in the collider's own coordinates: zero for a surface that stands.
++    velocity: Vector,
++    /// The outward normal of the face that moves, in the collider's own coordinates, and the cosine of the cone about it
++    /// within which a contact's outward normal lies on that face.
++    facing: Vector,
++    within: Real,
++}
++
++/// BaseHalf (0003): the surfaces of colliders as the solver's contacts take them: each collider's two coefficients of
++/// friction and the speed of its face that moves, the two coefficients of a pair of colliders, and how far each pair in
++/// contact has slipped since it last stood. A collider named here should ask the hook of its contacts
++/// (`ActiveHooks::MODIFY_SOLVER_CONTACTS`); the hook runs where `RawPhysicsPipeline::stepWithSurfaces` steps.
++///
++/// A contact sticks, with the static coefficient, until its two surfaces have slipped `break_loose` past each other since
++/// they last stood, and slides, with the dynamic one, from then on; it stands again at a step whose slip is slower than
++/// `still`. The slip is how fast the two bodies move past each other at the middle of the contact's points, along its
++/// surface, as the step starts, less the difference of the two surfaces' speeds; how far, that speed times the step, added
++/// up over the steps it slips in. A real dry contact slips some micrometres before it slides, and Rapier lets a contact it
++/// has just made slip a little while it settles, which is no sliding.
++#[wasm_bindgen]
++pub struct RawContactSurfaces {
++    still: Real,
++    break_loose: Real,
++    /// By the index of the collider's handle.
++    surfaces: Vec<Option<Surface>>,
++    /// By the pair's key: its coefficients at rest and while it slides.
++    pairs: BTreeMap<(u64, u64), (Real, Real)>,
++    /// By the pair's key: how far each pair that slipped at the last step has slipped since it last stood.
++    slipped: BTreeMap<(u64, u64), Real>,
++}
++
++#[wasm_bindgen]
++impl RawContactSurfaces {
++    /// A table with no surface in it: `still`, the speed of slip below which a contact stands, and `breakLoose`, the slip
++    /// after which it slides, in the world's units.
++    #[wasm_bindgen(constructor)]
++    pub fn new(still: f32, breakLoose: f32) -> Self {
++        Self {
++            still,
++            break_loose: breakLoose,
++            surfaces: Vec::new(),
++            pairs: BTreeMap::new(),
++            slipped: BTreeMap::new(),
++        }
++    }
++
++    /// The collider's coefficients of friction at rest and while it slides, the second not above the first.
++    pub fn setFriction(&mut self, handle: FlatHandle, staticFriction: f32, dynamicFriction: f32) {
++        self.entry(handle).frictions = Some((staticFriction, dynamicFriction.min(staticFriction)));
++    }
++
++    /// The speed of the collider's face that moves, against its body, in the collider's own coordinates; the outward
++    /// normal of that face, in the same coordinates, of length 1; and the cosine of the cone about it within which a
++    /// contact is on that face (a belt's top).
++    pub fn setVelocity(&mut self, handle: FlatHandle, velocity: &RawVector, facing: &RawVector, within: f32) {
++        let surface = self.entry(handle);
++        surface.velocity = velocity.0;
++        surface.facing = facing.0;
++        surface.within = within;
++    }
++
++    /// The coefficients of friction where the two colliders touch, at rest and while they slide, in place of the mean of
++    /// their own.
++    pub fn setPairFriction(
++        &mut self,
++        handle1: FlatHandle,
++        handle2: FlatHandle,
++        staticFriction: f32,
++        dynamicFriction: f32,
++    ) {
++        let key = pair_key(
++            utils::collider_handle(handle1),
++            utils::collider_handle(handle2),
++        );
++        self.pairs
++            .insert(key, (staticFriction, dynamicFriction.min(staticFriction)));
++    }
++}
++
++impl RawContactSurfaces {
++    /// The collider's entry, made where it has none.
++    fn entry(&mut self, handle: FlatHandle) -> &mut Surface {
++        let (index, generation) = utils::collider_handle(handle).0.into_raw_parts();
++        let index = index as usize;
++        if self.surfaces.len() <= index {
++            self.surfaces.resize(index + 1, None);
++        }
++        let slot = &mut self.surfaces[index];
++        if !slot.is_some_and(|surface| surface.generation == generation) {
++            *slot = Some(Surface {
++                generation,
++                frictions: None,
++                velocity: Vector::ZERO,
++                facing: Vector::ZERO,
++                within: 1.0,
++            });
++        }
++        slot.as_mut().unwrap()
++    }
++
++    fn surface(&self, handle: ColliderHandle) -> Option<&Surface> {
++        let (index, generation) = handle.0.into_raw_parts();
++        self.surfaces
++            .get(index as usize)
++            .and_then(|slot| slot.as_ref())
++            .filter(|surface| surface.generation == generation)
++    }
++
++    /// The contact's surfaces' speeds as its solver contacts' tangent velocity, and its friction, static or dynamic by its
++    /// slip, the slip of this step written into `slipped`.
++    fn modify(
++        &self,
++        ctxt: &mut ContactModificationContext,
++        dt: Real,
++        slipped: &Mutex<BTreeMap<(u64, u64), Real>>,
++    ) {
++        let count = ctxt.solver_contacts.len();
++        if count == 0 {
++            return;
++        }
++        // The normal points out of the first collider, toward the second.
++        let normal = *ctxt.normal;
++        let co1 = ctxt.colliders.get(ctxt.collider1);
++        let co2 = ctxt.colliders.get(ctxt.collider2);
++        let surface1 = self.surface(ctxt.collider1);
++        let surface2 = self.surface(ctxt.collider2);
++
++        // The speed of each surface in the world where the contact lies on its face that moves, turned with its collider.
++        let moving = |surface: Option<&Surface>, co: Option<&Collider>, outward: Vector| -> Vector {
++            match (surface, co) {
++                (Some(surface), Some(co)) if surface.velocity != Vector::ZERO => {
++                    let rotation = co.position().rotation;
++                    if (rotation * surface.facing).dot(outward) >= surface.within {
++                        rotation * surface.velocity
++                    } else {
++                        Vector::ZERO
++                    }
++                }
++                _ => Vector::ZERO,
++            }
++        };
++        // The speed the second body's surface is to have against the first's, along the contact's surface: Rapier's
++        // tangent velocity, by which the solver moves the second toward the first's surface speed.
++        let across = moving(surface1, co1, normal) - moving(surface2, co2, -normal);
++        let tangent = across - normal * across.dot(normal);
++        if tangent != Vector::ZERO {
++            for contact in ctxt.solver_contacts.iter_mut() {
++                contact.tangent_velocity = tangent;
++            }
++        }
++
++        // The two coefficients: the pair's own, else the mean of the two surfaces', each alike.
++        let own = |surface: Option<&Surface>, co: Option<&Collider>| -> (Real, Real) {
++            surface.and_then(|surface| surface.frictions).unwrap_or_else(|| {
++                let friction = co.map(|co| co.friction()).unwrap_or(0.0);
++                (friction, friction)
++            })
++        };
++        let key = pair_key(ctxt.collider1, ctxt.collider2);
++        let (at_rest, sliding) = self.pairs.get(&key).copied().unwrap_or_else(|| {
++            let (rest1, slide1) = own(surface1, co1);
++            let (rest2, slide2) = own(surface2, co2);
++            ((rest1 + rest2) * 0.5, (slide1 + slide2) * 0.5)
++        });
++        if !(sliding < at_rest) {
++            *ctxt.friction = at_rest;
++            return;
++        }
++
++        // How fast the two slip past each other at the middle of the contact's points as the step starts, along its
++        // surface, against the surfaces' own speeds; inside the hook a solver contact's anchors are points of the world.
++        let mut middle = Vector::ZERO;
++        for contact in ctxt.solver_contacts.iter() {
++            middle += (contact.anchor1 + contact.anchor2) * 0.5;
++        }
++        middle /= count as Real;
++        let bodies = ctxt.bodies;
++        let velocity = |handle: Option<RigidBodyHandle>| -> Vector {
++            handle
++                .and_then(|handle| bodies.get(handle))
++                .map(|body| body.velocity_at_point(middle))
++                .unwrap_or(Vector::ZERO)
++        };
++        let slip = velocity(ctxt.rigid_body2) - velocity(ctxt.rigid_body1) - tangent;
++        let speed = (slip - normal * slip.dot(normal)).length();
++        // How far since it last stood: a contact that slips slower than `still` stands.
++        let far = if speed < self.still {
++            0.0
++        } else {
++            self.slipped.get(&key).copied().unwrap_or(0.0) + speed * dt
++        };
++        if far > 0.0 {
++            // A pair of several manifolds keeps the farthest; each was taken from the same slip of the step before.
++            if let Ok(mut next) = slipped.lock() {
++                let entry = next.entry(key).or_insert(0.0);
++                if far > *entry {
++                    *entry = far;
++                }
++            }
++        }
++        *ctxt.friction = if far >= self.break_loose {
++            sliding
++        } else {
++            at_rest
++        };
++    }
++}
++
++/// BaseHalf (0003): JavaScript's filters of contact pairs, and the hook of the surfaces' table for the solver's contacts.
++pub(crate) struct SurfaceHooks<'a> {
++    pub js: &'a RawPhysicsHooks,
++    pub surfaces: &'a RawContactSurfaces,
++    /// The time of the step.
++    pub dt: Real,
++    /// How far each pair that slips in this step has slipped since it last stood: the table's at the step's end.
++    pub slipped: Mutex<BTreeMap<(u64, u64), Real>>,
++}
++
++impl PhysicsHooks for SurfaceHooks<'_> {
++    fn filter_contact_pair(&self, ctxt: &PairFilterContext) -> Option<SolverFlags> {
++        self.js.filter_contact_pair(ctxt)
++    }
++
++    fn filter_intersection_pair(&self, ctxt: &PairFilterContext) -> bool {
++        self.js.filter_intersection_pair(ctxt)
++    }
++
++    fn modify_solver_contacts(&self, ctxt: &mut ContactModificationContext) {
++        self.surfaces.modify(ctxt, self.dt, &self.slipped);
++    }
++}
++
++impl RawContactSurfaces {
++    /// The slips of the step just solved, in place of those of the step before.
++    pub(crate) fn take_slipped(&mut self, slipped: BTreeMap<(u64, u64), Real>) {
++        self.slipped = slipped;
++    }
++}
++
+ /* NOTE: the following is an attempt to make contact modification work.
+  *
+ #[wasm_bindgen]
+--- a/typescript/src/pipeline/physics_pipeline.rs
++++ b/typescript/src/pipeline/physics_pipeline.rs
+@@ -1,10 +1,12 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a step with the table of
++// contact surfaces, whose hook sets each contact's friction and surface speed.
+ use crate::dynamics::{
+     RawCCDSolver, RawImpulseJointSet, RawIntegrationParameters, RawIslandManager,
+     RawMultibodyJointSet, RawRigidBodySet,
+ };
+ use crate::geometry::{RawBroadPhase, RawColliderSet, RawNarrowPhase};
+ use crate::math::RawVector;
+-use crate::pipeline::{RawEventQueue, RawPhysicsHooks};
++use crate::pipeline::{RawContactSurfaces, RawEventQueue, RawPhysicsHooks, SurfaceHooks};
+ use crate::rapier::pipeline::PhysicsPipeline;
+ use wasm_bindgen::prelude::*;
+ 
+@@ -167,4 +169,59 @@
+             &eventQueue.collector,
+         );
+     }
++
++    /// BaseHalf (0003): a step as `stepWithEvents` takes it, whose contacts take their friction and their surfaces' speeds
++    /// from `surfaces` (`RawContactSurfaces`) where a collider asks the hook of its contacts.
++    pub fn stepWithSurfaces(
++        &mut self,
++        gravity: &RawVector,
++        integrationParameters: &RawIntegrationParameters,
++        islands: &mut RawIslandManager,
++        broadPhase: &mut RawBroadPhase,
++        narrowPhase: &mut RawNarrowPhase,
++        bodies: &mut RawRigidBodySet,
++        colliders: &mut RawColliderSet,
++        joints: &mut RawImpulseJointSet,
++        articulations: &mut RawMultibodyJointSet,
++        ccd_solver: &mut RawCCDSolver,
++        eventQueue: &mut RawEventQueue,
++        hookObject: js_sys::Object,
++        hookFilterContactPair: js_sys::Function,
++        hookFilterIntersectionPair: js_sys::Function,
++        surfaces: &mut RawContactSurfaces,
++    ) {
++        if eventQueue.auto_drain {
++            eventQueue.clear();
++        }
++
++        let js = RawPhysicsHooks {
++            this: hookObject,
++            filter_contact_pair: hookFilterContactPair,
++            filter_intersection_pair: hookFilterIntersectionPair,
++        };
++        let hooks = SurfaceHooks {
++            js: &js,
++            surfaces: &*surfaces,
++            dt: integrationParameters.0.dt,
++            slipped: std::sync::Mutex::new(std::collections::BTreeMap::new()),
++        };
++
++        self.0.step(
++            gravity.0,
++            &integrationParameters.0,
++            &mut islands.0,
++            &mut broadPhase.0,
++            &mut narrowPhase.0,
++            &mut bodies.0,
++            &mut colliders.0,
++            &mut joints.0,
++            &mut articulations.0,
++            &mut ccd_solver.0,
++            &hooks,
++            &eventQueue.collector,
++        );
++
++        let SurfaceHooks { slipped, .. } = hooks;
++        surfaces.take_slipped(slipped.into_inner().unwrap_or_default());
++    }
+ }

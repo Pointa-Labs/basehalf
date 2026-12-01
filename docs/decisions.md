@@ -12373,3 +12373,110 @@ and the smoke suites `worlds` (16 steps) and `boards` (12).
 - the threshold of `RESET` and the inputs' levels as a Schmitt trigger's are the ATmega328P's, as BaseHalf's authors know
   its data sheet, not read again in this round; the reset pull-up of 30 to 60 kΩ is no element of the solve, and a chip
   held in reset draws nothing.
+
+## D205 — A belt's surface speed and Coulomb's two coefficients are solved inside Rapier, by a hook that sets each contact's friction and surface speed (NEW, 2026-12-01)
+
+**Decision.**
+- **A hook of contact surfaces in BaseHalf's Rapier** (`build/basehalf/rapier/patches/0003-contact-surfaces.diff`). Rapier's
+  own place for changing a contact before its solver takes it, `PhysicsHooks::modify_solver_contacts`, had no body in rapier.js.
+  The bindings give it one, in Rust, reading a table that JavaScript fills, rapier.js's `ContactSurfaces`:
+  - each collider's static and dynamic coefficient of friction;
+  - each pair of colliders' own two;
+  - each collider's surface speed, a vector in the collider's own coordinates, with the outward normal of the face that moves
+    and the cosine of the cone about it within which a contact lies on that face.
+
+  For each manifold of a collider in the table (`ActiveHooks.MODIFY_SOLVER_CONTACTS`), the hook sets each solver contact's
+  tangent velocity to the difference of the two surfaces' speeds along the contact's surface, the speed the second body's
+  surface is to have against the first's, and the manifold's friction to the pair's coefficients or the mean of the two
+  colliders', static or dynamic by the contact's slip. `World.step` takes the table. The solver writes each manifold's
+  friction impulse of its step, and a pair's contact force event gives it as `totalFrictionForce`.
+- **Static or dynamic, by how far a contact has slipped.** A pair of colliders sticks with its static coefficient until it has
+  slipped 0.01 mm since it last stood, slides with its dynamic one from then on, and stands again at a step whose slip is
+  slower than 0.01 mm/s, D197's rule, now chosen in the solver's hook as each step starts. The slip is how fast the two bodies
+  move past each other at the middle of the manifold's points, along its surface, less the difference of the surfaces'
+  speeds. How far each pair has slipped is the table's, carried from step to step in Rust, a pair kept only while it slips.
+- **Two surfaces meet with the mean** of their two, each coefficient alike, as before; `pairs` give their own.
+- **The engine uses it.** A surface of two coefficients, a pair's two, and the speed of a belt's surface go to the table, and the
+  solver holds them. **A belt's top is a body of the solver**: its actuator's rotor, a slide along the belt's travel of the
+  rotor's inertia seen at the belt's surface, its shapes the belt's, which stand where the belt is while it slides, which turn
+  not at all, and which touch only what moves by forces. An actuator that drives a belt takes its top as its shaft, its other
+  drives following it, a roller among them. The belt's sides ride the same body and are given its speed back, so they stand. A
+  belt that is no actuator's shaft (a second belt of one actuator, or of one joint) stands on the ground, takes the speed of
+  its surface as each step starts, and gives its friction to the shaft a step later.
+- **Removed**: the run's own force of a belt, the run's correction to the dynamic coefficient a step late, and the copies of
+  shapes that held a pair's friction.
+
+[World physics](specs/world-physics.md), "Coulomb's two coefficients", "A belt", and "Rapier, built from its source", is the
+specification, and `build/basehalf/rapier/README.md` names the patch and the files it changes.
+
+**Why.** The reasons are the author's:
+- Two of the engine's laws were held by its layer around the solver, a step late. A belt was a surface with no friction in the
+  solver, and the run gave what lay on its top a force toward the surface's speed: from each contact of the step before, as
+  much as would stop the patch's slip in a step by the mass the patch had at its point, up to the static friction times the
+  force it pressed with, else the dynamic one, with a torque that held the patch's turn; that force against the belt's travel
+  was the motor's load at the next step (D193, D195). And Rapier held one coefficient, the static one, while the run gave back
+  the difference to the dynamic one along the slip, as a force in the next step, capped by what would stop the slip in a step
+  (D197). Rapier's own source has the place for both, a solver contact's `tangent_velocity` and its manifold's `friction`;
+  solved there, each is part of the solver's one solve, equal and opposite, without a step's lag, and sticking is held by the
+  solver's own friction.
+- **By the slip, not by a speed alone.** Rapier's solver clamps a contact's friction to its coefficient times how hard it is
+  pressed in each substep and keeps no state of sticking, so it has no test of its own to take. A speed alone breaks loose a
+  block whose contact settles: with the pre-sliding slip taken out, a block of steel let go resting on a slope of 32°, below
+  its 33.0°, slid 136.6 mm in 0.4 s. The slip a real dry contact makes before it slides, micrometres, is what lets the solver's
+  settling go by.
+- **The mean** stays: no law gives two surfaces' friction from each one's; a coefficient is a pair's, which `pairs` hold; the
+  tables' metals, 0.4 to 0.65, give nearly the same under any rule of two; and the mean is what every file and the skill say.
+- **A belt's top as a body.** With the belt standing and its top given its surface's speed alone, the box's friction was in the solve but
+  its reaction reached the motor a step later, and a box heavier than the rotor seen at the belt rang with it: a box of 5 kg on
+  a roller of 24 mm, the rotor 3.85 kg there, swung the belt's speed every few steps, and the motor ran to 207.2 rpm of its 200
+  with no steady speed. A coupling a step late takes more than it gives where the driven mass is the larger. As a body of the
+  solver, its actuator's rotor, the box, the belt, and the motor are one solve, and the same box rides smoothly with the motor
+  at 200 rpm on 0.102 A. Taking the belt's top as the shaft of an actuator that also turns a roller puts the trial conveyor's
+  belt and its drawn roller (D187) in the solve as well; the roller, placed by its turn, touches nothing in the run.
+
+**Found.**
+- Rapier 0.35.1 holds friction and restitution by manifold (its contact materials), not by solver contact, so the hook
+  chooses a coefficient for each manifold.
+- A cluster of manifolds of one pair (a mesh's triangles) is made anew at each step, its user data with it, so the slip is
+  kept by the pair of colliders in the table, not in the manifold.
+- The tangent velocity also moves the first body's anchor of friction within the step in Rapier's solver: it is the speed
+  the second body's surface is to have against the first's, as Rapier's example of one-way platforms sets it.
+- A contact force event's `total_force` is the force the first collider's body gave the second's; the engine's comment said it
+  the other way round, and used only its size.
+- What a belt's friction pushes against a stop stays pressed there once the belt stands: the belt's static friction holds what
+  the stop pushes back with, about 0.3 N of the 0.39 to 0.49 N a parcel of 100 g was pushed with, so a switch it pressed stays
+  closed. Rigid bodies pressed together with friction may stand with any force up to its limit; the run's own friction, which
+  let go once the belt stood, let the switch open.
+
+**Measured**, on 2026-12-01 in Node 24 with the round's scripts of `.build/d205/`:
+- A belt of 75.4 mm a turn at 251.3 mm/s: a box of 1 kg rides it at 0.99994 of its speed and one of 5 kg at 0.99998, each from
+  the belt's start, the motor steady at 200 rpm (on 0.102 A with 5 kg); before, 0.99999 and 0.99998, from 0.17 and 0.23 s,
+  and with the surface's speed alone the box of 5 kg rang with the motor as above. Held by a stop, a box of 1 kg makes the
+  motor draw 0.22800 A more against 0.22829 by hand for 0.5, and 0.18300 more against 0.18263 for a belt and a box of 0.6 and
+  0.4. The same with a roller the motor also turns: 0.183 A more, and a box of 5 kg rides with the motor at 200 rpm.
+- Coulomb's two coefficients in the solver: steel on steel held at 32°, moving 0.0033 mm in 0.4 s, and sliding at 36° and 40°
+  with 0.42000 (2.4329 and 3.1495 m/s², as by hand); the pair of 0.6 and 0.4 held at 29° and sliding with 0.40000 and 0.39999;
+  a pull that rises 0.5 N a second holds a block of 100 g to 1.96 µm, sets it off at 1.194 s against 1.177 s by hand, 1.43%
+  late, and it slides against 0.40000 of its weight. Before, 0.41999 and 0.40001, and the same set-off.
+- The sorter of criterion 10 sorts its part into its bin, the bin's switch closing at 2.628 s against 2.642 s before, its
+  firmware's lines the same; the gears of D199 keep their ratio, 2.000067 against 2.000138, and the rack its pinion's
+  turn times its radius, 86.24 mm against 86.27.
+- A world with no belt, no pair, and no surface of two coefficients gives the same report to the byte as before: the 36
+  boxes, a double pendulum, a four-bar linkage, a spring, and a cylinder rolling.
+- The module 2,180,879 bytes against 2,163,651, the physics' bundle 3,082,999 against 3,060,017. Before and after in turn,
+  three times, under a load average of 17 to 30 from the system's indexing: the 36 boxes 3.78 and 3.82 s (and 3.78 and 3.75 in
+  a second round), the sorter 2.58 and 2.57 s, the gear pair 3.76 and 3.43 s, and the rack 4.74 and 3.99 s.
+
+**Tests.** New (`basehalfWorldPhysicsRun.test.ts`): a box held by a stop beneath a belt of two coefficients, the motor
+carrying the dynamic friction within 2%; a belt and its roller turned by one motor, the belt's top its shaft, a box of 5 kg
+riding with the motor. Strengthened: the belt that carries a box of 1 kg and one of 5 kg holds the motor at its speed with no
+overspeed. Rewritten with right expectations: the conveyor's switch, which stays closed after the belt stands
+(`basehalfWorldRunning.test.ts`, `basehalfWorldRun.test.ts`); the trial conveyor's supply at full speed, 0.119 A where the
+run's friction gave 0.120, and where its steady stretch begins (`basehalfWorldTrialConveyorRunning.test.ts`); the skill
+test's words of a belt and of an actuator's shaft.
+
+**Not done here:**
+- a belt that is no actuator's shaft feels its load a step late, and rings with a load heavier than its rotor seen at it;
+- the in-solver choice of a coefficient within a step: a contact that starts to slip slides with its static coefficient
+  through the step it starts in;
+- rolling friction; the seam between two fixed objects and a cylinder's contact, which the hook now could change.

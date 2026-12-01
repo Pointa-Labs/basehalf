@@ -42,12 +42,13 @@ export interface IBaseHalfPhysicsShapeDesc {
 	/**
 	 * Its coefficient while it slides, its dynamic one, not above its static
 	 * one (D197): `friction` unless given. Two surfaces take the mean of theirs.
+	 * The solver holds both: a contact sticks with the static one until it has
+	 * slipped 0.01 mm since it last stood, and slides with the dynamic one from
+	 * then on (D205).
 	 */
 	readonly sliding?: number;
 	/** Its restitution; two surfaces take the mean of theirs. */
 	readonly bounce: number;
-	/** A surface whose friction the run gives itself (a belt): the solver gives it none with anything. */
-	readonly gripless?: boolean;
 }
 
 /** The mass of a body: in kilograms, its centre in the body's coordinates, its principal moments of inertia (kg·m^2), and the turn of their axes. */
@@ -68,6 +69,13 @@ export interface IBaseHalfPhysicsBodyDesc {
 	readonly gravity?: number;
 	/** Whether a fast body is kept from passing through what it meets in one step. */
 	readonly ccd?: boolean;
+	/**
+	 * A dynamic body whose shapes stand where they were made while it slides,
+	 * that turns not at all, and whose shapes touch only the bodies that move
+	 * by forces and are no such body (D205): a belt's top, whose surface moves
+	 * at the body's speed while its shape stays where the belt is.
+	 */
+	readonly stands?: boolean;
 }
 
 /**
@@ -126,6 +134,8 @@ export interface IBaseHalfPhysicsContact {
 	readonly b: number;
 	/** The force they pressed each other with along the contact's line in the step, in newtons. */
 	readonly force: number;
+	/** The force of their friction in the step, along their surfaces: on `b` from `a`, in newtons, a vector of the world (D205). */
+	readonly friction: BaseHalfPhysicsVec3;
 	/** The line of the contact, from `a` toward `b`, of length 1. */
 	readonly normal: BaseHalfPhysicsVec3;
 	/** The middle of the points of the contact, in the world. */
@@ -159,10 +169,21 @@ export interface IBaseHalfPhysicsWorld {
 	 * The friction of the shapes of one list where they touch those of the
 	 * other, in place of the mean of their own (D195): the coefficients of the
 	 * pair at rest and while it slides (D197), the second `friction` unless
-	 * given. Given before the first step; a pair of shapes that never touch is
-	 * left so.
+	 * given, both held by the solver (D205). Given before the first step; a
+	 * pair of shapes that never touch is left so.
 	 */
 	pair(one: readonly number[], other: readonly number[], friction: number, sliding?: number): void;
+	/**
+	 * The speed of a shape's surface against its body, a belt's top, from the
+	 * next step on (D205): `velocity` in metres a second and `facing`, the
+	 * outward normal of the face that moves, of length 1, both in the
+	 * coordinates the world had at the start (every body starts unturned);
+	 * `within`, the cosine of the cone about `facing` within which a contact's
+	 * outward normal is on that face. The solver's contacts of that face take
+	 * it as their surface's speed, moving what touches it toward that speed by
+	 * their friction; a contact elsewhere on the shape takes none.
+	 */
+	surface(shape: number, velocity: BaseHalfPhysicsVec3, facing: BaseHalfPhysicsVec3, within: number): void;
 	/**
 	 * The substeps of the solver a body's island takes, where it needs more
 	 * than the world's (D197): the island of the bodies it is joined to or

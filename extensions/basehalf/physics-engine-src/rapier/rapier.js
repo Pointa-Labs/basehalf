@@ -23,6 +23,7 @@ __export(exports_exports, {
   ColliderShapeCastHit: () => ColliderShapeCastHit,
   Compound: () => Compound,
   Cone: () => Cone,
+  ContactSurfaces: () => ContactSurfaces,
   ConvexPolyhedron: () => ConvexPolyhedron,
   Cuboid: () => Cuboid,
   Cylinder: () => Cylinder,
@@ -1586,6 +1587,18 @@ var RawContactForceEvent = class _RawContactForceEvent {
     const ret = wasm.rawcontactforceevent_total_force_magnitude(this.__wbg_ptr);
     return ret;
   }
+  /**
+   * BaseHalf (0003): the sum of the friction forces the first collider gave the second over the step, along their
+   * surfaces: what `total_force`, along the normals alone, leaves out.
+   * @param {Float32Array} scratch_buffer
+   */
+  total_friction_force(scratch_buffer) {
+    try {
+      wasm.rawcontactforceevent_total_friction_force(this.__wbg_ptr, addBorrowedObject(scratch_buffer));
+    } finally {
+      heap[stack_pointer++] = void 0;
+    }
+  }
 };
 if (Symbol.dispose) RawContactForceEvent.prototype[Symbol.dispose] = RawContactForceEvent.prototype.free;
 var RawContactManifold = class _RawContactManifold {
@@ -1835,6 +1848,65 @@ var RawContactPair = class _RawContactPair {
   }
 };
 if (Symbol.dispose) RawContactPair.prototype[Symbol.dispose] = RawContactPair.prototype.free;
+var RawContactSurfaces = class {
+  __destroy_into_raw() {
+    const ptr = this.__wbg_ptr;
+    this.__wbg_ptr = 0;
+    RawContactSurfacesFinalization.unregister(this);
+    return ptr;
+  }
+  free() {
+    const ptr = this.__destroy_into_raw();
+    wasm.__wbg_rawcontactsurfaces_free(ptr, 0);
+  }
+  /**
+   * A table with no surface in it: `still`, the speed of slip below which a contact stands, and `breakLoose`, the slip
+   * after which it slides, in the world's units.
+   * @param {number} still
+   * @param {number} breakLoose
+   */
+  constructor(still, breakLoose) {
+    const ret = wasm.rawcontactsurfaces_new(still, breakLoose);
+    this.__wbg_ptr = ret;
+    RawContactSurfacesFinalization.register(this, this.__wbg_ptr, this);
+    return this;
+  }
+  /**
+   * The collider's coefficients of friction at rest and while it slides, the second not above the first.
+   * @param {number} handle
+   * @param {number} staticFriction
+   * @param {number} dynamicFriction
+   */
+  setFriction(handle, staticFriction, dynamicFriction) {
+    wasm.rawcontactsurfaces_setFriction(this.__wbg_ptr, handle, staticFriction, dynamicFriction);
+  }
+  /**
+   * The coefficients of friction where the two colliders touch, at rest and while they slide, in place of the mean of
+   * their own.
+   * @param {number} handle1
+   * @param {number} handle2
+   * @param {number} staticFriction
+   * @param {number} dynamicFriction
+   */
+  setPairFriction(handle1, handle2, staticFriction, dynamicFriction) {
+    wasm.rawcontactsurfaces_setPairFriction(this.__wbg_ptr, handle1, handle2, staticFriction, dynamicFriction);
+  }
+  /**
+   * The speed of the collider's face that moves, against its body, in the collider's own coordinates; the outward
+   * normal of that face, in the same coordinates, of length 1; and the cosine of the cone about it within which a
+   * contact is on that face (a belt's top).
+   * @param {number} handle
+   * @param {RawVector} velocity
+   * @param {RawVector} facing
+   * @param {number} within
+   */
+  setVelocity(handle, velocity, facing, within) {
+    _assertClass(velocity, RawVector);
+    _assertClass(facing, RawVector);
+    wasm.rawcontactsurfaces_setVelocity(this.__wbg_ptr, handle, velocity.__wbg_ptr, facing.__wbg_ptr, within);
+  }
+};
+if (Symbol.dispose) RawContactSurfaces.prototype[Symbol.dispose] = RawContactSurfaces.prototype.free;
 var RawConvexMeshData = class _RawConvexMeshData {
   static __wrap(ptr) {
     const obj = Object.create(_RawConvexMeshData.prototype);
@@ -3877,6 +3949,40 @@ var RawPhysicsPipeline = class {
     _assertClass(ccd_solver, RawCCDSolver);
     _assertClass(eventQueue, RawEventQueue);
     wasm.rawphysicspipeline_stepWithEvents(this.__wbg_ptr, gravity.__wbg_ptr, integrationParameters.__wbg_ptr, islands.__wbg_ptr, broadPhase.__wbg_ptr, narrowPhase.__wbg_ptr, bodies.__wbg_ptr, colliders.__wbg_ptr, joints.__wbg_ptr, articulations.__wbg_ptr, ccd_solver.__wbg_ptr, eventQueue.__wbg_ptr, addHeapObject(hookObject), addHeapObject(hookFilterContactPair), addHeapObject(hookFilterIntersectionPair));
+  }
+  /**
+   * BaseHalf (0003): a step as `stepWithEvents` takes it, whose contacts take their friction and their surfaces' speeds
+   * from `surfaces` (`RawContactSurfaces`) where a collider asks the hook of its contacts.
+   * @param {RawVector} gravity
+   * @param {RawIntegrationParameters} integrationParameters
+   * @param {RawIslandManager} islands
+   * @param {RawBroadPhase} broadPhase
+   * @param {RawNarrowPhase} narrowPhase
+   * @param {RawRigidBodySet} bodies
+   * @param {RawColliderSet} colliders
+   * @param {RawImpulseJointSet} joints
+   * @param {RawMultibodyJointSet} articulations
+   * @param {RawCCDSolver} ccd_solver
+   * @param {RawEventQueue} eventQueue
+   * @param {object} hookObject
+   * @param {Function} hookFilterContactPair
+   * @param {Function} hookFilterIntersectionPair
+   * @param {RawContactSurfaces} surfaces
+   */
+  stepWithSurfaces(gravity, integrationParameters, islands, broadPhase, narrowPhase, bodies, colliders, joints, articulations, ccd_solver, eventQueue, hookObject, hookFilterContactPair, hookFilterIntersectionPair, surfaces) {
+    _assertClass(gravity, RawVector);
+    _assertClass(integrationParameters, RawIntegrationParameters);
+    _assertClass(islands, RawIslandManager);
+    _assertClass(broadPhase, RawBroadPhase);
+    _assertClass(narrowPhase, RawNarrowPhase);
+    _assertClass(bodies, RawRigidBodySet);
+    _assertClass(colliders, RawColliderSet);
+    _assertClass(joints, RawImpulseJointSet);
+    _assertClass(articulations, RawMultibodyJointSet);
+    _assertClass(ccd_solver, RawCCDSolver);
+    _assertClass(eventQueue, RawEventQueue);
+    _assertClass(surfaces, RawContactSurfaces);
+    wasm.rawphysicspipeline_stepWithSurfaces(this.__wbg_ptr, gravity.__wbg_ptr, integrationParameters.__wbg_ptr, islands.__wbg_ptr, broadPhase.__wbg_ptr, narrowPhase.__wbg_ptr, bodies.__wbg_ptr, colliders.__wbg_ptr, joints.__wbg_ptr, articulations.__wbg_ptr, ccd_solver.__wbg_ptr, eventQueue.__wbg_ptr, addHeapObject(hookObject), addHeapObject(hookFilterContactPair), addHeapObject(hookFilterIntersectionPair), surfaces.__wbg_ptr);
   }
   /**
    * @returns {number}
@@ -6619,6 +6725,9 @@ var RawContactManifoldFinalization = typeof FinalizationRegistry === "undefined"
 var RawContactPairFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
 }, unregister: () => {
 } } : new FinalizationRegistry((ptr) => wasm.__wbg_rawcontactpair_free(ptr, 1));
+var RawContactSurfacesFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
+}, unregister: () => {
+} } : new FinalizationRegistry((ptr) => wasm.__wbg_rawcontactsurfaces_free(ptr, 1));
 var RawConvexMeshDataFinalization = typeof FinalizationRegistry === "undefined" ? { register: () => {
 }, unregister: () => {
 } } : new FinalizationRegistry((ptr) => wasm.__wbg_rawconvexmeshdata_free(ptr, 1));
@@ -11901,9 +12010,27 @@ var PhysicsPipeline = class {
   constructor(raw) {
     this.raw = raw || new RawPhysicsPipeline();
   }
-  step(gravity, integrationParameters, islands, broadPhase, narrowPhase, bodies, colliders, impulseJoints, multibodyJoints, ccdSolver, eventQueue, hooks) {
+  step(gravity, integrationParameters, islands, broadPhase, narrowPhase, bodies, colliders, impulseJoints, multibodyJoints, ccdSolver, eventQueue, hooks, surfaces) {
     let rawG = VectorOps.intoRaw(gravity);
-    if (!!eventQueue) {
+    if (!!eventQueue && !!surfaces) {
+      this.raw.stepWithSurfaces(
+        rawG,
+        integrationParameters.raw,
+        islands.raw,
+        broadPhase.raw,
+        narrowPhase.raw,
+        bodies.raw,
+        colliders.raw,
+        impulseJoints.raw,
+        multibodyJoints.raw,
+        ccdSolver.raw,
+        eventQueue.raw,
+        hooks,
+        !!hooks ? hooks.filterContactPair : null,
+        !!hooks ? hooks.filterIntersectionPair : null,
+        surfaces.raw
+      );
+    } else if (!!eventQueue) {
       this.raw.stepWithEvents(
         rawG,
         integrationParameters.raw,
@@ -13056,8 +13183,10 @@ var World = class _World {
    *
    * @param EventQueue - (optional) structure responsible for collecting
    *   events generated by the physics engine.
+   * @param surfaces - (optional, BaseHalf 0003) the table of contact surfaces whose hook sets the friction and the
+   *   surfaces' speeds of the contacts of the colliders that ask it; taken with an event queue.
    */
-  step(eventQueue, hooks) {
+  step(eventQueue, hooks, surfaces) {
     this.physicsPipeline.step(
       this.gravity,
       this.integrationParameters,
@@ -13070,7 +13199,8 @@ var World = class _World {
       this.multibodyJoints,
       this.ccdSolver,
       eventQueue,
-      hooks
+      hooks,
+      surfaces
     );
   }
   /**
@@ -13959,6 +14089,14 @@ var TempContactForceEvent = class {
     return VectorOps.fromBuffer(scratchBuffer, target);
   }
   /**
+   * BaseHalf (0003): the sum of the friction forces the first collider gave the second over the step, along their
+   * surfaces: what `totalForce`, along the normals alone, leaves out.
+   */
+  totalFrictionForce(target) {
+    this.raw.total_friction_force(scratchBuffer);
+    return VectorOps.fromBuffer(scratchBuffer, target);
+  }
+  /**
    * The sum of the magnitudes of each force between the two colliders.
    *
    * Note that this is **not** the same as the magnitude of `self.total_force`.
@@ -14044,6 +14182,7 @@ var ActiveHooks = /* @__PURE__ */ ((ActiveHooks2) => {
   ActiveHooks2[ActiveHooks2["NONE"] = 0] = "NONE";
   ActiveHooks2[ActiveHooks2["FILTER_CONTACT_PAIRS"] = 1] = "FILTER_CONTACT_PAIRS";
   ActiveHooks2[ActiveHooks2["FILTER_INTERSECTION_PAIRS"] = 2] = "FILTER_INTERSECTION_PAIRS";
+  ActiveHooks2[ActiveHooks2["MODIFY_SOLVER_CONTACTS"] = 4] = "MODIFY_SOLVER_CONTACTS";
   return ActiveHooks2;
 })(ActiveHooks || {});
 var SolverFlags = /* @__PURE__ */ ((SolverFlags2) => {
@@ -14051,6 +14190,47 @@ var SolverFlags = /* @__PURE__ */ ((SolverFlags2) => {
   SolverFlags2[SolverFlags2["COMPUTE_IMPULSE"] = 1] = "COMPUTE_IMPULSE";
   return SolverFlags2;
 })(SolverFlags || {});
+var ContactSurfaces = class {
+  raw;
+  /**
+   * @param still - the speed of slip below which a contact stands, in the world's units.
+   * @param breakLoose - how far a contact slips before it slides, in the world's units.
+   */
+  constructor(still, breakLoose) {
+    this.raw = new RawContactSurfaces(still, breakLoose);
+  }
+  free() {
+    if (!!this.raw) {
+      this.raw.free();
+    }
+    this.raw = void 0;
+  }
+  /**
+   * The collider's coefficients of friction at rest and while it slides, the second not above the first.
+   */
+  setFriction(collider, staticFriction, dynamicFriction) {
+    this.raw.setFriction(collider, staticFriction, dynamicFriction);
+  }
+  /**
+   * The speed of the collider's face that moves, against its body, in the collider's own coordinates; the outward
+   * normal of that face, in the same coordinates, of length 1; and the cosine of the cone about it within which a
+   * contact is on that face.
+   */
+  setSurfaceVelocity(collider, velocity, facing, within) {
+    const rawVelocity = VectorOps.intoRaw(velocity);
+    const rawFacing = VectorOps.intoRaw(facing);
+    this.raw.setVelocity(collider, rawVelocity, rawFacing, within);
+    rawVelocity.free();
+    rawFacing.free();
+  }
+  /**
+   * The coefficients of friction where the two colliders touch, at rest and while they slide, in place of the mean of
+   * their own.
+   */
+  setPairFriction(collider1, collider2, staticFriction, dynamicFriction) {
+    this.raw.setPairFriction(collider1, collider2, staticFriction, dynamicFriction);
+  }
+};
 
 // gen3d/pipeline/query_pipeline.ts
 var QueryFilterFlags = /* @__PURE__ */ ((QueryFilterFlags2) => {
@@ -15746,6 +15926,7 @@ export {
   ColliderShapeCastHit,
   Compound,
   Cone,
+  ContactSurfaces,
   ConvexPolyhedron,
   Cuboid,
   Cylinder,

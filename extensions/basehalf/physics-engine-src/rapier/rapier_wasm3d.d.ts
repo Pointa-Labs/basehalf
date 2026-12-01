@@ -332,6 +332,11 @@ export class RawContactForceEvent {
      * the magnitude of their sum.
      */
     total_force_magnitude(): number;
+    /**
+     * BaseHalf (0003): the sum of the friction forces the first collider gave the second over the step, along their
+     * surfaces: what `total_force`, along the normals alone, leaves out.
+     */
+    total_friction_force(scratch_buffer: Float32Array): void;
 }
 
 export class RawContactManifold {
@@ -368,6 +373,44 @@ export class RawContactPair {
     collider2(): number;
     contactManifold(i: number): RawContactManifold | undefined;
     numContactManifolds(): number;
+}
+
+/**
+ * BaseHalf (0003): the surfaces of colliders as the solver's contacts take them: each collider's two coefficients of
+ * friction and the speed of its face that moves, the two coefficients of a pair of colliders, and how far each pair in
+ * contact has slipped since it last stood. A collider named here should ask the hook of its contacts
+ * (`ActiveHooks::MODIFY_SOLVER_CONTACTS`); the hook runs where `RawPhysicsPipeline::stepWithSurfaces` steps.
+ *
+ * A contact sticks, with the static coefficient, until its two surfaces have slipped `break_loose` past each other since
+ * they last stood, and slides, with the dynamic one, from then on; it stands again at a step whose slip is slower than
+ * `still`. The slip is how fast the two bodies move past each other at the middle of the contact's points, along its
+ * surface, as the step starts, less the difference of the two surfaces' speeds; how far, that speed times the step, added
+ * up over the steps it slips in. A real dry contact slips some micrometres before it slides, and Rapier lets a contact it
+ * has just made slip a little while it settles, which is no sliding.
+ */
+export class RawContactSurfaces {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * A table with no surface in it: `still`, the speed of slip below which a contact stands, and `breakLoose`, the slip
+     * after which it slides, in the world's units.
+     */
+    constructor(still: number, breakLoose: number);
+    /**
+     * The collider's coefficients of friction at rest and while it slides, the second not above the first.
+     */
+    setFriction(handle: number, staticFriction: number, dynamicFriction: number): void;
+    /**
+     * The coefficients of friction where the two colliders touch, at rest and while they slide, in place of the mean of
+     * their own.
+     */
+    setPairFriction(handle1: number, handle2: number, staticFriction: number, dynamicFriction: number): void;
+    /**
+     * The speed of the collider's face that moves, against its body, in the collider's own coordinates; the outward
+     * normal of that face, in the same coordinates, of length 1; and the cosine of the cone about it within which a
+     * contact is on that face (a belt's top).
+     */
+    setVelocity(handle: number, velocity: RawVector, facing: RawVector, within: number): void;
 }
 
 /**
@@ -877,6 +920,11 @@ export class RawPhysicsPipeline {
     set_profiler_enabled(enabled: boolean): void;
     step(gravity: RawVector, integrationParameters: RawIntegrationParameters, islands: RawIslandManager, broadPhase: RawBroadPhase, narrowPhase: RawNarrowPhase, bodies: RawRigidBodySet, colliders: RawColliderSet, joints: RawImpulseJointSet, articulations: RawMultibodyJointSet, ccd_solver: RawCCDSolver): void;
     stepWithEvents(gravity: RawVector, integrationParameters: RawIntegrationParameters, islands: RawIslandManager, broadPhase: RawBroadPhase, narrowPhase: RawNarrowPhase, bodies: RawRigidBodySet, colliders: RawColliderSet, joints: RawImpulseJointSet, articulations: RawMultibodyJointSet, ccd_solver: RawCCDSolver, eventQueue: RawEventQueue, hookObject: object, hookFilterContactPair: Function, hookFilterIntersectionPair: Function): void;
+    /**
+     * BaseHalf (0003): a step as `stepWithEvents` takes it, whose contacts take their friction and their surfaces' speeds
+     * from `surfaces` (`RawContactSurfaces`) where a collider asks the hook of its contacts.
+     */
+    stepWithSurfaces(gravity: RawVector, integrationParameters: RawIntegrationParameters, islands: RawIslandManager, broadPhase: RawBroadPhase, narrowPhase: RawNarrowPhase, bodies: RawRigidBodySet, colliders: RawColliderSet, joints: RawImpulseJointSet, articulations: RawMultibodyJointSet, ccd_solver: RawCCDSolver, eventQueue: RawEventQueue, hookObject: object, hookFilterContactPair: Function, hookFilterIntersectionPair: Function, surfaces: RawContactSurfaces): void;
     timing_broad_phase(): number;
     timing_ccd(): number;
     timing_ccd_broad_phase(): number;
@@ -1619,8 +1667,8 @@ export interface InitOutput {
     readonly __wbg_rawcharactercollision_free: (a: number, b: number) => void;
     readonly __wbg_rawcolliderset_free: (a: number, b: number) => void;
     readonly __wbg_rawcollidershapecasthit_free: (a: number, b: number) => void;
-    readonly __wbg_rawcontactforceevent_free: (a: number, b: number) => void;
     readonly __wbg_rawcontactmanifold_free: (a: number, b: number) => void;
+    readonly __wbg_rawcontactsurfaces_free: (a: number, b: number) => void;
     readonly __wbg_rawconvexmeshdata_free: (a: number, b: number) => void;
     readonly __wbg_rawdebugrenderpipeline_free: (a: number, b: number) => void;
     readonly __wbg_rawdeserializedworld_free: (a: number, b: number) => void;
@@ -1643,6 +1691,7 @@ export interface InitOutput {
     readonly __wbg_rawserializationpipeline_free: (a: number, b: number) => void;
     readonly __wbg_rawshape_free: (a: number, b: number) => void;
     readonly __wbg_rawshapecasthit_free: (a: number, b: number) => void;
+    readonly __wbg_rawshapecontact_free: (a: number, b: number) => void;
     readonly __wbg_set_rawconvexmeshdata_indices: (a: number, b: number, c: number) => void;
     readonly __wbg_set_rawconvexmeshdata_vertices: (a: number, b: number, c: number) => void;
     readonly rawbroadphase_castRay: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => number;
@@ -1755,6 +1804,7 @@ export interface InitOutput {
     readonly rawcontactforceevent_max_force_magnitude: (a: number) => number;
     readonly rawcontactforceevent_total_force: (a: number, b: number) => void;
     readonly rawcontactforceevent_total_force_magnitude: (a: number) => number;
+    readonly rawcontactforceevent_total_friction_force: (a: number, b: number) => void;
     readonly rawcontactmanifold_contact_dist: (a: number, b: number) => number;
     readonly rawcontactmanifold_contact_fid1: (a: number, b: number) => number;
     readonly rawcontactmanifold_contact_fid2: (a: number, b: number) => number;
@@ -1779,6 +1829,10 @@ export interface InitOutput {
     readonly rawcontactpair_collider2: (a: number) => number;
     readonly rawcontactpair_contactManifold: (a: number, b: number) => number;
     readonly rawcontactpair_numContactManifolds: (a: number) => number;
+    readonly rawcontactsurfaces_new: (a: number, b: number) => number;
+    readonly rawcontactsurfaces_setFriction: (a: number, b: number, c: number, d: number) => void;
+    readonly rawcontactsurfaces_setPairFriction: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly rawcontactsurfaces_setVelocity: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly rawdebugrenderpipeline_colors: (a: number) => number;
     readonly rawdebugrenderpipeline_new: () => number;
     readonly rawdebugrenderpipeline_render: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
@@ -1887,10 +1941,10 @@ export interface InitOutput {
     readonly rawimpulsejointset_remove: (a: number, b: number, c: number) => void;
     readonly rawintegrationparameters_contact_erp: (a: number) => number;
     readonly rawintegrationparameters_dt: (a: number) => number;
+    readonly rawintegrationparameters_lengthUnit: (a: number) => number;
     readonly rawintegrationparameters_maxCcdSubsteps: (a: number) => number;
     readonly rawintegrationparameters_new: () => number;
     readonly rawintegrationparameters_normalizedAllowedLinearError: (a: number) => number;
-    readonly rawintegrationparameters_normalizedPredictionDistance: (a: number) => number;
     readonly rawintegrationparameters_set_contact_natural_frequency: (a: number, b: number) => void;
     readonly rawintegrationparameters_set_dt: (a: number, b: number) => void;
     readonly rawintegrationparameters_set_lengthUnit: (a: number, b: number) => void;
@@ -1914,7 +1968,6 @@ export interface InitOutput {
     readonly rawkinematiccharactercontroller_maxSlopeClimbAngle: (a: number) => number;
     readonly rawkinematiccharactercontroller_minSlopeSlideAngle: (a: number) => number;
     readonly rawkinematiccharactercontroller_new: (a: number) => number;
-    readonly rawkinematiccharactercontroller_normalNudgeFactor: (a: number) => number;
     readonly rawkinematiccharactercontroller_numComputedCollisions: (a: number) => number;
     readonly rawkinematiccharactercontroller_offset: (a: number) => number;
     readonly rawkinematiccharactercontroller_setMaxSlopeClimbAngle: (a: number, b: number) => void;
@@ -1961,6 +2014,7 @@ export interface InitOutput {
     readonly rawphysicspipeline_set_profiler_enabled: (a: number, b: number) => void;
     readonly rawphysicspipeline_step: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
     readonly rawphysicspipeline_stepWithEvents: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => void;
+    readonly rawphysicspipeline_stepWithSurfaces: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number) => void;
     readonly rawphysicspipeline_timing_broad_phase: (a: number) => number;
     readonly rawphysicspipeline_timing_ccd: (a: number) => number;
     readonly rawphysicspipeline_timing_ccd_broad_phase: (a: number) => number;
@@ -2162,9 +2216,10 @@ export interface InitOutput {
     readonly rawraycolliderintersection_featureId: (a: number) => number;
     readonly rawrayintersection_featureId: (a: number) => number;
     readonly rawcontactforceevent_collider1: (a: number) => number;
-    readonly rawintegrationparameters_lengthUnit: (a: number) => number;
+    readonly rawintegrationparameters_normalizedPredictionDistance: (a: number) => number;
     readonly rawintegrationparameters_numInternalPgsIterations: (a: number) => number;
     readonly rawintegrationparameters_numSolverIterations: (a: number) => number;
+    readonly rawkinematiccharactercontroller_normalNudgeFactor: (a: number) => number;
     readonly rawraycolliderhit_colliderHandle: (a: number) => number;
     readonly rawraycolliderintersection_colliderHandle: (a: number) => number;
     readonly rawraycolliderintersection_featureType: (a: number) => number;
@@ -2182,11 +2237,11 @@ export interface InitOutput {
     readonly rawvhacdparameters_max_convex_hulls: (a: number) => number;
     readonly reserve_memory: (a: number) => void;
     readonly rawserializationpipeline_new: () => number;
+    readonly __wbg_rawcontactforceevent_free: (a: number, b: number) => void;
     readonly __wbg_rawcontactpair_free: (a: number, b: number) => void;
     readonly __wbg_rawraycolliderintersection_free: (a: number, b: number) => void;
     readonly __wbg_rawrotation_free: (a: number, b: number) => void;
     readonly __wbg_rawsdpmatrix3_free: (a: number, b: number) => void;
-    readonly __wbg_rawshapecontact_free: (a: number, b: number) => void;
     readonly __wbg_rawvector_free: (a: number, b: number) => void;
     readonly __wbg_rawvhacdparameters_free: (a: number, b: number) => void;
     readonly rawintegrationparameters_set_numInternalPgsIterations: (a: number, b: number) => void;

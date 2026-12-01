@@ -88,10 +88,15 @@ suite('BaseHalf worlds: the trial\'s conveyor, behind its key, runs as its agent
 		// wave is taken at rest; the motor's most is when the firmware braked it at full speed, its turning against its winding.
 		const motorMost = pcb.currents!.parts!['J2'] as { amps: number; at: number };
 		assert.ok(pcb.currents?.supplies?.['J1'].amps === 0.222 && Math.abs(motorMost.amps - 1.355) <= 0.01 && motorMost.at > at && motorMost.at < at + 0.005, JSON.stringify(pcb.currents));
-		// At full speed, 59.6 of its 60 rpm, the belt's motor carries 0.1 A, and the supply 0.12 A with the logic and the lights.
+		// At full speed, 59.6 of its 60 rpm, the belt's motor carries 0.1 A, its own friction, and the supply 0.119 A with the logic and
+		// the lights. The belt's top is the motor's rotor and the box rides it at its speed (D205): the motor carries 0.0990 A where the
+		// run's own friction of the belt, a step late, had it carry 0.0993 A and the supply 0.120 A.
 		const { from, to, ...steady } = (pcb.actuators!['J2'] as { steady: { from: number; to: number; amps: number } }).steady;
-		assert.deepStrictEqual({ ...steady, amps: Math.round(steady.amps * 100) / 100 }, { rpm: 59.6, amps: 0.1, supplies: { J1: 0.12 } });
-		assert.ok(from > 1.5 && from < 1.7 && Math.abs(to - motorMost.at) <= 0.003, JSON.stringify([from, to]));
+		assert.deepStrictEqual({ ...steady, amps: Math.round(steady.amps * 100) / 100 }, { rpm: 59.6, amps: 0.1, supplies: { J1: 0.119 } });
+		// The stretch begins where the belt's speed, coming up to its 79.6 mm/s, stays within 1% of where the stretch began: from some
+		// 1.6 s to 1.8 s, by which moment's speed falls just inside the band (1.779 s; 1.609 s with the run's own friction of the belt,
+		// the belt's speed the same within 0.01 mm/s every 10 ms of the ramp).
+		assert.ok(from > 1.5 && from < 1.8 && Math.abs(to - motorMost.at) <= 0.003, JSON.stringify([from, to]));
 	});
 
 	test('the key turned off while the belt runs: the chip stops, the belt coasts to a stop, and the key turned on again boots it into IDLE, where the belt stands', async () => {

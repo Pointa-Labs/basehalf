@@ -199,22 +199,34 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 		assert.deepStrictEqual(report.findings, []);
 	});
 
-	/** A belt of 600 by 100 mm with its top at 0, its surface the joint `belt`, a motor on a roller of 24 mm, 75.4 mm of belt a turn, and a box on it. */
-	const conveyor = (grams: number, stop: boolean) => world({
+	/**
+	 * A belt of 600 by 100 mm with its top at 0, its surface the joint `belt`, a motor on a roller of 24 mm, 75.4 mm of belt a turn, and
+	 * a box on it: the belt's and the box's friction one coefficient or two; with a roller of aluminium at the belt's far end that the
+	 * motor turns with the belt, its first drive.
+	 */
+	const conveyor = (grams: number, stop: boolean, friction: number | { readonly static: number; readonly dynamic: number } = 0.5, roller = false) => world({
 		world: 1,
-		parameters: { belt: 0 },
+		parameters: { belt: 0, ...roller ? { roller: 0 } : {} },
 		objects: [
-			{ name: 'belt', friction: 0.5, surface: { joint: 'belt', along: [1, 0, 0] }, steps: [{ name: 'top', do: 'box', from: [-300, -50, -10], to: [300, 50, 0] }] },
-			{ name: 'box', moves: 'free', mass: grams, friction: 0.5, at: [-250, 0, 0], steps: [{ name: 'cube', do: 'box', from: [-20, -20, 0], to: [20, 20, 40] }] },
+			{ name: 'belt', friction, surface: { joint: 'belt', along: [1, 0, 0] }, steps: [{ name: 'top', do: 'box', from: [-300, -50, -10], to: [300, 50, 0] }] },
+			...roller ? [{ name: 'roller', density: 2.7, turn: { around: 'y', at: [312, 0, -12], angle: 'roller' }, steps: [{ name: 'drum', do: 'box', from: [302, -40, -22], to: [322, 40, -2] }] }] : [],
+			{ name: 'box', moves: 'free', mass: grams, friction, at: [-250, 0, 0], steps: [{ name: 'cube', do: 'box', from: [-20, -20, 0], to: [20, 20, 40] }] },
 			...stop ? [{ name: 'stop', steps: [{ name: 'plate', do: 'box', from: [100, -60, 0], to: [110, 60, 60] }] }] : [],
 			{ name: 'pcb', board: 'belt.board.json' }
 		],
-		drives: [{ part: 'pcb.M1', joint: 'belt', per: 'pi * 24' }],
+		drives: [...roller ? [{ part: 'pcb.M1', joint: 'roller', per: -360 }] : [], { part: 'pcb.M1', joint: 'belt', per: 'pi * 24' }],
 		// A stop smooth to the box, a pair of no friction (D195), which carries none of the box's weight by its friction: a stop of no
 		// friction of its own has the mean of its 0 and the box's 0.5 with it.
 		...stop ? { pairs: [{ objects: ['box', 'stop'], friction: 0 }] } : {}
 	});
-	const conveyorMeshes = (stop: boolean) => new Map(Object.entries({ belt: boxMesh([-300, -50, -10], [300, 50, 0]), box: boxMesh([-270, -20, 0], [-230, 20, 40]), ...stop ? { stop: boxMesh([100, -60, 0], [110, 60, 60]) } : {} }));
+	const conveyorMeshes = (stop: boolean, roller = false) => new Map(Object.entries({
+		belt: boxMesh([-300, -50, -10], [300, 50, 0]), box: boxMesh([-270, -20, 0], [-230, 20, 40]),
+		...roller ? { roller: boxMesh([302, -40, -22], [322, 40, -2]) } : {},
+		...stop ? { stop: boxMesh([100, -60, 0], [110, 60, 60]) } : {}
+	}));
+	type IMotorReport = { readonly rpm: number; readonly most: { readonly rpm: number }; readonly steady?: { readonly rpm: number; readonly amps: number } };
+	/** The motor's constant, N·m an ampere: its 6 V less its no-load 0.1 A over its 6 ohms, over its 200 rpm in radians a second. */
+	const k = (6 - 0.1 * 6) / (200 / 60) / (2 * Math.PI);
 
 	test('a belt carries a box at its speed, a light box and a heavy one alike, and lets it slip beneath where a stop holds it, which its motor feels', () => {
 		const speeds = [1000, 5000].map(grams => {
@@ -225,7 +237,12 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 			const beltSpeed = (belt.samples[100] - belt.samples[80]) / 0.2;
 			const boxSpeed = (box.samples[100][0] - box.samples[80][0]) / 0.2;
 			assert.ok(boxSpeed >= 0.7 * beltSpeed && boxSpeed <= 1.1 * beltSpeed, `the box at ${boxSpeed} mm/s on a belt at ${beltSpeed}`);
-			return { boxSpeed, amps: (report.boards['pcb'].actuators!['M1'] as { steady?: { amps: number } }).steady?.amps };
+			// The belt's top is a body of the solver, the motor's rotor (D205): the box speeds up with the belt and its motor as one mass,
+			// and the motor comes to its 200 rpm at no load and stays there, never past it. Given the surface's speed alone, with the
+			// box's friction reaching the motor a step late, the box of 5 kg rang with the motor, which ran to 207 rpm with no steady speed.
+			const motor = report.boards['pcb'].actuators!['M1'] as IMotorReport;
+			assert.ok(motor.steady !== undefined && Math.abs(motor.steady.rpm - 200) < 1 && motor.most.rpm <= 200.5, `a box of ${grams} g: ${JSON.stringify(motor)}`);
+			return { boxSpeed, amps: motor.steady!.amps };
 		});
 		assert.ok(Math.abs(speeds[0].boxSpeed - speeds[1].boxSpeed) <= 200, JSON.stringify(speeds));
 		// Against a stop the box stands, and the belt runs on beneath it: the motor carries the friction of 1 kg, 0.5 × 9.81 N on
@@ -234,10 +251,41 @@ suite('BaseHalf boards: the actuators of a world under physics (D193)', function
 		const box = held.objects!['box'];
 		assert.ok(Math.abs(box.end[0] - (100 - 20)) <= 0.5, JSON.stringify(box.end));
 		assert.ok(held.joints['belt'].end > 400, String(held.joints['belt'].end));
-		const motor = held.boards['pcb'].actuators!['M1'] as { steady?: { amps: number } };
-		const k = (6 - 0.1 * 6) / (200 / 60) / (2 * Math.PI);
+		const motor = held.boards['pcb'].actuators!['M1'] as IMotorReport;
 		const more = 0.5 * 9.81 * 0.012 / k;
-		assert.ok(Math.abs(motor.steady!.amps - speeds[0].amps! - more) <= 0.1 * more, `${motor.steady!.amps} A where unloaded ${speeds[0].amps} and by hand ${more} more`);
+		assert.ok(Math.abs(motor.steady!.amps - speeds[0].amps - more) <= 0.1 * more, `${motor.steady!.amps} A where unloaded ${speeds[0].amps} and by hand ${more} more`);
+	});
+
+	test('a box held by a stop slips beneath the belt against its dynamic friction, and the belt\'s motor carries that friction in the same solve (D205)', () => {
+		// The belt and the box each of 0.6 at rest and 0.4 sliding. Carried, the box rides the belt at its speed; held by the stop, it
+		// slips beneath it against 0.4 × 1 kg × 9.81 = 3.92 N on the belt's 12 mm, 0.0471 N·m: 0.1826 A more than unloaded, which the
+		// motor draws as it turns slower. Measured 0.1830 A (D205).
+		const two = { static: 0.6, dynamic: 0.4 };
+		const carried = runBaseHalfWorld(conveyor(1000, false, two), [{ object: 'pcb', circuit: motorBoard(), firmware: undefined }], noChip, { engine, meshes: conveyorMeshes(false) }, { for: 1, presses: [] }, { every: 0.01 });
+		const belt = carried.joints['belt'], box = carried.objects!['box'];
+		const beltSpeed = (belt.samples[100] - belt.samples[80]) / 0.2, boxSpeed = (box.samples[100][0] - box.samples[80][0]) / 0.2;
+		assert.ok(Math.abs(boxSpeed / beltSpeed - 1) < 0.001, `the box at ${boxSpeed} mm/s on a belt at ${beltSpeed}`);
+		const unloaded = (carried.boards['pcb'].actuators!['M1'] as IMotorReport).steady!.amps;
+		const held = runBaseHalfWorld(conveyor(1000, true, two), [{ object: 'pcb', circuit: motorBoard(), firmware: undefined }], noChip, { engine, meshes: conveyorMeshes(true) }, { for: 3, presses: [] }, { every: 0.01 });
+		assert.ok(Math.abs(held.objects!['box'].end[0] - (100 - 20)) <= 0.5, JSON.stringify(held.objects!['box'].end));
+		const motor = held.boards['pcb'].actuators!['M1'] as IMotorReport;
+		const more = 0.4 * 9.81 * 0.012 / k;
+		assert.ok(Math.abs(motor.steady!.amps - unloaded - more) <= 0.02 * more, `${motor.steady!.amps} A where unloaded ${unloaded} and by hand ${more} more`);
+		assert.deepStrictEqual(held.findings, []);
+	});
+
+	test('an actuator that turns a belt and its roller takes the belt\'s top as its shaft: the roller turns with the belt, and a heavy box rides with the motor as one mass (D205)', () => {
+		// The roller is the first drive, of 360 degrees a turn backwards, and the belt the second: the belt's top is the shaft, and the
+		// roller follows it, turned by the belt's travel over its 75.4 mm a turn. The box of 5 kg weighs more than the rotor seen at the
+		// belt, 3.85 kg.
+		const report = runBaseHalfWorld(conveyor(5000, false, 0.5, true), [{ object: 'pcb', circuit: motorBoard(), firmware: undefined }], noChip, { engine, meshes: conveyorMeshes(false, true) }, { for: 1, presses: [] }, { every: 0.01 });
+		const belt = report.joints['belt'], box = report.objects!['box'];
+		const beltSpeed = (belt.samples[100] - belt.samples[80]) / 0.2, boxSpeed = (box.samples[100][0] - box.samples[80][0]) / 0.2;
+		assert.ok(Math.abs(boxSpeed / beltSpeed - 1) < 0.001 && Math.abs(beltSpeed - 200 / 60 * Math.PI * 24) < 2, `the box at ${boxSpeed} mm/s on a belt at ${beltSpeed}`);
+		assert.ok(Math.abs(report.joints['roller'].end + belt.end / (Math.PI * 24) * 360) < 1e-4, JSON.stringify([report.joints['roller'].end, belt.end]));
+		const motor = report.boards['pcb'].actuators!['M1'] as IMotorReport;
+		assert.ok(motor.steady !== undefined && Math.abs(motor.steady.rpm - 200) < 1 && motor.most.rpm <= 200.5, JSON.stringify(motor));
+		assert.deepStrictEqual(report.findings, []);
 	});
 
 	test('an accelerometer reads 1 g up at rest and none falling, a gyroscope the turn rate of its arm, and their noise is the same in two runs (criterion 11)', () => {

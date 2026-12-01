@@ -601,6 +601,9 @@ suite('BaseHalfAgentSkill', () => {
 				'`objects` in the report', '`contacts` has each pair', '`notes` say what the run made of the files', 'a gearbox `over rating`', 'a millisecond at a time',
 				// The bodies, the sensors, the bridges, and the report of D195.
 				'is fixed to the body of the object it is on', '"pairs": [{ "objects": ["box", "endStop"], "friction": 0 }]', 'what lies on its top', 'touches it by a side or has left it',
+				// A belt's top and Coulomb's two coefficients in the solver (D205).
+				'holding it with its static friction and letting it slip with its dynamic one beyond', 'what rides it, its surface, and its motor move as one', 'its sides standing with their friction as a frame\'s',
+				'as a belt and its roller: a belt\'s surface is its shaft where it drives one', 'held by the belt\'s static friction, so a switch it presses stays closed',
 				'some micrometres under a body\'s weight', 'catches on the second\'s edge', '`AIN1`, `AIN2`, `AOUT1`, `AOUT2`', 'what the bridge\'s diodes carry on', 'held, its shaft turning less than a tenth of a degree in 0.2 s',
 				'**An analog sensor** is a part of its own', 'GP2Y0A41SK0F', 'ADXL335', '"model": { "file": "parts/ADXL335.part.json" }', 'the run knows no sensor by its name', '`"curve"`', '"output": "XOUT"', 'it reads what it reads at the start', 'do not write a sensor as one',
 				'the centre of its mass', 'its `turn` at the end', '`mass` in grams', 'each its centre and its turn, six numbers', '2001 at most', '"pictures": [{ "at": 2.5', 'not what speeds up its motor\'s own rotor',
