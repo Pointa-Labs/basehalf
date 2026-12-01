@@ -125,6 +125,10 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		assert.deepStrictEqual([box1.moves, box1.mass, box1.friction, box1.bounce], ['free', 50, 0.6, 0.1]);
 		assert.deepStrictEqual([wheel.on, mark.collides, mark.moves], ['box', false, 'placed']);
 		assert.deepStrictEqual([world.gravity, [...world.frictions!]], [[0, 0, -1620], [['belt', 0.2]]]);
+		// A joint without ends takes a friction too, written without a range (D209); a value alone is still no joint's.
+		const endless = readBaseHalfWorld(physics([box({})], {}, { belt: { value: 0, friction: 0.2 }, roller: 0 }));
+		assert.deepStrictEqual([endless.errors, [...endless.world!.frictions!], !!endless.world!.ranges?.has('belt')], [undefined, [['belt', 0.2]], false]);
+		assert.deepStrictEqual(readBaseHalfWorld(physics([box({})], {}, { belt: { value: 0 }, roller: 0 })).errors?.map(error => `${error.path}: ${error.message}`), ['parameters.belt.range: "range" is missing.']);
 		assert.deepStrictEqual(world.senses!.map(sense => [sense.is, sense.is === 'closed' || sense.is === 'wiper' || sense.is === 'cycles' ? undefined : (sense as IBaseHalfWorldBodySense).object]), [['touch', 'conveyor'], ['accelerometer', 'box'], ['gyroscope', 'box'], ['distance', 'conveyor'], ['force', 'conveyor'], ['accelerometer', 'box']]);
 		const [touch, accelerometer, , distance] = world.senses! as readonly IBaseHalfWorldBodySense[];
 		assert.deepStrictEqual([touch.by, touch.force], [['box'], 0.2]);

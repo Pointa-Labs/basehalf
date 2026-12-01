@@ -1,0 +1,254 @@
+--- a/src/dynamics/rigid_body.rs
++++ b/src/dynamics/rigid_body.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: a body's armature is
++// set from its owner and left out of its gyroscopic forces.
+ use crate::alloc_prelude::*;
+ #[cfg(all(not(feature = "std"), feature = "dim3"))]
+ use simba::scalar::ComplexField;
+@@ -1418,6 +1420,15 @@
+     pub fn enable_gyroscopic_forces(&mut self, enabled: bool) {
+         self.forces.gyroscopic_forces_enabled = enabled;
+     }
++
++    /// BaseHalf (0005): the part of this body's inertia about `axis`, a line of its own of length 1, that is an armature,
++    /// the inertia of a rotor geared to the joint that turns it about that line: its gyroscopic forces leave it out. The
++    /// body's mass properties hold it, as they hold the rest of its inertia.
++    #[cfg(feature = "dim3")]
++    pub fn set_gyroscopic_armature(&mut self, axis: Vector, armature: Real) {
++        self.forces.gyroscopic_armature = armature.max(0.0);
++        self.forces.gyroscopic_armature_axis = axis;
++    }
+ }
+ 
+ impl RigidBody {
+@@ -2013,6 +2024,36 @@
+     fn from(val: RigidBodyBuilder) -> RigidBody {
+         val.build()
+     }
++}
++
++/// BaseHalf (0005): the gyroscopic correction of a body whose inertia holds an armature about `armature_axis`, a line of
++/// the world of length 1: its own angular momentum, its inertia's less its armature's, is turned by the explicit term and
++/// kept to its length, as `gyroscopic_corrected_angvel` keeps the whole body's, and the change is the body's whole
++/// inertia's to take. With no armature it is that function's correction. An armature in a body's gyroscopic forces turned
++/// a light body's spin about its joint, a thousand times its own inertia, into the axes across it in one substep, and a
++/// chain of two servos so driven left physics (D209).
++#[cfg(feature = "dim3")]
++#[inline]
++pub(crate) fn gyroscopic_corrected_angvel_without_armature(
++    angvel: AngVector,
++    principal_axes: Rotation,
++    principal_inertia: AngVector,
++    inv_principal_inertia: AngVector,
++    armature_axis: Vector,
++    armature: Real,
++    dt: Real,
++) -> AngVector {
++    let w = principal_axes.inverse() * angvel;
++    let u = principal_axes.inverse() * armature_axis;
++    let own = principal_inertia * w - u * (armature * u.dot(w));
++    let turned = own - w.cross(own) * dt;
++    let turned_sqnorm = turned.length_squared();
++    let kept = if turned_sqnorm != 0.0 {
++        turned * (own.length_squared() / turned_sqnorm).sqrt()
++    } else {
++        own
++    };
++    principal_axes * (w + inv_principal_inertia * (kept - own))
+ }
+ 
+ /// One explicit, angular-momentum-preserving gyroscopic correction of a world-space angular velocity,
+--- a/src/dynamics/rigid_body_components.rs
++++ b/src/dynamics/rigid_body_components.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: a body's inertia may
++// hold an armature, the inertia of a rotor geared to its joint, which its gyroscopic forces leave out.
+ #[cfg(doc)]
+ use super::IntegrationParameters;
+ use crate::alloc_prelude::*;
+@@ -982,6 +984,16 @@
+     /// Are gyroscopic forces enabled for this rigid-body?
+     #[cfg(feature = "dim3")]
+     pub gyroscopic_forces_enabled: bool,
++    /// BaseHalf (0005): the part of this body's inertia about a line of its own that is an armature, the inertia of a
++    /// rotor geared to the joint that turns it about that line, as the joint sees it. Its gyroscopic forces leave it out:
++    /// the rotor spins in what holds it, by its gear, and its own angular momentum is a gear ratio less than its armature's.
++    #[cfg(feature = "dim3")]
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub gyroscopic_armature: Real,
++    /// BaseHalf (0005): the line of that armature, of length 1, in the body's own coordinates.
++    #[cfg(feature = "dim3")]
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub gyroscopic_armature_axis: Vector,
+ }
+ 
+ impl Default for RigidBodyForces {
+@@ -1003,6 +1015,8 @@
+             user_force: Vector::ZERO,
+             user_torque: AngVector::ZERO,
+             gyroscopic_forces_enabled: true,
++            gyroscopic_armature: 0.0,
++            gyroscopic_armature_axis: Vector::ZERO,
+         };
+     }
+ }
+--- a/src/dynamics/solver/staged_island_solver/worker.rs
++++ b/src/dynamics/solver/staged_island_solver/worker.rs
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the contact
+ // constraints are given the colliders at each substep.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: a body's gyroscopic
++// correction leaves its armature out.
+ //! The stage machine executed by every worker: solver-body init, constraint
+ //! generation, the per-group substep loop, and the impulse/rigid-body
+ //! writeback stages.
+@@ -7,7 +9,9 @@
+ use core::sync::atomic::Ordering;
+ 
+ #[cfg(feature = "dim3")]
+-use crate::dynamics::rigid_body::gyroscopic_corrected_angvel;
++use crate::dynamics::rigid_body::{
++    gyroscopic_corrected_angvel, gyroscopic_corrected_angvel_without_armature,
++};
+ use crate::dynamics::solver::JointConstraintsSet;
+ use crate::dynamics::solver::contact_constraint::ContactWithCoulombFrictionBuilder;
+ #[cfg(feature = "dim3")]
+@@ -90,6 +94,9 @@
+                         gyro.inv_principal_inertia = rb.mprops.local_mprops.inv_principal_inertia;
+                         gyro.principal_frame = rb.mprops.local_mprops.principal_inertia_local_frame;
+                         gyro.enabled = true;
++                        // BaseHalf (0005): and its armature, which the correction leaves out.
++                        gyro.armature = rb.forces.gyroscopic_armature;
++                        gyro.armature_axis = rb.forces.gyroscopic_armature_axis;
+                         // SAFETY: shared atomic; claimed slots make the writes disjoint.
+                         unsafe { &*ctx.any_gyroscopic }.store(true, Ordering::Relaxed);
+                     } else {
+@@ -266,13 +273,26 @@
+                                 let principal_axes =
+                                     vs.solver_bodies.poses[i].rotation * gyro.principal_frame;
+                                 let angular = vs.solver_bodies.vels[i].angular;
+-                                vs.solver_bodies.vels[i].angular = gyroscopic_corrected_angvel(
+-                                    angular,
+-                                    principal_axes,
+-                                    gyro.principal_inertia,
+-                                    gyro.inv_principal_inertia,
+-                                    params.dt,
+-                                );
++                                vs.solver_bodies.vels[i].angular = if gyro.armature > 0.0 {
++                                    // BaseHalf (0005): its armature left out.
++                                    gyroscopic_corrected_angvel_without_armature(
++                                        angular,
++                                        principal_axes,
++                                        gyro.principal_inertia,
++                                        gyro.inv_principal_inertia,
++                                        vs.solver_bodies.poses[i].rotation * gyro.armature_axis,
++                                        gyro.armature,
++                                        params.dt,
++                                    )
++                                } else {
++                                    gyroscopic_corrected_angvel(
++                                        angular,
++                                        principal_axes,
++                                        gyro.principal_inertia,
++                                        gyro.inv_principal_inertia,
++                                        params.dt,
++                                    )
++                                };
+                             }
+                         }
+                     }
+--- a/src/dynamics/solver/velocity_solver.rs
++++ b/src/dynamics/solver/velocity_solver.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: the gyroscopic pass
++// knows a body's armature.
+ use crate::alloc_prelude::*;
+ use crate::dynamics::solver::solver_body::SolverBodies;
+ use crate::dynamics::{MultibodyLinkId, solver::SolverVel};
+@@ -20,6 +22,9 @@
+     /// the world rotation, so bodies with tilted principal axes are handled correctly.
+     pub principal_frame: Rotation,
+     pub enabled: bool,
++    /// BaseHalf (0005): the body's armature and its line in the body's own coordinates, which the pass leaves out.
++    pub armature: Real,
++    pub armature_axis: crate::math::Vector,
+ }
+ 
+ #[cfg(feature = "dim3")]
+@@ -30,6 +35,8 @@
+             inv_principal_inertia: AngVector::ZERO,
+             principal_frame: Rotation::IDENTITY,
+             enabled: false,
++            armature: 0.0,
++            armature_axis: crate::math::Vector::ZERO,
+         }
+     }
+ }
+--- a/typescript/src/dynamics/rigid_body.rs
++++ b/typescript/src/dynamics/rigid_body.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: a body's armature,
++// which its gyroscopic forces leave out, is set from JavaScript.
+ use crate::dynamics::{RawRigidBodySet, RawRigidBodyType};
+ use crate::geometry::RawColliderSet;
+ #[cfg(feature = "dim3")]
+@@ -963,6 +965,23 @@
+     pub fn rbSetAdditionalSolverIterations(&mut self, handle: FlatHandle, iters: usize) {
+         self.map_mut(handle, |rb| {
+             rb.set_additional_solver_iterations(iters as usize);
++        })
++    }
++
++    /// BaseHalf (0005): the part of this body's inertia about a line of its own that is an armature, which its gyroscopic
++    /// forces leave out.
++    #[cfg(feature = "dim3")]
++    pub fn rbSetGyroscopicArmature(&mut self, handle: FlatHandle, axis: &RawVector, armature: f32) {
++        self.map_mut(handle, |rb| {
++            rb.set_gyroscopic_armature(axis.0, armature);
++        })
++    }
++
++    /// BaseHalf (0005): whether this body's gyroscopic forces are worked out, Rapier's own switch of them.
++    #[cfg(feature = "dim3")]
++    pub fn rbEnableGyroscopicForces(&mut self, handle: FlatHandle, enabled: bool) {
++        self.map_mut(handle, |rb| {
++            rb.enable_gyroscopic_forces(enabled);
+         })
+     }
+ 
+--- a/typescript/src.ts/dynamics/rigid_body.ts
++++ b/typescript/src.ts/dynamics/rigid_body.ts
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: a body's armature,
++// which its gyroscopic forces leave out.
+ import {RawRigidBodySet, RawRigidBodyType} from "../raw";
+ import {Rotation, RotationOps, Vector, VectorOps, scratchBuffer} from "../math";
+ // #if DIM3
+@@ -260,6 +262,26 @@
+      */
+     public setAdditionalSolverIterations(iters: number) {
+         this.rawSet.rbSetAdditionalSolverIterations(this.handle, iters);
++    }
++
++    /**
++     * BaseHalf (0005): the part of this body's inertia about a line of its own that is an armature, the inertia of a
++     * rotor geared to the joint that turns it about that line: its gyroscopic forces leave it out.
++     * @param axis - The line, of length 1, in the body's own coordinates.
++     * @param armature - Its inertia, in the world's units; 0 for none.
++     */
++    public setGyroscopicArmature(axis: Vector, armature: number) {
++        const rawAxis = VectorOps.intoRaw(axis);
++        this.rawSet.rbSetGyroscopicArmature(this.handle, rawAxis, armature);
++        rawAxis.free();
++    }
++
++    /**
++     * BaseHalf (0005): whether this body's gyroscopic forces are worked out, which Rapier does unless told not to.
++     * @param enabled - `false` for a body that turns about one line of its own alone, where they take no part.
++     */
++    public enableGyroscopicForces(enabled: boolean) {
++        this.rawSet.rbEnableGyroscopicForces(this.handle, enabled);
+     }
+ 
+     /**

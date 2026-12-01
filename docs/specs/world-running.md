@@ -173,6 +173,11 @@ between its mechanical ends.
   720 is two turns; a length of filament is how much was fed). A range says
   where the ends are, so a thing that has none has none; its value keeps how
   far it went, which a value that came round to its start would lose.
+- **Friction** (D209). A parameter with a `friction` is a joint whether or
+  not it has a range: `"roller": { "value": 0, "friction": 0.01 }` is a
+  joint without ends whose bearing rubs, as a knob on a stiff shaft is. Its
+  friction is Coulomb's law at the joint, and loads the actuator that drives
+  it ([world physics, "Joints"](world-physics.md#joints)).
 - A joint starts at the value the file gives it, or the one the request's
   `set` gives.
 - A joint's value is kept to a thousand-millionth of its unit, so that many
@@ -1030,8 +1035,9 @@ pushes stops there, pushing with its most.
   force it holds with once its path stands, and its `most` wherever it gives
   it. Along a path that moves, the law of a grip stiffer than the step
   follows is the solver's place within its give rather than its force. The
-  motor of a joint is the solver's one place to hold it, so a joint's
-  `friction` is not felt while a hand holds it.
+  grip is the motor of its joint, and a joint's `friction` is the joint's
+  own row beside it in the solver (D209), so a hand turns a joint against its
+  friction as against any load.
 - **`push`** names an object of the world's own file: `force` is the force,
   three numbers in newtons along the world's directions, and `point` the
   point of the object it acts at, in the object's own coordinates (those its
@@ -2001,7 +2007,12 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   the request sent the board lines one at a time (D190).
 - `findings` has the world's own, `stalled` and `lost steps`, each with
   `where` (the actuator, as `pcb.M1`; a hand's action, as `hand[0]`, or a
-  control's object, D210), `at`, and its message. A board's own findings
+  control's object, D210), `at`, and its message, and `unphysical` where the
+  run left physics, `where` the body that holds the most of the energy
+  nothing gave it (D209, [world physics, "A run that leaves
+  physics"](world-physics.md#a-run-that-leaves-physics)). The run stops at
+  the step it left physics in, and `ran` says when: the boards' reports, the
+  joints, and the senses end there too. A board's own findings
   are in its report.
 - `ok` is that the world found nothing and every board's report is `ok`.
 - `written` lists the pictures the request asked for, in its order, where it
@@ -2384,14 +2395,13 @@ after its key and START were pressed with the pointer:
   on its joint or at its point alone: a finger that presses a key moves the
   key as fast as its force moves the key alone. Its grip gives its most a
   tenth of a millimetre or of a degree off its path, the one stiffness of
-  every hand, and a joint's friction is not felt while it holds the joint.
-  The force it gave is its law at the end of each step, not the solver's
-  own impulse. A hinge it holds near half a turn from where the hinge was
-  made is read by the solver to some hundredths of a degree, within the
-  grip's give. Its strength is one figure in every direction, a momentary
-  hold's: a person holds less for long (the 5th percentile man's tip pinch
-  held is 35 N, MIL-STD-1472G, Figure 23), and pushes some ways harder than
-  others, which a request gives as `most`.
+  every hand. The force it gave is its law at the end of each step, not the
+  solver's own impulse. A hinge it holds near half a turn from where the
+  hinge was made is read by the solver to some hundredths of a degree,
+  within the grip's give. Its strength is one figure in every direction, a
+  momentary hold's: a person holds less for long (the 5th percentile man's
+  tip pinch held is 35 N, MIL-STD-1472G, Figure 23), and pushes some ways
+  harder than others, which a request gives as `most`.
 - What the request gives (D210) is set at the end of each step of the
   physics, as a sense's is; the air of the run is taken at each moment for
   the heat of the bodies, and at the run's start for the heat a regulator
@@ -2944,8 +2954,7 @@ after its key and START were pressed with the pointer:
 - (D210) A potentiometer's and an encoder's own law on the joint of their
   knob (their travel and their cycles a turn from their data sheets) in
   place of a sense's expression; an encoder's detents as a torque its knob
-  turns against, and its push switch; a joint's friction while a hand holds
-  it, which the solver's one motor of a joint cannot give beside the hand.
+  turns against, and its push switch.
 - (D210) The air of a moment for the heat a regulator and a MOSFET take,
   which is the air at the run's start; given quantities in the world view,
   which runs without a request.

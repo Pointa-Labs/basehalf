@@ -677,6 +677,14 @@ export class RawImpulseJointSet {
      */
     jointSetAnchor2(handle: number, newPos: RawVector): void;
     /**
+     * BaseHalf (0004): the armature of a degree of freedom, the inertia of a rotor geared to it as it sees it.
+     */
+    jointSetArmature(handle: number, axis: RawJointAxis, armature: number): void;
+    /**
+     * BaseHalf (0004): the force or torque a motor gives the rotor of a degree of freedom's armature.
+     */
+    jointSetArmatureTorque(handle: number, axis: RawJointAxis, torque: number): void;
+    /**
      * Sets whether contacts are enabled between the rigid-bodies attached by this joint.
      */
     jointSetContactsEnabled(handle: number, enabled: boolean): void;
@@ -688,6 +696,10 @@ export class RawImpulseJointSet {
      * Sets the angular part of the joint's local frame relative to the second rigid-body.
      */
     jointSetFrameX2(handle: number, newRot: RawRotation): void;
+    /**
+     * BaseHalf (0004): the Coulomb friction of a degree of freedom, the most force or torque it holds it with.
+     */
+    jointSetFriction(handle: number, axis: RawJointAxis, friction: number): void;
     /**
      * Enables and sets the joint limits
      */
@@ -1138,6 +1150,10 @@ export class RawRigidBodySet {
      */
     rbEffectiveWorldInvInertia(handle: number, scratch_buffer: Float32Array): void;
     rbEnableCcd(handle: number, enabled: boolean): void;
+    /**
+     * BaseHalf (0005): whether this body's gyroscopic forces are worked out, Rapier's own switch of them.
+     */
+    rbEnableGyroscopicForces(handle: number, enabled: boolean): void;
     rbGravityScale(handle: number): number;
     /**
      * The inverse of the mass of a rigid-body.
@@ -1276,6 +1292,11 @@ export class RawRigidBodySet {
     rbSetEnabledRotations(handle: number, allow_x: boolean, allow_y: boolean, allow_z: boolean, wake_up: boolean): void;
     rbSetEnabledTranslations(handle: number, allow_x: boolean, allow_y: boolean, allow_z: boolean, wake_up: boolean): void;
     rbSetGravityScale(handle: number, factor: number, wakeUp: boolean): void;
+    /**
+     * BaseHalf (0005): the part of this body's inertia about a line of its own that is an armature, which its gyroscopic
+     * forces leave out.
+     */
+    rbSetGyroscopicArmature(handle: number, axis: RawVector, armature: number): void;
     rbSetLinearDamping(handle: number, factor: number): void;
     /**
      * Sets the linear velocity of this rigid-body.
@@ -1928,9 +1949,12 @@ export interface InitOutput {
     readonly rawimpulsejointset_jointLimitsMin: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointSetAnchor1: (a: number, b: number, c: number) => void;
     readonly rawimpulsejointset_jointSetAnchor2: (a: number, b: number, c: number) => void;
+    readonly rawimpulsejointset_jointSetArmature: (a: number, b: number, c: number, d: number) => void;
+    readonly rawimpulsejointset_jointSetArmatureTorque: (a: number, b: number, c: number, d: number) => void;
     readonly rawimpulsejointset_jointSetContactsEnabled: (a: number, b: number, c: number) => void;
     readonly rawimpulsejointset_jointSetFrameX1: (a: number, b: number, c: number) => void;
     readonly rawimpulsejointset_jointSetFrameX2: (a: number, b: number, c: number) => void;
+    readonly rawimpulsejointset_jointSetFriction: (a: number, b: number, c: number, d: number) => void;
     readonly rawimpulsejointset_jointSetLimits: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly rawimpulsejointset_jointSetLocalFrame1: (a: number, b: number, c: number, d: number) => void;
     readonly rawimpulsejointset_jointSetLocalFrame2: (a: number, b: number, c: number, d: number) => void;
@@ -2073,6 +2097,7 @@ export interface InitOutput {
     readonly rawrigidbodyset_rbEffectiveInvMass: (a: number, b: number, c: number) => void;
     readonly rawrigidbodyset_rbEffectiveWorldInvInertia: (a: number, b: number, c: number) => void;
     readonly rawrigidbodyset_rbEnableCcd: (a: number, b: number, c: number) => void;
+    readonly rawrigidbodyset_rbEnableGyroscopicForces: (a: number, b: number, c: number) => void;
     readonly rawrigidbodyset_rbGravityScale: (a: number, b: number) => number;
     readonly rawrigidbodyset_rbInvMass: (a: number, b: number) => number;
     readonly rawrigidbodyset_rbInvPrincipalInertia: (a: number, b: number, c: number) => void;
@@ -2109,6 +2134,7 @@ export interface InitOutput {
     readonly rawrigidbodyset_rbSetEnabledRotations: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly rawrigidbodyset_rbSetEnabledTranslations: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly rawrigidbodyset_rbSetGravityScale: (a: number, b: number, c: number, d: number) => void;
+    readonly rawrigidbodyset_rbSetGyroscopicArmature: (a: number, b: number, c: number, d: number) => void;
     readonly rawrigidbodyset_rbSetLinearDamping: (a: number, b: number, c: number) => void;
     readonly rawrigidbodyset_rbSetLinvel: (a: number, b: number, c: number, d: number) => void;
     readonly rawrigidbodyset_rbSetNextKinematicRotation: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

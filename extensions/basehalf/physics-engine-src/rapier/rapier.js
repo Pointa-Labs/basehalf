@@ -3022,6 +3022,24 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
     wasm.rawimpulsejointset_jointSetAnchor2(this.__wbg_ptr, handle, newPos.__wbg_ptr);
   }
   /**
+   * BaseHalf (0004): the armature of a degree of freedom, the inertia of a rotor geared to it as it sees it.
+   * @param {number} handle
+   * @param {RawJointAxis} axis
+   * @param {number} armature
+   */
+  jointSetArmature(handle, axis, armature) {
+    wasm.rawimpulsejointset_jointSetArmature(this.__wbg_ptr, handle, axis, armature);
+  }
+  /**
+   * BaseHalf (0004): the force or torque a motor gives the rotor of a degree of freedom's armature.
+   * @param {number} handle
+   * @param {RawJointAxis} axis
+   * @param {number} torque
+   */
+  jointSetArmatureTorque(handle, axis, torque) {
+    wasm.rawimpulsejointset_jointSetArmatureTorque(this.__wbg_ptr, handle, axis, torque);
+  }
+  /**
    * Sets whether contacts are enabled between the rigid-bodies attached by this joint.
    * @param {number} handle
    * @param {boolean} enabled
@@ -3046,6 +3064,15 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
   jointSetFrameX2(handle, newRot) {
     _assertClass(newRot, RawRotation);
     wasm.rawimpulsejointset_jointSetFrameX2(this.__wbg_ptr, handle, newRot.__wbg_ptr);
+  }
+  /**
+   * BaseHalf (0004): the Coulomb friction of a degree of freedom, the most force or torque it holds it with.
+   * @param {number} handle
+   * @param {RawJointAxis} axis
+   * @param {number} friction
+   */
+  jointSetFriction(handle, axis, friction) {
+    wasm.rawimpulsejointset_jointSetFriction(this.__wbg_ptr, handle, axis, friction);
   }
   /**
    * Enables and sets the joint limits
@@ -4761,6 +4788,14 @@ var RawRigidBodySet = class _RawRigidBodySet {
     wasm.rawrigidbodyset_rbEnableCcd(this.__wbg_ptr, handle, enabled);
   }
   /**
+   * BaseHalf (0005): whether this body's gyroscopic forces are worked out, Rapier's own switch of them.
+   * @param {number} handle
+   * @param {boolean} enabled
+   */
+  rbEnableGyroscopicForces(handle, enabled) {
+    wasm.rawrigidbodyset_rbEnableGyroscopicForces(this.__wbg_ptr, handle, enabled);
+  }
+  /**
    * @param {number} handle
    * @returns {number}
    */
@@ -5134,6 +5169,17 @@ var RawRigidBodySet = class _RawRigidBodySet {
    */
   rbSetGravityScale(handle, factor, wakeUp) {
     wasm.rawrigidbodyset_rbSetGravityScale(this.__wbg_ptr, handle, factor, wakeUp);
+  }
+  /**
+   * BaseHalf (0005): the part of this body's inertia about a line of its own that is an armature, which its gyroscopic
+   * forces leave out.
+   * @param {number} handle
+   * @param {RawVector} axis
+   * @param {number} armature
+   */
+  rbSetGyroscopicArmature(handle, axis, armature) {
+    _assertClass(axis, RawVector);
+    wasm.rawrigidbodyset_rbSetGyroscopicArmature(this.__wbg_ptr, handle, axis.__wbg_ptr, armature);
   }
   /**
    * @param {number} handle
@@ -7330,6 +7376,24 @@ var RigidBody = class {
     this.rawSet.rbSetAdditionalSolverIterations(this.handle, iters);
   }
   /**
+   * BaseHalf (0005): the part of this body's inertia about a line of its own that is an armature, the inertia of a
+   * rotor geared to the joint that turns it about that line: its gyroscopic forces leave it out.
+   * @param axis - The line, of length 1, in the body's own coordinates.
+   * @param armature - Its inertia, in the world's units; 0 for none.
+   */
+  setGyroscopicArmature(axis, armature) {
+    const rawAxis = VectorOps.intoRaw(axis);
+    this.rawSet.rbSetGyroscopicArmature(this.handle, rawAxis, armature);
+    rawAxis.free();
+  }
+  /**
+   * BaseHalf (0005): whether this body's gyroscopic forces are worked out, which Rapier does unless told not to.
+   * @param enabled - `false` for a body that turns about one line of its own alone, where they take no part.
+   */
+  enableGyroscopicForces(enabled) {
+    this.rawSet.rbEnableGyroscopicForces(this.handle, enabled);
+  }
+  /**
    * Enable or disable CCD (Continuous Collision Detection) for this rigid-body.
    *
    * @param enabled - If `true`, CCD will be enabled for this rigid-body.
@@ -8944,6 +9008,31 @@ var UnitImpulseJoint = class extends ImpulseJoint {
       this.rawAxis(),
       maxForce
     );
+  }
+  /**
+   * BaseHalf (0004): the armature of the joint's degree of freedom, the inertia of a rotor geared to it as the degree of
+   * freedom sees it: it resists the change of the degree of freedom's speed, solved with the joint's rows.
+   * @param armature - kg along a slide, kg·m² about a hinge, in the world's units; 0 for none.
+   */
+  setArmature(armature) {
+    this.rawSet.jointSetArmature(this.handle, this.rawAxis(), armature);
+  }
+  /**
+   * BaseHalf (0004): the force or torque a motor gives the rotor of the joint's armature, in the world's units: it turns
+   * the rotor, and through the armature's row the joint's degree of freedom, the joint's bodies taking the reaction. It
+   * acts where the degree of freedom has an armature, until it is set again.
+   * @param torque - the force along a slide, or the torque about a hinge; 0 for none.
+   */
+  setArmatureTorque(torque) {
+    this.rawSet.jointSetArmatureTorque(this.handle, this.rawAxis(), torque);
+  }
+  /**
+   * BaseHalf (0004): the Coulomb friction of the joint's degree of freedom: it holds it still, or slows it, with as much
+   * as is needed, up to this much, solved with the joint's rows.
+   * @param friction - the most force along a slide, or torque about a hinge; 0 for none.
+   */
+  setFriction(friction) {
+    this.rawSet.jointSetFriction(this.handle, this.rawAxis(), friction);
   }
   configureMotorVelocity(targetVel, factor) {
     this.rawSet.jointConfigureMotorVelocity(

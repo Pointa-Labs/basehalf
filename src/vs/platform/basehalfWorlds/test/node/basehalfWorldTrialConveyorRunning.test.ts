@@ -81,7 +81,8 @@ suite('BaseHalf worlds: the trial\'s conveyor, behind its key, runs as its agent
 		assert.ok(box.end[0] - 35 > 225 && box.end[0] - 35 < 231 && Math.abs(box.end[1]) < 1, JSON.stringify(box));
 		const lever = report.joints['lever'];
 		assert.ok(lever.end >= 2 && lever.end <= 8, JSON.stringify(lever));
-		assert.deepStrictEqual(report.contacts!.map(contact => [contact.a, contact.b]), [['box', 'lever']]);
+		// The box rests on the belt from the start, and meets the lever after it (D209).
+		assert.deepStrictEqual(report.contacts!.map(contact => [contact.a, contact.b, contact.from[0] === 0]), [['belt', 'box', true], ['box', 'lever', false]]);
 		// The regulator gave nothing while the key was off, which its note says with the spans.
 		assert.deepStrictEqual(pcb.currents?.parts?.['U2'].note, 'It gives nothing from 0 s to 0.1 s, and from 5 s to 5.5 s: its enable U2.EN is below the 1.5 V from which it gives, at 0.000012 V at 0 s.');
 		// The currents mean what they say: the most the supply gave is while the belt gathered speed, and no pulse of the ramp's
