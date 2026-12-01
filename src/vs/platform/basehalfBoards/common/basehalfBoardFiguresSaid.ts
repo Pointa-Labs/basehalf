@@ -129,8 +129,16 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 		case 'clock':
 		case 'reset':
 		case 'logic':
-		case 'i2c':
+		case 'ssd1306':
 			assume('amps', model.amps, `${amps(BASEHALF_BOARD_SMALL_PART_AMPS)} drawn from VCC: a typical small part's`, worked);
+			break;
+		case 'i2c':
+		case 'spi':
+			assume('amps', model.amps, `${amps(BASEHALF_BOARD_SMALL_PART_AMPS)} drawn from VCC: a typical small part's`, worked);
+			// A part of a data sheet's register map is held to the fastest clock its data sheet gives, or to none (D207).
+			if (model.map) {
+				leave('hertz', model.map.hertz, 'the speed of its bus\'s clock is not held: give the most its data sheet gives, "hertz"');
+			}
 			break;
 	}
 	const anyAssumed = Object.keys(assumed).length > 0, anyUnchecked = Object.keys(unchecked).length > 0;

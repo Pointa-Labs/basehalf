@@ -407,6 +407,11 @@ const TABLES: Readonly<Record<BaseHalfBoardChipKind, IChipTable>> = {
 	}
 };
 
+/** The bits of SPCR, the SPI hardware's control register, that set its clock's polarity, its phase, and the order of its bits (D207). */
+const SPCR_CPOL = 0x08;
+const SPCR_CPHA = 0x04;
+const SPCR_DORD = 0x20;
+
 /** The bit of the I2C hardware's control register that turns it on, and the bit of the serial port's that doubles its speed. */
 const TWEN = 0x04;
 const U2X = 0x02;
@@ -546,11 +551,15 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	}
 	if (spi) {
 		// A byte goes out when the chip is the master of the bus; as a part that is addressed it waits for a clock that nothing here gives.
+		// Its mode is its clock's polarity times two and its phase, by SPCR's CPOL and CPHA, as the data sheets number the modes
+		// (avr8js's spiMode swaps modes 1 and 2), and DORD sends the lowest bit first (D207).
 		spi.onByte = value => {
 			if (!spi.isMaster) {
 				return;
 			}
-			const came = events.spi(value, spi.spiFrequency);
+			const control = cpu.data[spiConfig.SPCR];
+			const mode = (control & SPCR_CPOL ? 2 : 0) + (control & SPCR_CPHA ? 1 : 0);
+			const came = events.spi(value, spi.spiFrequency, mode, (control & SPCR_DORD) !== 0);
 			cpu.addClockEvent(() => spi.completeTransfer(came), spi.transferCycles);
 		};
 	}

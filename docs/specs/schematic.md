@@ -469,6 +469,13 @@ their place, closing Card Detail, and Stop end it.
   the lines, and its speed beside it (`120 rpm`); a stepper's motor the
   same, from its driver's steps; a servo its angle beside it (`90°`). A
   motor at rest has neither.
+- **A display** (D207). An SSD1306 draws its panel's pixels in the box of
+  its symbol, in the room its box keeps for them under its title and
+  between the names of its pins, six steps wide and as high as the panel's
+  shape makes it, as the board view draws them in its place: the lit ones
+  in the panel's white at the strength of its contrast, on black. Its name,
+  its value, and its pins' names stay to be read. When the run stops the
+  room is empty again.
 - **Buttons.** A button is pressed with the pointer while the board runs, as
   in the board view: the pointer going down on its symbol presses it, and up
   or leaving it lets it go. A pressed button is drawn closed, and a button
@@ -600,6 +607,9 @@ writes it as SVG.
     the mark of what it senses (D195).
 14. (D195) A region of the sheet around each symbol, as `symbols` gives its
     box, is drawn.
+15. (D207) An SSD1306's box keeps room for its panel, six steps wide and of
+    the panel's shape, clear of its name, its value, and its pins' names; a
+    running board's display is drawn there, and nothing is at rest.
 
 ## Verification
 
@@ -622,6 +632,11 @@ writes it as SVG.
   rules of the layout: criterion 13.
 - A unit test that draws a region around each symbol of a board of every
   kind: criterion 14.
+- A unit test of the room of a display of 64 and of 32 rows
+  (`basehalfBoardSchematicSymbols.test.ts`) and one of its pixels drawn
+  there while the board runs (`basehalfBoardSchematicDrawing.test.ts`):
+  criterion 15. By hand in the real window, recorded in D207: a running
+  board's display in its box, its title and pins' names clear.
 - The time of the layout of the printer's board, measured in the worker's
   code under Node and recorded in D194: criterion 12.
 - By hand in the real window, recorded in D194: the two trial boards at

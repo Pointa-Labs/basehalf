@@ -7,7 +7,8 @@ import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { BaseHalfWorldVec3 } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_PICTURE_EDGE } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_EDGE_WIDTH, BASEHALF_WORLD_LIGHT, BaseHalfWorldColor, IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
-import type { BufferGeometry, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Object3D, OrthographicCamera, Plane, Scene, ShaderMaterial, WebGLRenderer } from 'three';
+import type { BufferGeometry, DataTexture, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Object3D, OrthographicCamera, Plane, Scene, ShaderMaterial, WebGLRenderer } from 'three';
+import type { IBaseHalfBoardShownDisplay } from '../../boards/common/basehalfBoardDisplays.js';
 import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
@@ -110,6 +111,18 @@ export interface IBaseHalfWorldSceneArrows {
 }
 
 /**
+ * A display's panel on a face of a body while a world runs
+ * (docs/specs/world-running.md, "A run in the world view", D207): its top
+ * left, top right, and bottom left corners where the world is drawn from its
+ * file, in millimetres, which move with its body, and what it shows.
+ */
+export interface IBaseHalfWorldSceneDisplay {
+	readonly body: number;
+	readonly corners: readonly [BaseHalfWorldVec3, BaseHalfWorldVec3, BaseHalfWorldVec3];
+	readonly shown: IBaseHalfBoardShownDisplay;
+}
+
+/**
  * What draws a world (docs/specs/worlds.md, "The world view"). The view
  * holds the look, the bodies, and the selection, and tells this what to
  * draw; this draws one picture each time it is asked and nothing in between.
@@ -165,6 +178,8 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 	setHeats(heats: readonly IBaseHalfWorldSceneHeat[]): void;
 	/** The trails a run draws, in place of those before (D189): each from its numbers, of which the scene takes again only those that changed. */
 	setTrails(trails: readonly IBaseHalfWorldSceneTrail[]): void;
+	/** The displays a run draws on faces of bodies, in place of those before (D207): each panel's picture is taken again only where what it shows changed. */
+	setDisplays(displays: readonly IBaseHalfWorldSceneDisplay[]): void;
 	setColors(colors: IBaseHalfWorldSceneColors): void;
 	/** The size of the view in its own pixels, and how many pixels of the device one of them is. */
 	setSize(size: IBaseHalfWorldViewSize, pixelRatio: number): void;
@@ -409,6 +424,27 @@ void main() {
 }`;
 
 // What BaseHalf draws over a world in one colour: the space two objects share, and the head of an arrow.
+/** A display's panel: its picture, a texel for each pixel, cut by a section as the bodies are (D207). */
+const DISPLAY_VERTEX_SHADER = `
+#include <clipping_planes_pars_vertex>
+varying vec2 vUv;
+void main() {
+	vUv = uv;
+	vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+	gl_Position = projectionMatrix * mvPosition;
+	#include <clipping_planes_vertex>
+}`;
+const DISPLAY_FRAGMENT_SHADER = `
+#include <clipping_planes_pars_fragment>
+uniform sampler2D panel;
+varying vec2 vUv;
+void main() {
+	#include <clipping_planes_fragment>
+	gl_FragColor = texture2D(panel, vUv);
+}`;
+/** The light of a lit pixel at its full strength: the panel's white, as the board view draws it. */
+const PANEL_WHITE: readonly [number, number, number] = [236, 242, 248];
+
 const FLAT_VERTEX_SHADER = `
 void main() {
 	gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -479,6 +515,15 @@ interface IDrawnTrail {
 	readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
 }
 
+/** A display's panel as the scene draws it, with what it last showed (D207). */
+interface IDrawnDisplay {
+	readonly key: string;
+	readonly body: number;
+	readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
+	readonly texture: DataTexture;
+	shown: IBaseHalfBoardShownDisplay | undefined;
+}
+
 /** The fill of a section in one body: the pass that counts where the plane lies inside it, and the fill drawn there. */
 interface IDrawnFill {
 	/** The body, by its place. */
@@ -528,6 +573,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	/** How far each body is drawn toward the colour of heat, by its place. */
 	private heats = new Map<number, number>();
 	private trails: IDrawnTrail[] = [];
+	private displays: IDrawnDisplay[] = [];
 	private strongEdges: LineSegments2 | undefined;
 	private mark: IBaseHalfWorldSceneMark | undefined;
 	private colors: IBaseHalfWorldSceneColors = { tint: [0, 0, 0, 0], strongEdge: [0, 0, 0], problem: [0, 0, 0], axes: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], axisRim: [0, 0, 0] };
@@ -630,6 +676,65 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	setLights(lights: readonly IBaseHalfWorldSceneLight[]): void {
 		this.lights = lights;
 		this.applyLights();
+	}
+
+	setDisplays(displays: readonly IBaseHalfWorldSceneDisplay[]): void {
+		const drawn: IDrawnDisplay[] = [];
+		for (const display of displays) {
+			const key = `${display.body}|${display.corners.flat().join(',')}|${display.shown.rows}`;
+			const shown = this.displays.find(each => each.key === key && !drawn.includes(each)) ?? this.drawnDisplay(key, display);
+			// The panel's picture is taken again only where what it shows changed.
+			if (shown.shown !== display.shown) {
+				shown.shown = display.shown;
+				const data = shown.texture.image.data as Uint8Array;
+				const columns = shown.texture.image.width;
+				for (let row = 0; row < display.shown.rows; row++) {
+					for (let column = 0; column < columns; column++) {
+						const lit = ((display.shown.pages[(row >> 3) * columns + column] >> (row & 7)) & 1) === 1;
+						const at = (row * columns + column) * 4;
+						for (let channel = 0; channel < 3; channel++) {
+							data[at + channel] = lit ? Math.round(PANEL_WHITE[channel] * display.shown.strength) : 0;
+						}
+						data[at + 3] = 255;
+					}
+				}
+				shown.texture.needsUpdate = true;
+			}
+			this.place(shown.mesh, display.body);
+			drawn.push(shown);
+		}
+		for (const gone of this.displays.filter(each => !drawn.includes(each))) {
+			this.scene.remove(gone.mesh);
+			gone.mesh.geometry.dispose();
+			gone.mesh.material.dispose();
+			gone.texture.dispose();
+		}
+		this.displays = drawn;
+	}
+
+	/** A display's panel on its face: a quad of two triangles with the panel's picture, nearer than the face. */
+	private drawnDisplay(key: string, display: IBaseHalfWorldSceneDisplay): IDrawnDisplay {
+		const three = this.three;
+		const [topLeft, topRight, bottomLeft] = display.corners;
+		const bottomRight = [0, 1, 2].map(axis => topRight[axis] + bottomLeft[axis] - topLeft[axis]);
+		const geometry = new three.BufferGeometry();
+		geometry.setAttribute('position', new three.BufferAttribute(new Float32Array([...topLeft, ...topRight, ...bottomLeft, ...bottomRight]), 3));
+		// The picture's first row is the panel's top.
+		geometry.setAttribute('uv', new three.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
+		geometry.setIndex(new three.BufferAttribute(new Uint16Array([0, 2, 1, 1, 2, 3]), 1));
+		const texture = new three.DataTexture(new Uint8Array(128 * display.shown.rows * 4), 128, display.shown.rows);
+		// Each pixel a square of its own while it is larger than a pixel of the view; smaller, blended with its neighbours, so that
+		// a line one pixel wide stays to be seen.
+		texture.magFilter = three.NearestFilter;
+		texture.minFilter = three.LinearMipmapLinearFilter;
+		texture.generateMipmaps = true;
+		const material = new three.ShaderMaterial({
+			vertexShader: DISPLAY_VERTEX_SHADER, fragmentShader: DISPLAY_FRAGMENT_SHADER, uniforms: { panel: { value: texture } },
+			side: three.DoubleSide, clipping: true, clippingPlanes: [this.plane], polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+		});
+		const mesh = new three.Mesh(geometry, material);
+		this.scene.add(mesh);
+		return { key, body: display.body, mesh, texture, shown: undefined };
 	}
 
 	setPressed(body: number | undefined): void {
@@ -816,6 +921,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		this.glows.length = 0;
 		this.glowGeometry?.dispose();
 		this.setTrails([]);
+		this.setDisplays([]);
 		this.edgeMaterial.dispose();
 		this.throughEdgeMaterial.dispose();
 		this.countMaterial.dispose();
@@ -977,6 +1083,10 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	 * lines around it when it is the one selected, and the count of its cut.
 	 */
 	private applyOffsets(): void {
+		// A display's panel moves with its body (D207).
+		for (const display of this.displays) {
+			this.place(display.mesh, display.body);
+		}
 		this.bodies.forEach((body, index) => {
 			if (body) {
 				this.place(body.mesh, index);

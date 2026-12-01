@@ -532,6 +532,18 @@ net held to its current by IPC-2221's curves for an outer layer, with the
 widths the defaults give, a net with a pour measured on the board's copper,
 and what to do. "Running a world" also says a MOSFET's `switching`,
 `junction`, and `watts`, and its heat, with the figures of a printer's bed.
+Since D207 "Running a board" also says: a part of registers on the I2C and
+the SPI bus, its registers as its data sheet's register map gives them
+(`holds`, `name`, `only`, `fields`), an address that a pin sets,
+`multiple`, `select`, `read`, `modes` with `wrong mode`, `hertz`, `ready`,
+and `resets`; a sensor chip as a part file of its register map with
+`senses`, its settings as numbers, expressions of its fields, or tables by
+them, how it reads, and the request's `sense`; and the SSD1306, its bus,
+`rows`, `pump`, the charge pump its panel needs, `displays` in the report,
+and the request's `pictures` of a panel. "Running a world" also says that
+the senses of the bodies set a sensor chip in its own directions, `axes`,
+and what a sense of a chip is refused, and `displays` on a face of an
+object, with a display's picture in `pictures`.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by

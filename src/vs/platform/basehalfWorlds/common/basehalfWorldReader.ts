@@ -8,7 +8,7 @@ import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
 import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, BASEHALF_WORLD_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair, IBaseHalfWorldPin, IBaseHalfWorldSpring, BaseHalfWorldGear } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldDisplay, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair, IBaseHalfWorldPin, IBaseHalfWorldSpring, BaseHalfWorldGear } from './basehalfWorldFormat.js';
 import { baseHalfWorldGearProblem } from './basehalfWorldGears.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 
@@ -71,7 +71,7 @@ type Fields = BaseHalfWorldFileFields;
 class WorldReader extends BaseHalfWorldFileReader {
 
 	/** What runs the world, where the file has drives, senses, controls, trails, lights, or heats (docs/specs/world-running.md). */
-	run: Pick<IBaseHalfWorld, 'drives' | 'senses' | 'controls' | 'trails' | 'lights' | 'heats' | 'expressions'> | undefined;
+	run: Pick<IBaseHalfWorld, 'drives' | 'senses' | 'controls' | 'trails' | 'lights' | 'heats' | 'displays' | 'expressions'> | undefined;
 
 	constructor(text: string, private readonly setFromOutside?: ReadonlyMap<string, number>, shared?: IBaseHalfWorldSharedFiles) {
 		super(text, 'A world file', setFromOutside, shared);
@@ -82,7 +82,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (!root) {
 			return { errors: this.errors };
 		}
-		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails', 'lights', 'heats', 'gravity', 'pairs', 'pins', 'springs']);
+		const top = this.fields(root, '', ['world', 'shared', 'parameters', 'objects', 'drives', 'senses', 'controls', 'trails', 'lights', 'heats', 'displays', 'gravity', 'pairs', 'pins', 'springs']);
 		if (!top) {
 			return { errors: this.errors };
 		}
@@ -1218,7 +1218,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 					: `"on" names the object this one hangs from by its joints${named.size > 0 ? `; the objects are ${[...named].map(each => `"${each}"`).join(', ')}` : ''}.`);
 			}
 		}
-		const list = (name: 'drives' | 'senses' | 'controls' | 'trails' | 'lights' | 'heats', example: string): readonly Node[] => {
+		const list = (name: 'drives' | 'senses' | 'controls' | 'trails' | 'lights' | 'heats' | 'displays', example: string): readonly Node[] => {
 			const node = top.get(name);
 			if (node && node.type !== 'array') {
 				this.fail(name, node, `"${name}" is a list, such as [${example}].`);
@@ -1290,7 +1290,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 		const sensed = new Set<string>();
 		list('senses', '{ "part": "pcb.XMIN", "closed": "x <= 0.2" }').forEach((node, index) => {
 			const path = `senses[${index}]`;
-			const fields = node.type === 'object' ? this.fields(node, path, ['part', 'output', 'closed', 'wiper', 'cycles', 'touch', 'accelerometer', 'gyroscope', 'distance', 'force', 'by', 'at', 'axis', 'toward', 'every', 'delay', 'noise', 'bias']) : this.fail(path, node, 'A sense is an object in braces: { "part": "pcb.XMIN", "closed": "x <= 0.2" }.');
+			const fields = node.type === 'object' ? this.fields(node, path, ['part', 'output', 'closed', 'wiper', 'cycles', 'touch', 'accelerometer', 'gyroscope', 'distance', 'force', 'by', 'at', 'axis', 'axes', 'toward', 'every', 'delay', 'noise', 'bias']) : this.fail(path, node, 'A sense is an object in braces: { "part": "pcb.XMIN", "closed": "x <= 0.2" }.');
 			if (!fields) {
 				return;
 			}
@@ -1345,9 +1345,9 @@ class WorldReader extends BaseHalfWorldFileReader {
 				}
 				return;
 			}
-			for (const name of ['by', 'at', 'axis', 'toward', 'output'] as const) {
+			for (const name of ['by', 'at', 'axis', 'axes', 'toward', 'output'] as const) {
 				if (fields.has(name)) {
-					this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" goes with a sense of bodies: ${name === 'output' ? '"accelerometer", "gyroscope", "distance", or "force"' : '"touch", "accelerometer", "gyroscope", "distance", or "force"'}.`);
+					this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" goes with a sense of bodies: ${name === 'output' ? '"accelerometer", "gyroscope", "distance", or "force"' : name === 'axes' ? '"accelerometer" or "gyroscope"' : '"touch", "accelerometer", "gyroscope", "distance", or "force"'}.`);
 					return;
 				}
 			}
@@ -1540,9 +1540,52 @@ class WorldReader extends BaseHalfWorldFileReader {
 			}
 		});
 
+		// The displays (docs/specs/world-running.md, "Displays", D207): a face of an object of the file that shows the pixels
+		// of a display of a board it holds.
+		const displays: IBaseHalfWorldDisplay[] = [];
+		const shows = new Set<string>();
+		list('displays', '{ "object": "case", "part": "pcb.U5", "face": "shell.+z" }').forEach((node, index) => {
+			const path = `displays[${index}]`;
+			const example = '{ "object": "case", "part": "pcb.U5", "face": "shell.+z", "size": [21.74, 10.86] }';
+			const fields = node.type === 'object' ? this.fields(node, path, ['object', 'part', 'face', 'size', 'up']) : this.fail(path, node, `A display is an object in braces: ${example}.`);
+			if (!fields) {
+				return;
+			}
+			const objectNode = this.required(fields, 'object', path, node);
+			let object: string | undefined;
+			if (objectNode && (objectNode.type !== 'string' || !named.has(objectNode.value))) {
+				this.fail(`${path}.object`, objectNode, '"object" names the object of the world on whose face the display is: the case of a screen.');
+			} else if (objectNode && shows.has(objectNode.value)) {
+				this.fail(`${path}.object`, objectNode, `"${objectNode.value}" shows a display before this one: an object shows one display at most.`);
+			} else if (objectNode) {
+				object = objectNode.value as string;
+				shows.add(object);
+			}
+			const part = partOf(fields.get('part'), path, node);
+			const faceNode = this.required(fields, 'face', path, node);
+			const face = faceNode?.type === 'string' && /^[A-Za-z][A-Za-z0-9_-]*(?:#[1-9][0-9]*)?(?:\.[^\s]+)?$/.test(faceNode.value) ? faceNode.value as string : undefined;
+			if (faceNode && face === undefined) {
+				this.fail(`${path}.face`, faceNode, '"face" names a flat face of the object by the name of its step and its face, as "shell.+z".');
+			}
+			const sizeNode = fields.get('size');
+			const size = sizeNode ? this.vec2(sizeNode, `${path}.size`) : undefined;
+			if (sizeNode && size && !(size[0] > 0 && size[1] > 0)) {
+				this.fail(`${path}.size`, sizeNode, '"size" is the width and the height of the panel\'s lit area in millimetres, each larger than 0, from its module\'s drawing: [21.74, 10.86].');
+				return;
+			}
+			const upNode = fields.get('up');
+			const up = upNode ? this.direction(upNode, `${path}.up`) : undefined;
+			if ((sizeNode && !size) || (upNode && !up)) {
+				return;
+			}
+			if (object !== undefined && part && face !== undefined) {
+				displays.push({ line: this.lineAt(node.offset), path, object, part, face, ...size ? { size } : {}, ...up ? { up } : {} });
+			}
+		});
+
 		// A run works its parameters out again where the world runs at all: where it has joints, or what runs it (D193).
 		const placed = objects.some(object => object.placement !== undefined);
-		if (drives.length === 0 && senses.length === 0 && controls.length === 0 && trails.length === 0 && lights.length === 0 && heats.length === 0 && !placed && this.ranges.size === 0) {
+		if (drives.length === 0 && senses.length === 0 && controls.length === 0 && trails.length === 0 && lights.length === 0 && heats.length === 0 && displays.length === 0 && !placed && this.ranges.size === 0) {
 			return;
 		}
 		// The parameters a run works out again when a joint changes: those of the file's own written as expressions, and
@@ -1562,6 +1605,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			...controls.length > 0 ? { controls } : {},
 			...trails.length > 0 ? { trails } : {},
 			...lights.length > 0 ? { lights } : {},
+			...displays.length > 0 ? { displays } : {},
 			...heats.length > 0 ? { heats } : {},
 			...expressions.size > 0 ? { expressions } : {}
 		};
@@ -1594,7 +1638,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 			return direction ? this.direction(node, `${path}.${name}`) : this.vec3(node, `${path}.${name}`);
 		};
 		if (is === 'touch') {
-			for (const name of ['at', 'axis', 'toward'] as const) {
+			for (const name of ['at', 'axis', 'axes', 'toward'] as const) {
 				if (fields.has(name)) {
 					return this.fail(`${path}.${name}`, fields.get(name)!, `"${name}" goes with a sensor's reading; a touch has "by" and "force".`);
 				}
@@ -1632,7 +1676,36 @@ class WorldReader extends BaseHalfWorldFileReader {
 		if (!at || !axis) {
 			return undefined;
 		}
-		return { is, object, at, axis };
+		// A sensor chip of three axes reads all three at once, in its own directions on the object (D207).
+		const axesNode = fields.get('axes');
+		let axes: readonly [BaseHalfWorldVec3, BaseHalfWorldVec3, BaseHalfWorldVec3] | undefined;
+		if (axesNode) {
+			const example = '[[0, 1, 0], [-1, 0, 0], [0, 0, 1]]';
+			if (is !== 'accelerometer' && is !== 'gyroscope') {
+				return this.fail(`${path}.axes`, axesNode, `"axes" are the directions of a sensor chip's three axes on its object, for an "accelerometer" or a "gyroscope": ${example}.`);
+			}
+			if (fields.has('axis')) {
+				return this.fail(`${path}.axis`, fields.get('axis')!, '"axis" is the one axis of an analog sensor\'s output, and "axes" the three of a sensor chip: give one of them.');
+			}
+			const three = axesNode.type === 'array' && (axesNode.children ?? []).length === 3 ? (axesNode.children ?? []).map((child, index) => this.direction(child, `${path}.axes[${index}]`)) : undefined;
+			if (!three) {
+				return this.fail(`${path}.axes`, axesNode, `"axes" are three directions of the object, the chip's x, y, and z: ${example}.`);
+			}
+			if (three.some(each => each === undefined)) {
+				return undefined;
+			}
+			const [x, y, z] = three as BaseHalfWorldVec3[];
+			const square = (a: BaseHalfWorldVec3, b: BaseHalfWorldVec3) => Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b)) < 1e-6;
+			if (!square(x, y) || !square(y, z) || !square(x, z)) {
+				return this.fail(`${path}.axes`, axesNode, `"axes" are three directions at right angles to each other, as a chip's axes are: ${example}.`);
+			}
+			// A chip's z is along x × y; three that are not are a mirror of a chip, whose readings no chip makes.
+			if ((x[1] * y[2] - x[2] * y[1]) * z[0] + (x[2] * y[0] - x[0] * y[2]) * z[1] + (x[0] * y[1] - x[1] * y[0]) * z[2] < 0) {
+				return this.fail(`${path}.axes`, axesNode, `"axes" are a chip's x, y, and z, and a chip's z is along x × y: turn "z" around, or give its "x" and "y" the other way about: ${example}.`);
+			}
+			axes = [x, y, z];
+		}
+		return { is, object, at, axis, ...axes ? { axes } : {}, ...fields.has('axis') || fields.has('toward') ? { axisGiven: true } : {} };
 	}
 
 	/**

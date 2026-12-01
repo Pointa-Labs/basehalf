@@ -6,6 +6,7 @@
 import type { IBaseHalfBoardCheck } from '../../../../platform/basehalfBoards/common/basehalfBoardCheck.js';
 import type { BaseHalfBoardChipKind, BaseHalfBoardLevel, BaseHalfBoardModel } from '../../../../platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopper } from '../../../../platform/basehalfBoards/common/basehalfBoardCopper.js';
+import type { IBaseHalfBoardRunDisplayData } from '../../../../platform/basehalfBoards/common/basehalfBoardDisplay.js';
 import type { BaseHalfBoardSide, IBaseHalfBoardFileError, IBaseHalfBoardPart } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import type { IBaseHalfBoardLayout } from '../../../../platform/basehalfBoards/common/basehalfBoardLayout.js';
 import type { IBaseHalfBoardRunnerFinding } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
@@ -371,6 +372,8 @@ export type BaseHalfBoardRunReply =
 		readonly nets?: Readonly<Record<string, IBaseHalfBoardRunNetData>>;
 		/** The parts whose current, speed, or angle changed since the frame before, by their names: all that have one in the first frame. */
 		readonly parts?: Readonly<Record<string, IBaseHalfBoardRunPartData>>;
+		/** The displays whose panel changed since the frame before, by their parts' names, each with the pages that changed (D207). */
+		readonly displays?: Readonly<Record<string, IBaseHalfBoardRunDisplayData>>;
 	}
 	| {
 		/** The run could not begin, or ended by itself: the engine failed. The worker holds nothing of it any more. */

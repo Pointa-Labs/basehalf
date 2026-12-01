@@ -3,6 +3,8 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import type { IBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMap.js';
+
 /**
  * The circuit of a board that is run (docs/specs/board-running.md, "The
  * circuit"): digital nets, with what drives them and what holds them weakly.
@@ -94,8 +96,27 @@ export type BaseHalfBoardModel =
 	| { readonly is: 'reset'; readonly seconds: number; readonly amps?: number }
 	/** Logic of the product's own: runs the netlist of gates a synthesizer wrote, by the ports its part names as pins. */
 	| { readonly is: 'logic'; readonly netlist: string; readonly top: string | undefined; readonly amps?: number }
-	/** A part on the I2C bus, as its address and a map of registers: a sensor, a memory, a display. `registers` gives what the file says each holds at the start. */
-	| { readonly is: 'i2c'; readonly address: number; readonly registers: ReadonlyMap<number, number>; readonly amps?: number }
+	/**
+	 * A part of registers on the I2C bus (docs/specs/board-running.md, "A
+	 * part of registers", D207): its address, seven bits or set by a pin;
+	 * `registers`, what each register holds at the start and after a reset;
+	 * and `map`, what its data sheet's register map says beside, the names,
+	 * the fields, the registers only read, and a sensor chip's quantities.
+	 */
+	| { readonly is: 'i2c'; readonly address: number | IBaseHalfBoardAddressPin; readonly registers: ReadonlyMap<number, number>; readonly map?: IBaseHalfBoardRegisterMap; readonly amps?: number }
+	/**
+	 * A part of registers on the SPI bus (D207): the pin that selects it while
+	 * it is low, the SPI modes it takes, and the bit of its first byte that is 1
+	 * for a read; and as on I2C, its registers and its map.
+	 */
+	| { readonly is: 'spi'; readonly select: string; readonly modes: readonly number[]; readonly read: number; readonly registers: ReadonlyMap<number, number>; readonly map?: IBaseHalfBoardRegisterMap; readonly amps?: number }
+	/**
+	 * An SSD1306, the controller of an OLED of 128 columns (docs/specs/
+	 * board-running.md, "A display", D207), on I2C at its address or on SPI by
+	 * `CS` and `DC`; the rows of its panel, 64 or 32; and whether its panel
+	 * takes its voltage from the chip's own charge pump.
+	 */
+	| { readonly is: 'ssd1306'; readonly bus: 'i2c' | 'spi'; readonly address?: number; readonly rows: 64 | 32; readonly pump: boolean; readonly amps?: number }
 	/**
 	 * The actuators and the parts a world senses (docs/specs/world-running.md,
 	 * "Actuators on a board"), each with the figures the file gives it; the
@@ -161,6 +182,13 @@ export type BaseHalfBoardModel =
 	 */
 	| { readonly is: 'thermistor'; readonly body?: string; readonly ohms?: number; readonly beta?: number; readonly table?: readonly (readonly [number, number])[] };
 
+/** The address of a part on the I2C bus that a pin of it sets (D207): the address while the pin's net is low, and while it is high. */
+export interface IBaseHalfBoardAddressPin {
+	readonly pin: string;
+	readonly low: number;
+	readonly high: number;
+}
+
 /** What an analog sensor senses (D195): an acceleration in g, a rotation in degrees a second, a distance in millimetres, a force in newtons. */
 export type BaseHalfBoardSensedQuantity = 'acceleration' | 'rotation' | 'distance' | 'force';
 
@@ -223,6 +251,10 @@ export const BASEHALF_BOARD_I2C_ADDRESS_MOST = 0x77;
 /** The pins a model needs its part to have, by the names the model knows them by. A supply needs those it names, and a chip its supply pins. */
 export const BASEHALF_BOARD_MODEL_PINS: Readonly<Record<Exclude<BaseHalfBoardModel['is'], 'supply' | 'chip' | 'logic'>, readonly string[]>> = {
 	i2c: ['SDA', 'SCL', 'VCC', 'GND'],
+	// And its select, which its model names (D207).
+	spi: ['MOSI', 'MISO', 'SCK', 'VCC', 'GND'],
+	// And those of its bus: `SDA` and `SCL`, or `MOSI`, `SCK`, `CS`, and `DC` (D207).
+	ssd1306: ['VCC', 'GND'],
 	clock: ['OUT', 'VCC', 'GND'],
 	reset: ['OUT', 'VCC', 'GND'],
 	regulator: ['VIN', 'GND', 'VOUT'],
@@ -278,8 +310,13 @@ export function baseHalfBoardBridgePins(model: Extract<BaseHalfBoardModel, { is:
 /** The pins a model takes where its part names them, and does without where it does not: a bridge's enable, a step driver's enable and its pins of microsteps. */
 export const BASEHALF_BOARD_MODEL_OPTIONAL_PINS: Readonly<Partial<Record<BaseHalfBoardModel['is'], readonly string[]>>> = {
 	bridge: ['EN'],
-	stepper: ['EN', 'MS1', 'MS2', 'MS3']
+	stepper: ['EN', 'MS1', 'MS2', 'MS3'],
+	// A display's reset (D207).
+	ssd1306: ['RES']
 };
+
+/** The pins of a display's bus (D207). */
+export const BASEHALF_BOARD_DISPLAY_BUS_PINS: Readonly<Record<'i2c' | 'spi', readonly string[]>> = { i2c: ['SDA', 'SCL'], spi: ['MOSI', 'SCK', 'CS', 'DC'] };
 
 /** The name in a set of pressed parts by which a contact of an encoder is closed: `ENC1.A`. */
 export function baseHalfBoardContact(part: string, contact: 'A' | 'B'): string {
@@ -372,7 +409,7 @@ export type BaseHalfBoardPinState = 'high' | 'low' | 'input' | 'pullup';
 /** What a net is at: high, low, held by nothing, or held both ways weakly. */
 export type BaseHalfBoardLevel = 'high' | 'low' | 'none' | 'unknown';
 
-export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down' | 'too hot' | 'no answer';
+export type BaseHalfBoardRunFindingKind = 'conflict' | 'floating' | 'no power' | 'unknown' | 'no resistor' | 'unsettled' | 'no pull-up' | 'not on the bus' | 'same address' | 'over rating' | 'dim' | 'low supply' | 'no pull-down' | 'too hot' | 'no answer' | 'wrong mode';
 
 /** What a solving of the circuit found wrong, without the time, which the run adds. */
 export interface IBaseHalfBoardCircuitFinding {

@@ -17,6 +17,7 @@ import {
 	BASEHALF_BOARD_PICTURE_VIA
 } from '../../../../platform/basehalfBoards/common/basehalfBoardPicture.js';
 import { BaseHalfBoardDrawItem, BaseHalfBoardInk } from '../common/basehalfBoardDrawing.js';
+import { paintBaseHalfBoardDisplay } from './basehalfBoardDisplayPainting.js';
 import { baseHalfBoardPointInView, IBaseHalfBoardLook, IBaseHalfBoardViewPoint, IBaseHalfBoardViewSize } from '../common/basehalfBoardLook.js';
 
 /** The colours of what BaseHalf draws on a board, as the theme has them. */
@@ -219,6 +220,9 @@ export class BaseHalfBoardCanvasPainter implements IBaseHalfBoardViewPainter {
 					this.fill(points, 0, css(LIGHT, item.strength));
 					break;
 				}
+				case 'display':
+					paintBaseHalfBoardDisplay(context, item.shown, [at(item.corners[0]), at(item.corners[1]), at(item.corners[2])], item.faint);
+					break;
 				case 'mark': {
 					const point = at(item.at);
 					for (const [radius, style] of [[MARK_RADIUS + MARK_RIM, this.dark], [MARK_RADIUS, this.ink('warning')]] as const) {

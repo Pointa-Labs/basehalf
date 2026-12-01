@@ -14,6 +14,8 @@ import type { IBaseHalfWorldPhysicsMesh } from '../../../../platform/basehalfWor
 import type { IBaseHalfWorldPhysicsEngine } from '../../../../platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BASEHALF_WORLD_RUN_FRAME_MS, BASEHALF_WORLD_RUN_TRAIL_FRAME_MOST, type IBaseHalfWorldRunFindingData, type IBaseHalfWorldRunNumber, type IBaseHalfWorldRunSerialData, type IBaseHalfWorldRunStreamData, type IBaseHalfWorldRunTrailData } from '../../worlds/common/basehalfWorldRunData.js';
 import { BASEHALF_BOARD_RUN_FRAME_MS, BASEHALF_BOARD_RUN_PIECE, BASEHALF_BOARD_RUN_REST_MS, BASEHALF_BOARD_RUN_SERIAL_MOST, BASEHALF_BOARD_RUN_TIME_MS, BaseHalfRunButtons, BaseHalfRunLight, baseHalfRunMessageOf, type IBaseHalfRunClock, type IBaseHalfRunSlicing, sliceBaseHalfRun } from './basehalfBoardRuns.js';
+import { BaseHalfBoardDisplayTeller } from './basehalfBoardDisplays.js';
+import type { IBaseHalfBoardRunDisplayData } from '../../../../platform/basehalfBoards/common/basehalfBoardDisplay.js';
 import type { BaseHalfBoardWorldRunReply, IBaseHalfBoardWorldRunRequest } from './basehalfBoardWorkerProtocol.js';
 
 /**
@@ -38,6 +40,8 @@ interface IWorldRunBoard {
 	readonly object: string;
 	readonly runner: IBaseHalfBoardRunner;
 	readonly lights: Map<string, BaseHalfRunLight>;
+	/** What the window was told of each display of the board, by its part (D207). */
+	readonly displays: Map<string, BaseHalfBoardDisplayTeller>;
 	/** How many findings of the board the window was told. */
 	findings: number;
 }
@@ -102,12 +106,16 @@ function numbersOf(world: IBaseHalfWorld, runner: IBaseHalfWorldRunner, driven: 
 				entry.heated = now?.heated ?? 0;
 				return { of: `${entry.board.object}.${entry.body}`, kind: 'celsius', value: figures(now?.celsius ?? BASEHALF_BOARD_AMBIENT, 1), on };
 			}),
-			...senses.map((sense): IBaseHalfWorldRunNumber => {
+			...senses.flatMap((sense): IBaseHalfWorldRunNumber[] => {
 				// A sensor of several outputs is said by the output each sense sets (D195).
 				const output = sense.is === 'closed' || sense.is === 'wiper' || sense.is === 'cycles' ? undefined : (sense as IBaseHalfWorldBodySense).output;
 				const of = `${sense.part.object}.${sense.part.part}${output !== undefined ? `.${output}` : ''}`;
+				// A sensor chip of three axes by each of its axes, in its own directions (D207).
+				if (!held.has(of) && held.has(`${of}.x`)) {
+					return ['x', 'y', 'z'].map(axis => ({ of: `${of}.${axis}`, kind: sense.is, value: figures(Number(held.get(`${of}.${axis}`) ?? 0), 3) }));
+				}
 				const now = held.get(of);
-				return { of, kind: sense.is, value: sense.is === 'closed' || sense.is === 'touch' ? Number(now === true) : figures(Number(now ?? 0), 3) };
+				return [{ of, kind: sense.is, value: sense.is === 'closed' || sense.is === 'touch' ? Number(now === true) : figures(Number(now ?? 0), 3) }];
 			}),
 			...free.map((name): IBaseHalfWorldRunNumber => ({ of: name, kind: 'joint', value: figures(values?.get(name) ?? 0, 3) })),
 			...motors.map(({ board, part }): IBaseHalfWorldRunNumber => ({ of: `${board.object}.${part}`, kind: 'rpm', value: figures((board.runner.actuator(part)?.speed ?? 0) * 60, 1) }))
@@ -220,7 +228,7 @@ export class BaseHalfWorldRuns {
 		const values = runner.values();
 		const run: IWorldRun = {
 			id: request.id, runner, origin: now, piece: BASEHALF_BOARD_RUN_PIECE, timer: undefined,
-			boards: runner.boards.map(board => ({ object: board.object, runner: board.runner, lights: new Map(board.runner.lights.map(light => [light, new BaseHalfRunLight()])), findings: board.runner.findings.length })),
+			boards: runner.boards.map(board => ({ object: board.object, runner: board.runner, lights: new Map(board.runner.lights.map(light => [light, new BaseHalfRunLight()])), displays: new Map(board.runner.displays.map(display => [display, new BaseHalfBoardDisplayTeller()])), findings: board.runner.findings.length })),
 			buttons: new BaseHalfRunButtons(this.host),
 			lookedAt: now, lookedTime: 0, lightsAt: now, lightsTime: 0, toldAt: now,
 			driven: runner.joints.filter(name => driven.has(name)),
@@ -466,13 +474,24 @@ export class BaseHalfWorldRuns {
 				}
 			});
 		}
+		// The pages of each display's panel that changed since the window was told them (D207).
+		let displays: Record<string, Record<string, IBaseHalfBoardRunDisplayData>> | undefined;
+		for (const board of run.boards) {
+			for (const [part, teller] of board.displays) {
+				const shown = board.runner.display(part);
+				const told = shown ? teller.tell(shown) : undefined;
+				if (told) {
+					((displays ??= {})[board.object] ??= {})[part] = told;
+				}
+			}
+		}
 		// Where each moving object is, where one moved since the window was last told (D193).
 		const poses = Float32Array.from(runner.poses());
 		const moved = poses.some((each, index) => each !== run.poses[index]);
 		if (moved) {
 			run.poses = poses;
 		}
-		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && streams.length === 0 && !moved && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && streams.length === 0 && !moved && !displays && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
 			return;
 		}
 		run.toldAt = now;
@@ -481,7 +500,8 @@ export class BaseHalfWorldRuns {
 			time: Math.round(runner.time * 1000) / 1000,
 			behind: Math.round(Math.max(0, (now - run.origin) / 1000 - runner.time) * 1000) / 1000,
 			joints, lights, serial, findings, numbers, trails, streams,
-			...moved ? { poses } : {}
+			...moved ? { poses } : {},
+			...displays ? { displays } : {}
 		});
 	}
 }

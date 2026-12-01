@@ -22,6 +22,7 @@ import { createDecorator, IInstantiationService } from '../../../../platform/ins
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { addBaseHalfBoardSerial, IBaseHalfBoardSerialLine } from '../../worlds/common/basehalfRunText.js';
 import { BaseHalfWorldFileReads, baseHalfWorldReadVersion, IBaseHalfWorldUsedFileRead } from '../../worlds/common/basehalfWorldUsedFiles.js';
+import { baseHalfBoardApplyDisplay, IBaseHalfBoardShownDisplay } from '../common/basehalfBoardDisplays.js';
 import { baseHalfBoardRunnable, baseHalfBoardRunProblems, baseHalfBoardRunUnknownLines } from '../common/basehalfBoardRunState.js';
 import { baseHalfBoardProblems, IBaseHalfBoardProblem, IBaseHalfBoardSelection, keepBaseHalfBoardSelection } from '../common/basehalfBoardViewState.js';
 import { BaseHalfBoardRunFrame, BaseHalfBoardRunStarted, IBaseHalfBoardBuiltData, IBaseHalfBoardRunNetData, IBaseHalfBoardRunPartData, IBaseHalfBoardRunUnknownData } from '../common/basehalfBoardWorkerProtocol.js';
@@ -131,6 +132,8 @@ export class BaseHalfBoardSession extends Disposable {
 	/** The part of the microcontroller that runs: nothing for a board that runs logic alone. */
 	private runChip: string | undefined;
 	readonly lights = new Map<string, number>();
+	/** What each display of the board shows while it runs, by its part (D207). */
+	readonly displays = new Map<string, IBaseHalfBoardShownDisplay>();
 	/** The button the pointer holds down. */
 	pressed: string | undefined;
 	private runFindings: IBaseHalfBoardRunnerFinding[] = [];
@@ -505,6 +508,7 @@ export class BaseHalfBoardSession extends Disposable {
 		this.runNotes = [];
 		this.runUnknown = [];
 		this.lights.clear();
+		this.displays.clear();
 		this.nets.clear();
 		this.parts.clear();
 	}
@@ -661,6 +665,10 @@ export class BaseHalfBoardSession extends Disposable {
 		}
 		for (const [part, state] of Object.entries(frame.parts ?? {})) {
 			this.parts.set(part, state);
+		}
+		// The pages of each display's panel that changed (D207).
+		for (const [part, told] of Object.entries(frame.displays ?? {})) {
+			this.displays.set(part, baseHalfBoardApplyDisplay(this.displays.get(part), told));
 		}
 		const serial = frame.serial.length > 0;
 		if (serial) {

@@ -271,7 +271,7 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 				TX: { rises: 0, note: 'U1.PD1 sent 5 bytes of the serial port, which are in "serial": a run gives what the chip\'s serial and bus hardware sends as bytes, and does not move its line bit by bit.' }
 			},
 			spi: {
-				mosi: 'U1.PB3', miso: 'U1.PB4', sck: 'U1.PB5', hertz: 1000000, count: 3,
+				mosi: 'U1.PB3', miso: 'U1.PB4', sck: 'U1.PB5', hertz: 1000000, mode: 0, count: 3,
 				bytes: [{ at: 0.000002, out: 0x9f, in: 255 }, { at: 0.00001, out: 0xa5, in: 255 }, { at: 0.000019, out: 255, in: 255 }]
 			},
 			analog: { 'U1.PC0': { volts: 1.65, against: 5, times: 1, reads: 337 } },

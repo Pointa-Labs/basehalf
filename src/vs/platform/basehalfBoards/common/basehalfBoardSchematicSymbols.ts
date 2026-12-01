@@ -79,6 +79,7 @@ interface IDrawn {
 	light?: IBaseHalfBoardSchematicSymbol['light'];
 	motor?: IBaseHalfBoardSchematicSymbol['motor'];
 	contact?: IBaseHalfBoardSchematicSymbol['contact'];
+	panel?: IBaseHalfBoardSchematicSymbol['panel'];
 }
 
 function finish(part: IBaseHalfBoardSchematicPart, drawn: IDrawn): IBaseHalfBoardSchematicSymbol {
@@ -97,7 +98,8 @@ function finish(part: IBaseHalfBoardSchematicPart, drawn: IDrawn): IBaseHalfBoar
 	}
 	return {
 		part: part.name, is: part.is, body: drawn.body, place: baseHalfBoardSchematicBoxOf(boxes)!, shapes: drawn.shapes, pins,
-		...(drawn.light ? { light: drawn.light } : {}), ...(drawn.motor ? { motor: drawn.motor } : {}), ...(drawn.contact ? { contact: drawn.contact } : {})
+		...(drawn.light ? { light: drawn.light } : {}), ...(drawn.motor ? { motor: drawn.motor } : {}), ...(drawn.contact ? { contact: drawn.contact } : {}),
+		...(drawn.panel ? { panel: drawn.panel } : {})
 	};
 }
 
@@ -521,6 +523,18 @@ export function baseHalfBoardSchematicResonator(part: IBaseHalfBoardSchematicPar
 /** The width and the height a sensor's mark takes in its box, in steps. */
 export const SENSOR_MARK = 1.8;
 
+/** The width a display's panel takes in its box, in steps: its height is the panel's shape's (D207). */
+export const DISPLAY_PANEL = 6;
+
+/** The columns of a display's panel, whose shape its room in the box keeps. */
+export const BASEHALF_SCHEMATIC_DISPLAY_COLUMNS = 128;
+
+/** The rows of a display's panel, for a part that is one (D207). */
+export function baseHalfBoardSchematicDisplayRows(part: IBaseHalfBoardSchematicPart): number | undefined {
+	const model = part.part.model;
+	return model?.is === 'ssd1306' ? model.rows : undefined;
+}
+
 /** What a sensor's model says it senses, where it says one the schematic draws. */
 function senseOf(part: IBaseHalfBoardSchematicPart): BaseHalfBoardSensedQuantity | undefined {
 	const model = part.part.model;
@@ -608,6 +622,18 @@ export function baseHalfBoardSchematicBox(part: IBaseHalfBoardSchematicPart, wid
 	}
 	const lines = [part.name, ...baseHalfBoardSchematicValueLines(part.part.value)];
 	let motor: IDrawn['motor'];
+	let panel: IDrawn['panel'];
+	const panelRows = baseHalfBoardSchematicDisplayRows(part);
+	if (panelRows !== undefined) {
+		// A display's room for its panel, under its title and between the names of its pins at its sides, its middle in what is left (D207).
+		const names = (side: BaseHalfBoardSchematicDirection) => Math.max(0, ...pins.filter(each => each.side === side).map(each => baseHalfBoardSchematicTextWidth(each.pin.name, 'normal') + 0.4));
+		const titleBottom = title.top + normal.height + (title.rows - 1) * BASEHALF_SCHEMATIC_LINE + normal.descent + 0.2;
+		const bottomNames = pins.some(each => each.side === 'down') ? 0.3 + normal.height + 0.2 : 0.2;
+		const panelWidth = Math.min(DISPLAY_PANEL, width - 0.6 - names('left') - names('right'), (height - bottomNames - titleBottom) * BASEHALF_SCHEMATIC_DISPLAY_COLUMNS / panelRows);
+		const panelHeight = panelWidth * panelRows / BASEHALF_SCHEMATIC_DISPLAY_COLUMNS;
+		const middle: BaseHalfBoardVec2 = [(0.3 + names('left') + width - 0.3 - names('right')) / 2, (titleBottom + height - bottomNames) / 2];
+		panel = panelWidth > 0 ? [middle[0] - panelWidth / 2, middle[1] - panelHeight / 2, middle[0] + panelWidth / 2, middle[1] + panelHeight / 2] : undefined;
+	}
 	if (part.is === 'sensor') {
 		// The mark of what it senses, under its title and beside the names of the pins on its left (D195).
 		const leftNames = Math.max(0, ...pins.filter(each => each.side === 'left').map(each => baseHalfBoardSchematicTextWidth(each.pin.name, 'normal') + 0.4));
@@ -630,7 +656,7 @@ export function baseHalfBoardSchematicBox(part: IBaseHalfBoardSchematicPart, wid
 		// Inside the box, in the rows kept for them at its top, under the names of the pins on top.
 		lines.slice(0, title.rows).forEach((value, index) => shapes.push(text(value, width / 2, title.top + normal.height + index * BASEHALF_SCHEMATIC_LINE, 'center', index === 0 ? 'name' : 'value')));
 	}
-	return finish(part, { shapes, pins: drawn, body: [0, 0, width, height], motor });
+	return finish(part, { shapes, pins: drawn, body: [0, 0, width, height], motor, panel });
 }
 
 //#endregion

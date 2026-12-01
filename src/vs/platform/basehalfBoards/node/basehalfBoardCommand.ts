@@ -25,7 +25,9 @@ import { readBaseHalfBoard } from '../common/basehalfBoardReader.js';
 import { baseHalfBoardReport } from '../common/basehalfBoardReport.js';
 import { BASEHALF_SCHEMATIC_PICTURE_MOST, baseHalfBoardSchematicPictureSize, drawBaseHalfBoardSchematicPicture, writeBaseHalfBoardSchematicSvg } from '../common/basehalfBoardSchematicPicture.js';
 import { layOutBaseHalfBoardSchematic } from '../common/basehalfBoardSchematicLayout.js';
-import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, baseHalfBoardRunLeastEvery, IBaseHalfBoardPress, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
+import { BASEHALF_BOARD_RUN_EDGES_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardClockEdges, baseHalfBoardRunLeastEvery, IBaseHalfBoardPress, IBaseHalfBoardRunReport, runBaseHalfBoard } from '../common/basehalfBoardRun.js';
+import { drawBaseHalfBoardDisplayPicture } from '../common/basehalfBoardDisplay.js';
+import { IBaseHalfBoardDisplayPicture, readBaseHalfBoardRunPictures, readBaseHalfBoardRunSense } from '../common/basehalfBoardRunSense.js';
 import { BaseHalfBoardSerialEntry, readBaseHalfBoardSerialEntry } from '../common/basehalfBoardSerialHost.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from './basehalfBoardEngineLoader.js';
 import { baseHalfBoardSecondStream, readBaseHalfBoardSerialSends } from './basehalfBoardSerialFiles.js';
@@ -55,7 +57,7 @@ type Request =
 	| { readonly kind: 'schematic'; readonly file: string; readonly out: string; readonly size: Size | undefined; readonly region: readonly [number, number, number, number] | undefined }
 	| { readonly kind: 'footprint'; readonly footprint: string | object; readonly out: string | undefined; readonly size: Size }
 	| { readonly kind: 'footprints' }
-	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined; readonly every: number | undefined };
+	| { readonly kind: 'run'; readonly file: string; readonly for: number; readonly firmware: string | undefined; readonly presses: readonly IBaseHalfBoardPress[]; readonly watch: readonly string[]; readonly serial: readonly BaseHalfBoardSerialEntry[]; readonly analog: ReadonlyMap<string, number>; readonly set: ReadonlyMap<string, number> | undefined; readonly ambient: number | undefined; readonly every: number | undefined; readonly sense: unknown; readonly pictures: unknown };
 
 class RequestError extends Error { }
 
@@ -78,7 +80,7 @@ const FIELDS: Readonly<Record<typeof KINDS[number], readonly string[]>> = {
 	export: ['export', 'out'],
 	footprint: ['footprint', 'out', 'size'],
 	footprints: ['footprints'],
-	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog', 'set', 'ambient', 'every']
+	run: ['run', 'for', 'firmware', 'press', 'watch', 'serial', 'analog', 'set', 'ambient', 'every', 'sense', 'pictures']
 };
 
 function pictureName(out: unknown): string {
@@ -203,7 +205,8 @@ function parseRequest(argument: string): Request {
 		if (every !== undefined && time / every + 1 > BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST + 1e-9) {
 			throw new RequestError(`"every" of ${every} s asks ${Math.floor(time / every + 1e-9) + 1} samples of a run of ${time} s, and a report holds ${BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST} at most: an "every" of ${baseHalfBoardRunLeastEvery(time)} s or more, or a shorter run, keeps within them.`);
 		}
-		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined };
+		// What sensor chips sense over the run, and pictures of displays, are held against the board when it is read (D207).
+		return { kind, file, for: time, firmware, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for })), watch: watch as string[], serial, analog: new Map(Object.entries(analog as Record<string, number>)), set, ambient, every: every as number | undefined, sense: fields['sense'], pictures: fields['pictures'] };
 	}
 	const out = fields['out'];
 	if (kind === 'schematic') {
@@ -481,6 +484,15 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 				return { exitCode: 1, output: { ok: false, error: `"${name}" is watched, and the module "${netlist.name}" names no signal "${name.slice(dot + 1)}". It names ${[...netlist.signals.keys()].map(signal => `"${signal}"`).join(', ')}; a signal the synthesizer took away is not among them.` } };
 			}
 		}
+		// What the request gives sensor chips to sense, and the pictures of displays it asks (D207).
+		const sense = request.sense === undefined ? undefined : readBaseHalfBoardRunSense(request.sense, reading.board.parts);
+		if (sense?.problem !== undefined) {
+			return { exitCode: 1, output: { ok: false, error: sense.problem } };
+		}
+		const pictures = request.pictures === undefined ? undefined : readBaseHalfBoardRunPictures(request.pictures, reading.board.parts, request.for);
+		if (pictures?.problem !== undefined) {
+			return { exitCode: 1, output: { ok: false, error: pictures.problem } };
+		}
 		const edges = baseHalfBoardClockEdges(circuit, request.for);
 		if (edges > BASEHALF_BOARD_RUN_EDGES_MOST) {
 			return { exitCode: 1, output: { ok: false, error: `The clocks of the board make ${edges} edges in ${request.for} s, and a run takes ${BASEHALF_BOARD_RUN_EDGES_MOST} at most: run it for ${Number((request.for * BASEHALF_BOARD_RUN_EDGES_MOST / edges).toPrecision(2))} s or less.` } };
@@ -515,12 +527,22 @@ export async function runBaseHalfBoardCommand(argument: string, cwd: string): Pr
 				return undefined;
 			}
 		});
+		let ran: IBaseHalfBoardRunReport;
+		const taken: Uint8Array[] = [];
 		try {
-			const ran = runBaseHalfBoard(circuit, firmware, engine.chip, { for: request.for, presses: request.presses, serial, analog: request.analog }, { netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, copper });
-			return { exitCode: ran.ok ? 0 : 1, output: ran };
+			ran = runBaseHalfBoard(circuit, firmware, engine.chip, {
+				for: request.for, presses: request.presses, serial, analog: request.analog,
+				...pictures?.pictures ? { pictures: pictures.pictures, picture: (index, shown) => taken[index] = encodeBaseHalfWorldPng(drawBaseHalfBoardDisplayPicture(shown), raw => deflateSync(raw)) } : {}
+			}, { netlists, watch: request.watch, ambient: request.ambient, every: request.every, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, copper, ...sense?.sense ? { sense: sense.sense } : {} });
 		} catch (error) {
 			return { exitCode: 1, output: { ok: false, error: (error as Error).message } };
 		}
+		// Each picture of a display is written where the request says, its folder made where it is not there (D207).
+		const written = await writeBaseHalfBoardDisplayPictures(pictures?.pictures ?? [], taken, path);
+		if (written.error !== undefined) {
+			return { exitCode: 1, output: { ...ran, ok: false, error: written.error } };
+		}
+		return { exitCode: ran.ok ? 0 : 1, output: baseHalfBoardWithWrittenPictures(ran, pictures?.pictures ?? [], written.done) };
 	}
 	let build;
 	try {
@@ -621,4 +643,42 @@ async function writeSchematic(board: Parameters<typeof layOutBaseHalfBoardSchema
 		return { exitCode: 1, output: { ok: false, written: null, error: `${request.out} cannot be written: ${(error as Error).message}.`, ...output } };
 	}
 	return { exitCode: 0, output: { ok: true, written: request.out, ...output } };
+}
+
+/**
+ * Writes the pictures of displays a run took, each where its request says,
+ * its folder made where it is not there (D207). Answers the places of those
+ * written, by their places in the request, or the words of the first that
+ * could not be.
+ */
+export async function writeBaseHalfBoardDisplayPictures(pictures: readonly IBaseHalfBoardDisplayPicture[], taken: readonly (Uint8Array | undefined)[], path: (name: string) => string): Promise<{ readonly done: readonly boolean[]; readonly error?: string }> {
+	const done: boolean[] = [];
+	for (let index = 0; index < pictures.length; index++) {
+		const bytes = taken[index];
+		if (!bytes) {
+			done.push(false);
+			continue;
+		}
+		try {
+			await fs.mkdir(dirname(path(pictures[index].out)), { recursive: true });
+			await fs.writeFile(path(pictures[index].out), bytes);
+			done.push(true);
+		} catch (error) {
+			return { done, error: `${pictures[index].out} cannot be written: ${(error as Error).message}.` };
+		}
+	}
+	return { done };
+}
+
+/** A report whose displays' pictures say where each was written, in the order of the request. */
+export function baseHalfBoardWithWrittenPictures(report: IBaseHalfBoardRunReport, pictures: readonly IBaseHalfBoardDisplayPicture[], done: readonly boolean[]): IBaseHalfBoardRunReport {
+	if (!report.displays || pictures.length === 0) {
+		return report;
+	}
+	const displays = Object.fromEntries(Object.entries(report.displays).map(([part, display]) => {
+		// The run takes a display's pictures in the order of their moments, and of the request where they are at one moment.
+		const mine = pictures.map((picture, index) => ({ picture, index })).filter(each => each.picture.part === part).sort((a, b) => a.picture.at - b.picture.at || a.index - b.index);
+		return [part, display.pictures ? { ...display, pictures: display.pictures.map((one, at) => mine[at] && done[mine[at].index] ? { ...one, written: mine[at].picture.out } : one) } : display];
+	}));
+	return { ...report, displays };
 }

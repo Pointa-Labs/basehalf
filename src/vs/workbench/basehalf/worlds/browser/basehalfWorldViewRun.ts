@@ -18,7 +18,7 @@ import { readBaseHalfBoardFirmware } from '../../../../platform/basehalfBoards/c
 import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import { BaseHalfBoardNetlistFile } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import { BASEHALF_BOARD_SERIAL_FILE_MOST, baseHalfBoardSerialLines, baseHalfBoardWideCharacter } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
-import { IBaseHalfWorld, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
+import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldDisplay, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { baseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { BaseHalfWorldColor } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { BASEHALF_WORLD_TRAIL_KEPT_MOST, baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from '../../../../platform/basehalfWorlds/common/basehalfWorldTrails.js';
@@ -57,7 +57,10 @@ import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix, baseHalfWorldMatrixAfter
 import { baseHalfWorldPointInView, IBaseHalfWorldLook, IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
 import type { BaseHalfWorldView } from './basehalfWorldView.js';
 import { IBaseHalfWorldViewGrab } from './basehalfWorldViewGestures.js';
-import { IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight } from './basehalfWorldViewScene.js';
+import { IBaseHalfWorldSceneDisplay, IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight } from './basehalfWorldViewScene.js';
+import { baseHalfBoardApplyDisplay, baseHalfBoardShownPixels, BASEHALF_BOARD_DISPLAY_PAGE, IBaseHalfBoardShownDisplay } from '../../boards/common/basehalfBoardDisplays.js';
+import { baseHalfWorldDisplayPlace } from '../common/basehalfWorldDisplayPlace.js';
+import { baseHalfWorldFaceNameMatches } from '../../../../platform/basehalfWorlds/common/basehalfWorldFaceNames.js';
 
 /** How long the view waits for more changes of a firmware or a netlist before the run starts again with it. */
 const RUN_FILE_CHANGE_DELAY_MS = 100;
@@ -177,6 +180,11 @@ export class BaseHalfWorldViewRun extends Disposable {
 	private seen: { readonly at: number; readonly of: readonly IBaseHalfWorldSceneLight[]; readonly look: IBaseHalfWorldLook; readonly looking: string; readonly seen: boolean[] } | undefined;
 	/** Where the lights are on their boards' bodies, worked out once for each build. */
 	private lightPlaces = new Map<string, { readonly body: number; readonly faces: readonly number[]; readonly middle: [number, number, number]; readonly reach: number } | undefined>();
+	/** The faces of objects that show a display of a board, as the file has them, and what each display shows while the world runs, by its part as `pcb.U5` (D207). */
+	private screens: readonly IBaseHalfWorldDisplay[] = [];
+	private readonly shownDisplays = new Map<string, IBaseHalfBoardShownDisplay>();
+	/** Where each panel lies, by its object, its face, and its rows, worked out once for a build. */
+	private readonly displayPlaces = new Map<string, { readonly body: number; readonly corners: readonly [BaseHalfWorldVec3, BaseHalfWorldVec3, BaseHalfWorldVec3] } | undefined>();
 
 	private readonly panel: HTMLElement;
 	private readonly rows: HTMLElement;
@@ -318,6 +326,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 			this.trailOn.set(name, trail.on);
 		}
 		this.lightPlaces.clear();
+		this.screens = world.displays ?? [];
+		this.displayPlaces.clear();
 		this.showTrails();
 		this.view.controls.setRunnable(!!this.runnable);
 		// What a run before this build left in the strip goes: a run that is wanted starts again below.
@@ -338,6 +348,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.read = undefined;
 		this.runnable = undefined;
 		this.lightPlaces.clear();
+		this.screens = [];
+		this.displayPlaces.clear();
 		this.starts++;
 		this.dropRun();
 		this.forgetLeft();
@@ -555,6 +567,11 @@ export class BaseHalfWorldViewRun extends Disposable {
 			this.lights.clear();
 			this.showLights();
 		}
+		// A panel goes dark with its run: its face shows its own colour again (D207).
+		if (this.shownDisplays.size > 0) {
+			this.shownDisplays.clear();
+			this.showDisplays();
+		}
 		this.numbers = [];
 		this.showNumbers();
 		this.bodies = [];
@@ -643,6 +660,16 @@ export class BaseHalfWorldViewRun extends Disposable {
 		}
 		if (lit) {
 			this.showLights();
+		}
+		// The pages of each display's panel that changed (D207).
+		if (frame.displays) {
+			for (const [board, displays] of Object.entries(frame.displays)) {
+				for (const [part, told] of Object.entries(displays)) {
+					const key = `${board}.${part}`;
+					this.shownDisplays.set(key, baseHalfBoardApplyDisplay(this.shownDisplays.get(key), told));
+				}
+			}
+			this.showDisplays();
 		}
 		for (const sent of frame.serial) {
 			const board = this.boards.find(each => each.object === sent.board);
@@ -892,6 +919,45 @@ export class BaseHalfWorldViewRun extends Disposable {
 			this.lightPlaces.set(key, box ? { body, faces, middle: [...box.middle], reach: box.reach } : undefined);
 		}
 		return this.lightPlaces.get(key);
+	}
+
+	/** Where a panel lies on the face of an object that shows it, worked out once for a build (D207). */
+	private displayPlace(screen: IBaseHalfWorldDisplay, rows: number): { readonly body: number; readonly corners: readonly [BaseHalfWorldVec3, BaseHalfWorldVec3, BaseHalfWorldVec3] } | undefined {
+		const key = `${screen.object}\n${screen.face}\n${rows}`;
+		if (!this.displayPlaces.has(key)) {
+			const body = this.view.objects.findIndex(candidate => candidate.name === screen.object);
+			const shown = this.view.objects[body];
+			const mesh = this.view.meshes[body];
+			// A face's name as the view has it, `shell#2.+z`, read back into its step, its copy, and what it is in the step.
+			const faces = shown ? shown.faces.flatMap((text, index) => {
+				const parts = /^([A-Za-z][A-Za-z0-9_-]*)(?:#([1-9][0-9]*))?(?:\.(.+))?$/.exec(text);
+				return parts && baseHalfWorldFaceNameMatches(screen.face, { step: parts[1], copy: parts[2] ? Number(parts[2]) : 1, face: parts[3] ?? '' }) ? [index] : [];
+			}) : [];
+			const corners = mesh && faces.length > 0 ? baseHalfWorldDisplayPlace(mesh, faces, { columns: BASEHALF_BOARD_DISPLAY_PAGE, rows }, screen) : undefined;
+			this.displayPlaces.set(key, corners ? { body, corners } : undefined);
+		}
+		return this.displayPlaces.get(key);
+	}
+
+	/** Each display's panel drawn on the faces that show it, and what a check of the window reads of them (D207). */
+	private showDisplays(): void {
+		const drawn: IBaseHalfWorldSceneDisplay[] = [];
+		const told: string[] = [];
+		for (const screen of this.screens) {
+			const shown = this.shownDisplays.get(`${screen.part.object}.${screen.part.part}`);
+			const place = shown ? this.displayPlace(screen, shown.rows) : undefined;
+			if (shown && place) {
+				drawn.push({ body: place.body, corners: place.corners, shown });
+				told.push(`${screen.object}:${screen.part.object}.${screen.part.part}:${baseHalfBoardShownPixels(shown)}`);
+			}
+		}
+		this.view.scene?.setDisplays(drawn);
+		if (told.length > 0) {
+			this.view.root.setAttribute('data-world-displays', told.join(' '));
+		} else {
+			this.view.root.removeAttribute('data-world-displays');
+		}
+		this.view.requestDraw();
 	}
 
 	/** The lights that are lit, drawn on their bodies, and what a check of the window reads of them. */

@@ -122,8 +122,10 @@ Meant, each with its own part of this specification first:
   ([chains](#chains), D197), and a loop of links closes by a pin
   ([pins](#pins), D197).
 - A gripper that holds a part by suction or a magnet.
-- Sensor chips on a bus (an I2C accelerometer, a time-of-flight distance
-  sensor): a sense is read now through an analog part.
+- A sensor chip with a program of its own (a time-of-flight distance sensor
+  that is told to range) and pressure: sensor chips on a bus read the
+  world by their register maps since D207 (board-running.md, "A sensor
+  chip").
 - Many variants of one world run side by side: the model is built once and
   stepped, so that it can be.
 
@@ -909,7 +911,12 @@ encoder's cycles (`cycles`), a sense may be:
   that names it with `"output": "XOUT"`. Before D195 a sensor was written as
   a `potentiometer` whose wiper a `range` set, a straight line drawn as a
   potentiometer; that stand-in is gone, and a real potentiometer stays one.
-  A sensor chip on a bus is for a later round.
+- **A sensor chip on a bus** (D207). The same senses set a sensor chip of a
+  board (board-running.md, "A sensor chip"): an `accelerometer` its
+  acceleration and a `gyroscope` its rotation, all three axes at once, in
+  the chip's directions on the object (`axes`), a `distance` and a `force`
+  theirs. The sense gives the quantity at each step; the chip's rate,
+  filter, noise, and delay are its part's own (world-running.md, "Senses").
 - **The figures of a sensor**, each of the sense, or else of its part:
   `every`, the time between two readings, a millisecond unless given;
   `delay`, how long a reading takes to reach the output, 0 unless given;

@@ -286,7 +286,7 @@ suite('BaseHalf boards: the buses of a board that is run, its serial input, and 
 		// MISO on a resistor to the supply reads all ones.
 		const pulled = run(board({ R6: [{ is: 'resistor' }, { 1: '5V', 2: 'MISO' }] }), script);
 		assert.deepStrictEqual([heard.splice(0), pulled.spi], [[255, 255, 255], {
-			mosi: 'U1.PB3', miso: 'U1.PB4', sck: 'U1.PB5', hertz: 250000, count: 3,
+			mosi: 'U1.PB3', miso: 'U1.PB4', sck: 'U1.PB5', hertz: 250000, mode: 0, count: 3,
 			bytes: [{ at: 0.01, out: 0x9f, in: 255 }, { at: 0.01, out: 0xa5, in: 255 }, { at: 0.02, out: 0, in: 255 }]
 		}]);
 		// A net that nothing holds, and one held low, read 0.
@@ -366,16 +366,16 @@ suite('BaseHalf boards: the buses of a board that is run, its serial input, and 
 		const plain = part('{ "is": "i2c", "address": 60 }').board?.parts[0].model;
 		assert.deepStrictEqual(plain?.is === 'i2c' && [plain.address, plain.registers.size], [60, 0]);
 		const errors = (model: string, pins?: string) => part(model, pins).errors?.map(error => [error.path, error.message]);
-		assert.deepStrictEqual(errors('"i2c"'), [['parts[0].model', 'A part on the I2C bus says its address: { "is": "i2c", "address": 72, "registers": { "0": 25 } }.']]);
+		assert.deepStrictEqual(errors('"i2c"'), [['parts[0].model', 'A part on the I2C bus says its address: { "is": "i2c", "address": 72, "registers": { "0": 25 } }, or the address a pin of it sets, as "address": { "pin": "AD0", "low": "0x68", "high": "0x69" }.']]);
 		// The eight bits a data sheet prints are not the address.
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": "0x90" }'), [['parts[0].model.address', '"address" is the seven bits of the part\'s address, from 8 to 119, as a number or as a text in sixteens ("0x48"); 144 may be the eight bits a data sheet prints, with the bit for read or write: the seven bits are 72.']]);
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 3 }'), [['parts[0].model.address', '"address" is the seven bits of the part\'s address, from 8 to 119, as a number or as a text in sixteens ("0x48").']]);
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": "seventy" }')?.[0][0], 'parts[0].model.address');
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": { "first": 1 } }'), [['parts[0].model.registers.first', 'A register is named by its number from 0 to 255, in tens or in sixteens ("0x0F"); "first" is neither.']]);
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": { "16": 1, "0x10": 2 } }'), [['parts[0].model.registers.0x10', 'The register 16 is given twice.']]);
-		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": { "0": 256 } }'), [['parts[0].model.registers.0', 'A register holds one byte: a whole number from 0 to 255, or a text in sixteens ("0x80").']]);
-		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": [1, 2] }'), [['parts[0].model.registers', '"registers" is what the part\'s registers hold at the start, each by its number: { "is": "i2c", "address": 72, "registers": { "0": 25 } }.']]);
-		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "speed": 1 }'), [['parts[0].model.speed', '"speed" is not a field here. The fields are "is", "address", "registers", "amps".']]);
+		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": { "0": 256 } }'), [['parts[0].model.registers.0', 'A register holds one byte: a whole number from 0 to 255, or a text in sixteens ("0x80"), or it is an object of what its data sheet says of it: { "0x75": { "name": "WHO_AM_I", "holds": "0x68", "only": "read" }, "0x1C": { "name": "ACCEL_CONFIG", "fields": { "AFS_SEL": [4, 3] } } }.']]);
+		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "registers": [1, 2] }'), [['parts[0].model.registers', '"registers" gives the part\'s registers, each by its number, as the byte it holds or as what its data sheet\'s register map says of it: { "0x75": { "name": "WHO_AM_I", "holds": "0x68", "only": "read" }, "0x1C": { "name": "ACCEL_CONFIG", "fields": { "AFS_SEL": [4, 3] } } }.']]);
+		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72, "speed": 1 }'), [['parts[0].model.speed', '"speed" is not a field here. The fields are "is", "address", "registers", "senses", "multiple", "hertz", "ready", "resets", "body", "amps".']]);
 		assert.deepStrictEqual(errors('{ "is": "i2c", "address": 72 }', '{ "SDA": 1, "GND": 3, "VCC": 4 }'), [['parts[0].model', 'A part on the I2C bus needs the pin "SCL", and the part has none of that name: name it in "pins".']]);
 	});
 

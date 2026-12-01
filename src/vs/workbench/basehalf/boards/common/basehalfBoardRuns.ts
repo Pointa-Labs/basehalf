@@ -11,6 +11,8 @@ import { readBaseHalfBoard } from '../../../../platform/basehalfBoards/common/ba
 import { type BaseHalfBoardChipMaker, type IBaseHalfBoardRunner, startBaseHalfBoardRun } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import { BASEHALF_BOARD_NOTHING_TO_RUN, readBaseHalfBoardNetlists } from '../../../../platform/basehalfBoards/common/basehalfBoardRunFiles.js';
 import type { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
+import { BaseHalfBoardDisplayTeller } from './basehalfBoardDisplays.js';
+import type { IBaseHalfBoardRunDisplayData } from '../../../../platform/basehalfBoards/common/basehalfBoardDisplay.js';
 import type { BaseHalfBoardRunReply, IBaseHalfBoardRunNetData, IBaseHalfBoardRunPartData, IBaseHalfBoardRunRequest, IBaseHalfBoardRunSerialData, IBaseHalfBoardRunUnknownData } from './basehalfBoardWorkerProtocol.js';
 
 /**
@@ -271,6 +273,8 @@ interface IRun extends IBaseHalfRunSlicing {
 	readonly turns: Map<string, number>;
 	/** What each part had carried when the run was last looked at, and the time of it, by which a part's mean current over a frame is told. */
 	carried: { readonly time: number; readonly charge: ReadonlyMap<string, number> };
+	/** What the window was told of each display, by its part (D207). */
+	readonly displays: Map<string, BaseHalfBoardDisplayTeller>;
 }
 
 /** A figure as the schematic is told it: to three figures, and 0 below a thousandth of its unit's thousandth. */
@@ -350,7 +354,8 @@ export class BaseHalfBoardRuns {
 			lights: new Map(runner.lights.map(light => [light, new BaseHalfRunLight()])),
 			buttons: new BaseHalfRunButtons(this.host),
 			sent: new Map(), findings: findings.length, unknown: '[]',
-			nets: new Map(circuitNets.map(net => [net, new BaseHalfRunNet()])), parts: circuitParts, told: new Map(), turns: new Map(), carried: { time: 0, charge: new Map() }
+			nets: new Map(circuitNets.map(net => [net, new BaseHalfRunNet()])), parts: circuitParts, told: new Map(), turns: new Map(), carried: { time: 0, charge: new Map() },
+			displays: new Map(runner.displays.map(display => [display, new BaseHalfBoardDisplayTeller()]))
 		};
 		this.runs.set(run.id, run);
 		// What each part carries is added up from the start, for the mean current of each frame.
@@ -469,8 +474,17 @@ export class BaseHalfBoardRuns {
 		const changed = written !== run.unknown;
 		run.unknown = written;
 		const { nets, parts } = this.states(run, span);
-		const live = { ...(nets ? { nets } : {}), ...(parts ? { parts } : {}) };
-		if (Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && !changed && !nets && !parts && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+		// The pages of each display's panel that changed since the window was told them (D207).
+		let displays: Record<string, IBaseHalfBoardRunDisplayData> | undefined;
+		for (const [part, teller] of run.displays) {
+			const shown = runner.display(part);
+			const told = shown ? teller.tell(shown) : undefined;
+			if (told) {
+				(displays ??= {})[part] = told;
+			}
+		}
+		const live = { ...(nets ? { nets } : {}), ...(parts ? { parts } : {}), ...(displays ? { displays } : {}) };
+		if (Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && !changed && !nets && !parts && !displays && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
 			return;
 		}
 		run.toldAt = now;

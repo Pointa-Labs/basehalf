@@ -160,6 +160,8 @@ function kindOfModel(part: IBaseHalfBoardPart): BaseHalfBoardSchematicKind | und
 		case 'clock':
 		case 'reset':
 		case 'i2c':
+		case 'spi':
+		case 'ssd1306':
 		case 'encoder':
 			return 'chip';
 		case 'motor': return 'DC motor';

@@ -27,6 +27,7 @@ import { BaseHalfSetting } from '../../shell/common/basehalfConfiguration.js';
 import { BASEHALF_BOARD_SELECTED } from '../../ui/common/basehalfColors.js';
 import { IBaseHalfWorldViewGrab, installBaseHalfWorldViewGestures } from '../../worlds/browser/basehalfWorldViewGestures.js';
 import { baseHalfBoardNoPowerText, baseHalfBoardRunTimeText } from '../../worlds/common/basehalfRunText.js';
+import { baseHalfBoardShownPixels } from '../common/basehalfBoardDisplays.js';
 import { baseHalfBoardDrawing, BaseHalfBoardDrawItem } from '../common/basehalfBoardDrawing.js';
 import {
 	BASEHALF_BOARD_MAX_ZOOM,
@@ -343,6 +344,8 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 		if (change.frame || change.run) {
 			this.showRunTime(session);
 			this.root.setAttribute('data-board-lights', [...session.lights].map(([light, strength]) => `${light}:${strength}`).join(' '));
+			// What a check of the window reads of each display: its lit pixels (D207).
+			this.root.setAttribute('data-board-displays', [...session.displays].map(([part, shown]) => `${part}:${baseHalfBoardShownPixels(shown)}`).join(' '));
 			if (session.runUnknownTold) {
 				this.root.setAttribute('data-board-run-unknown', session.runUnknown.map(each => `${each.part}:${each.outputs}`).join(' '));
 			}
@@ -601,6 +604,7 @@ export class BaseHalfBoardView extends Disposable implements IBaseHalfCardDetail
 			marks: [...session.problems, ...session.runProblems].flatMap(problem => problem.at ? [problem.at] : []),
 			...(session.ring?.at ? { ring: session.ring.at } : {}),
 			...(session.lights.size > 0 ? { lights: session.lights } : {}),
+			...(session.displays.size > 0 ? { displays: session.displays } : {}),
 			...(session.pressed !== undefined ? { pressed: session.pressed } : {})
 		});
 		this.painter.draw(this.drawn, look);

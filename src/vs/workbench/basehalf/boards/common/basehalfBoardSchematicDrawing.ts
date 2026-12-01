@@ -5,6 +5,7 @@
 
 import { BaseHalfBoardVec2 } from '../../../../platform/basehalfBoards/common/basehalfBoardFormat.js';
 import { BaseHalfBoardSchematicShape, IBaseHalfBoardSchematic } from '../../../../platform/basehalfBoards/common/basehalfBoardSchematic.js';
+import { IBaseHalfBoardShownDisplay } from './basehalfBoardDisplays.js';
 import { IBaseHalfBoardSelection } from './basehalfBoardViewState.js';
 import { IBaseHalfBoardRunNetData, IBaseHalfBoardRunPartData } from './basehalfBoardWorkerProtocol.js';
 
@@ -38,6 +39,8 @@ export type BaseHalfBoardSchematicDrawItem =
 	| { readonly kind: 'shape'; readonly shape: BaseHalfBoardSchematicShape; readonly ink: BaseHalfBoardSchematicInk; readonly weight: BaseHalfBoardSchematicWeight; readonly dashed: boolean; readonly pulses?: number; readonly of: string }
 	/** A lit light: its body filled and a glow around it, at its strength from 0 to 1. */
 	| { readonly kind: 'light'; readonly part: string; readonly polygon: readonly BaseHalfBoardVec2[]; readonly at: BaseHalfBoardVec2; readonly radius: number; readonly strength: number }
+	/** A display's panel in the box of its symbol (D207): its top left, top right, and bottom left corners on the sheet, and what it shows. */
+	| { readonly kind: 'display'; readonly part: string; readonly corners: readonly [BaseHalfBoardVec2, BaseHalfBoardVec2, BaseHalfBoardVec2]; readonly shown: IBaseHalfBoardShownDisplay }
 	/** A turning motor's arrow around its circle, forward with the clock. */
 	| { readonly kind: 'turning'; readonly part: string; readonly at: BaseHalfBoardVec2; readonly radius: number; readonly forward: boolean }
 	/** A text a running board writes: a net's voltage in its tag, or a motor's speed, its baseline placed at `at` as `align` says. */
@@ -52,6 +55,8 @@ export interface IBaseHalfBoardSchematicRunState {
 	readonly nets: ReadonlyMap<string, IBaseHalfBoardRunNetData>;
 	readonly parts: ReadonlyMap<string, IBaseHalfBoardRunPartData>;
 	readonly lights: ReadonlyMap<string, number>;
+	/** What each display shows, by its part (D207). */
+	readonly displays?: ReadonlyMap<string, IBaseHalfBoardShownDisplay>;
 	/** The button the pointer holds down. */
 	readonly pressed?: string;
 }
@@ -222,6 +227,15 @@ export function baseHalfBoardSchematicDrawing(schematic: IBaseHalfBoardSchematic
 			if (symbol.light && strength > 0) {
 				items.push({ kind: 'light', part: symbol.part, polygon: symbol.light.polygon, at: symbol.light.at, radius: symbol.light.radius, strength: Math.min(1, strength) });
 			}
+		}
+		// Each display's panel in the room its box keeps for it, under its title and between its pins' names (D207).
+		for (const symbol of schematic.symbols) {
+			const shown = run.displays?.get(symbol.part);
+			if (!shown || !symbol.panel) {
+				continue;
+			}
+			const [left, top, right, bottom] = symbol.panel;
+			items.push({ kind: 'display', part: symbol.part, shown, corners: [[left, top], [right, top], [left, bottom]] });
 		}
 		// The motors that turn, each with its arrow and its speed; a servo with its angle.
 		for (const symbol of schematic.symbols) {

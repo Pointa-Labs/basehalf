@@ -11,7 +11,8 @@ import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfW
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
-import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
+import { readBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMapReader.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_BODY_FIELDS, BASEHALF_BOARD_HEAT_FIELDS, BASEHALF_BOARD_HEAT_MODELS, BASEHALF_BOARD_KELVIN } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
@@ -69,6 +70,8 @@ interface IPartFileRead {
 
 /** The fields of a model that are no figures of its data sheet: what it is, and the pins it names. */
 const NOT_FIGURES: readonly string[] = ['is', 'enable', 'outputs', 'between'];
+/** And of a part of registers: its registers and its quantities, which say their own places, and the names of its select, its reset, and its body (D207). */
+const NOT_FIGURES_OF_REGISTERS: readonly string[] = [...NOT_FIGURES, 'registers', 'senses', 'select', 'resets', 'body'];
 
 /** What a value of `pins` is, in words, for a value that is no number of a pad and no list of them. */
 function given(node: Node): string {
@@ -106,6 +109,8 @@ class BoardReader extends BaseHalfWorldFileReader {
 	private readonly partFiles = new Map<string, { readonly read?: IPartFileRead; readonly errors: readonly { readonly path: string; readonly line: number; readonly message: string }[] }>();
 	/** The board's rules, which a footprint file's own clearance is held against. */
 	private rules: IBaseHalfBoardRules = BASEHALF_BOARD_DEFAULT_RULES;
+	/** Whether a part file is being read, whose registers and quantities of a part of registers say their places in its data sheet (D207). */
+	private readingPartFile = false;
 	/** The bodies of the board by name, which a heater, a thermistor, and a fan name (docs/specs/world-running.md, "Bodies"), with the node of each. */
 	private readonly bodies = new Map<string, IBaseHalfBoardBody>();
 	private readonly bodyNodes = new Map<string, Node>();
@@ -977,7 +982,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 	 * part does not have is an error here.
 	 */
 	private readModel(node: Node, path: string, pins: ReadonlyMap<string, string>, pads: ReadonlySet<string>, anyPins = false): BaseHalfBoardModel | undefined {
-		const kinds = ['supply', 'regulator', 'resistor', 'capacitor', 'inductor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
+		const kinds = ['supply', 'regulator', 'resistor', 'capacitor', 'inductor', 'led', 'diode', 'button', 'clock', 'reset', 'logic', 'i2c', 'spi', 'ssd1306', ...BASEHALF_BOARD_CHIPS, ...BASEHALF_BOARD_ACTUATOR_MODELS, 'sensor', ...BASEHALF_BOARD_HEAT_MODELS];
 		const what = `"model" is what the part does in the circuit: one of ${quoted(kinds)}, or an object with "is" and what that model takes.`;
 		let is: unknown;
 		let fields: Fields | undefined;
@@ -988,7 +993,10 @@ class BoardReader extends BaseHalfWorldFileReader {
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
 				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
-				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'], i2c: ['address', 'registers', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
+				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'],
+				i2c: ['address', 'registers', 'senses', 'multiple', 'hertz', 'ready', 'resets', 'body', 'amps'],
+				spi: ['select', 'modes', 'read', 'multiple', 'registers', 'senses', 'hertz', 'ready', 'resets', 'body', 'amps'],
+				ssd1306: ['bus', 'address', 'rows', 'pump', 'amps'], atmega328p: ['clock', 'firmware'], attiny85: ['clock', 'firmware'], atmega2560: ['clock', 'firmware'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
@@ -1108,35 +1116,108 @@ class BoardReader extends BaseHalfWorldFileReader {
 				const drawn = figures(['amps']);
 				return needs(['VCC', 'GND'], 'Logic') && !wrong ? { is, netlist: netlistNode.value, top: topNode?.value, ...drawn } : undefined;
 			}
-			case 'i2c': {
-				const example = '{ "is": "i2c", "address": 72, "registers": { "0": 25 } }';
+			case 'i2c':
+			case 'spi': {
+				// A part of registers on a bus, and a sensor chip by its register map (docs/specs/board-running.md, "A part of registers", D207).
+				const example = is === 'i2c' ? '{ "is": "i2c", "address": 72, "registers": { "0": 25 } }' : '{ "is": "spi", "modes": [0, 3], "registers": { "0": 25 } }';
+				const read = readBaseHalfBoardRegisterMap({
+					fail: (at, failed, message) => this.fail(at, failed, message),
+					fields: (of, at, allowed) => this.fields(of, at, allowed),
+					number: (of, at) => this.number(of, at)
+				}, path, {
+					registers: fields?.get('registers'), senses: fields?.get('senses'), multiple: fields?.get('multiple'),
+					hertz: fields?.get('hertz'), ready: fields?.get('ready'), resets: fields?.get('resets')
+				}, this.readingPartFile);
+				const drawn = figures(['amps']);
+				const bodyNode = fields?.get('body');
+				const body = bodyNode ? this.bodyOf(bodyNode, `${path}.body`) : undefined;
+				if (bodyNode && body === undefined) {
+					wrong = true;
+				}
+				const map = read ? { ...read.map, ...body !== undefined ? { body } : {} } : undefined;
+				if (is === 'i2c') {
+					const addressNode = fields?.get('address');
+					if (!addressNode) {
+						return this.fail(path, node, `A part on the I2C bus says its address: ${example}, or the address a pin of it sets, as "address": { "pin": "AD0", "low": "0x68", "high": "0x69" }.`);
+					}
+					const addressOf = (valueNode: Node, at: string): number | undefined => {
+						const address = wholeOf(valueNode.value);
+						if (address === undefined || address < BASEHALF_BOARD_I2C_ADDRESS_LEAST || address > BASEHALF_BOARD_I2C_ADDRESS_MOST) {
+							return this.fail(at, valueNode, `"${at.slice(at.lastIndexOf('.') + 1)}" is the seven bits of the part's address, from ${BASEHALF_BOARD_I2C_ADDRESS_LEAST} to ${BASEHALF_BOARD_I2C_ADDRESS_MOST}, as a number or as a text in sixteens ("0x48")${address !== undefined && address > BASEHALF_BOARD_I2C_ADDRESS_MOST && address <= 0xff ? `; ${address} may be the eight bits a data sheet prints, with the bit for read or write: the seven bits are ${address >> 1}` : ''}.`);
+						}
+						return address;
+					};
+					let address: number | IBaseHalfBoardAddressPin | undefined;
+					if (addressNode.type === 'object') {
+						const pinFields = this.fields(addressNode, `${path}.address`, ['pin', 'low', 'high']);
+						const pinNode = pinFields?.get('pin'), lowNode = pinFields?.get('low'), highNode = pinFields?.get('high');
+						const pin = pinNode ? pinOf(pinNode) : undefined;
+						if (!pinFields || pin === undefined || !lowNode || !highNode) {
+							return this.fail(`${path}.address`, addressNode, '"address" set by a pin gives the pin and the address while it is low and while it is high: { "pin": "AD0", "low": "0x68", "high": "0x69" }.');
+						}
+						const low = addressOf(lowNode, `${path}.address.low`), high = addressOf(highNode, `${path}.address.high`);
+						if (low === undefined || high === undefined) {
+							return undefined;
+						}
+						address = { pin, low, high };
+					} else {
+						address = addressOf(addressNode, `${path}.address`);
+					}
+					if (address === undefined) {
+						return undefined;
+					}
+					const pinsNeeded = typeof address === 'object' ? [...BASEHALF_BOARD_MODEL_PINS.i2c, address.pin] : BASEHALF_BOARD_MODEL_PINS.i2c;
+					return needs(pinsNeeded, 'A part on the I2C bus') && !wrong && read ? { is, address, registers: read.registers, ...read.map.names.size > 0 || read.map.senses.size > 0 || read.map.only.size > 0 || body !== undefined || read.map.multiple !== undefined || read.map.hertz !== undefined || read.map.ready !== undefined ? { map: map! } : {}, ...drawn } : undefined;
+				}
+				// On SPI: its select, the modes it takes, and the bit of its first byte that reads (D207).
+				const selectNode = fields?.get('select');
+				const select = selectNode ? pinOf(selectNode) : 'CS';
+				if (select === undefined) {
+					return this.fail(`${path}.select`, selectNode!, '"select" is the part\'s chip-select pin, which selects it while it is low, by its name in "pins": "CS".');
+				}
+				const modesNode = fields?.get('modes');
+				const modes = modesNode?.type === 'array' ? (modesNode.children ?? []).map(child => child.value) : undefined;
+				if (!modesNode || !modes || modes.length === 0 || !modes.every(mode => mode === 0 || mode === 1 || mode === 2 || mode === 3) || new Set(modes).size !== modes.length) {
+					return this.fail(modesNode ? `${path}.modes` : path, modesNode ?? node, `A part on the SPI bus says the SPI modes it takes, from its data sheet, each 0 to 3, its clock's polarity times two and its phase: ${example}.`);
+				}
+				const readNode = fields?.get('read');
+				const readBit = readNode ? readNode.value : 7;
+				if (typeof readBit !== 'number' || !Number.isInteger(readBit) || readBit < 0 || readBit > 7) {
+					return this.fail(`${path}.read`, readNode!, '"read" is the bit, from 0 to 7, of the first byte of a transfer that is 1 for a read and 0 for a write: 7 on most parts.');
+				}
+				if (read?.map.multiple !== undefined && read.map.multiple === readBit) {
+					return this.fail(`${path}.multiple`, fields!.get('multiple')!, `"multiple" and "read" are two bits of the first byte, and both are ${readBit}.`);
+				}
+				return needs([...BASEHALF_BOARD_MODEL_PINS.spi, select], 'A part on the SPI bus') && !wrong && read ? { is, select, modes: modes as number[], read: readBit, registers: read.registers, map: map!, ...drawn } : undefined;
+			}
+			case 'ssd1306': {
+				// A display, built into the engine (docs/specs/board-running.md, "A display", D207).
+				const example = '{ "is": "ssd1306", "bus": "i2c", "address": 60 }';
+				const busNode = fields?.get('bus');
+				const bus: unknown = busNode?.value;
+				if (bus !== 'i2c' && bus !== 'spi') {
+					return this.fail(busNode ? `${path}.bus` : path, busNode ?? node, `An SSD1306 says the bus it is on, "i2c" or "spi": ${example}.`);
+				}
 				const addressNode = fields?.get('address');
-				if (!addressNode) {
-					return this.fail(path, node, `A part on the I2C bus says its address: ${example}.`);
+				const address = addressNode ? wholeOf(addressNode.value) : undefined;
+				if (bus === 'i2c' && (address === undefined || (address !== 0x3c && address !== 0x3d))) {
+					return this.fail(addressNode ? `${path}.address` : path, addressNode ?? node, `An SSD1306 on I2C answers at 60 (0x3C) or 61 (0x3D), as its SA0 is wired: ${example}.`);
 				}
-				const address = wholeOf(addressNode.value);
-				if (address === undefined || address < BASEHALF_BOARD_I2C_ADDRESS_LEAST || address > BASEHALF_BOARD_I2C_ADDRESS_MOST) {
-					return this.fail(`${path}.address`, addressNode, `"address" is the seven bits of the part's address, from ${BASEHALF_BOARD_I2C_ADDRESS_LEAST} to ${BASEHALF_BOARD_I2C_ADDRESS_MOST}, as a number or as a text in sixteens ("0x48")${address !== undefined && address > BASEHALF_BOARD_I2C_ADDRESS_MOST && address <= 0xff ? `; ${address} may be the eight bits a data sheet prints, with the bit for read or write: the seven bits are ${address >> 1}` : ''}.`);
+				if (bus === 'spi' && addressNode) {
+					return this.fail(`${path}.address`, addressNode, 'An SSD1306 on SPI has no address: its "CS" selects it.');
 				}
-				const registers = new Map<number, number>();
-				const registersNode = fields?.get('registers');
-				if (registersNode && registersNode.type !== 'object') {
-					return this.fail(`${path}.registers`, registersNode, `"registers" is what the part's registers hold at the start, each by its number: ${example}.`);
+				const rowsNode = fields?.get('rows');
+				const rows = rowsNode ? rowsNode.value : 64;
+				if (rows !== 64 && rows !== 32) {
+					return this.fail(`${path}.rows`, rowsNode!, '"rows" is the rows of its panel: 64, or 32 for a panel of 128 by 32.');
 				}
-				for (const property of registersNode?.children ?? []) {
-					const key = String(property.children?.[0]?.value);
-					const valueNode = property.children?.[1];
-					const register = wholeOf(key), value = wholeOf(valueNode?.value);
-					if (register === undefined || register > 0xff || registers.has(register)) {
-						return this.fail(`${path}.registers.${key}`, property, register !== undefined && registers.has(register) ? `The register ${register} is given twice.` : `A register is named by its number from 0 to 255, in tens or in sixteens ("0x0F"); "${key}" is neither.`);
-					}
-					if (value === undefined || value > 0xff) {
-						return this.fail(`${path}.registers.${key}`, valueNode ?? property, 'A register holds one byte: a whole number from 0 to 255, or a text in sixteens ("0x80").');
-					}
-					registers.set(register, value);
+				const pumpNode = fields?.get('pump');
+				if (pumpNode && pumpNode.type !== 'boolean') {
+					return this.fail(`${path}.pump`, pumpNode, '"pump" is true for a panel that takes its voltage from the chip\'s own charge pump, as a module that runs from 3.3 V or 5 V does, and false for one given its voltage from outside.');
 				}
 				const drawn = figures(['amps']);
-				return needs(BASEHALF_BOARD_MODEL_PINS.i2c, 'A part on the I2C bus') && !wrong ? { is, address, registers, ...drawn } : undefined;
+				return needs([...BASEHALF_BOARD_MODEL_PINS.ssd1306, ...BASEHALF_BOARD_DISPLAY_BUS_PINS[bus]], `An SSD1306 on ${bus === 'i2c' ? 'I2C' : 'SPI'}`) && !wrong
+					? { is, bus, ...address !== undefined ? { address } : {}, rows, pump: pumpNode?.value !== false, ...drawn } : undefined;
 			}
 			case 'motor': {
 				// The actuators and the parts a world senses (docs/specs/world-running.md, "Actuators on a board").
@@ -1369,6 +1450,13 @@ class BoardReader extends BaseHalfWorldFileReader {
 		}
 		// The two together are read as one model, as a model the board gives is: what is wrong of them together is said here.
 		const together = new BoardReader(JSON.stringify({ ...partFile.values, ...own }), this.footprints);
+		// What the board gives beside the file may name a body of the board's: the body a fan cools, or a sensor's (D207).
+		for (const [name, body] of this.bodies) {
+			together.bodies.set(name, body);
+		}
+		for (const [name, bodyNode] of this.bodyNodes) {
+			together.bodyNodes.set(name, bodyNode);
+		}
 		const root = together.parse();
 		const model = root ? together.readModel(root, path, pins, pads, anyPins) : undefined;
 		for (const error of together.errors) {
@@ -1434,10 +1522,17 @@ class BoardReader extends BaseHalfWorldFileReader {
 		} else if (typeof is !== 'string' || !BASEHALF_BOARD_PART_FILE_KINDS.includes(is)) {
 			this.fail('model', modelNode, `"model" is an object with "is", one of ${quoted(BASEHALF_BOARD_PART_FILE_KINDS)}, and the model's figures from the part's data sheet.`);
 		} else {
-			model = this.readModel(modelNode, 'model', new Map([...pins].map(([pin, pads]) => [pin, pads[0]])), new Set([...pins.values()].flat()), pins.size === 0);
+			// A part of registers in a part file says the place of each register and quantity in its data sheet (D207).
+			this.readingPartFile = true;
+			try {
+				model = this.readModel(modelNode, 'model', new Map([...pins].map(([pin, pads]) => [pin, pads[0]])), new Set([...pins.values()].flat()), pins.size === 0);
+			} finally {
+				this.readingPartFile = false;
+			}
 		}
 		// Each figure of the model says where in the data sheet it is from.
-		const figures = modelNode?.type === 'object' ? (modelNode.children ?? []).map(property => String(property.children?.[0]?.value)).filter(field => !NOT_FIGURES.includes(field)) : [];
+		const notFigures = is === 'i2c' || is === 'spi' ? NOT_FIGURES_OF_REGISTERS : NOT_FIGURES;
+		const figures = modelNode?.type === 'object' ? (modelNode.children ?? []).map(property => String(property.children?.[0]?.value)).filter(field => !notFigures.includes(field)) : [];
 		const from = new Map<string, string>();
 		const fromNode = top.get('from');
 		if (fromNode && fromNode.type !== 'object') {

@@ -88,6 +88,8 @@ export interface IBaseHalfBoardSchematicSymbol {
 	readonly motor?: { readonly at: BaseHalfBoardVec2; readonly radius: number; readonly text: BaseHalfBoardVec2; readonly align: 'left' | 'center' | 'right'; readonly of?: string };
 	/** For a switch: its moving contact as it is drawn open and closed, which is drawn by its state and not among `shapes`; whether it is closed at rest. */
 	readonly contact?: { readonly open: readonly BaseHalfBoardSchematicShape[]; readonly closed: readonly BaseHalfBoardSchematicShape[]; readonly closedAtRest: boolean };
+	/** For a display: the room in its box, under its title and between its pins' names, where its panel's pixels are drawn while the board runs (D207). */
+	readonly panel?: BaseHalfBoardSchematicBox;
 }
 
 /** A wire of a signal net: a line through its points, each piece across or along the sheet. */

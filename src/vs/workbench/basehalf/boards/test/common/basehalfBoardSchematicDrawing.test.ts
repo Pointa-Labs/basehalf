@@ -173,6 +173,27 @@ suite('BaseHalf boards: what the schematic draws, what a click in it meets, and 
 			['8.94 mA', '1.23 A', '12.3 µA', '0 A', '1230 rpm', '45°', '4.98 V']);
 	});
 
+	test('a display draws its panel in the room its box keeps for it while the board runs, and nothing at rest (D207)', () => {
+		const screen = schematicOf(`{
+			"board": 1,
+			"outline": { "rect": [30, 20] },
+			"parts": [
+				{ "name": "J1", "footprint": "pinrow2", "at": [-10, 0], "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VCC": 5, "GND": 0 } } },
+				{ "name": "U5", "footprint": { "pads": [{ "pin": 1, "at": [-3.81, 0], "size": [1.5, 1.5] }, { "pin": 2, "at": [-1.27, 0], "size": [1.5, 1.5] }, { "pin": 3, "at": [1.27, 0], "size": [1.5, 1.5] }, { "pin": 4, "at": [3.81, 0], "size": [1.5, 1.5] }] },
+					"at": [5, 0], "value": "SSD1306 128x64", "pins": { "GND": 1, "VCC": 2, "SCL": 3, "SDA": 4 }, "model": { "is": "ssd1306", "bus": "i2c", "address": 60 } }
+			],
+			"nets": [
+				{ "name": "5V", "pins": ["J1.VCC", "U5.VCC"] },
+				{ "name": "GND", "pins": ["J1.GND", "U5.GND"] }
+			]
+		}`);
+		const panel = screen.symbols.find(each => each.part === 'U5')!.panel!;
+		const shown = { rows: 64, strength: 0.8, pages: new Uint8Array(1024).fill(0x0f), version: 1 };
+		const drawn = baseHalfBoardSchematicDrawing(screen, { run: { ...run({}), displays: new Map([['U5', shown]]) } }).filter(item => item.kind === 'display');
+		assert.deepStrictEqual(drawn.map(item => item.kind === 'display' ? [item.part, item.shown === shown, item.corners] : []), [['U5', true, [[panel[0], panel[1]], [panel[2], panel[1]], [panel[0], panel[3]]]]]);
+		assert.deepStrictEqual([baseHalfBoardSchematicDrawing(screen, { run: run({}) }).filter(item => item.kind === 'display'), baseHalfBoardSchematicDrawing(screen, {}).filter(item => item.kind === 'display')], [[], []]);
+	});
+
 	test('a click meets a pin and its net, else a label, a flag, or a wire\'s net, else a symbol\'s part, else nothing; a thin line is met a few pixels beside it', () => {
 		const pick = (x: number, y: number, slack = 0.2) => pickBaseHalfBoardSchematic(schematic, [x, y], slack);
 		assert.deepStrictEqual({
