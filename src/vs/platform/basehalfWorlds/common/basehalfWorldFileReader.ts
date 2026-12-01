@@ -282,8 +282,9 @@ export abstract class BaseHalfWorldFileReader {
 				this.frictions.set(name, friction);
 			}
 		}
+		// A joint without ends takes a friction too, a roller's or a knob's bearing (D209): `range` says where its ends are, where it has some.
 		const valueNode = this.required(fields, 'value', path, node);
-		const rangeNode = this.required(fields, 'range', path, node);
+		const rangeNode = frictionNode && !fields.has('range') ? undefined : this.required(fields, 'range', path, node);
 		const value = valueNode ? this.number(valueNode, `${path}.value`) : undefined;
 		if (!rangeNode || value === undefined) {
 			return value;

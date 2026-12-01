@@ -70,6 +70,14 @@ export interface IBaseHalfPhysicsBodyDesc {
 	/** Whether a fast body is kept from passing through what it meets in one step. */
 	readonly ccd?: boolean;
 	/**
+	 * The part of a dynamic body's inertia about a line of its own that is an
+	 * armature (D209): the inertia of a rotor geared to the hinge that turns the
+	 * body about that line, as the hinge sees it, kg·m^2, which `mass` holds
+	 * with the rest. Its gyroscopic forces leave it out: the rotor spins in what
+	 * holds it, and its own angular momentum is a gear ratio less.
+	 */
+	readonly armature?: { readonly axis: BaseHalfPhysicsVec3; readonly inertia: number };
+	/**
 	 * A dynamic body whose shapes stand where they were made while it slides,
 	 * that turns not at all, and whose shapes touch only the bodies that move
 	 * by forces and are no such body (D205): a belt's top, whose surface moves
@@ -111,6 +119,14 @@ export interface IBaseHalfPhysicsJointDesc {
 	readonly axis: BaseHalfPhysicsVec3;
 	/** Its ends, from where it is made: radians of a hinge, metres of a slide. */
 	readonly limits?: readonly [number, number];
+	/**
+	 * Its armature (D209): the inertia of a rotor geared to it, as the joint
+	 * sees it, kg·m^2 of a hinge and kg of a slide. It is the joint's own, as a
+	 * multibody's armature is, and no body's: it resists a change of the
+	 * joint's speed, solved with the joint, and the two bodies keep their own
+	 * inertia. None unless given.
+	 */
+	readonly armature?: number;
 }
 
 /**
@@ -161,8 +177,28 @@ export interface IBaseHalfPhysicsWorld {
 	/** Makes a body, and answers it and its shapes, in their order. */
 	body(desc: IBaseHalfPhysicsBodyDesc): { readonly body: number; readonly shapes: readonly number[] };
 	joint(desc: IBaseHalfPhysicsJointDesc): number;
+	/**
+	 * Sets the mass of a dynamic body the solver takes, in place of the one it
+	 * was made with, and whether its gyroscopic forces are worked out (D209):
+	 * a body that turns about one line of its own alone takes no part in them.
+	 */
+	inertia(body: number, mass: IBaseHalfPhysicsMass, gyroscopic: boolean): void;
 	/** Sets a joint's motor, from the next step on. */
 	motor(joint: number, motor: IBaseHalfPhysicsMotor): void;
+	/**
+	 * Sets a joint's friction from the next step on (D209): the most torque
+	 * (N·m) of a hinge, or force (N) of a slide, that holds it still or slows
+	 * it, Coulomb's law at the joint, solved with the joint. 0 for none.
+	 */
+	friction(joint: number, friction: number): void;
+	/**
+	 * Sets the torque (N·m) of a hinge, or the force (N) of a slide, that a
+	 * motor gives the rotor of a joint's armature, from the next step on until
+	 * it is set again (D209): it turns the rotor, and through the armature's
+	 * row the joint, the joint's two bodies taking the reaction. It acts only
+	 * on a joint made with an armature.
+	 */
+	armatureTorque(joint: number, torque: number): void;
 	/** The two shapes never touch. */
 	apart(a: number, b: number): void;
 	/**

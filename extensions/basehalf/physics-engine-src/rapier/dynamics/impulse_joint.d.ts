@@ -191,6 +191,25 @@ export declare class UnitImpulseJoint extends ImpulseJoint {
     setLimits(min: number, max: number): void;
     configureMotorModel(model: MotorModel): void;
     setMotorMaxForce(maxForce: number): void;
+    /**
+     * BaseHalf (0004): the armature of the joint's degree of freedom, the inertia of a rotor geared to it as the degree of
+     * freedom sees it: it resists the change of the degree of freedom's speed, solved with the joint's rows.
+     * @param armature - kg along a slide, kg·m² about a hinge, in the world's units; 0 for none.
+     */
+    setArmature(armature: number): void;
+    /**
+     * BaseHalf (0004): the force or torque a motor gives the rotor of the joint's armature, in the world's units: it turns
+     * the rotor, and through the armature's row the joint's degree of freedom, the joint's bodies taking the reaction. It
+     * acts where the degree of freedom has an armature, until it is set again.
+     * @param torque - the force along a slide, or the torque about a hinge; 0 for none.
+     */
+    setArmatureTorque(torque: number): void;
+    /**
+     * BaseHalf (0004): the Coulomb friction of the joint's degree of freedom: it holds it still, or slows it, with as much
+     * as is needed, up to this much, solved with the joint's rows.
+     * @param friction - the most force along a slide, or torque about a hinge; 0 for none.
+     */
+    setFriction(friction: number): void;
     configureMotorVelocity(targetVel: number, factor: number): void;
     configureMotorPosition(targetPos: number, stiffness: number, damping: number): void;
     configureMotor(targetPos: number, targetVel: number, stiffness: number, damping: number): void;

@@ -161,6 +161,11 @@ between its mechanical ends.
   720 is two turns; a length of filament is how much was fed). A range says
   where the ends are, so a thing that has none has none; its value keeps how
   far it went, which a value that came round to its start would lose.
+- **Friction** (D209). A parameter with a `friction` is a joint whether or
+  not it has a range: `"roller": { "value": 0, "friction": 0.01 }` is a
+  joint without ends whose bearing rubs, as a knob on a stiff shaft is. Its
+  friction is Coulomb's law at the joint, and loads the actuator that drives
+  it ([world physics, "Joints"](world-physics.md#joints)).
 - A joint starts at the value the file gives it, or the one the request's
   `set` gives.
 - A joint's value is kept to a thousand-millionth of its unit, so that many
@@ -1675,8 +1680,13 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   ([in a board's report](#in-a-boards-report)), and with `streamed` where
   the request sent the board lines one at a time (D190).
 - `findings` has the world's own, `stalled` and `lost steps`, each with
-  `where` (the actuator, as `pcb.M1`), `at`, and its message. A board's own
-  findings are in its report.
+  `where` (the actuator, as `pcb.M1`), `at`, and its message, and
+  `unphysical` where the run left physics, `where` the body that holds the
+  most of the energy nothing gave it (D209, [world physics, "A run that
+  leaves physics"](world-physics.md#a-run-that-leaves-physics)). The run
+  stops at the step it left physics in, and `ran` says when: the boards'
+  reports, the joints, and the senses end there too. A board's own findings
+  are in its report.
 - `ok` is that the world found nothing and every board's report is `ok`.
 - `written` lists the pictures the request asked for, in its order, where it
   asked for some (D195). A picture that cannot be written ends the report

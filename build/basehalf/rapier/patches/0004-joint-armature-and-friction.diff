@@ -1,0 +1,766 @@
+--- a/src/dynamics/joint/generic_joint.rs
++++ b/src/dynamics/joint/generic_joint.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a joint has, for
++// each degree of freedom, the armature of a rotor geared to it and a Coulomb friction, both solved with the joint's rows.
+ #![allow(clippy::bad_bit_mask)] // Clippy will complain about the bitmasks due to JointAxesMask::FREE_FIXED_AXES being 0.
+ #![allow(clippy::unnecessary_cast)] // Casts are needed for switching between f32/f64.
+ 
+@@ -297,6 +299,31 @@
+     pub motors: [JointMotor; SPATIAL_DIM],
+     /// The coefficients controlling the joint constraints’ softness.
+     pub softness: SpringCoefficients<Real>,
++    /// BaseHalf (0004): the armature of each degree of freedom, the inertia of a rotor geared to it as the degree of freedom
++    /// sees it (the rotor's own times the square of the gear's ratio), in kg (linear) or kg·m² (angular) of the solver's
++    /// units. It is the joint's own, as a multibody's armature is: it resists the change of the degree of freedom's speed,
++    /// and nothing else; the bodies the joint joins keep their own inertia. 0 for none. Only the free, uncoupled degrees of
++    /// freedom of an impulse joint take it.
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub armatures: [Real; SPATIAL_DIM],
++    /// BaseHalf (0004): the speed of each armature, carried from step to step: the speed of its degree of freedom as the
++    /// solver last left it.
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub armature_velocities: [Real; SPATIAL_DIM],
++    /// BaseHalf (0004): the force (linear) or torque (angular) a motor gives each armature's rotor, in the solver's units: what
++    /// turns the rotor, and through its gear the degree of freedom, the bodies the joint joins taking its reaction through
++    /// the armature's row. It speeds the armature up at each substep by its impulse over its inertia. 0 for none; it acts only
++    /// where the degree of freedom has an armature.
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub armature_torques: [Real; SPATIAL_DIM],
++    /// BaseHalf (0004): the Coulomb friction of each degree of freedom, the most force (linear) or torque (angular) it holds
++    /// the degree of freedom still with or slows it by: as much as is needed, up to that much. 0 for none. Only the free,
++    /// uncoupled degrees of freedom of an impulse joint take it.
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub frictions: [Real; SPATIAL_DIM],
++    /// BaseHalf (0004): the impulse of each friction in the last step, by which the next is warm-started.
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub friction_impulses: [Real; SPATIAL_DIM],
+     /// Are contacts between the attached rigid-bodies enabled?
+     pub contacts_enabled: bool,
+     /// Whether the joint is enabled.
+@@ -317,6 +344,11 @@
+             limits: [JointLimits::default(); SPATIAL_DIM],
+             motors: [JointMotor::default(); SPATIAL_DIM],
+             softness: SpringCoefficients::joint_defaults(),
++            armatures: [0.0; SPATIAL_DIM],
++            armature_velocities: [0.0; SPATIAL_DIM],
++            armature_torques: [0.0; SPATIAL_DIM],
++            frictions: [0.0; SPATIAL_DIM],
++            friction_impulses: [0.0; SPATIAL_DIM],
+             contacts_enabled: true,
+             enabled: JointEnabled::Enabled,
+             user_data: 0,
+@@ -345,9 +377,20 @@
+                 == 0;
+         #[cfg(feature = "dim3")]
+         let motors_ok = (self.motor_axes.bits() & !self.locked_axes.bits()) == 0;
+-        motors_ok && (self.limit_axes & self.coupled_axes).is_empty()
++        // BaseHalf (0004): a joint with an armature or a friction is solved by the scalar rows, which take them.
++        let axis_rows_ok = self.free_axis_rows() == 0;
++        motors_ok && axis_rows_ok && (self.limit_axes & self.coupled_axes).is_empty()
+     }
+ 
++    /// BaseHalf (0004): the rows of the armatures and the frictions of this joint's free, uncoupled degrees of freedom.
++    pub(crate) fn free_axis_rows(&self) -> usize {
++        let free = !self.locked_axes.bits() & !self.coupled_axes.bits();
++        (0..SPATIAL_DIM)
++            .filter(|i| free & (1 << i) != 0)
++            .map(|i| (self.armatures[i] > 0.0) as usize + (self.frictions[i] > 0.0) as usize)
++            .sum()
++    }
++
+     /// The constraint-row layout signature of this joint: joints sharing it emit
+     /// the same row sequence (kinds, axes and count), so they can share the
+     /// lanes of one SIMD constraint group.
+@@ -573,6 +616,24 @@
+         self
+     }
+ 
++    /// BaseHalf (0004): sets the armature of a degree of freedom, the inertia of a rotor geared to it as it sees it.
++    pub fn set_armature(&mut self, axis: JointAxis, armature: Real) -> &mut Self {
++        self.armatures[axis as usize] = armature.max(0.0);
++        self
++    }
++
++    /// BaseHalf (0004): sets the force or torque a motor gives the rotor of a degree of freedom's armature.
++    pub fn set_armature_torque(&mut self, axis: JointAxis, torque: Real) -> &mut Self {
++        self.armature_torques[axis as usize] = torque;
++        self
++    }
++
++    /// BaseHalf (0004): sets the Coulomb friction of a degree of freedom, the most force or torque it holds it with.
++    pub fn set_friction(&mut self, axis: JointAxis, friction: Real) -> &mut Self {
++        self.frictions[axis as usize] = friction.max(0.0);
++        self
++    }
++
+     /// The motor affecting the joint’s degree of freedom along the specified axis.
+     #[must_use]
+     pub fn motor(&self, axis: JointAxis) -> Option<&JointMotor> {
+--- a/src/dynamics/solver/joint_constraint/generic_joint_constraint.rs
++++ b/src/dynamics/solver/joint_constraint/generic_joint_constraint.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a multibody's
++// joint rows have no armature or friction of an impulse joint.
+ use super::LinkOrBodyRef;
+ use crate::dynamics::solver::joint_constraint::joint_velocity_constraint::WritebackId;
+ use crate::dynamics::solver::joint_constraint::{JointConstraintHelper, JointSolverBody};
+@@ -313,6 +315,8 @@
+                 WritebackId::Dof(i) => joint.impulses[i] = self.impulse,
+                 WritebackId::Limit(i) => joint.data.limits[i].impulse = self.impulse,
+                 WritebackId::Motor(i) => joint.data.motors[i].impulse = self.impulse,
++                // BaseHalf (0004): an impulse joint's rows alone have these.
++                WritebackId::Friction(_) | WritebackId::Armature(_) => {}
+             }
+         }
+     }
+--- a/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs
++++ b/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a joint's rows of its
++// armatures and frictions are counted and warm-started, and each armature's speed is carried from substep to substep.
+ use crate::dynamics::solver::joint_constraint::joint_velocity_constraint::{
+     JointConstraint, WritebackId,
+ };
+@@ -59,7 +61,8 @@
+         // we need to transform the anchors to that space.
+         out_builder.joint.transform_to_solver_body_space(rb1, rb2);
+ 
+-        *out_constraint_id += joint_num_constraints(joint);
++        // BaseHalf (0004): and the rows of its armatures and its frictions.
++        *out_constraint_id += joint_num_constraints(joint) + joint.data.free_axis_rows();
+     }
+ 
+     /// Refreshes the warm-start seeds (the impulses written back at the end of
+@@ -72,6 +75,10 @@
+             self.joint.limits[i].impulse = joint.data.limits[i].impulse;
+             self.joint.motors[i].impulse = joint.data.motors[i].impulse;
+         }
++        // BaseHalf (0004): its frictions' impulses and its armatures' speeds, as the last step left them.
++        self.joint.friction_impulses = joint.data.friction_impulses;
++        self.joint.armature_velocities = joint.data.armature_velocities;
++        self.joint.armature_torques = joint.data.armature_torques;
+     }
+ 
+     pub fn update(
+@@ -113,12 +120,32 @@
+         // configuration, so it is stable across the substeps of a step).
+         const MAX_ROWS: usize = 4 * SPATIAL_DIM;
+         let mut prev_impulses = [0.0; MAX_ROWS];
++        // BaseHalf (0004): the rows of its armatures and frictions too.
++        let count = (joint_data_num_constraints(&self.joint) + self.joint.free_axis_rows()).min(MAX_ROWS);
+         if warmstart.is_some() && substep_id > 0 {
+-            let count = joint_data_num_constraints(&self.joint).min(MAX_ROWS);
+             for (prev, row) in prev_impulses[..count].iter_mut().zip(out_rows.iter()) {
+                 *prev = row.impulse;
++            }
++        }
++        // BaseHalf (0004): each armature's speed as this substep starts: as the substep before left it, or, at a step's
++        // first substep, as the step before left it.
++        let mut flywheels = self.joint.armature_velocities;
++        if substep_id > 0 {
++            for row in &out_rows[..count] {
++                if let WritebackId::Armature(i) = row.writeback_id {
++                    flywheels[i] = row.armature_speed();
++                }
+             }
+         }
++        // BaseHalf (0004): a motor's torque turns its rotor, the armature, by its impulse over the substep: the armature's row
++        // then turns the degree of freedom with it, and the bodies take the reaction, equal and opposite, through that row.
++        // Given to the light bodies a joint joins, it sped them up by many times what the armature let them keep within a
++        // substep, and the joints that share a body took it back in the order they were solved in (D209).
++        for i in 0..SPATIAL_DIM {
++            if self.joint.armatures[i] > 0.0 && self.joint.armature_torques[i] != 0.0 {
++                flywheels[i] += self.joint.armature_torques[i] * params.dt / self.joint.armatures[i];
++            }
++        }
+ 
+         let len = JointConstraint::<Real, 1>::update(
+             params,
+@@ -129,6 +156,7 @@
+             &frame2,
+             &self.joint,
+             &self.ang_limits,
++            &flywheels,
+             out_rows,
+         );
+ 
+@@ -140,12 +168,18 @@
+                         WritebackId::Dof(i) => self.prev_dof_impulses[i],
+                         WritebackId::Limit(i) => self.joint.limits[i].impulse,
+                         WritebackId::Motor(i) => self.joint.motors[i].impulse,
++                        // BaseHalf (0004): a friction as the last step left it; an armature's flywheel starts each substep
++                        // from its own speed, with nothing given to it yet.
++                        WritebackId::Friction(i) => self.joint.friction_impulses[i],
++                        WritebackId::Armature(_) => 0.0,
+                     };
+                     row.impulse = seed * coeff;
+                 }
+             } else {
+                 for (row, prev) in out_rows[..len].iter_mut().zip(prev_impulses.iter()) {
+-                    row.impulse = *prev * coeff;
++                    if !matches!(row.writeback_id, WritebackId::Armature(_)) {
++                        row.impulse = *prev * coeff;
++                    }
+                 }
+             }
+         }
+@@ -484,6 +518,8 @@
+                         }
+                         #[cfg(feature = "dim3")]
+                         WritebackId::Motor(_) => {}
++                        // BaseHalf (0004): a joint with an armature or a friction has scalar rows alone.
++                        WritebackId::Friction(_) | WritebackId::Armature(_) => {}
+                     }
+                 }
+             } else {
+--- a/src/dynamics/solver/joint_constraint/joint_constraint_helper.rs
++++ b/src/dynamics/solver/joint_constraint/joint_constraint_helper.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: an armature's row
++// takes no part in making a joint's other rows orthogonal.
+ //! Per-row construction helpers shared by the joint constraint builders:
+ //! jacobian bases, lock/limit/motor row assembly, and the Gram-Schmidt
+ //! orthogonalization of a joint's rows.
+@@ -699,6 +701,11 @@
+                 // the removed parts of other constraints.
+                 continue;
+             }
++            // BaseHalf (0004): an armature's row is along its degree of freedom, as that degree of freedom's friction, motor,
++            // and limit are: those stay along it, and the armature moves with them (`take_armature`).
++            if matches!(c_j.writeback_id, WritebackId::Armature(_)) {
++                continue;
++            }
+ 
+             for i in (j + 1)..len {
+                 let (c_i, c_j) = constraints.index_mut_const(i, j);
+--- a/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs
++++ b/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs
+@@ -1,3 +1,6 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a joint's rows are
++// one group, its locked axes first and then each free degree of freedom's armature, friction, motor, and limit, each
++// orthogonalized against the locked axes, and an armature is solved with the rows of its degree of freedom.
+ use crate::dynamics::solver::SolverVel;
+ use crate::dynamics::solver::joint_constraint::{AngularLimitParams, JointConstraintHelper};
+ use crate::dynamics::{
+@@ -39,6 +42,10 @@
+     Dof(usize),
+     Limit(usize),
+     Motor(usize),
++    /// BaseHalf (0004): the friction of a degree of freedom, whose impulse warm-starts the next step.
++    Friction(usize),
++    /// BaseHalf (0004): the armature of a degree of freedom, whose speed is carried to the next step.
++    Armature(usize),
+ }
+ 
+ // TODO: right now we only use this for impulse_joints.
+@@ -154,6 +161,8 @@
+         // The angular limits, in the form the rows consume (built once per assembly by
+         // `JointConstraintBuilder`, not once per substep).
+         ang_limits: &[AngularLimitParams<Real>; ANG_DIM],
++        // BaseHalf (0004): the speed of each armature as this substep starts.
++        flywheels: &[Real; SPATIAL_DIM],
+         out: &mut [Self],
+     ) -> usize {
+         let mut len = 0;
+@@ -185,40 +194,126 @@
+             locked_axes,
+         );
+ 
++        // BaseHalf (0004): the joint's rows are one group, its locked axes first and then the rows of each free degree of
++        // freedom, which the Gram-Schmidt pass makes orthogonal to the locked axes in the bodies' masses, so that what such a
++        // row gives acts along that degree of freedom alone and a locked axis solved after it does not take part of it back.
++        // Rapier solved the motors first, in a group of their own: a motor held to no speed against a body's weight let the
++        // body creep at a speed of its own, as the locked axes gave back what the weight pushed along the free axis.
+         let start = len;
+         for i in DIM..SPATIAL_DIM {
+-            if (motor_axes & !coupled_axes) & (1 << i) != 0 {
+-                out[len] = builder.motor_angular(
++            if locked_axes & (1 << i) != 0 {
++                out[len] = builder.lock_angular(
++                    params,
+                     [joint_id],
+                     body1,
+                     body2,
+                     i - DIM,
+-                    &joint.motors[i].motor_params(params.dt),
+-                    WritebackId::Motor(i),
++                    WritebackId::Dof(i),
++                    erp_inv_dt,
++                    cfm_coeff,
+                 );
+                 len += 1;
+             }
+         }
+         for i in 0..DIM {
+-            if (motor_axes & !coupled_axes) & (1 << i) != 0 {
+-                let limits = if limit_axes & (1 << i) != 0 {
+-                    Some([joint.limits[i].min, joint.limits[i].max])
+-                } else {
+-                    None
+-                };
+-
+-                out[len] = builder.motor_linear(
++            if locked_axes & (1 << i) != 0 {
++                out[len] = builder.lock_linear(
+                     params,
+                     [joint_id],
+                     body1,
+                     body2,
+                     i,
++                    WritebackId::Dof(i),
++                    erp_inv_dt,
++                    cfm_coeff,
++                );
++                len += 1;
++            }
++        }
++
++        // BaseHalf (0004): each free, uncoupled degree of freedom's rows, the angular ones first: its armature, its friction,
++        // its motor, and its limit, the limit last so that an end holds against the motor.
++        for i in (DIM..SPATIAL_DIM).chain(0..DIM) {
++            if (!locked_axes & !coupled_axes) & (1 << i) == 0 {
++                continue;
++            }
++            let along = |motor: &MotorParameters<Real>, limits: Option<[Real; 2]>, id: WritebackId| {
++                if i >= DIM {
++                    builder.motor_angular([joint_id], body1, body2, i - DIM, motor, id)
++                } else {
++                    builder.motor_linear(params, [joint_id], body1, body2, i, motor, limits, id)
++                }
++            };
++            if joint.armatures[i] > 0.0 {
++                // The armature: a flywheel of its inertia, turning at the speed it had, held to the degree of freedom's speed
++                // with no bound. What reaches the degree of freedom from outside its own rows (gravity, a force, a contact,
++                // another joint) turns the flywheel with it; its own rows below turn both.
++                let flywheel = MotorParameters {
++                    erp_inv_dt: 0.0,
++                    cfm_coeff: 0.0,
++                    cfm_gain: 1.0 / joint.armatures[i],
++                    target_pos: 0.0,
++                    target_vel: flywheels[i],
++                    max_impulse: Real::MAX,
++                };
++                out[len] = along(&flywheel, None, WritebackId::Armature(i));
++                len += 1;
++            }
++            if joint.frictions[i] > 0.0 {
++                // Coulomb's friction of the degree of freedom: it holds it still, or slows it, with as much as is needed, up to
++                // its friction.
++                let friction = MotorParameters {
++                    erp_inv_dt: 0.0,
++                    cfm_coeff: 0.0,
++                    cfm_gain: 0.0,
++                    target_pos: 0.0,
++                    target_vel: 0.0,
++                    max_impulse: joint.frictions[i] * params.dt,
++                };
++                out[len] = along(&friction, None, WritebackId::Friction(i));
++                len += 1;
++            }
++            if motor_axes & (1 << i) != 0 {
++                let limits = if i < DIM && limit_axes & (1 << i) != 0 {
++                    Some([joint.limits[i].min, joint.limits[i].max])
++                } else {
++                    None
++                };
++                out[len] = along(
+                     &joint.motors[i].motor_params(params.dt),
+                     limits,
+                     WritebackId::Motor(i),
+                 );
+                 len += 1;
+             }
++            if limit_axes & (1 << i) != 0 {
++                out[len] = if i >= DIM {
++                    builder.limit_angular(
++                        params,
++                        [joint_id],
++                        body1,
++                        body2,
++                        i - DIM,
++                        ang_limits[i - DIM],
++                        WritebackId::Limit(i),
++                        erp_inv_dt,
++                        cfm_coeff,
++                    )
++                } else {
++                    builder.limit_linear(
++                        params,
++                        [joint_id],
++                        body1,
++                        body2,
++                        i,
++                        [joint.limits[i].min, joint.limits[i].max],
++                        WritebackId::Limit(i),
++                        erp_inv_dt,
++                        cfm_coeff,
++                    )
++                };
++                len += 1;
++            }
+         }
+ 
+         if (motor_axes & coupled_axes) & JointAxesMask::ANG_AXES.bits() != 0 {
+@@ -246,75 +341,8 @@
+                 WritebackId::Motor(first_coupled_lin_axis_id),
+             );
+             len += 1;
+-        }
+-
+-        JointConstraintHelper::finalize_constraints(&mut out[start..len]);
+-
+-        let start = len;
+-        for i in DIM..SPATIAL_DIM {
+-            if locked_axes & (1 << i) != 0 {
+-                out[len] = builder.lock_angular(
+-                    params,
+-                    [joint_id],
+-                    body1,
+-                    body2,
+-                    i - DIM,
+-                    WritebackId::Dof(i),
+-                    erp_inv_dt,
+-                    cfm_coeff,
+-                );
+-                len += 1;
+-            }
+         }
+-        for i in 0..DIM {
+-            if locked_axes & (1 << i) != 0 {
+-                out[len] = builder.lock_linear(
+-                    params,
+-                    [joint_id],
+-                    body1,
+-                    body2,
+-                    i,
+-                    WritebackId::Dof(i),
+-                    erp_inv_dt,
+-                    cfm_coeff,
+-                );
+-                len += 1;
+-            }
+-        }
+ 
+-        for i in DIM..SPATIAL_DIM {
+-            if (limit_axes & !coupled_axes) & (1 << i) != 0 {
+-                out[len] = builder.limit_angular(
+-                    params,
+-                    [joint_id],
+-                    body1,
+-                    body2,
+-                    i - DIM,
+-                    ang_limits[i - DIM],
+-                    WritebackId::Limit(i),
+-                    erp_inv_dt,
+-                    cfm_coeff,
+-                );
+-                len += 1;
+-            }
+-        }
+-        for i in 0..DIM {
+-            if (limit_axes & !coupled_axes) & (1 << i) != 0 {
+-                out[len] = builder.limit_linear(
+-                    params,
+-                    [joint_id],
+-                    body1,
+-                    body2,
+-                    i,
+-                    [joint.limits[i].min, joint.limits[i].max],
+-                    WritebackId::Limit(i),
+-                    erp_inv_dt,
+-                    cfm_coeff,
+-                );
+-                len += 1;
+-            }
+-        }
+-
+         #[cfg(feature = "dim3")]
+         if has_ang_coupling && (limit_axes & (1 << first_coupled_ang_axis_id)) != 0 {
+             out[len] = builder.limit_angular_coupled(
+@@ -353,9 +381,66 @@
+         }
+         JointConstraintHelper::finalize_constraints(&mut out[start..len]);
+ 
++        // BaseHalf (0004): a degree of freedom with an armature: its friction, its motor, and its limit move the bodies and the
++        // flywheel together.
++        for row in &mut out[start..len] {
++            let axis = match row.writeback_id {
++                WritebackId::Friction(i) | WritebackId::Motor(i) | WritebackId::Limit(i) => i,
++                _ => continue,
++            };
++            if coupled_axes & (1 << axis) == 0 && joint.armatures[axis] > 0.0 {
++                row.take_armature(joint.armatures[axis]);
++            }
++        }
++
+         len
+     }
+ 
++    /// BaseHalf (0004): a row of a degree of freedom whose armature turns with it acts on the bodies and the armature
++    /// together, as one inertia: the bodies' along the row and the armature's. It is solved with that inertia, and gives
++    /// the bodies their share of its impulse, the bodies' inertia over the two together; the armature takes the rest, which
++    /// keeps it at the degree of freedom's speed, as `settle_armature` finds it after the joint's rows.
++    fn take_armature(&mut self, armature: Real) {
++        let imsum = self.im1 + self.im2;
++        let along = self.lin_jac.gdot(imsum.component_mul(&self.lin_jac))
++            + self.ii_ang_jac1.gdot(self.ang_jac1)
++            + self.ii_ang_jac2.gdot(self.ang_jac2);
++        if !(along > 0.0) {
++            return;
++        }
++        // `finalize_constraints` made the gain of the row's softness its coefficient times the bodies' inverse inertia along it.
++        let own_gain = self.cfm_gain - along * self.cfm_coeff;
++        let share = 1.0 / (1.0 + armature * along);
++        let together = along * share;
++        self.cfm_gain = together * self.cfm_coeff + own_gain;
++        self.inv_lhs = crate::utils::inv(together + self.cfm_gain);
++        self.im1 *= share;
++        self.im2 *= share;
++        self.ii_ang_jac1 *= share;
++        self.ii_ang_jac2 *= share;
++    }
++
++    /// BaseHalf (0004): the speed of an armature's flywheel: its speed as the substep started, and what its row's impulse
++    /// gave it over its inertia.
++    pub fn armature_speed(&self) -> Real {
++        -self.rhs_wo_bias + self.impulse * self.cfm_gain
++    }
++
++    /// BaseHalf (0004): after a joint's rows are solved, its armature turns at its degree of freedom's speed: the rows of
++    /// that degree of freedom moved the flywheel with the bodies. Its row's impulse is set to what turned the flywheel so
++    /// far in the substep, so that the next pass holds the degree of freedom to the flywheel as it turns now.
++    pub fn settle_armature(&mut self, solver_vels: &SolverBodies) {
++        if !matches!(self.writeback_id, WritebackId::Armature(_)) || !(self.cfm_gain > 0.0) {
++            return;
++        }
++        let solver_vel1 = solver_vels.get_vel(self.solver_vel1[0]);
++        let solver_vel2 = solver_vels.get_vel(self.solver_vel2[0]);
++        let speed = self.lin_jac.gdot(solver_vel2.linear - solver_vel1.linear)
++            + self.ang_jac2.gdot(solver_vel2.angular)
++            - self.ang_jac1.gdot(solver_vel1.angular);
++        self.impulse = (speed + self.rhs_wo_bias) / self.cfm_gain;
++    }
++
+     pub fn solve(&mut self, solver_vels: &mut SolverBodies) {
+         let mut solver_vel1 = solver_vels.get_vel(self.solver_vel1[0]);
+         let mut solver_vel2 = solver_vels.get_vel(self.solver_vel2[0]);
+@@ -382,6 +467,8 @@
+             WritebackId::Dof(i) => joint.impulses[i] = self.impulse,
+             WritebackId::Limit(i) => joint.data.limits[i].impulse = self.impulse,
+             WritebackId::Motor(i) => joint.data.motors[i].impulse = self.impulse,
++            WritebackId::Friction(i) => joint.data.friction_impulses[i] = self.impulse,
++            WritebackId::Armature(i) => joint.data.armature_velocities[i] = self.armature_speed(),
+         }
+     }
+ }
+@@ -534,6 +621,9 @@
+                 WritebackId::Dof(i) => joint.impulses[i] = impulses[ii],
+                 WritebackId::Limit(i) => joint.data.limits[i].impulse = impulses[ii],
+                 WritebackId::Motor(i) => joint.data.motors[i].impulse = impulses[ii],
++                // BaseHalf (0004): a joint with an armature or a friction has scalar rows alone.
++                WritebackId::Friction(i) => joint.data.friction_impulses[i] = impulses[ii],
++                WritebackId::Armature(_) => {}
+             }
+         }
+     }
+--- a/src/dynamics/solver/staged_island_solver/solve.rs
++++ b/src/dynamics/solver/staged_island_solver/solve.rs
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the relax
+ // pass places the shapes at each substep.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: after a joint's
++// rows are solved, its armatures turn at their degrees of freedom's speeds; the joints are taken in the step's order.
+ //! One solve pass of a substep: joint colors, worker-0 joint overflow, contact
+ //! colors, then the worker-0 contact overflow (all completion-gated stages).
+ 
+@@ -45,6 +47,11 @@
+             }
+             c.solve(&mut vs.solver_bodies);
+         }
++        // BaseHalf (0004): each armature turns at its degree of freedom's speed, which the rows of that degree of freedom
++        // moved it to with the bodies.
++        for row in ctx.joint_rows[joint_id].clone() {
++            joints.velocity_constraints[row].settle_armature(&vs.solver_bodies);
++        }
+     };
+     let solve_joint_chunk = |chunk_id: usize| {
+         // SAFETY: same argument as `solve_joint`; the lanes of a chunk share a color, so are
+@@ -106,10 +113,21 @@
+             .generic_velocity_constraints
+             .is_empty();
+ 
++    // BaseHalf (0004): the joints are taken forward in one step and backward in the next, every pass of a step in the same
++    // order: two joints that share a body, as the motors of a robot's two wheels on its chassis, are each solved first as
++    // often as the other. Taken in one order always, the second saw the body the first had already moved, and two wheels
++    // driven alike turned 1.2% apart (D209); taken in turn from one substep to the next, a double pendulum's chain lost 1.9%
++    // of its energy in 10 s.
++    let backward = ctx.joints_backward;
++    let joint_colors = &ctx.joint_color_ranges[group.joint_colors.clone()];
++    let num_joint_colors = joint_colors.len();
++
+     // Joint color stages (ascending color id; parallel within a color:
+     // constraints of a color touch pairwise-disjoint bodies). Only this group's
+     // slices of the layout tables participate.
+-    for (_, joint_range) in &ctx.joint_color_ranges[group.joint_colors.clone()] {
++    for color in 0..num_joint_colors {
++        let (_, joint_range) =
++            &joint_colors[if backward { num_joint_colors - 1 - color } else { color }];
+         let virt = 0..joint_range.end - joint_range.start;
+         let mut done = 0;
+         while let Some(claimed) = sync.claim(
+@@ -136,8 +154,16 @@
+     // wait at the barrier). Skipped entirely when empty (the jointless case).
+     if !group.joint_overflow.is_empty() || has_generic_joints {
+         if worker_id == 0 {
+-            for joint_id in group.joint_overflow.clone() {
+-                solve_joint(joint_id);
++            // BaseHalf (0004): in the step's order, as the colors are.
++            let overflow = group.joint_overflow.clone();
++            if backward {
++                for joint_id in overflow.rev() {
++                    solve_joint(joint_id);
++                }
++            } else {
++                for joint_id in overflow {
++                    solve_joint(joint_id);
++                }
+             }
+ 
+             if has_generic_joints {
+--- a/typescript/src/dynamics/impulse_joint.rs
++++ b/typescript/src/dynamics/impulse_joint.rs
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: the armature and
++// the friction of a joint's degree of freedom are set from JavaScript.
+ use crate::dynamics::{RawImpulseJointSet, RawJointAxis, RawJointType, RawMotorModel};
+ use crate::math::{RawRotation, RawVector};
+ use crate::utils::{self, FlatHandle};
+@@ -205,6 +207,27 @@
+         })
+     }
+ 
++    /// BaseHalf (0004): the armature of a degree of freedom, the inertia of a rotor geared to it as it sees it.
++    pub fn jointSetArmature(&mut self, handle: FlatHandle, axis: RawJointAxis, armature: f32) {
++        self.map_mut(handle, |j| {
++            j.data.set_armature(axis.into(), armature);
++        })
++    }
++
++    /// BaseHalf (0004): the force or torque a motor gives the rotor of a degree of freedom's armature.
++    pub fn jointSetArmatureTorque(&mut self, handle: FlatHandle, axis: RawJointAxis, torque: f32) {
++        self.map_mut(handle, |j| {
++            j.data.set_armature_torque(axis.into(), torque);
++        })
++    }
++
++    /// BaseHalf (0004): the Coulomb friction of a degree of freedom, the most force or torque it holds it with.
++    pub fn jointSetFriction(&mut self, handle: FlatHandle, axis: RawJointAxis, friction: f32) {
++        self.map_mut(handle, |j| {
++            j.data.set_friction(axis.into(), friction);
++        })
++    }
++
+     /*
+     #[cfg(feature = "dim3")]
+     pub fn jointConfigureBallMotorVelocity(
+--- a/typescript/src.ts/dynamics/impulse_joint.ts
++++ b/typescript/src.ts/dynamics/impulse_joint.ts
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a unit joint's
++// armature and friction.
+ import {Rotation, Vector, VectorOps, RotationOps, scratchBuffer} from "../math";
+ import {
+     RawGenericJoint,
+@@ -358,6 +360,34 @@
+             this.rawAxis(),
+             maxForce,
+         );
++    }
++
++    /**
++     * BaseHalf (0004): the armature of the joint's degree of freedom, the inertia of a rotor geared to it as the degree of
++     * freedom sees it: it resists the change of the degree of freedom's speed, solved with the joint's rows.
++     * @param armature - kg along a slide, kg·m² about a hinge, in the world's units; 0 for none.
++     */
++    public setArmature(armature: number) {
++        this.rawSet.jointSetArmature(this.handle, this.rawAxis(), armature);
++    }
++
++    /**
++     * BaseHalf (0004): the force or torque a motor gives the rotor of the joint's armature, in the world's units: it turns
++     * the rotor, and through the armature's row the joint's degree of freedom, the joint's bodies taking the reaction. It
++     * acts where the degree of freedom has an armature, until it is set again.
++     * @param torque - the force along a slide, or the torque about a hinge; 0 for none.
++     */
++    public setArmatureTorque(torque: number) {
++        this.rawSet.jointSetArmatureTorque(this.handle, this.rawAxis(), torque);
++    }
++
++    /**
++     * BaseHalf (0004): the Coulomb friction of the joint's degree of freedom: it holds it still, or slows it, with as much
++     * as is needed, up to this much, solved with the joint's rows.
++     * @param friction - the most force along a slide, or torque about a hinge; 0 for none.
++     */
++    public setFriction(friction: number) {
++        this.rawSet.jointSetFriction(this.handle, this.rawAxis(), friction);
+     }
+ 
+     public configureMotorVelocity(targetVel: number, factor: number) {
+--- a/src/dynamics/solver/staged_island_solver/init.rs
++++ b/src/dynamics/solver/staged_island_solver/init.rs
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the solver
+ // is given the colliders, whose shapes the contact constraints place at each substep.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: each step
++// takes the joints in the order the step before did not.
+ //! Per-step assembly and launch: substep solve-groups, the SIMD chunk layout
+ //! over the persistent contact buckets, and the worker spawn/inline run.
+ 
+@@ -501,7 +503,10 @@
+             any_gyroscopic: &self.any_gyroscopic as *const _,
+             any_ccd_active: &self.any_ccd_active as *const _,
+             any_bouncy: &self.any_bouncy as *const _,
++            joints_backward: self.joints_backward,
+         };
++        // BaseHalf (0004): the next step takes the joints the other way.
++        self.joints_backward = !self.joints_backward;
+ 
+         let ctx_ref = &ctx;
+ 
+--- a/src/dynamics/solver/staged_island_solver/mod.rs
++++ b/src/dynamics/solver/staged_island_solver/mod.rs
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0002-contacts-at-each-substep.diff: the solver's
+ // shared context holds the colliders.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: the joints are
++// taken forward in one step and backward in the next.
+ //! Intra-island parallel solver: contacts are colored so same-color
+ //! constraints touch pairwise-disjoint bodies (SIMD-packed per color); persistent workers claim
+ //! batches between spin-barrier stages; joints/multibody solve in worker-0-exclusive stages.
+@@ -215,6 +217,8 @@
+     /// restitution seed (approaching bouncy contact); gates the end-of-step restitution
+     /// pass. Published before the first substep barrier, read after it.
+     any_bouncy: *const AtomicBool,
++    /// BaseHalf (0004): whether this step takes the joints backward: forward in one step, backward in the next.
++    joints_backward: bool,
+ }
+ 
+ unsafe impl Sync for SharedCtx<'_> {}
+@@ -294,6 +298,8 @@
+     /// pipeline falls back to its own pass otherwise.
+     pub post_solve_ccd_active: Option<bool>,
+     sync: StageSync,
++    /// BaseHalf (0004): whether the next step takes the joints backward, turned at each step.
++    joints_backward: bool,
+ }
+ 
+ impl StagedIslandSolver {
+@@ -328,6 +334,7 @@
+             any_bouncy: AtomicBool::new(false),
+             post_solve_ccd_active: None,
+             sync: StageSync::new(1),
++            joints_backward: false,
+         }
+     }
+ }

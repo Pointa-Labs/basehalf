@@ -65,10 +65,10 @@ export class BaseHalfWorldRunError extends Error { }
 
 /**
  * The kinds of what the world finds: an actuator that stands while it is
- * driven, a stepper that loses steps, two bodies that share space at the
- * start, and a gearbox driven above the torque it takes (D193).
+ * driven, a stepper that loses steps, a gearbox driven above the torque it
+ * takes (D193), and a run that left physics (D209).
  */
-export type BaseHalfWorldRunFindingKind = 'stalled' | 'lost steps' | 'over rating';
+export type BaseHalfWorldRunFindingKind = 'stalled' | 'lost steps' | 'over rating' | 'unphysical';
 
 export interface IBaseHalfWorldRunFinding {
 	readonly kind: BaseHalfWorldRunFindingKind;
@@ -179,6 +179,8 @@ const JITTER = 0.02;
 const DRIVEN = 0.1;
 /** Two spans of a contact less than this apart are one, in seconds. */
 const CONTACT_JOIN = 0.01;
+/** The time over which the report gives the most a pair pressed with, as the mean of the solver's force, in seconds (D209). */
+const CONTACT_WINDOW = 0.01;
 
 /** One standard gravity, in millimetres per second squared, the unit of an accelerometer's reading. */
 const STANDARD_GRAVITY = 9806.65;
@@ -427,6 +429,8 @@ interface IActuator {
 	speedBefore: number;
 	/** What its gearbox passed in each of the last steps, the newest last: its rating holds their mean (D195). */
 	readonly passed: number[];
+	/** Its shaft's angle as the step began, in radians: what it turned through in the step (D209). */
+	angleBefore: number;
 }
 
 /**
@@ -470,7 +474,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				holding: stepper?.torque ?? 0, detent: stepper?.detent ?? 0, held: false, pullOut: stepper ? stepper.rpm / 60 * 2 * Math.PI : 0, rotor: motor?.rotor ?? stepper?.rotor ?? servo?.rotor ?? 0, fullSteps: stepper?.steps ?? 0,
 				told: 0, toldBefore: 0, toldHigh: 0, toldLow: 0,
 				servoTorque: servo?.torque ?? 0, travel: servo?.travel ?? 0,
-				standingSince: undefined, standingAngle: 0, standingWay: 0, said: false, ratedSaid: false, torque: 0, speedBefore: 0, passed: []
+				standingSince: undefined, standingAngle: 0, standingWay: 0, said: false, ratedSaid: false, torque: 0, speedBefore: 0, passed: [], angleBefore: 0
 			});
 			physicsActuators.push({ name: named, drives: [], rotor: actuators[place].rotor });
 		}
@@ -672,6 +676,12 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	const findings: IBaseHalfWorldRunFinding[] = [];
 	let time = 0;
 	let reportedRun: IBaseHalfWorldRunReport | undefined;
+	/** The energy of what moves at the start, the most that the actuators put in since, and when the run left physics (D209). */
+	const energyAtStart = physics.energy();
+	/** Each moving body lifted by a millimetre against the standard gravity, in joules: what a solver's tolerances may give a body (D209). */
+	const energyFloor = physics.movingMass * 9.80665 * 0.001;
+	let workIn = 0;
+	let left: number | undefined;
 	const every = Math.max(BASEHALF_BOARD_RUN_STEP, Math.round((options.every ?? 0.1) * STEPS_A_SECOND) / STEPS_A_SECOND);
 	const find = (kind: BaseHalfWorldRunFindingKind, where: string, at: number, message: string) => {
 		if (findings.length < BASEHALF_BOARD_RUN_LIST_MOST) {
@@ -1118,11 +1128,9 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		const start = physics.placeOf(object.name).centre;
 		return { name: object.name, start, travel: 0, last: start, samples: [] };
 	});
-	interface IContact { readonly a: string; readonly b: string; readonly from: number[]; readonly to: (number | undefined)[]; speed: number; force: number; touching: boolean; lastAt: number }
+	/** A pair of objects that touched: its spans, how fast they met, the most they pressed with over 10 ms, and what they pressed with in each step of the last 10 ms (D209). */
+	interface IContact { readonly a: string; readonly b: string; readonly from: number[]; readonly to: (number | undefined)[]; speed: number; force: number; touching: boolean; lastAt: number; readonly recent: { readonly at: number; readonly force: number }[] }
 	const contacts: IContact[] = [];
-	const touchingAtStart = new Set<string>();
-	/** The velocities of the moving objects' origins at the step before, in millimetres a second, for how fast two met. */
-	let velocities = new Map<string, BaseHalfWorldVec3>();
 
 	const sample = () => {
 		for (const name of reported) {
@@ -1155,12 +1163,14 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	/** An actuator's torque and motor for the next step of the physics, from what its board did in the millisecond before (docs/specs/world-physics.md, "Actuators"). */
 	const drive = (actuator: IActuator) => {
 		const runner = boards[actuator.board].runner;
+		actuator.angleBefore = physics.shaft(actuator.index).angle;
 		if (actuator.is === 'motor') {
-			// Its winding's mean current in the millisecond, times its constant; its friction holds its shaft up to what its no-load current does.
+			// Its winding's mean current in the millisecond, times its constant; its friction holds its shaft up to what its no-load current does,
+			// Coulomb's law with its joint's own friction, which the solver holds (D209).
 			const amps = runner.charge(actuator.part) / dt;
 			const torque = actuator.torqueConstant * amps;
 			physics.torque(actuator.index, torque);
-			physics.motor(actuator.index, { position: 0, speed: 0, stiffness: 0, damping: 1e3, most: actuator.friction });
+			physics.shaftFriction(actuator.index, actuator.friction);
 			actuator.torque = torque;
 			actuator.speedBefore = physics.shaft(actuator.index).speed;
 			return amps;
@@ -1168,12 +1178,14 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		if (actuator.is === 'stepper') {
 			const shaft = physics.shaft(actuator.index);
 			if (!runner.holds(actuator.part)) {
-				// Its coils carry nothing: its detent torque holds its shaft, as a friction, up to what turns it.
-				physics.motor(actuator.index, { position: 0, speed: 0, stiffness: 0, damping: 1e3, most: actuator.detent });
+				// Its coils carry nothing: its detent torque holds its shaft, as a friction, up to what turns it (D209).
+				physics.motor(actuator.index, undefined);
+				physics.shaftFriction(actuator.index, actuator.detent);
 				actuator.held = false;
 				actuator.toldBefore = actuator.told;
 				return 0;
 			}
+			physics.shaftFriction(actuator.index, 0);
 			if (!actuator.held) {
 				// Its coils hold it again where its driver's phase is: at the place of the phase nearest its rotor, four full steps apart,
 				// to which its rotor goes. Its steps count on from there; none of them are lost.
@@ -1316,15 +1328,50 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		return 'its load';
 	};
 
+	/**
+	 * Whether the run left physics in the step that ends at `at` (D209): a
+	 * figure of the bodies that is no number, or more kinetic energy in what
+	 * moves than could have come into it. What came in is the most that every
+	 * actuator, every placed body, every belt of a given speed, and every hand
+	 * could have done (a DC motor its torque through what its shaft turned, a
+	 * servo or a stepper its most torque at its fastest, the rest as the
+	 * physics counts it), and what the bodies' heights and the springs gave up
+	 * since the start. The bound is that twice over, and each moving body
+	 * lifted by a millimetre: the engine's own errors are a share of the energy
+	 * that moves (a cylinder that rolls down a slope of half a degree gathers
+	 * 60% more than its fall gave it, by its contact's force behind its axis),
+	 * and a run that left physics passes the bound many times within
+	 * milliseconds of the step it began in. The run stops there, and the
+	 * finding says when and which bodies hold the energy: what follows is no
+	 * machine's.
+	 */
+	const leftPhysics = (at: number): boolean => {
+		for (const actuator of actuators) {
+			const turned = physics.shaft(actuator.index).angle - actuator.angleBefore;
+			const runner = boards[actuator.board].runner;
+			workIn += actuator.is === 'motor' ? Math.max(0, actuator.torque * turned)
+				: actuator.is === 'servo' ? (runner.told(actuator.part) !== undefined ? 2 * actuator.servoTorque * actuator.noLoadSpeed * dt : 0)
+					: runner.holds(actuator.part) ? actuator.holding * actuator.pullOut * dt : 0;
+		}
+		const { kinetic, potential } = physics.energy();
+		const given = energyAtStart.kinetic + workIn + physics.workDoneFromOutside + Math.max(0, energyAtStart.potential - potential);
+		if (Number.isFinite(kinetic) && Number.isFinite(potential) && kinetic <= 2 * given + energyFloor) {
+			return false;
+		}
+		const holders = physics.kineticEnergies().filter(each => !Number.isFinite(each.energy) || each.energy > 0).slice(0, 3);
+		const holding = holders.map(each => `${each.object} ${Number.isFinite(each.energy) ? `${Number(each.energy.toPrecision(3))} J, its centre at ${Number(each.speed.toPrecision(3))} mm/s${each.joints.length > 0 ? ` (${each.joints.map(joint => `"${joint}"`).join(', ')})` : ''}` : 'with no number for its motion'}`).join('; ');
+		const what = Number.isFinite(kinetic) && Number.isFinite(potential) ? `what moves holds ${Number(kinetic.toPrecision(3))} J of motion, where its actuators, what moves it from outside, and what its heights and its springs gave up could have given it ${Number(given.toPrecision(3))} J at the most` : 'a figure of its bodies is no number';
+		find('unphysical', holders[0]?.object ?? 'world', at, `The run left physics at ${seconds(at)} s: ${what}. ${holding ? `What holds it: ${holding}. ` : ''}The run stops there; what would follow is no machine's. Where a body is far lighter than what drives it or what it meets, a part of a few grams on the gears of a servo, or where a spring rings faster than the run's millisecond follows, is where to look.`);
+		left = at;
+		return true;
+	};
+
 	/** A step of the physics at the end of a step of the boards: the actuators drive, the bodies move, and what follows them is taken. */
 	const stepPhysics = (at: number) => {
 		const amps = actuators.map(drive);
 		physics.step();
-		// What touches in the first step touched from the start: a contact the report says begins after it.
-		if (at <= dt + 1e-9) {
-			for (const touch of physics.touches()) {
-				touchingAtStart.add(`${touch.a}\n${touch.b}`);
-			}
+		if (leftPhysics(at)) {
+			return;
 		}
 		const motions = new Map<number, Map<string, IBaseHalfBoardActuatorMotion>>();
 		actuators.forEach((actuator, index) => {
@@ -1363,22 +1410,28 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			entry.travel += distance(entry.last, now);
 			entry.last = now;
 		}
-		// The contacts that begin after the start, with how fast the two met.
+		// The contacts, with how fast the two met: the speed at which they closed along the line of the contact at its point as the step
+		// in which they first touched began. Two that touch in the first step touched from the start, and met at none (D209).
 		const touchingNow = new Set<string>();
+		/** What each pair pressed with in the step, its shapes' forces along their lines added as vectors, in newtons. */
+		const pressed = new Map<IContact, [number, number, number]>();
 		for (const touch of physics.touches()) {
 			const key = `${touch.a}\n${touch.b}`;
 			touchingNow.add(key);
-			if (touchingAtStart.has(key)) {
+			let contact = contacts.find(each => each.a === touch.a && each.b === touch.b);
+			const sum = contact && pressed.get(contact);
+			if (sum) {
+				sum[0] += touch.force * touch.normal[0];
+				sum[1] += touch.force * touch.normal[1];
+				sum[2] += touch.force * touch.normal[2];
 				continue;
 			}
-			let contact = contacts.find(each => each.a === touch.a && each.b === touch.b);
 			if (!contact) {
 				if (contacts.length >= BASEHALF_BOARD_RUN_LIST_MOST) {
 					continue;
 				}
-				const va = velocities.get(touch.a) ?? [0, 0, 0], vb = velocities.get(touch.b) ?? [0, 0, 0];
-				const speed = Math.abs((vb[0] - va[0]) * touch.normal[0] + (vb[1] - va[1]) * touch.normal[1] + (vb[2] - va[2]) * touch.normal[2]);
-				contact = { a: touch.a, b: touch.b, from: [at], to: [undefined], speed, force: 0, touching: true, lastAt: at };
+				const atStart = at <= dt + 1e-9;
+				contact = { a: touch.a, b: touch.b, from: [atStart ? 0 : at], to: [undefined], speed: atStart ? 0 : physics.approachSpeed(touch), force: 0, touching: true, lastAt: at, recent: [] };
 				contacts.push(contact);
 			} else if (!contact.touching) {
 				// A pair that parted less than 10 ms ago touches on in the same span.
@@ -1390,8 +1443,17 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				}
 				contact.touching = true;
 			}
-			contact.force = Math.max(contact.force, touch.force);
+			pressed.set(contact, [touch.force * touch.normal[0], touch.force * touch.normal[1], touch.force * touch.normal[2]]);
 			contact.lastAt = at;
+		}
+		// The most each pair pressed with, as the mean of the solver's force over the last 10 ms: a press that holds reads its force,
+		// and a blow its impulse over 10 ms, where a millisecond's would be the contact's stiffness's (D209).
+		for (const [contact, sum] of pressed) {
+			contact.recent.push({ at, force: Math.hypot(...sum) });
+			while (contact.recent.length > 0 && contact.recent[0].at <= at - CONTACT_WINDOW + 1e-9) {
+				contact.recent.shift();
+			}
+			contact.force = Math.max(contact.force, contact.recent.reduce((total, each) => total + each.force, 0) * dt / CONTACT_WINDOW);
 		}
 		for (const contact of contacts) {
 			if (contact.touching && !touchingNow.has(`${contact.a}\n${contact.b}`)) {
@@ -1399,7 +1461,6 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				contact.to[contact.to.length - 1] = at;
 			}
 		}
-		velocities = new Map(physics.moving.map(name => [name, physics.velocityOf(name, physics.pointOf(name, [0, 0, 0])).linear]));
 	};
 	/** The end of a step: the physics steps, and the joints are sampled where a sample is due. */
 	const stepEnded = (at: number) => {
@@ -1511,7 +1572,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			if (reportedRun || disposed || !(to > time)) {
 				return;
 			}
-			while (time < to) {
+			// A run that left physics stops where it left it (D209).
+			while (time < to && left === undefined) {
 				// The step the run is in, on the grid of milliseconds from the start: the boards run in its order to its end, and then the physics.
 				// A time within a nanosecond of a step's end is its end, which the arithmetic of a caller's times may fall short of.
 				const index = Math.floor(time * STEPS_A_SECOND + 1e-6);

@@ -12,7 +12,7 @@
 // machines (D201, "Rapier, built from its source").
 
 import RAPIER from './rapier/rapier.js';
-import type { BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsBodyDesc, IBaseHalfPhysicsContact, IBaseHalfPhysicsJointDesc, IBaseHalfPhysicsMotor, IBaseHalfPhysicsPose, IBaseHalfPhysicsSpringDesc, IBaseHalfPhysicsVelocity, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
+import type { BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsBodyDesc, IBaseHalfPhysicsContact, IBaseHalfPhysicsJointDesc, IBaseHalfPhysicsMass, IBaseHalfPhysicsMotor, IBaseHalfPhysicsPose, IBaseHalfPhysicsSpringDesc, IBaseHalfPhysicsVelocity, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from '../../../src/vs/platform/basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 
 /**
  * The solver's units of length in a metre (D199): Rapier works in
@@ -152,18 +152,18 @@ class World implements IBaseHalfPhysicsWorld {
 		// friction's impulses are totalled alike (D205).
 		this.share = options.substeps / (options.substeps + 1);
 		this.hooks = {
-			filterContactPair: (one, other, bodyOne, bodyTwo) => {
-				if (this.apartPairs.get(one)?.has(other)) {
-					return null;
-				}
-				// A standing body's shapes touch only what moves by forces: not the ground, nor another standing body.
-				if ((this.standingShapes.has(one) && !this.loose.has(bodyTwo)) || (this.standingShapes.has(other) && !this.loose.has(bodyOne))) {
-					return null;
-				}
-				return RAPIER.SolverFlags.COMPUTE_IMPULSE;
-			},
+			filterContactPair: (one, other, bodyOne, bodyTwo) => this.kept(one, other, bodyOne, bodyTwo) ? null : RAPIER.SolverFlags.COMPUTE_IMPULSE,
 			filterIntersectionPair: () => true
 		};
+	}
+
+	/** Whether two shapes are kept from touching: a pair kept apart, or a standing body's shape and what does not move by forces. */
+	private kept(one: number, other: number, bodyOne: number, bodyTwo: number): boolean {
+		if (this.apartPairs.get(one)?.has(other)) {
+			return true;
+		}
+		// A standing body's shapes touch only what moves by forces: not the ground, nor another standing body.
+		return (this.standingShapes.has(one) && !this.loose.has(bodyTwo)) || (this.standingShapes.has(other) && !this.loose.has(bodyOne));
 	}
 
 	/** The shape's contacts ask the hook of the surfaces, as well as the filter of pairs that every shape asks. */
@@ -219,6 +219,11 @@ class World implements IBaseHalfPhysicsWorld {
 			kind.setAdditionalMassProperties(mass, toSolver(centre), toSolver(inertia, SCALE * SCALE), { x: axes[0], y: axes[1], z: axes[2], w: axes[3] });
 		}
 		const body = this.world.createRigidBody(kind);
+		if (desc.armature && desc.armature.inertia > 0) {
+			// Its armature, in its inertia and left out of its gyroscopic forces (D209): in kilograms times the square of the
+			// solver's unit, about a line of its own, every body starting unturned.
+			body.setGyroscopicArmature(vector(desc.armature.axis), desc.armature.inertia * SCALE * SCALE);
+		}
 		const index = this.bodies.length;
 		this.bodies.push(body);
 		if (desc.kind === 'dynamic' && !desc.stands) {
@@ -295,9 +300,31 @@ class World implements IBaseHalfPhysicsWorld {
 			joint.setLimits(desc.limits[0] * by, desc.limits[1] * by);
 		}
 		joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+		if (desc.armature !== undefined && desc.armature > 0) {
+			// The joint's armature (D209): a slide's mass in kilograms, a hinge's inertia in kilograms times the square of the
+			// solver's unit. BaseHalf's Rapier solves it with the joint's rows, a flywheel held to the joint's speed.
+			joint.setArmature(desc.armature * (slide ? 1 : SCALE * SCALE));
+		}
 		this.joints.push(joint);
 		this.slides.push(slide);
 		return this.joints.length - 1;
+	}
+
+	inertia(body: number, mass: IBaseHalfPhysicsMass, gyroscopic: boolean): void {
+		const made = this.bodies[body];
+		const { centre, inertia, axes } = mass;
+		made.setAdditionalMassProperties(mass.mass, toSolver(centre), toSolver(inertia, SCALE * SCALE), { x: axes[0], y: axes[1], z: axes[2], w: axes[3] }, true);
+		made.enableGyroscopicForces(gyroscopic);
+	}
+
+	friction(joint: number, friction: number): void {
+		// A slide's force times `SCALE`, a hinge's torque times its square (D209).
+		this.joints[joint].setFriction(friction * (this.slides[joint] ? SCALE : SCALE * SCALE));
+	}
+
+	armatureTorque(joint: number, torque: number): void {
+		// A slide's force times `SCALE`, a hinge's torque times its square, as its armature's units are (D209).
+		this.joints[joint].setArmatureTorque(torque * (this.slides[joint] ? SCALE : SCALE * SCALE));
 	}
 
 	motor(joint: number, motor: IBaseHalfPhysicsMotor): void {
@@ -613,9 +640,10 @@ class World implements IBaseHalfPhysicsWorld {
 				if (b === undefined) {
 					return;
 				}
-				// Each pair once, from whichever of its shapes moves.
+				// Each pair once, from whichever of its shapes moves; a pair kept from touching touches nowhere, whatever the narrow phase
+				// kept of it from before it was kept apart (D209).
 				const key = this.pairKey(collider.handle, other.handle);
-				if (seen.has(key)) {
+				if (seen.has(key) || this.kept(collider.handle, other.handle, collider.parent()!.handle, other.parent()!.handle)) {
 					return;
 				}
 				seen.add(key);

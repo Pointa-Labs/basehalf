@@ -68,6 +68,8 @@ const MM = 0.001;
 const ROTOR_RADIANS_A_METRE = 10;
 /** A hand holds a joint by a spring of this frequency, critically damped, in hertz. */
 const HAND_HERTZ = 20;
+/** The most force (N) or torque (N·m) a hand holds a joint with. */
+const HAND_MOST = 1e6;
 /** A joint stands at an end within this share of its range. */
 const AT_END = 1e-6;
 /**
@@ -342,9 +344,20 @@ interface IDof {
 	lastAngle: number;
 	/** The actuator that drives it, by its place; nothing for a joint no actuator drives. */
 	readonly actuator: number | undefined;
-	/** A joint that no actuator drives: its friction, and the value a hand holds it at. */
+	/** Its own friction, N·m of a hinge or N of a slide (D209), and the value a hand holds it at. */
 	readonly friction: number;
 	held: number | undefined;
+	/**
+	 * Its armature (D209): its actuator's rotor as the joint sees it through
+	 * the transmission, kg·m^2 of a hinge, kg of a slide, where the solver holds
+	 * it with the joint; 0 for a joint no actuator drives, and for one whose
+	 * body holds its rotor.
+	 */
+	readonly armature: number;
+	/** The friction the solver holds it with now: its own and its actuator's (D209). */
+	holding: number;
+	/** Its actuator's rotor as the joint sees it, wherever the solver holds it: kg·m^2 of a hinge, kg of a slide (D209). */
+	readonly rotor: number;
 }
 
 /** A joint that follows an actuator's shaft without a body of its own in the solver: the second of the actuator's joints, or a belt's travel. */
@@ -370,6 +383,8 @@ interface IBody {
 	readonly axes: BaseHalfPhysicsQuat;
 	/** The shapes of the solver it has. */
 	readonly shapes: readonly number[];
+	/** The share of its mass that gravity pulls: less than all where its mass holds the rotor of a slide (D209). */
+	readonly gravity: number;
 }
 
 /** An actuator as the solver turns it: its shaft is a joint of a body, or a rotor of its own. */
@@ -472,9 +487,9 @@ function multiplyQuaternions(a: BaseHalfPhysicsQuat, b: BaseHalfPhysicsQuat): Ba
 	return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
 }
 
-/** The value of each joint of the world, a joint without ends among them: the parameters with a range, and those that a drive or a belt names. */
+/** The value of each joint of the world, a joint without ends among them: the parameters with a range or a friction (D209), and those that a drive or a belt names. */
 function jointsOf(world: IBaseHalfWorld): string[] {
-	const named = new Set<string>([...world.ranges?.keys() ?? [], ...(world.drives ?? []).map(drive => drive.joint), ...world.objects.flatMap(object => object.surface ? [object.surface.joint] : [])]);
+	const named = new Set<string>([...world.ranges?.keys() ?? [], ...world.frictions?.keys() ?? [], ...(world.drives ?? []).map(drive => drive.joint), ...world.objects.flatMap(object => object.surface ? [object.surface.joint] : [])]);
 	return [...world.parameters.keys()].filter(name => named.has(name) && !world.sharedParameters?.has(name));
 }
 
@@ -562,6 +577,8 @@ export class BaseHalfWorldPhysics {
 	private lastContacts: readonly IBaseHalfPhysicsContact[] = [];
 	/** The loads of the belts in the last step on each actuator's shaft, in N·m: the friction the solver gave their tops (D205). */
 	private readonly beltLoads = new Map<number, number>();
+	/** The torque, or force, each joint's armature was last given by its motor, by the solver's number of the joint (D209). */
+	private readonly armatureTorques = new Map<number, number>();
 	/** The pose of each body after the last step, by its solver's number. */
 	private readonly poses = new Map<number, { readonly at: BaseHalfPhysicsVec3; readonly turn: BaseHalfPhysicsQuat }>();
 	/** Each placed body's start-to-now move, by its solver's number, for a view between steps. */
@@ -578,6 +595,20 @@ export class BaseHalfWorldPhysics {
 	private readonly gearOfShape = new Map<number, number>();
 	/** The substeps of each body whose teeth meet another's, by its solver's number, where they are more than the world's (D198). */
 	private readonly teethSteps = new Map<number, number>();
+	/**
+	 * Each moving body's motion as the last step began (D209), by its solver's
+	 * number: the centre of its mass in millimetres, its speed there in
+	 * millimetres a second, and its turn rate in radians a second. Two bodies
+	 * that touch for the first time after a step met at these speeds.
+	 */
+	private motionBefore = new Map<number, { readonly centre: BaseHalfWorldVec3; readonly linear: BaseHalfWorldVec3; readonly angular: BaseHalfWorldVec3 }>();
+	/**
+	 * The most work that what moves the world from outside it could have done
+	 * on it so far, in joules (D209): a placed body on what it touches, a belt
+	 * whose surface's speed is given on what lies on it, and a hand that holds
+	 * a joint.
+	 */
+	private outside = 0;
 
 	constructor(setup: IBaseHalfWorldPhysicsSetup) {
 		const { world, meshes, engine } = setup;
@@ -866,26 +897,30 @@ export class BaseHalfWorldPhysics {
 			const scaledMass = baseHalfWorldMassScaled({ ...solid, volume }, grams / 1000);
 			return { volume: scaledMass.volume, centre: scaled(scaledMass.centre, MM), inertia: scaledMass.inertia.map(value => value * 1e-6) as unknown as IBaseHalfWorldMassProperties['inertia'] };
 		};
-		const makeBody = (role: BaseHalfWorldPhysicsRole, kind: 'fixed' | 'dynamic' | 'kinematic', members: readonly IObjectInfo[], extra?: { readonly armature?: { readonly axis: BaseHalfWorldVec3; readonly inertia: number; readonly mass: number } }): IBody => {
+		const makeBody = (role: BaseHalfWorldPhysicsRole, kind: 'fixed' | 'dynamic' | 'kinematic', members: readonly IObjectInfo[], extra?: { readonly armature?: { readonly axis: BaseHalfWorldVec3; readonly kind: 'hinge' | 'slide'; readonly inertia: number } }): IBody => {
 			const shapes = members.flatMap(info => shapesOf(info, kind !== 'fixed'));
 			const masses = kind === 'dynamic' ? members.map(massOf).filter((each): each is IBaseHalfWorldMassProperties => each !== undefined) : [];
 			let together = masses.length > 0 ? baseHalfWorldMassesTogether(masses) : { volume: 0, centre: scaled(members[0] ? apply(members[0].start, [0, 0, 0]) : [0, 0, 0], MM), inertia: [0, 0, 0, 0, 0, 0] as unknown as IBaseHalfWorldMassProperties['inertia'] };
 			let gravityShare = 1;
+			const armature = kind === 'dynamic' ? extra?.armature : undefined;
 			if (kind === 'dynamic') {
-				const armature = extra?.armature;
 				const ownMass = together.volume;
 				let mass = Math.max(ownMass, masses.length > 0 ? 0 : LINK_LEAST);
 				const inertia = [...together.inertia];
 				if (armature) {
-					// A rotor's inertia about a hinge, and its mass along a slide that weighs nothing (docs/specs/world-physics.md, "Actuators").
+					// The rotor of its joint's actuator, where the body's every motion is the joint's own (D209): its inertia about a
+					// hinge, which its gyroscopic forces leave out, and its mass along a slide that weighs nothing.
 					const n = armature.axis;
-					inertia[0] += armature.inertia * n[0] * n[0];
-					inertia[1] += armature.inertia * n[0] * n[1];
-					inertia[2] += armature.inertia * n[0] * n[2];
-					inertia[3] += armature.inertia * n[1] * n[1];
-					inertia[4] += armature.inertia * n[1] * n[2];
-					inertia[5] += armature.inertia * n[2] * n[2];
-					mass += armature.mass;
+					if (armature.kind === 'hinge') {
+						inertia[0] += armature.inertia * n[0] * n[0];
+						inertia[1] += armature.inertia * n[0] * n[1];
+						inertia[2] += armature.inertia * n[0] * n[2];
+						inertia[3] += armature.inertia * n[1] * n[1];
+						inertia[4] += armature.inertia * n[1] * n[2];
+						inertia[5] += armature.inertia * n[2] * n[2];
+					} else {
+						mass += armature.inertia;
+					}
 				}
 				// A body without an object of its own still turns: its inertia is at least its rotor's or a gram's at a millimetre.
 				const least = mass * 1e-6;
@@ -899,10 +934,11 @@ export class BaseHalfWorldPhysics {
 			const made = this.solver.body({
 				kind,
 				shapes: shapes.map(({ shape, friction, sliding, bounce }) => ({ shape, friction, sliding, bounce })),
-				...kind === 'dynamic' ? { mass: { mass: together.volume, centre: together.centre, inertia: principal.moments, axes: principal.axes }, gravity: gravityShare, ccd: role === 'free' } : {}
+				...kind === 'dynamic' ? { mass: { mass: together.volume, centre: together.centre, inertia: principal.moments, axes: principal.axes }, gravity: gravityShare, ccd: role === 'free' } : {},
+				...armature?.kind === 'hinge' ? { armature: { axis: armature.axis, inertia: armature.inertia } } : {}
 			});
 			made.shapes.forEach((shape, index) => this.objectOfShape[shape] = shapes[index].object);
-			const body: IBody = { id: made.body, role, objects: members.map(info => info.object.name), mass: kind === 'dynamic' ? together.volume : 0, centre: scaled(together.centre, 1 / MM), moments: principal.moments, axes: principal.axes, shapes: made.shapes };
+			const body: IBody = { id: made.body, role, objects: members.map(info => info.object.name), mass: kind === 'dynamic' ? together.volume : 0, centre: scaled(together.centre, 1 / MM), moments: principal.moments, axes: principal.axes, shapes: made.shapes, gravity: gravityShare };
 			this.bodies.push(body);
 			for (const info of members) {
 				this.bodyOfObject.set(info.object.name, body);
@@ -970,18 +1006,60 @@ export class BaseHalfWorldPhysics {
 		}
 
 		// The rotors of the actuators whose joints move no body, and the links, the free bodies, and the placed bodies, in the order of the file.
-		const armatureOf = (joint: string, axis: BaseHalfWorldVec3, kind: 'hinge' | 'slide', rate: number) => {
+		/**
+		 * The armature of a joint an actuator drives (D209): its rotor's inertia
+		 * as the joint sees it through the transmission, its own over the square
+		 * of the joint's coordinate for a radian of the shaft (rate × per / 2 pi),
+		 * kg·m^2 of a hinge, kg of a slide. It is the joint's, which the solver
+		 * holds between the two bodies: a body that carried it turned the body it
+		 * hangs from as if that body's motion were the rotor's (D209).
+		 */
+		const armatureOf = (joint: string, rate: number): number => {
 			const drive = driveOf.get(joint);
 			if (!drive) {
-				return undefined;
+				return 0;
 			}
 			const actuator = setup.actuators[drive.actuator];
-			// The joint's coordinate for a radian of the shaft: rate × per / 2pi. The rotor's inertia at the joint is its own over its square.
 			const ratio = rate * drive.per / (2 * Math.PI);
-			const reflected = actuator.rotor / (ratio * ratio);
-			return { axis, inertia: kind === 'hinge' ? reflected : 0, mass: kind === 'slide' ? reflected : 0 };
+			return actuator.rotor / (ratio * ratio);
+		};
+		/**
+		 * Whether the rotor of a link's actuator may be the link's body's own
+		 * inertia (D209): where the body's every motion along its joint is the
+		 * joint's own. A slide's body is then on the ground; a hinge's hangs from
+		 * the ground through slides and hinges whose lines lie across its own, as
+		 * they stand at the start, so that nothing above turns it about its line.
+		 * There the rotor in the body is the rotor in the joint, and what touches
+		 * the body meets its rotor too. Elsewhere, the body that a free chassis
+		 * carries or a hinge of the same line turns, the rotor is the joint's
+		 * armature, held between the two bodies: in the body it would turn with
+		 * them, and the body it hangs from would carry it.
+		 */
+		const rotorInBody = (link: ILink): boolean => {
+			const own = link.screw as Exclude<Screw, { kind: 'still' }>;
+			let at: ILink | 'ground' | string = link.parent;
+			for (let depth = 0; depth < links.length + 1; depth++) {
+				if (at === 'ground') {
+					return true;
+				}
+				if (typeof at === 'string') {
+					const parent = infoOf.get(at);
+					return !!parent && this.roleByFile(parent) === 'fixed' && !attachedTo.has(at);
+				}
+				const above: ILink = at;
+				if (own.kind === 'slide' || !resolved.includes(above)) {
+					return false;
+				}
+				const screw = above.screw as Exclude<Screw, { kind: 'still' }>;
+				if (screw.kind === 'hinge' && Math.abs(dot(screw.axis, own.axis)) > 1e-6) {
+					return false;
+				}
+				at = above.parent;
+			}
+			return false;
 		};
 		const madeLinks = new Map<ILink, IBody>();
+		const rotorsInBodies = new Set<ILink>();
 		for (const info of infos) {
 			if (info.object.collides === false || !info.mesh || attachedTo.has(info.object.name)) {
 				continue;
@@ -991,7 +1069,12 @@ export class BaseHalfWorldPhysics {
 				const screw = link.screw as Exclude<Screw, { kind: 'still' }>;
 				const step = stepOf(link.own!);
 				const rate = screw.kind === 'hinge' ? screw.angle / step : screw.length * MM / step;
-				const body = makeBody('jointed', 'dynamic', membersOf(link.infos), { armature: armatureOf(link.own!, screw.axis, screw.kind, rate) });
+				const rotor = armatureOf(link.own!, rate);
+				const inBody = rotor > 0 && rotorInBody(link);
+				if (inBody) {
+					rotorsInBodies.add(link);
+				}
+				const body = makeBody('jointed', 'dynamic', membersOf(link.infos), inBody ? { armature: { axis: screw.axis, kind: screw.kind, inertia: rotor } } : undefined);
 				madeLinks.set(link, body);
 				continue;
 			}
@@ -1028,10 +1111,18 @@ export class BaseHalfWorldPhysics {
 			// A slide's axis is a direction, its place anywhere: through the body's centre of mass, where its constraints and its motor
 			// pull through the centre and the solver holds it at once, where from a point aside a heavy body creeps along its axis.
 			const point = screw.kind === 'hinge' ? screw.point : body.centre;
-			const id = this.solver.joint({ kind: screw.kind, from: parentId, body: body.id, at: scaled(point, MM), axis: screw.axis, ...limits ? { limits } : {} });
+			// The rotor of its actuator: its body's where that is the joint's own, else the joint's armature (D209).
+			const armature = rotorsInBodies.has(link) ? 0 : armatureOf(joint, rate);
+			const id = this.solver.joint({ kind: screw.kind, from: parentId, body: body.id, at: scaled(point, MM), axis: screw.axis, ...limits ? { limits } : {}, ...armature > 0 ? { armature } : {} });
 			const drive = driveOf.get(joint);
-			this.dofs.set(joint, { name: joint, kind: screw.kind, joint: id, body: body.id, from: parentId, axis: screw.axis, point, rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: drive?.actuator, friction: world.frictions?.get(joint) ?? 0, held: undefined });
+			// Its friction, Coulomb's law at the joint, held by the solver with the joint (D209).
+			const friction = world.frictions?.get(joint) ?? 0;
+			if (friction > 0) {
+				this.solver.friction(id, friction);
+			}
+			this.dofs.set(joint, { name: joint, kind: screw.kind, joint: id, body: body.id, from: parentId, axis: screw.axis, point, rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: drive?.actuator, friction, held: undefined, armature, holding: friction, rotor: armatureOf(joint, rate) });
 		}
+		this.turnAlone();
 
 		// The pins that close loops of links, before what shares space is found: two bodies a pin joins touch each other nowhere, as
 		// two a joint joins, and two links pinned together share the space of their pin.
@@ -1055,7 +1146,14 @@ export class BaseHalfWorldPhysics {
 				const limits: [number, number] | undefined = range ? [Math.min((range[0] - start) * rate, (range[1] - start) * rate), Math.max((range[0] - start) * rate, (range[1] - start) * rate)] : undefined;
 				const axis = top?.along ?? [1, 0, 0];
 				const id = this.solver.joint({ kind: 'slide', from: undefined, body, at: [0, 0, 0], axis, ...limits ? { limits } : {} });
-				shaftDof = { name: first.joint, kind: 'rotor', joint: id, body, from: undefined, axis, point: [0, 0, 0], rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: index, friction: 0, held: undefined };
+				// Its friction (D209): along a belt, the force (N) on its travel, a metre of the solver a metre of belt; on a joint
+				// that moves no body, the torque (N·m) on its actuator's shaft, which a metre of the rotor's slide turns by 1 / ratio.
+				const friction = world.frictions?.get(first.joint) ?? 0;
+				const holding = top ? friction : friction / ratio;
+				if (holding > 0) {
+					this.solver.friction(id, holding);
+				}
+				shaftDof = { name: first.joint, kind: 'rotor', joint: id, body, from: undefined, axis, point: [0, 0, 0], rate, coordinate: 0, speed: 0, lastAngle: 0, actuator: index, friction: holding, held: undefined, armature: 0, holding, rotor: 0 };
 				this.dofs.set(first.joint, shaftDof);
 			}
 			const ownDrive = actuator.drives.find(drive => drive.joint === shaftDof!.name)!;
@@ -1191,6 +1289,60 @@ export class BaseHalfWorldPhysics {
 	}
 
 	/**
+	 * The bodies that turn about their own joint's line alone (D209): a body on
+	 * a hinge or a slide whose frame stands, or only slides. Such a body never
+	 * turns across its hinge's line, nor at all on a slide, so its inertia
+	 * there meets no motion; where it carries rotors (its joint's, and those of
+	 * the joints that hang from it), the solver is given it there as their
+	 * inertia, by which the joints of a part of a gram pass a servo's reaction
+	 * on to its frame within a substep, as the frame takes it. What the body
+	 * does is the same. Its gyroscopic forces take no part in its motion, which
+	 * is about one line, and are not worked out. A gimbal of 0.07 g that
+	 * carried a servo's reaction passed it to its frame so slowly that the
+	 * servo turned its stick at 20 degrees a second of its 600.
+	 */
+	private turnAlone(): void {
+		const dofs = [...this.dofs.values()].filter(dof => dof.kind !== 'rotor');
+		const alone = (dof: IDof): boolean => {
+			let from = dof.from;
+			for (let depth = 0; depth <= dofs.length; depth++) {
+				if (from === undefined) {
+					return true;
+				}
+				const above = dofs.find(each => each.body === from);
+				if (!above || above.kind !== 'slide') {
+					return false;
+				}
+				from = above.from;
+			}
+			return false;
+		};
+		for (const dof of dofs) {
+			const body = this.bodies.find(each => each.id === dof.body);
+			if (!body || body.role !== 'jointed' || !alone(dof)) {
+				continue;
+			}
+			const carried = dofs.filter(each => each.from === body.id).reduce((sum, each) => sum + each.rotor, dof.rotor);
+			if (!(carried > 0)) {
+				continue;
+			}
+			// Its inertia about its centre as the solver has it, a tensor of six numbers, with what it carries across its line.
+			const frame = matrixOfPose([0, 0, 0], body.axes);
+			const tensor = [0, 0, 0, 0, 0, 0];
+			const pairs: readonly (readonly [number, number])[] = [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]];
+			pairs.forEach(([i, j], index) => {
+				for (let k = 0; k < 3; k++) {
+					tensor[index] += frame[i * 4 + k] * body.moments[k] * frame[j * 4 + k];
+				}
+				const across = dof.kind === 'hinge' ? (i === j ? 1 : 0) - dof.axis[i] * dof.axis[j] : (i === j ? 1 : 0);
+				tensor[index] += carried * across;
+			});
+			const principal = baseHalfWorldPrincipalInertia(tensor as unknown as IBaseHalfWorldMassProperties['inertia']);
+			this.solver.inertia(body.id, { mass: body.mass, centre: scaled(body.centre, MM), inertia: principal.moments, axes: principal.axes }, false);
+		}
+	}
+
+	/**
 	 * The pins of the world (docs/specs/world-physics.md, "Pins", D197): each
 	 * a hinge of the solver between the bodies of its two objects, where they
 	 * stand at the start, as the pin that closes a loop of links.
@@ -1295,7 +1447,8 @@ export class BaseHalfWorldPhysics {
 			}
 			const centre = scaled(below.reduce<[number, number, number]>((sum, body) => [sum[0] + body.centre[0] * body.mass, sum[1] + body.centre[1] * body.mass, sum[2] + body.centre[2] * body.mass], [0, 0, 0]), 1 / mass);
 			const reach = Math.hypot(...cross(minus(centre, dof.point), dof.axis)) * MM;
-			const inertia = below.reduce((sum, body) => sum + this.momentAbout(body, dof.point, dof.axis), 0);
+			// What swings about the hinge: what hangs from it, and its armature, its actuator's rotor (D209).
+			const inertia = below.reduce((sum, body) => sum + this.momentAbout(body, dof.point, dof.axis), dof.armature);
 			const across = minus(g, scaled(dof.axis, dot(g, dof.axis)));
 			return inertia > 0 ? Math.sqrt(mass * Math.hypot(...across) * reach / inertia) : 0;
 		};
@@ -1462,6 +1615,22 @@ export class BaseHalfWorldPhysics {
 		this.shafts[actuator].motor = motor;
 	}
 
+	/**
+	 * The friction of an actuator itself from the next step on, a torque on its
+	 * shaft in N·m (D209): a DC motor's, which its no-load current holds
+	 * against, or a stepper's detent while its coils hold nothing. The solver
+	 * holds its joint with the joint's own friction and this, seen at the
+	 * joint through the transmission, as one Coulomb friction.
+	 */
+	shaftFriction(actuator: number, torque: number): void {
+		const shaft = this.shafts[actuator];
+		const holding = shaft.dof.friction + Math.abs(torque / shaft.ratio);
+		if (holding !== shaft.dof.holding) {
+			shaft.dof.holding = holding;
+			this.solver.friction(shaft.dof.joint, holding);
+		}
+	}
+
 	/** The joint an actuator turns, and whether it stands at an end of its range now, and which. */
 	endOf(actuator: number): number | undefined {
 		const dof = this.shafts[actuator].dof;
@@ -1506,18 +1675,13 @@ export class BaseHalfWorldPhysics {
 	/** One step of the physics: each actuator's torque and motor with its belts' load, the belts' surfaces, the placed bodies, then the solver; and the joints taken. */
 	step(): void {
 		const dt = BASEHALF_WORLD_PHYSICS_STEP;
-		// The motors of the joints: an actuator's, a hand's, or a joint's friction.
+		// The motors of the joints a hand holds. A joint's friction is the solver's, set with the joint (D209).
 		for (const dof of this.dofs.values()) {
-			if (dof.actuator !== undefined) {
-				continue;
-			}
-			if (dof.held !== undefined) {
+			if (dof.actuator === undefined && dof.held !== undefined) {
 				const target = (dof.held - this.startOf(dof.name)) * dof.rate;
 				const inertia = this.inertiaAt(dof);
 				const omega = 2 * Math.PI * HAND_HERTZ;
-				this.solver.motor(dof.joint, { position: target, speed: 0, stiffness: inertia * omega * omega, damping: 2 * inertia * omega, most: 1e6 });
-			} else {
-				this.solver.motor(dof.joint, { position: 0, speed: 0, stiffness: 0, damping: dof.friction > 0 ? 1e6 : 0, most: dof.friction });
+				this.solver.motor(dof.joint, { position: target, speed: 0, stiffness: inertia * omega * omega, damping: 2 * inertia * omega, most: HAND_MOST });
 			}
 		}
 		// Each belt's load from the step before, where its top is no body of the solver (it follows another joint of its actuator):
@@ -1557,7 +1721,14 @@ export class BaseHalfWorldPhysics {
 			// A torque on the shaft, and its belts' load, as a force of its joint.
 			const load = this.beltLoads.get(this.shafts.indexOf(shaft)) ?? 0;
 			const force = (shaft.torque + load) / ratio;
-			if (force !== 0) {
+			if (dof.kind !== 'rotor' && dof.armature > 0) {
+				// The motor turns its rotor, the joint's armature, which turns the joint: the two bodies take the reaction
+				// through the armature, as the gear and the motor's case pass it (D209).
+				if (force !== (this.armatureTorques.get(dof.joint) ?? 0)) {
+					this.solver.armatureTorque(dof.joint, force);
+					this.armatureTorques.set(dof.joint, force);
+				}
+			} else if (force !== 0) {
 				this.pushJoint(dof, force);
 			}
 		}
@@ -1591,6 +1762,17 @@ export class BaseHalfWorldPhysics {
 		if (this.gears.length > 0) {
 			this.teethSubsteps();
 		}
+		// How each body moves as the step begins: what two bodies that first touch in the step met at (D209).
+		const motion = new Map<number, { readonly centre: BaseHalfWorldVec3; readonly linear: BaseHalfWorldVec3; readonly angular: BaseHalfWorldVec3 }>();
+		for (const body of this.bodies) {
+			if (body.role !== 'fixed') {
+				const pose = this.poses.get(body.id)!;
+				const velocity = this.solver.velocity(body.id);
+				motion.set(body.id, { centre: apply(matrixOfPose(pose.at, pose.turn), body.centre), linear: scaled(velocity.linear, 1 / MM), angular: velocity.angular });
+			}
+		}
+		this.motionBefore = motion;
+		const heldBefore = [...this.dofs.values()].filter(dof => dof.actuator === undefined && dof.held !== undefined).map(dof => [dof, dof.coordinate] as const);
 		this.solver.step();
 		for (const shaft of this.shafts) {
 			shaft.torque = 0;
@@ -1622,6 +1804,136 @@ export class BaseHalfWorldPhysics {
 				this.placedMoves.set(body.id, move);
 			}
 		}
+		this.workFromOutside(dt, heldBefore);
+	}
+
+	/**
+	 * What could have come into the world from outside it in the step (D209),
+	 * at the most: a placed body's push and friction on what it touches times
+	 * its speed there; the friction on a belt whose surface's speed is given
+	 * times that speed; and a hand's most force on a joint it holds times how
+	 * far the joint went.
+	 */
+	private workFromOutside(dt: number, held: readonly (readonly [IDof, number])[]): void {
+		for (const contact of this.lastContacts) {
+			for (const shape of [contact.a, contact.b]) {
+				const object = this.objectOfShape[shape];
+				const body = object !== undefined ? this.bodyOfObject.get(object) : undefined;
+				if (body?.role === 'placed') {
+					const speed = Math.hypot(...this.solver.velocityAt(body.id, contact.point));
+					this.outside += (contact.force + Math.hypot(...contact.friction)) * speed * dt;
+				}
+			}
+			const belt = this.belts.find(each => each.top === undefined && (each.shapes.has(contact.a) || each.shapes.has(contact.b)));
+			if (belt) {
+				this.outside += Math.hypot(...contact.friction) * Math.abs(this.speed(belt.joint)) * MM * dt;
+			}
+		}
+		for (const [dof, before] of held) {
+			this.outside += HAND_MOST * Math.abs(dof.coordinate - before);
+		}
+	}
+
+	/** The most work from outside the world so far, in joules (D209): what a placed body, a belt's given speed, or a hand could have done on it. */
+	get workDoneFromOutside(): number {
+		return this.outside;
+	}
+
+	/**
+	 * The energy of what moves now, in joules (D209): `kinetic`, each moving
+	 * body's, its centre's speed and its turn, and each rotor's, an armature's
+	 * at its joint's speed and a rotor's own body's at its shaft's; and
+	 * `potential`, each moving body's height in gravity's field and each
+	 * spring's, by Hooke. What moves can gather no more kinetic energy than its
+	 * actuators, its placed bodies, a belt's given speed, and a hand put into
+	 * it, and its potential energy gave up.
+	 */
+	energy(): { readonly kinetic: number; readonly potential: number } {
+		const g = scaled(this.gravity, MM);
+		let kinetic = 0, potential = 0;
+		for (const body of this.bodies) {
+			if (body.role !== 'jointed' && body.role !== 'free') {
+				continue;
+			}
+			const pose = this.poses.get(body.id)!;
+			const velocity = this.solver.velocity(body.id);
+			kinetic += 0.5 * body.mass * dot(velocity.linear, velocity.linear);
+			const frame = matrixOfPose([0, 0, 0], multiplyQuaternions(pose.turn, body.axes));
+			for (let index = 0; index < 3; index++) {
+				const along = frame[index] * velocity.angular[0] + frame[4 + index] * velocity.angular[1] + frame[8 + index] * velocity.angular[2];
+				kinetic += 0.5 * body.moments[index] * along * along;
+			}
+			potential -= body.mass * body.gravity * dot(g, scaled(apply(matrixOfPose(pose.at, pose.turn), body.centre), MM));
+		}
+		for (const dof of this.dofs.values()) {
+			kinetic += 0.5 * dof.armature * dof.speed * dof.speed;
+		}
+		for (const shaft of this.shafts) {
+			if (shaft.dof.kind === 'rotor') {
+				const turning = shaft.dof.speed / shaft.ratio;
+				kinetic += 0.5 * shaft.actuator.rotor * turning * turning;
+			}
+		}
+		for (const spring of this.springs()) {
+			const given = this.world.springs?.find(each => each.path === spring.name);
+			if (given) {
+				const stretch = spring.length - given.length;
+				potential += 0.5 * given.rate * stretch * stretch * MM;
+			}
+		}
+		return { kinetic, potential };
+	}
+
+	/** What the moving bodies weigh together, in kilograms: those that joints move and those that lie loose (D209). */
+	get movingMass(): number {
+		return this.bodies.filter(body => body.role === 'jointed' || body.role === 'free').reduce((sum, body) => sum + body.mass, 0);
+	}
+
+	/**
+	 * Each moving body's kinetic energy now, the most first, in joules (D209):
+	 * by its first object, with its centre's speed in millimetres a second and
+	 * the joints that move it.
+	 */
+	kineticEnergies(): readonly { readonly object: string; readonly energy: number; readonly speed: number; readonly joints: readonly string[] }[] {
+		const found: { readonly object: string; readonly energy: number; readonly speed: number; readonly joints: readonly string[] }[] = [];
+		for (const body of this.bodies) {
+			if (body.role !== 'jointed' && body.role !== 'free') {
+				continue;
+			}
+			const pose = this.poses.get(body.id)!;
+			const velocity = this.solver.velocity(body.id);
+			const frame = matrixOfPose([0, 0, 0], multiplyQuaternions(pose.turn, body.axes));
+			let energy = 0.5 * body.mass * dot(velocity.linear, velocity.linear);
+			for (let index = 0; index < 3; index++) {
+				const along = frame[index] * velocity.angular[0] + frame[4 + index] * velocity.angular[1] + frame[8 + index] * velocity.angular[2];
+				energy += 0.5 * body.moments[index] * along * along;
+			}
+			const joints = [...this.dofs.values()].filter(dof => dof.body === body.id && dof.kind !== 'rotor').map(dof => dof.name);
+			found.push({ object: body.objects[0], energy, speed: Math.hypot(...velocity.linear) / MM, joints });
+		}
+		// A body with no number first, then the most.
+		const valueOf = (energy: number) => Number.isFinite(energy) ? energy : Infinity;
+		return found.sort((one, other) => valueOf(other.energy) - valueOf(one.energy) || 0);
+	}
+
+	/**
+	 * How fast two objects that touch after the last step were closing along
+	 * the line of their contact as the step began, in millimetres a second
+	 * (D209): each one's speed at the contact's point, its centre's and its
+	 * turn's, the first less the second along the line from the first toward
+	 * the second; 0 for two that were parting.
+	 */
+	approachSpeed(touch: IBaseHalfWorldPhysicsTouch): number {
+		const speedOf = (object: string): BaseHalfWorldVec3 => {
+			const body = this.bodyOfObject.get(object);
+			const motion = body ? this.motionBefore.get(body.id) : undefined;
+			if (!motion) {
+				return [0, 0, 0];
+			}
+			const turning = cross(motion.angular, minus(touch.point, motion.centre));
+			return [motion.linear[0] + turning[0], motion.linear[1] + turning[1], motion.linear[2] + turning[2]];
+		};
+		return Math.max(0, dot(minus(speedOf(touch.a), speedOf(touch.b)), touch.normal));
 	}
 
 	private startOf(joint: string): number {
@@ -1683,7 +1995,9 @@ export class BaseHalfWorldPhysics {
 		let inertia = this.shaftInertias.get(actuator);
 		if (inertia === undefined) {
 			const shaft = this.shafts[actuator];
-			inertia = shaft.dof.kind === 'rotor' ? Math.max(shaft.actuator.rotor, 1e-9) : this.inertiaAt(shaft.dof) * shaft.ratio * shaft.ratio;
+			// A rotor's own body is its rotor; a joint's is what it moves, with its rotor where the body holds it, and its armature,
+			// the rotor where the joint holds it (D209).
+			inertia = shaft.dof.kind === 'rotor' ? Math.max(shaft.actuator.rotor, 1e-9) : (this.inertiaAt(shaft.dof) + shaft.dof.armature) * shaft.ratio * shaft.ratio;
 			this.shaftInertias.set(actuator, inertia);
 		}
 		return inertia;

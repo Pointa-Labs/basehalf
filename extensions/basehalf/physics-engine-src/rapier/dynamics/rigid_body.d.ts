@@ -137,6 +137,18 @@ export declare class RigidBody {
      */
     setAdditionalSolverIterations(iters: number): void;
     /**
+     * BaseHalf (0005): the part of this body's inertia about a line of its own that is an armature, the inertia of a
+     * rotor geared to the joint that turns it about that line: its gyroscopic forces leave it out.
+     * @param axis - The line, of length 1, in the body's own coordinates.
+     * @param armature - Its inertia, in the world's units; 0 for none.
+     */
+    setGyroscopicArmature(axis: Vector, armature: number): void;
+    /**
+     * BaseHalf (0005): whether this body's gyroscopic forces are worked out, which Rapier does unless told not to.
+     * @param enabled - `false` for a body that turns about one line of its own alone, where they take no part.
+     */
+    enableGyroscopicForces(enabled: boolean): void;
+    /**
      * Enable or disable CCD (Continuous Collision Detection) for this rigid-body.
      *
      * @param enabled - If `true`, CCD will be enabled for this rigid-body.

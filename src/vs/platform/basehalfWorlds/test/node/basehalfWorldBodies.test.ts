@@ -100,7 +100,8 @@ suite('BaseHalf worlds: the bodies of a running world (D195)', function () {
 		}, { for: 1.5 });
 		const beside = side.objects!['beside'];
 		assert.ok(side.joints['belt'].end > 190 && Math.abs(beside.end[0] - beside.start[0]) < 0.5, JSON.stringify([side.joints['belt'].end, beside]));
-		assert.deepStrictEqual(side.contacts!.map(contact => [contact.a, contact.b, contact.to[contact.to.length - 1]]), [['belt', 'beside', 1.5]]);
+		// It touches the belt by its side to the end, once it leans on it after the start, and the floor it rests on from the start (D209).
+		assert.deepStrictEqual(side.contacts!.map(contact => [contact.a, contact.b, contact.from[0] === 0, contact.to[contact.to.length - 1]]), [['floor', 'beside', true, 1.5], ['belt', 'beside', false, 1.5]]);
 	});
 
 	test('a stack of four blocks of 33 g sinks no more than 0.05 mm in all: the solver leaves a thousandth of the size of the machine\'s smallest moving part', async () => {

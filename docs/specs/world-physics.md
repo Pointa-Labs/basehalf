@@ -30,7 +30,14 @@ BaseHalf's Rapier, as its narrow phase works a contact out, by which a gear
 pair of module 5 at 600 rpm takes 0.19 N·m of its motor where it took 1.04;
 D205: a belt's surface speed and Coulomb's two coefficients solved inside
 Rapier, by a hook of BaseHalf's Rapier that sets each contact's friction and
-the speed of its two surfaces before the solver takes it)
+the speed of its two surfaces before the solver takes it; D209: the rotor of
+an actuator held where its motion is, the body's inertia about its joint's
+line where the body turns by that joint alone and the joint's armature
+between the two bodies elsewhere, out of every body's gyroscopic forces, a
+motor's torque given to its rotor, the joints taken forward in one step and
+backward in the next, a joint's friction and its motor solved with the
+joint's own rows, contact figures that are true, and a run that leaves
+physics said so and stopped)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
@@ -40,7 +47,8 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D200](../decisions.md#d200--a-gear-pairs-teeth-take-power-at-speed-through-the-contacts-rapier-foresees-across-their-play-measured-and-the-engine-is-not-changed-new-2026-12-01),
 [D201](../decisions.md#d201--rapier-is-basehalfs-own-code-built-from-its-source-at-the-commit-of-npms-0200-the-same-to-the-byte-and-a-multibodys-hinges-take-their-damping-motors-and-limits-new-2026-12-01),
 [D203](../decisions.md#d203--a-contact-of-two-convex-shapes-that-turn-against-each-other-is-worked-out-again-at-each-substep-as-the-narrow-phase-works-it-out-new-2026-12-01),
-[D205](../decisions.md#d205--a-belts-surface-speed-and-coulombs-two-coefficients-are-solved-inside-rapier-by-a-hook-that-sets-each-contacts-friction-and-surface-speed-new-2026-12-01)
+[D205](../decisions.md#d205--a-belts-surface-speed-and-coulombs-two-coefficients-are-solved-inside-rapier-by-a-hook-that-sets-each-contacts-friction-and-surface-speed-new-2026-12-01),
+[D209](../decisions.md#d209--the-physics-stays-physical-with-light-parts-joint-friction-acts-contact-figures-are-true-and-a-run-that-leaves-physics-says-so-new-2026-12-01)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -513,9 +521,31 @@ against each other: a **slide** along a line, or a **hinge** about a line.
   a turn either way from its start are Rapier's limits; a hinge whose range
   goes beyond a turn from its start has no ends in the run, and the report's
   `notes` say so.
-- **Friction.** A parameter may have `friction`, the force (N) of a slide or
-  the torque (N·m) of a hinge that holds the joint still and slows it: as
-  much as is needed, up to that much. 0 unless given.
+- **Friction** (D209). A parameter may have `friction`, the force (N) of a
+  slide or the torque (N·m) of a hinge, Coulomb's law at the joint: it holds
+  the joint still against a smaller force or torque, as much as is needed,
+  and slows it by that much against a larger one. 0 unless given. The
+  solver holds it with the joint's own rows (Rapier, "BaseHalf's changes"),
+  so a stick whose joint's friction is more than its weight's torque stands
+  where it is, and one whose weight's torque is more turns on.
+  - **A joint without ends** takes one too, written without `range`:
+    `"roller": { "value": 0, "friction": 0.01 }`. A bearing rubs whether its
+    joint has ends or not, and `range` says where the ends are, where there
+    are some; such a parameter is a joint without ends of the run.
+  - **A driven joint's friction** loads its actuator: a DC motor carries it
+    in its current and turns slower by its line, a servo and a stepper pull
+    against it. The actuator's own friction, a DC motor's (its no-load
+    current's torque) and a stepper's detent while its coils hold nothing,
+    is Coulomb's law at the same joint, seen through the transmission: the
+    joint holds the two together.
+  - On a belt's travel it is a force (N) along the belt; on a joint that
+    moves no body, a torque (N·m) at its actuator's shaft.
+  - **Before D209** it was a motor of the joint holding it to no speed up to
+    the friction, solved before the joint's locked axes, which gave back what
+    a weight pushed along the free axis: a stick held by 1 N·m against 9e-5
+    N·m of its weight crept to its end at a speed of its own, the same with
+    0.01 N·m. A driven joint's friction was not given at all, and the field
+    needed a `range`.
 - A joint that no drive moves moves as the forces on it move it: a lid falls
   shut, a pendulum swings, a knob stays where its friction holds it.
 
@@ -776,9 +806,59 @@ pulleys, a lead screw.
   torque times 360 over `per` in degrees.
 - **Its rotor's inertia** is seen at the joint through the transmission, its
   inertia times the square of its shaft's turns for a unit of the joint: the
-  armature that sets how a geared motor speeds up, and that holds a light
-  joint still where the solver would let it shake. It is part of the joint's
-  body, about the hinge or along the slide.
+  armature that sets how a geared motor speeds up. The rotor spins in the
+  body the actuator stands on, by its gear, so its armature resists a change
+  of the joint's speed and nothing else (D209):
+  - **in the body**, where the body's every motion along its joint is the
+    joint's own: a slide's body on a frame that stands; a hinge's body whose
+    frame stands or only slides, or turns only about lines across the
+    hinge's, as they stand at the start. There the armature is the body's
+    inertia about the hinge's line, or its mass along the slide (gravity
+    pulling the body's own mass alone), and what touches the body meets the
+    rotor too;
+  - **in the joint** elsewhere: a wheel on a free chassis, a hinge whose
+    frame turns about a line of its own direction, a slide on a frame that
+    moves. There it is the joint's armature, a flywheel the solver holds to
+    the joint's speed with the joint's own rows, as a multibody's armature
+    is: the two bodies keep their own inertia, the motor's torque acts
+    between them equal and opposite, and their angular momentum is kept. In
+    the body, the rotor would turn with the body and the frame would carry
+    it: a pulse of 2 V for 10 ms pitched a balancing robot's chassis 0.53
+    degrees, where it pitches it 0.10, as the trial's own model that keeps
+    angular momentum gives with the engine's figures. **A DC motor's torque
+    turns its rotor**, the armature, by its impulse over the armature's
+    inertia at each substep, and the armature's row turns the joint with it,
+    the two bodies taking the reaction through that row, as a gear and a
+    motor's case pass it. Given to the joint's two bodies, the torque sped a
+    light wheel up by many times what its armature let it keep within a
+    substep, and the armature's row took it back;
+  - **the same however the solver orders them**: the joints are taken in one
+    order in a step and in the other in the next, every pass of a step in
+    the same order, so that two joints that share a body, the motors of a
+    robot's two wheels on its chassis, are each solved first as often as the
+    other. Two wheels on a chassis that moves free, each driven alike by a
+    motor of its own, turn within 0.03% of each other, and the chassis goes
+    straight; taken in one order always, the second joint saw the chassis
+    the first had moved, and they turned 4.7% apart, the chassis turning 4.7
+    degrees in 0.5 s. Turned from one substep to the next instead, the order
+    cost a double pendulum's chain 1.9% of its energy in 10 s;
+  - **out of every body's gyroscopic forces**: the rotor's own angular
+    momentum is a gear ratio less than its armature's, and an armature of a
+    thousand times a light body's own inertia in that body's gyroscopic
+    forces turned its spin about its joint into the axes across it within a
+    substep (Rapier, "BaseHalf's changes"). So a body that holds an armature
+    has its gyroscopic forces without it.
+- **A body that turns about its own joint's line alone** (D209), on a hinge
+  or a slide whose frame stands or only slides, never turns across its
+  hinge's line, nor at all on a slide. Where it carries rotors, its joint's
+  and those of the joints that hang from it, the solver is given their
+  inertia across its line, where it meets no motion: so a frame of a gram
+  passes a servo's reaction on to what holds it within a substep, as the
+  frame does. What the body does is the same, and its gyroscopic forces,
+  which take no part in a turn about one line, are not worked out. Without
+  it, a gimbal of 0.07 g that carried a servo's reaction passed it to its
+  frame so slowly that the servo turned its stick at 20 degrees a second of
+  its 600.
 - **One actuator, several joints.** Where an actuator drives several joints,
   the first of its drives in the file whose joint moves a body is its joint,
   and the others follow it by their `per`: each such joint's bodies are moved
@@ -989,14 +1069,35 @@ beside what it had:
   as far apart as the request's `every` asks, 2001 at most; without
   `every`, 0.1 s apart, or farther for a run of more than 20 s, 201 at most.
   Where a tumbled block lies, and how it lies, is read from them.
-- `contacts`: each pair of bodies that came to touch after the start, in the
-  order they first touched: `a` and `b` by their objects, `from` and `to`
-  the spans they touched (spans less than 10 ms apart are one), `speed`, the
-  speed at which they met along the line of the contact, in millimetres a
-  second, and `force`, the most force they pressed with, in newtons. 200
-  pairs at most.
+- `contacts`: each pair of bodies that touched, in the order they first
+  touched (D209): `a` and `b` by their objects, `from` and `to` the spans
+  they touched (spans less than 10 ms apart are one), a pair that touched
+  from the start from 0; `speed`, the speed at which they met: how fast
+  they closed along the line of the contact, each at the contact's point,
+  its centre's speed and its turn's, as the step they first touched in
+  began, in millimetres a second, 0 for two that touched from the start;
+  and `force`, the most force they pressed with, in newtons: the mean over
+  10 ms of the solver's force, its impulses along the lines of the pair's
+  contacts in each step over the step's millisecond, added as vectors. A
+  press that holds reads its force, and a blow its impulse over 10 ms,
+  where a millisecond's would be the contact's own stiffness's and no
+  figure of the parts. Two objects kept apart because they share space at
+  the start are never a pair. 200 pairs at most.
+  - So a box that falls 200 mm onto a plate meets it at √(2 g h), 1.98 m/s,
+    a box at rest on it presses with its weight, and a block that a spring
+    presses on a stop presses with the spring's force less its weight.
+  - **Before D209** the speed was that of each object's own origin as the
+    step before ended, which for an object written about the world's origin
+    turned with it at its distance (boxes that fell less than 0.2 m read 2.4
+    to 7.2 m/s); a pair that touched from the start was never said (a keycap
+    that rubbed its switch's housing from the start, which the finger that
+    pressed it had to push, was not in the report); and pairs kept apart
+    were said from the start for a step or two, with what the solver's look
+    at the start had left of them.
 - `findings` of the world: `stalled` and `lost steps` with what held them
-  (an end, a body, the load), and `over rating` at a motor's gearbox.
+  (an end, a body, the load), `over rating` at a motor's gearbox, and
+  `unphysical`, a run that left physics ([a run that leaves
+  physics](#a-run-that-leaves-physics), D209).
 - `notes`: what the model of the run made of the files that is not a
   finding: an object placed because its joint is no slide and no hinge, a
   body weighed as water, an object that is no body, and two objects that
@@ -1014,6 +1115,59 @@ beside what it had:
   joint. The heat of motors and drivers, a stepper's coils, and wires
   between boards are not modelled." (D197: friction is no longer one
   coefficient.)
+
+## A run that leaves physics
+
+A run leaves physics where what moves gathers energy that nothing gave it,
+or a figure of a body is no number (D209). The run checks it at the end of
+every step of the physics, and where it is so, it finds `unphysical` and
+stops: what would follow is no machine's.
+
+- **What moves holds** its kinetic energy: each moving body's, its centre's
+  speed and its turn, and each rotor's, a joint's armature at the joint's
+  speed and a rotor's own body at its shaft's. Its potential energy is its
+  bodies' heights in gravity's field and its springs', by Hooke.
+- **What could have come into it** since the start: the most work each
+  actuator could have done (a DC motor its torque through what its shaft
+  turned in each step, a servo twice its stall torque at its speed at no
+  load, a stepper its holding torque at its pull-out speed), what a placed
+  body's push and friction did on what it touched at its speed, a belt of a
+  given speed's friction at that speed, a hand's most force through what
+  its joint went, and what the bodies' heights and the springs gave up since
+  the start.
+- **The bound**: the kinetic energy is more than twice what could have come
+  into it, and each moving body lifted by a millimetre against the standard
+  gravity. Physics keeps it within once; twice is the margin of the engine's
+  own errors, which are a share of the energy that moves (a cylinder that
+  rolls down a slope of half a degree by Rapier's contact of a cylinder
+  gathers 60% more than its fall gave it, the most the tests know, [limits](#limits)),
+  and the millimetre is what a contact's tolerance gives a body at rest. A
+  run that leaves physics passes it many times over within milliseconds of
+  the step it began in. It is no tuned threshold: what it bounds is energy,
+  by what the files say went in.
+- **The finding** is at the body that holds the most of the energy, and
+  says when, the first three moving bodies by their energy with their
+  centre's speed and the joints that move them, what could have come in,
+  and where to look. A spring of 100 N/mm on a block of 1 g, which rings at
+  1592 Hz where the run's millisecond follows some 300: "The run left
+  physics at 0.001 s: what moves holds 5 J of motion, where its actuators,
+  what moves it from outside, and what its heights and its springs gave up
+  could have given it 0 J at the most. What holds it: mass 5 J, its centre
+  at 100000 mm/s. The run stops there; what would follow is no machine's.
+  Where a body is far lighter than what drives it or what it meets, a part
+  of a few grams on the gears of a servo, or where a spring rings faster
+  than the run's millisecond follows, is where to look." The run stops at
+  that step: its report, its boards', and its joints' end there, `ran`
+  saying when, and a finding of the same step that its actuators would have
+  made is not made. `ok` is false.
+- **Before D209** a run that left physics went on and said `ok`: the
+  trial's pan-tilt rig, a stick of 1.25 g on a gimbal of 0.07 g between two
+  servos, flipped the gimbal's joint of ±20 degrees between its ends, 46,437
+  degrees of travel in 7 s, and its stick met the lid at 254,880 mm/s with
+  51.3 MN; and the trial's plotter, a pen of 15 g on a free slide that a
+  servo's horn lifts, pressed its pen with 151,000 N and its carriage's x
+  went 79,321 mm on an axis of 112, its only findings the `lost steps` of its
+  steppers at 16.947 s, which followed from it.
 
 ## The view
 
@@ -1171,6 +1325,55 @@ belt](#a-belt)). A world with no belt, no pair, and no surface of two
 coefficients asks nothing of the hook, and its report is the same to the
 byte with the third patch as without it.
 
+The fourth, `0004-joint-armature-and-friction.diff` (D209), makes a joint's
+rows one group and gives its degrees of freedom an armature and a friction:
+- **One group.** Rapier solved an impulse joint's motors first, in a group
+  of their own, and then its locked axes and its limits: a locked axis
+  solved after a motor took back a part of the motor's impulse, so a motor
+  held to no speed against a body's weight let the body creep at a speed of
+  its own. Now each joint's locked axes come first, made orthogonal to each
+  other in the bodies' masses by Rapier's own Gram-Schmidt pass, and then
+  each free degree of freedom's armature, friction, motor, and limit, each
+  made orthogonal to the locked axes, so that what it gives acts along its
+  degree of freedom alone; the limit last, so that an end holds against the
+  motor.
+- **A friction** for each degree of freedom (`GenericJoint::frictions`), a
+  row that holds the degree of freedom's speed at none with as much impulse
+  as is needed up to the friction times the substep, Coulomb's law at the
+  joint, warm-started by its impulse of the step before.
+- **An armature** for each degree of freedom (`GenericJoint::armatures`), the
+  inertia of a rotor geared to it as it sees it: a flywheel of that inertia
+  whose speed the joint keeps from step to step, held to the degree of
+  freedom's speed by a row of no bound. What reaches the degree of freedom
+  from outside the joint's own rows, gravity, a force, a contact, or
+  another joint, turns the flywheel with it; the degree of freedom's own
+  friction, motor, and limit are solved with the flywheel's inertia added to
+  the bodies' and move the two together. It is the joint's, as a
+  multibody's armature is, and no body's.
+- **An armature's torque** for each degree of freedom
+  (`GenericJoint::armature_torques`), what a motor gives its rotor: at each
+  substep it speeds the flywheel up by its impulse over the flywheel's
+  inertia, and the armature's row turns the degree of freedom with it.
+- **Forward and backward in turn.** A step takes the joints' colors, and the
+  joints of the overflow, forward, and the next step backward, in every
+  pass of the step, so that two joints that share a body are each solved
+  first as often as the other (`staged_island_solver/solve.rs`, the solver's
+  order kept in `mod.rs` and turned at each step in `init.rs`).
+- rapier.js's `UnitImpulseJoint` takes them, `setArmature`,
+  `setArmatureTorque`, and `setFriction`. A joint with an armature or a
+  friction is solved by Rapier's scalar rows; a multibody's joints take
+  neither.
+
+The fifth, `0005-gyroscopic-armature.diff` (D209), lets a body say how much of
+its inertia about a line of its own is an armature, which its gyroscopic
+forces leave out (`RigidBody::set_gyroscopic_armature`, rapier.js's
+`setGyroscopicArmature`): the explicit term turns the body's own angular
+momentum, its inertia's less its armature's, and keeps it to its length as
+Rapier's correction does, and the change is the body's whole inertia's to
+take. With no armature it is Rapier's correction. It also gives rapier.js
+Rapier's own switch of a body's gyroscopic forces (`enableGyroscopicForces`),
+which a body that turns about one line alone has no part in.
+
 **Building again.**
 
 ```sh
@@ -1239,6 +1442,15 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
   rack at 60 rpm in 4.74 s and 3.99 s, faster by the hook in Rust that took
   the place of the run's correction of friction, which walked every pair of
   a surface of two coefficients after each step.
+- (D209) With the fourth and fifth patches, the module is 2,188,183 bytes
+  against 2,180,879, and the physics' bundle 3,094,238 against 3,082,999.
+  Measured on 2026-12-01 in Node 24, before and after in turn three times,
+  under a load average of 5 to 6, the median: the 36 boxes, 5 s of the
+  world in 3.79 s before and 3.85 s after; the sorter of criterion 10, 6 s
+  in 2.64 s and 2.69 s; D199's gears of steel, 1 s of the pair at 600 rpm
+  in 3.38 s and 3.40 s, and 1.5 s of the rack at 60 rpm in 3.95 s and
+  3.97 s; the double pendulum, 10 s in 0.37 s and 0.37 s. The check of each
+  step's energy and the contacts' points cost some 1 to 2%.
 
 ## The laws it keeps
 
@@ -1266,6 +1478,10 @@ mechanism ([unresolved](#unresolved)).
 | Suction | a cup that seals on a body | it holds with its vacuum times its area, and slips sideways above its friction times that | none yet: Rapier has no such force | not yet |
 | A magnet's pull | a magnet near a body of steel | its pull against its distance, as its data sheet's curve | none yet: Rapier has no such force | not yet |
 | A spring, by Hooke | a spring between two bodies | a mass on it swings with T = 2π √(m/k) within 0.1%; without damping its swing kept within 0.25% over 10 s, and with it falling as e^(−c t / 2m), its rate within 2% | `basehalfWorldLaws.test.ts` (a mass on a spring): measured its period within 0.002%, its swing 9.999 of 10 mm after 10 s, and its fall at 2.007 a second against 2 | kept ([springs](#springs), D197) |
+| Coulomb friction at a joint | a hinge or a slide, with ends or without, driven or not | a stick of 10 g, its centre 50 mm from its hinge, held by 0.0025 N·m: it stands within 0.001° from 10° and 29.5° off upright, below asin(0.0025 / 0.004905) = 30.64°, and from 35° falls to its end; a belt that its joint drags with 2 N, on a roller of 24 mm: its motor at 179.3 rpm on 0.1931 A, by its line, within 1% | `basehalfWorldPhysicsStable.test.ts` (a stick that its joint's friction holds; a belt against a drag) | kept (D209): before, the friction was a motor of the joint solved before its locked axes, and the stick crept whatever the friction; a driven joint's was not given |
+| Angular momentum through an actuator between two bodies | a geared motor between two bodies that move | with no gravity, the two keep their angular momentum: the chassis turns at −I_w / (I_w + I_c) of the joint's speed, within 0.02, and the joint spins up by the motor's line on its rotor and the two bodies' inertia in series, within 2% at 0.05 and 0.1 s | `basehalfWorldPhysicsStable.test.ts` (a motor between two loose bodies): measured −0.2093 against −0.2093 by hand; 0.4% and 0.8% | kept (D209): the rotor is the joint's armature; in the wheel's body before, the chassis turned at 0.838 of the joint |
+| Identical bodies under identical forces move alike | joints that share a body | two wheels on a chassis that moves free, each driven alike by a motor of its own: their angles within 1% of each other after 0.5 s, the chassis turning less than 0.1° about the upright and going less than 1 mm aside | `basehalfWorldPhysicsStable.test.ts` (two wheels on a chassis): measured through the command 516.71° and 516.55°, the chassis turned 0.003° | kept (D209): the joints taken forward in one step and backward in the next, and a motor's torque given to its armature; before, 4.7% apart, the chassis turned 4.7° |
+| Contact figures | two bodies that meet, rest, or are pressed | a box dropped 200 mm meets a plate at √(2 g h), 1.981 m/s, within 1%; a box of 300 g at rest presses with 2.943 N within 1%, touching from 0 at no speed; a block of 5 g that a spring of 0.075 N/mm presses on a stop, 0.2510 N within 2% | `basehalfWorldPhysicsStable.test.ts` (a box dropped, and boxes at rest) | kept (D209): before, a pair's speed was its objects' origins', and a pair that touched at the start was not said |
 
 ## Limits
 
@@ -1358,11 +1574,49 @@ mechanism ([unresolved](#unresolved)).
   starts, and gives its friction to its actuator's shaft a step late: a load
   heavier than the rotor seen at that belt rings with it, the coupling of a
   step late taking more than it gives (D205).
-- What a belt's friction pushes against a stop stays pressed there once the
-  belt stands: the belt's static friction holds what the stop pushes back
-  with, as two rigid bodies pressed together with friction may stand with
-  any force up to its limit (D205). How much is left is the solver's, as it
-  is of a box wedged between two faces.
+- **What a belt's friction pushes against a stop does not stay pressed there
+  whole once the belt stands** (D205, D209). A real contact gives a little,
+  and its friction holds what it gave: the press it had when it stuck stays.
+  Rapier's contact gives by its softness alone, the spring of its depth,
+  which the solver's biased pass holds; its friction is solved in the
+  unbiased pass alone (Rapier's rule of no friction where the bias acts,
+  `friction_in_bias_pass`) and holds a speed, never a place. While the belt
+  slides, its friction pushes in that pass, where the stop's rows meet it
+  without their bias, so the stop's depth, its spring, holds less than the
+  push: against a plate of no friction, 1.69 µm deep under 0.4905 N, where at
+  rest 1.48 µm holds 0.3345 N. Once the belt stands the push is gone, and the
+  press falls to what the depth holds while the body settles on its soft
+  contacts. A parcel of 100 g that the sliding belt pushed with 0.394 N keeps
+  0.20 N (the plate's friction, which carried 0.196 N of its weight at its
+  bound, lets go as the press falls); against a plate of no friction,
+  0.4905 N falls to 0.3345 N. Before D209, which holds a motor's shaft by
+  Coulomb's law at its joint, where a motor of the joint damped it toward no
+  speed, 0.32 N was kept. A switch of 0.2 N that the parcel presses opens for
+  34 ms as the belt stops and closes again ([unresolved](#unresolved)). A
+  friction anchored from step to step and solved in the biased pass too held
+  the parcel's base within 0.03 µm and changed the press by nothing; friction
+  in the biased pass for every contact pushed with 0.62 N while sliding and
+  kept 0.43 N.
+- **The rotor's own angular momentum** (D209) is in no body: a rotor geared
+  by N spins at N times its joint's speed, and its own momentum, J N ω, is a
+  ratio less than its armature's, J N² ω. A gear motor's chassis is turned
+  back by the motor's torque and the wheel's turn, and not by its rotor's
+  spin: at a ratio of 100, 1% of the reaction, and none of the rotor's
+  gyroscopic torque.
+- **Where a rotor is held** (D209) is decided by the joints' lines as they
+  stand at the start: a hinge's rotor is its body's where every hinge above
+  it lies across its line then, and stays so if a mechanism later turns one
+  of them to its line.
+- **Two joints that share a body** (D209) converge over the solver's passes,
+  one biased and one unbiased in each substep, the joints taken forward in
+  one step and backward in the next: two wheels driven alike on a free
+  chassis turn within 0.03% of each other. A balancing robot's two wheels,
+  driven by one pulse of 10 ms through two bridges whose currents differ by
+  1.2%, turn 0.899 and 0.914 degrees.
+- **A run that leaves physics** (D209) is found by twice what could have come
+  into its motion: a run that gains less than that by the engine's errors
+  is not found, and the finding is of a run that left physics, not of one
+  a little off.
 - A spring rings no faster than some 300 Hz of the run's step (D197).
 - Two joints that one actuator drives are one degree of freedom; what
   touches the second is not felt at the actuator.
@@ -1375,7 +1629,8 @@ mechanism ([unresolved](#unresolved)).
   next move begins in the millisecond the last ends in.
 - A stepper's spring is critically damped and a motor's friction one
   coefficient: a real stepper rings longer at its resonance, and a lead
-  screw's own friction is its stepper's detent here.
+  screw's own friction is its joint's `friction` where the file gives one
+  (D209) and its stepper's detent.
 
 ## Acceptance criteria
 
@@ -1521,6 +1776,45 @@ mechanism ([unresolved](#unresolved)).
     parts into its bins, and the same request gives the same report twice.
 41. (D205) The speed of the 36 boxes, the sorter, and the gears is measured
     before and after.
+42. (D209) Two servos on a gimbal, a stick of 1.25 g on a frame of 0.07 g
+    whose two hinges cross at one point, each servo's rotor 0.0003 kg·m² at
+    its horn, turn it as their pulses tell: each joint within 1° of where it
+    is told 0.1 s after, at the servo's 600 degrees a second, and within 0.6°
+    where it stands, short by its servo's band against its joint's friction;
+    the run does not leave physics.
+43. (D209) A servo that slams its horn of 1 g up under the tab of a pen of
+    15 g on a free slide lifts the pen, which falls back between, neither
+    coming to an end of its range, and the horn presses the pen with no more
+    than its stall torque at its corner and what stops the pen at the
+    corner's speed in a millisecond, 16.4 N; the run does not leave physics.
+44. (D209) A motor between two bodies with no gravity keeps their angular
+    momentum: the chassis turns at −I_w / (I_w + I_c) of the joint's speed
+    within 0.02, the joint comes to its no-load speed within 2%, and it spins
+    up by the motor's line within 2% at 0.05 and 0.1 s.
+45. (D209) A stick that its joint's friction holds stands where gravity's
+    torque at its angle is less than the friction, within 0.001°, and turns on
+    where it is more, the same with ends and without.
+46. (D209) A belt that its joint drags with 2 N runs at the speed and draws
+    the current of its motor's line within 1%.
+47. (D209) A box dropped 200 mm meets the plate at √(2 g h) within 1%; a box
+    at rest touches from 0 at no speed and presses with its weight within 1%;
+    a block that a spring presses on a stop presses with the spring's force
+    less its weight within 2%.
+48. (D209) A run that leaves physics finds `unphysical` at the step it left
+    in, at the body that holds the most of the energy, and stops there: `ok`
+    false and `ran` that step.
+49. (D209) The runs of the trials that worked find no `unphysical`: the
+    pan-tilt rig, the plotter, the sorter, the keypad, the balancing robot,
+    the clock, and the waterer, each run of its round's script, before and
+    after.
+50. (D209) Rapier built twice at its folder gives the module and the
+    JavaScript of its record, criterion 34, with the fourth and fifth patches.
+51. (D209) The speed of the 36 boxes, the sorter, and the gears is measured
+    before and after.
+52. (D209) Two wheels on a chassis that moves free, each turned alike by a
+    motor of its own, turn within 1% of each other over 0.5 s, and the
+    chassis turns less than 0.1° about the upright and goes less than 1 mm
+    aside.
 
 ## Verification
 
@@ -1568,6 +1862,14 @@ mechanism ([unresolved](#unresolved)).
   byte, and by `basehalfWorldSorterRunning.test.ts` and the tests of the
   same report twice; criterion 41 by the round's script, before and after
   in turn.
+- Light parts, joint friction, contacts, and a run that leaves physics
+  (D209): criteria 42 to 48 and 52 in `basehalfWorldPhysicsStable.test.ts`,
+  the smallest worlds the trials' failures came down to and scenes with a
+  closed form, each figure worked by hand in the test; the reader of a
+  friction without a range in `basehalfWorldRunFile.test.ts`; criterion 49 by
+  the round's script, which runs each trial's request through the engine of
+  the trial's own commit and through this one; criterion 50 by building
+  twice; criterion 51 by the round's script, before and after in turn.
 
 ## Unresolved
 
@@ -1708,3 +2010,26 @@ Besides:
   law: the solver's twist friction holds a contact's turn with the
   friction's coefficient over the patch's reach, as before, and a rolling
   body meets no friction of its rolling.
+- (D209) A press that stays once what pushed it stops ([limits](#limits)):
+  the press a contact had when it stuck is its give, held by its friction,
+  and Rapier's contacts keep only the share their depth holds, their
+  friction solved where their bias is not. The conveyor's end switch, which
+  the test of world running expects to stay closed once the belt stands,
+  opens for 34 ms there and closes again (`basehalfWorldRunning.test.ts`,
+  its conveyor's `times`, 2 where 1 is asked). What would hold it: a
+  contact whose friction acts in the biased pass against an anchor carried
+  from step to step at every contact, with a tangential give of its own, so
+  that the depth a push built is the push; a change of Rapier's contact
+  solver, which its own rule of no friction where the bias acts guards for
+  stacks (friction there pumps a tall stack's lean). A friction anchored
+  across steps alone, tried in this round
+  (`.build/stable/anchor-try/0006-friction-anchor-tried.diff` of the
+  worktree), held the parcel's base and changed the press by nothing.
+- (D209) The rotor's own angular momentum, a ratio less than its armature's
+  and in no body ([limits](#limits)).
+- (D209) Rapier's friction of a manifold moves its anchor within a step by
+  its surfaces' speed from a field it never sets
+  (`ContactWithTwistFrictionBuilder::tangent_vel`, always zero). The anchor
+  is the bias of friction, which acts only where friction is solved in the
+  biased pass: nothing of the engine reads it today, and friction moved
+  into that pass, as above, must set it.
