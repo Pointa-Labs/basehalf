@@ -218,7 +218,7 @@ suite('BaseHalf boards: sensor chips and a display, run with firmware the Arduin
 	});
 
 	test('`sense` and `pictures` that the board cannot take are refused in words', async () => {
-		assert.match((await run({ run: 'mpu.board.json', sense: { U1: { acceleration: [0, 0, 1] } } })).report.error!, /no sensor chip of the board/);
+		assert.match((await run({ run: 'mpu.board.json', sense: { U1: { acceleration: [0, 0, 1] } } })).report.error!, /a part that reads nothing a run is given/);
 		assert.match((await run({ run: 'mpu.board.json', pictures: [{ part: 'U2', at: 0.1, out: 'x.png' }] })).report.error!, /no display of the board: the board has none/);
 		assert.match((await run({ run: 'oled.board.json', for: 0.2, pictures: [{ part: 'U5', at: 0.5, out: 'x.png' }] })).report.error!, /outside the run of 0.2 s/);
 	});

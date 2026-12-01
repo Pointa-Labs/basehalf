@@ -269,10 +269,13 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		// A most of 150 degrees inside, as the AP2112K's own, takes (150 - 60) / 184 = 0.489 W with 60 around it.
 		await fs.writeFile(join(folder, 'warm-own.board.json'), (await fs.readFile(join(folder, 'warm.board.json'), 'utf8')).replace('"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 125 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 150 }'));
 		assert.deepStrictEqual((await run({ run: 'warm-own.board.json', for: 0.1, ambient: 60 })).report.findings, []);
-		// The air is a number of degrees from -40 to 125.
-		for (const ambient of [126, -41, '60']) {
-			assert.deepStrictEqual((await run({ run: 'warm.board.json', for: 0.1, ambient })).report, { ok: false, error: '"ambient" is the temperature of the air around the board in degrees Celsius, from -40 to 125, such as 40; it is 25 unless given.' });
+		// The air is a number of degrees from -40 to 125, or an expression of the time that stays within them at every moment (D210):
+		// "60" is the expression of 60 degrees, as the number is.
+		for (const ambient of [126, -41]) {
+			assert.deepStrictEqual((await run({ run: 'warm.board.json', for: 0.1, ambient })).report, { ok: false, error: '"ambient" is the temperature of the air around the board in degrees Celsius, from -40 to 125, such as 40, or an expression of the time "t" in seconds in quotes, such as "20 + 0.01 * t"; it is 25 unless given.' });
 		}
+		assert.deepStrictEqual((await run({ run: 'warm-own.board.json', for: 0.1, ambient: '60' })).report.findings, []);
+		assert.match(((await run({ run: 'warm.board.json', for: 0.1, ambient: '130 - t' })).report as { readonly error?: string }).error!, /"ambient" is "130 - t", which is 130 °C at 0 s/);
 	});
 
 	test('the chip measures the divider on its pin and sends what it read; a voltage given takes the divider\'s place', async () => {

@@ -11,13 +11,13 @@ import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfW
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
-import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardBody } from './basehalfBoardCircuit.js';
 import { readBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMapReader.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
 import { BASEHALF_BOARD_BODY_FIELDS, BASEHALF_BOARD_HEAT_FIELDS, BASEHALF_BOARD_HEAT_MODELS, BASEHALF_BOARD_KELVIN } from './basehalfBoardHeat.js';
 import { BASEHALF_BOARD_KICAD_FOOTPRINT_SUFFIX, BaseHalfBoardKicadFootprintReading, isBaseHalfBoardKicadFootprintName, readBaseHalfBoardKicadFootprint } from './basehalfBoardKicadFootprint.js';
 import { BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
-import { BASEHALF_BOARD_SENSED_QUANTITIES, BASEHALF_BOARD_SENSOR_FIELDS, BASEHALF_BOARD_SENSOR_OUTPUT } from './basehalfBoardSensors.js';
+import { BASEHALF_BOARD_GIVEN_QUANTITY, BASEHALF_BOARD_GIVEN_UNIT_MOST, BASEHALF_BOARD_SENSED_QUANTITIES, BASEHALF_BOARD_SENSOR_FIELDS, BASEHALF_BOARD_SENSOR_OUTPUT, BASEHALF_BOARD_TEMPERATURE, baseHalfBoardSensorUnit, isBaseHalfBoardGivenQuantity } from './basehalfBoardSensors.js';
 import { BASEHALF_BOARD_PART_FILE_KINDS, BASEHALF_BOARD_PART_FILE_SUFFIX, BASEHALF_BOARD_PART_FILE_VERSION, baseHalfBoardPackagesMatch, isBaseHalfBoardPartFileName } from './basehalfBoardPartFiles.js';
 
 /** The supply pins a chip's model needs, by its kind: an AVR chip's VCC, an RP2040's IOVDD, DVDD, and VREG_VIN (D208). */
@@ -391,12 +391,29 @@ class BoardReader extends BaseHalfWorldFileReader {
 	private readSensor(fields: Fields | undefined, path: string, node: Node, needs: (needed: readonly string[], who: string) => boolean): BaseHalfBoardModel | undefined {
 		const example = '{ "is": "sensor", "senses": "distance", "curve": [[40, 2.72], [100, 1.27], [300, 0.43]] }';
 		const sensesNode = fields?.get('senses');
-		let senses: BaseHalfBoardSensedQuantity | undefined;
+		let senses: BaseHalfBoardSensorQuantity | undefined;
 		if (sensesNode) {
-			if (sensesNode.type !== 'string' || !(BASEHALF_BOARD_SENSED_QUANTITIES as readonly string[]).includes(sensesNode.value)) {
-				return this.fail(`${path}.senses`, sensesNode, `"senses" is what the sensor senses: ${quoted(BASEHALF_BOARD_SENSED_QUANTITIES)}, which a world's "accelerometer", "gyroscope", "distance", or "force" sets.`);
+			// One of the quantities a world works out, temperature, which the board's heat works out, or the name of one the run does not,
+			// which a run is given (D210).
+			if (sensesNode.type !== 'string' || !BASEHALF_BOARD_GIVEN_QUANTITY.test(sensesNode.value)) {
+				return this.fail(`${path}.senses`, sensesNode, `"senses" is what the sensor senses: ${quoted(BASEHALF_BOARD_SENSED_QUANTITIES)}, which a world's "accelerometer", "gyroscope", "distance", or "force" sets; "temperature", of the body it is on or the air; or the name of a quantity the run does not work out, a word in lower case with its "unit", as "moisture" in "%", which a run is given.`);
 			}
-			senses = sensesNode.value as BaseHalfBoardSensedQuantity;
+			senses = sensesNode.value as BaseHalfBoardSensorQuantity;
+		}
+		// The unit of a quantity the run does not work out, as its data sheet writes it (D210); the four a world works out have theirs.
+		const unitNode = fields?.get('unit');
+		let unit: string | undefined;
+		if (unitNode) {
+			if (unitNode.type !== 'string' || unitNode.value.trim().length === 0 || unitNode.value.length > BASEHALF_BOARD_GIVEN_UNIT_MOST) {
+				return this.fail(`${path}.unit`, unitNode, `"unit" is the unit a quantity the run does not work out is in, as its data sheet writes it, ${BASEHALF_BOARD_GIVEN_UNIT_MOST} characters at most: "%", "lx", "ppm".`);
+			}
+			if (senses !== undefined && !isBaseHalfBoardGivenQuantity(senses)) {
+				return this.fail(`${path}.unit`, unitNode, `"${senses}" is a quantity the run works out, in ${baseHalfBoardSensorUnit(senses, undefined)}: "unit" goes with a quantity the run does not work out, which a run is given.`);
+			}
+			unit = unitNode.value as string;
+		}
+		if (senses !== undefined && isBaseHalfBoardGivenQuantity(senses) && unit === undefined) {
+			return this.fail(`${path}.senses`, sensesNode!, `"${senses}" is a quantity the run does not work out, which a run is given: give the unit its curve is in, "unit", as its data sheet writes it, as "%".`);
 		}
 		const curveNode = fields?.get('curve');
 		const curve = curveNode ? this.readSensorCurve(curveNode, `${path}.curve`) : undefined;
@@ -432,13 +449,25 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			outputs = names as string[];
 		}
+		// The body of heat a sensor of temperature is on, as a thermistor's (D210); the air unless given.
+		const bodyNode = fields?.get('body');
+		let body: string | undefined;
+		if (bodyNode) {
+			if (senses !== BASEHALF_BOARD_TEMPERATURE) {
+				return this.fail(`${path}.body`, bodyNode, `"body" is the body of heat a sensor of "temperature" is on, which it reads as a thermistor reads its body: a sensor of "${senses}" reads none.`);
+			}
+			body = this.bodyOf(bodyNode, `${path}.body`);
+			if (body === undefined) {
+				return undefined;
+			}
+		}
 		if (wrong || !needs(['VCC', 'GND', ...outputs], 'A sensor')) {
 			return undefined;
 		}
 		// What it draws and the resistance of its outputs are its own, or a typical small part's, said as assumed (D196).
 		const typical = [...amps === undefined ? ['amps' as const] : [], ...ohms === undefined ? ['ohms' as const] : []];
 		return {
-			is: 'sensor', senses, curve, ...supply !== undefined ? { supply } : {}, outputs,
+			is: 'sensor', senses, ...unit !== undefined ? { unit } : {}, ...body !== undefined ? { body } : {}, curve, ...supply !== undefined ? { supply } : {}, outputs,
 			amps: amps ?? BASEHALF_BOARD_SMALL_PART_AMPS, ohms: ohms ?? BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS,
 			reads: reads ?? (senses === 'distance' ? curve[curve.length - 1][0] : 0),
 			...every !== undefined ? { every } : {}, ...delay !== undefined ? { delay } : {}, ...noise !== undefined ? { noise } : {},

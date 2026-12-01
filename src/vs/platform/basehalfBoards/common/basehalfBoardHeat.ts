@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfBoardModel, IBaseHalfBoardBody, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { baseHalfBoardNoiseOf } from './basehalfBoardGiven.js';
 
 /**
  * Heat (docs/specs/world-running.md, "Heat"): a heater that turns the power
@@ -40,6 +41,8 @@ export const BASEHALF_BOARD_THERMISTOR_SHARE = 0.001;
 
 /** The samples of a body in a report, at most, the first with them, as a joint's: what a request's `every` may ask (D195). */
 const SAMPLES_MOST = 2001;
+/** The time between two readings of a sensor of temperature whose model gives none, in seconds: a millisecond, as every sensor's (D210). */
+const SENSOR_EVERY = 0.001;
 
 /** A heater's resistance, and its rating where it has one: its watts, or the power of its volts across its ohms. */
 export function baseHalfBoardHeaterFigures(model: Extract<BaseHalfBoardModel, { is: 'heater' }>): { readonly ohms: number; readonly rating: number | undefined } {
@@ -72,11 +75,18 @@ export function baseHalfBoardThermistorOhms(model: Extract<BaseHalfBoardModel, {
  * A body's temperature after a time, in seconds, from a temperature, with
  * its heaters' power and its loss as they were over that time
  * (docs/specs/world-running.md, "How a body follows time"): the closed form
- * Tinf + (T0 - Tinf) e^(-t G / C), with Tinf = Tair + P / G.
+ * Tinf + (T0 - Tinf) e^(-t G / C), with Tinf = Tair + P / G. Where the air
+ * goes in a straight line from `air` to `airAfter` over the time (D210), the
+ * closed form of that: Tinf(t) - b C / G + (T0 - Tinf(0) + b C / G) e^(-t G / C),
+ * with b the air's rate, which is exact for air that changes so.
  */
-export function followBaseHalfBoardBody(celsius: number, air: number, capacity: number, loss: number, watts: number, time: number): number {
+export function followBaseHalfBoardBody(celsius: number, air: number, capacity: number, loss: number, watts: number, time: number, airAfter = air): number {
 	const toward = air + watts / loss;
-	return toward + (celsius - toward) * Math.exp(-time * loss / capacity);
+	if (airAfter === air) {
+		return toward + (celsius - toward) * Math.exp(-time * loss / capacity);
+	}
+	const lag = (airAfter - air) / time * capacity / loss;
+	return toward + (airAfter - air) - lag + (celsius - toward + lag) * Math.exp(-time * loss / capacity);
 }
 
 /**
@@ -160,10 +170,48 @@ interface IThermistor {
 	ohms: number;
 }
 
+/**
+ * An analog sensor of temperature (D210): its outputs, the body it is on or
+ * the air, its readings at its `every`, each out after its `delay` with its
+ * noise, and what it reads now.
+ */
+interface ITemperatureSensor {
+	readonly part: string;
+	readonly outputs: readonly string[];
+	readonly body: IBody | undefined;
+	readonly every: number;
+	readonly delay: number;
+	readonly deviation: number;
+	readonly noise: (deviation: number) => number;
+	/** When its next reading is made, in seconds. */
+	next: number;
+	/** Its readings on their way out, each with when it comes out. */
+	readonly queue: { readonly at: number; readonly celsius: number }[];
+	celsius: number;
+}
+
 interface IFan {
 	readonly part: string;
 	readonly body: IBody;
 	readonly loss: number;
+}
+
+/**
+ * When, in seconds after its start, a body that follows `celsiusAfter` comes
+ * above `most` within `time`, found by halves to a nanosecond: the span is
+ * short, and the body passes `most` once within it (D210).
+ */
+function crossingMoving(celsiusAfter: (span: number) => number, most: number, time: number): number {
+	let low = 0, high = time;
+	while (high - low > 1e-9) {
+		const middle = (low + high) / 2;
+		if (celsiusAfter(middle) > most) {
+			high = middle;
+		} else {
+			low = middle;
+		}
+	}
+	return high;
 }
 
 /** A temperature as a report and a message give it: to a hundredth of a degree. */
@@ -199,18 +247,19 @@ export class BaseHalfBoardHeat {
 	private readonly bodiesByName = new Map<string, IBody>();
 	private readonly heaters: IHeater[] = [];
 	private readonly thermistors: IThermistor[] = [];
+	private readonly sensors: ITemperatureSensor[] = [];
 	private readonly fans: IFan[] = [];
 	/** The bodies by name, in the order of the file. */
 	readonly bodies: readonly string[];
 
 	constructor(
 		circuit: IBaseHalfBoardCircuit,
-		/** The temperature of the air, in degrees Celsius. */
-		private readonly air: number,
+		/** The temperature of the air at a moment, in degrees Celsius: a number, or what the run is given over time (D210). */
+		private readonly air: (at: number) => number,
 		private readonly found: BaseHalfBoardHeatFound
 	) {
 		for (const [name, figures] of circuit.bodies ?? []) {
-			const start = figures.start ?? air;
+			const start = figures.start ?? air(0);
 			this.bodiesByName.set(name, { name, figures, celsius: start, start, least: start, most: { celsius: start, at: 0 }, samples: [], watts: 0, heated: 0, hot: false });
 		}
 		this.bodies = [...this.bodiesByName.keys()];
@@ -223,7 +272,16 @@ export class BaseHalfBoardHeat {
 				}
 			} else if (model.is === 'thermistor') {
 				const body = model.body === undefined ? undefined : this.bodiesByName.get(model.body);
-				this.thermistors.push({ part: part.name, model, body, ohms: baseHalfBoardThermistorOhms(model, body?.celsius ?? air) });
+				this.thermistors.push({ part: part.name, model, body, ohms: baseHalfBoardThermistorOhms(model, body?.celsius ?? air(0)) });
+			} else if (model.is === 'sensor' && model.senses === 'temperature') {
+				// An analog sensor of temperature reads its body, or the air, as a thermistor does (D210): before its first reading comes
+				// out it reads what it reads at the start, as it read so before the run.
+				const body = model.body === undefined ? undefined : this.bodiesByName.get(model.body);
+				const every = model.every ?? SENSOR_EVERY;
+				this.sensors.push({
+					part: part.name, outputs: model.outputs, body, every, delay: model.delay ?? 0, deviation: model.noise ?? 0,
+					noise: baseHalfBoardNoiseOf(`${part.name}.${model.outputs[0]}`), next: every, queue: [], celsius: body?.celsius ?? air(0)
+				});
 			} else if (model.is === 'motor' && model.cools !== undefined && model.loss !== undefined) {
 				const body = this.bodiesByName.get(model.cools);
 				if (body) {
@@ -239,9 +297,9 @@ export class BaseHalfBoardHeat {
 		}
 	}
 
-	/** Whether the board has anything of heat: a body, or a thermistor that reads the air. */
+	/** Whether the board has anything of heat: a body, or a thermistor or a sensor of temperature that reads the air. */
 	get any(): boolean {
-		return this.bodiesByName.size > 0 || this.thermistors.length > 0;
+		return this.bodiesByName.size > 0 || this.thermistors.length > 0 || this.sensors.length > 0;
 	}
 
 	/**
@@ -270,11 +328,13 @@ export class BaseHalfBoardHeat {
 		for (const fan of this.fans) {
 			lost.set(fan.body, (lost.get(fan.body) ?? 0) + fan.loss * Math.abs(speed(fan.part)));
 		}
+		// The air at the span's two ends, in a straight line between (D210): a number gives one air throughout.
+		const airFrom = this.air(from), airTo = this.air(at);
 		for (const body of this.bodiesByName.values()) {
 			const power = given.get(body) ?? 0;
 			const loss = body.figures.loss + (lost.get(body) ?? 0);
 			const before = body.celsius;
-			body.celsius = followBaseHalfBoardBody(before, this.air, body.figures.capacity, loss, power, time);
+			body.celsius = followBaseHalfBoardBody(before, airFrom, body.figures.capacity, loss, power, time, airTo);
 			body.watts = power;
 			if (power > 0) {
 				body.heated += time;
@@ -285,23 +345,40 @@ export class BaseHalfBoardHeat {
 			}
 			const most = body.figures.most;
 			if (most !== undefined && !body.hot && body.celsius > most) {
-				const after = crossing(before, this.air + power / loss, body.figures.capacity, loss, most) ?? time;
-				this.tooHot(body, from + Math.min(time, after), power, this.air + power / loss, false);
+				// Where the air moved within the span, the moment it passed is found on its closed form by halves (D210).
+				const after = airTo === airFrom ? crossing(before, airFrom + power / loss, body.figures.capacity, loss, most) ?? time
+					: crossingMoving(span => followBaseHalfBoardBody(before, airFrom, body.figures.capacity, loss, power, span, airFrom + (airTo - airFrom) * span / time), most, time);
+				const airThen = airFrom + (airTo - airFrom) * Math.min(time, after) / time;
+				this.tooHot(body, from + Math.min(time, after), power, airThen + power / loss, false, airThen);
 			}
 		}
 		let changed = false;
 		for (const thermistor of this.thermistors) {
-			const ohms = baseHalfBoardThermistorOhms(thermistor.model, thermistor.body?.celsius ?? this.air);
+			const ohms = baseHalfBoardThermistorOhms(thermistor.model, thermistor.body?.celsius ?? airTo);
 			if (Math.abs(ohms - thermistor.ohms) > BASEHALF_BOARD_THERMISTOR_SHARE * thermistor.ohms) {
 				thermistor.ohms = ohms;
 				changed = true;
+			}
+		}
+		// Each sensor of temperature reads at its own times within the span, its body as it is at the span's end, a millisecond at most,
+		// or the air of that moment; each reading comes out after its delay (D210).
+		for (const sensor of this.sensors) {
+			while (sensor.next <= at + 1e-12) {
+				const celsius = (sensor.body ? sensor.body.celsius : this.air(sensor.next)) + sensor.noise(sensor.deviation);
+				sensor.queue.push({ at: sensor.next + sensor.delay, celsius });
+				sensor.next = Math.round((sensor.next + sensor.every) * 1e9) / 1e9;
+			}
+			while (sensor.queue.length > 0 && sensor.queue[0].at <= at + 1e-12) {
+				const reading = sensor.queue.shift()!.celsius;
+				changed = changed || reading !== sensor.celsius;
+				sensor.celsius = reading;
 			}
 		}
 		return changed;
 	}
 
 	/** A body above its `most`, found once, with what heats it, where that would hold it, and what reads it: the air where nothing else does, and its start where it starts so. */
-	private tooHot(body: IBody, at: number, watts: number, toward: number, starts: boolean): void {
+	private tooHot(body: IBody, at: number, watts: number, toward: number, starts: boolean, air = this.air(at)): void {
 		body.hot = true;
 		const most = body.figures.most!;
 		const degrees = (value: number) => `${figure(value)} \u00b0C`;
@@ -309,7 +386,7 @@ export class BaseHalfBoardHeat {
 		const readers = this.thermistors.filter(thermistor => thermistor.body === body).map(thermistor => thermistor.part);
 		const heats = starts ? `it starts at ${degrees(body.start)}`
 			: watts > 0 ? `${heaters.length === 1 ? `its heater ${heaters[0]} gives` : `its heaters ${listed(heaters)} give`} it ${figure(watts)} W, which would hold it at ${degrees(toward)}`
-				: `the air around it, at ${degrees(this.air)}, warms it`;
+				: `the air around it, at ${degrees(air)}, warms it`;
 		const read = readers.length === 0
 			? `No thermistor reads it, so the firmware cannot tell its temperature: a thermistor whose "body" is "${body.name}", on a pin the chip measures, lets it.`
 			: `${readers.length === 1 ? `The thermistor ${readers[0]} reads` : `The thermistors ${listed(readers)} read`} it.`;
@@ -317,10 +394,15 @@ export class BaseHalfBoardHeat {
 		this.found('too hot', body.name, at, `${body.name} is above ${degrees(most)}, the most it takes, from ${seconds(at)} s: ${heats}. ${read}${fix}`, []);
 	}
 
-	/** The resistance of each thermistor that the circuit is worked out with now, into `values` by its part. */
+	/** The resistance of each thermistor that the circuit is worked out with now, by its part, and what each output of a sensor of temperature reads, by its output, into `values`. */
 	variables(values: Map<string, number>): void {
 		for (const thermistor of this.thermistors) {
 			values.set(thermistor.part, thermistor.ohms);
+		}
+		for (const sensor of this.sensors) {
+			for (const output of sensor.outputs) {
+				values.set(`${sensor.part}.${output}`, sensor.celsius);
+			}
 		}
 	}
 

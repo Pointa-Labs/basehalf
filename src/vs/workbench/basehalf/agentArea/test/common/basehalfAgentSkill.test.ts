@@ -579,7 +579,10 @@ suite('BaseHalfAgentSkill', () => {
 				'**A sensor chip** is such a part with `senses`', '"model": { "file": "parts/MPU-6050.part.json" }', 'The run knows no part of a bus by its name', '{ "by": "AFS_SEL", "is": [16384, 8192, 4096, 2048] }',
 				'changes its readings from then on', 'a noise of its density drawn the same for the same request', 'one reading of them all', '"sense": { "U2": { "acceleration": ["sin(30)", 0, "cos(30)"]',
 				'reads 0 until the firmware wakes it', '**An SSD1306**', '"model": { "is": "ssd1306", "bus": "i2c", "address": 60 }', 'send `8Dh`, `14h` before `AFh`', 'the board view and the schematic draw its pixels there',
-				'"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]', 'on SPI its `select` and `selected`', 'the `mode` it last sent in', '`capacitor`, `inductor`, `i2c`, or `spi` (a sensor chip, below)'
+				'"pictures": [{ "part": "U5", "at": 0.5, "out": "oled.png" }]', 'on SPI its `select` and `selected`', 'the `mode` it last sent in', '`capacitor`, `inductor`, `i2c`, or `spi` (a sensor chip, below)',
+				// Every sensor given what it reads over time in one form, and the air over time (board running, D210).
+				'**Every sensor takes what it reads over time, in one form**', '"RV1": { "wiper": "0.5 + 0.4 * sin(36 * t)" }', '"ENC1": { "cycles": "20 * t" }', '"U5": { "moisture": "60 - 2 * t" }',
+				'each quarter of a cycle an edge at its own time', 'The report has `given`', 'needs no part that stands in for it', '`"ambient": "20 + 0.01 * t"`', '`sense` gives every sensor what it reads over time', 'a sensor of `temperature` reads what the run works out'
 			].filter(word => !section.includes(word))
 		}, { held: true, inSkill: false, beforeTheWorld: true, inTheLaunchInstruction: false, untold: [] });
 	});
@@ -632,6 +635,12 @@ suite('BaseHalfAgentSkill', () => {
 				'**An analog sensor** is a part of its own', 'GP2Y0A41SK0F', 'ADXL335', '"model": { "file": "parts/ADXL335.part.json" }', 'the run knows no sensor by its name', '`"curve"`', '"output": "XOUT"', 'it reads what it reads at the start', 'do not write a sensor as one',
 				'the centre of its mass', 'its `turn` at the end', '`mass` in grams', 'each its centre and its turn, six numbers', '2001 at most', '"pictures": [{ "at": 2.5', 'not what speeds up its motor\'s own rotor',
 				'"controls"', 'by the object or by the part', 'its actuators are free',
+				// A press is a finger, a person's hand, what the world does not model given, and a part sensed for each thing it reads (world running, D210).
+				'is pressed as a finger presses it', '`"closed": "k <= -2"`', '`"in": 0.04`', 'A key too stiff for the finger does not close', '**A person\'s hand.**', '"move": "knob", "by": 360, "in": 1',
+				'"push": "box", "point": [0, 0, 10], "force": [0, 2, 0]', 'a person\'s strength, 40 N where the hand holds', '2.4 N\u00b7m at the end of a lever of 60 mm', '"point": [55, 0, 3]', 'a weak adult pulls some 100 N with one hand', 'the 11 N a push button should resist', 'not with a second board of servos', 'when it `reached` its target or `stalled`',
+				'**What the world does not model**', '"sense": { "pcb.U5": { "moisture": "40 - 0.02 * t + 3 * water" } }', '`"ambient": "20 + 5 * sin(t / 86400 * 360)"`', 'and given too it is refused',
+				'`"senses": "moisture", "unit": "%", "curve": [[0, 2.95], [100, 1.40]]`', '`temperature`, of the body of heat it is on, `"body": "hotend"`', 'its unit over the word `given`', 'a probe of moisture or of light included',
+				'A part is sensed once for each thing it reads', 'an IMU has both', '(`pcb.U2.acceleration`, `pcb.U2.rotation`)', 'each edge comes at its own time', 'the air around every board, a number or an expression of `t`',
 				// A sensor chip set by the senses of the bodies, and a display on a face of an object (world running, D207).
 				'A sensor chip on a bus', '"axes": [[0, -1, 0], [1, 0, 0], [0, 0, 1]]', 'a sense of a chip with `every`, `delay`, `noise`, `bias`, `output`, or `axis` is refused', '**Displays.**',
 				'"displays": [{ "object": "case", "part": "pcb.U5", "face": "shell.+z", "size": [21.74, 10.86] }]', '{ "at": 2, "part": "pcb.U5", "out": "frames/screen.png" }', 'A picture of the world draws no pixels', 'a sensor chip\'s, the quantity it set (`chip`)',

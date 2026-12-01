@@ -20,7 +20,39 @@ export const BASEHALF_BOARD_SENSED_QUANTITIES: readonly BaseHalfBoardSensedQuant
 export const BASEHALF_BOARD_SENSED_UNITS: Readonly<Record<BaseHalfBoardSensedQuantity, string>> = { acceleration: 'g', rotation: 'degrees a second', distance: 'millimetres', force: 'newtons' };
 
 /** The fields of a sensor's model, beside `is`. */
-export const BASEHALF_BOARD_SENSOR_FIELDS: readonly string[] = ['senses', 'curve', 'supply', 'outputs', 'amps', 'ohms', 'reads', 'every', 'delay', 'noise'];
+export const BASEHALF_BOARD_SENSOR_FIELDS: readonly string[] = ['senses', 'unit', 'curve', 'supply', 'outputs', 'amps', 'ohms', 'reads', 'every', 'delay', 'noise', 'body'];
+
+/**
+ * What a sensor of temperature senses (D210): the temperature of the body of
+ * heat it is on, its model's `body`, as a thermistor reads its body, or else
+ * the air around the board, in degrees Celsius, which the run works out.
+ */
+export const BASEHALF_BOARD_TEMPERATURE = 'temperature';
+
+/**
+ * The name of a quantity the run does not work out that a sensor senses
+ * (D210): a word in lower case, as `moisture`, `light`, `humidity`, or
+ * `co2`, of letters, digits, spaces, and hyphens, 40 at most.
+ */
+export const BASEHALF_BOARD_GIVEN_QUANTITY = /^[a-z][a-z0-9 -]{0,39}$/;
+
+/** The most characters of the unit of a quantity the run does not work out. */
+export const BASEHALF_BOARD_GIVEN_UNIT_MOST = 20;
+
+/** Whether a sensor's quantity is one a world works out (D195); any other but temperature, which a board's heat works out, is given to a run (D210). */
+export function isBaseHalfBoardWorkedQuantity(quantity: string): quantity is BaseHalfBoardSensedQuantity {
+	return (BASEHALF_BOARD_SENSED_QUANTITIES as readonly string[]).includes(quantity);
+}
+
+/** Whether a run is given what a sensor of this quantity reads (D210): every quantity but those a world works out and temperature. */
+export function isBaseHalfBoardGivenQuantity(quantity: string): boolean {
+	return !isBaseHalfBoardWorkedQuantity(quantity) && quantity !== BASEHALF_BOARD_TEMPERATURE;
+}
+
+/** The unit a sensor's quantity is in: one a world works out has its own; one the run does not, the unit its model gives (D210). */
+export function baseHalfBoardSensorUnit(quantity: string, unit: string | undefined): string {
+	return isBaseHalfBoardWorkedQuantity(quantity) ? BASEHALF_BOARD_SENSED_UNITS[quantity] : quantity === BASEHALF_BOARD_TEMPERATURE ? '\u00b0C' : unit ?? '';
+}
 
 /** The output of a sensor whose model names none. */
 export const BASEHALF_BOARD_SENSOR_OUTPUT = 'OUT';

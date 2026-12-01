@@ -87,7 +87,7 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt' }] }), ['senses[0].closed: "belt" cannot be worked out: a condition compares two values, as "x <= 0.2", or three, as "10 <= x <= 12".']);
 		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'x <= 0.2' }] }), ['senses[0].closed: "x <= 0.2" cannot be worked out: no parameter is named "x".']);
 		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.RV1', wiper: 3 }] }), ['senses[0].wiper: "wiper" is an expression of the joints in quotes, such as "knob / 270".']);
-		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt > 1' }, { part: 'pcb.SW2', closed: 'belt < 1' }] }), ['senses[1].part: "pcb.SW2" is sensed by a sense before this one: a part is sensed once.']);
+		assert.deepStrictEqual(errors({ senses: [{ part: 'pcb.SW2', closed: 'belt > 1' }, { part: 'pcb.SW2', closed: 'belt < 1' }] }), ['senses[1].part: "pcb.SW2" is sensed for its contact by a sense before this one: a part is sensed once for each thing it reads.']);
 		assert.deepStrictEqual(errors({ controls: [{ object: 'lid', part: 'pcb.SW1' }] }), ['controls[0].object: "object" names the object of the world that is pressed: a button\'s cap, a key.']);
 		assert.deepStrictEqual(errors({ controls: [{ object: 'startButton', part: 'pcb.SW1' }, { object: 'startButton', part: 'pcb.SW3' }] }), ['controls[1].object: "startButton" is a control before this one: an object is a control of one part at most.']);
 		// Each has its line.
@@ -147,7 +147,11 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		// What a sensor's reading gives is its part's curve: a sense has no range (D195).
 		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U3', accelerometer: 'box', range: [-2, 2] }] }).map(error => error.split(':')[0]), ['senses[0].range']);
 		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U3', accelerometer: 'box', every: 0.0005 }] }), ['senses[0].every: "every" is the time between two readings of the sensor, in seconds: a whole number of milliseconds, 0.001 or more.']);
-		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U3', output: 'XOUT', accelerometer: 'box' }, { part: 'pcb.U3', output: 'XOUT', gyroscope: 'box' }] }), ['senses[1].part: "pcb.U3.XOUT" is sensed by a sense before this one: a part, or an output of a sensor, is sensed once.']);
+		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U3', output: 'XOUT', accelerometer: 'box' }, { part: 'pcb.U3', output: 'XOUT', gyroscope: 'box' }] }), ['senses[1].part: "pcb.U3.XOUT" is sensed by a sense before this one: an output of a sensor is sensed once.']);
+		// A part is sensed once for each thing it reads (D210): an IMU's accelerometer and gyroscope are two senses of one part, and a second
+		// sense of one of them is refused.
+		assert.deepStrictEqual(readBaseHalfWorld(physics([box({})], { senses: [{ part: 'pcb.U2', accelerometer: 'box' }, { part: 'pcb.U2', gyroscope: 'box' }] })).world?.senses?.map(sense => sense.is), ['accelerometer', 'gyroscope']);
+		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U2', gyroscope: 'box' }, { part: 'pcb.U2', gyroscope: 'box', at: [0, 0, 5] }] }), ['senses[1].part: "pcb.U2" is sensed for its rotation by a sense before this one: a part is sensed once for each thing it reads, and a sensor chip once for each quantity.']);
 		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.SW1', output: 'A', touch: 'box' }] }), ['senses[0].output: "output" goes with a sensor\'s reading; a touch closes a button.']);
 		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.SW1', closed: 'belt > 1', by: ['box'] }] }), ['senses[0].by: "by" goes with a sense of bodies: "touch", "accelerometer", "gyroscope", "distance", or "force".']);
 		assert.deepStrictEqual(wrong([box({})], { senses: [{ part: 'pcb.U5', distance: 'box', axis: [0, 0, 1] }] }), ['senses[0].axis: A distance sensor looks "toward" a direction of its object.']);

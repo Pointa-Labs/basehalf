@@ -6,6 +6,7 @@
 import { baseHalfWorldExpressionNames } from './basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { baseHalfWorldGearPieces, baseHalfWorldGearPassing } from './basehalfWorldGears.js';
+import { BASEHALF_WORLD_HAND_GIVE_HINGE, BASEHALF_WORLD_HAND_GIVE_SLIDE } from './basehalfWorldHand.js';
 import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { IBaseHalfWorldMassProperties, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
 import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
@@ -151,6 +152,8 @@ export interface IBaseHalfWorldPhysicsSetup {
 	 * kind (D196): the part's own mass, or the typical one, said in a note.
 	 */
 	readonly masses?: ReadonlyMap<string, { readonly grams: number; readonly typical?: string }>;
+	/** The parameters a person's hand moves or holds, which are joints of the run as a drive's are, without ends where they have no range (D210). */
+	readonly handJoints?: readonly string[];
 }
 
 /** What an object is in the run (docs/specs/world-physics.md, "What each object is"): `none` for one that touches nothing, and for one that has no solid. */
@@ -345,6 +348,8 @@ interface IDof {
 	/** A joint that no actuator drives: its friction, and the value a hand holds it at. */
 	readonly friction: number;
 	held: number | undefined;
+	/** A person's grip of it (D210): the solver's motor toward its path, in the solver's coordinate (a hinge's within half a turn), within its most. */
+	grip?: { readonly position: number; readonly speed: number; readonly stiffness: number; readonly damping: number; readonly most: number };
 }
 
 /** A joint that follows an actuator's shaft without a body of its own in the solver: the second of the actuator's joints, or a belt's travel. */
@@ -472,9 +477,9 @@ function multiplyQuaternions(a: BaseHalfPhysicsQuat, b: BaseHalfPhysicsQuat): Ba
 	return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
 }
 
-/** The value of each joint of the world, a joint without ends among them: the parameters with a range, and those that a drive or a belt names. */
-function jointsOf(world: IBaseHalfWorld): string[] {
-	const named = new Set<string>([...world.ranges?.keys() ?? [], ...(world.drives ?? []).map(drive => drive.joint), ...world.objects.flatMap(object => object.surface ? [object.surface.joint] : [])]);
+/** The value of each joint of the world, a joint without ends among them: the parameters with a range, those that a drive or a belt names, and those a hand moves (D210). */
+function jointsOf(world: IBaseHalfWorld, handJoints: readonly string[] = []): string[] {
+	const named = new Set<string>([...world.ranges?.keys() ?? [], ...(world.drives ?? []).map(drive => drive.joint), ...world.objects.flatMap(object => object.surface ? [object.surface.joint] : []), ...handJoints]);
 	return [...world.parameters.keys()].filter(name => named.has(name) && !world.sharedParameters?.has(name));
 }
 
@@ -542,6 +547,8 @@ export class BaseHalfWorldPhysics {
 
 	private readonly solver: IBaseHalfPhysicsWorld;
 	private readonly world: IBaseHalfWorld;
+	/** The shapes of the objects where they stand at the start, by which a hand finds where it holds a body (D210). */
+	private readonly meshes: ReadonlyMap<string, IBaseHalfWorldPhysicsMesh>;
 	private readonly values = new Map<string, number>();
 	private readonly dofs = new Map<string, IDof>();
 	private readonly followers = new Map<string, IFollower>();
@@ -582,8 +589,9 @@ export class BaseHalfWorldPhysics {
 	constructor(setup: IBaseHalfWorldPhysicsSetup) {
 		const { world, meshes, engine } = setup;
 		this.world = world;
+		this.meshes = meshes;
 		this.gravity = world.gravity ?? BASEHALF_WORLD_GRAVITY;
-		const order = jointsOf(world);
+		const order = jointsOf(world, setup.handJoints);
 		this.joints = order;
 		for (const name of order) {
 			this.values.set(name, world.parameters.get(name)!);
@@ -1501,6 +1509,199 @@ export class BaseHalfWorldPhysics {
 		return true;
 	}
 
+	/**
+	 * A person's grip of a joint that no actuator drives (D210; docs/specs/
+	 * world-running.md, "A person's hand"): toward `value`, in the joint's own
+	 * unit, at `speed` in its unit a second, through the next step, with at
+	 * most `most` newtons of a slide or newton-metres of a hinge, as stiff as
+	 * gives its most a tenth of a millimetre or of a degree off its path, and
+	 * damped critically for what the joint moves; nothing lets go. The solver
+	 * holds the place through the step's substeps, so the place a run gives
+	 * is where its path is at the mean of the substeps' starts, as a
+	 * stepper's spring is given (docs/specs/world-physics.md, "A stepper"). A
+	 * joint that moves no body is set to `value` at once. Answers what the
+	 * hand has of the joint: a grip of a joint of the solver, a joint it
+	 * sets, or nothing for one a hand cannot take, as one an actuator drives.
+	 */
+	grip(joint: string, path: { readonly value: number; readonly speed: number; readonly most: number } | undefined): 'grip' | 'set' | undefined {
+		const dof = this.dofs.get(joint);
+		if (dof) {
+			if (dof.actuator !== undefined || dof.kind === 'rotor') {
+				return undefined;
+			}
+			if (!path) {
+				dof.grip = undefined;
+				return 'grip';
+			}
+			const give = dof.kind === 'slide' ? BASEHALF_WORLD_HAND_GIVE_SLIDE : BASEHALF_WORLD_HAND_GIVE_HINGE;
+			const stiffness = path.most / give;
+			dof.grip = { position: this.placeOfMotor(dof, path.value), speed: path.speed * dof.rate, stiffness, damping: 2 * Math.sqrt(stiffness * this.inertiaAt(dof)), most: path.most };
+			return 'grip';
+		}
+		if (this.followers.has(joint) || !this.values.has(joint)) {
+			return undefined;
+		}
+		if (path) {
+			this.values.set(joint, path.value);
+		}
+		return 'set';
+	}
+
+	/**
+	 * How far before the end of a step a grip's place is taken on its path,
+	 * as a share of the step (D210): the share at which a grip of `most`, as
+	 * stiff and as damped as a grip is, on its joint's inertia, moving
+	 * steadily along its path, is on its path at the end of each step as the
+	 * solver's motor takes it through the step's substeps. The solver holds
+	 * one place through a step: a stiff grip comes to it in the first substep
+	 * and stays, so its place is the path a substep before the step's end; a
+	 * soft one moves through the step toward it, and its place is earlier.
+	 * Worked out from the motor's law in each substep, its speed and its
+	 * place a periodic solution of the step on a path of steady speed.
+	 */
+	gripLead(joint: string, most: number): number {
+		const dof = this.dofs.get(joint);
+		const n = BASEHALF_WORLD_PHYSICS_SUBSTEPS, h = BASEHALF_WORLD_PHYSICS_STEP / n;
+		const between = (n + 1) / (2 * n);
+		if (!dof || !(most > 0)) {
+			return between;
+		}
+		const stiffness = most / (dof.kind === 'slide' ? BASEHALF_WORLD_HAND_GIVE_SLIDE : BASEHALF_WORLD_HAND_GIVE_HINGE);
+		const inertia = this.inertiaAt(dof);
+		const damping = 2 * Math.sqrt(stiffness * inertia);
+		// The solver's motor in each substep, by Rapier's force-based model: the speed toward the path's speed less how far the joint is past
+		// its place times e, a share a of the way, its softness g.
+		const e = stiffness / (h * stiffness + damping), g = 1 / (h * h * stiffness + h * damping), a = 1 / (1 + g * inertia);
+		// Along a path of speed 1 from the step's start: how far the joint is off it, and how much faster it goes, with its speed at the start
+		// u0 and its place `lead` of the step before the step's end. Both ends are affine in (u0, lead).
+		const step = (u0: number, lead: number): readonly [number, number] => {
+			let off = 0, faster = u0;
+			for (let i = 0; i < n; i++) {
+				faster = (1 - a) * faster - a * e * (h * (i - n * (1 - lead)) + off);
+				off += h * faster;
+			}
+			return [off, faster - u0];
+		};
+		const f0 = step(0, 0), fu = step(1, 0), fl = step(0, 1);
+		const j11 = fu[0] - f0[0], j21 = fu[1] - f0[1], j12 = fl[0] - f0[0], j22 = fl[1] - f0[1];
+		const det = j11 * j22 - j12 * j21;
+		const lead = (j21 * f0[0] - j11 * f0[1]) / det;
+		return Number.isFinite(lead) && lead > 0 && lead < 1 ? lead : between;
+	}
+
+	/**
+	 * Where the solver's motor of a joint is to hold it, for a value in the
+	 * joint's own unit: its coordinate from where it was made. The solver's
+	 * motor of a hinge measures its angle within half a turn either way and
+	 * turns the shorter way to its place, by one turn at the most, so a
+	 * hinge's place is given it within half a turn (D210): a hand turns a knob
+	 * through ten turns as through one, where a place of ten turns had the
+	 * knob spin away at the hand's most.
+	 */
+	private placeOfMotor(dof: IDof, value: number): number {
+		const position = (value - this.startOf(dof.name)) * dof.rate;
+		return dof.kind === 'hinge' ? position - 2 * Math.PI * Math.round(position / (2 * Math.PI)) : position;
+	}
+
+	/**
+	 * The force (a slide) or the torque (a hinge) a grip gave in the last step
+	 * (D210): its law at the step's end, with its path's place and speed then
+	 * in the joint's own unit, its stiffness times how far the joint is from
+	 * its path and its damping times how much slower it goes, within its most;
+	 * nothing for a joint no grip holds.
+	 */
+	gripForce(joint: string, value: number, speed: number): number | undefined {
+		const dof = this.dofs.get(joint);
+		const grip = dof?.grip;
+		if (!dof || !grip) {
+			return undefined;
+		}
+		const law = grip.stiffness * ((value - this.startOf(joint)) * dof.rate - dof.coordinate) + grip.damping * (speed * dof.rate - dof.speed);
+		return Math.max(-grip.most, Math.min(grip.most, law));
+	}
+
+	/**
+	 * How far from a hinge's axis a hand holds the joint's body, in
+	 * millimetres (D210): from `point`, a point of the world as the file
+	 * places the objects at the start; unless given, from the body's point
+	 * farthest from the axis, a knob's rim, a stick's tip, a lever's end.
+	 * Nothing for a slide, and for a joint that moves no body.
+	 */
+	reachOf(joint: string, point?: BaseHalfWorldVec3): number | undefined {
+		const dof = this.dofs.get(joint);
+		if (!dof || dof.kind !== 'hinge') {
+			return undefined;
+		}
+		const off = (x: number, y: number, z: number) => {
+			const from = minus([x, y, z], dof.point);
+			const along = dot(from, dof.axis);
+			return Math.hypot(from[0] - along * dof.axis[0], from[1] - along * dof.axis[1], from[2] - along * dof.axis[2]);
+		};
+		if (point) {
+			return off(point[0], point[1], point[2]);
+		}
+		let farthest = 0;
+		for (const object of this.bodies.find(each => each.id === dof.body)?.objects ?? []) {
+			const positions = this.meshes.get(object)?.positions;
+			for (let index = 0; positions && index + 2 < positions.length; index += 3) {
+				farthest = Math.max(farthest, off(positions[index], positions[index + 1], positions[index + 2]));
+			}
+		}
+		return farthest;
+	}
+
+	/** How far off its path a grip of a joint gives its most, in the joint's own unit: a tenth of a millimetre or of a degree of what the joint moves (D210). */
+	gripGive(joint: string): number {
+		const dof = this.dofs.get(joint);
+		return dof ? (dof.kind === 'slide' ? BASEHALF_WORLD_HAND_GIVE_SLIDE : BASEHALF_WORLD_HAND_GIVE_HINGE) / Math.abs(dof.rate) : 0;
+	}
+
+	/** Whether a joint of the solver is a slide; nothing for a joint that moves no body (D210). */
+	slideOf(joint: string): boolean | undefined {
+		const dof = this.dofs.get(joint);
+		return dof ? dof.kind !== 'hinge' : undefined;
+	}
+
+	/** The actuator that drives a joint, by its place; nothing for one that no actuator drives. */
+	driverOf(joint: string): number | undefined {
+		return this.dofs.get(joint)?.actuator ?? this.followers.get(joint)?.actuator;
+	}
+
+	/** The joint of the solver that an object's body moves on and that no actuator drives, as a key on its slide (D210); nothing for one that stands or moves otherwise. */
+	jointOfObject(object: string): string | undefined {
+		const body = this.bodyOfObject.get(object);
+		if (!body || body.role !== 'jointed') {
+			return undefined;
+		}
+		for (const dof of this.dofs.values()) {
+			if (dof.body === body.id && dof.actuator === undefined && dof.kind !== 'rotor') {
+				return dof.name;
+			}
+		}
+		return undefined;
+	}
+
+	/** The objects a joint's body holds that touch other bodies now, each with what it touches (D210). */
+	touchingOfJoint(joint: string): readonly (readonly [string, string])[] {
+		const dof = this.dofs.get(joint);
+		const objects = new Set(dof ? this.bodies.find(each => each.id === dof.body)?.objects ?? [] : []);
+		return this.touches().filter(touch => objects.has(touch.a) !== objects.has(touch.b) && (objects.has(touch.a) || objects.has(touch.b)) && touch.force > 0)
+			.map(touch => objects.has(touch.a) ? [touch.a, touch.b] as const : [touch.b, touch.a] as const);
+	}
+
+	/**
+	 * A person's push on an object for the next step (D210): a force in
+	 * newtons along the world's directions at a point of the world, in
+	 * millimetres, on the object's body. An object that stands, or that is
+	 * placed, takes it as the ground does.
+	 */
+	pushObject(object: string, point: BaseHalfWorldVec3, force: BaseHalfWorldVec3): void {
+		const body = this.bodyOfObject.get(object);
+		if (body && (body.role === 'jointed' || body.role === 'free')) {
+			this.solver.push(body.id, force, scaled(point, MM), undefined);
+		}
+	}
+
 	// --- the step
 
 	/** One step of the physics: each actuator's torque and motor with its belts' load, the belts' surfaces, the placed bodies, then the solver; and the joints taken. */
@@ -1511,8 +1712,11 @@ export class BaseHalfWorldPhysics {
 			if (dof.actuator !== undefined) {
 				continue;
 			}
-			if (dof.held !== undefined) {
-				const target = (dof.held - this.startOf(dof.name)) * dof.rate;
+			if (dof.grip) {
+				// A person's grip, toward its path within its most (D210).
+				this.solver.motor(dof.joint, dof.grip);
+			} else if (dof.held !== undefined) {
+				const target = this.placeOfMotor(dof, dof.held);
 				const inertia = this.inertiaAt(dof);
 				const omega = 2 * Math.PI * HAND_HERTZ;
 				this.solver.motor(dof.joint, { position: target, speed: 0, stiffness: inertia * omega * omega, damping: 2 * inertia * omega, most: 1e6 });

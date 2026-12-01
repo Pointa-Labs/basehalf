@@ -30,7 +30,18 @@ an actuator's figures are its own, from its part file or its board, each
 said as the data sheet quantity it is, or the typical figures of its kind
 said as assumed, its ratings its own alone, and its mass; and D207: a sense
 sets a sensor chip on a bus, all three axes at once in the chip's own
-directions, and an object shows a board's display on its face)
+directions, and an object shows a board's display on its face; and D210,
+after seven agents built machines from one sentence each and five of them
+stalled for want of it: a person's hand given over time, which moves a
+joint along a path with no more than a person's force, holds it, lets it
+go, and pushes an object at a point, the mechanism deciding what follows;
+a control pressed by a finger that moves its key along its travel until
+the mechanism closes its switch; what the world does not model, a soil's
+moisture, light, a gas, or the air over a day, given by the request as an
+expression of the time and of the world's parameters and said to be given;
+a part sensed once for each quantity, so that a chip's accelerometer and
+gyroscope both follow the world; and an encoder's edges each at its own
+time within the physics' millisecond)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
@@ -41,7 +52,8 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D191](../decisions.md#d191--a-route-the-router-refuses-is-refused-alone-footprints-keep-the-pitch-of-their-outlines-and-a-run-holds-the-copper-of-each-net-to-its-current-and-a-mosfet-to-its-heat-new-2026-11-30),
 [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
-[D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01)
+[D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01),
+[D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -752,8 +764,15 @@ A sense sets an input part of a board from the joints.
 ```
 
 - `part` is written as a drive's is: a board object of the world, a dot, and
-  the part. A part is sensed once, and an output of an analog sensor once
-  (D195).
+  the part. A part is sensed once for each thing it reads (D210): a
+  switch's contact, a wiper, an encoder's cycles, each output of an analog
+  sensor (D195), and each quantity of a sensor chip, so that an MPU-6050 has
+  an `accelerometer` and a `gyroscope` of its own, each setting its
+  quantity. Two senses of one part for one of them are an error of the
+  file; a part sensed for what it does not read is refused when the world
+  runs. Before D210 a part was sensed once whatever it read, so an IMU took
+  its rotation from the world and read no acceleration, and a balancing
+  robot's firmware ran on its gyroscope alone.
 - `closed` is a condition of the joints and the parameters: two expressions
   with `<`, `<=`, `>`, or `>=` between them, or three with two of them, as
   `10 <= x <= 12`. The part is a `button`, which is closed while the condition
@@ -769,6 +788,20 @@ A sense sets an input part of a board from the joints.
   closes, then `B`, then `A` opens, then `B`, each a quarter of the cycle
   apart, so `A` leads `B` while the value grows. An encoder of 20 cycles a
   turn on a wheel in degrees is `"wheel / 360 * 20"`.
+- **An encoder's edges each at its own time** (D210). Where the physics
+  moves an encoder's cycles past a quarter or more in a step, each quarter
+  it passes is an edge of one contact at its own time: the time at which
+  the cycles pass it, as they go from their value at the step's start to
+  their value at its end at a steady speed through the step. The board
+  takes each edge a step after the step that made it, at the same place in
+  its millisecond, as it takes what the physics gives it at the step's end:
+  so an encoder of 301 cycles a turn on a wheel at 3 turns a second, 3,600
+  edges a second, gives its firmware every edge, a millisecond late. An
+  encoder that a stepper's steps turn takes each edge at the step, as
+  before. Before D210 a sense was worked out once a millisecond, so an
+  encoder that passed more than a quarter of a cycle in one gave its board
+  the state it ended in alone: above 250 cycles a second it lost edges, and
+  a balancing robot's first run lost 64% of them.
 - A sense is worked out again whenever a joint it names, or a parameter
   worked out from one, changes: for a stepper, at the step; for a DC motor or
   a servo, at each moment its motion is followed ([the run](#the-run)). So a
@@ -794,9 +827,14 @@ A sense sets an input part of a board from the joints.
   crossed with the second as a chip's `z` is, are an error of the file.
 - An error of the file, each at its place: a sense without one of the three,
   or with two; an expression that names no parameter or cannot be worked
-  out; a `closed` without a comparison; a part sensed twice. A part whose
-  model is not the sense's (`closed` of a part that is no `button`) is said
-  when the world is run.
+  out; a `closed` without a comparison; a part sensed twice for one thing it
+  reads (D210). A part whose model is not the sense's (`closed` of a part
+  that is no `button`) is said when the world is run.
+- **In the report and the view** a sense is said by its part, `pcb.XMIN`; an
+  output of an analog sensor by its part and its output, `pcb.U3.XOUT`; and
+  a sensor chip's by its part and its quantity, `pcb.U2.acceleration` and
+  `pcb.U2.rotation` (D210), whose axes the view's numbers say each,
+  `pcb.U2.acceleration.x`.
 
 ## Controls
 
@@ -829,10 +867,248 @@ world view, which presses a `button` of a board while it is held.
   (`startButton`) ([the command](#the-command-for-agents)). The world view
   presses it with the pointer on its body
   ([a run in the world view](#a-run-in-the-world-view)).
+- **A press is a finger** (D210). A control whose object moves on a joint of
+  its own with a range, a key on its slide, a plunger, a lever, is pressed
+  as a finger presses it: the person's hand ([a person's
+  hand](#a-persons-hand)) moves that joint to the end of its range away
+  from where it stands, with a person's 40 N where it presses (on a hinge,
+  at the point of the control's body farthest from its axis), as fast as
+  that moves it, and holds it there for
+  as long as the press holds; then the finger lets go, and the mechanism, a
+  spring of the world, takes the key back. Its part closes as the mechanism
+  closes it: by the world's sense of the part, a condition of the key's
+  joint at the switch's actuation point from its data sheet (`"closed":
+  "k1 <= -2"` for a key switch that operates 2 mm down) or a `touch` of what
+  its plunger presses. So a key closes its switch along its travel, a key
+  too stiff for a finger, or jammed, does not, and the report says how far
+  the finger took it and with what force. A press of the request may give
+  `in`, the seconds the finger takes to the end of the travel, and `most`,
+  its force or torque. A control on a joint whose part no sense of the
+  world closes, and one whose joint rests at neither end of its range, are
+  refused when the world runs, in words that say what to give. Before D210
+  a press closed the part of every control directly, and a key's travel
+  moved nothing.
+- **A control whose object stands** (or moves free, or is placed) is pressed
+  as before: its part is pressed while the press holds, the world drawing
+  no travel of its cap. A control that latches turns its part over at each
+  press, as before: its latch is a mechanism the world does not draw. A
+  button of a board that no control of the world presses is pressed on its
+  board, as on a board alone.
 - A part that a person presses and a sense closes is pressed while either
   holds it. A sense says when the contact is closed, whatever `normally`
   says: of a button that is closed at rest, a person's press opens it while
   it is held, and otherwise it is as its sense says.
+
+## A person's hand
+
+A run may be given what a person does to the machine over time (D210): turns
+a knob, presses a key along its travel, moves a lever, holds a part still and
+lets it go, pushes a box. The hand is outside the machine. On a joint it is a
+grip that moves along the path the person means, pushing with no more than a
+person's force; on an object it is a force a person gives at a point. What
+follows is the physics': the mechanism's masses, springs, ends, friction, and
+contacts decide where the machine goes, and a hand that cannot move what it
+pushes stops there, pushing with its most.
+
+```json
+"hand": [
+  { "at": 0.2, "move": "knob", "by": 360, "in": 1 },
+  { "at": 2, "move": "lever", "to": 90, "in": 0.5, "point": [55, 0, 3], "most": 0.5, "for": 1 },
+  { "at": 3.5, "hold": "lid" },
+  { "at": 4, "release": "lid" },
+  { "at": 1, "push": "box", "point": [0, 0, 10], "force": [0, 2, 0], "for": 0.5 }
+]
+```
+
+- **An action** is one of `move`, `hold`, `release`, and `push`, at `at`, in
+  seconds of the run, from 0 to its end. An action on a joint or an object
+  lasts from `at` until `for` seconds after it where it gives `for` (more
+  than 0), until the next action of the hand on the same joint or object,
+  or until the end of the run, whichever is first.
+- **`move`** names a joint of the world's own file: a parameter with a
+  range, or one without ends. `to` is the value the hand takes it to, or
+  `by` how far it takes it from where it stands at `at`, in the joint's
+  own unit; a target beyond an end of the range is that end. `in` is the
+  time the hand takes, in seconds, 0 unless given: its path goes from where
+  the joint stands at `at` to the target along the path of least jerk, as a
+  person's hand moves from one place to another (Flash and Hogan, "The
+  coordination of arm movements", J. Neurosci. 5(7), 1985): start + (target
+  − start)(10s³ − 15s⁴ + 6s⁵) at the share s of `in`, which sets off and comes
+  to rest with no speed and no acceleration, and passes half the way at half
+  the time. With `in` 0 the target is there at once, and the hand pushes the
+  joint there as fast as its force moves it. After its path the hand holds
+  the joint at the target.
+- **`hold`** names a joint: the hand holds it where it stands at `at`.
+- **`release`** names a joint or an object: the hand lets go of it.
+- **Where the hand holds**, `point` of a `move` or a `hold`: a point of the
+  world, in millimetres, where the hand takes the joint's body as the world
+  file places the objects at the run's start; it moves with the body.
+  Unless it is given, the hand takes a hinge's body at its point farthest
+  from the axis, where a person turns it most easily: a knob by its rim, a
+  thumb stick by its tip, a lever by its end, a lid by its far edge. A
+  press of a control takes it so too. On a slide the hand pushes along the
+  slide wherever it holds.
+- **`most`** is the most force, in newtons, that the hand gives a slide, or
+  the most torque, in newton-metres, that it gives a hinge. Unless the
+  action gives it, it is a person's strength, said in the report as
+  typical: **40 N at the point where the hand holds**, along the way the
+  point moves. On a slide that is 40 N; on a hinge, 40 N times the point's
+  distance from the axis, its reach: 0.4 N·m at the rim of a knob 20 mm
+  across, 0.6 N·m at the tip of a thumb stick 15 mm long, 2.4 N·m at the
+  end of a lever of 60 mm, 6 N·m at the edge of a lid 150 mm deep. One
+  method gives a knob, a thumb stick, a lever, and a lid each what a hand
+  at them gives.
+  - The figure is what nearly every adult gives, with a fingertip or with
+    a hand in any direction. A fingertip: the tip pinch of the 5th
+    percentile man, thumb tip to index finger, is 60 N in a momentary hold
+    (MIL-STD-1472G, Figure 23, p. 80), and the standard takes two thirds of
+    each of its figures for women (5.1.4.3.2, p. 80): 40 N. A hand: with the
+    arm forward, the same man's preferred arm gives 62 N in its weakest
+    directions, up and outward (Figure 23, its shoulder flexed 90°), two
+    thirds of which is 41 N. The standard's figures are of U.S. military men
+    at the 5th percentile; two thirds of them stand for the 5th percentile
+    woman, below whom some 5% of women and almost no men fall. So the hand
+    is a weak adult's, and a hand that stalls is one a person could not
+    move: the mechanism holds it, not a weak finger.
+  - A hand that grasps a handle and pulls gives more: the 5th percentile
+    woman's one-handed pull is 103 N standing, at 100 cm, and 106 N seated
+    (MIL-STD-1472G, Table XLI, p. 210). A crank or a stiff lever that needs
+    more than 40 N at its handle is given its `most`.
+  - MIL-STD-1472H (2020) supersedes the G revision; its file is larger than
+    the fetch tool reads, so the figures are G's (2012).
+  - The figures of the FAA's Human Factors Design Standard (HFDS 2003,
+    chapter 6) are what a control should resist at most, a rule of its
+    design, and not a person's strength: 11 N for a push button pressed by
+    one finger (Exhibit 6.1.5.8.1, p. 6-34). A finger that holds a control's
+    key at the end of its travel with more than that is said in `notes`,
+    not as a finding: a person presses it, and it is stiffer than a push
+    button is made.
+- **The grip.** The hand holds its joint by the solver's motor of the
+  joint: as stiff as gives its `most` a tenth of a millimetre off its path
+  on a slide, or a tenth of a degree on a hinge, damped critically for what
+  the joint moves, and never more than its `most`. The solver holds a place
+  through the step's substeps, and a stiff grip comes to it in the first of
+  them while a soft one moves toward it through the step: the place it is
+  given is where the path is a share of the step before the step's end, the
+  share at which a grip of its stiffness and damping on its joint's inertia,
+  moving steadily, is on its path at each step's end as the solver's motor
+  takes it through the substeps (worked out from the motor's law, Rapier's
+  force-based model), with the path's speed over the step: the joint
+  follows the path neither ahead of it nor behind, a knob of 360° in 1 s
+  within some hundredths of a degree at a person's strength or a tenth of
+  it. So the joint follows the path within that give while the
+  mechanism asks less than the hand's most, and stands where it asks more.
+  The force or torque the grip gives is its law at the end of a step: its
+  stiffness times how far the joint is from where its path is then, with its
+  damping times how much slower it goes, held within its `most`; that is the
+  force it holds with once its path stands, and its `most` wherever it gives
+  it. Along a path that moves, the law of a grip stiffer than the step
+  follows is the solver's place within its give rather than its force. The
+  motor of a joint is the solver's one place to hold it, so a joint's
+  `friction` is not felt while a hand holds it.
+- **`push`** names an object of the world's own file: `force` is the force,
+  three numbers in newtons along the world's directions, and `point` the
+  point of the object it acts at, in the object's own coordinates (those its
+  `at`, `rotate`, and `turn` move), `[0, 0, 0]` unless given; the point
+  moves with the object. It acts on the object's body at that point in
+  each step of the action, whatever the body does: a free box slides or
+  tips, a jointed part goes as far as its joint lets it, and an object that
+  stands takes it into the ground. A `touch` of the object that names no
+  `by` counts the push among what presses on it.
+- **What the hand is not.** It has no mass of its own and nothing touches
+  it: it acts on its joint, or at its point, alone. A joint an actuator
+  drives is the actuator's, and an action on it is refused in words that
+  name the actuator. A joint that moves no body of the run (its objects
+  touch nothing, or are moved where their placements put them) is set by
+  the hand along its path exactly, and the hand gives it no force.
+- **Joints a hand moves.** A parameter of the world's own file that a hand
+  moves or holds is a joint of that run, as a drive's is: without a range, a
+  joint without ends, as the knob of an encoder that turns for good.
+- **A hand that stalls.** A move whose joint has not come within the hand's
+  give of its target, and has come no nearer it than that give for 0.2 s
+  while the hand pushed with its most, is held: the finding `stalled` at
+  `hand[N]`, the action's place in the request (or at the control's object,
+  for a press), from when it last came nearer. What holds it may give and
+  ring as a person pushes it, a contact under some tens of newtons, and that
+  is no way on. It names the joint, where it stands and where
+  the hand would take it, what holds it (an end of its range, a body its
+  bodies touch, or the mechanism's load: its springs, its weight, its
+  friction), and the force or torque the hand pushed with, its `most`.
+- **What the report says** of the hand, in `hand`: each action in the order
+  of the request, a press of a control that a finger presses among them as
+  `press` with its control's object, and the joint it moved:
+
+  ```json
+  "hand": [
+    { "move": "knob", "at": 0.2, "start": 0, "to": 360, "reached": 1.2, "end": 360, "until": 3, "force": 0.000012, "most": 0.0013, "unit": "N·m", "reach": 10, "typical": "a person's 40 N at 10 mm from the axis, 0.4 N·m" },
+    { "press": "key1", "joint": "k1", "at": 0.5, "start": 0, "to": -4, "reached": 0.501, "end": -3.999, "until": 0.6, "force": 0.6, "most": 40, "unit": "N", "typical": "a person's 40 N" },
+    { "push": "box", "at": 1, "until": 1.5, "force": [0, 2, 0], "point": [0, 0, 10], "moved": 31.88 }
+  ]
+  ```
+
+  `start` and `end` are where the joint stood at `at` and when the hand let
+  go of it (or at the end of the run), `to` the target, `reached` when it
+  first came within the hand's give of it, `until` when the hand let go,
+  `force` what the grip gave at that moment and `most` the most it gave
+  from the end of its path on, in `unit`; `reach`, of a hinge, how far from
+  its axis the hand held it, in millimetres; `typical` says the hand's
+  `most` where it is a person's strength; `stalled`, from when the hand was
+  held. A
+  joint that moves no body has a `note` that says so in place of the
+  force. A push says its
+  force, its point, and how far its point `moved` while it pushed, in
+  millimetres. Each value is given to a millionth of its unit, a force to
+  three figures. A joint a hand moved is in `joints` as every joint the
+  run moves.
+
+## What the world does not model
+
+A run of a world works out what its bodies do, its circuits carry, and its
+bodies of heat take. What it does not model, the moisture of a pot's soil,
+light, humidity, a gas, the air of a room over a day, a sensor of a board
+may read all the same: the run is given it, and says that it was given and
+not worked out (D210).
+
+```json
+"sense": { "pcb.U5": { "moisture": "soil0 - 0.02 * t + 0.08 * water" } },
+"ambient": "20 + 5 * sin(t / 86400 * 360)"
+```
+
+- **`sense`** gives parts of the world's boards, each written as a drive's
+  part is, what they read over the run, by the thing each reads, in the one
+  form a board alone takes ([running a board, "The command for
+  agents"](board-running.md#the-command-for-agents)): an analog sensor its
+  own quantity, whatever it is, one value for each of its outputs; a sensor
+  chip each quantity it senses; a potentiometer its `wiper`; an encoder its
+  `cycles`. Each value is a number, or an expression of `t`, the time of the
+  run in seconds, and of the world's parameters, its joints among them, as
+  the file's expressions are: so the soil of a pot gets wetter as the joint
+  of its pump turns. A parameter of the world named `t` is the time here.
+- What a sense of the world sets of a part is the world's: given by the
+  request too, it is refused in words.
+- What is given is set as a sense of the world sets its part: at the end of
+  each step of the physics, through the part's own figures (an analog
+  sensor's `every`, `delay`, and `noise`; a sensor chip's rate, filter, and
+  noise by its registers), and an encoder's edges each at its own time
+  ([senses](#senses)).
+- **The air** (`ambient`) is a number, or an expression of `t` in quotes,
+  from −40 to 125 at every moment of the run: a body of a board loses its
+  heat to the air of each moment, and so follows it by its own time
+  constant; a thermistor that reads the air, and a sensor chip's
+  temperature where its model names no body, take the air of each moment.
+  The heat a regulator and a MOSFET take is rated with the air at the run's
+  start.
+- **What the report says.** Each board's report has `given`, as a board
+  alone's has ([running a board, "The command for
+  agents"](board-running.md#the-command-for-agents)): each part the request
+  gave something, by the thing it reads, with its unit and what it was at
+  the start and the end, its least and its most; and its `notModelled` says
+  that what `given` holds is the request's and not worked out. An expression
+  that cannot be worked out at a moment of the run (a value it divides by
+  that comes to 0) gives 0 there.
+- **The schematic draws the part as the sensor it is**, a box with the mark
+  of what it senses: of a quantity the run does not work out, its unit over
+  the word `given` ([the schematic](schematic.md)).
 
 ## Lights
 
@@ -1105,7 +1381,12 @@ The run is a runner, as a board's is
 - A joint that no drive moves is set at any moment, as a hand turns a knob or
   opens a lid: it stands at the value at once, within its range, and every
   sense that reads it is worked out again then. A joint that a drive moves is
-  the run's, and is not set from outside.
+  the run's, and is not set from outside. This is the world view's slider,
+  a hand that holds the joint where it is set with no bound to its force.
+- A person's hand acts at any moment (D210): an action of `hand` begins now
+  and lasts until it is let go, the runner told nothing of its `for`
+  ([a person's hand](#a-persons-hand)); a press of a control that moves on a
+  joint is such a finger, and its release lets go.
 - At any moment it says the joints' values, by their names, together, which
   is what poses the world's bodies; each board's lights, serial text, and
   runner; each actuator's motion; each sense's state; and the findings.
@@ -1367,8 +1648,9 @@ What a run in the view is, where the list above leaves it open (decided
   under the heading "Run": each body of a board with its temperature
   (`150.3 °C`, D189, below), each sense by its part with what it holds
   (`closed` or `open`, a wiper's place from 0 to 1, an encoder's cycles),
-  a sensor chip of three axes by each of its axes in its own directions
-  (`pcb.U2.x`, `-0.375 g`, D207), each joint without ends with its value, and each DC motor's speed
+  a sensor chip by its quantity, of three axes by each of its axes in its
+  own directions (`pcb.U2.acceleration.x`, `-0.375 g`, D207, D210), each
+  joint without ends with its value, and each DC motor's speed
   (`192.7 rpm`), in that order and each in the order of the file. They are
   the rows of one list that the worker tells as each row changes, to the
   figures it shows: what a run says that has no other place in the view is a
@@ -1523,7 +1805,20 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
 - `run` reads the world and the boards it holds, runs it for `for` seconds of
   its own time (1 when left out, at most 600), and prints the report.
 - `press` presses controls: each with `part`, a board's button as `pcb.SW1`
-  or a control's object, `at`, and `for`, in seconds.
+  or a control's object, `at`, and `for`, in seconds; and for a control that
+  a finger presses along its joint, `in` and `most` (D210, [controls](#controls)).
+- `hand` gives what a person does over the run: each action a `move`, a
+  `hold`, a `release`, or a `push` ([a person's hand](#a-persons-hand), D210).
+  Refused in words: an action with none or two of the four, a field it does
+  not have, a joint that is no parameter of the world's own file, one an
+  actuator drives, an object that is none of the file's, a `move` without
+  one of `to` and `by` or with both, an `at` outside the run, an `in` below
+  0, a `most` or a `for` not above 0, and a `force` or a `point` that is no
+  three numbers.
+- `sense` gives the parts of the world's boards what they read over the run
+  that the world does not work out ([what the world does not
+  model](#what-the-world-does-not-model), D210), in the form of a board's run;
+  `ambient` is a number or an expression of `t`.
 - `serial` sends text to a board's serial input: `[{ "board": "pcb", "at":
   0.2, "text": "go\n" }]`; `board` may be left out where one board of the
   world has a serial port, and `pin` names the receiving pin of the port it
@@ -1669,14 +1964,19 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   the world's unit.
 - `presses` has each press of the request by its board's part, and whether a
   net of that board changed its level at the moment of it; a press of a
-  latching control has `held`, whether its part is pressed after it.
+  latching control has `held`, whether its part is pressed after it. A press
+  that a finger makes along a control's joint (D210) changed something where
+  its part's sense closed while the finger held it.
+- `hand` has each action of the hand and each press a finger made, in the
+  order of the request (D210, [a person's hand](#a-persons-hand)).
 - `boards` has each board's report by the name of its object, as `basehalf
   --board` with `run` gives it, with `actuators`
   ([in a board's report](#in-a-boards-report)), and with `streamed` where
   the request sent the board lines one at a time (D190).
 - `findings` has the world's own, `stalled` and `lost steps`, each with
-  `where` (the actuator, as `pcb.M1`), `at`, and its message. A board's own
-  findings are in its report.
+  `where` (the actuator, as `pcb.M1`; a hand's action, as `hand[0]`, or a
+  control's object, D210), `at`, and its message. A board's own findings
+  are in its report.
 - `ok` is that the world found nothing and every board's report is `ok`.
 - `written` lists the pictures the request asked for, in its order, where it
   asked for some (D195). A picture that cannot be written ends the report
@@ -2048,6 +2348,26 @@ after its key and START were pressed with the pointer:
 - A switch that a DC motor's or a servo's joint closes changes at the moment
   that motion is followed: at a change of the board's circuit, or within a
   millisecond. One that a stepper's joint closes changes at the step.
+- An encoder's edges (D210) come a millisecond after the step of the
+  physics that made them, each at its place in its millisecond as the
+  cycles go at a steady speed through the step: an encoder whose speed
+  changes within a millisecond gives its edges where that speed puts them.
+- A person's hand (D210) has no mass of its own, touches nothing, and acts
+  on its joint or at its point alone: a finger that presses a key moves the
+  key as fast as its force moves the key alone. Its grip gives its most a
+  tenth of a millimetre or of a degree off its path, the one stiffness of
+  every hand, and a joint's friction is not felt while it holds the joint.
+  The force it gave is its law at the end of each step, not the solver's
+  own impulse. A hinge it holds near half a turn from where the hinge was
+  made is read by the solver to some hundredths of a degree, within the
+  grip's give. Its strength is one figure in every direction, a momentary
+  hold's: a person holds less for long (the 5th percentile man's tip pinch
+  held is 35 N, MIL-STD-1472G, Figure 23), and pushes some ways harder than
+  others, which a request gives as `most`.
+- What the request gives (D210) is set at the end of each step of the
+  physics, as a sense's is; the air of the run is taken at each moment for
+  the heat of the bodies, and at the run's start for the heat a regulator
+  and a MOSFET take.
 - Two boards meet only through the world, a step of a millisecond late at
   most from a board that runs after another.
 - The drives and senses are those of the world that is run, and the boards
@@ -2374,6 +2694,72 @@ after its key and START were pressed with the pointer:
 47. (D207) `displays` is read and checked at its places, and `check`,
     `picture`, and `export` leave it out; in a real window the display is
     drawn on its face of the case as the case tilts, and is gone at Stop.
+48. (D210) A hand turns an encoder's knob, a joint without ends that only
+    the hand moves, by 360° in 1 s, within 0.1° of its path of least jerk;
+    the encoder's sense of 20 cycles a turn gives its board 80 edges; and
+    firmware the Arduino command line built counts 20 detents, one for each
+    cycle. Turned the other way, it counts back.
+49. (D210) A control's key on a slide of 4 mm, held up by a spring of
+    0.075 N/mm with 0.3 N at rest, damped near critically for the key as a
+    key switch's stem damps it, its switch's sense `"closed": "k <= -2"`:
+    a press of the request moves the key to its bottom along a path of
+    `in` seconds, the switch closes where the key passes 2 mm, at half the
+    path, within a millisecond, and the firmware reads it; the finger holds
+    the key at its bottom with the spring's 0.6 N, within 1%; the release
+    lets the spring take the key back, and the switch opens. A hand that
+    holds the key at 2 mm gives the spring's 0.45 N there. A
+    press of a person's typical 40 N, `in` 0, closes it within 2 ms. A press
+    whose `most` is below the spring's force at 2 mm moves the key short of
+    it, the switch stays open, and the finger is `stalled`. A key whose
+    spring needs 12 N at 2 mm and 15 N at its bottom, stiffer than a push
+    button is made, closes under a person's finger, and `notes` says that
+    the finger held it with 15 N, above HFDS's 11 N. A control on a joint
+    whose part no sense closes is refused in words.
+50. (D210) A hand that moves a lever on a hinge to 90° against a block at
+    30° stalls there: the finding `stalled` at its action names the lever,
+    its joint, the block, and the hand's most, which the report's `force`
+    gives: a person's 40 N at the lever's end, 60.07 mm from the axis,
+    2.403 N·m, and at a `point` 30 mm from the axis, 1.2 N·m. Pushed with
+    the request's 0.032 N·m the lever stands within 0.2° of where the
+    block's corner meets it; with a person's strength the corner's contact
+    gives some degrees under the 54 N at it, short of where the block's
+    other corner would hold the lever.
+51. (D210) A push of 1 N along the floor of a free box of 100 g, above its
+    friction of 0.49 N, slides it as the force less its friction moves it,
+    101.9 mm in 0.2 s, within 2%, and one of 0.4 N moves it not at all; the
+    report says how far its point moved. A push on an object that stands is
+    read by a `touch` of it with no `by`, and the firmware reads the switch.
+52. (D210) `hand` is read and each wrong field refused in words; a joint an
+    actuator drives is refused, naming the actuator.
+53. (D210) A request's `sense` gives an analog sensor of soil moisture an
+    expression of `t` and of a joint, which its curve turns into its output:
+    the firmware reads it at each moment within one step of the ADC of the
+    curve worked by hand; a quantity that a sense of the world sets is
+    refused when given too; the board's report says it in `given`, and its
+    `notModelled` says it was given.
+54. (D210) `ambient` as an expression of `t`: a body of 100 J/K and
+    0.5 W/K, its time constant 200 s, in air that rises by 0.01 °C a second
+    from 20 °C, follows it as T(t) = 20 + 0.01 (t − 200 (1 − e^(−t/200)))
+    within 0.01 °C at each sample, and a thermistor in it reads it.
+55. (D210) An MPU-6050 on a case that a hand tilts by 60° in 3 s along its
+    path, sensed by an `accelerometer` and a `gyroscope` of the world, gives
+    its firmware both: the tilt from its accelerometer within a degree
+    throughout, and its turn rate within 2% (and 0.3° a second) of the
+    path's rate 4.8 ms before, the chip's own delay, 37.5° a second at its
+    fastest; the report says `pcb.U2.acceleration` and `pcb.U2.rotation`.
+56. (D210) An encoder whose cycles pass more than a quarter in a
+    millisecond gives every edge: a hand turns a knob of 30 cycles a turn
+    ten turns in a second, 2,250 edges a second at its fastest, and the
+    firmware counts 1,200 edges and 300 detents, as the report's `edges`
+    says.
+57. (D210) The same request with a hand, given quantities, and an `ambient`
+    over time gives the same report, byte for byte, and a runner advanced
+    in one piece or in many reports the same.
+58. (D210) In a world whose air is given as 20 + 10t °C, a board's TMP36
+    reads the air and a sensor of temperature on a body of the board reads
+    the body, through their curves: the firmware reads each within one step
+    of the ADC of its figure worked by hand, as on a board alone
+    ([running a board](board-running.md), criterion 136).
 
 ## Verification
 
@@ -2481,6 +2867,14 @@ after its key and START were pressed with the pointer:
   the reader of `displays` (criterion 47); a unit test of where the view puts
   a display on a face (`basehalfWorldDisplayPlace.test.ts`); and a check in a
   real window (criterion 47).
+- D210: tests of the command with firmware that `arduino-cli` 1.5.1 built
+  with the AVR core 1.8.8 from sketches kept beside it, which count an
+  encoder's detents and edges, report a key's switch, and read an MPU-6050
+  for both its quantities (`basehalfWorldHandRunning.test.ts`: criteria 48,
+  49, 51 to 53, and 55 to 58); unit tests of the hand with no firmware,
+  its grip, its stall, its push, and the reader of `hand`
+  (`basehalfWorldHand.test.ts`: criteria 50 to 52); and a test of `ambient`
+  over time (`basehalfBoardGiven.test.ts`, criterion 54).
 
 ## Unresolved
 
@@ -2510,8 +2904,23 @@ after its key and START were pressed with the pointer:
   which firmware that tunes its control by a step of its heater would see.
 - Heat between two bodies, and a body heated by one board and read by
   another, which needs the world to follow a body as it follows a joint.
-- A control pressed by the keyboard, and the shape of a control as it is
-  pressed in, which the file would have to say.
+- A control pressed by the keyboard. A control whose object stands is
+  pressed at its part, the world drawing no travel of its cap: a key that
+  the file draws on a joint is pressed along it since D210.
+- (D210) A hand of its own mass and shape, a fingertip that touches what it
+  presses and slides on it, and a grip of a stiffness of a person's own; a
+  person's strength held for long and by its direction, where the hand
+  gives one momentary figure every way; the hand of the world view, which is
+  its sliders and its pointer, has no bound to its force yet, and a
+  request's hand acts in the command alone.
+- (D210) A potentiometer's and an encoder's own law on the joint of their
+  knob (their travel and their cycles a turn from their data sheets) in
+  place of a sense's expression; an encoder's detents as a torque its knob
+  turns against, and its push switch; a joint's friction while a hand holds
+  it, which the solver's one motor of a joint cannot give beside the hand.
+- (D210) The air of a moment for the heat a regulator and a MOSFET take,
+  which is the air at the run's start; given quantities in the world view,
+  which runs without a request.
 - While the world runs, the body of an object whose steps change with the
   joints, which is moved by its place alone.
 - A trail drawn as what it lays: the width of a nozzle's line and the
