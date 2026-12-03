@@ -19,14 +19,13 @@ import { baseHalfIsDraft, baseHalfIsDraftInformation, baseHalfReadDraftFacts } f
 import { BASEHALF_GENERATION_INFO_FILE, baseHalfGenerationDraftNameRule, baseHalfGenerationKindOfPath, isBaseHalfGenerationTaskEnded } from '../../generation/common/basehalfGenerationInfo.js';
 import { IBaseHalfGenerationTaskStore } from '../../generation/common/basehalfVideoGeneration.js';
 import { baseHalfRelocateBadgeText } from '../common/basehalfMirrorCascadeOperation.js';
-import { baseHalfDeleteMirrorFile, baseHalfReadMirrorFile, baseHalfWriteMirrorFile } from '../common/basehalfMirrorFiles.js';
+import { BASEHALF_BADGE_FILE_NAME, baseHalfDeleteMirrorFile, baseHalfReadMirrorFile, baseHalfWriteMirrorFile } from '../common/basehalfMirrorFiles.js';
 import { baseHalfAssertMirrorPathComponentsNotSymbolicLink, baseHalfMirrorPathSegments, baseHalfMirrorRoot, baseHalfPruneEmptyMirrorDirectories } from '../../workspace/common/basehalfMirrorTree.js';
 import { IBaseHalfMovedItemsService } from '../common/basehalfMovedItemsService.js';
 import { IBaseHalfWorkspaceMutationCoordinator, IBaseHalfWorkspaceMutationLease } from '../../workspace/common/basehalfWorkspaceMutation.js';
 import { baseHalfIsWorkspaceFolderMarked } from '../../workspace/common/basehalfSourceTreeMarker.js';
 import { IBaseHalfDraftMoveOptions, IBaseHalfDraftOperations, IBaseHalfDraftSnapshot } from '../common/basehalfDraftOperations.js';
 
-const BADGE_FILE_NAME = 'badge.yaml';
 /** How long a move waits for the entries that name the draft to be rewritten before it resolves. */
 const ENTRIES_WAIT_MS = 5000;
 
@@ -225,7 +224,7 @@ export class BaseHalfDraftOperations implements IBaseHalfDraftOperations {
 				const resource = this.mirrorFile(workspaceFolder, to, name);
 				const previous = leftovers.get(name) ?? null;
 				let next = files.get(name)!;
-				if (name === BADGE_FILE_NAME) {
+				if (name === BASEHALF_BADGE_FILE_NAME) {
 					const relocated = baseHalfRelocateBadgeText(next.toString(), to);
 					if (relocated !== undefined) {
 						next = VSBuffer.fromString(relocated);
@@ -302,7 +301,7 @@ export class BaseHalfDraftOperations implements IBaseHalfDraftOperations {
 				continue;
 			}
 			try {
-				if (name === BADGE_FILE_NAME) {
+				if (name === BASEHALF_BADGE_FILE_NAME) {
 					await this.badgeMirrorService.patchBadge({ resource: this.resource(workspaceFolder, to), workspaceFolder, relativePath: to, kind: 'file' }, () => null);
 				} else {
 					await baseHalfDeleteMirrorFile(this.fileService, workspaceFolder, this.mirrorFile(workspaceFolder, to, name), contents);

@@ -25,7 +25,8 @@ import { IBaseHalfCanvasMirrorService } from '../../canvas/common/basehalfCanvas
 import { IBaseHalfCanvasNavigationService, IBaseHalfWorkspaceResource } from '../../navigation/common/basehalfCanvasNavigation.js';
 import { IBaseHalfCanvasViewportStateService } from '../../canvas/common/basehalfCanvasViewportState.js';
 import { BaseHalfCardDetailProjection } from '../../cardDetail/common/basehalfCardDetail.js';
-import { baseHalfNoteGoneOriginals } from '../../mediaEdit/common/basehalfGoneOriginals.js';
+import { baseHalfIsEditOriginalName } from '../../mediaEdit/common/basehalfEditRecord.js';
+import { baseHalfNoteGoneOriginals, baseHalfReleaseEditOriginal, IBaseHalfOriginalReleaseServices } from '../../mediaEdit/common/basehalfGoneOriginals.js';
 import { baseHalfCommitMirrorFile } from '../../workspace/common/basehalfMirrorFileCommit.js';
 import { baseHalfPreserveMirrorBytes } from '../../workspace/common/basehalfMirrorRecovery.js';
 import { IBaseHalfMovedItem } from '../common/basehalfMovedItems.js';
@@ -39,7 +40,8 @@ import {
 	baseHalfMirrorRoot,
 	baseHalfPruneEmptyMirrorDirectories,
 	baseHalfRemapSubtreeRel,
-	baseHalfWalkMirror
+	baseHalfWalkMirror,
+	IBaseHalfMirrorFileEntry
 } from '../../workspace/common/basehalfMirrorTree.js';
 import { BaseHalfMirrorCascadeStageError, baseHalfUpdateCanvasViewportsForStructuralChange, baseHalfMirrorCascadeCompletedMutations, baseHalfMoveCrossesWorkspaceRoots, baseHalfPrepareStructuralDetail, baseHalfRelocateBadgeText, baseHalfRunRequiredCascadeStages, baseHalfShouldRepublishCascadeRecoveryPrompt, baseHalfStructuralOperationAffectsResource } from '../common/basehalfMirrorCascadeOperation.js';
 import { BASEHALF_UPSTREAM_SIDECAR_FILE_NAME } from '../../references/common/basehalfReferenceStore.js';
@@ -48,15 +50,25 @@ import { baseHalfStructuralEditorFlushOptions, BASEHALF_CARD_DETAIL_PANE_ID, IBa
 import { IBaseHalfGenerationTaskStore } from '../../generation/common/basehalfVideoGeneration.js';
 import { BASEHALF_GENERATION_INFO_FILE, BASEHALF_GENERATION_MADE_FILE } from '../../generation/common/basehalfGenerationInfo.js';
 import { baseHalfDraftAsidePath, baseHalfIsDraft, baseHalfReadDraftFacts, baseHalfWalkDraftInformation } from '../../generation/common/basehalfGenerationDraft.js';
-import { baseHalfDeleteMirrorFile, baseHalfPreserveUnreadableGenerationFile, baseHalfReadMirrorFile, baseHalfWriteMirrorFile } from '../common/basehalfMirrorFiles.js';
+import {
+	BASEHALF_APPEARANCE_FILE_NAME,
+	BASEHALF_BADGE_FILE_NAME,
+	baseHalfDeleteMirrorFile,
+	baseHalfFilesMovedAsTheyAre,
+	baseHalfIsEditFile,
+	baseHalfIsSameMirrorFile,
+	baseHalfMoveMirrorFile,
+	baseHalfPreserveUnreadableGenerationFile,
+	baseHalfReadMirrorFile,
+	baseHalfRecoverAndDeleteMirrorFile,
+	baseHalfWriteMirrorFile
+} from '../common/basehalfMirrorFiles.js';
 // The draft operations that a draft at the new path of a moved item moves aside with.
 import './basehalfDraftOperations.js';
 import { baseHalfIsWorkspaceFolderMarked } from '../../workspace/common/basehalfSourceTreeMarker.js';
 import { baseHalfUsesTrash } from '../../workspace/common/basehalfTrash.js';
 import { IBaseHalfDraftOperations } from '../common/basehalfDraftOperations.js';
 
-const BADGE_FILE_NAME = 'badge.yaml';
-const APPEARANCE_FILE_NAME = 'appearance.yaml';
 /** How many moved items of one relocation run are looked up on disk at the same time. */
 const RELOCATION_CHECKS_AT_ONCE = 16;
 
@@ -130,9 +142,11 @@ interface IBaseHalfPendingCascadeRecovery {
  *  - MOVE   → a draft whose card information is at the new path moves
  *             aside, canvas relocate (geometry + edge anchor rows), ADHD
  *             reading aids relocate, and the node's own `badge.yaml`
- *             (description), `appearance.yaml`, `upstream.yaml` (its upstream
- *             list, D37), `generation.yaml`, and `made.yaml` (D63) move with
- *             its mirror directory; the task records of a generation that
+ *             (description), `upstream.yaml` (its upstream list, D37),
+ *             `generation.yaml`, and `made.yaml` (D63) move with its mirror
+ *             directory, and so does every other file in it as it is, such
+ *             as its color, its comments, and the original of an edited file;
+ *             the task records of a generation that
  *             runs on it take its new path between the copy of its
  *             generation information and the removal of the old copy, so
  *             that the path a record names always holds the card's
@@ -140,9 +154,10 @@ interface IBaseHalfPendingCascadeRecovery {
  *             moved subtree (and of a replaced destination) are forgotten.
  *  - DELETE → canvas purge, ADHD dropped, the node's badge retired, and the
  *             canvas viewports of the subtree forgotten. A delete to the trash
- *             keeps `upstream.yaml`, `generation.yaml`, and `made.yaml`, so a
- *             restore brings the card back whole; a permanent delete removes
- *             them. A generated file without a `made.yaml`, one that was
+ *             keeps every other file, so a restore brings the card back
+ *             whole; a permanent delete removes them, apart from an edit
+ *             record and its original, which wait for their file for 30 days.
+ *             A generated file without a `made.yaml`, one that was
  *             uploaded to a draft, loses its `generation.yaml` with any delete,
  *             so that it does not stay behind as a draft.
  *
@@ -471,7 +486,7 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 					plans.push(plan);
 				}
 			} else if (operation === FileOperation.DELETE) {
-				const plan = this.planCascadeDelete(pair.target, !this.deletesToTrash(pair.target), before.withoutRecord);
+				const plan = this.planCascadeDelete(pair.target, this.deletesToTrash(pair.target) ? 'to the Trash' : 'for good', before.withoutRecord);
 				if (plan) {
 					plans.push(plan);
 				}
@@ -538,8 +553,10 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 		const to = this.workspaceLocation(target);
 		if (from && !to) {
 			// Moved OUT of the workspace: the mirror cannot follow, and nothing
-			// can restore the node here, so this is a permanent delete.
-			return this.planCascadeDelete(source, true);
+			// can restore the node here, so this is a permanent delete of what
+			// makes it a node. What the user wrote about it, such as comments,
+			// is not deleted by a move.
+			return this.planCascadeDelete(source, 'moved out');
 		}
 		if (!from || !to || from.workspaceFolder.toString() !== to.workspaceFolder.toString()) {
 			return undefined;
@@ -550,11 +567,10 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 		if (sameResourceIdentity) {
 			// The user-file provider has already committed the casing change. Mirror
 			// files still contain the old logical paths, so first rename the ONE
-			// physical mirror subtree (which carries badge.yaml, appearance.yaml, and
-			// upstream.yaml) and then rewrite every projection in place. Do not route
-			// this branch through best-effort steps: half of a same-resource identity
-			// rewrite would leave aliased YAML that cannot be repaired by a later
-			// ordinary rename.
+			// physical mirror subtree (which carries every file in it) and then
+			// rewrite every projection in place. Do not route this branch through
+			// best-effort steps: half of a same-resource identity rewrite would
+			// leave aliased YAML that cannot be repaired by a later ordinary rename.
 			return {
 				workspaceFolder,
 				description: `"${from.relativePath}" → "${to.relativePath}"`,
@@ -615,9 +631,9 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 					label: 'ADHD subtree relocation',
 					run: activeLease => this.relocateAdhd(workspaceFolder, from.relativePath, to.relativePath, false, activeLease)
 				},
-				this.mirrorFileRelocationStage('badge subtree relocation', workspaceFolder, from.relativePath, to.relativePath, BADGE_FILE_NAME, keptDrafts),
-				this.mirrorFileRelocationStage('appearance subtree relocation', workspaceFolder, from.relativePath, to.relativePath, APPEARANCE_FILE_NAME, keptDrafts),
+				this.mirrorFileRelocationStage('badge subtree relocation', workspaceFolder, from.relativePath, to.relativePath, BASEHALF_BADGE_FILE_NAME, keptDrafts),
 				this.mirrorFileRelocationStage('upstream list relocation', workspaceFolder, from.relativePath, to.relativePath, BASEHALF_UPSTREAM_SIDECAR_FILE_NAME, keptDrafts),
+				this.otherFilesRelocationStage(workspaceFolder, from.relativePath, to.relativePath, keptDrafts),
 				// The path a task record names always holds the card's
 				// generation.yaml: the generation information is copied, the
 				// records take the new paths, and only then are the old copies
@@ -684,7 +700,7 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 		}
 	}
 
-	private planCascadeDelete(resource: URI, permanent: boolean, withoutRecord: readonly IBaseHalfWorkspacePath[] = []): IBaseHalfCascadePlan | undefined {
+	private planCascadeDelete(resource: URI, kind: 'to the Trash' | 'for good' | 'moved out', withoutRecord: readonly IBaseHalfWorkspacePath[] = []): IBaseHalfCascadePlan | undefined {
 		const location = this.workspaceLocation(resource);
 		if (!location) {
 			return undefined;
@@ -714,13 +730,20 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 				run: () => this.removeGenerationInformation(workspaceFolder, filesWithoutRecord)
 			});
 		}
-		if (permanent) {
+		if (kind !== 'to the Trash') {
 			// A delete to the trash keeps every upstream.yaml, generation.yaml,
-			// and made.yaml of the subtree, so a restore brings the card back
-			// whole (the index treats them as naming a missing node until then).
+			// and made.yaml of the subtree, and the other files that move as
+			// they are, so a restore brings the card back whole (the index
+			// treats the lists as naming a missing node until then).
 			stages.push({
 				label: 'upstream list and generation information removal',
 				run: () => this.removeKeptCardInformation(workspaceFolder, relativePath)
+			});
+		}
+		if (kind === 'for good') {
+			stages.push({
+				label: 'removal of the other card information',
+				run: () => this.removeOtherFiles(workspaceFolder, relativePath)
 			});
 		}
 		return {
@@ -761,7 +784,7 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 						.map(entry => entry.relativePath);
 				}
 				for (const path of retired) {
-					if (fileName === BADGE_FILE_NAME) {
+					if (fileName === BASEHALF_BADGE_FILE_NAME) {
 						await this.retireBadge(workspaceFolder, path);
 					} else {
 						await this.removeMirrorFile(workspaceFolder, baseHalfMirrorResource(workspaceFolder, path, fileName));
@@ -769,9 +792,69 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 				}
 				for (const source of sources) {
 					const targetPath = baseHalfRemapSubtreeRel(source.relativePath, from, to);
-					await this.moveMirrorFile(workspaceFolder, source.resource, baseHalfMirrorResource(workspaceFolder, targetPath, fileName), fileName === BADGE_FILE_NAME ? targetPath : undefined, mode === 'copy');
+					await this.moveMirrorFile(workspaceFolder, source.resource, baseHalfMirrorResource(workspaceFolder, targetPath, fileName), fileName === BASEHALF_BADGE_FILE_NAME ? targetPath : undefined, mode === 'copy');
 				}
 			}
+		};
+	}
+
+	/**
+	 * The stage that moves every file of a moved subtree's card information
+	 * that no other stage moves, as it is. What such a file finds at the new
+	 * paths is of a replaced or deleted node and gives way first, apart from
+	 * what the drafts in `kept` have. That set is computed on the first run
+	 * only, and what gave way is struck off it, so a retry never takes away a
+	 * file this stage already moved in.
+	 */
+	private otherFilesRelocationStage(workspaceFolder: URI, from: string, to: string, kept: ReadonlySet<string>): IBaseHalfCascadeStage {
+		let leftover: IBaseHalfMirrorFileEntry[] | undefined;
+		return {
+			label: 'other card information relocation',
+			run: async () => {
+				leftover ??= (await baseHalfFilesMovedAsTheyAre(this.fileService, workspaceFolder, to)).filter(file => !kept.has(file.relativePath));
+				while (leftover.length > 0) {
+					await this.giveWay(workspaceFolder, leftover[0]);
+					leftover.shift();
+				}
+				for (const file of await baseHalfFilesMovedAsTheyAre(this.fileService, workspaceFolder, from)) {
+					const target = baseHalfMirrorResource(workspaceFolder, baseHalfRemapSubtreeRel(file.relativePath, from, to), file.name);
+					if (await this.fileService.exists(target)) {
+						this.logService.warn(`BaseHalf mirror cascade: kept ${file.resource.toString()}, because ${target.toString()} could not give way`);
+						continue;
+					}
+					await baseHalfMoveMirrorFile(this.fileService, workspaceFolder, file.resource, target);
+				}
+			}
+		};
+	}
+
+	/**
+	 * A file of the card information of an item that was replaced or is gone
+	 * gives way to the one of an item that moved to its path: an original goes
+	 * to the Trash, as the original of a file that is gone does in the end
+	 * (editing media, "When the file is gone"), an `appearance.yaml` is
+	 * removed, and any other file is saved as a recovery copy first.
+	 */
+	private async giveWay(workspaceFolder: URI, file: IBaseHalfMirrorFileEntry): Promise<void> {
+		if (baseHalfIsEditOriginalName(file.name)) {
+			if (await this.fileService.exists(file.resource)) {
+				await baseHalfReleaseEditOriginal(this.originalReleaseServices(workspaceFolder), workspaceFolder, file.relativePath, file.resource);
+			}
+		} else if (file.name === BASEHALF_APPEARANCE_FILE_NAME) {
+			await this.deleteMirrorFile(workspaceFolder, file.resource);
+		} else {
+			const copy = await baseHalfRecoverAndDeleteMirrorFile(this.fileService, workspaceFolder, file.resource);
+			if (copy) {
+				this.logService.info(`BaseHalf mirror cascade: ${file.name} of the item that used to be at '${file.relativePath}' is kept at ${copy.toString()}`);
+			}
+		}
+	}
+
+	private originalReleaseServices(workspaceFolder: URI): IBaseHalfOriginalReleaseServices {
+		return {
+			fileService: this.fileService,
+			trash: this.deletesToTrash(workspaceFolder),
+			acceptWorkbenchDelete: (folder, path) => this.movedItemsService.acceptWorkbenchDelete(folder, path)
 		};
 	}
 
@@ -874,7 +957,7 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 	/** Case-only rename: the mirror directory already has the new casing, so
 	 * give every badge below it the path of its (renamed) mirror location. */
 	private async rewriteBadgeIdentities(workspaceFolder: URI, to: string): Promise<void> {
-		for (const entry of await baseHalfWalkMirror(this.fileService, workspaceFolder, BADGE_FILE_NAME)) {
+		for (const entry of await baseHalfWalkMirror(this.fileService, workspaceFolder, BASEHALF_BADGE_FILE_NAME)) {
 			if (!baseHalfIsMirrorSubtree(entry.relativePath, to)) {
 				continue;
 			}
@@ -914,7 +997,7 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 	/** Retires the node's own badge and those below it. Nothing else is
 	 * touched: no other badge is rewritten or scrubbed. */
 	private async retireBadges(workspaceFolder: URI, subtree: string): Promise<void> {
-		for (const entry of await baseHalfWalkMirror(this.fileService, workspaceFolder, BADGE_FILE_NAME)) {
+		for (const entry of await baseHalfWalkMirror(this.fileService, workspaceFolder, BASEHALF_BADGE_FILE_NAME)) {
 			if (baseHalfIsMirrorSubtree(entry.relativePath, subtree)) {
 				await this.retireBadge(workspaceFolder, entry.relativePath);
 			}
@@ -929,16 +1012,31 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 	}
 
 	/**
-	 * Permanent delete: removes the `upstream.yaml`, `generation.yaml`, and
-	 * `made.yaml` of the node and of every node below it, the drafts below a
-	 * deleted folder included. No upstream.yaml is removed in a folder marked
-	 * with the source-tree marker, where BaseHalf writes none.
+	 * Permanent delete, or a move out of the workspace: removes the
+	 * `upstream.yaml`, `generation.yaml`, and `made.yaml` of the node and of
+	 * every node below it, the drafts below a deleted folder included. No
+	 * upstream.yaml is removed in a folder marked with the source-tree marker,
+	 * where BaseHalf writes none.
 	 */
 	private async removeKeptCardInformation(workspaceFolder: URI, subtree: string): Promise<void> {
 		const marked = await baseHalfIsWorkspaceFolderMarked(this.fileService, workspaceFolder);
 		for (const fileName of [...(marked ? [] : [BASEHALF_UPSTREAM_SIDECAR_FILE_NAME]), BASEHALF_GENERATION_INFO_FILE, BASEHALF_GENERATION_MADE_FILE]) {
 			for (const entry of await baseHalfWalkMirror(this.fileService, workspaceFolder, fileName, subtree)) {
 				await this.removeMirrorFile(workspaceFolder, entry.resource);
+			}
+		}
+	}
+
+	/**
+	 * Permanent delete: removes the files that move as they are of the node
+	 * and of every node below it, such as comments. An edit record and its
+	 * original stay for the 30 days in which their file may come back (editing
+	 * media, "When the file is gone").
+	 */
+	private async removeOtherFiles(workspaceFolder: URI, subtree: string): Promise<void> {
+		for (const file of await baseHalfFilesMovedAsTheyAre(this.fileService, workspaceFolder, subtree)) {
+			if (!baseHalfIsEditFile(file.name)) {
+				await this.deleteMirrorFile(workspaceFolder, file.resource);
 			}
 		}
 	}
@@ -1029,12 +1127,7 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 		await this.workspaceMutationCoordinator.runExclusive(workspaceFolder, async () => {
 			await this.sweepOrphans(workspaceFolder);
 			// The original of an edited file that is gone stays for 30 days, so that the file can come back with its edit.
-			await baseHalfNoteGoneOriginals({
-				fileService: this.fileService,
-				logService: this.logService,
-				trash: this.deletesToTrash(workspaceFolder),
-				acceptWorkbenchDelete: (folder, path) => this.movedItemsService.acceptWorkbenchDelete(folder, path)
-			}, workspaceFolder, this.movedItemsService.getPendingMoves(workspaceFolder).map(move => move.from));
+			await baseHalfNoteGoneOriginals({ ...this.originalReleaseServices(workspaceFolder), logService: this.logService }, workspaceFolder, this.movedItemsService.getPendingMoves(workspaceFolder).map(move => move.from));
 		});
 	}
 
@@ -1250,11 +1343,24 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 			}
 		}
 		// 2. The other mirror files follow, apart from those of a card that stays.
-		for (const fileName of [BADGE_FILE_NAME, APPEARANCE_FILE_NAME, BASEHALF_UPSTREAM_SIDECAR_FILE_NAME]) {
+		for (const fileName of [BASEHALF_BADGE_FILE_NAME, BASEHALF_UPSTREAM_SIDECAR_FILE_NAME]) {
 			for (const entry of await baseHalfWalkMirror(this.fileService, workspaceFolder, fileName, move.from)) {
 				if (!stayed.has(entry.relativePath)) {
-					await this.followMirrorFile(workspaceFolder, entry.resource, target(entry.relativePath, fileName), fileName === BADGE_FILE_NAME ? baseHalfRemapSubtreeRel(entry.relativePath, move.from, move.to) : undefined);
+					await this.followMirrorFile(workspaceFolder, entry.resource, target(entry.relativePath, fileName), fileName === BASEHALF_BADGE_FILE_NAME ? baseHalfRemapSubtreeRel(entry.relativePath, move.from, move.to) : undefined);
 				}
+			}
+		}
+		const others = (await baseHalfFilesMovedAsTheyAre(this.fileService, workspaceFolder, move.from)).filter(file => !stayed.has(file.relativePath));
+		// An edit record and its original follow together or not at all.
+		const editStays = new Set<string>();
+		for (const file of others) {
+			if (baseHalfIsEditFile(file.name) && !await this.isFreePlace(workspaceFolder, file.resource, target(file.relativePath, file.name))) {
+				editStays.add(file.relativePath);
+			}
+		}
+		for (const file of others) {
+			if (!baseHalfIsEditFile(file.name) || !editStays.has(file.relativePath)) {
+				await this.followOtherFile(workspaceFolder, file.resource, target(file.relativePath, file.name));
 			}
 		}
 		// 3. The task records take the new paths of the cards that followed.
@@ -1292,6 +1398,20 @@ export class BaseHalfMirrorCascadeContribution extends Disposable implements IWo
 		}
 		await baseHalfWriteMirrorFile(this.fileService, workspaceFolder, target, bytes, null);
 		return true;
+	}
+
+	/** Whether a mirror file of a followed move finds nothing at its new place, or exactly its own bytes. */
+	private async isFreePlace(workspaceFolder: URI, source: URI, target: URI): Promise<boolean> {
+		return !await this.fileService.exists(target) || baseHalfIsSameMirrorFile(this.fileService, workspaceFolder, source, target);
+	}
+
+	/** A file that moves as it is follows into a free place; a target that holds anything else keeps it, and the source stays. */
+	private async followOtherFile(workspaceFolder: URI, source: URI, target: URI): Promise<void> {
+		if (!await this.fileService.exists(target)) {
+			await baseHalfMoveMirrorFile(this.fileService, workspaceFolder, source, target);
+		} else if (await baseHalfIsSameMirrorFile(this.fileService, workspaceFolder, source, target)) {
+			await this.deleteMirrorFile(workspaceFolder, source);
+		}
 	}
 
 	/**

@@ -144,6 +144,11 @@ export interface IBaseHalfMirrorTreeEntry {
 	readonly resource: URI;
 }
 
+export interface IBaseHalfMirrorFileEntry extends IBaseHalfMirrorTreeEntry {
+	/** The name of the file in the node's mirror directory. */
+	readonly name: string;
+}
+
 /**
  * Walk `.bh/mirror/` and return every node directory that contains `fileName`,
  * sorted by relative path. Symbolic links are never descended into (the mirror
@@ -155,7 +160,13 @@ export interface IBaseHalfMirrorTreeEntry {
  * what one item's move needs, whatever the size of the rest of the tree.
  */
 export async function baseHalfWalkMirror(fileService: IFileService, workspaceFolder: URI, fileName: string, below = ''): Promise<IBaseHalfMirrorTreeEntry[]> {
-	const out: IBaseHalfMirrorTreeEntry[] = [];
+	const files = await baseHalfWalkMirrorFiles(fileService, workspaceFolder, name => name === fileName, below);
+	return files.map(({ relativePath, resource }) => ({ relativePath, resource }));
+}
+
+/** The files with the names that `accept` takes, as {@link baseHalfWalkMirror} walks: by path, and by name in one directory. */
+export async function baseHalfWalkMirrorFiles(fileService: IFileService, workspaceFolder: URI, accept: (name: string) => boolean, below = ''): Promise<IBaseHalfMirrorFileEntry[]> {
+	const out: IBaseHalfMirrorFileEntry[] = [];
 	const stack: Array<{ readonly resource: URI; readonly relativePath: string }> = [
 		{ resource: below ? URI.joinPath(baseHalfMirrorRoot(workspaceFolder), ...below.split('/')) : baseHalfMirrorRoot(workspaceFolder), relativePath: below }
 	];
@@ -186,13 +197,13 @@ export async function baseHalfWalkMirror(fileService: IFileService, workspaceFol
 					resource: child.resource,
 					relativePath: current.relativePath ? `${current.relativePath}/${child.name}` : child.name
 				});
-			} else if (child.isFile && child.name === fileName) {
-				out.push({ relativePath: current.relativePath, resource: child.resource });
+			} else if (child.isFile && accept(child.name)) {
+				out.push({ relativePath: current.relativePath, resource: child.resource, name: child.name });
 			}
 		}
 	}
 
-	return out.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+	return out.sort((a, b) => a.relativePath.localeCompare(b.relativePath) || a.name.localeCompare(b.name));
 }
 
 /**

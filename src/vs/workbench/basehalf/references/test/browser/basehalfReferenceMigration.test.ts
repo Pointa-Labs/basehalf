@@ -582,7 +582,7 @@ suite('BaseHalfMirrorCascade (upstream lists)', () => {
 		});
 	});
 
-	test('a delete to the trash keeps the upstream lists of the subtree; a permanent delete removes them', async () => {
+	test('a delete to the trash keeps the upstream lists and the colors of the subtree; a permanent delete removes them', async () => {
 		const trashed = await createHarness(disposables, fixture());
 		trashed.provider.trash = true;
 		trashed.cascade();
@@ -609,7 +609,6 @@ suite('BaseHalfMirrorCascade (upstream lists)', () => {
 			},
 			removed: {
 				'.bh/mirror/docs/badge.yaml': retired,
-				'.bh/mirror/docs/sub/pic.png/appearance.yaml': 'background: red\n',
 				'.bh/mirror/other.md/badge.yaml': other,
 				'notes.md': '---\nupstream:\n  - docs\n  - docs/sub/pic.png\n---\n# Notes\n',
 				'other.md': '# Other\n'

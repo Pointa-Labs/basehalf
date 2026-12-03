@@ -1,7 +1,8 @@
 # Mirror file reading, writing, and recovery
 
 Status: Active (2026-10-10; `generation.yaml` and `made.yaml` added
-2026-10-22 for D63)
+2026-10-22 for D63; every other file of the card information moves with its
+item, 2026-12-03)
 Decisions: [D40](../decisions.md#d40--mirror-metadata-never-blocks-the-user-new-2026-10-10),
 [D63](../decisions.md#d63--a-generated-file-is-its-card-new-2026-10-22)
 Related: [workspace state and legacy cleanup](workspace-state-and-legacy-cleanup.md),
@@ -72,7 +73,8 @@ where a description or keyword such as `2024` or `true` had the same effect.
   a file above its size limit, or a concurrent writer that keeps winning.
   Trying again later can succeed.
 - **Recovery copy**: the exact bytes of a mirror file that BaseHalf could not
-  fully read, saved before BaseHalf replaces them.
+  fully read, or that gives way to a file that moved to its path, saved
+  before BaseHalf replaces them.
 
 ## Value grammar
 
@@ -362,6 +364,31 @@ disk.
   it, a draft and the card information of a file that is gone look the same.
   The same holds for a delete, which reads which files have no `made.yaml`.
 
+- Every other file in the item's directory under `.bh/mirror/`, such as
+  `appearance.yaml`, `comments.yaml`, or `edit.yaml` and the original beside
+  it, moves with the item as it is, on disk, whatever its name and its size.
+  A feature that keeps a file there has nothing to add for it to move. An
+  original moves before its `edit.yaml`. Files that the system makes, such as
+  `.DS_Store`, and files that are still being written (`*.basehalf-tmp`) stay
+  behind.
+- What such a file finds at the new path is of an item that was replaced or
+  is gone, and gives way first: an original goes to the Trash, as the original
+  of a file that is gone does in the end
+  ([editing media](media-editing.md#when-the-file-is-gone)); an
+  `appearance.yaml`, which holds one color or one choice, is removed; and any
+  other file is saved as a recovery copy
+  (`.bh/cache/recovered/mirror/<node path>/<name>.<12 hex digits>.<extension>`)
+  and then removed. A file of more than 16 MiB that is no original stays
+  where it is, and so does the one that would take its place.
+- A delete to the Trash keeps every file but the layout, the description, the
+  reading aids, and, as said above, a `generation.yaml` without a
+  `made.yaml`. A permanent delete removes every file but an `edit.yaml` and
+  its original, which have a rule of their own
+  ([editing media](media-editing.md#when-the-file-is-gone)). A move out of
+  the workspace removes what it always has, `upstream.yaml`,
+  `generation.yaml`, and `made.yaml`, and leaves the rest, such as comments,
+  where it is: the user's words are not deleted by a move.
+
 A mirror directory that still holds such a file is not pruned.
 
 **Environmental failures** keep the existing recovery: the stage is retried,
@@ -472,11 +499,19 @@ are logged.
     over. The cascade moves both files byte for byte with their item, keeps
     them on a delete to the trash, and saves a recovery copy of one that
     cannot be read before a permanent delete removes it.
+16. A workbench rename of a commented PDF, of an edited picture with its
+    original, and of a file whose card information holds a file that BaseHalf
+    does not know leaves each of these files at the new path, byte for byte,
+    and nothing at the old one; so does a rename of the folder they are in.
+    Other comments at the new path are saved as a recovery copy, and another
+    original there goes to the Trash. A rename that stops half way and is
+    tried again takes away nothing that it moved in. A delete to the Trash
+    keeps them, and a permanent delete removes the comments.
 
 ## Verification
 
 - Unit tests of `basehalfMirrorYaml`, the canvas, badge, and ADHD mirror
-  services, the reader of generation information, and the cascade recovery
-  cover criteria 1–10, 12, 13, and 15.
+  services, the reader of generation information, the cascade, and its
+  recovery cover criteria 1–10, 12, 13, 15, and 16.
 - The BaseHalf smoke covers criteria 11 and 14, and the badge part of
   criterion 10, against its fixture workspace.

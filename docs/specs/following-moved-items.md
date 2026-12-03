@@ -1,6 +1,7 @@
 # Following items moved outside BaseHalf
 
-Status: Active (2026-10-11). Reviewed three times; the third review, of the
+Status: Active (2026-10-11; every file of the card information follows,
+2026-12-03). Reviewed three times; the third review, of the
 git model, is folded in. Implementation in progress; the specifications
 listed under [Specifications this changes](#specifications-this-changes) are
 updated in the commit that implements the part they describe.
@@ -122,8 +123,10 @@ it by path, and where an edit to the file changes nothing.
   yet ([generation cards](generation-cards.md#drafts-and-missing-files)).
 - **Card information** of an item:
   1. its files under `.bh/mirror/<path>/`: `badge.yaml`, `appearance.yaml`,
-     `adhd.yaml`, `upstream.yaml`, `generation.yaml`, and `made.yaml`; for a
-     folder also its `canvas.yaml` and everything below its mirror directory;
+     `adhd.yaml`, `upstream.yaml`, `generation.yaml`, `made.yaml`,
+     `comments.yaml`, `edit.yaml` with the original beside it, and any other
+     file there; for a folder also its `canvas.yaml` and everything below its
+     mirror directory;
   2. its card row and its edge anchor rows in its parent folder's
      `canvas.yaml`;
   3. the upstream entries in other items' stores that name its path, or for a
@@ -440,6 +443,16 @@ relocated in one run ([many items at once](#many-items-at-once)).
      place.
    - A relocated `badge.yaml` gets its new `path` and loses an orphan mark.
      `generation.yaml` and `made.yaml` store no `path` and move as they are.
+   - **Every other file moves as it is**, whatever its name and its size, so
+     that a feature which keeps a file here has nothing to add for it to
+     follow. Before 2026-12-03 only the files of a list followed. Two
+     features that came after that list were not in it, so after a rename or
+     a move a PDF, a book, or a note had no comments, and an edited picture,
+     video, or sound could not be reverted to its original. Files that the
+     system makes, such as `.DS_Store`, and files that are still being
+     written (`*.basehalf-tmp`) stay behind.
+   - An `edit.yaml` and the original beside it follow together or not at all,
+     the original first: without its original, an edit cannot be reverted.
    - **The path a task record names always holds the card's
      `generation.yaml`.** A card's `generation.yaml` and then its `made.yaml`
      are copied first, the task records take the new paths, and only then
@@ -954,6 +967,13 @@ with the same expectations.
     entries that name it follow it. The same holds when the second rename is
     made outside too. The smoke does this with an input of a draft (criterion
     73 of [generation cards](generation-cards.md#acceptance-criteria)).
+32. **Every file of the card information.** A commented PDF, an edited
+    picture with its original, and a file whose card information holds a
+    file that BaseHalf does not know are renamed outside, each by itself and
+    as part of a renamed folder: every file is at the new path, byte for
+    byte. With other comments at the new path, both stay where they are.
+    With another original there, the `edit.yaml` and the original stay at the
+    old path.
 
 ## Verification
 

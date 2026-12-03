@@ -25,11 +25,9 @@ import { BASEHALF_CANVAS_UNDO_REDO_SOURCE } from '../../canvas/common/basehalfCa
 import { BaseHalfCanvasStateConflict, IBaseHalfCanvasMirrorService } from '../../canvas/common/basehalfCanvasMirror.js';
 import { IBaseHalfCanvasCard, IBaseHalfCanvasEdge } from '../../canvas/common/basehalfCanvasModel.js';
 import { IBaseHalfCanvasFolderState } from '../../navigation/common/basehalfCanvasNavigation.js';
-import { BASEHALF_UPSTREAM_SIDECAR_FILE_NAME } from '../../references/common/basehalfReferenceStore.js';
-import { BASEHALF_EDIT_RECORD_FILE, baseHalfIsEditOriginalName } from '../../mediaEdit/common/basehalfEditRecord.js';
-import { BASEHALF_GENERATION_INFO_FILE, BASEHALF_GENERATION_MADE_FILE } from '../../generation/common/basehalfGenerationInfo.js';
 import { baseHalfEnsureMirrorIgnoreFile } from '../../workspace/common/basehalfMirrorIgnore.js';
 import { baseHalfMirrorPathSegments, baseHalfMirrorRoot } from '../../workspace/common/basehalfMirrorTree.js';
+import { baseHalfStaysOnTrash } from '../common/basehalfMirrorFiles.js';
 import { IBaseHalfMovedItemsService } from '../common/basehalfMovedItemsService.js';
 import { IBaseHalfWorkspaceMutationCoordinator, IBaseHalfWorkspaceMutationLease } from '../../workspace/common/basehalfWorkspaceMutation.js';
 import { baseHalfIsWorkspaceFolderMarked } from '../../workspace/common/basehalfSourceTreeMarker.js';
@@ -49,14 +47,6 @@ const KEPT_MARK_FILE = 'owner.json';
 const KEPT_ITEM_FOLDER = 'item';
 const KEPT_MIRROR_FOLDER = 'mirror';
 const KEPT_PLACE_FILE = 'place.json';
-/**
- * The card information that a delete to the Trash leaves in `.bh/mirror/`,
- * so that a restore from the Trash brings the card back whole (mirror file
- * resilience). `generation.yaml` stays only beside a `made.yaml`: without
- * one it would be a draft; an edited file's original stays beside its edit
- * record (editing media).
- */
-const KEPT_ON_TRASH = new Set([BASEHALF_UPSTREAM_SIDECAR_FILE_NAME, BASEHALF_GENERATION_INFO_FILE, BASEHALF_GENERATION_MADE_FILE, 'appearance.yaml', BASEHALF_EDIT_RECORD_FILE]);
 
 export const IBaseHalfKeptVersionsService = createDecorator<IBaseHalfKeptVersionsService>('baseHalfKeptVersionsService');
 
@@ -668,7 +658,7 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 			for (const child of stat?.children ?? []) {
 				if (child.isDirectory) {
 					await walk(child.resource, [...below, child.name]);
-				} else if (keptOnTrash(child.name, names)) {
+				} else if (baseHalfStaysOnTrash(child.name, names)) {
 					const target = joinPath(this.mirrorDirectory(workspaceFolder, path), ...below, child.name);
 					if (!await this.fileService.exists(target)) {
 						await this.fileService.createFolder(dirname(target));
@@ -802,17 +792,6 @@ class BaseHalfReplaceStep implements IWorkspaceUndoRedoElement {
 			this.state = 'over';
 		}
 	}
-}
-
-/** Whether a file of a kept item's card information, beside files with these names, stays in `.bh/mirror/` when the item goes to the Trash. */
-function keptOnTrash(name: string, names: ReadonlySet<string>): boolean {
-	if (name === BASEHALF_GENERATION_INFO_FILE) {
-		return names.has(BASEHALF_GENERATION_MADE_FILE);
-	}
-	if (baseHalfIsEditOriginalName(name)) {
-		return names.has(BASEHALF_EDIT_RECORD_FILE);
-	}
-	return KEPT_ON_TRASH.has(name);
 }
 
 /** The items that are not inside another of them, each once. */
