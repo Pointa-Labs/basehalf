@@ -3,17 +3,16 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { countsOf, measureItems } from './check.js';
+import { countsOf, measureItems, type MeasuredItem, type PlannedCounts } from './check.js';
 import { isRecord, ProviderFailure, readCommonError, rejected, unknownOutcome, unreadable, type ProviderErrorReading } from './failure.js';
 import type { HttpAnswer, ProviderHttp } from './http.js';
 import { audioFormatOf, base64Length, base64Of, bufferSource, measure, pcmToWav, plannedItems, readMedia, type MediaFormat, type MediaInspector, type PcmLayout, type PlannedItem } from './media.js';
 import type { AnsweredAtOnce, ModuleCheckResult, ModulePollState, OutputLocation, ProviderModule, VideoLocation } from './module.js';
-import { promptLanguage, sharedPromptName, writePromptNames, type PromptContext } from './prompt.js';
-import type { AudioFormat, CatalogMode, CatalogModel, CatalogParameter, CatalogProvider, CheckRequest, ImageFormat, ModeId, OutputFormat, PollState, PromptPart, SubmitRequest, TaskRef } from '../common/basehalfProviderTypes.js';
+import type { AudioFormat, CatalogMode, CatalogModel, CatalogParameter, CatalogProvider, CheckLimit, CheckRequest, ImageFormat, ModeId, OutputFormat, PollState, SubmitRequest, TaskRef } from '../common/basehalfProviderTypes.js';
 
 /**
  * Google's models on the Gemini API (docs/specs/providers/google.md). The
- * video model, Gemini Omni Flash, runs in the background through the
+ * video model, Gemini Omni 1.2 Flash, runs in the background through the
  * Interactions API: the create answers at once with the interaction's id, a
  * poll reads the stored interaction, and the finished video comes inside it
  * as base64. The image models, Nano Banana, and the music models, Lyria,
@@ -22,7 +21,7 @@ import type { AudioFormat, CatalogMode, CatalogModel, CatalogParameter, CatalogP
  * the speech as a WAV (D78). Inputs travel inline as base64 too.
  */
 
-const MODEL_ID = 'gemini-omni-1.1-flash';
+const MODEL_ID = 'gemini-omni-1.2-flash';
 
 type Resolution = '360p' | '720p' | '1080p' | '4k';
 
@@ -41,14 +40,16 @@ const TEXT = Object.freeze({
 	provider: 'Google',
 	region: 'Gemini API',
 	apiKey: 'API Key',
-	model: 'Gemini Omni 1.1 Flash',
-	description: 'Video with sound, 3 to 10 seconds long, from a prompt, a start and an end frame, or reference images and videos; it also edits and extends clips of up to 10 seconds.',
+	model: 'Gemini Omni 1.2 Flash',
+	description: 'Video with sound, 3 to 15 seconds long, from a prompt, a start and an end frame, or reference images and videos; it also edits clips of up to 15 seconds and extends clips of up to 27.',
 	modes: { frames: 'Frames', reference: 'References', edit: 'Edit', extend: 'Extend' },
 	parameters: {
 		resolution: 'Resolution',
 		resolutionTooltip: '1080p and 4K are upscaled from the generated video.',
 		ratio: 'Ratio',
 		ratioTooltip: 'The shape of the video: landscape or portrait.',
+		duration: 'Duration',
+		durationTooltip: 'In Extend mode, the length added to the clip: 3 to 10 seconds.',
 		seed: 'Seed',
 		seedTooltip: 'The same seed with the same request gives a similar video. Leave it empty for a new one each time.'
 	},
@@ -141,12 +142,16 @@ const TEXT = Object.freeze({
 		noSongSaying: (text: string) => `Google finished the generation without a song: ${text}`,
 		incomplete: 'Google ended the generation before the song was finished.'
 	}),
-	referencesNeedInput: 'Gemini Omni 1.1 Flash in References mode needs at least one reference image or video.',
+	referencesNeedInput: 'Gemini Omni 1.2 Flash in References mode needs at least one reference image or video.',
 	requestTooLarge: (megabytes: string) => `The request with its inputs would be about ${megabytes} MB; the Gemini API takes at most 100 MB in one request. Use fewer or smaller inputs.`,
 	imageFormat: (label: string) => `${label} is not a PNG, JPEG, WebP, or GIF image.`,
 	videoFormat: (label: string) => `${label} is not an MP4 or MOV video.`,
-	noAudio: (label: string) => `${label} cannot be sent: Gemini Omni 1.1 Flash takes no audio references.`,
-	noLyrics: 'Gemini Omni 1.1 Flash makes videos; it has no Lyrics mode.',
+	noAudio: (label: string) => `${label} cannot be sent: Gemini Omni 1.2 Flash takes no audio references.`,
+	noLyrics: 'Gemini Omni 1.2 Flash makes videos; it has no Lyrics mode.',
+	endFrameSeconds: (seconds: number) => `With an end frame, Gemini Omni 1.2 Flash makes at most ${seconds} seconds.`,
+	referenceVideosSeconds: (seconds: number) => `With more than one reference video, Gemini Omni 1.2 Flash makes at most ${seconds} seconds.`,
+	extendSeconds: (seconds: number) => `In Extend mode, Gemini Omni 1.2 Flash adds at most ${seconds} seconds to the clip.`,
+	extendSecondsLeft: (clip: string, total: number) => `The clip is ${clip} seconds long, and Gemini Omni 1.2 Flash extends it to at most ${total} seconds.`,
 	imagesOnly: (label: string) => `${label} cannot be sent: Google's image models take reference images only.`,
 	notOffered: (model: string) => `Google does not offer "${model}" in this region.`,
 	noTaskId: 'Google accepted the request but gave no interaction id BaseHalf can read.',
@@ -175,13 +180,22 @@ const REQUEST_OVERHEAD_BYTES = 2048;
 const PART_OVERHEAD_BYTES = 128;
 /** A poll's answer carries the finished video as base64 and may carry the inputs again. */
 const INTERACTION_MAX_BYTES = 384 * 1024 * 1024;
-/** The context window, in tokens; the prompt is bounded at as many characters. */
-const PROMPT_MAX_LENGTH = 1_048_576;
+/** The input limit, in tokens; the prompt is bounded at as many characters. */
+const PROMPT_MAX_LENGTH = 131_072;
+/** The lengths Google makes, in whole seconds, and the one it makes when none is sent. */
+const DURATION = Object.freeze({ min: 3, max: 15, default: 10 });
+/** The longest with an end frame, with more than one reference video, and added to a clip. */
+const SHORT_DURATION_MAX = 10;
 /** Reference videos: "a maximum of 3 clips, up to 3 seconds each". */
 const REFERENCE_VIDEO_SECONDS: readonly [number, number] = [0.1, 3];
-/** Input videos for editing and extending are at most 10 seconds. */
-const CLIP_SECONDS: readonly [number, number] = [0.1, 10];
-/** Google states no maximum; its guide shows six reference images in one request. */
+/** A clip to edit is at most 15 seconds. */
+const EDIT_CLIP_SECONDS: readonly [number, number] = [0.1, 15];
+/** An extended clip is at most 30 seconds long, and an extension adds at least 3. */
+const EXTENDED_MAX_SECONDS = 30;
+const EXTEND_CLIP_SECONDS: readonly [number, number] = [0.1, EXTENDED_MAX_SECONDS - DURATION.min];
+/** A container's length is in fractions of a second, as `checkLimits` allows for. */
+const MEASURE_SLACK_SECONDS = 0.05;
+/** "Up to 6" at every length. */
 const REFERENCE_IMAGES_MAX = 6;
 
 const NO_SLOT = Object.freeze({ min: 0, max: 0 });
@@ -203,13 +217,13 @@ const MODES: readonly CatalogMode[] = [
 		id: 'edit',
 		label: TEXT.modes.edit,
 		inputs: { startFrame: 'none', endFrame: 'none', images: NO_SLOT, videos: NO_SLOT, audios: NO_SLOT, source: 'required' },
-		limits: { videoSeconds: CLIP_SECONDS }
+		limits: { videoSeconds: EDIT_CLIP_SECONDS }
 	},
 	{
 		id: 'extend',
 		label: TEXT.modes.extend,
 		inputs: { startFrame: 'none', endFrame: 'none', images: NO_SLOT, videos: NO_SLOT, audios: NO_SLOT, source: 'required' },
-		limits: { videoSeconds: CLIP_SECONDS }
+		limits: { videoSeconds: EXTEND_CLIP_SECONDS }
 	}
 ];
 
@@ -233,6 +247,18 @@ const PARAMETERS: readonly CatalogParameter[] = [
 		options: [{ value: '16:9', label: '16:9' }, { value: '9:16', label: '9:16' }],
 		default: '16:9',
 		modes: ['frames', 'reference']
+	},
+	{
+		name: 'duration',
+		label: TEXT.parameters.duration,
+		tooltip: TEXT.parameters.durationTooltip,
+		kind: 'integer',
+		unit: 'seconds',
+		min: DURATION.min,
+		max: DURATION.max,
+		step: 1,
+		default: DURATION.default,
+		modes: ['frames', 'reference', 'extend']
 	},
 	{
 		name: 'seed',
@@ -494,14 +520,34 @@ async function check(request: CheckRequest, media: MediaInspector): Promise<Modu
 	if (request.model === OMNI.id && request.mode === 'reference' && counts.images === 0 && counts.videos === 0) {
 		problems.push(TEXT.referencesNeedInput);
 	}
+	const measured = await measureItems(request.inputs, media);
 	let size = REQUEST_OVERHEAD_BYTES + Buffer.byteLength(JSON.stringify(request.prompt), 'utf8');
-	for (const item of await measureItems(request.inputs, media)) {
+	for (const item of measured) {
 		size += base64Length(item.facts.bytes) + PART_OVERHEAD_BYTES;
 	}
 	if (size > REQUEST_MAX_BYTES) {
 		problems.push(TEXT.requestTooLarge((size / 1_000_000).toFixed(1)));
 	}
-	return { problems };
+	const duration = request.model === OMNI.id ? durationLimit(request.mode, counts, measured) : undefined;
+	return { problems, ...(duration ? { limits: { duration } } : {}) };
+}
+
+/** What narrows the length of the video below the catalog's range (google.md, "Parameters"). */
+function durationLimit(mode: ModeId, counts: PlannedCounts, measured: readonly MeasuredItem[]): CheckLimit | undefined {
+	if (mode === 'frames' && counts.endFrame) {
+		return { max: SHORT_DURATION_MAX, reason: TEXT.endFrameSeconds(SHORT_DURATION_MAX) };
+	}
+	if (mode === 'reference' && counts.videos > 1) {
+		return { max: SHORT_DURATION_MAX, reason: TEXT.referenceVideosSeconds(SHORT_DURATION_MAX) };
+	}
+	if (mode === 'extend') {
+		const clip = measured.find(item => item.slot === 'source')?.facts.seconds;
+		const left = clip === undefined ? SHORT_DURATION_MAX : Math.floor(EXTENDED_MAX_SECONDS + MEASURE_SLACK_SECONDS - clip);
+		return clip !== undefined && left < SHORT_DURATION_MAX
+			? { max: Math.max(DURATION.min, left), reason: TEXT.extendSecondsLeft(String(Math.round(clip * 10) / 10), EXTENDED_MAX_SECONDS) }
+			: { max: SHORT_DURATION_MAX, reason: TEXT.extendSeconds(SHORT_DURATION_MAX) };
+	}
+	return undefined;
 }
 
 // --- requests ----------------------------------------------------------------------------------
@@ -569,7 +615,7 @@ async function submitVideo(request: SubmitRequest, http: ProviderHttp): Promise<
 	}
 	input.push({ type: 'text', text: request.prompt });
 	// The parameters arrive checked and completed; an unset seed is not sent.
-	const { resolution, ratio: aspectRatio, seed } = request.params;
+	const { resolution, ratio: aspectRatio, duration, seed } = request.params;
 	const body = Buffer.from(JSON.stringify({
 		model: providerModel,
 		input,
@@ -577,7 +623,12 @@ async function submitVideo(request: SubmitRequest, http: ProviderHttp): Promise<
 			video_config: { task: taskOf(request.mode, request.inputs.startFrame !== undefined) },
 			...(seed !== undefined ? { seed } : {})
 		},
-		response_format: { type: 'video', resolution, ...(aspectRatio !== undefined ? { aspect_ratio: aspectRatio } : {}) },
+		response_format: {
+			type: 'video',
+			resolution,
+			...(aspectRatio !== undefined ? { aspect_ratio: aspectRatio } : {}),
+			...(duration !== undefined ? { duration: `${duration}s` } : {})
+		},
 		background: true
 	}), 'utf8');
 	if (body.byteLength > REQUEST_MAX_BYTES) {
@@ -1115,35 +1166,10 @@ function readError(status: number, body: unknown): ProviderErrorReading | undefi
 	return message ? { message } : readCommonError(body);
 }
 
-/**
- * The names of the inputs in a prompt (D74; Google, "Names in the prompt").
- * Gemini Omni reads the tags of its roles: `<FIRST_FRAME>`, `<LAST_FRAME>`,
- * and `<IMAGE_REF_0>` and `<VIDEO_REF_0>` for the references, counted from 0
- * by kind in the order they are sent. Its clip has no tag, and the image
- * models' prompts name images in words, so those take the shared names, as
- * Lyria's references do; a speech model takes no inputs to name.
- */
-function writePrompt(prompt: readonly PromptPart[], request: PromptContext): string {
-	const language = promptLanguage(prompt);
-	if (request.model !== MODEL_ID) {
-		return writePromptNames(prompt, input => sharedPromptName(input, language));
-	}
-	return writePromptNames(prompt, input => {
-		switch (input.input) {
-			case 'startFrame': return '<FIRST_FRAME>';
-			case 'endFrame': return '<LAST_FRAME>';
-			case 'images': return `<IMAGE_REF_${input.index ?? 0}>`;
-			case 'videos': return `<VIDEO_REF_${input.index ?? 0}>`;
-			default: return sharedPromptName(input, language);
-		}
-	});
-}
-
 export const GOOGLE: ProviderModule = Object.freeze({
 	describe: () => ENTRY,
 	headers: (credentials: Readonly<Record<string, string>>) => ({ 'x-goog-api-key': credentials.apiKey }),
 	readError,
-	writePrompt,
 	check,
 	submit,
 	poll,

@@ -72,11 +72,12 @@ suite('BaseHalf providers: promptNames', () => {
 		});
 	});
 
-	test('ByteDance: Seedance 2.5 reads @图片1 and @Image 1, the 2.0 series 图片1 and Image 1, Seedream 图1 and Image 1; a frame is the first or the last frame', () => {
+	test('ByteDance: the Seedance 2.5 series reads @图片1 and @Image 1, the 2.0 series 图片1 and Image 1, Seedream 图1 and Image 1; a frame is the first or the last frame', () => {
 		const references = inputs({ images: 2, audios: 1 });
 		assert.deepEqual([
 			names(BYTEDANCE, 'seedance-2.5', 'reference', references, [image(1), audio(0)]),
 			names(BYTEDANCE, 'seedance-2.5', 'reference', references, [image(0), audio(0)], '和'),
+			names(BYTEDANCE, 'seedance-2.5-flash', 'reference', references, [image(1), audio(0)]),
 			names(BYTEDANCE, 'seedance-2.0', 'reference', references, [image(1), audio(0)]),
 			names(BYTEDANCE, 'seedance-2.0-mini', 'reference', references, [image(0)], '', '里的人'),
 			names(BYTEDANCE, 'seedance-2.5', 'frames', inputs({ start: true, end: true }), [start, end]),
@@ -85,6 +86,7 @@ suite('BaseHalf providers: promptNames', () => {
 		], [
 			'@Image 2 and @Audio 1',
 			'@图片1和@音频1',
+			'@Image 2 and @Audio 1',
 			'Image 2 and Audio 1',
 			'图片1里的人',
 			'the first frame and the last frame',
@@ -115,19 +117,31 @@ suite('BaseHalf providers: promptNames', () => {
 		]);
 	});
 
-	test('Kling: an omni video model reads @ and the id of its image items, frames counted first; an omni image model <<<image_1>>>; the others the shared names', () => {
+	test('Kling: a model reads @ and the id of its image items, frames counted first, where its items have one; the others the shared names', () => {
 		assert.deepEqual([
 			names(KLING, 'kling-3.0-omni', 'frames', inputs({ start: true, end: true }), [start, end]),
 			names(KLING, 'kling-o1', 'reference', inputs({ images: 3 }), [image(2), image(0)]),
-			names(KLING, 'kling-image-3.0-omni', 'reference', inputs({ images: 2 }), [image(1), image(0)]),
+			names(KLING, 'kling-4.0', 'frames', inputs({ start: true, end: true }), [end, start]),
+			names(KLING, 'kling-4.0', 'reference', inputs({ images: 10 }), [image(0), image(9)]),
+			names(KLING, 'kling-4.0-flash', 'reference', inputs({ images: 2 }), [image(1)]),
+			names(KLING, 'kling-4.0-flash', 'frames', inputs({ start: true }), [start]),
 			names(KLING, 'kling-3.0', 'frames', inputs({ start: true }), [start]),
-			names(KLING, 'kling-image-3.0', 'reference', inputs({ images: 1 }), [image(0)])
+			names(KLING, 'kling-image-4.0', 'reference', inputs({ images: 2 }), [image(1), image(0)]),
+			names(KLING, 'kling-image-3.0-omni', 'reference', inputs({ images: 10 }), [image(1), image(9)]),
+			names(KLING, 'kling-image-3.0', 'reference', inputs({ images: 1 }), [image(0)]),
+			names(KLING, 'kling-image-o1', 'reference', inputs({ images: 3 }), [image(2)])
 		], [
 			'@image_1 and @image_2',
 			'@image_3 and @image_1',
-			'<<<image_2>>> and <<<image_1>>>',
+			'@image_2 and @image_1',
+			'@image_01 and @image_10',
+			'@image_2',
 			'the first frame',
-			'Image 1'
+			'the first frame',
+			'@image_2 and @image_1',
+			'@image_02 and @image_10',
+			'@image_1',
+			'@image_3'
 		]);
 	});
 
@@ -145,18 +159,8 @@ suite('BaseHalf providers: promptNames', () => {
 		]);
 	});
 
-	test('Google: Gemini Omni reads the tags of its roles, counting references from 0; the image models take the shared names', () => {
-		assert.deepEqual([
-			names(GOOGLE, 'gemini-omni-1.1-flash', 'frames', inputs({ start: true, end: true }), [start, end]),
-			names(GOOGLE, 'gemini-omni-1.1-flash', 'reference', inputs({ images: 2, videos: 1 }), [image(1), video(0)]),
-			names(GOOGLE, 'gemini-omni-1.1-flash', 'extend', inputs({ source: true }), [source]),
-			names(GOOGLE, 'gemini-3.1-flash-image', 'reference', inputs({ images: 2 }), [image(1)])
-		], [
-			'<FIRST_FRAME> and <LAST_FRAME>',
-			'<IMAGE_REF_1> and <VIDEO_REF_0>',
-			'the source video',
-			'Image 2'
-		]);
+	test('Google: no model has names of its own, so that every one takes the shared names', () => {
+		assert.equal(GOOGLE.writePrompt, undefined);
 	});
 
 	test('Vidu: Q4 Preview reads [@reference_image_1] and [reference_audio_1], 参考图1 and 参考音频1; its other models take the shared names', () => {

@@ -52,7 +52,7 @@ import { baseHalfGenerationChoice, IBaseHalfGenerationInfo } from './basehalfGen
 import { baseHalfVoiceLabel, baseHalfVoiceParameter } from './basehalfGenerationVoices.js';
 import { baseHalfItemDisplayName } from '../../workspace/common/basehalfItems.js';
 import { BaseHalfVideoGenerateBlocker, baseHalfVideoGenerateBlockerText, getBaseHalfVideoGenerateBlocker, isBaseHalfVideoModelBlocker } from './basehalfGenerateBlocker.js';
-import { baseHalfDefaultModeId, baseHalfDefaultModeInputs, BaseHalfVideoInputKind, BaseHalfVideoInputUse, baseHalfVideoModeThatIsUsed, baseHalfVideoModeUsesEveryInput, IBaseHalfVideoInputPlanItem, IBaseHalfVideoInputSource, planBaseHalfVideoInputs } from './basehalfGenerationInputs.js';
+import { baseHalfDefaultModeId, baseHalfDefaultModeInputs, baseHalfVideoAddressOnly, BaseHalfVideoInputKind, BaseHalfVideoInputUse, baseHalfVideoModeThatIsUsed, baseHalfVideoModeUsesEveryInput, IBaseHalfVideoInputPlanItem, IBaseHalfVideoInputSource, planBaseHalfVideoInputs } from './basehalfGenerationInputs.js';
 
 /**
  * Everything the panel under a selected generation card draws (D63, D64,
@@ -347,7 +347,7 @@ export function createBaseHalfVideoPanelPresentation(state: IBaseHalfVideoPanelS
 	// A mode is named where the models of the card's kind differ in it: not on an image card (D90).
 	const namesMode = baseHalfKindNamesModes(catalog, state.kind);
 	const modeLabel = namesMode ? mode?.label ?? localize('basehalf.video.panel.thisMode', "this mode") : undefined;
-	const items = plan.map((item, index) => inputItem(item, index, modeInputs, modelLabel, modeLabel, state.kind));
+	const items = plan.map((item, index) => inputItem(item, index, modeInputs, modelLabel, modeLabel, state.kind, ref?.model));
 	const row = inputRow(modeId, modeInputs, items);
 	// The voice of a model that speaks has its own button, not a setting (D78).
 	const voiceParameter = ref && mode ? baseHalfVoiceParameter(ref.model, mode.id) : undefined;
@@ -453,10 +453,10 @@ function voiceButton(parameter: VoiceParameter, params: BaseHalfVideoParams, lis
 // --- inputs --------------------------------------------------------------------------------------
 
 /** `modeLabel` is absent where the card's kind names no mode, and a reason then names none (D90). */
-function inputItem(item: IBaseHalfVideoInputPlanItem, index: number, inputs: IBaseHalfVideoModeInputs, modelLabel: string, modeLabel: string | undefined, kind: BaseHalfModelKind): IBaseHalfVideoPanelInputItem {
+function inputItem(item: IBaseHalfVideoInputPlanItem, index: number, inputs: IBaseHalfVideoModeInputs, modelLabel: string, modeLabel: string | undefined, kind: BaseHalfModelKind, model: IBaseHalfVideoCatalogModel | undefined): IBaseHalfVideoPanelInputItem {
 	const fileName = baseHalfVideoPanelInputFileName(item.path);
 	const used = item.use !== 'unused';
-	const reason = used ? undefined : unusedReason(item, inputs, modelLabel, modeLabel, kind);
+	const reason = used ? undefined : addressOnlyReason(item, model) ?? unusedReason(item, inputs, modelLabel, modeLabel, kind);
 	const purpose = reason ?? usePurpose(item);
 	return Object.freeze({
 		index,
@@ -478,6 +478,19 @@ function usePurpose(item: IBaseHalfVideoInputPlanItem): string {
 		case 'source': return localize('basehalf.video.panel.use.source', "Clip");
 		default: return localize('basehalf.video.panel.use.text', "Its text is added to the prompt.");
 	}
+}
+
+/** Why an input of a kind the model's API takes only from a web address is not used, in no mode. */
+function addressOnlyReason(item: IBaseHalfVideoInputPlanItem, model: IBaseHalfVideoCatalogModel | undefined): string | undefined {
+	const kind = item.kind;
+	if (!model || item.reason !== 'mode' || (kind !== 'image' && kind !== 'video' && kind !== 'audio') || !baseHalfVideoAddressOnly(model, kind)) {
+		return undefined;
+	}
+	return kind === 'image'
+		? localize('basehalf.video.panel.unused.addressImages', "Not used: {0} takes images only from a web address.", model.label)
+		: kind === 'video'
+			? localize('basehalf.video.panel.unused.addressVideos', "Not used: {0} takes videos only from a web address.", model.label)
+			: localize('basehalf.video.panel.unused.addressAudio', "Not used: {0} takes audio only from a web address.", model.label);
 }
 
 function unusedReason(item: IBaseHalfVideoInputPlanItem, inputs: IBaseHalfVideoModeInputs, modelLabel: string, modeLabel: string | undefined, kind: BaseHalfModelKind): string {

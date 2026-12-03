@@ -1171,7 +1171,7 @@ async function assertPickOnCanvas(page) {
 	}
 	const expected = {
 		[still]: { onTop: true, cursor: 'pointer', label: 'Connect still.png', checked: false, overName: 'pointer', action: 'connect' },
-		[take]: { onTop: true, cursor: 'not-allowed', label: 'Seedance 2.5 takes no videos.', checked: false, overName: 'not-allowed', action: 'refused' },
+		[take]: { onTop: true, cursor: 'not-allowed', label: 'Seedance 2.5 takes videos only from a web address.', checked: false, overName: 'not-allowed', action: 'refused' },
 		[START_IMAGE]: { onTop: true, cursor: 'pointer', label: 'Remove start.png', checked: true, overName: 'pointer', action: 'remove' },
 		[VIDEO]: { onTop: true, cursor: 'not-allowed', label: null, checked: false, overName: 'not-allowed', action: 'self' }
 	};

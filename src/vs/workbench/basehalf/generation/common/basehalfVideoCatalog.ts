@@ -9,6 +9,7 @@ import { safeIntl } from '../../../../base/common/date.js';
 import { language } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
 import type {
+	AddressOnlyInputs as BaseHalfAddressOnlyInputs,
 	AudioFormat as BaseHalfAudioFormat,
 	AudioMakes as BaseHalfAudioMakes,
 	AudioOutputFormat as BaseHalfAudioOutputFormat,
@@ -81,6 +82,7 @@ import { isVoiceId } from '../../../../platform/basehalfProviders/common/basehal
  * specification, "Settings", "Inputs", and "The panel").
  */
 export type {
+	BaseHalfAddressOnlyInputs,
 	BaseHalfAudioFormat,
 	BaseHalfAudioMakes,
 	BaseHalfAudioOutputFormat,
@@ -193,6 +195,8 @@ export const BASEHALF_MODEL_KINDS: readonly BaseHalfModelKind[] = Object.freeze(
 
 /** What an audio model makes (D78): speech, music, or sound effects. */
 export const BASEHALF_AUDIO_MAKES: readonly BaseHalfAudioMakes[] = Object.freeze(['speech', 'music', 'sound']);
+/** The kinds of input `addressOnly` of a model may name. */
+export const BASEHALF_ADDRESS_ONLY_INPUTS: readonly BaseHalfAddressOnlyInputs[] = Object.freeze(['images', 'videos', 'audios']);
 
 /** The formats an audio model declares that it delivers (providers, "Audio format"). */
 export const BASEHALF_AUDIO_FORMATS: readonly BaseHalfAudioFormat[] = Object.freeze(['mp3', 'wav']);
@@ -983,6 +987,7 @@ export function baseHalfVideoCatalogForAgents(catalog: IBaseHalfVideoCatalog, se
 				...(model.answersAtOnce ? { answersAtOnce: true } : {}),
 				prompt: { required: model.prompt.required, maxLength: model.prompt.maxLength },
 				modes: model.modes.map(mode => ({ id: mode.id, label: mode.label, inputs: mode.inputs, limits: mode.limits, ...(mode.regions ? { regions: mode.regions } : {}) })),
+				...(model.addressOnly?.length ? { addressOnly: model.addressOnly } : {}),
 				parameters: model.parameters,
 				...(model.deprecated ? { deprecated: true } : {})
 			}))

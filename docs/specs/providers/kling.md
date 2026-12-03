@@ -1,6 +1,6 @@
 # Kling
 
-Status: Active (2026-10-19; image models, 2026-10-22; names in the prompt, 2026-10-24)
+Status: Active (2026-10-19; image models, 2026-10-22; names in the prompt, 2026-10-24; Kling 4.0, and every image model on the new API, 2026-12-03)
 Decisions: [D59](../../decisions.md#d59--video-providers-are-built-in-integrations-with-each-models-exact-settings-users-bring-their-own-keys-new-2026-10-19),
 [D64](../../decisions.md#d64--basehalf-generates-images-with-the-same-cards-panel-and-providers-new-2026-10-22),
 [D74](../../decisions.md#d74--a-prompt-mentions-its-inputs-files-and-each-provider-module-names-them-as-its-model-reads-them-new-2026-10-24)
@@ -18,15 +18,20 @@ parent specification and is not repeated here.
 
 Kling's API documentation, international `https://kling.ai/document-api/`
 and China `https://klingai.com/document-api/`, which have the same pages
-under the same paths and agree except for their language. Every page below
-was read on 2026-10-18 and read again, unchanged, on 2026-10-19.
+under the same paths and agree except for their language. The pages below
+were read on 2026-10-18 and 2026-10-19, and those of Kling 4.0, `updates/api`,
+the capability maps (video of 2026-10-20, image of 2026-11-09), and the error
+codes on 2026-12-03.
 
 | Page (path) | What this specification takes from it |
 | --- | --- |
 | `api/get-started/authentication` | the base URL of each region; the API key in `Authorization: Bearer` |
 | `guides/get-started/quick-start` | the console of each region |
-| `updates/api` | 2026-06-17: the new API takes API keys only; 2026-07-15: Kling 3.0, 3.0 Omni, 2.6, and 2.5 Turbo were added to the new API, and the legacy API stays; 2026-04-23: 4K; 2025-09-29: results are deleted after 30 days |
-| `guides/capability-map/video` (updated 2026-05-19) | per model: durations, first and last frames, sound |
+| `updates/api` | 2026-06-17: the new API takes API keys only; 2026-07-15: Kling 3.0, 3.0 Omni, 2.6, and 2.5 Turbo were added to the new API, and the legacy API stays; 2026-04-23: 4K; 2025-09-29: results are deleted after 30 days; 2026-10-28: Kling 4.0, and 2026-11-04: 4.0 Flash; 2026-11-17: Image 4.0; 2026-11-25: Image 3.0, 3.0 Omni, and O1 were added to the new API |
+| `guides/capability-map/video` | per model: durations, first and last frames, sound |
+| `api/video/4-0/text-to-video`, `.../image-to-video`, `.../video-omni` | Kling 4.0 |
+| `api/video/4-0-flash/text-to-video`, `.../image-to-video`, `.../video-omni` | Kling 4.0 Flash |
+| `api/usage-guide/kling-4-0` | which call serves which task; who may call 4.0 |
 | `api/video/3-0-turbo/text-to-video`, `.../image-to-video` | Kling 3.0 Turbo |
 | `api/video/3-0-omni/text-to-video`, `.../image-to-video` | Kling 3.0 (paths `/text-to-video/kling-3.0`, `/image-to-video/kling-3.0`) |
 | `api/video/3-0-omni/video-omni` | Kling 3.0 Omni |
@@ -47,18 +52,18 @@ was read on 2026-10-18 and read again, unchanged, on 2026-10-19.
 
 - One credential, `apiKey` (**API Key**), sent as `Authorization: Bearer
   <key>`. It is made in the console of the region.
-- Every video request uses the **new API**, where the model is part of the
-  path (`/text-to-video/kling-3.0`). It serves every video model below in
+- Every request uses the **new API**, where the model is part of the
+  path (`/text-to-video/kling-3.0`). It serves every model below in
   both regions and takes API keys only. Kling O1 is not named in the update
   of 2026-07-15, but its page gives its path on the new API,
   `/omni-video/kling-o1`. The legacy video API (`/v1/videos/...`, the model in
   `model_name`, the state `succeed`, the result in
   `data.task_result.videos`) is not used.
-- Kling's image models exist on the legacy API only (`/v1/images/...`), which
-  takes the same API key: the authentication page names the API key "for all
-  models", and the update of 2026-06-17 says that it works with every
-  existing model beside a token signed from an access key and a secret key,
-  which BaseHalf does not use ([Image models](#image-models)).
+- The image models use the new API too, since the update of 2026-11-25; the
+  legacy image calls (`/v1/images/...`) are not used
+  ([Image models](#image-models)).
+- Kling 4.0 and 4.0 Flash answer an account that has a Flagship resource pack
+  or a cash balance (usage guide); any other is refused with Kling's message.
 
 ## Models
 
@@ -67,6 +72,8 @@ video and image to video, and the same id in both regions.
 
 | Catalog id | Label | Sent as (`cn`, `intl`) | Modes | Created at |
 | --- | --- | --- | --- | --- |
+| `kling-4.0` | Kling 4.0 | `kling-4.0` | Frames, References | Frames at `/text-to-video/…`, `/image-to-video/…`; References at `/omni-video/…` |
+| `kling-4.0-flash` | Kling 4.0 Flash | `kling-4.0-flash` | Frames (start frame only), References | as 4.0 |
 | `kling-3.0-turbo` | Kling 3.0 Turbo | `kling-3.0-turbo` | Frames (start frame only) | `/text-to-video/…`, `/image-to-video/…` |
 | `kling-3.0` | Kling 3.0 | `kling-3.0` | Frames | `/text-to-video/…`, `/image-to-video/…` |
 | `kling-3.0-omni` | Kling 3.0 Omni | `kling-3.0-omni` | Frames, References | `/omni-video/…` |
@@ -74,28 +81,40 @@ video and image to video, and the same id in both regions.
 | `kling-2.6` | Kling 2.6 | `kling-2.6` | Frames | `/text-to-video/…`, `/image-to-video/…` |
 | `kling-2.5-turbo` | Kling 2.5 Turbo | `kling-2.5-turbo` | Frames | `/text-to-video/…`, `/image-to-video/…` |
 
-No model is deprecated. The prompt is required
+No model is deprecated. Kling's usage guide sends a task of frames alone to
+`/image-to-video/kling-4.0`, and the omni call "classifies" what the prompt
+asks for, so Frames uses the split calls and References the omni call. The
+prompt of Kling 4.0 and 4.0 Flash is always required: every page marks it so.
+On the others, the prompt is required
 when no image is sent (`withoutMedia`): Kling requires the prompt of text to
 video, and its image pages list the prompt item among the contents without
 requiring it. The prompt is at most 3,072 characters on 3.0 Turbo, 3.0, and
-3.0 Omni, and 2,500 on O1, 2.6, and 2.5 Turbo.
+3.0 Omni, and 2,500 on O1, 2.6, and 2.5 Turbo. On 4.0 and 4.0 Flash it is at
+most 26,000 English characters or 11,000 others, and a mix in proportion
+(`E / 26000 + N / 11000 ≤ 1`): the catalog declares 26,000, and `check` adds
+the rest. ASCII characters count as English.
 
 ## Modes and inputs
 
 | Mode | Models | Start frame | End frame | Reference images | Videos, audio, source |
 | --- | --- | --- | --- | --- | --- |
-| Frames (`frames`) | all | optional | optional; none on 3.0 Turbo | none | none |
-| References (`reference`) | 3.0 Omni, O1 | none | none | 1 to 7 | none |
+| Frames (`frames`) | all | optional | optional; none on 4.0 Flash and 3.0 Turbo | none | none |
+| References (`reference`) | 4.0, 4.0 Flash, 3.0 Omni, O1 | none | none | 1 to 10 on 4.0 and 4.0 Flash, 1 to 7 on 3.0 Omni and O1 | none |
 
 - Frames without an image is text to video. An end frame needs a start
   frame (Kling does not make a video from a last frame only).
 - Limits of both modes, from every image section: each side at least 300 px
   (`imageMinSide: 300`), width to height between 1:2.5 and 2.5:1
-  (`imageAspect: [0.4, 2.5]`), at most 50 MB (`imageMaxBytes: 52428800`).
+  (`imageAspect: [0.4, 2.5]`), at most 50 MB (`imageMaxBytes: 52428800`), and
+  30 MB on 4.0 and 4.0 Flash (`31457280`).
 - Kling takes JPEG and PNG images only (`imageFormats: ["png", "jpeg"]`); the
   window draws any other image to PNG before it sends it.
-- 7 reference images: without a reference video and without elements, the
-  reference images may number 7.
+- 7 reference images on 3.0 Omni and O1: without a reference video and
+  without elements, the reference images may number 7.
+- **Reference videos are not offered.** The models with References read
+  videos, but Kling takes a video only from a web address, and has no upload
+  endpoint. They declare `addressOnly: ["videos"]`
+  ([providers, Model](../providers.md#model)).
 
 ## Parameters
 
@@ -104,17 +123,20 @@ with a start frame.
 
 | Name | Label | Kind | Values | Default | Models | Sent as |
 | --- | --- | --- | --- | --- | --- | --- |
-| `resolution` | Resolution | choice | `720p`, `1080p`; also `4k` (4K) on 3.0 and 3.0 Omni | `720p` | all | `settings.resolution` |
-| `ratio` | Ratio (ratio shapes) | choice | `16:9`, `9:16`, `1:1` | `16:9` | all, both modes | `settings.aspect_ratio`; set by the start frame (`setByStartFrame`), so it is sent only without one |
-| `duration` | Duration | integer, seconds | 3–15 step 1 (3.0 Turbo, 3.0, 3.0 Omni); 3–10 step 1 (O1); 5 or 10, step 5 (2.6, 2.5 Turbo) | 5 | all | `settings.duration`, a number |
+| `resolution` | Resolution | choice | `720p`, `1080p`; also `4k` (4K) on 4.0, 3.0, and 3.0 Omni; `720p` alone on 4.0 Flash | `720p`; `1080p` on 4.0 | all | `settings.resolution` |
+| `ratio` | Ratio (ratio shapes) | choice | `16:9`, `9:16`, `1:1`; also `4:3`, `3:4`, `21:9` on 4.0 and 4.0 Flash | `16:9` | all, both modes | `settings.aspect_ratio`; set by the start frame (`setByStartFrame`), so it is sent only without one |
+| `duration` | Duration | integer, seconds | 3–30 step 1 (4.0); 3–20 step 1 (4.0 Flash); 3–15 step 1 (3.0 Turbo, 3.0, 3.0 Omni); 3–10 step 1 (O1); 5 or 10, step 5 (2.6, 2.5 Turbo) | 5 | all | `settings.duration`, a number |
 | `sound` | Sound | boolean | | `false` (off, Kling's default) | 3.0, 3.0 Omni, 2.6 | `settings.audio`: `native` or `off` |
 
-The defaults are Kling's own.
+The defaults are Kling's own, except the duration of 4.0 and 4.0 Flash, for
+which Kling takes a length from the prompt, or 10 seconds without one: 5
+seconds, as on the other models, is always sent.
 
 - A video made from a start frame takes the frame's shape; the ratio's
   tooltip says so. Kling's image-to-video endpoints have no aspect ratio, and
   the omni endpoint requires one only when no first frame is sent.
-- Kling 3.0 Turbo has no sound setting and always makes sound.
+- Kling 4.0, 4.0 Flash, and 3.0 Turbo have no sound setting and always make
+  sound.
   O1 and 2.5 Turbo make no sound (O1's `audio` value `original` keeps the
   sound of a reference video, which is not offered).
 
@@ -124,6 +146,7 @@ The defaults are Kling's own.
 
 | Model | Rule | Source |
 | --- | --- | --- |
+| 4.0, 4.0 Flash | the prompt, English characters and others counted apart | the 4.0 pages |
 | 3.0 Turbo | with a start frame, the prompt is at most 2,500 characters | 3.0 Turbo image to video |
 | O1 | in Frames mode, the duration is 5 or 10 seconds | O1 page (a first frame without references); capability map (text and images) |
 | 2.6 | sound only at 1080p | 2.6 text and image to video |
@@ -141,7 +164,7 @@ All requests carry `Authorization: Bearer <key>` and
 URL, custom task id, or watermark. An image is its file's bytes as plain
 base64, without a `data:` prefix, in the `url` field.
 
-**Frames without a start frame, on 3.0 Turbo, 3.0, 2.6, and 2.5 Turbo:**
+**Frames without a start frame, on every model but 3.0 Omni and O1:**
 `POST /text-to-video/<model>` with
 
 ```json
@@ -162,7 +185,7 @@ base64, without a `data:` prefix, in the `url` field.
 }
 ```
 
-**Both modes on 3.0 Omni and O1:** `POST /omni-video/<model>` with
+**References, and both modes on 3.0 Omni and O1:** `POST /omni-video/<model>` with
 
 ```json
 {
@@ -179,14 +202,14 @@ base64, without a `data:` prefix, in the `url` field.
 - Frames on the omni endpoint send `first_frame` and `last_frame` items;
   References send one `refer_image` item per image, in order.
 - **Names in the prompt** ([providers](../providers.md#names-in-the-prompt)).
-  Every image item of the omni endpoint has an `id`, `image_1` onward in the
-  order of `contents`, the frames included, and a mention is written `@` and
-  that id: "Specify an image, an Element, a video in the format of @xxx,
-  such as @image_1"; the `id` is the "input index ID, used to specify in
-  prompt", unique in the task (3.0 Omni and O1 video pages, read
-  2026-10-24). With at most 7 images, no id is a part of another. The other
-  video models' frames have no `id` and no name in the documentation, so the
-  shared names are written.
+  Every image item of the omni endpoint, and every frame of Kling 4.0, has an
+  `id`, `image_1` onward in the order of `contents`, the frames included, and
+  a mention is written `@` and that id: "Specify an image, an Element, a
+  video in the format of @xxx, such as @image_1"; the `id` is the "input
+  index ID, used to specify in prompt", unique in the task. The pages advise
+  against a name that is a part of another, so ten images are `image_01` to
+  `image_10`. The frames of 4.0 Flash and of the other video models have no
+  `id` and no name in the documentation, so the shared names are written.
 - The answer is `{code: 0, message, request_id, data: {id, status, …}}`; the
   task id is `data.id`, a string. A 2xx answer with another code is read as
   in [Errors](#errors): a code that says the request was refused made no task;
@@ -234,6 +257,7 @@ code.
 | 1302 (429) | too many requests | `rateLimited` |
 | 1303 (429) | more tasks at once than the resource package allows | `rateLimited` |
 | 1304 (429) | the account's IP allow list | `rejected` |
+| 1305 (403) | the API key's IP allow list | `rejected` |
 | 5000–5002 (500, 503, 504) | Kling's own error | by the status: `unknownOutcome` for a create, `network` (asked again) otherwise |
 
 Concurrency counts per account, model, and resource package; a task holds
@@ -246,8 +270,10 @@ its place from `submitted` until it ends. Asking about tasks is not limited.
   Kling's shot format (`shot 1, 3, …; shot 2, 2, …;`) makes several shots.
 - **Reference videos, video editing, and motion control** (`feature_video`,
   `base_video`, the motion control endpoints) and the `original` sound that
-  goes with them: Kling takes videos only as public URLs and has no upload
-  endpoint.
+  goes with them: Kling takes videos only from a web address and has no
+  upload endpoint.
+- **On 4.0:** HDR (`dynamic_range`), middle frames (Frames has a start and an
+  end frame), and the ratio Adaptive, which text to video does not have.
 - **Elements and voices** (`element`, `voice` items): they name assets made
   in Kling's element and voice APIs, which a generation card's inputs are not.
 - **Negative prompt and CFG scale**: the new API has neither; only the
@@ -263,7 +289,7 @@ its place from `submitted` until it ends. Asking about tasks is not limited.
 ## Acceptance criteria
 
 1. The catalog has the provider `kling` with the two regions, one API key,
-   and the six models above with exactly their modes, limits, and parameters.
+   and the eight models above with exactly their modes, limits, and parameters.
 2. Each mode of each model sends the body above, once, to its path, with the
    key in `Authorization`.
 3. Asking about a task maps `submitted`, `processing`, `succeeded`, and
@@ -280,58 +306,55 @@ its place from `submitted` until it ends. Asking about tasks is not limited.
 
 ### Image sources
 
-Read on 2026-10-22 under `https://kling.ai/document-api/` and
-`https://klingai.com/document-api/`, which agree on every field, value, and
-limit. Only the capability map shows a date.
+Read on 2026-12-03 under `https://kling.ai/document-api/` and
+`https://klingai.com/document-api/`, which agree. Only the capability map
+shows a date (2026-11-09).
 
 | Page (path) | What it settles |
 | --- | --- |
-| `api/image/3-0-omni/image-generation` (the same as `api/image/2-1/image-generation`) | `POST /v1/images/generations` and its query: Kling Image 3.0 and 2.1 |
-| `api/image/3-0-omni/image-omni` (the same as `api/image/o1/image-generation`) | `POST /v1/images/omni-image` and its query: Kling Image 3.0 Omni and O1 |
-| `api/image/2-1/multi-image-to-image` | Kling Image 2.1's subjects, scene, and style ([Images left out](#images-left-out)) |
-| `guides/capability-map/image` (updated 2026-05-19) | per model: ratios, resolutions, Adaptive (`auto`), series, references |
-| `api/get-started/authentication`, `updates/api` | the API key for every model (2026-06-17); the legacy API stays (2026-07-15) |
-| `api/get-started/concurrency-rules` | an image task holds one place for each image it makes |
-| `api/get-started/error-codes` | the codes, the same as for videos |
+| `api/image/4-0/image-generation`, `api/usage-guide/kling-image-4-0` | `POST /image-generation/kling-4.0` |
+| `api/image/3-0-omni/image-omni` | `POST /image-generation/kling-3.0-omni` |
+| `api/image/3-0-omni/image-generation` | `POST /image-generation/kling-3.0` |
+| `api/image/o1/image-generation` | `POST /image-generation/kling-image-o1` |
+| `guides/capability-map/image` | per model: ratios, resolutions, Adaptive (`auto`), series, references |
+| `updates/api` | 2026-11-17: Image 4.0; 2026-11-25: Image 3.0, 3.0 Omni, and O1 on the new API |
 
 ### Image catalog
 
-| Catalog id | Label | Sent as (`cn`, `intl`) | Created at | Asked about at | References |
-| --- | --- | --- | --- | --- | --- |
-| `kling-image-3.0-omni` | Kling Image 3.0 Omni | `kling-v3-omni` | `POST /v1/images/omni-image` | `GET /v1/images/omni-image/{task_id}` | 0–10 |
-| `kling-image-3.0` | Kling Image 3.0 | `kling-v3` | `POST /v1/images/generations` | `GET /v1/images/generations/{task_id}` | 0–1 |
-| `kling-image-o1` | Kling Image O1 | `kling-image-o1` | `POST /v1/images/omni-image` | `GET /v1/images/omni-image/{task_id}` | 0–10 |
+Every image model is created at `POST /image-generation/<sent as>`.
+
+| Catalog id | Label | Sent as (`cn`, `intl`) | References |
+| --- | --- | --- | --- |
+| `kling-image-4.0` | Kling Image 4.0 | `kling-4.0` | 0–10, each at most 30 MB |
+| `kling-image-3.0-omni` | Kling Image 3.0 Omni | `kling-3.0-omni` | 0–10, each at most 10 MB |
+| `kling-image-3.0` | Kling Image 3.0 | `kling-3.0` | 0–1, at most 10 MB |
+| `kling-image-o1` | Kling Image O1 | `kling-image-o1` | 0–10, each at most 10 MB |
 
 - Every image model has the kind `image`, the one mode References
   (`reference`) with `images.min` 0, and runs as a task. Its `outputFormat`
   is `png`: Kling states no format, and its examples are PNG.
-- The prompt is always required (both calls require it) and at most 2,500
-  characters.
-- They follow the video models, in this order. Kling Image 3.0 Omni comes
-  first: it takes the most references and resolutions.
-- **Kling Image 2.1** (`kling-v2-1`) is left out. What it adds over the
-  three models is a subject or a face reference with their fidelities
-  (`image_reference`, `image_fidelity`, `human_fidelity`) and a multi-image
-  call of subjects, a scene, and a style (`/v1/images/multi-image2image`):
-  each gives an input a role, which references in order cannot say, so it
-  adds no mode BaseHalf can offer. Its text to image and single reference are
-  what Kling Image 3.0 does, newer.
+- The prompt is always required, and at most 2,500 characters. On Image 4.0
+  it is at most 50,000 English characters or 21,000 others, and 10,000 or
+  4,200 with more than 7 references, a mix in proportion; the catalog
+  declares 50,000, and `check` adds the rest.
+- They follow the video models, in this order, which is Kling's own.
+- **Kling Image 2.1** (`kling-v2-1`) is left out: it is on the legacy API
+  only, and what it adds gives an input a role (a subject, a face, a scene, a
+  style), which references in order cannot say.
 - Kling deletes results after 30 days; BaseHalf downloads them at once.
 
 ### Image inputs
 
 - JPEG and PNG only (`imageFormats: ["png", "jpeg"]`), each side at least
   300 px (`imageMinSide: 300`), width to height between 1:2.5 and 2.5:1
-  (`imageAspect: [0.4, 2.5]`), at most 10 MB (`imageMaxBytes: 10485760`,
-  read as MiB as for videos). The window draws any other image to PNG.
-- An image is its file's bytes as plain base64 without a `data:` prefix: the
-  one `image` of Kling Image 3.0, and `image_list` items `{ "image": … }` of
-  the omni models, in order.
-- A mention of the n-th image of an omni image model is written
-  `<<<image_n>>>`: "Specify an image in the format of <<<>>>, such as
-  <<<image_1>>>" (Image 3.0 Omni and Image O1 pages, read 2026-10-24),
-  counted in the order of `image_list`. Kling Image 3.0 takes one image,
-  which no page names: the shared names are written.
+  (`imageAspect: [0.4, 2.5]`). The window draws any other image to PNG.
+- An image is its file's bytes as plain base64 without a `data:` prefix, the
+  `url` of a `refer_image` item, in order.
+- Every item has an `id`, as the video items have
+  ([Requests](#requests)), and a mention of the n-th image is written `@` and
+  that id, `@image_1` ("used to reference the material as @id in the
+  prompt"). An image that the prompt does not name is a reference all the
+  same.
 - `check` reports a request whose JSON with its images in base64 would be
   larger than the 128 MiB BaseHalf sends.
 
@@ -339,62 +362,46 @@ limit. Only the capability map shows a date.
 
 | Name | Label | Kind | Values | Default | Models | Sent as |
 | --- | --- | --- | --- | --- | --- | --- |
-| `ratio` | Ratio | choice, ratio shapes | `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `3:2`, `2:3`, `21:9`; `adaptive` (Adaptive) on 3.0 Omni and O1 | `16:9` on 3.0 and 3.0 Omni, `adaptive` on O1 | all | `aspect_ratio`, Adaptive as `auto` |
-| `resolution` | Resolution | choice | `1k`, `2k` (1K, 2K); also `4k` (4K) on 3.0 Omni | `1k` | all | `resolution` |
-| `count` | Images | integer 1–9 | | 1 | all | `n` |
-| `negative_prompt` | Negative Prompt | text, 2,500, optional, More | | | 3.0 | `negative_prompt`, when not blank |
+| `ratio` | Ratio | choice, ratio shapes | `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `3:2`, `2:3`, `21:9`; `adaptive` (Adaptive) on 4.0, 3.0 Omni, and O1 | `adaptive` on 4.0, `16:9` on the others | all | `settings.aspect_ratio`, Adaptive as `auto` |
+| `resolution` | Resolution | choice | `2k`, `4k` (2K, 4K) on 4.0; `1k`, `2k`, `4k` on 3.0 Omni; `1k`, `2k` on 3.0 and O1 | `2k` on 4.0, `1k` on the others | all | `settings.resolution` |
+| `count` | Images | integer 1–9 | | 1 | all | `settings.n` |
 
-- The defaults are Kling's own, except the ratio of 3.0 Omni: Kling's
-  default there is `auto`, which 3.0 Omni refuses without a reference, so its
-  default is `16:9`, Kling's default on its other call.
-- Adaptive lets Kling choose the shape from the inputs; the tooltip says so,
-  and on 3.0 Omni that it needs a reference image.
-- O1's 4K is not offered: its call lists `4k`, but the capability map gives
-  O1 1K and 2K only.
-- No seed and no prompt rewriting: Kling has neither. No watermark setting:
-  Kling's watermark makes a second, marked copy (`watermark_url`) beside the
-  clean `url`, which is the one BaseHalf downloads, so `watermark_info` is not
-  sent.
+- The defaults are Kling's own.
+- 8K of Image 4.0 is not offered: an 8K image may pass the 64 MiB a
+  downloaded image may have, and Kling states no format.
+- No negative prompt: the new API has none, and the prompt holds what to show
+  and what to avoid. No seed and no prompt rewriting. Kling's watermark makes
+  a second, marked copy (`watermark_url`) beside the clean `url`, which is the
+  one BaseHalf downloads, so no watermark is asked for.
 
 Rules between parameters and inputs, reported by `check`:
 
 | Model | Rule | Source |
 | --- | --- | --- |
-| 3.0 Omni | Adaptive needs a reference image | capability map: text to image, "Auto ratio is not supported" |
-| 3.0 | a negative prompt only without a reference image | generations: "In the Image-to-Image scenario … negative prompts are not supported" |
+| O1 | Adaptive needs a reference image | O1 page: "auto is not supported for text-to-image generation" |
+| 4.0 | the prompt, English characters and others counted apart | the 4.0 page |
 
 ### Image requests
 
 - **Create**, once, with `Authorization: Bearer <key>` and
-  `Content-Type: application/json`. Kling Image 3.0:
+  `Content-Type: application/json`:
 
   ```json
-  { "model_name": "kling-v3", "prompt": "<prompt>", "negative_prompt": "<when set>", "image": "<base64, with a reference>", "resolution": "1k", "n": 2, "aspect_ratio": "16:9" }
-  ```
-
-  The omni models:
-
-  ```json
-  { "model_name": "kling-v3-omni", "prompt": "<prompt>", "image_list": [{ "image": "<base64>" }], "resolution": "4k", "n": 4, "aspect_ratio": "auto" }
+  {
+    "contents": [
+      { "type": "prompt", "text": "<prompt>" },
+      { "type": "refer_image", "url": "<base64>", "id": "image_1" }
+    ],
+    "settings": { "n": 4, "resolution": "4k", "aspect_ratio": "auto" }
+  }
   ```
 
   Nothing else is sent: no `result_type` (Kling's default makes single
-  images, not a series), `series_amount`, `element_list`, `watermark_info`,
-  `callback_url`, or `external_task_id`. The answer is
-  `{code: 0, message, request_id, data: {task_id, task_status, …}}`; the task
-  id is `data.task_id`. Another code is read as in [Errors](#errors).
-- **Asking about a task** at the model's own path, never at `GET /tasks`
-  (whether the new API sees these tasks is not documented). The answer is
-  `{code, message, data: {task_id, task_status, task_status_msg, task_result}}`:
-
-  | `task_status` | Answer |
-  | --- | --- |
-  | `submitted` | `pending` |
-  | `processing` | `running` (no progress) |
-  | `succeed` | `succeeded` with the `url` of each of `task_result.images`, in order, never its `watermark_url`; without one, the answer cannot be read |
-  | `failed` | `failed` with `task_status_msg` |
-  | any other | the answer cannot be read |
-
+  images, not a series), `series_amount`, `element` item, or `options`. The
+  answer, the task states, and the errors are those of the videos
+  ([Asking about a task](#asking-about-a-task)); a task that succeeded gives
+  the `url` of each of its outputs of type `image`, in order, never its
+  `watermark_url`.
 - The images are on Kling's CDN and are downloaded without the key.
 - An image task holds one of the account's places for each image it makes
   (`n`); over the limit, Kling answers 1303 (`rateLimited`).
@@ -402,37 +409,36 @@ Rules between parameters and inputs, reported by `check`:
 
 ### Images left out
 
-- **Kling Image 2.1** and its multi-image call ([Image catalog](#image-catalog)).
-- **Series** (`result_type: "series"`, `series_amount`) of 3.0 Omni: the
+- **Kling Image 2.1** ([Image catalog](#image-catalog)).
+- **Series** (`result_type: "series"`, `series_amount`) and long images: the
   model may choose how many images it makes, while a generation makes its
   cards before it sends.
-- **Elements** (`element_list`): assets of Kling's element library, which a
+- **Elements** (`element` items): assets of Kling's element library, which a
   card's inputs are not.
-- **Outpainting** (`/v1/images/editing/expand`): editing, not generation
+- **Outpainting**: editing, not generation
   ([non-goals](../providers.md#non-goals)).
 
 ### Image open questions
 
 1. The format of the images: not stated; PNG is declared, and an image in
    another format lands under its own extension.
-2. 4K on O1: offered by the call, not by the capability map; not offered.
-3. Whether `GET /tasks` of the new API sees these tasks: not used.
+2. How large an 8K image of Image 4.0 is.
 
 ### Image acceptance criteria
 
-1. The catalog lists the three image models above, after the video models,
+1. The catalog lists the four image models above, after the video models,
    with the kind `image`, PNG, as tasks, in both regions, with exactly their
    mode, limits, and parameters.
 2. Each model's create goes once to its path with the key and the body above,
-   its references as plain base64.
-3. Asking about a task goes to the model's own path and maps `submitted`,
-   `processing`, `succeed` (every image's `url` in order), and `failed`; an
+   its references as plain base64 with their ids.
+3. Asking about a task goes to `GET /tasks` and maps `submitted`,
+   `processing`, `succeeded` (every image's `url` in order), and `failed`; an
    image downloads without the key.
 4. A refused key answers `auth`, a 429 code as the error table says, a refused
    content `rejected`, and a create whose connection drops `unknownOutcome`,
    each after one request.
-5. `check` refuses Adaptive without a reference on 3.0 Omni and a negative
-   prompt with a reference on 3.0; a refused request sends nothing.
+5. `check` refuses Adaptive without a reference on O1 and a prompt too long
+   for 4.0; a refused request sends nothing.
 
 ## Verification
 

@@ -1,6 +1,6 @@
 # ByteDance (Seedance, Seedream)
 
-Status: Active (2026-10-19); image models Draft (2026-10-22); names in the prompt (2026-10-24)
+Status: Active (2026-10-19); image models Draft (2026-10-22); names in the prompt (2026-10-24); Seedance 2.5 and 2.0 read again, Seedance 2.5 Flash (2026-12-03)
 Decisions: [D59](../../decisions.md#d59--video-providers-are-built-in-integrations-with-each-models-exact-settings-users-bring-their-own-keys-new-2026-10-19),
 [D64](../../decisions.md#d64--basehalf-generates-images-with-the-same-cards-panel-and-providers-new-2026-10-22),
 [D74](../../decisions.md#d74--a-prompt-mentions-its-inputs-files-and-each-provider-module-names-them-as-its-model-reads-them-new-2026-10-24)
@@ -15,6 +15,13 @@ The video facts below follow these official pages, read on 2026-10-18 and
 错误码 (updated 2026-10-17); on BytePlus ModelArk, Create a video generation
 task (updated 2026-10-17), Retrieve a video generation task, Cancel or delete
 a video generation task, and Model list (updated 2026-10-18).
+The facts about the Seedance 2.5 and 2.0 series were read again on
+2026-12-03: 创建视频生成任务 API (updated 2026-12-01), 模型列表, the Seedance
+2.5 and 2.0 tutorials and prompt guides, and 文件 API on Volcengine Ark;
+Create a video generation task (updated 2026-12-01), Model list (updated
+2026-12-03), the Dreamina Seedance 2.5 and 2.0 tutorials and prompt guides,
+and the Files API pages on BytePlus. The pages given without a date show
+none. The two sites agree on every fact below.
 
 **Regions and credentials.** One credential, `apiKey` (**API Key**), sent as
 `Authorization: Bearer <key>`.
@@ -32,7 +39,8 @@ The consoles are the API key pages the create pages link to.
 
 | Model | `cn` | `intl` | Modes | Resolution (default) | Duration | Sound |
 | --- | --- | --- | --- | --- | --- | --- |
-| `seedance-2.5` Seedance 2.5 | `doubao-seedance-2-5-260628` | `dreamina-seedance-2-5-260628` | Frames, References | 480p, 720p, 1080p (720p) | 4–30 s or Auto | yes |
+| `seedance-2.5` Seedance 2.5 | `doubao-seedance-2-5-260628` | `dreamina-seedance-2-5-260628` | Frames, References | 480p, 720p, 1080p, 4K (720p) | 4–30 s or Auto | yes |
+| `seedance-2.5-flash` Seedance 2.5 Flash | `doubao-seedance-2-5-flash-261115` | `dreamina-seedance-2-5-flash-261115` | Frames, References | 480p, 720p (720p) | 4–30 s or Auto | yes |
 | `seedance-2.0` Seedance 2.0 | `doubao-seedance-2-0-260128` | `dreamina-seedance-2-0-260128` | Frames, References | 480p, 720p, 1080p, 4K (720p) | 4–15 s or Auto | yes |
 | `seedance-2.0-fast` Seedance 2.0 Fast | `doubao-seedance-2-0-fast-260128` | `dreamina-seedance-2-0-fast-260128` | Frames, References | 480p, 720p (720p) | 4–15 s or Auto | yes |
 | `seedance-2.0-mini` Seedance 2.0 Mini | `doubao-seedance-2-0-mini-260615` | `dreamina-seedance-2-0-mini-260615` | Frames, References | 480p, 720p (720p) | 4–15 s or Auto | yes |
@@ -41,7 +49,11 @@ The consoles are the API key pages the create pages link to.
 | `seedance-1.0-pro-fast` Seedance 1.0 Pro Fast | `doubao-seedance-1-0-pro-fast-251015` | `seedance-1-0-pro-fast-251015` | Frames, start frame only | 480p, 720p, 1080p (1080p) | 2–12 s | no |
 
 - Every model's duration defaults to 5 seconds; Auto (`-1`) lets the model
-  choose.
+  choose. It is always sent: the API's own default is Auto on the 2.5 series.
+- "The 2.5 series" below is Seedance 2.5 and 2.5 Flash, which differ only in
+  their resolutions and in how many references they take. 1080p and 4K of
+  Seedance 2.5, and 4K of 2.0, come as 10-bit H.265, which some players do
+  not play.
 - BytePlus marks Seedance 1.5 Pro as retiring, with Seedance 2.0 Mini as its
   replacement, so it is `deprecated`. Volcengine Ark marks 1.0 Pro and 1.0 Pro
   Fast as retiring and BytePlus does not, so both stay listed.
@@ -53,17 +65,30 @@ The consoles are the API key pages the create pages link to.
 - **Frames**: an optional start frame and an optional end frame (no end frame
   for 1.0 Pro Fast); without a frame, the prompt alone (text to video). The
   prompt is required when no frame is sent.
-- **References** (2.5 and the 2.0 series): for 2.5, 0 to 30 images and 0 to 10
-  audio clips, at least one of either; for the 2.0 series, 1 to 9 images and
-  0 to 3 audio clips (the API takes no audio without an image or a video).
-  The prompt is required when no image is sent. Reference videos are not
-  offered: the API takes them only as a public URL or an asset id, which
-  needs other credentials.
+- **References** (the 2.5 and the 2.0 series): for 2.5, 0 to 30 images and 0
+  to 10 audio clips, and for 2.5 Flash, 0 to 10 images and 0 to 5 audio clips,
+  at least one of either; for the 2.0 series, 1 to 9 images and 0 to 3 audio
+  clips (the API takes no audio without an image or a video). The prompt is
+  required when no image is sent.
+- **Reference videos are not offered.** The models read them (2.5 up to 10,
+  2.5 Flash up to 5, the 2.0 series up to 3), and edit and extend them, but
+  the API takes a video only by its public web address or as `asset://<id>`,
+  while it takes an image and a sound as base64 too. So the models declare
+  `addressOnly: ["videos"]`
+  ([providers, Model](../providers.md#model)), and the panel says that they
+  take videos only from a web address. No page gives a way that the API key
+  opens to put a file there: the asset library is filled in the console, the
+  object storage (TOS) has its own access keys, and the uploads of the Files
+  API are for other APIs (its purposes are `user_data` for the Responses and
+  Chat APIs, `voice` for Seed Audio, and `agent` for Managed Agents). A file
+  uploaded with the purpose `agent` is answered with a temporary
+  `download_url`; no page says whether a video generation may read it
+  ([Facts not confirmed](#facts-not-confirmed)).
 - Limits in every mode: an image is 300 to 6000 px on each side, 0.4 to 2.5 in
   width over height, and at most 30 MiB; an audio clip is WAV or MP3, at most
-  15 MiB, 2 to 30 seconds and 30 seconds together for 2.5, 2 to 15 seconds and
-  15 seconds together for the 2.0 series; the whole request, inputs
-  included, at most 64 MB.
+  15 MiB, 2 to 30 seconds and 30 seconds together for the 2.5 series, 2 to 15
+  seconds and 15 seconds together for the 2.0 series; the whole request,
+  inputs included, at most 64 MB.
 - Images are sent as data URLs of the format their header shows
   (`data:image/png;base64,…`, also `jpeg`, `webp`, `gif`), audio as
   `data:audio/wav` or `data:audio/mp3`.
@@ -74,9 +99,9 @@ shared name is `sound` and whose field is `generate_audio`.
 | Parameter | Label | Kind | Values | Default | Models |
 | --- | --- | --- | --- | --- | --- |
 | `resolution` | Resolution | choice | as in the model table | as in the model table | all |
-| `ratio` | Ratio | choice, drawn as ratio shapes; on Seedance 2.5 set by the start frame (`setByStartFrame`), which keeps the frame's shape, and `adaptive` is sent then | 16:9, 4:3, 1:1, 3:4, 9:16, 21:9, Adaptive (`adaptive`) | Adaptive; 16:9 for 1.0 Pro and 1.0 Pro Fast | all |
+| `ratio` | Ratio | choice, drawn as ratio shapes; on the 2.5 series set by the start frame (`setByStartFrame`), which keeps the frame's shape, and `adaptive` is sent then | 16:9, 4:3, 1:1, 3:4, 9:16, 21:9, Adaptive (`adaptive`) | Adaptive; 16:9 for 1.0 Pro and 1.0 Pro Fast | all |
 | `duration` | Duration | whole seconds, step 1 | as in the model table; Auto is `-1` | 5 | all |
-| `sound` | Sound, sent as `generate_audio` | boolean | | on | 2.5, the 2.0 series, 1.5 Pro |
+| `sound` | Sound, sent as `generate_audio` | boolean | | on | the 2.5 and the 2.0 series, 1.5 Pro |
 | `seed` | Seed | whole number 0 to 2147483647, optional, advanced | | unset: a new seed each time | 1.5 Pro, 1.0 Pro, 1.0 Pro Fast |
 | `camera_fixed` | Fixed Camera | boolean, advanced | | off | 1.5 Pro, 1.0 Pro, 1.0 Pro Fast |
 | `watermark` | Watermark | boolean, advanced | | off | all |
@@ -85,7 +110,7 @@ Rules that `check` reports:
 
 - Seedance 1.0 Pro and 1.0 Pro Fast choose a ratio only from a start frame:
   without one, Ratio cannot be Adaptive.
-- References on Seedance 2.5 needs at least one image or audio clip.
+- References on the 2.5 series needs at least one image or audio clip.
 - The prompt may not carry the API's text settings (`--rs`, `--rt`, `--dur`,
   `--fps`, `--frames`, `--seed`, `--cf`, `--wm`, and their long names): the
   settings set them, so that what the panel shows is what is sent.
@@ -131,15 +156,13 @@ characters, text inputs included.
 **Names in the prompt** ([providers](../providers.md#names-in-the-prompt)).
 A reference is numbered by its kind, from 1, in the order of its kind's
 items in `content`, which is the order of the references: "序号为请求体中该素材在同类素材中的排序"
-(Seedance 2.0 tutorial, Volcengine Ark, updated 2026-09-29; BytePlus says
-the same, 2026-09-29).
+(Seedance 2.0 tutorial, Volcengine Ark; BytePlus says the same). Both were
+read again on 2026-12-03 and have not changed.
 
-- Seedance 2.5 reads `@图片1`, `@视频1`, and `@音频1`, and `@Image 1`,
-  `@Video 1`, and `@Audio 1` in English (Seedance 2.5 tutorials, Volcengine
-  Ark 2026-10-19, BytePlus 2026-10-20).
+- The 2.5 series reads `@图片1`, `@视频1`, and `@音频1`, and `@Image 1`,
+  `@Video 1`, and `@Audio 1` in English (the Seedance 2.5 tutorials).
 - The 2.0 series reads `图片1`, `视频1`, and `音频1`, and `Image 1`,
-  `Video 1`, and `Audio 1` (Seedance 2.0 prompt guides, Volcengine Ark
-  2026-09-22, BytePlus 2026-09-28).
+  `Video 1`, and `Audio 1` (the Seedance 2.0 prompt guides).
 - The Chinese names are written when the prompt's own text has a Chinese
   character, and the English ones otherwise. The examples of both sites vary
   (`[Image 1]`, `@图片 1`, `<video1>`); the module writes the form the
@@ -147,6 +170,14 @@ the same, 2026-09-29).
 - No page names a frame, and frames and references cannot be sent together
   ("3 种互斥场景，不可混用"): a frame is written as the shared names write it,
   `the first frame` or `首帧`, and the examples describe the frame in words.
+
+### Facts not confirmed
+
+- Whether a reference video may be the `download_url` of a file uploaded to
+  the Files API with the purpose `agent`. The Files API opens with the same
+  key, and the address is open for 24 hours and 100 downloads, but its pages
+  speak of agents only. A try with a key would tell; until then no video is
+  offered.
 
 ## Image models
 

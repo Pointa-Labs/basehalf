@@ -25,6 +25,9 @@ export type ModelKind = 'image' | 'video' | 'audio';
 /** What an audio model makes (D78): a voice that says the prompt, a song or an instrumental, or sound effects. */
 export type AudioMakes = 'speech' | 'music' | 'sound';
 
+/** A kind of input, as `CatalogModel.addressOnly` names it. */
+export type AddressOnlyInputs = 'images' | 'videos' | 'audios';
+
 export interface Catalog {
 	/** Changes when the shape of the catalog changes. */
 	readonly schema: 1;
@@ -67,6 +70,8 @@ export interface CatalogModel {
 	readonly prompt: PromptRule;
 	/** At least one. The first is the default. */
 	readonly modes: readonly CatalogMode[];
+	/** The kinds of input the model reads but its API takes only from a web address, which no mode takes (providers, "Model"). */
+	readonly addressOnly?: readonly AddressOnlyInputs[];
 	readonly parameters: readonly CatalogParameter[];
 	/** Listed only for cards that already use it. */
 	readonly deprecated?: boolean;

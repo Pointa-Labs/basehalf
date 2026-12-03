@@ -20,7 +20,7 @@ suite('BaseHalf providers: google', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	const KEY = 'gemini-test-key-0001';
-	const MODEL = 'gemini-omni-1.1-flash';
+	const MODEL = 'gemini-omni-1.2-flash';
 	const PROMPT = 'A marble rolls down a wooden track in a single continuous shot.';
 	/** The video a finished interaction answers inline. */
 	const VIDEO = isoMedia(2);
@@ -44,7 +44,10 @@ suite('BaseHalf providers: google', () => {
 	const TAKE = file('take.mov', isoMedia(2, { brand: 'qt  ' }), 'video/quicktime');
 	const CLIP = file('clip.mp4', isoMedia(4), 'video/mp4');
 	const LONG_TAKE = file('long-take.mp4', isoMedia(4.5), 'video/mp4');
-	const LONG_CLIP = file('long-clip.mp4', isoMedia(12), 'video/mp4');
+	const LONG_CLIP = file('long-clip.mp4', isoMedia(16), 'video/mp4');
+	const CLIP_24 = file('clip-24.mp4', isoMedia(24), 'video/mp4');
+	const CLIP_27 = file('clip-27.mp4', isoMedia(27), 'video/mp4');
+	const CLIP_28 = file('clip-28.mp4', isoMedia(28), 'video/mp4');
 	const SHORT_TAKE = file('short-take.mp4', isoMedia(2), 'video/mp4');
 	const VOICE = file('voice.wav', wav(3), 'audio/wav');
 	const NO_INPUTS = { images: [], videos: [], audios: [] };
@@ -144,7 +147,7 @@ suite('BaseHalf providers: google', () => {
 
 	// --- the catalog -------------------------------------------------------------------------------
 
-	test('the catalog entry declares the Gemini API, its key, and Gemini Omni 1.1 Flash with its four modes and settings', () => {
+	test('the catalog entry declares the Gemini API, its key, and Gemini Omni 1.2 Flash with its four modes and settings', () => {
 		const provider = buildCatalog([GOOGLE]).providers[0];
 		const model = provider.models[0];
 		assert.deepEqual({
@@ -162,16 +165,17 @@ suite('BaseHalf providers: google', () => {
 			regions: [{ id: 'global', label: 'Gemini API', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', console: 'https://aistudio.google.com/api-keys' }],
 			credentials: [{ id: 'apiKey', label: 'API Key' }],
 			videoModels: 1,
-			model: { id: 'gemini-omni-1.1-flash', label: 'Gemini Omni 1.1 Flash', providerModels: { global: 'gemini-omni-1.1-flash' }, prompt: { required: 'always', maxLength: 1_048_576 }, deprecated: undefined },
+			model: { id: 'gemini-omni-1.2-flash', label: 'Gemini Omni 1.2 Flash', providerModels: { global: 'gemini-omni-1.2-flash' }, prompt: { required: 'always', maxLength: 131_072 }, deprecated: undefined },
 			modes: [
 				{ mode: 'frames Frames', inputs: { startFrame: 'optional', endFrame: 'optional', images: { min: 0, max: 0 }, videos: { min: 0, max: 0 }, audios: { min: 0, max: 0 }, source: 'none' }, limits: {} },
 				{ mode: 'reference References', inputs: { startFrame: 'none', endFrame: 'none', images: { min: 0, max: 6 }, videos: { min: 0, max: 3 }, audios: { min: 0, max: 0 }, source: 'none' }, limits: { videoSeconds: [0.1, 3] } },
-				{ mode: 'edit Edit', inputs: { startFrame: 'none', endFrame: 'none', images: { min: 0, max: 0 }, videos: { min: 0, max: 0 }, audios: { min: 0, max: 0 }, source: 'required' }, limits: { videoSeconds: [0.1, 10] } },
-				{ mode: 'extend Extend', inputs: { startFrame: 'none', endFrame: 'none', images: { min: 0, max: 0 }, videos: { min: 0, max: 0 }, audios: { min: 0, max: 0 }, source: 'required' }, limits: { videoSeconds: [0.1, 10] } }
+				{ mode: 'edit Edit', inputs: { startFrame: 'none', endFrame: 'none', images: { min: 0, max: 0 }, videos: { min: 0, max: 0 }, audios: { min: 0, max: 0 }, source: 'required' }, limits: { videoSeconds: [0.1, 15] } },
+				{ mode: 'extend Extend', inputs: { startFrame: 'none', endFrame: 'none', images: { min: 0, max: 0 }, videos: { min: 0, max: 0 }, audios: { min: 0, max: 0 }, source: 'required' }, limits: { videoSeconds: [0.1, 27] } }
 			],
 			parameters: [
 				'resolution=360p 360p|720p 720p|1080p 1080p|4k 4K:720p',
 				'ratio=16:9 16:9|9:16 9:16:16:9 (ratio) [frames, reference]',
+				'duration=3-15:10 [frames, reference, extend]',
 				'seed=0-2147483647:unset optional (more)'
 			]
 		});
@@ -189,10 +193,10 @@ suite('BaseHalf providers: google', () => {
 				return { remoteId, body: gemini.created.at(-1) };
 			};
 			const text = await sent(generation('frames', {}, PROMPT));
-			const frames = await sent(generation('frames', { resolution: '1080p', ratio: '9:16', seed: 42 }, 'From the forest at dawn to the snowy forest at night.', { startFrame: START, endFrame: END, ...NO_INPUTS }));
-			const references = await sent(generation('reference', { resolution: '360p' }, 'The woman in Video 1 holds the lantern of Image 1.', { images: [STYLE], videos: [TAKE], audios: [] }));
+			const frames = await sent(generation('frames', { resolution: '1080p', ratio: '9:16', duration: 5, seed: 42 }, 'From the forest at dawn to the snowy forest at night.', { startFrame: START, endFrame: END, ...NO_INPUTS }));
+			const references = await sent(generation('reference', { resolution: '360p', duration: 15 }, 'The woman in Video 1 holds the lantern of Image 1.', { images: [STYLE], videos: [TAKE], audios: [] }));
 			const edit = await sent(generation('edit', { resolution: '4k' }, 'Make the sky stormy. Keep everything else the same.', { source: CLIP, ...NO_INPUTS }));
-			const extend = await sent(generation('extend', { seed: 7 }, 'The camera keeps following the car into the tunnel.', { source: CLIP, ...NO_INPUTS }));
+			const extend = await sent(generation('extend', { duration: 3, seed: 7 }, 'The camera keeps following the car into the tunnel.', { source: CLIP, ...NO_INPUTS }));
 			const create = gemini.received[0];
 			assert.deepEqual({
 				ids: [text, frames, references, edit, extend].map(entry => entry.remoteId),
@@ -207,7 +211,7 @@ suite('BaseHalf providers: google', () => {
 				model: MODEL,
 				input: [{ type: 'text', text: PROMPT }],
 				generation_config: { video_config: { task: 'text_to_video' } },
-				response_format: { type: 'video', resolution: '720p', aspect_ratio: '16:9' },
+				response_format: { type: 'video', resolution: '720p', aspect_ratio: '16:9', duration: '10s' },
 				background: true
 			});
 			assert.deepEqual(frames.body, {
@@ -218,7 +222,7 @@ suite('BaseHalf providers: google', () => {
 					{ type: 'text', text: 'From the forest at dawn to the snowy forest at night.' }
 				],
 				generation_config: { video_config: { task: 'image_to_video' }, seed: 42 },
-				response_format: { type: 'video', resolution: '1080p', aspect_ratio: '9:16' },
+				response_format: { type: 'video', resolution: '1080p', aspect_ratio: '9:16', duration: '5s' },
 				background: true
 			});
 			assert.deepEqual(references.body, {
@@ -229,10 +233,10 @@ suite('BaseHalf providers: google', () => {
 					{ type: 'text', text: 'The woman in Video 1 holds the lantern of Image 1.' }
 				],
 				generation_config: { video_config: { task: 'reference_to_video' } },
-				response_format: { type: 'video', resolution: '360p', aspect_ratio: '16:9' },
+				response_format: { type: 'video', resolution: '360p', aspect_ratio: '16:9', duration: '15s' },
 				background: true
 			});
-			// Edit and Extend keep the clip's shape: no ratio is sent.
+			// Edit and Extend keep the clip's shape: no ratio is sent. Only Extend, which adds to the clip, sends a length.
 			assert.deepEqual(edit.body, {
 				model: MODEL,
 				input: [{ type: 'video', mime_type: 'video/mp4', data: base64(CLIP) }, { type: 'text', text: 'Make the sky stormy. Keep everything else the same.' }],
@@ -244,7 +248,7 @@ suite('BaseHalf providers: google', () => {
 				model: MODEL,
 				input: [{ type: 'video', mime_type: 'video/mp4', data: base64(CLIP) }, { type: 'text', text: 'The camera keeps following the car into the tunnel.' }],
 				generation_config: { video_config: { task: 'extend' }, seed: 7 },
-				response_format: { type: 'video', resolution: '720p' },
+				response_format: { type: 'video', resolution: '720p', duration: '3s' },
 				background: true
 			});
 		} finally {
@@ -528,7 +532,7 @@ suite('BaseHalf providers: google', () => {
 			} else if (request.path.startsWith('/billing/')) {
 				answer(400, { error: { code: 'failed_precondition', message: 'Billing is not enabled for this project.' } });
 			} else if (request.path.startsWith('/model/')) {
-				answer(404, { error: { code: 'model_not_found', message: 'The model gemini-omni-1.1-flash was not found.' } });
+				answer(404, { error: { code: 'model_not_found', message: 'The model gemini-omni-1.2-flash was not found.' } });
 			} else if (request.path.startsWith('/echo/')) {
 				answer(400, { error: { code: 'invalid_request', message: `The key ${request.headers['x-goog-api-key']} cannot be used here.` } });
 			} else {
@@ -570,7 +574,7 @@ suite('BaseHalf providers: google', () => {
 				bare: { code: 'rejected', message: 'INVALID_ARGUMENT', status: 400 },
 				prepay: { code: 'balance', message: 'Your Prepay credit balance is depleted.', status: 402 },
 				billing: { code: 'rejected', message: 'Billing is not enabled for this project.', status: 400 },
-				model: { code: 'rejected', message: 'The model gemini-omni-1.1-flash was not found.', status: 404 },
+				model: { code: 'rejected', message: 'The model gemini-omni-1.2-flash was not found.', status: 404 },
 				echo: { code: 'rejected', message: 'The key *** cannot be used here.', status: 400 },
 				pollRefused: { code: 'auth', message: 'API key not valid. Please pass a valid API key.', status: 401 }
 			});
@@ -648,24 +652,30 @@ suite('BaseHalf providers: google', () => {
 			endWithoutStart: await problems('frames', {}, 'p', plannedFiles({ endFrame: true })),
 			longTake: await problems('reference', {}, 'p', { images: [], videos: [LONG_TAKE], audios: [] }),
 			longClip: await problems('edit', {}, 'p', { source: LONG_CLIP, ...NO_INPUTS }),
+			longerClip: await problems('extend', {}, 'p', { source: CLIP_28, ...NO_INPUTS }),
 			noClip: await problems('extend', {}, 'p', plannedFiles()),
 			ratioInEdit: await problems('edit', { ratio: '9:16' }, 'p', plannedFiles({ source: true })),
+			durationInEdit: await problems('edit', { duration: 5 }, 'p', plannedFiles({ source: true })),
+			sixteenSeconds: await problems('frames', { duration: 16 }, 'p', plannedFiles()),
 			square: await problems('frames', { ratio: '1:1' }, 'p', plannedFiles()),
 			tooLarge: await problems('reference', {}, 'p', { images: [START, END, STYLE], videos: [], audios: [] }, { inspector: large }),
 			fits: await problems('frames', {}, 'p', { startFrame: START, endFrame: END, ...NO_INPUTS })
 		}, {
-			emptyReferences: ['Gemini Omni 1.1 Flash in References mode needs at least one reference image or video.'],
+			emptyReferences: ['Gemini Omni 1.2 Flash in References mode needs at least one reference image or video.'],
 			imageReference: [],
 			videoReference: [],
-			sevenImages: ['Gemini Omni 1.1 Flash in References mode takes at most 6 reference images; 7 are planned.'],
-			audio: ['Gemini Omni 1.1 Flash in References mode takes no reference audio clips.'],
-			noPrompt: ['Write a prompt: Gemini Omni 1.1 Flash needs one.'],
+			sevenImages: ['Gemini Omni 1.2 Flash in References mode takes at most 6 reference images; 7 are planned.'],
+			audio: ['Gemini Omni 1.2 Flash in References mode takes no reference audio clips.'],
+			noPrompt: ['Write a prompt: Gemini Omni 1.2 Flash needs one.'],
 			endWithoutStart: ['An end frame needs a start frame.'],
 			longTake: ['Reference video 1 long-take.mp4 is 4.5 seconds long; a video must be 0.1 to 3 seconds.'],
-			longClip: ['The source video long-clip.mp4 is 12 seconds long; a video must be 0.1 to 10 seconds.'],
-			noClip: ['Gemini Omni 1.1 Flash in Extend mode needs a video to work on.'],
+			longClip: ['The source video long-clip.mp4 is 16 seconds long; a video must be 0.1 to 15 seconds.'],
+			longerClip: ['The source video clip-28.mp4 is 28 seconds long; a video must be 0.1 to 27 seconds.'],
+			noClip: ['Gemini Omni 1.2 Flash in Extend mode needs a video to work on.'],
 			ratioInEdit: ['Ratio does not apply in Edit mode.'],
-			square: ['Ratio cannot be 1:1 for Gemini Omni 1.1 Flash; choose 16:9, 9:16.'],
+			durationInEdit: ['Duration does not apply in Edit mode.'],
+			sixteenSeconds: ['Duration must be between 3 and 15 seconds.'],
+			square: ['Ratio cannot be 1:1 for Gemini Omni 1.2 Flash; choose 16:9, 9:16.'],
 			// 2,048 + 3 bytes of prompt + 3 × (53,333,336 + 128) = 160,002,443 bytes.
 			tooLarge: ['The request with its inputs would be about 160.0 MB; the Gemini API takes at most 100 MB in one request. Use fewer or smaller inputs.'],
 			fits: []
@@ -675,6 +685,41 @@ suite('BaseHalf providers: google', () => {
 		try {
 			const refused = error(await commands({ inspector: large }).submit({ ...access(gemini.endpoint), ...generation('reference', {}, 'p', { images: [START, END, STYLE], videos: [], audios: [] }) }));
 			assert.deepEqual({ refused: refused.code, sent: gemini.received.length }, { refused: 'rejected', sent: 0 });
+		} finally {
+			await gemini.close();
+		}
+	});
+
+	test('an end frame, a second reference video, and the clip to extend limit the length, each with its reason', async () => {
+		const providers = commands();
+		const limits = async (mode: string, inputs: object) =>
+			value(await providers.check({ provider: 'google', region: 'global', model: MODEL, mode, params: {}, prompt: 'p', inputs })).limits;
+		assert.deepEqual({
+			text: await limits('frames', NO_INPUTS),
+			startFrame: await limits('frames', { startFrame: START, ...NO_INPUTS }),
+			endFrame: await limits('frames', { startFrame: START, endFrame: END, ...NO_INPUTS }),
+			oneVideo: await limits('reference', { images: [STYLE], videos: [TAKE], audios: [] }),
+			twoVideos: await limits('reference', { images: [], videos: [TAKE, SHORT_TAKE], audios: [] }),
+			edit: await limits('edit', { source: CLIP, ...NO_INPUTS }),
+			extend: await limits('extend', { source: CLIP, ...NO_INPUTS }),
+			extendLong: await limits('extend', { source: CLIP_24, ...NO_INPUTS }),
+			extendLongest: await limits('extend', { source: CLIP_27, ...NO_INPUTS })
+		}, {
+			text: undefined,
+			startFrame: undefined,
+			endFrame: { duration: { max: 10, reason: 'With an end frame, Gemini Omni 1.2 Flash makes at most 10 seconds.' } },
+			oneVideo: undefined,
+			twoVideos: { duration: { max: 10, reason: 'With more than one reference video, Gemini Omni 1.2 Flash makes at most 10 seconds.' } },
+			edit: undefined,
+			extend: { duration: { max: 10, reason: 'In Extend mode, Gemini Omni 1.2 Flash adds at most 10 seconds to the clip.' } },
+			extendLong: { duration: { max: 6, reason: 'The clip is 24 seconds long, and Gemini Omni 1.2 Flash extends it to at most 30 seconds.' } },
+			extendLongest: { duration: { max: 3, reason: 'The clip is 27 seconds long, and Gemini Omni 1.2 Flash extends it to at most 30 seconds.' } }
+		});
+		// A length beyond the limit is fitted to it when the request is sent.
+		const gemini = await startGemini();
+		try {
+			value(await providers.submit({ ...access(gemini.endpoint), ...generation('extend', { duration: 15 }, 'p', { source: CLIP_24, ...NO_INPUTS }) }));
+			assert.equal((gemini.created.at(-1) as { response_format: { duration: string } }).response_format.duration, '6s');
 		} finally {
 			await gemini.close();
 		}

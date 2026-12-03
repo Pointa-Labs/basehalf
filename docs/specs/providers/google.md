@@ -1,6 +1,6 @@
 # Google (Gemini API)
 
-Status: implemented (D59; image models D64, 2026-10-22; names in the prompt D74, 2026-10-24; speech and music models D78, 2026-10-25). Part of
+Status: implemented (D59; image models D64, 2026-10-22; names in the prompt D74, 2026-10-24; speech and music models D78, 2026-10-25; Gemini Omni 1.2 Flash and its length, 2026-12-03). Part of
 [providers and the model catalog](../providers.md), which defines
 the catalog, the requests, and the rules every provider follows.
 
@@ -13,16 +13,16 @@ with its image ([Image models](#image-models)); its speech models, Gemini
 each request with the song ([Music models](#music-models)). All use the same
 region, key, endpoint, and error reading.
 
-The facts about the video model follow Google's official pages, read on 2026-10-19 (those
-also saved on 2026-10-18 had not changed), with the date each page gives as
-its last update: Generate and edit videos with Gemini Omni Flash
-(2026-09-23), the Gemini Omni Flash model page (2026-08-27), Background
-execution (2026-10-14), Interactions API overview (2026-10-15), the
-Interactions API reference and its OpenAPI document (2026-10-15), Interactions
-API breaking changes of May 2026, API errors (2026-09-20), File input methods
-(2026-10-07), Files API, Rate limits (2026-10-15), Billing, Using Gemini API
-keys, Gemini Developer API pricing (2026-10-16), Deprecations (2026-10-12),
-and the Changelog (2026-10-14).
+The facts about the video model follow Google's official pages, read on
+2026-12-03 in the Markdown form Google serves for each page. The pages of
+`ai.google.dev` have moved to `aistudio.google.com` and give no date of their
+last update, except the model page (November 2026): Generate and edit videos
+with Gemini Omni Flash (`docs/omni`, "the guide" here), the Gemini Omni Flash
+model page, Background execution, Interactions API overview, the Interactions
+API reference, File input methods, Rate limits, Gemini Developer API pricing,
+Deprecations, and the Changelog. Read on 2026-10-19, with the date each page
+gave then: Interactions API breaking changes of May 2026, API errors
+(2026-09-20), Files API, Billing, and Using Gemini API keys.
 
 ## Running in the background
 
@@ -38,7 +38,7 @@ interaction in the background, and BaseHalf uses that:
   until the interaction ends (Background execution; the reference describes
   `background` as "whether to run the model interaction in the background").
 - Background execution names "standard Gemini models" and managed agents as
-  supported, with `gemini-4-argon` and `gemini-3.8-flash` as examples. It does
+  supported, with several Gemini models as examples. It does
   not name Gemini Omni Flash. The Omni guide treats both ways as open to the
   model: its best practices set `background=false`, `store=false`, and
   `stream=false` "for faster, synchronous unary generation", and it describes
@@ -49,15 +49,15 @@ interaction in the background, and BaseHalf uses that:
   finished interaction, whose id BaseHalf follows as usual (the create's
   answer is read as large as a poll's), or, after two idle minutes, end as an
   unknown outcome. None of these fails silently.
-- States, from the reference: `queued`, `in_progress`, `requires_action`,
-  `completed`, `failed`, `cancelled`, `incomplete`, and the deprecated
-  `budget_exceeded`.
-- An interaction made in the background is stored (`store` defaults to true;
-  the overview calls `store=false` incompatible with background execution).
-  Background execution keeps a stored interaction for 7 days; the overview
-  keeps stored interactions 55 days on the paid tier, which a project can
-  shorten to 7, 14, or 28 days. A generation ends within two hours, so either
-  is enough.
+- States, from the reference: `in_progress`, `requires_action`, `completed`,
+  `failed`, `cancelled`, `incomplete`, and `requires_continuation`. The last
+  is for long texts, whose next request carries a token; no page shows it for
+  a video. The reference of 2026-10-15 also named `queued` and the deprecated
+  `budget_exceeded`, which BaseHalf still reads.
+- An interaction made in the background is stored (`store` defaults to true,
+  and Google refuses a background interaction with `store=false`). A stored
+  interaction is kept 55 days on the paid tier, which a project can shorten to
+  7, 14, or 28 days. A generation ends within two hours, so each is enough.
 - The finished video is a `model_output` step whose content holds
   `{"type": "video", "mime_type": "video/mp4", "data": "<base64>"}`. The Omni
   guide notes that `GET /v1beta/interactions/{id}` answers the video inline as
@@ -93,28 +93,25 @@ tiers, and a refusal that names the free tier says what it means for them
 
 | Model | Sent as | Modes | Resolution (default) | Ratio (default) | Length |
 | --- | --- | --- | --- | --- | --- |
-| `gemini-omni-1.1-flash` Gemini Omni 1.1 Flash | `gemini-omni-1.1-flash` | Frames, References, Edit, Extend | 360p, 720p, 1080p, 4K (720p) | 16:9, 9:16 (16:9) | 3 to 10 s, set by the prompt |
+| `gemini-omni-1.2-flash` Gemini Omni 1.2 Flash | `gemini-omni-1.2-flash` | Frames, References, Edit, Extend | 360p, 720p, 1080p, 4K (720p) | 16:9, 9:16 (16:9) | 3 to 15 s (10 s); 3 to 10 s with an end frame, with more than one reference video, and added to a clip |
 
-- The model page gives the output as 3 to 10 seconds at 24 frames per
+- Released on 2026-11-05. No shutdown date is announced for it (Deprecations).
+- The model page gives the output as 3 to 15 seconds at 24 frames per
   second, with sound, in 360p, 720p, 1080p, or 4K; 1080p and 4K are upscaled.
-  No deprecation is announced for it.
-- The length of the video follows the prompt (the guide's timing examples,
-  such as `[0-3s] … [3-6s] …`). The reference lists a
-  `response_format.duration` field, but the Omni guide neither documents nor
-  uses it, so BaseHalf sends none and offers no Duration setting.
+- **The length is always sent** where Google takes one. The guide:
+  `response_format.duration` is any whole second from `"3s"` to `"15s"`, and
+  it counts instead of a length in the prompt. Without it Google makes 10
+  seconds, so a card meant for a shorter video would get, and pay for, a
+  longer one. The default is Google's, 10 seconds.
 
 **Left out.**
 
-- `veo-3.1-generate-preview` and `veo-3.1-fast-generate-preview` (released
-  2025-10-15) and `veo-3.1-lite-generate-preview` (released 2026-03-31) are
-  previews whose shutdown date is 2026-10-22, three days after this reading,
-  with `gemini-omni-1.1-flash` as the replacement (Deprecations). They also
-  run through `models/{model}:predictLongRunning` and its operations, a format
-  D59 removed.
-- `gemini-omni-flash-preview` (released 2026-06-30) shuts down on 2026-10-22,
-  replaced by `gemini-omni-1.1-flash`.
-- `veo-2.0-generate-001`, `veo-3.0-generate-001`, and
-  `veo-3.0-fast-generate-001` shut down on 2026-06-30.
+- `gemini-omni-1.1-flash` (released 2026-08-27): from 2026-12-03 Google runs
+  `gemini-omni-1.2-flash` for every request that names it (the guide,
+  Deprecations, the Changelog of 2026-11-05).
+- `gemini-omni-flash-preview` and the Veo models of the Gemini API: shut down
+  by 2026-10-22, with `gemini-omni-1.2-flash` as the replacement
+  (Deprecations).
 - Not offered for Omni: conversational editing with `previous_interaction_id`
   (each generation of a node stands alone), audio references (the guide:
   unsupported), thinking and safety settings, service tiers, webhooks, and
@@ -126,35 +123,41 @@ Every mode sends `generation_config.video_config.task`, the reference's
 "optional task mode for video generation" (without it, "the model
 automatically determines the appropriate mode based on the provided text
 prompt and input media"), so that the mode the user chose is the one Google
-runs.
+runs. The guide advises to write the prompt first without a task and to set
+one when the model picks another mode. BaseHalf cannot see which mode the
+model picked, and its modes take no mixed inputs, so it always sets the task.
 
 | Mode | Task | Start, end frame | Reference images | Reference videos | Clip |
 | --- | --- | --- | --- | --- | --- |
 | Frames | `text_to_video` without a frame, `image_to_video` with one | optional, optional (an end frame needs a start frame) | — | — | — |
 | References | `reference_to_video` | — | 0 to 6 | 0 to 3, each at most 3 s | — |
-| Edit | `edit` | — | — | — | required, at most 10 s |
-| Extend | `extend` | — | — | — | required, at most 10 s |
+| Edit | `edit` | — | — | — | required, at most 15 s |
+| Extend | `extend` | — | — | — | required, at most 27 s |
 
 - `image_to_video` takes "one or two source images. The first image defines
   the starting frame, and the optional second image defines the ending
   frame."
-- References needs at least one image or video. Google states no maximum for
-  reference images; its guide shows six in one request, so the catalog takes
-  up to six until Google states a limit. Reference videos: "a maximum of 3
-  clips, up to 3 seconds each"; their sound is ignored.
-- Edit and Extend take the clip only. The guide shows reference media with an
-  extension only without a task, and warns that the task "adds strict
-  constraints". Input videos for editing and extending are at most 10 seconds.
-  Google does not edit or extend an uploaded video for users in the European
-  Economic Area, Switzerland, and the United Kingdom; BaseHalf sends the
-  request and shows Google's refusal.
+- References needs at least one image or video. The guide's limits: at most
+  6 reference images at every length; up to 3 reference videos, each at most
+  3 seconds, for a video of 3 to 10 seconds, and 1 for a video of 11 to 15.
+  The sound of a reference video is ignored.
+- Edit and Extend take the clip only. The guide shows reference images with
+  an edit or an extension only without a task, and says that the task "adds
+  strict constraints"; it takes no reference videos there.
+- A clip to edit is at most 15 seconds. An extension adds 3 to 10 seconds to
+  the end of the clip, up to 30 seconds in all, so a clip to extend is at most
+  27 seconds; Google looks at its last 10 seconds. Google does not edit or
+  extend an uploaded video for users in the European Economic Area,
+  Switzerland, and the United Kingdom; BaseHalf sends the request and shows
+  Google's refusal.
 - A clip or a reference video must be MP4 or MOV, the formats whose length AI
-  Video can read; the declared lengths are 0.1 to 3 seconds for a reference
-  video and 0.1 to 10 seconds for a clip (Google states only the maximum).
+  Video can read; the shortest declared length is 0.1 seconds (Google states
+  only the longest).
 - The prompt is required in every mode: each documented request describes
   the video, the transition, the change, or the continuation in text. Google
-  states no prompt limit besides the context window of 1,048,576 tokens; the
-  catalog bounds the prompt, text inputs included, at 1,048,576 characters.
+  states no prompt limit besides the input limit of 131,072 tokens (the model
+  page); the catalog bounds the prompt, text inputs included, at as many
+  characters.
 - Inputs travel inline as base64, in the request's `input` list. File input
   methods allows inline data up to 100 MB per request, and the Files API page
   asks for the Files API only above that, so a request whose inputs, encoded,
@@ -173,9 +176,12 @@ Each is named as the field it sets.
 | --- | --- | --- | --- | --- | --- | --- |
 | `resolution` | Resolution | choice | 360p, 720p, 1080p, 4K (`4k`) | 720p | `response_format.resolution` | all |
 | `ratio` | Ratio | choice, drawn as ratio shapes | 16:9, 9:16 | 16:9 | `response_format.aspect_ratio` | Frames, References |
+| `duration` | Duration | whole seconds | 3 to 15 | 10 | `response_format.duration`, such as `"10s"` | Frames, References, Extend |
 | `seed` | Seed | whole number 0 to 2147483647, optional, advanced | | unset: nothing sent | `generation_config.seed` | all |
 
 - Edit and Extend send no ratio: the clip has one.
+- In Extend the duration is the length added to the clip; its tooltip says so.
+- Edit sends no duration: the guide documents none for an edit.
 - The seed is a field of the reference's `generation_config` ("seed used in
   decoding for reproducibility"); the guide's list of settings Omni does not
   support (system instructions, temperature, `top_p`, stop sequences,
@@ -186,19 +192,28 @@ Rules that `check` reports:
 - References needs at least one reference image or video.
 - A request whose inputs as base64 would pass 100 MB is refused.
 
+What narrows the duration is answered as a limit of `duration` with its
+reason (D70):
+
+- With an end frame: at most 10 seconds ("First and last frame interpolation
+  supports video durations from 3 to 10 seconds"; a single frame takes 15).
+- With more than one reference video: at most 10 seconds.
+- In Extend: at most 10 seconds, and no more than what the clip leaves of the
+  30 seconds, in whole seconds. A clip of 24 seconds leaves 6.
+
 ## Request
 
 `POST /interactions`, sent once, with:
 
 ```json
 {
-  "model": "gemini-omni-1.1-flash",
+  "model": "gemini-omni-1.2-flash",
   "input": [
     { "type": "image", "mime_type": "image/png", "data": "<base64>" },
     { "type": "text", "text": "<the prompt>" }
   ],
   "generation_config": { "video_config": { "task": "image_to_video" }, "seed": 42 },
-  "response_format": { "type": "video", "resolution": "720p", "aspect_ratio": "16:9" },
+  "response_format": { "type": "video", "resolution": "720p", "aspect_ratio": "16:9", "duration": "10s" },
   "background": true
 }
 ```
@@ -207,17 +222,20 @@ Rules that `check` reports:
   reference images, reference videos, or the clip), then the prompt as the
   last part, as every example of the guide does.
 - **Names in the prompt** ([providers](../providers.md#names-in-the-prompt)).
-  A mention is written as the tag of its role, as the guide recommends:
-  `<FIRST_FRAME>`, `<LAST_FRAME>`, and `<IMAGE_REF_n>` and `<VIDEO_REF_n>`
-  counted from 0 by kind ("Image references start from 0."; "Using tags in
-  prompts to set image and video roles", `gemini-api/docs/omni`, 2026-09-23).
-  The clip of an edit or an extension has no simple tag, so the shared name
-  is written.
+  A mention is written with the shared names: `the first frame`,
+  `the last frame`, `Image 1`, `Video 1`, `the source video`. The guide says
+  of its former tags (`<FIRST_FRAME>`, `<IMAGE_REF_0>`) that they "are
+  deprecated and unsupported in future models", and asks to say in natural
+  language how each image or video is used. Its examples name an input in
+  words ("the character shown in the reference image"), with no form of its
+  own for the second or third, so the module has no names of its own.
 - An image is sent as `{"type": "image", "mime_type", "data"}` with the type
   its header shows (`image/png`, `image/jpeg`, `image/webp`, `image/gif`); a
   video as `{"type": "video", "mime_type", "data"}` with `video/mp4` or
   `video/mov` (the reference's names).
-- `seed` is sent only when set; `ratio`, as `response_format.aspect_ratio`, only in Frames and References.
+- `seed` is sent only when set; `ratio`, as `response_format.aspect_ratio`,
+  only in Frames and References; `duration`, as `response_format.duration`,
+  in every mode but Edit.
 - Not sent: `store` (true by default, which background execution needs),
   `stream`, `delivery` (inline is the default), `previous_interaction_id`,
   `system_instruction`, `tools`, `safety_settings`, `service_tier`,
@@ -242,8 +260,8 @@ is read up to 384 MiB:
 | `requires_action` | failed: the interaction waits for an action BaseHalf cannot take |
 | `budget_exceeded` | failed |
 
-Any other status is an answer BaseHalf cannot read. Google reports no
-progress.
+Any other status is an answer BaseHalf cannot read, `requires_continuation`
+among them. Google reports no progress.
 
 ## Result
 
@@ -307,8 +325,10 @@ requests, and waiting would not help.
   and not stated by the background execution page (above).
 - Whether a poll answers the inputs' base64 again inside its `user_input`
   step.
-- The highest number of reference images: Google states none.
-- Whether the reference's `response_format.duration` applies to Omni.
+- Whether an edit takes a duration, and how long an edited video is when none
+  is sent: the guide says neither.
+- How long an uploaded clip to extend may be, besides the 30 seconds of the
+  result.
 
 ## Image models
 
