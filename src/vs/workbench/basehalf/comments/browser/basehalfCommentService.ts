@@ -44,8 +44,11 @@ export interface IBaseHalfCommentsOfFile {
 	readonly unreadable: boolean;
 }
 
-/** A change of one comment, by its id: the comment as it is to be, or the id of one to take away. */
-export type BaseHalfCommentEdit = { readonly comment: IBaseHalfComment; readonly remove?: undefined } | { readonly comment?: undefined; readonly remove: string };
+/**
+ * A change of one comment, by its id: the comment as it is to be, or the id of one to take away. With `base`, the
+ * comment as it was when the user changed it, what changed in the file since stays (comments, "Writing").
+ */
+export type BaseHalfCommentEdit = { readonly comment: IBaseHalfComment; readonly base?: IBaseHalfComment; readonly remove?: undefined } | { readonly comment?: undefined; readonly remove: string };
 
 export interface IBaseHalfCommentService {
 	readonly _serviceBrand: undefined;
@@ -130,9 +133,9 @@ export class BaseHalfCommentService extends Disposable implements IBaseHalfComme
 		return this.workspaceMutationCoordinator.runExclusive(target.workspaceFolder, () => {
 			const resource = this.commentsResource(target);
 			return this.mutex.runExclusive(resource.toString(), async () => {
-				const after = edit.comment;
-				const id = after ? after.id : edit.remove!;
-				const { before, index } = await this.write(target, file => applyBaseHalfCommentChange(file, after ? { kind: 'put', comment: after } : { kind: 'remove', id }), id);
+				const id = edit.comment ? edit.comment.id : edit.remove;
+				const change: BaseHalfCommentChange = edit.comment ? { kind: 'put', comment: edit.comment, ...(edit.base ? { base: edit.base } : {}) } : { kind: 'remove', id };
+				const { before, after, index } = await this.write(target, file => applyBaseHalfCommentChange(file, change), id);
 				if (step === 'highlight' || step === 'color') {
 					const color = after?.color;
 					if (color) {
@@ -185,7 +188,7 @@ export class BaseHalfCommentService extends Disposable implements IBaseHalfComme
 	 * the file changed meanwhile it is read again and changed there. Over a
 	 * file that is not YAML, its bytes are kept first (comments, "Writing").
 	 */
-	private async write(target: IBaseHalfCommentsTarget, change: (file: IBaseHalfCommentsFile) => IBaseHalfCommentsFile, id: string): Promise<{ readonly before: IBaseHalfComment | undefined; readonly index: number }> {
+	private async write(target: IBaseHalfCommentsTarget, change: (file: IBaseHalfCommentsFile) => IBaseHalfCommentsFile, id: string): Promise<{ readonly before: IBaseHalfComment | undefined; readonly after: IBaseHalfComment | undefined; readonly index: number }> {
 		const resource = this.commentsResource(target);
 		for (let attempt = 0; ; attempt++) {
 			const current = await this.readState(target);
@@ -209,7 +212,7 @@ export class BaseHalfCommentService extends Disposable implements IBaseHalfComme
 				await baseHalfAssertMirrorPathComponentsNotSymbolicLink(this.fileService, target.workspaceFolder, resource);
 				this.written.set(resource.toString(), text);
 				await baseHalfCommitMirrorFile(this.fileService, resource, contents, current.contents);
-				return { before, index };
+				return { before, after: baseHalfStoredComment(next, id), index };
 			} catch (error) {
 				if (!isConflict(error) || attempt === WRITE_MAX_ATTEMPTS - 1) {
 					this.logService.error(`[BaseHalf] could not write the comments of ${target.resource.toString()}`, error);

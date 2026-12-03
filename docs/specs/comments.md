@@ -2,7 +2,8 @@
 
 Status: Active (2026-11-16; highlights and comments apart, a wavy line, and
 the Comments panel at the right, 2026-11-17; marks in the blank beside the
-page or the column, 2026-11-17)
+page or the column, 2026-11-17; every word typed in a note is kept without
+Enter, and comments follow a renamed or moved file, 2026-12-03)
 Decision: [D135](../decisions.md#d135--comments-mark-passages-of-pdfs-books-and-notes-and-the-reader-of-a-pdf-is-basehalfs-own-new-2026-11-16)
 Related: [PDFs and books](documents-and-books.md) (the readers, their
 selection menu, and their panels), [formats of a note](note-formats.md) (the Rich view),
@@ -49,6 +50,17 @@ with words:
 - The Comments list was a tab of the panel at the left, beside the pictures
   of the pages and the contents, which take the reader somewhere; comments
   are about what the reader shows.
+
+Measured on 2026-12-03 in BaseHalf 0.7.2:
+
+- A reply typed in the Reply line was kept only by Enter. A click on the page,
+  on another mark, or on Close lost it without a word, and so did typing on in
+  the comment's own words, which drew the line anew.
+- A comment's words that were typed less than a second before, with the caret
+  since in the Reply line, were replaced by the file's when an agent changed
+  the comment.
+- After the file was renamed or moved, in BaseHalf or outside it, its
+  `comments.yaml` stayed under the old path: the file had no comments.
 
 ## Goals
 
@@ -175,6 +187,9 @@ that BaseHalf does not know stay as they are. Over a file that is not YAML,
 BaseHalf first keeps a recovery copy,
 `.bh/cache/recovered/mirror/<path>/comments.<12 hex digits>.yaml`, as for
 the other annotation files, and then writes the new list.
+Of the comment the user changed, what changed in the file since the page
+read it stays, unless the user changed the same: a reply that an agent wrote
+while the user typed theirs stays under the comment, beside the user's.
 
 **Changes from outside.** A change of the file by an agent, another
 window, or git shows in an open reader or note within a second, without
@@ -247,16 +262,28 @@ moving the page and without closing a comment note the user is writing in.
     the author's name when an agent wrote them. Under the words, the
     replies, each under its author's name when an agent wrote it. While the
     note is open and the comment has words, a "Reply" line under them takes
-    a reply. Words longer than the note scroll inside it, which is at most
-    320 px high.
+    a reply. Enter there puts the reply under the others and empties the
+    line, and Shift+Enter makes a new line in it. Words longer than the note
+    scroll inside it, which is at most 320 px high.
 13. It stands to the right of the mark when there is room there in the
     reader or the note, and to its left otherwise. It covers the text under
     it and moves nothing.
-14. Words are saved 1 s after the typing stops and when the note closes;
-    while the note holds no words, nothing is saved. A note that closes
-    without words deletes its comment, as one step of undo that brings the
-    comment back with its words; a comment with replies keeps them, under no
-    words. Removing all of a reply's words removes the reply.
+14. All words typed in an open note are saved alike, with no key to press:
+    the comment's own, a reply of the user's that is changed, and the reply
+    being written in the Reply line. They are saved 1 s after the typing
+    stops, when the keyboard leaves them, and when the note closes, and
+    Card Detail is left only once they are saved. The first save of the
+    Reply line adds the reply, and the next ones change that reply: while it
+    is being written it shows in the line, and nowhere else. A word that an
+    input method is still composing is not saved until it is composed or the
+    note closes.
+    While the note holds no words of the comment's own, nothing of them is
+    saved. A note that closes without words deletes its comment, as one step
+    of undo that brings the comment back with its words; a comment with
+    replies keeps them, under no words. A reply whose words are all removed
+    goes once the keyboard leaves it or the note closes.
+    When the comment changes outside, an open note shows the change and
+    keeps every word the user has typed in it.
 15. The colors of highlights, the yellow of comments, and the wavy line are
     colors of the theme ([light and dark](light-and-dark.md), rule 13): a light
     and a dark set, taken from the kind of the workbench's theme, so that a
@@ -326,8 +353,8 @@ moving the page and without closing a comment note the user is writing in.
 
 26. Each change the user makes is one step of the canvas undo
     ([exact undo](exact-undo.md#comments)): Highlight, Comment once its first
-    words are saved, a save of words, a color, a reply, Delete, and a note
-    closed without words. Cmd+Z in
+    words are saved, a save of words, a color, a reply once its first words
+    are saved, Delete, and a note closed without words. Cmd+Z in
     Card Detail with the keyboard out of an editor of text undoes it; while
     the keyboard is in a comment note, Cmd+Z undoes the typing there.
 27. A step puts back the comment as it was before, by its `id`, and keeps the
@@ -386,8 +413,10 @@ moving the page and without closing a comment note the user is writing in.
     those words gives the passage its old words with the comment still on
     it, and the file's `quote` follows. The note's Markdown holds no trace of
     the comment.
-11. Renaming and moving a commented PDF keeps its comments; deleting it and
-    undoing the delete brings them back.
+11. Renaming and moving a commented PDF keeps its comments, also as part of
+    a folder that is renamed or moved, and also when an agent or a command
+    outside BaseHalf does it; deleting it and undoing the delete brings them
+    back.
 12. While a comment note is open, `.bh/cache/selection.yaml` holds
     `selected: "comment"` with its `id`, `quote`, and `text`.
 13. A `comments.yaml` with git's conflict markers shows no comments and
@@ -411,23 +440,38 @@ moving the page and without closing a comment note the user is writing in.
     line that ends at the page's right edge, shows the comment's mark in the
     margin outside the page, whole, and no mark of a passage covers the
     page.
+19. A reply typed in an open note, without Enter, is in `comments.yaml` a
+    second after the typing stops, and at once after a click on the page, on
+    another mark, or on Close, and after Escape. It is there once. Words
+    typed on in the line change that reply, and Enter empties the line.
+20. While the user types a reply, a reply that an agent writes to the same
+    comment shows in the note, the user's words stay in the line, and the
+    file then holds both replies.
+21. Typing in the comment's own words while the Reply line holds a reply
+    leaves that reply in the line, and both are saved.
 
 ## Verification
 
 - Unit tests: reading and writing `comments.yaml` (fields, defaults, wrong
   shapes, unknown fields kept, ids added, conflict markers, recovery copy);
   finding a quote (white space, letters made into one glyph, repeated quotes
-  with `before` and `after`, nearby pages); the steps of undo and their
-  refusal when the comment changed meanwhile; the selection record of a
-  comment; the skill's text and version.
+  with `before` and `after`, nearby pages); a comment changed by the user and
+  in its file at once; the page asked to keep its words before Card Detail is
+  left; the steps of undo and their refusal when the comment changed
+  meanwhile; the comments that follow a renamed, moved, or deleted file; the
+  selection record of a comment; the skill's text and version.
 - `npm run basehalf:smoke`: the cardDetail suite makes a highlight in a PDF,
   reads the file, undoes and redoes, and checks that an agent's comment
   written into the file appears with its wavy line, its mark outside the
-  page, and its entry in the Comments panel.
+  page, and its entry in the Comments panel, and that a reply typed without
+  Enter is kept by a click on the page.
 - The Rich bundle test, part u: the wavy lines and marks of a note's
   comments, a highlight that a note does not show, passages that follow
   typing and undo, comments sent again while a passage is edited, and a
-  Markdown that holds none of them.
+  Markdown that holds none of them. Part v: the words typed in a sticky note,
+  kept after a pause, when the keyboard leaves them, at the close, and when
+  Card Detail is left; a reply by an agent meanwhile; Enter; replies changed
+  and removed; a word that is still being composed.
 - In the real window: a paper PDF and an EPUB, in the light and the dark
   theme, a comment by the user and a reply by Claude Code through the skill,
   per-frame sampling while a PDF with 500 comments opens and scrolls.

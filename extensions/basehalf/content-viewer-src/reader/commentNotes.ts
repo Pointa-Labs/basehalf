@@ -7,8 +7,8 @@
 // comments draws alike (comments, "How comments show").
 
 import './comments.css';
-import type { BaseHalfCommentStep } from '../../../../src/vs/workbench/basehalf/comments/common/basehalfCommentProtocol.js';
-import { BASEHALF_COMMENT_COLORS, baseHalfCommentCut, BaseHalfCommentColor, baseHalfCommentTime, IBaseHalfComment, IBaseHalfCommentReply, isBaseHalfHighlight } from '../../../../src/vs/workbench/basehalf/comments/common/basehalfComments.js';
+import { baseHalfCommentsSaveMessage, type BaseHalfCommentStep } from '../../../../src/vs/workbench/basehalf/comments/common/basehalfCommentProtocol.js';
+import { BASEHALF_COMMENT_COLORS, baseHalfCommentCut, BaseHalfCommentColor, baseHalfCommentReplyIndex, baseHalfCommentTime, IBaseHalfComment, IBaseHalfCommentReply, isBaseHalfHighlight, withBaseHalfCommentReply } from '../../../../src/vs/workbench/basehalf/comments/common/basehalfComments.js';
 import type { IBaseHalfReaderLabels } from '../../../../src/vs/workbench/basehalf/documents/common/basehalfReaderProtocol.js';
 import { besideAnchor, element, iconButton } from './readerDom.js';
 
@@ -20,9 +20,11 @@ const NOTE_WIDTH = 240;
 
 export interface ICommentNotesOptions {
 	readonly root: HTMLElement;
-	readonly labels: IBaseHalfReaderLabels;
+	readonly labels: Pick<IBaseHalfReaderLabels, 'comment' | 'commentPlaceholder' | 'delete' | 'growBranch' | 'reply' | BaseHalfCommentColor>;
 	/** Keeps a change of a comment, or takes one away by its id. */
 	readonly change: (step: BaseHalfCommentStep, comment: IBaseHalfComment | undefined, remove?: string) => void;
+	/** The words of the open note are kept, as the window asked before it leaves Card Detail. */
+	readonly saved: (request: string) => void;
 	/** The comment whose note is open, or the highlight whose tools are, or none: what the record of the selection names. */
 	readonly focus: (id: string | undefined) => void;
 	/** Grow branch of a comment; without it, a note offers none. */
@@ -39,17 +41,122 @@ export interface ICommentNotesOptions {
 	readonly commentOn?: (highlight: IBaseHalfComment, anchor: DOMRect) => void;
 }
 
+/** A reply as an open note draws it. */
+interface IDrawnReply {
+	reply: IBaseHalfCommentReply;
+	readonly element: HTMLElement;
+	readonly text: HTMLElement;
+	/** The words of a reply of the user's, which can be changed. */
+	readonly words?: NoteWords;
+}
+
 interface IOpenNote {
 	readonly element: HTMLElement;
+	/** The comment as the page knows it, with what the note has kept. */
 	comment: IBaseHalfComment;
 	readonly pinned: boolean;
 	/** Made by Comment and not saved yet: closing it without words leaves nothing. */
 	unsaved: boolean;
+	/** The comment's words; none in the tools of a highlight. */
 	readonly text?: HTMLElement;
-	saveTimer?: number;
+	/** The comment's words while the note is open, which can be changed. */
+	words?: NoteWords;
+	replies: IDrawnReply[];
+	/** The Reply line of an open note, and the reply being written in it once it has been kept. */
+	line?: NoteWords;
+	lineReply?: IBaseHalfCommentReply;
 }
 
-export function colorLabel(labels: IBaseHalfReaderLabels, color: BaseHalfCommentColor): string {
+/**
+ * A place of an open note that takes words: the comment's own, a reply of the user's, or the Reply line. Its words
+ * are kept 1 s after the typing stops, when the keyboard leaves them, and when the note closes (comments, rule 14).
+ */
+class NoteWords {
+	private timer: number | undefined;
+	private composing = false;
+	private ended = false;
+	/** The words as the file last had them, against which the words that stand here count as changed. */
+	private known: string;
+
+	constructor(
+		readonly element: HTMLElement,
+		label: string,
+		/**
+		 * Keeps the words, which changed, and says whether it did. `leaving`: the keyboard leaves them, or the note
+		 * closes, so that they are done.
+		 */
+		private readonly keep: (words: string, leaving: boolean) => boolean
+	) {
+		element.contentEditable = 'plaintext-only';
+		element.spellcheck = true;
+		element.setAttribute('role', 'textbox');
+		element.setAttribute('aria-multiline', 'true');
+		element.setAttribute('aria-label', label);
+		this.known = this.value;
+		element.addEventListener('input', () => this.later());
+		element.addEventListener('compositionstart', () => {
+			this.composing = true;
+			window.clearTimeout(this.timer);
+		});
+		element.addEventListener('compositionend', () => {
+			this.composing = false;
+			this.later();
+		});
+		element.addEventListener('blur', () => this.save(true));
+	}
+
+	/** The words that stand here, without the line break that an emptied or a last line leaves. */
+	get value(): string {
+		return baseHalfCommentCut(this.element.innerText.replace(/\n+$/, ''));
+	}
+
+	get isEmpty(): boolean {
+		return !this.value.trim();
+	}
+
+	/** Shows words that came from the file, unless the user is in these words or has changed them since they were kept; says whether it does. */
+	show(words: string): boolean {
+		if (this.element === document.activeElement || this.value !== this.known) {
+			return false;
+		}
+		this.set(words);
+		return true;
+	}
+
+	/** Shows words in place of those that stand here. */
+	set(words: string): void {
+		window.clearTimeout(this.timer);
+		if (this.element.textContent !== words) {
+			this.element.textContent = words;
+		}
+		this.known = this.value;
+	}
+
+	/** Keeps the words now, when they changed. */
+	save(leaving: boolean): void {
+		window.clearTimeout(this.timer);
+		const words = this.value;
+		if (!this.ended && words !== this.known && this.keep(words, leaving)) {
+			this.known = words;
+		}
+	}
+
+	/** The note is gone: the words that stand here are kept no more. */
+	end(): void {
+		this.ended = true;
+		window.clearTimeout(this.timer);
+	}
+
+	/** Keeps the words once the typing has stopped; what an input method is still composing is no word yet. */
+	private later(): void {
+		window.clearTimeout(this.timer);
+		if (!this.composing) {
+			this.timer = window.setTimeout(() => this.save(false), SAVE_DELAY_MS);
+		}
+	}
+}
+
+export function colorLabel(labels: Pick<IBaseHalfReaderLabels, BaseHalfCommentColor>, color: BaseHalfCommentColor): string {
 	return labels[color];
 }
 
@@ -120,6 +227,15 @@ export class CommentNotes {
 				this.close();
 			}
 		}, true);
+		window.addEventListener('message', event => {
+			const message = baseHalfCommentsSaveMessage(event.data);
+			if (message) {
+				if (this.note) {
+					this.save(this.note);
+				}
+				this.options.saved(message.request);
+			}
+		});
 	}
 
 	/** A press in a document of the page that holds no note, such as a section of a book: an open note closes. */
@@ -180,7 +296,7 @@ export class CommentNotes {
 		this.close();
 		const tools = element('div', 'comment-tools floating', this.options.root);
 		tools.setAttribute('role', 'toolbar');
-		this.colorDots(tools, highlight, color => this.change('color', { ...this.note!.comment, color }));
+		this.colorDots(tools, highlight, color => this.change(this.note!, 'color', { ...this.note!.comment, color }));
 		const commentOn = this.options.commentOn;
 		if (commentOn) {
 			const commentButton = iconButton('comment', this.options.labels.comment, { parent: tools });
@@ -203,7 +319,7 @@ export class CommentNotes {
 			element('span', 'comment-tools-status', tools).textContent = options.status;
 		}
 		this.place(tools, anchor);
-		this.note = { element: tools, comment: highlight, pinned: true, unsaved: false };
+		this.note = { element: tools, comment: highlight, pinned: true, unsaved: false, replies: [] };
 		this.options.focus(highlight.id);
 		this.takeKeyboard();
 	}
@@ -221,9 +337,9 @@ export class CommentNotes {
 	}
 
 	/**
-	 * Closes the open note or tools. A note's words are saved first; a note
-	 * that closes without words deletes its comment, when it has no replies
-	 * (comments, rule 14).
+	 * Closes the open note or tools. All words typed in a note are saved first;
+	 * a note that closes without words deletes its comment, when it has no
+	 * replies (comments, rule 14).
 	 */
 	close(): void {
 		const note = this.note;
@@ -231,22 +347,32 @@ export class CommentNotes {
 			return;
 		}
 		this.note = undefined;
-		window.clearTimeout(note.saveTimer);
-		if (note.pinned && note.text) {
+		this.save(note);
+		if (note.words) {
 			if (note.unsaved) {
-				this.saveText(note);
-				if (note.unsaved) {
-					this.options.discard(note.comment);
-				}
-			} else if (!this.words(note).trim()) {
+				this.options.discard(note.comment);
+			} else if (note.words.isEmpty) {
 				if (note.comment.replies.length === 0) {
 					this.options.change('delete', undefined, note.comment.id);
 				} else if (note.comment.text) {
 					this.options.change('edit', { ...note.comment, text: '' });
 				}
-			} else {
-				this.saveText(note);
 			}
+		}
+		this.remove(note);
+	}
+
+	/** Keeps all words typed in a note that are not kept yet. */
+	private save(note: IOpenNote): void {
+		for (const words of [note.words, ...note.replies.map(drawn => drawn.words), note.line]) {
+			words?.save(true);
+		}
+	}
+
+	/** Takes a note or tools away, with nothing more of it to keep. */
+	private remove(note: IOpenNote): void {
+		for (const words of [note.words, ...note.replies.map(drawn => drawn.words), note.line]) {
+			words?.end();
 		}
 		note.element.remove();
 		if (note.pinned) {
@@ -255,7 +381,7 @@ export class CommentNotes {
 		this.options.closed?.();
 	}
 
-	/** The comments of the file changed: an open note shows what it holds now, and keeps what the user is typing. */
+	/** The comments of the file changed: an open note shows what it holds now, and keeps every word the user typed in it. */
 	update(comments: readonly IBaseHalfComment[]): void {
 		const note = this.note;
 		if (!note || note.unsaved) {
@@ -265,21 +391,21 @@ export class CommentNotes {
 		if (!current) {
 			// Deleted elsewhere, or by undo.
 			this.note = undefined;
-			window.clearTimeout(note.saveTimer);
-			note.element.remove();
-			if (note.pinned) {
-				this.options.focus(undefined);
-			}
-			this.options.closed?.();
+			this.remove(note);
 			return;
 		}
-		if (JSON.stringify(current) === JSON.stringify(note.comment)) {
-			return;
-		}
-		const typing = !!note.text && note.text.contains(document.activeElement);
-		note.comment = typing ? { ...current, text: note.comment.text } : current;
-		if (note.text && !typing) {
+		note.comment = current;
+		if (note.words) {
+			note.words.show(current.text);
+		} else if (note.text && note.text.textContent !== current.text) {
 			note.text.textContent = current.text;
+		}
+		if (note.line && note.lineReply) {
+			// The reply in the Reply line changed or went elsewhere, as by undo.
+			const reply = current.replies[baseHalfCommentReplyIndex(current.replies, note.lineReply)];
+			if (note.line.show(reply?.text ?? '')) {
+				note.lineReply = reply;
+			}
 		}
 		this.showColor(note);
 		this.renderReplies(note);
@@ -323,15 +449,12 @@ export class CommentNotes {
 			remove.addEventListener('click', () => {
 				const current = this.note!;
 				this.note = undefined;
-				window.clearTimeout(current.saveTimer);
-				note.remove();
 				if (!current.unsaved) {
 					this.options.change('delete', undefined, current.comment.id);
 				} else {
 					this.options.discard(current.comment);
 				}
-				this.options.focus(undefined);
-				this.options.closed?.();
+				this.remove(current);
 			});
 		}
 		if (status) {
@@ -343,21 +466,16 @@ export class CommentNotes {
 		const text = element('div', 'comment-text', note);
 		text.textContent = comment.text;
 		text.dataset.placeholder = labels.commentPlaceholder;
-		const open: IOpenNote = { element: note, comment, pinned, unsaved, text };
+		const open: IOpenNote = { element: note, comment, pinned, unsaved, text, replies: [] };
 		this.note = open;
 		element('div', 'comment-replies', note);
+		if (pinned) {
+			open.words = new NoteWords(text, labels.commentPlaceholder, words => this.keepText(open, words));
+			open.line = this.replyLine(open);
+			text.addEventListener('input', () => this.showReplyLine(open));
+		}
 		this.renderReplies(open);
 		if (pinned) {
-			text.contentEditable = 'plaintext-only';
-			text.spellcheck = true;
-			text.setAttribute('role', 'textbox');
-			text.setAttribute('aria-multiline', 'true');
-			text.setAttribute('aria-label', labels.commentPlaceholder);
-			text.addEventListener('input', () => {
-				window.clearTimeout(open.saveTimer);
-				open.saveTimer = window.setTimeout(() => this.saveText(open), SAVE_DELAY_MS);
-				this.renderReplies(open);
-			});
 			note.addEventListener('keydown', event => {
 				if (event.key === 'Escape') {
 					event.preventDefault();
@@ -376,107 +494,159 @@ export class CommentNotes {
 		}
 	}
 
-	/** The replies, and the Reply line while the note is open and the comment has words. */
+	/**
+	 * Draws the replies, but for the one being written in the Reply line. A reply that is drawn keeps its element, so
+	 * that the caret in it and the words typed there stay.
+	 */
 	private renderReplies(note: IOpenNote): void {
 		const container = note.element.querySelector<HTMLElement>('.comment-replies');
 		if (!container) {
 			return;
 		}
-		const focused = container.contains(document.activeElement) ? document.activeElement : undefined;
-		if (focused) {
-			return;
+		let replies = note.comment.replies;
+		if (note.lineReply) {
+			replies = withBaseHalfCommentReply(replies, note.lineReply, undefined);
 		}
-		container.replaceChildren();
-		note.comment.replies.forEach((reply, index) => {
-			const item = element('div', 'comment-reply', container);
-			if (reply.by) {
-				element('div', 'comment-author', item).textContent = reply.by;
+		const left = [...note.replies];
+		note.replies = replies.map(reply => {
+			const index = baseHalfCommentReplyIndex(left.map(drawn => drawn.reply), reply);
+			if (index === -1) {
+				return this.drawReply(note, container, reply);
 			}
-			const text = element('div', 'comment-reply-text', item);
-			text.textContent = reply.text;
-			if (note.pinned && !reply.by) {
-				text.contentEditable = 'plaintext-only';
-				text.addEventListener('blur', () => {
-					const words = baseHalfCommentCut((text.textContent ?? '').trim());
-					if (words === reply.text) {
-						return;
-					}
-					const replies = [...note.comment.replies];
-					if (words) {
-						replies[index] = { ...reply, text: words };
-					} else {
-						replies.splice(index, 1);
-					}
-					this.change('edit', { ...note.comment, replies });
-				});
+			const drawn = left.splice(index, 1)[0];
+			drawn.reply = reply;
+			if (drawn.words) {
+				drawn.words.show(reply.text);
+			} else if (drawn.text.textContent !== reply.text) {
+				drawn.text.textContent = reply.text;
+			}
+			return drawn;
+		});
+		for (const drawn of left) {
+			drawn.words?.end();
+			drawn.element.remove();
+		}
+		note.replies.forEach((drawn, index) => {
+			if (container.children[index] !== drawn.element) {
+				container.insertBefore(drawn.element, container.children[index] ?? null);
 			}
 		});
-		const hasWords = !!(note.text?.textContent ?? note.comment.text).trim();
-		if (note.pinned && !note.unsaved && hasWords) {
-			const field = element('div', 'comment-reply-field', container);
-			field.contentEditable = 'plaintext-only';
-			field.dataset.placeholder = this.options.labels.reply;
-			field.setAttribute('role', 'textbox');
-			field.setAttribute('aria-label', this.options.labels.reply);
-			field.addEventListener('keydown', event => {
-				if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-					event.preventDefault();
-					const words = baseHalfCommentCut((field.textContent ?? '').trim());
-					if (!words) {
-						return;
-					}
-					const reply: IBaseHalfCommentReply = { text: words, at: baseHalfCommentTime() };
-					field.textContent = '';
-					field.blur();
-					this.change('reply', { ...note.comment, replies: [...note.comment.replies, reply] });
-					this.renderReplies(note);
-				}
-			});
+		this.showReplyLine(note);
+		if (note.line && note.line.element === document.activeElement) {
+			// A reply drawn above the line that the user is writing in does not push the line out of sight.
+			note.element.scrollTop += Math.max(0, note.line.element.getBoundingClientRect().bottom - note.element.getBoundingClientRect().bottom);
 		}
 	}
 
-	/** The words of an open note, as they are to be kept. */
-	private words(note: IOpenNote): string {
-		return baseHalfCommentCut((note.text?.innerText ?? '').replace(/\n+$/, ''));
+	private drawReply(note: IOpenNote, container: HTMLElement, reply: IBaseHalfCommentReply): IDrawnReply {
+		const item = element('div', 'comment-reply', container);
+		if (reply.by) {
+			element('div', 'comment-author', item).textContent = reply.by;
+		}
+		const text = element('div', 'comment-reply-text', item);
+		text.textContent = reply.text;
+		const drawn: IDrawnReply = {
+			reply,
+			element: item,
+			text,
+			words: note.pinned && !reply.by ? new NoteWords(text, this.options.labels.reply, (words, leaving) => this.keepReply(note, drawn, words, leaving)) : undefined
+		};
+		return drawn;
+	}
+
+	/** The Reply line of an open note. Enter puts the reply under the others and empties the line. */
+	private replyLine(note: IOpenNote): NoteWords {
+		const field = element('div', 'comment-reply-field');
+		field.dataset.placeholder = this.options.labels.reply;
+		const line = new NoteWords(field, this.options.labels.reply, (words, leaving) => this.keepLine(note, words, leaving));
+		field.addEventListener('keydown', event => {
+			if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+				event.preventDefault();
+				if (!line.isEmpty) {
+					line.save(true);
+					note.lineReply = undefined;
+					line.set('');
+					field.blur();
+					this.renderReplies(note);
+				}
+			}
+		});
+		return line;
+	}
+
+	/** The Reply line shows while the note is open and the comment has words, and as long as it holds words itself. */
+	private showReplyLine(note: IOpenNote): void {
+		const line = note.line;
+		const container = note.element.querySelector<HTMLElement>('.comment-replies');
+		if (!line || !container) {
+			return;
+		}
+		if ((!note.unsaved && !note.words?.isEmpty) || !line.isEmpty) {
+			if (line.element.parentElement !== container) {
+				container.append(line.element);
+			}
+		} else {
+			line.element.remove();
+		}
 	}
 
 	/**
-	 * Saves a note's words when they changed; the first words of a comment just
-	 * made make it. While the note holds no words, nothing is saved: closing it
-	 * so deletes the comment (comments, rule 14).
+	 * Keeps a comment's words; the first words of a comment just made make it.
+	 * While the note holds no words, nothing is kept: closing it so deletes the
+	 * comment (comments, rule 14).
 	 */
-	private saveText(note: IOpenNote): void {
-		window.clearTimeout(note.saveTimer);
-		if (!note.text || !note.pinned) {
-			return;
-		}
-		const words = this.words(note);
+	private keepText(note: IOpenNote, words: string): boolean {
 		if (!words.trim()) {
-			return;
+			return false;
 		}
 		if (note.unsaved) {
 			note.unsaved = false;
-			note.comment = { ...note.comment, text: words, at: baseHalfCommentTime() };
-			this.options.change('comment', note.comment);
+			this.change(note, 'comment', { ...note.comment, text: words, at: baseHalfCommentTime() });
 			this.renderReplies(note);
-			return;
+		} else if (words !== note.comment.text) {
+			this.change(note, 'edit', { ...note.comment, text: words });
 		}
-		if (words === note.comment.text) {
-			return;
-		}
-		this.change('edit', { ...note.comment, text: words });
+		return true;
 	}
 
-	private change(step: BaseHalfCommentStep, comment: IBaseHalfComment): void {
-		const note = this.note;
-		if (note) {
-			note.comment = comment;
-			this.showColor(note);
-			if (note.unsaved) {
-				// A comment just made is kept with its first words.
-				return;
-			}
+	/** Keeps the words of a reply of the user's; without words it goes, once the keyboard leaves it or the note closes. */
+	private keepReply(note: IOpenNote, drawn: IDrawnReply, words: string, leaving: boolean): boolean {
+		const text = words.trim();
+		if (!text && !leaving) {
+			return false;
 		}
+		const next = text ? { ...drawn.reply, text } : undefined;
+		const replies = withBaseHalfCommentReply(note.comment.replies, drawn.reply, next);
+		if (next) {
+			drawn.reply = next;
+		}
+		this.change(note, 'edit', { ...note.comment, replies });
+		this.renderReplies(note);
+		return true;
+	}
+
+	/** Keeps the reply being written in the Reply line: its first words add it, and more words change it. */
+	private keepLine(note: IOpenNote, words: string, leaving: boolean): boolean {
+		const text = words.trim();
+		const reply = note.lineReply;
+		if (!text && !leaving) {
+			return false;
+		}
+		if (reply) {
+			const next = text ? { ...reply, text } : undefined;
+			note.lineReply = next;
+			this.change(note, 'edit', { ...note.comment, replies: withBaseHalfCommentReply(note.comment.replies, reply, next) });
+		} else if (text) {
+			note.lineReply = { text, at: baseHalfCommentTime() };
+			this.change(note, 'reply', { ...note.comment, replies: [...note.comment.replies, note.lineReply] });
+		}
+		return true;
+	}
+
+	/** Keeps a change of the note's comment. */
+	private change(note: IOpenNote, step: BaseHalfCommentStep, comment: IBaseHalfComment): void {
+		note.comment = comment;
+		this.showColor(note);
 		this.options.change(step, comment);
 	}
 

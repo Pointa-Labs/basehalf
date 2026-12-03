@@ -159,6 +159,7 @@ const notes = new CommentNotes({
 	root,
 	labels,
 	change: (step, comment, remove) => changeComment(step, comment, remove),
+	saved: request => vscode.postMessage({ type: 'basehalf.comments.saved', request }),
 	focus: id => vscode.postMessage({ type: 'basehalf.comments.focus', ...(id ? { id } : {}) }),
 	grow: comment => {
 		if (comment.quote) {
@@ -1164,8 +1165,9 @@ function changeComment(step: BaseHalfCommentStep, comment: IBaseHalfComment | un
 		return;
 	}
 	if (comment) {
+		const base = comments.isDraft(comment.id) ? undefined : comments.get(comment.id);
 		comments.put(comment);
-		vscode.postMessage({ type: 'basehalf.comments.change', step, comment });
+		vscode.postMessage({ type: 'basehalf.comments.change', step, comment, ...(base ? { base } : {}) });
 	}
 }
 

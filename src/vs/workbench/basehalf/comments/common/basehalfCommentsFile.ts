@@ -6,7 +6,7 @@
 import { hasKey } from '../../../../base/common/types.js';
 import { YamlMapNode, YamlNode } from '../../../../base/common/yaml.js';
 import { baseHalfMirrorYamlAbsent, baseHalfMirrorYamlItems, baseHalfMirrorYamlMap, baseHalfMirrorYamlNumber, baseHalfMirrorYamlQuote, baseHalfMirrorYamlString, baseHalfParseMirrorYaml, BaseHalfMirrorYamlUnreadable } from '../../workspace/common/basehalfMirrorYaml.js';
-import { BASEHALF_COMMENT_CONTEXT_LENGTH, BASEHALF_COMMENT_DEFAULT_COLOR, baseHalfCommentCut, baseHalfCommentPlace, IBaseHalfComment, IBaseHalfCommentReply, isBaseHalfCommentColor, isBaseHalfCommentId, isBaseHalfCommentShown } from './basehalfComments.js';
+import { BASEHALF_COMMENT_CONTEXT_LENGTH, BASEHALF_COMMENT_DEFAULT_COLOR, baseHalfCommentCut, baseHalfCommentPlace, baseHalfCommentReplyIndex, IBaseHalfComment, IBaseHalfCommentReply, isBaseHalfCommentColor, isBaseHalfCommentId, isBaseHalfCommentShown } from './basehalfComments.js';
 
 /** The file of a commentable file's comments, in its mirror folder (comments, "The file"). */
 export const BASEHALF_COMMENTS_FILE_NAME = 'comments.yaml';
@@ -213,9 +213,62 @@ function keptValue(node: YamlNode): KeptValue {
 
 /** A change of one comment, by its id (comments, "Writing"). */
 export type BaseHalfCommentChange =
-	/** Adds a comment, or replaces the one with its id; a comment that was taken away comes back at `index`. */
-	| { readonly kind: 'put'; readonly comment: IBaseHalfComment; readonly index?: number }
+	/**
+	 * Adds a comment, or replaces the one with its id; a comment that was taken away comes back at `index`. With
+	 * `base`, the comment as it was when the user changed it, what changed in the file since stays.
+	 */
+	| { readonly kind: 'put'; readonly comment: IBaseHalfComment; readonly base?: IBaseHalfComment; readonly index?: number }
 	| { readonly kind: 'remove'; readonly id: string };
+
+/**
+ * A comment that the user changed from `base` to `mine` while its file came to hold `theirs`: of each field and each
+ * reply, the user's change, or else the file's (comments, "Writing").
+ */
+export function mergeBaseHalfComment(base: IBaseHalfComment, mine: IBaseHalfComment, theirs: IBaseHalfComment): IBaseHalfComment {
+	const field = <K extends keyof IBaseHalfComment>(key: K): IBaseHalfComment[K] => JSON.stringify(mine[key]) === JSON.stringify(base[key]) ? theirs[key] : mine[key];
+	return {
+		id: mine.id,
+		quote: field('quote'),
+		before: field('before'),
+		after: field('after'),
+		page: field('page'),
+		chapter: field('chapter'),
+		place: field('place'),
+		color: field('color'),
+		text: field('text'),
+		by: field('by'),
+		at: field('at'),
+		replies: mergeReplies(base.replies, mine.replies, theirs.replies)
+	};
+}
+
+function mergeReplies(base: readonly IBaseHalfCommentReply[], mine: readonly IBaseHalfCommentReply[], theirs: readonly IBaseHalfCommentReply[]): readonly IBaseHalfCommentReply[] {
+	const left = [...mine];
+	const take = (reply: IBaseHalfCommentReply): IBaseHalfCommentReply | undefined => {
+		const index = baseHalfCommentReplyIndex(left, reply);
+		return index === -1 ? undefined : left.splice(index, 1)[0];
+	};
+	const known = [...base];
+	const merged: IBaseHalfCommentReply[] = [];
+	for (const reply of theirs) {
+		const index = baseHalfCommentReplyIndex(known, reply);
+		const before = index === -1 ? undefined : known.splice(index, 1)[0];
+		const changed = take(before ?? reply);
+		if (changed && (!before || changed.text !== before.text)) {
+			merged.push(changed);
+		} else if (changed || !before) {
+			merged.push(reply);
+		}
+	}
+	// What is left of the base is in the file no more: it comes back only with words that the user wrote since.
+	for (const before of known) {
+		const changed = take(before);
+		if (changed && changed.text !== before.text) {
+			merged.push(changed);
+		}
+	}
+	return [...merged, ...left];
+}
 
 /** The file with one comment changed, and the rest as it was. */
 export function applyBaseHalfCommentChange(file: IBaseHalfCommentsFile, change: BaseHalfCommentChange): IBaseHalfCommentsFile {
@@ -228,12 +281,13 @@ export function applyBaseHalfCommentChange(file: IBaseHalfCommentsFile, change: 
 		return { entries, extra: file.extra };
 	}
 	const previous = at === -1 ? undefined : entries[at] as IBaseHalfStoredComment;
-	const replies: BaseHalfStoredReply[] = change.comment.replies.map((reply, index) => {
+	const comment = previous && change.base ? mergeBaseHalfComment(change.base, change.comment, previous.comment) : change.comment;
+	const replies: BaseHalfStoredReply[] = comment.replies.map((reply, index) => {
 		const before = previous?.replies.filter((entry): entry is { reply: IBaseHalfCommentReply; extra: KeptFields } => hasKey(entry, { reply: true }))[index];
 		return { reply, extra: before && before.reply.text === reply.text ? before.extra : [] };
 	});
 	const stored: IBaseHalfStoredComment = {
-		comment: change.comment,
+		comment,
 		idStored: true,
 		extra: previous?.extra ?? [],
 		// Items of `replies` that are no replies stay at the end.

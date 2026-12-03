@@ -855,8 +855,9 @@ function MarkdownRichEditor(): JSX.Element {
 			vscode.postMessage({ type: 'basehalf.comments.change', step, remove });
 		} else if (comment) {
 			state.drafts.delete(comment.id);
+			const base = state.comments.find(existing => existing.id === comment.id);
 			state.comments = [...state.comments.filter(existing => existing.id !== comment.id), comment];
-			vscode.postMessage({ type: 'basehalf.comments.change', step, comment });
+			vscode.postMessage({ type: 'basehalf.comments.change', step, comment, ...(base ? { base } : {}) });
 		}
 		showNoteComments();
 	}, [vscode, showNoteComments]);
@@ -866,6 +867,7 @@ function MarkdownRichEditor(): JSX.Element {
 				root: document.body,
 				labels: commentLabels,
 				change: (step, comment, remove) => changeNoteComment(step, comment, remove),
+				saved: request => vscode.postMessage({ type: 'basehalf.comments.saved', request }),
 				focus: id => vscode.postMessage({ type: 'basehalf.comments.focus', ...(id ? { id } : {}) }),
 				discard: comment => {
 					noteComments.current.drafts.delete(comment.id);

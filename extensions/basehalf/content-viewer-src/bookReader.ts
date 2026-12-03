@@ -120,6 +120,7 @@ const notes = new CommentNotes({
 	root,
 	labels,
 	change: (step, comment, remove) => changeComment(step, comment, remove),
+	saved: request => vscode.postMessage({ type: 'basehalf.comments.saved', request }),
 	focus: id => vscode.postMessage({ type: 'basehalf.comments.focus', ...(id ? { id } : {}) }),
 	grow: comment => vscode.postMessage({ type: 'basehalf.comments.grow', id: comment.id }),
 	discard: comment => removeComment(comment.id),
@@ -1012,8 +1013,9 @@ function changeComment(step: BaseHalfCommentStep, comment: IBaseHalfComment | un
 	if (!comment) {
 		return;
 	}
-	drafts.delete(comment.id);
 	const index = comments.findIndex(existing => existing.id === comment.id);
+	const base = drafts.has(comment.id) ? undefined : comments[index];
+	drafts.delete(comment.id);
 	if (index === -1) {
 		comments.push(comment);
 	} else {
@@ -1023,7 +1025,7 @@ function changeComment(step: BaseHalfCommentStep, comment: IBaseHalfComment | un
 	if (anchored) {
 		void view?.addAnnotation({ value: anchored.cfi });
 	}
-	vscode.postMessage({ type: 'basehalf.comments.change', step, comment });
+	vscode.postMessage({ type: 'basehalf.comments.change', step, comment, ...(base ? { base } : {}) });
 	commentsPanel.refresh();
 }
 

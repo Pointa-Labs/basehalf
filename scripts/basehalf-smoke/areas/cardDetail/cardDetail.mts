@@ -119,7 +119,8 @@ export async function assertPdfCardDetail(page, expectedName = 'textbook.pdf') {
  * Shift+Cmd+Z in the reader take it away and bring it back; and a comment
  * that an agent writes into the file shows in the open reader with its wavy
  * line, its mark, and its entry in the Comments panel (comments, criteria 1,
- * 5, 6, and 15).
+ * 5, 6, and 15). A reply typed in its note without Enter is kept by a click
+ * on the page (criterion 19).
  */
 export async function assertPdfComments(page) {
 	const pdfPath = path.join(workspacePath, 'docs', 'textbook.pdf');
@@ -179,6 +180,25 @@ export async function assertPdfComments(page) {
 		throw new Error(`Comments did not list the highlight and the comment in the panel at the right: ${JSON.stringify(seen)}`);
 	}
 	await page.locator('.basehalf-card-detail-actions .basehalf-card-detail-reader-button.codicon-comment').click();
+
+	// A reply typed without Enter is kept by a click on the page, under the agent's words, once (comments, criterion 19).
+	let reader;
+	for (const frame of page.frames()) {
+		if (await frame.evaluate(() => !!document.querySelector('#basehalf-reader')).catch(() => false)) {
+			reader = frame;
+		}
+	}
+	if (!reader) {
+		throw new Error('The PDF reader has no page to write a reply in');
+	}
+	await reader.locator('.comment-mark').first().click({ timeout: 10_000 });
+	await reader.locator('.comment-note.open .comment-reply-field').click({ timeout: 10_000 });
+	await page.keyboard.type('A reply without Enter');
+	await reader.locator('.pdf-page').first().click({ position: { x: 12, y: 12 }, timeout: 10_000 });
+	await waitUntil(() => read().split('text: "A reply without Enter"').length === 2, 'a reply typed without Enter to be kept by a click on the page', 10_000);
+	if (await reader.locator('.comment-note.open').count()) {
+		throw new Error('A click on the page left the comment\'s note open');
+	}
 	fs.rmSync(file);
 }
 

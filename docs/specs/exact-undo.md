@@ -341,7 +341,8 @@ Not in scope, and unchanged:
   Comment, Change Color, Reply, Delete Highlight, and Delete Comment
   ([comments](comments.md#undo)); a comment note closed without words is
   Delete Comment. Words saved within 0.6 s of each other in one comment are
-  one step.
+  one step. A reply is the step Reply with its first words and Edit Comment
+  with words saved later.
 - The step holds the comment as it was before and after, by its `id`. Undo
   and redo put that comment back into `comments.yaml` as it is now, and leave
   the other comments as they are, also those an agent wrote since.
