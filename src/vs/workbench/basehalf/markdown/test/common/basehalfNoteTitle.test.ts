@@ -5,10 +5,51 @@
 
 import * as assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { baseHalfNoteStartsAtTitleLine, baseHalfNoteTitle, baseHalfNoteTitleName, baseHalfNoteTitleNameNumbered } from '../../common/basehalfNoteTitle.js';
+import { baseHalfNoteStartsAtTitleLine, baseHalfNoteTitle, baseHalfNoteTitleChange, baseHalfNoteTitleName, baseHalfNoteTitleNameNumbered, baseHalfNoteWithTitleChange } from '../../common/basehalfNoteTitle.js';
 
 suite('BaseHalfNoteTitle', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('undo of a title puts the note back as it was, and redo writes the title again', () => {
+		const pairs: Record<string, [before: string, after: string]> = {
+			replaced: ['# Old\n\nText.\n', '# New\n\nText.\n'],
+			otherLevel: ['## Old\ntext right below', '# New\ntext right below'],
+			carriageReturns: ['# Old\r\n\r\nText\r\n', '# New\r\n\r\nText\r\n'],
+			frontmatter: ['---\nupstream:\n  - a.md\n---\n\n# Old\n\nText', '---\nupstream:\n  - a.md\n---\n\n# New\n\nText'],
+			setext: ['Under\n=====\n\ntext', '# New\n\ntext'],
+			paragraph: ['Anatomy\n\ntext', '# Anatomy\n\ntext'],
+			newNote: ['', '# Anatomy'],
+			newNoteWithLineEnd: ['', '# Anatomy\n'],
+			newNoteFromLine: ['---\nupstream:\n  - a.md\n---\n', '---\nupstream:\n  - a.md\n---\n\n# Anatomy\n'],
+			above: ['Text.\n', '# New\n\nText.\n'],
+			aboveTitle: ['# Old\n\nText.\n', '# New\n\n# Old\n\nText.\n'],
+			takenAway: ['# Old\n\n## Next\n\nText.\n', '## Next\n\nText.\n'],
+		};
+		for (const [name, [before, after]] of Object.entries(pairs)) {
+			const change = baseHalfNoteTitleChange(before, after);
+			assert.deepStrictEqual({ name, undone: baseHalfNoteWithTitleChange(after, change, true), redone: baseHalfNoteWithTitleChange(before, change, false) }, { name, undone: before, redone: after });
+		}
+	});
+
+	test('undo of a title keeps the text under it, and leaves a note whose title is another one', () => {
+		const replaced = baseHalfNoteTitleChange('# Old\n\nText.\n', '# New\n\nText.\n');
+		const made = baseHalfNoteTitleChange('', '# Anatomy');
+		assert.deepStrictEqual({
+			textChanged: baseHalfNoteWithTitleChange('# New\n\nText, and more.\n', replaced, true),
+			otherTitle: baseHalfNoteWithTitleChange('# Newer\n\nText.\n', replaced, true),
+			otherTitleRedo: baseHalfNoteWithTitleChange('# Older\n\nText.\n', replaced, false),
+			noTitle: baseHalfNoteWithTitleChange('Text.\n', replaced, true),
+			bodyTyped: baseHalfNoteWithTitleChange('# Anatomy\n\nBody', made, true),
+			bodyTypedRedo: baseHalfNoteWithTitleChange('Body', made, false)
+		}, {
+			textChanged: '# Old\n\nText, and more.\n',
+			otherTitle: undefined,
+			otherTitleRedo: undefined,
+			noTitle: undefined,
+			bodyTyped: 'Body',
+			bodyTypedRedo: '# Anatomy\n\nBody'
+		});
+	});
 
 	test('the title is the first block of the body when it is a heading', () => {
 		assert.deepStrictEqual({

@@ -333,11 +333,21 @@ above the card would say it a second time, or say the file's other name.
 
 ### Undo
 
-- The rename is one step. After New Note and a typed title, the first undo
-  on the canvas gives the file its name `untitled.md` back and leaves the
-  title in the note, and the second takes the note away
+- A new title is one step, whether it was typed on the card or in Card
+  Detail: one undo on the canvas puts back the title in the note, the name of
+  its file, and the lists that name it. Text under the title stays. (Seen on
+  2026-12-03, before this: the undo gave `Old.md` its name back and the list
+  that named it, and left `# New title` in it; and once words had been typed
+  into the note after the rename, the rename could not be undone at all.)
+- After New Note and a typed title, the first undo gives `untitled.md`
+  without the title, and the second takes the note away
   ([exact undo](exact-undo.md#what-the-canvas-made)).
-- Redo renames again.
+- Redo writes the title and renames again.
+- The note is changed only as the step left it. When its title is another
+  one by then, when the file is not there any more, or when another item has
+  the name it would get, nothing is changed, a notification says why, and the
+  step is over.
+- A title that another program wrote makes no step.
 - Undo in the note's editor undoes the typing. It does not rename.
 
 ## Failure
@@ -372,14 +382,16 @@ above the card would say it a second time, or say the file's other name.
    changing the paragraph on the card and pressing outside renames nothing.
 8. Changing that note's heading to `How they form now` and pressing outside
    renames the file to `How they form now.md`, and a note that listed
-   `how-they-form.md` as upstream lists `How they form now.md`.
+   `how-they-form.md` as upstream lists `How they form now.md`. One undo on
+   the canvas gives `how-they-form.md` with `## How they form` and the list as
+   it was, also after words were typed into the note since, which stay.
 9. With `Anatomy.md` in the folder, a new note titled `Anatomy` becomes
    `Anatomy 2.md`.
 10. The title `a/b: c?` gives the file name `a b c.md`. The title `...` or a
     title of spaces renames nothing.
-11. After criterion 2, one undo on the canvas gives `untitled.md` with
-    `# Anatomy` in it, a second undo takes the note away, and two redos
-    give `Anatomy.md` again.
+11. After criterion 2, one undo on the canvas gives an empty `untitled.md`,
+    a second undo takes the note away, and two redos give `Anatomy.md` with
+    `# Anatomy` in it again.
 12. While the editor on the card is open, the file keeps its name, also
     after the title was typed and saved.
 13. In Card Detail, changing the title of a note and closing Card Detail

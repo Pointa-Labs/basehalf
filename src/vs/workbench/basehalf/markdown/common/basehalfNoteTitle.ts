@@ -48,6 +48,74 @@ export function baseHalfNoteTitle(content: string): string | undefined {
 }
 
 /**
+ * What a change of a note's title put at the start of the note's body, and
+ * what stood there before: the white space before the first block, and the
+ * block that the change wrote, wrote over, or took away. No block is a title
+ * that was written above what the note began with, or taken away from it.
+ */
+export interface IBaseHalfNoteTitleChange {
+	readonly before: IBaseHalfNoteStart;
+	readonly after: IBaseHalfNoteStart;
+	/** What followed a title that was written or taken away: what stands between it and the text under it, or the end of a note that held nothing else. */
+	readonly gap: string;
+	readonly endsNote: boolean;
+}
+
+export interface IBaseHalfNoteStart {
+	readonly title: string | undefined;
+	readonly lead: string;
+	readonly block: string;
+}
+
+/** The change of the title between two texts of a note. Text under the title is no part of it. */
+export function baseHalfNoteTitleChange(before: string, after: string): IBaseHalfNoteTitleChange {
+	const old = startOf(before);
+	const now = startOf(after);
+	const oldStart = { title: baseHalfNoteTitle(before), lead: old.lead, block: old.block };
+	const newStart = { title: baseHalfNoteTitle(after), lead: now.lead, block: now.block };
+	if (old.block === '' || startsWithBlock(now.rest, old.block)) {
+		return { before: { ...oldStart, block: '' }, after: newStart, gap: now.gap, endsNote: now.rest === '' };
+	}
+	if (startsWithBlock(old.rest, now.block)) {
+		return { before: oldStart, after: { ...newStart, block: '' }, gap: old.gap, endsNote: false };
+	}
+	return { before: oldStart, after: newStart, gap: '', endsNote: false };
+}
+
+/** The note with its title put back (`undo`) or written again, or `undefined` when its title is not the one that the change left there. */
+export function baseHalfNoteWithTitleChange(content: string, change: IBaseHalfNoteTitleChange, undo: boolean): string | undefined {
+	const [from, to] = undo ? [change.after, change.before] : [change.before, change.after];
+	const { prefix, body } = startOf(content);
+	if (baseHalfNoteTitle(content) !== from.title || from.block !== '' && !startsWithBlock(body, from.block)) {
+		return undefined;
+	}
+	const rest = body.slice(from.block.length);
+	if (to.block === '') {
+		return prefix + to.lead + rest.replace(/^(?:[ \t]*\r?\n)+/, '');
+	}
+	if (from.block !== '') {
+		return prefix + to.lead + to.block + rest;
+	}
+	const gap = rest === '' ? change.endsNote ? change.gap : '' : change.endsNote ? '\n\n' : change.gap;
+	return prefix + to.lead + to.block + gap + rest;
+}
+
+/** The start of a note's body: what stands before it, its first block without the line end after it, and what follows. */
+function startOf(content: string): { readonly prefix: string; readonly lead: string; readonly body: string; readonly block: string; readonly gap: string; readonly rest: string } {
+	const body = bodyOf(content);
+	const before = content.slice(0, content.length - body.length);
+	const prefix = before.trimEnd() === '' ? before.charAt(0) === '\uFEFF' ? '\uFEFF' : '' : before.trimEnd();
+	const lines = (baseHalfMarkdownBlocks(body)[0]?.raw.trimEnd() ?? '').split('\n').length;
+	const end = body === '' ? 0 : [...body.matchAll(/\r?\n|$/g)][lines - 1]?.index ?? body.length;
+	const rest = body.slice(end).trimStart();
+	return { prefix, lead: before.slice(prefix.length), body, block: body.slice(0, end), gap: body.slice(end, body.length - rest.length), rest };
+}
+
+function startsWithBlock(text: string, block: string): boolean {
+	return block !== '' && text.startsWith(block) && /^(?:\r?\n|$)/.test(text.slice(block.length));
+}
+
+/**
  * Whether the editor on a note's card starts with the title line (note
  * title, "The title line and the text under it"): for a note without text,
  * and for a note whose body begins with a heading. Any other note is edited

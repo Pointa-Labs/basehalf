@@ -5,20 +5,28 @@
 
 import { MessageType } from '../../../../../base/browser/ui/inputbox/inputBox.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
-import { RunOnceScheduler } from '../../../../../base/common/async.js';
-import { basename, dirname, joinPath } from '../../../../../base/common/resources.js';
+import { RunOnceScheduler, timeout } from '../../../../../base/common/async.js';
+import { VSBuffer } from '../../../../../base/common/buffer.js';
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { basename, dirname, joinPath, relativePath } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { ResourceFileEdit } from '../../../../../editor/browser/services/bulkEditService.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { FileChangeType } from '../../../../../platform/files/common/files.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { IWorkspaceUndoRedoElement, UndoRedoElementType, UndoRedoGroup } from '../../../../../platform/undoRedo/common/undoRedo.js';
 import { TextFileEditorModelState } from '../../../../services/textfile/common/textfiles.js';
-import { baseHalfNoteTitle, baseHalfNoteTitleName, baseHalfNoteTitleNameNumbered } from '../../../markdown/common/basehalfNoteTitle.js';
+import { baseHalfMarkdownRichDocumentKey } from '../../../markdown/common/basehalfMarkdownRichLiveDocument.js';
+import { baseHalfNoteTitle, baseHalfNoteTitleChange, baseHalfNoteTitleName, baseHalfNoteTitleNameNumbered, baseHalfNoteWithTitleChange, IBaseHalfNoteTitleChange } from '../../../markdown/common/basehalfNoteTitle.js';
+import { baseHalfUserFacingErrorMessage } from '../../../workspace/common/basehalfPlainFailureReason.js';
 import { baseHalfNoteFileName, baseHalfNoteNameExtension, isBaseHalfMarkdownResource } from '../../../workspace/common/basehalfItems.js';
 import type { BaseHalfCanvasWorkbenchContribution } from '../basehalfCanvasWorkbench.contribution.js';
 
 /** A note that an editor of BaseHalf took up, and the title it had then. */
 interface IBaseHalfNoteTitleEdit {
 	readonly resource: URI;
+	/** The text the edit began with, as {@link titleBefore} says. Undo of a new title puts its title back. */
+	textBefore: string;
 	/**
 	 * The title the edit began with, `undefined` for a note that had no title. A title another program writes
 	 * into the note becomes it once an editor takes that title up.
@@ -35,6 +43,8 @@ interface IBaseHalfNoteTitleEdit {
 
 /** How long a note has to be let go before its file takes the title's name. */
 const SETTLE_DELAY = 180;
+/** How long an undo of a title waits for what an editor of the note still holds. */
+const FLUSH_WAIT = 2_000;
 /** How many numbers are tried for a name that is taken. */
 const TAKEN_NAME_TRIES = 99;
 
@@ -73,7 +83,7 @@ export class BaseHalfCanvasNoteTitles {
 		// Detail, began with the title the first editor found.
 		if (!this.edits.has(key)) {
 			const title = baseHalfNoteTitle(text);
-			this.edits.set(key, { resource, titleBefore: title, titleSaved: title });
+			this.edits.set(key, { resource, textBefore: text, titleBefore: title, titleSaved: title });
 		}
 	}
 
@@ -146,6 +156,7 @@ export class BaseHalfCanvasNoteTitles {
 				// The editor took up the other program's title: the edit begins with it. An editor that kept its own
 				// text over it (Keep my edits) leaves the edit's title as it was.
 				edit.titleBefore = title;
+				edit.textBefore = text;
 			}
 			edit.titleSaved = title;
 		}));
@@ -259,13 +270,102 @@ export class BaseHalfCanvasNoteTitles {
 		if (name === undefined || this.isHeld(this.key(resource)) || this.view.inlineEdit?.kind === 'rename') {
 			return;
 		}
-		// A rename as the user's own in the rename editor: a step of the canvas's undo.
-		await this.view.explorerService.applyBulkEdit([new ResourceFileEdit(resource, joinPath(parent, name))], {
-			undoLabel: localize('basehalf.canvas.noteTitle.undo', "Rename {0} to {1}", fileName, name),
-			progressLabel: localize('basehalf.canvas.noteTitle.progress', "Renaming {0}", fileName),
-			confirmBeforeUndo: this.view.creation.confirmExplorerUndo(),
-			undoRedoSource: this.view.canvasUndoRedoSource
-		});
+		const target = joinPath(parent, name);
+		const group = new UndoRedoGroup();
+		await this.view.workingCopyFileService.move([{ file: { source: resource, target }, overwrite: false }], CancellationToken.None, { undoRedoGroupId: group.id });
+		const change = baseHalfNoteTitleChange(edit.textBefore, text);
+		this.view.undoRedoService.pushElement(new BaseHalfNoteTitleStep(
+			localize('basehalf.canvas.noteTitle.undo', "Rename {0} to {1}", fileName, name),
+			this.view.creation.confirmExplorerUndo(),
+			undo => undo ? this.applyTitle(target, resource, change, true) : this.applyTitle(resource, target, change, false)
+		), group, this.view.canvasUndoRedoSource);
 		this.view.requestRender();
+	}
+
+	/**
+	 * Undo or redo of a new title: the title in the note, the note's name, and
+	 * with the name the lists that hold it. Returns whether it was done. A note
+	 * that is not as the step left it stays as it is, and the user hears why.
+	 */
+	private async applyTitle(source: URI, target: URI, change: IBaseHalfNoteTitleChange, undo: boolean): Promise<boolean> {
+		const refuse = (message: string) => {
+			this.view.instantiationService.invokeFunction(accessor => accessor.get(INotificationService).info(message));
+			return false;
+		};
+		const changedMeanwhile = () => refuse(undo
+			? localize('basehalf.canvas.noteTitle.changedUndo', "'{0}' changed meanwhile. Undo did not change it.", basename(source))
+			: localize('basehalf.canvas.noteTitle.changedRedo', "'{0}' changed meanwhile. Redo did not change it.", basename(source)));
+		try {
+			if (!await this.saveNote(source)) {
+				return changedMeanwhile();
+			}
+			if (!await this.view.fileService.exists(source)) {
+				return refuse(localize('basehalf.canvas.noteTitle.notThere', "'{0}' is not there any more.", basename(source)));
+			}
+			const file = await this.view.fileService.readFile(source);
+			const text = baseHalfNoteWithTitleChange(file.value.toString(), change, undo);
+			if (text === undefined) {
+				return changedMeanwhile();
+			}
+			if (!this.view.uriIdentityService.extUri.isEqual(source, target) && await this.view.fileService.exists(target)) {
+				return refuse(undo
+					? localize('basehalf.canvas.noteTitle.takenUndo', "'{0}' is there again. Undo did not replace it.", basename(target))
+					: localize('basehalf.canvas.noteTitle.takenRedo', "'{0}' is there again. Redo did not replace it.", basename(target)));
+			}
+			const written = await this.view.fileService.writeFile(source, VSBuffer.fromString(text), { etag: file.etag, mtime: file.mtime });
+			try {
+				await this.view.workingCopyFileService.move([{ file: { source, target }, overwrite: false }], CancellationToken.None, { isUndoing: undo });
+			} catch (error) {
+				// The title and the name change together or not at all.
+				await this.view.fileService.writeFile(source, file.value, { etag: written.etag, mtime: written.mtime });
+				throw error;
+			}
+			return true;
+		} catch (error) {
+			this.view.logService.warn(`[BaseHalf] could not ${undo ? 'undo' : 'redo'} the title of ${source.toString()}`, error);
+			return refuse(baseHalfUserFacingErrorMessage(error));
+		}
+	}
+
+	/** Saves what the editors of a note still hold of it. */
+	private async saveNote(resource: URI): Promise<boolean> {
+		const workspaceFolder = this.view.workspaceContextService.getWorkspaceFolder(resource)?.uri;
+		const path = workspaceFolder && relativePath(workspaceFolder, resource);
+		const keys = [...(workspaceFolder && path ? [baseHalfMarkdownRichDocumentKey(workspaceFolder, path)] : []), resource.toString()];
+		const flushed = Promise.all(keys.map(key => this.view.editorFlushService.flushDocument(key, { rejectOnError: true }))).then(results => results.every(Boolean), () => false);
+		if (!await Promise.race([flushed, timeout(FLUSH_WAIT).then(() => false)])) {
+			return false;
+		}
+		return !this.view.textFileService.isDirty(resource) || !!await this.view.textFileService.save(resource);
+	}
+}
+
+/**
+ * A new title as one step of the canvas's undo. It lies in no undo stack of
+ * the note's own text, so that words typed afterwards do not keep it from
+ * being undone.
+ */
+class BaseHalfNoteTitleStep implements IWorkspaceUndoRedoElement {
+	readonly type = UndoRedoElementType.Workspace;
+	readonly code = 'basehalf.canvas.noteTitle';
+	readonly resources: readonly URI[] = [URI.from({ scheme: 'basehalf-note-title', path: `/${generateUuid()}` })];
+	private state: 'done' | 'undone' | 'over' = 'done';
+
+	constructor(
+		readonly label: string,
+		readonly confirmBeforeUndo: boolean,
+		private readonly apply: (undo: boolean) => Promise<boolean>
+	) { }
+
+	async undo(): Promise<void> {
+		if (this.state === 'done') {
+			this.state = await this.apply(true) ? 'undone' : 'over';
+		}
+	}
+
+	async redo(): Promise<void> {
+		if (this.state === 'undone') {
+			this.state = await this.apply(false) ? 'done' : 'over';
+		}
 	}
 }
