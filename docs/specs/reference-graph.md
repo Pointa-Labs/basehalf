@@ -917,7 +917,15 @@ The card flip face and the Card Detail badge zone share one editor.
       and is one undo step.
     - **Remove**.
     - When exactly one node in the workspace has the entry's file name, the
-      first action is **Relink to <path>**.
+      first action is **Relink to <path>**. It comes, names another file, and
+      goes as the files of the folder change, for as long as the row is shown.
+      The keyboard and what is being typed stay where they are; a Relink to
+      that has the keyboard and goes leaves it to Relink…. (Seen on
+      2026-12-03, before this: a row looked for the file once, when it was
+      drawn, and a badge that has the keyboard, as one that was just opened
+      has, is not drawn again. Nine seconds after a file of that name was
+      there the row still offered Relink… only, and Relink to <path> once the
+      badge was closed and opened again.)
   - **Invalid, in a readable store:** **Remove**. When the entry, read
     relative to the downstream file, names an existing node, the first action
     is **Use <workspace path>**, which replaces it in place.
