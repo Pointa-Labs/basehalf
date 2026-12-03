@@ -5,6 +5,7 @@
 
 import { $, addDisposableListener, append, EventType } from '../../../../base/browser/dom.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { Emitter, Event as BaseEvent } from '../../../../base/common/event.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { basename, relativePath as getRelativePath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -98,6 +99,8 @@ export interface IBaseHalfBadgeConnectionsControls {
 
 const PICKER_MAX_RESULTS = 20_000;
 const NODE_CACHE_MS = 5_000;
+/** How long the files of a folder have to be left alone before a dangling row looks for its file again. */
+const RELINK_LOOK_DELAY_MS = 200;
 
 type ActionPick = IQuickPickItem & { readonly run: () => Promise<unknown> };
 
@@ -109,6 +112,8 @@ type ActionPick = IQuickPickItem & { readonly run: () => Promise<unknown> };
  */
 export class BaseHalfUpstreamActions extends Disposable {
 	private readonly nodeCache = new Map<string, { readonly at: number; readonly nodes: Promise<readonly IBaseHalfUpstreamNodeCandidate[]> }>();
+	/** The nodes of a workspace folder may be others than before. */
+	private readonly onDidChangeNodes = this._register(new Emitter<void>());
 	private readonly itemRules: BaseHalfItemRulesReader;
 
 	constructor(
@@ -129,12 +134,17 @@ export class BaseHalfUpstreamActions extends Disposable {
 	) {
 		super();
 		this.itemRules = this._register(new BaseHalfItemRulesReader(configurationService));
-		this._register(this.itemRules.onDidChangeFollowed(() => this.nodeCache.clear()));
+		this._register(this.itemRules.onDidChangeFollowed(() => this.forgetNodes()));
 		this._register(this.fileService.onDidFilesChange(event => {
 			if (event.gotAdded() || event.gotDeleted()) {
-				this.nodeCache.clear();
+				this.forgetNodes();
 			}
 		}));
+	}
+
+	private forgetNodes(): void {
+		this.nodeCache.clear();
+		this.onDidChangeNodes.fire();
 	}
 
 	//#region Running operations
@@ -737,15 +747,11 @@ export class BaseHalfUpstreamActions extends Disposable {
 		if (entry.status === 'dangling' && entry.path !== undefined) {
 			const entryPath = entry.path;
 			const relinkTo = append(actions, $('span.basehalf-canvas-card-badge-relink-slot'));
-			void this.findRelinkSuggestion(node, view, entryPath).then(suggestion => {
-				if (!suggestion || !relinkTo.isConnected) {
-					return;
-				}
-				const suggested = button(relinkTo, 'basehalf-canvas-card-badge-issue-action', localize('basehalf.upstream.relinkTo', "Relink to {0}", suggestion), () => this.relinkEntry(node, view, entry, context, suggestion), 'add-upstream');
-				suggested.setAttribute('data-testid', 'badge-upstream-relink-to');
-			}, error => this.logService.warn('[BaseHalf] could not look for a relink suggestion', error));
-			button(actions, 'basehalf-canvas-card-badge-issue-action', localize('basehalf.upstream.relink', "Relink…"), () => this.relinkEntry(node, view, entry, context), 'add-upstream')
-				.setAttribute('data-testid', 'badge-upstream-relink');
+			const relink = button(actions, 'basehalf-canvas-card-badge-issue-action', localize('basehalf.upstream.relink', "Relink…"), () => this.relinkEntry(node, view, entry, context), 'add-upstream');
+			relink.setAttribute('data-testid', 'badge-upstream-relink');
+			this.offerRelinkTo(relinkTo, relink, () => this.findRelinkSuggestion(node, view, entryPath), options.addListener,
+				(label, run) => button(relinkTo, 'basehalf-canvas-card-badge-issue-action', label, run, 'add-upstream'),
+				suggestion => this.relinkEntry(node, view, entry, context, suggestion));
 			button(actions, 'basehalf-canvas-card-badge-issue-action', localize('basehalf.upstream.relinkEverywhere', "Relink Everywhere…"), () => this.relinkEverywhere(node, entry, context), 'add-upstream')
 				.setAttribute('data-testid', 'badge-upstream-relink-everywhere');
 		}
@@ -756,6 +762,50 @@ export class BaseHalfUpstreamActions extends Disposable {
 		}
 		const remove = button(actions, 'basehalf-canvas-card-badge-issue-action.subtle', localize('basehalf.upstream.removeAction', "Remove"), () => this.removeEntry(node, entry, context), 'add-upstream');
 		remove.setAttribute('data-testid', 'badge-upstream-remove');
+	}
+
+	/**
+	 * **Relink to …** in a dangling row, for as long as the row is shown: it
+	 * comes, names another file, and goes as the files of the folder change. A
+	 * button that has the keyboard and goes leaves it to `next`.
+	 */
+	private offerRelinkTo(
+		slot: HTMLElement,
+		next: HTMLElement,
+		find: () => Promise<string | undefined>,
+		addListener: (disposable: IDisposable) => void,
+		button: (label: string, run: () => Promise<unknown>) => HTMLButtonElement,
+		relink: (suggestion: string) => Promise<unknown>
+	): void {
+		let suggestion: string | undefined;
+		let element: HTMLButtonElement | undefined;
+		let asked = 0;
+		const look = async () => {
+			const asking = ++asked;
+			const found = await find();
+			if (asking !== asked || found === suggestion || !slot.isConnected) {
+				return;
+			}
+			suggestion = found;
+			if (found === undefined) {
+				if (element && element === element.ownerDocument.activeElement) {
+					next.focus({ preventScroll: true });
+				}
+				element?.remove();
+				element = undefined;
+				return;
+			}
+			const label = localize('basehalf.upstream.relinkTo', "Relink to {0}", found);
+			if (element) {
+				element.textContent = label;
+				return;
+			}
+			element = button(label, () => suggestion === undefined ? Promise.resolve() : relink(suggestion));
+			element.setAttribute('data-testid', 'badge-upstream-relink-to');
+		};
+		const ask = () => void look().catch(error => this.logService.warn('[BaseHalf] could not look for a relink suggestion', error));
+		addListener(BaseEvent.debounce(this.onDidChangeNodes.event, () => undefined, RELINK_LOOK_DELAY_MS)(ask));
+		ask();
 	}
 
 	private issueRow(parent: HTMLElement, text: string, kind: string): HTMLElement {

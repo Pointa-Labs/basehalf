@@ -17,7 +17,7 @@ import type { CatalogMode, CatalogModel, CatalogParameter, CatalogProvider, Chec
  * keys and model ids (providers, "ByteDance (Seedance, Seedream)"). The
  * Seedance video models run as tasks; their images and audio travel as data
  * URLs, and reference videos are not offered, since the API takes them only
- * as public URLs or asset ids. The Seedream image models answer the request
+ * by a web address or an asset id (`addressOnly`). The Seedream image models answer the request
  * with the images, as addresses on the provider's file host; their reference
  * images travel as data URLs.
  */
@@ -32,7 +32,8 @@ type Level = '1k' | '1.5k' | '2k' | '3k' | '4k';
 const RESOLUTION_LABELS: Readonly<Record<Resolution, string>> = Object.freeze({ '480p': '480p', '720p': '720p', '1080p': '1080p', '4k': '4K' });
 
 const MODEL_TEXTS: Readonly<Record<string, { readonly label: string; readonly description: string }>> = Object.freeze({
-	'seedance-2.5': { label: 'Seedance 2.5', description: 'Up to 30 seconds with sound, from a prompt, frames, or up to 30 images and 10 audio clips.' },
+	'seedance-2.5': { label: 'Seedance 2.5', description: 'Up to 30 seconds with sound and up to 4K, from a prompt, frames, or up to 30 images and 10 audio clips.' },
+	'seedance-2.5-flash': { label: 'Seedance 2.5 Flash', description: 'A faster Seedance 2.5 at 480p and 720p, from a prompt, frames, or up to 10 images and 5 audio clips.' },
 	'seedance-2.0': { label: 'Seedance 2.0', description: 'Up to 15 seconds with sound and up to 4K, from a prompt, frames, or up to 9 images and 3 audio clips.' },
 	'seedance-2.0-fast': { label: 'Seedance 2.0 Fast', description: 'A faster Seedance 2.0 at 480p and 720p.' },
 	'seedance-2.0-mini': { label: 'Seedance 2.0 Mini', description: 'Seedance 2.0 at 480p and 720p, up to 15 seconds with sound.' },
@@ -126,6 +127,10 @@ interface Seedance {
 	readonly endFrame: boolean;
 	readonly references?: { readonly images: CountSlot; readonly audios: CountSlot; readonly audioSeconds: readonly [number, number]; readonly audioTotalSeconds: number };
 	readonly defaultRatio: 'adaptive' | '16:9';
+	/** The API takes this model's reference videos only by a web address, so no mode takes them. */
+	readonly videosByAddress: boolean;
+	/** The prompt names a reference with an `@` before its kind and number (`@Image 1`). */
+	readonly namesWithAt: boolean;
 	/** Seedance 2.5 keeps the start frame's ratio: the start frame sets it, and Adaptive is sent. */
 	readonly startFrameSetsRatio: boolean;
 	/** Seedance 1.0 takes Adaptive only with a start frame. */
@@ -139,7 +144,7 @@ const SEEDANCE: readonly Seedance[] = Object.freeze([
 	{
 		id: 'seedance-2.5',
 		providerModels: { cn: 'doubao-seedance-2-5-260628', intl: 'dreamina-seedance-2-5-260628' },
-		resolutions: ['480p', '720p', '1080p'],
+		resolutions: ['480p', '720p', '1080p', '4k'],
 		defaultResolution: '720p',
 		duration: { min: 4, max: 30, auto: true },
 		sound: true,
@@ -147,6 +152,24 @@ const SEEDANCE: readonly Seedance[] = Object.freeze([
 		endFrame: true,
 		references: { images: { min: 0, max: 30 }, audios: { min: 0, max: 10 }, audioSeconds: [2, 30], audioTotalSeconds: 30 },
 		defaultRatio: 'adaptive',
+		videosByAddress: true,
+		namesWithAt: true,
+		startFrameSetsRatio: true,
+		adaptiveNeedsStartFrame: false
+	},
+	{
+		id: 'seedance-2.5-flash',
+		providerModels: { cn: 'doubao-seedance-2-5-flash-261115', intl: 'dreamina-seedance-2-5-flash-261115' },
+		resolutions: ['480p', '720p'],
+		defaultResolution: '720p',
+		duration: { min: 4, max: 30, auto: true },
+		sound: true,
+		seedAndCamera: false,
+		endFrame: true,
+		references: { images: { min: 0, max: 10 }, audios: { min: 0, max: 5 }, audioSeconds: [2, 30], audioTotalSeconds: 30 },
+		defaultRatio: 'adaptive',
+		videosByAddress: true,
+		namesWithAt: true,
 		startFrameSetsRatio: true,
 		adaptiveNeedsStartFrame: false
 	},
@@ -161,6 +184,8 @@ const SEEDANCE: readonly Seedance[] = Object.freeze([
 		endFrame: true,
 		references: SEEDANCE_2_REFERENCES,
 		defaultRatio: 'adaptive',
+		videosByAddress: true,
+		namesWithAt: false,
 		startFrameSetsRatio: false,
 		adaptiveNeedsStartFrame: false
 	},
@@ -175,6 +200,8 @@ const SEEDANCE: readonly Seedance[] = Object.freeze([
 		endFrame: true,
 		references: SEEDANCE_2_REFERENCES,
 		defaultRatio: 'adaptive',
+		videosByAddress: true,
+		namesWithAt: false,
 		startFrameSetsRatio: false,
 		adaptiveNeedsStartFrame: false
 	},
@@ -189,6 +216,8 @@ const SEEDANCE: readonly Seedance[] = Object.freeze([
 		endFrame: true,
 		references: SEEDANCE_2_REFERENCES,
 		defaultRatio: 'adaptive',
+		videosByAddress: true,
+		namesWithAt: false,
 		startFrameSetsRatio: false,
 		adaptiveNeedsStartFrame: false
 	},
@@ -202,6 +231,8 @@ const SEEDANCE: readonly Seedance[] = Object.freeze([
 		seedAndCamera: true,
 		endFrame: true,
 		defaultRatio: 'adaptive',
+		videosByAddress: false,
+		namesWithAt: false,
 		startFrameSetsRatio: false,
 		adaptiveNeedsStartFrame: false,
 		deprecated: true
@@ -216,6 +247,8 @@ const SEEDANCE: readonly Seedance[] = Object.freeze([
 		seedAndCamera: true,
 		endFrame: true,
 		defaultRatio: '16:9',
+		videosByAddress: false,
+		namesWithAt: false,
 		startFrameSetsRatio: false,
 		adaptiveNeedsStartFrame: true
 	},
@@ -229,6 +262,8 @@ const SEEDANCE: readonly Seedance[] = Object.freeze([
 		seedAndCamera: true,
 		endFrame: false,
 		defaultRatio: '16:9',
+		videosByAddress: false,
+		namesWithAt: false,
 		startFrameSetsRatio: false,
 		adaptiveNeedsStartFrame: true
 	}
@@ -437,6 +472,7 @@ function catalogModel(model: Seedance): CatalogModel {
 		providerModels,
 		prompt: { required: 'withoutMedia', maxLength: PROMPT_MAX_LENGTH },
 		modes: modesOf(model),
+		...(model.videosByAddress ? { addressOnly: ['videos'] as const } : {}),
 		parameters: parametersOf(model),
 		...(model.deprecated ? { deprecated: true } : {})
 	};
@@ -550,8 +586,8 @@ function modelOf(id: string): Seedance {
 
 /**
  * The names of the inputs in a prompt (D74; ByteDance, "Names in the
- * prompt"). Seedance 2.5 reads `@图片1` and `@Image 1`, the 2.0 series
- * `图片1` and `Image 1`, each counted by kind in the order of `content`, which
+ * prompt"). The Seedance 2.5 series reads `@图片1` and `@Image 1`, the
+ * 2.0 series `图片1` and `Image 1`, each counted by kind in the order of `content`, which
  * is the order of the references; a frame has no name there, and is the
  * first or the last frame. Seedream's examples number its images `图1` and
  * `Image 1`.
@@ -561,7 +597,7 @@ function writePrompt(prompt: readonly PromptPart[], request: PromptContext): str
 	if (IMAGE_MODELS.has(request.model)) {
 		return writePromptNames(prompt, input => input.input === 'images' ? (language === 'zh' ? `图${referenceNumber(input)}` : `Image ${referenceNumber(input)}`) : sharedPromptName(input, language));
 	}
-	const mark = request.model === 'seedance-2.5' ? '@' : '';
+	const mark = MODELS.get(request.model)?.namesWithAt ? '@' : '';
 	return writePromptNames(prompt, input => input.index !== undefined ? `${mark}${sharedPromptName(input, language)}` : sharedPromptName(input, language));
 }
 
@@ -769,7 +805,7 @@ async function submitSeedance(request: SubmitRequest, http: ProviderHttp): Promi
 			content.push({ type: 'image_url', image_url: { url: dataUrlOf(read, type) }, role: ROLES[item.slot] });
 		} else {
 			// No mode of this provider declares a video slot.
-			throw rejected(`${item.label} cannot be sent: Seedance takes videos only from public addresses.`);
+			throw rejected(`${item.label} cannot be sent: Seedance takes videos only from a web address.`);
 		}
 	}
 	// The commands checked and completed the parameters. Each is named as the API's field, except Sound,

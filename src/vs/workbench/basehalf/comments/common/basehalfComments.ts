@@ -58,6 +58,26 @@ export interface IBaseHalfComment {
 	readonly replies: readonly IBaseHalfCommentReply[];
 }
 
+/**
+ * Where `replies` hold `reply`, or -1. A reply has no id: it is the one with its words, its author, and its time, or
+ * else the one with its author and its time, whose words changed.
+ */
+export function baseHalfCommentReplyIndex(replies: readonly IBaseHalfCommentReply[], reply: IBaseHalfCommentReply): number {
+	const written = (candidate: IBaseHalfCommentReply) => candidate.by === reply.by && candidate.at === reply.at;
+	const same = replies.findIndex(candidate => written(candidate) && candidate.text === reply.text);
+	// Without a time, the author alone says nothing of which reply it is.
+	return same !== -1 || reply.at === undefined ? same : replies.findIndex(written);
+}
+
+/** The replies with `reply` changed to `next`, or taken away without one; a changed reply that is not among them comes last. */
+export function withBaseHalfCommentReply(replies: readonly IBaseHalfCommentReply[], reply: IBaseHalfCommentReply, next: IBaseHalfCommentReply | undefined): readonly IBaseHalfCommentReply[] {
+	const index = baseHalfCommentReplyIndex(replies, reply);
+	if (index === -1) {
+		return next ? [...replies, next] : replies;
+	}
+	return [...replies.slice(0, index), ...(next ? [next] : []), ...replies.slice(index + 1)];
+}
+
 export function isBaseHalfCommentColor(value: unknown): value is BaseHalfCommentColor {
 	return typeof value === 'string' && (BASEHALF_COMMENT_COLORS as readonly string[]).includes(value);
 }

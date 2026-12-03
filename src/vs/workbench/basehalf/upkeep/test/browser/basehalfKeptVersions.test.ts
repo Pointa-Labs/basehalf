@@ -388,7 +388,11 @@ suite('BaseHalfKeptVersions', () => {
 			'.bh/mirror/shot.mp4/edit.yaml': 'original: "original.mp4"\n',
 			'note.md': '# Note\n',
 			'.bh/mirror/note.md/generation.yaml': 'prompt: "uploaded"\n',
-			'.bh/mirror/note.md/original.md': '# An original without its record\n'
+			'.bh/mirror/note.md/original.md': '# An original without its record\n',
+			'.bh/mirror/note.md/comments.yaml': 'comments',
+			'.bh/mirror/note.md/adhd.yaml': 'path: "note.md"\n',
+			// A file that only a later feature knows.
+			'.bh/mirror/note.md/later.json': '{}'
 		});
 		await harness.service.deleteItems([resource('shot.mp4'), resource('note.md')], { label: 'Delete 2 items' });
 
@@ -398,7 +402,10 @@ suite('BaseHalfKeptVersions', () => {
 		assert.deepStrictEqual({ trashed: [...harness.provider.trashed].sort(), files: await harness.shown() }, {
 			trashed: ['note.md', 'shot.mp4'],
 			// A generation.yaml without a made.yaml would be a draft, and an original without its edit record is of no edit: they go.
+			// So do the description and the reading aids.
 			files: {
+				'.bh/mirror/note.md/comments.yaml': 'comments',
+				'.bh/mirror/note.md/later.json': '{}',
 				'.bh/mirror/shot.mp4/upstream.yaml': 'upstream:\n  - brief.md\n',
 				'.bh/mirror/shot.mp4/generation.yaml': 'prompt: "a shot"\n',
 				'.bh/mirror/shot.mp4/made.yaml': 'id: "a"\n',

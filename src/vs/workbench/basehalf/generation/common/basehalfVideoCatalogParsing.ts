@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BASEHALF_AUDIO_FORMATS, BASEHALF_AUDIO_MAKES, BASEHALF_MODEL_KINDS, BASEHALF_VIDEO_MODE_IDS, BaseHalfModelKind, BaseHalfVideoCatalogParameter, BaseHalfVideoImageFormat, BaseHalfVideoModeId, BaseHalfVideoSlotUse, IBaseHalfVideoBooleanParameter, IBaseHalfVideoCatalog, IBaseHalfVideoCatalogCredential, IBaseHalfVideoCatalogMode, IBaseHalfVideoCatalogModel, IBaseHalfVideoCatalogProvider, IBaseHalfVideoCatalogRegion, IBaseHalfVideoCatalogVoiceOption, IBaseHalfVideoCheckLimit, IBaseHalfVideoCheckResult, IBaseHalfVideoChoiceParameter, IBaseHalfVideoCountSlot, IBaseHalfVideoModeLimits, IBaseHalfVideoNumberParameter, IBaseHalfVideoTextParameter, IBaseHalfVideoVoiceParameter } from './basehalfVideoCatalog.js';
+import { BASEHALF_ADDRESS_ONLY_INPUTS, BASEHALF_AUDIO_FORMATS, BASEHALF_AUDIO_MAKES, BASEHALF_MODEL_KINDS, BASEHALF_VIDEO_MODE_IDS, BaseHalfModelKind, BaseHalfVideoCatalogParameter, BaseHalfVideoImageFormat, BaseHalfVideoModeId, BaseHalfVideoSlotUse, IBaseHalfVideoBooleanParameter, IBaseHalfVideoCatalog, IBaseHalfVideoCatalogCredential, IBaseHalfVideoCatalogMode, IBaseHalfVideoCatalogModel, IBaseHalfVideoCatalogProvider, IBaseHalfVideoCatalogRegion, IBaseHalfVideoCatalogVoiceOption, IBaseHalfVideoCheckLimit, IBaseHalfVideoCheckResult, IBaseHalfVideoChoiceParameter, IBaseHalfVideoCountSlot, IBaseHalfVideoModeLimits, IBaseHalfVideoNumberParameter, IBaseHalfVideoTextParameter, IBaseHalfVideoVoiceParameter } from './basehalfVideoCatalog.js';
 import { BASEHALF_VIDEO_SENT_PROMPT_MAX_LENGTH } from './basehalfGenerationInputs.js';
 import { isVoiceId, MAX_VOICE_ID_LENGTH } from '../../../../platform/basehalfProviders/common/basehalfProviderVoices.js';
 
@@ -203,6 +203,7 @@ function parseModel(value: unknown, path: string, problems: string[]): IBaseHalf
 		if (kind === 'audio' && makes === undefined) {
 			throw new Error(`${path}.makes must be speech, music, or sound for an audio model.`);
 		}
+		const addressOnly = Array.isArray(record.addressOnly) ? BASEHALF_ADDRESS_ONLY_INPUTS.filter(inputs => (record.addressOnly as unknown[]).includes(inputs)) : [];
 		const deprecatedIn = Array.isArray(record.deprecatedIn) ? record.deprecatedIn.filter((region): region is string => typeof region === 'string' && offered[region] !== undefined) : [];
 		return Object.freeze({
 			id,
@@ -211,6 +212,7 @@ function parseModel(value: unknown, path: string, problems: string[]): IBaseHalf
 			providerModels: Object.freeze(offered),
 			prompt: Object.freeze({ required: prompt.required, maxLength: prompt.maxLength as number }),
 			modes: Object.freeze(modes),
+			...(addressOnly.length ? { addressOnly: Object.freeze(addressOnly) } : {}),
 			parameters: Object.freeze(parameters),
 			...(record.deprecated === true ? { deprecated: true } : {}),
 			kind,

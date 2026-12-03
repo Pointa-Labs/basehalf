@@ -303,7 +303,7 @@ Decision: [D49](../decisions.md#d49--the-state-of-an-update-is-a-page-in-setting
 - Under them, **Check for Updates** says when BaseHalf looks for an update
   by itself, the setting `update.mode`: Automatically, When BaseHalf Starts,
   Only When Asked, or Never. A change holds from the next start
-  ([BaseHalf's Settings](settings-pages.md#the-general-page) for how a
+  ([BaseHalf's Settings](settings-pages.md#how-a-setting-is-changed) for how a
   setting is changed on a page).
 - The image beside the name is BaseHalf's icon, the one of the application.
 - Choosing the entry of the title bar in a state without an action, a

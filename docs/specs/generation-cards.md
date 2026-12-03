@@ -630,7 +630,10 @@ Every input of a draft is sent; none is left out without a word.
   as a video into a model that takes no video, a fourth image into a model
   that takes three, or a PDF, is refused with the reason, on the canvas and
   from the panel's buttons: "<model> takes no videos.", "<model> takes at
-  most 3 images.", or "An image, video, or audio card cannot use <name>." A draft
+  most 3 images.", or "An image, video, or audio card cannot use <name>." Of
+  a model that reads videos but whose API takes them only from a web address
+  ([providers, Model](providers.md#model)), the reason is "<model> takes
+  videos only from a web address." A draft
   without a model, or whose model the catalog does not have yet, accepts
   images, videos, audio, and text. Create from Connection makes its draft
   from any source, as the user asked; when its model cannot use the source,
@@ -1338,7 +1341,10 @@ top to bottom:
    a draft's input row, with the Start and End marks the mode that made it
    gave them, without the buttons, a cross, an `@`, a swap
    arrow, or dragging. Pointing at a tile shows its larger look. An input
-   that is gone shows its glyph, and its look says it is gone.
+   that was renamed or moved since is shown where it is now, here and in the
+   prompt: the record keeps the path of its time, and the card's list follows
+   the file. An input that is gone shows its glyph, and its look says it is
+   gone.
 2. **Prompt**: the prompt it was made with, as text that can be selected and
    copied, five lines tall at most and then scrolling, with its mentions as
    chips of the inputs it was made from, as in a draft's prompt. A card made
@@ -1988,7 +1994,8 @@ is a file does:
   kind, label, description, the regions that offer it and those that retire
   it, the format an image or an audio model delivers, what an audio model
   makes, whether the provider answers with the files at once, its prompt
-  rule, its modes with their input slots and limits, its parameters, with
+  rule, its modes with their input slots and limits, the kinds of input it
+  takes only from a web address, its parameters, with
   the catalog's voices of a speech model, each with the regions that offer
   it when not every region does, and whether the provider lists more, and
   whether it is deprecated. An agent that needs another voice writes the id
@@ -2356,7 +2363,9 @@ A draft and a card with its file (D67)
     is refused, on the canvas and through Pick on Canvas, with the reason,
     and nothing is written; a PDF is refused the same way. When a model that
     takes no video is chosen for a draft with a video connected, Generate is
-    disabled, and the reason line names the video and why.
+    disabled, and the reason line names the video and why. Where the model
+    reads videos but its API takes them only from a web address, as Seedance
+    2.5, the reason says that.
 46. Connecting into a card with its file, disconnecting one of its inputs,
     and reconnecting one are refused with the reason, and its `upstream.yaml`
     is unchanged; the same is refused for a draft while it generates.

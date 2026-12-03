@@ -5,7 +5,7 @@
 
 import { describeBytes, plannedItems, type MediaFacts, type MediaInspector, type PlannedItem } from './media.js';
 import { isVoiceId, MAX_VOICE_ID_LENGTH } from '../common/basehalfProviderVoices.js';
-import type { CatalogMode, CatalogModel, CatalogParameter, CheckLimit, ImageFormat, Media, ModeId, Params, ParamValue, PlannedMedia, VoiceParameter } from '../common/basehalfProviderTypes.js';
+import type { AddressOnlyInputs, CatalogMode, CatalogModel, CatalogParameter, CheckLimit, ImageFormat, Media, ModeId, Params, ParamValue, PlannedMedia, VoiceParameter } from '../common/basehalfProviderTypes.js';
 
 /**
  * What every model is checked against before anything is sent, from its
@@ -162,18 +162,20 @@ export function checkCounts(model: CatalogModel, mode: CatalogMode, counts: Plan
 	if (counts.endFrame && !counts.startFrame && mode.inputs.endFrame !== 'none') {
 		problems.push('An end frame needs a start frame.');
 	}
-	const references = (slot: { readonly min: number; readonly max: number }, planned: number, one: string, many: string) => {
+	const references = (kind: AddressOnlyInputs, kindName: string, slot: { readonly min: number; readonly max: number }, planned: number, one: string, many: string) => {
 		if (planned < slot.min) {
 			problems.push(`${where} needs at least ${plural(slot.min, one, many)}.`);
 		} else if (planned > slot.max) {
-			problems.push(slot.max === 0
-				? `${where} takes no ${many}.`
-				: `${where} takes at most ${plural(slot.max, one, many)}; ${planned} are planned.`);
+			problems.push(slot.max > 0
+				? `${where} takes at most ${plural(slot.max, one, many)}; ${planned} are planned.`
+				: model.addressOnly?.includes(kind)
+					? `${model.label} takes ${kindName} only from a web address.`
+					: `${where} takes no ${many}.`);
 		}
 	};
-	references(mode.inputs.images, counts.images, 'reference image', 'reference images');
-	references(mode.inputs.videos, counts.videos, 'reference video', 'reference videos');
-	references(mode.inputs.audios, counts.audios, 'reference audio', 'reference audio clips');
+	references('images', 'images', mode.inputs.images, counts.images, 'reference image', 'reference images');
+	references('videos', 'videos', mode.inputs.videos, counts.videos, 'reference video', 'reference videos');
+	references('audios', 'audio', mode.inputs.audios, counts.audios, 'reference audio', 'reference audio clips');
 	if (mode.inputs.source === 'required' && !counts.source) {
 		problems.push(`${where} needs a video to work on.`);
 	} else if (mode.inputs.source === 'none' && counts.source) {

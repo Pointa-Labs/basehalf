@@ -5,9 +5,8 @@
 
 /**
  * The Kling module (docs/specs/providers/kling.md) through the provider
- * commands, against a local server that answers like Kling's new API for
- * videos and its earlier API for images. No test calls Kling or uses a real
- * key.
+ * commands, against a local server that answers like Kling's new API. No test
+ * calls Kling or uses a real key.
  */
 
 import { strict as assert } from 'assert';
@@ -101,7 +100,7 @@ suite('BaseHalf providers: kling', () => {
 	}
 
 	const prompt = { type: 'prompt', text: PROMPT };
-	// An omni model's items carry the ids its prompt names them by (D74).
+	// The items of some calls carry the ids the prompt names them by (D74).
 	const withId = (id: string | undefined) => id ? { id } : {};
 	const firstFrame = (id?: string) => ({ type: 'first_frame', url: base64(START), ...withId(id) });
 	const lastFrame = (id?: string) => ({ type: 'last_frame', url: base64(END), ...withId(id) });
@@ -109,7 +108,7 @@ suite('BaseHalf providers: kling', () => {
 
 	// --- the catalog --------------------------------------------------------------------------------
 
-	test('the catalog declares Kling with two regions, one API key, and six models with their modes, limits, and settings', () => {
+	test('the catalog declares Kling with two regions, one API key, and eight models with their modes, limits, and settings', () => {
 		const provider = buildCatalog([KLING]).providers[0];
 		assert.deepEqual({ id: provider.id, label: provider.label, regions: provider.regions, credentials: provider.credentials }, {
 			id: 'kling',
@@ -122,7 +121,7 @@ suite('BaseHalf providers: kling', () => {
 		});
 
 		const frames = (endFrame: string) => ['frames', 'Frames', 'optional', endFrame, 0, 0];
-		const references = ['reference', 'References', 'none', 'none', 1, 7];
+		const references = (most: number) => ['reference', 'References', 'none', 'none', 1, most];
 		const sentAs = (id: string) => ({ cn: id, intl: id });
 		const videoModels = provider.models.filter(model => model.kind === 'video');
 		assert.deepEqual(videoModels.map(model => ({
@@ -131,14 +130,17 @@ suite('BaseHalf providers: kling', () => {
 			sentAs: model.providerModels,
 			prompt: model.prompt,
 			modes: model.modes.map(mode => [mode.id, mode.label, mode.inputs.startFrame, mode.inputs.endFrame, mode.inputs.images.min, mode.inputs.images.max]),
+			addressOnly: model.addressOnly,
 			deprecated: model.deprecated
 		})), [
-			{ id: 'kling-3.0-turbo', label: 'Kling 3.0 Turbo', sentAs: sentAs('kling-3.0-turbo'), prompt: { required: 'withoutMedia', maxLength: 3072 }, modes: [frames('none')], deprecated: undefined },
-			{ id: 'kling-3.0', label: 'Kling 3.0', sentAs: sentAs('kling-3.0'), prompt: { required: 'withoutMedia', maxLength: 3072 }, modes: [frames('optional')], deprecated: undefined },
-			{ id: 'kling-3.0-omni', label: 'Kling 3.0 Omni', sentAs: sentAs('kling-3.0-omni'), prompt: { required: 'withoutMedia', maxLength: 3072 }, modes: [frames('optional'), references], deprecated: undefined },
-			{ id: 'kling-o1', label: 'Kling O1', sentAs: sentAs('kling-o1'), prompt: { required: 'withoutMedia', maxLength: 2500 }, modes: [frames('optional'), references], deprecated: undefined },
-			{ id: 'kling-2.6', label: 'Kling 2.6', sentAs: sentAs('kling-2.6'), prompt: { required: 'withoutMedia', maxLength: 2500 }, modes: [frames('optional')], deprecated: undefined },
-			{ id: 'kling-2.5-turbo', label: 'Kling 2.5 Turbo', sentAs: sentAs('kling-2.5-turbo'), prompt: { required: 'withoutMedia', maxLength: 2500 }, modes: [frames('optional')], deprecated: undefined }
+			{ id: 'kling-4.0', label: 'Kling 4.0', sentAs: sentAs('kling-4.0'), prompt: { required: 'always', maxLength: 26_000 }, modes: [frames('optional'), references(10)], addressOnly: ['videos'], deprecated: undefined },
+			{ id: 'kling-4.0-flash', label: 'Kling 4.0 Flash', sentAs: sentAs('kling-4.0-flash'), prompt: { required: 'always', maxLength: 26_000 }, modes: [frames('none'), references(10)], addressOnly: ['videos'], deprecated: undefined },
+			{ id: 'kling-3.0-turbo', label: 'Kling 3.0 Turbo', sentAs: sentAs('kling-3.0-turbo'), prompt: { required: 'withoutMedia', maxLength: 3072 }, modes: [frames('none')], addressOnly: undefined, deprecated: undefined },
+			{ id: 'kling-3.0', label: 'Kling 3.0', sentAs: sentAs('kling-3.0'), prompt: { required: 'withoutMedia', maxLength: 3072 }, modes: [frames('optional')], addressOnly: undefined, deprecated: undefined },
+			{ id: 'kling-3.0-omni', label: 'Kling 3.0 Omni', sentAs: sentAs('kling-3.0-omni'), prompt: { required: 'withoutMedia', maxLength: 3072 }, modes: [frames('optional'), references(7)], addressOnly: ['videos'], deprecated: undefined },
+			{ id: 'kling-o1', label: 'Kling O1', sentAs: sentAs('kling-o1'), prompt: { required: 'withoutMedia', maxLength: 2500 }, modes: [frames('optional'), references(7)], addressOnly: ['videos'], deprecated: undefined },
+			{ id: 'kling-2.6', label: 'Kling 2.6', sentAs: sentAs('kling-2.6'), prompt: { required: 'withoutMedia', maxLength: 2500 }, modes: [frames('optional')], addressOnly: undefined, deprecated: undefined },
+			{ id: 'kling-2.5-turbo', label: 'Kling 2.5 Turbo', sentAs: sentAs('kling-2.5-turbo'), prompt: { required: 'withoutMedia', maxLength: 2500 }, modes: [frames('optional')], addressOnly: undefined, deprecated: undefined }
 		]);
 
 		// Every mode takes images only, within Kling's limits.
@@ -148,7 +150,7 @@ suite('BaseHalf providers: kling', () => {
 					videos: { min: 0, max: 0 },
 					audios: { min: 0, max: 0 },
 					source: 'none',
-					limits: { imageFormats: ['png', 'jpeg'], imageMinSide: 300, imageAspect: [0.4, 2.5], imageMaxBytes: 50 * 1024 * 1024 }
+					limits: { imageFormats: ['png', 'jpeg'], imageMinSide: 300, imageAspect: [0.4, 2.5], imageMaxBytes: (model.id.startsWith('kling-4.0') ? 30 : 50) * 1024 * 1024 }
 				}, `${model.id} ${mode.id}`);
 			}
 		}
@@ -161,8 +163,11 @@ suite('BaseHalf providers: kling', () => {
 			}
 		});
 		const ratio = ['ratio', 'Ratio', ['16:9', '9:16', '1:1'], '16:9'];
+		const ratio4 = ['ratio', 'Ratio', ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'], '16:9'];
 		const sound = ['sound', 'Sound', 'boolean', false];
 		assert.deepEqual(Object.fromEntries(videoModels.map(model => [model.id, settings(model)])), {
+			'kling-4.0': [['resolution', 'Resolution', ['720p', '1080p', '4k'], '1080p'], ratio4, ['duration', 'Duration', 3, 30, 1, 'seconds', 5]],
+			'kling-4.0-flash': [['resolution', 'Resolution', ['720p'], '720p'], ratio4, ['duration', 'Duration', 3, 20, 1, 'seconds', 5]],
 			'kling-3.0-turbo': [['resolution', 'Resolution', ['720p', '1080p'], '720p'], ratio, ['duration', 'Duration', 3, 15, 1, 'seconds', 5]],
 			'kling-3.0': [['resolution', 'Resolution', ['720p', '1080p', '4k'], '720p'], ratio, ['duration', 'Duration', 3, 15, 1, 'seconds', 5], sound],
 			'kling-3.0-omni': [['resolution', 'Resolution', ['720p', '1080p', '4k'], '720p'], ratio, ['duration', 'Duration', 3, 15, 1, 'seconds', 5], sound],
@@ -182,6 +187,31 @@ suite('BaseHalf providers: kling', () => {
 		const server = await startServer((request, response) => sendJson(response, 200, created(`task-${server.received.length}`)));
 		try {
 			const cases: readonly { model: string; mode: 'frames' | 'reference'; params: Record<string, unknown>; inputs?: Inputs; prompt?: string; region?: string; path: string; body: () => unknown }[] = [
+				{
+					model: 'kling-4.0', mode: 'frames', params: { ratio: '21:9', duration: 30 },
+					path: '/text-to-video/kling-4.0',
+					body: () => ({ prompt: PROMPT, settings: { resolution: '1080p', aspect_ratio: '21:9', duration: 30 } })
+				},
+				{
+					model: 'kling-4.0', mode: 'frames', params: { resolution: '4k' }, inputs: { startFrame: START, endFrame: END }, region: 'cn',
+					path: '/image-to-video/kling-4.0',
+					body: () => ({ contents: [prompt, firstFrame('image_1'), lastFrame('image_2')], settings: { resolution: '4k', duration: 5 } })
+				},
+				{
+					model: 'kling-4.0', mode: 'reference', params: { ratio: '3:4' }, inputs: { images: Array.from({ length: 10 }, () => REFERENCES[0]) },
+					path: '/omni-video/kling-4.0',
+					body: () => ({ contents: [prompt, ...Array.from({ length: 10 }, (_, index) => referImage(REFERENCES[0], `image_${index < 9 ? '0' : ''}${index + 1}`))], settings: { resolution: '1080p', aspect_ratio: '3:4', duration: 5 } })
+				},
+				{
+					model: 'kling-4.0-flash', mode: 'frames', params: { duration: 20 }, inputs: { startFrame: START },
+					path: '/image-to-video/kling-4.0-flash',
+					body: () => ({ contents: [prompt, firstFrame()], settings: { resolution: '720p', duration: 20 } })
+				},
+				{
+					model: 'kling-4.0-flash', mode: 'reference', params: {}, inputs: { images: REFERENCES.slice(0, 1) },
+					path: '/omni-video/kling-4.0-flash',
+					body: () => ({ contents: [prompt, referImage(REFERENCES[0], 'image_1')], settings: { resolution: '720p', aspect_ratio: '16:9', duration: 5 } })
+				},
 				{
 					model: 'kling-3.0-turbo', mode: 'frames', params: { resolution: '1080p', ratio: '9:16', duration: 12 },
 					path: '/text-to-video/kling-3.0-turbo',
@@ -534,6 +564,15 @@ suite('BaseHalf providers: kling', () => {
 			turboLongPromptFromText: await problems('kling-3.0-turbo', 'frames', {}, plannedFiles(), long),
 			turboEndFrame: await problems('kling-3.0-turbo', 'frames', {}, plannedFiles({ startFrame: true, endFrame: true })),
 			eightReferences: await problems('kling-3.0-omni', 'reference', {}, plannedFiles({ images: 8 })),
+			elevenReferences: await problems('kling-4.0', 'reference', {}, plannedFiles({ images: 11 })),
+			video: await problems('kling-4.0', 'reference', {}, plannedFiles({ images: 1, videos: 1 })),
+			noPrompt: await problems('kling-4.0', 'frames', {}, plannedFiles({ startFrame: true }), ' '),
+			longEnglish: await problems('kling-4.0', 'frames', {}, plannedFiles(), 'a'.repeat(26_000)),
+			longChinese: await problems('kling-4.0', 'frames', {}, plannedFiles(), '猫'.repeat(11_001)),
+			longMixed: await problems('kling-4.0-flash', 'frames', {}, plannedFiles(), 'a'.repeat(13_000) + '猫'.repeat(5_501)),
+			tooLong: await problems('kling-4.0', 'frames', {}, plannedFiles(), 'a'.repeat(26_001)),
+			flashEndFrame: await problems('kling-4.0-flash', 'frames', {}, plannedFiles({ startFrame: true, endFrame: true })),
+			flashAt1080p: await problems('kling-4.0-flash', 'frames', { resolution: '1080p' }, plannedFiles()),
 			o1At4k: await problems('kling-o1', 'frames', { resolution: '4k' }, plannedFiles())
 		}, {
 			soundAt720p: ['Kling 2.6 makes sound only at 1080p.'],
@@ -549,6 +588,15 @@ suite('BaseHalf providers: kling', () => {
 			turboLongPromptFromText: [],
 			turboEndFrame: ['Kling 3.0 Turbo in Frames mode takes no end frame.'],
 			eightReferences: ['Kling 3.0 Omni in References mode takes at most 7 reference images; 8 are planned.'],
+			elevenReferences: ['Kling 4.0 in References mode takes at most 10 reference images; 11 are planned.'],
+			video: ['Kling 4.0 takes videos only from a web address.'],
+			noPrompt: ['Write a prompt: Kling 4.0 needs one.'],
+			longEnglish: [],
+			longChinese: ['The prompt is too long for Kling 4.0: it takes 26000 English characters, or 11000 of another language, or a mix in proportion.'],
+			longMixed: ['The prompt is too long for Kling 4.0 Flash: it takes 26000 English characters, or 11000 of another language, or a mix in proportion.'],
+			tooLong: ['The prompt is 26001 characters long; Kling 4.0 takes at most 26000.'],
+			flashEndFrame: ['Kling 4.0 Flash in Frames mode takes no end frame.'],
+			flashAt1080p: ['Resolution cannot be 1080p for Kling 4.0 Flash; choose 720p.'],
 			o1At4k: ['Resolution cannot be 4k for Kling O1; choose 720p, 1080p.']
 		});
 	});
@@ -601,11 +649,6 @@ suite('BaseHalf providers: kling', () => {
 		return { provider: 'kling', region: 'intl', endpoint, credentials: { apiKey: KEY }, model, remoteId };
 	}
 
-	/** Kling's answer to an image create on its earlier API. */
-	function imageCreated(taskId: string) {
-		return { code: 0, message: 'SUCCEED', request_id: `request-${taskId}`, data: { task_id: taskId, task_status: 'submitted', task_info: { external_task_id: '' }, created_at: 1781080778802, updated_at: 1781080778802 } };
-	}
-
 	/** A parameter in one line: its name, whether it is optional and under More, its values, its default, and its tooltip. */
 	function describeImageParameter(parameter: CatalogParameter): string {
 		const name = `${parameter.name}${parameter.optional ? '?' : ''}${parameter.advanced ? ' (More)' : ''}`;
@@ -625,20 +668,20 @@ suite('BaseHalf providers: kling', () => {
 		}
 	}
 
-	test('the image models follow the video models: PNG, as tasks of Kling\'s earlier API, with their references, limits, and settings', () => {
+	test('the image models follow the video models: PNG, as tasks, with their references, limits, and settings', () => {
 		const provider = buildCatalog([KLING]).providers[0];
-		assert.deepEqual(provider.models.map(model => model.kind), [...Array(6).fill('video'), ...Array(3).fill('image')]);
+		assert.deepEqual(provider.models.map(model => model.kind), [...Array(8).fill('video'), ...Array(4).fill('image')]);
 		const ratios = (adaptive: boolean) => [...IMAGE_RATIOS.map(ratio => `${ratio}=${ratio}`), ...(adaptive ? ['adaptive=Adaptive'] : [])].join(' ');
 		const references = (max: number) => ({ startFrame: 'none', endFrame: 'none', images: { min: 0, max }, videos: { min: 0, max: 0 }, audios: { min: 0, max: 0 }, source: 'none' });
-		const limits = { imageFormats: ['png', 'jpeg'], imageMinSide: 300, imageAspect: [0.4, 2.5], imageMaxBytes: 10 * MiB };
-		const entry = (id: string, label: string, sentAs: string, max: number, parameters: string[]) => ({
+		const limits = (megabytes: number) => ({ imageFormats: ['png', 'jpeg'], imageMinSide: 300, imageAspect: [0.4, 2.5], imageMaxBytes: megabytes * MiB });
+		const entry = (id: string, label: string, sentAs: string, max: number, parameters: string[], promptMaxLength = 2500, megabytes = 10) => ({
 			id,
 			label,
 			sentAs: { cn: sentAs, intl: sentAs },
-			prompt: { required: 'always', maxLength: 2500 },
+			prompt: { required: 'always', maxLength: promptMaxLength },
 			outputFormat: 'png',
 			answersAtOnce: undefined,
-			modes: [{ id: 'reference', label: 'References', inputs: references(max), limits }],
+			modes: [{ id: 'reference', label: 'References', inputs: references(max), limits: limits(megabytes) }],
 			parameters
 		});
 		assert.deepEqual(provider.models.filter(model => model.kind === 'image').map(model => ({
@@ -651,64 +694,74 @@ suite('BaseHalf providers: kling', () => {
 			modes: model.modes.map(mode => ({ id: mode.id, label: mode.label, inputs: mode.inputs, limits: mode.limits })),
 			parameters: model.parameters.map(describeImageParameter)
 		})), [
-			entry('kling-image-3.0-omni', 'Kling Image 3.0 Omni', 'kling-v3-omni', 10, [
-				`ratio: ${ratios(true)} = 16:9 (The shape of the image. Adaptive lets Kling choose it from the reference images, and needs one.)`,
+			entry('kling-image-4.0', 'Kling Image 4.0', 'kling-4.0', 10, [
+				`ratio: ${ratios(true)} = adaptive (The shape of the image. Adaptive lets Kling choose it from the prompt and the reference images.)`,
+				'resolution: 2k=2K 4k=4K = 2k',
+				'count: 1-9 = 1'
+			], 50_000, 30),
+			entry('kling-image-3.0-omni', 'Kling Image 3.0 Omni', 'kling-3.0-omni', 10, [
+				`ratio: ${ratios(true)} = 16:9 (The shape of the image. Adaptive lets Kling choose it from the prompt and the reference images.)`,
 				'resolution: 1k=1K 2k=2K 4k=4K = 1k',
 				'count: 1-9 = 1'
 			]),
-			entry('kling-image-3.0', 'Kling Image 3.0', 'kling-v3', 1, [
+			entry('kling-image-3.0', 'Kling Image 3.0', 'kling-3.0', 1, [
 				`ratio: ${ratios(false)} = 16:9`,
 				'resolution: 1k=1K 2k=2K = 1k',
-				'count: 1-9 = 1',
-				'negative_prompt? (More): text 2500 (What the image should not show. Kling takes it only when no reference image is connected.)'
+				'count: 1-9 = 1'
 			]),
 			entry('kling-image-o1', 'Kling Image O1', 'kling-image-o1', 10, [
-				`ratio: ${ratios(true)} = adaptive (The shape of the image. Adaptive lets Kling choose it from the prompt and the reference images.)`,
+				`ratio: ${ratios(true)} = 16:9 (The shape of the image. Adaptive lets Kling choose it from the reference images, and needs one.)`,
 				'resolution: 1k=1K 2k=2K = 1k',
 				'count: 1-9 = 1'
 			])
 		]);
 	});
 
-	test('each image model creates its task once at its call, with the key and the body Kling documents, its references as plain base64', async () => {
-		const server = await startServer((request, response) => sendJson(response, 200, imageCreated(`image-${server.received.length}`)));
+	test('each image model creates its task once at its path, with the key and the body Kling documents, its references as plain base64 with their ids', async () => {
+		const server = await startServer((request, response) => sendJson(response, 200, created(`image-${server.received.length}`)));
 		try {
 			const cases: readonly { name: string; request: ReturnType<typeof imageGeneration>; path: string; body: () => unknown }[] = [
 				{
+					name: '4.0 from the prompt, with Kling\'s defaults',
+					request: imageGeneration(server.url, 'kling-image-4.0', {}),
+					path: '/image-generation/kling-4.0',
+					body: () => ({ contents: [prompt], settings: { n: 1, resolution: '2k', aspect_ratio: 'auto' } })
+				},
+				{
+					name: '4.0 from three references at 4K, four images',
+					request: imageGeneration(server.url, 'kling-image-4.0', { ratio: '4:3', resolution: '4k', count: 4 }, REFERENCES, PROMPT, 'cn'),
+					path: '/image-generation/kling-4.0',
+					body: () => ({ contents: [prompt, ...REFERENCES.map((media, index) => referImage(media, `image_${index + 1}`))], settings: { n: 4, resolution: '4k', aspect_ratio: '4:3' } })
+				},
+				{
 					name: '3.0 Omni from the prompt, with Kling\'s defaults',
 					request: imageGeneration(server.url, 'kling-image-3.0-omni', {}),
-					path: '/v1/images/omni-image',
-					body: () => ({ model_name: 'kling-v3-omni', prompt: PROMPT, resolution: '1k', n: 1, aspect_ratio: '16:9' })
+					path: '/image-generation/kling-3.0-omni',
+					body: () => ({ contents: [prompt], settings: { n: 1, resolution: '1k', aspect_ratio: '16:9' } })
 				},
 				{
 					name: '3.0 Omni from three references, Adaptive, at 4K, four images',
 					request: imageGeneration(server.url, 'kling-image-3.0-omni', { ratio: 'adaptive', resolution: '4k', count: 4 }, REFERENCES, PROMPT, 'cn'),
-					path: '/v1/images/omni-image',
-					body: () => ({ model_name: 'kling-v3-omni', prompt: PROMPT, image_list: REFERENCES.map(media => ({ image: base64(media) })), resolution: '4k', n: 4, aspect_ratio: 'auto' })
+					path: '/image-generation/kling-3.0-omni',
+					body: () => ({ contents: [prompt, ...REFERENCES.map((media, index) => referImage(media, `image_${index + 1}`))], settings: { n: 4, resolution: '4k', aspect_ratio: 'auto' } })
 				},
 				{
-					name: '3.0 from the prompt with a negative prompt',
-					request: imageGeneration(server.url, 'kling-image-3.0', { ratio: '21:9', resolution: '2k', count: 9, negative_prompt: 'blurry, text' }),
-					path: '/v1/images/generations',
-					body: () => ({ model_name: 'kling-v3', prompt: PROMPT, negative_prompt: 'blurry, text', resolution: '2k', n: 9, aspect_ratio: '21:9' })
+					name: '3.0 from the prompt',
+					request: imageGeneration(server.url, 'kling-image-3.0', { ratio: '21:9', resolution: '2k', count: 9 }),
+					path: '/image-generation/kling-3.0',
+					body: () => ({ contents: [prompt], settings: { n: 9, resolution: '2k', aspect_ratio: '21:9' } })
 				},
 				{
-					name: '3.0 from one reference, a blank negative prompt sends none',
-					request: imageGeneration(server.url, 'kling-image-3.0', { ratio: '1:1', negative_prompt: '  ' }, [START]),
-					path: '/v1/images/generations',
-					body: () => ({ model_name: 'kling-v3', prompt: PROMPT, image: base64(START), resolution: '1k', n: 1, aspect_ratio: '1:1' })
+					name: '3.0 from one reference',
+					request: imageGeneration(server.url, 'kling-image-3.0', { ratio: '1:1' }, [START]),
+					path: '/image-generation/kling-3.0',
+					body: () => ({ contents: [prompt, referImage(START, 'image_1')], settings: { n: 1, resolution: '1k', aspect_ratio: '1:1' } })
 				},
 				{
-					name: 'O1 from the prompt, Adaptive by default',
-					request: imageGeneration(server.url, 'kling-image-o1', {}),
-					path: '/v1/images/omni-image',
-					body: () => ({ model_name: 'kling-image-o1', prompt: PROMPT, resolution: '1k', n: 1, aspect_ratio: 'auto' })
-				},
-				{
-					name: 'O1 from two references at 2K',
-					request: imageGeneration(server.url, 'kling-image-o1', { ratio: '9:16', resolution: '2k', count: 2 }, REFERENCES.slice(0, 2)),
-					path: '/v1/images/omni-image',
-					body: () => ({ model_name: 'kling-image-o1', prompt: PROMPT, image_list: REFERENCES.slice(0, 2).map(media => ({ image: base64(media) })), resolution: '2k', n: 2, aspect_ratio: '9:16' })
+					name: 'O1 from two references at 2K, Adaptive',
+					request: imageGeneration(server.url, 'kling-image-o1', { ratio: 'adaptive', resolution: '2k', count: 2 }, REFERENCES.slice(0, 2)),
+					path: '/image-generation/kling-image-o1',
+					body: () => ({ contents: [prompt, ...REFERENCES.slice(0, 2).map((media, index) => referImage(media, `image_${index + 1}`))], settings: { n: 2, resolution: '2k', aspect_ratio: 'auto' } })
 				}
 			];
 			const providers = commands();
@@ -732,37 +785,33 @@ suite('BaseHalf providers: kling', () => {
 		}
 	});
 
-	test('an image task is asked about at its call\'s own path, and every state maps, its images in order without their watermarks', async () => {
+	test('an image task is asked about like a video task, and every state maps, its images in order without their watermarks', async () => {
 		const tasks: Readonly<Record<string, unknown>> = {
-			'i-1': { task_id: 'i-1', task_status: 'submitted', task_status_msg: '' },
-			'i-2': { task_id: 'i-2', task_status: 'processing', task_status_msg: '' },
+			'i-1': { id: 'i-1', status: 'submitted' },
+			'i-2': { id: 'i-2', status: 'processing' },
 			'i-3': {
-				task_id: 'i-3',
-				task_status: 'succeed',
-				task_status_msg: '',
-				watermark_info: { enabled: false },
-				task_result: {
-					result_type: 'single',
-					images: [
-						{ index: 0, url: 'https://p1-kling.klingai.com/kcdn/i-3-0.png', watermark_url: 'https://p1-kling.klingai.com/kcdn/i-3-0-mark.png' },
-						{ index: 1, url: 'https://p1-kling.klingai.com/kcdn/i-3-1.png' },
-						{ index: 2, url: ' ' }
-					]
-				}
+				id: 'i-3',
+				status: 'succeeded',
+				outputs: [
+					{ type: 'image', url: 'https://p1-kling.klingai.com/kcdn/i-3-0.png', watermark_url: 'https://p1-kling.klingai.com/kcdn/i-3-0-mark.png' },
+					{ type: 'image', url: 'https://p1-kling.klingai.com/kcdn/i-3-1.png' },
+					{ type: 'image', url: ' ' },
+					{ type: 'element', id: 'e-1' }
+				]
 			},
-			'i-4': { task_id: 'i-4', task_status: 'failed', task_status_msg: 'Failure to pass the risk control system' },
-			'i-5': { task_id: 'i-5', task_status: 'failed' },
-			'i-6': { task_id: 'i-6', task_status: 'paused' },
-			'i-7': { task_id: 'i-7', task_status: 'succeed', task_result: { images: [] } }
+			'i-4': { id: 'i-4', status: 'failed', message: 'Failure to pass the risk control system' },
+			'i-5': { id: 'i-5', status: 'failed' },
+			'i-6': { id: 'i-6', status: 'paused' },
+			'i-7': { id: 'i-7', status: 'succeeded', outputs: [] }
 		};
 		const server = await startServer((request, response) => {
-			const id = /^(?:\/relay)?\/v1\/images\/(?:generations|omni-image)\/([^/?]+)$/.exec(request.path)?.[1] ?? '';
+			const id = /^(?:\/relay)?\/tasks\?task_ids=([^&]+)$/.exec(request.path)?.[1] ?? '';
 			if (id === 'gone') {
 				sendJson(response, 404, { code: 1203, message: 'task not found', request_id: 'r' });
 			} else if (id === 'gone-in-body') {
 				sendJson(response, 200, { code: 1203, message: 'task not found', request_id: 'r' });
 			} else if (tasks[id]) {
-				sendJson(response, 200, { code: 0, message: 'SUCCEED', request_id: 'r', data: tasks[id] });
+				sendJson(response, 200, { code: 0, message: 'SUCCEED', request_id: 'r', data: [tasks[id]] });
 			} else {
 				sendJson(response, 200, { code: 0, message: 'SUCCEED', request_id: 'r' });
 			}
@@ -779,7 +828,7 @@ suite('BaseHalf providers: kling', () => {
 				others.push(error(await poll('kling-image-o1', id)));
 			}
 			value(await poll('kling-image-3.0', 'i-1'));
-			value(await poll('kling-image-3.0', 'i-2', `${server.url}/relay`));
+			value(await poll('kling-image-4.0', 'i-2', `${server.url}/relay`));
 			assert.deepEqual({
 				states,
 				others: others.map(entry => entry.code),
@@ -796,9 +845,8 @@ suite('BaseHalf providers: kling', () => {
 				others: ['invalidResponse', 'invalidResponse', 'invalidResponse', 'notFound', 'notFound'],
 				unreadable: 'Kling reports that the task succeeded but gives no address of its images.',
 				asked: [
-					...['i-1', 'i-2', 'i-3', 'i-4', 'i-5', 'i-6', 'i-7', 'no-data', 'gone', 'gone-in-body'].map(id => `GET /v1/images/omni-image/${id} Bearer ${KEY} application/json`),
-					`GET /v1/images/generations/i-1 Bearer ${KEY} application/json`,
-					`GET /relay/v1/images/generations/i-2 Bearer ${KEY} application/json`
+					...['i-1', 'i-2', 'i-3', 'i-4', 'i-5', 'i-6', 'i-7', 'no-data', 'gone', 'gone-in-body', 'i-1'].map(id => `GET /tasks?task_ids=${id} Bearer ${KEY} application/json`),
+					`GET /relay/tasks?task_ids=i-2 Bearer ${KEY} application/json`
 				]
 			});
 		} finally {
@@ -811,7 +859,7 @@ suite('BaseHalf providers: kling', () => {
 		const api = await startServer((request, response) => sendJson(response, 200, {
 			code: 0,
 			message: 'SUCCEED',
-			data: { task_id: 'i-9', task_status: 'succeed', task_result: { images: [{ index: 0, url: `${cdn.url}/kcdn/i-9-0.png`, watermark_url: `${cdn.url}/kcdn/i-9-0-mark.png` }] } }
+			data: [{ id: 'i-9', status: 'succeeded', outputs: [{ type: 'image', url: `${cdn.url}/kcdn/i-9-0.png`, watermark_url: `${cdn.url}/kcdn/i-9-0-mark.png` }] }]
 		}));
 		try {
 			const providers = commands();
@@ -849,7 +897,7 @@ suite('BaseHalf providers: kling', () => {
 			[200, { code: 1301, message: 'risk control' }],
 			[400, { code: 1201, message: 'aspect_ratio is invalid' }],
 			[500, { code: 5000, message: 'internal error' }],
-			[200, { code: 0, message: 'SUCCEED', data: { task_status: 'submitted' } }]
+			[200, { code: 0, message: 'SUCCEED', data: { status: 'submitted' } }]
 		];
 		let next = 0;
 		const server = await startServer((request, response, socket) => {
@@ -891,15 +939,17 @@ suite('BaseHalf providers: kling', () => {
 
 	test('check adds the rules of the image models to the declarations\' own, and a request it refuses is not sent', async () => {
 		const providers = commands();
-		const problems = async (model: string, params: Record<string, unknown>, images: readonly FileMedia[] = [], checker = providers) =>
-			value(await checker.check({ provider: 'kling', region: 'cn', model, mode: 'reference', params, prompt: PROMPT, inputs: { images, videos: [], audios: [] } })).problems;
+		const problems = async (model: string, params: Record<string, unknown>, images: readonly FileMedia[] = [], checker = providers, text = PROMPT) =>
+			value(await checker.check({ provider: 'kling', region: 'cn', model, mode: 'reference', params, prompt: text, inputs: { images, videos: [], audios: [] } })).problems;
 		const sized = (bytes: number) => commands({ inspector: () => ({ inspect: async () => ({ bytes, format: 'png', width: 1024, height: 1024 }) }) });
 		const results = {
 			omniAdaptiveFromPrompt: await problems('kling-image-3.0-omni', { ratio: 'adaptive' }),
-			omniAdaptiveWithReference: await problems('kling-image-3.0-omni', { ratio: 'adaptive' }, [START]),
-			o1AdaptiveFromPrompt: await problems('kling-image-o1', {}),
-			negativePromptWithReference: await problems('kling-image-3.0', { negative_prompt: 'text' }, [START]),
-			negativePromptFromPrompt: await problems('kling-image-3.0', { negative_prompt: 'text' }),
+			o1AdaptiveFromPrompt: await problems('kling-image-o1', { ratio: 'adaptive' }),
+			o1AdaptiveWithReference: await problems('kling-image-o1', { ratio: 'adaptive' }, [START]),
+			negativePrompt: await problems('kling-image-3.0', { negative_prompt: 'text' }),
+			long40: await problems('kling-image-4.0', {}, [START], providers, 'a'.repeat(20_000)),
+			long40WithEight: await problems('kling-image-4.0', {}, Array.from({ length: 8 }, () => START), providers, 'a'.repeat(20_000)),
+			longChinese40: await problems('kling-image-4.0', {}, [], providers, '猫'.repeat(21_001)),
 			twoReferencesOn30: await problems('kling-image-3.0', {}, REFERENCES.slice(0, 2)),
 			o1At4k: await problems('kling-image-o1', { resolution: '4k' }),
 			tenImages: await problems('kling-image-3.0', { count: 10 }),
@@ -908,11 +958,13 @@ suite('BaseHalf providers: kling', () => {
 			tooLargeTogether: await problems('kling-image-3.0-omni', {}, Array.from({ length: 10 }, () => START), sized(10 * MiB))
 		};
 		assert.deepEqual(results, {
-			omniAdaptiveFromPrompt: ['Kling Image 3.0 Omni chooses the shape itself only from reference images; choose a ratio, or connect an image.'],
-			omniAdaptiveWithReference: [],
-			o1AdaptiveFromPrompt: [],
-			negativePromptWithReference: ['Kling Image 3.0 takes a negative prompt only when no reference image is connected; clear the negative prompt, or remove the image.'],
-			negativePromptFromPrompt: [],
+			omniAdaptiveFromPrompt: [],
+			o1AdaptiveFromPrompt: ['Kling Image O1 chooses the shape itself only from reference images; choose a ratio, or connect an image.'],
+			o1AdaptiveWithReference: [],
+			negativePrompt: ['Kling Image 3.0 has no setting named "negative_prompt".'],
+			long40: [],
+			long40WithEight: ['The prompt is too long for Kling Image 4.0 with 8 references: it takes 10000 English characters, or 4200 of another language, or a mix in proportion.'],
+			longChinese40: ['The prompt is too long for Kling Image 4.0: it takes 50000 English characters, or 21000 of another language, or a mix in proportion.'],
 			twoReferencesOn30: ['Kling Image 3.0 in References mode takes at most 1 reference image; 2 are planned.'],
 			o1At4k: ['Resolution cannot be 4k for Kling Image O1; choose 1K, 2K.'],
 			tenImages: ['Images must be between 1 and 9.'],
@@ -920,11 +972,11 @@ suite('BaseHalf providers: kling', () => {
 			largeReference: ['Reference image 1 start.png is 11 MiB; an image may be at most 10 MiB.'],
 			tooLargeTogether: ['The images make a request of 133.3 MiB; BaseHalf sends at most 128 MiB. Use fewer or smaller images.']
 		});
-		const server = await startServer((request, response) => sendJson(response, 200, imageCreated('never')));
+		const server = await startServer((request, response) => sendJson(response, 200, created('never')));
 		try {
-			const refused = error(await providers.submit(imageGeneration(server.url, 'kling-image-3.0-omni', { ratio: 'adaptive' })));
+			const refused = error(await providers.submit(imageGeneration(server.url, 'kling-image-o1', { ratio: 'adaptive' })));
 			assert.deepEqual({ refused, sent: server.received.length }, {
-				refused: { code: 'rejected', message: 'Kling Image 3.0 Omni chooses the shape itself only from reference images; choose a ratio, or connect an image.' },
+				refused: { code: 'rejected', message: 'Kling Image O1 chooses the shape itself only from reference images; choose a ratio, or connect an image.' },
 				sent: 0
 			});
 		} finally {
@@ -936,11 +988,11 @@ suite('BaseHalf providers: kling', () => {
 		const server = await startServer((request, response) => sendJson(response, 200, {
 			code: 0,
 			message: 'SUCCEED',
-			data: {
-				task_id: 'i-8',
-				task_status: 'succeed',
-				task_result: { images: [{ index: 0, url: 'http://p1-kling.klingai.com/kcdn/i-8-0.png' }, { index: 1, url: 'https://p1-kling.klingai.com/kcdn/i-8-1.png' }] }
-			}
+			data: [{
+				id: 'i-8',
+				status: 'succeeded',
+				outputs: [{ type: 'image', url: 'http://p1-kling.klingai.com/kcdn/i-8-0.png' }, { type: 'image', url: 'https://p1-kling.klingai.com/kcdn/i-8-1.png' }]
+			}]
 		}));
 		try {
 			const polled = value(await commands().poll(imageTaskRef(server.url, 'kling-image-o1', 'i-8')));

@@ -50,12 +50,15 @@ the agents' own skills and tool connections.
 
 ## How a change is made
 
-1. **Start at the [development harness](docs/harness/README.md).** It routes
-   each kind of change to the documents that own it.
-2. **Specification first.** What BaseHalf has to do is written in
-   [docs/specs/](docs/specs/). A change of behavior updates the owning
-   specification before the code; the workflow is in
-   [spec-driven development](docs/specs/spec-driven-development.md).
+1. **Read [AGENTS.md](AGENTS.md).** It is the short guide for people and
+   coding agents: where BaseHalf's code is, the checks, and which document
+   answers which question. The [index](docs/harness/README.md) has a line
+   for every document.
+2. **Keep the specification true.** What BaseHalf has to do is written in
+   [docs/specs/](docs/specs/). A change of behavior changes the owning
+   specification with it, and some changes are specified before they are
+   built: see
+   [how specifications are used](docs/specs/spec-driven-development.md#how-specifications-are-used).
 3. **Keep the [architecture invariants](docs/harness/architecture-invariants.md)**,
    and put new files where
    [code organization](docs/harness/code-organization.md) says. The reasons

@@ -7,7 +7,8 @@ import { VSBuffer } from '../../../../base/common/buffer.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 
-const BASEHALF_MIRROR_TEMP_POSTFIX = '.basehalf-tmp';
+/** The end of the name of a mirror file that is still being written. */
+export const BASEHALF_MIRROR_TEMP_POSTFIX = '.basehalf-tmp';
 
 /**
  * Commits one mirror serialization against the exact bytes that produced the

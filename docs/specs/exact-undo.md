@@ -223,15 +223,16 @@ Not in scope, and unchanged:
 - What goes to the Trash leaves behind the card information that a delete
   to the Trash has always kept, so that a restore from the Trash brings the
   card back whole ([mirror file resilience](mirror-file-resilience.md)): the
-  upstream list, the color, the prompt and settings with the generation
-  record, and the edit record with the original of an edited file
-  ([editing media](media-editing.md#copies-deletes-and-the-trash)). Prompt
+  upstream list, the color, the comments, the prompt and settings with the
+  generation record, the edit record with the original of an edited file
+  ([editing media](media-editing.md#copies-deletes-and-the-trash)), and any
+  file a later feature keeps there. Prompt
   and settings stay only beside a generation record: without one they would
   make a draft; an original stays only beside its edit record, until its file
   has been gone for 30 days
-  ([editing media](media-editing.md#when-the-file-is-gone)). The rest of the
-  card information goes, as a delete has always taken it. Nothing of it stays
-  when the item is deleted for good.
+  ([editing media](media-editing.md#when-the-file-is-gone)). The layout, the
+  description, and the reading aids go, as a delete has always taken them.
+  Nothing of it stays when the item is deleted for good.
 - What a step that changed files in place kept is deleted for good when the
   window closes, also with the Trash on, when the step's feature keeps
   elsewhere what the user may want of it, and, for a file it changed in
@@ -368,7 +369,8 @@ Not in scope, and unchanged:
   Comment, Change Color, Reply, Delete Highlight, and Delete Comment
   ([comments](comments.md#undo)); a comment note closed without words is
   Delete Comment. Words saved within 0.6 s of each other in one comment are
-  one step.
+  one step. A reply is the step Reply with its first words and Edit Comment
+  with words saved later.
 - The step holds the comment as it was before and after, by its `id`. Undo
   and redo put that comment back into `comments.yaml` as it is now, and leave
   the other comments as they are, also those an agent wrote since.

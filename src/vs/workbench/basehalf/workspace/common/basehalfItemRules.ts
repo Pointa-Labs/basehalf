@@ -18,7 +18,7 @@ import { IFileStat } from '../../../../platform/files/common/files.js';
 /** BaseHalf's and git's own stores, at any depth. */
 const OWN_NAMES: ReadonlySet<string> = new Set(['.bh', '.git']);
 /** Files the system makes in a folder. */
-const SYSTEM_FILE_NAMES: ReadonlySet<string> = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+export const BASEHALF_SYSTEM_FILE_NAMES: ReadonlySet<string> = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
 /** The agent files of the workspace folder itself. */
 const AGENT_FILE_NAMES: ReadonlySet<string> = new Set(['CLAUDE.md', 'AGENTS.md']);
 
@@ -48,7 +48,7 @@ export const BASEHALF_ITEM_RULES_WITHOUT_SETTINGS: IBaseHalfItemRules = baseHalf
 
 /** Whether an entry is never an item, whatever the settings say: `rootLevel` for an entry of the workspace folder itself. */
 function isNeverAnItem(name: string, isDirectory: boolean, rootLevel: boolean): boolean {
-	return OWN_NAMES.has(name) || (!isDirectory && (SYSTEM_FILE_NAMES.has(name) || (rootLevel && AGENT_FILE_NAMES.has(name))));
+	return OWN_NAMES.has(name) || (!isDirectory && (BASEHALF_SYSTEM_FILE_NAMES.has(name) || (rootLevel && AGENT_FILE_NAMES.has(name))));
 }
 
 function leavesOut(expression: ParsedExpression | undefined, path: string, name: string, hasSibling?: (name: string) => boolean): boolean {

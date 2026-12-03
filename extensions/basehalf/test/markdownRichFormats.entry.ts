@@ -54,7 +54,8 @@ import { baseHalfNoteToggleState, installBaseHalfNoteToggleState } from '../mark
 import { createBaseHalfNoteUndo, type IBaseHalfNoteUndo } from '../markdown-rich-src/noteUndo.js';
 import { makeBaseHalfSelectionRevealExtension } from '../markdown-rich-src/selectionRevealDecorations.js';
 import { baseHalfNoteCommentFollowUps, makeBaseHalfNoteCommentsExtension, setBaseHalfNoteComments } from '../markdown-rich-src/noteComments.js';
-import type { BaseHalfCommentColor, IBaseHalfComment } from '../../../src/vs/workbench/basehalf/comments/common/basehalfComments.js';
+import { CommentNotes } from '../content-viewer-src/reader/commentNotes.js';
+import type { BaseHalfCommentColor, IBaseHalfComment, IBaseHalfCommentReply } from '../../../src/vs/workbench/basehalf/comments/common/basehalfComments.js';
 
 /**
  * How the test runs Rich: `basehalf`, as BaseHalf builds Rich, or `baseline`
@@ -2286,6 +2287,159 @@ async function comments(t: INoteFormatsTest): Promise<void> {
 }
 
 /**
+ * Part v, the words typed in a comment's sticky note (comments, rule 14), which the readers of PDFs and books and the
+ * Rich view share: the comment's own, the user's replies, and the Reply line. All are kept without a key to press.
+ */
+async function commentNote(t: INoteFormatsTest): Promise<void> {
+	if (t.mode === 'baseline') {
+		t.log('comment note', 'Rich had no comments before D135');
+		return;
+	}
+	const labels = { comment: 'Comment', commentPlaceholder: 'Comment', reply: 'Reply', delete: 'Delete', growBranch: 'Grow branch', yellow: 'Yellow', green: 'Green', blue: 'Blue', pink: 'Pink', purple: 'Purple' };
+	const passage: IBaseHalfComment = { id: 'aaaaaaaa', quote: 'the error back', color: 'yellow', text: 'why?', at: '2026-12-03T09:00:00Z', replies: [] };
+	const agent = (text: string): IBaseHalfCommentReply => ({ text, by: 'Claude Code', at: '2026-12-03T09:01:00Z' });
+	// What the window does: it keeps each change in the file, and sends the page the comments a moment later.
+	const file: { comment: IBaseHalfComment | undefined; steps: string[] } = { comment: passage, steps: [] };
+	const said: string[] = [];
+	const words = () => file.comment && { text: file.comment.text, replies: file.comment.replies.map(reply => `${reply.by ?? 'me'}: ${reply.text}`) };
+	const send = () => notes.update(file.comment ? [file.comment] : []);
+	const notes = new CommentNotes({
+		root: document.body,
+		labels,
+		change: (step, comment) => {
+			file.steps.push(step);
+			file.comment = comment;
+			window.setTimeout(send, 20);
+		},
+		saved: request => said.push(`${request} after ${file.steps.length}`),
+		focus: () => undefined,
+		discard: () => undefined
+	});
+	const anchor = new DOMRect(300, 200, 14, 14);
+	const inNote = <T extends HTMLElement>(selector: string) => document.querySelector<T>(`.comment-note.open ${selector}`)!;
+	const shown = () => ({
+		text: inNote('.comment-text').textContent,
+		replies: [...document.querySelectorAll('.comment-note.open .comment-reply-text')].map(reply => reply.textContent),
+		line: document.querySelector('.comment-note.open .comment-reply-field')?.textContent
+	});
+	const click = async (element: Element) => {
+		const { left, top, width, height } = element.getBoundingClientRect();
+		await t.mouse.click(left + width / 2, top + height / 2);
+	};
+	const pause = (milliseconds: number) => new Promise<void>(resolve => window.setTimeout(resolve, milliseconds));
+	const start = (comment: IBaseHalfComment = passage) => {
+		notes.close();
+		file.comment = comment;
+		file.steps = [];
+		notes.open(comment, anchor);
+	};
+
+	start();
+	await click(inNote('.comment-reply-field'));
+	await t.keyboard.type('because');
+	t.check('a reply being typed is not kept at each key', [...file.steps], []);
+	await pause(1_150);
+	t.check('a reply is kept a second after the typing stops, and stays in the Reply line', { steps: [...file.steps], kept: words(), shown: shown() }, {
+		steps: ['reply'],
+		kept: { text: 'why?', replies: ['me: because'] },
+		shown: { text: 'why?', replies: [], line: 'because' }
+	});
+	await t.keyboard.type(' of that');
+	await pause(1_150);
+	t.check('words typed on in the line change that reply', { steps: [...file.steps], kept: words(), shown: shown() }, {
+		steps: ['reply', 'edit'],
+		kept: { text: 'why?', replies: ['me: because of that'] },
+		shown: { text: 'why?', replies: [], line: 'because of that' }
+	});
+	await t.keyboard.type(', see');
+	file.comment = { ...file.comment!, replies: [...file.comment!.replies, agent('It is the chain rule.')] };
+	send();
+	t.check('a reply that an agent writes meanwhile shows, and the line keeps its words', shown(), {
+		text: 'why?',
+		replies: ['It is the chain rule.'],
+		line: 'because of that, see'
+	});
+	await t.mouse.click(20, 400);
+	t.check('a click outside keeps what was typed last, and closes the note', { steps: [...file.steps], kept: words(), open: notes.isOpen }, {
+		steps: ['reply', 'edit', 'edit'],
+		kept: { text: 'why?', replies: ['me: because of that, see', 'Claude Code: It is the chain rule.'] },
+		open: false
+	});
+
+	start();
+	await click(inNote('.comment-reply-field'));
+	await t.keyboard.type('yes');
+	await t.keyboard.press('Enter');
+	t.check('Enter puts the reply under the others and empties the line', { steps: [...file.steps], kept: words(), shown: shown() }, {
+		steps: ['reply'],
+		kept: { text: 'why?', replies: ['me: yes'] },
+		shown: { text: 'why?', replies: ['yes'], line: '' }
+	});
+	await click(inNote('.comment-reply-field'));
+	await t.keyboard.type('no');
+	await click(inNote('.comment-text'));
+	await t.keyboard.press('End');
+	await t.keyboard.type(' how?');
+	t.check('typing in the comment leaves the reply in the line, which was kept when the keyboard left it', { kept: words(), shown: shown() }, {
+		kept: { text: 'why?', replies: ['me: yes', 'me: no'] },
+		shown: { text: 'why? how?', replies: ['yes'], line: 'no' }
+	});
+	await t.keyboard.press('Escape');
+	t.check('Escape keeps the comment\'s words', { kept: words(), open: notes.isOpen }, { kept: { text: 'why? how?', replies: ['me: yes', 'me: no'] }, open: false });
+
+	start({ ...passage, replies: [{ text: 'first', at: '2026-12-03T09:02:00Z' }, { text: 'second', at: '2026-12-03T09:03:00Z' }] });
+	await click(inNote('.comment-reply-text'));
+	await t.keyboard.press('End');
+	await t.keyboard.type(' one');
+	await pause(1_150);
+	t.check('a reply that is changed is kept a second after the typing stops', { steps: [...file.steps], kept: words() }, { steps: ['edit'], kept: { text: 'why?', replies: ['me: first one', 'me: second'] } });
+	for (let index = 0; index < 'first one'.length; index++) {
+		await t.keyboard.press('Backspace');
+	}
+	await pause(1_150);
+	t.check('a reply whose words are all removed stays while the keyboard is in it', words(), { text: 'why?', replies: ['me: first one', 'me: second'] });
+	await click(inNote('.comment-reply-field'));
+	t.check('it goes once the keyboard leaves it', { kept: words(), shown: shown() }, { kept: { text: 'why?', replies: ['me: second'] }, shown: { text: 'why?', replies: ['second'], line: '' } });
+
+	start();
+	await click(inNote('.comment-reply-field'));
+	await t.keyboard.type('kept');
+	window.dispatchEvent(new MessageEvent('message', { data: { type: 'basehalf.comments.save', request: 'r1' } }));
+	t.check('the window has the words kept before it leaves Card Detail', { said: [...said], kept: words() }, { said: ['r1 after 1'], kept: { text: 'why?', replies: ['me: kept'] } });
+	await pause(50);
+	inNote('.comment-reply-field').blur();
+	// Undo of the step takes the reply away while its note is open.
+	file.comment = passage;
+	send();
+	t.check('a reply that went elsewhere goes from the line', { kept: words(), shown: shown() }, { kept: { text: 'why?', replies: [] }, shown: { text: 'why?', replies: [], line: '' } });
+	notes.close();
+	t.check('and it is not written again', { steps: [...file.steps], kept: words() }, { steps: ['reply'], kept: { text: 'why?', replies: [] } });
+
+	start();
+	await click(inNote('.comment-reply-field'));
+	const line = inNote('.comment-reply-field');
+	line.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+	await t.keyboard.insertText('yinwei');
+	await pause(1_150);
+	t.check('what an input method is still composing is not kept', [...file.steps], []);
+	line.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+	await pause(1_150);
+	t.check('it is kept once it is composed', { steps: [...file.steps], kept: words() }, { steps: ['reply'], kept: { text: 'why?', replies: ['me: yinwei'] } });
+	notes.close();
+
+	start();
+	await click(inNote('.comment-text'));
+	await t.keyboard.press('End');
+	for (let index = 0; index < 'why?'.length; index++) {
+		await t.keyboard.press('Backspace');
+	}
+	await pause(1_150);
+	t.check('while a note holds no words, nothing of them is kept, and there is no Reply line', { steps: [...file.steps], kept: words(), line: shown().line }, { steps: [], kept: { text: 'why?', replies: [] }, line: undefined });
+	await t.keyboard.press('Escape');
+	t.check('closing it so deletes its comment', { steps: [...file.steps], kept: words() }, { steps: ['delete'], kept: undefined });
+}
+
+/**
  * Part t, the title line (note title, "The title line and the text under it";
  * D136): every note starts with its title line, the note's first heading or
  * an empty one that shows a pale `Title` and writes nothing; there is a line
@@ -2545,6 +2699,7 @@ const PARTS: Record<string, (t: INoteFormatsTest) => Promise<void>> = {
 	s: blockMenu,
 	t: titleLine,
 	u: comments,
+	v: commentNote,
 };
 
 // As editor.tsx does before the first note is drawn.

@@ -125,6 +125,23 @@ suite('BaseHalfVideoNodePanelPresentation', () => {
 		});
 	});
 
+	test('an input that the model takes only from a web address says so, in no mode, and stops Generate', () => {
+		const declared = JSON.parse(JSON.stringify({ schema: 1, providers: TEST_VIDEO_CATALOG.providers }));
+		declared.providers[0].models.find((model: { id: string }) => model.id === 'acme-still').addressOnly = ['videos', 'texts'];
+		const catalog = parseBaseHalfVideoCatalog(declared).catalog;
+		const presentation = present({ catalog: { kind: 'ready', catalog }, generation: { provider: 'acme', model: 'acme-still' }, inputs: [{ path: 'clips/move.mp4', kind: 'video', available: true }] });
+		const reason = 'Acme Still takes videos only from a web address.';
+		assert.deepStrictEqual({
+			parsed: catalog.providers[0].models.map(model => model.addressOnly),
+			items: presentation.inputRow?.items.map(describe),
+			blocker: presentation.blocker
+		}, {
+			parsed: [undefined, ['videos'], undefined, undefined],
+			items: [`move.mp4:unused (Not used: ${reason})`],
+			blocker: { kind: 'unusableInput', path: 'clips/move.mp4', name: 'move.mp4', reason }
+		});
+	});
+
 	test('frames take the start and end slots from the first two images and dim the rest with their reasons', () => {
 		const presentation = present();
 		const row = presentation.inputRow!;

@@ -213,7 +213,7 @@ export interface IBaseHalfVideoInputProblem {
 	/** Its place among the inputs. */
 	readonly index: number;
 	readonly path: string;
-	/** Why, as a refused connection says it: "Seedance 2.5 takes no videos." */
+	/** Why, as a refused connection says it: "Seedance 1.0 Pro takes no videos." */
 	readonly reason: string;
 }
 
@@ -251,6 +251,11 @@ function modeTakes(inputs: IBaseHalfVideoModeInputs, kind: 'image' | 'video' | '
 	}
 }
 
+/** Whether the model reads inputs of a kind, but its API takes them only from a web address, so that no mode takes them. */
+export function baseHalfVideoAddressOnly(model: IBaseHalfVideoCatalogModel, kind: 'image' | 'video' | 'audio'): boolean {
+	return model.addressOnly?.includes(kind === 'image' ? 'images' : kind === 'video' ? 'videos' : 'audios') === true;
+}
+
 /** Why no generation card can take the file at `path` as an input: it is neither an image, a video, a sound, nor text. */
 export function baseHalfVideoUnusableKindReason(path: string): string {
 	return localize('basehalf.video.catalog.input.kind', "An image, video, or audio card cannot use {0}.", path.slice(path.lastIndexOf('/') + 1) || path);
@@ -282,6 +287,13 @@ function inputProblemReason(model: IBaseHalfVideoCatalogModel, inputs: readonly 
 	}
 	const most = Math.max(0, ...model.modes.map(mode => modeTakes(mode.inputs, kind)));
 	if (most === 0) {
+		if (baseHalfVideoAddressOnly(model, kind)) {
+			return kind === 'image'
+				? localize('basehalf.video.catalog.input.addressImages', "{0} takes images only from a web address.", model.label)
+				: kind === 'video'
+					? localize('basehalf.video.catalog.input.addressVideos', "{0} takes videos only from a web address.", model.label)
+					: localize('basehalf.video.catalog.input.addressAudio', "{0} takes audio only from a web address.", model.label);
+		}
 		return kind === 'image'
 			? localize('basehalf.video.catalog.input.noImages', "{0} takes no images.", model.label)
 			: kind === 'video'

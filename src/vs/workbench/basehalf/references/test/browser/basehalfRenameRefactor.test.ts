@@ -17,7 +17,7 @@ import { IBulkEditService } from '../../../../../editor/browser/services/bulkEdi
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IConfirmation, IConfirmationResult, IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
-import { createFileSystemProviderError, FileSystemProviderCapabilities, FileSystemProviderErrorCode, IFileService, IFileWriteOptions, IStat } from '../../../../../platform/files/common/files.js';
+import { createFileSystemProviderError, FileSystemProviderCapabilities, FileSystemProviderErrorCode, IFileDeleteOptions, IFileOverwriteOptions, IFileService, IFileWriteOptions, IStat } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { INotification, INotificationHandle, INotificationService, IPromptChoice, IPromptOptions, NoOpProgress, NotificationMessage, Severity } from '../../../../../platform/notification/common/notification.js';
@@ -93,6 +93,24 @@ class TestFileSystemProvider extends InMemoryFileSystemProvider {
 
 	/** When set, a write of a file it accepts is refused by the file system. */
 	refuseWrite: ((resource: URI) => boolean) | undefined;
+	/** When set, a rename of a file it accepts is refused by the file system. */
+	refuseRename: ((resource: URI) => boolean) | undefined;
+	/** What went to the trash. */
+	readonly trashed: string[] = [];
+
+	override async rename(from: URI, to: URI, opts: IFileOverwriteOptions): Promise<void> {
+		if (this.refuseRename?.(from)) {
+			throw createFileSystemProviderError('The file system refused the rename.', FileSystemProviderErrorCode.NoPermissions);
+		}
+		return super.rename(from, to, opts);
+	}
+
+	override async delete(resource: URI, opts: IFileDeleteOptions): Promise<void> {
+		await super.delete(resource, opts);
+		if (opts.useTrash) {
+			this.trashed.push(getRelativePath(folder, resource)!);
+		}
+	}
 
 	override async readFile(resource: URI): Promise<Uint8Array> {
 		await this.readGate?.(resource);
@@ -756,6 +774,128 @@ suite('BaseHalfRenameRefactor (workbench moves)', () => {
 			prompts: [],
 			files: [null, '# A\n', null],
 			mirror: [unreadable, unreadable, unreadable, unreadable, unreadable, 'path: "papers/a.md"\nkind: link\n']
+		});
+	});
+
+	test('a move carries every file of the card information as it is, and what such a file finds at the new path gives way', async () => {
+		const harness = await createHarness(disposables, {
+			'guide.pdf': 'pdf',
+			'.bh/mirror/guide.pdf/comments.yaml': 'comments of the guide',
+			'.bh/mirror/guide.pdf/appearance.yaml': 'cover: hidden\n',
+			// A file that only a later feature knows, and one that the system makes.
+			'.bh/mirror/guide.pdf/later.json': '{}',
+			'.bh/mirror/guide.pdf/.DS_Store': 'icons',
+			'shots/map.png': 'the cropped map',
+			'.bh/mirror/shots/map.png/edit.yaml': 'original: "original.png"\n',
+			'.bh/mirror/shots/map.png/original.png': 'the whole map',
+			'shots/plan.md': '# Plan\n',
+			'.bh/mirror/shots/plan.md/comments.yaml': 'comments of the plan',
+			// What files that are gone left at the new paths.
+			'.bh/mirror/papers/guide.pdf/comments.yaml': 'comments of a guide that is gone',
+			'.bh/mirror/papers/guide.pdf/appearance.yaml': 'cover: shown\n',
+			'.bh/mirror/views/map.png/edit.yaml': 'original: "original.jpg"\n',
+			'.bh/mirror/views/map.png/original.jpg': 'the whole of a picture that is gone'
+		}, { trash: true });
+
+		await harness.move('guide.pdf', 'papers/guide.pdf');
+		await harness.move('shots', 'views');
+		const tree = await harness.tree();
+		const there = Object.fromEntries(Object.entries(tree).filter(([path]) => path.startsWith('.bh/mirror/') && !path.endsWith('canvas.yaml')));
+		await harness.move('views', 'shots', true);
+		const back = await harness.tree();
+
+		const recovered: Record<string, string> = {};
+		const stack = [joinPath(folder, '.bh', 'cache', 'recovered', 'mirror')];
+		while (stack.length) {
+			for (const child of (await harness.fileService.resolve(stack.pop()!)).children ?? []) {
+				if (child.isDirectory) {
+					stack.push(child.resource);
+				} else {
+					recovered[getRelativePath(joinPath(folder, '.bh', 'cache', 'recovered', 'mirror'), child.resource)!.replace(/\.[0-9a-f]{12}\./, '.<digest>.')] = (await harness.fileService.readFile(child.resource)).value.toString();
+				}
+			}
+		}
+		assert.deepStrictEqual({
+			prompts: harness.notifications.prompts.map(prompt => prompt.message),
+			there,
+			back: Object.keys(back).filter(path => /^\.bh\/mirror\/(shots|views)\//.test(path)),
+			recovered: Object.fromEntries(Object.entries(recovered).sort(([left], [right]) => left.localeCompare(right))),
+			trashed: harness.provider.trashed
+		}, {
+			prompts: [],
+			there: {
+				'.bh/mirror/guide.pdf/.DS_Store': 'icons',
+				'.bh/mirror/papers/guide.pdf/appearance.yaml': 'cover: hidden\n',
+				'.bh/mirror/papers/guide.pdf/comments.yaml': 'comments of the guide',
+				'.bh/mirror/papers/guide.pdf/later.json': '{}',
+				'.bh/mirror/views/map.png/edit.yaml': 'original: "original.png"\n',
+				'.bh/mirror/views/map.png/original.png': 'the whole map',
+				'.bh/mirror/views/plan.md/comments.yaml': 'comments of the plan'
+			},
+			back: ['.bh/mirror/shots/map.png/edit.yaml', '.bh/mirror/shots/map.png/original.png', '.bh/mirror/shots/plan.md/comments.yaml'],
+			// The words of a file that is gone are kept; its color is not, and its original goes to the Trash, named after it.
+			recovered: {
+				'papers/guide.pdf/comments.<digest>.yaml': 'comments of a guide that is gone',
+				'views/map.png/edit.<digest>.yaml': 'original: "original.jpg"\n'
+			},
+			trashed: ['views/map original.jpg']
+		});
+	});
+
+	test('a move of card information that the file system stops half way takes away nothing it moved in when it is tried again', async () => {
+		const harness = await createHarness(disposables, {
+			'guide.pdf': 'pdf',
+			'.bh/mirror/guide.pdf/comments.yaml': 'comments of the guide',
+			'.bh/mirror/guide.pdf/later.json': '{}',
+			'.bh/mirror/new.pdf/comments.yaml': 'comments of a file that is gone'
+		});
+		harness.provider.refuseRename = resource => resource.path.endsWith('/later.json');
+
+		const moving = harness.move('guide.pdf', 'new.pdf');
+		const prompt = await harness.prompt('Your change is done');
+		const halfWay = await harness.read('.bh/mirror/new.pdf/comments.yaml');
+		harness.provider.refuseRename = undefined;
+		await prompt.choose('Retry');
+		await moving;
+
+		const tree = await harness.tree();
+		assert.deepStrictEqual({ halfWay, mirror: Object.fromEntries(Object.entries(tree).filter(([path]) => path.startsWith('.bh/mirror/') && !path.endsWith('canvas.yaml'))) }, {
+			halfWay: 'comments of the guide',
+			mirror: {
+				'.bh/mirror/new.pdf/comments.yaml': 'comments of the guide',
+				'.bh/mirror/new.pdf/later.json': '{}'
+			}
+		});
+	});
+
+	test('a delete to the trash keeps the comments, the color, and the original of an item; a permanent delete keeps only the original with its record; a move out of the workspace deletes none of them', async () => {
+		const files = {
+			'guide.pdf': 'pdf',
+			'.bh/mirror/guide.pdf/appearance.yaml': 'cover: hidden\n',
+			'.bh/mirror/guide.pdf/comments.yaml': 'comments',
+			'.bh/mirror/guide.pdf/later.json': '{}',
+			'.bh/mirror/guide.pdf/upstream.yaml': 'upstream:\n  - a.md\n',
+			'shots/map.png': 'the cropped map',
+			'.bh/mirror/shots/map.png/comments.yaml': 'comments',
+			'.bh/mirror/shots/map.png/edit.yaml': 'original: "original.png"\n',
+			'.bh/mirror/shots/map.png/original.png': 'the whole map'
+		};
+		const mirror = async (harness: IHarness) => Object.keys(await harness.tree()).filter(path => path.startsWith('.bh/mirror/') && !path.endsWith('canvas.yaml')).map(path => path.slice('.bh/mirror/'.length));
+		const trash = await createHarness(disposables, files, { trash: true });
+		await trash.delete('guide.pdf');
+		await trash.delete('shots');
+		const permanent = await createHarness(disposables, files);
+		await permanent.delete('guide.pdf');
+		await permanent.delete('shots');
+		const movedOut = await createHarness(disposables, files);
+		await movedOut.fileService.createFolder(URI.file('/elsewhere'));
+		await movedOut.move('guide.pdf', '../elsewhere/guide.pdf');
+
+		const shots = ['shots/map.png/comments.yaml', 'shots/map.png/edit.yaml', 'shots/map.png/original.png'];
+		assert.deepStrictEqual({ trash: await mirror(trash), permanent: await mirror(permanent), movedOut: await mirror(movedOut) }, {
+			trash: ['guide.pdf/appearance.yaml', 'guide.pdf/comments.yaml', 'guide.pdf/later.json', 'guide.pdf/upstream.yaml', ...shots],
+			permanent: ['shots/map.png/edit.yaml', 'shots/map.png/original.png'],
+			movedOut: ['guide.pdf/appearance.yaml', 'guide.pdf/comments.yaml', 'guide.pdf/later.json', ...shots]
 		});
 	});
 

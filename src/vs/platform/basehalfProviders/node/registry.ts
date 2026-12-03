@@ -21,7 +21,7 @@ import { FISH_AUDIO } from './fishaudio.js';
 import { MUREKA } from './mureka.js';
 import type { ProviderModule } from './module.js';
 import { isVoiceId } from '../common/basehalfProviderVoices.js';
-import type { AudioFormat, AudioMakes, Catalog, CatalogMode, CatalogModel, CatalogParameter, CatalogProvider, CountSlot, ImageFormat, ModeId, ModelKind, VoiceParameter } from '../common/basehalfProviderTypes.js';
+import type { AddressOnlyInputs, AudioFormat, AudioMakes, Catalog, CatalogMode, CatalogModel, CatalogParameter, CatalogProvider, CountSlot, ImageFormat, ModeId, ModelKind, VoiceParameter } from '../common/basehalfProviderTypes.js';
 
 /**
  * The provider modules of BaseHalf, in the order the window lists them. A
@@ -36,6 +36,12 @@ export const MAX_OUTPUTS = 16;
 const MODE_IDS: ReadonlySet<string> = new Set<ModeId>(['frames', 'reference', 'extend', 'edit', 'lyrics']);
 const MODEL_KINDS: ReadonlySet<string> = new Set<ModelKind>(['image', 'video', 'audio']);
 const AUDIO_MAKES: ReadonlySet<string> = new Set<AudioMakes>(['speech', 'music', 'sound']);
+/** Whether a mode takes a kind of input that `addressOnly` may name. */
+const TAKES_INPUTS: Readonly<Record<AddressOnlyInputs, (inputs: CatalogMode['inputs']) => boolean>> = Object.freeze({
+	images: inputs => inputs.startFrame !== 'none' || inputs.endFrame !== 'none' || inputs.images.max > 0,
+	videos: inputs => inputs.source !== 'none' || inputs.videos.max > 0,
+	audios: inputs => inputs.audios.max > 0
+});
 const SLOT_USES: ReadonlySet<string> = new Set(['none', 'optional', 'required']);
 const IMAGE_FORMATS: ReadonlySet<string> = new Set<ImageFormat>(['png', 'jpeg', 'webp']);
 const AUDIO_FORMATS: ReadonlySet<string> = new Set<AudioFormat>(['mp3', 'wav']);
@@ -146,6 +152,14 @@ function validateModel(model: CatalogModel, regions: ReadonlySet<string>, at: st
 			for (const region of mode.regions) {
 				check(model.providerModels[region] !== undefined, `${at}, mode ${mode.id}: regions names ${region}, which does not offer the model`);
 			}
+		}
+	}
+	if (model.addressOnly !== undefined) {
+		check(model.addressOnly.length > 0 && new Set(model.addressOnly).size === model.addressOnly.length, `${at}: addressOnly must name at least one kind of input, each once`);
+		for (const inputs of model.addressOnly) {
+			const takes = Object.hasOwn(TAKES_INPUTS, inputs) ? TAKES_INPUTS[inputs] : undefined;
+			check(takes !== undefined, `${at}: addressOnly names images, videos, or audios`);
+			check(!model.modes.some(mode => takes?.(mode.inputs)), `${at}: addressOnly names ${inputs}, which a mode takes`);
 		}
 	}
 	const names = new Set<string>();

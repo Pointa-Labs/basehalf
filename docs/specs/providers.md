@@ -73,8 +73,9 @@ the sound of a video.
   through that provider.
 - The exact settings of a custom provider's model: it offers the settings of
   its format, the same for every model of that format.
-- Inputs that a provider takes only as public URLs and for which it has no
-  upload endpoint. Such inputs are not offered for that provider.
+- Inputs that a provider takes only from a web address and for which it has
+  no upload endpoint. Such inputs are not offered for that provider, and the
+  window says why (`addressOnly`, [Model](#model)).
 - Editing tools that are not generation: upscaling, background removal,
   masks, layers, lip sync on an existing video, changing the voice of a
   recording, dubbing, stems, and extending or editing a song.
@@ -184,6 +185,12 @@ descriptions, and tooltips are in the window's display language.
 - `prompt.required`: `always`, `withoutMedia` (required when the mode sends
   no image or video), or `never`. `maxLength` counts characters of the
   prompt as sent, text inputs included.
+- `addressOnly` lists the kinds of input (`images`, `videos`, `audios`) that
+  the model reads but that its API takes only from a web address. No mode
+  takes such a kind. The window then says "<model> takes videos only from a
+  web address." instead of that the model takes none, for a refused
+  connection, for an input that is not used, and in the answer of `check`.
+  Agents read it.
 - `deprecated` models are shown only to cards that already use them.
   `deprecatedIn` lists the regions that retire a model when not all do; the
   model is then deprecated only there. Agents read both.
@@ -254,8 +261,9 @@ reference song.
   among `png`, `jpeg`, and `webp`, PNG always among them; without it, all
   three. The window draws an image of another format to PNG before it sends
   it ([generation cards, Inputs](generation-cards.md#inputs)).
-- A provider whose API takes videos or audio only as public URLs, and that
-  has no upload endpoint, declares no video or audio slots.
+- A provider whose API takes videos or audio only from a web address, and
+  that has no upload endpoint, declares no video or audio slots, and names
+  the kind in the model's `addressOnly`.
 
 ### Parameters
 
@@ -923,8 +931,8 @@ states:
 
 | Provider | Regions and base URL | Credentials | Images | Videos and audio | Image models | Cancel |
 | --- | --- | --- | --- | --- | --- | --- |
-| ByteDance | China `https://ark.cn-beijing.volces.com/api/v3`, international `https://ark.ap-southeast.bytepluses.com/api/v3` | API key, `Authorization: Bearer` | data URL | audio as data URL; video only as a public URL: not offered | Seedream, answered at once | queued tasks |
-| Kling | China `https://api-beijing.klingai.com`, international `https://api-singapore.klingai.com` | API key, `Authorization: Bearer` | base64 | public URL only: not offered | Kling Image, tasks on its earlier `/v1/images/` API | no |
+| ByteDance | China `https://ark.cn-beijing.volces.com/api/v3`, international `https://ark.ap-southeast.bytepluses.com/api/v3` | API key, `Authorization: Bearer` | data URL | audio as data URL; video only from a web address: not offered | Seedream, answered at once | queued tasks |
+| Kling | China `https://api-beijing.klingai.com`, international `https://api-singapore.klingai.com` | API key, `Authorization: Bearer` | base64 | video only from a web address: not offered | Kling Image, tasks | no |
 | Alibaba | China `https://dashscope.aliyuncs.com`, international `https://dashscope-intl.aliyuncs.com` | API key, `Authorization: Bearer`, `X-DashScope-Async: enable` (videos) | data URL | temporary upload (`oss://`) in China only | Qwen-Image and Wan, answered at once | pending tasks |
 | MiniMax | China `https://api.minimax.cn`, international `https://api.minimax.io` | API key, `Authorization: Bearer` | data URL | file upload (`mm_file://`) | image-01, answered at once | queued tasks (H3) |
 | Vidu | China `https://api.vidu.cn`, international `https://api.vidu.com` | API key, `Authorization: Token` | data URL | audio as data URL | Vidu Q2 and Q1, tasks | before it is scheduled |
@@ -951,11 +959,12 @@ images and videos:
 
 The video facts were read from each provider's documentation on 2026-10-18,
 the image facts on 2026-10-22, the audio facts on 2026-10-25, and
-Alibaba's speech on 2026-11-11; each
-provider's specification records the pages it follows. OpenAI's video API closed on 2026-09-24 and is not offered;
-its image models are. Google's Veo models on the Gemini API are previews
-retiring from 2026-10-22; Google is offered through the model that replaces
-them.
+Alibaba's speech on 2026-11-11; Google's video model, Kling, and ByteDance's
+Seedance 2.5 and 2.0 were read again on 2026-12-03. Each provider's
+specification records the pages it follows. OpenAI's video API closed on
+2026-09-24 and is not offered; its image models are. Google's Veo models on
+the Gemini API are shut down; Google is offered through the model that
+replaces them.
 
 ### Phases
 
@@ -1017,12 +1026,11 @@ catalog once its module is in `PROVIDER_MODULES`, and not before.
     `check` answers the prompt so written, `submit` sends it, a prompt of one
     string is sent as it is, and a mention of an input that the request does
     not send is refused before anything is sent. Each module's names are its
-    provider's own (`promptNames.test.ts`): `@图片1` for Seedance 2.5, `@image_1`
-    for Kling's omni video models with each image item's `id`, `<<<image_1>>>`
-    for Kling's omni image models, `@image1` for Runway's tagged references,
-    `@image1` and its `ref_name` for PixVerse, `<IMAGE_0>` for xAI,
-    `<FIRST_FRAME>` and `<IMAGE_REF_0>` for Gemini Omni, and the shared names
-    where a provider documents none (D74).
+    provider's own (`promptNames.test.ts`): `@图片1` for the Seedance 2.5
+    series, `@image_1` for Kling's image items that have an `id`, `@image1`
+    for Runway's tagged references, `@image1` and its `ref_name` for PixVerse,
+    `<IMAGE_0>` for xAI, and the shared names where a provider documents none,
+    as for Gemini Omni (D74).
 11. The catalog and each request and answer are defined once, under the
     provider service's common folder, and the window uses that definition:
     no second definition of them is left in the window (D75).

@@ -11,11 +11,15 @@ For documentation-only changes:
 
 ```bash
 git diff --check
-cmp -s AGENTS.md CLAUDE.md
+npm run basehalf:docs-check
 ```
 
-Also verify that new relative Markdown links resolve and that instructions do
-not conflict with their owning specification or decision.
+The second fails when a link from one development document to another leads
+nowhere, when a specification has no line in the [index](README.md), and when
+the guide for agents outgrows its limit
+([the guide](../specs/spec-driven-development.md#the-guide-for-coding-agents)).
+Also verify that instructions do not conflict with their owning specification
+or decision.
 
 For client changes:
 
@@ -156,31 +160,9 @@ The rich editor's bundle is rebuilt by the watch when a file under
 `extensions/basehalf/markdown-rich-src/` changes; after a change to a file it
 imports from `src/`, run `node extensions/basehalf/esbuild.markdownRich.mts`.
 
-The smoke currently covers canvas startup, hidden Open Editors, Quick Open,
-Quick Text Search, folder routing, the reference-graph flows (connect,
-disconnect, both reconnects, canvas undo after closing a note, Create from
-Connection, the badge editor's Upstream and Downstream, Rebuild List on a list
-BaseHalf cannot read, a note whose list BaseHalf keeps because the note cannot
-hold it, PDF branch, rename refactor, and migration of
-a seeded legacy pair), legacy workspace cleanup, folders whose names look like
-numbers (create, move a card beside them, delete), a description file that
-cannot be read recovering on the next save, cards that follow files renamed
-from outside the window (one file, the folder whose canvas is open, and many
-files at once), a long note at rest that a scroll moves while a scroll that
-started on the canvas keeps moving the canvas, the rich reveal highlight,
-the formats of a note in Rich (each written, read back after Card Detail
-opens the note again, and shown on the card and in Preview), links that
-open from Rich, the card, and Preview,
-card resizing with its rounded corner targets and indicator, renaming a card
-from its name with an editor that stays as it is while files of the folder
-change, selecting cards
-with a marquee, the set of several selected cards with its box (moving it,
-arranging it, undo), Tidy Canvas with its question that keeps or reverts,
-the sidebar showing exactly Files, Git, and Search with no plugin command,
-the button of the sidebar at the left end of the title bar and none in Card
-Detail, More and the Agent Area's button at its right end with what the More
-menu holds, and the generation card flows against the local test provider. Extend its
-acceptance coverage when a changed workbench flow is not represented there.
+What a suite covers is its steps, in the files of
+`scripts/basehalf-smoke/areas/<suite>/`. Add a step when a changed flow of
+the workbench has none.
 
 The whole unit suite is:
 
@@ -249,7 +231,9 @@ every pull request, from a fresh checkout. Its jobs:
 - `install`, on Node 22.12 and 24: the package of the install command, as
   [its specification](../specs/install-command.md#verification) runs it.
 - `action-pins`: every action of every workflow is pinned to a full commit
-  (`node scripts/basehalf-workflow-action-pins.mts`, which needs Node 24).
+  (`node scripts/basehalf-workflow-action-pins.mts`, which needs Node 24), and
+  the development documents hold together
+  (`node scripts/basehalf-docs-check.mts`).
 - `ci-summary`, the one check that branch protection requires, fails when any
   job did not pass.
 

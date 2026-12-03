@@ -17,6 +17,8 @@ export interface IBaseHalfDraftSnapshot {
 	readonly row?: IBaseHalfCanvasCard;
 	/** The edge anchor rows of that layout that name the draft. */
 	readonly edges?: readonly IBaseHalfCanvasEdge[];
+	/** The sizes that cards took by themselves since then took the room the draft left. */
+	readonly ownSizesMark?: number;
 }
 
 /** How a draft is moved. */

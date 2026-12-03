@@ -59,11 +59,14 @@ export interface IBaseHalfCanvasMovedCard {
 	readonly after: IBaseHalfCanvasCard;
 }
 
-/** What a move of cards does with the sides the layout remembers for their connections (IBaseHalfCanvasView.moveCards). */
-export interface IBaseHalfCanvasMoveLineSides {
-	readonly forget: true;
-	/** Hears the rows of remembered sides that the move forgot. */
-	readonly forgot?: (rows: readonly IBaseHalfCanvasEdge[]) => void;
+/** A move of cards (IBaseHalfCanvasView.moveCards), with what it takes to put them back. */
+export interface IBaseHalfCanvasMove {
+	/** The cards whose place changed. */
+	readonly cards: readonly IBaseHalfCanvasMovedCard[];
+	/** The sides that the layout remembered for connections and that the move forgot. */
+	readonly lineSides: readonly IBaseHalfCanvasEdge[];
+	/** The sizes that cards took by themselves since this mark came from the move (IBaseHalfCanvasMirrorService.ownSizesMark). */
+	readonly ownSizesMark: number;
 }
 
 /** What a feature does with what the user lets go on a folder (IBaseHalfCanvasView.takeFolderDrops). */
@@ -221,26 +224,26 @@ export interface IBaseHalfCanvasView {
 	/**
 	 * Moves cards of the scene to new places, as one change of the canvas's
 	 * layout and one step of undo, and draws them there. Sizes stay as the
-	 * layout holds them. Returns the cards whose place changed. `onUndoOrRedo`
-	 * hears when that step is undone or done again. Throws with a reason in
-	 * plain words when the change cannot be saved.
+	 * layout holds them. `onUndoOrRedo` hears when that step is undone or done
+	 * again. Throws with a reason in plain words when the change cannot be
+	 * saved.
 	 *
-	 * With `lineSides.forget` the same change forgets the sides that the
-	 * layout remembers for the connections between these cards, so that their
-	 * lines take their sides from the new places (the line of a connection,
-	 * "Tidy Canvas"); `lineSides.forgot` hears the rows that were forgotten.
-	 * Undo of the step brings them back with the places.
+	 * With `forgetLineSides` the same change forgets the sides that the layout
+	 * remembers for the connections between these cards, so that their lines
+	 * take their sides from the new places (the line of a connection, "Tidy
+	 * Canvas"). Undo of the step brings them back with the places.
 	 */
-	moveCards(scene: IBaseHalfCanvasViewScene, places: readonly IBaseHalfCanvasSceneGeometry[], undoLabel: string, onUndoOrRedo?: (undone: boolean) => void, lineSides?: IBaseHalfCanvasMoveLineSides): Promise<readonly IBaseHalfCanvasMovedCard[]>;
+	moveCards(scene: IBaseHalfCanvasViewScene, places: readonly IBaseHalfCanvasSceneGeometry[], undoLabel: string, onUndoOrRedo?: (undone: boolean) => void, forgetLineSides?: boolean): Promise<IBaseHalfCanvasMove>;
 	/**
-	 * Puts cards back at the places of their rows, as one change of the layout
-	 * and one step of undo. Only places go back: a size that changed since
-	 * stays, a card that is gone is passed over, and a place that BaseHalf had
-	 * chosen is again one it chose. Nothing happens when another canvas is shown.
-	 * `lineSides` are remembered sides that the same change puts back, for the
-	 * connections whose two cards are still shown.
+	 * Puts the cards of a move back, as one change of the layout and one step
+	 * of undo. Their places go back, and so do the sizes that cards took by
+	 * themselves since the move; a size that the user changed since stays. A
+	 * card that is gone is passed over, and a place that BaseHalf had chosen is
+	 * again one it chose. The sides that the move forgot are remembered again
+	 * for the connections whose two cards are still shown. Nothing happens when
+	 * another canvas is shown.
 	 */
-	restoreCardPlaces(sceneKey: string, rows: ReadonlyMap<string, IBaseHalfCanvasCard>, undoLabel: string, lineSides?: readonly IBaseHalfCanvasEdge[]): Promise<void>;
+	restoreCardPlaces(sceneKey: string, move: IBaseHalfCanvasMove, undoLabel: string): Promise<void>;
 
 	/**
 	 * Hands what the user lets go on a folder to `drops` (dropping into a

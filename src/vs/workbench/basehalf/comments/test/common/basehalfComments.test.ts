@@ -6,9 +6,9 @@
 import * as assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { baseHalfCommentContext, findBaseHalfCommentQuote, normalizeBaseHalfCommentQuote } from '../../common/basehalfCommentAnchor.js';
-import { baseHalfCommentsPageMessage, baseHalfCommentsSetMessage } from '../../common/basehalfCommentProtocol.js';
-import { baseHalfCommentCut, IBaseHalfComment, isBaseHalfHighlight, newBaseHalfCommentId } from '../../common/basehalfComments.js';
-import { applyBaseHalfCommentChange, baseHalfCommentIndex, baseHalfShownComments, parseBaseHalfComments, serializeBaseHalfComments } from '../../common/basehalfCommentsFile.js';
+import { baseHalfCommentsPageMessage, baseHalfCommentsSaveMessage, baseHalfCommentsSetMessage } from '../../common/basehalfCommentProtocol.js';
+import { baseHalfCommentCut, baseHalfCommentReplyIndex, IBaseHalfComment, IBaseHalfCommentReply, isBaseHalfHighlight, newBaseHalfCommentId, withBaseHalfCommentReply } from '../../common/basehalfComments.js';
+import { applyBaseHalfCommentChange, baseHalfCommentIndex, baseHalfShownComments, baseHalfStoredComment, mergeBaseHalfComment, parseBaseHalfComments, serializeBaseHalfComments } from '../../common/basehalfCommentsFile.js';
 
 function passage(text: string, quote: string, before?: string, after?: string): string | undefined {
 	const match = findBaseHalfCommentQuote(text, quote, before, after);
@@ -160,6 +160,89 @@ suite('BaseHalf comments', () => {
 			assert.ok(serializeBaseHalfComments(replaced).includes('mood: "kept"'));
 			assert.strictEqual(serializeBaseHalfComments(applyBaseHalfCommentChange(applyBaseHalfCommentChange(removed, { kind: 'remove', id: 'aaaaaaaa' }), { kind: 'remove', id: 'cccccccc' })), '# Comments on this file, by BaseHalf and agents. See the basehalf skill.\ncomments: []\n');
 		});
+
+		test('a reply is told by its words, its author, and its time, or by its author and its time', () => {
+			const replies: IBaseHalfCommentReply[] = [
+				{ text: 'one', at: '2026-12-03T09:00:00Z' },
+				{ text: 'two', at: '2026-12-03T09:00:00Z' },
+				{ text: 'three', by: 'Codex', at: '2026-12-03T09:00:00Z' },
+				{ text: 'four', by: 'Codex' }
+			];
+			assert.deepStrictEqual([
+				baseHalfCommentReplyIndex(replies, { text: 'two', at: '2026-12-03T09:00:00Z' }),
+				baseHalfCommentReplyIndex(replies, { text: 'changed', at: '2026-12-03T09:00:00Z' }),
+				baseHalfCommentReplyIndex(replies, { text: 'changed', by: 'Codex', at: '2026-12-03T09:00:00Z' }),
+				baseHalfCommentReplyIndex(replies, { text: 'four', by: 'Codex' }),
+				baseHalfCommentReplyIndex(replies, { text: 'changed', by: 'Codex' })
+			], [1, 0, 2, 3, -1]);
+			assert.deepStrictEqual(withBaseHalfCommentReply(replies, replies[1], undefined).map(reply => reply.text), ['one', 'three', 'four']);
+			assert.deepStrictEqual(withBaseHalfCommentReply(replies, replies[0], { ...replies[0], text: 'uno' }).map(reply => reply.text), ['uno', 'two', 'three', 'four']);
+			assert.deepStrictEqual(withBaseHalfCommentReply(replies, { text: 'gone', at: '2026-12-03T10:00:00Z' }, { text: 'back', at: '2026-12-03T10:00:00Z' }).map(reply => reply.text), ['one', 'two', 'three', 'four', 'back']);
+			assert.strictEqual(withBaseHalfCommentReply(replies, { text: 'gone', at: '2026-12-03T10:00:00Z' }, undefined), replies);
+		});
+
+		test('what changed in a comment\'s file while the user changed it stays', () => {
+			const reply = (text: string, minute: number, by?: string): IBaseHalfCommentReply => ({ text, ...(by ? { by } : {}), at: `2026-12-03T09:0${minute}:00Z` });
+			const base: IBaseHalfComment = { id: 'aaaaaaaa', quote: 'one', color: 'yellow', text: 'why?', replies: [reply('first', 1), reply('second', 2)] };
+			const merged = (mine: Partial<IBaseHalfComment>, theirs: Partial<IBaseHalfComment>) => {
+				const comment = mergeBaseHalfComment(base, { ...base, ...mine }, { ...base, ...theirs });
+				return `${comment.quote} | ${comment.text} | ${comment.replies.map(candidate => candidate.text).join(', ')}`;
+			};
+			const agent = reply('an answer', 3, 'Claude Code');
+			assert.deepStrictEqual([
+				// The user replies while an agent does: both replies are there.
+				merged({ replies: [...base.replies, reply('mine', 4)] }, { replies: [...base.replies, agent] }),
+				// The user changes the words, a reply, or takes one away, while an agent replies.
+				merged({ text: 'how?' }, { replies: [...base.replies, agent] }),
+				merged({ replies: [reply('first, changed', 1), reply('second', 2)] }, { replies: [...base.replies, agent] }),
+				merged({ replies: [reply('second', 2)] }, { replies: [...base.replies, agent] }),
+				// An agent changes the words, or a reply, or takes one away, while the user does something else.
+				merged({ replies: [...base.replies, reply('mine', 4)] }, { quote: 'uno', text: 'what?', replies: [reply('first', 1), reply('second, changed', 2)] }),
+				merged({ text: 'how?' }, { replies: [reply('second', 2)] }),
+				// Both change the same: the user's stands, also of a reply that was taken away meanwhile.
+				merged({ text: 'how?', replies: [reply('mine', 1), reply('second', 2)] }, { text: 'what?', replies: [reply('theirs', 1), reply('second', 2)] }),
+				merged({ replies: [reply('mine', 1), reply('second', 2)] }, { replies: [reply('second', 2)] }),
+				// The page did not know yet of a reply of its own, whose words it changed since.
+				merged({ replies: [...base.replies, reply('mine, and more', 4)] }, { replies: [...base.replies, reply('mine', 4)] }),
+				// Nothing changed meanwhile.
+				merged({ text: 'how?', replies: [reply('second', 2), reply('mine', 4)] }, {})
+			], [
+				'one | why? | first, second, an answer, mine',
+				'one | how? | first, second, an answer',
+				'one | why? | first, changed, second, an answer',
+				'one | why? | second, an answer',
+				'uno | what? | first, second, changed, mine',
+				'one | how? | second',
+				'one | how? | mine, second',
+				'one | why? | second, mine',
+				'one | why? | first, second, mine, and more',
+				'one | how? | second, mine'
+			]);
+		});
+
+		test('a change with what the page knew of the comment is merged into the file, and written as it was merged', () => {
+			const file = parseBaseHalfComments([
+				'comments:',
+				'  - id: "aaaaaaaa"',
+				'    quote: "one"',
+				'    text: "why?"',
+				'    replies:',
+				'      - text: "an answer"',
+				'        by: "Claude Code"',
+				'        mood: "kept"',
+				''
+			].join('\n'));
+			const base: IBaseHalfComment = { id: 'aaaaaaaa', quote: 'one', color: 'yellow', text: 'why?', replies: [] };
+			const change = { kind: 'put', comment: { ...base, replies: [{ text: 'mine', at: '2026-12-03T09:00:00Z' }] }, base } as const;
+			const next = applyBaseHalfCommentChange(file, change);
+			const written = serializeBaseHalfComments(next);
+			assert.deepStrictEqual(baseHalfStoredComment(next, 'aaaaaaaa')?.replies.map(reply => reply.text), ['an answer', 'mine']);
+			assert.ok(written.includes('mood: "kept"'));
+			// The comment as the step of undo holds it is the comment that the file gives back.
+			assert.strictEqual(JSON.stringify(baseHalfStoredComment(parseBaseHalfComments(written), 'aaaaaaaa')), JSON.stringify(baseHalfStoredComment(next, 'aaaaaaaa')));
+			// A comment that was taken out of the file meanwhile comes back with the user's words.
+			assert.deepStrictEqual(baseHalfStoredComment(applyBaseHalfCommentChange(parseBaseHalfComments('comments: []\n'), change), 'aaaaaaaa')?.replies.map(reply => reply.text), ['mine']);
+		});
 	});
 
 	suite('the messages of a page', () => {
@@ -172,6 +255,14 @@ suite('BaseHalf comments', () => {
 			assert.strictEqual(baseHalfCommentsPageMessage({ type: 'basehalf.comments.change', step: 'erase', remove: 'abcd1234' }), undefined);
 			assert.strictEqual(baseHalfCommentsPageMessage({ type: 'basehalf.comments.change', step: 'delete', comment: { id: '../etc', quote: 'q' } }), undefined);
 			assert.deepStrictEqual(baseHalfCommentsPageMessage({ type: 'basehalf.comments.focus', id: 42 }), { type: 'basehalf.comments.focus' });
+			// What the page knew of the comment is taken only when it is of the same comment.
+			const comment: IBaseHalfComment = { id: 'abcd1234', quote: 'q', color: 'yellow', text: 'words', replies: [] };
+			assert.deepStrictEqual(baseHalfCommentsPageMessage({ type: 'basehalf.comments.change', step: 'edit', comment, base: { ...comment, text: 'before' } }), { type: 'basehalf.comments.change', step: 'edit', comment, base: { ...comment, text: 'before' } });
+			assert.deepStrictEqual(baseHalfCommentsPageMessage({ type: 'basehalf.comments.change', step: 'edit', comment, base: { ...comment, id: 'abcd1235' } }), { type: 'basehalf.comments.change', step: 'edit', comment });
+			assert.deepStrictEqual(baseHalfCommentsPageMessage({ type: 'basehalf.comments.saved', request: 'r1' }), { type: 'basehalf.comments.saved', request: 'r1' });
+			assert.strictEqual(baseHalfCommentsPageMessage({ type: 'basehalf.comments.saved', request: 1 }), undefined);
+			assert.deepStrictEqual(baseHalfCommentsSaveMessage({ type: 'basehalf.comments.save', request: 'r1' }), { type: 'basehalf.comments.save', request: 'r1' });
+			assert.strictEqual(baseHalfCommentsSaveMessage({ type: 'basehalf.comments.set', request: 'r1' }), undefined);
 			assert.deepStrictEqual(baseHalfCommentsSetMessage({ type: 'basehalf.comments.set', comments: [{ id: 'abcd1234', text: 'x' }, { id: 'abcd1235', page: 1, text: 'y' }], unreadable: 'yes', color: 'pink' }), {
 				type: 'basehalf.comments.set',
 				comments: [{ id: 'abcd1235', page: 1, color: 'yellow', text: 'y', replies: [] }],

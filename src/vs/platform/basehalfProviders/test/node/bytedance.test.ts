@@ -95,6 +95,7 @@ suite('BaseHalf providers: bytedance', () => {
 			ids: model.providerModels,
 			modes: model.modes.map(mode => `${mode.id}: start ${mode.inputs.startFrame}, end ${mode.inputs.endFrame}, images ${mode.inputs.images.min}-${mode.inputs.images.max}, audio ${mode.inputs.audios.min}-${mode.inputs.audios.max}, videos ${mode.inputs.videos.max}`),
 			parameters: model.parameters.map(summary),
+			...(model.addressOnly ? { addressOnly: model.addressOnly } : {}),
 			...(model.deprecated ? { deprecated: true } : {})
 		}]));
 		const frames = 'frames: start optional, end optional, images 0-0, audio 0-0, videos 0';
@@ -103,25 +104,36 @@ suite('BaseHalf providers: bytedance', () => {
 				label: 'Seedance 2.5',
 				ids: { cn: 'doubao-seedance-2-5-260628', intl: 'dreamina-seedance-2-5-260628' },
 				modes: [frames, 'reference: start none, end none, images 0-30, audio 0-10, videos 0'],
-				parameters: ['resolution=480p|720p|1080p:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-30|-1:5', 'sound:true', 'watermark:false (more)']
+				parameters: ['resolution=480p|720p|1080p|4k:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-30|-1:5', 'sound:true', 'watermark:false (more)'],
+				addressOnly: ['videos']
+			},
+			'seedance-2.5-flash': {
+				label: 'Seedance 2.5 Flash',
+				ids: { cn: 'doubao-seedance-2-5-flash-261115', intl: 'dreamina-seedance-2-5-flash-261115' },
+				modes: [frames, 'reference: start none, end none, images 0-10, audio 0-5, videos 0'],
+				parameters: ['resolution=480p|720p:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-30|-1:5', 'sound:true', 'watermark:false (more)'],
+				addressOnly: ['videos']
 			},
 			'seedance-2.0': {
 				label: 'Seedance 2.0',
 				ids: { cn: 'doubao-seedance-2-0-260128', intl: 'dreamina-seedance-2-0-260128' },
 				modes: [frames, 'reference: start none, end none, images 1-9, audio 0-3, videos 0'],
-				parameters: ['resolution=480p|720p|1080p|4k:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-15|-1:5', 'sound:true', 'watermark:false (more)']
+				parameters: ['resolution=480p|720p|1080p|4k:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-15|-1:5', 'sound:true', 'watermark:false (more)'],
+				addressOnly: ['videos']
 			},
 			'seedance-2.0-fast': {
 				label: 'Seedance 2.0 Fast',
 				ids: { cn: 'doubao-seedance-2-0-fast-260128', intl: 'dreamina-seedance-2-0-fast-260128' },
 				modes: [frames, 'reference: start none, end none, images 1-9, audio 0-3, videos 0'],
-				parameters: ['resolution=480p|720p:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-15|-1:5', 'sound:true', 'watermark:false (more)']
+				parameters: ['resolution=480p|720p:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-15|-1:5', 'sound:true', 'watermark:false (more)'],
+				addressOnly: ['videos']
 			},
 			'seedance-2.0-mini': {
 				label: 'Seedance 2.0 Mini',
 				ids: { cn: 'doubao-seedance-2-0-mini-260615', intl: 'dreamina-seedance-2-0-mini-260615' },
 				modes: [frames, 'reference: start none, end none, images 1-9, audio 0-3, videos 0'],
-				parameters: ['resolution=480p|720p:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-15|-1:5', 'sound:true', 'watermark:false (more)']
+				parameters: ['resolution=480p|720p:720p', 'ratio=16:9|4:3|1:1|3:4|9:16|21:9|adaptive:adaptive', 'duration=4-15|-1:5', 'sound:true', 'watermark:false (more)'],
+				addressOnly: ['videos']
 			},
 			'seedance-1.5-pro': {
 				label: 'Seedance 1.5 Pro',
@@ -145,7 +157,7 @@ suite('BaseHalf providers: bytedance', () => {
 		});
 		const limits = provider.models[0].modes[1].limits;
 		assert.deepEqual(limits, { imageMinSide: 300, imageMaxSide: 6000, imageAspect: [0.4, 2.5], imageMaxBytes: 31457280, audioSeconds: [2, 30], audioTotalSeconds: 30, audioMaxBytes: 15728640 });
-		assert.deepEqual(provider.models[1].modes[1].limits.audioSeconds, [2, 15]);
+		assert.deepEqual(provider.models[2].modes[1].limits.audioSeconds, [2, 15]);
 		assert.deepEqual(provider.models[0].prompt, { required: 'withoutMedia', maxLength: 20000 });
 	});
 
@@ -329,6 +341,9 @@ suite('BaseHalf providers: bytedance', () => {
 		assert.deepEqual(await problems('seedance-1.0-pro', 'frames', { ratio: 'adaptive' }, 'p', plannedFiles()), ['Seedance 1.0 Pro chooses a ratio only from a start frame: choose a ratio, or connect an image.']);
 		assert.deepEqual(await problems('seedance-1.0-pro', 'frames', { ratio: 'adaptive' }, '', plannedFiles({ startFrame: true })), []);
 		assert.deepEqual(await problems('seedance-2.5', 'reference', {}, 'p', plannedFiles()), ['Seedance 2.5 in References mode needs at least one image or audio clip.']);
+		// The model reads videos, but the API takes them only by a web address.
+		assert.deepEqual(await problems('seedance-2.5', 'reference', {}, 'p', plannedFiles({ images: 1, videos: 1 })), ['Seedance 2.5 takes videos only from a web address.']);
+		assert.deepEqual(await problems('seedance-2.5-flash', 'reference', {}, 'p', plannedFiles({ images: 11 })), ['Seedance 2.5 Flash in References mode takes at most 10 reference images; 11 are planned.']);
 		assert.deepEqual(await problems('seedance-2.0', 'reference', {}, 'p', plannedFiles({ audios: 1 })), ['Seedance 2.0 in References mode needs at least 1 reference image.']);
 		assert.deepEqual(await problems('seedance-2.0', 'frames', { resolution: '4k' }, 'A dog --dur 10 --rs 1080p', plannedFiles()), ['The prompt sets --dur; choose it in the settings instead, so that what the panel shows is sent.']);
 		assert.deepEqual(await problems('seedance-2.0-fast', 'frames', { resolution: '1080p' }, 'p', plannedFiles()), ['Resolution cannot be 1080p for Seedance 2.0 Fast; choose 480p, 720p.']);

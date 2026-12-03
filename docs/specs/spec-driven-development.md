@@ -1,19 +1,21 @@
-# Spec-driven development and source-tree isolation
+# Specifications in development and source-tree isolation
 
-Status: Active (source-tree guard revised 2026-09-27 for D35–D37)
+Status: Active (source-tree guard revised 2026-09-27 for D35–D37; the required
+development sequence replaced 2026-12-03 by D216)
 
-This specification defines how maintainers and coding agents develop BaseHalf.
-It also separates the BaseHalf source tree from the user workspaces in which
-the product keeps `.bh/` project metadata and runs its legacy cleanup.
+This specification defines how specifications are used in the development of
+BaseHalf and what the guide for coding agents holds. It also separates the
+BaseHalf source tree from the user workspaces in which the product keeps
+`.bh/` project metadata and runs its legacy cleanup.
 
 ## Goals
 
-- Make an explicit specification the authority for substantive development.
-- Keep product decisions, required behavior, implementation, and verification
-  traceable without relying on conversation history.
-- Give coding agents a small, stable entry point and load task-specific
-  development guidance progressively instead of front-loading the whole product
-  history into every session.
+- Keep required behavior, the reasons for it, and the checks that hold it
+  findable without a conversation's history.
+- Give coding agents one short guide that is always loaded, and leave every
+  other development document to be opened when a task needs it.
+- Say what only the project knows, and leave how a task is done to the person
+  or the agent doing it.
 - Prevent BaseHalf from initializing its own source directories as product
   workspaces.
 - Keep `.bh/` data, including legacy focus files, from influencing work on
@@ -28,53 +30,84 @@ the product keeps `.bh/` project metadata and runs its legacy cleanup.
 - It does not replace decision documents. Decisions record why a direction was
   chosen; specifications define the behavior that the current implementation
   must satisfy.
-- It does not require a new specification for typo-only documentation fixes or
-  mechanical refactors whose behavior and acceptance criteria are already
-  completely covered by an active specification.
+- It does not prescribe the steps of a task: what to read first, when to plan,
+  or how to review. Those are for the person or the agent doing it.
 
-## Required development sequence
+## How specifications are used
 
-For every substantive product, architecture, protocol, schema, persistence,
-security, UI-state, or cross-module change, use this sequence:
+A specification under `docs/specs/` says what BaseHalf must do in one topic,
+with acceptance criteria that a test or a named check by hand can show. A
+conversation, a plan, a decision, or the code as it is does not replace it.
+Where code and its specification differ, one of them is wrong, and the change
+that finds the difference corrects the wrong one.
 
-1. Read the active specifications and decisions that own the affected behavior.
-2. Create or update a Markdown specification before editing implementation
-   source files.
-3. Define scope, non-goals, user-visible states, invariants, failure and recovery
-   behavior, compatibility boundaries, and observable acceptance criteria.
-4. Review the specification adversarially for ambiguous ownership, missing
-   states, silent data mutation, incomplete lifecycle behavior, and unverifiable
-   requirements.
-5. Derive the implementation plan from the accepted specification.
-6. Implement only the behavior inside the specified boundary.
-7. Verify each acceptance criterion with tests or an explicit manual check.
-8. Update the specification when implementation discoveries change the required
-   behavior. Do not let code silently become the only record of the new contract.
-9. Commit the specification with, or before, the implementation it governs.
+A change of required behavior changes the owning specification in the same
+commit as the implementation, or in an earlier one.
 
-The canonical flow is:
+### When the specification comes first
 
-`Spec -> Review -> Plan -> Implementation -> Verification -> Commit`
+The specification is written or changed before the implementation when a
+change
 
-A chat summary, task plan, or code diff is not a substitute for the
-specification.
+- sets behavior that no specification covers yet, in more than a detail;
+- changes a file that BaseHalf keeps in a user's workspace, or its format: a
+  file under `.bh/`, a note's frontmatter, a document BaseHalf saves;
+- changes what agents or other programs rely on: the skill, the selection
+  record, the command line, the install command, the update feed;
+- spans several features; or
+- cannot be taken back after a release.
+
+Such a specification settles the scope, the states a user can see, what
+happens on failure and cancellation, and the acceptance criteria before code
+is written against it. Files and contracts outlive the code that wrote them,
+and a direction taken across several features costs more to take back than to
+write down first.
+
+### When the code comes first
+
+A fix that restores specified behavior, a refactor that changes none, a test,
+a change of tooling, and a correction of a document start from the code.
+
+Before a fix is designed, what the owning specification says about the
+behavior is read, with the specification of each shared contract that the
+change touches. Details were decided there that the code does not show: what
+is saved before a file is replaced, which step an undo takes back, what is
+written before Card Detail closes. The shared contracts are:
+
+- [mirror file resilience](mirror-file-resilience.md), when a file under
+  `.bh/` is written, moved, or deleted;
+- [exact undo](exact-undo.md), when something is deleted or a step can be
+  undone;
+- [following moved items](following-moved-items.md), when a file is renamed or
+  moved, in BaseHalf or outside it;
+- [opening and closing Card Detail](card-detail-opening.md) and
+  [where the keyboard returns](keyboard-return.md), when Card Detail closes or
+  the keyboard goes elsewhere.
+
+### What holds a change
+
+What will show that a change works is decided before the change is made, and
+it runs: a unit test, a step of the smoke, or a script. What only a window can
+show is a check by hand that the specification's verification section names.
+[Verification and delivery](../harness/verification-and-delivery.md) has the
+commands.
 
 ## Specification location and format
 
 - Public product and engineering specifications live under `docs/specs/`.
-- Project-development guidance that applies across specifications lives under
-  `docs/harness/`. This directory is the BaseHalf development harness: its
-  index routes a task to the relevant specifications, decisions, architecture
-  constraints, verification commands, and delivery rules.
+- Development documents that apply across specifications live under
+  `docs/harness/`: the index of every specification and development document,
+  the architecture invariants, code organization, the development host, and
+  verification and delivery.
 - Internal specifications may live under an appropriate directory in
-  `private-docs/`, but the root coding-agent guides must point to the active
-  document when an internal specification is load-bearing.
+  `private-docs/`. The index names an internal document that current work
+  depends on.
 - A specification is ordinary Markdown. It does not use `.bh/` mirror YAML or
   require YAML frontmatter.
 - Prefer one owned topic per document. Link related specifications and decision
   documents instead of copying their contents.
 
-Every substantive specification should contain, as applicable:
+A specification contains, as applicable:
 
 - status and ownership;
 - problem and goals;
@@ -151,61 +184,46 @@ behavior against the repository root. A fixture workspace lives outside the
 repository, as a user's own workspace does. It never lives inside the
 repository, not even in an ignored directory such as `.build/`.
 
-## Development harness and progressive disclosure
+## The guide for coding agents
 
-The development context has four distinct layers:
+`AGENTS.md` at the root is the one guide loaded into every session of a coding
+agent. `CLAUDE.md` holds only the line that imports it, for the agent that
+reads that name. Both are written by hand. BaseHalf writes instructions into
+no workspace's `AGENTS.md` or `CLAUDE.md` (D36), and the marker keeps legacy
+cleanup from offering to edit these two files.
 
-1. Root `AGENTS.md` and `CLAUDE.md` are the always-loaded entry points.
-2. `docs/harness/` is the public project-development harness and routing
-   layer.
-3. `docs/specs/` defines current required behavior and acceptance criteria.
+The guide holds what an agent cannot work out from the code and needs in most
+tasks:
+
+- what the repository is and where BaseHalf's own code is;
+- the prohibition on setting up the source tree as a workspace;
+- which document answers which kind of question, and which specifications
+  hold contracts that many features share;
+- when a specification comes first;
+- the commands of the everyday checks, and what makes them fail in an agent's
+  shell;
+- the rules of delivery that are easy to miss.
+
+It holds no route that must be followed before work, no summary of the
+architecture, no subsystem contract, no index of decisions, and no history,
+and it has fewer than 120 lines. A rule is added when work went wrong without
+it, and removed when it no longer changes what an agent does.
+
+Every other development document is opened when a task needs it, and none
+requires another to be read first:
+
+1. `docs/harness/README.md` has a line for every specification and
+   development document, saying what it covers.
+2. `docs/specs/` defines required behavior and acceptance criteria.
+3. `docs/harness/` holds the architecture invariants, code organization, the
+   development host, and verification and delivery.
 4. `docs/decisions.md` and `private-docs/decisions/` record why directions were
    chosen and preserve historical alternatives.
-
-The root entry points are indexes, not copies of the development rules. They
-must contain only what an agent needs to reach the authoritative context:
-
-- repository identity and guide-equivalence notice;
-- the non-deferrable source-tree initialization prohibition;
-- a mandatory route through the development-harness index;
-- direct links to the spec workflow, architecture invariants, verification and
-  delivery rules, roadmap, and decision corpora.
-
-They must not contain the complete public or private decision index, migration
-history, subsystem specifications, product architecture summaries, delivery
-rules, long definitions of done, or task-specific commands. Those belong in the
-lower layers and are loaded through the development-harness index when relevant.
-
-The development harness must provide task-oriented routing rather than copying
-the full contents of specifications and decisions. At minimum it owns:
-
-- a `README.md` that explains the layers and maps common task families to their
-  authoritative documents;
-- repository-wide architecture invariants that are too detailed for the root
-  entry point but apply across multiple product specifications;
-- verification and delivery guidance, including scoped checks, the BaseHalf
-  Electron smoke, commit expectations, and the maintainer/external-contributor
-  split;
-- development-host guidance covering the watch-based hot-reload loop and the
-  disposable fixture workspace a development launch must open.
 
 The `.bh/agent-harness/` that earlier releases installed into user
 workspaces is a different, retired system (D36). The product no longer
 installs it, and legacy cleanup removes the files it wrote. It must never be
 used as the development harness for BaseHalf's own source tree.
-
-## Agent-guide ownership
-
-The root `AGENTS.md` and `CLAUDE.md` are human-maintained development entry
-points. They must remain semantically equivalent, follow the same compact
-index structure, and carry the same source-tree warning and development-harness
-routes. BaseHalf no longer writes instructions into any workspace's
-`AGENTS.md` or `CLAUDE.md` (D36), and the marker keeps legacy cleanup from
-offering to edit these two files.
-
-Development rules belong in the harness, and subsystem details belong in their
-owning specification. The root guides contain durable routing and the minimum
-source-tree safety warning, not duplicated rule bodies.
 
 ## Acceptance criteria
 
@@ -218,12 +236,17 @@ source-tree safety warning, not duplicated rule bodies.
   no link to them is made.
 - Coding agents use this repository's specifications and decisions as context,
   never `.bh/` data or legacy focus files.
-- `AGENTS.md` and `CLAUDE.md` remain semantically identical indexes and route
-  substantive work through the harness to the spec-first sequence.
-- The root guides do not enumerate the complete decision corpus or duplicate
-  architecture, delivery, or subsystem contracts.
-- `docs/harness/README.md` routes architecture, product-surface, extension,
-  protocol, and delivery work to the documents that own those topics.
+- `AGENTS.md` has fewer than 120 lines and requires no document to be read
+  before work starts. `CLAUDE.md` is the one line `@AGENTS.md`.
+- The guide does not enumerate the decisions or copy architecture, delivery,
+  or subsystem contracts.
+- `docs/harness/README.md` has a line for every file directly under
+  `docs/specs/`, for the folder of the providers, and for every other document
+  of `docs/harness/`.
+- Every link from one of the development documents to another leads to a file
+  that exists and, where it names one, to a heading that the file has.
+- A change of required behavior comes with the change of its specification, in
+  the same commit or after it.
 - Development-only guidance lives in `docs/harness/`; BaseHalf no longer
   generates `.bh/agent-harness/` in any workspace.
 - The harness documents a development-host launch that opens a disposable
@@ -239,7 +262,10 @@ source-tree safety warning, not duplicated rule bodies.
 ## Verification
 
 - Confirm the opt-out marker file is tracked at the root.
-- Compare the two root agent guides after every edit.
+- After a change of the guide, of the index, or of a link between documents,
+  run `npm run basehalf:docs-check`. It fails when the guide has 120 lines or
+  more, when `CLAUDE.md` holds more than the import, when a specification has
+  no line in the index, and when a link leads nowhere. GitHub's CI runs it.
 - Exercise the marker tests of legacy cleanup, migration and sidecar writes,
   and the agent launch configuration.
 - Run a development-host smoke with the repository root protected, then

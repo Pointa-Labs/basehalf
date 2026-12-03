@@ -6,7 +6,8 @@ D50, so that a place the user points at is taken as it is; revised on
 2026-10-27 for D88, so that a card let go on a folder goes into it; revised
 on 2026-11-12 for D131, so that a card that follows a card of the canvas
 appears beside it; revised on 2026-11-13 for D134, so that a card the user
-makes is drawn at once).
+makes is drawn at once; revised on 2026-12-03, so that an undo takes back the
+sizes that cards took by themselves).
 Implementation in
 progress: until it lands, the code does what the
 first version of this document required, which is summarized under
@@ -326,9 +327,20 @@ Its row holds its size, so that the layout stores what the canvas shows.
   shows the new picture in the old shape.
   It grows when room comes free at its corner, as when the user moves a card
   away, and keeps its size when a card is moved next to it. Its place never
-  changes, no other card moves, and a row whose size changes is saved. A
-  size that would lie over a row written after the drawing chose it, as by
-  a move in another window, is not saved.
+  changes, no other card moves, and a row whose size changes is saved. The
+  size is looked at again at the write: where a row written after the
+  drawing, as by an undo or by a move in another window, leaves no room for
+  it, it is not saved.
+- **An undo takes such a size back.** A size that a card took by itself is
+  nobody's change. It came from the step that made the room, and it goes back
+  with that step: the undo of the step, or Revert after a tidy, gives each
+  card of that canvas that took a size by itself since then the size it had
+  before, in the same write. A card that still has the room takes it again in
+  the next drawing. A deleted card that comes back, and a card that comes back
+  from another folder, take back in the same way what the cards around them
+  took. No undo or redo is refused because a card took a size by itself.
+  BaseHalf remembers these sizes while the window is open, the last 10,000,
+  and stores them nowhere.
 
 The card of a sound keeps the size of a file card, and the user does not
 resize it either.
@@ -519,7 +531,7 @@ group whose slot is taken.
 | Create a card without a point: the Create button, or a keyboard command | computed: the card centered on the middle of the visible part of the canvas |
 | Create a note from a selection in a PDF | computed: beside the PDF's card |
 | Capture a frame of a video | computed: 40 to the right of the card it comes from, at the nearest open place ([generation cards](generation-cards.md#the-toolbar)) |
-| Generate from a generation card that has its file, in the window or with `basehalf --generate` | computed: 40 to the right of the original card, for the new draft ([generation cards](generation-cards.md#generating-again)) |
+| Generate from a generation card that has its file, in the window or with `basehalf --generate` | computed: 40 to the right of the original card, for the new draft ([generation cards](generation-cards.md#new-version)) |
 | Generate several images at once | computed: the drafts of the further images in a row to the right of the card the generation runs on, each 40 to the right of the one before ([generation cards](generation-cards.md#several-images-from-one-generation)) |
 | Drop, paste, or move files and folders onto the canvas at a point | for the item at position *i* of *n*: slot *i* of a block of cells that starts at the point and has as many columns as the square root of *n*, rounded up, and at most 4 |
 | Paste with Command-V or the Edit menu, without a point: files, folders, a picture, or text ([copy, paste, and drop](copy-paste-and-drop.md#the-canvas)) | computed: the block of the cards, as for a drop, centered on the middle of the visible part of the canvas; a card whose slot is taken goes to the nearest open place, and the view goes to a card out of sight |
@@ -608,7 +620,8 @@ the canvas once.
 - A gesture that ends where it began changes nothing: a place BaseHalf chose
   stays one BaseHalf chose.
 - Undo of a drag or a resize puts the row back as it was, a chosen row
-  included.
+  included, and takes back the sizes that cards took by themselves since
+  ([above](#the-card-of-an-image-or-a-video-has-its-pictures-shape)).
 - Files and folders that the user drops or pastes at a point get the size of
   their kind ([When a card appears](#when-a-card-appears)). A card that is
   moved to that point from another folder keeps the size it had.
@@ -651,7 +664,9 @@ also when the item was moved outside BaseHalf.
   made in BaseHalf, and where each item went, the last 200 for each
   workspace folder, and stores them nowhere.
   - When such an item is moved back from there to its old path, by undo or
-    by the user, its row is restored as it was when that place is open.
+    by the user, its row is restored as it was when that place is open. The
+    room that cards took by themselves since it left is open
+    ([an undo takes such a size back](#the-card-of-an-image-or-a-video-has-its-pictures-shape)).
   - Otherwise the card goes to the end, with the size it has, or had here
     when the other folder kept no row for it.
   - Another item that arrives at that path from somewhere else is not the
@@ -968,7 +983,7 @@ When the part is implemented, the same commit updates:
   itself, the sentence on what BaseHalf writes without a user action, and
   "no `.gitignore` edits", which now means the user's file.
 
-The [harness](../harness/README.md) route and
+The line of the [index](../harness/README.md) and
 [D46](../decisions.md#d46--every-card-has-a-saved-place-and-places-stay-out-of-git-new-2026-10-11) were
 written with this document.
 
@@ -1186,6 +1201,14 @@ written with this document.
     with its line, before its row and the line's row are in the layout; its
     row there afterwards has that place. No frame draws it anywhere else, or
     its line with other sides.
+51. **An undo takes a size back.** The card of a book is 248 × 331 between
+    two notes. A tidy, or a drag into free room, makes it 300 × 400. Undo, or
+    Revert after the tidy, makes it 248 × 331 at its old place again, and redo
+    300 × 400 at the new one. No other row is changed, nothing is refused, and
+    no two cards lie over each other that did not before. The same holds for
+    a card beside which a card is moved, resized, deleted, or put into a
+    folder, and that grew into the room: the undo makes it as large as it was,
+    and the card that comes back has its old place.
 
 ## Verification
 

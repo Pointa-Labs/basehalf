@@ -213,6 +213,59 @@ suite('BaseHalfMovedItems (relocation)', () => {
 		});
 	});
 
+	test('every file of the card information follows a file that is renamed outside, by itself and in a folder, and a taken place keeps what it holds', async () => {
+		const fileService = await createFiles({
+			'guide.pdf': `${PDF}guide`,
+			'.bh/mirror/guide.pdf/comments.yaml': 'comments of the guide',
+			'.bh/mirror/guide.pdf/appearance.yaml': 'cover: hidden\n',
+			// A file that only a later feature knows.
+			'.bh/mirror/guide.pdf/later.json': '{}',
+			'shots/map.png': '\u0000the cropped map',
+			'.bh/mirror/shots/map.png/edit.yaml': 'original: "original.png"\n',
+			'.bh/mirror/shots/map.png/original.png': 'the whole map',
+			'shots/plan.md': '# Plan\n\nA note with words of its own.\n',
+			'.bh/mirror/shots/plan.md/comments.yaml': 'comments of the plan',
+			// These find their new places taken.
+			'paper.pdf': `${PDF}paper`,
+			'.bh/mirror/paper.pdf/comments.yaml': 'comments of the paper',
+			'.bh/mirror/paper.pdf/appearance.yaml': 'cover: hidden\n',
+			'.bh/mirror/taken.pdf/comments.yaml': 'other comments',
+			'.bh/mirror/taken.pdf/appearance.yaml': 'cover: hidden\n',
+			'photo.png': '\u0000the cropped photo',
+			'.bh/mirror/photo.png/edit.yaml': 'original: "original.png"\n',
+			'.bh/mirror/photo.png/original.png': 'the whole photo',
+			'.bh/mirror/taken.png/original.png': 'the whole of another photo'
+		});
+		const session = await open(fileService);
+
+		await fileService.move(resource('guide.pdf'), resource('papers/manual.pdf'));
+		await fileService.move(resource('shots'), resource('views'));
+		await fileService.move(resource('paper.pdf'), resource('taken.pdf'));
+		await fileService.move(resource('photo.png'), resource('taken.png'));
+		await settle();
+
+		const after = Object.fromEntries(Object.entries(await hidden(fileService)).filter(([path]) => path.startsWith('mirror/') && !path.endsWith('canvas.yaml')));
+		assert.deepStrictEqual({ pending: session.movedItems.getPendingMoves(folder), after }, {
+			pending: [],
+			after: {
+				'mirror/paper.pdf/comments.yaml': 'comments of the paper',
+				'mirror/papers/manual.pdf/appearance.yaml': 'cover: hidden\n',
+				'mirror/papers/manual.pdf/comments.yaml': 'comments of the guide',
+				'mirror/papers/manual.pdf/later.json': '{}',
+				// An edit record stays with its original, whose place is taken.
+				'mirror/photo.png/edit.yaml': 'original: "original.png"\n',
+				'mirror/photo.png/original.png': 'the whole photo',
+				// The same bytes were there already.
+				'mirror/taken.pdf/appearance.yaml': 'cover: hidden\n',
+				'mirror/taken.pdf/comments.yaml': 'other comments',
+				'mirror/taken.png/original.png': 'the whole of another photo',
+				'mirror/views/map.png/edit.yaml': 'original: "original.png"\n',
+				'mirror/views/map.png/original.png': 'the whole map',
+				'mirror/views/plan.md/comments.yaml': 'comments of the plan'
+			}
+		});
+	});
+
 	test('a card that BaseHalf placed follows its file, and a card that was drawn as new before its file was known to be moved gets the old place', async () => {
 		/** The rows of a layout: a row that BaseHalf chose is marked with a star. */
 		const rows = (layout: string | undefined) => (layout ?? '').split('  - path: ').slice(1).map(text => {

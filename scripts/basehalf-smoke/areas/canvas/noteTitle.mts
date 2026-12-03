@@ -152,13 +152,12 @@ export async function assertCanvasNoteTitleNamesFile(page) {
 		throw new Error(`The card of a note at rest must show no caption, with its badge button in its corner: ${JSON.stringify(atRest)}`);
 	}
 
-	// 11. The rename is one step: undo gives the name the file was made with
-	// and leaves the title, a second undo takes the note away, and two redos
-	// bring it back under the name of its title.
+	// 11. The title is one step: undo takes it and the file's name back, a
+	// second undo takes the note away, and two redos bring it back with both.
 	const titledText = text(TITLED);
 	await keyboardOnCanvas();
 	await page.keyboard.press(UNDO);
-	await waitUntil(() => text('untitled.md') === titledText && !fs.existsSync(at(TITLED)), 'one undo to give the note the name it was made with, its title in it');
+	await waitUntil(() => text('untitled.md') === '' && !fs.existsSync(at(TITLED)), 'one undo to give the note the name it was made with, without its title');
 	await card('untitled.md').waitFor({ state: 'visible', timeout: 10_000 });
 	await keyboardOnCanvas();
 	await page.keyboard.press(UNDO);
@@ -166,7 +165,7 @@ export async function assertCanvasNoteTitleNamesFile(page) {
 	await card('untitled.md').waitFor({ state: 'detached', timeout: 10_000 });
 	await keyboardOnCanvas();
 	await page.keyboard.press(REDO);
-	await waitUntil(() => text('untitled.md') === titledText && !fs.existsSync(at(TITLED)), 'redo to bring the new note back');
+	await waitUntil(() => text('untitled.md') === '' && !fs.existsSync(at(TITLED)), 'redo to bring the new note back');
 	await card('untitled.md').waitFor({ state: 'visible', timeout: 10_000 });
 	await keyboardOnCanvas();
 	await page.keyboard.press(REDO);

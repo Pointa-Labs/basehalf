@@ -61,6 +61,10 @@ suite('BaseHalf providers: providerCatalog', () => {
 		assert.throws(image(model => { model.outputFormat = 'mp3'; }), /an image model declares its outputFormat, png, jpeg, or webp/);
 		assert.throws(catalogWith(provider => { firstModel(provider).outputFormat = 'png'; }), /only an image or an audio model declares an outputFormat/);
 		assert.throws(catalogWith(provider => { firstModel(provider).deprecatedIn = ['nowhere']; }), /deprecatedIn must name regions that offer the model/);
+		assert.throws(catalogWith(provider => { firstModel(provider).addressOnly = []; }), /addressOnly must name at least one kind of input, each once/);
+		assert.throws(catalogWith(provider => { firstModel(provider).addressOnly = ['videos', 'videos']; }), /addressOnly must name at least one kind of input, each once/);
+		assert.throws(catalogWith(provider => { firstModel(provider).addressOnly = ['texts' as 'videos']; }), /addressOnly names images, videos, or audios/);
+		assert.throws(catalogWith(provider => { firstModel(provider).addressOnly = ['images']; }), /addressOnly names images, which a mode takes/);
 	});
 
 	/** The catalog of the test audio provider changed by `change`, with a module that lists voices unless `listVoices` is left out. */

@@ -5,15 +5,17 @@
 
 import * as assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
-import { Event } from '../../../../../base/common/event.js';
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { timeout } from '../../../../../base/common/async.js';
+import { Emitter } from '../../../../../base/common/event.js';
+import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { extUri } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { runWithFakedTimers } from '../../../../../base/test/common/timeTravelScheduler.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IConfirmation, IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { IFileService } from '../../../../../platform/files/common/files.js';
+import { FileChangesEvent, FileChangeType, IFileService } from '../../../../../platform/files/common/files.js';
 import { TestInstantiationService } from '../../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { ILogService, NullLogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -82,9 +84,13 @@ suite('BaseHalfUpstreamActions', () => {
 	let refusals: Map<string, string>;
 	let refusalsAsked: string[];
 	let notified: string[];
+	let files: string[];
+	let filesChanged: Emitter<FileChangesEvent>;
 	let actions: BaseHalfUpstreamActions;
 
 	setup(() => {
+		files = ['a/b/note.md', 'a/overview.md', 'sources/book.pdf', 'outputs/run/frame.png', 'node_modules/x/y.md'];
+		filesChanged = disposables.add(new Emitter<FileChangesEvent>());
 		refusals = new Map();
 		refusalsAsked = [];
 		notified = [];
@@ -157,14 +163,13 @@ suite('BaseHalfUpstreamActions', () => {
 		});
 		instantiationService.stub(ISearchService, {
 			fileSearch: async (_query: IFileQuery): Promise<ISearchComplete> => ({
-				results: ['a/b/note.md', 'a/overview.md', 'sources/book.pdf', 'outputs/run/frame.png', 'node_modules/x/y.md']
-					.map(path => ({ resource: URI.joinPath(workspace, ...path.split('/')) })),
+				results: files.map(path => ({ resource: URI.joinPath(workspace, ...path.split('/')) })),
 				messages: []
 			})
 		});
 		// What Search leaves out by default.
 		instantiationService.stub(IConfigurationService, new TestConfigurationService({ search: { exclude: { '**/node_modules': true } } }));
-		instantiationService.stub(IFileService, { onDidFilesChange: Event.None });
+		instantiationService.stub(IFileService, { onDidFilesChange: filesChanged.event });
 		instantiationService.stub(IEditorService, {});
 		instantiationService.stub(IUriIdentityService, { extUri });
 		instantiationService.stub(IWorkspaceContextService, {});
@@ -236,6 +241,35 @@ suite('BaseHalfUpstreamActions', () => {
 			}
 		]);
 	});
+
+	test('Relink to … comes, names another file, and goes as the files of the folder change, and the keyboard stays where it is', () => runWithFakedTimers({}, async () => {
+		const target = node('a/b/note.md');
+		const container = render(target, view(target, [entry(0, 'gone.md', 'dangling')]));
+		mainWindow.document.body.append(container);
+		disposables.add(toDisposable(() => container.remove()));
+		const button = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+		const shown = async (...paths: string[]) => {
+			files = paths;
+			filesChanged.fire(new FileChangesEvent([{ type: FileChangeType.ADDED, resource: URI.joinPath(workspace, 'a', 'b') }], false));
+			await timeout(300);
+			return [...container.querySelectorAll('.basehalf-canvas-card-badge-issue-action')].map(element => element.textContent);
+		};
+		const always = ['Relink…', 'Relink Everywhere…', 'Remove'];
+
+		assert.deepStrictEqual(await shown('a/b/note.md'), always);
+		button('badge-upstream-relink')!.focus();
+		assert.deepStrictEqual(await shown('a/b/note.md', 'old/gone.md'), ['Relink to old/gone.md', ...always]);
+		assert.strictEqual(mainWindow.document.activeElement, button('badge-upstream-relink'));
+
+		const suggested = button('badge-upstream-relink-to')!;
+		suggested.focus();
+		assert.deepStrictEqual(await shown('a/b/note.md', 'new/gone.md'), ['Relink to new/gone.md', ...always]);
+		assert.strictEqual(mainWindow.document.activeElement, suggested);
+
+		// Two files have the name: which one it is, BaseHalf cannot tell.
+		assert.deepStrictEqual(await shown('a/b/note.md', 'new/gone.md', 'old/gone.md'), always);
+		assert.strictEqual(mainWindow.document.activeElement, button('badge-upstream-relink'));
+	}));
 
 	test('shows empty states, the sidecar helper, and Loading… while the index builds', () => {
 		const folder = node('sources', 'folder');

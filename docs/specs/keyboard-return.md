@@ -141,7 +141,7 @@ the stop after it, or with Shift to the stop before it.
   elsewhere puts the keyboard where the press lands.
 - **A card's name.** After Enter and after Escape the keyboard is on the
   card whose name was edited. No card is selected, as before
-  ([canvas card name](canvas-card-name.md#the-editor-in-place)). A card
+  ([canvas card name](canvas-card-name.md#the-rename-editor)). A card
   with a new name is drawn anew, and takes the keyboard as it is drawn. A
   press outside the editor puts the keyboard where it lands, also when it
   leaves the name unchanged.

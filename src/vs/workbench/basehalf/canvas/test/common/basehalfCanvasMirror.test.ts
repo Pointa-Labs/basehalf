@@ -966,6 +966,62 @@ suite('BaseHalfCanvasMirrorService', () => {
 		]);
 	});
 
+	test('a step takes back the sizes cards took by themselves since, is not refused because of them, and a size is not saved where the rows leave no room any more', async () => {
+		const at = (path: string, x: number, y: number, width: number, height: number): IBaseHalfCanvasCard => ({ path, kind: 'file', x, y, width, height });
+		const service = createService(new Map());
+		const book = at('book.epub', 0, 0, 248, 331);
+		const note = at('note.md', 288, 0, 300, 220);
+		const map = at('map.png', 1000, 0, 240, 180);
+		const below = at('below.md', 1000, 240, 300, 220);
+		await service.updateCardGeometries(folder(''), [book, note, map, below]);
+		const rows = async () => (await service.readCanvas(folder('')))?.cards.map(card => `${card.path} ${card.x},${card.y} ${card.width}x${card.height}`).sort();
+		const before = await rows();
+		const transition = { cards: [{ path: 'book.epub', expected: book, next: { ...book, x: 2000 } }, { path: 'below.md', expected: below, next: { ...below, y: 900 } }] };
+		const reverse = { cards: transition.cards.map(card => ({ path: card.path, expected: card.next, next: card.expected })) };
+
+		// Two cards move: the book grows where it is now, and the picture into the room the note left.
+		await service.transitionCanvasState(folder(''), transition);
+		const mark = service.ownSizesMark;
+		const grown = { reshaped: [at('book.epub', 2000, 0, 300, 400), at('map.png', 1000, 0, 400, 300)] };
+		await service.saveAppearedCards(folder(''), [], [], undefined, grown);
+		const after = await rows();
+		const moved = ['below.md 1000,900 300x220', 'book.epub 2000,0 300x400', 'map.png 1000,0 400x300', 'note.md 288,0 300x220'];
+		assert.deepStrictEqual(after, moved);
+		assert.deepStrictEqual(service.withoutOwnSizes(folder(''), [at('map.png', 1, 2, 400, 300), at('note.md', 1, 2, 300, 220)], mark), [at('map.png', 1, 2, 240, 180), at('note.md', 1, 2, 300, 220)]);
+
+		// Undo: every card is as it was before the step, the picture too.
+		await service.transitionCanvasState(folder(''), reverse, undefined, { takeBackOwnSizesSince: mark });
+		assert.deepStrictEqual(await rows(), before);
+		// A save that was on its way finds no room any more.
+		await service.saveAppearedCards(folder(''), [], [], undefined, grown);
+		assert.deepStrictEqual(await rows(), before);
+
+		// Redo, and a second undo of a step whose cards grew again.
+		await service.transitionCanvasState(folder(''), transition);
+		const again = service.ownSizesMark;
+		await service.saveAppearedCards(folder(''), [], [], undefined, grown);
+		assert.deepStrictEqual(await rows(), moved);
+		await service.transitionCanvasState(folder(''), reverse, undefined, { takeBackOwnSizesSince: again });
+		assert.deepStrictEqual(await rows(), before);
+
+		// A size that came from nowhere but the user still refuses the step.
+		await service.updateCardGeometry(folder(''), at('below.md', 1000, 240, 400, 220));
+		await assert.rejects(service.transitionCanvasState(folder(''), transition), BaseHalfCanvasStateConflict);
+	});
+
+	test('a card that comes back from another folder takes back what the cards around it took', async () => {
+		const at = (path: string, x: number, y: number, width: number, height: number): IBaseHalfCanvasCard => ({ path, kind: 'file', x, y, width, height });
+		const service = createService(new Map());
+		await service.updateCardGeometries(folder(''), [at('map.png', 0, 0, 240, 180), at('below.md', 0, 240, 300, 220)]);
+		await service.updateCardGeometries(folder('docs'), [at('docs/a.md', 0, 0, 300, 220)]);
+
+		await service.relocateNode(workspaceFolder, 'below.md', 'docs/below.md');
+		await service.saveAppearedCards(folder(''), [], [], undefined, { reshaped: [at('map.png', 0, 0, 400, 300)] });
+		await service.relocateNode(workspaceFolder, 'docs/below.md', 'below.md');
+
+		assert.deepStrictEqual((await service.readCanvas(folder('')))?.cards, [at('map.png', 0, 0, 240, 180), at('below.md', 0, 240, 300, 220)]);
+	});
+
 	test('does not save chosen places over a layout it cannot read in full', async () => {
 		const damaged = 'path: ""\ncards:\n  - path: "a.md"\n    kind: file\n    x: 10\n    y: 20\n    width: 300\n    height: 220\n  - path: "broken.md"\n    kind: file\nedges: []\n';
 		const files = new Map([['/work/.bh/mirror/canvas.yaml', damaged]]);

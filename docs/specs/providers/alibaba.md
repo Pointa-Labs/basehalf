@@ -304,7 +304,9 @@ Every path is under `{endpoint}/api/v1`.
   rate-limited message says so. The task query takes 20 requests a second.
 - **Names in the prompt** ([providers](../providers.md#names-in-the-prompt)).
   The pages count each kind from 1 in the order of `media`, images and
-  videos apart:
+  videos apart. Read again on 2026-12-03 (the pages are of 2026-12-01, the
+  Wan 3.0 guide of 2026-11-23): nothing changed. `character1` is the name in
+  Wan 2.6's reference-to-video task, which BaseHalf does not offer:
   - Wan 3.0 and Prime: `Image 1`, `Video 1`, and `Audio 1`, or `图片1`,
     `视频1`, and `音频1` in a Chinese prompt ("Images and videos are counted
     separately"; Wan 3.0 API reference, 2026-10-15; the Chinese guide gives
