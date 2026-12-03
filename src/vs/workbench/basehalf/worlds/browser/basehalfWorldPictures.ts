@@ -301,6 +301,7 @@ export class BaseHalfWorldPictureService extends Disposable implements IBaseHalf
 						width: BASEHALF_WORLD_PICTURE_WIDTH,
 						height: Math.round(BASEHALF_WORLD_PICTURE_WIDTH / BASEHALF_WORLD_CARD_RATIO),
 						view: 'iso',
+						nearAndFar: true,
 						bodyColor: BASEHALF_WORLD_BODY_COLOR,
 						edgeColor: BASEHALF_WORLD_PICTURE_EDGE
 					},

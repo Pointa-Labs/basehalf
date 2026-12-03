@@ -6,7 +6,7 @@
 import { localize } from '../../../../nls.js';
 import { BaseHalfWorldVec3, IBaseHalfWorldFileError } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { IBaseHalfWorldInterference, IBaseHalfWorldStepResult } from '../../../../platform/basehalfWorlds/common/basehalfWorldBuilder.js';
-import { IBaseHalfAgentSelectionWorld } from '../../agentArea/common/basehalfAgentSelection.js';
+import { baseHalfWorldObjectsLabel, baseHalfWorldPartLabel, IBaseHalfAgentSelectionWorld } from '../../agentArea/common/basehalfAgentSelection.js';
 
 /**
  * What the world view holds of a built world besides its look
@@ -37,9 +37,12 @@ export interface IBaseHalfWorldViewObject {
 	readonly error?: string;
 }
 
-/** What is selected in a world: an object, or a face of an object. Nothing selected is the world itself. */
+/** What is selected in a world: an object, a face of an object, or several objects. Nothing selected is the world itself. */
 export interface IBaseHalfWorldSelection {
+	/** The object, or the first of several. */
 	readonly object: string;
+	/** The others of several, in the order they were selected; with them no face is (D215). */
+	readonly more?: readonly string[];
 	readonly face?: {
 		/** The face's whole name, such as `hollow.inside.body.-z`. */
 		readonly name: string;
@@ -68,12 +71,34 @@ export function baseHalfWorldSelectionAt(objects: readonly IBaseHalfWorldViewObj
 	return name === undefined ? { object: object.name } : { object: object.name, face: { name, point: hit.point } };
 }
 
+/** The objects that are selected, in the order they were selected; the one a selected face is on. */
+export function baseHalfWorldSelectedObjects(selection: IBaseHalfWorldSelection | undefined): readonly string[] {
+	return selection ? [selection.object, ...selection.more ?? []] : [];
+}
+
+/** The selection of objects by their names, in this order; nothing for none. */
+function selectionOf(names: readonly string[]): IBaseHalfWorldSelection | undefined {
+	const [object, ...more] = names;
+	return object === undefined ? undefined : more.length > 0 ? { object, more } : { object };
+}
+
+/** The selection after a click on an object with Shift held: the object is added to it, or taken out of it, and no face is left in it. */
+export function toggleBaseHalfWorldSelection(selection: IBaseHalfWorldSelection | undefined, object: string): IBaseHalfWorldSelection | undefined {
+	const names = baseHalfWorldSelectedObjects(selection);
+	return selectionOf(names.includes(object) ? names.filter(name => name !== object) : [...names, object]);
+}
+
 /**
  * The selection after the world was built again: a face stays selected while
- * a face of its name is left on its object, and an object while the world
- * has it. Otherwise nothing is selected.
+ * a face of its name is left on its object, an object while the world has it,
+ * and of several objects those it has. Otherwise nothing is selected.
  */
 export function keepBaseHalfWorldSelection(selection: IBaseHalfWorldSelection | undefined, objects: readonly IBaseHalfWorldViewObject[]): IBaseHalfWorldSelection | undefined {
+	if (selection?.more) {
+		const names = baseHalfWorldSelectedObjects(selection);
+		const kept = names.filter(name => objects.some(candidate => candidate.name === name));
+		return kept.length === names.length ? selection : selectionOf(kept);
+	}
 	const object = selection && objects.find(candidate => candidate.name === selection.object);
 	if (!selection || !object) {
 		return undefined;
@@ -81,49 +106,56 @@ export function keepBaseHalfWorldSelection(selection: IBaseHalfWorldSelection | 
 	return selection.face && !object.faces.includes(selection.face.name) ? undefined : selection;
 }
 
+/** A body that is marked as selected: the places of its faces that are tinted, or nothing while the whole body is meant. */
+export interface IBaseHalfWorldSelectedBody {
+	/** The place of its object in the list. */
+	readonly body: number;
+	readonly faces: readonly number[] | undefined;
+}
+
 /**
- * The faces a selection tints, as the place of its object in the list and
- * the places of the faces: every face of the selected name, since a face
- * that a later step cut into pieces keeps its name on each. For a selected
- * object, `faces` is nothing: the whole body is meant.
+ * What a selection marks: the body of each object, with the faces it tints,
+ * which are every face of the selected name, since a face that a later step
+ * cut into pieces keeps its name on each.
  */
-export function baseHalfWorldSelectedFaces(selection: IBaseHalfWorldSelection | undefined, objects: readonly IBaseHalfWorldViewObject[]): { readonly body: number; readonly faces: readonly number[] | undefined } | undefined {
-	if (!selection) {
-		return undefined;
-	}
-	const body = objects.findIndex(candidate => candidate.name === selection.object);
-	if (body < 0) {
-		return undefined;
-	}
-	const face = selection.face;
-	if (!face) {
-		return { body, faces: undefined };
-	}
-	const faces: number[] = [];
-	objects[body].faces.forEach((name, index) => {
-		if (name === face.name) {
-			faces.push(index);
+export function baseHalfWorldSelectedFaces(selection: IBaseHalfWorldSelection | undefined, objects: readonly IBaseHalfWorldViewObject[]): IBaseHalfWorldSelectedBody[] {
+	const marked: IBaseHalfWorldSelectedBody[] = [];
+	const face = selection?.face;
+	for (const name of baseHalfWorldSelectedObjects(selection)) {
+		const body = objects.findIndex(candidate => candidate.name === name);
+		if (body >= 0) {
+			marked.push({ body, faces: face && objects[body].faces.flatMap((each, index) => each === face.name ? [index] : []) });
 		}
-	});
-	return { body, faces };
+	}
+	return marked;
 }
 
 /**
  * What agents see of a world in its view (the selection agents can see): the
  * world by its path, and the object, the step, the face, and the point of
- * what is selected in it. An object that was taken from another world file
- * is told with that file, where its steps are.
+ * what is selected in it, or the list of several objects. An object that was
+ * taken from another world file is told with that file, where its steps are.
  */
 export function baseHalfWorldSelectionForAgents(path: string, selection: IBaseHalfWorldSelection | undefined, objects: readonly IBaseHalfWorldViewObject[]): IBaseHalfAgentSelectionWorld {
 	if (!selection) {
 		return { path, world: {} };
 	}
-	const file = baseHalfWorldFileOfObject(selection.object, objects);
-	const object = { object: selection.object, ...(file !== undefined ? { file } : {}) };
-	if (!selection.face) {
-		return { path, world: object };
+	const told = baseHalfWorldSelectedObjects(selection).map(object => {
+		const file = baseHalfWorldFileOfObject(object, objects);
+		return { object, ...(file !== undefined ? { file } : {}) };
+	});
+	if (told.length > 1) {
+		return { path, world: { objects: told } };
 	}
-	return { path, world: { ...object, step: baseHalfWorldStepOfFace(selection.face.name), face: selection.face.name, point: selection.face.point } };
+	if (!selection.face) {
+		return { path, world: told[0] };
+	}
+	return { path, world: { ...told[0], step: baseHalfWorldStepOfFace(selection.face.name), face: selection.face.name, point: selection.face.point } };
+}
+
+/** How a selection is named in one line, in the world view and for what reads the window aloud; several objects are counted. */
+export function baseHalfWorldSelectionLabel(selection: IBaseHalfWorldSelection): string {
+	return selection.more ? baseHalfWorldObjectsLabel(selection.more.length + 1) : baseHalfWorldPartLabel(selection.object, selection.face?.name);
 }
 
 /** The file the steps of an object are in, for an object that was taken from another world file. */

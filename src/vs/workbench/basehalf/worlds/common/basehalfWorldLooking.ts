@@ -6,7 +6,7 @@
 import { BaseHalfWorldVec3 } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix } from './basehalfWorldJoints.js';
-import { baseHalfWorldLookAxes, IBaseHalfWorldDirection } from './basehalfWorldLook.js';
+import { baseHalfWorldEyeDistance, baseHalfWorldLookAxes, IBaseHalfWorldLook, isBaseHalfWorldLookParallel } from './basehalfWorldLook.js';
 
 /**
  * Looking inside a world in its view (docs/specs/worlds.md, "Looking
@@ -79,9 +79,10 @@ export class BaseHalfWorldLooks {
 	}
 }
 
-/** The side of a section's plane that is taken away for an eye: the side towards it, 1 for the greater values and -1 for the lesser. */
-export function baseHalfWorldSectionSide(direction: IBaseHalfWorldDirection, axis: 0 | 1 | 2): 1 | -1 {
-	return baseHalfWorldLookAxes(direction).toEye[axis] >= 0 ? 1 : -1;
+/** The side of a section's plane that is taken away in a look: the one the eye is on, 1 for the greater values and -1 for the lesser. */
+export function baseHalfWorldSectionSide(look: IBaseHalfWorldLook, section: IBaseHalfWorldSection): 1 | -1 {
+	const towardsEye = baseHalfWorldLookAxes(look).toEye[section.axis];
+	return (isBaseHalfWorldLookParallel(look) ? towardsEye : look.center[section.axis] + towardsEye * baseHalfWorldEyeDistance(look) - section.at) >= 0 ? 1 : -1;
 }
 
 /** The box that holds the points of a mesh where its body is shown. */
@@ -97,6 +98,12 @@ export function baseHalfWorldShownBox(mesh: IBaseHalfWorldMesh, move: BaseHalfWo
 		}
 	}
 	return Number.isFinite(min[0]) ? { min, max } : undefined;
+}
+
+/** The middle of the box around some boxes; nothing for none. */
+export function baseHalfWorldBoxesMiddle(boxes: readonly IBaseHalfWorldBox[]): BaseHalfWorldVec3 | undefined {
+	const middle = (axis: 0 | 1 | 2) => (Math.min(...boxes.map(box => box.min[axis])) + Math.max(...boxes.map(box => box.max[axis]))) / 2;
+	return boxes.length > 0 ? [middle(0), middle(1), middle(2)] : undefined;
 }
 
 /** Where a section's plane may stand along its axis: from one end of the boxes to the other; nothing where they have no length along it. */

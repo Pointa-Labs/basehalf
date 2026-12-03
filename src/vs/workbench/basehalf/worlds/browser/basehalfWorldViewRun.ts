@@ -118,7 +118,8 @@ interface IPortEntry {
 
 /**
  * A run of the world in its view (docs/specs/world-running.md, "A run in the
- * world view", D184): Run and Stop with the world's time, the files of the
+ * world view", D184), which is what the view's state Run is for (D215): Run
+ * and Stop with the world's time, the files of the
  * run read and followed, the run started in the worker of boards with the
  * world as the view read it, the joints the worker tells set into the view's
  * values of the joints, the lights of the boards drawn on their bodies, a
@@ -133,7 +134,7 @@ interface IPortEntry {
  */
 export class BaseHalfWorldViewRun extends Disposable {
 
-	/** Whether the world is to run: from Run until Stop, through every change of its files. */
+	/** Whether the world is to run: from Run until Stop, or until the view goes to Arrange, through every change of its files. */
 	private wanted = false;
 	state: BaseHalfWorldRunState = 'off';
 	private run: IBaseHalfWorldRun | undefined;
@@ -147,6 +148,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 	private runnable: readonly IBaseHalfWorldRunnableBoard[] | undefined;
 	/** Where the joints stood when Run was pressed: a new start puts those a drive moves back there. */
 	private setUp: ReadonlyMap<string, number> | undefined;
+	/** Where the joints stood when the view went to Run: Arrange puts every one back there (D215). */
+	private arranged: ReadonlyMap<string, number> = new Map();
 	private controls: ReadonlyMap<string, string> = new Map();
 	/** The objects of the world that show a light of a board, by the light as `pcb.D3` (docs/specs/world-running.md, "Lights"). */
 	private lamps: ReadonlyMap<string, readonly string[]> = new Map();
@@ -160,7 +163,7 @@ export class BaseHalfWorldViewRun extends Disposable {
 	private air = BASEHALF_BOARD_AMBIENT;
 	/** How far each object that shows a body is drawn toward the colour of heat now, as the scene was told it. */
 	private heatsShown = '';
-	/** The trails drawn, by their names, with the colour of each (D189) and the object each is made on (D190): they stay after Stop, and go with Escape, a Reset of a joint a drive moves, and an error of the file. */
+	/** The trails drawn, by their names, with the colour of each (D189) and the object each is made on (D190): they stay after Stop, and go with Arrange, a Reset of a joint a drive moves, and an error of the file. */
 	private readonly trails = new Map<string, BaseHalfWorldDrawnTrail>();
 	private readonly trailColors = new Map<string, BaseHalfWorldColor>();
 	private readonly trailOn = new Map<string, IBaseHalfWorldTrail['on']>();
@@ -239,7 +242,7 @@ export class BaseHalfWorldViewRun extends Disposable {
 		}));
 	}
 
-	/** Whether a run is wanted: from Run until Stop. While it is, Escape does not put the joints back, and the run holds them. */
+	/** Whether a run is wanted: while it is, the run holds the joints. */
 	get holds(): boolean {
 		return this.wanted;
 	}
@@ -250,19 +253,67 @@ export class BaseHalfWorldViewRun extends Disposable {
 		return !!active && this.serialBox.contains(active);
 	}
 
-	// --- the control
+	// --- the two states and the control
 
-	/** Run, and Stop while the world runs. */
+	/** The view went to Run: the world runs. */
+	enter(): void {
+		this.arranged = this.view.joints.values.movedValues();
+		this.start();
+	}
+
+	/**
+	 * The view goes to Arrange: the run ends, and the world stands as it was
+	 * arranged when the view went to Run. Each joint is where it stood then,
+	 * where a slider had moved it too, and each body where the joints and the
+	 * files have it; what the run drew, found, and was sent is gone (D215).
+	 */
+	leave(): void {
+		this.end();
+		this.forgetLeft();
+		this.clearTrails();
+		this.setUp = undefined;
+		const joints = this.view.joints;
+		const values = joints.values;
+		const back = new Map<string, number>();
+		for (const name of values.movedValues().keys()) {
+			const file = values.fileValue(name);
+			if (file !== undefined) {
+				back.set(name, file);
+			}
+		}
+		for (const [name, value] of this.arranged) {
+			back.set(name, value);
+		}
+		this.arranged = new Map();
+		values.set(back);
+		joints.setRunMoves(undefined);
+		this.view.showProblems();
+	}
+
+	/** Stop, and Run while the world stands still in Run. */
 	toggle(): void {
 		this.view.host.noteUserInteraction();
 		if (this.wanted) {
-			this.stop();
-			status(localize('basehalf.world.run.stoppedStatus', "The world stopped"));
-		} else if (this.runnable) {
+			this.end();
+		} else {
+			this.start();
+		}
+	}
+
+	private start(): void {
+		if (this.runnable && !this.wanted) {
 			this.wanted = true;
 			this.view.controls.setRunning(true);
 			status(localize('basehalf.world.run.runsStatus', "The world runs"));
 			void this.begin(false);
+		}
+	}
+
+	/** A hand ends the run. */
+	private end(): void {
+		if (this.wanted) {
+			this.stop();
+			status(localize('basehalf.world.run.stoppedStatus', "The world stopped"));
 		}
 	}
 
@@ -332,14 +383,10 @@ export class BaseHalfWorldViewRun extends Disposable {
 		this.screens = world.displays ?? [];
 		this.displayPlaces.clear();
 		this.showTrails();
-		this.view.controls.setRunnable(!!this.runnable);
 		// What a run before this build left in the strip goes: a run that is wanted starts again below.
 		this.forgetLeft();
-		if (!this.runnable && this.wanted) {
-			// The world has nothing to run any more.
-			this.stop();
-			return;
-		}
+		// With nothing to run any more the view goes to Arrange, which ends the run.
+		this.view.states.setRunnable(!!this.runnable);
 		if (this.wanted) {
 			void this.begin(true);
 		}
@@ -1037,8 +1084,9 @@ export class BaseHalfWorldViewRun extends Disposable {
 		const moves = this.view.shownMoves();
 		const seen = this.drawn.map(light => {
 			const move = moves[light.body];
-			const middle = move ? applyBaseHalfWorldMatrix(move, light.middle) : light.middle;
-			const hit = this.view.pick(baseHalfWorldPointInView(look, this.view.size, middle));
+			const middle = baseHalfWorldPointInView(look, this.view.size, move ? applyBaseHalfWorldMatrix(move, light.middle) : light.middle);
+			// A light that is not before the eye is not seen.
+			const hit = middle && this.view.pick(middle);
 			return !!hit && hit.body === light.body && light.faces.includes(hit.face);
 		});
 		this.seen = { at: now, of: this.drawn, look, looking, seen };

@@ -1,0 +1,128 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The axes of the world at the top right of its room (docs/specs/worlds.md,
+ * "The world view"): a line from the middle to each end that is named, and a
+ * button at each of the six ends. The figure takes no pointer between them. */
+.monaco-workbench .basehalf-world-view-axes {
+	position: absolute;
+	top: 12px;
+	right: 16px;
+	z-index: 1;
+	width: 80px;
+	height: 80px;
+	pointer-events: none;
+	isolation: isolate;
+}
+
+.monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-axes {
+	right: 304px;
+}
+
+/* Where the room has no place for it beside the switch. */
+.monaco-workbench .basehalf-world-view.no-place-for-axes .basehalf-world-view-axes {
+	display: none;
+}
+
+.monaco-workbench .basehalf-world-view-axes-lines {
+	position: absolute;
+	top: 40px;
+	left: 40px;
+	width: 1px;
+	height: 1px;
+	overflow: visible;
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+
+.monaco-workbench .basehalf-world-view-axes-lines .x {
+	stroke: var(--vscode-basehalf-worldAxisX);
+}
+
+.monaco-workbench .basehalf-world-view-axes-lines .y {
+	stroke: var(--vscode-basehalf-worldAxisY);
+}
+
+.monaco-workbench .basehalf-world-view-axes-lines .z {
+	stroke: var(--vscode-basehalf-worldAxisZ);
+}
+
+.monaco-workbench .basehalf-world-view-axis-end {
+	--bh-world-axis: var(--vscode-basehalf-worldAxisX);
+	position: absolute;
+	top: 30px;
+	left: 30px;
+	display: flex;
+	width: 20px;
+	height: 20px;
+	box-sizing: border-box;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	border-radius: 50%;
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+.monaco-workbench .basehalf-world-view-axis-end.y {
+	--bh-world-axis: var(--vscode-basehalf-worldAxisY);
+}
+
+.monaco-workbench .basehalf-world-view-axis-end.z {
+	--bh-world-axis: var(--vscode-basehalf-worldAxisZ);
+}
+
+/* An end without a letter is a smaller ring; behind the middle both kinds recede a little. */
+.monaco-workbench .basehalf-world-view-axis-mark {
+	display: flex;
+	width: 10px;
+	height: 10px;
+	box-sizing: border-box;
+	align-items: center;
+	justify-content: center;
+	color: var(--vscode-basehalf-worldAxisRim);
+	background: color-mix(in srgb, var(--bh-world-axis) 35%, var(--vscode-editorWidget-background));
+	border: 1.5px solid var(--bh-world-axis);
+	border-radius: 50%;
+	font-family: var(--vscode-font-family);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1;
+}
+
+.monaco-workbench .basehalf-world-view-axis-end.positive .basehalf-world-view-axis-mark {
+	width: 18px;
+	height: 18px;
+	background: var(--bh-world-axis);
+}
+
+.monaco-workbench .basehalf-world-view-axis-end.behind .basehalf-world-view-axis-mark {
+	background: color-mix(in srgb, var(--bh-world-axis) 25%, var(--vscode-editorWidget-background));
+}
+
+.monaco-workbench .basehalf-world-view-axis-end.positive.behind .basehalf-world-view-axis-mark {
+	background: color-mix(in srgb, var(--bh-world-axis) 75%, var(--vscode-editorWidget-background));
+}
+
+.monaco-workbench .basehalf-world-view-axis-end.covered .basehalf-world-view-axis-mark {
+	color: transparent;
+}
+
+.monaco-workbench .basehalf-world-view-axis-end:hover .basehalf-world-view-axis-mark {
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--bh-world-axis) 35%, transparent);
+}
+
+.monaco-workbench .basehalf-world-view .basehalf-world-view-axis-end:focus-visible {
+	outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+	.monaco-workbench .basehalf-world-view-axis-mark {
+		forced-color-adjust: none;
+	}
+}

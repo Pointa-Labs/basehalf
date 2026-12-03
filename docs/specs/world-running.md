@@ -46,7 +46,9 @@ first benchmark said where the skill left them to find out: a picture of a
 running world draws what the run made by then, each trail and each
 display's pixels, a touch presses a switch as a finger does, so that one
 closed at rest opens, and a servo's dead band is a band of its error, of
-its data sheet's width, in place of a band between two commands)
+its data sheet's width, in place of a band between two commands; and D215,
+2026-12-03: the world view has two states, Arrange and Run, and a run is
+the second)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
@@ -59,7 +61,8 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
 [D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01),
 [D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01),
-[D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01)
+[D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01),
+[D215](../decisions.md#d215--the-world-view-has-two-states-arrange-and-run-shows-the-ground-the-axes-and-near-and-far-and-one-handle-moves-and-turns-what-is-selected-new-2026-12-03)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -1499,13 +1502,19 @@ controls with the pointer, and reads and answers what each board sends. The
 world in the window is the twin of the machine on the desk: an agent writes
 the files and the firmware, and a person watches the machine and tries it.
 
-- **The control.** The view of a world that can run has Run after Fit,
-  which is Stop while the world runs, with the world's time beside it, as
-  the [board view](board-running.md#a-run-in-the-board-view) has them. A
+- **The two states** (D215). The view of a world that can run has a switch
+  at its top, **Arrange** and **Run**. In Arrange a hand changes the world;
+  in Run the world runs. A
   world can run when its own file holds a board and has a drive, or holds a
-  board with a microcontroller or logic of its own. Nothing runs before Run
-  is pressed. Stop ends the run, and so do closing the view and another view
-  of the file shown in its place.
+  board with a microcontroller or logic of its own. The view opens in
+  Arrange, and nothing runs before Run is pressed, which starts the run.
+  Arrange ends it and puts the world back as it was arranged.
+- **The control.** In Run the view has Stop after Fit, with the world's time
+  beside it, as the
+  [board view](board-running.md#a-run-in-the-board-view) has them. Stop ends
+  the run and leaves the world where the run left it, and is then Run, which
+  goes on from there. Closing the view and another view
+  of the file shown in its place end the run too.
 - **Time.** The world's time follows real time one to one from Run, as a
   board's does in its view. When the machine cannot keep up, the view says
   how far behind it is, and no cycle of a chip and no edge of a clock is
@@ -1563,8 +1572,34 @@ the files and the firmware, and a person watches the machine and tries it.
 What a run in the view is, where the list above leaves it open (decided
 2026-11-30, with the view, D184):
 
-- *The control.* As the board view's: Run and Stop show their word after a
-  triangle and a square, after Fit with a gap. It is a button of the view's
+- *The two states* (D215). The switch stands at the top of the world's
+  room, in the middle, its two words side by side in one frame, the one that
+  holds filled; a world that cannot run has none. The Tab key reaches the
+  word that holds, and the arrow keys go to the other and choose it; a press
+  leaves the keyboard on the world. In Arrange the world stands as the file
+  has it, or as the sliders of its joints have it.
+  - Run is a state of the view in which the files of the world are changed
+    by no hand in it: the grid of the ground and the handle of what is
+    selected are gone, Delete and Backspace remove nothing, the fields of
+    the numbers show what the files have and take no text, and no joint has
+    Write. Looking and pointing, selecting, what is hidden and seen through,
+    the section, and the sliders of the joints that no drive moves are as
+    before. A change of a file by an agent or in Source starts the run
+    again.
+  - Arrange puts the world back as it was when Run was chosen: each joint
+    where it stood, where a slider had moved it too, and each body that lay
+    loose where the file has it. The trails go, and the run's lines, its
+    texts, its time, and its numbers.
+  - Escape, with nothing selected, goes from Run to Arrange, whether the
+    world runs or stopped, and from there as before.
+  - A world that a change of its file leaves with nothing to run goes to
+    Arrange. An error of the file keeps the state, as it keeps the look.
+  - While another view of the file is shown in its place the state stays:
+    in Run the world is then stopped. A view that is opened anew is in
+    Arrange.
+- *The control.* As the board view's: Stop and Run show their word after a
+  square and a triangle, after Fit with a gap, in Run alone. It is a button
+  of the view's
   controls: the Tab key reaches it and Space or Enter presses it, a press
   with the pointer leaves the keyboard on the world, and what reads the
   window aloud is told "The world runs" and "The world stopped". It has no
@@ -1616,8 +1651,8 @@ What a run in the view is, where the list above leaves it open (decided
   machine keeps the place of its parts when its board is reset or flashed,
   and so does its twin: a person who set a knob or moved a carriage sees the
   firmware start from there. After Stop the world stands where the run left
-  it, and Run goes on from there; Reset or Escape puts it back as the file
-  has it first. A new start, on a change of a file, puts the joints that a
+  it, and Run goes on from there; Arrange puts it back as it was arranged.
+  A new start, on a change of a file, puts the joints that a
   drive moves back where they stood when Run was pressed, and leaves those
   that no drive moves where the person left them, so that an agent's next
   firmware runs the machine from the same set-up. The command starts where
@@ -1645,11 +1680,10 @@ What a run in the view is, where the list above leaves it open (decided
   the run moves it. The slider of a joint that no drive moves is the
   person's hand, as without a run: a drag sets the joint in the run at once,
   as a hand turns a knob or opens a lid, and what senses it reads it from
-  then on; Write writes it, and the run starts again with the changed file,
-  as on any change. While the world runs, Escape does not put the joints
-  back, since the run holds them: it clears a selection, and with none closes
-  Card Detail, which ends the run. After Stop the joints are a preview like
-  any, for Write, Reset, and Escape.
+  then on. It has no Write: what Run moved is written by no hand (D215).
+  After Stop the sliders move the joints as in Arrange, from where the run
+  left them, for the next Run, and Reset puts a joint back where the file
+  has it.
 - *A control.* An object named in `controls` of the world's own file. The
   main button going down on its body, where the body is shown (a press
   passes what is hidden and what is seen through, as a click does), presses
@@ -1661,7 +1695,7 @@ What a run in the view is, where the list above leaves it open (decided
   the world runs. A held control is drawn at 0.7 of its colour, as a key
   pressed in stands in its own shadow: the file does not say which way a
   control moves when it is pressed, a move along the line of sight shows
-  nothing in a parallel view, and the shadow shows on every colour but
+  next to nothing, and the shadow shows on every colour but
   black. The button is down on the board for as long as the pointer held
   it, as in the board view. While nothing runs, a click on a control selects
   it, as it selects every object. The keyboard presses no control, as it
@@ -1818,9 +1852,9 @@ What heat and trails are in the view, where the list above leaves it open
   stretch being made as it was last told. Run goes on from there, as the
   joints do: the next run's trail is drawn on after it, as a printer's part
   stays on its bed when the printer is started again. It goes when the joints
-  that a drive moves are put back by a hand: Escape, which puts the world
-  back as the file has it, its joints and its trails, before it clears a
-  selection; and the Reset of a joint that a drive moves. It goes too with an
+  that a drive moves are put back by a hand: Arrange, which puts the world
+  back as it was arranged, and the Reset of a joint that a drive moves. It
+  goes too with an
   error of the file that takes the place of the world, which forgets the
   joints' preview. A new start, on a change of a file, puts the trail back as
   it was at Run, as it puts back the joints a drive moves.
@@ -2906,6 +2940,17 @@ after its key and START were pressed with the pointer:
     ramp's speed, in one move, where before it stood and jumped by about a
     degree at a time; a command of the jitter of a chip's timing, within its
     band, moves nothing; and a servo at rest within its band draws nothing.
+63. (D215) The view of a world that can run has Arrange and Run, opens in
+    Arrange, and one of a world that cannot has neither. Run starts the run,
+    and takes away the grid, the handle, Write, and the typing of numbers;
+    Delete then removes nothing, and no file changes. Arrange ends the run
+    and puts every joint, with one that a slider had moved before Run, and
+    every loose body back where it stood when Run was chosen, with no trail
+    and no line of the run left.
+64. (D215) In Run, Escape clears a selection first and then goes to Arrange;
+    Stop leaves the world where the run left it and Run goes on from there;
+    a changed file starts the run again; and a file that leaves nothing to
+    run goes to Arrange.
 
 ## Verification
 
@@ -3033,6 +3078,12 @@ after its key and START were pressed with the pointer:
   chip played by a script (criterion 61); and tests of a servo's dead band
   of its error, alone and in a world, with a chip played by a script
   (criterion 62), with the measures of the pan-tilt's servo in D214.
+- D215: tests of the world view with a run service and a scene of the tests
+  (`basehalfWorldViewRun.test.ts`): criteria 63 and 64; and the steps
+  `world-runs-and-its-control-is-pressed` and
+  `world-printer-heats-and-its-trail-grows` of the smoke's suite `worlds`,
+  which go to Run by the switch and back to Arrange, by Escape and by the
+  switch (criterion 63).
 
 ## Unresolved
 

@@ -42,7 +42,7 @@ export const BASEHALF_WORLD_PICTURE_CACHE_FOLDER = 'CachedWorldPictures';
  * commit: there this number is raised when the reader or the engine comes
  * to say something else of a file.
  */
-const PICTURE_FORMAT = 13;
+const PICTURE_FORMAT = 14;
 
 /**
  * Why the card of a world shows words in place of a picture: an error of the

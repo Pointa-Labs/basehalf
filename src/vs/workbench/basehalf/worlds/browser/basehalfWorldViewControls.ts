@@ -27,9 +27,9 @@ export interface IBaseHalfWorldViewControlsTarget {
 /**
  * The controls of the world view at its bottom left, where the canvas has
  * its own (docs/specs/worlds.md, "The world view"): Zoom Out, the zoom, Zoom
- * In, and Fit. A world that can run has Run after them, which is Stop while
- * it runs, and beside it the world's time (docs/specs/world-running.md, "A
- * run in the world view"), as the board view has them. A press leaves the
+ * In, and Fit. In Run there is Stop after them, which is Run while the world
+ * stands still, and beside it the world's time (docs/specs/world-running.md,
+ * "A run in the world view"), as the board view has them. A press leaves the
  * keyboard with the world, as a press of a control of Card Detail's media
  * does.
  */
@@ -72,17 +72,17 @@ export class BaseHalfWorldViewControls extends Disposable {
 		this.runTime = append(this.controls, $('span.basehalf-world-view-run-time'));
 		this.runTime.setAttribute('data-testid', 'world-run-time');
 		this.setZoom(1);
-		this.setRunnable(false);
+		this.setInRun(false);
 		this.setRunning(false);
 		this.setEnabled(false);
 	}
 
-	/** Whether the world can be run: one that cannot has no Run. */
-	setRunnable(runnable: boolean): void {
+	/** Whether the view is in Run, which alone has Stop and Run. */
+	setInRun(inRun: boolean): void {
 		for (const element of [this.runGap, this.run]) {
-			element.classList.toggle('hidden', !runnable);
+			element.classList.toggle('hidden', !inRun);
 		}
-		if (!runnable) {
+		if (!inRun) {
 			this.setRunTime(undefined);
 		}
 	}

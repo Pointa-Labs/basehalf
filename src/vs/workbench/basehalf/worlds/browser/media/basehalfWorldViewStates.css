@@ -1,0 +1,76 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The switch of the view's two states, in the middle of the top of the
+ * world's room: two words in one frame, the one that holds filled, as the
+ * projections of Card Detail are. */
+.monaco-workbench .basehalf-world-view-states {
+	position: absolute;
+	top: 12px;
+	left: 50%;
+	z-index: 1;
+	display: flex;
+	height: 28px;
+	box-sizing: border-box;
+	align-items: stretch;
+	gap: 2px;
+	padding: 2px;
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
+	transform: translateX(-50%);
+}
+
+.monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-states {
+	left: calc(50% - 144px);
+}
+
+/* Where the room is narrower than the switch. */
+.monaco-workbench .basehalf-world-view.no-place-for-states .basehalf-world-view-states {
+	display: none;
+}
+
+.monaco-workbench .basehalf-world-view-state {
+	margin: 0;
+	padding: 0 var(--vscode-spacing-size100);
+	color: var(--vscode-descriptionForeground);
+	background: transparent;
+	border: 0;
+	border-radius: var(--vscode-cornerRadius-small);
+	font-family: inherit;
+	font-size: var(--vscode-bodyFontSize-small);
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.monaco-workbench .basehalf-world-view-state:hover {
+	color: var(--vscode-foreground);
+}
+
+.monaco-workbench .basehalf-world-view-state.checked {
+	color: var(--vscode-editor-foreground);
+	background-color: color-mix(in srgb, var(--vscode-toolbar-activeBackground) 62%, transparent);
+}
+
+/* A high contrast theme has no ground for a button that is on: it has the line around one. */
+.monaco-workbench.hc-black .basehalf-world-view-state.checked,
+.monaco-workbench.hc-light .basehalf-world-view-state.checked {
+	outline: var(--vscode-strokeThickness) solid var(--vscode-contrastActiveBorder);
+	outline-offset: -1px;
+}
+
+.monaco-workbench .basehalf-world-view .basehalf-world-view-state:focus-visible {
+	outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+@media (forced-colors: active) {
+	.monaco-workbench .basehalf-world-view-state.checked {
+		color: HighlightText;
+		background-color: Highlight;
+		forced-color-adjust: none;
+	}
+}

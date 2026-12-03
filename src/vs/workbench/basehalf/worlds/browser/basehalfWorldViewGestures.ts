@@ -12,7 +12,7 @@ import { followBaseHalfControlKey } from '../../ui/browser/basehalfControlKey.js
 import { IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
 
 /**
- * A handle of the view that took a press, such as an arrow that moves an
+ * A part of the view that took a press, such as the handle that moves an
  * object (docs/specs/worlds.md, "Changing a world by hand"): the drag is its
  * own until the button is let go.
  */
@@ -21,6 +21,8 @@ export interface IBaseHalfWorldViewGrab {
 	move(at: IBaseHalfWorldViewPoint, free: boolean): void;
 	/** The button was let go, or, when `completed` is false, the drag was taken away. */
 	end(completed: boolean): void;
+	/** Whether a press that is let go where it began is a click on what lies under the part that took it. */
+	readonly clicksThrough?: boolean;
 }
 
 /** What the pointer and the wheel ask of the world view (docs/specs/worlds.md, "The world view"). */
@@ -34,18 +36,22 @@ export interface IBaseHalfWorldViewGestureTarget {
 	beginTurn(): void;
 	/** The drag went on by this many pixels to the right and down. */
 	turn(dx: number, dy: number): void;
-	/** The world moves in the view by this many pixels to the right and down. */
-	pan(dx: number, dy: number): void;
+	/** A drag that began at a place is about to move the world. */
+	beginPan?(at: IBaseHalfWorldViewPoint): void;
+	/** The world moves in the view by this many pixels to the right and down. A scroll moves it with the pointer resting at `at`; a drag has no such place. */
+	pan(dx: number, dy: number, at?: IBaseHalfWorldViewPoint): void;
 	/** The world grows by `factor` where the place under `at` stays. */
 	zoom(factor: number, at: IBaseHalfWorldViewPoint): void;
-	/** The main button was pressed and let go at one place. */
-	click(at: IBaseHalfWorldViewPoint): void;
+	/** The main button was pressed and let go at one place, with Shift held or without. `through` says that a part of the view which lets a click through took the press. */
+	click(at: IBaseHalfWorldViewPoint, shift: boolean, through: boolean): void;
+	/** The main button was clicked twice in a row at a place without Shift: each of the two was a click of its own. */
+	doubleClick?(at: IBaseHalfWorldViewPoint): void;
 	/** Whether the setting of the canvas says that the wheel zooms; otherwise it moves. */
 	wheelZooms(): boolean;
 }
 
-/** A press that moves farther than this many pixels is a drag and selects nothing. */
-const CLICK_SLOP = 3;
+/** A press that moves farther than this many pixels is a drag and selects nothing; until then it moves nothing. */
+export const BASEHALF_WORLD_CLICK_SLOP = 3;
 
 /**
  * Hears the pointer and the wheel on the element the world is drawn on. A
@@ -66,6 +72,8 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 	// The zoom key frees a drag of a handle from its steps: Command where the system has it, Control elsewhere.
 	const zoomKeyHeld = (event: MouseEvent): boolean => isMacintosh ? event.metaKey : event.ctrlKey;
 
+	/** How many presses in a row were clicks: a double click is two. */
+	let clicks = 0;
 	let drag: { readonly pointer: number; readonly button: number; readonly startX: number; readonly startY: number; lastX: number; lastY: number; moved: boolean; readonly grab: IBaseHalfWorldViewGrab | undefined } | undefined;
 	const end = (event: PointerEvent, completed: boolean): void => {
 		if (!drag || drag.pointer !== event.pointerId) {
@@ -76,10 +84,11 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 		if (element.hasPointerCapture(event.pointerId)) {
 			element.releasePointerCapture(event.pointerId);
 		}
-		if (ended.grab) {
-			ended.grab.end(completed);
-		} else if (completed && !ended.moved && ended.button === 0) {
-			target.click(at(event));
+		const clicked = completed && !ended.moved && ended.button === 0 && (!ended.grab || !!ended.grab.clicksThrough);
+		clicks = clicked ? clicks + 1 : 0;
+		ended.grab?.end(completed);
+		if (clicked) {
+			target.click(at(event), event.shiftKey, !!ended.grab);
 		}
 	};
 	const pointer = combinedDisposable(
@@ -104,17 +113,22 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 			if (!drag || drag.pointer !== event.pointerId) {
 				return;
 			}
+			const moved = drag.moved || Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > BASEHALF_WORLD_CLICK_SLOP;
 			if (drag.grab) {
+				drag.moved = moved;
 				drag.grab.move(at(event), zoomKeyHeld(event));
 				return;
 			}
+			if (!moved) {
+				return;
+			}
 			if (!drag.moved) {
-				if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= CLICK_SLOP) {
-					return;
-				}
 				drag.moved = true;
 				if (drag.button === 0) {
 					target.beginTurn();
+				} else {
+					const box = element.getBoundingClientRect();
+					target.beginPan?.({ x: drag.startX - box.left, y: drag.startY - box.top });
 				}
 			}
 			const dx = event.clientX - drag.lastX, dy = event.clientY - drag.lastY;
@@ -128,6 +142,12 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 		}),
 		addDisposableListener(element, 'pointerup', (event: PointerEvent) => end(event, true)),
 		addDisposableListener(element, 'pointercancel', (event: PointerEvent) => end(event, false)),
+		addDisposableListener(element, 'dblclick', (event: MouseEvent) => {
+			if (clicks >= 2 && !event.shiftKey) {
+				target.doubleClick?.(at(event));
+			}
+			clicks = 0;
+		}),
 		// A drag with the right button moves the world: no menu opens where it ends.
 		addDisposableListener(element, 'contextmenu', (event: MouseEvent) => event.preventDefault())
 	);
@@ -156,7 +176,7 @@ export function installBaseHalfWorldViewGestures(element: HTMLElement, target: I
 		}, () => gestures.end());
 		if (step.kind === 'pan') {
 			// A scroll to the right shows what is to the right: the world moves left.
-			target.pan(-step.deltaX, -step.deltaY);
+			target.pan(-step.deltaX, -step.deltaY, at(event));
 		} else if (step.kind === 'zoom') {
 			target.zoom(step.factor, at(event));
 		}

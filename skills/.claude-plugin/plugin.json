@@ -1,7 +1,7 @@
 {
   "name": "basehalf",
   "displayName": "BaseHalf",
-  "version": "24.0.0",
+  "version": "25.0.0",
   "description": "Work in a BaseHalf workspace, a folder shown as a canvas of cards: find what a file is for and what it builds on, keep connections when files move, and know what the user selected. Does nothing in a folder without .bh/.",
   "author": {
     "name": "Pointa Labs",

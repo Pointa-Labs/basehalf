@@ -129,6 +129,12 @@
 	font-family: var(--monaco-monospace-font);
 }
 
+/* In Run a field shows what the file has and takes no text: a figure in place of a box. */
+.monaco-workbench .basehalf-world-view-numbers.read-only .basehalf-world-view-numbers-row input.basehalf-world-view-number {
+	background: transparent;
+	border-color: transparent;
+}
+
 /* A field shows its focus by its border. The workbench rings every focused
  * text field, which drew a second frame around it. */
 .monaco-workbench .basehalf-world-view-numbers input.basehalf-world-view-number:focus {

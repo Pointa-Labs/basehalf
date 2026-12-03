@@ -227,6 +227,13 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		this.schedulePose();
 	}
 
+	/** The view went to its other state: in Run no joint has Write (D215). */
+	stateChanged(): void {
+		for (const shown of this.elements.values()) {
+			this.showValue(shown);
+		}
+	}
+
 	/** Whether a joint is the run's to move now. */
 	private runMoves(name: string): boolean {
 		return !!this.runDriven?.has(name);
@@ -343,11 +350,12 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		}
 		shown.value.textContent = formatBaseHalfWorldJointValue(joint, value);
 		shown.element.classList.toggle('moved', moved);
-		// The slider of a joint that a run moves shows the run's value: it takes no hand, and has no Write and no Reset.
+		// The slider of a joint that a run moves shows the run's value: it takes no hand, and has no Reset. In Run no joint has Write.
 		const run = this.runMoves(joint.name);
 		shown.slider.setEnabled(!run);
 		shown.element.classList.toggle('run-moves', run);
-		shown.write.hidden = shown.reset.hidden = run;
+		shown.reset.hidden = run;
+		shown.write.hidden = run || this.view.states.inRun;
 		shown.write.disabled = !moved || run;
 		shown.reset.disabled = !moved || run;
 		const reason = moved ? this.reason : undefined;
@@ -413,7 +421,7 @@ export class BaseHalfWorldViewJoints extends Disposable {
 	private write(name: string): void {
 		const shown = this.elements.get(name);
 		const value = this.values.value(name);
-		if (!shown || value === undefined || !this.values.isMoved(name) || this.runMoves(name)) {
+		if (!shown || value === undefined || !this.values.isMoved(name) || this.runMoves(name) || this.view.states.inRun) {
 			return;
 		}
 		this.view.host.noteUserInteraction();
@@ -643,6 +651,11 @@ export class BaseHalfWorldViewJoints extends Disposable {
 		}
 		const middle: BaseHalfWorldVec3 = [(gap.from[0] + gap.to[0]) / 2, (gap.from[1] + gap.to[1]) / 2, (gap.from[2] + gap.to[2]) / 2];
 		const at = baseHalfWorldPointInView(look, this.view.size, middle);
+		// A line whose middle is not before the eye has its distance nowhere in the view.
+		this.gapLabel.classList.toggle('hidden', !at);
+		if (!at) {
+			return;
+		}
 		const size = this.view.size;
 		const x = Math.max(4, Math.min(size.width - this.gapLabel.offsetWidth - 4, at.x + 10));
 		const y = Math.max(4, Math.min(size.height - this.gapLabel.offsetHeight - 4, at.y - 10));

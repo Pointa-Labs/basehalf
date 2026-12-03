@@ -21,7 +21,9 @@ makes its folder, and trails made on an object, 2026-11-30; spur gears and
 racks by their standard, 2026-11-30; D214, 2026-12-01: holes and fasteners
 of the unified inch threads, the mass of a board object, `on` as a run's
 alone, a shared file's joints as sizes, and words of a `set` that lead to
-`shared`)
+`shared`; D215, 2026-12-03: the two states of the world view, its ground
+and axes, near and far, one handle that moves and turns, several objects
+selected, and the look at one object)
 Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
 [D172](../decisions.md#d172--a-vary-works-out-what-lies-between-its-poses-where-the-world-stops-being-ok-and-the-least-gap-along-the-way-new-2026-11-29),
 [D176](../decisions.md#d176--a-vary-searches-every-pair-that-moves-a-boards-part-is-named-where-it-meets-another-object-and-a-parts-leads-stand-out-under-the-board-new-2026-11-29),
@@ -33,7 +35,8 @@ Decisions: [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-bui
 [D189](../decisions.md#d189--the-world-view-shows-a-running-worlds-heated-bodies-draws-its-trails-as-they-grow-and-sends-text-to-every-serial-port-new-2026-11-30),
 [D190](../decisions.md#d190--a-trail-is-made-on-the-object-that-moves-under-it-at-any-speed-of-its-feed-several-to-an-object-and-a-board-is-sent-its-lines-one-at-a-time-after-each-answer-new-2026-11-30),
 [D198](../decisions.md#d198--a-gear-is-an-object-by-its-standard-and-a-body-that-touches-by-its-teeth-and-a-pair-through-its-teeth-in-contact-is-measured-and-not-yet-kept-new-2026-11-30),
-[D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01)
+[D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01),
+[D215](../decisions.md#d215--the-world-view-has-two-states-arrange-and-run-shows-the-ground-the-axes-and-near-and-far-and-one-handle-moves-and-turns-what-is-selected-new-2026-12-03)
 Related: [the items a canvas shows](canvas-items.md),
 [canvas card placement](canvas-card-placement.md) (the size of a card),
 [opening and closing Card Detail](card-detail-opening.md),
@@ -109,9 +112,8 @@ BaseHalf's [dependency policy](../dependency-policy.md) refuses.
 These are meant, and each needs its own part of this specification before
 it is built. Until then the engine does not have them:
 
-- Adding to a world by hand, and turning an object by a handle
-  ([changing a world by hand](#changing-a-world-by-hand) says what a hand
-  does).
+- Adding to a world by hand ([changing a world by
+  hand](#changing-a-world-by-hand) says what a hand does).
 - Joints between the objects of a world beyond a turn about a line and a
   move ([parts that move](#parts-that-move)), and motion that is played.
 - Files brought into a world: exact files of other programs, and meshes.
@@ -1654,9 +1656,11 @@ this command.
 ## The card
 
 - A world file is a card of the canvas like every item. Its card shows a
-  picture of the built world in the `iso` view, on the card's own
-  background, at the size of an image card with the proportions 4:3, which
-  the user does not change.
+  picture of the built world from the direction of the `iso` view, with near
+  and far as the [world view](#the-world-view) opens on it (D215), on the
+  card's own background, at the size of an image card with the proportions
+  4:3, which the user does not change. The `iso` picture of the command
+  stays parallel.
 - The picture is made in the window when the card first shows and after the
   file changes, and kept in the application's cache, as the covers of
   documents are; a card at rest holds no 3D view.
@@ -1710,31 +1714,96 @@ this command.
 A world file opens in Card Detail in the world view, its only projection
 besides Source.
 
+- **Two states** (D215). A world that can run has a switch at the top of
+  the view, in the middle of its room: **Arrange** and **Run**. The view
+  opens in Arrange, where the world stands still and a hand changes it. In
+  Run the world runs, and no hand changes its files
+  ([running a world, "A run in the world view"](world-running.md#a-run-in-the-world-view)).
+  A world that cannot run has no switch: it is in Arrange. A room narrower
+  than the switch and its margins, 140 pixels, does not show it.
 - **Opening.** The view opens on the look of the card's picture: from the
-  front, the right, and above, parallel, with the bodies fitted to the
-  room the panel leaves ([where the panel is](#changing-a-world-by-hand)).
-  So the card and the view it opens into show the same thing.
-- **Looking.** A drag with the main button turns the world about what is
-  in the middle of the view: the body there, or else the middle of the
-  bodies. The world stays upright (`z` stays up in the view): a drag to the
-  side turns it about `z`, half a degree for a pixel, and a drag up or down
-  tilts it, and stops one degree before the eye stands straight above or
-  below. A two-finger scroll moves it, a pinch zooms it at the pointer, and
+  front, the right, and above, with the bodies fitted to the room the panel
+  leaves ([where the panel is](#changing-a-world-by-hand)). So the card and
+  the view it opens into show the same thing.
+- **Near and far** (D215). What is nearer to the eye is drawn larger, as an
+  eye or a camera sees it. In a fitted look the eye stands three and a half
+  radii from the middle of the bodies: the middle is that of the box around
+  all that is shown, and the radius the way from it to the farthest point of
+  a body. The card's picture is drawn from the same place, so that a world
+  looks the same on its card and in a view of any proportions. Zooming
+  carries the eye toward the point under the pointer or away from it; how
+  wide the view looks is what the last fit gave it. Nothing nearer to the
+  eye than a hundredth of its way to the middle of what it looks at is drawn
+  or picked.
+- **Straight along an axis.** A look straight along an axis, which the axes
+  at the corner give, is parallel: a drawing of one side of the world, in
+  which a length across the view is as long near as far. Moving and zooming
+  keep it, and a turn gives back the look with near and far.
+- **Looking.** A drag with the main button turns the world about a point
+  that stays where it is in the view: the middle of what the look was last
+  fitted to, all that is shown or the object of a look at one object, or,
+  after a hand moved or zoomed the look, the body in the middle of the view.
+  Where no body is there, it is the middle of the bodies. The world stays
+  upright (`z` stays up in the view): a drag to the side turns it about `z`,
+  half a degree for a pixel, and a drag up or down tilts it, and stops one
+  degree before the eye stands straight above or below. A two-finger scroll
+  moves it, a pinch zooms it at the pointer, and
   a mouse wheel does what it does on the canvas (by the canvas's setting of
   the wheel, and the other with the zoom key held;
   [canvas wheel gestures](canvas-wheel-gestures.md)). A drag with the
-  middle or the right button moves the world, as it moves the canvas. The
+  middle or the right button moves the world, as it moves the canvas. What
+  is under the pointer when a move or a zoom begins stays under it: the body
+  there, and where there is none, the plane through the middle of what is
+  looked at. The
   keys that zoom the canvas zoom the world while it has the keyboard, a
   quarter larger or smaller at each press, and the key of the canvas's Zoom
   to 100% fits the world ([each part zooms by itself](zoom.md)). The arrow
   keys turn the world by 15 degrees. At the bottom left, where the canvas
-  has its zoom, the view has Zoom Out, the zoom, Zoom In, and Fit, and for a
-  world that can run, Run after them with the world's time
+  has its zoom, the view has Zoom Out, the zoom, Zoom In, and Fit, and in
+  Run, Stop or Run after them with the world's time
   ([running a world, "A run in the world view"](world-running.md#a-run-in-the-world-view)). The zoom
   reads as a share of the size at which the world last fitted the view,
   from 5% to 20,000%. Fit fits the world from the direction it is seen
   from: the objects that are not hidden, where they are shown, in the room
   the panel leaves.
+- **The look at one object** (D215). A double-click on an object, in the
+  view or on its row in the panel, fits the look to that object, from the
+  direction it is seen from. 100% stays the size at which the whole world
+  fits, and Fit goes back to it. A double-click on nothing does what its two
+  clicks do.
+- **The axes at the corner** (D215). At the top right of the world's room a
+  small figure shows how the axes lie in the view: the ends `x`, `y`, and
+  `z` in the colours of the axes with their letters, and the three opposite
+  ends smaller and without one, what is nearer to the eye drawn over what is
+  farther. A press on an end looks straight along that axis from the end's
+  side: on `z` from above, with `x` to the right and `y` up, and on `x` and
+  `y` with `z` up. When the eye is at that side already, the press looks
+  from the other. What the look was last fitted to is fitted to the view
+  from there: the world as it opens and after Fit, or the object of a look
+  at one object. After a hand moved or zoomed the look it is the world, when
+  all that is shown is in the view; otherwise what is in the middle of the
+  view stays there, at its size. Each end is a button with a name ("Look
+  from +x") and that name as its hover; the Tab key reaches it, and a press
+  leaves the keyboard on the world. The figure is there in both states,
+  while the room has place for it beside the switch, which is 320 pixels;
+  the strip has its place in a narrower one. The letter of an end that
+  another end covers is not drawn.
+- **A look that goes to its place.** Fit, a look at one object, and a look
+  along an axis go there in a fifth of a second, and at once with reduced
+  motion. A gesture on the way takes over from where the look is. The
+  opening, and a turn from a parallel look, are at once.
+- **The ground and the axes** (D215). In Arrange the view shows where the
+  world's zero is: a grid on the plane `z = 0` that goes to the horizon and
+  fades there, with the `x` axis as a red line and the `y` axis as a green
+  one through the origin. A cell of the grid is 1 mm or a power of ten of
+  it, and every tenth line is stronger: the finest lines that are drawn
+  stand at least 6 pixels apart, and lines fade in and out as the eye comes
+  nearer and goes away. The bodies hide the grid, and it hides nothing. From
+  below it is drawn at half its strength. In a look straight along `x` or
+  `y` the grid lies in the plane that faces the eye, behind everything, with
+  the two axes of that plane, `z` in blue. The grid shows a plane and is no
+  thing of the world: nothing stands on it when the world runs, a click
+  passes it, and no look is fitted to it. In Run it is not drawn.
 - **Drawing.** A body is lit as on its card: by a light that follows the
   eye, with light from everywhere under it, so that no face is black; a
   round face is smooth and the line between two faces sharp. Edges are
@@ -1757,14 +1826,26 @@ besides Source.
   body of a control presses its board's button and selects nothing. A
   trail that a run draws is no object, and a click passes it
   ([running a world, "A run in the world view"](world-running.md#a-run-in-the-world-view)).
+- **Several objects** (D215). With Shift held, a click on an object, in the
+  view or on its row in the panel, adds it to what is selected, and takes it
+  out when it is selected already; on nothing it changes nothing. With two
+  or more objects selected no face is: the edges of each are drawn stronger,
+  the bottom of the view says how many there are (`3 objects`), with their
+  names as its hover, and the panel says the same where it has the place of
+  one. One handle moves and turns them together, and Delete removes them
+  together ([changing a world by hand](#changing-a-world-by-hand)). A click
+  without Shift selects what it meets alone. After a build the objects that
+  are still there stay selected.
 - **What agents see.** The selection is recorded for agents as a part of a
   world ([the selection agents can see](selection-for-agents.md)):
   `selected: "world"` with the file's `path`, and, while a face is selected,
   `object`, `step`, `face` (its name), and `point` (where the click hit, in
   the world's millimetres, to 0.001). While an object is selected by a line
   of what did not build, by its row in the panel, or by a click on a face a
-  section cut, `object` alone. An object taken from another world file has
-  `file` after `object`, in both cases
+  section cut, `object` alone. While several objects are selected, they are
+  the list `objects`, each with its `object`, in the order they were
+  selected (D215). An object taken from another world file has
+  `file` after `object`, in each case
   ([objects from other files](#objects-from-other-files)). While a joint is
   moved in the view, `point` is where the click met the face, moved back
   with its object to where the file has it: the record is of the file
@@ -1780,7 +1861,8 @@ besides Source.
 - **Errors.** An error of the file takes the place of the view, with its
   place and line, and Source is one click away; the look is kept for the
   file put right, and nothing is selected. Errors of steps are listed in a
-  strip at the top of the view, one line each (`shell: feet:` and the
+  strip at the top of the view, under the switch of the two states and left
+  of the axes at the corner, one line each (`shell: feet:` and the
   error), with a line for a body that is not one closed solid (`lid: The
   body is not one closed solid.`) and for a body that is closed and in
   several pieces, which says how many (`lid: The body is in 4 pieces that
@@ -1837,6 +1919,7 @@ file, as after any change of it: there is no second state beside the file.
     it does, and every number of that step with the name of its field
     (`radius`, `wall`, `from` as three numbers, the numbers of its profile).
     For a face of a copy, that is the step of the copies.
+  In Run the fields show the same and cannot be changed (D215).
   For an object taken from another file, the object's place is in the
   world's own file and its step is in the part's file: the panel says the
   part's file above the step, and a change there is a change of that file,
@@ -1881,7 +1964,8 @@ file, as after any change of it: there is no second state beside the file.
   its letters, and the face a profile is drawn on. With nothing selected
   the panel says "No object selected" under the parameters, and with an
   object selected by a line of the strip "No face selected" under where it
-  stands. The parameters of a part's file are not shown: the fields of its
+  stands. With several objects selected it says how many, `3 objects
+  selected`, and has no place and no step. The parameters of a part's file are not shown: the fields of its
   step show the expressions that use them. The shared parameters have the
   heading "Parameters" as the world's own have, with the file above it as
   the step of a part has its file. Of a shared file's parameters the
@@ -1929,45 +2013,84 @@ file, as after any change of it: there is no second state beside the file.
     to the world. It clears no selection and does not close Card Detail.
   - An expression longer than its field has BaseHalf's hover with all of
     it.
-- **Moving an object.** A selected object shows three arrows at the middle
-  of its box, along `x`, `y`, and `z`. A drag of an arrow moves the object
-  along it, by whole tenths of a millimetre, and with the zoom key held by
-  any amount; the object moves in the view while it is dragged, and its
-  `at` is written when the drag ends. A drag that ends where it began
-  writes nothing. An object that a joint moved in the view away from where
-  the file has it has no arrows: its `at` is written where the file has it
-  ([joints in the view](#joints-in-the-view)). Nor has a hidden object
-  ([looking inside](#looking-inside)).
-  - The arrows are 72 pixels long at every zoom, where their axis lies
-    across the line of sight, and shorter as it turns towards the eye; an
-    axis of which the view shows less than three tenths has no arrow.
-    They are drawn over the bodies, the lines, and the shared space.
-  - A press within 9 pixels of an arrow's line takes the arrow, the
-    nearest of them; within 16 pixels of the middle, where the three
-    begin, a press is on the body. A press on an arrow turns nothing and
-    selects nothing.
-  - The object moves by the pointer's movement laid on the line of the
-    axis in the view: the place that was pressed stays under a pointer
-    that follows the arrow, and a movement across the arrow moves nothing.
-  - While an arrow is dragged, only that arrow shows, and the distance
-    stands beside its point, inside the view: `12 mm`. Escape puts the
-    object back and writes nothing, whatever the pointer does until it is
-    let go.
-  - Letting go writes one number: the coordinate of `at` along the arrow,
-    as a number with at most six decimals. The other two stay as they are
-    written, an expression too; an expression in the coordinate that moved
-    gives way to the number. An object without `at` is given the list, as
-    the last field before its `steps`, its `file`, its `board`, or its
-    `fastener`, on a line of its own where that field has one.
+- **Moving and turning an object** (D215). A selected object shows one
+  handle at the middle of its box, with all that a hand does to its place:
+  three arrows, along `x`, `y`, and `z`, each of which moves it along its
+  axis; three squares, each of which moves it in the plane of two axes; and
+  three rings, about `x`, `y`, and `z`, each of which turns it about its
+  axis through the middle of its box. The handle stands along the world's
+  axes, however the object is turned. No handle changes a size: the size of
+  a part is a number of its steps. With several objects selected the handle
+  stands at the middle of the box around them all and moves and turns them
+  together.
+  - A move goes by whole tenths of a millimetre along each axis and a turn
+    by steps of 15 degrees, both counted from where the drag began; with the
+    zoom key held, a move goes by any amount and a turn by tenths of a
+    degree. The object moves in the view while it is dragged, and the file
+    is written when the drag ends. A drag that ends where it began writes
+    nothing.
+  - An object that a joint moved in the view away from where the file has
+    it has no handle: its place is written where the file has it
+    ([joints in the view](#joints-in-the-view)). Nor has a hidden object
+    ([looking inside](#looking-inside)), and with several objects selected,
+    nor have they while one of them has none. In Run nothing has one.
+  - The handle is as large at every zoom: where their axes lie across the
+    line of sight, the rings have a radius of 52 pixels, the arrows go from
+    60 to 96 pixels from the middle, and the squares from 10 to 30 along
+    both their axes. A square lies on the side of the middle that is nearer
+    to the eye, where no ring runs over it, and stays on that side while it
+    is dragged. What turns towards the eye is drawn shorter; an axis of
+    which the view shows less than three tenths has no arrow, and a plane
+    that is seen at less than 12 degrees has no square. Of a ring the half
+    that is nearer to the eye is drawn and can be pressed, and of a ring
+    that faces the eye, all. The handle is drawn over the bodies, the lines,
+    and the shared space, its squares over its rings, and its arrows over
+    both.
+  - A press takes what is drawn under it: the nearest arrow within 5 pixels,
+    or else the square it is in. Where neither is, it takes the nearest
+    arrow or ring within 9 pixels; everywhere else a press is on what lies
+    there. A press on the handle turns no look. One that moves no farther
+    than a click, 3 pixels, moves nothing and is a click on the body under
+    the handle, so that a face the handle lies over can be selected; where
+    no body is, it changes nothing. What a press would take is drawn
+    stronger while the pointer is over it.
+  - A move follows the pointer: along an arrow, the place that was pressed
+    stays under a pointer that follows the arrow, and a movement across it
+    moves nothing; in a square, the place that was pressed stays under the
+    pointer. A turn is the angle the pointer goes around the middle in the
+    plane of its ring; for a ring that is seen from its side, within 15
+    degrees, the way along the ring.
+  - While a part of the handle is dragged, only that part shows, and what
+    it did stands beside it, inside the view: `12 mm`, `12, -3 mm` for the
+    two axes of a square, `45°`. Escape puts the object back and writes
+    nothing, whatever the pointer does until it is let go.
+  - Letting go of an arrow writes one number, the coordinate of `at` along
+    the arrow, and of a square the two, each as a number with at most six
+    decimals. The others stay as they are written, an expression too; an
+    expression in a coordinate that moved gives way to the number. Letting
+    go of a ring writes `rotate` in the same way, with the angles from -180
+    to 180 nearest to those the file had, and the coordinates of `at` that
+    change, since the middle of the box stays where it is and the origin of
+    the object goes around it. Where an object without `at` or `rotate`
+    needs it, it is given the list, as the last field before its `steps`,
+    its `file`, its `board`, or its `fastener`, on a line of its own where
+    that field has one.
+  - An object with a `turn` is turned by it after `rotate` and `at`
+    ([parts that move](#parts-that-move)): what is written is the `at` and
+    the `rotate` with which the object stands, so turned, where the hand
+    put it. A move along one axis then changes more than one coordinate,
+    when the file has the object turned.
   - The body stays where the hand left it until the world is built from
-    the file. A build that comes while an arrow is dragged ends the drag
+    the file. A build that comes while the handle is dragged ends the drag
     and shows what the file has.
 - **Removing an object.** Delete or Backspace, with an object selected and
-  the keyboard on the world, takes the object out of the file.
+  the keyboard on the world, takes the object out of the file, and each of
+  several.
   - The key is a command, **Remove Selected Object from World**, as the
     keys of the canvas are commands ([canvas keys](canvas-keys.md)): Delete
     and Backspace, and Command+Backspace on a system with a Command key.
-    It acts while the world has the keyboard and an object is selected. In
+    It acts while the world has the keyboard, an object is selected, and
+    the view is in Arrange. In
     a field of the panel the keys edit the field's text.
   - The object goes with the comma that parted it from its neighbour, and
     with its own lines where it has lines of its own. A comment after it on
@@ -1981,7 +2104,9 @@ file, as after any change of it: there is no second state beside the file.
   - A step is named for what it did: "Change wall" for a parameter, of
     the world's own file or of a shared one, "Change radius of post" for a
     number of a step, "Move lid" and "Turn lid" for where an object
-    stands, "Remove lid". A change of a shared parameter is one step, of
+    stands, "Remove lid", and "Move 3 objects", "Turn 3 objects", and
+    "Remove 3 objects" for several, which are one step together. A change
+    of a shared parameter is one step, of
     the shared file: undo puts that file back, and every card and view
     that shares it follows.
   - Cmd+Z and Shift+Cmd+Z in a field of the panel undo and redo the
@@ -2009,9 +2134,8 @@ file, as after any change of it: there is no second state beside the file.
   again and again. The look stays too. When the selected face is gone,
   and with it the field that had the keyboard, the world takes the
   keyboard.
-- What a hand does not do in this part: add a step or an object, change a
-  name, a mode, or a choice of edges, or turn an object by a handle. An
-  agent does these, or Source.
+- What a hand does not do in this part: add a step or an object, or change
+  a name, a mode, or a choice of edges. An agent does these, or Source.
 
 ## Where objects share space
 
@@ -2026,10 +2150,10 @@ selects its first object, as before.
   selected; its faces cover what is behind them by half, once for each
   point of the view, however many of them lie behind each other there.
 - Nothing of a body hides the shared space; the lines around what is
-  selected stay under it, and the arrows of a selected object over it.
+  selected stay under it, and the handle of a selected object over it.
 - The view asks the engine for the bodies and the pairs together, and the
   space of each pair comes with it as a mesh. The space is what the last
-  build found: while an arrow is dragged it stays where it was.
+  build found: while the handle is dragged it stays where it was.
 
 ## Looking inside
 
@@ -2064,7 +2188,7 @@ person looks inside a world without changing its file (D181).
     number, at Enter or when it is left; a place beyond the box stands at
     its end, and Escape in the field puts back where the plane is and gives
     the keyboard to the world;
-  - of every body, the part on the side of the plane towards the eye is
+  - of every body, the part on the side of the plane where the eye is is
     taken away, as the command's picture takes it
     ([the command for agents](#the-command-for-agents)); the side follows
     the eye, so that the view turned past the plane shows the other half
@@ -2110,8 +2234,9 @@ nothing (D181).
   a typed number is written and as one step of undo ("Change open"), and
   **Reset** puts the world back as the file has it; the two can be pressed
   while the joint stands at another value than the file's. Escape on the world
-  does what Reset does, after it ends the drag of an arrow and before it
-  clears a selection. A preview of a joint ends when the file comes to have
+  does what Reset does in Arrange, after it ends the drag of the handle and
+  before it clears a selection. In Run no joint has Write (D215). A preview
+  of a joint ends when the file comes to have
   its value, and stays through every other build.
 - **The values of the joints.** The values the joints stand at in the view
   are the view's own, held apart from the values of the file, by the
@@ -2180,7 +2305,7 @@ nothing (D181).
 - **Pointing in a preview.** A click selects the face it meets where the
   face is shown; what agents see is of the file
   ([the world view](#the-world-view)). An object that the preview moved has
-  no arrows ([changing a world by hand](#changing-a-world-by-hand)).
+  no handle ([changing a world by hand](#changing-a-world-by-hand)).
 
 ## Colours
 
@@ -2191,10 +2316,14 @@ a picture made for an agent. What BaseHalf draws around a world (what is
 behind it in the view, the strip of errors, the panel of numbers) is
 BaseHalf's and follows [light and dark](light-and-dark.md). What it draws on
 the bodies lies on the user's material and has registered colours of its
-own: the tint of a selected face and the lines around it, and the arrows of
-a selected object, red along `x`, green along `y`, and blue along `z`, each
-with a white rim that keeps it apart from a body of its own colour. These
-are the same under every theme. The space two objects share has the
+own: the tint of a selected face and the lines around it, and the handle of
+a selected object, red along and about `x`, green `y`, and blue `z`, each
+part with a white rim that keeps it apart from a body of its own colour; a
+square has the colour of the axis it stands across. These
+are the same under every theme. The axes on the ground and at the corner
+have the colours of the handle, and the grid a colour of its own for light
+themes and dark ones, since it lies on what is behind the world (D215). The
+space two objects share has the
 theme's colour of an error, as the strip's words have, and so have the
 stretches of a joint's slider where the world is not ok. A section's fill
 is the body's own colour darkened to 0.62 of itself, and a body seen
@@ -2579,6 +2708,37 @@ a lit lamp's are.
 63. (D214) A board object with a `mass` is weighed in a check, the world's
     `mass` holding its grams at the centre of its body, and it is not
     `unweighed`; without one it is.
+64. (D215) The fitted look has the eye three and a half radii from the
+    middle of the bodies, and the bodies' outline in the middle of the room
+    and as large as it fits. The card's picture and the view show the points
+    of one world at the same places, but for their size. A turn keeps the
+    point it turns about where it is in the view; a zoom keeps the point
+    under the pointer there; a move carries the point under the pointer as
+    far as the pointer goes; and the line through a place of the view meets
+    the points that are drawn there, with near and far and parallel.
+65. (D215) An end of the axes at the corner gives the parallel look straight
+    along its axis, fitted to what the look was last fitted to, in which two
+    bars of one length, one behind the other, are drawn as long; a second
+    press looks from the other side; a turn goes back to near and far. A
+    room too narrow for the figure does not show it, and one too narrow for
+    the switch shows neither.
+66. (D215) The grid and the axes are drawn in Arrange and not in Run, a body
+    before them hides them, and after a click on the grid beside the bodies
+    nothing of the world is selected.
+67. (D215) A drag of an arrow, a square, and a ring of an object's handle
+    each writes the numbers of the object's place and nothing else: the
+    middle of its box goes where the drag said, and a turn leaves it where
+    it was. Escape during each writes nothing, and one undo puts the file
+    back. An object that the file turns by its `turn` stands where the hand
+    put it once the world is built.
+68. (D215) With Shift a second object is selected beside the first, in the
+    view and in the panel, and a second such click takes it out. The handle
+    then moves and turns both, Delete removes both, each as one step of
+    undo, and the record for agents names both.
+69. (D215) A double-click on an object fits the look to it from the
+    direction it is seen from, Fit goes back to the whole world, and the
+    zoom that is read is a share of the size of the whole world before and
+    after.
 
 ## Verification
 
@@ -2810,6 +2970,17 @@ a lit lamp's are.
   (`basehalfWorldFasteners.test.ts` of `node`): criterion 61; a test of the
   command whose board shares a size its world does not (criterion 62); and a
   test of a board object's mass in a check (criterion 63).
+- D215: unit tests of where the eye stands (`basehalfWorldEye.test.ts`), the
+  look (`basehalfWorldLook.test.ts`), the handle
+  (`basehalfWorldHandle.test.ts`), the place it writes
+  (`basehalfWorldPlaces.test.ts`), and the picture's places
+  (`basehalfWorldPicture.test.ts`): criteria 64, 65, and 67; tests of the
+  view with what draws it replaced (`basehalfWorldViewEye.test.ts`,
+  `basehalfWorldViewHandle.test.ts`, `basehalfWorldViewInside.test.ts`):
+  criteria 65 to 69; and the smoke suite `worlds`, in a window that draws:
+  the look the view opens on and the axes at the corner, an arrow, a ring,
+  two objects moved and removed at once with what agents are told, a
+  double-click on an object, and the grid in Arrange and not in Run.
 
 ## Unresolved
 

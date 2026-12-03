@@ -29,11 +29,12 @@ export const BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME = 'running.md';
  * Version 19 adds worlds (D161). Version 20 adds boards (D162) and what the
  * engine of worlds learned from agents that used it. Version 21 adds a world
  * that runs (D182). Version 22 puts the hardware in files beside `SKILL.md`
- * (D186).
+ * (D186). Version 25 says what is recorded while several objects of a world
+ * are selected (D215).
  * The repository publishes this text too, and the plugin's version there is
  * this number (agent skill, "The published copy"): after a change, run
  * `npm run basehalf:publish-agent-skill`. */
-export const BASEHALF_AGENT_SKILL_VERSION = '24';
+export const BASEHALF_AGENT_SKILL_VERSION = '25';
 
 /**
  * The version of the Claude Code plugin that the repository publishes the

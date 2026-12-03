@@ -590,7 +590,7 @@ const hotShare = read => Number(/(?:^| )hotend:([0-9.]+)/.exec(read.heats ?? '')
 /**
  * Criterion 26 of running a world: a printer whose firmware the Arduino command line built heats its hot end, whose
  * temperature rises in the panel and whose block is drawn toward the colour of heat, and then prints a square of 20 mm in
- * two layers, which is drawn as it grows and stays after Stop; Escape takes it away; every file keeps its bytes.
+ * two layers, which is drawn as it grows and stays after Stop; Arrange takes it away; every file keeps its bytes.
  */
 export async function assertWorldPrinterHeatsAndItsTrailGrows(page) {
 	fs.mkdirSync(path.join(workspacePath, FOLDER), { recursive: true });
@@ -601,7 +601,7 @@ export async function assertWorldPrinterHeatsAndItsTrailGrows(page) {
 	await quickOpen(page, WORLD_PATH);
 	await assertCardDetail(page, WORLD_PATH);
 	await waitForReading(() => readPrinter(page), read => read.state === 'built', 'the printer to be built', 120_000);
-	await view(page).locator('[data-testid="world-run"]').click();
+	await view(page).locator('[data-testid="world-state-run"]').click();
 	// The hot end heats from the air with its heater on, each tenth told as it comes, and its block is drawn toward the colour of heat.
 	const first = await waitForReading(() => readPrinter(page), read => read.run === 'running' && read.hotend >= 30 && read.hotendOn, 'the hot end to heat with its heater on', 30_000);
 	const warm = await waitForReading(() => readPrinter(page), read => read.hotend >= 80, 'the hot end to pass 80 degrees', 30_000);
@@ -626,10 +626,9 @@ export async function assertWorldPrinterHeatsAndItsTrailGrows(page) {
 	if (stopped.trails !== printed.trails || stopped.heats !== null) {
 		throw new Error(`Stop leaves the trail and draws the block in its own colour: ${JSON.stringify(stopped)}`);
 	}
-	// Escape puts the world back as the file has it, its joints and its trail; a second Escape closes Card Detail.
-	await view(page).locator('.basehalf-world-view-stage').focus();
-	await page.keyboard.press('Escape');
-	await waitForReading(() => readPrinter(page), read => read.trails === null && read.preview === null, 'Escape to take the trail away with the joints');
+	// Arrange puts the world back as it was, its joints and its trail; Escape then closes Card Detail.
+	await view(page).locator('[data-testid="world-state-arrange"]').click();
+	await waitForReading(() => readPrinter(page), read => read.trails === null && read.preview === null, 'Arrange to take the trail away with the joints');
 	await page.keyboard.press('Escape');
 	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
 	for (const { file, bytes } of files) {

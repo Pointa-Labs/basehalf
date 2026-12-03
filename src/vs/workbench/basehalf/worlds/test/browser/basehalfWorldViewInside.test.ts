@@ -9,8 +9,8 @@ import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BaseHalfWorldVec3 } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { applyBaseHalfWorldMatrix } from '../../common/basehalfWorldJoints.js';
-import { baseHalfWorldOpeningDirection, baseHalfWorldPointInView, fitBaseHalfWorldLook } from '../../common/basehalfWorldLook.js';
-import { createWorldView, WORLD_RESOURCE } from './basehalfWorldViewHarness.js';
+import { baseHalfWorldOpeningDirection, fitBaseHalfWorldLook } from '../../common/basehalfWorldLook.js';
+import { createWorldView, inView, VIEW_SIZE, WORLD_RESOURCE } from './basehalfWorldViewHarness.js';
 
 /**
  * A box and a lid on it that a joint lifts, from 10 below where it rests to 40 above: below, the lid stands in the
@@ -53,7 +53,7 @@ suite('BaseHalf: looking inside a world and moving its joints in its view (D181)
 	}
 
 	test('a joint moved by its slider is shown at its value by its placement alone, and no file changes; Write writes it as one step, and Reset and Escape put it back', async () => {
-		const { root, scene, engine, slide, lift, read, button, steps, key, until, press, told, slider, view } = await open();
+		const { root, scene, engine, slide, lift, read, button, steps, key, until, press, told, slider, view, handleAt } = await open();
 		assert.deepStrictEqual([engine.builds.length, slider().getAttribute('aria-valuemin'), slider().getAttribute('aria-valuemax'), slider().getAttribute('aria-valuenow')], [1, '-10', '40', '0']);
 		assert.deepStrictEqual([button('world-joint-write').disabled, button('world-joint-reset').disabled], [true, true]);
 		await slide('End');
@@ -67,13 +67,13 @@ suite('BaseHalf: looking inside a world and moving its joints in its view (D181)
 		assert.strictEqual(root.querySelector<HTMLInputElement>('input[data-place="world:parameters.lift.value"]')!.value, '0');
 		assert.deepStrictEqual([root.querySelector('.basehalf-world-view-joint-value')!.textContent, button('world-joint-write').disabled], ['40', false]);
 		// A click on the lid where it is shown selects it, and agents are told the point where the file has it: on its top, at 32.
-		const shownLid = baseHalfWorldPointInView(scene.look!, { width: 800, height: 600 }, [0, 0, 72]);
+		const shownLid = inView(scene.look!, [0, 0, 72]);
 		press(shownLid.x, shownLid.y);
 		const selected = told.at(-1) as { world: { object?: string; face?: string; point?: BaseHalfWorldVec3 } };
 		assert.deepStrictEqual([selected.world.object, selected.world.face], ['lid', 'plate.+z']);
 		assert.ok(Math.abs(selected.world.point![2] - 32) < 1e-3, `the point is of the file: ${selected.world.point}`);
-		// A lid the joint moved has no arrows: its `at` would be written where it is shown.
-		assert.strictEqual(scene.arrows, undefined);
+		// A lid the joint moved has no handle: its `at` would be written where it is shown.
+		assert.strictEqual(handleAt(), undefined);
 
 		// Write: the value at the parameter's value, one step, and the world built from the file at once.
 		button('world-joint-write').click();
@@ -181,7 +181,6 @@ suite('BaseHalf: looking inside a world and moving its joints in its view (D181)
 		const { root, scene, objectButton, press, told, read, view, steps } = await open();
 		assert.deepStrictEqual([...root.querySelectorAll('.basehalf-world-view-object-row')].map(row => row.getAttribute('data-object')), ['base', 'lid']);
 		assert.deepStrictEqual([objectButton('lid', 'hide').getAttribute('aria-label'), objectButton('lid', 'through').getAttribute('aria-label'), objectButton('lid', 'hide').classList.contains('codicon-eye')], ['Hide lid', 'See Through lid', true]);
-		const fitted = scene.look;
 		objectButton('lid', 'hide').click();
 		assert.deepStrictEqual([scene.bodyLooks, root.getAttribute('data-world-hidden'), objectButton('lid', 'hide').getAttribute('aria-pressed'), objectButton('lid', 'hide').classList.contains('codicon-eye-closed')], [['solid', 'hidden'], 'lid', 'true', true]);
 		// A click where the lid would be passes it, to the top of the box.
@@ -190,7 +189,7 @@ suite('BaseHalf: looking inside a world and moving its joints in its view (D181)
 		// Fit leaves the hidden lid out: the box alone fills the view.
 		view.fit();
 		await frame();
-		assert.deepStrictEqual([fitted!.center[2], Math.round(scene.look!.center[2] * 1e6) / 1e6], [16, 15]);
+		assert.deepStrictEqual(scene.look, fitBaseHalfWorldLook(baseHalfWorldOpeningDirection(), [scene.bodies[0]!.mesh.positions], VIEW_SIZE));
 		// Seen through, the base is drawn faint and passed by a click: nothing is met.
 		objectButton('lid', 'hide').click();
 		objectButton('lid', 'through').click();
@@ -236,12 +235,21 @@ suite('BaseHalf: looking inside a world and moving its joints in its view (D181)
 		const over = await open(LIFTED, 'over');
 		assert.deepStrictEqual([over.root.classList.contains('panel-beside'), over.root.classList.contains('panel-over')], [false, true]);
 		const positions = over.scene.bodies.map(body => body!.mesh.positions);
-		assert.deepStrictEqual(over.scene.look, fitBaseHalfWorldLook(baseHalfWorldOpeningDirection(), positions, { width: 800, height: 600 }, 512));
+		assert.deepStrictEqual(over.scene.look, fitBaseHalfWorldLook(baseHalfWorldOpeningDirection(), positions, VIEW_SIZE, 512));
 		// The middle of the world is in the middle of the room the panel leaves.
-		const middle = baseHalfWorldPointInView(over.scene.look!, { width: 800, height: 600 }, [0, 0, 16]);
+		const middle = inView(over.scene.look!, [0, 0, 16]);
 		assert.ok(Math.abs(middle.x - 256) < 40, `${middle.x}`);
+		// A room too narrow for the axes beside the switch shows the switch alone, and one narrower than the switch neither.
+		const places = () => ['no-place-for-axes', 'no-place-for-states'].map(name => over.root.classList.contains(name));
+		assert.deepStrictEqual(places(), [false, false]);
+		over.container.style.width = '560px';
+		await over.until(() => places()[0], 'no place for the axes');
+		assert.deepStrictEqual(places(), [true, false]);
+		over.container.style.width = '400px';
+		await over.until(() => places()[1], 'no place for the switch');
 		// Wide enough, the panel stands beside the world.
 		over.container.style.width = '1100px';
 		await over.until(() => over.root.classList.contains('panel-beside'), 'the panel beside the world');
+		assert.deepStrictEqual(places(), [false, false]);
 	});
 });

@@ -24,6 +24,7 @@ export {
 	NearestFilter,
 	NotEqualStencilFunc,
 	OrthographicCamera,
+	PerspectiveCamera,
 	Plane,
 	ReplaceStencilOp,
 	Scene,

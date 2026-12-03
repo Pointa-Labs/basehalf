@@ -111,6 +111,14 @@ class NumberField {
 		setBaseHalfHover(this.input, this.field.expression ? this.field.text : undefined);
 	}
 
+	/** Whether the field shows its number and takes no text (D215). A text that was typed and not written is written first, as when the field is left. */
+	setReadOnly(readOnly: boolean): void {
+		if (readOnly && !this.input.readOnly && this.hasUnwrittenText()) {
+			void this.commit(true);
+		}
+		this.input.readOnly = readOnly;
+	}
+
 	private hasKeyboard(): boolean {
 		return this.input.ownerDocument.activeElement === this.input;
 	}
@@ -135,7 +143,9 @@ class NumberField {
 		const command = isMacintosh ? event.metaKey : event.ctrlKey;
 		if (event.key === 'Enter') {
 			this.keep(event);
-			void this.commit(false);
+			if (!this.input.readOnly) {
+				void this.commit(false);
+			}
 		} else if (event.key === 'Escape') {
 			// What the file has is put back, and the keyboard goes to the world.
 			this.keep(event);
@@ -143,7 +153,7 @@ class NumberField {
 			this.input.value = this.written;
 			this.setProblem(undefined);
 			this.target.returnKeyboard();
-		} else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.ctrlKey && !event.metaKey) {
+		} else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.ctrlKey && !event.metaKey && !this.input.readOnly) {
 			// A number goes up and down by a step and is written at once; an expression takes the key as text.
 			const step = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1);
 			const next = stepBaseHalfWorldNumberText(this.input.value, step);
@@ -269,6 +279,8 @@ export class BaseHalfWorldViewNumbers extends Disposable {
 	/** Whether there is a built world whose numbers can be shown. */
 	private available = false;
 	private visible = true;
+	/** Whether the fields take no text, as in Run (D215). */
+	private readOnly = false;
 
 	constructor(
 		parent: HTMLElement,
@@ -333,6 +345,19 @@ export class BaseHalfWorldViewNumbers extends Disposable {
 	setVisible(visible: boolean): void {
 		this.visible = visible;
 		this.apply();
+	}
+
+	/** In Run the fields show what the files have and take no text (D215). */
+	setReadOnly(readOnly: boolean): void {
+		this.readOnly = readOnly;
+		this.element.classList.toggle('read-only', readOnly);
+		for (const section of this.shownSections.values()) {
+			for (const row of section.rows.values()) {
+				for (const field of row.fields.values()) {
+					field.setReadOnly(readOnly);
+				}
+			}
+		}
 	}
 
 	/** Why a change that was not made in a field was not written, in a line at the top. Without a reason the line goes. */
@@ -422,7 +447,9 @@ export class BaseHalfWorldViewNumbers extends Disposable {
 					created.problem.classList.toggle('hidden', text === undefined);
 				};
 				for (const field of row.fields) {
-					fields.set(`${field.file}:${field.place}`, new NumberField(line, field, this.target, problemChanged, store));
+					const made = new NumberField(line, field, this.target, problemChanged, store);
+					made.setReadOnly(this.readOnly);
+					fields.set(`${field.file}:${field.place}`, made);
 				}
 				section.rows.set(row.name, shown);
 			} else {

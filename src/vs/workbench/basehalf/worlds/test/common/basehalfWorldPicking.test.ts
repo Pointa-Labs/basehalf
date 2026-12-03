@@ -7,7 +7,7 @@ import * as assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IBaseHalfWorldMesh } from '../../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
 import { boxMesh } from '../../../../../platform/basehalfWorlds/test/common/basehalfWorldTestMeshes.js';
-import { baseHalfWorldOpeningDirection, baseHalfWorldRayAt, baseHalfWorldReach, fitBaseHalfWorldLook } from '../../common/basehalfWorldLook.js';
+import { baseHalfWorldDepths, baseHalfWorldOpeningDirection, baseHalfWorldRayAt, fitBaseHalfWorldLook } from '../../common/basehalfWorldLook.js';
 import { baseHalfWorldFacesOutline, pickBaseHalfWorld } from '../../common/basehalfWorldPicking.js';
 
 suite('BaseHalf: pointing in the world view', () => {
@@ -52,11 +52,11 @@ suite('BaseHalf: pointing in the world view', () => {
 	test('the middle of the opening view of a box is on a face the eye sees', () => {
 		const size = { width: 400, height: 300 };
 		const look = fitBaseHalfWorldLook(baseHalfWorldOpeningDirection(), [box.positions], size)!;
-		const reach = baseHalfWorldReach(look, [{ min: [0, 0, 0], max: [10, 20, 30] }]);
-		const hit = pickBaseHalfWorld([box], baseHalfWorldRayAt(look, size, { x: 200, y: 150 }, reach + 1))!;
+		const { towards } = baseHalfWorldDepths(look, [{ min: [0, 0, 0], max: [10, 20, 30] }]);
+		const hit = pickBaseHalfWorld([box], baseHalfWorldRayAt(look, size, { x: 200, y: 150 }, towards + 1))!;
 		// From the front, the right, and above, the eye sees -y, +x, and +z.
 		assert.ok([1, 2, 5].includes(hit.face), `face ${hit.face}`);
-		assert.strictEqual(pickBaseHalfWorld([box], baseHalfWorldRayAt(look, size, { x: 2, y: 2 }, reach + 1)), undefined);
+		assert.strictEqual(pickBaseHalfWorld([box], baseHalfWorldRayAt(look, size, { x: 2, y: 2 }, towards + 1)), undefined);
 	});
 
 	test('a click passes what is hidden and seen through, and meets a moved body where it is shown, with the point where its file has it (D181)', () => {

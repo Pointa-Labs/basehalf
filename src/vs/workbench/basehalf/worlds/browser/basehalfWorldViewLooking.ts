@@ -7,7 +7,8 @@ import { $, addDisposableListener, append, clearNode } from '../../../../base/br
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { setBaseHalfHover } from '../../ui/browser/basehalfHover.js';
-import { BaseHalfWorldBodyLook, BaseHalfWorldLooks, baseHalfWorldSectionSpan, baseHalfWorldSectionText, baseHalfWorldShownBox, formatBaseHalfWorldPlace, IBaseHalfWorldBox, IBaseHalfWorldSection } from '../common/basehalfWorldLooking.js';
+import { BaseHalfWorldBodyLook, BaseHalfWorldLooks, baseHalfWorldSectionSpan, baseHalfWorldSectionText, formatBaseHalfWorldPlace, IBaseHalfWorldBox, IBaseHalfWorldSection } from '../common/basehalfWorldLooking.js';
+import { baseHalfWorldSelectedObjects } from '../common/basehalfWorldViewState.js';
 import type { BaseHalfWorldView } from './basehalfWorldView.js';
 import { BaseHalfWorldViewSlider } from './basehalfWorldViewSlider.js';
 
@@ -138,12 +139,12 @@ export class BaseHalfWorldViewLooking extends Disposable {
 		this.rows.clear();
 	}
 
-	/** The selection changed: its row is marked. */
+	/** The selection changed: the row of each selected object is marked. */
 	selectionChanged(): void {
-		const selected = this.view.selection?.object;
+		const selected = baseHalfWorldSelectedObjects(this.view.selection);
 		for (const [name, row] of this.rows) {
-			row.element.classList.toggle('selected', name === selected);
-			row.name.setAttribute('aria-current', String(name === selected));
+			row.element.classList.toggle('selected', selected.includes(name));
+			row.name.setAttribute('aria-current', String(selected.includes(name)));
 		}
 	}
 
@@ -154,22 +155,12 @@ export class BaseHalfWorldViewLooking extends Disposable {
 		this.applySection();
 		this.view.root.setAttribute('data-world-hidden', this.view.objects.filter(object => this.looks.isHidden(object.name)).map(object => object.name).join(' '));
 		this.view.root.setAttribute('data-world-through', this.view.objects.filter(object => this.looks.isThrough(object.name)).map(object => object.name).join(' '));
-		this.view.requestDraw();
+		this.view.looksChanged();
 	}
 
 	/** The boxes of the objects that are not hidden, where they are shown. */
 	shownBoxes(): IBaseHalfWorldBox[] {
-		const meshes = this.view.shownMeshes();
-		const moves = this.view.shownMoves();
-		const boxes: IBaseHalfWorldBox[] = [];
-		meshes.forEach((mesh, index) => {
-			const object = this.view.objects[index];
-			const box = mesh && object && !this.looks.isHidden(object.name) ? baseHalfWorldShownBox(mesh, moves[index]) : undefined;
-			if (box) {
-				boxes.push(box);
-			}
-		});
-		return boxes;
+		return this.view.objects.flatMap((object, body) => this.looks.isHidden(object.name) ? [] : this.view.boxOf(body) ?? []);
 	}
 
 	private showRows(): void {
@@ -194,7 +185,12 @@ export class BaseHalfWorldViewLooking extends Disposable {
 				// A press on a row leaves the keyboard where it is.
 				this.rowListeners.add(addDisposableListener(button, 'mousedown', event => event.preventDefault()));
 			}
-			this.rowListeners.add(addDisposableListener(nameButton, 'click', () => this.view.selectObject(name)));
+			this.rowListeners.add(addDisposableListener(nameButton, 'click', (event: MouseEvent) => this.view.selectObject(name, event.shiftKey)));
+			this.rowListeners.add(addDisposableListener(nameButton, 'dblclick', (event: MouseEvent) => {
+				if (!event.shiftKey) {
+					this.view.lookAtObject(name);
+				}
+			}));
 			this.rowListeners.add(addDisposableListener(through, 'click', () => {
 				this.looks.toggleThrough(name);
 				this.showRow(name);

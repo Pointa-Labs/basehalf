@@ -5,7 +5,8 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { baseHalfWorldPictureBodies, BaseHalfWorldView, drawBaseHalfWorldPicture, IBaseHalfWorldPicture } from '../../common/basehalfWorldPicture.js';
+import { fitBaseHalfWorldEye } from '../../common/basehalfWorldEye.js';
+import { baseHalfWorldPictureBodies, BaseHalfWorldView, baseHalfWorldViewAxes, drawBaseHalfWorldPicture, IBaseHalfWorldPicture } from '../../common/basehalfWorldPicture.js';
 import { encodeBaseHalfWorldPng } from '../../common/basehalfWorldPng.js';
 import { boxMesh } from './basehalfWorldTestMeshes.js';
 
@@ -90,6 +91,70 @@ suite('BaseHalf worlds: the picture of a world (D161)', () => {
 		const picture = drawBaseHalfWorldPicture([], { width: 8, height: 6, view: 'iso', background: undefined, edgeColor: BLACK });
 		assert.strictEqual(picture.covered, 0);
 		assert.ok(picture.pixels.every(value => value === 0));
+	});
+
+	test('with near and far, what is nearer to the eye is drawn larger, and without, equal lengths are equal wherever they are (D215)', () => {
+		// Two plates as large, seen from the front: the red one 200 mm nearer to the eye than the blue one, beside it.
+		const bodies = [
+			{ mesh: boxMesh([-70, -110, 0], [-10, -100, 60]), color: [250, 0, 0] as const },
+			{ mesh: boxMesh([10, 100, 0], [70, 110, 60]), color: [0, 0, 250] as const }
+		];
+		const span = (nearAndFar: boolean, reddish: boolean) => {
+			const picture = drawBaseHalfWorldPicture(bodies, { width: 480, height: 360, view: 'front', nearAndFar, background: undefined, edgeColor: BLACK });
+			let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+			for (let y = 0; y < picture.height; y++) {
+				for (let x = 0; x < picture.width; x++) {
+					const [r, , b, opaque] = pixel(picture, x, y);
+					if (opaque && (reddish ? r > 80 && b < 40 : b > 80 && r < 40)) {
+						left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+					}
+				}
+			}
+			return { wide: right - left + 1, high: bottom - top + 1 };
+		};
+		const flat = [span(false, true), span(false, false)];
+		assert.ok(Math.abs(flat[0].wide - flat[1].wide) <= 2 && Math.abs(flat[0].high - flat[1].high) <= 2, JSON.stringify(flat));
+		const deep = [span(true, true), span(true, false)];
+		// The eye is three and a half radii from the middle: what is 100 mm nearer than it is that much larger than what is 100 mm farther.
+		const radius = Math.hypot(70, 110, 30);
+		const larger = (3.5 * radius + 100) / (3.5 * radius - 110);
+		assert.ok(Math.abs(deep[0].wide / deep[1].wide - larger) < 0.06 && Math.abs(deep[0].high / deep[1].high - larger) < 0.06, `${JSON.stringify(deep)} is not ${larger}`);
+	});
+
+	test('a picture with near and far is as large as it fits and in the middle, draws each point where the eye sees it, and hides what is behind (D215)', () => {
+		const mesh = boxMesh([-50, -35, 0], [50, 35, 30]);
+		const small = boxMesh([-4, 5, 30], [4, 13, 38]);
+		const size = { width: 480, height: 360 };
+		const picture = drawBaseHalfWorldPicture([{ mesh, color: GREY }, { mesh: small, color: [250, 0, 0] }], { ...size, view: 'iso', nearAndFar: true, background: undefined, edgeColor: BLACK });
+		let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+		for (let y = 0; y < size.height; y++) {
+			for (let x = 0; x < size.width; x++) {
+				if (pixel(picture, x, y)[3] > 0) {
+					left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+				}
+			}
+		}
+		assert.ok(Math.abs(left + right + 1 - size.width) <= 3 && Math.abs(top + bottom + 1 - size.height) <= 3, `${left} ${right} ${top} ${bottom}`);
+		assert.ok(Math.abs(Math.max((right - left) / size.width, (bottom - top) / size.height) - 0.84) < 0.02);
+		// The middle of the top of the small box is where the eye sees it, and the far side of the large one, behind it, is not there.
+		const axes = baseHalfWorldViewAxes('iso');
+		const eye = fitBaseHalfWorldEye(axes, [mesh.positions, small.positions], size, 0.84)!;
+		const seen = (point: readonly [number, number, number]) => {
+			const [x, y, z] = [axes.right, axes.up, axes.toEye].map(axis => axis.reduce((sum, value, index) => sum + value * (point[index] - eye.center[index]), 0));
+			const scale = eye.focal / (eye.distance - z);
+			return pixel(picture, size.width / 2 + x * scale, size.height / 2 - y * scale);
+		};
+		const red = seen([0, 9, 38]);
+		assert.ok(red[0] > 80 && red[1] < 40, `${red}`);
+		const beside = seen([30, -20, 30]);
+		assert.ok(beside[0] > 80 && Math.abs(beside[0] - beside[1]) < 5, `${beside}`);
+	});
+
+	test('a picture with near and far has no legend and nothing a run made, which are of a parallel view (D215)', () => {
+		const bodies = [{ mesh: boxMesh([-50, -35, 0], [50, 35, 30]), color: GREY }];
+		const plain = { width: 120, height: 90, view: 'iso', nearAndFar: true, background: undefined, edgeColor: BLACK } as const;
+		const more = drawBaseHalfWorldPicture(bodies, { ...plain, legend: true, trails: [{ polylines: [[[0, 0, 40], [40, 0, 40]]], color: [250, 0, 0] }] });
+		assert.deepStrictEqual([...more.pixels], [...drawBaseHalfWorldPicture(bodies, plain).pixels]);
 	});
 
 	test('a picture is written as a PNG file of its size', () => {

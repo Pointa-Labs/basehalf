@@ -6,6 +6,7 @@
 import { Event } from '../../../../base/common/event.js';
 import { hasKey } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
+import { localize } from '../../../../nls.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { BaseHalfItemKindIcon, baseHalfItemDisplayName, baseHalfItemIcon } from '../../workspace/common/basehalfItems.js';
 import { BASEHALF_AGENT_SELECTION_TEXT_LIMIT } from './basehalfSelectionLines.js';
@@ -70,16 +71,22 @@ export interface IBaseHalfAgentSelectionComment {
 	readonly text: string;
 }
 
-/** What is selected in a world: nothing of it for the world itself, an object, or a face of an object. */
-export interface IBaseHalfAgentSelectionWorldPart {
+/** An object that is selected in a world. */
+export interface IBaseHalfAgentSelectionWorldObject {
 	/** The object by its name in the file. */
-	readonly object?: string;
+	readonly object: string;
 	/**
 	 * The file the steps of the object are in, for an object the world takes
 	 * from another world file: relative to the workspace folder, as the path
 	 * of the world is (worlds, "Objects from other files").
 	 */
 	readonly file?: string;
+}
+
+/** What is selected in a world: nothing of it for the world itself, an object, a face of an object, or several objects. */
+export interface IBaseHalfAgentSelectionWorldPart extends Partial<IBaseHalfAgentSelectionWorldObject> {
+	/** Several objects, in the order they were selected: nothing else is told with them (D215). */
+	readonly objects?: readonly IBaseHalfAgentSelectionWorldObject[];
 	/** The step that made the selected face, with the number of its copy: the face's name before its first dot. */
 	readonly step?: string;
 	/** The whole name of the selected face. */
@@ -228,8 +235,17 @@ export function baseHalfAgentSelectionFor(input: IBaseHalfAgentSelectionInput): 
 	}
 	// A world in its view is recorded as a world, with the part of it that is selected (worlds, "The world view").
 	if (input.world) {
-		const { object, file, step, face, point } = input.world.world;
+		const { objects, object, file, step, face, point } = input.world.world;
 		const caption = input.detail?.path === input.world.path ? input.detail.caption : undefined;
+		if (objects && objects.length > 0) {
+			// Several objects, each with the file its steps are in where it has one.
+			return {
+				selected: 'world',
+				path: input.world.path,
+				...(caption ? { caption } : {}),
+				objects: objects.map(each => ({ object: each.object, ...(each.file !== undefined ? { file: each.file } : {}) }))
+			};
+		}
 		return {
 			selected: 'world',
 			path: input.world.path,
@@ -336,6 +352,12 @@ export function serializeBaseHalfAgentSelection(selection: BaseHalfAgentSelectio
 			break;
 		case 'world':
 			lines.push(`path: ${quote(selection.path)}`);
+			if (selection.objects !== undefined) {
+				lines.push('objects:');
+				for (const each of selection.objects) {
+					lines.push(`  - object: ${quote(each.object)}`, ...(each.file !== undefined ? [`    file: ${quote(each.file)}`] : []));
+				}
+			}
 			if (selection.object !== undefined) {
 				lines.push(`object: ${quote(selection.object)}`);
 				if (selection.file !== undefined) {
@@ -410,9 +432,12 @@ export function baseHalfAgentSelectionLabel(selection: BaseHalfAgentSelection): 
 		case 'comment':
 			return { icon: 'comment', text: (selection.text.trim() || selection.quote || '').slice(0, LABEL_TEXT_LIMIT * 4).replace(/\s+/g, ' ').trim().slice(0, LABEL_TEXT_LIMIT) };
 		case 'world': {
-			// The world's own glyph, with the names of the object and the face that are selected, or the world's name.
+			// The world's own glyph, with the names of the object and the face that are selected, how many objects are, or the world's name.
 			const name = selection.path.slice(selection.path.lastIndexOf('/') + 1);
 			const icon = selection.caption?.icon ?? baseHalfItemIcon(name, false);
+			if (selection.objects !== undefined) {
+				return { icon, text: baseHalfWorldObjectsLabel(selection.objects.length) };
+			}
 			if (selection.object === undefined) {
 				return { icon, text: selection.caption?.name ?? baseHalfItemDisplayName(name, false) };
 			}
@@ -426,6 +451,11 @@ export function baseHalfAgentSelectionLabel(selection: BaseHalfAgentSelection): 
 			return { icon, text: part === undefined ? selection.caption?.name ?? baseHalfItemDisplayName(name, false) : part.slice(0, LABEL_TEXT_LIMIT) };
 		}
 	}
+}
+
+/** How several selected objects are named in one line, in the status bar and in the world view alike. */
+export function baseHalfWorldObjectsLabel(count: number): string {
+	return localize('basehalf.agentSelection.worldObjects', "{0} objects", count);
 }
 
 /** How a selected object and its face are named in one line, in the status bar and in the world view alike. */

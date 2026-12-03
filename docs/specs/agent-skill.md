@@ -97,7 +97,9 @@ the world does not model, given over time (D210), the circuit's report held
 to its parts' own figures (D211), what a chip does of itself and USB as a
 host reads it (D212), registers as wide as their data sheets and parts
 that keep time (D213), and pictures of a run, inch fasteners, and what the
-first benchmark's agents found the text silent on (D214))
+first benchmark's agents found the text silent on (D214); version 25,
+2026-12-03, D215: what is recorded while several objects of a world are
+selected)
 
 ## Problem
 
@@ -357,7 +359,8 @@ name means every face that continues it; the choices of edges; that the
 order of steps matters and that their names are kept when a world changes;
 the three forms of `basehalf --world`, which need no window, with what the
 report holds, the objects that share space among it; and that the record of
-what the user selected names a face of an open world (`selected: "world"`).
+what the user selected names a face of an open world (`selected: "world"`),
+or its selected objects when there are several (D215).
 The example it shows is read by BaseHalf's own reader of world files in a
 test, so the skill never teaches a file that BaseHalf refuses. Since version
 20 it also says: that a parameter may use the parameters before it, that
@@ -584,7 +587,9 @@ and that `bias` is a number or one for each axis. "Running a world" also
 says: how a sense's `closed` and a `touch` take a switch closed at rest;
 that `every` is whole milliseconds; that `watch` is a board's; a servo's
 dead band of its error, `deadBand`; and that a picture of a run draws the
-trails and the displays' pixels. Version 24 holds D209 to D214.
+trails and the displays' pixels. Version 24 holds D209 to D214, and version
+25 D215: "Worlds" says what the record of the selection holds while several
+objects are selected.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by
