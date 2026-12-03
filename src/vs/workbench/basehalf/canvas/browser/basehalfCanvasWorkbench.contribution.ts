@@ -903,8 +903,8 @@ export class BaseHalfCanvasWorkbenchContribution extends Disposable implements I
 			isCurrentScene: sceneKey => this.isCurrentSceneKey(sceneKey),
 			// The scene draws what changed in its next frames.
 			whenDrawn: () => new Promise<void>(resolve => mainWindow.requestAnimationFrame(() => mainWindow.requestAnimationFrame(() => resolve()))),
-			moveCards: (scene, places, undoLabel, onUndoOrRedo, lineSides) => this.geometry.moveCanvasCards(scene, places, undoLabel, onUndoOrRedo, lineSides),
-			restoreCardPlaces: (sceneKey, rows, undoLabel, lineSides) => this.geometry.restoreCanvasCardPlaces(sceneKey, rows, undoLabel, lineSides),
+			moveCards: (scene, places, undoLabel, onUndoOrRedo, forgetLineSides) => this.geometry.moveCanvasCards(scene, places, undoLabel, onUndoOrRedo, forgetLineSides),
+			restoreCardPlaces: (sceneKey, move, undoLabel) => this.geometry.restoreCanvasCardPlaces(sceneKey, move, undoLabel),
 			takeFolderDrops: drops => this.folderDrops.take(drops),
 			setCardMarks: marks => this.cardMarks.set(marks),
 			takeCodeCards: codeCards => {

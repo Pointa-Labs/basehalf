@@ -5,6 +5,8 @@ touches no card selects the connections it crosses. Revised 2026-10-27: a set
 let go on a folder goes into it. Revised 2026-11-12 for D130: a tidy forgets
 the sides the layout remembers for the lines. Revised 2026-11-21 for
 [D144](../decisions.md#d144--the-canvas-follows-the-four-settings-of-its-page-new-2026-11-21): Snap to Cards is a setting, and the magnet shows and changes it.
+Revised 2026-12-03: Revert takes back the sizes that cards took by themselves
+since the tidy.
 Decision: [D52](../decisions.md#d52--several-selected-cards-are-one-object-and-the-user-tidies-a-canvas-on-request-new-2026-10-12),
 revised by [D80](../decisions.md#d80--a-connection-pulled-off-a-card-and-let-go-on-empty-canvas-is-removed-and-a-marquee-over-connections-alone-selects-them-new-2026-10-25)
 and [D88](../decisions.md#d88--cards-let-go-on-a-folder-go-into-it-new-2026-10-27)
@@ -544,7 +546,13 @@ Canvas button: **Keep this arrangement?** with **Revert** and **Keep**.
     appeared in the meantime stays where it is. A card whose item was
     renamed in the meantime is passed over as well and stays at its tidied
     place.
-  - Only places go back. A size that changed in the meantime stays.
+  - Places go back, and the sizes that cards took by themselves since the
+    tidy
+    ([an undo takes such a size back](canvas-card-placement.md#the-card-of-an-image-or-a-video-has-its-pictures-shape)).
+    A size that the user changed in the meantime stays. (Seen on 2026-12-03,
+    before this: the card of a book, 248 × 331 before the tidy, grew to
+    300 × 400 at its tidied place, and after Revert lay over the notes beside
+    it and below it at that size.)
   - Each row is again what it was: a place that BaseHalf had chosen is
     again a chosen row.
   - The sides that the tidy forgot for the lines are remembered again, for
@@ -577,7 +585,8 @@ Canvas button: **Keep this arrangement?** with **Revert** and **Keep**.
   find the row it wrote and refuses.
 - Rows of the layout that have no card on the canvas are left as they are.
 - The four are steps of the canvas's undo, named for what they did. Undo
-  and redo move the same cards and leave the selection as it is.
+  and redo move the same cards and leave the selection as it is. A size that
+  a card took by itself since is taken back with the step.
 
 ### Keyboard and assistive technology
 
@@ -713,7 +722,9 @@ Tidying
 23. The question stays open while a card is clicked and while one is moved.
     Revert then puts every card back where it was before the tidy, also the
     card that was moved, and the view is as before.
-24. After Revert, a row that was a chosen row before the tidy is one again.
+24. After Revert, a row that was a chosen row before the tidy is one again,
+    and a card that took a larger size by itself after the tidy has the size
+    it had before. After Keep and an undo it has that size too.
 25. Keep closes the question and changes no place.
 26. A window that is reloaded while the question is open shows the tidied
     canvas and no question.

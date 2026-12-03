@@ -119,7 +119,8 @@ export class BaseHalfDraftOperations implements IBaseHalfDraftOperations {
 				resource: draft,
 				files: new Map([...files].map(([name, contents]) => [name, contents.buffer])),
 				...(layout.row ? { row: layout.row } : {}),
-				...(layout.edges.length ? { edges: layout.edges } : {})
+				...(layout.edges.length ? { edges: layout.edges } : {}),
+				ownSizesMark: this.canvasMirrorService.ownSizesMark
 			};
 		});
 	}
@@ -387,7 +388,7 @@ export class BaseHalfDraftOperations implements IBaseHalfDraftOperations {
 		const edges = (snapshot.edges ?? []).map(edge => ({ from: edge.from, to: edge.to, expected: null, next: edge }));
 		for (const transition of [{ cards: card, edges }, { cards: card }]) {
 			try {
-				await this.canvasMirrorService.transitionCanvasState(folder, transition, lease);
+				await this.canvasMirrorService.transitionCanvasState(folder, transition, lease, snapshot.ownSizesMark === undefined ? undefined : { takeBackOwnSizesSince: snapshot.ownSizesMark });
 				return;
 			} catch (error) {
 				if (!(error instanceof BaseHalfCanvasStateConflict)) {

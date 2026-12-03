@@ -122,6 +122,8 @@ interface IBaseHalfKeptItem {
 	readonly slot: URI;
 	readonly row?: IBaseHalfCanvasCard;
 	readonly edges: readonly IBaseHalfCanvasEdge[];
+	/** The sizes that cards took by themselves since then took the room the item left. */
+	readonly ownSizesMark: number;
 }
 
 /** The other version of a file that a step changed in place, and where the step keeps it. */
@@ -440,7 +442,7 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 			throw error;
 		}
 		this.logService.info(`[BaseHalf] kept ${path} for undo`);
-		return { workspaceFolder, path, resource, slot, ...(layout.row ? { row: layout.row } : {}), edges: layout.edges };
+		return { workspaceFolder, path, resource, slot, ...(layout.row ? { row: layout.row } : {}), edges: layout.edges, ownSizesMark: this.canvasMirrorService.ownSizesMark };
 	}
 
 	private async assertRestorable(item: IBaseHalfKeptItem): Promise<void> {
@@ -490,7 +492,7 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 		const edges = item.edges.map(edge => ({ from: edge.from, to: edge.to, expected: null, next: edge }));
 		for (const transition of [{ cards, edges }, { cards }]) {
 			try {
-				await this.canvasMirrorService.transitionCanvasState(folder, transition, lease);
+				await this.canvasMirrorService.transitionCanvasState(folder, transition, lease, { takeBackOwnSizesSince: item.ownSizesMark });
 				return;
 			} catch (error) {
 				if (!(error instanceof BaseHalfCanvasStateConflict)) {

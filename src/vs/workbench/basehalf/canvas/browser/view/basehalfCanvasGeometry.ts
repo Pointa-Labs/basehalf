@@ -9,7 +9,7 @@ import { DisposableStore, IDisposable, toDisposable } from '../../../../../base/
 import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
 import { UndoRedoElementType } from '../../../../../platform/undoRedo/common/undoRedo.js';
-import { IBaseHalfCanvasBounds, IBaseHalfCanvasCard, IBaseHalfCanvasEdge } from '../../common/basehalfCanvasModel.js';
+import { IBaseHalfCanvasBounds, IBaseHalfCanvasCard } from '../../common/basehalfCanvasModel.js';
 import { IBaseHalfCanvasCardStateTransition, IBaseHalfCanvasEdgeStateTransition, IBaseHalfCanvasStateTransition } from '../../common/basehalfCanvasMirror.js';
 import { IBaseHalfCanvasFolderState } from '../../../navigation/common/basehalfCanvasNavigation.js';
 import { BaseHalfCanvasViewportSource, baseHalfOpenCanvasViewport, IBaseHalfCanvasViewport } from '../../common/basehalfCanvasViewportState.js';
@@ -17,7 +17,7 @@ import { baseHalfUserFacingErrorMessage } from '../../../workspace/common/baseha
 import { BASEHALF_CANVAS_DEFAULT_ZOOM_MAX, BaseHalfSetting, normalizeBaseHalfCanvasZoom } from '../../../shell/common/basehalfConfiguration.js';
 import { baseHalfCanvasDrawnZoom, baseHalfCanvasShownZoom, normalizeBaseHalfCanvasDrawnZoom } from '../basehalfCanvasWindowZoom.js';
 import { BaseHalfCanvasSceneGeometryReason, IBaseHalfCanvasSceneGeometry, IBaseHalfCanvasSceneViewport } from '../../common/basehalfCanvasScene.js';
-import { IBaseHalfCanvasMovedCard, IBaseHalfCanvasMoveLineSides, IBaseHalfCanvasShownView, IBaseHalfCanvasViewScene } from '../basehalfCanvasExtensions.js';
+import { IBaseHalfCanvasMove, IBaseHalfCanvasMovedCard, IBaseHalfCanvasShownView, IBaseHalfCanvasViewScene } from '../basehalfCanvasExtensions.js';
 import { IBaseHalfWorkspaceMutationLease } from '../../../workspace/common/basehalfWorkspaceMutation.js';
 import type { BaseHalfCanvasWorkbenchContribution } from '../basehalfCanvasWorkbench.contribution.js';
 import { baseHalfCanvasSceneEdgeId, IBaseHalfCanvasUndoNode, reverseCanvasStateTransition, roundCanvasPosition } from './basehalfCanvasViewShared.js';
@@ -85,23 +85,26 @@ export class BaseHalfCanvasGeometry {
 
 	constructor(private readonly view: BaseHalfCanvasWorkbenchContribution) { }
 
-	/** Moves cards to new places and says which moved (IBaseHalfCanvasView.moveCards). */
+	/** Moves cards to new places and says what moved (IBaseHalfCanvasView.moveCards). */
 	async moveCanvasCards(
 		scene: IBaseHalfCanvasViewScene,
 		places: readonly IBaseHalfCanvasSceneGeometry[],
 		undoLabel: string,
 		onUndoOrRedo?: (undone: boolean) => void,
-		lineSides?: IBaseHalfCanvasMoveLineSides
-	): Promise<readonly IBaseHalfCanvasMovedCard[]> {
-		const transition = await this.commitCanvasGeometry(scene.key, scene.structuralEpoch, places, undoLabel, onUndoOrRedo, true, lineSides?.forget === true);
-		lineSides?.forgot?.((transition?.edges ?? []).flatMap(edge => edge.expected ? [edge.expected] : []));
-		const moved: IBaseHalfCanvasMovedCard[] = [];
-		for (const card of transition?.cards ?? []) {
+		forgetLineSides = false
+	): Promise<IBaseHalfCanvasMove> {
+		const committed = await this.commitCanvasGeometry(scene.key, scene.structuralEpoch, places, undoLabel, onUndoOrRedo, true, forgetLineSides);
+		const cards: IBaseHalfCanvasMovedCard[] = [];
+		for (const card of committed?.transition.cards ?? []) {
 			if (card.expected && card.next && (card.expected.x !== card.next.x || card.expected.y !== card.next.y)) {
-				moved.push({ path: card.path, before: card.expected, after: card.next });
+				cards.push({ path: card.path, before: card.expected, after: card.next });
 			}
 		}
-		return moved;
+		return {
+			cards,
+			lineSides: (committed?.transition.edges ?? []).flatMap(edge => edge.expected ? [edge.expected] : []),
+			ownSizesMark: committed?.ownSizesMark ?? this.view.canvasMirrorService.ownSizesMark
+		};
 	}
 
 	/**
@@ -173,15 +176,26 @@ export class BaseHalfCanvasGeometry {
 		}, undefined, this.view.canvasUndoRedoSource);
 	}
 
-	private async applyCanvasGeometryTransition(
+	/**
+	 * Makes a change of the layout that was just written one step of undo. Its
+	 * undo also takes back the sizes that cards took by themselves since the
+	 * step (canvas card placement, "An undo takes such a size back").
+	 */
+	private pushCanvasGeometryStep(
+		label: string,
 		folder: IBaseHalfCanvasFolderState,
 		nodes: readonly IBaseHalfCanvasUndoNode[],
 		transition: IBaseHalfCanvasStateTransition,
-		reverse: boolean,
-		lease: IBaseHalfWorkspaceMutationLease
-	): Promise<void> {
-		await this.view.resolveLiveWorkspaceNodes(folder.workspaceFolder, nodes);
-		await this.view.canvasMirrorService.transitionCanvasState(folder, reverseCanvasStateTransition(transition, reverse), lease);
+		ownSizesMark: number,
+		didApplyUndoOrRedo?: (reverse: boolean) => void
+	): void {
+		let doneAt = ownSizesMark;
+		this.pushCanvasUndoElement(label, folder, nodes, async (reverse, lease) => {
+			await this.view.resolveLiveWorkspaceNodes(folder.workspaceFolder, nodes);
+			await this.view.canvasMirrorService.transitionCanvasState(folder, reverseCanvasStateTransition(transition, reverse), lease, reverse ? { takeBackOwnSizesSince: doneAt } : undefined);
+			doneAt = this.view.canvasMirrorService.ownSizesMark;
+			didApplyUndoOrRedo?.(reverse);
+		});
 	}
 
 	async commitSceneGeometry(sceneKey: string, structuralEpoch: number, requested: readonly IBaseHalfCanvasSceneGeometry[], reason?: BaseHalfCanvasSceneGeometryReason): Promise<void> {
@@ -192,7 +206,8 @@ export class BaseHalfCanvasGeometry {
 
 	/**
 	 * Saves the places and sizes of cards in one change of the layout and one
-	 * step of undo, and gives the scene the result. Returns what changed.
+	 * step of undo, and gives the scene the result. Returns what changed, and
+	 * the mark after which a size a card takes by itself came from it.
 	 *
 	 * With `placesOnly` the sizes in the layout stay as they are, and the change
 	 * holds only the cards whose place is new. The caller then need not know
@@ -207,7 +222,7 @@ export class BaseHalfCanvasGeometry {
 		didApplyUndoOrRedo?: (reverse: boolean) => void,
 		placesOnly = false,
 		forgetLineSides = false
-	): Promise<IBaseHalfCanvasStateTransition | undefined> {
+	): Promise<{ readonly transition: IBaseHalfCanvasStateTransition; readonly ownSizesMark: number } | undefined> {
 		if (requested.length === 0) {
 			return undefined;
 		}
@@ -223,6 +238,7 @@ export class BaseHalfCanvasGeometry {
 			return path === undefined ? geometry : { ...geometry, path };
 		});
 		let committedTransition: IBaseHalfCanvasStateTransition | undefined;
+		let ownSizesMark = 0;
 		let nodes = geometries.map(geometry => ({ path: geometry.path, kind: geometry.kind }));
 		try {
 			await this.view.workspaceMutationCoordinator.runSceneMutation(
@@ -269,6 +285,7 @@ export class BaseHalfCanvasGeometry {
 						: [];
 					committedTransition = { cards: placesOnly ? cards.filter(card => card.next !== card.expected) : cards, ...(edges.length > 0 ? { edges } : {}) };
 					await this.view.canvasMirrorService.transitionCanvasState(folder, committedTransition, lease);
+					ownSizesMark = this.view.canvasMirrorService.ownSizesMark;
 					// Over a layout that could not be read in full they could not be saved
 					// before. This write made it readable.
 					await this.view.chosenCanvasPlaces.saveWithUserChange(folder, lease);
@@ -291,15 +308,7 @@ export class BaseHalfCanvasGeometry {
 			nodes = nodes.filter(node => changed.has(node.path));
 		}
 		if (committedTransition && canvasStateTransitionChangesAnything(committedTransition)) {
-			this.pushCanvasUndoElement(
-				undoLabel,
-				queuedFolder,
-				nodes,
-				async (reverse, lease) => {
-					await this.applyCanvasGeometryTransition(queuedFolder, nodes, committedTransition!, reverse, lease);
-					didApplyUndoOrRedo?.(reverse);
-				}
-			);
+			this.pushCanvasGeometryStep(undoLabel, queuedFolder, nodes, committedTransition, ownSizesMark, didApplyUndoOrRedo);
 		}
 		if (this.view.isCurrentSceneKey(sceneKey) && this.view.renderedSceneStructuralEpoch === structuralEpoch) {
 			// With `placesOnly` the scene gets the rows that were written, which
@@ -323,7 +332,7 @@ export class BaseHalfCanvasGeometry {
 		// card here used to replace hydrated contents with "Loading preview…"
 		// until asynchronous file reads completed. The mirror file event still
 		// provides canonical reconciliation, now with unchanged previews cached.
-		return committedTransition;
+		return committedTransition && { transition: committedTransition, ownSizesMark };
 	}
 
 	/**
@@ -367,44 +376,46 @@ export class BaseHalfCanvasGeometry {
 	}
 
 	/**
-	 * Puts cards back at the places of their rows, also a card that was moved
-	 * again since, as one change of the layout and one step of undo. Only
-	 * places go back: a size that changed since stays, a card that is gone is
-	 * passed over, and a place that BaseHalf had chosen is again a chosen row
+	 * Puts the cards of a move back at the places they had, also a card that
+	 * was moved again since, as one change of the layout and one step of undo.
+	 * The sizes that cards took by themselves since the move go back with them,
+	 * and a place that BaseHalf had chosen is again a chosen row
 	 * (IBaseHalfCanvasView.restoreCardPlaces).
 	 */
-	async restoreCanvasCardPlaces(sceneKey: string, previous: ReadonlyMap<string, IBaseHalfCanvasCard>, undoLabel: string, lineSides: readonly IBaseHalfCanvasEdge[] = []): Promise<void> {
+	async restoreCanvasCardPlaces(sceneKey: string, move: IBaseHalfCanvasMove, undoLabel: string): Promise<void> {
 		const folder = this.view.getCurrentFolder();
 		if (!folder || this.view.sceneKey(folder) !== sceneKey) {
 			return;
 		}
 		const structuralEpoch = this.view.renderedSceneStructuralEpoch;
 		const shown = new Set(this.view.renderedSceneCards.map(card => card.path));
+		const previous = new Map(move.cards.map(card => [card.path, card.before]));
 		let reverted: IBaseHalfCanvasStateTransition | undefined;
+		let ownSizesMark = 0;
 		await this.view.workspaceMutationCoordinator.runSceneMutation(
 			folder.workspaceFolder,
 			this.view.sceneMutationStamp(folder, structuralEpoch),
 			async lease => {
 				await this.view.chosenCanvasPlaces.saveWithUserChange(folder, lease);
 				const current = await this.view.canvasMirrorService.readCanvas(folder);
+				const now = new Map((current?.cards ?? []).map(card => [card.path, card]));
 				const cards: IBaseHalfCanvasCardStateTransition[] = [];
-				for (const [path, before] of previous) {
-					const now = current?.cards.find(card => card.path === path);
-					if (!now || !shown.has(path) || (now.x === before.x && now.y === before.y && now.auto === before.auto)) {
-						continue;
-					}
+				for (const row of this.view.canvasMirrorService.withoutOwnSizes(folder, current?.cards ?? [], move.ownSizesMark)) {
+					const before = shown.has(row.path) ? previous.get(row.path) : undefined;
 					// The row is again what it was: a place that BaseHalf had
 					// chosen is again a chosen row.
-					cards.push({
-						path,
-						expected: now,
-						next: { path, kind: now.kind, x: before.x, y: before.y, width: now.width, height: now.height, ...(before.auto ? { auto: true as const } : {}) }
-					});
+					const next: IBaseHalfCanvasCard = before
+						? { path: row.path, kind: row.kind, x: before.x, y: before.y, width: row.width, height: row.height, ...(before.auto ? { auto: true as const } : {}) }
+						: row;
+					const expected = now.get(row.path)!;
+					if (!canvasCardsEqual(expected, next) || expected.auto !== next.auto) {
+						cards.push({ path: row.path, expected, next });
+					}
 				}
 				// The sides the layout remembered go back too, for the pairs whose
 				// cards are both still shown, also over sides drawn since.
 				const edges: IBaseHalfCanvasEdgeStateTransition[] = [];
-				for (const row of lineSides) {
+				for (const row of move.lineSides) {
 					const now = current?.edges.find(edge => edge.from === row.from && edge.to === row.to) ?? null;
 					if (shown.has(row.from) && shown.has(row.to) && !(now && now.from_anchor === row.from_anchor && now.to_anchor === row.to_anchor)) {
 						edges.push({ from: row.from, to: row.to, expected: now, next: row });
@@ -413,6 +424,7 @@ export class BaseHalfCanvasGeometry {
 				if (cards.length > 0 || edges.length > 0) {
 					reverted = { cards, ...(edges.length > 0 ? { edges } : {}) };
 					await this.view.canvasMirrorService.transitionCanvasState(folder, reverted, lease);
+					ownSizesMark = this.view.canvasMirrorService.ownSizesMark;
 				}
 			},
 			this.view.sceneStampPaths(folder, [...previous.keys()])
@@ -422,16 +434,11 @@ export class BaseHalfCanvasGeometry {
 			const rows = new Map(transition.cards.map(card => [card.path, card.next!]));
 			const nodes = [...rows.values()].map(row => ({ path: row.path, kind: row.kind }));
 			this.supersedeCanvasReadsBeforeGeometryCommit();
-			this.pushCanvasUndoElement(
-				undoLabel,
-				folder,
-				nodes,
-				(reverse, lease) => this.applyCanvasGeometryTransition(folder, nodes, transition, reverse, lease)
-			);
+			this.pushCanvasGeometryStep(undoLabel, folder, nodes, transition, ownSizesMark);
 			if (this.view.isCurrentSceneKey(sceneKey) && this.view.renderedSceneStructuralEpoch === structuralEpoch) {
 				this.view.renderedSceneCards = Object.freeze(this.view.renderedSceneCards.map(card => {
 					const row = rows.get(card.path);
-					return row ? { ...card, x: row.x, y: row.y } : card;
+					return row ? { ...card, x: row.x, y: row.y, width: row.width, height: row.height } : card;
 				}));
 				this.showRememberedLineSides(transition.edges ?? []);
 				this.view.canvasScene.update({

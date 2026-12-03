@@ -8,7 +8,7 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IBaseHalfCanvasFolderState } from '../../../navigation/common/basehalfCanvasNavigation.js';
-import { IBaseHalfCanvasMovedCard, IBaseHalfCanvasMoveLineSides, IBaseHalfCanvasShownView, IBaseHalfCanvasView, IBaseHalfCanvasViewScene, IBaseHalfCanvasViewSceneChange, IBaseHalfCanvasViewSelection } from '../../browser/basehalfCanvasExtensions.js';
+import { IBaseHalfCanvasMove, IBaseHalfCanvasMovedCard, IBaseHalfCanvasShownView, IBaseHalfCanvasView, IBaseHalfCanvasViewScene, IBaseHalfCanvasViewSceneChange, IBaseHalfCanvasViewSelection } from '../../browser/basehalfCanvasExtensions.js';
 import { IBaseHalfCanvasCardPick } from '../../common/basehalfCanvasCardPick.js';
 import { BaseHalfCanvasCardPreview } from '../../common/basehalfCanvasCardPreview.js';
 import { BaseHalfCanvasCommandId } from '../../common/basehalfCanvasKeys.js';
@@ -192,8 +192,8 @@ export function createBaseHalfTestCanvasView(
 		},
 		whenDrawn: async () => { },
 		rememberedLineSides: [],
-		moveCards: async (moving: IBaseHalfCanvasViewScene, places: readonly IBaseHalfCanvasSceneGeometry[], undoLabel: string, onUndoOrRedo?: (undone: boolean) => void, lineSides?: IBaseHalfCanvasMoveLineSides): Promise<readonly IBaseHalfCanvasMovedCard[]> => {
-			const forgotten = lineSides?.forget ? canvas.rememberedLineSides : [];
+		moveCards: async (moving: IBaseHalfCanvasViewScene, places: readonly IBaseHalfCanvasSceneGeometry[], undoLabel: string, onUndoOrRedo?: (undone: boolean) => void, forgetLineSides?: boolean): Promise<IBaseHalfCanvasMove> => {
+			const forgotten = forgetLineSides ? canvas.rememberedLineSides : [];
 			calls.push(`moveCards ${moving.key}@${moving.structuralEpoch} ${undoLabel}: ${places.map(place => `${place.path} ${place.x},${place.y}`).join('; ')}${lineSidesText(forgotten, 'forgetting')}`);
 			const error = nextMoveError;
 			nextMoveError = undefined;
@@ -201,20 +201,19 @@ export function createBaseHalfTestCanvasView(
 				throw error;
 			}
 			lastMoveUndoOrRedo = onUndoOrRedo;
-			lineSides?.forgot?.(forgotten);
-			canvas.rememberedLineSides = lineSides?.forget ? [] : canvas.rememberedLineSides;
-			const moved: IBaseHalfCanvasMovedCard[] = [];
+			canvas.rememberedLineSides = forgetLineSides ? [] : canvas.rememberedLineSides;
+			const cards: IBaseHalfCanvasMovedCard[] = [];
 			for (const place of places) {
 				const card = moving.cards.find(candidate => candidate.path === place.path);
 				if (card && (card.x !== place.x || card.y !== place.y)) {
 					const before: IBaseHalfCanvasCard = { path: card.path, kind: card.kind, x: card.x, y: card.y, width: card.width, height: card.height };
-					moved.push({ path: card.path, before, after: { ...before, x: place.x, y: place.y } });
+					cards.push({ path: card.path, before, after: { ...before, x: place.x, y: place.y } });
 				}
 			}
-			return moved;
+			return { cards, lineSides: forgotten, ownSizesMark: 0 };
 		},
-		restoreCardPlaces: async (sceneKey, rows, undoLabel, lineSides = []) => {
-			calls.push(`restoreCardPlaces ${sceneKey} ${undoLabel}: ${[...rows.values()].map(row => `${row.path} ${row.x},${row.y}`).join('; ')}${lineSidesText(lineSides, 'remembering')}`);
+		restoreCardPlaces: async (sceneKey, move, undoLabel) => {
+			calls.push(`restoreCardPlaces ${sceneKey} ${undoLabel}: ${move.cards.map(card => `${card.path} ${card.before.x},${card.before.y}`).join('; ')}${lineSidesText(move.lineSides, 'remembering')}`);
 		},
 		noteEditorCloses: true,
 		closeNoteEditor: async () => {

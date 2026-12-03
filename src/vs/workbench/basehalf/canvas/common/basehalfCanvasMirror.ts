@@ -13,15 +13,16 @@ import { FileOperationError, FileOperationResult, IFileService } from '../../../
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import {
-	baseHalfCanvasBoundsCross,
 	baseHalfCanvasEndPlace,
 	baseHalfCanvasIsOpen,
+	baseHalfCanvasPictureCardSizeAt,
 	baseHalfCanvasRowSpan,
 	IBaseHalfCanvasCard,
 	IBaseHalfCanvasEdge,
 	IBaseHalfCanvasFile,
 	IBaseHalfCanvasSize
 } from './basehalfCanvasModel.js';
+import { BaseHalfCanvasOwnSizes } from './basehalfCanvasOwnSizes.js';
 import { IBaseHalfCanvasFolderState } from '../../navigation/common/basehalfCanvasNavigation.js';
 import { createKeyedMutex } from '../../workspace/common/basehalfKeyedMutex.js';
 import { baseHalfCommitMirrorFile } from '../../workspace/common/basehalfMirrorFileCommit.js';
@@ -74,6 +75,13 @@ export interface IBaseHalfCanvasRelocateOptions {
 	 * and only orphan mirror metadata remains—inside the SAME transaction before
 	 * installing the incoming identity. */
 	readonly retireDestination?: true;
+}
+
+interface IBaseHalfCanvasRowThatLeft {
+	readonly row: IBaseHalfCanvasCard;
+	readonly wentTo: string;
+	/** The sizes that cards took by themselves since then took the room the card left. */
+	readonly ownSizesMark: number;
 }
 
 interface IBaseHalfCanvasStructuralResource {
@@ -191,11 +199,16 @@ export interface IBaseHalfCanvasSaveAppearedOptions {
 	 * Rows whose card took its picture's shape (canvas card placement, "The
 	 * card of an image or a video has its picture's shape"): the row of each
 	 * path takes this width and height, and keeps its place and whether
-	 * BaseHalf chose it. A path without a row is left out, and so is a size
-	 * that would lie over a row it does not lie over now: that row was written
-	 * after the drawing chose the size.
+	 * BaseHalf chose it. A path without a row is left out, and so is a size for
+	 * which the rows leave no room any more: one was written after the drawing
+	 * chose the size.
 	 */
 	readonly reshaped?: readonly IBaseHalfCanvasCard[];
+}
+
+export interface IBaseHalfCanvasTransitionOptions {
+	/** Takes back, in the same write, the sizes that cards of this layout took by themselves since this mark. */
+	readonly takeBackOwnSizesSince?: number;
 }
 
 export interface IBaseHalfCanvasMirrorService {
@@ -235,8 +248,17 @@ export interface IBaseHalfCanvasMirrorService {
 	removeCanvasEdge(folder: IBaseHalfCanvasFolderState, edge: Pick<IBaseHalfCanvasEdge, 'from' | 'to'>, lease?: IBaseHalfWorkspaceMutationLease): Promise<IBaseHalfCanvasFile>;
 	/** Apply exact card and edge transitions together. Only the addressed rows
 	 *  are compared, so unrelated layout edits survive; a touched row mismatch
-	 *  rejects the whole update without overwriting the newer state. */
-	transitionCanvasState(folder: IBaseHalfCanvasFolderState, transition: IBaseHalfCanvasStateTransition, lease?: IBaseHalfWorkspaceMutationLease): Promise<IBaseHalfCanvasFile>;
+	 *  rejects the whole update without overwriting the newer state. A size that
+	 *  the row's card took by itself since is no mismatch. */
+	transitionCanvasState(folder: IBaseHalfCanvasFolderState, transition: IBaseHalfCanvasStateTransition, lease?: IBaseHalfWorkspaceMutationLease, options?: IBaseHalfCanvasTransitionOptions): Promise<IBaseHalfCanvasFile>;
+	/**
+	 * Now, among the sizes that cards take by themselves (canvas card
+	 * placement, "An undo takes such a size back"). A step of undo keeps the
+	 * mark of the moment after its write: the sizes taken since came from it.
+	 */
+	readonly ownSizesMark: number;
+	/** The rows of the folder's layout with the sizes that its cards took by themselves since `mark` taken back. */
+	withoutOwnSizes(folder: IBaseHalfCanvasFolderState, rows: readonly IBaseHalfCanvasCard[], mark: number): readonly IBaseHalfCanvasCard[];
 	/** A node moved `from` → `to`: re-root its own canvas subtree (a folder's
 	 *  child layouts), rewriting card paths and edge endpoints, and carry the
 	 *  PARENT folder's card for it — geometry kept on a same-parent rename,
@@ -280,8 +302,9 @@ export interface IBaseHalfCanvasMirrorService {
 export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalfCanvasMirrorService {
 	declare readonly _serviceBrand: undefined;
 	private readonly mutex = createKeyedMutex();
-	/** By workspace folder, then by the path the row had: the row, and where its item went. */
-	private readonly rowsThatLeft = new Map<string, Map<string, { readonly row: IBaseHalfCanvasCard; readonly wentTo: string }>>();
+	/** By workspace folder, then by the path the row had: the row, where its item went, and the mark of that moment. */
+	private readonly rowsThatLeft = new Map<string, Map<string, IBaseHalfCanvasRowThatLeft>>();
+	private readonly ownSizes = new BaseHalfCanvasOwnSizes();
 
 	private readonly _onDidPreserveUnreadableCanvas = this._register(new Emitter<IBaseHalfCanvasPreservedEvent>());
 	readonly onDidPreserveUnreadableCanvas = this._onDidPreserveUnreadableCanvas.event;
@@ -336,8 +359,10 @@ export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalf
 			return this.readCanvas(folder);
 		}
 		let damaged = false;
-		const saved = await this.runWorkspaceMutation(folder.workspaceFolder, lease, () =>
-			this.patchCanvas(folder.workspaceFolder, folder.relativePath, (existing, read) => {
+		const saved = await this.runWorkspaceMutation(folder.workspaceFolder, lease, async () => {
+			let resized: { readonly path: string; readonly before: IBaseHalfCanvasSize; readonly after: IBaseHalfCanvasSize }[] = [];
+			const layout = await this.patchCanvas(folder.workspaceFolder, folder.relativePath, (existing, read) => {
+				resized = [];
 				damaged = read.exists && read.damage !== undefined;
 				if (damaged) {
 					return existing;
@@ -349,23 +374,18 @@ export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalf
 				const spell = (path: string) => spelling.get(path) ?? path;
 				const goneRows = new Set(gone);
 				const sizes = new Map(reshaped.map(card => [card.path, card]));
-				let resized = 0;
-				const kept = existing.cards
+				const staying = existing.cards
 					.filter(card => !(card.auto && goneRows.has(card.path) && !spelling.has(card.path)))
-					.map(card => spelling.has(card.path) ? { ...card, path: spell(card.path) } : card)
-					.map(card => {
-						const size = sizes.get(card.path);
-						if (!size || (size.width === card.width && size.height === card.height)) {
-							return card;
-						}
-						// A card that a move or another window put beside it since the drawing keeps it from growing over that card.
-						const sized = { ...card, width: size.width, height: size.height };
-						if (existing.cards.some(other => other.path !== card.path && baseHalfCanvasBoundsCross(sized, other) && !baseHalfCanvasBoundsCross(card, other))) {
-							return card;
-						}
-						resized++;
-						return sized;
-					});
+					.map(card => spelling.has(card.path) ? { ...card, path: spell(card.path) } : card);
+				const kept = staying.map(card => {
+					const size = sizes.get(card.path);
+					// A row that an undo, a move, or another window wrote since the drawing can leave less room.
+					if (!size || (size.width === card.width && size.height === card.height) || !leavesRoomForSize(staying, card, size)) {
+						return card;
+					}
+					resized.push({ path: card.path, before: card, after: size });
+					return { ...card, width: size.width, height: size.height };
+				});
 				const present = new Set(kept.map(card => card.path));
 				// The places were chosen against the layout as a drawing read it. A row
 				// that another window or a move wrote since can lie on one of them: that
@@ -380,7 +400,7 @@ export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalf
 						? card
 						: { ...card, ...baseHalfCanvasEndPlace(cards, { width: card.width, height: card.height }, baseHalfCanvasRowSpan(cards, 1)) });
 				}
-				if (cards.length === kept.length && kept.length === existing.cards.length && spelling.size === 0 && resized === 0) {
+				if (cards.length === kept.length && kept.length === existing.cards.length && spelling.size === 0 && resized.length === 0) {
 					return existing;
 				}
 				return {
@@ -388,8 +408,12 @@ export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalf
 					cards,
 					edges: spelling.size === 0 ? existing.edges : existing.edges.map(edge => ({ ...edge, from: spell(edge.from), to: spell(edge.to) }))
 				};
-			})
-		);
+			});
+			for (const { path, before, after } of resized) {
+				this.ownSizes.took(layoutKey(folder.workspaceFolder, folder.relativePath), path, before, after);
+			}
+			return layout;
+		});
 		return damaged ? undefined : saved;
 	}
 
@@ -413,13 +437,27 @@ export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalf
 		);
 	}
 
-	transitionCanvasState(folder: IBaseHalfCanvasFolderState, transition: IBaseHalfCanvasStateTransition, lease?: IBaseHalfWorkspaceMutationLease): Promise<IBaseHalfCanvasFile> {
+	get ownSizesMark(): number {
+		return this.ownSizes.mark;
+	}
+
+	withoutOwnSizes(folder: IBaseHalfCanvasFolderState, rows: readonly IBaseHalfCanvasCard[], mark: number): readonly IBaseHalfCanvasCard[] {
+		return this.ownSizes.takenBack(layoutKey(folder.workspaceFolder, folder.relativePath), rows, mark);
+	}
+
+	transitionCanvasState(folder: IBaseHalfCanvasFolderState, transition: IBaseHalfCanvasStateTransition, lease?: IBaseHalfWorkspaceMutationLease, options: IBaseHalfCanvasTransitionOptions = {}): Promise<IBaseHalfCanvasFile> {
 		validateCanvasStateTransition(transition);
+		const layout = layoutKey(folder.workspaceFolder, folder.relativePath);
 		return this.runWorkspaceMutation(folder.workspaceFolder, lease, () =>
 			this.patchCanvas(folder.workspaceFolder, folder.relativePath, existing => {
+				const rows = options.takeBackOwnSizesSince === undefined ? existing.cards : this.ownSizes.takenBack(layout, existing.cards, options.takeBackOwnSizesSince);
 				for (const card of transition.cards ?? []) {
-					const actual = existing.cards.find(candidate => candidate.path === card.path) ?? null;
-					if (!nullableCanvasCardsEqual(actual, card.expected)) {
+					const actual = rows.find(candidate => candidate.path === card.path) ?? null;
+					const unchanged = nullableCanvasCardsEqual(actual, card.expected)
+						|| !!actual && !!card.expected
+						&& canvasCardsEqual({ ...actual, width: card.expected.width, height: card.expected.height }, card.expected)
+						&& this.ownSizes.tookFrom(layout, card.path, card.expected, actual);
+					if (!unchanged) {
 						throw new BaseHalfCanvasStateConflict(`The canvas card '${card.path}' changed before this operation could be applied.`);
 					}
 				}
@@ -430,7 +468,7 @@ export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalf
 					}
 				}
 
-				let cards = [...existing.cards];
+				let cards = [...rows];
 				for (const card of transition.cards ?? []) {
 					cards = cards.filter(candidate => candidate.path !== card.path);
 					if (card.next) {
@@ -549,6 +587,13 @@ export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalf
 			if (retireDestination) {
 				newParentSnapshot.next = removeNodeFromParentCanvas(newParentSnapshot.next, to);
 			}
+			if (back) {
+				// The room that the cards around it took by themselves since it left is open again for it.
+				const rows = this.ownSizes.takenBack(layoutKey(workspaceFolder, newParent), newParentSnapshot.next.cards, remembered!.ownSizesMark);
+				if (baseHalfCanvasIsOpen(back, rows.filter(card => card.path !== to))) {
+					newParentSnapshot.next = { ...newParentSnapshot.next, cards: rows };
+				}
+			}
 			const incoming = carriedCanvasCard(newParentSnapshot.next, left, to, back);
 			if (incoming) {
 				newParentSnapshot.next = upsertCanvasCard(newParentSnapshot.next, incoming);
@@ -561,13 +606,13 @@ export class BaseHalfCanvasMirrorService extends Disposable implements IBaseHalf
 	/** Kept while the window is open and stored nowhere: the last rows that a move made in BaseHalf took out of a layout. */
 	private rememberRowThatLeft(workspaceFolder: URI, from: string, to: string, left: IBaseHalfCanvasCard | undefined): void {
 		const key = workspaceFolder.toString();
-		const rows = this.rowsThatLeft.get(key) ?? new Map<string, { readonly row: IBaseHalfCanvasCard; readonly wentTo: string }>();
+		const rows = this.rowsThatLeft.get(key) ?? new Map<string, IBaseHalfCanvasRowThatLeft>();
 		this.rowsThatLeft.set(key, rows);
 		// The card is at `to` now: what was remembered for that path is used up.
 		rows.delete(to);
 		if (left) {
 			rows.delete(from);
-			rows.set(from, { row: left, wentTo: to });
+			rows.set(from, { row: left, wentTo: to, ownSizesMark: this.ownSizes.mark });
 			if (rows.size > CANVAS_ROWS_THAT_LEFT_LIMIT) {
 				rows.delete(rows.keys().next().value!);
 			}
@@ -1145,6 +1190,17 @@ function validateCanvasStateTransition(transition: IBaseHalfCanvasStateTransitio
 			}
 		}
 	}
+}
+
+function layoutKey(workspaceFolder: URI, relativePath: string): string {
+	return `${workspaceFolder.toString()}\u0000${relativePath}`;
+}
+
+/** Whether the rows of a layout leave room for a size that the card of one of them takes by itself: the rule that chose the size, with the rows as they are now. */
+function leavesRoomForSize(rows: readonly IBaseHalfCanvasCard[], card: IBaseHalfCanvasCard, size: IBaseHalfCanvasSize): boolean {
+	const room = baseHalfCanvasPictureCardSizeAt(card, size.width / size.height, rows.filter(other => other.path !== card.path));
+	// The ratio of a size in whole numbers is the picture's to within one pixel.
+	return size.width <= room.width + 1 && size.height <= room.height + 1;
 }
 
 function nullableCanvasCardsEqual(first: IBaseHalfCanvasCard | null, second: IBaseHalfCanvasCard | null): boolean {
