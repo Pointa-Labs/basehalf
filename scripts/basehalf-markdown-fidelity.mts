@@ -37,9 +37,15 @@ const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'basehalf-fidelity-'));
 const workspacePath = path.join(runRoot, 'workspace');
 const userDataDir = path.join(runRoot, 'user-data');
 const extensionsDir = path.join(runRoot, 'extensions');
-for (const dir of [workspacePath, userDataDir, extensionsDir]) {
+// As in the smoke (basehalf-smoke/context.mts): the window neither changes the
+// skill that the agents of this machine read, nor offers it, nor writes its
+// workspace into the recently opened folders of the BaseHalf installed here.
+const sharedDataDir = path.join(runRoot, 'shared-data');
+const skillHome = path.join(runRoot, 'home');
+for (const dir of [workspacePath, path.join(userDataDir, 'User'), extensionsDir]) {
 	fs.mkdirSync(dir, { recursive: true });
 }
+fs.writeFileSync(path.join(userDataDir, 'User', 'settings.json'), JSON.stringify({ 'basehalf.agents.offerSkill': false }));
 
 const corpusFiles = fs.readdirSync(corpusDir).filter(name => name.endsWith('.md')).sort();
 if (corpusFiles.length === 0) {
@@ -94,6 +100,7 @@ const env: Record<string, string | undefined> = {
 	NODE_ENV: 'development',
 	VSCODE_DEV: '1',
 	VSCODE_CLI: '1',
+	BASEHALF_SMOKE_AGENT_SKILL_HOME: skillHome,
 	ELECTRON_RUN_AS_NODE: undefined,
 };
 
@@ -104,7 +111,8 @@ const app = await _electron.launch({
 		workspacePath,
 		'--skip-release-notes', '--skip-welcome', '--disable-telemetry', '--disable-experiments',
 		'--no-cached-data', '--disable-updates', '--disable-workspace-trust',
-		`--user-data-dir=${userDataDir}`, `--extensions-dir=${extensionsDir}`,
+		`--user-data-dir=${userDataDir}`, `--shared-data-dir=${sharedDataDir}`, `--extensions-dir=${extensionsDir}`,
+		'--use-inmemory-secretstorage',
 	],
 	timeout: 60_000,
 	env: env as Record<string, string>,
