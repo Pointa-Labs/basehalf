@@ -29,15 +29,17 @@ const at = name => path.join(workspacePath, name);
 const text = name => fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8') : null;
 
 /**
- * Note title, criteria 1, 2, 4, 7 to 9, 11, 12, 15, and 16, in the real
+ * Note title, criteria 1, 2, 4, 7 to 9, 11, 12, 15, 16, 34, and 35, in the real
  * window: a new note starts at its title line; the title typed there names
  * the file once the note is let go, and not before; the rename is a step of
  * the canvas's undo; a taken name gets a number; a note left empty keeps its
  * name; a note that was written with a name keeps it until its title is
- * changed, and the note that lists it follows; the card shows no glyph and
- * no name, with its badge button in its corner; and F2 shows the caption
- * with the rename editor. Criterion 3, the note made from a connection, is
- * part of `canvas-create-from-connection`.
+ * changed, and the note that lists it follows; the undo of a title keeps what
+ * came into the note since, and puts words that moved between the title and
+ * the text back (34 and 35); the card shows no glyph and no name, with its
+ * badge button in its corner; and F2 shows the caption with the rename editor.
+ * Criterion 3, the note made from a connection, is part of
+ * `canvas-create-from-connection`.
  */
 export async function assertCanvasNoteTitleNamesFile(page) {
 	const card = name => page.locator(`.basehalf-canvas-card[data-basehalf-card-path="${name}"]`);
@@ -249,6 +251,63 @@ export async function assertCanvasNoteTitleNamesFile(page) {
 	}
 	await waitUntil(() => /upstream:\n\s+- "?How they form now\.md"?\n/.test(text(DOWNSTREAM) ?? ''), 'the note that listed the renamed file to list its new name');
 	await card(WRITTEN_RETITLED).waitFor({ state: 'visible', timeout: 10_000 });
+
+	// 8 and 35. Undo and redo of that step: the title, the name, and the list
+	// change, and what came into the note since stays. It is a list of its own,
+	// as of a line pulled onto it, and words.
+	const step = async (key, name, expected, what) => {
+		await keyboardOnCanvas();
+		await page.keyboard.press(key);
+		await waitUntil(() => text(name) === expected, what).catch(error => {
+			throw new Error(`${error instanceof Error ? error.message : error}: ${JSON.stringify(fs.readdirSync(workspacePath).filter(entry => entry.endsWith('.md')).map(entry => [entry, text(entry)]).filter(([, content]) => /How they|form/.test(content ?? '')))}`);
+		});
+		await card(name).waitFor({ state: 'visible', timeout: 10_000 });
+	};
+	const list = `---\nupstream:\n  - ${TITLED}\n---\n`;
+	const textBelow = `${(text(WRITTEN_RETITLED) ?? '').slice('## How they form now\n'.length)}\nAnd dust.\n`;
+	fs.writeFileSync(at(WRITTEN_RETITLED), `${list}## How they form now\n${textBelow}`, 'utf8');
+	await card(WRITTEN_RETITLED).locator('.bh-md-preview p', { hasText: 'And dust.' }).waitFor({ state: 'visible', timeout: 10_000 });
+	await step(UNDO, WRITTEN, `${list}## How they form\n${textBelow}`, 'one undo to give the note its title back and keep what came into it since');
+	await waitUntil(() => new RegExp(`upstream:\\n\\s+- "?${WRITTEN}"?\\n`).test(text(DOWNSTREAM) ?? '') && !fs.existsSync(at(WRITTEN_RETITLED)), 'the undo of a title to give the file and the list that names it its name back');
+	await step(REDO, WRITTEN_RETITLED, `${list}## How they form now\n${textBelow}`, 'one redo to give the note its new title again');
+	await waitUntil(() => /upstream:\n\s+- "?How they form now\.md"?\n/.test(text(DOWNSTREAM) ?? '') && !fs.existsSync(at(WRITTEN)), 'the redo of a title to give the file and the list that names it the new name again');
+
+	// 34. A title cut in two with Enter, and a line joined to the title with
+	// Backspace: the undo gives the note exactly as it was, and the redo
+	// exactly as it was left.
+	const retitle = async (line, keys, name) => {
+		const before = text(WRITTEN_RETITLED);
+		await centerCanvasCards(page, [card(WRITTEN_RETITLED)]);
+		// A double click at the start of the line puts the caret there. The keys
+		// come at a person's speed: the editor hears of a caret that the arrow
+		// keys moved with the next frame.
+		const lineBox = await card(WRITTEN_RETITLED).locator(`.bh-md-preview ${line.tag}`, { hasText: line.text }).boundingBox();
+		await page.mouse.click(lineBox.x + 2, lineBox.y + lineBox.height / 2);
+		await page.waitForTimeout(150);
+		await page.mouse.click(lineBox.x + 2, lineBox.y + lineBox.height / 2, { clickCount: 2 });
+		const opened = await waitForCanvasNoteInlineEditor(page, WRITTEN_RETITLED);
+		for (const key of keys) {
+			await page.waitForTimeout(60);
+			await page.keyboard.press(key);
+		}
+		await pressOutside();
+		await opened.host.waitFor({ state: 'detached', timeout: 10_000 });
+		await waitUntil(() => fs.existsSync(at(name)) && !fs.existsSync(at(WRITTEN_RETITLED)), `the note to take the name ${name}`);
+		await card(name).waitFor({ state: 'visible', timeout: 10_000 });
+		const after = text(name);
+		await step(UNDO, WRITTEN_RETITLED, before, `the undo of ${name} to give the note as it was`);
+		await step(REDO, name, after, `the redo of ${name} to give the note as it was left`);
+		await step(UNDO, WRITTEN_RETITLED, before, `the second undo of ${name} to give the note as it was`);
+		return after;
+	};
+	const cut = await retitle({ tag: 'h2', text: 'How they form now' }, [...Array(8).fill('ArrowRight'), 'Enter'], 'How they.md');
+	if (cut !== `${list}## How they\n\nform now\n${textBelow}`) {
+		throw new Error(`Enter in the middle of a title must move the text after the caret to a paragraph under it: ${JSON.stringify(cut)}`);
+	}
+	const joined = await retitle({ tag: 'p', text: 'Stars collapse.' }, ['Backspace'], 'How they form nowStars collapse. And gas.md');
+	if (joined !== `${list}## How they form nowStars collapse. And gas.\n\nAnd dust.\n`) {
+		throw new Error(`Backspace at the start of the line under the title must join it to the title: ${JSON.stringify(joined)}`);
+	}
 
 	// The notes of these checks go with their rows.
 	for (const name of [TITLED, TITLED_AGAIN, 'untitled.md', DOWNSTREAM, WRITTEN_RETITLED]) {

@@ -183,9 +183,9 @@ export async function assertCanvasExactUndo(page) {
 
 	// New Note with words typed into it. They are typed into its title line,
 	// so they are the note's title, and the file takes their name once the
-	// note is let go (note title): a step of its own. The first undo gives
-	// the file the name it was made with, the second takes the note away, and
-	// the redos bring it back with the text and name it again.
+	// note is let go (note title): a step of its own. The first undo takes the
+	// title and the file's name back, the second takes the note away, and the
+	// redos bring it back empty and then with its title and name.
 	const TITLE = 'Words typed into a new note';
 	const TITLED = `${TITLE}.md`;
 	await clickCanvasCreateAction(page, 'New Note');
@@ -202,15 +202,15 @@ export async function assertCanvasExactUndo(page) {
 	const madeText = fs.readFileSync(at(TITLED), 'utf8');
 	await keyboardOnCanvas(page);
 	await page.keyboard.press(UNDO);
-	await waitUntil(() => fs.existsSync(at('untitled.md')) && !fs.existsSync(at(TITLED)) && fs.readFileSync(at('untitled.md'), 'utf8') === madeText, 'one undo to give the new note the name it was made with, its title still in it');
+	await waitUntil(() => fs.existsSync(at('untitled.md')) && !fs.existsSync(at(TITLED)) && fs.readFileSync(at('untitled.md'), 'utf8') === '', 'one undo to give the new note the name it was made with, without its title');
 	await card('untitled.md').waitFor({ state: 'visible', timeout: 10_000 });
 	await keyboardOnCanvas(page);
 	await page.keyboard.press(UNDO);
-	await waitUntil(() => !fs.existsSync(at('untitled.md')) && !fs.existsSync(at(TITLED)), 'a second undo to take the new note away with its text');
+	await waitUntil(() => !fs.existsSync(at('untitled.md')) && !fs.existsSync(at(TITLED)), 'a second undo to take the new note away');
 	await card('untitled.md').waitFor({ state: 'detached', timeout: 10_000 });
 	await keyboardOnCanvas(page);
 	await page.keyboard.press(REDO);
-	await waitUntil(() => fs.existsSync(at('untitled.md')) && fs.readFileSync(at('untitled.md'), 'utf8') === madeText, 'redo to bring the new note back with its text');
+	await waitUntil(() => fs.existsSync(at('untitled.md')) && fs.readFileSync(at('untitled.md'), 'utf8') === '', 'redo to bring the new note back');
 	await card('untitled.md').waitFor({ state: 'visible', timeout: 10_000 });
 	const backRow = readCanvasCardGeometry(layout(), 'untitled.md');
 	if (backRow?.x !== madeRow?.x || backRow?.y !== madeRow?.y) {
@@ -218,7 +218,7 @@ export async function assertCanvasExactUndo(page) {
 	}
 	await keyboardOnCanvas(page);
 	await page.keyboard.press(REDO);
-	await waitUntil(() => fs.existsSync(at(TITLED)) && !fs.existsSync(at('untitled.md')) && fs.readFileSync(at(TITLED), 'utf8') === madeText, 'a second redo to name the note by its title again');
+	await waitUntil(() => fs.existsSync(at(TITLED)) && !fs.existsSync(at('untitled.md')) && fs.readFileSync(at(TITLED), 'utf8') === madeText, 'a second redo to give the note its title and name again');
 	await card(TITLED).waitFor({ state: 'visible', timeout: 10_000 });
 	const namedRow = readCanvasCardGeometry(layout(), TITLED);
 	if (namedRow?.x !== madeRow?.x || namedRow?.y !== madeRow?.y) {
